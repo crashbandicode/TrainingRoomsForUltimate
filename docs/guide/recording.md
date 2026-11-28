@@ -17,7 +17,7 @@
 | Give one macro a separate start | Open **Change placement** from that macro and copy; copying from the save leaves macros unchanged. |
 | <a id='chains'></a>Play several takes | Choose **+ New chain**; A numbers macros, R removes, X finishes, B cancels. |
 | <a id='the-loop'></a>Repeat | Set [Loop](../menu/recording.md#loop) for the role; only the first pass warps. |
-| <a id='fighter-mismatch'></a>Fighter Mismatch | Keep your fighter, switch to the recorded fighter, or cancel with B. |
+| <a id='fighter-mismatch'></a>Fighter Mismatch | Play and drill questions let you keep your fighter, switch to the recorded fighter, or cancel with B. In the clip editor choose None, Just P1, Just CPU or Both where offered. |
 | <a id='the-pop-up'></a><a id='a-file-s-own-screen'></a>Manage a file | A in the pop-up acts immediately; A on the Recording page opens the file. |
 
 ## Practise a combo or input drill
@@ -47,6 +47,7 @@
 | Goal | What to do |
 |---|---|
 | Open the editor | Choose **Crop** on a file, or select a capture from **Replay window**. |
+| Different capture fighters | The editor explains which fighter's moves the selected role plays. Choose the applicable fighters in Fighter Mismatch, or switch later with ZL + L (Player 1) and ZL + R (CPU). |
 | Delete a match capture | Press Y on the highlighted capture **in the list**. No confirmation; exported clips stay. |
 | Choose whose inputs to keep | On a two-sided capture, D-pad Up/Down picks the recorded fighter. |
 | Change the playback target | Tap ZR alone to switch between Player 1 and CPU; this stops a running preview. |
