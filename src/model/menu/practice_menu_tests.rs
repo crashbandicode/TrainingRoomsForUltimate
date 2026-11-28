@@ -153,8 +153,9 @@ fn guard_the_edge_lists_its_two_start_options() {
 fn bridge_dropdown_and_slider_follow_the_active_screen() {
     use crate::model::bridge_state::{list_view, ListView};
     let mut m = opened(Game::GuardEdge);
-    for _ in 0..7 { m.press(Button::Down); }
-    let row = m.sub_rows(table::EDGE).nth(7).unwrap();
+    let index = m.sub_rows(table::EDGE).position(|r| ROWS[r].title == "Attempts").unwrap();
+    for _ in 0..index { m.press(Button::Down); }
+    let row = m.sub_rows(table::EDGE).nth(index).unwrap();
     let before = list_view(&m).value;
     m.press(Button::Right);
     let after = list_view(&m).value;
