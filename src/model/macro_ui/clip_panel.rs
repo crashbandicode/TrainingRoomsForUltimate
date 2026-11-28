@@ -510,7 +510,7 @@ impl ClipEditor {
             _ => None,
         };
         match (different(0), different(1)) {
-            (Some(p1), Some(cpu)) => format!("Moves show once Player 1 is {p1} (ZL + L) and the CPU is {cpu} (ZL + R)."),
+            (Some(p1), Some(cpu)) => format!("Moves show once Player 1 is {p1} (ZL + L), the CPU {cpu} (ZL + R)."),
             (Some(p1), None) => format!("{p1}'s moves show once Player 1 is {p1}: ZL + L."),
             (None, Some(cpu)) => format!("{cpu}'s moves show once the CPU is {cpu}: ZL + R."),
             (None, None) => String::new(),
@@ -1483,7 +1483,7 @@ mod tests {
         assert!(e.note_fighters([Some(8), Some(18)], true));
         let help = clip_help(&e.view(), "ZL/ZR", "ZL", 1);
         assert!(help.controls.starts_with("ZL+L / ZL+R: fighters. "));
-        assert_eq!(help.notice, "Moves show once Player 1 is Kirby (ZL + L) and the CPU is Mii Gunner (ZL + R).");
+        assert_eq!(help.notice, "Moves show once Player 1 is Kirby (ZL + L), the CPU Mii Gunner (ZL + R).");
         let mut cpu = duo_capture();
         cpu.note_fighters([Some(6), Some(18)], true);
         assert_eq!(clip_help(&cpu.view(), "ZL/ZR", "ZL", 1).notice,
@@ -1580,10 +1580,24 @@ mod tests {
         for frame in &mut e.session.tracks[0].frames { frame.start.fighter_kind = 0x1c; }
         for frame in &mut e.session.tracks[1].frames { frame.start.fighter_kind = 0x49; }
         e.note_fighters([Some(8), Some(18)], true);
-        let help = clip_help(&e.view(), "ZL or ZR", "ZL", 0);
-        assert_eq!(help.notice, format!("Moves show once Player 1 is {p1} (ZL + L) and the CPU is {cpu} (ZL + R)."));
-        assert!(help.notice.encode_utf16().count() <= 160);
-        assert_eq!(help.follow.encode_utf16().count() + 1 + help.notice.encode_utf16().count(), 165);
+        let mut view = e.view();
+        for (handle, shown, expected_follow) in [
+            (Handle::Playhead, None, "Press L for the start, or R for the end. Hold ZL or ZR to start fast."),
+            (Handle::Playhead, Some(0), "Left or Right browses on. Y goes to the nearest move."),
+            (Handle::In, None, "Hold longer to speed up, or hold ZL or ZR to start fast."),
+            (Handle::Out, None, "Hold longer to speed up, or hold ZL or ZR to start fast."),
+        ] {
+            view.handle = handle;
+            view.shown = shown;
+            let help = clip_help(&view, "ZL or ZR", "ZL", 0);
+            assert_eq!(help.follow, expected_follow);
+            assert_eq!(help.notice, format!("Moves show once Player 1 is {p1} (ZL + L), the CPU {cpu} (ZL + R)."));
+            let combined = help.follow.encode_utf16().count() + 1 + help.notice.encode_utf16().count();
+            assert!(combined <= 160, "{combined}/160: {} {}", help.follow, help.notice);
+            let mut frame = crate::model::frame::Frame::new();
+            crate::editors::clip::clip_frame(&view, "", 0, &mut frame);
+            assert_eq!(frame.help[1].string_lossy(), format!("{} {}", help.follow, help.notice));
+        }
     }
 
     fn snap_rules() -> MoveStartRules {
