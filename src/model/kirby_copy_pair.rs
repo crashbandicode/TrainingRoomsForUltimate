@@ -47,10 +47,10 @@ pub enum HatStep {
 }
 
 pub fn hat_step(kind: u32, leased: bool, pair: Option<usize>) -> HatStep {
-    if !copy_ready(kind, pair) {
-        HatStep::WaitPair
-    } else if !leased {
+    if !leased {
         HatStep::Prepare
+    } else if !copy_ready(kind, pair) {
+        HatStep::WaitPair
     } else {
         HatStep::Start
     }
@@ -108,6 +108,18 @@ mod tests {
                     [HatStep::Prepare, HatStep::Start], "kind={kind:#x} pair={pair:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_pair_wait_keeps_the_source_pinned_until_cancellation() {
+        use crate::engine::swap::source_lifetime::{Holder, NativeEntry, SourceBook, SourceKey};
+        let mut book = SourceBook::<1, 1>::new();
+        let source = book.register_ready(0, book.epoch(), NativeEntry(1), SourceKey { kind: 0x14, costume: 0 }).unwrap();
+        let lease = book.acquire(source, Holder { category: 1, id: 1 }).unwrap();
+        assert_eq!(hat_step(0x14, true, None), HatStep::WaitPair);
+        assert_eq!(book.can_replace(0), Ok(false));
+        assert!(book.release(lease));
+        assert_eq!(book.can_replace(0), Ok(true));
     }
 
     #[test]

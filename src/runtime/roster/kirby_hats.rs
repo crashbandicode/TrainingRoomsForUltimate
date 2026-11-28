@@ -364,27 +364,27 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
                 return;
             }
             pending.leases_released = true;
-            // SOL-R23: the native copy reads this kind's hat pair for this Kirby with no null check; wait until it exists.
-            use crate::model::kirby_copy_pair::{copy_ready, PAIR_KINDS};
+            use crate::model::kirby_copy_pair::{hat_step, HatStep, PAIR_KINDS};
             let kind = pending.kind;
-            if !copy_ready(kind, PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten()) {
+            if hat_step(kind, pending.lease.is_some(), None) == HatStep::Prepare {
+                match sources::prepare(role, pending.kind,
+                    Holder { category: 1, id: u64::from(pending.body_id) }) {
+                    Ok(Some(lease)) => pending.lease = Some(lease),
+                    Ok(None) => { state.pending = Some(pending); return; }
+                    Err(reason) => {
+                        clear_pending(role, &mut state);
+                        drop(state);
+                        notice(role, reason.into());
+                        return;
+                    }
+                }
+            }
+            let pair = PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten();
+            if hat_step(kind, pending.lease.is_some(), pair) == HatStep::WaitPair {
                 state.pending = Some(pending);
                 return;
             }
-            match sources::prepare(role, pending.kind,
-                Holder { category: 1, id: u64::from(pending.body_id) }) {
-                Ok(Some(lease)) => {
-                    pending.lease = Some(lease);
-                    Some(lease.slot as i32)
-                }
-                Ok(None) => { state.pending = Some(pending); return; }
-                Err(reason) => {
-                    clear_pending(role, &mut state);
-                    drop(state);
-                    notice(role, reason.into());
-                    return;
-                }
-            }
+            pending.lease.map(|lease| lease.slot as i32)
         };
         let Some(slot) = slot else {
             clear_pending(role, &mut state);
@@ -436,6 +436,9 @@ pub fn cancel_pending() {
 fn invalidate_runtime(same_lobby: Option<bool>) {
     for state in &STATES {
         let mut state = state.lock();
+        if let Some(lease) = state.pending.filter(|pending| !pending.started).and_then(|pending| pending.lease) {
+            sources::release(lease);
+        }
         state.pending = None;
         if let Some(same_lobby) = same_lobby {
             state.cycle = HatCycle::new();
