@@ -186,8 +186,7 @@ impl<R: Record> ListCursor<R> {
         let Some(id) = name.strip_suffix(".json") else {
             return true;
         };
-        let path = self.store.file(id, "json");
-        let data = match check_id::<R>(id).and_then(|()| read_bounded(&path, R::MAX_FILE_BYTES)) {
+        let data = match read_listing_file(&self.store.dir, id, R::accepts_id(id), R::MAX_FILE_BYTES) {
             Ok(data) => data,
             Err(err) => {
                 let reason = lift::<R>(err).to_string();
@@ -278,32 +277,9 @@ impl<R: Record> Store<R> {
     /// [`Self::list`] a file at a time (the menu worker's catalog build reads one file per pass): the directory is read
     /// here, each [`ListCursor::step`] reads and decodes one file, and [`ListCursor::finish`] sorts.
     pub fn list_cursor(&self) -> Result<ListCursor<R>, R::Error> {
-        let mut skipped = Vec::new();
         #[cfg(test)]
         count_directory_read();
-        let read_dir = match fs::read_dir(&self.dir) {
-            Ok(read_dir) => read_dir,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                return Ok(ListCursor { store: self.clone(), names: Vec::new().into_iter(), entries: Vec::new(), skipped })
-            }
-            Err(err) => return Err(lift::<R>(err.into())),
-        };
-        let mut names = Vec::new();
-        for item in read_dir {
-            match item {
-                // A hidden file is never a record (a card written from a Mac holds `._<name>` resource forks).
-                Ok(item) if item.path().is_file() && !item.file_name().to_string_lossy().starts_with('.') => {
-                    names.push(item.file_name().to_string_lossy().into_owned())
-                }
-                Ok(_) => {}
-                Err(err) => skipped.push(SkippedFile {
-                    file: String::new(),
-                    reason: format!("unreadable directory entry: {err}"),
-                }),
-            }
-        }
-        self.restore_orphaned_backups(&mut names);
-        names.sort_unstable();
+        let (names, skipped) = listing_names(&self.dir, R::accepts_id).map_err(|err| lift::<R>(err.into()))?;
         Ok(ListCursor { store: self.clone(), names: names.into_iter(), entries: Vec::new(), skipped })
     }
 
@@ -449,30 +425,55 @@ impl<R: Record> Store<R> {
         note_catalog_write(&self.dir, id, Some(size));
         Ok(())
     }
+}
 
-    /// A `.json.bak` without its `.json` means a crash inside the fallback swap;
-    /// the backup is the last good copy, so move it back.
-    fn restore_orphaned_backups(&self, names: &mut Vec<String>) {
-        let orphans: Vec<String> = names
-            .iter()
-            .filter_map(|name| name.strip_suffix(".json.bak"))
-            .filter(|id| check_id::<R>(id).is_ok() && !names.contains(&format!("{id}.json")))
-            .map(str::to_owned)
-            .collect();
-        if orphans.is_empty() {
-            return;
+#[inline(never)]
+fn listing_names(dir: &Path, accepts_id: fn(&str) -> bool) -> io::Result<(Vec<String>, Vec<SkippedFile>)> {
+    let mut skipped = Vec::new();
+    let read_dir = match fs::read_dir(dir) {
+        Ok(read_dir) => read_dir,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), skipped)),
+        Err(err) => return Err(err),
+    };
+    let mut names = Vec::new();
+    for item in read_dir {
+        match item {
+            // A hidden file is never a record (a card written from a Mac holds `._<name>` resource forks).
+            Ok(item) if item.path().is_file() && !item.file_name().to_string_lossy().starts_with('.') => {
+                names.push(item.file_name().to_string_lossy().into_owned())
+            }
+            Ok(_) => {}
+            Err(err) => skipped.push(SkippedFile {
+                file: String::new(),
+                reason: format!("unreadable directory entry: {err}"),
+            }),
         }
-        let _guard = catalog_folder(&self.dir).and_then(|(root, _)| recording_write_guard(root));
+    }
+    // An orphaned backup is the last good copy after a crash inside the fallback swap.
+    let orphans: Vec<String> = names.iter()
+        .filter_map(|name| name.strip_suffix(".json.bak"))
+        .filter(|id| accepts_id(id) && !names.contains(&format!("{id}.json")))
+        .map(str::to_owned).collect();
+    if !orphans.is_empty() {
+        let _guard = catalog_folder(dir).and_then(|(root, _)| recording_write_guard(root));
         for id in orphans {
-            let target = self.file(&id, "json");
+            let target = dir.join(format!("{id}.json"));
             if matches!(target.try_exists(), Ok(false)) {
-                let _ = fs::rename(self.file(&id, "json.bak"), &target);
+                let _ = fs::rename(dir.join(format!("{id}.json.bak")), &target);
             }
             if target.is_file() {
                 names.push(format!("{id}.json"));
             }
         }
     }
+    names.sort_unstable();
+    Ok((names, skipped))
+}
+
+#[inline(never)]
+fn read_listing_file(dir: &Path, id: &str, accepted: bool, max: u64) -> Result<Vec<u8>, StoreError> {
+    if !accepted { return Err(StoreError::InvalidId(id.to_owned())); }
+    read_bounded(&dir.join(format!("{id}.json")), max)
 }
 
 /// A resumable names-and-sizes scan. Ignored entries count toward the same
@@ -900,6 +901,33 @@ mod tests {
         }
     }
 
+    #[derive(Debug)]
+    struct SharedError(StoreError);
+
+    impl From<StoreError> for SharedError {
+        fn from(err: StoreError) -> Self { Self(err) }
+    }
+
+    impl fmt::Display for SharedError {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "shared: {}", self.0) }
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    #[serde(transparent)]
+    struct SharedNote(Note);
+
+    impl Record for SharedNote {
+        type Error = SharedError;
+        type Summary = String;
+        const SCHEMA_VERSIONS: &'static [u32] = &[1];
+        const MAX_FILE_BYTES: u64 = 256;
+
+        fn validate(&self) -> Result<(), SharedError> { self.0.validate().map_err(SharedError) }
+        fn name(&self) -> &str { &self.0.name }
+        fn summary(&self, id: &str) -> String { self.0.summary(id) }
+        fn accepts_id(id: &str) -> bool { default_id(id) || id == "Share Name" }
+    }
+
     struct TempDir(crate::test_scratch::Scratch);
 
     impl TempDir {
@@ -924,6 +952,38 @@ mod tests {
         let listing = cursor.finish();
         assert_eq!(listing.entries, ["three", "four", "six", "two", "one", "five"]);
         assert_eq!(listing.skipped, skipped);
+    }
+
+    #[test]
+    fn listing_keeps_record_id_policy_error_conversion_and_backup_rules() {
+        let tmp = TempDir::new();
+        let missing = Store::<SharedNote>::new(tmp.0.join("missing"));
+        assert!(missing.list().unwrap().entries.is_empty());
+        let dir = tmp.0.join("shared");
+        fs::create_dir_all(&dir).unwrap();
+        let good = serde_json::to_vec(&note("A")).unwrap();
+        for file in ["Share Name.json.bak", "invalid backup.json.bak", "invalid name.json",
+            "existing.json", "existing.json.bak", ".hidden.json", "ignored.json.tmp"] {
+            fs::write(dir.join(file), &good).unwrap();
+        }
+        fs::write(dir.join("big.json"), vec![b' '; 257]).unwrap();
+        let store = Store::<SharedNote>::new(&dir);
+        let mut cursor = store.list_cursor().unwrap();
+        while cursor.step() {}
+        let listing = cursor.finish();
+        assert_eq!(listing.entries, ["Share Name:A", "existing:A"]);
+        let reason = |file: &str| listing.skipped.iter().find(|s| s.file == file).unwrap().reason.as_str();
+        assert!(reason("invalid name.json").starts_with("shared: invalid id "));
+        assert_eq!(reason("big.json"), "shared: file is 257 bytes (maximum 256)");
+        assert_eq!(listing.skipped.len(), 2);
+        assert!(dir.join("Share Name.json").is_file());
+        assert!(!dir.join("Share Name.json.bak").exists());
+        assert!(dir.join("invalid backup.json.bak").is_file());
+        assert!(dir.join("existing.json.bak").is_file());
+        assert!(dir.join(".hidden.json").is_file() && dir.join("ignored.json.tmp").is_file());
+        let not_dir = tmp.0.join("file");
+        fs::write(&not_dir, &good).unwrap();
+        assert!(Store::<SharedNote>::new(not_dir).list().unwrap_err().to_string().starts_with("shared: file error: "));
     }
 
     fn ids_come_from_names_and_never_reuse_a_file() {
