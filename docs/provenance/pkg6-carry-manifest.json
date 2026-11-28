@@ -14777,7 +14777,7 @@
    "dest": "src/runtime/roster/kirby_hats.rs",
    "crate": "root",
    "src_sha256": "3e2e73f9157b54434492472cf64ae8993af5f508e47fbc67c944667da95d6f52",
-   "dest_sha256": "c95a88c99350be22e019e3bf1a0d0b269775e837dfa4d9ff4dfafc5e4574a8a6",
+   "dest_sha256": "1ca96bb410229a202e7847f78a88e85d4dbafa8741ae40d0b40408e3ef1b6ff5",
    "edits": [
     {
      "old": "fn notice(role: usize, text: String) {",
@@ -15037,6 +15037,16 @@
      "old": "        && !menu::captures_input()\n        && !training::lobby::native_ui_busy()\n        && !button_config::has_pending_request()\n        && !training::save_states::is_loading()\n        && !training::recording_or_playback()\n        && !crate::runtime::compat::replay_preview::occupied()\n}\n\nunsafe fn role_body(role: usize) -> Option<*mut app::BattleObjectModuleAccessor> {\n    let body = try_get_module_accessor(if role == 0 {\n        FighterId::Player\n",
      "new": "        && !menu::captures_input()\n        && !training::lobby::native_ui_busy()\n        && !button_config::has_pending_request()\n        && !training::save_states::is_loading()\n        && !training::recording_or_playback()\n}\n\nunsafe fn role_body(role: usize) -> Option<*mut app::BattleObjectModuleAccessor> {\n    let body = try_get_module_accessor(if role == 0 {\n        FighterId::Player\n",
      "reason": "F7: route Replay and crop previews through Recording playback; retire the separate preview engine."
+    },
+    {
+     "reason": "rc.16 H-P2a (65da8fdd; SOL-R23 note 5ebb4bfb): request the source before waiting for its native pair, hold the lease while waiting, and release an unstarted lease on runtime invalidation.",
+     "old": "fn invalidate_runtime(same_lobby: Option<bool>) {\n    for state in &STATES {\n        let mut state = state.lock();\n        state.pending = None;\n        if let Some(same_lobby) = same_lobby {\n            state.cycle = HatCycle::new();\n",
+     "new": "fn invalidate_runtime(same_lobby: Option<bool>) {\n    for state in &STATES {\n        let mut state = state.lock();\n        if let Some(lease) = state.pending.filter(|pending| !pending.started).and_then(|pending| pending.lease) {\n            sources::release(lease);\n        }\n        state.pending = None;\n        if let Some(same_lobby) = same_lobby {\n            state.cycle = HatCycle::new();\n"
+    },
+    {
+     "reason": "rc.16 H-P2a (65da8fdd; SOL-R23 note 5ebb4bfb): request the source before waiting for its native pair, hold the lease while waiting, and release an unstarted lease on runtime invalidation.",
+     "old": "                return;\n            }\n            pending.leases_released = true;\n            // SOL-R23: the native copy reads this kind's hat pair for this Kirby with no null check; wait until it exists.\n            use crate::model::kirby_copy_pair::{copy_ready, PAIR_KINDS};\n            let kind = pending.kind;\n            if !copy_ready(kind, PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten()) {\n                state.pending = Some(pending);\n                return;\n            }\n            match sources::prepare(role, pending.kind,\n                Holder { category: 1, id: u64::from(pending.body_id) }) {\n                Ok(Some(lease)) => {\n                    pending.lease = Some(lease);\n                    Some(lease.slot as i32)\n                }\n                Ok(None) => { state.pending = Some(pending); return; }\n                Err(reason) => {\n                    clear_pending(role, &mut state);\n                    drop(state);\n                    notice(role, reason.into());\n                    return;\n                }\n            }\n        };\n        let Some(slot) = slot else {\n            clear_pending(role, &mut state);\n",
+     "new": "                return;\n            }\n            pending.leases_released = true;\n            use crate::model::kirby_copy_pair::{hat_step, HatStep, PAIR_KINDS};\n            let kind = pending.kind;\n            if hat_step(kind, pending.lease.is_some(), None) == HatStep::Prepare {\n                match sources::prepare(role, pending.kind,\n                    Holder { category: 1, id: u64::from(pending.body_id) }) {\n                    Ok(Some(lease)) => pending.lease = Some(lease),\n                    Ok(None) => { state.pending = Some(pending); return; }\n                    Err(reason) => {\n                        clear_pending(role, &mut state);\n                        drop(state);\n                        notice(role, reason.into());\n                        return;\n                    }\n                }\n            }\n            // SOL-R23: the native copy reads this kind's hat pair for this Kirby with no null check; wait until it exists.\n            let pair = PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten();\n            if hat_step(kind, pending.lease.is_some(), pair) == HatStep::WaitPair {\n                state.pending = Some(pending);\n                return;\n            }\n            pending.lease.map(|lease| lease.slot as i32)\n        };\n        let Some(slot) = slot else {\n            clear_pending(role, &mut state);\n"
     }
    ]
   },
@@ -15168,7 +15178,7 @@
    "dest": "src/runtime/roster/character_sources.rs",
    "crate": "root",
    "src_sha256": "6c3fe37031f02ee3c3891943600223546804839ee1ee6af103346710f4fb1514",
-   "dest_sha256": "d63252823064b757e03f8c05bf77079281c3efa5cc7e138225ccd2538c6a0792",
+   "dest_sha256": "9248115bbc8b081336af889e3e4693a6897800b9f6f3c91f69a61671978aa1a0",
    "edits": [
     {
      "delete_from": "/// Skip plugin automations for an owned helper body.",
@@ -17726,6 +17736,11 @@
      "old": "    if INSTALL.active() { Some(\"another source install\") }\n    else if !crate::runtime::compat::common::is_ready_go() { Some(\"ready-go\") }\n    else if super::lobby::native_ui_busy() { Some(\"native UI\") }\n    else if super::training::save_states::is_loading() { Some(\"save-state restore\") }\n    else if super::training::recording_or_playback() { Some(\"recording or playback\") }\n    else if crate::runtime::compat::replay_preview::occupied() { Some(\"replay preview\") }\n    else { None }\n}\n\npub unsafe fn portrait_admission_blocker() -> Option<&'static str> {\n    admission_blocker()\n",
      "new": "    if INSTALL.active() { Some(\"another source install\") }\n    else if !crate::runtime::compat::common::is_ready_go() { Some(\"ready-go\") }\n    else if super::lobby::native_ui_busy() { Some(\"native UI\") }\n    else if super::training::save_states::is_loading() { Some(\"save-state restore\") }\n    else if super::training::recording_or_playback() { Some(\"recording or playback\") }\n    else if crate::engine::rr_host::previewing() { Some(\"replay preview\") }\n    else { None }\n}\n\npub unsafe fn portrait_admission_blocker() -> Option<&'static str> {\n    admission_blocker()\n",
      "reason": "F7: route Replay and crop previews through Recording playback; retire the separate preview engine."
+    },
+    {
+     "reason": "rc.16 H-P2a (65da8fdd): a pair-kind request can hold its replacement lease while waiting; update the finish_hat_clear contract.",
+     "old": "/// Recheck on a later Kirby callback before preparing a replacement. Native\n/// cleanup has returned and had a frame to settle; no new copy owns these leases.\n/// `leases_released` belongs to the same unstarted pending request/body.\n/// A waiting request has not acquired its replacement hat lease.\npub unsafe fn finish_hat_clear(body: *mut app::BattleObjectModuleAccessor, leases_released: bool)\n    -> Result<(), &'static str>\n{\n",
+     "new": "/// Recheck on a later Kirby callback before preparing a replacement. Native\n/// cleanup has returned and had a frame to settle; no new copy owns these leases.\n/// `leases_released` belongs to the same unstarted pending request/body.\n/// A waiting request may have acquired its replacement hat lease after this finished.\npub unsafe fn finish_hat_clear(body: *mut app::BattleObjectModuleAccessor, leases_released: bool)\n    -> Result<(), &'static str>\n{\n"
     }
    ]
   },
