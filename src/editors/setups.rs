@@ -69,6 +69,7 @@ pub struct Screens {
 
 pub const SETUP: Screens = Screens { own: &OWN, ask: &ASK };
 pub const LAYOUT: Screens = Screens { own: &LAYOUT_OWN, ask: &LAYOUT_ASK };
+pub const DRILL: Screens = Screens { own: &DRILL_OWN, ask: &DRILL_ASK };
 
 const OWN: [Row; 4] = [
     ("restore", "Restore here", "Both fighters move there when you close the menu."),
@@ -87,6 +88,13 @@ const LAYOUT_OWN: [Row; 4] = [
     ("delete", "Delete", "Asks once."),
 ];
 const LAYOUT_ASK: [Row; 2] = [("keep", "Keep it", "The layout stays."), ("delete", "Delete it", "Removes this layout's file.")];
+const DRILL_OWN: [Row; 4] = [
+    ("load", "Load", "Makes this the game's set-up; Start plays it."),
+    ("rename", "Rename", "Type a new name for this set-up."),
+    ("duplicate", "Duplicate", "Saves a copy as a new set-up, at the top of the list."),
+    ("delete", "Delete", "Asks once."),
+];
+const DRILL_ASK: [Row; 2] = [("keep", "Keep it", "The set-up stays."), ("delete", "Delete it", "Removes this set-up's file.")];
 
 impl Pane {
     fn table(&self, screens: &Screens) -> &'static [Row] {
@@ -542,6 +550,14 @@ mod tests {
         assert_eq!(ask.footer(&LAYOUT, row, 1), format!("Delete? {row}\nRemoves this layout's file."));
     }
 
+    fn drill_own_screen_names_setups_not_targets_or_layouts() {
+        let own = Pane::Own("ledge".into());
+        let ask = Pane::Delete("ledge".into());
+        assert_eq!(own.rows(&DRILL).into_iter().map(|r| r.label).collect::<Vec<_>>(), ["Load", "Rename", "Duplicate", "Delete"]);
+        assert!(own.footer(&DRILL, "Ledge", 0).ends_with("Makes this the game's set-up; Start plays it."));
+        assert!(ask.footer(&DRILL, "Ledge", 1).ends_with("Removes this set-up's file."));
+    }
+
     fn the_chosen_notes_say_what_will_happen_in_plain_words() {
         let (go, load) = (chosen(true), chosen(false));
         assert!(go.contains("both fighters move there") && go.contains("close the menu"), "{go}");
@@ -586,6 +602,7 @@ mod tests {
             ("the_own_screen_rows_and_footers_say_what_each_row_does", the_own_screen_rows_and_footers_say_what_each_row_does as fn()),
             ("renaming_a_setup_overwrites_its_file_and_keeps_its_id", renaming_a_setup_overwrites_its_file_and_keeps_its_id as fn()),
             ("layout_own_screen_walks_load_rename_duplicate_delete", layout_own_screen_walks_load_rename_duplicate_delete as fn()),
+            ("drill_own_screen_names_setups_not_targets_or_layouts", drill_own_screen_names_setups_not_targets_or_layouts as fn()),
             ("the_chosen_notes_say_what_will_happen_in_plain_words", the_chosen_notes_say_what_will_happen_in_plain_words as fn()),
             ("a_row_names_the_fighters_the_stage_and_both_spots", a_row_names_the_fighters_the_stage_and_both_spots as fn()),
             ("a_saved_stage_id_has_the_lobby_catalogs_name", a_saved_stage_id_has_the_lobby_catalogs_name as fn()),

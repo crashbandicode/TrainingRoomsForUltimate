@@ -98,6 +98,8 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 | CPU fighter and mode | **Current CPU**, or a fighter; **CPU 9**, CPU 1 to 8, Perfect, Hero's Zoom | The CPU's fighter and how it recovers or escapes. |
 | Reaction | Frame-perfect, **Human 12 f**, Custom 1 to 30 frames | The CPU's reaction delay. Greyed unless the mode is Perfect. |
 | Set up… | Opens the set-up | Place the CPU first, then yourself. [Juggler](../guide/juggler.md) also asks for CPU percent. |
+| Saved set-ups | Opens this game's set-ups on this stage | In all three games: load, rename, duplicate or delete. Loading checks the floor. |
+| Save this set-up… | Opens the name keyboard | In all three games: saves the starts, percent and start options. |
 | Attempts | **10**, 20, Free | How many attempts are scored. |
 | <a id="zoom-landing-window"></a>Zoom landing window | 1 to 30 frames, **10** | Hit or grab Hero during descent or within this many frames after touchdown. |
 | Guard the Edge: Under the stage | On, **Off** | On: the CPU's start may be under the stage. |

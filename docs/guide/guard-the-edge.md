@@ -13,6 +13,7 @@
 | 3. Pick the CPU spot | Move offstage with the stick or D-pad. A accepts. Y tries the other side. |
 | 4. Pick your spot | Aim above the main floor, press A, then A or Plus on Preview. |
 | 5. Secure a stock | KO the CPU and get back to ground or ledge before the return window closes. |
+| Save for later | Choose **Save this set-up…**; load it from **Saved set-ups** on the same floor. |
 | If you don't return | Your KO or an expired window earns no secured stock. |
 | If setup opens again | Another floor, or disabling under-stage starts for a saved under-stage spot, requires new placement. |
 | Adjust reaction | Choose Perfect mode first; stock CPU does not use Reaction. |

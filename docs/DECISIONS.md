@@ -1,11 +1,18 @@
 # Decisions for the operator
 
 <a id="saved-setups-design"></a>
-## Saved drill set-ups and replay scenario marks (2026-11-28): design, awaiting the operator's OK
+## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phase 1 built
 
 Asked on 2026-11-28: can Guard the Edge, Juggler and Ledge Trap scenarios be saved, as a sub-menu in each game, and
 can a light detector find off-stage, juggle and ledge-trap moments in a replay to import as drills? The operator said
-to start (about 15:38Z). This is the design only; no product code is written. Nothing below is measured on a build.
+to start (about 15:38Z). The later phases below remain designs, not measured on a build.
+
+- **Decided:** A on SD1–SD5 (operator 2026-11-28 about 21:12Z, relayed by tr-primary-3).
+- **Phase 1 as built differs from this entry in three approved points** (tr-primary-3 about 21:20Z):
+  - Save this set-up… is not greyed; A with nothing to save shows a notice.
+  - Saved set-ups has no count on its row, like Saved layouts.
+  - `facing` is in the file but phase 1 never writes it.
+- Load asks the game for the floor first and shows "Loading …" until the answer.
 
 - **Today:** not saved. Each game remembers its last set-up until the game closes; nothing is on the card.
 - **Proposed:** three phases, each usable on its own, in this order.

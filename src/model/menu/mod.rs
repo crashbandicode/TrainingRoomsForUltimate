@@ -1535,6 +1535,7 @@ impl Menu {
             // Stop ends the running game and the menu stays open; Start closes it and the close starts the game (Q1).
             Control::Start(game) if self.env.running == Some(game) => {
                 (self.outbox.stop, self.env.running) = (true, None);
+                if self.outbox.start == Some(game) { self.outbox.start = None; }
             }
             Control::Start(game) => self.start(game),
         }
@@ -2286,12 +2287,37 @@ impl Menu {
         (self.outbox.start, self.outbox.resume_parry) = (Some(Game::Parry), true);
     }
 
-    pub fn drill_rows(&self, _drill: Drill) -> super::edge_juggle::saved::Rows {
-        super::edge_juggle::saved::Rows::default()
+    pub fn drill_rows(&self, drill: Drill) -> super::edge_juggle::saved::Rows {
+        use super::edge_juggle::saved::{Options, Rows};
+        let selected = |id| super::tech_settings::selected(&self.settings.menu, id);
+        match drill {
+            Drill::GuardEdge => Rows { percent: selected("edge_cpu_percent") as u16,
+                options: Options { under_stage: selected("edge_under") == 0, jumps_used: selected("edge_jumps") == 1, ledge: [0; 4] } },
+            Drill::LedgeTrap => {
+                let mut ledge = [0; 4];
+                for (to, from) in ledge.iter_mut().zip(self.get("trap_options")) { *to = *from; }
+                Rows { percent: selected("trap_cpu_percent") as u16, options: Options { ledge, ..Options::default() } }
+            }
+            Drill::Juggler => Rows::default(),
+        }
     }
 
-    pub fn load_drill(&mut self, _drill: Drill, _rows: &super::edge_juggle::saved::Rows) -> bool {
-        false
+    pub fn load_drill(&mut self, drill: Drill, rows: &super::edge_juggle::saved::Rows) -> bool {
+        match drill {
+            Drill::GuardEdge => {
+                self.put_one_hot("edge_cpu_percent", usize::from(rows.percent));
+                self.put_one_hot("edge_under", usize::from(!rows.options.under_stage));
+                self.put_one_hot("edge_jumps", usize::from(rows.options.jumps_used));
+            }
+            Drill::LedgeTrap => {
+                self.put_one_hot("trap_cpu_percent", usize::from(rows.percent));
+                self.put("trap_options", &rows.options.ledge);
+            }
+            Drill::Juggler => {}
+        }
+        let running = self.env.running == Some(drill.game());
+        if running { (self.outbox.start, self.outbox.resume_parry) = (Some(drill.game()), false); }
+        running
     }
 
     /// The item the player chose on the Give item grid since the last call, if any.

@@ -25,6 +25,29 @@ fn allocating_hook(id: HookId, bytes: usize) -> usize {
 }
 
 #[test]
+fn saved_drill_game_exchange_and_floor_fit_allocate_nothing() {
+    use hos_lock::{Published, TripleBuffer};
+    use model::edge_juggle::{saved::{fit, Fit}, StartRefusal};
+    use std::sync::atomic::AtomicU32;
+    let _turn = crate::allocation::hook_counter_turn();
+    let load = Published::new(None::<[[f32; 2]; 2]>);
+    let kept = TripleBuffer::new(None::<[[f32; 2]; 2]>);
+    let seen = AtomicU32::new(0);
+    let floor = [[-80.0, 0.0], [80.0, 0.0]];
+    load.publish(Some(floor));
+    let before = hook_allocations();
+    {
+        let _scope = HookScope::enter_hook(HookId::StateFrame);
+        let pending = load.read_if_newer(&seen).unwrap();
+        kept.write(pending);
+        assert_eq!(fit((3, 0), (3, 0), floor, Ok(floor)), Fit::Loads);
+        assert_eq!(fit((3, 0), (3, 0), floor, Err(StartRefusal::Unread)), Fit::Unread);
+    }
+    assert_eq!(hook_allocations(), before);
+    assert_eq!(kept.read().0, Some(floor));
+}
+
+#[test]
 fn handing_over_and_applying_overlay_commands_allocates_nothing_in_a_hook() {
     use model::handoff::{Handoff, Put};
     use model::hitbox::{FighterGenerations, SetTable, Shape};
