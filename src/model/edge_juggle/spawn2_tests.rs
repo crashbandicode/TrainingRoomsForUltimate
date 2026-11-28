@@ -55,19 +55,22 @@ fn spawn2_10_only_resolved_trap_lift_clears_no_catch() {
 #[test]
 fn spawn2_10_lift_uses_the_trap_only_write() {
     let runtime = include_str!("../../runtime/features/edge_juggle.rs");
-    let lift = runtime.split_once("unsafe fn lift_cpu(")
+    let clear = runtime.split_once("unsafe fn clear_trap_no_catch(")
         .and_then(|(_, rest)| rest.split_once("\n}")).map_or("", |(body, _)| body);
-    let trap_lift = runtime.split_once("unsafe fn trap_place_cpu(")
+    let lift = runtime.split_once("unsafe fn try_place(")
         .and_then(|(_, rest)| rest.split_once("\n}")).map_or("", |(body, _)| body);
-    let round_lift = runtime.split_once("unsafe fn try_place(")
-        .and_then(|(_, rest)| rest.split_once("\n}")).map_or("", |(body, _)| body);
+    let executor = runtime.split_once("unsafe fn execute_placement_step(")
+        .and_then(|(_, rest)| rest.split_once("\n    }\n")).map_or("", |(body, _)| body);
     let placement = lift.find("placement::lift(").expect("lift");
-    let decision = lift.find("trap::cliff_no_catch_write(").expect("trap-only decision");
-    let write = lift.find("natives::set_int(").expect("resolved write");
-    assert!(placement < decision && decision < write);
-    assert!(lift.contains("WORK_SET_INT_OFFSET"));
-    assert!(trap_lift.contains("lift_cpu("));
-    assert!(round_lift.contains("lift_cpu("));
+    let decision = lift.find("clear_trap_no_catch(").expect("trap-only clear");
+    let fall = lift.find("placement::fall(").expect("fall");
+    assert!(placement < decision && decision < fall);
+    assert_eq!(lift.matches("placement::lift(").count(), 1);
+    assert!(clear.contains("trap::cliff_no_catch_write("));
+    assert!(clear.contains("natives::set_int("));
+    assert!(clear.contains("WORK_SET_INT_OFFSET"));
+    assert_eq!(executor.matches("try_place(").count(), 1);
+    assert!(executor.contains("run.options, wizard)"));
 }
 
 #[test]
@@ -76,17 +79,19 @@ fn spawn2_12_wizard_and_round_use_one_step_executor() {
     let frame = runtime.split_once("pub unsafe fn frame(")
         .and_then(|(_, rest)| rest.split_once("\n}\n")).map_or("", |(body, _)| body);
     let executor = runtime.split_once("unsafe fn execute_placement_step(")
-        .and_then(|(_, rest)| rest.split_once("\n}")).map_or("", |(body, _)| body);
+        .and_then(|(_, rest)| rest.split_once("\n    }\n")).map_or("", |(body, _)| body);
     let wizard = frame.split_once("if let Some(wizard) = &mut run.wizard {")
         .and_then(|(_, rest)| rest.split_once("\n    if preview.take()"))
         .map_or("", |(body, _)| body);
     let round = frame.split_once("if run.rounds.phase == Phase::Place {")
         .and_then(|(_, rest)| rest.split_once("\n    } else {"))
         .map_or("", |(body, _)| body);
-    assert_eq!(frame.matches("execute_placement_step(").count(), 2);
+    assert_eq!(frame.matches("execute_placement_step(").count(), 3);
     assert_eq!(wizard.matches("execute_placement_step(").count(), 1);
     assert_eq!(round.matches("execute_placement_step(").count(), 1);
-    assert!(!frame.contains("run.placement.action("));
+    assert_eq!(frame.matches("run.placement.action(").count(), 1);
+    assert!(!wizard.contains("run.placement.action("));
+    assert!(!round.contains("run.placement.action("));
     assert!(executor.contains("run.placement.action("));
     for action in ["RestartPlacement", "ResetResources", "PlaceStart", "Reach",
                    "AwaitNativeWait", "RequestFall", "HoldStart"] {

@@ -1736,19 +1736,26 @@ unsafe fn on_start(p1: usize, [x, y]: [f32; 2]) -> Option<bool> {
     Some(floor.height(x)? == y)
 }
 
-unsafe fn trap_placement_frame(p1: usize, cpu: usize, reach_frames: u8) -> Option<PlacementFrame> {
+unsafe fn placement_frame(p1: usize, cpu: usize, drill: Drill, reach_frames: u8) -> Option<PlacementFrame> {
     use crate::model::sites_pkg2 as s;
     if !game::granted(s::STATUS_KIND_OFFSET) || !game::granted(s::SITUATION_KIND_OFFSET) {
         return None;
     }
-    let [wait, fall, ground, air, cliff, cliff_wait] = [
-        C::StatusWait, C::StatusFall, C::SituationGround, C::SituationAir, C::SituationCliff, C::StatusCliffWait,
-    ].map(konst);
-    if [wait, fall, ground, air, cliff, cliff_wait].contains(&UNRESOLVED) {
+    let [wait, fall, ground, air] = [C::StatusWait, C::StatusFall, C::SituationGround, C::SituationAir].map(konst);
+    if [wait, fall, ground, air].contains(&UNRESOLVED) {
         return None;
     }
     let status = natives::status_kind(cpu);
     let situation = natives::situation_kind(cpu);
+    let (hanging, cliff_wait) = if drill == Drill::LedgeTrap {
+        let [cliff, waiting] = [C::SituationCliff, C::StatusCliffWait].map(konst);
+        if [cliff, waiting].contains(&UNRESOLVED) {
+            return None;
+        }
+        (situation == cliff, status == waiting)
+    } else {
+        (false, false)
+    };
     Some(PlacementFrame {
         dead_or_rebirthing: [C::StatusDead, C::StatusRebirth].map(konst)
             .into_iter().any(|id| id != UNRESOLVED && id == status),
@@ -1757,77 +1764,71 @@ unsafe fn trap_placement_frame(p1: usize, cpu: usize, reach_frames: u8) -> Optio
         airborne: situation == air,
         wait: status == wait,
         fall: status == fall,
-        hanging: situation == cliff,
-        cliff_wait: status == cliff_wait,
-        trap: true,
+        hanging,
+        cliff_wait,
+        trap: drill == Drill::LedgeTrap,
         reach_frames,
     })
 }
 
-unsafe fn trap_place_cpu(cpu: usize, stage: Stage, point: [f32; 2]) -> bool {
-    use crate::model::sites_pkg3 as s;
-    if [C::StatusFall, C::SituationAir].map(konst).contains(&UNRESOLVED)
-        || ![
-            s::STATE_CLEAR_SPEED_ALL_OFFSET, s::STATE_INIT_POS_OFFSET, s::STATE_SET_LR_OFFSET,
-            s::STATE_SET_SITUATION_KIND_OFFSET, s::STATE_STATUS_REQUEST_OFFSET,
-        ].into_iter().all(game::granted)
-    {
-        return false;
+unsafe fn clear_trap_no_catch(cpu: usize, drill: Drill) {
+    if let Some((id, value)) = trap::cliff_no_catch_write(drill, konst(C::WorkIntCliffNoCatchFrame)) {
+        if !game::granted(crate::model::sites_pkg4::WORK_SET_INT_OFFSET) {
+            return;
+        }
+        natives::set_int(cpu, value, id);
     }
-    let facing = if stage.side(point[0]) == 0 { 1.0 } else { -1.0 };
-    placement::lift(cpu, point, facing);
-    placement::fall(cpu);
-    true
 }
 
-unsafe fn try_place(bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: Stage, setup: Setup, options: StartOptions) -> Option<[f32; 2]> {
-    let floor = if drill == Drill::LedgeTrap {
-        placement::floor_under(bodies.p1, setup.p1, true)
-            .or_else(|| snap_player(bodies.p1, Drill::GuardEdge, stage, middle_cursor(stage)))
-    } else {
-        snap_player(bodies.p1, drill, stage, setup.p1)
-    };
-    let Some([x, y]) = floor else {
-        return None;
-    };
-    let [wait, fall, ground, air] = [
-        C::StatusWait,
-        C::StatusFall,
-        C::SituationGround,
-        C::SituationAir,
-    ]
-    .map(konst);
-    if [wait, fall, ground, air].contains(&UNRESOLVED) {
-        return None;
-    }
+unsafe fn try_place(
+    bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: Stage, setup: Setup, options: StartOptions, wizard: bool,
+) -> Option<[f32; 2]> {
     use crate::model::sites_pkg3 as s;
-    if ![
-        s::STATE_CLEAR_SPEED_ALL_OFFSET,
-        s::STATE_INIT_POS_OFFSET,
-        s::STATE_SET_POS_OFFSET,
-        s::STATE_SET_LR_OFFSET,
-        s::STATE_SET_SITUATION_KIND_OFFSET,
-        s::STATE_STATUS_REQUEST_OFFSET,
-        s::STATE_SET_SLEEP_OFFSET,
-        s::STATE_HEAL_OFFSET,
-        s::STATE_ADD_DAMAGE_OFFSET,
-    ]
-    .into_iter()
-    .all(game::granted)
-    {
-        return None;
-    }
-    let jump_count = konst(C::WorkIntJumpCount);
-    if jump_count == UNRESOLVED || !game::granted(crate::model::sites_pkg4::WORK_SET_INT_OFFSET) {
-        return None;
-    }
     let [cx, _] = setup.cpu;
-    let damage = natives::damage(bodies.cpu, 0);
-    if !damage.is_finite() {
-        return None;
-    }
+    let (at, round) = if wizard {
+        if drill != Drill::LedgeTrap
+            || [C::StatusFall, C::SituationAir].map(konst).contains(&UNRESOLVED)
+            || ![
+                s::STATE_CLEAR_SPEED_ALL_OFFSET, s::STATE_INIT_POS_OFFSET, s::STATE_SET_LR_OFFSET,
+                s::STATE_SET_SITUATION_KIND_OFFSET, s::STATE_STATUS_REQUEST_OFFSET,
+            ].into_iter().all(game::granted)
+        {
+            return None;
+        }
+        (setup.p1, None)
+    } else {
+        let floor = if drill == Drill::LedgeTrap {
+            placement::floor_under(bodies.p1, setup.p1, true)
+                .or_else(|| snap_player(bodies.p1, Drill::GuardEdge, stage, middle_cursor(stage)))
+        } else {
+            snap_player(bodies.p1, drill, stage, setup.p1)
+        };
+        let [x, y] = floor?;
+        let [wait, fall, ground, air] = [C::StatusWait, C::StatusFall, C::SituationGround, C::SituationAir].map(konst);
+        if [wait, fall, ground, air].contains(&UNRESOLVED)
+            || ![
+                s::STATE_CLEAR_SPEED_ALL_OFFSET, s::STATE_INIT_POS_OFFSET, s::STATE_SET_POS_OFFSET,
+                s::STATE_SET_LR_OFFSET, s::STATE_SET_SITUATION_KIND_OFFSET, s::STATE_STATUS_REQUEST_OFFSET,
+                s::STATE_SET_SLEEP_OFFSET, s::STATE_HEAL_OFFSET, s::STATE_ADD_DAMAGE_OFFSET,
+            ].into_iter().all(game::granted)
+        {
+            return None;
+        }
+        let jump_count = konst(C::WorkIntJumpCount);
+        if jump_count == UNRESOLVED || !game::granted(crate::model::sites_pkg4::WORK_SET_INT_OFFSET) {
+            return None;
+        }
+        let damage = natives::damage(bodies.cpu, 0);
+        if !damage.is_finite() {
+            return None;
+        }
+        ([x, y], Some((jump_count, damage)))
+    };
+    let [x, y] = at;
     let facing = if cx < x { -1.0 } else { 1.0 };
-    placement::stand(bodies.p1, [x, y], facing);
+    if round.is_some() {
+        placement::stand(bodies.p1, [x, y], facing);
+    }
     let cpu_facing = if drill == Drill::LedgeTrap {
         if stage.side(cx) == 0 { 1.0 } else { -1.0 }
     } else {
@@ -1836,10 +1837,13 @@ unsafe fn try_place(bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: S
         ).unwrap_or(-facing)
     };
     placement::lift(bodies.cpu, setup.cpu, cpu_facing);
-    let jump_max = if options.jumps_used { state::get_param_int(bodies.cpu, crate::model::hash40::hash40("jump_count_max"), 0) } else { 0 };
-    natives::set_int(bodies.cpu, drill.placed_jump_count(options.jumps_used, jump_max), jump_count);
-    state::heal(bodies.cpu, -damage);
-    state::add_damage(bodies.cpu, f32::from(setup.percent));
+    clear_trap_no_catch(bodies.cpu, drill);
+    if let Some((jump_count, damage)) = round {
+        let jump_max = if options.jumps_used { state::get_param_int(bodies.cpu, crate::model::hash40::hash40("jump_count_max"), 0) } else { 0 };
+        natives::set_int(bodies.cpu, drill.placed_jump_count(options.jumps_used, jump_max), jump_count);
+        state::heal(bodies.cpu, -damage);
+        state::add_damage(bodies.cpu, f32::from(setup.percent));
+    }
     placement::fall(bodies.cpu);
     Some([x, y])
 }
@@ -1996,6 +2000,76 @@ pub unsafe fn frame(fighter: usize) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
+    unsafe fn execute_placement_step(
+        run: &mut Run, held_cpu: &mut Option<CpuBody>, body: CpuBody, p1: usize, frame: PlacementFrame,
+        point: [f32; 2], wizard: bool,
+    ) {
+        let cpu = body.accessor;
+        let drill = run.drill;
+        match run.placement.action(frame) {
+            PlacementAction::RestartPlacement => {
+                if held_cpu.take() == Some(body) {
+                    state::set_sleep(cpu, false);
+                }
+                run.placement = Placement::ResetResources;
+                run.reach_frames = 0;
+            }
+            PlacementAction::ResetResources => {
+                if reset_recovery_resources(p1, cpu, run.stage) {
+                    run.placement = Placement::Grounded;
+                }
+            }
+            PlacementAction::PlaceStart => {
+                use crate::model::sites_pkg2 as sites;
+                let watch = !wizard && placed_player(p1).watch()
+                    && game::granted(sites::POS_X_OFFSET) && game::granted(sites::POS_Y_OFFSET);
+                let setup = Setup { cpu: point, ..run.setup };
+                if let Some(at) = try_place(&Bodies { p1, cpu }, drill, run.stage_key, run.stage, setup, run.options, wizard) {
+                    if !wizard {
+                        run.settle = watch.then_some(at);
+                    }
+                    run.placement = Placement::Airborne;
+                    run.reach_frames = 0;
+                }
+            }
+            PlacementAction::AwaitNativeWait => {}
+            PlacementAction::Reach => {
+                run.reach_frames = run.reach_frames.saturating_add(1);
+                let toward = if run.stage.side(point[0]) == 0 { 1 } else { -1 };
+                TRAP_REACH.store(toward, Ordering::Release);
+            }
+            action @ (PlacementAction::RequestFall | PlacementAction::HoldStart) => {
+                let falling = action == PlacementAction::HoldStart;
+                let (rewrite, ready) = if wizard {
+                    (false, false)
+                } else {
+                    let watched = run.settle.map(|at| (placed_player(p1), on_start(p1, at), run.rounds.player_rewrites()));
+                    PlacedPlayer::before_ready(watched, falling, drill)
+                };
+                if let (true, Some(at)) = (rewrite, run.settle) {
+                    placement::stand(p1, at, if run.setup.cpu[0] < at[0] { -1.0 } else { 1.0 });
+                    run.rounds.player_rewritten();
+                }
+                if falling {
+                    if drill == Drill::LedgeTrap {
+                        state::set_sleep(cpu, true);
+                        recorder::maintain_cliff_rest(cpu);
+                    } else {
+                        placement::hold(cpu, point);
+                    }
+                    *held_cpu = Some(body);
+                } else if !wizard {
+                    state::status_request(cpu, konst(C::StatusFall));
+                }
+                if ready {
+                    run.rounds.placed();
+                    run.zoom = zoom::NativeAttempt::default();
+                    run.placement = Placement::ResetResources;
+                }
+            }
+        }
+    }
+
     let drill = wanted();
     let capture = drill.map(|drill| PracticeCapture::of(drill.game()));
     if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire) {
@@ -2328,53 +2402,25 @@ pub unsafe fn frame(fighter: usize) {
                 }
             }
         }
+        let point = wizard.setup.cpu;
         if drill == Drill::LedgeTrap {
             TRAP_LIVE.store(false, Ordering::Release);
             run.cpu_view = CpuView::NotHeld;
             let frame = if placement::track_preview(preview, cpu, body.object_id) {
-                trap_placement_frame(p1, cpu, run.reach_frames)
+                placement_frame(p1, cpu, drill, run.reach_frames)
             } else {
                 None
             };
             if let Some(frame) = frame {
-                if Placement::wizard_retarget(run.placement_point, wizard.setup.cpu, *held_cpu == Some(body), frame.hanging) {
+                if Placement::wizard_retarget(run.placement_point, point, *held_cpu == Some(body), frame.hanging) {
                     if held_cpu.take() == Some(body) {
                         state::set_sleep(cpu, false);
                     }
                     run.placement = Placement::ResetResources;
                     run.reach_frames = 0;
                 }
-                run.placement_point = Some(wizard.setup.cpu);
-                match run.placement.action(frame) {
-                    PlacementAction::RestartPlacement => {
-                        if held_cpu.take() == Some(body) {
-                            state::set_sleep(cpu, false);
-                        }
-                        run.placement = Placement::ResetResources;
-                        run.reach_frames = 0;
-                    }
-                    PlacementAction::ResetResources => {
-                        if reset_recovery_resources(p1, cpu, run.stage) {
-                            run.placement = Placement::Grounded;
-                        }
-                    }
-                    PlacementAction::PlaceStart => {
-                        if trap_place_cpu(cpu, run.stage, wizard.setup.cpu) {
-                            run.placement = Placement::Airborne;
-                            run.reach_frames = 0;
-                        }
-                    }
-                    PlacementAction::Reach => {
-                        run.reach_frames = run.reach_frames.saturating_add(1);
-                        let toward = if run.stage.side(wizard.setup.cpu[0]) == 0 { 1 } else { -1 };
-                        TRAP_REACH.store(toward, Ordering::Release);
-                    }
-                    PlacementAction::HoldStart => {
-                        state::set_sleep(cpu, true);
-                        *held_cpu = Some(body);
-                    }
-                    PlacementAction::AwaitNativeWait | PlacementAction::RequestFall => {}
-                }
+                run.placement_point = Some(point);
+                execute_placement_step(run, held_cpu, body, p1, frame, point, true);
                 if *held_cpu == Some(body) && frame.hanging {
                     run.cpu_view = crosshair::cpu_view(preview.as_ref());
                 }
@@ -2438,94 +2484,12 @@ pub unsafe fn frame(fighter: usize) {
     run.damage_stop = damage_stop;
     run.player_ledge = player_ledge;
     if run.rounds.phase == Phase::Place {
-        let [wait, fall, ground, air] = [
-            C::StatusWait,
-            C::StatusFall,
-            C::SituationGround,
-            C::SituationAir,
-        ]
-        .map(konst);
-        if [wait, fall, ground, air].contains(&UNRESOLVED) {
+        let Some(frame) = placement_frame(p1, cpu, drill, run.reach_frames) else {
             clear_trap_publication();
             return;
-        }
-        let (hanging, cliff_wait) = if drill == Drill::LedgeTrap {
-            let [cliff, waiting] = [C::SituationCliff, C::StatusCliffWait].map(konst);
-            if [cliff, waiting].contains(&UNRESOLVED) {
-                clear_trap_publication();
-                return;
-            }
-            (situation == cliff, status == waiting)
-        } else {
-            (false, false)
         };
-        let frame = PlacementFrame {
-            dead_or_rebirthing,
-            player_ko: player_ko(p1),
-            grounded: situation == ground,
-            airborne: situation == air,
-            wait: status == wait,
-            fall: status == fall,
-            hanging,
-            cliff_wait,
-            trap: drill == Drill::LedgeTrap,
-            reach_frames: run.reach_frames,
-        };
-        match run.placement.action(frame) {
-            PlacementAction::RestartPlacement => {
-                if held_cpu.take() == Some(body) {
-                    state::set_sleep(cpu, false);
-                }
-                run.placement = Placement::ResetResources;
-                run.reach_frames = 0;
-            }
-            PlacementAction::ResetResources => {
-                if reset_recovery_resources(p1, cpu, run.stage) {
-                    run.placement = Placement::Grounded;
-                }
-            }
-            PlacementAction::PlaceStart => {
-                // Read before the write: its Wait request is not Player 1's status yet. Without the position
-                // rows the start cannot be judged, so it is not watched.
-                use crate::model::sites_pkg2 as sites;
-                let watch = placed_player(p1).watch() && game::granted(sites::POS_X_OFFSET) && game::granted(sites::POS_Y_OFFSET);
-                if let Some(at) = try_place(&Bodies { p1, cpu }, drill, run.stage_key, run.stage, run.setup, run.options) {
-                    run.settle = watch.then_some(at);
-                    run.placement = Placement::Airborne;
-                    run.reach_frames = 0;
-                }
-            }
-            PlacementAction::AwaitNativeWait => {}
-            PlacementAction::Reach => {
-                run.reach_frames = run.reach_frames.saturating_add(1);
-                let toward = if run.stage.side(run.setup.cpu[0]) == 0 { 1 } else { -1 };
-                TRAP_REACH.store(toward, Ordering::Release);
-            }
-            action @ (PlacementAction::RequestFall | PlacementAction::HoldStart) => {
-                let falling = action == PlacementAction::HoldStart;
-                let watched = run.settle.map(|at| (placed_player(p1), on_start(p1, at), run.rounds.player_rewrites()));
-                let (rewrite, ready) = PlacedPlayer::before_ready(watched, falling, drill);
-                if let (true, Some(at)) = (rewrite, run.settle) {
-                    placement::stand(p1, at, if run.setup.cpu[0] < at[0] { -1.0 } else { 1.0 });
-                    run.rounds.player_rewritten();
-                }
-                if falling {
-                    if drill == Drill::LedgeTrap {
-                        state::set_sleep(cpu, true);
-                    } else {
-                        placement::hold(cpu, run.setup.cpu);
-                    }
-                    *held_cpu = Some(body);
-                } else {
-                    state::status_request(cpu, fall);
-                }
-                if ready {
-                    run.rounds.placed();
-                    run.zoom = zoom::NativeAttempt::default();
-                    run.placement = Placement::ResetResources;
-                }
-            }
-        }
+        let point = run.setup.cpu;
+        execute_placement_step(run, held_cpu, body, p1, frame, point, false);
     } else {
         let before = run.rounds.phase;
         let ready_hang = run.rounds.guard_trap_ready(obs.hanging);
@@ -2535,8 +2499,12 @@ pub unsafe fn frame(fighter: usize) {
             }
             run.placement = Placement::ResetResources;
             run.reach_frames = 0;
-        } else if matches!(before, Phase::Ready(_)) && *held_cpu == Some(body) && drill != Drill::LedgeTrap {
-            placement::hold(cpu, run.setup.cpu);
+        } else if matches!(before, Phase::Ready(_)) && *held_cpu == Some(body) {
+            if drill == Drill::LedgeTrap {
+                recorder::maintain_cliff_rest(cpu);
+            } else {
+                placement::hold(cpu, run.setup.cpu);
+            }
         }
         let zoom = matches!(run.opponent.mode, Mode::Drill(DrillId::Zoom));
         if ready_hang {
