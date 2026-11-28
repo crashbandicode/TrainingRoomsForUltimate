@@ -14,6 +14,11 @@ pub mod picker;
 pub mod trap;
 #[path = "edge_juggle/zoom.rs"]
 pub mod zoom;
+#[path = "edge_juggle/saved.rs"]
+pub mod saved;
+#[cfg(test)]
+#[path = "edge_juggle/saved_tests.rs"]
+mod saved_tests;
 #[cfg(test)]
 #[path = "edge_juggle/crosshair_tests.rs"]
 mod crosshair_tests;
@@ -32,7 +37,8 @@ pub const RETURN_FRAMES: u16 = 10 * 60;
 /// the fighter to 0.96; this inset stays outside that range. See docs/design/gj4-player-start.md.
 pub const PLAYER_INSET: f32 = 1.25;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Drill {
     GuardEdge,
     Juggler,
