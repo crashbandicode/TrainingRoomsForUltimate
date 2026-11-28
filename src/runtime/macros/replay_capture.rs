@@ -997,8 +997,9 @@ fn service_prompt_player() {
     let wanted = {
         let mut editor = EDITOR.lock().unwrap();
         let Some(editor) = editor.as_mut() else { return };
-        if !editor.then_player || editor.switch || editor.fighter_load() { return; }
+        if !editor.then_player || editor.switch || editor.fighter_load() || character_roster::busy() || !facts::fact_ready_go() { return; }
         editor.then_player = false;
+        editor.fighter_generation = roster_requests::clip_generation(true);
         editor.clip.want_recorded_fighter(0)
     };
     if wanted {
