@@ -59,11 +59,11 @@ mod tests {
 
     fn ledge_trap_clauses_and_distance_boundary() {
         let lines = lines();
-        let stage = stage(&lines);
+        let view = stage(&lines);
         let p = body([30.0, 0.0], IDS.ground, 0);
         let o = body([80.0, -5.0], IDS.cliff, 0);
-        assert_eq!(qualifies(&IDS, &stage, p, o), Ok(Some(Kind::LedgeTrap)));
-        assert_eq!(qualifies(&IDS, &stage, p, body([80.0, -16.0], IDS.cliff, 0)), Ok(Some(Kind::LedgeTrap)));
+        assert_eq!(qualifies(&IDS, &view, p, o), Ok(Some(Kind::LedgeTrap)));
+        assert_eq!(qualifies(&IDS, &view, p, body([80.0, -16.0], IDS.cliff, 0)), Ok(Some(Kind::LedgeTrap)));
         for (p, o) in [
             (p, body(o.at, IDS.ground, 0)),
             (body(p.at, IDS.air, 0), o),
@@ -71,8 +71,11 @@ mod tests {
             (p, body([80.0, -16.1], IDS.cliff, 0)),
             (body([-30.0, 0.0], IDS.ground, 0), o),
         ] {
-            assert_eq!(qualifies(&IDS, &stage, p, o), Ok(None), "{p:?} {o:?}");
+            assert_eq!(qualifies(&IDS, &view, p, o), Ok(None), "{p:?} {o:?}");
         }
+        let no_ledge = [met([-80.0, 0.0], [240.0, 0.0], true, false)];
+        assert_eq!(qualifies(&IDS, &stage(&no_ledge),
+            body([150.0, 0.0], IDS.ground, 0), body([239.0, -5.0], IDS.cliff, 0)), Ok(None));
     }
 
     fn juggle_clauses_and_platform_height() {
@@ -153,6 +156,20 @@ mod tests {
             runs.push(n, Some(if n < 12 { k } else { Kind::Juggle }), false);
         }
         assert_eq!(runs.finish(), [mark(k, 0, 12), mark(Kind::Juggle, 12, 12)]);
+        let mut runs = Runs::new();
+        for n in 0..31 {
+            runs.push(n, if (12..19).contains(&n) { None } else { Some(k) }, false);
+        }
+        assert_eq!(runs.finish(), [mark(k, 0, 12), mark(k, 19, 12)]);
+    }
+
+    fn body_is_the_capture_frame_position_and_state() {
+        use crate::engine::macros::{InputFrame, PackedPose, ReplayFrame, StartState};
+        let mut start = StartState::neutral(7, 0, 1.0);
+        start.situation = IDS.air;
+        start.status = IDS.damage;
+        let frame = ReplayFrame { input: InputFrame::default(), start, x: -13.0, y: 29.0, pose: PackedPose::NONE };
+        assert_eq!(Body::of(&frame), body([-13.0, 29.0], IDS.air, IDS.damage));
     }
 
     fn only_256_marks_are_kept() {
@@ -220,11 +237,14 @@ mod tests {
             file("[[[3,0,12]],[]]"), file("[[[0,95,12]],[]]"),
             file("[[[0,20,12],[1,10,12]],[]]"),
             file("[[[0,10,12],[1,21,12]],[]]"),
-            file(&format!("[[{}],[]]", (0..257).map(|_| "[0,0,0]").collect::<Vec<_>>().join(","))),
+            file("[[[0,0,0]],[]]"), file("[[[0,4294967295,2]],[]]"),
             " ".repeat(Cache::MAX_BYTES + 1),
         ] {
             assert_eq!(Cache::from_json(&bad, 100, (3, 0)), None, "{bad}");
         }
+        let too_many = format!(r#"{{"schema_version":1,"detector":1,"frames":1000,"stage":3,"form":0,"sets":[[{}],[]]}}"#,
+            (0..257).map(|i| format!("[0,{i},1]")).collect::<Vec<_>>().join(","));
+        assert_eq!(Cache::from_json(&too_many, 1000, (3, 0)), None);
         assert_eq!(Cache::from_json(&json, 101, (3, 0)), None);
         assert_eq!(Cache::from_json(&json, 100, (3, 1)), None);
     }
@@ -298,6 +318,26 @@ mod tests {
         assert!(matches!(sweep.step(&mut Gone, 1, &mut result, &mut 0), Swept::Unread));
     }
 
+    fn sweep_skips_vertical_lines_and_reaches_what_is_below() {
+        struct Vertical(bool);
+        impl Probe for Vertical {
+            fn first(&mut self, _: Point, _: f32, _: bool) -> Result<Option<Met>, Unread> {
+                if self.0 {
+                    self.0 = false;
+                    Ok(Some(met([0.0, 20.0], [0.0, 10.0], false, false)))
+                } else {
+                    Ok(Some(met([-2.0, 0.0], [2.0, 0.0], true, false)))
+                }
+            }
+        }
+        let mut sweep = Sweep::new([0.0, 0.0, 30.0, -10.0]);
+        let mut buffer = [met([0.0, 0.0], [0.0, 0.0], false, false); 4];
+        let mut len = 0;
+        assert!(matches!(sweep.step(&mut Vertical(true), 1, &mut buffer, &mut len), Swept::More));
+        assert_eq!(&buffer[..len], &[met([-2.0, 0.0], [2.0, 0.0], true, false)]);
+        assert!(matches!(Sweep::new([f32::NAN, 1.0, 1.0, -1.0]).step(&mut NoReads, 1, &mut buffer, &mut len), Swept::Done));
+    }
+
     #[test]
     fn case_table() {
         crate::test_table::run(&[
@@ -308,12 +348,14 @@ mod tests {
             ("cheap_filters_precede_stage_reads", cheap_filters_precede_stage_reads as fn()),
             ("runs_bridge_gaps_split_breaks_and_drop_short_runs", runs_bridge_gaps_split_breaks_and_drop_short_runs as fn()),
             ("only_256_marks_are_kept", only_256_marks_are_kept as fn()),
+            ("body_is_the_capture_frame_position_and_state", body_is_the_capture_frame_position_and_state as fn()),
             ("sliced_scan_equals_one_scan", sliced_scan_equals_one_scan as fn()),
             ("fit_uses_key_or_nine_tenths_of_ground_samples", fit_uses_key_or_nine_tenths_of_ground_samples as fn()),
             ("cache_round_trips_and_rejects_incompatible_records", cache_round_trips_and_rejects_incompatible_records as fn()),
             ("shown_under_step_and_text", shown_under_step_and_text as fn()),
             ("sweep_finds_lines_in_slices_and_matches_geometry", sweep_finds_lines_in_slices_and_matches_geometry as fn()),
             ("sweep_discovers_joined_narrow_lines_and_reports_unread", sweep_discovers_joined_narrow_lines_and_reports_unread as fn()),
+            ("sweep_skips_vertical_lines_and_reaches_what_is_below", sweep_skips_vertical_lines_and_reaches_what_is_below as fn()),
         ]);
     }
     }
