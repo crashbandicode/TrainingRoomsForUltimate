@@ -46,6 +46,8 @@ pub enum Step {
     HandOverToClip,
     /// The clip editor closed: stop drawing it.
     HideClip,
+    /// The clip editor is up again with the menu closed (it came back from its own fighter load): draw it.
+    ShowClip,
     /// Draw the fighter question alone and give it Player 1's presses.
     ShowPrompt,
     /// The question was answered or retired: stop drawing it and give Player 1 back.
@@ -161,9 +163,10 @@ pub fn frame_needs_menu(phase: Phase) -> bool {
     phase != Phase::Clip
 }
 
-/// Clip state outlives the disposable menu, including the last sync that hides it.
-pub fn panels_can_sync(menu_present: bool, phase: Phase, prompt_visible: bool, open: bool) -> bool {
-    menu_present || phase == Phase::Clip || (phase == Phase::Menu && prompt_visible && !open)
+/// Clip state outlives the disposable menu, including the last sync that hides it, and the sync that finds the
+/// editor back from its own fighter load with the menu closed.
+pub fn panels_can_sync(menu_present: bool, phase: Phase, prompt_visible: bool, open: bool, clip_visible: bool) -> bool {
+    menu_present || phase == Phase::Clip || (phase == Phase::Menu && !open && (prompt_visible || clip_visible))
 }
 
 /// The phase after the menu's session is reset (every close moves the input generation). The clip editor outlives the
@@ -175,10 +178,15 @@ pub fn after_session_reset(phase: Phase) -> Phase {
 /// The next phase and the step to take, given the phase and what the layer reports.
 pub fn next(phase: Phase, seen: Seen) -> (Phase, Step) {
     match phase {
-        Phase::Menu if !seen.menu_open && seen.prompt_visible && !seen.clip_visible => (Phase::Prompt, Step::ShowPrompt),
+        // The layer's question with the menu closed: Play's on a recording made on another fighter, or the editor's own,
+        // asked as the editor came back from a park (the recorded Mii's read).
+        Phase::Menu if !seen.menu_open && seen.prompt_visible => (Phase::Prompt, Step::ShowPrompt),
         // A recording opened from its own menu page can ask about the CPU before the clip gets the pad.
         Phase::Menu if seen.menu_open && seen.clip_visible && seen.prompt_visible => (Phase::Panel, Step::Nothing),
         Phase::Menu if seen.menu_open && seen.clip_visible && seen.clip_foreground => (Phase::Clip, Step::HandOverToClip),
+        // The editor is up with the menu closed: it came back from its own fighter load (the question's Switch parks it
+        // while the CPU installs, and the install's session clear leaves the menu phase).
+        Phase::Menu if !seen.menu_open && seen.clip_visible && seen.clip_foreground => (Phase::Clip, Step::ShowClip),
         Phase::Menu => (Phase::Menu, Step::Nothing),
         // The clip editor's own question answered or retired: the editor is drawn again.
         Phase::Prompt if !seen.prompt_visible && !seen.menu_open && seen.clip_visible => (Phase::Clip, Step::HidePrompt),
@@ -341,9 +349,10 @@ mod tests {
         let in_menu = Seen { prompt_visible: true, ..seen(true, true, false) };
         assert_eq!(next(Phase::Menu, in_menu), (Phase::Menu, Step::Nothing));
         assert_eq!(next(Phase::Panel, in_menu), (Phase::Panel, Step::Nothing));
-        // A clip editor's own question is the clip's.
+        // A clip editor's own question with the menu closed and the worker in the menu phase (the editor came back from
+        // a park and asked at once) is drawn alone, as when the drawn editor asks it.
         let clip = Seen { prompt_visible: true, ..seen(false, true, true) };
-        assert_eq!(next(Phase::Menu, clip), (Phase::Menu, Step::Nothing));
+        assert_eq!(next(Phase::Menu, clip), (Phase::Prompt, Step::ShowPrompt));
         // The menu opening over a question hides the closed-menu copy.
         assert_eq!(next(Phase::Prompt, in_menu), (Phase::Menu, Step::HidePrompt));
     }
@@ -371,12 +380,16 @@ mod tests {
         assert_eq!(next(phase, parked), (Phase::Menu, Step::HideClip));
         // The CPU's install clears the menu session once more; then the editor is back.
         let phase = after_session_reset(Phase::Menu);
-        assert_eq!(next(phase, back).0, Phase::Clip, "the editor is up with the menu closed: it is drawn");
+        assert_eq!(next(phase, back), (Phase::Clip, Step::ShowClip), "the editor is up with the menu closed: it is drawn");
         // Parked before the hand-over, the menu still open: the row pops, the install closes the menu, the editor is back.
         assert_eq!(next(Phase::Panel, seen(true, false, false)), (Phase::Menu, Step::PopRow));
-        assert_eq!(next(after_session_reset(Phase::Menu), back).0, Phase::Clip);
+        assert_eq!(next(after_session_reset(Phase::Menu), back), (Phase::Clip, Step::ShowClip));
         // Another screen of the layer owns the pad (a name page, the keyboard): not yet.
         assert_eq!(next(Phase::Menu, Seen { clip_foreground: false, ..back }), (Phase::Menu, Step::Nothing));
+        // The worker's gate lets the returning editor in, and only it.
+        assert!(panels_can_sync(false, Phase::Menu, false, false, true));
+        assert!(!panels_can_sync(false, Phase::Menu, false, false, false));
+        assert!(!panels_can_sync(false, Phase::Panel, false, false, true));
     }
 
     /// The editor returns from a park and asks its question at once (the recorded Mii's read, then `gate_selection`):
@@ -401,15 +414,15 @@ mod tests {
             let (phase, step) = next(entry, seen(true, true, true));
             assert_eq!(step, Step::HandOverToClip);
             let phase = after_session_reset(phase);
-            assert!(panels_can_sync(false, phase, false, false), "handle and preview redraw after menu drops");
+            assert!(panels_can_sync(false, phase, false, false, false), "handle and preview redraw after menu drops");
             assert_eq!(next(phase, seen(false, true, true)), (Phase::Clip, Step::Nothing));
-            assert!(panels_can_sync(false, phase, false, false), "B must reach HideClip");
+            assert!(panels_can_sync(false, phase, false, false, false), "B must reach HideClip");
             assert_eq!(next(phase, seen(false, false, false)), (Phase::Menu, Step::HideClip));
         }
         for phase in [Phase::Menu, Phase::Panel, Phase::Prompt] {
             for menu in [false, true] { for prompt in [false, true] { for open in [false, true] {
                 let previous = menu || (phase == Phase::Menu && prompt && !open);
-                assert_eq!(panels_can_sync(menu, phase, prompt, open), previous);
+                assert_eq!(panels_can_sync(menu, phase, prompt, open, false), previous);
             } } }
         }
     }
