@@ -382,7 +382,7 @@ impl Sweep {
 mod tests {
     lib_unit_tests! {
     use super::*;
-    use crate::model::stage_geometry::{classify, floor_run, Copied, Met, Place, Point, Probe, Unread};
+    use crate::model::stage_geometry::{classify, floor_run, Copied, Met, Point, Probe, Unread};
 
     const IDS: Ids = Ids {
         ground: 1, air: 2, cliff: 3, damage: 10, damage_fall: 15,
@@ -413,6 +413,91 @@ mod tests {
     }
 
     fn mark(kind: Kind, start: u32, len: u32) -> Mark { Mark { kind, start, len } }
+
+    fn assert_none(p: Body, o: Body) {
+        assert_eq!(qualifies(&IDS, &stage(&lines()), p, o), Ok(None));
+    }
+
+    fn off_requires_air() {
+        assert_none(body([40.0, 0.0], IDS.ground, 0), body([100.0, 10.0], IDS.ground, 0));
+    }
+    fn off_requires_the_other_not_ko() {
+        assert_none(body([40.0, 0.0], IDS.ground, 0), body([100.0, 10.0], IDS.air, IDS.kos[0]));
+    }
+    fn off_requires_player_ground() {
+        assert_none(body([40.0, 0.0], IDS.air, 0), body([100.0, 10.0], IDS.air, 0));
+    }
+    fn off_requires_open_or_under() {
+        assert_none(body([40.0, 0.0], IDS.ground, 0), body([40.0, -10.0], IDS.air, 0));
+    }
+    fn off_requires_a_floor_run() {
+        assert_none(body([100.0, 0.0], IDS.ground, 0), body([110.0, 10.0], IDS.air, 0));
+    }
+    fn off_requires_a_ledge_on_the_other_side() {
+        let lines = [
+            met([-80.0, 0.0], [240.0, 0.0], true, false),
+            met([-80.0, -30.0], [240.0, -30.0], false, false),
+        ];
+        assert_eq!(qualifies(&IDS, &stage(&lines), body([100.0, 0.0], IDS.ground, 0),
+            body([200.0, -60.0], IDS.air, 0)), Ok(None));
+    }
+    fn off_requires_nearness_to_the_ledge() {
+        assert_none(body([-40.0, 0.0], IDS.ground, 0), body([100.0, 10.0], IDS.air, 0));
+    }
+
+    fn ledge_requires_cliff() {
+        assert_none(body([30.0, 0.0], IDS.ground, 0), body([80.0, -5.0], IDS.ground, 0));
+    }
+    fn ledge_requires_player_ground() {
+        assert_none(body([30.0, 0.0], IDS.air, 0), body([80.0, -5.0], IDS.cliff, 0));
+    }
+    fn ledge_requires_a_floor_run() {
+        assert_none(body([100.0, 0.0], IDS.ground, 0), body([80.0, -5.0], IDS.cliff, 0));
+    }
+    fn ledge_requires_an_open_side_ledge() {
+        let lines = [met([-80.0, 0.0], [240.0, 0.0], true, false)];
+        assert_eq!(qualifies(&IDS, &stage(&lines), body([150.0, 0.0], IDS.ground, 0),
+            body([239.0, -5.0], IDS.cliff, 0)), Ok(None));
+    }
+    fn ledge_requires_reach() {
+        assert_none(body([30.0, 0.0], IDS.ground, 0), body([80.0, -16.1], IDS.cliff, 0));
+    }
+    fn ledge_requires_nearness() {
+        assert_none(body([-30.0, 0.0], IDS.ground, 0), body([80.0, -5.0], IDS.cliff, 0));
+    }
+
+    fn juggle_requires_air() {
+        assert_none(body([0.0, 0.0], IDS.air, 0), body([10.0, 50.0], IDS.ground, IDS.damage));
+    }
+    fn juggle_requires_a_hitstun_tumble_or_fall() {
+        assert_none(body([0.0, 0.0], IDS.air, 0), body([10.0, 50.0], IDS.air, 9));
+    }
+    fn juggle_requires_player_not_ko() {
+        assert_none(body([0.0, 0.0], IDS.air, IDS.kos[0]), body([10.0, 50.0], IDS.air, IDS.damage));
+    }
+    fn juggle_requires_player_lower() {
+        assert_none(body([0.0, 50.0], IDS.air, 0), body([10.0, 50.0], IDS.air, IDS.damage));
+    }
+    fn juggle_requires_sideways_reach() {
+        assert_none(body([-31.0, 0.0], IDS.air, 0), body([10.0, 50.0], IDS.air, IDS.damage));
+    }
+    fn juggle_requires_other_below_camera() {
+        assert_none(body([0.0, 0.0], IDS.air, 0), body([10.0, 150.0], IDS.air, IDS.damage));
+    }
+    fn juggle_requires_over_stage() {
+        assert_none(body([60.0, 0.0], IDS.air, 0), body([100.0, 50.0], IDS.air, IDS.damage));
+    }
+    fn juggle_requires_twenty_units_above_the_nearest_platform() {
+        assert_none(body([0.0, 0.0], IDS.air, 0), body([10.0, 49.9], IDS.air, IDS.damage));
+    }
+    fn juggle_requires_the_first_line_to_be_standable() {
+        let lines = [
+            met([-80.0, 0.0], [80.0, 0.0], true, false),
+            met([-20.0, 30.0], [20.0, 30.0], false, false),
+        ];
+        assert_eq!(qualifies(&IDS, &stage(&lines), body([0.0, 0.0], IDS.air, 0),
+            body([10.0, 50.0], IDS.air, IDS.damage)), Ok(None));
+    }
 
     fn off_stage_clauses_and_under_stage() {
         let lines = lines();
@@ -586,6 +671,18 @@ mod tests {
         assert_eq!(sliced.finish(), expected);
     }
 
+    fn scan_splits_at_breaks_and_missing_track_frames() {
+        let lines = lines();
+        let stage = stage(&lines);
+        let pair = (body([40.0, 0.0], IDS.ground, 0), body([100.0, 10.0], IDS.air, 0));
+        let mut runs = Runs::new();
+        scan(&IDS, &stage, &[20], 0, 40, |_| Some(pair), &mut runs).unwrap();
+        assert_eq!(runs.finish(), [mark(Kind::OffStage, 0, 20), mark(Kind::OffStage, 20, 20)]);
+        let mut runs = Runs::new();
+        scan(&IDS, &stage, &[], 0, 31, |frame| if (12..19).contains(&frame) { None } else { Some(pair) }, &mut runs).unwrap();
+        assert_eq!(runs.finish(), [mark(Kind::OffStage, 0, 12), mark(Kind::OffStage, 19, 12)]);
+    }
+
     fn fit_uses_key_or_nine_tenths_of_ground_samples() {
         let lines = lines();
         let stage = stage(&lines);
@@ -598,6 +695,10 @@ mod tests {
         assert_eq!(fits(None, (3, 0), &IDS, &stage, 300, body_pair(9)), Ok(true));
         assert_eq!(fits(None, (3, 0), &IDS, &stage, 300, body_pair(8)), Ok(false));
         assert_eq!(fits(None, (3, 0), &IDS, &stage, 300, |_| None), Ok(false));
+        let two_ground = |good: u32| move |i: u32| Some((body([0.0, 0.0], IDS.ground, 0),
+            body(if i / FIT_STEP < good { [0.0, 0.0] } else { [100.0, 0.0] }, IDS.ground, 0)));
+        assert_eq!(fits(None, (3, 0), &IDS, &stage, 150, two_ground(4)), Ok(true));
+        assert_eq!(fits(None, (3, 0), &IDS, &stage, 150, two_ground(3)), Ok(false));
     }
 
     fn cache_round_trips_and_rejects_incompatible_records() {
@@ -642,8 +743,14 @@ mod tests {
         assert_eq!(step(&marks, 0, false), Some(380));
         assert_eq!(step(&marks, 399, true), Some(0));
         assert_eq!(step(&[], 0, true), None);
+        assert_eq!(step(&marks[..1], 5, false), Some(0));
         let (units, _) = shown(&[mark(Kind::Juggle, 390, 100)], 390, 400, 100);
         assert_eq!(units[0].1, 100);
+        let ties: Vec<_> = (0..17).map(|i| mark(Kind::OffStage, i * 20, 11)).collect();
+        let (units, count) = shown(&ties, 165, 340, 340);
+        assert_eq!(count, 16);
+        assert_eq!(units[0].0, 0);
+        assert_eq!(units[15].0, 300);
         for (kind, name) in [(Kind::OffStage, "Off stage"), (Kind::Juggle, "Juggle"), (Kind::LedgeTrap, "Ledge trap")] {
             assert_eq!(line(4, 14, mark(kind, 0, 58)), format!("{name} · mark 5 of 14 · 58 frames"));
         }
@@ -670,6 +777,9 @@ mod tests {
         assert_eq!(small, large);
         assert_eq!(small.len(), original.len());
         for line in &original { assert_eq!(small.iter().filter(|found| *found == line).count(), 1); }
+        let mut reversed = original.clone();
+        reversed.push(Met { ends: [original[0].ends[1], original[0].ends[0]], ..original[0] });
+        assert_eq!(swept(&reversed, 1000, 256).unwrap().len(), original.len());
         assert!(matches!(swept(&original, 1000, original.len() - 1), Err(Swept::Full)));
         for x in (-210..=210).step_by(7) {
             for y in (-100..=150).step_by(7) {
@@ -721,6 +831,28 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("off_requires_air", off_requires_air as fn()),
+            ("off_requires_the_other_not_ko", off_requires_the_other_not_ko as fn()),
+            ("off_requires_player_ground", off_requires_player_ground as fn()),
+            ("off_requires_open_or_under", off_requires_open_or_under as fn()),
+            ("off_requires_a_floor_run", off_requires_a_floor_run as fn()),
+            ("off_requires_a_ledge_on_the_other_side", off_requires_a_ledge_on_the_other_side as fn()),
+            ("off_requires_nearness_to_the_ledge", off_requires_nearness_to_the_ledge as fn()),
+            ("ledge_requires_cliff", ledge_requires_cliff as fn()),
+            ("ledge_requires_player_ground", ledge_requires_player_ground as fn()),
+            ("ledge_requires_a_floor_run", ledge_requires_a_floor_run as fn()),
+            ("ledge_requires_an_open_side_ledge", ledge_requires_an_open_side_ledge as fn()),
+            ("ledge_requires_reach", ledge_requires_reach as fn()),
+            ("ledge_requires_nearness", ledge_requires_nearness as fn()),
+            ("juggle_requires_air", juggle_requires_air as fn()),
+            ("juggle_requires_a_hitstun_tumble_or_fall", juggle_requires_a_hitstun_tumble_or_fall as fn()),
+            ("juggle_requires_player_not_ko", juggle_requires_player_not_ko as fn()),
+            ("juggle_requires_player_lower", juggle_requires_player_lower as fn()),
+            ("juggle_requires_sideways_reach", juggle_requires_sideways_reach as fn()),
+            ("juggle_requires_other_below_camera", juggle_requires_other_below_camera as fn()),
+            ("juggle_requires_over_stage", juggle_requires_over_stage as fn()),
+            ("juggle_requires_twenty_units_above_the_nearest_platform", juggle_requires_twenty_units_above_the_nearest_platform as fn()),
+            ("juggle_requires_the_first_line_to_be_standable", juggle_requires_the_first_line_to_be_standable as fn()),
             ("off_stage_clauses_and_under_stage", off_stage_clauses_and_under_stage as fn()),
             ("ledge_trap_clauses_and_distance_boundary", ledge_trap_clauses_and_distance_boundary as fn()),
             ("juggle_clauses_and_platform_height", juggle_clauses_and_platform_height as fn()),
@@ -730,6 +862,7 @@ mod tests {
             ("only_256_marks_are_kept", only_256_marks_are_kept as fn()),
             ("body_is_the_capture_frame_position_and_state", body_is_the_capture_frame_position_and_state as fn()),
             ("sliced_scan_equals_one_scan", sliced_scan_equals_one_scan as fn()),
+            ("scan_splits_at_breaks_and_missing_track_frames", scan_splits_at_breaks_and_missing_track_frames as fn()),
             ("fit_uses_key_or_nine_tenths_of_ground_samples", fit_uses_key_or_nine_tenths_of_ground_samples as fn()),
             ("cache_round_trips_and_rejects_incompatible_records", cache_round_trips_and_rejects_incompatible_records as fn()),
             ("shown_under_step_and_text", shown_under_step_and_text as fn()),
