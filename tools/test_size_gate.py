@@ -1,4 +1,5 @@
 """Host tests of tools/sloc.py and tools/size_gate.py on synthetic trees (no git: the directory walk)."""
+import ast
 import io
 import pathlib
 import sys
@@ -37,6 +38,32 @@ def budget(*entries):
 
 def approved(scope, ceiling, **more):
     return {'scope': scope, 'ceiling': ceiling, 'extra': 'approved_by = "lead"', **more}
+
+
+class Pipes(unittest.TestCase):
+    """Python on Windows gives a text pipe the ANSI code page unless the call names an encoding; rustfmt then refuses a
+    source file with a non-ASCII character ("stream did not contain valid UTF-8", the Ally, 2026-11-28)."""
+
+    def test_every_text_pipe_names_utf8(self):
+        tools = pathlib.Path(__file__).resolve().parent
+        bare = []
+        for name in ('sloc.py', 'size_gate.py'):
+            for node in ast.walk(ast.parse((tools / name).read_text('utf-8'))):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and isinstance(node.func.value, ast.Name) and node.func.value.id == 'subprocess'):
+                    continue
+                keywords = {k.arg: k.value for k in node.keywords}
+                text = any(isinstance(keywords.get(k), ast.Constant) and keywords[k].value is True
+                           for k in ('text', 'universal_newlines'))
+                encoding = keywords.get('encoding')
+                if text and not (isinstance(encoding, ast.Constant) and encoding.value == 'utf-8'):
+                    bare.append(f'{name}:{node.lineno}')
+        self.assertEqual(bare, [])
+
+    def test_a_source_with_non_ascii_text_is_counted(self):
+        source = '// caf\u00e9 \u2192 \u65e5\u672c\nfn a() {\n    let s = "\u00e9\u2192";\n}\n'
+        counted = sloc.measure_normalized({'src/lib.rs': source}, 0)
+        self.assertEqual(sum(counted[0].values()), 3)
 
 
 class Counting(unittest.TestCase):
