@@ -146,6 +146,43 @@ pub trait Record: Serialize + DeserializeOwned {
     }
 }
 
+/// A named record whose folder maintains a most-recently-used order.
+pub trait UsedRecord: Record<Summary = (String, Self)> + Clone {
+    /// The last use number.
+    fn used(&self) -> u64;
+    /// The name and use number to update before writing.
+    fn edit(&mut self) -> (&mut String, &mut u64);
+}
+
+/// The readable records in a use-stamped folder and the number skipped.
+pub fn used_all<R: UsedRecord>(store: &Store<R>) -> (Vec<(String, R)>, usize) {
+    if !store.dir().exists() { return (Vec::new(), 0); }
+    store.list().map_or((Vec::new(), 1), |listing| (listing.entries, listing.skipped.len()))
+}
+
+/// Hot five first, then by name.
+pub fn used_listed<R: UsedRecord>(files: &[(String, R)]) -> (Vec<(String, R)>, usize) {
+    use crate::model::recording_menu::{hot_five, ordered};
+    let hot = hot_five(files.iter().map(|(id, file)| (id.as_str(), file.used())));
+    (ordered(files, &hot, |e| &e.0, |e| e.1.name()).into_iter().cloned().collect(), hot.len())
+}
+
+/// Stamp a record after the folder's last use, then create or replace its file.
+pub fn used_write<R: UsedRecord>(store: &Store<R>, all: &[(String, R)], id: Option<&str>, mut file: R) -> Result<String, R::Error> {
+    *file.edit().1 = all.iter().map(|e| e.1.used()).max().unwrap_or(0) + 1;
+    match id {
+        Some(id) => store.overwrite(id, &file).map(|()| String::new()),
+        None => store.save_new(&file),
+    }
+}
+
+/// Mark an existing file used, optionally renaming it.
+pub fn used_use<R: UsedRecord>(store: &Store<R>, all: &[(String, R)], id: &str, name: Option<&str>) -> Result<(), R::Error> {
+    let mut file = store.load(id)?;
+    if let Some(name) = name { *file.edit().0 = name.trim().to_owned(); }
+    used_write(store, all, Some(id), file).map(drop)
+}
+
 /// A `.json` file that could not be used, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkippedFile {
@@ -825,6 +862,10 @@ fn wake_catalog() {
     #[cfg(target_os = "switch")]
     crate::runtime::wake_recording_menu();
 }
+
+#[cfg(test)]
+#[path = "store_used_tests.rs"]
+mod used_tests;
 
 #[cfg(test)]
 mod tests {

@@ -16,9 +16,8 @@ use super::eggs::{self, Bursts, View, END_FRAMES, RADIUS};
 use super::hitbox_orbs::CANVAS_HALF;
 use super::panes::{EggLook, EggPicture, EGG_WHOLE};
 use super::practice_games::{record_time, result_tick};
-use super::recording_menu::{hot_five, ordered};
 use super::storage::FixedPath;
-use super::store::{lowest_free, Record, Store, StoreError};
+use super::store::{self, lowest_free, Record, Store, StoreError, UsedRecord};
 
 pub const ROW: &str = "btt";
 pub const ROW_PLACE: &str = "btt_place";
@@ -149,6 +148,11 @@ impl Record for Layout {
     }
 }
 
+impl UsedRecord for Layout {
+    fn used(&self) -> u64 { self.used }
+    fn edit(&mut self) -> (&mut String, &mut u64) { (&mut self.name, &mut self.used) }
+}
+
 /// The saved layouts' folder under the data folder (`root`).
 pub fn library(root: &Path) -> Store<Layout> {
     Store::new(root.join(DIR))
@@ -157,18 +161,14 @@ pub fn library(root: &Path) -> Store<Layout> {
 /// Every saved layout, and how many files could not be read. A missing folder is empty: whether it is there decides, not the
 /// error's kind (on the console a missing file's error is not `NotFound`; Eden btt-2 and btt-4-1).
 pub fn all(root: &Path) -> (Vec<(String, Layout)>, usize) {
-    if !root.join(DIR).exists() {
-        return (Vec::new(), 0);
-    }
-    library(root).list().map_or((Vec::new(), 1), |listing| (listing.entries, listing.skipped.len()))
+    store::used_all(&library(root))
 }
 
 /// This stage's layouts in Recording's order (`recording_menu::hot_five` and `ordered`): the five used last, newest
 /// first, then the rest by name; and how many of them are the hot five.
 pub fn listed(all: &[(String, Layout)], stage: i32) -> (Vec<(String, Layout)>, usize) {
     let mine: Vec<(String, Layout)> = all.iter().filter(|e| e.1.stage == stage).cloned().collect();
-    let hot = hot_five(mine.iter().map(|e| (e.0.as_str(), e.1.used)));
-    (ordered(&mine, &hot, |e| &e.0, |e| &e.1.name).into_iter().cloned().collect(), hot.len())
+    store::used_listed(&mine)
 }
 
 /// The game thread's copy of the hot five (the first `hot` of `listed`), in fixed storage.
@@ -194,28 +194,18 @@ fn cut(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-fn next_use(all: &[(String, Layout)]) -> u64 {
-    all.iter().map(|e| e.1.used).max().unwrap_or(0) + 1
-}
-
 /// Save: `targets` on `stage` as a new file (never over another), named `Layout N · <stage>` with the lowest N this stage's
 /// files leave free, and used last. Its id.
 pub fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]]) -> Result<String, StoreError> {
     let (all, _) = all(root);
     let names = all.iter().filter(|e| e.1.stage == stage).map(|e| e.1.name.as_str());
     let name = lowest_free(|n| format!("Layout {n} · {stage_name}"), names);
-    library(root).save_new(&Layout { schema_version: 1, name, stage, used: next_use(&all), targets: targets.to_vec() })
+    store::used_write(&library(root), &all, None, Layout { schema_version: 1, name, stage, used: 0, targets: targets.to_vec() })
 }
 
 /// A use of the file `id` (a load, or a rename to `name`): it becomes the newest of its stage's hot five, in its own file.
 pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreError> {
-    let (all, lib) = (all(root).0, library(root));
-    let mut layout = lib.load(id)?;
-    if let Some(name) = name {
-        layout.name = name.trim().to_owned();
-    }
-    layout.used = next_use(&all);
-    lib.overwrite(id, &layout)
+    store::used_use(&library(root), &all(root).0, id, name)
 }
 
 /// Duplicate: a copy of `id` as a new file, `Layout N · <stage>`, used last. The copy's id.
