@@ -20,6 +20,9 @@ pub const BUFFER_NEUTRAL_MAX: u8 = 3;
 pub const CLIFF_REST_TIMER: i32 = 200;
 /// ... when it has fallen below this.
 pub const CLIFF_REST_TIMER_LOW: i32 = 50;
+pub fn cliff_rest_refresh(_cliff_wait: bool, _rest: i32) -> Option<i32> {
+    None
+}
 /// The game's mapped stick range for full deflection, and the neutral threshold in stick units.
 pub const STICK_FULL: f32 = 120.0;
 pub const NEUTRAL_AXIS_LIMIT: i16 = 24;
