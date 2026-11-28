@@ -5788,7 +5788,7 @@ The editor's key line explains which moves will show:
 | None | Empty |
 | CPU | `{cpu}'s moves show once the CPU is {cpu}: ZL + R.` |
 | Player 1 | `{p1}'s moves show once Player 1 is {p1}: ZL + L.` |
-| Both | `Moves show once Player 1 is {p1} (ZL + L) and the CPU is {cpu} (ZL + R).` |
+| Both | `Moves show once Player 1 is {p1} (ZL + L), the CPU {cpu} (ZL + R).` |
 
 The later chords are the existing **ZL + L** for Player 1 and **ZL + R** for the CPU. No new chord was needed: these
 are already in the editor's control line and do not collide with it. On a GameCube pad, Z stands in for ZL as in the

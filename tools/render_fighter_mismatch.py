@@ -27,7 +27,7 @@ def main():
         c.text(x + 132, 368, label, "s", d.FG, "m")
     d.panel(c, 12, 425, 1188, 548, "The editor's key line")
     d.lines(c, 28, 470, [
-        "Moves show once Player 1 is Hero (ZL + L) and the CPU is Kirby (ZL + R).",
+        "Moves show once Player 1 is Hero (ZL + L), the CPU Kirby (ZL + R).",
         "Both loads the CPU's exact fighter first, then Player 1 by kind.",
     ], font="s", col=d.FG, step=29)
     c.save("FM1-fighter-mismatch")
