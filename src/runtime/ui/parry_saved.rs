@@ -9,24 +9,7 @@ use crate::engine::library::LoopCount;
 use crate::engine::parry_practice::{check, Practice, Usable, DIR};
 use crate::engine::rr_host::{parry_check, parry_use, parry_wiring, PARRY_MACRO_MISSING, PARRY_NO_RECORDING, PARRY_START_SAVE_MISSING};
 use crate::model::menu::Menu;
-use crate::model::recording_menu::{hot_five, ordered};
-use crate::model::store::{lowest_free, Store};
-
-fn store(root: &Path) -> Store<Practice> {
-    Store::new(root.join(DIR))
-}
-
-fn all(root: &Path) -> (Vec<(String, Practice)>, usize) {
-    match root.join(DIR).exists() {
-        true => store(root).list().map_or((Vec::new(), 1), |l| (l.entries, l.skipped.len())),
-        false => (Vec::new(), 0),
-    }
-}
-
-/// One more than the folder's highest use: the hot five's order (Break the Targets layouts' convention).
-fn next_use(root: &Path) -> u64 {
-    all(root).0.iter().map(|e| e.1.used).max().unwrap_or(0) + 1
-}
+use crate::model::store::{self, lowest_free, Store};
 
 fn refusal(usable: Usable) -> Option<&'static str> {
     match usable {
@@ -46,14 +29,9 @@ impl ParryPractices {
         self.rows.iter().find(|r| r.0 == id).map(|r| (r.1.clone(), r.2)).ok_or_else(|| format!("No practice {id}"))
     }
 
-    fn write(&self, root: &Path, id: Option<&str>, mut p: Practice, done: String) -> Result<String, String> {
-        p.used = next_use(root);
-        match id {
-            Some(id) => store(root).overwrite(id, &p),
-            None => store(root).save_new(&p).map(drop),
-        }
-        .map(|()| done)
-        .map_err(|e| e.to_string())
+    fn finish(&self, root: &Path, id: Option<&str>, p: Practice, done: String) -> Result<String, String> {
+        let library = Store::<Practice>::new(root.join(DIR));
+        store::used_write(&library, &store::used_all(&library).0, id, p).map(|_| done).map_err(|e| e.to_string())
     }
 }
 
@@ -67,16 +45,15 @@ impl SavedList for ParryPractices {
     }
 
     fn saved_rows(&mut self, root: &Path) -> (Vec<(String, String, String)>, usize, usize) {
-        let (files, skipped) = all(root);
-        let hot = hot_five(files.iter().map(|e| (e.0.as_str(), e.1.used)));
-        let listed = ordered(&files, &hot, |e| &e.0, |e| &e.1.name).into_iter().cloned();
-        self.rows = listed.map(|(id, p)| { let (opens, start) = parry_check(root, &p.macro_id); (id, p, check(opens, start)) }).collect();
+        let (files, skipped) = store::used_all(&Store::<Practice>::new(root.join(DIR)));
+        let (listed, hot) = store::used_listed(&files);
+        self.rows = listed.into_iter().map(|(id, p)| { let (opens, start) = parry_check(root, &p.macro_id); (id, p, check(opens, start)) }).collect();
         let rows = self.rows.iter().map(|(id, p, u)| {
             let loops = match p.loop_count { LoopCount::Infinite => "∞".to_owned(), LoopCount::Finite(n) => n.to_string() };
             let detail = refusal(*u).map_or_else(|| format!("{} · Loop {loops}", p.macro_id), |why| format!("unusable · {why}"));
             (id.clone(), p.name.clone(), detail)
         });
-        (rows.collect(), hot.len(), skipped)
+        (rows.collect(), hot, skipped)
     }
 
     fn footer(&self, cursor: usize, skipped: usize) -> String {
@@ -87,18 +64,19 @@ impl SavedList for ParryPractices {
     fn saved_rename(&mut self, root: &Path, id: &str, name: &str) -> Result<String, String> {
         let p = Practice { name: name.trim().to_owned(), ..self.practice(id)?.0 };
         let done = format!("Renamed to {}", p.name);
-        self.write(root, Some(id), p, done)
+        self.finish(root, Some(id), p, done)
     }
 
     fn saved_copy(&mut self, root: &Path, id: &str) -> Result<String, String> {
         let p = self.practice(id)?.0;
-        let name = lowest_free(|n| format!("{} {n}", p.name.trim()), all(root).0.iter().map(|e| e.1.name.as_str()));
-        self.write(root, None, Practice { name, ..p }, "Duplicated: the copy is at the top".to_owned())
+        let files = store::used_all(&Store::<Practice>::new(root.join(DIR))).0;
+        let name = lowest_free(|n| format!("{} {n}", p.name.trim()), files.iter().map(|e| e.1.name.as_str()));
+        self.finish(root, None, Practice { name, ..p }, "Duplicated: the copy is at the top".to_owned())
     }
 
     fn saved_remove(&mut self, root: &Path, id: &str) -> Result<String, String> {
         let name = self.practice(id)?.0.name;
-        store(root).delete(id).map(|()| format!("Deleted {name}")).map_err(|e| e.to_string())
+        Store::<Practice>::new(root.join(DIR)).delete(id).map(|()| format!("Deleted {name}")).map_err(|e| e.to_string())
     }
 
     /// Use: the CPU's active macro and Loop become the practice's, and Parry practice turns On with its set.
@@ -112,7 +90,7 @@ impl SavedList for ParryPractices {
             menu.parry_on(usize::from(p.set));
         }
         let done = format!("Loaded {}: close the menu and press ZR+Up", p.name);
-        self.write(root, Some(id), p, done)
+        self.finish(root, Some(id), p, done)
     }
 
     /// Save this parry practice: the CPU's active macro and Loop, and the session row's set.
@@ -121,10 +99,11 @@ impl SavedList for ParryPractices {
         let set = if crate::runtime::features::parry::chosen_free() { 2 } else { 1 };
         let p = Practice { schema_version: 1, name: name.trim().to_owned(), macro_id, loop_count, set, used: 0 };
         let done = format!("Saved {}", p.name);
-        Some(self.write(root, None, p, done))
+        Some(self.finish(root, None, p, done))
     }
 
     fn new_name(&mut self, root: &Path) -> String {
-        lowest_free(|n| format!("Parry practice {n}"), all(root).0.iter().map(|e| e.1.name.as_str()))
+        let files = store::used_all(&Store::<Practice>::new(root.join(DIR))).0;
+        lowest_free(|n| format!("Parry practice {n}"), files.iter().map(|e| e.1.name.as_str()))
     }
 }
