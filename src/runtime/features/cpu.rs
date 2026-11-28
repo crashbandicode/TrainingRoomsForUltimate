@@ -1052,6 +1052,9 @@ pub unsafe fn cpu_transition_term_hook(accessor: usize, term: i32) -> bool {
     if let Some(options) = super::edge_juggle::trap_options(accessor) {
         return trap_climb(accessor, term, original, options).unwrap_or(original);
     }
+    if super::edge_juggle::trap_inactive(accessor) {
+        return original;
+    }
     let Some(key) = role_of(accessor) else { return original };
     let status = natives::status_kind(accessor);
     let owed = crate::engine::rr_host::slot_owed();

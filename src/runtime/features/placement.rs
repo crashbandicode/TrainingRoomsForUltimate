@@ -82,6 +82,22 @@ pub(super) unsafe fn preview(slot: &mut Option<CpuPreview>, body: usize, id: u32
     hold_at(slot, body, id, at, false)
 }
 
+pub(super) unsafe fn track_preview(slot: &mut Option<CpuPreview>, body: usize, id: u32) -> bool {
+    if !preview_ready() {
+        return false;
+    }
+    crosshair::ensure_preview(slot, id, || Origin {
+        at: [natives::pos_x(body), natives::pos_y(body)],
+        grounded: natives::situation_kind(body) == konst(C::SituationGround),
+        facing: natives::lr(body),
+    });
+    let loupe = konst(C::WorkFlagIsLoupe);
+    if let Some(preview) = slot {
+        preview.magnified = loupe != UNRESOLVED && natives::is_flag(body, loupe);
+    }
+    true
+}
+
 /// The hold's clock (`HoldClock`): the game's own frames of the bodies the holds hold.
 static CLOCK: HoldClock = HoldClock::new();
 

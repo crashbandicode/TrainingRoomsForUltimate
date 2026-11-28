@@ -274,6 +274,15 @@ unsafe fn on_ai_frame(ai: usize) {
         return;
     };
     let buttons = ((controller + CTRL_BUTTONS) as *const u32).read();
+    let reach = super::edge_juggle::controls_cpu(body.accessor)
+        .then(|| super::edge_juggle::reach_pad(buttons)).flatten();
+    if let Some((reach, [x, y])) = reach.and_then(|reach| reach.stick.map(|stick| (reach, stick))) {
+        write_controller(controller, Inject {
+            buttons: (buttons & !reach.release) | reach.press,
+            stick_x: x, stick_y: y, clamped_x: x, clamped_y: y,
+        });
+        return;
+    }
     if let Some(hold) = super::btt_camera::placement_pad(buttons) {
         write_controller(controller, Inject { buttons: (buttons & !hold.release) | hold.press, ..Inject::NEUTRAL });
         return;
