@@ -205,9 +205,27 @@ impl<R: Record> ListCursor<R> {
 
     /// The listing, sorted as [`Store::list`] sorts it (the names not stepped yet are not in it).
     pub fn finish(mut self) -> Listing<R::Summary> {
-        self.entries.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        let mut keys: Vec<_> = self.entries.iter().enumerate()
+            .map(|(index, (name, id, _))| (name.as_str(), id.as_str(), index)).collect();
+        sort_listing_keys(&mut keys);
+        let mut destination = vec![0; keys.len()];
+        for (index, (_, _, source)) in keys.into_iter().enumerate() {
+            destination[source] = index;
+        }
+        for index in 0..destination.len() {
+            while destination[index] != index {
+                let next = destination[index];
+                self.entries.swap(index, next);
+                destination.swap(index, next);
+            }
+        }
         Listing { entries: self.entries.into_iter().map(|(_, _, summary)| summary).collect(), skipped: self.skipped }
     }
+}
+
+#[inline(never)]
+fn sort_listing_keys(keys: &mut [(&str, &str, usize)]) {
+    keys.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
 }
 
 /// A record store rooted at a caller-supplied directory.
@@ -892,6 +910,20 @@ mod tests {
 
     fn note(name: &str) -> Note {
         Note { version: 1, name: name.to_owned() }
+    }
+
+    #[test]
+    fn list_cursor_finish_orders_name_then_id_and_keeps_equal_keys_stable() {
+        let tmp = TempDir::new();
+        let entries = [("b", "id", "one"), ("a", "z", "two"), ("a", "a", "three"),
+            ("a", "a", "four"), ("b", "id", "five"), ("a", "a", "six")]
+            .into_iter().map(|(name, id, summary)| (name.into(), id.into(), summary.into())).collect();
+        let skipped = vec![SkippedFile { file: "bad".into(), reason: "bad file".into() }];
+        let cursor = ListCursor::<Note> { store: Store::new(&tmp.0), names: Vec::new().into_iter(),
+            entries, skipped: skipped.clone() };
+        let listing = cursor.finish();
+        assert_eq!(listing.entries, ["three", "four", "six", "two", "one", "five"]);
+        assert_eq!(listing.skipped, skipped);
     }
 
     fn ids_come_from_names_and_never_reuse_a_file() {
