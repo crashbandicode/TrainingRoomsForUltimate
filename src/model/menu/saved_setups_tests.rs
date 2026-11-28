@@ -1,6 +1,6 @@
 lib_unit_tests! {
 use super::*;
-use crate::model::edge_juggle::saved::{Options, Rows};
+use crate::model::edge_juggle::saved::Rows;
 
 #[test]
 fn each_game_lists_saved_setups_and_save_this_setup_under_set_up() {
@@ -21,17 +21,17 @@ fn each_game_lists_saved_setups_and_save_this_setup_under_set_up() {
 #[test]
 fn loading_a_setup_writes_its_percent_and_options_into_the_rows() {
     let mut menu = Menu::new(Settings::factory(), Env::default());
-    let edge = Rows { percent: 80, options: Options { under_stage: true, jumps_used: true, ledge: [0; 4] } };
+    let edge = Rows { percent: 80, under_stage: true, jumps_used: true, ledge: [0; 4] };
     assert!(!menu.load_drill(Drill::GuardEdge, &edge));
     assert_eq!(menu.drill_rows(Drill::GuardEdge), edge);
     assert_eq!(menu.get("edge_under"), &[1, 0]);
     assert_eq!(menu.get("edge_jumps"), &[0, 1]);
-    let trap = Rows { percent: 42, options: Options { ledge: [1, 0, 1, 0], ..Options::default() } };
+    let trap = Rows { percent: 42, ledge: [1, 0, 1, 0], ..Rows::default() };
     assert!(!menu.load_drill(Drill::LedgeTrap, &trap));
     assert_eq!(menu.drill_rows(Drill::LedgeTrap), trap);
     assert_eq!(menu.get("trap_options"), &[1, 0, 1, 0]);
     let before = menu.settings().clone();
-    assert!(!menu.load_drill(Drill::Juggler, &Rows { percent: 99, options: Options::default() }));
+    assert!(!menu.load_drill(Drill::Juggler, &Rows { percent: 99, ..Rows::default() }));
     assert_eq!(menu.drill_rows(Drill::Juggler), Rows::default());
     assert_eq!(menu.settings(), &before);
 }

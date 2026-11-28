@@ -7,57 +7,72 @@ use super::{perfect::Segment, Drill, Kept, Setup, StartRefusal};
 use crate::model::recording_menu::{hot_five, ordered};
 use crate::model::store::{lowest_free, Record, Store, StoreError};
 
+/// Folder holding the three drills' set-ups.
 pub const DIR: &str = "drill_setups";
+/// Native stage id and form.
 pub type StageKey = (i32, u32);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Options {
+/// CPU percent and start options in the menu rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rows {
+    /// CPU starting damage.
+    pub percent: u16,
+    /// Guard the Edge permits starts under the stage.
     pub under_stage: bool,
+    /// Guard the Edge starts the CPU with its jumps used.
     pub jumps_used: bool,
+    /// Ledge Trap's four option weights.
     pub ledge: [u8; 4],
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rows {
-    pub percent: u16,
-    pub options: Options,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Source {
-    pub capture: String,
-    pub frame: u32,
-}
-
+/// A named start on one stage and floor run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
+    /// File format version.
     pub schema_version: u32,
+    /// Display name.
     pub name: String,
+    /// The game this set-up serves.
     pub game: Drill,
+    /// Native stage id.
     pub stage: i32,
+    /// Native stage form.
     pub form: u32,
+    /// Ends of the floor run.
     pub run: Segment,
+    /// Folder-wide use order.
     #[serde(default)]
     pub used: u64,
+    /// CPU start.
     pub cpu: [f32; 2],
+    /// Player 1 start.
     pub p1: [f32; 2],
+    /// CPU starting damage.
     pub percent: u16,
+    /// The CPU start follows the fighter's default.
     pub cpu_default: bool,
+    /// The wizard confirmed a start under the stage.
     #[serde(default)]
     pub under: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub facing: Option<[f32; 2]>,
+    /// Guard the Edge permits starts under the stage.
     #[serde(default)]
-    pub options: Options,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Source>,
+    pub under_stage: bool,
+    /// Guard the Edge starts the CPU with its jumps used.
+    #[serde(default)]
+    pub jumps_used: bool,
+    /// Ledge Trap's four option weights.
+    #[serde(default)]
+    pub ledge: [u8; 4],
 }
 
+/// The game's answer to a saved floor check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
+    /// The stage and floor match.
     Loads,
+    /// The stage or floor is different.
     OtherFloor,
+    /// The floor could not be read.
     Unread,
 }
 
@@ -70,8 +85,7 @@ impl Record for Saved {
     fn validate(&self) -> Result<(), StoreError> {
         let name = self.name.trim();
         let named = !name.is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control);
-        let finite = self.run.iter().flatten().chain(self.cpu.iter()).chain(self.p1.iter())
-            .chain(self.facing.iter().flatten()).all(|v| v.is_finite());
+        let finite = self.run.iter().flatten().chain(self.cpu.iter()).chain(self.p1.iter()).all(|v| v.is_finite());
         if self.schema_version == 1 && named && self.stage >= 0 && self.form <= 2 && finite
             && self.run[0][0] < self.run[1][0] && self.percent <= 300 {
             Ok(())
@@ -84,44 +98,54 @@ impl Record for Saved {
 }
 
 impl Saved {
+    /// Capture the kept start and this game's menu options.
     pub fn of(name: String, game: Drill, key: StageKey, kept: Kept, rows: Rows) -> Self {
         let options = match game {
-            Drill::GuardEdge => Options { under_stage: rows.options.under_stage || kept.under, jumps_used: rows.options.jumps_used, ledge: [0; 4] },
-            Drill::Juggler => Options::default(),
-            Drill::LedgeTrap => Options { ledge: rows.options.ledge, ..Options::default() },
+            Drill::GuardEdge => Rows { under_stage: rows.under_stage || kept.under, jumps_used: rows.jumps_used, ..Rows::default() },
+            Drill::Juggler => Rows::default(),
+            Drill::LedgeTrap => Rows { ledge: rows.ledge, ..Rows::default() },
         };
         Self {
             schema_version: 1, name, game, stage: key.0, form: key.1, run: kept.run,
             used: 0, cpu: kept.setup.cpu, p1: kept.setup.p1,
             percent: if game == Drill::Juggler { kept.setup.percent } else { rows.percent },
-            cpu_default: kept.unmoved, under: kept.under, facing: None, options, source: None,
+            cpu_default: kept.unmoved, under: kept.under,
+            under_stage: options.under_stage, jumps_used: options.jumps_used, ledge: options.ledge,
         }
     }
+    /// The start to keep in the game engine.
     pub fn kept(&self) -> Kept {
         Kept { run: self.run, setup: Setup { cpu: self.cpu, p1: self.p1, percent: self.percent }, unmoved: self.cpu_default, under: self.under }
     }
-    pub fn rows(&self) -> Rows { Rows { percent: self.percent, options: self.options } }
+    /// The menu values to apply on load.
+    pub fn rows(&self) -> Rows {
+        Rows { percent: self.percent, under_stage: self.under_stage, jumps_used: self.jumps_used, ledge: self.ledge }
+    }
+    /// Short stage-position and percent detail for the list.
     pub fn detail(&self) -> String {
         let place = match self.game {
             Drill::Juggler => format!("height {:.0}", self.cpu[1] - self.p1[1]),
             _ if self.cpu[0] < self.run[0][0].midpoint(self.run[1][0]) => "left ledge".to_owned(),
             _ => "right ledge".to_owned(),
         };
-        format!("{place} · CPU {}%{}{}", self.percent, if self.under { " · under the stage" } else { "" },
-            if self.source.is_some() { " · from a replay" } else { "" })
+        format!("{place} · CPU {}%{}", self.percent, if self.under { " · under the stage" } else { "" })
     }
 }
 
+/// The on-card store.
 pub fn library(root: &Path) -> Store<Saved> { Store::new(root.join(DIR)) }
+/// All readable files and the number skipped.
 pub fn all(root: &Path) -> (Vec<(String, Saved)>, usize) {
     if !root.join(DIR).exists() { return (Vec::new(), 0); }
     library(root).list().map_or((Vec::new(), 1), |listing| (listing.entries, listing.skipped.len()))
 }
+/// This game's files on the stage, hot five first.
 pub fn listed(all: &[(String, Saved)], drill: Drill, key: StageKey) -> (Vec<(String, Saved)>, usize) {
     let mine: Vec<_> = all.iter().filter(|e| e.1.game == drill && (e.1.stage, e.1.form) == key).cloned().collect();
     let hot = hot_five(mine.iter().map(|e| (e.0.as_str(), e.1.used)));
     (ordered(&mine, &hot, |e| &e.0, |e| &e.1.name).into_iter().cloned().collect(), hot.len())
 }
+/// Whether a saved floor matches the current stage and floor.
 pub fn fit(now: StageKey, file: StageKey, run: Segment, found: Result<Segment, StartRefusal>) -> Fit {
     if now != file { return Fit::OtherFloor; }
     match found {
@@ -130,18 +154,22 @@ pub fn fit(now: StageKey, file: StageKey, run: Segment, found: Result<Segment, S
         _ => Fit::OtherFloor,
     }
 }
+/// A file-loaded start for its own stage, if there is one.
 pub fn own_start(kept: Option<(StageKey, Kept)>, own_floor: bool, now: StageKey) -> Option<Kept> {
     kept.filter(|(key, _)| own_floor && *key == now).map(|(_, kept)| kept)
 }
+/// The lowest available set-up name for this game and stage.
 pub fn default_name(all: &[(String, Saved)], drill: Drill, key: StageKey, stage_name: &str) -> String {
     lowest_free(|n| format!("Set-up {n} · {stage_name}"),
         all.iter().filter(|e| e.1.game == drill && (e.1.stage, e.1.form) == key).map(|e| e.1.name.as_str()))
 }
 fn next_use(all: &[(String, Saved)]) -> u64 { all.iter().map(|e| e.1.used).max().unwrap_or(0) + 1 }
+/// Save a new file as the most recently used.
 pub fn save_new(root: &Path, mut saved: Saved) -> Result<String, StoreError> {
     saved.used = next_use(&all(root).0);
     library(root).save_new(&saved)
 }
+/// Mark a file used, optionally renaming it.
 pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreError> {
     let (all, lib) = (all(root).0, library(root));
     let mut saved = lib.load(id)?;
@@ -149,11 +177,13 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreEr
     saved.used = next_use(&all);
     lib.overwrite(id, &saved)
 }
+/// Save a newly named copy as the most recently used.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
     let mut saved = library(root).load(id)?;
     saved.name = default_name(&all(root).0, saved.game, (saved.stage, saved.form), stage_name);
     save_new(root, saved)
 }
+/// The selected file's detail and list controls.
 pub fn list_footer(rows: &[(String, Saved)], cursor: usize, skipped: usize) -> String {
     let first = rows.get(cursor).map_or_else(
         || "No saved set-ups on this stage yet: Save this set-up… saves one".to_owned(),

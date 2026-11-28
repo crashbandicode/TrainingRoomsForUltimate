@@ -2288,15 +2288,15 @@ impl Menu {
     }
 
     pub fn drill_rows(&self, drill: Drill) -> super::edge_juggle::saved::Rows {
-        use super::edge_juggle::saved::{Options, Rows};
+        use super::edge_juggle::saved::Rows;
         let selected = |id| super::tech_settings::selected(&self.settings.menu, id);
         match drill {
             Drill::GuardEdge => Rows { percent: selected("edge_cpu_percent") as u16,
-                options: Options { under_stage: selected("edge_under") == 0, jumps_used: selected("edge_jumps") == 1, ledge: [0; 4] } },
+                under_stage: selected("edge_under") == 0, jumps_used: selected("edge_jumps") == 1, ledge: [0; 4] },
             Drill::LedgeTrap => {
                 let mut ledge = [0; 4];
                 for (to, from) in ledge.iter_mut().zip(self.get("trap_options")) { *to = *from; }
-                Rows { percent: selected("trap_cpu_percent") as u16, options: Options { ledge, ..Options::default() } }
+                Rows { percent: selected("trap_cpu_percent") as u16, ledge, ..Rows::default() }
             }
             Drill::Juggler => Rows::default(),
         }
@@ -2306,12 +2306,12 @@ impl Menu {
         match drill {
             Drill::GuardEdge => {
                 self.put_one_hot("edge_cpu_percent", usize::from(rows.percent));
-                self.put_one_hot("edge_under", usize::from(!rows.options.under_stage));
-                self.put_one_hot("edge_jumps", usize::from(rows.options.jumps_used));
+                self.put_one_hot("edge_under", usize::from(!rows.under_stage));
+                self.put_one_hot("edge_jumps", usize::from(rows.jumps_used));
             }
             Drill::LedgeTrap => {
                 self.put_one_hot("trap_cpu_percent", usize::from(rows.percent));
-                self.put("trap_options", &rows.options.ledge);
+                self.put("trap_options", &rows.ledge);
             }
             Drill::Juggler => {}
         }
