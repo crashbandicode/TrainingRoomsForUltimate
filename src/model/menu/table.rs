@@ -208,6 +208,9 @@ pub enum Editor {
     /// Mash out: the portrait grid of fighters, a popup of each fighter's moves over its chip.
     MashoutPicker,
     PracticeCpu(super::super::edge_juggle::Drill),
+    /// The saved set-ups for one drill, or a new set-up's name.
+    DrillSaved(super::super::edge_juggle::Drill),
+    DrillSave(super::super::edge_juggle::Drill),
 }
 
 /// A read-only row.

@@ -2286,6 +2286,14 @@ impl Menu {
         (self.outbox.start, self.outbox.resume_parry) = (Some(Game::Parry), true);
     }
 
+    pub fn drill_rows(&self, _drill: Drill) -> super::edge_juggle::saved::Rows {
+        super::edge_juggle::saved::Rows::default()
+    }
+
+    pub fn load_drill(&mut self, _drill: Drill, _rows: &super::edge_juggle::saved::Rows) -> bool {
+        false
+    }
+
     /// The item the player chose on the Give item grid since the last call, if any.
     pub fn take_give_item(&mut self) -> Option<u8> {
         self.outbox.give_item.take()
@@ -2502,3 +2510,7 @@ mod loading_help_tests;
 #[cfg(test)]
 #[path = "edge_setup_help_tests.rs"]
 mod edge_setup_help_tests;
+
+#[cfg(test)]
+#[path = "saved_setups_tests.rs"]
+mod saved_setups_tests;
