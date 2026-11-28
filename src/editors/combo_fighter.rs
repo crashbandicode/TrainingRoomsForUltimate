@@ -100,13 +100,14 @@ mod tests {
     /// The shared Fighter Mismatch screen with the `Combo` origin: the same rows and keys, Player 1 in the footer, and
     /// the answer reported to the combos UI (`Effect::ComboFighter`), never applied to a named macro.
     fn the_shared_prompt_asks_about_player_1_and_reports_to_the_combos_ui() {
-        use crate::engine::macro_ui::macro_panel::{Effect, FighterOrigin, MacroUi, Pad};
+        use crate::engine::macro_ui::macro_panel::{ClipAsk, Effect, FighterOrigin, FighterSide, MacroUi, Pad};
         use crate::model::recording_menu::ViewRole;
+        let clip = || ClipAsk { plays: FighterSide { role: ViewRole::Cpu, recorded: "Kirby".into(), current: "Hero".into() }, other: None };
         let mut ui = MacroUi::new();
         assert!(!ui.open_fighter_prompt_for(FighterOrigin::Named, ViewRole::Cpu, 1, "Ryu".into(), "Mario".into()), "Named keeps its own path");
         assert!(ui.open_fighter_prompt_for(FighterOrigin::Combo, ViewRole::Player, 4, "Ryu".into(), "Mario".into()));
         assert_eq!(ui.fighter_prompt(), Some((FighterOrigin::Combo, 4)));
-        assert!(!ui.open_fighter_prompt(5, "Fox".into(), "Hero".into()), "one prompt at a time");
+        assert!(!ui.open_clip_fighter_prompt(5, clip()), "one prompt at a time");
         let view = ui.view().expect("the prompt is on screen");
         assert_eq!(view.title, "Fighter Mismatch");
         assert_eq!((view.labels[0].as_str(), view.labels[1].as_str(), view.selected), ("Keep current fighter", "Switch to recorded fighter", 0));
@@ -121,7 +122,7 @@ mod tests {
         assert!(matches!(ui.on_pad(Pad::Confirm), Effect::ComboFighter(Some(FighterChoice::Switch))));
         assert_eq!(ui.loaded_id(), None, "no named macro was loaded");
         // The replay window's prompt still reports to the replay window.
-        ui.open_fighter_prompt(3, "Kirby".into(), "Hero".into());
+        ui.open_clip_fighter_prompt(3, clip());
         assert!(matches!(ui.on_pad(Pad::Back), Effect::ClipFighter(None)));
     }
 

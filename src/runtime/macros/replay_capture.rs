@@ -15,7 +15,8 @@ use crate::engine::library::Role;
 use crate::engine::macro_ui::clip_marks::{Span, WATCH_SPANS};
 use crate::engine::rr_host;
 use {crate::engine::macros::InputFrame, crate::engine::macros::LiveFrame, crate::engine::macros::LiveInput, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES};
-use {crate::engine::macro_ui::macro_panel::{fighter_gate, FighterChoice, FighterGate, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};
+use {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};
+use crate::model::recording_menu::ViewRole;
 
 use crate::runtime::lobby::game_mode;
 use crate::runtime::game::{self, natives};
@@ -55,7 +56,7 @@ struct Browser { ui: ClipBrowser, revision: u64, request: Option<crate::engine::
 /// `switch` is set only by an answered Switch prompt: the recorded fighter is then
 /// requested once, and cleared when that request settles, fails or is cancelled. An
 /// editor without it never changes the CPU, whatever fighter the track recorded.
-struct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, fighter_generation:u64, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
+struct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, then_player:bool, fighter_generation:u64, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
 impl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}
 impl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}
 impl Editor {
@@ -332,7 +333,7 @@ pub fn open_file_editor(id: &str, combo: bool, player: bool) {
     let editor = match result { Ok(editor) => editor, Err(error) => { notify(error); return; } };
     if !capture_ready() { return; }
     *EDITOR.lock().unwrap() = Some(Editor { clip: editor,
-        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, fighter_generation:0, source: Some((id.to_owned(), player)), request: None });
+        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, then_player: false, fighter_generation:0, source: Some((id.to_owned(), player)), request: None });
     PENDING.lock().unwrap().take();
     SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);
     REVISION.fetch_add(1, Ordering::Relaxed);
@@ -462,7 +463,7 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
                 editor.select_kind(current);
             }
             *EDITOR.lock().unwrap() = Some(Editor {clip:editor.with_name(name).with_previous(previous),
-                association,resolved:[None;8],resolve_failed:0,switch:false,fighter_generation:0,source:None,request});
+                association,resolved:[None;8],resolve_failed:0,switch:false,then_player:false,fighter_generation:0,source:None,request});
             PENDING.lock().unwrap().take();
             browser.take();
             drop(browser);
@@ -493,7 +494,7 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
 /// opening track. Returns true when a prompt now owns the selection. A prompt that
 /// cannot open degrades to Keep: the selection proceeds on the current CPU.
 fn gate_selection(action: Option<ClipAction>, current: Option<i32>) -> bool {
-    let (gate, recorded, unresolved, player) = {
+    let (gate, recorded, unresolved, player, other) = {
         let editor = EDITOR.lock().unwrap();
         let Some(editor) = editor.as_ref() else { return false; };
         let player = editor.plays_on_player() == Some(true);
@@ -505,7 +506,11 @@ fn gate_selection(action: Option<ClipAction>, current: Option<i32>) -> bool {
         let unresolved = matches!(editor.target_for(entry, kind, previous), Ok(None))
             .then(|| editor.raw_for(entry, kind, previous).ok().map(|raw| (entry as usize, raw)))
             .flatten();
-        (editor.gate_for(entry, kind, previous, current), kind_label(kind), unresolved, player)
+        let other = editor.peek_other_kind(action).and_then(|kind| {
+            let p1 = Some(rr_host::live_pose(0).fighter_kind).filter(|k| *k >= 0)?;
+            (p1 != kind).then(|| FighterSide { role: ViewRole::Player, recorded: kind_label(kind), current: kind_label(p1) })
+        });
+        (editor.gate_for(entry, kind, previous, current), kind_label(kind), unresolved, player, other)
     };
     // Resolve appearance metadata independently of the user's fighter choice.
     // Keep can then export the original Mii, and an already-matching Mii does not
@@ -535,8 +540,9 @@ fn gate_selection(action: Option<ClipAction>, current: Option<i32>) -> bool {
     if player || gate != FighterGate::Prompt { return false; }
     let revision = SELECTION_REVISION.load(Ordering::Acquire);
     *PENDING.lock().unwrap() = Some(Pending { revision, action });
-    let opened = crate::runtime::macros::named_macros::open_clip_fighter_prompt(
-        revision, recorded, current.map_or_else(|| "CPU".to_owned(), kind_label));
+    let ask = ClipAsk { plays: FighterSide { role: ViewRole::Cpu, recorded,
+        current: current.map_or_else(|| "CPU".to_owned(), kind_label) }, other };
+    let opened = crate::runtime::macros::named_macros::open_clip_fighter_prompt(revision, ask);
     if opened {
         // The question owns the pad: a running preview stops and restores, and the
         // editor shows it paused whichever way the question is answered.
@@ -550,19 +556,20 @@ fn gate_selection(action: Option<ClipAction>, current: Option<i32>) -> bool {
 
 fn kind_label(kind: i32) -> String { crate::runtime::macros::named_macros::fighter_label(kind) }
 
-/// The prompt's answer, from the named panel. Keep and Switch apply the held-back
-/// selection; Cancel drops it (the opening selection's Cancel closes the editor).
+/// The prompt's answer, from the named panel. Roles apply the held-back selection;
+/// Cancel drops it (the opening selection's Cancel closes the editor).
 /// A selection that moved on since the question was asked is never applied.
-pub fn fighter_choice(choice: Option<FighterChoice>) {
+pub fn fighter_choice(choice: Option<FighterRoles>) {
     let Some(pending) = PENDING.lock().unwrap().take() else { return; };
     if pending.revision != SELECTION_REVISION.load(Ordering::Acquire) { return; }
     match (choice, pending.action) {
         (None, None) => close_editor(),
         (None, Some(_)) => {}
-        (Some(choice), action) => {
+        (Some(roles), action) => {
             if let Some(action) = action { apply_action(action); }
-            if choice == FighterChoice::Switch {
-                if let Some(editor) = EDITOR.lock().unwrap().as_mut() { editor.switch = true; }
+            if let Some(editor) = EDITOR.lock().unwrap().as_mut() {
+                if roles.cpu { editor.switch = true; }
+                editor.then_player = roles.player;
             }
         }
     }
@@ -690,9 +697,10 @@ pub fn suspend_waiting() {
     let revision = SELECTION_REVISION.fetch_add(1, Ordering::AcqRel) + 1;
     // The open fighter question was about the old scene's CPU.
     PENDING.lock().unwrap().take();
-    if let Some(editor) = EDITOR.lock().unwrap().as_mut() { editor.pause(); }
+    if let Some(editor) = EDITOR.lock().unwrap().as_mut() { editor.pause(); editor.then_player = false; }
     if let Some(reload) = RELOAD.lock().unwrap().as_mut() {
         reload.editor.pause();
+        reload.editor.then_player = false;
         reload.requested = false;
         reload.ticks = 0;
         reload.revision = revision;
@@ -984,6 +992,21 @@ fn service_wanted_play() {
     }
 }
 
+/// The question's Player 1 answer waits for the editor and any CPU switch to settle.
+fn service_prompt_player() {
+    let wanted = {
+        let mut editor = EDITOR.lock().unwrap();
+        let Some(editor) = editor.as_mut() else { return };
+        if !editor.then_player || editor.switch || editor.fighter_load() { return; }
+        editor.then_player = false;
+        editor.clip.want_recorded_fighter(0)
+    };
+    if wanted {
+        crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
+        crate::runtime::diag_log::diagnostic(format_args!("[Scrub] prompt: Player 1 is asked for the capture's fighter"));
+    }
+}
+
 fn service_wanted_fighter() {
     use crate::engine::macro_ui::scrub_track::SLOT;
     // What the roster says of the switch that was asked. Nothing here counts passes.
@@ -1030,6 +1053,7 @@ fn service_wanted_fighter() {
 pub fn worker_preview_notices() {
     scrub_service();
     service_wanted_play();
+    service_prompt_player();
     service_wanted_fighter();
     if rr_host::take_generated() {
         let id = EDITOR.lock().unwrap().as_ref().and_then(|editor| editor.source.as_ref().map(|(id, _)| id.clone()));
