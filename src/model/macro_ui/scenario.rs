@@ -1,3 +1,383 @@
+//! Scenario marks from recorded bodies and copied stage geometry.
+use crate::engine::macros::ReplayFrame;
+use crate::model::cpu::ids::UNRESOLVED;
+use crate::model::edge_juggle::{saved::StageKey, trap::HANG_OUT};
+use crate::model::stage_geometry::{classify, floor_run, Copied, Met, Place, Point, Probe, Unread, SLACK};
+
+/// Which drill a mark becomes. The discriminants are the cache file's numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Kind { OffStage = 0, Juggle = 1, LedgeTrap = 2 }
+
+/// The resolved game numbers used by the detectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ids {
+    pub ground: i32,
+    pub air: i32,
+    pub cliff: i32,
+    pub damage: i32,
+    pub damage_fall: i32,
+    pub falls: [i32; 3],
+    pub kos: [i32; 3],
+}
+
+/// One fighter on one frame, as the capture keeps it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Body { pub at: Point, pub situation: i32, pub status: i32 }
+impl Body {
+    pub fn of(frame: &ReplayFrame) -> Self {
+        Self { at: [frame.x, frame.y], situation: frame.start.situation, status: frame.start.status }
+    }
+}
+
+/// Copied stage lines, blast lines and the camera's top.
+pub struct Stage<'a> { pub lines: &'a [Met], pub blast: [f32; 4], pub camera_top: f32 }
+
+/// A run of qualifying frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark { pub kind: Kind, pub start: u32, pub len: u32 }
+
+/// Juggle's height is a design guess to tune on captures.
+pub const JUGGLE_HEIGHT: f32 = 20.0;
+/// Juggle's sideways reach is a design guess to tune on captures.
+pub const JUGGLE_REACH: f32 = 40.0;
+/// Twice Ledge Trap's start distance.
+pub const LEDGE_REACH: f32 = 2.0 * HANG_OUT;
+/// The design's minimum run length.
+pub const MIN_RUN: u32 = 12;
+/// The design's maximum bridged gap.
+pub const BRIDGE: u32 = 6;
+/// The design's maximum marks per role set.
+pub const MAX_MARKS: usize = 256;
+/// The design's number of marks shown.
+pub const SHOWN: usize = 16;
+/// The detector version in the cache key.
+pub const VERSION: u32 = 1;
+/// The design's floor-fit sampling interval.
+pub const FIT_STEP: u32 = 30;
+/// The design's floor-fit numerator.
+pub const FIT_NUM: u32 = 9;
+/// The design's floor-fit denominator.
+pub const FIT_DEN: u32 = 10;
+
+fn is(value: i32, id: i32) -> bool { id != UNRESOLVED && value == id }
+
+fn not_ko(status: i32, ids: &Ids) -> bool {
+    status != UNRESOLVED && ids.kos.iter().all(|&id| id != UNRESOLVED && status != id)
+}
+
+fn juggle_status(status: i32, ids: &Ids) -> bool {
+    status != UNRESOLVED && ((ids.damage != UNRESOLVED && ids.damage_fall != UNRESOLVED
+        && (ids.damage..ids.damage_fall).contains(&status))
+        || is(status, ids.damage_fall) || ids.falls.iter().any(|&id| is(status, id)))
+}
+
+fn near_ledge(stage: &mut impl Probe, blast: [f32; 4], p: Body, o: Body, reach: bool) -> Result<bool, Unread> {
+    let Some(run) = floor_run(stage, blast, p.at)? else { return Ok(false) };
+    let side = usize::from(o.at[0] >= p.at[0]);
+    let Some(ledge) = run.ledges[side] else { return Ok(false) };
+    if reach && (ledge.at[0] - o.at[0]).hypot(ledge.at[1] - o.at[1]) > LEDGE_REACH {
+        return Ok(false);
+    }
+    Ok((p.at[0] - ledge.at[0]).abs() <= (run.ends[1][0] - run.ends[0][0]) / 2.0)
+}
+
+fn qualifies_in(ids: &Ids, probe: &mut impl Probe, blast: [f32; 4], camera_top: f32,
+    p: Body, o: Body) -> Result<Option<Kind>, Unread>
+{
+    if !p.at.into_iter().chain(o.at).all(f32::is_finite) { return Ok(None); }
+    if is(o.situation, ids.cliff) && is(p.situation, ids.ground)
+        && near_ledge(probe, blast, p, o, true)?
+    {
+        return Ok(Some(Kind::LedgeTrap));
+    }
+    if is(o.situation, ids.air) && not_ko(o.status, ids) && is(p.situation, ids.ground)
+        && matches!(classify(probe, blast, o.at)?, Place::Open | Place::Under)
+        && near_ledge(probe, blast, p, o, false)?
+    {
+        return Ok(Some(Kind::OffStage));
+    }
+    if is(o.situation, ids.air) && juggle_status(o.status, ids) && not_ko(p.status, ids)
+        && p.at[1] < o.at[1] && (p.at[0] - o.at[0]).abs() <= JUGGLE_REACH
+        && o.at[1] < camera_top && classify(probe, blast, o.at)? == Place::OverStage
+    {
+        let Some(line) = probe.first([o.at[0], o.at[1] + SLACK], blast[3], true)? else { return Ok(None) };
+        if line.stand && line.height(o.at[0]).is_some_and(|y| o.at[1] - y >= JUGGLE_HEIGHT) {
+            return Ok(Some(Kind::Juggle));
+        }
+    }
+    Ok(None)
+}
+
+/// The first mark kind frame `(p, o)` qualifies for, with P as you.
+pub fn qualifies(ids: &Ids, stage: &Stage<'_>, p: Body, o: Body) -> Result<Option<Kind>, Unread> {
+    qualifies_in(ids, &mut Copied(stage.lines), stage.blast, stage.camera_top, p, o)
+}
+
+/// Feeds frame answers in order and keeps their runs.
+pub struct Runs {
+    marks: Vec<Mark>,
+    open: Option<Mark>,
+    gap: u32,
+}
+
+impl Default for Runs { fn default() -> Self { Self::new() } }
+impl Runs {
+    pub fn new() -> Self { Self { marks: Vec::with_capacity(MAX_MARKS), open: None, gap: 0 } }
+
+    fn close(&mut self) {
+        if let Some(mark) = self.open.take() {
+            if mark.len >= MIN_RUN && self.marks.len() < MAX_MARKS { self.marks.push(mark); }
+        }
+        self.gap = 0;
+    }
+
+    /// `broke` means the capture is discontinuous immediately before this frame.
+    pub fn push(&mut self, frame: u32, kind: Option<Kind>, broke: bool) {
+        if broke { self.close(); }
+        match (self.open, kind) {
+            (Some(run), Some(kind)) if run.kind == kind => {
+                self.open = Some(Mark { len: frame.saturating_sub(run.start).saturating_add(1), ..run });
+                self.gap = 0;
+            }
+            (_, Some(kind)) => {
+                self.close();
+                self.open = Some(Mark { kind, start: frame, len: 1 });
+            }
+            (Some(_), None) => {
+                self.gap += 1;
+                if self.gap > BRIDGE { self.close(); }
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// Close the last run and give the marks.
+    pub fn finish(mut self) -> Vec<Mark> { self.close(); self.marks }
+}
+
+/// Scan one frame slice into the role set's runs.
+pub fn scan(ids: &Ids, stage: &Stage<'_>, breaks: &[u32], from: u32, to: u32,
+    bodies: impl Fn(u32) -> Option<(Body, Body)>, runs: &mut Runs) -> Result<(), Unread>
+{
+    for frame in from..to {
+        let kind = match bodies(frame) {
+            Some((p, o)) => qualifies(ids, stage, p, o)?,
+            None => None,
+        };
+        runs.push(frame, kind, breaks.binary_search(&frame).is_ok());
+    }
+    Ok(())
+}
+
+/// Whether a capture belongs to the stage in play.
+pub fn fits(recorded: Option<StageKey>, now: StageKey, ids: &Ids, stage: &Stage<'_>, frames: u32,
+    bodies: impl Fn(u32) -> Option<(Body, Body)>) -> Result<bool, Unread>
+{
+    if let Some(key) = recorded { return Ok(key == now); }
+    let mut samples = 0u64;
+    let mut standing = 0u64;
+    let mut probe = Copied(stage.lines);
+    for frame in (0..frames).step_by(FIT_STEP as usize) {
+        if let Some((p, o)) = bodies(frame) {
+            for body in [p, o] {
+                if !is(body.situation, ids.ground) { continue; }
+                samples += 1;
+                if body.at.into_iter().all(f32::is_finite)
+                    && probe.first([body.at[0], body.at[1] + SLACK], body.at[1] - SLACK, true)?
+                        .is_some_and(|line| line.stand)
+                {
+                    standing += 1;
+                }
+            }
+        }
+    }
+    Ok(samples > 0 && standing * u64::from(FIT_DEN) >= samples * u64::from(FIT_NUM))
+}
+
+/// The marks file name for a capture and stage key.
+pub fn cache_name(capture: &str, key: StageKey) -> String { format!("{capture}.{}-{}.json", key.0, key.1) }
+
+/// Whether a marks file name belongs to this capture.
+pub fn cache_of(name: &str, capture: &str) -> bool {
+    name.strip_prefix(capture).is_some_and(|suffix| suffix.starts_with('.') && suffix.ends_with(".json"))
+}
+
+/// The two role sets of a cache record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cache { pub frames: u32, pub key: StageKey, pub sets: [Vec<Mark>; 2] }
+impl Cache {
+    pub const MAX_BYTES: usize = 16 * 1024;
+
+    /// Compact JSON with the schema, detector version, key and both role sets.
+    pub fn to_json(&self) -> String {
+        let sets: Vec<Vec<[u32; 3]>> = self.sets.iter().map(|set| set.iter()
+            .map(|mark| [mark.kind as u32, mark.start, mark.len]).collect()).collect();
+        format!(r#"{{"schema_version":1,"detector":{VERSION},"frames":{},"stage":{},"form":{},"sets":{}}}"#,
+            self.frames, self.key.0, self.key.1, serde_json::to_string(&sets).expect("integer arrays serialize"))
+    }
+
+    /// Read only a supported, bounded record for this frame count and stage.
+    pub fn from_json(text: &str, frames: u32, key: StageKey) -> Option<Self> {
+        if text.len() > Self::MAX_BYTES { return None; }
+        let json: serde_json::Value = serde_json::from_str(text).ok()?;
+        if json.get("schema_version")?.as_u64()? != 1 || json.get("detector")?.as_u64()? != u64::from(VERSION)
+            || json.get("frames")?.as_u64()? != u64::from(frames)
+            || json.get("stage")?.as_i64()? != i64::from(key.0) || json.get("form")?.as_u64()? != u64::from(key.1)
+        {
+            return None;
+        }
+        let sets = json.get("sets")?.as_array()?;
+        if sets.len() != 2 { return None; }
+        let mut result = [Vec::new(), Vec::new()];
+        for (input, output) in sets.iter().zip(result.iter_mut()) {
+            let input = input.as_array()?;
+            if input.len() > MAX_MARKS { return None; }
+            let mut end = 0;
+            for entry in input {
+                let entry = entry.as_array()?;
+                if entry.len() != 3 { return None; }
+                let kind = match entry[0].as_u64()? { 0 => Kind::OffStage, 1 => Kind::Juggle, 2 => Kind::LedgeTrap, _ => return None };
+                let start = u32::try_from(entry[1].as_u64()?).ok()?;
+                let len = u32::try_from(entry[2].as_u64()?).ok()?;
+                let next = start.checked_add(len)?;
+                if len == 0 || start < end || next > frames { return None; }
+                output.push(Mark { kind, start, len });
+                end = next;
+            }
+        }
+        Some(Self { frames, key, sets: result })
+    }
+}
+
+fn distance(mark: Mark, cursor: u32) -> u32 {
+    let last = mark.start.saturating_add(mark.len.saturating_sub(1));
+    if cursor < mark.start { mark.start - cursor }
+    else { cursor.saturating_sub(last) }
+}
+
+/// The nearest marks in frame order, mapped to bar units.
+pub fn shown(marks: &[Mark], cursor: u32, total: u32, width: u16) -> ([(u16, u16, u8); SHOWN], u8) {
+    let mut indices = [0usize; SHOWN];
+    let mut count = 0usize;
+    for (i, &mark) in marks.iter().enumerate() {
+        let key = (distance(mark, cursor), i);
+        let at = (0..count).find(|&j| key < (distance(marks[indices[j]], cursor), indices[j])).unwrap_or(count);
+        if at >= SHOWN { continue; }
+        let next_count = (count + 1).min(SHOWN);
+        for j in (at + 1..next_count).rev() { indices[j] = indices[j - 1]; }
+        indices[at] = i;
+        count = next_count;
+    }
+    indices[..count].sort_unstable();
+    let mut result = [(0, 0, 0); SHOWN];
+    let unit = |frame: u32| -> u16 {
+        if total == 0 { 0 } else { (u64::from(frame.min(total)) * u64::from(width) / u64::from(total)) as u16 }
+    };
+    for (slot, &index) in result.iter_mut().zip(&indices[..count]) {
+        let mark = marks[index];
+        *slot = (unit(mark.start), unit(mark.start.saturating_add(mark.len)), mark.kind as u8);
+    }
+    (result, count as u8)
+}
+
+/// The mark under the playhead and its number.
+pub fn under(marks: &[Mark], cursor: u32) -> Option<(usize, Mark)> {
+    marks.iter().copied().enumerate().find(|(_, mark)| cursor >= mark.start
+        && u64::from(cursor) < u64::from(mark.start) + u64::from(mark.len))
+}
+
+/// The first frame of the next or previous mark, wrapping.
+pub fn step(marks: &[Mark], cursor: u32, forward: bool) -> Option<u32> {
+    if marks.is_empty() { return None; }
+    if forward {
+        Some(marks.iter().find(|mark| mark.start > cursor).unwrap_or(&marks[0]).start)
+    } else {
+        let before = under(marks, cursor).map_or(cursor, |(_, mark)| mark.start);
+        Some(marks.iter().rev().find(|mark| mark.start < before).unwrap_or(&marks[marks.len() - 1]).start)
+    }
+}
+
+/// The move line's mark text.
+pub fn line(index: usize, count: usize, mark: Mark) -> String {
+    let name = match mark.kind { Kind::OffStage => "Off stage", Kind::Juggle => "Juggle", Kind::LedgeTrap => "Ledge trap" };
+    format!("{name} · mark {} of {count} · {} frames", index + 1, mark.len)
+}
+
+/// The stage-copy column spacing from the design.
+pub const COPY_STEP: f32 = 2.0;
+/// The stage-copy line limit from the design.
+pub const COPY_LINES: usize = 256;
+
+/// A resumable, allocation-free sweep of stage columns and line ends.
+pub struct Sweep {
+    blast: [f32; 4],
+    x: f32,
+    pending: [Point; COPY_LINES * 2],
+    next: usize,
+    count: usize,
+    done: bool,
+}
+
+/// A sweep needs another slice, finished, filled its output, or could not read.
+#[derive(Debug)]
+pub enum Swept { More, Done, Full, Unread }
+
+impl Sweep {
+    pub fn new(blast: [f32; 4]) -> Self {
+        let done = !blast.into_iter().all(f32::is_finite) || blast[0] > blast[1] || blast[2] <= blast[3];
+        Self { blast, x: blast[0], pending: [[0.0; 2]; COPY_LINES * 2], next: 0, count: 0, done }
+    }
+
+    /// Read at most `columns` columns into the caller's buffer.
+    pub fn step(&mut self, stage: &mut impl Probe, columns: usize, out: &mut [Met], len: &mut usize) -> Swept {
+        if self.done { return Swept::Done; }
+        if *len > out.len().min(COPY_LINES) { return Swept::Full; }
+        for _ in 0..columns {
+            let (x, mut y) = if self.next < self.count {
+                let [x, y] = self.pending[self.next];
+                self.next += 1;
+                (x, y)
+            } else if self.x <= self.blast[1] {
+                let x = self.x;
+                let next = x + COPY_STEP;
+                self.x = if next > x { next } else { f32::INFINITY };
+                (x, self.blast[2])
+            } else {
+                self.done = true;
+                return Swept::Done;
+            };
+            let bottom = self.blast[3];
+            while y > bottom {
+                let line = match stage.first([x, y], bottom, true) {
+                    Ok(Some(line)) => line,
+                    Ok(None) => break,
+                    Err(_) => return Swept::Unread,
+                };
+                if !line.ends.into_iter().flatten().all(f32::is_finite) { return Swept::Unread; }
+                let height = line.height(x);
+                if height.is_some() && !out[..*len].iter().any(|old|
+                    old.ends == line.ends || old.ends == [line.ends[1], line.ends[0]])
+                {
+                    if *len == out.len().min(COPY_LINES) { return Swept::Full; }
+                    out[*len] = line;
+                    *len += 1;
+                    let [a, b] = line.ends;
+                    let (left, right) = if a[0] <= b[0] { (a, b) } else { (b, a) };
+                    self.pending[self.count] = [left[0] - 0.25, left[1] + SLACK];
+                    self.pending[self.count + 1] = [right[0] + 0.25, right[1] + SLACK];
+                    self.count += 2;
+                }
+                let height = height.unwrap_or(line.ends[0][1].max(line.ends[1][1]));
+                let next = (height - 1e-5 * (bottom - height).abs()).next_down();
+                if !next.is_finite() || next >= y { break; }
+                y = next;
+            }
+        }
+        Swept::More
+    }
+}
+
 #[cfg(test)]
 mod tests {
     lib_unit_tests! {
