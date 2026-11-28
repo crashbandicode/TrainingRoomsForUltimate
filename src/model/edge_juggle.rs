@@ -26,6 +26,9 @@ mod trap_tests;
 #[cfg(test)]
 #[path = "edge_juggle/spawn_tests.rs"]
 mod spawn_tests;
+#[cfg(test)]
+#[path = "edge_juggle/spawn2_tests.rs"]
+mod spawn2_tests;
 
 const EDGE_TIMEOUT: u32 = 15 * 60;
 const RESULT_FRAMES: u16 = 90;
