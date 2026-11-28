@@ -2511,10 +2511,17 @@ pub fn ordered<'a, T>(files: &'a [T], hot: &[String], id: impl Fn(&T) -> &str, n
             }
         }
     }
-    let mut rest: Vec<&T> = files.iter().filter(|file| !out.iter().any(|kept| id(kept) == id(file))).collect();
-    rest.sort_by(|a, b| name(a).cmp(name(b)));
-    out.extend(rest);
+    let mut rest: Vec<(&str, usize)> = files.iter().enumerate()
+        .filter(|(_, file)| !out.iter().any(|kept| id(kept) == id(file)))
+        .map(|(index, file)| (name(file), index)).collect();
+    sort_names(&mut rest);
+    out.extend(rest.into_iter().map(|(_, index)| &files[index]));
     out
+}
+
+#[inline(never)]
+fn sort_names(rows: &mut [(&str, usize)]) {
+    rows.sort_by(|a, b| a.0.cmp(b.0));
 }
 
 fn header_of(group: u8, section: u8) -> &'static str {
@@ -2713,6 +2720,16 @@ mod tests {
     use crate::model::menu::table::{Page, ROWS};
     use crate::model::menu::{Env, Menu};
     use crate::model::settings::{self, Settings};
+
+    #[test]
+    fn ordered_preserves_equal_name_order_and_suppresses_duplicate_hot_ids() {
+        let files = [("c", "Same"), ("h", "Aardvark"), ("b", "Same"), ("z", "Alpha"),
+            ("a", "Same"), ("h", "Other"), ("B", "same")];
+        let hot = vec!["h".to_owned(), "missing".to_owned(), "h".to_owned()];
+        let ids: Vec<_> = ordered(&files, &hot, |file| file.0, |file| file.1)
+            .into_iter().map(|file| file.0).collect();
+        assert_eq!(ids, ["h", "z", "c", "b", "a", "B"]);
+    }
 
     fn link(from: Move, to: Move, tru: bool) -> LinkRec {
         LinkRec::presses(from, to, if tru { Verdict::True(None) } else { Verdict::Drop(1) }, None, &[])
