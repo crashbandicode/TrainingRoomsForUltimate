@@ -65,6 +65,23 @@ fn saved_drill_publication_has_one_frame_writer_and_never_publishes_from_a_hook(
 }
 
 #[test]
+fn a_settled_load_writes_the_card_before_publishing_the_kept_start() {
+    let ui = include_str!("../src/runtime/ui/drill_saved.rs");
+    let settled = ui.split_once("    fn settled(").unwrap().1.split_once("\n    }").unwrap().0;
+    ordered(settled, &["saved::load_into(", "game::load("]);
+    assert!(!settled.contains("menu.load_drill("));
+    assert!(!settled.contains("saved::use_file("));
+}
+
+#[test]
+fn an_unreadable_stage_is_published_before_any_early_exit() {
+    let src = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let menu = body(src, "menu_pass");
+    let before = menu.split_once("saved::read_stage(").expect("stage publication").0;
+    assert!(!before.contains("return"));
+}
+
+#[test]
 fn the_command_hooks_hand_over_and_phase_8_applies_before_it_samples() {
     let src = include_str!("../src/runtime/features/hitbox.rs");
     for name in ["animation_command", "wind_command", "hitbox_rebound_hook"] {

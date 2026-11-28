@@ -1,10 +1,12 @@
 //! Named drill set-ups.
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
 use super::{perfect::Segment, Drill, Kept, Setup, StartRefusal};
 use crate::model::recording_menu::{hot_five, ordered};
+use crate::model::menu::Menu;
 use crate::model::store::{lowest_free, Record, Store, StoreError};
 
 /// Folder holding the three drills' set-ups.
@@ -154,6 +156,21 @@ pub fn fit(now: StageKey, file: StageKey, run: Segment, found: Result<Segment, S
         _ => Fit::OtherFloor,
     }
 }
+/// Pack an optional stage and form for publication.
+pub fn stage_word(key: Option<StageKey>) -> u64 {
+    key.map_or(u64::MAX, |(id, form)| ((id as u32 as u64) << 32) | u64::from(form))
+}
+/// Unpack a published stage and form.
+pub fn stage_of(word: u64) -> Option<StageKey> {
+    (word != u64::MAX).then_some(((word >> 32) as u32 as i32, word as u32))
+}
+/// One menu-pass reading of the stage and an optional floor check.
+pub fn read_stage(word: &AtomicU64, now: Option<StageKey>, ask: Option<(StageKey, Segment)>,
+    found: impl FnOnce() -> Result<Segment, StartRefusal>) -> Option<Fit> {
+    let now = now?;
+    word.store(stage_word(Some(now)), Ordering::Release);
+    ask.map(|(key, run)| fit(now, key, run, found()))
+}
 /// A file-loaded start for its own stage, if there is one.
 pub fn own_start(kept: Option<(StageKey, Kept)>, own_floor: bool, now: StageKey) -> Option<Kept> {
     kept.filter(|(key, _)| own_floor && *key == now).map(|(_, kept)| kept)
@@ -176,6 +193,13 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreEr
     if let Some(name) = name { saved.name = name.trim().to_owned(); }
     saved.used = next_use(&all);
     lib.overwrite(id, &saved)
+}
+/// A load of the record the floor check answered for: its use is written to the card first; only then do the menu
+/// rows change. An error leaves the rows, the queued start and the file as they were.
+pub fn load_into(root: &Path, id: &str, checked: &Saved, menu: &mut Menu) -> Result<(Saved, bool), StoreError> {
+    let running = menu.load_drill(checked.game, &checked.rows());
+    use_file(root, id, None)?;
+    Ok((library(root).load(id)?, running))
 }
 /// Save a newly named copy as the most recently used.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
