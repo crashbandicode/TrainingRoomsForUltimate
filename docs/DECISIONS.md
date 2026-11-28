@@ -5754,6 +5754,49 @@ This removed `tick_fighter_load`, `fighter_load_passes` and the old timeout mess
 | Handle scene departure and entry destruction | `clip_switch_reports_the_rosters_answer_on_the_next_worker_pass` (the fixture's role-wide mark on a committed load) |
 | Release the roster gate while the editor remains visible | `the_editor_does_not_hold_the_rosters_gate_during_a_fighter_load` |
 
+## Fighter Mismatch in the clip editor: what it says and offers
+
+The 2026-11-28 decision keeps the question in the CPU view: the macro is made for the role in view and plays the
+selected track's fighter. The question names that role and fighter, the current fighter, and the recording's other
+fighter when it differs too. It offers only the choices that apply:
+
+| Choice | Offered | Switches to the capture's fighter |
+| --- | --- | --- |
+| None | Always; selected initially | Neither role |
+| Just P1 | Player 1 differs | Player 1 |
+| Just CPU | The CPU differs | CPU |
+| Both | Both differ | Both roles |
+
+For a two-sided mismatch the footer reads, for example:
+
+```text
+The macro is for the CPU and plays Kirby's moves. The CPU is Hero.
+Switch to the recording's fighters? CPU: Kirby · P1: Hero. ZL + R / ZL + L switch later.
+```
+
+When only the role in view differs:
+
+```text
+The macro is for the CPU and plays Kirby's moves. The CPU is Hero.
+Switch the CPU to Kirby? ZL + R switches later.
+```
+
+The editor's key line explains which moves will show:
+
+| Roles that differ | Key line |
+| --- | --- |
+| None | Empty |
+| CPU | `{cpu}'s moves show once the CPU is {cpu}: ZL + R.` |
+| Player 1 | `{p1}'s moves show once Player 1 is {p1}: ZL + L.` |
+| Both | `Moves show once Player 1 is {p1} (ZL + L) and the CPU is {cpu} (ZL + R).` |
+
+The later chords are the existing **ZL + L** for Player 1 and **ZL + R** for the CPU. No new chord was needed: these
+are already in the editor's control line and do not collide with it. On a GameCube pad, Z stands in for ZL as in the
+rest of the editor. **Both** loads the CPU first by the exact recorded-fighter route, then asks for Player 1 by kind.
+The question's trigger remains unchanged; Named, Combo and Recording keep their existing question.
+
+![Fighter Mismatch options and the editor key line](decisions/FM1-fighter-mismatch.png)
+
 <a id="menu-mockup"></a>
 
 <a id="menu-mockup--menu-mockup-screens-proposal-v10-in-game-look-1280x720"></a>
