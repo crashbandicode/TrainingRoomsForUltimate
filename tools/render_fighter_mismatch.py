@@ -11,8 +11,7 @@ def main():
     c = d.DCanvas(d.WIDE, 560)
     d.panel(c, 12, 12, 1188, 240, "Fighter Mismatch · clip editor")
     c.text(28, 56, "The macro is for the CPU and plays Kirby's moves. The CPU is Hero.", "s", d.FG)
-    c.text(28, 86, "Switch to the recording's fighters? CPU: Kirby · P1: Hero.", "s", d.FG)
-    c.text(28, 114, "ZL + R / ZL + L switch later.", "s", d.MUTED)
+    c.text(28, 86, "Switch to the recording's fighters? CPU: Kirby · P1: Hero. ZL + R / ZL + L switch later.", "s", d.FG)
     for i, label in enumerate(("None", "Just P1", "Just CPU", "Both")):
         x = 28 + i * 292
         c.rect(x, 158, x + 264, 212, fill=d.TILE_HI if i == 0 else d.TILE,
