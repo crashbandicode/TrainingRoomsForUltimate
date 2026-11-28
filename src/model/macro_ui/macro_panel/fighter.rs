@@ -43,6 +43,19 @@ pub enum Choice {
     Switch,
 }
 
+/// The roles the clip editor's question switches to the capture's fighters. Neither is "None".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Roles { pub player: bool, pub cpu: bool }
+
+/// One role of the clip editor's question: the capture's fighter for it, and the fighter it has now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Side { pub role: ViewRole, pub recorded: String, pub current: String }
+
+/// The clip editor's question. `plays`: the role the macro is made for (the role in view) and the selected track's
+/// fighter. `other`: the other role and the capture's other fighter, only when that role's fighter differs from it too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipAsk { pub plays: Side, pub other: Option<Side> }
+
 /// Which selection owns the prompt. The runtime routes the result by origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
@@ -61,6 +74,7 @@ pub enum Origin {
 pub enum Outcome {
     None,
     Chose(Choice),
+    Roles(Roles),
     Cancelled,
 }
 
@@ -73,6 +87,7 @@ pub struct Prompt {
     recorded: String,
     current: String,
     cursor: usize,
+    clip: Option<ClipAsk>,
 }
 
 const ROWS: [(&str, Choice); 2] = [
@@ -84,7 +99,22 @@ impl Prompt {
     /// `revision` is the owning selection's revision. The caller drops a prompt
     /// whose revision is no longer current. The cursor starts on Keep.
     pub fn new(origin: Origin, side: ViewRole, revision: u64, recorded: String, current: String) -> Self {
-        Self { origin, side, revision, recorded, current, cursor: 0 }
+        Self { origin, side, revision, recorded, current, cursor: 0, clip: None }
+    }
+
+    pub fn clip(revision: u64, ask: ClipAsk) -> Self {
+        Self { origin: Origin::Clip, side: ask.plays.role, revision, recorded: String::new(), current: String::new(), cursor: 0, clip: Some(ask) }
+    }
+
+    fn clip_rows(&self) -> Vec<(&'static str, Roles)> {
+        let Some(ask) = &self.clip else { return Vec::new() };
+        let player = ask.plays.role == ViewRole::Player || ask.other.as_ref().is_some_and(|side| side.role == ViewRole::Player);
+        let cpu = ask.plays.role == ViewRole::Cpu || ask.other.as_ref().is_some_and(|side| side.role == ViewRole::Cpu);
+        let mut rows = vec![("None", Roles::default())];
+        if player { rows.push(("Just P1", Roles { player: true, cpu: false })); }
+        if cpu { rows.push(("Just CPU", Roles { player: false, cpu: true })); }
+        if player && cpu { rows.push(("Both", Roles { player: true, cpu: true })); }
+        rows
     }
 
     pub fn origin(&self) -> Origin {
@@ -100,6 +130,17 @@ impl Prompt {
     }
 
     pub fn on_pad(&mut self, pad: Pad) -> Outcome {
+        if self.clip.is_some() {
+            let rows = self.clip_rows();
+            match pad {
+                Pad::Left | Pad::Up => self.cursor = crate::model::menu::stepped(self.cursor, rows.len(), false),
+                Pad::Right | Pad::Down => self.cursor = crate::model::menu::stepped(self.cursor, rows.len(), true),
+                Pad::Confirm => return Outcome::Roles(rows[self.cursor].1),
+                Pad::Back => return Outcome::Cancelled,
+                Pad::Extra | Pad::Rename => {}
+            }
+            return Outcome::None;
+        }
         match pad {
             Pad::Left | Pad::Up => self.cursor = crate::model::menu::stepped(self.cursor, ROWS.len(), false),
             Pad::Right | Pad::Down => self.cursor = crate::model::menu::stepped(self.cursor, ROWS.len(), true),
@@ -112,6 +153,21 @@ impl Prompt {
 
     pub fn view(&self) -> View {
         let mut labels = vec![String::new(); PAGE];
+        if let Some(ask) = &self.clip {
+            for (label, (text, _)) in labels.iter_mut().zip(self.clip_rows()) {
+                *label = text.to_owned();
+            }
+            let role = |role| match role { ViewRole::Player => ("Player 1", "Player 1", "P1", "ZL + L"), ViewRole::Cpu => ("the CPU", "The CPU", "CPU", "ZL + R") };
+            let (plays, capital, plays_short, plays_key) = role(ask.plays.role);
+            let first = format!("The macro is for {plays} and plays {}'s moves. {capital} is {}.", ask.plays.recorded, ask.plays.current);
+            let second = if let Some(other) = &ask.other {
+                let (_, _, other_short, other_key) = role(other.role);
+                format!("Switch to the recording's fighters? {plays_short}: {} · {other_short}: {}. {plays_key} / {other_key} switch later.", ask.plays.recorded, other.recorded)
+            } else {
+                format!("Switch {plays} to {}? {plays_key} switches later.", ask.plays.recorded)
+            };
+            return View { title: "Fighter Mismatch".to_owned(), footer: format!("{first}\n{second}"), labels, selected: self.cursor };
+        }
         for (label, (text, _)) in labels.iter_mut().zip(ROWS) {
             *label = text.to_owned();
         }
@@ -151,6 +207,55 @@ mod tests {
         assert_eq!(prompt.choice(), Choice::Switch);
         assert_eq!(prompt.on_pad(Pad::Right), Outcome::None);
         assert_eq!(prompt.choice(), Choice::Keep);
+    }
+
+    fn side(role: ViewRole, recorded: &str, current: &str) -> Side {
+        Side { role, recorded: recorded.into(), current: current.into() }
+    }
+
+    #[test]
+    fn clip_prompt_offers_only_applicable_roles_and_wraps() {
+        let cpu = side(ViewRole::Cpu, "Kirby", "Hero");
+        let player = side(ViewRole::Player, "Hero", "Kirby");
+        for (ask, expected) in [
+            (ClipAsk { plays: cpu.clone(), other: None }, vec![("None", Roles::default()), ("Just CPU", Roles { player: false, cpu: true })]),
+            (ClipAsk { plays: player.clone(), other: None }, vec![("None", Roles::default()), ("Just P1", Roles { player: true, cpu: false })]),
+            (ClipAsk { plays: cpu.clone(), other: Some(player.clone()) }, vec![
+                ("None", Roles::default()), ("Just P1", Roles { player: true, cpu: false }),
+                ("Just CPU", Roles { player: false, cpu: true }), ("Both", Roles { player: true, cpu: true })]),
+        ] {
+            let mut prompt = Prompt::clip(7, ask.clone());
+            assert_eq!(prompt.view().selected, 0);
+            assert_eq!(prompt.view().labels.iter().take(expected.len()).map(String::as_str).collect::<Vec<_>>(),
+                expected.iter().map(|row| row.0).collect::<Vec<_>>());
+            assert!(prompt.view().labels[expected.len()..].iter().all(String::is_empty));
+            assert_eq!(prompt.on_pad(Pad::Up), Outcome::None);
+            assert_eq!(prompt.view().selected, expected.len() - 1);
+            assert_eq!(prompt.on_pad(Pad::Down), Outcome::None);
+            assert_eq!(prompt.view().selected, 0);
+            assert_eq!(prompt.on_pad(Pad::Left), Outcome::None);
+            assert_eq!(prompt.view().selected, expected.len() - 1);
+            assert_eq!(prompt.on_pad(Pad::Right), Outcome::None);
+            assert_eq!(prompt.view().selected, 0);
+            for (index, (_, roles)) in expected.iter().enumerate() {
+                let mut probe = Prompt::clip(7, ask.clone());
+                for _ in 0..index { probe.on_pad(Pad::Down); }
+                assert_eq!(probe.on_pad(Pad::Confirm), Outcome::Roles(*roles));
+            }
+            assert_eq!(prompt.on_pad(Pad::Back), Outcome::Cancelled);
+        }
+    }
+
+    #[test]
+    fn clip_prompt_footers_name_the_role_and_later_keys() {
+        let cpu = side(ViewRole::Cpu, "Kirby", "Hero");
+        let player = side(ViewRole::Player, "Hero", "Kirby");
+        let prompt = Prompt::clip(1, ClipAsk { plays: cpu.clone(), other: Some(player.clone()) });
+        assert_eq!(prompt.view().footer, "The macro is for the CPU and plays Kirby's moves. The CPU is Hero.\nSwitch to the recording's fighters? CPU: Kirby · P1: Hero. ZL + R / ZL + L switch later.");
+        let prompt = Prompt::clip(1, ClipAsk { plays: cpu, other: None });
+        assert_eq!(prompt.view().footer, "The macro is for the CPU and plays Kirby's moves. The CPU is Hero.\nSwitch the CPU to Kirby? ZL + R switches later.");
+        let prompt = Prompt::clip(1, ClipAsk { plays: player, other: None });
+        assert_eq!(prompt.view().footer, "The macro is for Player 1 and plays Hero's moves. Player 1 is Kirby.\nSwitch Player 1 to Hero? ZL + L switches later.");
     }
     }
 }

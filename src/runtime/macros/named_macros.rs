@@ -260,8 +260,8 @@ fn retire_stale_fighter_prompt() -> bool {
 }
 /// Open the shared prompt for a replay clip or track. The clip editor owns the
 /// candidate and receives the answer through [`apply_effect`].
-pub(crate) fn open_clip_fighter_prompt(revision:u64, recorded:String, current:String) -> bool {
-    let opened=lock_write(&UI).open_fighter_prompt(revision,recorded,current);
+pub(crate) fn open_clip_fighter_prompt(revision:u64, ask:crate::engine::macro_ui::macro_panel::ClipAsk) -> bool {
+    let opened=lock_write(&UI).open_clip_fighter_prompt(revision,ask);
     if opened {assign(&menu::MENU_RECEIVED_INPUT,true);}
     opened
 }

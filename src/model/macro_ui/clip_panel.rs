@@ -437,6 +437,34 @@ impl ClipEditor {
         (kind >= 0).then_some(kind)
     }
 
+    /// The kind of the capture's fighter that belongs to the role NOT in view once `action` is applied.
+    pub fn peek_other_kind(&self, action: Option<ClipAction>) -> Option<i32> {
+        if self.file.is_some() { return None; }
+        let kind = match action {
+            Some(ClipAction::PreviousFighter | ClipAction::NextFighter) => {
+                if self.session.tracks.len() != 2 { return None; }
+                self.session.tracks[self.track].frames.first()?.start.fighter_kind
+            }
+            Some(ClipAction::ToggleCapture) => {
+                let previous = self.previous.as_ref()?;
+                if previous.tracks.len() != 2 { return None; }
+                previous.tracks[1].frames.first()?.start.fighter_kind
+            }
+            _ => return self.recorded_kind(usize::from(self.plays_on_player() == Some(true))),
+        };
+        (kind >= 0).then_some(kind)
+    }
+
+    /// Ask for `slot`'s capture fighter, without toggling back to the fighter at open.
+    pub fn want_recorded_fighter(&mut self, slot: usize) -> bool {
+        if self.fighter_load() || !self.context().preview() { return false; }
+        let Some(recorded) = self.recorded_kind(slot) else { return false };
+        if self.seen_fighters[slot] == Some(recorded) { return false; }
+        self.pause();
+        self.wanted_fighter = Some((slot, recorded));
+        true
+    }
+
     pub fn note_fighters(&mut self, kinds: [Option<i32>; 2], settled: bool) -> bool {
         let before = (self.fighter_word(0), self.fighter_word(1), self.fighter_keys(), self.fighter_line());
         for (slot, kind) in kinds.into_iter().enumerate() {
@@ -477,15 +505,16 @@ impl ClipEditor {
             let name = crate::engine::rr_runtime::fighter_name(kind);
             return if self.fighter_past_cancel { format!("Loading {name}…") } else { format!("Loading {name}… B cancels") };
         }
-        for slot in 0..2 {
-            if let (Some(seen), Some(recorded)) = (self.seen_fighters[slot], self.recorded_kind(slot)) {
-                if seen != recorded {
-                    let (key, role) = if slot == 0 { ("L", "Player 1") } else { ("R", "the CPU") };
-                    return format!("Moves show on {}. ZL + {key} switches {role}.", crate::engine::rr_runtime::fighter_name(recorded));
-                }
-            }
+        let different = |slot| match (self.seen_fighters[slot], self.recorded_kind(slot)) {
+            (Some(seen), Some(recorded)) if seen != recorded => Some(crate::engine::rr_runtime::fighter_name(recorded)),
+            _ => None,
+        };
+        match (different(0), different(1)) {
+            (Some(p1), Some(cpu)) => format!("Moves show once Player 1 is {p1} (ZL + L) and the CPU is {cpu} (ZL + R)."),
+            (Some(p1), None) => format!("{p1}'s moves show once Player 1 is {p1}: ZL + L."),
+            (None, Some(cpu)) => format!("{cpu}'s moves show once the CPU is {cpu}: ZL + R."),
+            (None, None) => String::new(),
         }
-        String::new()
     }
 
     pub fn wanted_fighter(&self) -> Option<(usize, i32)> { self.wanted_fighter }
@@ -1454,11 +1483,16 @@ mod tests {
         assert!(e.note_fighters([Some(8), Some(18)], true));
         let help = clip_help(&e.view(), "ZL/ZR", "ZL", 1);
         assert!(help.controls.starts_with("ZL+L / ZL+R: fighters. "));
-        assert_eq!(help.notice, "Moves show on Kirby. ZL + L switches Player 1.");
+        assert_eq!(help.notice, "Moves show once Player 1 is Kirby (ZL + L) and the CPU is Mii Gunner (ZL + R).");
         let mut cpu = duo_capture();
         cpu.note_fighters([Some(6), Some(18)], true);
         assert_eq!(clip_help(&cpu.view(), "ZL/ZR", "ZL", 1).notice,
-            "Moves show on Mii Gunner. ZL + R switches the CPU.");
+            "Mii Gunner's moves show once the CPU is Mii Gunner: ZL + R.");
+        let mut player = duo_capture();
+        player.note_fighters([Some(8), Some(74)], true);
+        assert_eq!(player.view().fighter_line, "Kirby's moves show once Player 1 is Kirby: ZL + L.");
+        player.note_fighters([Some(6), Some(74)], true);
+        assert_eq!(player.view().fighter_line, "");
         let mut off = e.view();
         off.pos = Pos::Off;
         assert_eq!(clip_help(&off, "ZL/ZR", "ZL", 1).notice, "Can't stand there on this stage.");
@@ -1480,6 +1514,76 @@ mod tests {
         let line = crate::engine::macro_ui::clip_marks::bridge_clip(&e.view(), None, false);
         assert_eq!((line.pose, line.fighter), (["shown", "other_fighter"], ["loading", "current"]));
         assert!(!e.note_poses([scrub_track::POSE_SHOWN, scrub_track::POSE_OTHER]));
+    }
+
+    fn the_other_fighter_peek_follows_the_held_selection() {
+        let mut e = duo_capture();
+        assert_eq!(e.peek_other_kind(None), Some(74));
+        assert_eq!(e.peek_other_kind(Some(ClipAction::Confirm)), Some(74));
+        assert_eq!(e.peek_other_kind(Some(ClipAction::NextFighter)), Some(6));
+        assert_eq!(e.peek_other_kind(Some(ClipAction::PreviousFighter)), Some(6));
+        e.set_play_target(false);
+        assert_eq!(e.peek_other_kind(None), Some(74));
+        let previous = duo_capture().session;
+        let mut e = e.with_previous(Some(previous));
+        assert_eq!(e.peek_other_kind(Some(ClipAction::ToggleCapture)), Some(74));
+        e.previous.as_mut().unwrap().tracks[1].frames[0].start.fighter_kind = -1;
+        assert_eq!(e.peek_other_kind(Some(ClipAction::ToggleCapture)), None);
+        assert_eq!(editor().peek_other_kind(Some(ClipAction::NextFighter)), None);
+        assert_eq!(saved_macro(true).peek_other_kind(None), None);
+        assert_eq!(combo_editor().peek_other_kind(None), None);
+    }
+
+    fn the_prompt_requests_a_recorded_fighter_only_when_allowed() {
+        let mut e = duo_capture();
+        e.note_fighters([Some(8), Some(74)], true);
+        assert!(!e.want_recorded_fighter(1));
+        assert!(!e.want_recorded_fighter(2));
+        assert!(e.want_recorded_fighter(0));
+        assert_eq!(e.wanted_fighter(), Some((0, 6)));
+        assert!(!e.want_recorded_fighter(1));
+        assert_eq!(e.wanted_fighter(), Some((0, 6)));
+        assert_eq!(e.take_wanted_fighter(), Some((true, 6)));
+        assert!(!e.want_recorded_fighter(0));
+        assert_eq!(e.fighter_loading(), Some((0, 6)));
+        assert!(!combo_editor().want_recorded_fighter(0));
+        assert!(!editor().want_recorded_fighter(0));
+    }
+
+    fn the_prompt_answer_is_wired_after_the_cpu_switch() {
+        let source = include_str!("../../runtime/macros/replay_capture.rs");
+        let choice = source.split("pub fn fighter_choice(").nth(1).unwrap().split("\npub fn ").next().unwrap();
+        assert!(choice.contains("if roles.cpu { editor.switch = true; }"));
+        assert!(choice.contains("editor.then_player = roles.player;"));
+        let worker = source.split("pub fn worker_preview_notices(").nth(1).unwrap().split("\npub fn ").next().unwrap();
+        assert!(worker.find("service_prompt_player();").unwrap() < worker.find("service_wanted_fighter();").unwrap());
+        let gate = source.split("fn gate_selection(").nth(1).unwrap().split("\nfn ").next().unwrap();
+        assert!(gate.find("if player || gate != FighterGate::Prompt { return false; }").unwrap() < gate.find("let ask = ClipAsk").unwrap());
+    }
+
+    fn the_longest_question_and_key_line_report_the_frame_bound() {
+        use crate::engine::macro_ui::macro_panel::{ClipAsk, FighterSide};
+        use crate::model::recording_menu::ViewRole;
+        let p1 = crate::engine::rr_runtime::fighter_name(0x1c);
+        let cpu = crate::engine::rr_runtime::fighter_name(0x49);
+        assert_eq!((p1.as_str(), cpu.as_str()), ("Mr. Game & Watch", "Mii Swordfighter"));
+        let mut ui = crate::engine::macro_ui::macro_panel::MacroUi::new();
+        let ask = ClipAsk {
+            plays: FighterSide { role: ViewRole::Cpu, recorded: cpu.clone(), current: p1.clone() },
+            other: Some(FighterSide { role: ViewRole::Player, recorded: p1.clone(), current: cpu.clone() }),
+        };
+        assert!(ui.open_clip_fighter_prompt(1, ask));
+        let view = ui.view().unwrap();
+        assert_eq!(view.labels[..4], ["None", "Just P1", "Just CPU", "Both"]);
+        assert!(view.footer.split('\n').all(|line| line.encode_utf16().count() <= 160));
+        let mut e = duo_capture();
+        for frame in &mut e.session.tracks[0].frames { frame.start.fighter_kind = 0x1c; }
+        for frame in &mut e.session.tracks[1].frames { frame.start.fighter_kind = 0x49; }
+        e.note_fighters([Some(8), Some(18)], true);
+        let help = clip_help(&e.view(), "ZL or ZR", "ZL", 0);
+        assert_eq!(help.notice, format!("Moves show once Player 1 is {p1} (ZL + L) and the CPU is {cpu} (ZL + R)."));
+        assert!(help.notice.encode_utf16().count() <= 160);
+        assert_eq!(help.follow.encode_utf16().count() + 1 + help.notice.encode_utf16().count(), 165);
     }
 
     fn snap_rules() -> MoveStartRules {
@@ -2515,6 +2619,10 @@ mod tests {
             ("a_second_toggle_waits_for_the_swap", a_second_toggle_waits_for_the_swap as fn()),
             ("the_modifier_turns_l_and_r_into_the_fighter_toggles", the_modifier_turns_l_and_r_into_the_fighter_toggles as fn()),
             ("the_strip_names_the_fighter_and_its_key", the_strip_names_the_fighter_and_its_key as fn()),
+            ("the_other_fighter_peek_follows_the_held_selection", the_other_fighter_peek_follows_the_held_selection as fn()),
+            ("the_prompt_requests_a_recorded_fighter_only_when_allowed", the_prompt_requests_a_recorded_fighter_only_when_allowed as fn()),
+            ("the_prompt_answer_is_wired_after_the_cpu_switch", the_prompt_answer_is_wired_after_the_cpu_switch as fn()),
+            ("the_longest_question_and_key_line_report_the_frame_bound", the_longest_question_and_key_line_report_the_frame_bound as fn()),
             ("a_macro_without_moves_says_to_play_it_once", a_macro_without_moves_says_to_play_it_once as fn()),
             ("a_capture_never_asks_for_a_playback", a_capture_never_asks_for_a_playback as fn()),
             ("a_refused_point_still_wins_over_the_moves_hint", a_refused_point_still_wins_over_the_moves_hint as fn()),
