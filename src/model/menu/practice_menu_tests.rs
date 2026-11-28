@@ -107,8 +107,8 @@ fn bridge_page_list_counts_only_cursor_stops_and_writes_drawn_values() {
 fn bridge_game_lists_match_in_training_and_waiting_rooms() {
     use crate::model::bridge_state::list_view;
     for (game, group, count, want) in [
-        (Game::GuardEdge, table::EDGE, 9, &["Start", "CPU fighter and mode", "Reaction", "Set up…", "Under the stage", "CPU percent", "CPU midair jumps", "Attempts", "Zoom landing window"][..]),
-        (Game::Juggler, table::JUGGLE, 6, &["Start", "CPU fighter and mode", "Reaction", "Set up…", "Attempts", "Zoom landing window"][..]),
+        (Game::GuardEdge, table::EDGE, 11, &["Start", "CPU fighter and mode", "Reaction", "Set up…", "Saved set-ups", "Save this set-up…", "Under the stage", "CPU percent", "CPU midair jumps", "Attempts", "Zoom landing window"][..]),
+        (Game::Juggler, table::JUGGLE, 8, &["Start", "CPU fighter and mode", "Reaction", "Set up…", "Saved set-ups", "Save this set-up…", "Attempts", "Zoom landing window"][..]),
     ] {
         for waiting_room in [false, true] {
             let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
@@ -130,7 +130,7 @@ fn bridge_game_lists_match_in_training_and_waiting_rooms() {
 
 #[test]
 fn guard_the_edge_lists_its_two_start_options() {
-    assert_eq!(titles(table::EDGE), ["Start", "CPU fighter and mode", "Reaction", "Set up…", "Under the stage", "CPU percent",
+    assert_eq!(titles(table::EDGE), ["Start", "CPU fighter and mode", "Reaction", "Set up…", "Saved set-ups", "Save this set-up…", "Under the stage", "CPU percent",
         "CPU midair jumps", "Attempts", "Zoom landing window"]);
     let under = &ROWS[row("Under the stage", table::EDGE)];
     assert_eq!(under.id, "edge_under");
@@ -230,7 +230,7 @@ fn guard_the_edge_and_juggler_show_in_a_waiting_room() {
 #[test]
 fn trap_options_list_normal_first() {
     assert_eq!(titles(table::TRAP), [
-        "Start", "CPU fighter and level", "Set up…", "Ledge options", "Ledge Delay",
+        "Start", "CPU fighter and level", "Set up…", "Saved set-ups", "Save this set-up…", "Ledge options", "Ledge Delay",
         "Fail after", "Round time", "CPU percent", "Attempts",
     ]);
     let mut m = opened(Game::LedgeTrap);

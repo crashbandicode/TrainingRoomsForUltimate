@@ -36,6 +36,8 @@ use crate::model::stage_geometry as geometry;
 mod zoom;
 #[path = "edge_juggle/practice_cpu.rs"]
 pub(in crate::runtime) mod practice_cpu;
+#[path = "edge_juggle/saved.rs"]
+pub(in crate::runtime) mod saved;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::best_time;
 use crate::model::practice_state::CpuView;
@@ -112,6 +114,10 @@ struct Engine {
     run: Option<Run>,
     /// Per drill: the stage and the setup kept on it (`edge_juggle::Kept`).
     kept: [Option<(StageKey, Kept)>; 3],
+    /// Per drill, the kept set-up was loaded from a file and names its own floor.
+    own_floor: [bool; 3],
+    /// The kept set-ups changed since the frame last told the menu worker.
+    kept_dirty: bool,
     bests: [Option<(BestKey, u32)>; 24],
     streaks: [Option<(BestKey, u32)>; 24],
     held_cpu: Option<CpuBody>,
@@ -122,6 +128,8 @@ struct Engine {
 static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     run: None,
     kept: [None; 3],
+    own_floor: [false; 3],
+    kept_dirty: false,
     bests: [None; 24],
     streaks: [None; 24],
     held_cpu: None,
@@ -1551,6 +1559,8 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
     let Engine {
         run: Some(run),
         kept,
+        own_floor,
+        kept_dirty,
         ..
     } = &mut *engine
     else {
@@ -1609,6 +1619,8 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
         if wizard.step == WizardStep::Preview {
             run.setup = wizard.setup;
             kept[run.drill as usize] = Some((run.stage_key, wizard.kept(run.stage)));
+            own_floor[run.drill as usize] = false;
+            *kept_dirty = true;
             run.wizard = None;
             published::WIZARDS.set_up(Kind::DrillStart, false);
         } else {
@@ -1620,9 +1632,13 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
 
 /// The stage a drill starts on: the floor run Player 1 stands on, by the off-stage rule, on Player 1's frame.
 unsafe fn setup_stage(p1: usize, drill: Drill) -> Result<(Stage, [f32; 2]), StartRefusal> {
+    setup_stage_at(p1, drill, [natives::pos_x(p1), natives::pos_y(p1)])
+}
+
+unsafe fn setup_stage_at(p1: usize, drill: Drill, at: [f32; 2]) -> Result<(Stage, [f32; 2]), StartRefusal> {
     let read = || Some((natives::camera_limit_range()?, super::tech_surfaces::training_blast_bounds()?, RayProbe::new(p1)?));
     let (camera, blast, mut stage) = read().ok_or(StartRefusal::Unread)?;
-    crate::model::edge_juggle::start_stage(&mut stage, drill, blast, camera, [natives::pos_x(p1), natives::pos_y(p1)])
+    crate::model::edge_juggle::start_stage(&mut stage, drill, blast, camera, at)
 }
 
 unsafe fn snap_player(p1: usize, drill: Drill, stage: Stage, [x, y]: [f32; 2]) -> Option<[f32; 2]> {
@@ -1915,6 +1931,9 @@ pub unsafe fn frame(fighter: usize) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
+    if OPEN.load(Ordering::Acquire) {
+        saved::menu_pass(fighter);
+    }
     let drill = wanted();
     let capture = drill.map(|drill| PracticeCapture::of(drill.game()));
     if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire) {
@@ -1923,6 +1942,7 @@ pub unsafe fn frame(fighter: usize) {
     let Some(mut engine) = ENGINE.try_lock() else {
         return;
     };
+    saved::apply(&mut engine);
     if scene::practice_scene().is_none() {
         if let Some(old) = engine.run.take() {
             practice::finish(old.drill.game());
@@ -2041,7 +2061,9 @@ pub unsafe fn frame(fighter: usize) {
             .as_ref()
             .is_none_or(|run| run.drill != drill || run.stage_key != stage_key)
     {
-        let (stage, p1_start) = match setup_stage(p1, drill) {
+        let own = crate::model::edge_juggle::saved::own_start(engine.kept[drill as usize], engine.own_floor[drill as usize], stage_key)
+            .and_then(|kept| setup_stage_at(p1, drill, kept.setup.p1).ok().filter(|(stage, _)| stage.ledges == kept.run));
+        let (stage, p1_start) = match own.map_or_else(|| setup_stage(p1, drill), Ok) {
             Ok(found) => found,
             Err(_) if start == 0 => return,
             // A Start that cannot happen says why and ends the game, so the menu reads Start again.

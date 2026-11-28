@@ -48,6 +48,23 @@ fn ordered(src: &str, steps: &[&str]) {
 }
 
 #[test]
+fn saved_drill_publication_has_one_frame_writer_and_never_publishes_from_a_hook() {
+    let frame = include_str!("../src/runtime/features/edge_juggle.rs");
+    let saved = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let poll = body(frame, "poll");
+    assert!(poll.contains("own_floor[run.drill as usize] = false"));
+    assert!(poll.contains("*kept_dirty = true"));
+    assert!(!poll.contains("KEPT.write") && !poll.contains("wizard_kept"));
+    ordered(body(frame, "frame"), &["OPEN.load", "saved::menu_pass(fighter)", "ENGINE.try_lock()", "saved::apply(&mut engine)"]);
+    let menu = body(saved, "menu_pass");
+    assert!(menu.contains("ENGINE.try_lock()") && !menu.contains(".publish("));
+    let apply = body(saved, "apply");
+    ordered(apply, &["LOAD.read_if_newer", "engine.kept_dirty = true", "KEPT.write(engine.kept)", "engine.kept_dirty = false"]);
+    assert_eq!(saved.matches("KEPT.write(").count(), 1);
+    assert!(!apply.contains(".publish(") && !apply.contains(".lock()"));
+}
+
+#[test]
 fn the_command_hooks_hand_over_and_phase_8_applies_before_it_samples() {
     let src = include_str!("../src/runtime/features/hitbox.rs");
     for name in ["animation_command", "wind_command", "hitbox_rebound_hook"] {

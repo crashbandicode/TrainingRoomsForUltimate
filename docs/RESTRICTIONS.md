@@ -13,7 +13,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 - **Mash out:** `MASH-R2-NO-END`, `MASH-R2-NO-SAVING`, `M3-T2-NATIVE-EPOCH`, `MASH-M1-MISMATCH`, `mashout-not-mashable`, `mashout-blizzard-practice`, `mashout-ganon-tech`, `M3-READER-GUARD`, `MASH-NATIVE-SLOT`, `MASH-NATIVE-END`, `MASH-RIDLEY-FIXTURE`, `mashout-sora-prep`, `MASH-TROLLEY-FLOOR`
 - **Tech practice:** `tech-wizard-preview-blocked`, `tech-wizard-preview-unavailable`, `tech-surface-unavailable-after-rebuild`, `tech-hit-damage-multiplier-unavailable`, `tech-no-launch-fits`, `tech-calibration-unmeasured`, `tech-native-observation-unavailable`
 - **Parry practice:** `parry-practice-start-save-missing`, `parry-practice-macro-missing`, `parry-practice-no-recording`, `parry-mash-ignored`
-- **Practice games:** `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`
+- **Practice games:** `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`, `drill-setup-other-floor`, `drill-setup-none-to-save`
 
 ![Five placement pages and four refusal notices.](diagrams/placement-flow.svg)
 
@@ -85,6 +85,8 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `edge-juggle-cpu-playback-busy` | "Stop CPU playback before starting this drill" | [Reason](#restrictions-56) | Primary tr-primary-2, 2026-11-20 v3 task, explicitly permits refusing Start while library playback owns the CPU. |
 | `edge-juggle-start-over-stage` | "Pick a point off the stage" | [Reason](#restrictions-57) | [Approval](#restrictions-58) |
 | `edge-juggle-stage-unread` | "The stage could not be read" | [Reason](#restrictions-59) | tr-primary-2 2026-11-25 18:06:32Z (texts approved); operator 2026-11-25 ~17:05Z (the off-stage rule in this build) |
+| `drill-setup-other-floor` | "This set-up's floor is not on the stage now" | A set-up loads only on its saved floor run. | tr-primary-3 2026-11-28 about 21:20Z (texts as written; the designed behaviour of the stage and floor-run rule, operator A on all five about 21:12Z) |
+| `drill-setup-none-to-save` | "No set-up to save yet: use Set up… first" | Saving needs a kept set-up on this stage. | tr-primary-3 2026-11-28 about 21:20Z (texts as written; the designed behaviour of the stage and floor-run rule, operator A on all five about 21:12Z) |
 | `edge-juggle-start-no-floor` | "Stand on the stage to start this drill" | [Reason](#restrictions-60) | tr-primary-2 2026-11-25 18:06:32Z |
 | `edge-juggle-no-open-ledge` | "This floor has no ledge to guard" | [Reason](#restrictions-61) | tr-primary-2 2026-11-25 18:06:32Z (wording changed from "no ledge with open air") |
 | `edge-juggle-juggler-start` | "Pick a point over the stage or beside it" | [Reason](#restrictions-62) | tr-primary-2 2026-11-25 17:11:49Z and 18:06:32Z |

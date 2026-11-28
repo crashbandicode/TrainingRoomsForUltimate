@@ -86,6 +86,7 @@ A on a game opens its screen: Start first, then its settings ([Practice games](p
 | Parry practice | Start, Stop | Parry the CPU's recorded move, in sets of ten or freely. [Guide](../guide/parry-practice.md) |
 | <a id="guard-the-edge-and-juggler"></a>Guard the Edge | Start, Stop | Keep the CPU offstage and secure the stock. [Guide](../guide/guard-the-edge.md) |
 | Juggler | Start, Stop | Keep the CPU airborne for as long as possible. [Guide](../guide/juggler.md) |
+| Ledge Trap | Start, Stop | Practise covering ledge options. All three offer **Saved set-ups** and **Save this set-up…**. |
 
 ## Reset page to defaults
 
