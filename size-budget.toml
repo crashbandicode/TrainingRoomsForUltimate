@@ -3312,3 +3312,11 @@ ceiling = 211586
 date = "2026-11-28"
 reason = "Ledge Trap e18c67b9 joins the fold for rc.16: +508 as granted, on the 211078 of the entry above. Its own entries were counted on a base without the other items; this entry replaces them, and their text is in the merge's second parent e18c67b9."
 approved_by = "tr-primary-3 2026-11-28 (the merge order of 03:4xZ: Ledge Trap e18c67b9, +508 lines, NRO +12,288 B accepted)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 211907
+date = "2026-11-28"
+reason = "Ledge Trap spawn fix (fix/ledge-trap-spawn): the CPU hangs on the ledge through the game's own catch in the wizard and at the round's start, and a side change places it again. +324 counted lines on the 211583 of v0.2.0-rc.16 (b9f4125a); release NRO +4,096 B; raw .bss +16 B."
+approved_by = "tr-primary-3 2026-11-28 ~21:37Z (direct message, on ledge-trap's request in the inbox at 21:34:38Z: +324 lines, NRO +4,096 B, .bss +16 B; the .bss growth flagged to the operator)"

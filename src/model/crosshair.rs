@@ -220,15 +220,19 @@ pub fn preview_step(slot: &mut Option<CpuPreview>, body: u32, origin: impl FnOnc
     hold_step(slot, body, false, origin)
 }
 
-/// One frame of a picker's hold on either fighter (the placement picker holds both). In the air it is
-/// `preview_step`. `grounded`: the body stands on its floor point, awake, every frame; taken into the air after
-/// that it settles again before it is held.
-pub fn hold_step(slot: &mut Option<CpuPreview>, body: u32, grounded: bool, origin: impl FnOnce() -> Origin) -> PreviewAct {
+pub fn ensure_preview(slot: &mut Option<CpuPreview>, body: u32, origin: impl FnOnce() -> Origin) {
     if slot.is_none_or(|preview| preview.body != body) {
         *slot = Some(CpuPreview {
             body, origin: origin(), frames: 0, wrote: None, relifted: false, displaced: None, asleep: false, magnified: false,
         });
     }
+}
+
+/// One frame of a picker's hold on either fighter (the placement picker holds both). In the air it is
+/// `preview_step`. `grounded`: the body stands on its floor point, awake, every frame; taken into the air after
+/// that it settles again before it is held.
+pub fn hold_step(slot: &mut Option<CpuPreview>, body: u32, grounded: bool, origin: impl FnOnce() -> Origin) -> PreviewAct {
+    ensure_preview(slot, body, origin);
     slot.as_mut().map_or(PreviewAct::Lift, |preview| preview.act(grounded))
 }
 

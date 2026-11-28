@@ -54,6 +54,7 @@ pub struct Fighter {
     pub counters: Counters,
     pub defence: Defence,
     pub ledge: Ledge,
+    pub trap_live: bool,
     pub tech: Tech,
     pub shield: Shield,
     pub throw: Throw,
@@ -76,6 +77,7 @@ impl Fighter {
             counters: Counters::new(),
             defence: Defence::new(),
             ledge: Ledge::new(),
+            trap_live: false,
             tech: Tech::new(),
             shield: Shield::new(),
             throw: Throw::new(),
@@ -315,6 +317,7 @@ impl Cpu {
     /// actions without editing any CPU setting; accessor hooks yield at the same runtime boundary.
     pub fn practice_frame(&mut self, key: FighterKey) -> FrameOut {
         let fighter = &mut self.fighters[key.index()];
+        fighter.trap_live = false;
         fighter.mash = Mash::new();
         fighter.throw = Throw::new();
         FrameOut { vanish: hide::step(&mut fighter.away, false, false), ..FrameOut::default() }
@@ -322,9 +325,15 @@ impl Cpu {
 
     /// Ledge Trap owns this body: as `practice_frame`, and the ledge step alone runs, on the drill's options.
     pub fn trap_frame(&mut self, key: FighterKey, f: &FrameFacts, options: Weights<10>) -> FrameOut {
+        let was_live = self.fighters[key.index()].trap_live;
         let mut out = self.practice_frame(key);
         let ctx = self.context();
         let fighter = &mut self.fighters[key.index()];
+        if !was_live {
+            fighter.ledge = Ledge::new();
+            fighter.counters.get(CounterId::Ledge).full_reset();
+        }
+        fighter.trap_live = true;
         let step = Step { t: &self.ids, s: &self.settings, rng: &mut self.rng, counters: &mut fighter.counters, mash: &mut fighter.mash, ctx };
         out.request_status = fighter.ledge.frame(step, f, Some(options)).request_status;
         out
@@ -333,6 +342,7 @@ impl Cpu {
     /// The once-per-frame dispatch for the CPU-role body `key` (SPEC-cpu-01 §5 "Ordering": dodge
     /// staling, hide tech (primary body), mistech, clatter, ledge, then the DI case reset).
     pub fn frame(&mut self, key: FighterKey, f: &FrameFacts) -> FrameOut {
+        self.fighters[key.index()].trap_live = false;
         let ctx = self.context();
         let covered = self.covered_applies();
         let primary = !key.partner && key.entry == self.primary_entry();
