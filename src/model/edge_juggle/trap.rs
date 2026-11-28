@@ -11,8 +11,8 @@ pub const HANG_OUT: f32 = 8.0;
 pub const HANG_FRAMES: u32 = 120;
 pub const REACH_FRAMES: u8 = 30;
 
-pub fn cliff_no_catch_write(_drill: super::Drill, _work_id: i32) -> Option<(i32, i32)> {
-    None
+pub fn cliff_no_catch_write(drill: super::Drill, work_id: i32) -> Option<(i32, i32)> {
+    (drill == super::Drill::LedgeTrap && work_id != UNRESOLVED).then_some((work_id, 0))
 }
 
 pub fn reach_pad(toward: i8, buttons: u32) -> Option<Correction> {

@@ -194,12 +194,15 @@ fn spawn_09_reach_is_cleared_before_primary_frame_lock() {
     let clear = frame.find("TRAP_REACH.store(0, Ordering::Release);").unwrap();
     let lock = frame.find("ENGINE.try_lock()").unwrap();
     assert!(primary < clear && clear < lock);
-    let stores: Vec<_> = frame.lines().filter(|line| line.contains("TRAP_REACH.store(")).collect();
-    assert_eq!(stores.len(), 3);
-    assert!(stores[0].contains("store(0,"));
-    assert!(stores[1..].iter().all(|line| line.contains("store(toward,")));
-    for branch in frame.split("PlacementAction::Reach => {").skip(1) {
-        let store = branch.find("TRAP_REACH.store(toward,").unwrap();
-        assert!(store < branch.find("PlacementAction::").unwrap_or(branch.len()));
-    }
+    let nonzero: Vec<_> = runtime.lines().filter(|line| line.contains("TRAP_REACH.store(") && !line.contains("store(0,")).collect();
+    assert_eq!(nonzero.len(), 1);
+    let executor = runtime.split_once("unsafe fn execute_placement_step(").unwrap().1.split_once("\n    }\n").unwrap().0;
+    let reach = executor.split_once("PlacementAction::Reach => {").unwrap().1.split_once("\n            }").unwrap().0;
+    assert!(reach.contains(nonzero[0].trim()));
+    let wizard = frame.split_once("if let Some(wizard) = &mut run.wizard {").unwrap().1
+        .split_once("\n    if preview.take()").unwrap().0;
+    let round = frame.split_once("if run.rounds.phase == Phase::Place {").unwrap().1
+        .split_once("\n    } else {").unwrap().0;
+    assert_eq!(wizard.matches("execute_placement_step(").count(), 1);
+    assert_eq!(round.matches("execute_placement_step(").count(), 1);
 }
