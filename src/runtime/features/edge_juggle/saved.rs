@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use hos_lock::{Published, TripleBuffer};
 
-use super::{setup_stage_at, Engine, ENGINE};
+use super::{setup_stage_at, Engine, StartRefusal, ENGINE};
 use crate::model::edge_juggle::{perfect::Segment, saved::{self, Fit, StageKey}, Drill, Kept};
 use crate::runtime::{game::natives, scene};
 
@@ -26,29 +26,25 @@ static KEPT: TripleBuffer<[Option<(StageKey, Kept)>; 3]> = TripleBuffer::new([No
 
 /// Answer the worker's floor check and adopt loads on Player 1's frame.
 pub(super) unsafe fn menu_pass(fighter: usize) {
-    if scene::practice_scene().is_none() { return; }
-    let id = natives::stage_id();
-    let Some(form) = natives::stage_form(id) else { return };
-    let now = (id, form);
-    STAGE.store(((id as u32 as u64) << 32) | u64::from(form), Ordering::Release);
+    let now = scene::practice_scene().and_then(|_| {
+        let id = natives::stage_id();
+        natives::stage_form(id).map(|form| (id, form))
+    });
     let generation = ASK.generation();
-    if generation != ASK_SEEN.load(Ordering::Acquire) {
-        match ASK.read() {
-            None => ASK_SEEN.store(generation, Ordering::Release),
-            Some(ask) => {
-                let Some(p1) = natives::module_accessor(0).filter(|&p1| p1 == natives::fighter_accessor(fighter)) else { return };
-                let found = setup_stage_at(p1, ask.drill, ask.p1).map(|(stage, _)| stage.ledges);
-                let code = match saved::fit(now, ask.key, ask.run, found) {
-                    Fit::Loads => 1,
-                    Fit::OtherFloor => 2,
-                    Fit::Unread => 3,
-                };
-                ANSWER.store((generation << 2) | code, Ordering::Release);
-                ASK_SEEN.store(generation, Ordering::Release);
-            }
-        }
+    let ask = (generation != ASK_SEEN.load(Ordering::Acquire)).then(|| ASK.read()).flatten();
+    // A known stage needs P1's frame for the ray. An unknown stage needs no fighter to refuse.
+    let p1 = ask.and(now).and_then(|_| natives::module_accessor(0))
+        .filter(|&p1| p1 == natives::fighter_accessor(fighter));
+    let request = ask.filter(|_| now.is_none() || p1.is_some());
+    if let Some(answer) = saved::read_stage(&STAGE, now, request.map(|a| (a.key, a.run)), || {
+        let (p1, a) = p1.zip(request).ok_or(StartRefusal::Unread)?;
+        setup_stage_at(p1, a.drill, a.p1).map(|(stage, _)| stage.ledges)
+    }) {
+        let code = match answer { Fit::Loads => 1, Fit::OtherFloor => 2, Fit::Unread => 3 };
+        ANSWER.store((generation << 2) | code, Ordering::Release);
+        ASK_SEEN.store(generation, Ordering::Release);
     }
-    if LOAD.generation() != LOAD_SEEN.load(Ordering::Acquire) {
+    if now.is_some() && LOAD.generation() != LOAD_SEEN.load(Ordering::Acquire) {
         if let Some(mut engine) = ENGINE.try_lock() { apply(&mut engine); }
     }
 }
@@ -68,8 +64,7 @@ pub(super) fn apply(engine: &mut Engine) {
 
 /// The latest stage and form seen by the fighter frame.
 pub fn stage() -> Option<StageKey> {
-    let key = STAGE.load(Ordering::Acquire);
-    (key != u64::MAX).then_some(((key >> 32) as u32 as i32, key as u32))
+    saved::stage_of(STAGE.load(Ordering::Acquire))
 }
 
 /// This drill's kept start, if it belongs to the current stage.

@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use super::{perfect::Segment, Drill, Kept, Setup, StartRefusal};
-use crate::model::recording_menu::{hot_five, ordered};
 use crate::model::menu::Menu;
+use crate::model::recording_menu::{hot_five, ordered};
+use crate::model::settings::WEIGHT_MAX;
 use crate::model::store::{lowest_free, Record, Store, StoreError};
 
 /// Folder holding the three drills' set-ups.
@@ -88,8 +89,13 @@ impl Record for Saved {
         let name = self.name.trim();
         let named = !name.is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control);
         let finite = self.run.iter().flatten().chain(self.cpu.iter()).chain(self.p1.iter()).all(|v| v.is_finite());
+        let options_fit = match self.game {
+            Drill::GuardEdge => !self.under || self.under_stage,
+            Drill::LedgeTrap => self.ledge.iter().all(|&weight| weight <= WEIGHT_MAX),
+            Drill::Juggler => true,
+        };
         if self.schema_version == 1 && named && self.stage >= 0 && self.form <= 2 && finite
-            && self.run[0][0] < self.run[1][0] && self.percent <= 300 {
+            && self.run[0][0] < self.run[1][0] && self.percent <= 300 && options_fit {
             Ok(())
         } else {
             Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a drill set-up")))
@@ -167,9 +173,13 @@ pub fn stage_of(word: u64) -> Option<StageKey> {
 /// One menu-pass reading of the stage and an optional floor check.
 pub fn read_stage(word: &AtomicU64, now: Option<StageKey>, ask: Option<(StageKey, Segment)>,
     found: impl FnOnce() -> Result<Segment, StartRefusal>) -> Option<Fit> {
-    let now = now?;
-    word.store(stage_word(Some(now)), Ordering::Release);
-    ask.map(|(key, run)| fit(now, key, run, found()))
+    word.store(stage_word(now), Ordering::Release);
+    let (key, run) = ask?;
+    Some(match now {
+        None => Fit::Unread,
+        Some(now) if now != key => Fit::OtherFloor,
+        Some(now) => fit(now, key, run, found()),
+    })
 }
 /// A file-loaded start for its own stage, if there is one.
 pub fn own_start(kept: Option<(StageKey, Kept)>, own_floor: bool, now: StageKey) -> Option<Kept> {
@@ -197,9 +207,11 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreEr
 /// A load of the record the floor check answered for: its use is written to the card first; only then do the menu
 /// rows change. An error leaves the rows, the queued start and the file as they were.
 pub fn load_into(root: &Path, id: &str, checked: &Saved, menu: &mut Menu) -> Result<(Saved, bool), StoreError> {
-    let running = menu.load_drill(checked.game, &checked.rows());
-    use_file(root, id, None)?;
-    Ok((library(root).load(id)?, running))
+    let mut stamped = checked.clone();
+    stamped.used = next_use(&all(root).0);
+    library(root).overwrite(id, &stamped)?;
+    let running = menu.load_drill(stamped.game, &stamped.rows());
+    Ok((stamped, running))
 }
 /// Save a newly named copy as the most recently used.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
