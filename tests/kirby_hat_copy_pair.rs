@@ -35,16 +35,19 @@ fn the_hat_request_leases_before_the_pair_check_and_copies_only_when_ready() {
 }
 
 #[test]
-fn a_fresh_lobby_releases_an_unstarted_pending_lease() {
+fn a_fresh_lobby_settles_started_and_unstarted_leases_like_cancellation() {
     let code = hats_source();
     let start = code.find("fn invalidate_runtime(").unwrap();
     let end = code[start..].find("pub fn scene_changed(").unwrap() + start;
     let invalidate = &code[start..end];
-    let release = invalidate.find("sources::release(lease)").expect("release pending lease");
-    assert!(invalidate[..release].contains("state.pending.filter(|pending| !pending.started)"));
-    assert!(release < invalidate.find("state.pending = None").unwrap());
     assert!(code.contains("pub fn fresh_lobby() { invalidate_runtime(Some(false)); }"));
+    assert!(invalidate.contains("finish_pending(&mut state);"),
+        "fresh-lobby invalidation must transfer started leases as well as releasing unstarted leases");
+    assert!(!invalidate.contains("state.pending = None"));
     let clear = &code[code.find("fn clear_pending(").unwrap()..code.find("fn notice(").unwrap()];
-    assert!(clear.contains("if pending.started { sources::retain_hat(lease, pending.body_id); }"));
-    assert!(clear.contains("else { sources::release(lease); }"));
+    assert!(clear.contains("finish_pending(state);"));
+    let finish = &code[code.find("fn finish_pending(").unwrap()..code.find("fn clear_pending(").unwrap()];
+    assert!(finish.contains("state.pending.take()"));
+    assert!(finish.contains("if pending.started { sources::retain_hat(lease, pending.body_id); }"));
+    assert!(finish.contains("else { sources::release(lease); }"));
 }
