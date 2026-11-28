@@ -17,15 +17,34 @@ fn the_crash_state_waits() {
 }
 
 #[test]
-fn the_hat_request_checks_the_pair_before_it_leases_or_copies() {
+fn the_hat_request_leases_before_the_pair_check_and_copies_only_when_ready() {
     let code = hats_source();
-    let gate = code.find("if !copy_ready(kind, PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten())")
-        .expect("on_frame does not check the native copy pair");
     let prepare = code.find("match sources::prepare(role, pending.kind,").expect("prepare call");
+    let pair = code.find("PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten()")
+        .expect("on_frame does not read the native copy pair");
+    let gate = code.find("if hat_step(kind, pending.lease.is_some(), pair) == HatStep::WaitPair")
+        .expect("on_frame does not wait on the pair");
     let copy = code.find("training::charge::setup_copy_ability(body, slot, pending.kind as i32)").expect("copy call");
-    assert!(gate < prepare && prepare < copy, "the pair check must precede the lease and the copy");
-    let waiting = &code[gate..prepare];
+    assert!(prepare < pair && pair < gate && gate < copy, "the lease precedes the pair check and the copy");
+    assert!(code[prepare..pair].contains("pending.lease = Some(lease)"));
+    let waiting_end = code[gate..].find("pending.lease.map(").unwrap() + gate;
+    let waiting = &code[gate..waiting_end];
     assert!(waiting.contains("state.pending = Some(pending);") && waiting.contains("return;"),
         "a missing pair keeps the request pending (the existing timeout ends it)");
     assert!(!waiting.contains("clear_pending"), "a missing pair is not a refusal");
+}
+
+#[test]
+fn a_fresh_lobby_releases_an_unstarted_pending_lease() {
+    let code = hats_source();
+    let start = code.find("fn invalidate_runtime(").unwrap();
+    let end = code[start..].find("pub fn scene_changed(").unwrap() + start;
+    let invalidate = &code[start..end];
+    let release = invalidate.find("sources::release(lease)").expect("release pending lease");
+    assert!(invalidate[..release].contains("state.pending.filter(|pending| !pending.started)"));
+    assert!(release < invalidate.find("state.pending = None").unwrap());
+    assert!(code.contains("pub fn fresh_lobby() { invalidate_runtime(Some(false)); }"));
+    let clear = &code[code.find("fn clear_pending(").unwrap()..code.find("fn notice(").unwrap()];
+    assert!(clear.contains("if pending.started { sources::retain_hat(lease, pending.body_id); }"));
+    assert!(clear.contains("else { sources::release(lease); }"));
 }
