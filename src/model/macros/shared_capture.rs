@@ -530,6 +530,12 @@ mod tests {
 
     struct Fixture(crate::test_scratch::Scratch);
     struct RestorePermissions(Vec<PathBuf>, fs::Permissions);
+    /// `open` made read-only by the portable call: on Unix a folder then refuses changes to its entries.
+    fn read_only(open: &fs::Permissions) -> fs::Permissions {
+        let mut locked = open.clone();
+        locked.set_readonly(true);
+        locked
+    }
     impl Drop for RestorePermissions {
         fn drop(&mut self) {
             for path in &self.0 { let _ = fs::set_permissions(path, self.1.clone()); }
@@ -571,7 +577,6 @@ mod tests {
     /// A real saved bundle with an older plain file of the same id beside it. The folder that holds the captures
     /// cannot be changed, so the delete cannot start: every byte stays and the shared archive still loads.
     fn a_delete_that_cannot_start_changes_nothing_in_a_real_bundle() {
-        use std::os::unix::fs::PermissionsExt;
         let f = Fixture::new();
         let dir = f.publish(&session());
         let id = encode_file_id("native-id");
@@ -580,13 +585,14 @@ mod tests {
         fs::copy(dir.join(format!("{id}.tmrc")), &twin).unwrap();
         let (before, twin_before) = (bytes_in(&dir), fs::read(&twin).unwrap());
         assert!(before.len() >= 3, "the manifest, the timeline and the editor's file");
-        let _restore = RestorePermissions(vec![f.0.path().to_path_buf()], fs::metadata(&f.0).unwrap().permissions());
-        fs::set_permissions(&f.0, fs::Permissions::from_mode(0o555)).unwrap();
+        let open = fs::metadata(&f.0).unwrap().permissions();
+        let _restore = RestorePermissions(vec![f.0.path().to_path_buf()], open.clone());
+        fs::set_permissions(&f.0, read_only(&open)).unwrap();
         let locked = fs::write(f.0.join("probe"), b"").is_err();
         let result = archive.delete(&id);
-        fs::set_permissions(&f.0, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&f.0, open).unwrap();
         if !locked {
-            return; // a process that may write anywhere: nothing to show here
+            return; // a process that may write anywhere, or a system whose read-only folders still take changes (Windows): nothing to show here
         }
         assert!(result.is_err());
         assert_eq!(bytes_in(&dir), before);
@@ -601,7 +607,6 @@ mod tests {
     /// step with its twin and what could not be removed is whole under a name the list ignores. Another delete's
     /// leftover is never touched.
     fn a_delete_is_all_or_nothing_for_a_real_bundle() {
-        use std::os::unix::fs::PermissionsExt;
         let f = Fixture::new();
         let dir = f.publish(&session());
         let id = encode_file_id("native-id");
@@ -613,15 +618,16 @@ mod tests {
         fs::write(foreign.join("keep"), b"kept").unwrap();
         let (before, twin_before) = (bytes_in(&dir), fs::read(&twin).unwrap());
         let moved = f.0.join(format!(".{id}.smd-1.del"));
-        let _restore = RestorePermissions(vec![dir.clone(), moved.clone()], fs::metadata(&dir).unwrap().permissions());
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let open = fs::metadata(&dir).unwrap().permissions();
+        let _restore = RestorePermissions(vec![dir.clone(), moved.clone()], open.clone());
+        fs::set_permissions(&dir, read_only(&open)).unwrap();
         let locked = fs::write(dir.join("probe"), b"").is_err();
         let result = archive.delete(&id);
         for path in [&dir, &moved] {
-            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+            let _ = fs::set_permissions(path, open.clone());
         }
         if !locked {
-            return; // a process that may write anywhere: nothing to show here
+            return; // a process that may write anywhere, or a system whose read-only folders still take changes (Windows): nothing to show here
         }
         assert!(result.is_err());
         let listed = archive.list().unwrap();

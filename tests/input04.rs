@@ -307,17 +307,18 @@ fn ini_write_failure_keeps_the_old_file() {
     let ro = dir.join("ro");
     fs::create_dir(&ro).unwrap();
     fs::write(ro.join("keep.ini"), "old").unwrap();
-    let mut perms = fs::metadata(&ro).unwrap().permissions();
-    let _restore = RestorePermissions(ro.clone(), perms.clone());
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o555);
-    fs::set_permissions(&ro, perms.clone()).unwrap();
+    let open = fs::metadata(&ro).unwrap().permissions();
+    let _restore = RestorePermissions(ro.clone(), open.clone());
+    let mut locked = open.clone();
+    locked.set_readonly(true);
+    fs::set_permissions(&ro, locked).unwrap();
     if fs::File::create(ro.join("probe")).is_err() {
         assert!(ini_files::write_atomic(&ro.join("keep.ini"), b"new").is_err());
         assert_eq!(fs::read_to_string(ro.join("keep.ini")).unwrap(), "old");
         assert!(!ro.join("keep.ini.tmp").exists());
     }
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
-    fs::set_permissions(&ro, perms).unwrap();    // A missing folder fails and leaves nothing.
+    fs::set_permissions(&ro, open).unwrap();
+    // A missing folder fails and leaves nothing.
     assert!(ini_files::write_atomic(&dir.join("nope").join("x.ini"), b"y").is_err());
     // An orphaned backup (a crash inside the swap) is put back.
     let orphan = dir.join("orphan.ini");
