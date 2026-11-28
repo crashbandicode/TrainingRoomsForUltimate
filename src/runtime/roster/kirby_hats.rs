@@ -379,6 +379,7 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
                     }
                 }
             }
+            // SOL-R23: the native copy reads this kind's hat pair for this Kirby with no null check; wait until it exists.
             let pair = PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten();
             if hat_step(kind, pending.lease.is_some(), pair) == HatStep::WaitPair {
                 state.pending = Some(pending);
