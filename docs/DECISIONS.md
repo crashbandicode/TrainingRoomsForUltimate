@@ -5754,6 +5754,14 @@ This removed `tick_fighter_load`, `fighter_load_passes` and the old timeout mess
 | Handle scene departure and entry destruction | `clip_switch_reports_the_rosters_answer_on_the_next_worker_pass` (the fixture's role-wide mark on a committed load) |
 | Release the roster gate while the editor remains visible | `the_editor_does_not_hold_the_rosters_gate_during_a_fighter_load` |
 
+### A posed body's hit status (2026-11-28)
+
+With Hurtboxes ticked, the operator saw a yellow body at playhead 578. The game sets a body's hit status to
+intangible during an animation change on that move's intangible frames. It restores that status only as the
+animation plays on, but the scrub holds the pose at rate 0. The scrub starts each animation it sets from normal
+hit status, so the game's rule is evaluated afresh. With Hurtboxes ticked, a body is yellow only on frames whose
+recorded move is intangible and grey otherwise; without Hurtboxes, nothing changes.
+
 ## Fighter Mismatch in the clip editor: what it says and offers
 
 The 2026-11-28 decision keeps the question in the CPU view: the macro is made for the role in view and plays the
