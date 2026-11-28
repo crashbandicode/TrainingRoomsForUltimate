@@ -252,6 +252,37 @@ mod tests {
     }
 
     #[test]
+    fn each_scrubbed_motion_starts_with_normal_hurtbox_status() {
+        let hold = include_str!("../../runtime/features/scrub_hold.rs");
+        let reset = "super::hide_cpu::hurtbox_normal(accessor);";
+        assert_eq!(hold.matches(reset).count(), 2);
+        let pose = hold.split_once("unsafe fn pose(").unwrap().1.split("\n}").next().unwrap();
+        let set = pose.split_once("Act::Set(pose) => {").unwrap().1.split_once("Act::Plain").unwrap().0;
+        let plain = pose.split_once("Act::Plain => {").unwrap().1.split_once("Act::Keep").unwrap().0;
+        let order = |body: &str, motion: &str| body.find(reset).is_some_and(|a| body.find(motion).is_some_and(|b| a < b));
+        assert!(order(set, "natives::change_motion(accessor, pose.motion, pose.frame, 0.0, false);"));
+        assert!(order(plain, "natives::change_motion(accessor, FALL, 0.0, 1.0, true);"));
+        for function in ["unsafe fn release(", "unsafe fn put_back("] {
+            let body = hold.split_once(function).unwrap().1.split("\n}").next().unwrap();
+            assert!(!body.contains(reset));
+        }
+    }
+
+    #[test]
+    fn the_normal_hurtbox_call_uses_the_guarded_shown_row() {
+        let hide = include_str!("../../runtime/features/hide_cpu.rs");
+        assert!(hide.contains("(\"hide_cpu.hurtbox\", 0x203db20, [3, 0], [0, 0])"));
+        let normal = hide.split_once("pub(crate) unsafe fn hurtbox_normal(accessor: usize) {").unwrap().1.split("\n}").next().unwrap();
+        let order = |texts: &[&str]| texts.iter().map(|text| normal.find(text)).collect::<Vec<_>>()
+            .windows(2).all(|pair| pair[0].is_some() && pair[0] < pair[1]);
+        assert!(order(&["BASE.load(Ordering::Acquire)", "HIDDEN.load(Ordering::Acquire)", "return;", "NATIVES.into_iter()"]));
+        assert!(normal.contains("label == \"hide_cpu.hurtbox\""));
+        assert!(normal.contains("(_, offset, _, [a, b])"));
+        assert!(normal.contains("std::mem::transmute(base + offset)"));
+        assert!(normal.contains("call(accessor, a, b);"));
+    }
+
+    #[test]
     fn a_posed_body_is_let_go_plain_then_restored_then_woken_and_any_other_as_before() {
         let hold = include_str!("../../runtime/features/scrub_hold.rs");
         let release = hold.split_once("unsafe fn release(block: &Block, index: usize, slot: &mut Option<CpuPreview>, accessor: usize) -> u32 {").map_or("", |(_, rest)| rest);

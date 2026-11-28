@@ -100,6 +100,21 @@ pub(crate) fn hidden() -> bool {
     HIDDEN.load(Ordering::Acquire)
 }
 
+/// `HitModule::set_whole(normal)` on `accessor`, through the hide step's guarded row: the scrub's pose starts
+/// from a normal hit status (the game sets a move's intangible frames itself inside the animation change, and
+/// takes them back only as the animation plays on, which a held pose never does). Nothing until every row
+/// passed the gate, and nothing on a body the hide step has hidden.
+///
+/// # Safety
+/// The game thread, on the frame of the fighter `accessor` belongs to.
+pub(crate) unsafe fn hurtbox_normal(accessor: usize) {
+    let base = BASE.load(Ordering::Acquire);
+    if base == 0 || HIDDEN.load(Ordering::Acquire) { return; }
+    let Some((_, offset, _, [a, b])) = NATIVES.into_iter().find(|(label, ..)| *label == "hide_cpu.hurtbox") else { return };
+    let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
+    call(accessor, a, b);
+}
+
 /// From the CPU target's pass (`hitbox::eggs_cpu`): `keep` (`eggs::keeps_cursor`) asks for `fighter`'s tag flag to be written
 /// on right after this pass. It only stores a value; the write is `write_kept_cursor`'s.
 pub(crate) fn keep_cursor(fighter: usize, keep: bool) {
