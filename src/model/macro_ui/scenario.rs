@@ -828,6 +828,15 @@ mod tests {
         assert!(matches!(Sweep::new([f32::NAN, 1.0, 1.0, -1.0]).step(&mut NoReads, 1, &mut buffer, &mut len), Swept::Done));
     }
 
+    fn sweep_capacity_is_the_callers_buffer() {
+        let many: Vec<_> = (0..257).map(|i|
+            met([-10.0, 100.0 - i as f32 * 0.5], [10.0, 100.0 - i as f32 * 0.5], true, true)).collect();
+        assert!(matches!(swept(&many, 1000, 256), Err(Swept::Full)));
+        let copied = swept(&many, 1000, 300).unwrap();
+        assert_eq!(copied.len(), 257);
+        for line in many { assert!(copied.contains(&line)); }
+    }
+
     #[test]
     fn case_table() {
         crate::test_table::run(&[
@@ -869,6 +878,7 @@ mod tests {
             ("sweep_finds_lines_in_slices_and_matches_geometry", sweep_finds_lines_in_slices_and_matches_geometry as fn()),
             ("sweep_discovers_joined_narrow_lines_and_reports_unread", sweep_discovers_joined_narrow_lines_and_reports_unread as fn()),
             ("sweep_skips_vertical_lines_and_reaches_what_is_below", sweep_skips_vertical_lines_and_reaches_what_is_below as fn()),
+            ("sweep_capacity_is_the_callers_buffer", sweep_capacity_is_the_callers_buffer as fn()),
         ]);
     }
     }
