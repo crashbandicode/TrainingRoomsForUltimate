@@ -3312,3 +3312,11 @@ ceiling = 211586
 date = "2026-11-28"
 reason = "Ledge Trap e18c67b9 joins the fold for rc.16: +508 as granted, on the 211078 of the entry above. Its own entries were counted on a base without the other items; this entry replaces them, and their text is in the merge's second parent e18c67b9."
 approved_by = "tr-primary-3 2026-11-28 (the merge order of 03:4xZ: Ledge Trap e18c67b9, +508 lines, NRO +12,288 B accepted)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 211606
+date = "2026-11-28"
+reason = "A Kirby hat asks for its source before it waits for the kinds native pair (65da8fdd): +20 as granted, on the 211586 of the entry above. Measured on the XPS build of 4cbab609 against rc.16 b9f4125a: 211583 -> 211603 counted lines, release NRO +0 B, .text +208 B, .rodata, .data and .bss +0 B."
+approved_by = "tr-primary-3 2026-11-28 ~22:48Z (GRANT +20 lines for fix/kirby-swap-freeze 4cbab609: NRO +0 B, .text +208 B, .bss 0; on kirby-swap-freezes request of 22:47:06Z)"
