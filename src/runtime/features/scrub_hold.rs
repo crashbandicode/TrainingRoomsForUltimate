@@ -161,13 +161,19 @@ unsafe fn pose(block: &Block, index: usize, accessor: usize, spot: Spot, asleep:
     let asked = asked_of(spot.pose, |motion| natives::is_anim_resource(accessor, motion));
     match decide(spot.kind, asked, kind, asleep, owned, read()) {
         Act::Set(pose) => {
+            // The pose starts from a normal hit status: the game sets this move's
+            // intangible frames itself, and would leave an earlier pose's on the body (hardware, 2026-11-28).
+            super::hide_cpu::hurtbox_normal(accessor);
             owned |= natives::change_motion(accessor, pose.motion, pose.frame, 0.0, false);
             // A set the game did not take leaves nothing of the scrub's on the body: the report below says none.
             if natives::motion_kind(accessor) != pose.motion {
                 natives::change_motion(accessor, FALL, 0.0, 1.0, true);
             }
         }
-        Act::Plain => { natives::change_motion(accessor, FALL, 0.0, 1.0, true); }
+        Act::Plain => {
+            super::hide_cpu::hurtbox_normal(accessor);
+            natives::change_motion(accessor, FALL, 0.0, 1.0, true);
+        }
         Act::Keep => {}
     }
     let shown = read();
