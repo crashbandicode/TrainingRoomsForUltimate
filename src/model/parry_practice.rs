@@ -44,11 +44,6 @@ impl crate::model::store::Record for Practice {
     }
 }
 
-impl crate::model::store::UsedRecord for Practice {
-    fn used(&self) -> u64 { self.used }
-    fn edit(&mut self) -> (&mut String, &mut u64) { (&mut self.name, &mut self.used) }
-}
-
 /// Whether a saved practice can start (DESIGN §5.2): its macro still opens and its start-save link is not deleted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Usable {

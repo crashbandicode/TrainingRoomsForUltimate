@@ -4,7 +4,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::{perfect::Segment, Drill, Kept, Setup, StartRefusal};
-use crate::model::store::{self, lowest_free, Record, Store, StoreError, UsedRecord};
+use crate::model::recording_menu::{hot_five, ordered};
+use crate::model::store::{lowest_free, Record, Store, StoreError};
 
 /// Folder holding the three drills' set-ups.
 pub const DIR: &str = "drill_setups";
@@ -96,11 +97,6 @@ impl Record for Saved {
     fn summary(&self, id: &str) -> Self::Summary { (id.to_owned(), self.clone()) }
 }
 
-impl UsedRecord for Saved {
-    fn used(&self) -> u64 { self.used }
-    fn edit(&mut self) -> (&mut String, &mut u64) { (&mut self.name, &mut self.used) }
-}
-
 impl Saved {
     /// Capture the kept start and this game's menu options.
     pub fn of(name: String, game: Drill, key: StageKey, kept: Kept, rows: Rows) -> Self {
@@ -140,12 +136,14 @@ impl Saved {
 pub fn library(root: &Path) -> Store<Saved> { Store::new(root.join(DIR)) }
 /// All readable files and the number skipped.
 pub fn all(root: &Path) -> (Vec<(String, Saved)>, usize) {
-    store::used_all(&library(root))
+    if !root.join(DIR).exists() { return (Vec::new(), 0); }
+    library(root).list().map_or((Vec::new(), 1), |listing| (listing.entries, listing.skipped.len()))
 }
 /// This game's files on the stage, hot five first.
 pub fn listed(all: &[(String, Saved)], drill: Drill, key: StageKey) -> (Vec<(String, Saved)>, usize) {
     let mine: Vec<_> = all.iter().filter(|e| e.1.game == drill && (e.1.stage, e.1.form) == key).cloned().collect();
-    store::used_listed(&mine)
+    let hot = hot_five(mine.iter().map(|e| (e.0.as_str(), e.1.used)));
+    (ordered(&mine, &hot, |e| &e.0, |e| &e.1.name).into_iter().cloned().collect(), hot.len())
 }
 /// Whether a saved floor matches the current stage and floor.
 pub fn fit(now: StageKey, file: StageKey, run: Segment, found: Result<Segment, StartRefusal>) -> Fit {
@@ -165,13 +163,19 @@ pub fn default_name(all: &[(String, Saved)], drill: Drill, key: StageKey, stage_
     lowest_free(|n| format!("Set-up {n} · {stage_name}"),
         all.iter().filter(|e| e.1.game == drill && (e.1.stage, e.1.form) == key).map(|e| e.1.name.as_str()))
 }
+fn next_use(all: &[(String, Saved)]) -> u64 { all.iter().map(|e| e.1.used).max().unwrap_or(0) + 1 }
 /// Save a new file as the most recently used.
-pub fn save_new(root: &Path, saved: Saved) -> Result<String, StoreError> {
-    store::used_write(&library(root), &all(root).0, None, saved)
+pub fn save_new(root: &Path, mut saved: Saved) -> Result<String, StoreError> {
+    saved.used = next_use(&all(root).0);
+    library(root).save_new(&saved)
 }
 /// Mark a file used, optionally renaming it.
 pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreError> {
-    store::used_use(&library(root), &all(root).0, id, name)
+    let (all, lib) = (all(root).0, library(root));
+    let mut saved = lib.load(id)?;
+    if let Some(name) = name { saved.name = name.trim().to_owned(); }
+    saved.used = next_use(&all);
+    lib.overwrite(id, &saved)
 }
 /// Save a newly named copy as the most recently used.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
