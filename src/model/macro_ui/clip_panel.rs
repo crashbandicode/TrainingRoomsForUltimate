@@ -1561,6 +1561,15 @@ mod tests {
         assert!(gate.find("if player || gate != FighterGate::Prompt { return false; }").unwrap() < gate.find("let ask = ClipAsk").unwrap());
     }
 
+    fn the_prompt_player_waits_and_takes_the_rosters_ticket() {
+        let source = include_str!("../../runtime/macros/replay_capture.rs");
+        let service = source.split("fn service_prompt_player() {").nth(1).unwrap().split("\n}").next().unwrap();
+        let at = |text: &str| service.find(text).expect(text);
+        assert!(at("character_roster::busy()") < at("editor.then_player = false;"));
+        assert!(at("facts::fact_ready_go()") < at("editor.then_player = false;"));
+        assert!(at("editor.fighter_generation = roster_requests::clip_generation(true);") < at("editor.clip.want_recorded_fighter(0)"));
+    }
+
     fn the_longest_question_and_key_line_report_the_frame_bound() {
         use crate::engine::macro_ui::macro_panel::{ClipAsk, FighterSide};
         use crate::model::recording_menu::ViewRole;
@@ -2636,6 +2645,7 @@ mod tests {
             ("the_other_fighter_peek_follows_the_held_selection", the_other_fighter_peek_follows_the_held_selection as fn()),
             ("the_prompt_requests_a_recorded_fighter_only_when_allowed", the_prompt_requests_a_recorded_fighter_only_when_allowed as fn()),
             ("the_prompt_answer_is_wired_after_the_cpu_switch", the_prompt_answer_is_wired_after_the_cpu_switch as fn()),
+            ("the_prompt_player_waits_and_takes_the_rosters_ticket", the_prompt_player_waits_and_takes_the_rosters_ticket as fn()),
             ("the_longest_question_and_key_line_report_the_frame_bound", the_longest_question_and_key_line_report_the_frame_bound as fn()),
             ("a_macro_without_moves_says_to_play_it_once", a_macro_without_moves_says_to_play_it_once as fn()),
             ("a_capture_never_asks_for_a_playback", a_capture_never_asks_for_a_playback as fn()),
