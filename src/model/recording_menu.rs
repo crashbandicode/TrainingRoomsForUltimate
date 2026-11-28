@@ -2491,7 +2491,11 @@ impl RecordingScreens {
 /// The hot five: the five ids used last, newest first; an id breaks a tie. A sixth use pushes the oldest out. Recording's index
 /// (`library::RecordingIndex`) and Break the Targets' saved layouts (`model::btt::listed`) both take theirs from here.
 pub fn hot_five<'a>(uses: impl Iterator<Item = (&'a str, u64)>) -> Vec<String> {
-    let mut rows: Vec<(&str, u64)> = uses.collect();
+    hot_five_sorted(uses.collect())
+}
+
+#[inline(never)]
+fn hot_five_sorted(mut rows: Vec<(&str, u64)>) -> Vec<String> {
     rows.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(right.0)));
     rows.into_iter().take(5).map(|(id, _)| id.to_owned()).collect()
 }
