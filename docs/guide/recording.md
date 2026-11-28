@@ -2,7 +2,7 @@
 
 ## Make a take and play it back
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/98458f1bb06f9d595e377ae7baf99022af5f3130" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0c6a5475c7c08fac64a812c366e8b6531aa7acc2" autoplay muted loop playsinline controls></video>
 
 *Record a forward smash, then stop the take.* [Open the clip](../media/tut-record-macro.mp4)
 
@@ -17,12 +17,12 @@
 | Give one macro a separate start | Open **Change placement** from that macro and copy; copying from the save leaves macros unchanged. |
 | <a id='chains'></a>Play several takes | Choose **+ New chain**; A numbers macros, R removes, X finishes, B cancels. |
 | <a id='the-loop'></a>Repeat | Set [Loop](../menu/recording.md#loop) for the role; only the first pass warps. |
-| <a id='fighter-mismatch'></a>Fighter Mismatch | Keep your fighter, switch to the recorded fighter, or cancel with B. |
+| <a id='fighter-mismatch'></a>Fighter Mismatch | Play/drill: keep, switch, B cancels. Clip: None, Just P1, Just CPU, Both where offered. |
 | <a id='the-pop-up'></a><a id='a-file-s-own-screen'></a>Manage a file | A in the pop-up acts immediately; A on the Recording page opens the file. |
 
 ## Practise a combo or input drill
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b635893c4df02daaae5535f19b5b3f5c2346245b" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9c0eea0a1b3fd7c87587f782473ce17abdf1e5e5" autoplay muted loop playsinline controls></video>
 
 *Kirby's input drill appears in the library.* [Open the clip](../media/tut-input-drill-record.mp4)
 
@@ -40,13 +40,14 @@
 
 ## Crop
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4a1682c8e3a70a876ed2764fc4e6629bbd6cfcdc" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/521a81974bc534f3011ed611c720feb3b7a584ee" autoplay muted loop playsinline controls></video>
 
 *Browse a take before setting its crop handles.* [Open the clip](../media/tut-clip-playhead.mp4)
 
 | Goal | What to do |
 |---|---|
 | Open the editor | Choose **Crop** on a file, or select a capture from **Replay window**. |
+| Different capture fighters | The selected role plays the track's moves; ZL+L (P1), ZL+R (CPU) switch later or back. |
 | Delete a match capture | Press Y on the highlighted capture **in the list**. No confirmation; exported clips stay. |
 | Choose whose inputs to keep | On a two-sided capture, D-pad Up/Down picks the recorded fighter. |
 | Change the playback target | Tap ZR alone to switch between Player 1 and CPU; this stops a running preview. |
@@ -60,6 +61,5 @@
 | Compare two Vault captures | From Latest, ZR + X swaps captures if Previous exists; this resets the cut. |
 | Preview without saving | X previews macros and captures; X or B stops playback or its tail. [Clip](../media/tut-clip-x-preview.mp4) |
 | Leave without saving | B closes the idle editor; both fighters return to their original spots without sliding. |
-| The editor names a different fighter | Press ZL+L for Player 1 or ZL+R for CPU; press again to switch back. |
 | X refuses a mid-action capture | Select In, press Y to snap to a move start, then X to preview. |
 | Keep the result | A names a new file; the original stays. Combos crop by link, drills by step. |

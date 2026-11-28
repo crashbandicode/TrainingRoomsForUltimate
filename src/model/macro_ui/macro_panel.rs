@@ -9,7 +9,7 @@ use {crate::engine::macros::InputFrame, crate::engine::macros::MacroError, crate
 use {crate::engine::compat::grid::NX_SUBMENU_COLUMNS, crate::engine::compat::grid::NX_SUBMENU_ROWS};
 
 mod fighter;
-pub use fighter::{gate as fighter_gate, Choice as FighterChoice, Gate as FighterGate, Origin as FighterOrigin};
+pub use fighter::{gate as fighter_gate, Choice as FighterChoice, ClipAsk, Gate as FighterGate, Origin as FighterOrigin, Roles as FighterRoles, Side as FighterSide};
 use crate::model::recording_menu::ViewRole;
 
 const PAGE: usize = NX_SUBMENU_ROWS * NX_SUBMENU_COLUMNS;
@@ -155,7 +155,7 @@ pub enum Effect {
     NeedCharacter(i32),
     /// Result of a prompt opened for a replay clip or track. `None` is Cancel.
     /// A named-library prompt is applied inside [`MacroUi`] and never reports here.
-    ClipFighter(Option<FighterChoice>),
+    ClipFighter(Option<FighterRoles>),
     /// Result of a prompt opened for a chosen combo (Player 1's fighter). `None` is Cancel.
     ComboFighter(Option<FighterChoice>),
     /// Result of a prompt opened for a recording, a combo drill, or a chain's macro 1. `None` is Cancel.
@@ -889,17 +889,19 @@ impl MacroUi {
 
     /// Prompt for a replay clip or track, which previews on the CPU. The clip editor keeps the candidate and
     /// receives [`Effect::ClipFighter`]. Refused while another panel is open.
-    pub fn open_fighter_prompt(
-        &mut self,
-        revision: u64,
-        recorded_label: String,
-        current_label: String,
-    ) -> bool {
-        self.open_fighter_prompt_for(FighterOrigin::Clip, ViewRole::Cpu, revision, recorded_label, current_label)
+    pub fn open_clip_fighter_prompt(&mut self, revision: u64, ask: ClipAsk) -> bool {
+        if !matches!(self.screen, Screen::Closed) { return false; }
+        self.playback_on = false;
+        self.screen = Screen::Fighter(Box::new(FighterScreen {
+            prompt: fighter::Prompt::clip(revision, ask),
+            cpu_kind: None,
+            candidate: None,
+            prior: None,
+        }));
+        true
     }
 
-    /// Prompt for a caller that keeps its own candidate: a replay clip or track
-    /// ([`Effect::ClipFighter`]) or a chosen combo ([`Effect::ComboFighter`]).
+    /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).
     /// `side` plays the inputs and `current_label` is its fighter. Refused while another panel is open.
     pub fn open_fighter_prompt_for(
         &mut self,
@@ -909,7 +911,7 @@ impl MacroUi {
         recorded_label: String,
         current_label: String,
     ) -> bool {
-        if origin == FighterOrigin::Named || !matches!(self.screen, Screen::Closed) {
+        if matches!(origin, FighterOrigin::Named | FighterOrigin::Clip) || !matches!(self.screen, Screen::Closed) {
             return false;
         }
         self.playback_on = false;
@@ -983,6 +985,10 @@ impl MacroUi {
             fighter::Outcome::None => Effect::None,
             fighter::Outcome::Cancelled => self.cancel_fighter(),
             fighter::Outcome::Chose(choice) => self.choose_fighter(choice),
+            fighter::Outcome::Roles(roles) => {
+                self.screen = Screen::Closed;
+                Effect::ClipFighter(Some(roles))
+            }
         }
     }
 
@@ -1013,7 +1019,7 @@ impl MacroUi {
             return match prompt.origin() {
                 FighterOrigin::Combo => Effect::ComboFighter(Some(choice)),
                 FighterOrigin::Recording => Effect::RecordingFighter(Some(choice)),
-                _ => Effect::ClipFighter(Some(choice)),
+                _ => Effect::None,
             };
         };
         self.prompt_commit = Some((id.clone(), recording.name.clone()));
@@ -1817,6 +1823,22 @@ mod tests {
         assert_eq!(ui.claim_character_request(), None);
     }
 
+    fn clip_question_reports_both_roles_or_cancel() {
+        let ask = ClipAsk {
+            plays: FighterSide { role: ViewRole::Cpu, recorded: "Kirby".into(), current: "Hero".into() },
+            other: Some(FighterSide { role: ViewRole::Player, recorded: "Hero".into(), current: "Kirby".into() }),
+        };
+        let mut ui = MacroUi::new();
+        assert!(ui.open_clip_fighter_prompt(8, ask.clone()));
+        assert_eq!(ui.fighter_prompt(), Some((FighterOrigin::Clip, 8)));
+        for _ in 0..3 { ui.on_pad(Pad::Down); }
+        assert!(matches!(ui.on_pad(Pad::Confirm), Effect::ClipFighter(Some(FighterRoles { player: true, cpu: true }))));
+        assert!(!ui.is_open());
+        assert!(ui.open_clip_fighter_prompt(9, ask));
+        assert!(matches!(ui.on_pad(Pad::Back), Effect::ClipFighter(None)));
+        assert!(!ui.is_open());
+    }
+
     fn switch_uses_the_existing_exact_fighter_request_and_keeps_the_inputs() {
         let mut ui = MacroUi::new();
         let candidate = sample(Placement::default());
@@ -1981,6 +2003,7 @@ mod tests {
             ("slot_facing_parks_only_a_captured_slot", slot_facing_parks_only_a_captured_slot as fn()),
             ("library_y_binds_only_when_the_slot_label_is_set", library_y_binds_only_when_the_slot_label_is_set as fn()),
             ("mismatch_prompts_and_keep_plays_the_same_inputs_on_the_current_cpu", mismatch_prompts_and_keep_plays_the_same_inputs_on_the_current_cpu as fn()),
+            ("clip_question_reports_both_roles_or_cancel", clip_question_reports_both_roles_or_cancel as fn()),
             ("switch_uses_the_existing_exact_fighter_request_and_keeps_the_inputs", switch_uses_the_existing_exact_fighter_request_and_keeps_the_inputs as fn()),
             ("cancel_returns_to_the_list_and_changes_nothing", cancel_returns_to_the_list_and_changes_nothing as fn()),
             ("an_older_mii_file_without_its_exact_mii_plays_on_the_current_cpu_without_a_prompt", an_older_mii_file_without_its_exact_mii_plays_on_the_current_cpu_without_a_prompt as fn()),

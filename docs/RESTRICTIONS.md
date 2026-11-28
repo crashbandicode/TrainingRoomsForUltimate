@@ -120,7 +120,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 
 **clip-fighter-by-kind — reason**
 
-- The clip editor's fighter toggle loads by fighter kind for Player 1 and the CPU in both directions. The take's recorded costume is not restored, and a Mii Fighter may load as another Mii of that kind.
+- The clip editor's fighter toggle loads by fighter kind for Player 1 and the CPU in both directions. The Fighter Mismatch question's Player 1 answer (Just P1 or Both) uses the same by-kind route. The take's recorded costume is not restored, and a Mii Fighter may load as another Mii of that kind.
 
 <a id="restrictions-6"></a>
 

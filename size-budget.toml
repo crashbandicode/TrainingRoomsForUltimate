@@ -3312,3 +3312,11 @@ ceiling = 211586
 date = "2026-11-28"
 reason = "Ledge Trap e18c67b9 joins the fold for rc.16: +508 as granted, on the 211078 of the entry above. Its own entries were counted on a base without the other items; this entry replaces them, and their text is in the merge's second parent e18c67b9."
 approved_by = "tr-primary-3 2026-11-28 (the merge order of 03:4xZ: Ledge Trap e18c67b9, +508 lines, NRO +12,288 B accepted)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 211836
+date = "2026-11-28"
+reason = "The Fighter Mismatch question's role options and wording, its key line, the clip editor drawn again after its own fighter load, and Part 5's coming fix."
+approved_by = "tr-primary-3 2026-11-28 18:59:28Z (+250 lines, NRO +4,096 B accepted, .bss 0)."
