@@ -11,7 +11,7 @@ to start (about 15:38Z). The later phases below remain designs, not measured on 
 - **Phase 1 as built differs from this entry in three approved points** (tr-primary-3 about 21:20Z):
   - Save this set-up… is not greyed; A with nothing to save shows a notice.
   - Saved set-ups has no count on its row, like Saved layouts.
-  - `facing` is in the file but phase 1 never writes it.
+  - `facing` is not in the phase-1 file; phase 2 adds it.
 - Load asks the game for the floor first and shows "Loading …" until the answer.
 
 - **Today:** not saved. Each game remembers its last set-up until the game closes; nothing is on the card.
@@ -82,9 +82,9 @@ to start (about 15:38Z). The later phases below remain designs, not measured on 
 | `percent` | 0 to 300 | The CPU's percent |
 | `cpu_default` | true or false | The CPU start is the side's default, so it follows the CPU fighter as today |
 | `under` | true or false | Guard the Edge: A confirmed a start under the stage |
-| `facing` | two signs, optional | Absent: today's rule. Present: both fighters face as stored |
-| `options` | per game, optional | SD1's start options |
-| `source` | capture id and frame, optional | Present on a set-up made from a replay |
+| `facing` | two signs, optional | Phase 2: both fighters face as stored |
+| `under_stage`, `jumps_used`, `ledge` | per game, optional | SD1's start options |
+| `source` | capture id and frame, optional | Phase 2: a set-up made from a replay |
 
 ### Phase 1: the rules
 

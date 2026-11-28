@@ -7,7 +7,7 @@ fn sample(game: Drill, name: &str, stage: i32, form: u32, used: u64) -> Saved {
     Saved {
         schema_version: 1, name: name.into(), game, stage, form,
         run: [[-80.0, 0.0], [80.0, 0.0]], used, cpu: [-100.0, 12.0], p1: [-60.0, 0.0],
-        percent: 80, cpu_default: false, under: false, facing: None, options: Options::default(), source: None,
+        percent: 80, cpu_default: false, under: false, under_stage: false, jumps_used: false, ledge: [0; 4],
     }
 }
 
@@ -123,29 +123,33 @@ fn saved_setups_order_as_saved_layouts_do() {
 
 #[test]
 fn a_setup_carries_the_starts_percent_and_start_options() {
-    let rows = Rows { percent: 80, options: Options { under_stage: false, jumps_used: true, ledge: [1, 0, 1, 0] } };
+    let rows = Rows { percent: 80, under_stage: false, jumps_used: true, ledge: [1, 0, 1, 0] };
     for game in [Drill::GuardEdge, Drill::Juggler, Drill::LedgeTrap] {
         let saved = Saved::of("Named".into(), game, (3, 0), kept(), rows);
         let percent = if game == Drill::Juggler { 60 } else { 80 };
         assert_eq!(saved.kept(), Kept { setup: Setup { percent, ..kept().setup }, ..kept() });
-        let options = match game {
-            Drill::GuardEdge => Options { under_stage: true, jumps_used: true, ledge: [0; 4] },
-            Drill::Juggler => Options::default(),
-            Drill::LedgeTrap => Options { ledge: rows.options.ledge, ..Options::default() },
+        let expected = match game {
+            Drill::GuardEdge => Rows { percent, under_stage: true, jumps_used: true, ledge: [0; 4] },
+            Drill::Juggler => Rows { percent, ..Rows::default() },
+            Drill::LedgeTrap => Rows { percent, ledge: rows.ledge, ..Rows::default() },
         };
-        assert_eq!(saved.rows(), Rows { percent, options });
+        assert_eq!(saved.rows(), expected);
     }
-    let root = crate::test_scratch::Scratch::new("drill-extra");
-    let mut file = sample(Drill::GuardEdge, "Extra", 3, 0, 0);
-    let json = serde_json::to_value(&file).unwrap();
+    let file = sample(Drill::GuardEdge, "Extra", 3, 0, 0);
+    let mut json = serde_json::to_value(&file).unwrap();
     assert_eq!(json["game"], "guard_edge");
-    assert!(json.get("facing").is_none() && json.get("source").is_none());
-    file.facing = Some([1.0, -1.0]);
-    file.source = Some(Source { capture: "take".into(), frame: 123 });
-    let id = save_new(&root, file.clone()).unwrap();
-    use_file(&root, &id, None).unwrap();
-    let loaded = library(&root).load(&id).unwrap();
-    assert_eq!((loaded.facing, loaded.source), (file.facing, file.source));
+    let mut keys: Vec<_> = json.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["cpu", "cpu_default", "form", "game", "jumps_used", "ledge", "name", "p1", "percent",
+        "run", "schema_version", "stage", "under", "under_stage", "used"]);
+    json["facing"] = serde_json::json!([1.0, -1.0]);
+    json["source"] = serde_json::json!({"capture": "take", "frame": 123});
+    assert_eq!(serde_json::from_value::<Saved>(json.clone()).unwrap(), file);
+    let object = json.as_object_mut().unwrap();
+    object.remove("under_stage");
+    object.remove("jumps_used");
+    object.remove("ledge");
+    assert_eq!(serde_json::from_value::<Saved>(json).unwrap(), file);
 }
 
 #[test]

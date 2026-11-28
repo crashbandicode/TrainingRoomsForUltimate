@@ -7,6 +7,10 @@ use crate::model::edge_juggle::{saved::{self, Fit, Saved}, Drill};
 use crate::model::menu::Menu;
 use crate::runtime::features::{btt::stage_label, edge_juggle::saved as game};
 
+const NO_SETUP: &str = "No set-up to save yet: use Set up… first"; // restriction: drill-setup-none-to-save
+const STAGE_UNREAD: &str = "The stage could not be read"; // restriction: edge-juggle-stage-unread
+
+/// The worker's file list and outstanding floor check for one drill.
 pub struct DrillSetups {
     drill: Drill,
     rows: Vec<(String, Saved)>,
@@ -14,6 +18,7 @@ pub struct DrillSetups {
 }
 
 impl DrillSetups {
+    /// A list for one game.
     pub fn new(drill: Drill) -> Self { Self { drill, rows: Vec::new(), pending: None } }
 
     fn file(&self, id: &str) -> Result<Saved, String> {
@@ -75,19 +80,19 @@ impl SavedList for DrillSetups {
                 saved::use_file(root, &id, None).map(|()| format!("Loaded {}: {next}", file.name)).map_err(|e| e.to_string())
             }),
             Fit::OtherFloor => Err("This set-up's floor is not on the stage now".to_owned()), // restriction: drill-setup-other-floor
-            Fit::Unread => Err("The stage could not be read".to_owned()), // restriction: edge-juggle-stage-unread
+            Fit::Unread => Err(STAGE_UNREAD.to_owned()),
         })
     }
 
     fn can_save(&mut self, _root: &Path) -> Result<(), String> {
-        game::kept(self.drill).map(|_| ()).ok_or_else(|| "No set-up to save yet: use Set up… first".to_owned()) // restriction: drill-setup-none-to-save
+        game::kept(self.drill).map(|_| ()).ok_or_else(|| NO_SETUP.to_owned())
     }
 
     fn saved_new(&mut self, root: &Path, name: &str, menu: Option<&Menu>) -> Option<Result<String, String>> {
         let menu = menu?;
         Some((|| {
-            let kept = game::kept(self.drill).ok_or_else(|| "No set-up to save yet: use Set up… first".to_owned())?;
-            let key = game::stage().ok_or_else(|| "The stage could not be read".to_owned())?;
+            let kept = game::kept(self.drill).ok_or_else(|| NO_SETUP.to_owned())?;
+            let key = game::stage().ok_or_else(|| STAGE_UNREAD.to_owned())?;
             let file = Saved::of(name.trim().to_owned(), self.drill, key, kept, menu.drill_rows(self.drill));
             saved::save_new(root, file).map(|_| format!("Saved {}", name.trim())).map_err(|e| e.to_string())
         })())

@@ -24,6 +24,7 @@ static LOAD_SEEN: AtomicU32 = AtomicU32::new(0);
 /// One writer: the fighter frame under the engine lock. One reader: the menu worker.
 static KEPT: TripleBuffer<[Option<(StageKey, Kept)>; 3]> = TripleBuffer::new([None; 3]);
 
+/// Answer the worker's floor check and adopt loads on Player 1's frame.
 pub(super) unsafe fn menu_pass(fighter: usize) {
     if scene::practice_scene().is_none() { return; }
     let id = natives::stage_id();
@@ -52,6 +53,7 @@ pub(super) unsafe fn menu_pass(fighter: usize) {
     }
 }
 
+/// Apply pending loads and publish changed kept starts from the fighter frame.
 pub(super) fn apply(engine: &mut Engine) {
     if let Some(Some((drill, key, kept))) = LOAD.read_if_newer(&LOAD_SEEN) {
         engine.kept[drill as usize] = Some((key, kept));
@@ -64,21 +66,25 @@ pub(super) fn apply(engine: &mut Engine) {
     }
 }
 
+/// The latest stage and form seen by the fighter frame.
 pub fn stage() -> Option<StageKey> {
     let key = STAGE.load(Ordering::Acquire);
     (key != u64::MAX).then_some(((key >> 32) as u32 as i32, key as u32))
 }
 
+/// This drill's kept start, if it belongs to the current stage.
 pub fn kept(drill: Drill) -> Option<Kept> {
     let now = stage()?;
     KEPT.read().0[drill as usize].filter(|(key, _)| *key == now).map(|(_, kept)| kept)
 }
 
+/// Ask the fighter frame to check the saved floor.
 pub fn ask(drill: Drill, key: StageKey, p1: [f32; 2], run: Segment) -> u32 {
     ASK.publish(Some(Ask { drill, key, p1, run }));
     ASK.generation()
 }
 
+/// The answer to a floor check, once published.
 pub fn answer(generation: u32) -> Option<Fit> {
     let answer = ANSWER.load(Ordering::Acquire);
     if answer >> 2 != generation { return None; }
@@ -90,6 +96,7 @@ pub fn answer(generation: u32) -> Option<Fit> {
     }
 }
 
+/// Post a kept start for adoption by the fighter frame.
 pub fn load(drill: Drill, key: StageKey, kept: Kept) {
     LOAD.publish(Some((drill, key, kept)));
 }
