@@ -9,6 +9,11 @@ use crate::model::stage_geometry::{Place, Unread};
 pub const HANG_OUT: f32 = 8.0;
 /// Frames after release in which the CPU has to hang, stand or be touched; else the attempt is not counted.
 pub const HANG_FRAMES: u32 = 120;
+pub const REACH_FRAMES: u8 = 30;
+
+pub fn reach_pad(_toward: i8, _buttons: u32) -> Option<Correction> {
+    None
+}
 
 /// The CPU is in hitlag or hitstun.
 pub fn stunned(damage_stop: bool, status: i32, id: impl Fn(C) -> i32) -> bool {

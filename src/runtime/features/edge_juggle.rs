@@ -2296,6 +2296,7 @@ pub unsafe fn frame(fighter: usize) {
             airborne: situation == air,
             wait: status == wait,
             fall: status == fall,
+            ..PlacementFrame::default()
         };
         match run.placement.action(frame) {
             PlacementAction::RestartPlacement => {
@@ -2320,6 +2321,7 @@ pub unsafe fn frame(fighter: usize) {
                 }
             }
             PlacementAction::AwaitNativeWait => {}
+            PlacementAction::Reach => {}
             action @ (PlacementAction::RequestFall | PlacementAction::HoldStart) => {
                 let falling = action == PlacementAction::HoldStart;
                 let watched = run.settle.map(|at| (placed_player(p1), on_start(p1, at), run.rounds.player_rewrites()));
