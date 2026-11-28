@@ -5,7 +5,47 @@ use hos_lock::{Published, TripleBuffer};
 
 use super::{setup_stage_at, Engine, ENGINE};
 use crate::model::edge_juggle::{perfect::Segment, saved::{self, Fit, StageKey}, Drill, Kept};
+use crate::model::storage::FixedPath;
 use crate::runtime::{game::natives, scene};
+
+/// One capture frame as the clip editor holds it: the selected fighter ("you") and the other fighter.
+#[derive(Clone, Copy)]
+pub struct FrameStart<'a> {
+    /// The capture's file id and the playhead's frame: kept in the set-up's file.
+    pub capture: &'a str,
+    pub frame: u32,
+    /// World position and facing sign of each.
+    pub you: [f32; 2],
+    pub you_facing: f32,
+    pub other: [f32; 2],
+    pub other_facing: f32,
+    /// The game the mark under the playhead becomes, if any: the question opens with its row selected.
+    pub game: Option<Drill>,
+}
+
+#[derive(Clone, Copy)]
+struct FrameAsk {
+    capture: FixedPath<200>,
+    frame: u32,
+    you: [f32; 2],
+    you_facing: f32,
+    other: [f32; 2],
+    other_facing: f32,
+    game: Option<Drill>,
+}
+
+static FRAMES: hos_lock::Mailbox<FrameAsk, 1> = hos_lock::Mailbox::new();
+
+/// ZL+A in the clip editor: make a drill set-up from this frame. Never waits and allocates nothing.
+/// `false`: an earlier request is still being answered; nothing was taken.
+pub fn make_from_frame(start: FrameStart<'_>) -> bool {
+    let mut capture = FixedPath::<200>::new();
+    capture.prepend_fitting(start.capture);
+    FRAMES.post(FrameAsk {
+        capture, frame: start.frame, you: start.you, you_facing: start.you_facing,
+        other: start.other, other_facing: start.other_facing, game: start.game,
+    })
+}
 
 #[derive(Clone, Copy)]
 struct Ask {
