@@ -185,3 +185,21 @@ fn spawn_08_side_jump_relifts_but_stick_steering_keeps_hold() {
     let poll = runtime.split_once("pub unsafe fn poll(").unwrap().1.split_once("\n}\n").unwrap().0;
     assert!(poll.contains(".lift_again()"));
 }
+
+#[test]
+fn spawn_09_reach_is_cleared_before_primary_frame_lock() {
+    let runtime = include_str!("../../runtime/features/edge_juggle.rs");
+    let frame = runtime.split_once("pub unsafe fn frame(").unwrap().1.split_once("\n}\n").unwrap().0;
+    let primary = frame.find("natives::module_accessor(0).filter(").unwrap();
+    let clear = frame.find("TRAP_REACH.store(0, Ordering::Release);").unwrap();
+    let lock = frame.find("ENGINE.try_lock()").unwrap();
+    assert!(primary < clear && clear < lock);
+    let stores: Vec<_> = frame.lines().filter(|line| line.contains("TRAP_REACH.store(")).collect();
+    assert_eq!(stores.len(), 3);
+    assert!(stores[0].contains("store(0,"));
+    assert!(stores[1..].iter().all(|line| line.contains("store(toward,")));
+    for branch in frame.split("PlacementAction::Reach => {").skip(1) {
+        let store = branch.find("TRAP_REACH.store(toward,").unwrap();
+        assert!(store < branch.find("PlacementAction::").unwrap_or(branch.len()));
+    }
+}

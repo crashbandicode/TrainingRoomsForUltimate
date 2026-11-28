@@ -424,7 +424,7 @@ pub enum Phase {
 
 impl Phase {
     pub fn trap_live(self, drill: Drill) -> bool {
-        drill == Drill::LedgeTrap
+        drill == Drill::LedgeTrap && self == Self::Live
     }
 
     pub const fn card(self) -> &'static str {
@@ -525,14 +525,25 @@ pub struct PlacementFrame {
 }
 
 impl Placement {
-    pub fn wizard_retarget(_placed: Option<[f32; 2]>, _asked: [f32; 2], _held: bool, _hanging: bool) -> bool {
-        false
+    pub fn wizard_retarget(placed: Option<[f32; 2]>, asked: [f32; 2], held: bool, hanging: bool) -> bool {
+        placed.is_some_and(|point| point != asked) || held && !hanging
     }
 
     pub fn action(self, frame: PlacementFrame) -> PlacementAction {
         use PlacementAction as A;
         if frame.dead_or_rebirthing || frame.player_ko {
             return A::RestartPlacement;
+        }
+        if frame.trap && self == Self::Airborne {
+            return if frame.hanging && frame.cliff_wait {
+                A::HoldStart
+            } else if frame.hanging {
+                A::AwaitNativeWait
+            } else if frame.airborne && frame.reach_frames < trap::REACH_FRAMES {
+                A::Reach
+            } else {
+                A::RestartPlacement
+            };
         }
         match self {
             Self::ResetResources => A::ResetResources,
@@ -610,8 +621,13 @@ impl Session {
         }
     }
 
-    pub fn guard_trap_ready(&mut self, _hanging: bool) -> bool {
-        true
+    pub fn guard_trap_ready(&mut self, hanging: bool) -> bool {
+        if self.drill == Drill::LedgeTrap && matches!(self.phase, Phase::Ready(_)) && !hanging {
+            self.discard_attempt();
+            false
+        } else {
+            true
+        }
     }
 
     pub fn placed(&mut self) {
@@ -1316,11 +1332,14 @@ impl Wizard {
         // The point's own side may have no ledge with open air: its default is then the other side's.
         let own = || self.default_cpu(stage, side).or_else(|| self.default_cpu(stage, side ^ 1));
         if let Some(cpu) = if other { self.default_cpu(stage, side) } else { own() } {
+            let changed = self.setup.cpu != cpu;
             self.setup.cpu = cpu;
             self.moved = false;
             self.cross.jump(cpu);
+            changed
+        } else {
+            false
         }
-        false
     }
 
     pub fn steer(&mut self, stage: Stage, pad: &btt::Pad) {
