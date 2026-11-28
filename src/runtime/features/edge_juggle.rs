@@ -2021,6 +2021,8 @@ pub unsafe fn frame(fighter: usize) {
             }
             PlacementAction::PlaceStart => {
                 use crate::model::sites_pkg2 as sites;
+                // Read before the write: its Wait request is not Player 1's status yet. Without the position
+                // rows the start cannot be judged, so it is not watched.
                 let watch = !wizard && placed_player(p1).watch()
                     && game::granted(sites::POS_X_OFFSET) && game::granted(sites::POS_Y_OFFSET);
                 let setup = Setup { cpu: point, ..run.setup };
