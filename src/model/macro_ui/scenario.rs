@@ -306,16 +306,14 @@ pub fn line(index: usize, count: usize, mark: Mark) -> String {
 
 /// The stage-copy column spacing from the design.
 pub const COPY_STEP: f32 = 2.0;
-/// The stage-copy line limit from the design.
+/// The stage-copy buffer limit from the design.
 pub const COPY_LINES: usize = 256;
 
 /// A resumable, allocation-free sweep of stage columns and line ends.
 pub struct Sweep {
     blast: [f32; 4],
     x: f32,
-    pending: [Point; COPY_LINES * 2],
     next: usize,
-    count: usize,
     done: bool,
 }
 
@@ -326,18 +324,20 @@ pub enum Swept { More, Done, Full, Unread }
 impl Sweep {
     pub fn new(blast: [f32; 4]) -> Self {
         let done = !blast.into_iter().all(f32::is_finite) || blast[0] > blast[1] || blast[2] <= blast[3];
-        Self { blast, x: blast[0], pending: [[0.0; 2]; COPY_LINES * 2], next: 0, count: 0, done }
+        Self { blast, x: blast[0], next: 0, done }
     }
 
     /// Read at most `columns` columns into the caller's buffer.
     pub fn step(&mut self, stage: &mut impl Probe, columns: usize, out: &mut [Met], len: &mut usize) -> Swept {
         if self.done { return Swept::Done; }
-        if *len > out.len().min(COPY_LINES) { return Swept::Full; }
+        if *len > out.len() { return Swept::Full; }
         for _ in 0..columns {
-            let (x, mut y) = if self.next < self.count {
-                let [x, y] = self.pending[self.next];
+            let (x, mut y) = if self.next / 2 < *len {
+                let [a, b] = out[self.next / 2].ends;
+                let (left, right) = if a[0] <= b[0] { (a, b) } else { (b, a) };
+                let (end, dir) = if self.next & 1 == 0 { (left, -1.0) } else { (right, 1.0) };
                 self.next += 1;
-                (x, y)
+                (end[0] + dir * 0.25, end[1] + SLACK)
             } else if self.x <= self.blast[1] {
                 let x = self.x;
                 let next = x + COPY_STEP;
@@ -359,14 +359,9 @@ impl Sweep {
                 if height.is_some() && !out[..*len].iter().any(|old|
                     old.ends == line.ends || old.ends == [line.ends[1], line.ends[0]])
                 {
-                    if *len == out.len().min(COPY_LINES) { return Swept::Full; }
+                    if *len == out.len() { return Swept::Full; }
                     out[*len] = line;
                     *len += 1;
-                    let [a, b] = line.ends;
-                    let (left, right) = if a[0] <= b[0] { (a, b) } else { (b, a) };
-                    self.pending[self.count] = [left[0] - 0.25, left[1] + SLACK];
-                    self.pending[self.count + 1] = [right[0] + 0.25, right[1] + SLACK];
-                    self.count += 2;
                 }
                 let height = height.unwrap_or(line.ends[0][1].max(line.ends[1][1]));
                 let next = (height - 1e-5 * (bottom - height).abs()).next_down();
