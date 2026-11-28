@@ -736,7 +736,7 @@ def is_manifest(name):
 
 def files_git(repo, rev):
     names = subprocess.run(['git', '-C', str(repo), 'ls-tree', '-r', '--name-only', rev],
-                           capture_output=True, text=True, check=True).stdout.split('\n')
+                           capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
     return {name: subprocess.run(['git', '-C', str(repo), 'show', f'{rev}:{name}'], capture_output=True,
                                  check=True).stdout.decode('utf-8', 'replace')
             for name in names if name.endswith('.rs') and not in_dirs(name, TEST_DIRS) or is_manifest(name)}
@@ -759,7 +759,7 @@ def files_tree(repo):
     repo = pathlib.Path(repo)
     try:
         names = subprocess.run(['git', '-C', str(repo), 'ls-files', '--cached', '--others', '--exclude-standard'],
-                               capture_output=True, text=True, check=True).stdout.split('\n')
+                               capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
     except (OSError, subprocess.CalledProcessError):
         return files_dir(repo)
     return {n: (repo / n).read_text('utf-8', 'replace') for n in names
@@ -848,7 +848,7 @@ RUSTFMT_VERSION = "rustfmt 1.9.0-stable (48a229ceae 2026-09-01)"
 def _rustfmt():
     rustup = pathlib.Path.home() / ".cargo/bin/rustup"
     command = [str(rustup), "run", "1.98.1", "rustfmt"]
-    version = subprocess.run(command + ["--version"], capture_output=True, text=True,
+    version = subprocess.run(command + ["--version"], capture_output=True, text=True, encoding='utf-8',
                              check=True, timeout=30).stdout.strip()
     if version != RUSTFMT_VERSION:
         raise ValueError(f"normalization requires {RUSTFMT_VERSION}; found {version}")
@@ -864,7 +864,7 @@ def normalized_files(files):
         if not name.endswith('.rs'):
             result[name] = text
             continue
-        formatted = subprocess.run(command, input=text, capture_output=True, text=True, timeout=30)
+        formatted = subprocess.run(command, input=text, capture_output=True, text=True, encoding='utf-8', timeout=30)
         if formatted.returncode:
             raise ValueError(f"rustfmt failed for {name}: {formatted.stderr.strip()}")
         result[name] = formatted.stdout
@@ -900,7 +900,7 @@ def layout_check(path, kept, regions, text):
 def parses(command, text):
     """rustfmt parses the code (formatting complaints, `error[internal]`, are not parse errors)."""
     result = subprocess.run(command + ['--color', 'never'], input=without_comments(text), capture_output=True,
-                            text=True, timeout=30)
+                            text=True, encoding='utf-8', timeout=30)
     errors = [line for line in result.stderr.splitlines() if line.startswith('error')]
     return result.returncode == 0 or bool(errors) and all(line.startswith('error[internal]') for line in errors)
 
