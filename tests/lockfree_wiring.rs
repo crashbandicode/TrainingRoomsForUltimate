@@ -65,6 +65,18 @@ fn saved_drill_publication_has_one_frame_writer_and_never_publishes_from_a_hook(
 }
 
 #[test]
+fn saved_drill_frame_seam_posts_without_a_lock_or_heap() {
+    let src = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let seam = body(src, "make_from_frame");
+    for forbidden in [".lock()", ".publish(", "format!", "to_owned", "String", "Vec"] {
+        assert!(!seam.contains(forbidden), "{forbidden}");
+    }
+    assert!(seam.contains("capture.prepend_fitting(start.capture)"));
+    assert!(seam.contains("FRAMES.post("));
+    assert!(src.contains("static FRAMES: hos_lock::Mailbox<FrameAsk, 1>"));
+}
+
+#[test]
 fn the_command_hooks_hand_over_and_phase_8_applies_before_it_samples() {
     let src = include_str!("../src/runtime/features/hitbox.rs");
     for name in ["animation_command", "wind_command", "hitbox_rebound_hook"] {
