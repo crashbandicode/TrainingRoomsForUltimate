@@ -11,5 +11,6 @@ pub mod recordings;
 #[cfg(test)]
 pub mod replay_panel;
 pub mod replay_target;
+pub mod scenario;
 pub mod scrub_pose;
 pub mod scrub_track;

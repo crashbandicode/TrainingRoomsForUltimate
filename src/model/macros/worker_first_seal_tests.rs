@@ -15,8 +15,8 @@ fn worker_first_seal_handoff_save_binding_and_loss_isolation() {
     let id = FixedReplayId::new("first-seal").unwrap();
     let title = FixedReplayTitle::new(&[70, 97, 99, 116, 115]).unwrap();
     archive.apply(1, LiveEvent::Start { key }, 0);
-    archive.apply(2, LiveEvent::Sample { key, entry: 0, tick: 12, sample: frame(7) }, 0);
-    archive.apply(3, LiveEvent::Sample { key, entry: 0, tick: 14, sample: frame(8) }, 0);
+    archive.apply(2, LiveEvent::Sample { key, entry: 0, tick: 12, sample: frame(7), stage_word: 0 }, 0);
+    archive.apply(3, LiveEvent::Sample { key, entry: 0, tick: 14, sample: frame(8), stage_word: 0 }, 0);
     archive.apply(4, LiveEvent::Finish { partial: false }, 0);
     archive.apply(5, LiveEvent::Bind { save: 9, key }, 0);
     let note = archive.take_first_seal().unwrap();
@@ -37,7 +37,7 @@ fn worker_first_seal_handoff_save_binding_and_loss_isolation() {
     archive.apply(12, LiveEvent::Start { key: fresh }, 9);
     archive.apply(13, LiveEvent::Seal { key: next, entry: 1 }, 9);
     assert!(archive.take_first_seal().is_none());
-    archive.apply(14, LiveEvent::Sample { key: fresh, entry: 0, tick: 2, sample: frame(3) }, 9);
+    archive.apply(14, LiveEvent::Sample { key: fresh, entry: 0, tick: 2, sample: frame(3), stage_word: 0 }, 9);
     archive.apply(15, LiveEvent::Finish { partial: true }, 9);
     assert_eq!(archive.take_first_seal().unwrap().key, fresh);
 }

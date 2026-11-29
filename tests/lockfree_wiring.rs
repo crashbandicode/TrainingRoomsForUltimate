@@ -104,6 +104,16 @@ fn the_clip_editor_posts_a_frame_only_on_modifier_confirm() {
 }
 
 #[test]
+fn the_frame_seam_checks_the_scenario_stage_and_uses_the_mark() {
+    let src = include_str!("../src/runtime/macros/replay_capture.rs");
+    let input = body(src, "on_input");
+    let branch = input.split_once("if modifier && p.a()").unwrap().1
+        .split_once("let action =").unwrap().0;
+    ordered(branch, &["if confirm && !editor.frame_stage_blocked()", "editor.frame_pair()",
+        "make_from_frame(", "game: editor.frame_game()"]);
+}
+
+#[test]
 fn frame_question_uses_the_existing_prompt_owner_and_editor_notice() {
     let named = include_str!("../src/runtime/macros/named_macros.rs");
     let worker = include_str!("../src/runtime/ui/worker.rs");

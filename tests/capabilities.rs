@@ -932,6 +932,15 @@ fn tech_stage_and_kind_dependencies_are_admission_requirements() {
 }
 
 #[test]
+fn capture_stage_dependencies_are_admission_requirements() {
+    for name in ["stage_id_call", "stage_table"] {
+        let usable = |site: &model::sites::Site| site.name != name;
+        assert_eq!(capabilities::blocked_by(Feature::NamedMacros, &usable), Some(name));
+        assert!(!capabilities::unit_usable(Feature::NamedMacros, &usable));
+    }
+}
+
+#[test]
 fn contact_query_requires_both_installed_observer_prerequisites() {
     let a = Analysis::new();
     let body = |key: &str| a.graph.funcs[a.graph.find(key)[0]].body.clone();

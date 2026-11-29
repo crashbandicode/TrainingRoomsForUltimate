@@ -14,6 +14,7 @@ pub enum Handle { Playhead, In, Out }
 pub enum ClipAction {
     SelectIn, SelectOut, Nudge(i32), TogglePlay, Restart, Snap, SwapTarget,
     PreviousFighter, NextFighter, ToggleCapture, UseLeadIn, Confirm, Cancel, ToggleFighter { player: bool },
+    StepMark { forward: bool },
 }
 pub enum ClipEffect {
     None, StopPreview, Preview(Box<MacroRecording>), Close,
@@ -144,11 +145,12 @@ pub struct ClipHelp {
 
 /// Button text for the step the crop editor is actually on.
 pub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {
-    let controls = format!("{}{}{}{}{}Y snap. A save. B close.",
+    let controls = format!("{}{}{}{}{}{}Y snap. A save. B close.",
         if view.fighter_keys { format!("{chord}+L / {chord}+R: fighters. ") } else { String::new() },
         if view.context.fighters() { "D-pad Up/Down: fighter. " } else { "" },
         if view.target.is_some() { "ZR Player/CPU. " } else { "" },
         if view.context.preview() { "X preview. " } else { "" },
+        if view.scenario_controls { "+/- marks. " } else { "" },
         if matches!(view.context, ClipContext::Replay { .. }) { format!("{chord}+A: drill set-up. ") } else { String::new() });
     let (mut primary, follow) = match view.handle {
         Handle::Out => (
@@ -197,6 +199,10 @@ pub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipH
         if loading { primary = view.fighter_line.clone(); }
         // A line about the take's positions keeps its place: another fighter would not show that take's moves either.
         else if view.pos.text().is_empty() { notice = view.fighter_line.clone(); }
+    }
+    if view.error.is_none() && !loading && view.fighter_line.is_empty()
+        && view.pos.text().is_empty() && !view.scenario_notice.is_empty() {
+        notice = view.scenario_notice.to_owned();
     }
     if let Some(error) = &view.error {
         let [mut primary, follow] = feedback_lines(error);
@@ -360,10 +366,13 @@ pub struct ClipView {
     pub poses: [&'static str; 2],
     pub fighter_line: String,
     pub fighter_keys: bool,
+    pub scenario_notice: &'static str,
+    pub scenario_controls: bool,
 }
 
 pub struct ClipEditor {
     session: ReplaySession,
+    scenario: Box<crate::engine::macro_ui::scenario::Scenario>,
     file: Option<FileSource>,
     previous: Option<ReplaySession>,
     previous_selected: bool,
@@ -558,7 +567,7 @@ impl ClipEditor {
         let marks = track_marks(&session.tracks[0]);
         let mut open_guard = OpenInputGuard::new();
         open_guard.arm();
-        Ok(Self { session, file: None, previous: None, previous_selected: false, track: 0, window,
+        Ok(Self { session, scenario: Box::new(crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None)), file: None, previous: None, previous_selected: false, track: 0, window,
             handle: Handle::Playhead, playing: false, browsed: false, clean_statuses, move_rules: None, move_start: None,
             source_name: "Latest Vault capture".into(), previous_name: "Previous Vault capture".into(),
             open_guard, error: None, marks, replay_player: false, watch_base: 0, anchor, noted: Pos::Held, wanted: None,
@@ -592,6 +601,7 @@ impl ClipEditor {
         let mut open_guard = OpenInputGuard::new();
         open_guard.arm();
         Ok(Self { session: ReplaySession { tracks: Vec::new(), truncated: false, breaks: Vec::new() },
+            scenario: Box::new(crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None)),
             file: Some(file), previous: None, previous_selected: false, track: 0,
             window: FrameWindow::new(total).map_err(|error| error.to_string())?, handle: Handle::Playhead, playing: false, browsed: false,
             clean_statuses: Vec::new(), move_rules: None, move_start: None,
@@ -654,6 +664,42 @@ impl ClipEditor {
     pub fn with_move_rules(mut self, rules: MoveStartRules) -> Self {
         self.move_rules = Some(rules);
         self
+    }
+
+    pub fn with_scenario(mut self, capture: Option<String>, recorded: Option<crate::model::edge_juggle::saved::StageKey>) -> Self {
+        self.scenario = Box::new(crate::engine::macro_ui::scenario::Scenario::new(&self.session, capture, recorded));
+        self
+    }
+
+    pub fn scenario_parts(&mut self) -> (&ReplaySession, &mut crate::engine::macro_ui::scenario::Scenario) {
+        let session = if self.previous_selected { self.previous.as_ref().unwrap_or(&self.session) } else { &self.session };
+        (session, &mut self.scenario)
+    }
+
+    fn scenario_marks(&self) -> &[crate::engine::macro_ui::scenario::Mark] {
+        if self.file.is_some() || self.previous_selected { &[] } else { self.scenario.marks(self.track) }
+    }
+
+    /// The marked game's drill at the playhead, if this role has one.
+    pub fn frame_game(&self) -> Option<crate::model::edge_juggle::Drill> {
+        use crate::engine::macro_ui::scenario::{self, Kind};
+        use crate::model::edge_juggle::Drill;
+        scenario::under(self.scenario_marks(), self.window.cursor()).map(|(_, mark)| match mark.kind {
+            Kind::OffStage => Drill::GuardEdge,
+            Kind::Juggle => Drill::Juggler,
+            Kind::LedgeTrap => Drill::LedgeTrap,
+        })
+    }
+
+    /// The opened capture has been found not to fit the current stage.
+    pub fn frame_stage_blocked(&self) -> bool {
+        use crate::engine::macro_ui::scenario::{Phase, Why};
+        self.file.is_none() && !self.previous_selected && self.scenario.phase() == Phase::Refused(Why::OtherStage)
+    }
+
+    pub fn shown_marks(&self) -> ([(u16, u16, u8); crate::engine::macro_ui::scenario::SHOWN], u8) {
+        crate::engine::macro_ui::scenario::shown(self.scenario_marks(), self.window.cursor(),
+            self.window.total(), CLIP_BAR_UNITS)
     }
 
     pub fn with_previous(mut self, previous: Option<ReplaySession>) -> Self {
@@ -754,16 +800,38 @@ impl ClipEditor {
             Handle::Out => (self.window.end(), true),
             Handle::Playhead => (self.window.cursor(), false),
         };
+        let scenario_marks = self.scenario_marks();
+        let scenario_notice = if self.previous_selected || self.file.is_some() {
+            ""
+        } else {
+            use crate::engine::macro_ui::scenario::{Phase, Why};
+            match self.scenario.phase() {
+                Phase::Off => "",
+                Phase::Copying | Phase::Scanning => "Finding scenario marks…",
+                Phase::Ready if !scenario_marks.is_empty() && self.handle == Handle::Playhead && !self.browsed =>
+                    "Plus / Minus: scenario marks.",
+                Phase::Ready => "",
+                // restriction: scenario-other-stage
+                Phase::Refused(Why::OtherStage) => "No scenario marks: this recording is from another stage.",
+                // restriction: scenario-stage-unread
+                Phase::Refused(Why::StageUnread | Why::StageTooBig) => "No scenario marks: this stage can't be read.",
+            }
+        };
+        let move_text = (self.handle == Handle::Playhead)
+            .then(|| crate::engine::macro_ui::scenario::under(scenario_marks, self.window.cursor())).flatten()
+            .map(|(index, mark)| crate::engine::macro_ui::scenario::line(index, scenario_marks.len(), mark))
+            .unwrap_or_else(|| self.marks.text(at, out_handle));
         ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),
             cursor: self.window.cursor(), shown: self.shown_frame(), handle: self.handle, playing: self.playing,
             entry, fighter_kind, previous_selected: self.previous_selected, previous_available: self.previous.is_some(),
             clean_start, move_start: self.move_start, quantized, truncated: self.session.truncated,
             source_name: self.source_name.clone(), error: self.error.clone(),
-            marks, mark_count, move_text: self.marks.text(at, out_handle),
+            marks, mark_count, move_text,
             mark_total: self.marks.list().len() as u32, near: self.marks.nearest(self.window.cursor()),
             target: self.plays_on_player(), pos: match self.scrub().1 { Pos::Held | Pos::NoMoves if matches!(self.noted, Pos::Off | Pos::None) => self.noted, pos => pos },
             fighters: [self.fighter_word(0), self.fighter_word(1)], poses: self.poses,
-            fighter_line: self.fighter_line(), fighter_keys: self.fighter_keys() }
+            fighter_line: self.fighter_line(), fighter_keys: self.fighter_keys(),
+            scenario_notice, scenario_controls: !scenario_marks.is_empty() }
     }
 
     /// What the fighters show at `shown_frame` (the selected handle's frame, or the moved playhead's), and what the
@@ -953,6 +1021,15 @@ impl ClipEditor {
 
     fn apply_action(&mut self, action: ClipAction) -> ClipEffect {
         match action {
+            ClipAction::StepMark { forward } => {
+                let Some(at) = crate::engine::macro_ui::scenario::step(self.scenario_marks(), self.window.cursor(), forward) else {
+                    return ClipEffect::None;
+                };
+                self.pause();
+                self.handle = Handle::Playhead;
+                self.browsed = true;
+                self.window.seek(at);
+            }
             ClipAction::ToggleFighter { player } => {
                 if !self.context().preview() { return ClipEffect::None; }
                 let slot = usize::from(!player);
@@ -2494,6 +2571,22 @@ mod tests {
         assert_eq!(e.peek_selection(ClipAction::ToggleCapture), Some((1, 18, false)));
     }
 
+    fn scenario_scan_keeps_the_opened_capture_when_previous_is_selected() {
+        use crate::engine::macro_ui::scenario::Phase;
+        let previous = editor().session;
+        let mut e = unequal_tracks().with_scenario(Some("saved-id".into()), Some((3, 0))).with_previous(Some(previous));
+        assert_eq!(e.scenario_parts().0.tracks.len(), 2);
+        assert_eq!(e.scenario_parts().1.phase(), Phase::Copying);
+        e.on_action(ClipAction::ToggleCapture);
+        assert!(e.view().previous_selected);
+        let (session, scenario) = e.scenario_parts();
+        assert_eq!(session.tracks.len(), 2);
+        assert_eq!(scenario.capture(), Some("saved-id"));
+        assert_eq!(scenario.phase(), Phase::Copying);
+        assert!(scenario.attach_copy());
+        assert!(!scenario.attach_copy());
+    }
+
     fn holding_left_moves_the_end_instead_of_the_fighter() {
         let mut editor = unequal_tracks();
         editor.on_action(ClipAction::SelectOut);
@@ -2597,6 +2690,7 @@ mod tests {
             ("automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs", automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs as fn()),
             ("peeking_a_selection_names_the_candidate_and_changes_nothing", peeking_a_selection_names_the_candidate_and_changes_nothing as fn()),
             ("peeking_the_capture_toggle_names_the_previous_capture_without_swapping", peeking_the_capture_toggle_names_the_previous_capture_without_swapping as fn()),
+            ("scenario_scan_keeps_the_opened_capture_when_previous_is_selected", scenario_scan_keeps_the_opened_capture_when_previous_is_selected as fn()),
             ("holding_left_moves_the_end_instead_of_the_fighter", holding_left_moves_the_end_instead_of_the_fighter as fn()),
             ("held_scrub_speeds_up_and_the_fast_modifier_starts_ahead", held_scrub_speeds_up_and_the_fast_modifier_starts_ahead as fn()),
         ]);

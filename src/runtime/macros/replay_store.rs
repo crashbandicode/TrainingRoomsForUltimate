@@ -48,6 +48,7 @@ struct CommittedCapture {
     replay_name: String,
     session: Arc<LiveSession>,
     miis: Option<crate::engine::mii::replay::ReplayMiis>,
+    stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
 }
 
 enum WriteJob {
@@ -90,8 +91,8 @@ pub fn start_writer() -> Result<(), String> {
             while let Ok(message) = receiver.recv() {
                 match message {
                     WriteJob::Capture(saved) => {
-                        match archive.save_with_miis(&saved.replay_id, &saved.replay_name, "13.0.5",
-                            &saved.session, saved.miis.as_ref()) {
+                        match archive.save_with_stage(&saved.replay_id, &saved.replay_name, "13.0.5",
+                            &saved.session, saved.miis.as_ref(), saved.stage_key) {
                             Ok(outcome) => {
                                 println!("[ReplayCapture] {} id={} name={:?}",
                                     if outcome.created { "persisted" } else { "already_present" },
@@ -146,12 +147,12 @@ pub fn start_writer() -> Result<(), String> {
 /// Only the verified committed-save boundary may submit a value-owned snapshot.
 /// No native actor, string, or fighter pointer is sent to the background thread.
 pub fn persist_committed(replay_id: String, replay_name: String, session: Arc<LiveSession>,
-    miis: Option<crate::engine::mii::replay::ReplayMiis>) {
+    miis: Option<crate::engine::mii::replay::ReplayMiis>, stage_key: Option<crate::model::edge_juggle::saved::StageKey>) {
     let Some(writer) = WRITER.get() else {
         println!("[ReplayCapture] persistence_writer_unavailable");
         return;
     };
-    if let Err(error) = writer.try_send(WriteJob::Capture(Box::new(CommittedCapture { replay_id, replay_name, session, miis }))) {
+    if let Err(error) = writer.try_send(WriteJob::Capture(Box::new(CommittedCapture { replay_id, replay_name, session, miis, stage_key }))) {
         println!("[ReplayCapture] persistence_queue_unavailable: {}", error);
     }
 }

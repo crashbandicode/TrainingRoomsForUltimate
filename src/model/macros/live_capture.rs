@@ -62,6 +62,7 @@ struct Record {
     key: NativeRecordKey,
     live: Option<LiveRecord>,
     saved: Option<Arc<LiveSession>>,
+    stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
 }
 
 pub struct LiveCapturePool {
@@ -111,6 +112,7 @@ impl LiveCapturePool {
                 sealed: [false; ENTRIES],
             }),
             saved: None,
+            stage_key: None,
         });
         self.active = Some(key);
         key
@@ -257,6 +259,16 @@ impl LiveCapturePool {
     pub fn snapshot(&mut self, key: NativeRecordKey) -> Option<Arc<LiveSession>> {
         if self.active == Some(key) { self.finish_record(); }
         self.records.iter().find(|record| record.key == key)?.saved.clone()
+    }
+
+    pub fn note_stage(&mut self, key: NativeRecordKey, stage_key: Option<crate::model::edge_juggle::saved::StageKey>) {
+        if let Some(record) = self.records.iter_mut().find(|record| record.key == key) {
+            if record.stage_key.is_none() { record.stage_key = stage_key; }
+        }
+    }
+
+    pub fn stage_key(&self, key: NativeRecordKey) -> Option<crate::model::edge_juggle::saved::StageKey> {
+        self.records.iter().find(|record| record.key == key).and_then(|record| record.stage_key)
     }
 }
 
@@ -429,7 +441,7 @@ mod tests {
         assert!(runtime.contains("struct HookPool { tokens: LiveTokens }"), "the hooks' pool holds no frames");
         let hook = runtime.split_once("    fn push(&mut self, key: NativeRecordKey, entry: i32, tick: u32, sample: LiveFrame) -> bool {")
             .unwrap().1.split_once("\n    }").unwrap().0;
-        assert!(hook.contains("post(LiveEvent::Sample { key, entry, tick, sample })"), "a sample is posted");
+        assert!(hook.contains("post(LiveEvent::Sample { key, entry, tick, sample, stage_word:"), "a sample is posted");
         let worker = runtime.split_once("pub fn worker_events() {").unwrap().1.split_once("\n}\n").unwrap().0;
         assert_eq!((runtime.matches("ARCHIVE.lock()").count(), worker.matches("ARCHIVE.lock()").count()), (2, 2),
             "only the worker opens the archive");
