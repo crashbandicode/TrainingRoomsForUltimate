@@ -528,6 +528,10 @@ class Budgets(unittest.TestCase):
         got = budget_problems("# T\n\n## A\n\n![a](../media/pic.gif)\n\n## B\n", **on)
         self.assertEqual(len(got), 1)
         self.assertEqual(budget_problems("# T\n\n## A\n\n![a](../media/pic.gif)\n\n### Sub\n\nTwo.\n", **on), [])
+        # The README's shape: the section opens with a sub-heading, and the visual is that sub-section's first block.
+        self.assertEqual(budget_problems("# T\n\n## A\n\n### Sub\n\n![a](../media/pic.gif)\n\nTwo.\n", **on), [])
+        got = budget_problems("# T\n\n## A\n\n### Sub\n\nTwo.\n\n![a](../media/pic.gif)\n", **on)
+        self.assertEqual([("does not open with a clip or picture" in t) for _, _, t in got], [True])
 
     def test_a_guide_page_has_at_least_one_visual(self):
         on = dict(budget_visuals=d.BUDGET_VISUALS)

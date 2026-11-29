@@ -10,9 +10,9 @@ The named lists have run in Eden in all three games; so have a set-up from a rep
 
 ## Save and load a set-up
 
-![Two ways to make a saved set-up, and how one is played](../diagrams/saved-setups-flow.svg)
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6c4b57065d8b1194866931942d0e2aac5116bc2a" autoplay muted loop playsinline controls></video>
 
-*From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
+*Saved set-ups: pick a file, Load, then Start.* [Open the clip](../media/tut-saved-setups-load.mp4)
 
 | Goal | What to do | Shown in Eden |
 |---|---|---|
@@ -21,7 +21,7 @@ The named lists have run in Eden in all three games; so have a set-up from a rep
 | Open the list | **Saved set-ups** lists this game's files for the stage in play. | yes |
 | Load one | Press A on a file, choose **Load**, then **Start**. | yes |
 | Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. | yes |
-| Find one quickly | The five used last come first; the rest follow by name. | yes for the last used; by name PENDING |
+| Find one quickly | The five used last come first; the rest follow by name. | yes for the last used; by name not run |
 | Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | yes: files from an earlier boot loaded |
 
 Every yes above is from Guard the Edge on Final Destination; save and Load then Start also ran in Juggler and Ledge Trap.
@@ -35,20 +35,24 @@ Every yes above is from Guard the Edge on Final Destination; save and Load then 
 | Guard the Edge: Under the stage, CPU midair jumps | Ledge Trap: CPU fighter and level, Fail after, Round time |
 | Ledge Trap: Ledge options | |
 
-Loading writes the kept percent (shown in Eden) and options (PENDING) into the game's rows; Juggler has no percent row, so its percent stays in the set-up.
+Loading writes the kept percent (shown in Eden) and options (not run) into the game's rows; Juggler has no percent row, so its percent stays in the set-up.
 
 ## Make a set-up from a replay
+
+![Two ways to make a saved set-up, and how one is played](../diagrams/saved-setups-flow.svg)
+
+*From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
 
 Recordings made before rc.17 don't store their stage, so stages with the same main floor, such as Battlefield and Final Destination, aren't told apart.
 
 | Goal | What to do | Shown in Eden |
 |---|---|---|
 | Open a capture | Choose **Replay window**, then a capture ([Crop](recording.md#crop)). | yes (rc.16) |
-| Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. | PENDING |
+| Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. | not run |
 | Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | yes |
-| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | yes; wrapping PENDING |
+| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | yes; wrapping not run |
 | Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. | yes, with ZL+A |
-| On a mark | The question opens with that mark's game selected; without a mark, pick one. | PENDING |
+| On a mark | The question opens with that mark's game selected; without a mark, pick one. | not run |
 | Play it | It is saved first in that game's list; load it there. | yes |
 
 | Mark | Colour | Makes a set-up for | In short, a frame qualifies when |
