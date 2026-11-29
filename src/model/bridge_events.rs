@@ -148,11 +148,7 @@ impl ClipSeen {
             if send(&main) != 0 { return; }
             self.stage = if more.is_some() { 2 } else { 0 };
         }
-        if self.stage == 2 {
-            if let Some(more) = more {
-                if send(&more) == 0 { self.stage = 0; }
-            }
-        }
+        if self.stage == 2 && more.as_deref().is_some_and(|text| send(text) == 0) { self.stage = 0; }
     }
 }
 
