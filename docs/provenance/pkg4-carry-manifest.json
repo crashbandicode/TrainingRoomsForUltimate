@@ -2230,7 +2230,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "a33836b68f1d17ee5a61d1ef766ba354071568d8968b648649af233e43e0c153",
+   "dest_sha256": "7b6d9bde3288deb78c90a4d2a6c920306c4245b46eda77c9ee4643a82e5033f1",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3472,6 +3472,26 @@
      "reason": "Scenario marks: keep each capture scan in its clip editor and borrow the original session",
      "old": "\npub struct ClipEditor {\n    session: ReplaySession,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n",
      "new": "\npub struct ClipEditor {\n    session: ReplaySession,\n    scenario: crate::engine::macro_ui::scenario::Scenario,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n"
+    },
+    {
+     "reason": "Scenario marks: place the scan state on the editor heap",
+     "old": "    }\n\n    pub fn with_scenario(mut self, capture: Option<String>, recorded: Option<crate::model::edge_juggle::saved::StageKey>) -> Self {\n        self.scenario = crate::engine::macro_ui::scenario::Scenario::new(&self.session, capture, recorded);\n        self\n    }\n\n",
+     "new": "    }\n\n    pub fn with_scenario(mut self, capture: Option<String>, recorded: Option<crate::model::edge_juggle::saved::StageKey>) -> Self {\n        self.scenario = Box::new(crate::engine::macro_ui::scenario::Scenario::new(&self.session, capture, recorded));\n        self\n    }\n\n"
+    },
+    {
+     "reason": "Scenario marks: place the scan state on the editor heap",
+     "old": "        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session: ReplaySession { tracks: Vec::new(), truncated: false, breaks: Vec::new() },\n            scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None),\n            file: Some(file), previous: None, previous_selected: false, track: 0,\n            window: FrameWindow::new(total).map_err(|error| error.to_string())?, handle: Handle::Playhead, playing: false, browsed: false,\n            clean_statuses: Vec::new(), move_rules: None, move_start: None,\n",
+     "new": "        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session: ReplaySession { tracks: Vec::new(), truncated: false, breaks: Vec::new() },\n            scenario: Box::new(crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None)),\n            file: Some(file), previous: None, previous_selected: false, track: 0,\n            window: FrameWindow::new(total).map_err(|error| error.to_string())?, handle: Handle::Playhead, playing: false, browsed: false,\n            clean_statuses: Vec::new(), move_rules: None, move_start: None,\n"
+    },
+    {
+     "reason": "Scenario marks: place the scan state on the editor heap",
+     "old": "        let marks = track_marks(&session.tracks[0]);\n        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session, scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None), file: None, previous: None, previous_selected: false, track: 0, window,\n            handle: Handle::Playhead, playing: false, browsed: false, clean_statuses, move_rules: None, move_start: None,\n            source_name: \"Latest Vault capture\".into(), previous_name: \"Previous Vault capture\".into(),\n            open_guard, error: None, marks, replay_player: false, watch_base: 0, anchor, noted: Pos::Held, wanted: None,\n",
+     "new": "        let marks = track_marks(&session.tracks[0]);\n        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session, scenario: Box::new(crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None)), file: None, previous: None, previous_selected: false, track: 0, window,\n            handle: Handle::Playhead, playing: false, browsed: false, clean_statuses, move_rules: None, move_start: None,\n            source_name: \"Latest Vault capture\".into(), previous_name: \"Previous Vault capture\".into(),\n            open_guard, error: None, marks, replay_player: false, watch_base: 0, anchor, noted: Pos::Held, wanted: None,\n"
+    },
+    {
+     "reason": "Scenario marks: place the scan state on the editor heap",
+     "old": "\npub struct ClipEditor {\n    session: ReplaySession,\n    scenario: crate::engine::macro_ui::scenario::Scenario,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n",
+     "new": "\npub struct ClipEditor {\n    session: ReplaySession,\n    scenario: Box<crate::engine::macro_ui::scenario::Scenario>,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n"
     }
    ]
   },
