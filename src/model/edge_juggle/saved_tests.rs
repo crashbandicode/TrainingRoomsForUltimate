@@ -291,6 +291,20 @@ fn a_frame_makes_a_setup_only_for_the_games_it_fits() {
 }
 
 #[test]
+fn a_ledge_trap_replay_keeps_the_platform_under_the_player() {
+    use super::offstage_tests::{training, TRAINING_BLAST, TRAINING_CAMERA};
+    use crate::model::stage_geometry::Copied;
+    let lines = training();
+    let ledge = [-330.0, 0.014];
+    for (player_y, floor_y) in [(47.189, 47.189), (20.0, 0.014)] {
+        let kept = frame_fit(&mut Copied(&lines), Drill::LedgeTrap, TRAINING_BLAST, TRAINING_CAMERA,
+            [-250.0, player_y], ledge).unwrap();
+        assert_eq!(kept.setup.p1, [-250.0, floor_y]);
+        assert_eq!(kept.run[0], ledge, "the platform does not replace the island's ledge");
+    }
+}
+
+#[test]
 fn a_frame_setup_is_one_the_wizard_would_accept() {
     use super::{start_stage, StartOptions, Wizard};
     use super::offstage_tests::{training, TRAINING_BLAST, TRAINING_CAMERA};
