@@ -16,7 +16,7 @@ use crate::engine::macro_ui::clip_marks::{Span, WATCH_SPANS};
 use crate::engine::rr_host;
 use {crate::engine::macros::InputFrame, crate::engine::macros::LiveFrame, crate::engine::macros::LiveInput, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES};
 use {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};
-use crate::model::recording_menu::ViewRole;
+use crate::model::recording_menu::{RecordingScreens, ViewRole};
 
 use crate::runtime::lobby::game_mode;
 use crate::runtime::game::{self, natives};
@@ -190,6 +190,15 @@ pub(crate) fn notify(message: String) {
     crate::runtime::lobby::training::ui::notifications::notification("Clip Editor".into(), message.into(), 180);
 }
 
+fn notify_recording(message: String, screen: Option<&mut RecordingScreens>) {
+    if crate::runtime::ui::state::OPEN.load(Ordering::Acquire)
+        && EDITOR.lock().unwrap().is_none()
+        && screen.is_some_and(|screen| screen.refuse(message.clone())) {
+        return;
+    }
+    notify(message);
+}
+
 /// Show a pending frame-request refusal on the editor's notice line.
 pub fn report_frame_error() {
     if FRAME_NO_SECOND.swap(false, Ordering::AcqRel) && panel_visible() {
@@ -286,20 +295,20 @@ pub fn recordings() -> Vec<crate::model::recording_menu::RecordingFile> {
     result
 }
 
-pub fn open_recording(id: &str, request: crate::engine::macro_ui::recordings::OpenRequest) {
+pub fn open_recording(id: &str, request: crate::engine::macro_ui::recordings::OpenRequest, screen: Option<&mut RecordingScreens>) {
     if !crate::runtime::ui::facts::fact_practice_enabled() || !crate::runtime::ui::facts::fact_ready_go() || !crate::runtime::ui::facts::fact_fighters_present()
         || crate::runtime::lobby::training::recording_or_playback()
         || crate::runtime::macros::save_states::is_loading()
         || crate::runtime::roster::character_roster::busy() || crate::engine::rr_host::previewing() || loading()
     {
-        notify("Open the replay window in idle practice".into());
+        notify_recording("Open the replay window in idle practice".into(), screen);
         return;
     }
     RECORDING_TIMED_OUT.store(false, Ordering::Release);
     let (ui, effect) = crate::engine::macro_ui::recordings::open_one(id, crate::runtime::ui::facts::fact_waiting_scene());
     let revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
     *BROWSER.lock().unwrap() = Some(Browser { ui, revision, request: Some(request) });
-    browser_effect(effect, revision);
+    browser_effect(effect, revision, screen);
     crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
 }
 
@@ -609,20 +618,21 @@ pub fn browser_input(pad: Pad) {
         let Some(browser) = browser.as_mut() else { return };
         (browser.ui.on_pad(pad, waiting), browser.revision)
     };
-    browser_effect(effect, revision);
+    browser_effect(effect, revision, None);
     crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
 }
 
-fn browser_effect(effect: BrowserEffect, revision: u64) {
+fn browser_effect(effect: BrowserEffect, revision: u64, screen: Option<&mut RecordingScreens>) {
     match effect {
         BrowserEffect::Open(id) => {
             if let Err(error) = open_capture(&id, revision) {
                 let listed = BROWSER.lock().unwrap().as_ref().is_none_or(|b| b.request.is_none());
+                let recording = BROWSER.lock().unwrap().as_ref().is_some_and(|b| b.revision == revision && b.request.is_some());
                 if listed { open_browser(Some(revision)); }
                 // A busy/departed practice context may refuse the rescan too.
                 // Retire only the old owner, never a newly opened browser.
                 close_editor_revision(false, Some(revision));
-                notify(error);
+                if recording { notify_recording(error, screen); } else { notify(error); }
             }
         }
         BrowserEffect::Close => { close_editor_revision(false, Some(revision)); }
@@ -637,11 +647,18 @@ fn browser_effect(effect: BrowserEffect, revision: u64) {
         BrowserEffect::TimedOut => {
             let recording = BROWSER.lock().unwrap().as_ref().is_some_and(|b| b.revision == revision && b.request.is_some());
             if close_editor_revision(false, Some(revision)) {
-                if recording { RECORDING_TIMED_OUT.store(true, Ordering::Release); }
-                notify(CPU_NOT_SETTLED.into());
+                if recording {
+                    RECORDING_TIMED_OUT.store(true, Ordering::Release);
+                    notify_recording(CPU_NOT_SETTLED.into(), screen);
+                } else {
+                    notify(CPU_NOT_SETTLED.into());
+                }
             }
         }
-        BrowserEffect::Notify(error) => notify(error),
+        BrowserEffect::Notify(error) => {
+            let recording = BROWSER.lock().unwrap().as_ref().is_some_and(|b| b.revision == revision && b.request.is_some());
+            if recording { notify_recording(error, screen); } else { notify(error); }
+        }
         _ => {}
     }
 }
@@ -668,7 +685,7 @@ pub unsafe fn browser_needs_native_update(context: Option<crate::engine::lobby::
     crate::runtime::macros::named_macros::hook_queries().browser_release && !clean
 }
 
-fn service_browser() {
+fn service_browser(screen: Option<&mut RecordingScreens>) {
     if !BROWSER.lock().unwrap().as_ref().is_some_and(|b| b.ui.pending()) { return; }
     let eligible = crate::runtime::ui::facts::fact_waiting_scene() && capture_ready();
     let clean = eligible && crate::runtime::ui::facts::fact_cpu_status()
@@ -678,7 +695,7 @@ fn service_browser() {
         let Some(browser) = browser.as_mut() else { return };
         (browser.ui.tick(eligible, clean), browser.revision)
     };
-    browser_effect(effect, revision);
+    browser_effect(effect, revision, screen);
 }
 
 /// Worker-only logical draft presence; parking for a reload is not closing.
@@ -786,7 +803,7 @@ fn consume_reload_result() {
     });
 }
 
-pub fn service_reload() {
+pub fn service_reload(screen: Option<&mut RecordingScreens>) {
     consume_reload_result();
     if crate::runtime::macros::named_macros::suspended() { return; }
     if !crate::runtime::ui::facts::fact_scene_enabled() {
@@ -794,7 +811,7 @@ pub fn service_reload() {
         if had_reload || panel_visible() || browser_visible() {close_editor_inner(had_reload);}
         return;
     }
-    service_browser();
+    service_browser(screen);
     if crate::runtime::macros::lobby::native_ui_busy() { return; }
     let current=crate::runtime::ui::facts::fact_cpu_kind();
     let mut reload=RELOAD.lock().unwrap();

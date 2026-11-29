@@ -108,7 +108,7 @@ mod tests {
         assert!(!tail.over(false, end));
         assert!(tail.over(false, end + crate::engine::macro_ui::clip_panel::PREVIEW_TAIL_FRAMES));
         let source = include_str!("../../runtime/macros/replay_capture.rs");
-        let service = source.split("pub fn service_reload()").nth(1).unwrap()
+        let service = source.split("pub fn service_reload(screen: Option<&mut RecordingScreens>)").nth(1).unwrap()
             .split("pub fn preview_failed(").next().unwrap();
         assert!(service.contains("TAIL.lock().unwrap().over(rr_host::preview_running()"));
         let worker = include_str!("../../runtime/ui/worker.rs");

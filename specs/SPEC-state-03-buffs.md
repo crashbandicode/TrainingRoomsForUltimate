@@ -52,7 +52,7 @@ State kept by the feature: per record (player, CPU) a **buffing** flag and a **s
 | Hero spell status | `StatusModule::change_status_force(FIGHTER_BRAVE_STATUS_KIND_SPECIAL_LW_START, true)`; `MotionModule::set_rate(50.0)` while in that status | §5.1 | — |
 | Cloud Limit | call the game's add-limit routine at `main+0x8dc160` with `(100.0, fighter, 0)` (upstream hooks this routine only to obtain a callable; the hook body calls the original unchanged) | once per load | fighter is Cloud, `LIMIT` selected |
 | Joker Arsene | `FighterSpecializer_Jack::add_rebel_gauge(fighter, FighterEntryID(1), 120.0)` (the entry id argument does not matter; the game fills the gauge of the passed fighter) | once per load | fighter is Joker, `ARSENE` selected |
-| Joker summon dispatch | hook on `FighterSpecializer_Jack::check_doyle_summon_dispatch`: when the original returns `FIGHTER_JACK_STATUS_KIND_SUMMON` and the fighter is buffing, return `0xFFFFFFFF` instead (no summon cutscene) | every call while buffing | Training |
+| Joker summon dispatch | On buffed summon, return the current status for 0, 14 or 15 (unchecked game callers); otherwise `0xFFFFFFFF`. Other replies pass through. | every call while buffing | Training |
 | Little Mac KO gauge | `WorkModule::set_float(100.0, FIGHTER_LITTLEMAC_INSTANCE_WORK_ID_FLOAT_KO_GAGE)` | once per load | fighter is Little Mac, `KO` selected |
 | Little Mac HUD meter | hook on the shared UI-update routine at `main+0x68cda0` `(fighter_entry_data*, value)`: while a load is in progress and either fighter is Little Mac and `KO` is selected, the value argument is replaced by 100 | every call | Training |
 | Sephiroth Wing | `WorkModule::on_flag(FIGHTER_EDGE_INSTANCE_WORK_ID_FLAG_IS_RULE_HP)` and `on_flag(…_FLAG_SUDDEN_DEATH)` (makes the game's per-frame wing check believe it is a stamina sudden-death match); when `…_FLAG_ONE_WINGED_ACTIVATED` becomes set, `off_flag` both | §5.1 | fighter is Sephiroth, `WING` selected |
@@ -127,7 +127,7 @@ None beyond the menu setting (`buff_state` in the settings file, `settings.json`
 | Wii Fit success status, no heal while buffing | `state03_wiifit_breathing_no_heal` | `E-state-03-wiifit` | |
 | Min Min single-frame sequence | `state03_minmin_sequence` | `E-state-03-minmin-dragon` | |
 | Unselected option → done on first frame | `state03_unselected_done_immediately` | `E-state-03-unselected` | |
-| Sounds silenced while buffing; summon dispatch suppressed; wing bg replaced | `state03_hook_predicates` | `E-state-03-silent-buff` | |
+| Summon reply: unchecked statuses re-request; others suppress; non-summon/unresolved pass through | `state03_summon_reply_*` | `E-state-03-silent-buff` | |
 | Little Mac HUD meter forced to 100 while loading with KO | `state03_mac_meter_hook` | `E-state-03-mac-meter` | |
 | Buff bookkeeping keyed by record, cleared on session end | `state03_bookkeeping_by_record_and_clear` | `E-state-03-cpu-control-buff` | |
 | Both fighters buffable in one load | `state03_two_buffable_fighters` | `E-state-03-hero-vs-shulk` | |

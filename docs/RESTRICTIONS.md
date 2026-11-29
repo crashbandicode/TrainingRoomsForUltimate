@@ -30,8 +30,8 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `clip-fighter-swap-wait` | "Wait for the character swap to finish." | A second toggle or preview waits until the current fighter switch settles or is cancelled. | the decided SM3 design, 2026-11-26 (`docs/DECISIONS.md`: one load at a time) |
 | `clip-fighter-refused` | "The roster refused the fighter switch" | [Reason](#restrictions-4) | tr-primary-2, 2026-11-26 21:20:57Z (SM3 admission reply) |
 | `clip-fighter-by-kind` | (none: a behaviour) | [Reason](#restrictions-5) | [Approval](#restrictions-6) |
-| `scenario-other-stage` | "No scenario marks: this recording is from another stage." | A capture's marks are places on one stage's floors; SD3 A's fit check refuses another stage. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
-| `scenario-stage-unread` | "No scenario marks: this stage can't be read." | The stage's lines could not be copied, or it has more than 256; no marks rather than wrong ones. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
+| `scenario-other-stage` | "No scenario marks: another stage" | A capture's marks are places on one stage's floors; SD3 A's fit check refuses another stage. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
+| `scenario-stage-unread` | "No scenario marks: stage unreadable" | The stage's lines could not be copied, or it has more than 256; no marks rather than wrong ones. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
 | MASH-R2-NO-END | Escaped · {elapsed}f · fastest {fastest}f (no grade: this hold never ends on its own) | [Reason](#restrictions-7) | primary R2, 2026-11-15 |
 | MASH-R2-NO-SAVING | Escaped · {elapsed}f · Mashing can't shorten this hold | F equals the no-input duration, including Robin at damage >=120; no best/streak entry. | primary R2, 2026-11-15 |
 | M3-T2-NATIVE-EPOCH | Capture restarted · no grade | [Reason](#restrictions-8) | primary approved t2 design/guard exception and conditional grading, 2026-11-16 |

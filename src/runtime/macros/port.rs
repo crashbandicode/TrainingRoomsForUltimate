@@ -86,7 +86,7 @@ pub(crate) fn worker_events() {
 
 static RELOAD_FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-pub(crate) fn worker_tick() {
+pub(crate) fn worker_tick(screen: Option<&mut crate::model::recording_menu::RecordingScreens>) {
     worker_events();
     if !super::ready() { return; }
     super::identity::worker_tick();
@@ -107,7 +107,7 @@ pub(crate) fn worker_tick() {
     super::named_macros::service_character();
     let frame = crate::runtime::ui::facts::fact_frame_number();
     if RELOAD_FRAME.swap(frame, std::sync::atomic::Ordering::AcqRel) != frame {
-        super::replay_capture::service_reload();
+        super::replay_capture::service_reload(screen);
     }
     super::named_macros::run_deferred();
     super::named_macros::publish_queries();
