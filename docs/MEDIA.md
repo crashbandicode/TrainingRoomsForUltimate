@@ -15,6 +15,8 @@ The [crop-editor GIF receipt](media/rc15-crop-editor.json) lists the source-fram
 
 The labelled menu key and six detail pictures in the [menu tour](../README.md#about-trainingrooms) are crops of actual menu frames, not mock-ups.
 
+The five timestamps below refer to the original menu-tour clip at commit `c73b1d60`.
+
 | Picture (`docs/media/`) | Source | Frame or time |
 | --- | --- | --- |
 | `readme-tour-key.png` | `tut-menu-tour.mp4`, CPU tab; navigation labels added outside the rows | 1.30 s |
@@ -34,7 +36,7 @@ The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `
 The legend labels the strip at 4.5 s in `tut-clip-scrub-moves.mp4`, with In selected.
 
 The first menu tour, menu option and button-chord films came from `tut-c51f4d81-yoga-1` on release build `c51f4d81`; all three have since been filmed again as whole frames.
-They cropped a 1842×1036 region at (39, 44) from the 1080p capture and scale it to 720p, removing the capture tool's
+They cropped a 1842×1036 region at (39, 44) from the 1080p capture and scaled it to 720p, removing the capture tool's
 yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows name their own source runs.
 
 - Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c` and the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b`, which are whole frames.
@@ -51,7 +53,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | Clip | Shows | Film, cut | Bytes | SHA256 (first 16) | Pages at capture time |
 | --- | --- | --- | ---: | --- | --- |
 | `tut-menu-tour.mp4` | [Shows](#take-tut-menu-tourmp4) | `k08-menu-tour` of run `tut-b9f4125a-yoga-11` (release build of rc.16 `b9f4125a`, 1x, whole frame), 0.5–17.5 s (1,020 frames) | 4,339,872 | `f23a2039d9d511ed` | [Getting started](guide/getting-started.md) |
-| `readme-menu-tour.gif` | The same film as an image preview: 1280×720, 10 fps, 128 colours, no dithering | cut from the first `tut-menu-tour.mp4` (build `c51f4d81`, since filmed again), its whole 9.5 s | 6,353,868 | `a107cbf0955c5f56` | Former README opening |
+| `readme-menu-tour.gif` (retired) | Image preview of the original menu tour: 1280×720, 10 fps, 128 colours, no dithering | cut from the first `tut-menu-tour.mp4` (build `c51f4d81`, since filmed again), its whole 9.5 s | 6,353,868 | `a107cbf0955c5f56` | Former README opening, removed in `e84dd292` |
 | `tut-menu-change-option.mp4` | Crouch is switched On on the CPU page, the menu closes, the CPU crouches | `k09-menu-change-option` of run `tut-b9f4125a-yoga-11`, 0.5–27.0 s (1,590 frames) | 4,322,357 | `981c41854fb2e9ec` | [Using the menu](guide/using-the-menu.md) |
 | `tut-controls-change-chord.mp4` | Button chords: the Save State Save chord is rebound, then a save with the new chord | `f10-change-chord` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 1.5–18.0 s | 3,976,434 | `665cded5a46dea05` | [Controls](guide/controls.md) |
 | `tut-save-load.mp4` | [Shows](#take-tut-save-loadmp4) | [Film, cut](#take-tut-save-loadmp4) | 3,748,140 | `435f35b4f8e24e1c` | [Save states](guide/save-states.md) |
@@ -76,7 +78,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-record-macro.mp4` | [Shows](#take-tut-record-macromp4) | `f07-record-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 0.8–10.0 s | 3,477,475 | `4c4390525fb68592` | [Recording](guide/recording.md) |
 | `tut-mash-out.mp4` | Mash out: a mashed hold reads Good · 30f, the next one Poor · 90f | `t14-mash-out` of run `tut-cc71537c-yoga-4`, 7.5–15.0 s | 3,873,860 | `053d7299efc52285` | [Mash out](guide/mash-out.md), [Practice games](menu/fighters-and-stages.md#practice-games) |
 | `tut-break-the-targets.mp4` | Place targets, the placing view, Start with two targets; Mario's punch breaks one and the count reads 1/2 | `f02b-btt` of run `film2-8d647ce9-yoga-1` (rc.17, whole frame), 5.5–18.0 s | 3,727,093 | `d96cbf2604906474` | [Break the Targets](guide/break-the-targets.md) |
-| `tut-tech-practice.mp4` | Five attempts, all missed; the counter reads 3/20 after the third; Stop | `f13b-tech` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 1.0–25.5 s (1,469 frames) | 9,220,353 | `52629dee0d8129a2` | [Tech practice](guide/tech-practice.md) |
+| `tut-tech-practice.mp4` | Five attempts, all missed; the counter reads 3/20 after the third; Stop | `f13b-tech` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), requested window 1.0–25.5 s (published cut: 1,469 frames at 60 fps, 24.483 s) | 9,220,353 | `52629dee0d8129a2` | [Tech practice](guide/tech-practice.md) |
 | `tut-hitbox-visualization.mp4` | Hurtbox pills on both fighters; a jab and a grab with their boxes drawn | `t18-hitbox-visualization` of run `tut-5df3d9dc-yoga-3`, 0.3–6.0 s | 2,508,502 | `3506e99fdcd8da32` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
 | `tut-hitbox-colour-legend.mp4` | The Hitbox Visualization checklist and its Colour legend | `t20-hitbox-colour-legend` of the same run, 0.3–5.0 s | 130,141 | `1d90ab63bde904b0` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
 | `tut-cpu-mash.mp4` | CPU Mash: Link answers a jab out of hitstun | `t26-cpu-mash` of the same run, 0.3–8.5 s | 4,249,903 | `00e5cd16878ebc16` | [CPU behaviour](guide/cpu-behaviour.md#mash-and-followup) |
