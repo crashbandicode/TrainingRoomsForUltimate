@@ -890,9 +890,19 @@ pub struct Stage {
 }
 
 pub fn placed_facing(
-    _drill: Drill, _stored: Option<[f32; 2]>, default_p1: f32, default_cpu: f32, _trap_cpu: f32,
+    drill: Drill, stored: Option<[f32; 2]>, default_p1: f32, default_cpu: f32, trap_cpu: f32,
 ) -> [f32; 2] {
-    [default_p1, default_cpu]
+    [stored.map_or(default_p1, |f| f[0]), if drill == Drill::LedgeTrap { trap_cpu } else { stored.map_or(default_cpu, |f| f[1]) }]
+}
+
+pub const JUGGLE_PERCENT: u16 = 60;
+
+pub fn takes_start(drill: Drill, place: geometry::Place, options: StartOptions) -> bool {
+    match drill {
+        Drill::GuardEdge => place.off_stage(options.under),
+        Drill::Juggler => matches!(place, geometry::Place::OverStage | geometry::Place::Open),
+        Drill::LedgeTrap => true,
+    }
 }
 
 /// Why a drill cannot start where Player 1 stands.
@@ -1382,11 +1392,7 @@ impl Wizard {
     /// Whether the drill takes a CPU start at this place: Guard the Edge in open air, or under the stage with
     /// that option; Juggler over the stage or in open air.
     pub fn takes(&self, place: geometry::Place, options: StartOptions) -> bool {
-        match self.drill {
-            Drill::GuardEdge => place.off_stage(options.under),
-            Drill::Juggler => matches!(place, geometry::Place::OverStage | geometry::Place::Open),
-            Drill::LedgeTrap => true,
-        }
+        takes_start(self.drill, place, options)
     }
 
     /// A on the CPU page, once the rule has classed the point A was pressed on. `None`: the press is stale, the

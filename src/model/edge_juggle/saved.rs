@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use super::{perfect::Segment, Drill, Kept, Setup, StartRefusal};
+use super::{perfect::Segment, Drill, Kept, Setup, StartOptions, StartRefusal, JUGGLE_PERCENT};
 use crate::model::menu::Menu;
 use crate::model::recording_menu::{hot_five, ordered};
 use crate::model::settings::WEIGHT_MAX;
@@ -29,8 +29,18 @@ pub struct Rows {
 }
 
 impl Rows {
-    pub fn read(_snapshot: &crate::model::settings::Snapshot, _drill: Drill) -> Self {
-        Self::default()
+    pub fn read(snapshot: &crate::model::settings::Snapshot, drill: Drill) -> Self {
+        let selected = |id| crate::model::tech_settings::selected(snapshot, id);
+        match drill {
+            Drill::GuardEdge => Self { percent: selected("edge_cpu_percent") as u16,
+                under_stage: selected("edge_under") == 0, jumps_used: selected("edge_jumps") == 1, ledge: [0; 4] },
+            Drill::LedgeTrap => {
+                let mut ledge = [0; 4];
+                for (to, from) in ledge.iter_mut().zip(snapshot.get("trap_options").unwrap_or_default()) { *to = *from; }
+                Self { percent: selected("trap_cpu_percent") as u16, ledge, ..Self::default() }
+            }
+            Drill::Juggler => Self::default(),
+        }
     }
 }
 
@@ -45,14 +55,64 @@ pub enum FrameRefusal {
 }
 
 impl FrameRefusal {
-    pub fn text(self) -> &'static str { "" }
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Unread => STAGE_UNREAD,
+            Self::NoFloor => "You aren't above a floor here", // restriction: drill-frame-no-floor
+            Self::NoLedge => NO_LEDGE,
+            Self::NotOffStage => "The other fighter isn't off stage here", // restriction: drill-frame-not-off-stage
+            Self::NotAboveStage => "The other fighter isn't above the stage here", // restriction: drill-frame-not-above-stage
+            Self::NotAtLedge => "The other fighter isn't at a ledge here", // restriction: drill-frame-not-at-ledge
+        }
+    }
 }
 
+pub const STAGE_UNREAD: &str = "The stage could not be read"; // restriction: edge-juggle-stage-unread
+pub const NO_LEDGE: &str = "This floor has no ledge to guard"; // restriction: edge-juggle-no-open-ledge
+
 pub fn frame_fit(
-    _stage: &mut impl crate::model::stage_geometry::Probe, _drill: Drill, _blast: [f32; 4],
-    _camera: [f32; 4], _you: [f32; 2], _other: [f32; 2],
+    probe: &mut impl crate::model::stage_geometry::Probe, drill: Drill, blast: [f32; 4],
+    camera: [f32; 4], you: [f32; 2], other: [f32; 2],
 ) -> Result<Kept, FrameRefusal> {
-    Err(FrameRefusal::Unread)
+    use crate::model::stage_geometry as geometry;
+    let (stage, _) = super::start_stage(probe, drill, blast, camera, you).map_err(|reason| match reason {
+        StartRefusal::Unread => FrameRefusal::Unread,
+        StartRefusal::NoFloor => FrameRefusal::NoFloor,
+        StartRefusal::NoLedge => FrameRefusal::NoLedge,
+    })?;
+    let [x, y] = stage.player_cursor(drill, you).ok_or(FrameRefusal::Unread)?;
+    let platforms = drill == Drill::Juggler;
+    let top = if platforms { (y + geometry::SLACK).min(camera[2]) } else { camera[2] };
+    let floor = probe.first([x, top], camera[3], platforms).map_err(|_| FrameRefusal::Unread)?
+        .filter(|line| line.stand && (platforms || !line.through)).ok_or(FrameRefusal::NoFloor)?;
+    let p1 = [x, floor.height(x).ok_or(FrameRefusal::Unread)?];
+    let (cpu, under) = if drill == Drill::LedgeTrap {
+        let distance = |side: usize| {
+            let point = stage.ledges[side];
+            (other[0] - point[0]).powi(2) + (other[1] - point[1]).powi(2)
+        };
+        let side = usize::from(distance(1) < distance(0));
+        let within = distance(side) <= (2.0 * super::trap::HANG_OUT).powi(2);
+        (stage.hang(side).filter(|_| within).ok_or(FrameRefusal::NotAtLedge)?, false)
+    } else {
+        let place = geometry::classify(probe, blast, other).map_err(|_| FrameRefusal::Unread)?;
+        let within = match drill {
+            Drill::GuardEdge => stage.edge_cursor(other) == Some(other),
+            Drill::Juggler => stage.camera_point(other) == Some(other),
+            Drill::LedgeTrap => unreachable!(),
+        };
+        if !within || !super::takes_start(drill, place, StartOptions { under: true, jumps_used: false }) {
+            return Err(if drill == Drill::GuardEdge { FrameRefusal::NotOffStage } else { FrameRefusal::NotAboveStage });
+        }
+        (other, place == geometry::Place::Under)
+    };
+    Ok(Kept { run: stage.ledges, setup: Setup { cpu, p1, percent: 0 }, unmoved: false, under })
+}
+
+pub struct FrameSource<'a> {
+    pub facing: [f32; 2],
+    pub capture: &'a str,
+    pub frame: u32,
 }
 
 /// A named start on one stage and floor run.
@@ -122,12 +182,14 @@ impl Record for Saved {
         let name = self.name.trim();
         let named = !name.is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control);
         let finite = self.run.iter().flatten().chain(self.cpu.iter()).chain(self.p1.iter()).all(|v| v.is_finite());
+        let facing = self.facing.is_none_or(|f| f.into_iter().all(|v| v.is_finite() && v != 0.0));
+        let capture = self.capture.as_ref().is_none_or(|s| s.chars().count() <= 200 && !s.chars().any(char::is_control));
         let options_fit = match self.game {
             Drill::GuardEdge => !self.under || self.under_stage,
             Drill::LedgeTrap => self.ledge.iter().all(|&weight| weight <= WEIGHT_MAX),
             Drill::Juggler => true,
         };
-        if self.schema_version == 1 && named && self.stage >= 0 && self.form <= 2 && finite
+        if self.schema_version == 1 && named && self.stage >= 0 && self.form <= 2 && finite && facing && capture
             && self.run[0][0] < self.run[1][0] && self.percent <= 300 && options_fit {
             Ok(())
         } else {
@@ -155,9 +217,13 @@ impl Saved {
             facing: None, capture: None, frame: None,
         }
     }
-    pub fn from_frame(name: String, drill: Drill, key: StageKey, kept: Kept, rows: Rows,
-        _facing: [f32; 2], _capture: &str, _frame: u32) -> Self {
-        Self::of(name, drill, key, kept, rows)
+    pub fn from_frame(name: String, drill: Drill, key: StageKey, mut kept: Kept, rows: Rows, source: FrameSource<'_>) -> Self {
+        kept.setup.percent = if drill == Drill::Juggler { JUGGLE_PERCENT } else { rows.percent };
+        let mut file = Self::of(name, drill, key, kept, rows);
+        file.facing = Some(source.facing);
+        file.capture = Some(source.capture.to_owned());
+        file.frame = Some(source.frame);
+        file
     }
     /// The start to keep in the game engine.
     pub fn kept(&self) -> Kept {
@@ -174,7 +240,8 @@ impl Saved {
             _ if self.cpu[0] < self.run[0][0].midpoint(self.run[1][0]) => "left ledge".to_owned(),
             _ => "right ledge".to_owned(),
         };
-        format!("{place} · CPU {}%{}", self.percent, if self.under { " · under the stage" } else { "" })
+        format!("{place} · CPU {}%{}{}", self.percent, if self.under { " · under the stage" } else { "" },
+            if self.capture.is_some() { " · from a replay" } else { "" })
     }
 }
 
@@ -228,11 +295,19 @@ pub fn default_name(all: &[(String, Saved)], drill: Drill, key: StageKey, stage_
     lowest_free(|n| format!("Set-up {n} · {stage_name}"),
         all.iter().filter(|e| e.1.game == drill && (e.1.stage, e.1.form) == key).map(|e| e.1.name.as_str()))
 }
-pub fn frame_name(_all: &[(String, Saved)], _drill: Drill, _key: StageKey, _frame: u32, _stage_name: &str) -> String {
-    String::new()
+pub fn frame_name(all: &[(String, Saved)], drill: Drill, key: StageKey, frame: u32, stage_name: &str) -> String {
+    lowest_free(|n| if n == 1 { format!("Replay {frame} · {stage_name}") } else { format!("Replay {frame} ({n}) · {stage_name}") },
+        all.iter().filter(|e| e.1.game == drill && (e.1.stage, e.1.form) == key).map(|e| e.1.name.as_str()))
 }
-pub fn frame_footer(_fit: &Result<Kept, FrameRefusal>, _drill: Drill, _percent: u16) -> String {
-    String::new()
+pub fn frame_footer(fit: &Result<Kept, FrameRefusal>, drill: Drill, percent: u16) -> String {
+    match fit {
+        Err(reason) => reason.text().to_owned(),
+        Ok(kept) if drill == Drill::LedgeTrap => {
+            let side = if kept.setup.cpu[0] < kept.run[0][0].midpoint(kept.run[1][0]) { "left" } else { "right" };
+            format!("CPU on the {side} ledge · CPU {percent}%")
+        }
+        Ok(_) => format!("CPU at the other fighter's point · CPU {percent}%"),
+    }
 }
 fn next_use(all: &[(String, Saved)]) -> u64 { all.iter().map(|e| e.1.used).max().unwrap_or(0) + 1 }
 /// Save a new file as the most recently used.
