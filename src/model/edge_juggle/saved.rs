@@ -193,7 +193,7 @@ impl Record for Saved {
         let named = !name.is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control);
         let finite = self.run.iter().flatten().chain(self.cpu.iter()).chain(self.p1.iter()).all(|v| v.is_finite());
         let facing = self.facing.is_none_or(|f| f.into_iter().all(|v| v.is_finite() && v != 0.0));
-        let capture = self.capture.as_ref().is_none_or(|s| s.chars().count() <= crate::engine::macros::MAX_CAPTURE_BROWSER_ID_BYTES
+        let capture = self.capture.as_ref().is_none_or(|s| s.chars().count() <= crate::model::capture_id::MAX_CAPTURE_BROWSER_ID_BYTES
             && !s.chars().any(char::is_control));
         let options_fit = match self.game {
             Drill::GuardEdge => !self.under || self.under_stage,

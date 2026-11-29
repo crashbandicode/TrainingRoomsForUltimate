@@ -61,7 +61,7 @@
    "dest": "src/model/macros/capture_archive.rs",
    "crate": "macros",
    "src_sha256": "dbfdf217e08fe1421c292b302ea58e60d541a817b7fc17b410b166e8c7458d5f",
-   "dest_sha256": "d7cee9d06ec89ce5ef3abde1a1af71631bba3c9e23aeab5fa380262a53cdc57b",
+   "dest_sha256": "75912b6303b690366547345b0e75f9cfc908147966d94c4019b0e13274cdb7de",
    "edits": [
     {
      "old": "file_id.as_bytes().chunks_exact(2) {",
@@ -371,6 +371,11 @@
     {
      "old": "pub const LEGACY_CAPTURE_RECORD_BYTES: usize = 44;\n/// Maximum UTF-8 byte length of the native replay id stored in the header.\npub const MAX_CAPTURE_REPLAY_ID_BYTES: usize = 96;\n/// Maximum UTF-8 byte length of the display name stored in the header.\npub const MAX_CAPTURE_REPLAY_NAME_BYTES: usize = 1024;\n/// Hard file bound: fixed header + JSON header + every allowed track sample.\n",
      "new": "pub const LEGACY_CAPTURE_RECORD_BYTES: usize = 44;\n/// Maximum UTF-8 byte length of the native replay id stored in the header.\npub const MAX_CAPTURE_REPLAY_ID_BYTES: usize = 96;\n/// Maximum bytes in a replay picker's saved-capture id.\npub const MAX_CAPTURE_BROWSER_ID_BYTES: usize = \"saved:\".len() + 2 * MAX_CAPTURE_REPLAY_ID_BYTES;\n/// Maximum UTF-8 byte length of the display name stored in the header.\npub const MAX_CAPTURE_REPLAY_NAME_BYTES: usize = 1024;\n/// Hard file bound: fixed header + JSON header + every allowed track sample.\n",
+     "reason": "frame question ownership and capture bound"
+    },
+    {
+     "old": "/// Explicit binary record size: input (8), start state (28), position (8), and pose (8).\npub const CAPTURE_RECORD_BYTES: usize = 52;\npub const LEGACY_CAPTURE_RECORD_BYTES: usize = 44;\n/// Maximum UTF-8 byte length of the native replay id stored in the header.\npub const MAX_CAPTURE_REPLAY_ID_BYTES: usize = 96;\n/// Maximum bytes in a replay picker's saved-capture id.\npub const MAX_CAPTURE_BROWSER_ID_BYTES: usize = \"saved:\".len() + 2 * MAX_CAPTURE_REPLAY_ID_BYTES;\n/// Maximum UTF-8 byte length of the display name stored in the header.\npub const MAX_CAPTURE_REPLAY_NAME_BYTES: usize = 1024;\n/// Hard file bound: fixed header + JSON header + every allowed track sample.\n",
+     "new": "/// Explicit binary record size: input (8), start state (28), position (8), and pose (8).\npub const CAPTURE_RECORD_BYTES: usize = 52;\npub const LEGACY_CAPTURE_RECORD_BYTES: usize = 44;\npub use crate::model::capture_id::{MAX_CAPTURE_BROWSER_ID_BYTES, MAX_CAPTURE_REPLAY_ID_BYTES};\n/// Maximum UTF-8 byte length of the display name stored in the header.\npub const MAX_CAPTURE_REPLAY_NAME_BYTES: usize = 1024;\n/// Hard file bound: fixed header + JSON header + every allowed track sample.\n",
      "reason": "frame question ownership and capture bound"
     }
    ]
