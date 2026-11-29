@@ -54,15 +54,18 @@ static SHORTCUT: Mutex<ShortcutLatch> = Mutex::new(ShortcutLatch::new());
 static OPERATOR_SHORTCUT: Mutex<ShortcutLatch> = Mutex::new(ShortcutLatch::new());
 static PENDING_ROLES: AtomicU8 = AtomicU8::new(0);
 
-fn clear_pending(role: usize, state: &mut State) {
-    if let Some(pending) = state.pending {
+fn finish_pending(state: &mut State) {
+    if let Some(pending) = state.pending.take() {
         if let Some(lease) = pending.lease {
             if pending.started { sources::retain_hat(lease, pending.body_id); }
             else { sources::release(lease); }
         }
     }
+}
+
+fn clear_pending(role: usize, state: &mut State) {
+    finish_pending(state);
     sources::cancel(role);
-    state.pending = None;
     PENDING_ROLES.fetch_and(!(1 << role), Ordering::Release);
 }
 
@@ -323,10 +326,6 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             let snapshot = HatSnapshot { cycle: state.cycle, equipped: Some(pending.kind) };
             state.continuation.observe(snapshot);
         }
-        if let Some(lease) = pending.lease.take() {
-            sources::retain_hat(lease, pending.body_id);
-        }
-        state.pending = Some(pending);
         clear_pending(role, &mut state);
         drop(state);
         crate::runtime::roster::cycle_preload::completed(role,true,pending.kind);
@@ -364,27 +363,28 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
                 return;
             }
             pending.leases_released = true;
-            // SOL-R23: the native copy reads this kind's hat pair for this Kirby with no null check; wait until it exists.
-            use crate::model::kirby_copy_pair::{copy_ready, PAIR_KINDS};
+            use crate::model::kirby_copy_pair::{hat_step, HatStep, PAIR_KINDS};
             let kind = pending.kind;
-            if !copy_ready(kind, PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten()) {
+            if hat_step(kind, pending.lease.is_some(), None) == HatStep::Prepare {
+                match sources::prepare(role, pending.kind,
+                    Holder { category: 1, id: u64::from(pending.body_id) }) {
+                    Ok(Some(lease)) => pending.lease = Some(lease),
+                    Ok(None) => { state.pending = Some(pending); return; }
+                    Err(reason) => {
+                        clear_pending(role, &mut state);
+                        drop(state);
+                        notice(role, reason.into());
+                        return;
+                    }
+                }
+            }
+            // SOL-R23: the native copy reads this kind's hat pair for this Kirby with no null check; wait until it exists.
+            let pair = PAIR_KINDS.contains(&kind).then(|| copy_pair(body, kind)).flatten();
+            if hat_step(kind, pending.lease.is_some(), pair) == HatStep::WaitPair {
                 state.pending = Some(pending);
                 return;
             }
-            match sources::prepare(role, pending.kind,
-                Holder { category: 1, id: u64::from(pending.body_id) }) {
-                Ok(Some(lease)) => {
-                    pending.lease = Some(lease);
-                    Some(lease.slot as i32)
-                }
-                Ok(None) => { state.pending = Some(pending); return; }
-                Err(reason) => {
-                    clear_pending(role, &mut state);
-                    drop(state);
-                    notice(role, reason.into());
-                    return;
-                }
-            }
+            pending.lease.map(|lease| lease.slot as i32)
         };
         let Some(slot) = slot else {
             clear_pending(role, &mut state);
@@ -436,7 +436,7 @@ pub fn cancel_pending() {
 fn invalidate_runtime(same_lobby: Option<bool>) {
     for state in &STATES {
         let mut state = state.lock();
-        state.pending = None;
+        finish_pending(&mut state);
         if let Some(same_lobby) = same_lobby {
             state.cycle = HatCycle::new();
             state.continuation.scene_changed(same_lobby);

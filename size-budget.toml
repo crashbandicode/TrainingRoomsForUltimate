@@ -3328,3 +3328,11 @@ ceiling = 212160
 date = "2026-11-28"
 reason = "The Ledge Trap spawn fix 56701af0 joins the fold for the next build: +324 as granted, on the 211836 of the entry above. 211836 + 324 = 212160. Its own entry (211907) was counted on rc.16 without the editor item; this entry replaces it, and its text is in the merge's second parent 56701af0."
 approved_by = "tr-primary-3 2026-11-28 ~21:37Z (grant of +324 lines, NRO +4,096 B, .bss +16 B for fix/ledge-trap-spawn; direct message on ledge-trap's request of 21:34:38Z) and its integration order of ~22:40Z (artifacts/phase23/next-build/BRIEF-INTEGRATION.md: merge 44481fbe and 56701af0)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 212180
+date = "2026-11-28"
+reason = "The first Kirby hat fix 0fab5d03 joins the fold for the next build: +20 as granted, on the 212160 of the entry above. 212160 + 20 = 212180. Its own entry (211606) was counted on rc.16 without the other items; this entry replaces it, and its text is in the merge's second parent 0fab5d03."
+approved_by = "tr-primary-3 2026-11-28 ~22:48Z (GRANT +20 lines for fix/kirby-swap-freeze 4cbab609: NRO +0 B, .text +208 B, .bss 0; on kirby-swap-freezes request of 22:47:06Z) and tr-primary-3's integration order of 2026-11-29 ~00:42Z (merge 0fab5d03 as merge 3)"
