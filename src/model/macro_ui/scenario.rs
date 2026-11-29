@@ -1429,16 +1429,14 @@ mod tests {
         view.fighter_keys = true;
         for handle in [Handle::Playhead, Handle::In, Handle::Out] {
             view.handle = handle;
-            for notice in ["Plus / Minus: scenario marks."] {
-                view.scenario_notice = notice;
-                let help = clip_help(&view, "ZL or ZR", "ZL", 0);
-                let composed = format!("{} {}", help.follow, help.notice);
-                assert!(composed.encode_utf16().count() <= 160, "{composed}");
-                assert!(help.controls.encode_utf16().count() <= 160, "{}", help.controls);
-                let mut frame = crate::model::frame::Frame::new();
-                crate::editors::clip::clip_frame(&view, "Fighter", 0, &mut frame);
-                assert_eq!(frame.help[1].string_lossy(), composed);
-            }
+            view.scenario_notice = "Plus / Minus: scenario marks.";
+            let help = clip_help(&view, "ZL or ZR", "ZL", 0);
+            let composed = format!("{} {}", help.follow, help.notice);
+            assert!(composed.encode_utf16().count() <= 160, "{composed}");
+            assert!(help.controls.encode_utf16().count() <= 160, "{}", help.controls);
+            let mut frame = crate::model::frame::Frame::new();
+            crate::editors::clip::clip_frame(&view, "Fighter", 0, &mut frame);
+            assert_eq!(frame.help[1].string_lossy(), composed);
         }
         for text in ["Finding scenario marks…", "No scenario marks: another stage",
             "No scenario marks: stage unreadable"] {
