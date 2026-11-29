@@ -183,9 +183,11 @@ fn plus_passthrough_and_suppression() {
     assert!(plus_shortcut_accepted(&with_plus, plus));
     d.poll(&with_plus, plus, false);
     assert!(d.is_pending(Request::OpenMenu));
-    assert_eq!(persistent_plus_fields(false, true, 0), field::BUTTONS);
-    // A modal owner clears the Plus bits.
-    assert_eq!(persistent_plus_fields(true, false, 0), field::BUTTONS);
+    assert!(persistent_plus_fields(false, true, 0).is_empty());
+    // The modal clear keeps a mark in previous, but no current or edge bit.
+    assert_eq!(model::chords::modal_plus(0, [bit::PLUS, 0, bit::PLUS, 0]),
+               (bit::PLUS, [0, bit::PLUS, 0, 0]));
+    assert!(persistent_plus_fields(true, false, 0).is_empty());
 }
 
 #[test]

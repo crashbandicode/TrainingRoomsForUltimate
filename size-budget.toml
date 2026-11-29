@@ -3352,3 +3352,11 @@ ceiling = 215017
 date = "2026-11-29"
 reason = "The scenario detector's reach for tall fighters and the bridge clip event split (feat/scenario-marks f697cee7) join the fold for rc.17: +51 as granted for the clip split, on the 214966 of the entry above. 214966 + 51 = 215017. The branch's own entry (213701) was counted on b29d7b40 without the other items; this entry replaces it, and its text is in the merge's second parent f697cee7."
 approved_by = "tr-primary-3 2026-11-29 07:50Z (raise the phase-3 ceiling to the measured total for the bridge fix: +51) and its rebuild order of 2026-11-29 08:42Z (merge f697cee7; rv-r3 PASS 08:24:46Z)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215018
+date = "2026-11-29"
+reason = "One Plus press steps one scenario mark (fix/editor-plus-repoll d5c12dd6): the modal clear of Plus keeps the frame-step guard's mark, so a poll repeated before the game refreshes the controller is not a second press. Measured 215018 on 881f1983 (214987): +31, one line over the 215017 of the entry above. 215017 + 1 = 215018."
+approved_by = "tr-primary-3 2026-11-29 10:36Z (+1 line granted, 215,017 to 215,018, under the operator's 2026-11-28 ~23:27Z \"size is fine\" for saved set-ups). Flagged: raw .bss +16 B (PLUS_KEPT 4 B, alignment padding 12 B)."
