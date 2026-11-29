@@ -3316,7 +3316,7 @@ approved_by = "tr-primary-3 2026-11-28 (the merge order of 03:4xZ: Ledge Trap e1
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 213650
+ceiling = 213701
 date = "2026-11-29"
-reason = "Saved drill set-ups phase 3, the scenario marks (detectors, the stage copy, the scan on open, the marks cache, the capture's stored stage, the editor's marks and Plus / Minus), on b29d7b40 (212301): +1,349 as measured. This branch's base does not carry phase 1's own entry; the merge into feat/saved-setups folds the phases into one total."
-approved_by = "tr-primary-3 2026-11-29 02:36Z, citing operator 2026-11-28 ~23:27Z: size is fine (saved set-ups phases 1–3)"
+reason = "Saved drill set-ups phase 3, the scenario marks (detectors, the stage copy, the scan on open, the marks cache, the capture's stored stage, the editor's marks and Plus / Minus), on b29d7b40 (212301): +1,349 as measured. The bridge clip event split adds 51, for +1,400 total. This branch's base does not carry phase 1's own entry; the merge into feat/saved-setups folds the phases into one total."
+approved_by = "tr-primary-3 2026-11-29 02:36Z, citing operator 2026-11-28 ~23:27Z: size is fine (saved set-ups phases 1–3); 07:50Z: raise phase-3 ceiling to the measured total for the bridge fix"
