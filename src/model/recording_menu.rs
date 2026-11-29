@@ -1534,8 +1534,7 @@ impl RecordingScreens {
     }
 
     fn press_file(&mut self, button: Button) -> bool {
-        let clears = self.opening || !matches!(button, Button::X | Button::Y | Button::L | Button::R | Button::ZL | Button::ZR);
-        if let Some(file) = self.file.as_mut().filter(|_| clears) { file.refusal = None; }
+        let dismissed = self.file.as_mut().and_then(|file| file.refusal.take()).is_some();
         if self.opening {
             // The opening owns the screen until the CPU is idle: only B acts, and it drops the opening.
             if button == Button::B {
@@ -1565,7 +1564,7 @@ impl RecordingScreens {
             Button::Left => self.flip_switch(false),
             Button::Right => self.flip_switch(true),
             Button::A => self.do_file_row(),
-            Button::X | Button::Y | Button::L | Button::R | Button::ZL | Button::ZR => return false,
+            Button::X | Button::Y | Button::L | Button::R | Button::ZL | Button::ZR => return dismissed,
         }
         true
     }
@@ -4030,7 +4029,7 @@ mod tests {
 
     fn capture_refusal_lasts_until_the_next_press_and_can_be_replaced() {
         let text = "Open the clip editor while the CPU is idle or falling";
-        for button in [Button::Up, Button::Down, Button::Left, Button::Right, Button::JumpUp, Button::JumpDown, Button::A, Button::B] {
+        for button in [Button::Up, Button::Down, Button::Left, Button::Right, Button::JumpUp, Button::JumpDown, Button::A, Button::B, Button::X, Button::Y, Button::L, Button::R, Button::ZL, Button::ZR] {
             let mut screens = screens();
             open_vault_file(&mut screens, vault_sides());
             screens.set_file_cursor(3);
