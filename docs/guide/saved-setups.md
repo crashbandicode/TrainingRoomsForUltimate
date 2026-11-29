@@ -1,10 +1,10 @@
 # Saved set-ups
 
-The named lists have run in Eden in Guard the Edge; the replay parts planned for rc.17 are **PENDING**.
+The named lists have run in Eden in Guard the Edge and Juggler; the replay parts planned for rc.17 are **PENDING**.
 
 | Part | Built | Shown in Eden |
 |---|---|---|
-| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in Guard the Edge; Juggler and Ledge Trap PENDING |
+| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in Guard the Edge and Juggler; Ledge Trap PENDING |
 | A set-up from a replay frame (ZL+A) | Yes, reviewed | PENDING |
 | Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | PENDING |
 
@@ -24,7 +24,7 @@ The named lists have run in Eden in Guard the Edge; the replay parts planned for
 | Find one quickly | The five used last come first; the rest follow by name. | yes for the last used; by name PENDING |
 | Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | file written: yes; a later boot PENDING |
 
-Every yes above is from Guard the Edge on Final Destination; Juggler and Ledge Trap are PENDING.
+Every yes above is from Guard the Edge on Final Destination; save, the list and Load then Start also ran in Juggler, and Ledge Trap is PENDING.
 
 ## What a set-up keeps
 
