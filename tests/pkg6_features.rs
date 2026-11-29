@@ -202,7 +202,7 @@ fn the_feature_matrix_lists_every_feature() {
 }
 
 fn has_matrix_row(listing: &str, row: &str) -> bool {
-    listing.lines().any(|line| line.ends_with(row))
+    listing.lines().any(|line| line == row)
 }
 
 #[test]

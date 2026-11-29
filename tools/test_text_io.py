@@ -5,8 +5,8 @@ a ledger with a prime sign could not be written (cp1252), a generated table diff
 first line (CRLF), and rustfmt refused a source file from a text pipe (the Ally, 2026-11-28 and 2026-11-29). The
 checks read each script's syntax tree, so they fail on every host:
 
-- `open(...)` and `<path>.open(...)` in text mode name `encoding='utf-8'`; in a writing mode also `newline=`;
-- `<path>.read_text(...)` names UTF-8; `<path>.write_text(...)` names UTF-8 and `newline=`;
+- text file reads and writes name UTF-8;
+- text file writes use LF or no newline translation (not the OS default);
 - a `subprocess` call with `text=True` or `universal_newlines=True` names `encoding='utf-8'`.
 
 A mode that is not a string literal cannot be read here and is reported.
@@ -27,6 +27,10 @@ def constant(node):
 
 def names_utf8(node):
     return isinstance(constant(node), str) and constant(node).lower() in UTF8
+
+
+def preserves_lf(keywords):
+    return constant(keywords.get('newline')) in ('', '\n')
 
 
 def problems(text):
@@ -57,16 +61,16 @@ def problems(text):
             elif 'b' not in mode:
                 if not names_utf8(keywords.get('encoding')):
                     missing.append("encoding='utf-8'")
-                if set(mode) & set('wax+') and 'newline' not in keywords:
-                    missing.append('newline=')
+                if set(mode) & set('wax+') and not preserves_lf(keywords):
+                    missing.append("newline='' or '\\n'")
         elif name == 'read_text' and isinstance(func, ast.Attribute):
             if not names_utf8(keywords.get('encoding', node.args[0] if node.args else None)):
                 missing.append("encoding='utf-8'")
         elif name == 'write_text' and isinstance(func, ast.Attribute):
             if not names_utf8(keywords.get('encoding', node.args[1] if len(node.args) > 1 else None)):
                 missing.append("encoding='utf-8'")
-            if 'newline' not in keywords:
-                missing.append('newline=')
+            if not preserves_lf(keywords):
+                missing.append("newline='' or '\\n'")
         elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == 'subprocess':
             if any(constant(keywords.get(k)) is True for k in ('text', 'universal_newlines')) \
                     and not names_utf8(keywords.get('encoding')):
@@ -95,8 +99,8 @@ subprocess.run(c, text=True)
 subprocess.check_output(c, universal_newlines=True)
 '''
         self.assertEqual(problems(bad), [
-            (2, "encoding='utf-8'"), (3, 'newline='), (4, 'a literal mode'), (5, 'newline='),
-            (6, "encoding='utf-8'"), (7, 'newline='), (8, "encoding='utf-8'"), (9, "encoding='utf-8'")])
+            (2, "encoding='utf-8'"), (3, "newline='' or '\\n'"), (4, 'a literal mode'), (5, "newline='' or '\\n'"),
+            (6, "encoding='utf-8'"), (7, "newline='' or '\\n'"), (8, "encoding='utf-8'"), (9, "encoding='utf-8'")])
 
     def test_the_checks_pass_the_named_and_the_binary_calls(self):
         good = '''
