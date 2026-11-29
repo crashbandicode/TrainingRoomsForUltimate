@@ -598,12 +598,25 @@ impl Detector {
     }
 }
 
-/// An opaque modal or accepted menu shortcut clears all four fields (SPEC-input-04 §4).
 /// A retained chord clears only the edges so a repeated poll can still see the physical hold.
+/// Modal and accepted shortcut clears use `modal_plus` instead.
 pub fn persistent_plus_fields(modal: bool, accepted: bool, hidden: u32) -> &'static [usize] {
-    if modal || accepted { &field::BUTTONS }
-    else if hidden & bit::PLUS_MASK != 0 { &field::BUTTONS[2..] }
+    if !modal && !accepted && hidden & bit::PLUS_MASK != 0 { &field::BUTTONS[2..] }
     else { &[] }
+}
+
+/// The modal clear of Plus with the frame-step guard's mark: Plus leaves the current set and both edge sets, and a
+/// Plus that was down stays in the previous set as the mark (`lobby_speed::StepKeep::keep`), so a poll repeated
+/// before the game refreshes the controller still reads it as held. Returns what is kept and the four sets to leave.
+pub const fn modal_plus(kept: u32, sets: [u32; 4]) -> (u32, [u32; 4]) {
+    let (keep, left) = super::lobby_speed::StepKeep(kept).keep(sets, bit::PLUS_MASK);
+    (keep.0, left)
+}
+
+/// Player 1's buttons as the menu's poll reads them: the current set, with a Plus the modal clear kept on the last
+/// poll counted as held while its mark stands (`StepKeep::seen`).
+pub const fn menu_buttons(kept: u32, sets: [u32; 4]) -> u32 {
+    super::lobby_speed::StepKeep(kept).seen(sets).0
 }
 
 /// Whether an accepted OpenMenu this poll came through a shortcut that contains Plus (the pause press
