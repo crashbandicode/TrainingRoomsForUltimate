@@ -4,7 +4,7 @@
 
 ![The CPU hangs on the left ledge of Final Destination; Player 1 waits on stage](../media/tut-ledge-trap-hang.png)
 
-*The CPU hangs on the ledge while Ready counts.* [Open the still](../media/tut-ledge-trap-hang.png)
+*The CPU hangs from the left ledge. Player 1 waits on stage.* [Open the still](../media/tut-ledge-trap-hang.png)
 
 | Step | What to do |
 |---|---|
@@ -25,14 +25,15 @@
 | Kept off · time | **Round time** runs out before a KO or On stage. |
 | On stage | The CPU's standing time within your floor's ends reaches **Fail after**. |
 | P1 KO | You are KO'd before the CPU is. |
-| Unresolved | The CPU is KO'd untouched, or isn't touched, hanging or standing within 2 seconds. |
+| Unresolved | The CPU is KO'd untouched. |
+| Unresolved after 2 seconds | Since release, the CPU hasn't touched ground, hung, been hit or been grabbed. |
 
 ## The timers
 
 | Timer | Values (default in bold) | What it does |
 |---|---|---|
 | Fail after | **2.0 s**, 2.5 s, 3.0 s | How long the CPU may stand within your floor's ends. |
-| Fail after, paused | | The air, hitstun and a knockdown after a hit pause the count. |
+| Fail after, paused | | Within the floor's ends: airborne, hitlag, hitstun or down after a hit. |
 | Fail after, reset | | A grab, a ledge hang, or going beyond the floor's ends restarts it. |
 | Round time | 20 s, **30 s**, 60 s, Until KO | When it ends, the round counts as kept off. |
 | The hang | | Once caught, the CPU stays hanging through Set up… and Ready. |
@@ -41,7 +42,7 @@
 
 | Setting | Values (default in bold) | What it does |
 |---|---|---|
-| Ledge options | **Neutral Getup, Roll, Jump, Getup Attack** | With several ticked, the CPU picks one at random. |
+| Ledge options | **Neutral Getup, Roll, Jump, Getup Attack** | Random among ticked options. With none ticked, all four are available. |
 | Ledge Delay | 0 to 300 frames in steps of 10, **no wait** | Frames before the option; shared with [CPU → Ledge Delay](../menu/cpu.md#ledge-delay). |
 | CPU percent | 0 to 300%, **60%** | The CPU's damage at the start of each attempt. |
 | Attempts | **10**, 20, Free | How many attempts are scored; Unresolved ones aren't counted. |
