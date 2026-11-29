@@ -74,6 +74,8 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | <a id="replay-window"></a>Replay window | Opens the capture list | Choose a capture, then select a fighter and input range in the editor. [Clip](../media/tut-clip-snap.mp4) |
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R in the clip editor | Player 1, CPU | Switch recorded/original fighter; cancel only while the footer says **B cancels**. [Player 1](../media/tut-toggle-p1.mp4), [CPU](../media/tut-toggle-cpu.mp4) |
+| ZL/ZR+A in the replay editor (GameCube: Z+A) | Make drill set-up | The selected fighter becomes you; the other becomes the CPU. |
+| Name the set-up | Choose a game | It appears in that game's Saved set-ups on this stage. |
 | <a id="moves-while-you-scrub-preview-build"></a>Scrubbing in the clip editor | Positions | The opening In frame lines up with the playback target's current spot. |
 | Scrubbing, pose | Matching fighter and stored pose | Shows the recorded pose; otherwise the editor shows position only. [Clip](../media/tut-clip-scrub-home.mp4) |
 

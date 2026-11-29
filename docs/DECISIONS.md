@@ -1,5 +1,277 @@
 # Decisions for the operator
 
+<a id="saved-setups-design"></a>
+## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phases 1, 2 and 3 built
+
+Asked on 2026-11-28: can Guard the Edge, Juggler and Ledge Trap scenarios be saved, as a sub-menu in each game, and
+can a light detector find off-stage, juggle and ledge-trap moments in a replay to import as drills? The operator said
+to start (about 15:38Z). Phase 3 is built; its marks and scan still await game verification.
+
+- **Decided:** A on SD1–SD5 (operator 2026-11-28 about 21:12Z, relayed by tr-primary-3).
+- **Phase 1 as built differs from this entry in three approved points** (tr-primary-3 about 21:20Z):
+  - Save this set-up… is not greyed; A with nothing to save shows a notice.
+  - Saved set-ups has no count on its row, like Saved layouts.
+  - `facing` is not in the phase-1 file; phase 2 adds it.
+- **Phase 2 as built differs from this entry in three approved points** (tr-primary-3 2026-11-28 23:26Z):
+  - No rows are greyed; the reason is under the cursor and A on such a row shows it as a notice.
+  - Ledge Trap needs a floor under you.
+  - The file has flat `capture` and `frame` fields, not a nested `source`.
+- ZL+A is phase 2's (tr-primary-3 23:56Z); phase 3 adds only the marks, the ticks and Plus/Minus.
+- Load asks the game for the floor first and shows "Loading …" until the answer.
+
+- **Today:** not saved. Each game remembers its last set-up until the game closes; nothing is on the card.
+- **Proposed:** three phases, each usable on its own, in this order.
+
+| Phase | What the player gets | Lines (estimate) | NRO (estimate) |
+| --- | --- | --- | --- |
+| 1 · Saved set-ups | A named list per game and stage, on the card | +300 to +380 | +8 to +12 KiB |
+| 2 · From a replay frame | "Make drill set-up…" in the editor | +220 to +300 | about +8 KiB |
+| 3 · Scenario marks | Coloured marks on the timeline, Plus and Minus | +450 to +550 | +12 to +16 KiB |
+
+![The two new rows in Guard the Edge, and the Saved set-ups list](media/design-saved-setups-list.png)
+
+![Scenario marks under the editor's timeline, and the Make drill set-up question](media/design-saved-setups-editor-marks.png)
+
+- Both pictures are mockups drawn over real stills (`artifacts/phase23/saved-setups/mockups.py`, not in this repo).
+  The rows, lists, marks, the question and every new text are proposals.
+
+### What exists today
+
+| Game | Kept today | Where | Lost when |
+| --- | --- | --- | --- |
+| Guard the Edge | The last set-up | Memory only | The game closes, or a set-up is made on another stage |
+| Juggler | The last set-up | Memory only | The same |
+| Ledge Trap | The last set-up | Memory only | The same |
+
+- All three keep one set-up each (`Engine.kept`, three slots, `src/runtime/features/edge_juggle.rs`). The brief for
+  this design said Ledge Trap keeps none; the code keeps one for it as well.
+- Start reuses it only on the same stage and form, and only on the floor run it was made on (`Wizard::kept_setup`).
+- A kept set-up holds the CPU's start, Player 1's start and the percent. Facing is not stored: Player 1 faces the
+  CPU, and the CPU faces Player 1 or the stage.
+- Nothing is written to the card.
+
+### Five choices for the operator
+
+| | Choice | A (recommended) | B |
+| --- | --- | --- | --- |
+| SD1 | What a set-up carries | The scenario: starts, facing, percent, the start options | Every row of the game's section |
+| SD2 | Percent of an imported set-up | The game's CPU percent row, said in the question | Record percent in new captures first |
+| SD3 | A capture from another stage | New captures record their stage; older ones pass a floor test | No check |
+| SD4 | Load and the menu rows | Load writes the set-up's percent and options into the rows | The set-up overrides the rows unseen |
+| SD5 | Editor keys | Plus and Minus step the marks; ZL+A makes a set-up | A row on the capture's own screen only |
+
+- **SD1.** The start options are Guard the Edge's Under the stage and CPU midair jumps, and Ledge Trap's Ledge
+  options. The CPU fighter, Reaction, Attempts, the zoom window, Fail after and Round time stay menu settings, so one
+  set-up serves any CPU fighter.
+- **SD2.** A capture keeps no percent (below). B changes the capture format and helps only captures made after it.
+  Juggler has no CPU percent row: with A its imported set-ups start at 60, the game's default.
+- **SD3.** A capture keeps no stage either. Without a check, marks from a Battlefield match would be drawn against
+  whatever stage is loaded. A adds one optional field to the capture's header, read once when a capture starts.
+- **SD4.** Juggler's percent has no row to write; it stays in the set-up, as its wizard's Percent page keeps it today.
+
+### Phase 1: the save format
+
+- One JSON file per set-up, `sd:/ultimate/TrainingRooms/drill_setups/<id>.json`, for all three games.
+- It is a `Store` record like a saved layout (`src/model/btt.rs`): atomic writes, at most 4,096 bytes, files the
+  build cannot read are counted and skipped.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | 1 | A file with another version is skipped, not rewritten |
+| `name` | text, 1 to 48 characters | The keyboard's limit, as Recording's Rename |
+| `game` | `guard_edge`, `juggler`, `ledge_trap` | The list shows only its own game's files |
+| `stage`, `form` | native stage id, 0 to 2 | The drills' own stage key |
+| `run` | two points | The ends of the floor run it was made on |
+| `used` | counter | One more than the folder's highest at each save, load, duplicate and rename |
+| `cpu`, `p1` | points | The two starts |
+| `percent` | 0 to 300 | The CPU's percent |
+| `cpu_default` | true or false | The CPU start is the side's default, so it follows the CPU fighter as today |
+| `under` | true or false | Guard the Edge: A confirmed a start under the stage |
+| `facing` | two nonzero finite values, optional | Player 1 and CPU face as stored; Ledge Trap's CPU faces the stage |
+| `under_stage`, `jumps_used`, `ledge` | per game, optional | SD1's start options |
+| `capture`, `frame` | capture id and frame, optional | A set-up made from a replay |
+
+### Phase 1: the rules
+
+| Rule | Design |
+| --- | --- |
+| Stage match | The list shows this game's files for the stage and form in play |
+| Floor match | Load finds the floor run under the file's own Player 1 start; its ends must equal `run` exactly |
+| No match | Load refuses with a notice and changes nothing |
+| Under the stage | A file with `under` loads only with that option On (SD4 A switches it On) |
+| Naming | `Set-up N · <stage>`, the lowest free N; a replay's is `Replay <frame> · <stage>`; Rename opens the keyboard |
+| Order | The five used last, newest first, in the green outline; then the rest by name (`hot_five`, `ordered`) |
+| A file's own screen | Load, Rename, Duplicate, Delete; Delete asks once. The panes of Saved layouts |
+| Load | The set-up becomes the game's kept one: Start plays it; a running drill goes back to Ready with it |
+| Save this set-up… | Names and saves the kept set-up as a new file; greyed until one exists on this stage |
+
+- Today the floor run is found under where Player 1 stands at Start. A loaded set-up names its own floor, so Start
+  uses it wherever Player 1 stands.
+- A stage whose floor moves can fail the exact comparison. That limit is today's.
+
+### Phase 1: the menu
+
+| Game | Rows added under Set up… |
+| --- | --- |
+| Guard the Edge | Saved set-ups; Save this set-up… |
+| Juggler | Saved set-ups; Save this set-up… |
+| Ledge Trap | Saved set-ups; Save this set-up… |
+
+- The row's value shows the count on this stage, for example `7 on Battlefield`.
+- A list row reads `<name>` and `right ledge · CPU 80%`, with `under the stage` and `from a replay` where they apply.
+  Juggler shows the CPU's height in place of the ledge.
+- The list screen is the one Saved layouts and the saved parry practices share (`SavedList`, `runtime/ui/layouts.rs`).
+
+### What a capture frame holds
+
+| Kept per fighter, every frame | Not kept |
+| --- | --- |
+| Position `x`, `y` | Percent |
+| Facing | The stage and its form |
+| Situation: ground, air or on a ledge | Hitstun frames left |
+| Status (the game's own number) | Jumps left, items, charge |
+| Speed, fighter, inputs, animation | |
+
+- `ReplayFrame` and `StartState` (`src/model/macros/replay.rs`, `recording.rs`); the capture's own header notes
+  "actual rules, stage and controllers unknown".
+- So an imported set-up takes positions and facing from the frame, and its percent from SD2.
+
+### Phase 2: from a replay frame
+
+```text
+editor on a capture ─ ZL+A ─▶ which game? ─ A ─▶ keyboard (name) ─▶ drill_setups/<id>.json
+                                  │                                        │
+                 the reason sits under the cursor                listed first in that game's
+                 on a game the frame doesn't fit                 Saved set-ups on this stage
+```
+
+- "You" are the editor's selected fighter (Inputs from); the CPU is the other fighter. A capture with more or fewer
+  than two fighters has no other fighter, so the question is refused with a notice.
+- The frame is the playhead's. The existing Make macro, Make combo and Make drill rows are unchanged; their Make
+  drill is an input drill, which is why this one is named Make drill set-up.
+
+| Game | CPU start | Player 1 start | Offered when |
+| --- | --- | --- | --- |
+| Guard the Edge | The other fighter's point | Your x on your floor run, kept off its ends | The point is open air, or under the stage |
+| Juggler | The other fighter's point, inside the camera box | The floor under you | The point is over the stage or in open air |
+| Ledge Trap | Beside the nearest open ledge | The floor under you | The other fighter is within 16 units of a ledge |
+
+- For Guard the Edge and Juggler, "offered when" is the test the game's own wizard applies to a CPU start today
+  (`Wizard::takes`). Ledge Trap's wizard only picks a ledge; the 16 units are twice its start distance (`HANG_OUT`).
+- Not carried from the frame: speed, the animation, hitstun, jumps used, items. The drill starts the CPU as it does
+  today.
+- Stored facing is passed to the two placement calls that already take one.
+
+### Phase 3: when and where the scan runs
+
+```text
+capture opens in the editor ─▶ does it fit this stage? ─ no ─▶ no marks; the key line says why
+                                        │ yes
+                    marks file for this capture, stage and detector? ─ yes ─▶ read it
+                                        │ no
+                    scan on the menu worker, a slice per pass ─▶ marks ─▶ marks file
+```
+
+- Never in a match, and never on the game thread: the game thread copies the stage's lines once when the editor
+  opens, and the worker reads the copy (`stage_geometry::Copied`).
+- Frames are filtered by situation before any stage read, so most frames cost two comparisons.
+- **Fit (SD3 A).** A capture made after this change stores its stage and form; it must equal the stage in play. For
+  an older capture, of the sampled frames where a fighter stands, at least nine in ten must stand on a floor of this
+  stage. Nine in ten is a guess to tune.
+- The scan's time on a ten-minute capture is not measured.
+
+### Phase 3: each detector's rule
+
+Read per frame, for both fighters: `x`, `y`, the situation and the status. Read from the stage: the blast lines, the
+place of a point (`classify`), the floor run under a point and its ledges with open air (`floor_run`), the nearest
+ledge (`nearest_ledge`). P is you, O the other fighter. "Near" a ledge: P is within half the floor run's length of it.
+
+| Mark | Becomes | The frame qualifies when all hold |
+| --- | --- | --- |
+| Off stage | Guard the Edge | O is in the air and not KO'd |
+| | | O's place is open air, or under the stage |
+| | | P is on the ground, on a floor run with an open-air ledge on O's side |
+| | | P is near that ledge |
+| Juggle | Juggler | O is in the air, in hitstun, tumble or a fall |
+| | | O's place is over the stage, 20 units or more above what is under it |
+| | | P is lower than O, within 40 units sideways, and not KO'd |
+| | | O is under the camera's top |
+| Ledge trap | Ledge Trap | O hangs on a ledge (the situation the drill itself reads) |
+| | | That ledge is an open-air end of a floor run, within 16 units of O |
+| | | P is on the ground on the same floor run, near that ledge |
+
+- **Statuses.** Hitstun is the game's damage statuses up to tumble, the range Ledge Trap already uses
+  (`trap::stunned`); tumble is `DAMAGE_FALL`; a fall is `FALL`, `FALL_AERIAL` or `FALL_SPECIAL`; KO'd is `DEAD`,
+  `STANDBY` or `REBIRTH`. The runtime resolves the numbers once, as it does for the editor's clean statuses.
+- **Thresholds.** Off stage and Ledge trap use only the stage's lines and the 16 units of Ledge Trap's own start
+  (twice `HANG_OUT`). Juggle's 20 and 40 units are the only free numbers; they are guesses to tune on real captures.
+- **A mark** is a run of qualifying frames at least 12 long. Gaps of up to 6 frames are bridged. No mark crosses a
+  capture break. At most 256 marks per role set (512 per capture); the marks' heap stays at or under 6 KiB at 512.
+- A frame cannot qualify twice: the three rules need different situations or places.
+
+### Phase 3: the marks on screen and in the cache
+
+| Item | Design |
+| --- | --- |
+| Drawing | A coloured band under the timeline with a tick at its start; move ticks stay as they are |
+| Colours | Off stage orange, Juggle blue, Ledge trap violet |
+| How many | The 16 nearest the playhead, on panes the editor hides today |
+| Plus, Minus | Jump to the next or previous mark's first frame; they wrap |
+| The move line | Names the mark under the playhead: `Off stage · mark 5 of 14 · 58 frames` |
+| Other fighter selected | The roles swap and the marks are the other set |
+| Cache file | `sd:/ultimate/TrainingRooms/replay_marks/<capture id>.<stage>-<form>.json`, both role sets |
+| Cache key | The capture's frame count, the stage, the detector's version; any difference rescans |
+| Deleting a capture | Deletes its marks files |
+
+- The cache is beside the captures, not inside a capture's folder: a published capture is never rewritten.
+- Whether the hidden panes can take a colour and a size each frame is to be confirmed in the layout.
+
+### Training and the waiting room
+
+| Part | Training | Waiting room |
+| --- | --- | --- |
+| Saved set-ups, Save, Load | Yes | Yes, as the drills themselves run there |
+| Make drill set-up, marks | Yes | Yes, where the editor opens today |
+| Stage | The Training stage in play | The room's stage; SD3's check applies |
+
+- Parity by default (2026-11-22). No part is Training-only by design.
+
+### Size
+
+| Phase | Lines | NRO | BSS | Heap while open |
+| --- | --- | --- | --- | --- |
+| 1 | +300 to +380 | +8 to +12 KiB | One Load slot per game, under 1 KiB | The list's rows |
+| 2 | +220 to +300 | about +8 KiB | None | None beyond the editor's |
+| 3 | +450 to +550 | +12 to +16 KiB | **Flag:** about 0.5 KiB | Marks, at most 6 KiB; the copied lines |
+| All | +1,000 to +1,250 | +28 to +36 KiB | Under one 4 KiB page expected | |
+
+- **The BSS flag.** The menu frame is held in five static copies (`LAST_FRAME`, `NEXT_FRAME` and the triple buffer,
+  `src/runtime/ui`). Sixteen scenario marks in its clip bar add about 100 bytes to each.
+- Lines are the size gate's normalised lines. For scale, Ledge Trap as a whole game was +508 lines and +12,288 B.
+- The ceiling is exact (211,586), so every phase needs a granted entry in `size-budget.toml`.
+- No new hook, no new thread, no per-frame work in a match.
+
+### Not included
+
+| Not included | Why |
+| --- | --- |
+| Detection during a match | The scan runs when a capture opens, so a match pays nothing |
+| The CPU's recorded speed, animation or hitstun at the start | The drills start the CPU their own way today |
+| Percent from the frame | A capture keeps none (SD2) |
+| Marks for captures with three or more fighters | The editor has one "other fighter" only for two |
+| A set-up on another stage or floor | The starts are points of one stage's floor |
+| Sharing set-ups between games | A file belongs to one game |
+| Chords to save or load while a drill runs | The menu rows only, in this design |
+| Macros, combos and input drills | Unchanged |
+
+### To prove before code is trusted
+
+- A set-up saved in one boot loads in the next on the same stage: the floor run's ends compare equal across boots.
+- The copied lines give the same places as the game's own ray on Battlefield, Final Destination and the Training
+  stage.
+- The scan's time and the editor's frame rate while it runs, on a ten-minute capture.
+- Juggle's two numbers, against captures of real matches.
+
 <a id="rc16-cut-file-diagnostic"></a>
 ## Cut-file diagnostic — 2026-11-28
 

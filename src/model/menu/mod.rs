@@ -1535,6 +1535,7 @@ impl Menu {
             // Stop ends the running game and the menu stays open; Start closes it and the close starts the game (Q1).
             Control::Start(game) if self.env.running == Some(game) => {
                 (self.outbox.stop, self.env.running) = (true, None);
+                if self.outbox.start == Some(game) { self.outbox.start = None; }
             }
             Control::Start(game) => self.start(game),
         }
@@ -2286,6 +2287,28 @@ impl Menu {
         (self.outbox.start, self.outbox.resume_parry) = (Some(Game::Parry), true);
     }
 
+    pub fn drill_rows(&self, drill: Drill) -> super::edge_juggle::saved::Rows {
+        super::edge_juggle::saved::Rows::read(&self.settings.menu, drill)
+    }
+
+    pub fn load_drill(&mut self, drill: Drill, rows: &super::edge_juggle::saved::Rows) -> bool {
+        match drill {
+            Drill::GuardEdge => {
+                self.put_one_hot("edge_cpu_percent", usize::from(rows.percent));
+                self.put_one_hot("edge_under", usize::from(!rows.under_stage));
+                self.put_one_hot("edge_jumps", usize::from(rows.jumps_used));
+            }
+            Drill::LedgeTrap => {
+                self.put_one_hot("trap_cpu_percent", usize::from(rows.percent));
+                self.put("trap_options", &rows.ledge);
+            }
+            Drill::Juggler => {}
+        }
+        let running = self.env.running == Some(drill.game());
+        if running { (self.outbox.start, self.outbox.resume_parry) = (Some(drill.game()), false); }
+        running
+    }
+
     /// The item the player chose on the Give item grid since the last call, if any.
     pub fn take_give_item(&mut self) -> Option<u8> {
         self.outbox.give_item.take()
@@ -2502,3 +2525,7 @@ mod loading_help_tests;
 #[cfg(test)]
 #[path = "edge_setup_help_tests.rs"]
 mod edge_setup_help_tests;
+
+#[cfg(test)]
+#[path = "saved_setups_tests.rs"]
+mod saved_setups_tests;

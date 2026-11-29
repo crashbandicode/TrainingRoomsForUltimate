@@ -56,7 +56,7 @@ struct Browser { ui: ClipBrowser, revision: u64, request: Option<crate::engine::
 /// `switch` is set only by an answered Switch prompt: the recorded fighter is then
 /// requested once, and cleared when that request settles, fails or is cancelled. An
 /// editor without it never changes the CPU, whatever fighter the track recorded.
-struct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, then_player:bool, fighter_generation:u64, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
+struct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, then_player:bool, fighter_generation:u64, source:Option<(String,bool)>, capture_id:Option<String>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }
 impl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}
 impl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}
 impl Editor {
@@ -104,6 +104,7 @@ impl Editor {
 #[derive(Clone,Copy)]
 struct Pending { revision:u64, action:Option<ClipAction> }
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
+static FRAME_NO_SECOND: AtomicBool = AtomicBool::new(false);
 /// Resolve recorded metadata before asking, without changing the CPU or track.
 /// This uses the existing native-service loading window and its safety gates.
 #[derive(Clone,Copy)]
@@ -180,13 +181,20 @@ pub fn latest() -> Option<ReplaySession> {
         .then(|| capture.session.clone())
 }
 
-fn notify(message: String) {
+pub(crate) fn notify(message: String) {
     if let Some(editor) = EDITOR.lock().unwrap().as_mut() {
         editor.report_error(message);
         crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
         return;
     }
     crate::runtime::lobby::training::ui::notifications::notification("Clip Editor".into(), message.into(), 180);
+}
+
+/// Show a pending frame-request refusal on the editor's notice line.
+pub fn report_frame_error() {
+    if FRAME_NO_SECOND.swap(false, Ordering::AcqRel) && panel_visible() {
+        notify(crate::engine::macro_ui::clip_panel::NO_SECOND_FIGHTER.into());
+    }
 }
 
 pub fn open_editor() {
@@ -260,6 +268,8 @@ pub fn delete_recording(id: &str) {
     };
     if let Err(error) = deleted {
         notify(format!("Saved capture library: {error}"));
+    } else if matches!(deleted, Ok(true)) {
+        super::scenario_scan::delete(id);
     }
 }
 
@@ -313,6 +323,7 @@ struct CaptureSource {
     name: String,
     previous: Option<ReplaySession>,
     miis: Option<crate::engine::mii::replay::ReplayMiis>,
+    stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
 }
 
 fn open_capture(id: &str, revision: u64) -> Result<(), String> {
@@ -333,7 +344,7 @@ pub fn open_file_editor(id: &str, combo: bool, player: bool) {
     let editor = match result { Ok(editor) => editor, Err(error) => { notify(error); return; } };
     if !capture_ready() { return; }
     *EDITOR.lock().unwrap() = Some(Editor { clip: editor,
-        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, then_player: false, fighter_generation:0, source: Some((id.to_owned(), player)), request: None });
+        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, then_player: false, fighter_generation:0, source: Some((id.to_owned(), player)), capture_id: None, request: None });
     PENDING.lock().unwrap().take();
     SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);
     REVISION.fetch_add(1, Ordering::Relaxed);
@@ -398,16 +409,18 @@ fn service_file_name() {
 /// Finish archive/JSON decoding before reserving the large editor construction frame.
 #[inline(never)]
 fn read_capture_source(id: &str) -> Result<CaptureSource, String> {
-    let (session, name, previous, miis) = match id {
+    let (session, name, previous, miis, stage_key) = match id {
         "latest" => (
             latest().ok_or("No latest Vault capture")?,
             "Latest Vault capture".to_owned(),
             CAPTURE.lock().unwrap().previous.clone(),
             None,
+            None,
         ),
         "previous" => (
             CAPTURE.lock().unwrap().previous.clone().ok_or("No previous Vault capture")?,
             "Previous Vault capture".to_owned(),
+            None,
             None,
             None,
         ),
@@ -417,16 +430,16 @@ fn read_capture_source(id: &str) -> Result<CaptureSource, String> {
             if saved.game_version != "13.0.5" {
                 return Err(format!("Capture is for Smash {}, expected 13.0.5", saved.game_version));
             }
-            (saved.session, saved.replay_name, None, saved.miis)
+            (saved.session, saved.replay_name, None, saved.miis, saved.stage_key)
         }
     };
-    Ok(CaptureSource { session, name, previous, miis })
+    Ok(CaptureSource { session, name, previous, miis, stage_key })
 }
 
 /// The editor publication fence and its payload live only after decoding has unwound.
 #[inline(never)]
 fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Result<(), String> {
-    let CaptureSource { session, name, previous, miis } = source;
+    let CaptureSource { session, name, previous, miis, stage_key } = source;
     // Inspect the full owned session once, before ClipEditor selects/crops a track.
     let association=std::array::from_fn(|entry| {
         let miis=miis.as_ref().ok_or_else(||"This capture has no exact Mii configuration; ordinary Mii preferences cannot substitute".to_string())?;
@@ -436,7 +449,7 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
         session.mii_for_track(miis,entry as i32,kind).map_err(str::to_string)
     });
     let result = ClipEditor::new(session, clean_statuses().to_vec())
-        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()));
+        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()).with_scenario(id.strip_prefix("saved:").map(str::to_owned), stage_key));
     match result {
         Ok(mut editor) => {
             // Do not take preview/named-UI locks under BROWSER: their visibility
@@ -463,7 +476,7 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
                 editor.select_kind(current);
             }
             *EDITOR.lock().unwrap() = Some(Editor {clip:editor.with_name(name).with_previous(previous),
-                association,resolved:[None;8],resolve_failed:0,switch:false,then_player:false,fighter_generation:0,source:None,request});
+                association,resolved:[None;8],resolve_failed:0,switch:false,then_player:false,fighter_generation:0,source:None,capture_id:Some(id.to_owned()),request});
             PENDING.lock().unwrap().take();
             browser.take();
             drop(browser);
@@ -941,6 +954,8 @@ fn scrub_service() {
     }
     let (shown, ask) = (editor.shown_frame(), editor.scrub().0);
     let observed = SLOT.with(|block| {
+        super::scenario_scan::service(&mut editor.clip, block);
+        let (marks, count) = editor.clip.shown_marks(); block.set_marks(&marks, count);
         block.ask_at(shown, ask);
         (block.pos(), [block.pose(0).0, block.pose(1).0])
     });
@@ -1338,10 +1353,32 @@ pub fn on_input(controller: &crate::runtime::macros::port::input::Controller) {
     // owned gate observed. B (above all) and the other controls are unaffected.
     let confirm = EDITOR.lock().unwrap().as_mut()
         .is_some_and(|editor| editor.allows_confirm(b.a(), controller.just_release.a(), p.a()));
+    if modifier && p.a() {
+        let mut editor = EDITOR.lock().unwrap();
+        if let Some(editor) = editor.as_mut().filter(|e| matches!(e.context(), crate::engine::macro_ui::clip_panel::ClipContext::Replay { .. })) {
+            if confirm && !editor.frame_stage_blocked() {
+                if let Some(([you, other], frame)) = editor.frame_pair() {
+                    let capture = if editor.previous_selected() { "previous" } else { editor.capture_id.as_deref().unwrap_or("") };
+                    crate::runtime::features::edge_juggle::saved::make_from_frame(
+                        crate::runtime::features::edge_juggle::saved::FrameStart {
+                            capture, frame, you: [you.x, you.y], you_facing: you.start.facing,
+                            other: [other.x, other.y], other_facing: other.start.facing, game: editor.frame_game(),
+                        });
+                } else {
+                    FRAME_NO_SECOND.store(true, Ordering::Release);
+                    crate::runtime::ui::worker::wake();
+                }
+            }
+            crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
+            return;
+        }
+    }
     let action = if p.b() { Some(ClipAction::Cancel) }
         else if confirm { Some(ClipAction::Confirm) }
         else if p.x() { Some(if modifier { ClipAction::ToggleCapture } else { ClipAction::TogglePlay }) }
         else if p.y() { Some(if modifier { ClipAction::UseLeadIn } else { ClipAction::Snap }) }
+        else if p.plus() { Some(ClipAction::StepMark { forward: true }) }
+        else if p.minus() { Some(ClipAction::StepMark { forward: false }) }
         else if let Some(action) = shoulder_action(p.l() || (gcc && p.real_digital_l()), p.r() || (gcc && p.real_digital_r()), modifier) { Some(action) }
         else {
             direction_action(

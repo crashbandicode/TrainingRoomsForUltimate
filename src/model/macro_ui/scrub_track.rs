@@ -5,7 +5,7 @@
 //! The block lives on the heap while an editor is open. The game side reaches it through `Slot`, a published pointer
 //! with a reader count, and never through a lock the worker holds.
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::engine::macros::{InputFrame, PackedPose, ReplayFrame, StartState, MAX_FRAMES};
 use crate::model::crosshair::CpuPreview;
@@ -130,6 +130,11 @@ fn key(at: [f32; 2]) -> u64 {
 
 /// One editor's scrub state.
 pub struct Block {
+    pub stage: hos_lock::Mutex<crate::engine::macro_ui::scenario::StageCopy>,
+    stage_active: AtomicBool,
+    stage_owned: AtomicBool,
+    scenario: [AtomicU64; crate::engine::macro_ui::scenario::SHOWN],
+    scenario_count: AtomicU32,
     ask: hos_lock::Published<Ask>,
     seen: [AtomicU32; 2],
     posed: [(AtomicU32, AtomicU64); 2],
@@ -159,6 +164,11 @@ pub struct Block {
 impl Block {
     pub fn new() -> Box<Self> {
         Box::new(Self {
+            stage: hos_lock::Mutex::new(crate::engine::macro_ui::scenario::StageCopy::new()),
+            stage_active: AtomicBool::new(false),
+            stage_owned: AtomicBool::new(false),
+            scenario: [const { AtomicU64::new(0) }; crate::engine::macro_ui::scenario::SHOWN],
+            scenario_count: AtomicU32::new(0),
             ask: hos_lock::Published::new(Ask::None),
             seen: [const { AtomicU32::new(SEEN_IDLE) }; 2],
             posed: [const { (AtomicU32::new(POSE_NONE), AtomicU64::new(0)) }; 2],
@@ -178,6 +188,34 @@ impl Block {
 
     pub fn ask(&self) -> Ask {
         self.ask.read()
+    }
+
+    pub fn stage_active(&self) -> bool { self.stage_active.load(Ordering::Acquire) }
+    pub fn set_stage_active(&self, active: bool) { self.stage_active.store(active, Ordering::Release); }
+    pub fn stage_owned(&self) -> bool { self.stage_owned.load(Ordering::Acquire) }
+    pub fn set_stage_owned(&self, owned: bool) -> bool { self.stage_owned.swap(owned, Ordering::AcqRel) }
+
+    pub fn set_marks(&self, marks: &[(u16, u16, u8); crate::engine::macro_ui::scenario::SHOWN], count: u8) {
+        let generation = (self.scenario_count.load(Ordering::SeqCst) >> 8).wrapping_add(1) | 1;
+        self.scenario_count.store(generation << 8, Ordering::SeqCst);
+        for (cell, &(from, to, kind)) in self.scenario.iter().zip(marks) {
+            cell.store(u64::from(from) | (u64::from(to) << 16) | (u64::from(kind) << 32), Ordering::SeqCst);
+        }
+        let count = usize::from(count).min(self.scenario.len()) as u32;
+        self.scenario_count.store((generation.wrapping_add(1) << 8) | count, Ordering::SeqCst);
+    }
+
+    pub fn marks(&self) -> ([(u16, u16, u8); crate::engine::macro_ui::scenario::SHOWN], u8) {
+        let mut marks = [(0, 0, 0); crate::engine::macro_ui::scenario::SHOWN];
+        let before = self.scenario_count.load(Ordering::SeqCst);
+        if (before >> 8) & 1 != 0 { return (marks, 0); }
+        let count = (before & 0xff).min(marks.len() as u32) as u8;
+        for (slot, cell) in marks.iter_mut().zip(&self.scenario).take(usize::from(count)) {
+            let word = cell.load(Ordering::SeqCst);
+            *slot = (word as u16, (word >> 16) as u16, (word >> 32) as u8);
+        }
+        if self.scenario_count.load(Ordering::SeqCst) != before { return ([(0, 0, 0); crate::engine::macro_ui::scenario::SHOWN], 0); }
+        (marks, count)
     }
 
     /// The worker: what the fighters show from the next frame on.
@@ -469,6 +507,7 @@ impl Slot {
     /// The worker: cancel the request and keep the slot reachable until the fighters have released it.
     pub fn close(&self) {
         let idle = self.with(|block| {
+            block.set_stage_active(false);
             block.set_ask(Ask::None);
             // An earlier reader may have its point but not yet have published SEEN_HELD.
             // Once this is the only reader, any new fighter can see only the cancelled request.

@@ -910,6 +910,7 @@ pub const RULE: [u8; 4] = [60, 66, 78, 255];
 pub const TEXT: [u8; 4] = [236, 238, 242, 255];
 pub const TEXT_DIM: [u8; 4] = [150, 156, 168, 255];
 pub const TEXT_ON: [u8; 4] = [110, 210, 160, 255];
+pub const SCENARIO_COLOURS: [[u8; 4]; 3] = [[240, 150, 40, 255], [70, 150, 255, 255], [170, 110, 240, 255]];
 /// The green row plate. Light text stays readable on it.
 pub const GREEN_ROW: [u8; 4] = [16, 72, 48, 255];
 pub const CURSOR_WHITE: [u8; 4] = [255, 255, 255, 255];

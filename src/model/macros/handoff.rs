@@ -210,7 +210,7 @@ pub enum LiveEvent {
     Invalidate { index: u32 },
     Finish { partial: bool },
     Seal { key: crate::engine::macros::NativeRecordKey, entry: i32 },
-    Sample { key: crate::engine::macros::NativeRecordKey, entry: i32, tick: u32, sample: crate::engine::macros::LiveFrame },
+    Sample { key: crate::engine::macros::NativeRecordKey, entry: i32, tick: u32, sample: crate::engine::macros::LiveFrame, stage_word: u64 },
     Fighter { key: crate::engine::macros::NativeRecordKey, entry: i32, fighter: crate::model::move_names::FighterId },
     Bind { save: u64, key: crate::engine::macros::NativeRecordKey },
     Forget { save: u64 },
@@ -223,10 +223,11 @@ pub struct LiveCommit {
     pub title: String,
     pub session: std::sync::Arc<crate::engine::macros::LiveSession>,
     pub miis: Option<crate::engine::mii::replay::ReplayMiis>,
+    pub stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
 }
 pub struct LiveArchive {
     pool: crate::engine::macros::LiveCapturePool,
-    bindings: std::collections::VecDeque<(u64, std::sync::Arc<crate::engine::macros::LiveSession>)>,
+    bindings: std::collections::VecDeque<(u64, std::sync::Arc<crate::engine::macros::LiveSession>, Option<crate::model::edge_juggle::saved::StageKey>)>,
     last_loss: u64,
 }
 impl Default for LiveArchive { fn default() -> Self { Self::new() } }
@@ -252,20 +253,25 @@ impl LiveArchive {
             LiveEvent::Invalidate { index } => self.pool.invalidate_record(index),
             LiveEvent::Finish { partial } => if partial { self.pool.finish_partial(); } else { self.pool.finish_record(); },
             LiveEvent::Seal { key, entry } => self.pool.seal_entry(key, entry),
-            LiveEvent::Sample { key, entry, tick, sample } => { self.pool.push(key, entry, tick, sample); },
-            LiveEvent::Fighter { key, entry, fighter } => self.pool.name_entry(key, entry, fighter),
-            LiveEvent::Bind { save, key } => {
-                self.bindings.retain(|(id, _)| *id != save);
-                if let Some(session) = self.pool.snapshot(key) {
-                    while self.bindings.len() >= crate::engine::macros::MAX_RETAINED_CAPTURES { self.bindings.pop_front(); }
-                    self.bindings.push_back((save, session));
+            LiveEvent::Sample { key, entry, tick, sample, stage_word } => {
+                if self.pool.push(key, entry, tick, sample) {
+                    self.pool.note_stage(key, crate::engine::macro_ui::scenario::unpack_stage(stage_word));
                 }
             },
-            LiveEvent::Forget { save } => self.bindings.retain(|(id, _)| *id != save),
+            LiveEvent::Fighter { key, entry, fighter } => self.pool.name_entry(key, entry, fighter),
+            LiveEvent::Bind { save, key } => {
+                self.bindings.retain(|(id, _, _)| *id != save);
+                let stage_key = self.pool.stage_key(key);
+                if let Some(session) = self.pool.snapshot(key) {
+                    while self.bindings.len() >= crate::engine::macros::MAX_RETAINED_CAPTURES { self.bindings.pop_front(); }
+                    self.bindings.push_back((save, session, stage_key));
+                }
+            },
+            LiveEvent::Forget { save } => self.bindings.retain(|(id, _, _)| *id != save),
             LiveEvent::Commit { save, id, title, miis } => {
-                let at = self.bindings.iter().position(|(id, _)| *id == save)?;
-                let (_, session) = self.bindings.remove(at)?;
-                return Some(LiveCommit { save, needs_miis: miis, id: id.text().to_owned(), title: title.text(), session, miis: None });
+                let at = self.bindings.iter().position(|(id, _, _)| *id == save)?;
+                let (_, session, stage_key) = self.bindings.remove(at)?;
+                return Some(LiveCommit { save, needs_miis: miis, id: id.text().to_owned(), title: title.text(), session, miis: None, stage_key });
             },
         }
         None
@@ -308,7 +314,7 @@ mod tests {
         let title = FixedReplayTitle::new(&"Match title".encode_utf16().collect::<Vec<_>>()).unwrap();
         let first = tokens.start_record(0);
         archive.apply(1, LiveEvent::Start { key: first }, 0);
-        archive.apply(2, LiveEvent::Sample { key: first, entry: 1, tick: 20, sample: sample(7) }, 0);
+        archive.apply(2, LiveEvent::Sample { key: first, entry: 1, tick: 20, sample: sample(7), stage_word: 0 }, 0);
         tokens.sampled(first, 1, 20);
         tokens.finish();
         archive.apply(3, LiveEvent::Finish { partial: false }, 0);
@@ -318,7 +324,7 @@ mod tests {
         let second = tokens.start_record(0);
         assert_ne!(first, second);
         archive.apply(6, LiveEvent::Start { key: second }, 0);
-        archive.apply(7, LiveEvent::Sample { key: second, entry: 1, tick: 80, sample: sample(9) }, 0);
+        archive.apply(7, LiveEvent::Sample { key: second, entry: 1, tick: 80, sample: sample(9), stage_word: 0 }, 0);
         archive.apply(8, LiveEvent::Finish { partial: true }, 0);
         archive.apply(9, LiveEvent::Bind { save: 12, key: second }, 0);
         let later = archive.apply(10, LiveEvent::Commit { save: 12, id, title, miis: false }, 0).unwrap();
@@ -334,7 +340,7 @@ mod tests {
         // A subsequent native incarnation recovers independently; no lost prefix is rebound.
         let third = tokens.start_record(0);
         archive.apply(15, LiveEvent::Start { key: third }, 13);
-        archive.apply(16, LiveEvent::Sample { key: third, entry: 1, tick: 90, sample: sample(15) }, 13);
+        archive.apply(16, LiveEvent::Sample { key: third, entry: 1, tick: 90, sample: sample(15), stage_word: 0 }, 13);
         archive.apply(17, LiveEvent::Finish { partial: false }, 13);
         archive.apply(18, LiveEvent::Bind { save: 14, key: third }, 13);
         let recovered = archive.apply(19, LiveEvent::Commit { save: 14, id, title, miis: false }, 13).unwrap();

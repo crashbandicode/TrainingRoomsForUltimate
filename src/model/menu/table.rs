@@ -208,6 +208,9 @@ pub enum Editor {
     /// Mash out: the portrait grid of fighters, a popup of each fighter's moves over its chip.
     MashoutPicker,
     PracticeCpu(super::super::edge_juggle::Drill),
+    /// The saved set-ups for one drill, or a new set-up's name.
+    DrillSaved(super::super::edge_juggle::Drill),
+    DrillSave(super::super::edge_juggle::Drill),
 }
 
 /// A read-only row.
@@ -288,7 +291,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 185] = [
+pub static ROWS: [Row; 191] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -643,6 +646,10 @@ pub static ROWS: [Row; 185] = [
       "Delay before the CPU reacts to your actions.\nA selects a preset. Left or Right adjusts Custom."),
     r(EDGE, "Set up…", "", Control::Editor(Editor::EdgeJuggleSetup(Game::GuardEdge)),
       "Place the CPU's start, then your own, then preview both.\nOn the CPU's start, X takes the default and Y tries the other side."),
+    r(EDGE, "Saved set-ups", "", Control::Editor(Editor::DrillSaved(crate::model::edge_juggle::Drill::GuardEdge)),
+      "This stage's saved set-ups, the five used last first.\nA set-up loads only on the floor it was made on."),
+    r(EDGE, "Save this set-up…", "", Control::Editor(Editor::DrillSave(crate::model::edge_juggle::Drill::GuardEdge)),
+      "Names and saves the last set-up made on this stage.\nIt keeps both starts, the percent and the start options."),
     r(EDGE, "Under the stage", "edge_under", TOGGLE,
       "Off (default): the CPU start must be beside the stage.\nOn: A also takes a point under the stage."),
     r(EDGE, "CPU percent", "edge_cpu_percent", Control::Number { first: 0, step: 1 },
@@ -662,6 +669,10 @@ pub static ROWS: [Row; 185] = [
       "Delay before the CPU reacts to your actions.\nA selects a preset. Left or Right adjusts Custom."),
     r(JUGGLE, "Set up…", "", Control::Editor(Editor::EdgeJuggleSetup(Game::Juggler)),
       "Choose the CPU's height, position and percent, then your point.\nPreview both positions before starting."),
+    r(JUGGLE, "Saved set-ups", "", Control::Editor(Editor::DrillSaved(crate::model::edge_juggle::Drill::Juggler)),
+      "This stage's saved set-ups, the five used last first.\nA set-up loads only on the floor it was made on."),
+    r(JUGGLE, "Save this set-up…", "", Control::Editor(Editor::DrillSave(crate::model::edge_juggle::Drill::Juggler)),
+      "Names and saves the last set-up made on this stage.\nIt keeps both starts, the percent and the start options."),
     r(JUGGLE, "Attempts", "juggle_attempts", Control::Dropdown(&["10", "20", "Free"]),
       "Finish a set of 10 or 20 attempts, or practise freely.\nThe clock starts at release."),
     r(JUGGLE, "Zoom landing window", "juggle_zoom_window", Control::Number { first: 1, step: 1 },
@@ -673,6 +684,10 @@ pub static ROWS: [Row; 185] = [
       "Pick the CPU fighter. X changes the CPU level in the fighter popup."),
     r(TRAP, "Set up…", "", Control::Editor(Editor::EdgeJuggleSetup(Game::LedgeTrap)),
       "Pick the CPU's ledge, then your own start, then preview both.\nOn the ledge page, Y takes the other ledge."),
+    r(TRAP, "Saved set-ups", "", Control::Editor(Editor::DrillSaved(crate::model::edge_juggle::Drill::LedgeTrap)),
+      "This stage's saved set-ups, the five used last first.\nA set-up loads only on the floor it was made on."),
+    r(TRAP, "Save this set-up…", "", Control::Editor(Editor::DrillSave(crate::model::edge_juggle::Drill::LedgeTrap)),
+      "Names and saves the last set-up made on this stage.\nIt keeps both starts, the percent and the start options."),
     r(TRAP, "Ledge options", "trap_options", Control::MultiSelect(o::LEDGE_OPTIONS.split_at(4).0),
       "What the CPU does from the ledge.\nWith several ticked it picks one at random."),
     delay(TRAP, "Ledge Delay", "ledge_delay", 10, "ledge_delay_range",

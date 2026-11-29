@@ -341,6 +341,7 @@ struct Session {
     setup_note: Option<String>,
     combos: combos::Ui,
     layouts: layouts::Ui,
+    frame_question: Option<super::drill_saved::FrameQuestion>,
     stage_context: Option<crate::runtime::lobby::practice_stage_request::MenuContext>,
     /// The stage picked to go to: requested when the menu has closed (`close_session`).
     stage_close: Option<Selection>,
@@ -718,6 +719,13 @@ fn press(button: Button, s: &mut Session) {
     let popup = POPUP.load(Ordering::Acquire);
     let open = OPEN.load(Ordering::Acquire);
     if s.phase == Phase::Prompt && !open {
+        if s.frame_question.as_ref().is_some_and(|question| question.asked()) {
+            if s.frame_question.as_mut().is_some_and(|question| !question.press(button)) {
+                if let Some(question) = s.frame_question.take() { question.close(); }
+            }
+            sync_panels(s);
+            return;
+        }
         // The fighter question owns Player 1 until it is answered (A), cancelled (B) or retired.
         external::press_panel(button);
         sync_panels(s);
@@ -1153,6 +1161,7 @@ fn apply_shortcuts(menu: &mut Menu) {
 fn sync_panels(s: &mut Session) {
     #[cfg(feature = "diag")]
     crate::runtime::stall_watch::worker_step(9);
+    replay_capture::report_frame_error();
     // Consume synchronous list/name effects before flow sees their closed panel,
     // and retire accepted jobs even after the disposable menu was reset.
     if let Some(note) = s.setups.tick() {
@@ -1165,6 +1174,19 @@ fn sync_panels(s: &mut Session) {
     // rc.14 Break the Targets: the Saved layouts list's A and Y.
     if let Some(note) = s.layouts.tick(s.menu.as_mut()) {
         s.layouts.note(&note);
+    }
+    if let Some(fit) = crate::runtime::features::edge_juggle::saved::frame_fit() {
+        if s.frame_question.is_none() && replay_capture::editor_open() && LAYOUT_READY.load(Ordering::Acquire) {
+            let settings = SETTINGS.lock().clone().unwrap_or_else(Settings::factory);
+            s.frame_question = super::drill_saved::FrameQuestion::open(fit, &settings.menu);
+        }
+    }
+    if s.frame_question.is_some() {
+        let keep = replay_capture::editor_open() && !named_macros::suspended()
+            && s.frame_question.as_mut().is_some_and(|question| question.tick());
+        if !keep {
+            if let Some(question) = s.frame_question.take() { question.close(); }
+        }
     }
     // A keyboard name the frame wrapper confirmed: its library write is file I/O, done here.
     // Drawn only where a renderer exists, so Player 1 is never held by a question nobody can see (R2-2).
@@ -1458,7 +1480,9 @@ fn publish_frame(s: &Session) {
     let Some(menu) = s.menu.as_ref() else { return };
     let mut next = NEXT_FRAME.lock();
     next.reset();
-    if (s.phase == Phase::Panel || s.phase == Phase::Prompt) && s.panel.is_some_and(layouts::is_layouts) && s.layouts.paint(menu, &mut next) {
+    if s.phase == Phase::Prompt && s.frame_question.as_ref().is_some_and(|question| question.asked()) {
+        if let Some(question) = &s.frame_question { question.paint(menu, &mut next); }
+    } else if (s.phase == Phase::Panel || s.phase == Phase::Prompt) && s.panel.is_some_and(layouts::is_layouts) && s.layouts.paint(menu, &mut next) {
         // Break the Targets' Saved layouts list: drawn like the Recording lists (btt-5).
     } else if s.phase == Phase::Panel || s.phase == Phase::Prompt {
         // The layer's page may be between two views (a capture loading, a keyboard open): keep what is on screen.
