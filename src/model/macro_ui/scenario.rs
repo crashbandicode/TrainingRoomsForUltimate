@@ -43,8 +43,11 @@ pub struct Mark { pub kind: Kind, pub start: u32, pub len: u32 }
 pub const JUGGLE_HEIGHT: f32 = 20.0;
 /// Juggle's sideways reach is a design guess to tune on captures.
 pub const JUGGLE_REACH: f32 = 40.0;
-/// Twice Ledge Trap's start distance.
-pub const LEDGE_REACH: f32 = 2.0 * HANG_OUT;
+/// A hanging fighter is this near its ledge at most: only a guard against a nonsense frame;
+/// which ledge is decided by the nearest open-air ledge being an end of P's floor run.
+/// Measured hang offsets on Battlefield: Hero 19.2, Mii Gunner 12.8, Mario 10.8,
+/// Kirby 10.7 (12.7 while catching), Pikachu 10.1.
+pub const HANG_BOUND: f32 = 4.0 * HANG_OUT;
 /// The design's minimum run length.
 pub const MIN_RUN: u32 = 12;
 /// The design's maximum bridged gap.
@@ -54,7 +57,7 @@ pub const MAX_MARKS: usize = 256;
 /// The design's number of marks shown.
 pub const SHOWN: usize = 16;
 /// The detector version in the cache key.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The design's floor-fit sampling interval.
 pub const FIT_STEP: u32 = 30;
 /// The design's floor-fit numerator.
@@ -87,7 +90,7 @@ fn near_ledge(stage: &mut impl Probe, blast: [f32; 4], p: Body, o: Body, reach: 
     let ledge = if reach {
         let Some(hanging) = nearest_ledge(stage, blast, o.at)? else { return Ok(false) };
         if !run.ledges.contains(&Some(hanging))
-            || (hanging.at[0] - o.at[0]).hypot(hanging.at[1] - o.at[1]) > LEDGE_REACH
+            || (hanging.at[0] - o.at[0]).hypot(hanging.at[1] - o.at[1]) > HANG_BOUND
         {
             return Ok(false);
         }
@@ -673,7 +676,7 @@ mod tests {
             body([239.0, -5.0], IDS.cliff, 0)), Ok(None));
     }
     fn ledge_requires_reach() {
-        assert_none(body([30.0, 0.0], IDS.ground, 0), body([80.0, -16.1], IDS.cliff, 0));
+        assert_none(body([30.0, 0.0], IDS.ground, 0), body([80.0, -32.1], IDS.cliff, 0));
     }
     fn battlefield_hero_hang_is_a_ledge_trap() {
         assert_eq!(qualifies(&IDS, &stage(&battlefield()), body([-40.0, 0.0], IDS.ground, 0),
@@ -770,7 +773,7 @@ mod tests {
         let p = body([30.0, 0.0], IDS.ground, 0);
         let o = body([80.0, -5.0], IDS.cliff, 0);
         assert_eq!(qualifies(&IDS, &view, p, o), Ok(Some(Kind::LedgeTrap)));
-        assert_eq!(qualifies(&IDS, &view, p, body([80.0, -16.0], IDS.cliff, 0)), Ok(Some(Kind::LedgeTrap)));
+        assert_eq!(qualifies(&IDS, &view, p, body([80.0, -32.0], IDS.cliff, 0)), Ok(Some(Kind::LedgeTrap)));
         for (p, o) in [
             (p, body(o.at, IDS.ground, 0)),
             (body(p.at, IDS.air, 0), o),
@@ -952,11 +955,11 @@ mod tests {
         assert!(cache_of("ab.3-0.json", "ab"));
         assert!(!cache_of("abc.3-0.json", "ab"));
         assert!(!cache_of("ab.3-0.json.tmp", "ab"));
-        let file = |sets: &str| format!(r#"{{"schema_version":1,"detector":1,"frames":100,"stage":3,"form":0,"sets":{sets}}}"#);
+        let file = |sets: &str| format!(r#"{{"schema_version":1,"detector":2,"frames":100,"stage":3,"form":0,"sets":{sets}}}"#);
         for bad in [
             "not json".into(),
             json.replace(r#""schema_version":1"#, r#""schema_version":2"#),
-            json.replace(r#""detector":1"#, r#""detector":2"#),
+            json.replace(r#""detector":2"#, r#""detector":1"#),
             file("[[[3,0,12]],[]]"), file("[[[0,95,12]],[]]"),
             file("[[[0,20,12],[1,10,12]],[]]"),
             file("[[[0,10,12],[1,21,12]],[]]"),
@@ -965,7 +968,7 @@ mod tests {
         ] {
             assert_eq!(Cache::from_json(&bad, 100, (3, 0)), None, "{bad}");
         }
-        let too_many = format!(r#"{{"schema_version":1,"detector":1,"frames":1000,"stage":3,"form":0,"sets":[[{}],[]]}}"#,
+        let too_many = format!(r#"{{"schema_version":1,"detector":2,"frames":1000,"stage":3,"form":0,"sets":[[{}],[]]}}"#,
             (0..257).map(|i| format!("[0,{i},1]")).collect::<Vec<_>>().join(","));
         assert_eq!(Cache::from_json(&too_many, 1000, (3, 0)), None);
         assert_eq!(Cache::from_json(&json, 101, (3, 0)), None);
@@ -1145,7 +1148,7 @@ mod tests {
         assert_eq!(hit.marks(0), [mark(Kind::Juggle, 0, 12)]);
         assert_eq!(hit.marks(1), [mark(Kind::LedgeTrap, 20, 12)]);
         assert_eq!(hit.advance(&session, &IDS, &stage(&lines), 100).unwrap(), None);
-        let stale = cached.replace(r#""detector":1"#, r#""detector":2"#);
+        let stale = cached.replace(r#""detector":2"#, r#""detector":1"#);
         let mut miss = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
         miss.staged(&session, &IDS, &stage(&lines), (3, 0), Some(&stale)).unwrap();
         assert_eq!(miss.phase(), Phase::Scanning);
@@ -1433,7 +1436,7 @@ mod tests {
         let session = scenario_session();
         let lines = lines();
         let marks = (0..=MAX_MARKS).map(|i| format!("[0,{i},1]")).collect::<Vec<_>>().join(",");
-        let oversized_set = format!(r#"{{"schema_version":1,"detector":1,"frames":40,"stage":3,"form":0,"sets":[[],[{marks}]]}}"#);
+        let oversized_set = format!(r#"{{"schema_version":1,"detector":2,"frames":40,"stage":3,"form":0,"sets":[[],[{marks}]]}}"#);
         for cached in [oversized_set, " ".repeat(Cache::MAX_BYTES + 1)] {
             let mut state = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
             state.staged(&session, &IDS, &stage(&lines), (3, 0), Some(&cached)).unwrap();
