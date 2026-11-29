@@ -10,7 +10,7 @@ TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch repor
 
 ### rc.17: draft status
 
-As of 2026-11-29 03:50Z. This table leaves the notes when the build ships.
+As of 2026-11-29 05:15Z. This table leaves the notes when the build ships.
 
 | Part | Head | Review | On the build branch | Shown in Eden |
 | --- | --- | --- | --- | --- |
@@ -18,8 +18,9 @@ As of 2026-11-29 03:50Z. This table leaves the notes when the build ships.
 | Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); all checks pass | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer |
 | First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); all checks pass | Falco and Mr. Game & Watch, on `b22eb67e` and on `0fab5d03` with all mods on |
 | Saved set-ups: named lists | `fa2dbc5a`: `b29d7b40` with the reviewer's three fixes | The fixes passed review | **PENDING**: merges once, with the two parts below | Yes, in Guard the Edge, on the build of `fa2dbc5a` with all mods on: runs `saved-proof-xps-5` and `saved-proof-xps-6` |
-| Saved set-ups: from a replay frame | built on `feat/saved-setups`; `dd7d9e31` passes its checks | **PENDING**: not yet offered for review | **PENDING** | **PENDING** |
+| Saved set-ups: from a replay frame | `b9e856e0` with the reviewer's correction `4c5cdc2c` | Held on one finding: a Ledge Trap frame lost the height of the platform under you. The correction passed the author's review | **PENDING** | **PENDING** |
 | Saved set-ups: scenario marks | `059f5425` | PASS on the source at `1b61e598`; `059f5425` adds no code | **PENDING** | **PENDING** |
+| Saved set-ups, the three parts together | `6a9db6ee` | Each part as above | **PENDING**: being merged; all checks pass on its own branch | **PENDING** |
 | Tests and size gate on Windows | `3a29ee4c` | PASS | Merged (`7319a791`); all checks pass, on the XPS and natively on the Ally | Not applicable: the plugin's code does not change |
 | The combined boot of the whole build, all mods on | | | | **PENDING** |
 
@@ -53,15 +54,16 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 | --- | --- | --- |
 | A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, right after **Set up…** in each game | Shown in Eden in Guard the Edge: two saves, then the list. Juggler and Ledge Trap **PENDING** |
 | Load, Rename, Duplicate, Delete | On a file's own screen; the five used last come first | Shown in Eden: Load, then Start puts both fighters at the saved starts with the CPU at 80%; Rename, Duplicate and Delete |
-| A set-up from a replay frame | ZL+A in the clip editor, pick a game the frame fits, name it. The frame needs no mark | Being built; **PENDING** |
-| Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Being built; **PENDING** |
+| A set-up from a replay frame | ZL+A or ZR+A in the clip editor (GameCube: Z+A), pick a game the frame fits, name it. On a mark, that mark's game is selected first; no mark is needed | Built and reviewed; **PENDING** in Eden |
+| Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Built and reviewed; **PENDING** in Eden |
 
 | Rule | What it means |
 | --- | --- |
 | One game, one stage, one floor | A set-up loads only on the floor it was made on; otherwise a notice, and nothing changes |
 | What a file keeps | Both starts, the CPU's percent and the start options. The CPU fighter stays a menu setting |
 | A replay keeps no percent | A set-up made from a frame takes the game's CPU percent (Juggler: 60) |
-| A replay made on another stage | New captures record their stage; older ones must pass a floor test. No fit, no marks |
+| A replay made on another stage | New captures record their stage; older ones must pass a floor test. No fit: no marks, and ZL+A makes nothing |
+| Ledge Trap from a frame | Your start keeps the height of the platform you stood on |
 | Where the files are | `sd:/ultimate/TrainingRooms/drill_setups/`; marks are cached in `replay_marks/` |
 
 ### rc.17: what you need
@@ -126,7 +128,7 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 
 ### rc.17: size
 
-Each part is measured alone against rc.16, on its own branch. The NRO file grows in steps of 4,096 B, so the parts do not add up.
+Each fix is measured alone against rc.16, on its own branch. The saved set-ups parts were built on top of one another, so each of their rows says what it is measured against. The NRO file grows in steps of 4,096 B, so the parts do not add up.
 
 | Part | Counted lines | NRO file | `.text` | `.bss` |
 | --- | ---: | ---: | ---: | ---: |
@@ -136,12 +138,15 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 | First Kirby hat | +11 | 0 | **PENDING** (+208 B before the reviewer's correction) | 0 |
 | **The three fixes together**, merged (`57b68743`) | +577 | +8,192 B | +5,776 B | +16 B |
 | Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B before the fixes and with them (`fa2dbc5a`); the merged head **PENDING** | −13,984 B before the fixes | +16 B before the fixes |
-| Saved set-ups: from a replay frame | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
-| Saved set-ups: scenario marks | +1,349 on top of the named lists | **PENDING** | +15,040 B on top of the named lists | 0 |
+| Saved set-ups: from a replay frame | +634 on top of the named lists | +16,384 B on top of the named lists, together with the Ledge Trap fixes | not measured alone | +320 B, together with the Ledge Trap fixes' 16 B |
+| Saved set-ups: scenario marks | +1,349 on top of the named lists | +16,384 B on top of the named lists | +15,040 B on top of the named lists | 0 |
+| **Saved set-ups, the three parts together** (`6a9db6ee`), with the Ledge Trap fixes that branch carries | +3,110 | +24,576 B | +13,504 B | +336 B |
 | Tests and size gate on Windows | 0 | 0 | 0 | 0 |
 | **rc.17, the whole build** | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
 
 - The named lists shrink the file because four sorting and reading routines are now shared by every saved-file list.
+- Saved set-ups without the Ledge Trap fixes' 324 lines: +2,786 counted lines. The branch counts 214,693 lines of 214,693 granted. Its NRO is 5,476,352 B, sha256 `71d3805b37b07cb63ca23ee5e9886871455cae329e550fad56480e335c248408`.
+- Of the +336 B of `.bss`, 280 B is the one slot that carries a ZL+A request to the game.
 - The three fixes together count 212,160 lines of 212,180 granted. Their NRO is 5,459,968 B, sha256 `c3165686f1dc6ab9c95f73f1171516103ce1d9efcc87ca1d6df81f60848c7652`.
 - With the Windows test changes merged (`7319a791`) the code is the same. That NRO's sha256 is `ce8fd971750ff970e8f6e9b41eaa0f8eb7a1cf3031fc8437113aa5333c54a9b2`; only the commit id it carries differs.
 - The whole build's NRO sha256 and its size against the granted line ceiling go here when the last part is merged: **PENDING**.

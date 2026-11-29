@@ -5,7 +5,7 @@ The named lists have run in Eden in Guard the Edge; the replay parts planned for
 | Part | Built | Shown in Eden |
 |---|---|---|
 | Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in Guard the Edge; Juggler and Ledge Trap PENDING |
-| A set-up from a replay frame (ZL+A) | Yes, not yet reviewed | PENDING |
+| A set-up from a replay frame (ZL+A) | Yes, reviewed | PENDING |
 | Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | PENDING |
 
 ## Save and load a set-up
@@ -45,7 +45,8 @@ Loading writes the kept percent (shown in Eden) and options (PENDING) into the g
 | Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. | PENDING |
 | Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | PENDING |
 | Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | PENDING |
-| Make the set-up | Press ZL+A, pick a game the frame fits, then name it. No mark needed. | PENDING |
+| Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. | PENDING |
+| On a mark | The question opens with that mark's game selected; without a mark, pick one. | PENDING |
 | Play it | It is saved first in that game's list; load it there. | PENDING |
 
 | Mark | Colour | Makes a set-up for | In short, a frame qualifies when |
