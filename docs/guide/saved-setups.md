@@ -1,12 +1,12 @@
 # Saved set-ups
 
-The named lists have run in Eden in Guard the Edge and Juggler; the replay parts planned for rc.17 are **PENDING**.
+The named lists have run in Eden in all three games; a set-up from a replay is **PENDING**, and the scenario marks are shown in part.
 
 | Part | Built | Shown in Eden |
 |---|---|---|
-| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in Guard the Edge and Juggler; Ledge Trap PENDING |
+| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in all three games |
 | A set-up from a replay frame (ZL+A) | Yes, reviewed | PENDING |
-| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | PENDING |
+| Scenario marks on the replay timeline (Plus, Minus) | Yes; one change is being added | Off stage, Juggle: yes. Ledge trap, Plus, Minus: PENDING |
 
 ## Save and load a set-up
 
@@ -22,9 +22,9 @@ The named lists have run in Eden in Guard the Edge and Juggler; the replay parts
 | Load one | Press A on a file, choose **Load**, then **Start**. | yes |
 | Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. | yes |
 | Find one quickly | The five used last come first; the rest follow by name. | yes for the last used; by name PENDING |
-| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | file written: yes; a later boot PENDING |
+| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | yes: files from an earlier boot loaded |
 
-Every yes above is from Guard the Edge on Final Destination; save, the list and Load then Start also ran in Juggler, and Ledge Trap is PENDING.
+Every yes above is from Guard the Edge on Final Destination; save and Load then Start also ran in Juggler and Ledge Trap.
 
 ## What a set-up keeps
 
@@ -39,11 +39,13 @@ Loading writes the kept percent (shown in Eden) and options (PENDING) into the g
 
 ## Make a set-up from a replay
 
+Recordings made before rc.17 don't store their stage, so stages with the same main floor, such as Battlefield and Final Destination, aren't told apart.
+
 | Goal | What to do | Shown in Eden |
 |---|---|---|
 | Open a capture | Choose **Replay window**, then a capture ([Crop](recording.md#crop)). | yes (rc.16) |
 | Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. | PENDING |
-| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | PENDING |
+| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | yes for Off stage and Juggle; Ledge trap PENDING |
 | Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | PENDING |
 | Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. | PENDING |
 | On a mark | The question opens with that mark's game selected; without a mark, pick one. | PENDING |
