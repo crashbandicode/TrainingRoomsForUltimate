@@ -327,7 +327,8 @@ fn a_frame_setup_takes_its_percent_from_the_games_row_and_juggler_sixty() {
         (Drill::GuardEdge, guard_rows, 80), (Drill::Juggler, Rows::read(&snapshot, Drill::Juggler), 60),
         (Drill::LedgeTrap, trap_rows, 120),
     ] {
-        let file = Saved::from_frame("Frame".into(), drill, (3, 0), kept(), rows, [1.0, -1.0], "capture", 7);
+        let file = Saved::from_frame("Frame".into(), drill, (3, 0), kept(), rows,
+            FrameSource { facing: [1.0, -1.0], capture: "capture", frame: 7 });
         assert_eq!(file.percent, percent, "{drill:?}");
         assert_eq!(file.kept().setup.percent, percent);
     }
@@ -339,7 +340,7 @@ fn a_frame_setup_keeps_both_facings_the_capture_and_the_frame() {
     let mut start = kept();
     start.under = false;
     let saved = Saved::from_frame("Frame".into(), Drill::GuardEdge, (3, 0), start,
-        Rows { percent: 80, ..Rows::default() }, [-1.0, 1.0], "clip-42", 17);
+        Rows { percent: 80, ..Rows::default() }, FrameSource { facing: [-1.0, 1.0], capture: "clip-42", frame: 17 });
     let json = serde_json::to_value(&saved).unwrap();
     assert_eq!(json["facing"], serde_json::json!([-1.0, 1.0]));
     assert_eq!(json["capture"], "clip-42");

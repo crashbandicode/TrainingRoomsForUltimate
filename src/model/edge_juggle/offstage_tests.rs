@@ -163,9 +163,9 @@ fn a_start_that_cannot_happen_names_its_reason() {
     let runtime = include_str!("../../runtime/features/edge_juggle.rs");
     let frame = runtime.split_once("pub unsafe fn frame(").unwrap().1;
     for refusal in [
-        "StartRefusal::Unread => notices::refuse(\"The stage could not be read\"), // restriction: edge-juggle-stage-unread",
+        "StartRefusal::Unread => notices::refuse(crate::model::edge_juggle::saved::STAGE_UNREAD), // restriction: edge-juggle-stage-unread",
         "StartRefusal::NoFloor => notices::refuse(\"Stand on the stage to start this drill\"), // restriction: edge-juggle-start-no-floor",
-        "StartRefusal::NoLedge => notices::refuse(\"This floor has no ledge to guard\"), // restriction: edge-juggle-no-open-ledge",
+        "StartRefusal::NoLedge => notices::refuse(crate::model::edge_juggle::saved::NO_LEDGE), // restriction: edge-juggle-no-open-ledge",
     ] {
         assert!(frame.contains(refusal), "{refusal}");
     }

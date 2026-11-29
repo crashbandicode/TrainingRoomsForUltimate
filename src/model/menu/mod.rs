@@ -2288,18 +2288,7 @@ impl Menu {
     }
 
     pub fn drill_rows(&self, drill: Drill) -> super::edge_juggle::saved::Rows {
-        use super::edge_juggle::saved::Rows;
-        let selected = |id| super::tech_settings::selected(&self.settings.menu, id);
-        match drill {
-            Drill::GuardEdge => Rows { percent: selected("edge_cpu_percent") as u16,
-                under_stage: selected("edge_under") == 0, jumps_used: selected("edge_jumps") == 1, ledge: [0; 4] },
-            Drill::LedgeTrap => {
-                let mut ledge = [0; 4];
-                for (to, from) in ledge.iter_mut().zip(self.get("trap_options")) { *to = *from; }
-                Rows { percent: selected("trap_cpu_percent") as u16, ledge, ..Rows::default() }
-            }
-            Drill::Juggler => Rows::default(),
-        }
+        super::edge_juggle::saved::Rows::read(&self.settings.menu, drill)
     }
 
     pub fn load_drill(&mut self, drill: Drill, rows: &super::edge_juggle::saved::Rows) -> bool {
