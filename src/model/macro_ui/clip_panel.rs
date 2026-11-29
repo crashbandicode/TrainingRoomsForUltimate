@@ -416,6 +416,10 @@ fn track_marks(track: &ReplayTrack) -> Marks {
 }
 
 impl ClipEditor {
+    pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {
+        None
+    }
+
     pub fn recorded_kind(&self, slot: usize) -> Option<i32> {
         if slot > 1 { return None; }
         let target = usize::from(!self.plays_on_player()?);
@@ -1130,6 +1134,29 @@ mod tests {
         let mut editor = ClipEditor::new(ReplaySession { tracks, truncated: false, breaks: Vec::new() }, vec![0]).unwrap();
         editor.set_play_target(true);
         editor
+    }
+
+    #[test]
+    fn the_playhead_frame_pair_needs_exactly_two_tracks() {
+        let mut clip = duo_capture();
+        clip.session.tracks[0].frames[4].x = 11.0;
+        clip.session.tracks[1].frames[4].x = -22.0;
+        clip.on_action(ClipAction::Nudge(4));
+        let (pair, frame) = clip.frame_pair().unwrap();
+        assert_eq!(frame, 4);
+        assert_eq!((pair[0].x, pair[1].x), (11.0, -22.0));
+        clip.set_track(1);
+        let (pair, frame) = clip.frame_pair().unwrap();
+        assert_eq!(frame, 4);
+        assert_eq!((pair[0].x, pair[1].x), (-22.0, 11.0));
+        clip.session.tracks[0].frames.truncate(3);
+        assert!(clip.frame_pair().is_none());
+        assert!(editor().frame_pair().is_none());
+        assert!(saved_macro(true).frame_pair().is_none());
+        assert!(combo_editor().frame_pair().is_none());
+        let mut three = duo_capture();
+        three.session.tracks.push(three.session.tracks[0].clone());
+        assert!(three.frame_pair().is_none());
     }
 
     fn the_fighter_toggle_starts_on_the_current_fighter_for_each_role() {

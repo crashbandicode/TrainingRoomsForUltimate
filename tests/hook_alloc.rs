@@ -48,6 +48,25 @@ fn saved_drill_game_exchange_and_floor_fit_allocate_nothing() {
 }
 
 #[test]
+fn saved_drill_frame_fit_and_publication_allocate_nothing() {
+    use hos_lock::TripleBuffer;
+    use model::edge_juggle::{saved::{frame_fit, FrameRefusal}, Drill, Kept};
+    use model::stage_geometry::{Copied, Met};
+    let _turn = crate::allocation::hook_counter_turn();
+    let lines = [Met { ends: [[-80.0, 0.0], [80.0, 0.0]], stand: true, through: false }];
+    let output = TripleBuffer::new(None::<Result<Kept, FrameRefusal>>);
+    let before = hook_allocations();
+    {
+        let _scope = HookScope::enter_hook(HookId::CpuFrame);
+        let fit = frame_fit(&mut Copied(&lines), Drill::GuardEdge, [-240.0, 240.0, 200.0, -140.0],
+            [-170.0, 170.0, 130.0, -80.0], [0.0, 1.0], [100.0, -10.0]);
+        output.write(Some(fit));
+    }
+    assert_eq!(hook_allocations(), before);
+    assert!(output.read().0.unwrap().is_ok());
+}
+
+#[test]
 fn handing_over_and_applying_overlay_commands_allocates_nothing_in_a_hook() {
     use model::handoff::{Handoff, Put};
     use model::hitbox::{FighterGenerations, SetTable, Shape};
