@@ -933,7 +933,6 @@ fn scrub_service() {
         SLOT.close();
         return;
     };
-    if !SLOT.live() && !SLOT.empty() { SLOT.reap(); }
     if SLOT.empty() {
         let _ = SLOT.publish(Block::new());
     }
