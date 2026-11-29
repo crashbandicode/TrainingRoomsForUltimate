@@ -68,7 +68,7 @@ def cfg(**changes):
     No word budget either: the fixtures of the other rules add a sentence to a guide page (`Budgets` turns it on)."""
     base = dict(historical=[("docs/RELEASE-NOTES.md", "a past release")], orphan_ok=[], claim_ok=[], must_name=d.MUST_NAME,
                 notice_ok=[], notice_pages=[], notice_columns={}, wall_pending={}, budget_words=[], budget_pending={},
-                budget_visuals={}, wall_pages=["docs/menu/*.md", "docs/guide/*.md"], newest_section={})
+                budget_visuals={}, visual_pending={}, wall_pages=["docs/menu/*.md", "docs/guide/*.md"], newest_section={})
     return d.Config(**dict(base, **changes))
 
 
@@ -528,10 +528,18 @@ class Budgets(unittest.TestCase):
         got = budget_problems("# T\n\n## A\n\n![a](../media/pic.gif)\n\n## B\n", **on)
         self.assertEqual(len(got), 1)
         self.assertEqual(budget_problems("# T\n\n## A\n\n![a](../media/pic.gif)\n\n### Sub\n\nTwo.\n", **on), [])
-        # The README's shape: the section opens with a sub-heading, and the visual is that sub-section's first block.
-        self.assertEqual(budget_problems("# T\n\n## A\n\n### Sub\n\n![a](../media/pic.gif)\n\nTwo.\n", **on), [])
+        self.assertEqual(len(budget_problems("# T\n\n## A\n\n### Sub\n\n![a](../media/pic.gif)\n\nTwo.\n", **on)), 1)
         got = budget_problems("# T\n\n## A\n\n### Sub\n\nTwo.\n\n![a](../media/pic.gif)\n", **on)
         self.assertEqual([("does not open with a clip or picture" in t) for _, _, t in got], [True])
+
+    def test_pending_section_count_must_match_and_other_rules_still_apply(self):
+        page = "docs/guide/ledge-trap.md"
+        on = dict(page=page, budget_visuals=d.BUDGET_VISUALS, visual_pending={page: 2})
+        missing = "## A\n\nTable follows.\n\n"
+        self.assertEqual(budget_problems(missing * 2, **on), [])
+        for count in (0, 1, 3):
+            self.assertTrue(budget_problems(missing * count, **on))
+        self.assertTrue(budget_problems(missing * 2 + "| " + "word " * 16 + "|\n", **on))
 
     def test_a_guide_page_has_at_least_one_visual(self):
         on = dict(budget_visuals=d.BUDGET_VISUALS)

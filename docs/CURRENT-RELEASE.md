@@ -18,15 +18,7 @@ rc.17 follows rc.16 with clip editor, Ledge Trap and Kirby hat fixes and saved s
 
 ### What you need
 
-| Thing | Upstream | Our fork | What the fork changes |
-| --- | --- | --- | --- |
-| Switch firmware | [latest](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22525) | — | — |
-| Atmosphère | [latest](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Atmosphère fork](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Unmaps plugin memory when loading fails. |
-| Super Smash Bros. Ultimate | 13.0.5 | — | — |
-| Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
-| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [ARCropolis fork](https://git.syntaxbyexample.com/intpa/ARCropolis) | Rebuilds damaged mod caches and refreshes lookup tables after mod changes. |
-
-Neither libnro_hook nor libparam_hook is needed.
+See the [dependencies and upstream links](RELEASE-NOTES.md#rc-17-what-you-need).
 
 ### Install
 

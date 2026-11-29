@@ -4,11 +4,11 @@ Practise matchups, edit recordings and play training games in Super Smash Bros. 
 
 ## Notable features
 
-### Practice games
-
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fdc7a4382ed255e1ebda8d4dc1dd87f43ca16e9c" autoplay muted loop playsinline controls></video>
 
 *Guard the Edge: one recovery lands, the next loses a stock.* [Open the clip](docs/media/tut-guard-edge-setup-and-score.mp4)
+
+### Practice games
 
 Pick a spot offstage and practise denying the recovery; [Guard the Edge](docs/guide/guard-the-edge.md) keeps score when you make it back, too.
 
