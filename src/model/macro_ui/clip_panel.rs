@@ -782,7 +782,9 @@ impl ClipEditor {
                 Phase::Ready if !scenario_marks.is_empty() && self.handle == Handle::Playhead && !self.browsed =>
                     "Plus / Minus: scenario marks.",
                 Phase::Ready => "",
+                // restriction: scenario-other-stage
                 Phase::Refused(Why::OtherStage) => "No scenario marks: this recording is from another stage.",
+                // restriction: scenario-stage-unread
                 Phase::Refused(Why::StageUnread | Why::StageTooBig) => "No scenario marks: this stage can't be read.",
             }
         };
