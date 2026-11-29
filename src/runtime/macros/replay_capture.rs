@@ -259,6 +259,8 @@ pub fn delete_recording(id: &str) {
     };
     if let Err(error) = deleted {
         notify(format!("Saved capture library: {error}"));
+    } else if matches!(deleted, Ok(true)) {
+        super::scenario_scan::delete(id);
     }
 }
 
@@ -435,7 +437,7 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
         session.mii_for_track(miis,entry as i32,kind).map_err(str::to_string)
     });
     let result = ClipEditor::new(session, clean_statuses().to_vec())
-        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()));
+        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()).with_scenario(id.strip_prefix("saved:").map(str::to_owned), None));
     match result {
         Ok(mut editor) => {
             // Do not take preview/named-UI locks under BROWSER: their visibility
@@ -928,11 +930,13 @@ fn scrub_service() {
         SLOT.close();
         return;
     };
+    if !SLOT.live() && !SLOT.empty() { SLOT.reap(); }
     if SLOT.empty() {
         let _ = SLOT.publish(Block::new());
     }
     let (shown, ask) = (editor.shown_frame(), editor.scrub().0);
     let observed = SLOT.with(|block| {
+        super::scenario_scan::service(&mut editor.clip, block);
         block.ask_at(shown, ask);
         (block.pos(), [block.pose(0).0, block.pose(1).0])
     });

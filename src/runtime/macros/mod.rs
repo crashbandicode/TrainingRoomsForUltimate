@@ -23,6 +23,7 @@ pub(crate) mod identity;
 pub(crate) mod replay_move_start;
 pub(crate) mod replay_capture;
 pub(crate) mod replay_store;
+mod scenario_scan;
 
 // The fork's `training` names the carried files reach through `super::`.
 pub(crate) use crate::runtime::lobby::training::{lobby, practice};

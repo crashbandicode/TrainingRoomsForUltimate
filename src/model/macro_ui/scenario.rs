@@ -267,6 +267,7 @@ pub struct Scenario {
     total: u32,
     role: usize,
     cursor: u32,
+    attached: bool,
     run: Option<Runs>,
     sets: [Vec<Mark>; 2],
 }
@@ -278,7 +279,7 @@ impl Scenario {
             u32::try_from(session.tracks[0].frames.len().min(session.tracks[1].frames.len())).unwrap_or(u32::MAX)
         } else { 0 };
         Self { phase: if session.tracks.len() == 2 { Phase::Copying } else { Phase::Off },
-            capture, recorded, key: None, total, role: 0, cursor: 0, run: None, sets: [Vec::new(), Vec::new()] }
+            capture, recorded, key: None, total, role: 0, cursor: 0, attached: false, run: None, sets: [Vec::new(), Vec::new()] }
     }
 
     pub fn phase(&self) -> Phase { self.phase }
@@ -355,6 +356,11 @@ impl Scenario {
     }
 
     pub fn capture(&self) -> Option<&str> { self.capture.as_deref() }
+
+    pub fn frames(&self) -> u32 { self.total }
+
+    /// Bind this editor to its block once, even if an older editor left the block live.
+    pub fn attach_copy(&mut self) -> bool { !std::mem::replace(&mut self.attached, true) }
 }
 
 fn distance(mark: Mark, cursor: u32) -> u32 {
@@ -415,6 +421,37 @@ pub fn line(index: usize, count: usize, mark: Mark) -> String {
 pub const COPY_STEP: f32 = 2.0;
 /// The stage-copy buffer limit from the design.
 pub const COPY_LINES: usize = 256;
+
+/// The game-side copy's state, kept in the open editor's block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyState { Wanted, Sweeping, Done, Failed(Why) }
+
+/// A fixed stage buffer shared by the fighter frame and worker.
+pub struct StageCopy {
+    pub state: CopyState,
+    pub sweep: Option<Sweep>,
+    pub lines: [Met; COPY_LINES],
+    pub len: usize,
+    pub blast: [f32; 4],
+    pub camera_top: f32,
+    pub key: Option<StageKey>,
+    pub ids: Option<Ids>,
+    #[cfg(feature = "diag")]
+    pub scan_micros: u128,
+}
+
+impl Default for StageCopy {
+    fn default() -> Self { Self::new() }
+}
+impl StageCopy {
+    pub fn new() -> Self {
+        Self { state: CopyState::Wanted, sweep: None,
+            lines: [Met { ends: [[0.0; 2]; 2], stand: false, through: false }; COPY_LINES],
+            len: 0, blast: [0.0; 4], camera_top: 0.0, key: None, ids: None,
+            #[cfg(feature = "diag")]
+            scan_micros: 0 }
+    }
+}
 
 /// A resumable, allocation-free sweep of stage columns and line ends.
 pub struct Sweep {
@@ -1068,6 +1105,50 @@ mod tests {
         assert!(Cache::from_json(&json, 25, (3, 0)).is_some());
     }
 
+    fn scenario_copy_is_heap_owned_gated_and_nonblocking() {
+        use crate::engine::macro_ui::scrub_track::{Block, Slot};
+        let block = Block::new();
+        assert_eq!(block.stage.lock().state, CopyState::Wanted);
+        assert!(!block.stage_active());
+        block.set_stage_active(true);
+        let slot = Slot::new();
+        assert!(slot.publish(block).is_ok());
+        slot.close();
+        assert!(slot.empty());
+        let frame = include_str!("../../runtime/features/scrub_hold.rs");
+        let frame = frame.split_once("pub(super) unsafe fn frame(").unwrap().1
+            .split_once("unsafe fn other_body(").unwrap().0;
+        assert!(frame.find("!practice::enabled() || !practice::owned()").unwrap() < frame.find("SLOT.with(").unwrap());
+        assert!(frame.find("if slot == 0 { super::scenario_copy::frame(block, accessor); }").unwrap()
+            < frame.find("block.holds.try_lock()").unwrap());
+        let copy = include_str!("../../runtime/features/scenario_copy.rs");
+        assert!(copy.contains("block.stage.try_lock()"));
+        assert!(!copy.contains(".lock()"));
+        assert!(!copy.contains("Box::") && !copy.contains("Vec::") && !copy.contains("String::")
+            && !copy.contains("format!("));
+        assert!(copy.contains("super::tech_surfaces::blast_bounds()"));
+        assert!(copy.contains("natives::camera_limit_range()"));
+        assert!(copy.contains("natives::stage_id()") && copy.contains("natives::stage_form(id)"));
+        assert!(copy.contains(".step(&mut probe, 24, lines, len)"));
+    }
+
+    fn scenario_worker_uses_bounded_cache_and_keeps_the_scan_awake() {
+        let worker = include_str!("../../runtime/macros/scenario_scan.rs");
+        assert!(worker.contains("fact_practice_enabled()"));
+        assert!(worker.contains("training::practice::owned()"));
+        assert!(worker.contains("file.take((Cache::MAX_BYTES + 1) as u64)"));
+        assert!(worker.contains("scenario.advance(session, &ids, &stage, 512)"));
+        assert!(worker.contains("crate::runtime::ui::worker::wake()"));
+        assert!(worker.contains("store::write_replace"));
+        assert!(worker.contains("scenario::cache_of(name, capture)"));
+        let capture = include_str!("../../runtime/macros/replay_capture.rs");
+        let service = capture.split_once("fn scrub_service() {").unwrap().1
+            .split_once("fn hold_play(").unwrap().0;
+        assert!(service.contains("super::scenario_scan::service(&mut editor.clip, block);"));
+        assert!(capture.contains("super::scenario_scan::delete(id);"));
+        assert!(capture.contains(".with_scenario(id.strip_prefix(\"saved:\").map(str::to_owned),"));
+    }
+
     #[test]
     fn case_table() {
         crate::test_table::run(&[
@@ -1116,6 +1197,8 @@ mod tests {
             ("scenario_slices_both_roles_and_returns_json_once", scenario_slices_both_roles_and_returns_json_once as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
             ("scenario_stops_at_the_shorter_track", scenario_stops_at_the_shorter_track as fn()),
+            ("scenario_copy_is_heap_owned_gated_and_nonblocking", scenario_copy_is_heap_owned_gated_and_nonblocking as fn()),
+            ("scenario_worker_uses_bounded_cache_and_keeps_the_scan_awake", scenario_worker_uses_bounded_cache_and_keeps_the_scan_awake as fn()),
         ]);
     }
     }
