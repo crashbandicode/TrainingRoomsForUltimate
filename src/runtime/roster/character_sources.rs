@@ -1333,7 +1333,7 @@ pub unsafe fn clear_hat_for_switch(body: *mut app::BattleObjectModuleAccessor)
 /// Recheck on a later Kirby callback before preparing a replacement. Native
 /// cleanup has returned and had a frame to settle; no new copy owns these leases.
 /// `leases_released` belongs to the same unstarted pending request/body.
-/// A waiting request has not acquired its replacement hat lease.
+/// A waiting request may have acquired its replacement hat lease after this finished.
 pub unsafe fn finish_hat_clear(body: *mut app::BattleObjectModuleAccessor, leases_released: bool)
     -> Result<(), &'static str>
 {

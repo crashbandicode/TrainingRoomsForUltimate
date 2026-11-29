@@ -34,6 +34,28 @@ pub fn copy_ready(kind: u32, object: Option<usize>) -> bool {
     !PAIR_KINDS.contains(&kind) || object.is_some_and(|object| object != 0)
 }
 
+/// What a pending hat request does on its Kirby's frame once the old copy is cleared.
+/// Ask for the source before waiting on its pair: rc.16 could wait forever for an unloaded pair without publishing a want.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HatStep {
+    /// No lease yet: ask the sources for the kind.
+    Prepare,
+    /// Leased, but the kind's native pair is not there yet: keep the lease and wait.
+    WaitPair,
+    /// Leased and `copy_ready`: start the native copy.
+    Start,
+}
+
+pub fn hat_step(kind: u32, leased: bool, pair: Option<usize>) -> HatStep {
+    if !leased {
+        HatStep::Prepare
+    } else if !copy_ready(kind, pair) {
+        HatStep::WaitPair
+    } else {
+        HatStep::Start
+    }
+}
+
 #[cfg(test)]
 mod tests {
     lib_unit_tests! {
@@ -58,6 +80,46 @@ mod tests {
         assert!(copy_ready(0x14, Some(0x0011_fcc9_9400)));
         // Mario and Luigi never read the pair.
         assert!(copy_ready(0x00, None) && copy_ready(0x09, Some(0)));
+    }
+
+    #[test]
+    fn an_unloaded_pair_kind_asks_for_its_source_first() {
+        for kind in PAIR_KINDS {
+            for pair in [None, Some(0)] {
+                assert_eq!(hat_step(kind, false, pair), HatStep::Prepare, "kind={kind:#x} pair={pair:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_leased_pair_kind_waits_until_its_pair_exists() {
+        for kind in PAIR_KINDS {
+            assert_eq!(hat_step(kind, true, None), HatStep::WaitPair);
+            assert_eq!(hat_step(kind, true, Some(0)), HatStep::WaitPair);
+            assert_eq!(hat_step(kind, true, Some(0x1234)), HatStep::Start);
+        }
+    }
+
+    #[test]
+    fn an_ordinary_kind_prepares_then_starts_in_the_same_frame() {
+        for kind in [0x00, 0x10] {
+            for pair in [None, Some(0), Some(0x1234)] {
+                assert_eq!([hat_step(kind, false, pair), hat_step(kind, true, pair)],
+                    [HatStep::Prepare, HatStep::Start], "kind={kind:#x} pair={pair:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pair_wait_keeps_the_source_pinned_until_cancellation() {
+        use crate::engine::swap::source_lifetime::{Holder, NativeEntry, SourceBook, SourceKey};
+        let mut book = SourceBook::<1, 1>::new();
+        let source = book.register_ready(0, book.epoch(), NativeEntry(1), SourceKey { kind: 0x14, costume: 0 }).unwrap();
+        let lease = book.acquire(source, Holder { category: 1, id: 1 }).unwrap();
+        assert_eq!(hat_step(0x14, true, None), HatStep::WaitPair);
+        assert_eq!(book.can_replace(0), Ok(false));
+        assert!(book.release(lease));
+        assert_eq!(book.can_replace(0), Ok(true));
     }
 
     #[test]
