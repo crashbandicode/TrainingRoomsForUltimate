@@ -1267,6 +1267,35 @@ mod tests {
         menu
     }
 
+    trait RefusalBeforeFix {
+        fn refuse(&mut self, text: String) -> bool;
+    }
+
+    impl RefusalBeforeFix for RecordingScreens {
+        fn refuse(&mut self, _: String) -> bool { false }
+    }
+
+    fn a_capture_refusal_replaces_the_file_screen_help() {
+        use crate::model::menu::table::SAVES_MACROS;
+        use crate::model::recording_menu::{Face, RecordingFile, RecordingSide};
+        let mut menu = recording_menu_with_files();
+        let rec = menu.recording_mut();
+        rec.set_cursor(Face::Page, SAVES_MACROS, 1, 0);
+        rec.handle_page(Button::A, true, SAVES_MACROS);
+        rec.set_recordings(vec![RecordingFile {
+            id: "saved:01".into(), name: "Replay".into(), frames: 100, partial: false,
+            sides: vec![RecordingSide { entry: 0, fighter: "Mario".into() }],
+        }]);
+        rec.handle_page(Button::A, true, SAVES_MACROS);
+        assert!(rec.file_open());
+        let text = "Open the clip editor while the CPU is idle or falling";
+        assert!(rec.refuse(text.into()));
+        let mut frame = Frame::new();
+        page_frame(&menu, &mut frame);
+        assert_eq!(frame.help[0].string_lossy(), text);
+        assert_eq!(frame.help[1].string_lossy(), "");
+    }
+
     fn popup_with_settings(settings: Settings, waiting_room: bool) -> Menu {
         let mut menu = Menu::new(settings, Env { waiting_room, ..Env::default() });
         menu.recording_mut().toggle_popup();
@@ -1650,6 +1679,7 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("a_capture_refusal_replaces_the_file_screen_help", a_capture_refusal_replaces_the_file_screen_help as fn()),
             ("popup_shows_the_configured_record_and_play_chords", popup_shows_the_configured_record_and_play_chords as fn()),
             ("popup_chord_hint_follows_a_rebound_chord", popup_chord_hint_follows_a_rebound_chord as fn()),
             ("popup_chord_hint_fits_its_line", popup_chord_hint_fits_its_line as fn()),
