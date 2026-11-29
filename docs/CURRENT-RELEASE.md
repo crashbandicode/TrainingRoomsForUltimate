@@ -1,10 +1,12 @@
 # Current release
 
-Current release: rc.16
+Current release: rc.17
 
-## TrainingRooms 0.2.0-rc.16 (Eden-tested)
+## TrainingRooms 0.2.0-rc.17 (Eden test PENDING)
 
-TrainingRooms 0.2.0-rc.16 is the November 28, 2026 fix build on rc.15 for players practising against the CPU and editing recordings. It needs one plugin fewer. It has not been tested on a Switch yet.
+TrainingRooms 0.2.0-rc.17 is the build after rc.16 for players editing replays and practising at the ledge. Release date: **PENDING**. It has not been tested on a Switch yet.
+
+**PENDING** marks every line not yet shown in Eden on the shipped build.
 
 ### What you need
 
@@ -16,47 +18,54 @@ TrainingRooms 0.2.0-rc.16 is the November 28, 2026 fix build on rc.15 for player
 | Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
 | ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [ARCropolis fork](https://git.syntaxbyexample.com/intpa/ARCropolis) | Rebuilds damaged mod caches and refreshes lookup tables after mod changes. |
 
-libnro_hook and libparam_hook are not needed.
+TrainingRooms needs neither libnro_hook nor libparam_hook.
 
 ### Install
 
 1. Close Smash. Open `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`.
-2. Copy `libtraining_rooms.nro` from the rc.16 download into that folder, replacing the previous copy.
+2. Copy `libtraining_rooms.nro` from the rc.17 download into that folder, replacing the previous copy.
 3. Keep `manifest.json` and `SHA256SUMS.txt` on your computer to verify the download; keep settings and recordings in `sd:/ultimate/TrainingRooms/`.
 4. Remove `libtraining_modpack.nro` (the old Training Modpack) if present. Never install both.
 5. Optional: delete `libnro_hook.nro`. If you use FX Control, the tile cursor or dispatcher-backoff, first update them to [FX Control 0.3.1](https://git.syntaxbyexample.com/intpa/ssbu-fx-control/releases/tag/v0.3.1), [tile cursor 0.1.0+frame-repeat.2](https://git.syntaxbyexample.com/intpa/ssbu-tile-cursor/releases/tag/v0.1.0+frame-repeat.2) and [dispatcher-backoff 0.1.2](https://git.syntaxbyexample.com/intpa/ssbu-dispatcher-backoff/releases/tag/v0.1.2), which no longer ask for it.
 
-TrainingRooms no longer uses `libnro_hook.nro`, and never used `libparam_hook.nro`. Keep either file only if another mod of yours needs it.
+Keep `libnro_hook.nro` or `libparam_hook.nro` only if another mod of yours needs it.
 
-To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that file and keep saved data.
+To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that file and keep saved data. Saved set-ups stay on the card.
 
-### What's new since rc.15
+### What's new since rc.16
 
 | Change | Read more |
 | --- | --- |
-| Run without `libnro_hook.nro` | [Install](#install) |
-| Refuse a Tech practice Set or Random start that reaches no surface | [Guide](guide/tech-practice.md) |
-| Draw every hitbox overlay box without waiting on the plugin | [Menu](menu/display-and-controls.md#hitbox-visualization) |
-| Hold less memory while a live match is recorded | [Guide](guide/recording.md) |
-| Practise Ledge Trap against CPU ledge options | [Menu](menu/practice-games.md#ledge-trap) |
-| Record detected cut files for troubleshooting | [Guide](guide/troubleshooting.md#where-the-logs-are-and-what-to-send) |
+| See the clip editor again after switching fighters from its question | [What changed](RELEASE-NOTES.md#release-notes-rc17--changes) |
+| Answer None, Just P1, Just CPU or Both to the clip editor's fighter question | [Guide](guide/recording.md#fighter-mismatch) |
+| Scrub without the other fighter staying yellow | [What changed](RELEASE-NOTES.md#release-notes-rc17--changes) |
+| Start Ledge Trap with the CPU hanging on the ledge, on either side | [Guide](guide/ledge-trap.md) |
+| Load a Falco, Mr. Game & Watch, Wii Fit Trainer, Steve or Kazuya hat at Ready Hats 0 | [What changed](RELEASE-NOTES.md#release-notes-rc17--changes) |
+| Save and load named set-ups in Guard the Edge, Juggler and Ledge Trap | [Guide](guide/saved-setups.md) |
+| Make a set-up from a replay frame, and step through scenario marks | [Guide](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 
 ### Tested on
 
 | Feature | Hardware (Switch) | Eden |
 | --- | --- | --- |
-| Run without `libnro_hook.nro` | no | yes |
-| Refuse a Tech practice Set or Random start that reaches no surface | no | yes |
-| Draw every hitbox overlay box without waiting on the plugin | no | yes |
-| Hold less memory while a live match is recorded | no | yes |
-| Ledge Trap practice | no | yes |
-| Cut-file diagnostic boot | no | yes |
+| The clip editor after a fighter switch | no | **PENDING** |
+| None, Just P1, Just CPU, Both | no | **PENDING** |
+| Scrubbing no longer leaves a yellow body | no | **PENDING** |
+| Ledge Trap: the CPU hangs on the ledge | no | **PENDING** |
+| Ledge Trap: the other side | no | **PENDING** |
+| First Kirby hat at Ready Hats 0 | no | **PENDING** |
+| Saved set-ups: save, load, rename, duplicate, delete | no | **PENDING** |
+| A set-up from a replay frame | no | **PENDING** |
+| Scenario marks, Plus and Minus | no | **PENDING** |
 
-“No” means a passing run is unconfirmed for this release.
+“No” means a passing run is unconfirmed for this release. What each part showed on its own branch is in the [release notes](RELEASE-NOTES.md#release-notes-rc17).
 
 ### Known limits
 
-- No successful tech was produced in the Eden runs of Tech practice with a Set start; launches and grading ran.
+- A freeze seen once on rc.16 in Eden is not fixed: Player 1 swapped from a Kirby with the Sheik hat to Mario. No cause is known.
+- Ledge Trap was run on Final Destination and Battlefield only, with Mario.
+- A saved set-up loads only on the floor it was made on. A stage whose floor moves can fail that match.
+- A replay keeps no percent, so a set-up made from a frame takes the game's CPU percent.
 - When scrubbing a recording without pose data, you see only the fighters’ recorded positions. [Practice restrictions](RESTRICTIONS.md).
 
 ## Which build is mine?
@@ -65,10 +74,12 @@ The TrainingRooms menu footer shows the release and build.
 
 ## Earlier releases
 
+[rc.16 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.16) · [release notes](RELEASE-NOTES.md#release-notes-rc16)
+
 [rc.15 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15) · [release notes](RELEASE-NOTES.md#release-notes-rc15)
 
 [rc.13 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.13) · [release notes](RELEASE-NOTES.md#release-notes-rc13)
 
 ## Release notes
 
-[Release notes](RELEASE-NOTES.md#release-notes-rc16)
+[Release notes](RELEASE-NOTES.md#release-notes-rc17)
