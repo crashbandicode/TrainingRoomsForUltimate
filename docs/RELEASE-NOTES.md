@@ -10,16 +10,16 @@ TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch repor
 
 ### rc.17: draft status
 
-As of 2026-11-29 01:00Z. This table leaves the notes when the build ships.
+As of 2026-11-29 01:10Z. This table leaves the notes when the build ships.
 
 | Part | Head | Review | On the build branch | Shown in Eden |
 | --- | --- | --- | --- | --- |
-| Clip editor fixes | `44481fbe` | PASS | Merged (`771206e3`); its release and size checks **PENDING** | Yes, on its own head with mods off; all mods **PENDING** |
-| Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); its checks **PENDING** | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer |
-| First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); its checks **PENDING** | Falco and Mr. Game & Watch, on `b22eb67e` and on `0fab5d03` with all mods on |
+| Clip editor fixes | `44481fbe` | PASS | Merged (`771206e3`); all checks pass | Yes, on its own head with mods off; all mods **PENDING** |
+| Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); all checks pass | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer |
+| First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); all checks pass | Falco and Mr. Game & Watch, on `b22eb67e` and on `0fab5d03` with all mods on |
 | Saved set-ups: named lists | `cf4a5a16`: `b29d7b40` with the reviewer's three fixes `fa2dbc5a` | The fixes passed review; the merged head is not checked yet | **PENDING** | **PENDING** (never run in a game) |
 | Saved set-ups: from a replay frame | being built | **PENDING** | **PENDING** | **PENDING** |
-| Saved set-ups: scenario marks | `4dbe5db2`, being built | The first model was held on one finding; its fix is merged. Open: 256 marks a capture, or a side | **PENDING** | **PENDING** |
+| Saved set-ups: scenario marks | being built on `feat/scenario-marks` | The first model was held on one finding; its fix is merged. Open: 256 marks a capture, or a side | **PENDING** | **PENDING** |
 | Tests and size gate on Windows | being written | **PENDING** | **PENDING** | Not applicable: the plugin does not change |
 | The combined boot of the whole build, all mods on | | | | **PENDING** |
 
@@ -129,6 +129,7 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 | Clip editor fixes | +242 | +4,096 B | +2,080 B (one commit before its head) | 0 |
 | Ledge Trap fixes | +324 | +4,096 B | +3,424 B | +16 B |
 | First Kirby hat | +11 | 0 | **PENDING** (+208 B before the reviewer's correction) | 0 |
+| **The three fixes together**, merged (`57b68743`) | +577 | +8,192 B | +5,776 B | +16 B |
 | Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B before the fixes and with them (`fa2dbc5a`); the merged head **PENDING** | −13,984 B before the fixes | +16 B before the fixes |
 | Saved set-ups: from a replay frame | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
 | Saved set-ups: scenario marks | **PENDING** (the model alone, at `348930d1`: +524) | **PENDING** | **PENDING** | **PENDING** (planned: 0) |
@@ -136,7 +137,8 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 | **rc.17, the whole build** | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
 
 - The named lists shrink the file because four sorting and reading routines are now shared by every saved-file list.
-- The build's NRO sha256 and its size against the granted line ceiling go here when the last part is merged: **PENDING**.
+- The three fixes together count 212,160 lines of 212,180 granted. Their NRO is 5,459,968 B, sha256 `c3165686f1dc6ab9c95f73f1171516103ce1d9efcc87ca1d6df81f60848c7652`.
+- The whole build's NRO sha256 and its size against the granted line ceiling go here when the last part is merged: **PENDING**.
 
 ### rc.17: known limits
 
