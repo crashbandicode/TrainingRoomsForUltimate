@@ -2230,7 +2230,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "ba5cf163a1dac6de1d9c87c27813666b8fce96587dbadc42c5191e43677494f1",
+   "dest_sha256": "6f6b6c1a05b73a64038411ab6d07672c3c3c7ad92e693fbf32f3f330b8e8385a",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3457,6 +3457,21 @@
      "old": "\nimpl ClipEditor {\n    pub fn recorded_kind(&self, slot: usize) -> Option<i32> {\n        if slot > 1 { return None; }\n",
      "new": "\nimpl ClipEditor {\n    pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {\n        None\n    }\n\n    pub fn recorded_kind(&self, slot: usize) -> Option<i32> {\n        if slot > 1 { return None; }\n",
      "reason": "saved drill set-ups phase 2: frame-pair seam and red regression case"
+    },
+    {
+     "reason": "Keep replay-frame editor probes and key-line pin aligned with the implemented controls.",
+     "old": "    fn the_strip_names_the_fighter_and_its_key() {\n        let mut e = duo_capture();\n        let plain = clip_help(&e.view(), \"ZL/ZR\", \"ZL\", 1);\n        assert_eq!(plain.controls, \"D-pad Up/Down: fighter. ZR Player/CPU. X preview. Y snap. A save. B close.\");\n        assert!(e.note_fighters([Some(8), Some(18)], true));\n        let help = clip_help(&e.view(), \"ZL/ZR\", \"ZL\", 1);\n        assert!(help.controls.starts_with(\"ZL+L / ZL+R: fighters. \"));\n        assert_eq!(help.notice, \"Moves show on Kirby. ZL + L switches Player 1.\");\n        let mut cpu = duo_capture();\n        cpu.note_fighters([Some(6), Some(18)], true);\n",
+     "new": "    fn the_strip_names_the_fighter_and_its_key() {\n        let mut e = duo_capture();\n        let plain = clip_help(&e.view(), \"ZL/ZR\", \"ZL\", 1);\n        assert_eq!(plain.controls, \"D-pad Up/Down: fighter. ZR Player/CPU. X preview. ZL+A: drill set-up. Y snap. A save. B close.\");\n        assert!(e.note_fighters([Some(8), Some(18)], true));\n        let help = clip_help(&e.view(), \"ZL/ZR\", \"ZL\", 1);\n        assert!(help.controls.starts_with(\"ZL+L / ZL+R: fighters. \"));\n        assert!(help.controls.len() <= 160);\n        assert_eq!(help.notice, \"Moves show on Kirby. ZL + L switches Player 1.\");\n        let mut cpu = duo_capture();\n        cpu.note_fighters([Some(6), Some(18)], true);\n"
+    },
+    {
+     "reason": "Saved drill set-ups from replay frames: expose the selected pair and advertise the editor key.",
+     "old": "\nimpl ClipEditor {\n    pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {\n        None\n    }\n\n    pub fn recorded_kind(&self, slot: usize) -> Option<i32> {\n        if slot > 1 { return None; }\n",
+     "new": "\nimpl ClipEditor {\n    pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {\n        if self.file.is_some() || self.session.tracks.len() != 2 { return None; }\n        let frame = self.window.cursor();\n        let you = self.session.tracks.get(self.track)?.frames.get(frame as usize)?;\n        let other = self.session.tracks.get(1 - self.track)?.frames.get(frame as usize)?;\n        Some(([you, other], frame))\n    }\n\n    pub fn previous_selected(&self) -> bool { self.previous_selected }\n\n    pub fn recorded_kind(&self, slot: usize) -> Option<i32> {\n        if slot > 1 { return None; }\n"
+    },
+    {
+     "reason": "Saved drill set-ups from replay frames: expose the selected pair and advertise the editor key.",
+     "old": "\n/// Button text for the step the crop editor is actually on.\npub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {\n    let controls = format!(\"{}{}{}{}Y snap. A save. B close.\",\n        if view.fighter_keys { format!(\"{chord}+L / {chord}+R: fighters. \") } else { String::new() },\n        if view.context.fighters() { \"D-pad Up/Down: fighter. \" } else { \"\" },\n        if view.target.is_some() { \"ZR Player/CPU. \" } else { \"\" },\n        if view.context.preview() { \"X preview. \" } else { \"\" });\n    let (mut primary, follow) = match view.handle {\n        Handle::Out => (\n            \"End selected. Hold Left or Right to move it.\".to_owned(),\n",
+     "new": "\n/// Button text for the step the crop editor is actually on.\npub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {\n    let controls = format!(\"{}{}{}{}{}Y snap. A save. B close.\",\n        if view.fighter_keys { format!(\"{chord}+L / {chord}+R: fighters. \") } else { String::new() },\n        if view.context.fighters() { \"D-pad Up/Down: fighter. \" } else { \"\" },\n        if view.target.is_some() { \"ZR Player/CPU. \" } else { \"\" },\n        if view.context.preview() { \"X preview. \" } else { \"\" },\n        if matches!(view.context, ClipContext::Replay { .. }) { format!(\"{chord}+A: drill set-up. \") } else { String::new() });\n    let (mut primary, follow) = match view.handle {\n        Handle::Out => (\n            \"End selected. Hold Left or Right to move it.\".to_owned(),\n"
     }
    ]
   },
@@ -4955,7 +4970,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "26d7329212738c28e951722f00ff8bd53e15ce90e2c09535810a93a931daae59",
+   "dest_sha256": "3f19317bf63683c6d7138b6c817374cbc5a6e0bd34a90dfdb3fca77031c5f079",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6033,6 +6048,26 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "\npub fn suspended() -> bool { SUSPENDED.load(Ordering::Acquire) }\n#[derive(Clone, Copy)]\nenum Lifecycle { Suspend, SceneChanged { discard: bool }, Clear { keep: bool } }\nstatic LIFECYCLE: hos_lock::Mailbox<Lifecycle, 32> = hos_lock::Mailbox::new();\n\nfn post_lifecycle(event: Lifecycle) {\n",
      "new": "\npub fn suspended() -> bool { SUSPENDED.load(Ordering::Acquire) }\n#[derive(Clone, Copy)]\nenum Lifecycle { Suspend, SceneChanged { discard: bool }, Clear { keep: bool, keep_clip: bool } }\nstatic LIFECYCLE: hos_lock::Mailbox<Lifecycle, 32> = hos_lock::Mailbox::new();\n\nfn post_lifecycle(event: Lifecycle) {\n"
+    },
+    {
+     "reason": "The replay-frame question shares the existing prompt ownership and input route.",
+     "old": "    }\n    lock_write(&UI).open_library_forward(rows, skipped, title, alternate);\n    assign(&menu::MENU_RECEIVED_INPUT, true);\n}\n\nfn practice_ready() -> bool {\n",
+     "new": "    }\n    lock_write(&UI).open_library_forward(rows, skipped, title, alternate);\n    assign(&menu::MENU_RECEIVED_INPUT, true);\n}\n\npub fn open_frame_question(rows: Vec<LibraryRow>, title: String) -> bool {\n    if !practice_ready() || suspended() { return false; }\n    let mut ui = lock_write(&UI);\n    if ui.is_open() { return false; }\n    ui.open_library_forward(rows, 0, title, None);\n    drop(ui);\n    FRAME_QUESTION.store(true, Ordering::Release);\n    assign(&menu::MENU_RECEIVED_INPUT, true);\n    true\n}\n\npub fn end_frame_question() {\n    FRAME_QUESTION.store(false, Ordering::Release);\n}\n\nfn practice_ready() -> bool {\n"
+    },
+    {
+     "reason": "The replay-frame question shares the existing prompt ownership and input route.",
+     "old": "        assign(&menu::MENU_RECEIVED_INPUT, true);\n        return;\n    }\n    if crate::runtime::macros::replay_capture::loading() {\n        if pad == Pad::Back { crate::runtime::macros::replay_capture::cancel_reload(); }\n        return;\n",
+     "new": "        assign(&menu::MENU_RECEIVED_INPUT, true);\n        return;\n    }\n    if FRAME_QUESTION.load(Ordering::Acquire) {\n        let effect = lock_write(&UI).on_pad(pad);\n        apply_effect(effect);\n        assign(&menu::MENU_RECEIVED_INPUT, true);\n        return;\n    }\n    if crate::runtime::macros::replay_capture::loading() {\n        if pad == Pad::Back { crate::runtime::macros::replay_capture::cancel_reload(); }\n        return;\n"
+    },
+    {
+     "reason": "The replay-frame question shares the existing prompt ownership and input route.",
+     "old": "\n/// The shared Fighter Mismatch question is up (any origin). With the menu closed the worker draws it alone (`flow::Phase::Prompt`).\npub fn fighter_prompt_up() -> bool {\n    !suspended() && lock_read(&UI).fighter_prompt().is_some()\n}\n\npub fn panel_view() -> Option<View> {\n",
+     "new": "\n/// The shared Fighter Mismatch question is up (any origin). With the menu closed the worker draws it alone (`flow::Phase::Prompt`).\npub fn fighter_prompt_up() -> bool {\n    !suspended() && (FRAME_QUESTION.load(Ordering::Acquire) || lock_read(&UI).fighter_prompt().is_some())\n}\n\npub fn panel_view() -> Option<View> {\n"
+    },
+    {
+     "reason": "The replay-frame question shares the existing prompt ownership and input route.",
+     "old": "static SUSPENDED: AtomicBool = AtomicBool::new(false);\nstatic CONFIRMED_NAME: RwLock<Option<NameConfirmation>> = RwLock::new(None);\nstatic LIST_ACTION: RwLock<Option<String>> = RwLock::new(None);\n\n/// Keyboard result for a draft the caller still owns.\n#[derive(Clone, Debug, PartialEq, Eq)]\n",
+     "new": "static SUSPENDED: AtomicBool = AtomicBool::new(false);\nstatic CONFIRMED_NAME: RwLock<Option<NameConfirmation>> = RwLock::new(None);\nstatic LIST_ACTION: RwLock<Option<String>> = RwLock::new(None);\nstatic FRAME_QUESTION: AtomicBool = AtomicBool::new(false);\n\n/// Keyboard result for a draft the caller still owns.\n#[derive(Clone, Debug, PartialEq, Eq)]\n"
     }
    ]
   },
@@ -6245,7 +6280,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "76af07bbbeea0fc434e9caacfe10103779421c4dbff13e1661cce81042af1285",
+   "dest_sha256": "92ed4ffc1afe82a0d02fa75173846d094862a113bfe0ca1a12723cb9136e4a72",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7396,6 +7431,36 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n",
      "new": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, fighter_generation:u64, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n"
+    },
+    {
+     "reason": "Use the selected replay frame to request a drill set-up and report its result in the editor.",
+     "old": "    // owned gate observed. B (above all) and the other controls are unaffected.\n    let confirm = EDITOR.lock().unwrap().as_mut()\n        .is_some_and(|editor| editor.allows_confirm(b.a(), controller.just_release.a(), p.a()));\n    let action = if p.b() { Some(ClipAction::Cancel) }\n        else if confirm { Some(ClipAction::Confirm) }\n        else if p.x() { Some(if modifier { ClipAction::ToggleCapture } else { ClipAction::TogglePlay }) }\n",
+     "new": "    // owned gate observed. B (above all) and the other controls are unaffected.\n    let confirm = EDITOR.lock().unwrap().as_mut()\n        .is_some_and(|editor| editor.allows_confirm(b.a(), controller.just_release.a(), p.a()));\n    if modifier && p.a() {\n        let mut editor = EDITOR.lock().unwrap();\n        if let Some(editor) = editor.as_mut().filter(|e| matches!(e.context(), crate::engine::macro_ui::clip_panel::ClipContext::Replay { .. })) {\n            if confirm {\n                if let Some(([you, other], frame)) = editor.frame_pair() {\n                    let capture = if editor.previous_selected() { \"previous\" } else { editor.capture_id.as_deref().unwrap_or(\"\") };\n                    crate::runtime::features::edge_juggle::saved::make_from_frame(\n                        crate::runtime::features::edge_juggle::saved::FrameStart {\n                            capture, frame, you: [you.x, you.y], you_facing: you.start.facing,\n                            other: [other.x, other.y], other_facing: other.start.facing, game: None,\n                        });\n                } else {\n                    FRAME_NO_SECOND.store(true, Ordering::Release);\n                    crate::runtime::ui::worker::wake();\n                }\n            }\n            crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);\n            return;\n        }\n    }\n    let action = if p.b() { Some(ClipAction::Cancel) }\n        else if confirm { Some(ClipAction::Confirm) }\n        else if p.x() { Some(if modifier { ClipAction::ToggleCapture } else { ClipAction::TogglePlay }) }\n"
+    },
+    {
+     "reason": "Use the selected replay frame to request a drill set-up and report its result in the editor.",
+     "old": "                editor.select_kind(current);\n            }\n            *EDITOR.lock().unwrap() = Some(Editor {clip:editor.with_name(name).with_previous(previous),\n                association,resolved:[None;8],resolve_failed:0,switch:false,fighter_generation:0,source:None,request});\n            PENDING.lock().unwrap().take();\n            browser.take();\n            drop(browser);\n",
+     "new": "                editor.select_kind(current);\n            }\n            *EDITOR.lock().unwrap() = Some(Editor {clip:editor.with_name(name).with_previous(previous),\n                association,resolved:[None;8],resolve_failed:0,switch:false,fighter_generation:0,source:None,capture_id:Some(id.to_owned()),request});\n            PENDING.lock().unwrap().take();\n            browser.take();\n            drop(browser);\n"
+    },
+    {
+     "reason": "Use the selected replay frame to request a drill set-up and report its result in the editor.",
+     "old": "    let editor = match result { Ok(editor) => editor, Err(error) => { notify(error); return; } };\n    if !capture_ready() { return; }\n    *EDITOR.lock().unwrap() = Some(Editor { clip: editor,\n        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, fighter_generation:0, source: Some((id.to_owned(), player)), request: None });\n    PENDING.lock().unwrap().take();\n    SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);\n    REVISION.fetch_add(1, Ordering::Relaxed);\n",
+     "new": "    let editor = match result { Ok(editor) => editor, Err(error) => { notify(error); return; } };\n    if !capture_ready() { return; }\n    *EDITOR.lock().unwrap() = Some(Editor { clip: editor,\n        association: std::array::from_fn(|_| Err(String::new())), resolved: [None; 8], resolve_failed: 0, switch: false, fighter_generation:0, source: Some((id.to_owned(), player)), capture_id: None, request: None });\n    PENDING.lock().unwrap().take();\n    SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);\n    REVISION.fetch_add(1, Ordering::Relaxed);\n"
+    },
+    {
+     "reason": "Use the selected replay frame to request a drill set-up and report its result in the editor.",
+     "old": "        .then(|| capture.session.clone())\n}\n\nfn notify(message: String) {\n    if let Some(editor) = EDITOR.lock().unwrap().as_mut() {\n        editor.report_error(message);\n        crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);\n        return;\n    }\n    crate::runtime::lobby::training::ui::notifications::notification(\"Clip Editor\".into(), message.into(), 180);\n}\n\npub fn open_editor() {\n",
+     "new": "        .then(|| capture.session.clone())\n}\n\npub(crate) fn notify(message: String) {\n    if let Some(editor) = EDITOR.lock().unwrap().as_mut() {\n        editor.report_error(message);\n        crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);\n        return;\n    }\n    crate::runtime::lobby::training::ui::notifications::notification(\"Clip Editor\".into(), message.into(), 180);\n}\n\npub fn report_frame_error() {\n    if FRAME_NO_SECOND.swap(false, Ordering::AcqRel) && panel_visible() {\n        notify(crate::engine::macro_ui::clip_panel::NO_SECOND_FIGHTER.into());\n    }\n}\n\npub fn open_editor() {\n"
+    },
+    {
+     "reason": "Use the selected replay frame to request a drill set-up and report its result in the editor.",
+     "old": "#[derive(Clone,Copy)]\nstruct Pending { revision:u64, action:Option<ClipAction> }\nstatic PENDING: Mutex<Option<Pending>> = Mutex::new(None);\n/// Resolve recorded metadata before asking, without changing the CPU or track.\n/// This uses the existing native-service loading window and its safety gates.\n#[derive(Clone,Copy)]\n",
+     "new": "#[derive(Clone,Copy)]\nstruct Pending { revision:u64, action:Option<ClipAction> }\nstatic PENDING: Mutex<Option<Pending>> = Mutex::new(None);\nstatic FRAME_NO_SECOND: AtomicBool = AtomicBool::new(false);\n/// Resolve recorded metadata before asking, without changing the CPU or track.\n/// This uses the existing native-service loading window and its safety gates.\n#[derive(Clone,Copy)]\n"
+    },
+    {
+     "reason": "Use the selected replay frame to request a drill set-up and report its result in the editor.",
+     "old": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, fighter_generation:u64, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n",
+     "new": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, fighter_generation:u64, source:Option<(String,bool)>, capture_id:Option<String>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n"
     }
    ]
   },
