@@ -933,5 +933,21 @@ impl Panes {
                 self.hide(band);
             }
         }
+        let (marks, count) = crate::engine::macro_ui::scrub_track::SLOT.with(|block| block.marks())
+            .unwrap_or(([(0, 0, 0); crate::engine::macro_ui::scenario::SHOWN], 0));
+        for (i, &(from, to, kind)) in marks.iter().enumerate() {
+            let tick = IDX_TILE_STRIPE + 2 * crate::engine::macro_ui::clip_marks::SHOWN_MARKS + 2 * i;
+            let band = tick + 1;
+            if i >= usize::from(count) || usize::from(kind) >= p::SCENARIO_COLOURS.len() {
+                self.hide(tick);
+                self.hide(band);
+                continue;
+            }
+            let left = CLIP_BAR_L + f32::from(from);
+            let right = CLIP_BAR_L + f32::from(to);
+            let colour = p::SCENARIO_COLOURS[usize::from(kind)];
+            self.rect_at(tick, left, p::CLIP_BAR_Y - 16.0, 4.0, 16.0, colour);
+            self.rect_at(band, (left + right) / 2.0, p::CLIP_BAR_Y - 16.0, (right - left).max(4.0), 6.0, colour);
+        }
     }
 }

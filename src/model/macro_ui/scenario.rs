@@ -1282,6 +1282,74 @@ mod tests {
         assert_eq!(clip_help(&view, "ZL/ZR", "ZL", 0).notice, Pos::Off.text());
     }
 
+    fn scenario_marks_use_heap_block_and_spare_rectangles() {
+        use crate::engine::macro_ui::scrub_track::Block;
+        use crate::model::panes;
+        let block = Block::new();
+        let mut marks = [(0, 0, 0); SHOWN];
+        marks[0] = (10, 90, Kind::OffStage as u8);
+        marks[1] = (100, 120, Kind::Juggle as u8);
+        marks[2] = (140, 200, Kind::LedgeTrap as u8);
+        block.set_marks(&marks, 3);
+        assert_eq!(block.marks(), (marks, 3));
+        block.set_marks(&marks, 0);
+        assert_eq!(block.marks(), ([(0, 0, 0); SHOWN], 0));
+        let first = 2 * crate::engine::macro_ui::clip_marks::SHOWN_MARKS;
+        assert!(first + 2 * SHOWN <= 2 * panes::TILES);
+        for i in first..first + 2 * SHOWN {
+            let spec = panes::spec(panes::IDX_TILE_STRIPE + i);
+            assert!(matches!(spec.kind, panes::Kind::Rect { .. }) && !spec.visible);
+        }
+        let worker = include_str!("../../runtime/macros/replay_capture.rs");
+        assert!(worker.contains("editor.clip.shown_marks(); block.set_marks(&marks, count)"));
+        let draw = include_str!("../../runtime/ui/view.rs");
+        assert!(draw.contains("SLOT.with(|block| block.marks())"));
+        assert!(draw.contains("2 * crate::engine::macro_ui::clip_marks::SHOWN_MARKS"));
+        assert_eq!(panes::SCENARIO_COLOURS, [[240, 150, 40, 255], [70, 150, 255, 255], [170, 110, 240, 255]]);
+    }
+
+    fn scenario_every_notice_fits_the_composed_strip_line() {
+        use crate::engine::macro_ui::clip_panel::{clip_help, Handle};
+        let mut view = editor_with_scenario_marks().view();
+        view.fighter_keys = true;
+        for handle in [Handle::Playhead, Handle::In, Handle::Out] {
+            view.handle = handle;
+            for notice in ["Finding scenario marks…", "No scenario marks: this recording is from another stage.",
+                "No scenario marks: this stage can't be read.", "Plus / Minus: scenario marks."] {
+                view.scenario_notice = notice;
+                let help = clip_help(&view, "ZL or ZR", "ZL", 0);
+                let composed = format!("{} {}", help.follow, help.notice);
+                assert!(composed.encode_utf16().count() <= 160, "{composed}");
+                assert!(help.controls.encode_utf16().count() <= 160, "{}", help.controls);
+                let mut frame = crate::model::frame::Frame::new();
+                crate::editors::clip::clip_frame(&view, "Fighter", 0, &mut frame);
+                assert_eq!(frame.help[1].string_lossy(), composed);
+            }
+        }
+    }
+
+    fn scenario_plus_uses_the_raw_edge_before_modal_pause_suppression() {
+        use crate::model::adapter::{Adapter, Style};
+        use crate::model::menu::chord::Chord;
+        use crate::model::chords::{self, logical};
+        let mut adapter = Adapter::new();
+        let plus = 1u16 << logical::PLUS;
+        let poll = |adapter: &mut Adapter, held| adapter.poll(held, Style::Pro, false, false, [Chord(0); 2]);
+        assert_eq!(poll(&mut adapter, chords::bit::PLUS).pressed, plus);
+        assert_eq!(poll(&mut adapter, chords::bit::PLUS).pressed, 0, "a hold does not repeat");
+        assert_eq!(poll(&mut adapter, 0).pressed, 0);
+        assert_eq!(poll(&mut adapter, chords::bit::PLUS).pressed, plus);
+        assert_eq!(chords::persistent_plus_fields(true, false, 0), &chords::field::BUTTONS);
+        let hook = include_str!("../../runtime/features/input_delay.rs");
+        assert!(hook.find("ui::input::on_p1_poll(state)").unwrap() < hook.find("chords::on_poll(controller)").unwrap());
+        let input = include_str!("../../runtime/ui/input.rs");
+        assert!(input.contains("step.pressed == 1 << crate::model::chords::logical::PLUS"));
+        assert!(input.contains("post_editor_plus(buttons, style.is_gamecube())"));
+        let editor = include_str!("../../runtime/macros/replay_capture.rs");
+        assert!(editor.contains("p.plus() { Some(ClipAction::StepMark { forward: true }) }"));
+        assert!(editor.contains("p.minus() { Some(ClipAction::StepMark { forward: false }) }"));
+    }
+
     fn scenario_cache_limits_reach_the_worker() {
         let session = scenario_session();
         let lines = lines();
@@ -1442,6 +1510,9 @@ mod tests {
             ("editor_steps_marks_in_role_order_and_uses_playhead", editor_steps_marks_in_role_order_and_uses_playhead as fn()),
             ("editor_marks_are_only_for_the_opened_two_fighter_capture", editor_marks_are_only_for_the_opened_two_fighter_capture as fn()),
             ("editor_scenario_key_texts_and_composed_lines_fit", editor_scenario_key_texts_and_composed_lines_fit as fn()),
+            ("scenario_marks_use_heap_block_and_spare_rectangles", scenario_marks_use_heap_block_and_spare_rectangles as fn()),
+            ("scenario_every_notice_fits_the_composed_strip_line", scenario_every_notice_fits_the_composed_strip_line as fn()),
+            ("scenario_plus_uses_the_raw_edge_before_modal_pause_suppression", scenario_plus_uses_the_raw_edge_before_modal_pause_suppression as fn()),
             ("scenario_cache_limits_reach_the_worker", scenario_cache_limits_reach_the_worker as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
             ("scenario_stops_at_the_shorter_track", scenario_stops_at_the_shorter_track as fn()),

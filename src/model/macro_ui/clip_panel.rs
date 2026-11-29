@@ -199,7 +199,8 @@ pub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipH
         // A line about the take's positions keeps its place: another fighter would not show that take's moves either.
         else if view.pos.text().is_empty() { notice = view.fighter_line.clone(); }
     }
-    if notice.is_empty() && view.error.is_none() {
+    if notice.is_empty() && view.error.is_none() && !loading && view.fighter_line.is_empty()
+        && view.pos.text().is_empty() {
         notice = view.scenario_notice.to_owned();
     }
     if let Some(error) = &view.error {

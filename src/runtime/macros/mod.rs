@@ -165,6 +165,17 @@ pub(crate) fn sync_owner() {
     }
 }
 
+pub(crate) fn post_editor_plus(buttons: u32, gamecube: bool) {
+    if !ready() || !named_macros::hook_queries().clip_foreground { return; }
+    use port::input::{Buttons, Controller, ControllerStyle};
+    port::post_clip_input(Controller {
+        current_buttons: Buttons(buttons),
+        just_down: Buttons(crate::model::chords::bit::PLUS),
+        just_release: Buttons(0),
+        style: if gamecube { ControllerStyle::GCController } else { ControllerStyle::Other },
+    });
+}
+
 /// P1's physical controls while the clip editor is in the foreground (the Replay Window's own controls): `out` is made neutral.
 ///
 /// # Safety
