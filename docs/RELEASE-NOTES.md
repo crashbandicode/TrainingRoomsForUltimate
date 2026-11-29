@@ -97,7 +97,7 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 | See the clip editor again after switching fighters from its question | [What changed](#release-notes-rc17--changes) |
 | Answer None, Just P1, Just CPU or Both to the clip editor's fighter question | [Guide](guide/recording.md#fighter-mismatch) |
 | Scrub without the other fighter staying yellow | [What changed](#release-notes-rc17--changes) |
-| Start Ledge Trap with the CPU hanging on the ledge, on either side | [What changed](#release-notes-rc17--changes) |
+| Start Ledge Trap with the CPU hanging on the ledge, on either side | [Guide](guide/ledge-trap.md) |
 | Load the first hat at Ready Hats 0 (Falco and Mr. Game & Watch shown in Eden; Wii Fit Trainer, Steve and Kazuya **PENDING**) | [What changed](#release-notes-rc17--changes) |
 | Save and load named set-ups in Guard the Edge, Juggler and Ledge Trap (**PENDING** in Eden) | [Guide](guide/saved-setups.md) |
 | Make a set-up from a replay frame, and step through scenario marks (**PENDING** in Eden) | [Guide](guide/saved-setups.md#make-a-set-up-from-a-replay) |
