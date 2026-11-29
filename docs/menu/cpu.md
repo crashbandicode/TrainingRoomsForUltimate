@@ -36,7 +36,7 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 
 ## Ledge & Tech
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3874e4debafd570e91d240a121406cc4ad6a8c5b" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5973009caebdc96ddea5b2368f6fe0df167e045f" autoplay muted loop playsinline controls></video>
 
 *The CPU climbs from the ledge, then jumps instead.* [Open the clip](../media/rc11-cpu-ledge-options.mp4)
 
@@ -63,7 +63,7 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 
 ## Attacks & Movement
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a2ad1b8e6db3bbacf0b595fdaf1c9c017d75dc9b" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8fd192f544cd16db8e3e27b119e765beed51ab33" autoplay muted loop playsinline controls></video>
 
 *Compare the CPU's full hop with its short hop.* [Open the clip](../media/rc11-cpu-full-hop.mp4)
 

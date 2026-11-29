@@ -82,7 +82,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 ## Options
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/290448eb4f0df99be8dd578410f0ed32594febce" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/829ab86fab9e87d68d6d1bc6ded3dac0d899ab53" autoplay muted loop playsinline controls></video>
 *Loop at 3 plays the macro three times.* [Open the clip](../media/rc12-loop.mp4)
 
 Playback and grading settings.
