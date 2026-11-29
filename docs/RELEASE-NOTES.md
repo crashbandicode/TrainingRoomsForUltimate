@@ -10,7 +10,7 @@ TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch repor
 
 ### rc.17: draft status
 
-As of 2026-11-29 05:40Z. The candidate is `01378428` on the build branch. This table leaves the notes when the build ships.
+As of 2026-11-29 06:00Z. The candidate is `c3c33d88` on the build branch: `01378428` with the version raised to 0.2.0-rc.17 and these pages merged. This table leaves the notes when the build ships.
 
 | Part | Head | Review | On the build branch | Shown in Eden |
 | --- | --- | --- | --- | --- |
@@ -22,7 +22,7 @@ As of 2026-11-29 05:40Z. The candidate is `01378428` on the build branch. This t
 | Saved set-ups: scenario marks | `059f5425` | PASS on the source at `1b61e598`; `059f5425` adds no code | Merged with the rows above | **PENDING** |
 | Saved set-ups, the three parts together | `6a9db6ee` | Each part as above | Merged (`01378428`); all checks pass | **PENDING** |
 | Tests and size gate on Windows | `3a29ee4c` | PASS | Merged (`7319a791`); all checks pass, on the XPS and natively on the Ally | Not applicable: the plugin's code does not change |
-| The combined boot of the whole build, all mods on | `01378428` | | | **PENDING**: being flown |
+| The combined boot of the whole build, all mods on | `c3c33d88` | | All checks pass | **PENDING**: being flown |
 
 <a id="release-notes-rc17--changes"></a>
 
@@ -142,16 +142,17 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 | Saved set-ups: scenario marks | +1,349 on top of the named lists | +16,384 B on top of the named lists | +15,040 B on top of the named lists | 0 |
 | **Saved set-ups, the three parts together** (`6a9db6ee`), with the Ledge Trap fixes that branch carries | +3,110 | +24,576 B | +13,504 B | +336 B |
 | Tests and size gate on Windows | 0 | 0 | 0 | 0 |
-| **rc.17, the whole build** (`01378428`) | +3,363 | +28,672 B | +15,936 B | +336 B |
-| **rc.17, the totals** | 214,946 | 5,480,448 B | 2,824,800 B | 1,717,240 B |
+| **rc.17, the whole build** (`c3c33d88`) | +3,363 | +28,672 B | +15,920 B | +336 B |
+| **rc.17, the totals** | 214,946 | 5,480,448 B | 2,824,784 B | 1,717,240 B |
 
 - The named lists shrink the file because four sorting and reading routines are now shared by every saved-file list.
 - Saved set-ups without the Ledge Trap fixes' 324 lines: +2,786 counted lines. The branch counts 214,693 lines of 214,693 granted. Its NRO is 5,476,352 B, sha256 `71d3805b37b07cb63ca23ee5e9886871455cae329e550fad56480e335c248408`.
 - Of the +336 B of `.bss`, 280 B is the one slot that carries a ZL+A request to the game.
 - The three fixes together count 212,160 lines of 212,180 granted. Their NRO is 5,459,968 B, sha256 `c3165686f1dc6ab9c95f73f1171516103ce1d9efcc87ca1d6df81f60848c7652`.
 - With the Windows test changes merged (`7319a791`) the code is the same. That NRO's sha256 is `ce8fd971750ff970e8f6e9b41eaa0f8eb7a1cf3031fc8437113aa5333c54a9b2`; only the commit id it carries differs.
-- The whole build counts 214,946 lines of 214,966 granted. Its NRO is 5,480,448 B, sha256 `784a119c3194b7c8b368a0d5f7e24f264a80a71f5bac8e0f11179df7bd0de376`.
-- That NRO was built before the version number was raised, so its menu footer still reads rc.16. The released file's sha256 is **PENDING** until the build that carries the rc.17 number.
+- The whole build counts 214,946 lines of 214,966 granted.
+- The file that ships, once the combined boot passes: `libtraining_rooms.nro`, 5,480,448 B, sha256 `8d098e29359fc8a565e89729bdde7d6a13843594776cb6fb25293c58d885f074`. Its menu footer reads `0.2.0-rc.17 · rc17 c3c33d88`.
+- Before the version was raised, the same source built to sha256 `784a119c3194b7c8b368a0d5f7e24f264a80a71f5bac8e0f11179df7bd0de376`. Raising it made `.text` 16 B shorter.
 
 ### rc.17: known limits
 
