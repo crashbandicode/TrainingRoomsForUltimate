@@ -79,7 +79,7 @@ fn f9_runtime_name_wiring() {
     assert!(settle.contains("discard_external_name(NAME_TOKEN)"));
     let worker = src("src/runtime/ui/worker.rs");
     let run = item(&worker, "fn run()");
-    assert!(run.find("port::worker_tick()").unwrap() < run.find("settle_name(shown && naming) || (naming && !shown)").unwrap());
+    assert!(run.find("port::worker_tick(session.menu.as_mut().map(|menu| menu.recording_mut()))").unwrap() < run.find("settle_name(shown && naming) || (naming && !shown)").unwrap());
     assert!(run.contains("menu.recording_mut().cancel_name()"));
     assert!(run.contains("publish_frame(&session)"));
 }

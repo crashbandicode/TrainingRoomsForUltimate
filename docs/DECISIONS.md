@@ -165,7 +165,7 @@ editor on a capture ─ ZL+A ─▶ which game? ─ A ─▶ keyboard (name) ─
 ### Phase 3: when and where the scan runs
 
 ```text
-capture opens in the editor ─▶ does it fit this stage? ─ no ─▶ no marks; the key line says why
+capture opens in the editor ─▶ does it fit this stage? ─ no ─▶ no marks; the move line says why
                                         │ yes
                     marks file for this capture, stage and detector? ─ yes ─▶ read it
                                         │ no
@@ -219,7 +219,7 @@ ledge (`nearest_ledge`). P is you, O the other fighter. "Near" a ledge: P is wit
 | Colours | Off stage orange, Juggle blue, Ledge trap violet |
 | How many | The 16 nearest the playhead, on panes the editor hides today |
 | Plus, Minus | Jump to the next or previous mark's first frame; they wrap |
-| The move line | Names the mark under the playhead: `Off stage · mark 5 of 14 · 58 frames` |
+| The move line | Names the mark under the playhead: `Off stage · mark 5 of 14 · 58 frames`; when the playhead's line would be `No move here`, shows `Finding scenario marks…`, `No scenario marks: another stage` or `No scenario marks: stage unreadable` |
 | Other fighter selected | The roles swap and the marks are the other set |
 | Cache file | `sd:/ultimate/TrainingRooms/replay_marks/<capture id>.<stage>-<form>.json`, both role sets |
 | Cache key | The capture's frame count, the stage, the detector's version; any difference rescans |
