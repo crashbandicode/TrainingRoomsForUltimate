@@ -114,26 +114,32 @@ enum FramePane {
     Naming { drill: Drill, token: u64 },
 }
 
+/// The worker-owned game choice and naming state for a captured frame.
 pub struct FrameQuestion {
     fit: game::FrameFit,
+    rows: [saved::Rows; 3],
     cursor: usize,
     pane: FramePane,
     note: Option<String>,
 }
 
 impl FrameQuestion {
-    pub fn open(fit: game::FrameFit) -> Option<Self> {
+    /// Open the question with one snapshot of each game's menu rows.
+    pub fn open(fit: game::FrameFit, snapshot: &Snapshot) -> Option<Self> {
         let cursor = fit.ask.game.map(|drill| drill as usize)
             .unwrap_or_else(|| fit.fits.iter().position(Result::is_ok).unwrap_or(0));
+        let settings_rows = DRILLS.map(|drill| saved::Rows::read(snapshot, drill));
         let rows = DRILLS.into_iter().map(|drill| crate::engine::macro_ui::macro_panel::LibraryRow {
             id: drill.game().title().to_owned(), label: drill.game().title().to_owned(),
         }).collect();
         let title = format!("Make drill set-up · frame {}", fit.ask.frame);
-        named_macros::open_frame_question(rows, title).then_some(Self { fit, cursor, pane: FramePane::Asked, note: None })
+        named_macros::open_frame_question(rows, title).then_some(Self { fit, rows: settings_rows, cursor, pane: FramePane::Asked, note: None })
     }
 
+    /// Whether the game choice is still on screen.
     pub fn asked(&self) -> bool { matches!(self.pane, FramePane::Asked) }
 
+    /// Apply one question press; false closes the question.
     pub fn press(&mut self, button: Button) -> bool {
         match button {
             Button::Up => { self.cursor = crate::model::menu::stepped(self.cursor, DRILLS.len(), false); self.note = None; }
@@ -150,7 +156,7 @@ impl FrameQuestion {
                     let Some(key) = self.fit.key else { return true };
                     let root = Path::new(crate::model::storage::ROOT);
                     let name = saved::frame_name(&saved::all(root).0, drill, key, self.fit.ask.frame, &stage_label(key.0));
-                    named_macros::on_pad(crate::engine::macro_ui::macro_panel::Pad::Back);
+                    named_macros::close_frame_question_list();
                     named_macros::offer_external_name_titled(FRAME_NAME_TOKEN, "Name set-up", &name, "Saving this set-up");
                     self.pane = FramePane::Naming { drill, token: FRAME_NAME_TOKEN };
                 }
@@ -160,12 +166,13 @@ impl FrameQuestion {
         true
     }
 
-    pub fn tick(&mut self, snapshot: &Snapshot) -> bool {
+    /// Complete a confirmed name and save, or wait for the keyboard.
+    pub fn tick(&mut self) -> bool {
         let FramePane::Naming { drill, token } = self.pane else { return true };
         if let Some(name) = named_macros::take_confirmed_name_for(token) {
             let Some(key) = self.fit.key else { return false };
             let Ok(kept) = self.fit.fits[drill as usize] else { return false };
-            let file = Saved::from_frame(name.trim().to_owned(), drill, key, kept, saved::Rows::read(snapshot, drill),
+            let file = Saved::from_frame(name.trim().to_owned(), drill, key, kept, self.rows[drill as usize],
                 saved::FrameSource { facing: [self.fit.ask.you_facing, self.fit.ask.other_facing],
                     capture: self.fit.ask.capture.as_str(), frame: self.fit.ask.frame });
             let note = match saved::save_new(Path::new(crate::model::storage::ROOT), file) {
@@ -178,18 +185,20 @@ impl FrameQuestion {
         named_macros::external_name_open(token) || named_macros::confirmed_name_waiting(token)
     }
 
+    /// Retire the question and any outstanding naming request.
     pub fn close(&self) {
         match self.pane {
-            FramePane::Asked => named_macros::on_pad(crate::engine::macro_ui::macro_panel::Pad::Back),
+            FramePane::Asked => named_macros::close_frame_question_list(),
             FramePane::Naming { token, .. } => named_macros::discard_external_name(token),
         }
         named_macros::end_frame_question();
     }
 
-    pub fn paint(&self, menu: &Menu, snapshot: &Snapshot, frame: &mut crate::model::frame::Frame) {
+    /// Draw the game rows and their captured start options.
+    pub fn paint(&self, menu: &Menu, frame: &mut crate::model::frame::Frame) {
         let drill = DRILLS[self.cursor];
         let percent = if drill == Drill::Juggler { crate::model::edge_juggle::JUGGLE_PERCENT }
-            else { saved::Rows::read(snapshot, drill).percent };
+            else { self.rows[drill as usize].percent };
         let footer = saved::frame_footer(&self.fit.fits[self.cursor], drill, percent);
         let rows: Vec<_> = DRILLS.into_iter().map(|drill| (drill.game().title().to_owned(), String::new())).collect();
         crate::model::screens::hot_list_frame(menu, &format!("Make drill set-up · frame {}", self.fit.ask.frame),

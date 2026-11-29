@@ -369,8 +369,9 @@ fn a_frame_setup_keeps_both_facings_the_capture_and_the_frame() {
         assert!(Saved { capture: Some(capture), ..loaded.clone() }.validate().is_err());
     }
     let longest = format!("saved:{}", "61".repeat(96));
-    let mut path = crate::model::storage::FixedPath::<200>::new();
+    let mut path = crate::model::storage::FixedPath::<{ crate::engine::macros::MAX_CAPTURE_BROWSER_ID_BYTES }>::new();
     path.prepend_fitting(&longest);
+    assert_eq!(longest.len(), crate::engine::macros::MAX_CAPTURE_BROWSER_ID_BYTES);
     assert_eq!(path.as_str(), longest);
     assert!(Saved { capture: Some(longest.clone()), ..loaded.clone() }.validate().is_ok());
     assert!(Saved { capture: Some(format!("{longest}61")), ..loaded.clone() }.validate().is_err());

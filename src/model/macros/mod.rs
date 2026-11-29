@@ -45,7 +45,7 @@ mod replay;
 mod shared_capture;
 mod window;
 
-pub use capture_archive::{CaptureArchive, CaptureEntry, CaptureSaveOutcome, SavedCapture};
+pub use capture_archive::{CaptureArchive, CaptureEntry, CaptureSaveOutcome, SavedCapture, MAX_CAPTURE_BROWSER_ID_BYTES};
 #[cfg(test)]
 pub use capture_archive::CaptureListing;
 pub use crate::model::capture_settings::{recover_previous_ini, CaptureSettings, IniRecovery, DEFAULT_CAPTURE_INI};

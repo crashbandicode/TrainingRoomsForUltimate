@@ -590,9 +590,6 @@ pub fn on_pad(pad: Pad) {
         return;
     }
     if FRAME_QUESTION.load(Ordering::Acquire) {
-        let effect = lock_write(&UI).on_pad(pad);
-        apply_effect(effect);
-        assign(&menu::MENU_RECEIVED_INPUT, true);
         return;
     }
     if crate::runtime::macros::replay_capture::loading() {
@@ -672,6 +669,7 @@ pub fn open_external_library(
     assign(&menu::MENU_RECEIVED_INPUT, true);
 }
 
+/// Reserve the prompt owner for the clip editor's frame question.
 pub fn open_frame_question(rows: Vec<LibraryRow>, title: String) -> bool {
     if !practice_ready() || suspended() { return false; }
     let mut ui = lock_write(&UI);
@@ -683,7 +681,16 @@ pub fn open_frame_question(rows: Vec<LibraryRow>, title: String) -> bool {
     true
 }
 
+/// Close the frame question's temporary library without forwarding an answer.
+pub fn close_frame_question_list() {
+    if FRAME_QUESTION.load(Ordering::Acquire) { lock_write(&UI).on_pad(Pad::Back); }
+}
+
+/// Release the frame question and discard its transient library results.
 pub fn end_frame_question() {
+    let _ = lock_write(&LIST_CHOICE).take();
+    let _ = lock_write(&LIST_ACTION).take();
+    let _ = lock_write(&LIST_RENAME).take();
     FRAME_QUESTION.store(false, Ordering::Release);
 }
 

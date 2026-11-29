@@ -1803,6 +1803,7 @@ unsafe fn clear_trap_no_catch(cpu: usize, drill: Drill) {
     }
 }
 
+/// Start options and saved facing for a wizard or round placement.
 struct PlacementOptions {
     start: StartOptions,
     wizard: bool,
