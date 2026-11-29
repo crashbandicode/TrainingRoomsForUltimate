@@ -49,9 +49,12 @@ fn longest_clip_fields_fit_and_are_delivered_once() {
                 assert!(got.iter().all(|s| s.len() <= 240));
                 let joined = got.join(" ");
                 for field in ["ctx=", "total=", "in=", "out=", "playing=", "handle=", "running=",
-                    "target=", "marks=", "mark=", "move="] {
+                    "target=", "marks=", "mark="] {
+                    assert_eq!(got[0].matches(field).count(), 1, "{field}: {}", got[0]);
                     assert_eq!(joined.matches(field).count(), 1, "{field}: {joined}");
                 }
+                assert_eq!(got[0].matches("cursor=").count(), 1);
+                assert_eq!(joined.matches("move=").count(), 1, "{joined}");
                 assert_eq!(joined.matches("pos=").count(), usize::from(pos != "none"));
                 for field in ["pose.p1=", "pose.cpu=", "fighter.p1=", "fighter.cpu="] {
                     assert_eq!(joined.matches(field).count(), usize::from(!fighter[0].is_empty()), "{joined}");
