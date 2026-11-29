@@ -31,7 +31,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 ## Character buffs
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/04687c818ecd4c08db8cdf628883f00f273ab5a8" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/16ec4b1e0db639ec5227a498fa6a9edf8aea648b" autoplay muted loop playsinline controls></video>
 
 *Loading with Arsene ticked fills Joker's gauge.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
