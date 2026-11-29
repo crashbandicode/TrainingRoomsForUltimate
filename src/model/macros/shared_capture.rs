@@ -530,7 +530,8 @@ mod tests {
 
     struct Fixture(crate::test_scratch::Scratch);
     struct RestorePermissions(Vec<PathBuf>, fs::Permissions);
-    /// `open` made read-only by the portable call: on Unix a folder then refuses changes to its entries.
+    /// `open` made read-only by the portable call: on Unix a folder then refuses changes to its entries. Windows
+    /// ignores the attribute on a folder, so there the two tests below find the folder open and show nothing.
     fn read_only(open: &fs::Permissions) -> fs::Permissions {
         let mut locked = open.clone();
         locked.set_readonly(true);

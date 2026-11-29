@@ -303,7 +303,8 @@ fn ini_write_failure_keeps_the_old_file() {
     assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_INI);
     fs::remove_dir(dir.join("button_config.ini.tmp")).unwrap();
     // A read-only folder (the card is full or locked): the write fails, the old content stays and no
-    // temporary file is left.
+    // temporary file is left. Windows ignores the read-only attribute on a folder: there the probe succeeds and
+    // this part shows nothing.
     let ro = dir.join("ro");
     fs::create_dir(&ro).unwrap();
     fs::write(ro.join("keep.ini"), "old").unwrap();
