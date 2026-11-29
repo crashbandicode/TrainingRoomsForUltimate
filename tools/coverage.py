@@ -26,19 +26,19 @@ import test_cut  # noqa: E402
 
 
 def export(target, out):
-    sysroot = subprocess.run(['rustc', '--print', 'sysroot'], capture_output=True, text=True, check=True).stdout.strip()
-    host = subprocess.run(['rustc', '-vV'], capture_output=True, text=True, check=True).stdout.split('host: ')[1].split('\n')[0]
+    sysroot = subprocess.run(['rustc', '--print', 'sysroot'], capture_output=True, text=True, check=True, encoding='utf-8').stdout.strip()
+    host = subprocess.run(['rustc', '-vV'], capture_output=True, text=True, check=True, encoding='utf-8').stdout.split('host: ')[1].split('\n')[0]
     tools = os.path.join(sysroot, 'lib', 'rustlib', host, 'bin')
     cov = os.path.join(target, 'llvm-cov-target')
     raw = sorted(os.path.join(cov, f) for f in os.listdir(cov) if f.endswith('.profraw'))
     listing = out + '.profraw.txt'
-    open(listing, 'w').write('\n'.join(raw) + '\n')
+    open(listing, 'w', encoding='utf-8', newline='\n').write('\n'.join(raw) + '\n')
     subprocess.run([os.path.join(tools, 'llvm-profdata'), 'merge', '-sparse', '-f', listing, '-o', out + '.profdata'], check=True)
     deps = os.path.join(cov, 'debug', 'deps')
     objs = sorted(os.path.join(deps, f) for f in os.listdir(deps) if '.' not in f and os.access(os.path.join(deps, f), os.X_OK) and os.path.isfile(os.path.join(deps, f)))
     cmd = [os.path.join(tools, 'llvm-cov'), 'export', '-format=lcov', '-instr-profile=' + out + '.profdata',
            r'-ignore-filename-regex=(/\.cargo/|/rustc/|/toolchain/tools/|/registry/)', objs[0]] + ['-object=' + o for o in objs[1:]]
-    with open(out, 'w') as f:
+    with open(out, 'w', encoding='utf-8', newline='\n') as f:
         subprocess.run(cmd, stdout=f, check=True)
     print(f'profraw={len(raw)} objects={len(objs)} lcov={os.path.getsize(out)} bytes')
 
@@ -165,7 +165,7 @@ if '--files' in sys.argv:
     for rel, (c, v) in sorted(prod.items(), key=lambda kv: -(kv[1][0] - kv[1][1]))[:n]:
         print(f'{c - v:6d} missed  {100 * v / c:6.2f}%  {c:6d}  {rel}')
 if '--tsv' in sys.argv:
-    with open(sys.argv[sys.argv.index('--tsv') + 1], 'w') as o:
+    with open(sys.argv[sys.argv.index('--tsv') + 1], 'w', encoding='utf-8', newline='\n') as o:
         for rel, (c, v) in sorted(prod.items()):
             o.write(f'{rel}\t{c}\t{v}\n')
 if '--missed' in sys.argv:

@@ -148,10 +148,10 @@ def main(argv):
     stalls = parse_stalls(lines)
     print("\n" + stall_table(stalls))
     if out:
-        with open(out, "w", encoding="utf-8") as f:
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
             json.dump(builds, f, indent=1)
     if stalls_out:
-        with open(stalls_out, "w", encoding="utf-8") as f:
+        with open(stalls_out, "w", encoding="utf-8", newline="\n") as f:
             json.dump(stalls, f, indent=1)
 
 

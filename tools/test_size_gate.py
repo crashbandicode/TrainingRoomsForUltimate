@@ -78,7 +78,7 @@ class Counting(unittest.TestCase):
                         'crates/c/tests/x.rs', 'target/debug/build/gen.rs'):
                 path = pathlib.Path(root, rel)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(SOURCE)
+                path.write_text(SOURCE, encoding='utf-8', newline='\n')
             impl, _, _, vendored = sloc.measure(sloc.files_tree(root), 0)[:4]
             self.assertEqual(dict(impl), {'src/a.rs': 4, 'crates/c/src/lib.rs': 4})
             self.assertEqual(vendored, 4)
@@ -331,8 +331,8 @@ class Gate(unittest.TestCase):
             for rel in ('src/model/a.rs', 'src/model/b.rs', 'src/runtime/c.rs'):
                 path = pathlib.Path(root, rel)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(SOURCE)
-            pathlib.Path(root, 'size-budget.toml').write_text(text)
+                path.write_text(SOURCE, encoding='utf-8', newline='\n')
+            pathlib.Path(root, 'size-budget.toml').write_text(text, encoding='utf-8', newline='\n')
             out = io.StringIO()
             return size_gate.run(root, pathlib.Path(root, 'size-budget.toml'), out=out), out.getvalue()
 

@@ -34,7 +34,7 @@ def main():
             table = args.tables / name
             result = subprocess.run(
                 [sys.executable, "-I", str(generator), args.elf, str(output)],
-                capture_output=True, text=True,
+                capture_output=True, text=True, encoding="utf-8",
             )
             generated = result.returncode == 0 and output.is_file()
             if not generated:

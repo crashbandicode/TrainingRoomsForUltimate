@@ -69,7 +69,7 @@ def main():
         fields = [f'"{label}"', f'"{GROUP}"', f"{at:#x}", kind, window.hex(), '""', "Scopes::LOBBY_WAITING",
                   "false", "false", "Sharing::None", '"' + note.replace('\\', '\\\\').replace('"', '\\"') + '"']
         lines.append("\t".join(fields))
-    open(sys.argv[2], "w").write("\n".join(lines) + "\n")
+    open(sys.argv[2], "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
     print("wrote", sys.argv[2], len(ROWS), "rows")
 
 

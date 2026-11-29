@@ -28,7 +28,7 @@ ADAPTER = {0: "MiiOrdinaryPlayer", 1: "MiiOrdinaryCpu"}
 
 def read_file(path):
     out = []
-    with open(path, errors="replace") as handle:
+    with open(path, errors="replace", encoding="utf-8") as handle:
         for raw in handle:
             m = LINE.match(raw.rstrip("\n"))
             if m:
@@ -162,7 +162,7 @@ def main(argv):
     rows = switches_by_session(paths, owner)
     print(table(rows))
     if out_json:
-        with open(out_json, "w") as handle:
+        with open(out_json, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(rows, handle, indent=1)
     return 0
 
