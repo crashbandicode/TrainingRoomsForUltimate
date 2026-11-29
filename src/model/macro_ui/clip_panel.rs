@@ -1142,6 +1142,7 @@ mod tests {
         clip.session.tracks[0].frames[4].x = 11.0;
         clip.session.tracks[1].frames[4].x = -22.0;
         clip.on_action(ClipAction::Nudge(4));
+        assert!(clip.frame_pair().is_some());
         let (pair, frame) = clip.frame_pair().unwrap();
         assert_eq!(frame, 4);
         assert_eq!((pair[0].x, pair[1].x), (11.0, -22.0));
@@ -2525,6 +2526,7 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("the_playhead_frame_pair_needs_exactly_two_tracks", the_playhead_frame_pair_needs_exactly_two_tracks as fn()),
             ("the_fighter_toggle_starts_on_the_current_fighter_for_each_role", the_fighter_toggle_starts_on_the_current_fighter_for_each_role as fn()),
             ("a_fighter_toggle_goes_to_the_takes_fighter_and_back", a_fighter_toggle_goes_to_the_takes_fighter_and_back as fn()),
             ("closing_the_editor_asks_for_no_fighter", closing_the_editor_asks_for_no_fighter as fn()),

@@ -2230,7 +2230,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "f22809129e3e876e26efd13162fffa46dbdaddbfeb542d730b06538fd41aef48",
+   "dest_sha256": "ba5cf163a1dac6de1d9c87c27813666b8fce96587dbadc42c5191e43677494f1",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3442,6 +3442,21 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "        let release = service.find(\"SLOT.released()\").expect(\"release report\");\n        let take = service.find(\"take_wanted_fighter()\").expect(\"take wanted fighter\");\n        assert!(release < take);\n        assert!(service.contains(\"roster_requests::request_clip_kind(player, kind as u32)\"));\n        assert!(service.contains(\"roster_requests::clip_outcome()\"));\n        let worker = source.split(\"fn worker_preview_notices(\").nth(1).unwrap();\n        let play = worker.find(\"service_wanted_play();\").expect(\"wanted play\");\n",
      "new": "        let release = service.find(\"SLOT.released()\").expect(\"release report\");\n        let take = service.find(\"take_wanted_fighter()\").expect(\"take wanted fighter\");\n        assert!(release < take);\n        assert!(service.contains(\"roster_requests::request_clip_kind(player, kind as u32, generation)\"));\n        assert!(service.contains(\"roster_requests::clip_outcome()\"));\n        let worker = source.split(\"fn worker_preview_notices(\").nth(1).unwrap();\n        let play = worker.find(\"service_wanted_play();\").expect(\"wanted play\");\n"
+    },
+    {
+     "old": "    fn case_table() {\n        crate::test_table::run(&[\n            (\"the_fighter_toggle_starts_on_the_current_fighter_for_each_role\", the_fighter_toggle_starts_on_the_current_fighter_for_each_role as fn()),\n            (\"a_fighter_toggle_goes_to_the_takes_fighter_and_back\", a_fighter_toggle_goes_to_the_takes_fighter_and_back as fn()),\n",
+     "new": "    fn case_table() {\n        crate::test_table::run(&[\n            (\"the_playhead_frame_pair_needs_exactly_two_tracks\", the_playhead_frame_pair_needs_exactly_two_tracks as fn()),\n            (\"the_fighter_toggle_starts_on_the_current_fighter_for_each_role\", the_fighter_toggle_starts_on_the_current_fighter_for_each_role as fn()),\n            (\"a_fighter_toggle_goes_to_the_takes_fighter_and_back\", a_fighter_toggle_goes_to_the_takes_fighter_and_back as fn()),\n",
+     "reason": "saved drill set-ups phase 2: frame-pair seam and red regression case"
+    },
+    {
+     "old": "        editor.set_play_target(true);\n        editor\n    }\n\n",
+     "new": "        editor.set_play_target(true);\n        editor\n    }\n\n    #[test]\n    fn the_playhead_frame_pair_needs_exactly_two_tracks() {\n        let mut clip = duo_capture();\n        clip.session.tracks[0].frames[4].x = 11.0;\n        clip.session.tracks[1].frames[4].x = -22.0;\n        clip.on_action(ClipAction::Nudge(4));\n        assert!(clip.frame_pair().is_some());\n        let (pair, frame) = clip.frame_pair().unwrap();\n        assert_eq!(frame, 4);\n        assert_eq!((pair[0].x, pair[1].x), (11.0, -22.0));\n        clip.set_track(1);\n        let (pair, frame) = clip.frame_pair().unwrap();\n        assert_eq!(frame, 4);\n        assert_eq!((pair[0].x, pair[1].x), (-22.0, 11.0));\n        clip.session.tracks[0].frames.truncate(3);\n        assert!(clip.frame_pair().is_none());\n        assert!(editor().frame_pair().is_none());\n        assert!(saved_macro(true).frame_pair().is_none());\n        assert!(combo_editor().frame_pair().is_none());\n        let mut three = duo_capture();\n        three.session.tracks.push(three.session.tracks[0].clone());\n        assert!(three.frame_pair().is_none());\n    }\n\n",
+     "reason": "saved drill set-ups phase 2: frame-pair seam and red regression case"
+    },
+    {
+     "old": "\nimpl ClipEditor {\n    pub fn recorded_kind(&self, slot: usize) -> Option<i32> {\n        if slot > 1 { return None; }\n",
+     "new": "\nimpl ClipEditor {\n    pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {\n        None\n    }\n\n    pub fn recorded_kind(&self, slot: usize) -> Option<i32> {\n        if slot > 1 { return None; }\n",
+     "reason": "saved drill set-ups phase 2: frame-pair seam and red regression case"
     }
    ]
   },
