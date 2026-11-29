@@ -119,6 +119,46 @@ fn frame_question_uses_the_existing_prompt_owner_and_editor_notice() {
 }
 
 #[test]
+fn frame_question_has_one_pad_owner_and_retires_library_results() {
+    let named = include_str!("../src/runtime/macros/named_macros.rs");
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let question = include_str!("../src/runtime/ui/drill_saved.rs");
+    let pad = body(named, "on_pad");
+    let frame_gate = pad.split_once("if FRAME_QUESTION.load(Ordering::Acquire) {").unwrap().1
+        .split_once("\n    }").unwrap().0;
+    assert!(frame_gate.contains("return;"));
+    assert!(!frame_gate.contains(".on_pad(") && !frame_gate.contains("apply_effect("));
+    let press = body(worker, "press");
+    ordered(press, &["s.phase == Phase::Prompt", "question.asked()", "question.press(button)",
+        "question.close()", "return;", "external::press_panel(button)"]);
+    let end = body(named, "end_frame_question");
+    for slot in ["LIST_CHOICE", "LIST_ACTION", "LIST_RENAME"] {
+        assert!(end.contains(slot), "question close must retire {slot}");
+    }
+    assert!(question.contains("named_macros::close_frame_question_list()"));
+    assert!(question.contains("named_macros::end_frame_question()"));
+    assert!(question.contains("named_macros::discard_external_name(token)"));
+    assert!(body(worker, "sync_panels").contains("replay_capture::editor_open()"));
+}
+
+#[test]
+fn frame_question_uses_one_rows_snapshot_for_display_and_save() {
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let question = include_str!("../src/runtime/ui/drill_saved.rs");
+    let sync = body(worker, "sync_panels");
+    let frame = sync.split_once("if let Some(fit) =").unwrap().1
+        .split_once("// A keyboard name").unwrap().0;
+    assert!(frame.contains("FrameQuestion::open(fit, &settings.menu)"));
+    assert!(frame.contains("question.tick()"));
+    assert_eq!(frame.matches("SETTINGS.lock().clone()").count(), 1);
+    let paint = body(worker, "publish_frame");
+    assert!(paint.contains("question.paint(menu, &mut next)"));
+    assert!(!paint.contains("SETTINGS.lock().clone()"));
+    assert!(question.contains("rows: [saved::Rows; 3]"));
+    assert!(question.contains("self.rows[drill as usize]"));
+}
+
+#[test]
 fn a_settled_load_writes_the_card_before_publishing_the_kept_start() {
     let ui = include_str!("../src/runtime/ui/drill_saved.rs");
     let settled = ui.split_once("    fn settled(").unwrap().1.split_once("\n    }").unwrap().0;
