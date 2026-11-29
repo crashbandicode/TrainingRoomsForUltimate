@@ -120,7 +120,6 @@ pub struct FrameQuestion {
     rows: [saved::Rows; 3],
     cursor: usize,
     pane: FramePane,
-    note: Option<String>,
 }
 
 impl FrameQuestion {
@@ -133,7 +132,7 @@ impl FrameQuestion {
             id: drill.game().title().to_owned(), label: drill.game().title().to_owned(),
         }).collect();
         let title = format!("Make drill set-up · frame {}", fit.ask.frame);
-        named_macros::open_frame_question(rows, title).then_some(Self { fit, rows: settings_rows, cursor, pane: FramePane::Asked, note: None })
+        named_macros::open_frame_question(rows, title).then_some(Self { fit, rows: settings_rows, cursor, pane: FramePane::Asked })
     }
 
     /// Whether the game choice is still on screen.
@@ -142,14 +141,12 @@ impl FrameQuestion {
     /// Apply one question press; false closes the question.
     pub fn press(&mut self, button: Button) -> bool {
         match button {
-            Button::Up => { self.cursor = crate::model::menu::stepped(self.cursor, DRILLS.len(), false); self.note = None; }
-            Button::Down => { self.cursor = crate::model::menu::stepped(self.cursor, DRILLS.len(), true); self.note = None; }
+            Button::Up => { self.cursor = crate::model::menu::stepped(self.cursor, DRILLS.len(), false); }
+            Button::Down => { self.cursor = crate::model::menu::stepped(self.cursor, DRILLS.len(), true); }
             Button::B => return false,
             Button::A => match self.fit.fits[self.cursor] {
                 Err(why) => {
-                    let text = why.text().to_owned();
-                    replay_capture::notify(text.clone());
-                    self.note = Some(text);
+                    replay_capture::notify(why.text().to_owned());
                 }
                 Ok(_) => {
                     let drill = DRILLS[self.cursor];
@@ -209,9 +206,5 @@ impl FrameQuestion {
         let _ = core::fmt::Write::write_fmt(&mut frame.crumb, format_args!("Make drill set-up · frame {}", self.fit.ask.frame));
         frame.hint.clear();
         let _ = core::fmt::Write::write_str(&mut frame.hint, "Up/Down move   A choose   B cancel");
-        if let Some(note) = &self.note {
-            frame.help[1].clear();
-            let _ = core::fmt::Write::write_str(&mut frame.help[1], note);
-        }
     }
 }
