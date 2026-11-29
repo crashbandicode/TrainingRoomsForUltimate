@@ -77,6 +77,12 @@ def problems(text):
 
 
 class Rules(unittest.TestCase):
+    def test_default_or_crlf_translation_is_not_a_portable_write(self):
+        for writer in ("open(p, 'w'", "p.open('w'", "p.write_text(s"):
+            for ending in ("None", repr("\r\n")):
+                with self.subTest(writer=writer, ending=ending):
+                    self.assertTrue(problems(f"{writer}, encoding='utf-8', newline={ending})"))
+
     def test_the_checks_see_each_kind_of_call(self):
         bad = '''
 open(p)
