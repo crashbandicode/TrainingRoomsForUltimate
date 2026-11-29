@@ -4,7 +4,7 @@
 
 ## rc.17 · DRAFT, not released
 
-TrainingRooms 0.2.0-rc.17 is the next build on rc.16. Switch players reported clip editor and Ledge Trap faults. Eden film runs exposed a separate Kirby hat fault. The tables below show which fixes have run in Eden. Saved set-ups for three practice games are **PENDING** in Eden.
+TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch reported clip editor and Ledge Trap faults. Eden film runs exposed a separate Kirby hat fault. The tables below show which fixes have run in Eden. Saved set-ups for three practice games are **PENDING** in Eden.
 
 **PENDING** marks every line that is not yet shown in Eden. A “yes” comes from a part's own branch; the boot of the whole build is **PENDING** for every part. Nothing in rc.17 has run on a Switch.
 
@@ -129,7 +129,7 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 | Clip editor fixes | +242 | +4,096 B | +2,080 B (one commit before its head) | 0 |
 | Ledge Trap fixes | +324 | +4,096 B | +3,424 B | +16 B |
 | First Kirby hat | +11 | 0 | **PENDING** (+208 B before the reviewer's correction) | 0 |
-| Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B before the fixes; current size **PENDING** | −13,984 B before the fixes | +16 B before the fixes |
+| Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B before the fixes and with them (`fa2dbc5a`); the merged head **PENDING** | −13,984 B before the fixes | +16 B before the fixes |
 | Saved set-ups: from a replay frame | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
 | Saved set-ups: scenario marks | **PENDING** (the model alone, at `348930d1`: +524) | **PENDING** | **PENDING** | **PENDING** (planned: 0) |
 | Tests and size gate on Windows | 0 in the plugin | **PENDING** (expected: the same bytes) | **PENDING** | **PENDING** |
