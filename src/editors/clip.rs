@@ -117,6 +117,8 @@ mod tests {
             poses: ["none"; 2],
             fighter_line: String::new(),
             fighter_keys: false,
+            scenario_notice: "",
+            scenario_controls: false,
         }
     }
 

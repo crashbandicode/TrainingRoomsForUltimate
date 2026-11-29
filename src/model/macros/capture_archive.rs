@@ -59,6 +59,7 @@ pub struct SavedCapture {
     /// Owned native replay metadata. `None` means unavailable, including legacy files;
     /// an empty `ReplayMiis` means the header was read and contained no Mii entries.
     pub miis: Option<ReplayMiis>,
+    pub stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
 }
 
 /// A duplicate keeps the already-published capture; it did not persist new samples.
@@ -215,6 +216,7 @@ impl CaptureArchive {
             replay_name: header.replay_name,
             game_version: header.game_version,
             miis: header.miis,
+            stage_key: header.stage_key,
             session: ReplaySession {
                 tracks,
                 truncated: header.truncated,
@@ -250,6 +252,7 @@ impl CaptureArchive {
 
     /// Publishes replay metadata with the same atomic write as the input samples.
     /// A conflicting association never replaces or upgrades a published capture.
+    #[cfg(test)]
     pub fn save_with_miis(
         &self,
         replay_id: &str,
@@ -257,6 +260,18 @@ impl CaptureArchive {
         game_version: &str,
         session: &ReplaySession,
         miis: Option<&ReplayMiis>,
+    ) -> io::Result<CaptureSaveOutcome> {
+        self.save_with_stage(replay_id, replay_name, game_version, session, miis, None)
+    }
+
+    pub fn save_with_stage(
+        &self,
+        replay_id: &str,
+        replay_name: &str,
+        game_version: &str,
+        session: &ReplaySession,
+        miis: Option<&ReplayMiis>,
+        stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
     ) -> io::Result<CaptureSaveOutcome> {
         validate_replay_id(replay_id).map_err(invalid_input)?;
         validate_replay_name(replay_name).map_err(invalid_input)?;
@@ -289,6 +304,7 @@ impl CaptureArchive {
             replay_name: replay_name.to_owned(),
             game_version: game_version.to_owned(),
             miis: miis.cloned(),
+            stage_key,
             truncated: session.truncated,
             breaks: session.breaks.clone(),
             tracks: session
@@ -402,6 +418,8 @@ struct CaptureHeader {
     game_version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     miis: Option<ReplayMiis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
     truncated: bool,
     tracks: Vec<TrackHeader>,
     /// P-TIMER: frame indices where play resumed after a stretch with no live play (sudden death). Absent when
@@ -1095,6 +1113,7 @@ mod tests {
                 replay_name: "Bad game version".to_owned(),
                 game_version: game_version.as_str().to_owned(),
                 miis: None,
+                stage_key: None,
                 truncated: false,
                 tracks: Vec::new(),
                 breaks: Vec::new(),
@@ -1374,7 +1393,7 @@ mod tests {
         let session = two_sides();
         let id = encode_file_id("staged");
         let header = CaptureHeader { schema_version: CAPTURE_SCHEMA_VERSION, replay_id: "staged".into(), replay_name: "Staged".into(),
-            game_version: "13.0.5".into(), miis: None, truncated: false, breaks: Vec::new(),
+            game_version: "13.0.5".into(), miis: None, stage_key: None, truncated: false, breaks: Vec::new(),
             tracks: session.tracks.iter().map(|track| TrackHeader {
                 entry: track.entry, frames: track.frames.len() as u32, quantized_analog: track.quantized_analog,
                 recorded_fighter: track.fighter,

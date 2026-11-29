@@ -1,11 +1,11 @@
 # Decisions for the operator
 
 <a id="saved-setups-design"></a>
-## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phases 1 and 2 built
+## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phases 1, 2 and 3 built
 
 Asked on 2026-11-28: can Guard the Edge, Juggler and Ledge Trap scenarios be saved, as a sub-menu in each game, and
 can a light detector find off-stage, juggle and ledge-trap moments in a replay to import as drills? The operator said
-to start (about 15:38Z). Phase 3 below remains a design, not measured on a build.
+to start (about 15:38Z). Phase 3 is built; its marks and scan still await game verification.
 
 - **Decided:** A on SD1–SD5 (operator 2026-11-28 about 21:12Z, relayed by tr-primary-3).
 - **Phase 1 as built differs from this entry in three approved points** (tr-primary-3 about 21:20Z):
@@ -206,7 +206,7 @@ ledge (`nearest_ledge`). P is you, O the other fighter. "Near" a ledge: P is wit
 - **Thresholds.** Off stage and Ledge trap use only the stage's lines and the 16 units of Ledge Trap's own start
   (twice `HANG_OUT`). Juggle's 20 and 40 units are the only free numbers; they are guesses to tune on real captures.
 - **A mark** is a run of qualifying frames at least 12 long. Gaps of up to 6 frames are bridged. No mark crosses a
-  capture break. At most 256 marks per capture.
+  capture break. At most 256 marks per role set (512 per capture); the marks' heap stays at or under 6 KiB at 512.
 - A frame cannot qualify twice: the three rules need different situations or places.
 
 ### Phase 3: the marks on screen and in the cache
