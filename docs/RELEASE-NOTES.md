@@ -10,7 +10,7 @@ TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch repor
 
 ### rc.17: draft status
 
-As of 2026-11-29 00:55Z. This table leaves the notes when the build ships.
+As of 2026-11-29 01:00Z. This table leaves the notes when the build ships.
 
 | Part | Head | Review | On the build branch | Shown in Eden |
 | --- | --- | --- | --- | --- |
@@ -140,7 +140,7 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 
 ### rc.17: known limits
 
-- **A freeze is not fixed.** On rc.16 in Eden, swapping Player 1 from a Kirby with the Sheik hat to Mario froze the game once (Ready Fighters 2, Ready Hats 5). Seven more such swaps did not freeze, and no cause is known.
+- **A freeze is not fixed.** In one Eden test run of rc.16, swapping Player 1 from a Kirby wearing a copy hat to another fighter through Player Character froze the game (Ready Fighters 2, Ready Hats 5). It did not happen again in six further attempts, five of them with the hat, and its cause is not known. It was never reported from a Switch. rc.17 does not change this.
 - **Ledge Trap** was not run on Pokémon Stadium 2, Small Battlefield, Smashville or Town and City, and only with Mario (Simon in the waiting room). A fighter with a short ledge reach was not tried.
 - **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
 - **Kirby hats:** two cases were not run: both of the game's helper slots already held, and a lobby reset while a hat is loading.
