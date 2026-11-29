@@ -2,6 +2,7 @@
 //! overrides, when sounds, quakes and effects are suppressed. Pure; the hooks read two flags the
 //! runtime publishes (`loading`, `killing`) and the settings.
 
+use super::ids::UNRESOLVED;
 use super::settings::StateSettings;
 
 /// The `common` parameters of a death and the one `param_mball` parameter a load overrides.
@@ -61,6 +62,19 @@ pub fn sound_silenced(killing: bool) -> bool {
 /// (throw explosions, the Ice Climbers' squall).
 pub fn effect_hidden(loading: bool, fighter_buffing: bool) -> bool {
     loading && !fighter_buffing
+}
+
+/// The game's unchecked summon callers test this mask before requesting the reply as a status (13.0.5
+/// `main+0xb30e00`, `+0xb30e28..0xb30e40`, `+0xb311c4`, `+0xb33c78`, `+0xb36020`).
+pub const SUMMON_UNCHECKED_STATUSES: u32 = 0xC001;
+
+pub fn summon_reply(original: u32, summon: i32, buffing: bool, status_now: i32) -> u32 {
+    let _ = status_now;
+    if summon != UNRESOLVED && original == summon as u32 && buffing {
+        0xFFFF_FFFF
+    } else {
+        original
+    }
 }
 
 /// `sys_score_aura` follow requests are made size 0 while a load is in progress.
