@@ -68,7 +68,7 @@ def cfg(**changes):
     No word budget either: the fixtures of the other rules add a sentence to a guide page (`Budgets` turns it on)."""
     base = dict(historical=[("docs/RELEASE-NOTES.md", "a past release")], orphan_ok=[], claim_ok=[], must_name=d.MUST_NAME,
                 notice_ok=[], notice_pages=[], notice_columns={}, wall_pending={}, budget_words=[], budget_pending={},
-                budget_visuals={})
+                budget_visuals={}, wall_pages=["docs/menu/*.md", "docs/guide/*.md"], newest_section={})
     return d.Config(**dict(base, **changes))
 
 
@@ -735,6 +735,96 @@ class Reports(unittest.TestCase):
         root = build(dict(CLEAN, **{"README.md": CLEAN["README.md"] + "\n" + text}))
         urls = sorted(u for u, _, _ in d.external_links(root))
         self.assertEqual(urls, ["https://one.invalid/x", "https://two.invalid/y"])
+
+
+VISUAL = "![a](docs/media/pic.gif)<br>\n*Caption.*\n\n"
+ROWS = "| A | B |\n| --- | --- |\n"
+GOOD_README = ("# Project\n\n**Current release: [rc.14](docs/CURRENT-RELEASE.md)**, untested.\n\n## Install\n\n"
+               "![a picture](docs/media/pic.gif)\n\nSee [the docs](docs/README.md).\n")
+
+
+def release_problems(files, **config):
+    """wall and budget problems of the README, the status page and the release notes under the real page lists."""
+    on = dict(wall_pages=d.WALL_PAGES, budget_words=d.BUDGET_WORDS, budget_visuals=d.BUDGET_VISUALS,
+              newest_section=d.NEWEST_SECTION)
+    found = problems(dict({"README.md": GOOD_README}, **files), config=cfg(**dict(on, **config)))
+    held = ("README.md", "docs/CURRENT-RELEASE.md", "docs/RELEASE-NOTES.md")
+    return [(r, p, t) for r, p, t in found if r in ("wall", "budget") and p in held]
+
+
+def notes(newest, older="One.\n"):
+    visual = "![a](media/pic.gif)<br>\n*Caption.*\n\n"
+    return f"# Release notes\n\n## rc.9 · new\n\n{visual}{newest}\n<a id=\"old\"></a>\n\n## rc.8 · old\n\n{older}"
+
+
+class ReleasePages(unittest.TestCase):
+    """Operator 2026-11-29 (through tr-primary-3 23:35:05Z): the README, the status page and the newest release
+    section were outside the gate, and the rc.17 notes grew to 6,228 words unflagged."""
+
+    def test_the_real_lists_name_the_three_pages(self):
+        self.assertIn(("README.md", 600), d.BUDGET_WORDS)
+        self.assertIn(("docs/CURRENT-RELEASE.md", 800), d.BUDGET_WORDS)
+        self.assertEqual(d.NEWEST_SECTION, {"docs/RELEASE-NOTES.md": 800})
+        for page in ("README.md", "docs/CURRENT-RELEASE.md"):
+            self.assertIn(page, d.WALL_PAGES)
+            self.assertEqual(d.BUDGET_VISUALS[page], "sections")
+
+    def test_the_clean_tree_passes(self):
+        self.assertEqual(release_problems({}), [])
+
+    def test_the_readme_over_600_words_fails(self):
+        table = ROWS + "".join(f"| Row {n} | x |\n" for n in range(150))
+        got = release_problems({"README.md": GOOD_README + "\n" + table})
+        self.assertEqual([(r, p) for r, p, _ in got], [("budget", "README.md")])
+        self.assertIn("words (at most 600)", got[0][2])
+
+    def test_the_status_page_is_held_to_800_words_walls_cells_and_visuals(self):
+        table = ROWS + "".join(f"| Row {n} | x |\n" for n in range(200))
+        got = release_problems({"docs/CURRENT-RELEASE.md": CURRENT + "\n" + table})
+        self.assertEqual([(r, p) for r, p, _ in got], [("budget", "docs/CURRENT-RELEASE.md")])
+        self.assertIn("words (at most 800)", got[0][2])
+        got = release_problems({"docs/CURRENT-RELEASE.md": CURRENT + "\n## Tested\n\nOne. Two. Three.\n"})
+        self.assertEqual(sorted({r for r, _, _ in got}), ["budget", "wall"])
+        self.assertTrue(any("does not open with a clip or picture" in t for _, _, t in got))
+        good = CURRENT + "\n## Tested\n\n![a](media/pic.gif)<br>\n*Caption.*\n\n" + ROWS + "| a | b |\n"
+        self.assertEqual(release_problems({"docs/CURRENT-RELEASE.md": good}), [])
+        got = release_problems({"docs/CURRENT-RELEASE.md": good + f"| a | {'word ' * 16}|\n"})
+        self.assertEqual([("a table cell of 16 words" in t) for _, _, t in got], [True])
+
+    def test_only_the_newest_release_section_is_held(self):
+        long_table = ROWS + "".join(f"| Row {n} | x |\n" for n in range(170))
+        self.assertEqual(release_problems({"docs/RELEASE-NOTES.md": notes("One.\n", older=long_table + "\nOne. Two. Three.\n")}), [])
+        got = release_problems({"docs/RELEASE-NOTES.md": notes(long_table)})
+        self.assertEqual([(r, p) for r, p, _ in got], [("budget", "docs/RELEASE-NOTES.md")])
+        self.assertIn("the newest release section has", got[0][2])
+        self.assertIn("words (at most 800)", got[0][2])
+
+    def test_the_newest_release_section_has_no_walls_long_cells_or_long_captions(self):
+        got = release_problems({"docs/RELEASE-NOTES.md": notes("### Changed\n\nOne. Two. Three.\n")})
+        self.assertEqual(sorted({r for r, _, _ in got}), ["budget", "wall"])
+        self.assertTrue(any("3 sentences of prose" in t for _, _, t in got))
+        got = release_problems({"docs/RELEASE-NOTES.md": notes(ROWS + f"| a | {'word ' * 16}|\n")})
+        self.assertEqual([("a table cell of 16 words" in t) for _, _, t in got], [True])
+        got = release_problems({"docs/RELEASE-NOTES.md": notes(f"![b](media/pic.gif)<br>\n*{'x' * 61}*\n")})
+        self.assertEqual([("a caption of 61 characters" in t) for _, _, t in got], [True])
+
+    def test_the_newest_release_section_opens_with_a_visual(self):
+        text = "# Release notes\n\n## rc.9 · new\n\nOne.\n\n## rc.8 · old\n\nOne.\n"
+        got = release_problems({"docs/RELEASE-NOTES.md": text})
+        self.assertEqual([(r, "does not open with a clip or picture" in t) for r, _, t in got], [("budget", True)])
+
+    def test_a_problem_in_the_newest_section_names_its_line_in_the_file(self):
+        text = notes("### Changed\n\nOne.\n\n" + ROWS + f"| a | {'word ' * 16}|\n")
+        root = build(dict(CLEAN, **{"README.md": GOOD_README, "docs/RELEASE-NOTES.md": text}))
+        on = cfg(wall_pages=d.WALL_PAGES, budget_words=d.BUDGET_WORDS, budget_visuals=d.BUDGET_VISUALS,
+                 newest_section=d.NEWEST_SECTION)
+        lines = [p.line for p in d.check(root, on) if p.rule == "budget" and p.path == "docs/RELEASE-NOTES.md"]
+        self.assertEqual(lines, [text.split("\n").index(f"| a | {'word ' * 16}|") + 1])
+
+    def test_notes_with_no_release_section_have_nothing_to_hold(self):
+        self.assertEqual(d.newest_section("# Notes\n\nText.\n"), (1, ""))
+        first, section = d.newest_section("# N\n\n```\n## not a heading\n```\n\n## A\n\nx\n\n## B\n\ny\n")
+        self.assertEqual((first, section), (7, "## A\n\nx\n"))
 
 
 if __name__ == "__main__":
