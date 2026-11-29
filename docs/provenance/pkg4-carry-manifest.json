@@ -2310,7 +2310,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "7b6d9bde3288deb78c90a4d2a6c920306c4245b46eda77c9ee4643a82e5033f1",
+   "dest_sha256": "ed755f109443f52628e1d331f1b08fa034423ede5015f51d9165faf36bd875ad",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3572,6 +3572,41 @@
      "reason": "Scenario marks: place the scan state on the editor heap",
      "old": "\npub struct ClipEditor {\n    session: ReplaySession,\n    scenario: crate::engine::macro_ui::scenario::Scenario,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n",
      "new": "\npub struct ClipEditor {\n    session: ReplaySession,\n    scenario: Box<crate::engine::macro_ui::scenario::Scenario>,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n"
+    },
+    {
+     "reason": "Scenario marks: step and show the selected role set",
+     "old": "\n    fn apply_action(&mut self, action: ClipAction) -> ClipEffect {\n        match action {\n            ClipAction::ToggleFighter { player } => {\n                if !self.context().preview() { return ClipEffect::None; }\n                let slot = usize::from(!player);\n",
+     "new": "\n    fn apply_action(&mut self, action: ClipAction) -> ClipEffect {\n        match action {\n            ClipAction::StepMark { forward } => {\n                let Some(at) = crate::engine::macro_ui::scenario::step(self.scenario_marks(), self.window.cursor(), forward) else {\n                    return ClipEffect::None;\n                };\n                self.pause();\n                self.handle = Handle::Playhead;\n                self.browsed = true;\n                self.window.seek(at);\n            }\n            ClipAction::ToggleFighter { player } => {\n                if !self.context().preview() { return ClipEffect::None; }\n                let slot = usize::from(!player);\n"
+    },
+    {
+     "reason": "Scenario marks: step and show the selected role set",
+     "old": "            Handle::Out => (self.window.end(), true),\n            Handle::Playhead => (self.window.cursor(), false),\n        };\n        ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),\n            cursor: self.window.cursor(), shown: self.shown_frame(), handle: self.handle, playing: self.playing,\n            entry, fighter_kind, previous_selected: self.previous_selected, previous_available: self.previous.is_some(),\n            clean_start, move_start: self.move_start, quantized, truncated: self.session.truncated,\n            source_name: self.source_name.clone(), error: self.error.clone(),\n            marks, mark_count, move_text: self.marks.text(at, out_handle),\n            mark_total: self.marks.list().len() as u32, near: self.marks.nearest(self.window.cursor()),\n            target: self.plays_on_player(), pos: match self.scrub().1 { Pos::Held | Pos::NoMoves if matches!(self.noted, Pos::Off | Pos::None) => self.noted, pos => pos },\n            fighters: [self.fighter_word(0), self.fighter_word(1)], poses: self.poses,\n            fighter_line: self.fighter_line(), fighter_keys: self.fighter_keys() }\n    }\n\n    /// What the fighters show at `shown_frame` (the selected handle's frame, or the moved playhead's), and what the\n",
+     "new": "            Handle::Out => (self.window.end(), true),\n            Handle::Playhead => (self.window.cursor(), false),\n        };\n        let scenario_marks = self.scenario_marks();\n        let scenario_notice = if self.previous_selected || self.file.is_some() {\n            \"\"\n        } else {\n            use crate::engine::macro_ui::scenario::{Phase, Why};\n            match self.scenario.phase() {\n                Phase::Off => \"\",\n                Phase::Copying | Phase::Scanning => \"Finding scenario marks\u2026\",\n                Phase::Ready if !scenario_marks.is_empty() && self.handle == Handle::Playhead && !self.browsed =>\n                    \"Plus / Minus: scenario marks.\",\n                Phase::Ready => \"\",\n                Phase::Refused(Why::OtherStage) => \"No scenario marks: this recording is from another stage.\",\n                Phase::Refused(Why::StageUnread | Why::StageTooBig) => \"No scenario marks: this stage can't be read.\",\n            }\n        };\n        let move_text = (self.handle == Handle::Playhead)\n            .then(|| crate::engine::macro_ui::scenario::under(scenario_marks, self.window.cursor())).flatten()\n            .map(|(index, mark)| crate::engine::macro_ui::scenario::line(index, scenario_marks.len(), mark))\n            .unwrap_or_else(|| self.marks.text(at, out_handle));\n        ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),\n            cursor: self.window.cursor(), shown: self.shown_frame(), handle: self.handle, playing: self.playing,\n            entry, fighter_kind, previous_selected: self.previous_selected, previous_available: self.previous.is_some(),\n            clean_start, move_start: self.move_start, quantized, truncated: self.session.truncated,\n            source_name: self.source_name.clone(), error: self.error.clone(),\n            marks, mark_count, move_text,\n            mark_total: self.marks.list().len() as u32, near: self.marks.nearest(self.window.cursor()),\n            target: self.plays_on_player(), pos: match self.scrub().1 { Pos::Held | Pos::NoMoves if matches!(self.noted, Pos::Off | Pos::None) => self.noted, pos => pos },\n            fighters: [self.fighter_word(0), self.fighter_word(1)], poses: self.poses,\n            fighter_line: self.fighter_line(), fighter_keys: self.fighter_keys(),\n            scenario_notice, scenario_controls: !scenario_marks.is_empty() }\n    }\n\n    /// What the fighters show at `shown_frame` (the selected handle's frame, or the moved playhead's), and what the\n"
+    },
+    {
+     "reason": "Scenario marks: step and show the selected role set",
+     "old": "        (session, &mut self.scenario)\n    }\n\n    pub fn with_previous(mut self, previous: Option<ReplaySession>) -> Self {\n        self.previous = previous.and_then(prepare);\n        self\n",
+     "new": "        (session, &mut self.scenario)\n    }\n\n    fn scenario_marks(&self) -> &[crate::engine::macro_ui::scenario::Mark] {\n        if self.file.is_some() || self.previous_selected { &[] } else { self.scenario.marks(self.track) }\n    }\n\n    pub fn shown_marks(&self) -> ([(u16, u16, u8); crate::engine::macro_ui::scenario::SHOWN], u8) {\n        crate::engine::macro_ui::scenario::shown(self.scenario_marks(), self.window.cursor(),\n            self.window.total(), CLIP_BAR_UNITS)\n    }\n\n    pub fn with_previous(mut self, previous: Option<ReplaySession>) -> Self {\n        self.previous = previous.and_then(prepare);\n        self\n"
+    },
+    {
+     "reason": "Scenario marks: step and show the selected role set",
+     "old": "    pub poses: [&'static str; 2],\n    pub fighter_line: String,\n    pub fighter_keys: bool,\n}\n\npub struct ClipEditor {\n",
+     "new": "    pub poses: [&'static str; 2],\n    pub fighter_line: String,\n    pub fighter_keys: bool,\n    pub scenario_notice: &'static str,\n    pub scenario_controls: bool,\n}\n\npub struct ClipEditor {\n"
+    },
+    {
+     "reason": "Scenario marks: step and show the selected role set",
+     "old": "        if loading { primary = view.fighter_line.clone(); }\n        // A line about the take's positions keeps its place: another fighter would not show that take's moves either.\n        else if view.pos.text().is_empty() { notice = view.fighter_line.clone(); }\n    }\n    if let Some(error) = &view.error {\n        let [mut primary, follow] = feedback_lines(error);\n",
+     "new": "        if loading { primary = view.fighter_line.clone(); }\n        // A line about the take's positions keeps its place: another fighter would not show that take's moves either.\n        else if view.pos.text().is_empty() { notice = view.fighter_line.clone(); }\n    }\n    if notice.is_empty() && view.error.is_none() && !loading && view.fighter_line.is_empty()\n        && view.pos.text().is_empty() {\n        notice = view.scenario_notice.to_owned();\n    }\n    if let Some(error) = &view.error {\n        let [mut primary, follow] = feedback_lines(error);\n"
+    },
+    {
+     "reason": "Scenario marks: step and show the selected role set",
+     "old": "\n/// Button text for the step the crop editor is actually on.\npub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {\n    let controls = format!(\"{}{}{}{}Y snap. A save. B close.\",\n        if view.fighter_keys { format!(\"{chord}+L / {chord}+R: fighters. \") } else { String::new() },\n        if view.context.fighters() { \"D-pad Up/Down: fighter. \" } else { \"\" },\n        if view.target.is_some() { \"ZR Player/CPU. \" } else { \"\" },\n        if view.context.preview() { \"X preview. \" } else { \"\" });\n    let (mut primary, follow) = match view.handle {\n        Handle::Out => (\n            \"End selected. Hold Left or Right to move it.\".to_owned(),\n",
+     "new": "\n/// Button text for the step the crop editor is actually on.\npub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {\n    let controls = format!(\"{}{}{}{}{}Y snap. A save. B close.\",\n        if view.fighter_keys { format!(\"{chord}+L / {chord}+R: fighters. \") } else { String::new() },\n        if view.context.fighters() { \"D-pad Up/Down: fighter. \" } else { \"\" },\n        if view.target.is_some() { \"ZR Player/CPU. \" } else { \"\" },\n        if view.context.preview() { \"X preview. \" } else { \"\" },\n        if view.scenario_controls { \"+/- marks. \" } else { \"\" });\n    let (mut primary, follow) = match view.handle {\n        Handle::Out => (\n            \"End selected. Hold Left or Right to move it.\".to_owned(),\n"
+    },
+    {
+     "reason": "Scenario marks: step and show the selected role set",
+     "old": "pub enum ClipAction {\n    SelectIn, SelectOut, Nudge(i32), TogglePlay, Restart, Snap, SwapTarget,\n    PreviousFighter, NextFighter, ToggleCapture, UseLeadIn, Confirm, Cancel, ToggleFighter { player: bool },\n}\npub enum ClipEffect {\n    None, StopPreview, Preview(Box<MacroRecording>), Close,\n",
+     "new": "pub enum ClipAction {\n    SelectIn, SelectOut, Nudge(i32), TogglePlay, Restart, Snap, SwapTarget,\n    PreviousFighter, NextFighter, ToggleCapture, UseLeadIn, Confirm, Cancel, ToggleFighter { player: bool },\n    StepMark { forward: bool },\n}\npub enum ClipEffect {\n    None, StopPreview, Preview(Box<MacroRecording>), Close,\n"
     }
    ]
   },
@@ -6375,7 +6410,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "2911b73fffda626bcc9202c962e31aaae20828e219ca12da40b513ccc86f1327",
+   "dest_sha256": "bba414d92d1aa6308afeca3a84e59a87ffa704111ccb962b460ab7c79c663cb7",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7566,6 +7601,16 @@
      "reason": "Scenario marks: retain the existing scrub slot retirement behavior",
      "old": "        SLOT.close();\n        return;\n    };\n    if !SLOT.live() && !SLOT.empty() { SLOT.reap(); }\n    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n",
      "new": "        SLOT.close();\n        return;\n    };\n    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n"
+    },
+    {
+     "reason": "Scenario marks: publish and navigate the selected marks",
+     "old": "        else if confirm { Some(ClipAction::Confirm) }\n        else if p.x() { Some(if modifier { ClipAction::ToggleCapture } else { ClipAction::TogglePlay }) }\n        else if p.y() { Some(if modifier { ClipAction::UseLeadIn } else { ClipAction::Snap }) }\n        else if let Some(action) = shoulder_action(p.l() || (gcc && p.real_digital_l()), p.r() || (gcc && p.real_digital_r()), modifier) { Some(action) }\n        else {\n            direction_action(\n",
+     "new": "        else if confirm { Some(ClipAction::Confirm) }\n        else if p.x() { Some(if modifier { ClipAction::ToggleCapture } else { ClipAction::TogglePlay }) }\n        else if p.y() { Some(if modifier { ClipAction::UseLeadIn } else { ClipAction::Snap }) }\n        else if p.plus() { Some(ClipAction::StepMark { forward: true }) }\n        else if p.minus() { Some(ClipAction::StepMark { forward: false }) }\n        else if let Some(action) = shoulder_action(p.l() || (gcc && p.real_digital_l()), p.r() || (gcc && p.real_digital_r()), modifier) { Some(action) }\n        else {\n            direction_action(\n"
+    },
+    {
+     "reason": "Scenario marks: publish and navigate the selected marks",
+     "old": "    let (shown, ask) = (editor.shown_frame(), editor.scrub().0);\n    let observed = SLOT.with(|block| {\n        super::scenario_scan::service(&mut editor.clip, block);\n        block.ask_at(shown, ask);\n        (block.pos(), [block.pose(0).0, block.pose(1).0])\n    });\n",
+     "new": "    let (shown, ask) = (editor.shown_frame(), editor.scrub().0);\n    let observed = SLOT.with(|block| {\n        super::scenario_scan::service(&mut editor.clip, block);\n        let (marks, count) = editor.clip.shown_marks(); block.set_marks(&marks, count);\n        block.ask_at(shown, ask);\n        (block.pos(), [block.pose(0).0, block.pose(1).0])\n    });\n"
     }
    ]
   },
