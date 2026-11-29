@@ -1106,6 +1106,12 @@ mod tests {
         ], truncated: false, breaks: Vec::new() }
     }
 
+    fn scenario_session_with_later_move() -> crate::engine::macros::ReplaySession {
+        let mut session = scenario_session();
+        for track in &mut session.tracks { track.frames[35].input.buttons = 1; }
+        session
+    }
+
     fn scenario_is_off_unless_exactly_two_tracks() {
         let session = scenario_session();
         let mut one = session.clone();
@@ -1278,7 +1284,7 @@ mod tests {
 
     fn editor_with_scenario_marks() -> crate::engine::macro_ui::clip_panel::ClipEditor {
         use crate::engine::macro_ui::clip_panel::ClipEditor;
-        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+        let mut editor = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
         let cache = Cache { frames: 40, key: (3, 0), sets: [
             vec![Mark { kind: Kind::OffStage, start: 0, len: 12 },
@@ -1357,7 +1363,7 @@ mod tests {
     fn editor_scenario_key_texts_and_composed_lines_fit() {
         use crate::engine::macro_ui::clip_panel::{clip_help, ClipEditor};
         use crate::engine::macro_ui::scrub_track::Pos;
-        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+        let mut editor = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
         assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, "");
         for (why, text) in [
@@ -1439,12 +1445,15 @@ mod tests {
             assert!(text.len() <= 48, "{text}");
             view.move_text = text.into();
             assert!(view.move_text.encode_utf16().count() <= 160, "{text}");
+            let mut frame = crate::model::frame::Frame::new();
+            crate::editors::clip::clip_frame(&view, "Fighter", 0, &mut frame);
+            assert_eq!(frame.rows[1].value.string_lossy(), text);
         }
     }
 
     fn scenario_move_line_shows_refusal_and_scanning() {
         use crate::engine::macro_ui::clip_panel::{clip_help, ClipEditor};
-        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+        let mut editor = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
         editor.note_fighters([Some(8), Some(18)], true);
         let fighter = editor.view().fighter_line;
@@ -1476,35 +1485,45 @@ mod tests {
         let mut moved = ClipEditor::new(session, vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
         let actual = moved.view().move_text;
-        assert_ne!(actual, "No move here");
+        assert!(actual.starts_with("Start of "), "{actual}");
         moved.scenario_parts().1.refuse(Why::OtherStage);
         assert_eq!(moved.view().move_text, actual);
 
         let mut marked = editor_with_scenario_marks();
+        let mut baseline = editor_with_scenario_marks();
         assert_eq!(marked.view().move_text, "Off stage · mark 1 of 2 · 12 frames");
         marked.on_action(ClipAction::Nudge(12));
+        baseline.on_action(ClipAction::Nudge(12));
         assert_eq!(marked.view().move_text, "No move here");
         marked.scenario_parts().1.refuse(Why::OtherStage);
         marked.on_action(ClipAction::SelectIn);
-        assert_eq!(marked.view().move_text, "No move here");
+        baseline.on_action(ClipAction::SelectIn);
+        assert_eq!(marked.view().move_text, baseline.view().move_text);
         marked.on_action(ClipAction::SelectOut);
-        assert_eq!(marked.view().move_text, "No move here");
+        baseline.on_action(ClipAction::SelectOut);
+        assert_eq!(marked.view().move_text, baseline.view().move_text);
 
-        let mut previous = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
-            .with_scenario(Some("capture".into()), Some((3, 0))).with_previous(Some(scenario_session()));
+        let mut empty = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0)));
+        empty.scenario_parts().1.refuse(Why::OtherStage);
+        assert_eq!(empty.view().move_text, "No move marks yet: X previews and marks them");
+
+        let mut previous = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0))).with_previous(Some(scenario_session_with_later_move()));
         previous.scenario_parts().1.refuse(Why::OtherStage);
         previous.on_action(ClipAction::ToggleCapture);
         assert_eq!(previous.view().move_text, "No move here");
 
-        let session = scenario_session();
+        let session = scenario_session_with_later_move();
         let recording = MacroRecording::new("Test", "13.0.5", session.tracks[0].frames[0].start,
             session.tracks[0].frames.iter().map(|frame| frame.input).collect()).unwrap();
         let mut file = ClipEditor::macro_file(recording, true).unwrap();
         file.scenario_parts().1.refuse(Why::OtherStage);
         assert_eq!(file.view().move_text, "No move here");
-        let mut single = scenario_session();
+        let mut single = scenario_session_with_later_move();
         single.tracks.pop();
-        let one = ClipEditor::new(single, vec![IDS.ground]).unwrap();
+        let mut one = ClipEditor::new(single, vec![IDS.ground]).unwrap();
+        one.scenario_parts().1.refuse(Why::OtherStage);
         assert_eq!(one.view().move_text, "No move here");
     }
 
