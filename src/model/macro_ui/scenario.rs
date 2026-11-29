@@ -1365,14 +1365,15 @@ mod tests {
         use crate::engine::macro_ui::scrub_track::Pos;
         let mut editor = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
-        assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, "");
+        let snap_hint = "Press ZL+Y to snap to the move start, then X to preview.";
+        assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, snap_hint);
         for (why, text) in [
             (Why::OtherStage, "No scenario marks: another stage"),
             (Why::StageUnread, "No scenario marks: stage unreadable"),
             (Why::StageTooBig, "No scenario marks: stage unreadable"),
         ] {
             editor.scenario_parts().1.refuse(why);
-            assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, "");
+            assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, snap_hint);
             assert_eq!(editor.view().move_text, text);
         }
         let ready = editor_with_scenario_marks();
