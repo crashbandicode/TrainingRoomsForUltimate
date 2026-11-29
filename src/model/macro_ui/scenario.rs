@@ -1129,6 +1129,46 @@ mod tests {
         assert!(!advance.contains("self.sets.clone()"));
     }
 
+    fn capture_stage_word_round_trips_and_zero_is_unknown() {
+        assert_eq!(unpack_stage(0), None);
+        for key in [(0, 0), (3, 1), (125, 2), (i32::MAX, 0x7fff_ffff)] {
+            let word = pack_stage(key);
+            assert_eq!(word, (key.0 as u32 as u64) | ((key.1 as u64) << 32) | (1u64 << 63));
+            assert_eq!(unpack_stage(word), Some(key));
+        }
+    }
+
+    fn capture_stage_header_round_trips_and_old_header_is_none() {
+        let temp = crate::test_scratch::Scratch::new("scenario-stage-header");
+        let archive = crate::engine::macros::CaptureArchive::new(temp.path());
+        for (id, stage) in [("old", None), ("new", Some((42, 2)))] {
+            let saved = archive.save_with_stage(id, "Match", "13.0.5", &scenario_session(), None, stage).unwrap();
+            let bytes = std::fs::read(temp.path().join(format!("{}.tmrc", saved.id))).unwrap();
+            let len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+            let json: serde_json::Value = serde_json::from_slice(&bytes[12..12 + len]).unwrap();
+            assert_eq!(json.get("stage_key").is_some(), stage.is_some());
+            assert_eq!(archive.load(&saved.id).unwrap().stage_key, stage);
+        }
+    }
+
+    fn capture_stage_wiring_is_owned_by_the_record_and_writer() {
+        let live = include_str!("../../runtime/macros/live_replay.rs");
+        let start = live.split_once("unsafe fn start_recording(").unwrap().1
+            .split_once("#[skyline::hook",).unwrap().0;
+        assert!(start.contains("CAPTURE_STAGE.store(0, Ordering::Release)"));
+        let frame = live.split_once("pub unsafe fn before_frame(").unwrap().1
+            .split_once("pub unsafe fn after_frame(").unwrap().0;
+        assert!(frame.contains("capture.pool.wants_sample(key, entry, tick)"));
+        assert!(frame.contains("publish_capture_stage()"));
+        assert!(live.contains("natives::stage_id()") && live.contains("natives::stage_form(id)"));
+        let writer = include_str!("../../runtime/macros/replay_store.rs");
+        assert!(writer.contains("live_replay::recorded_stage()"));
+        assert!(writer.contains("archive.save_with_stage("));
+        let editor = include_str!("../../runtime/macros/replay_capture.rs");
+        assert!(editor.contains("saved.stage_key"));
+        assert!(editor.contains(".with_scenario(id.strip_prefix(\"saved:\").map(str::to_owned), stage_key)"));
+    }
+
     fn scenario_cache_limits_reach_the_worker() {
         let session = scenario_session();
         let lines = lines();
@@ -1282,6 +1322,9 @@ mod tests {
             ("scenario_uses_valid_cache_and_rejects_stale_cache", scenario_uses_valid_cache_and_rejects_stale_cache as fn()),
             ("scenario_slices_both_roles_and_returns_json_once", scenario_slices_both_roles_and_returns_json_once as fn()),
             ("scenario_keeps_only_two_bounded_role_sets", scenario_keeps_only_two_bounded_role_sets as fn()),
+            ("capture_stage_word_round_trips_and_zero_is_unknown", capture_stage_word_round_trips_and_zero_is_unknown as fn()),
+            ("capture_stage_header_round_trips_and_old_header_is_none", capture_stage_header_round_trips_and_old_header_is_none as fn()),
+            ("capture_stage_wiring_is_owned_by_the_record_and_writer", capture_stage_wiring_is_owned_by_the_record_and_writer as fn()),
             ("scenario_cache_limits_reach_the_worker", scenario_cache_limits_reach_the_worker as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
             ("scenario_stops_at_the_shorter_track", scenario_stops_at_the_shorter_track as fn()),
