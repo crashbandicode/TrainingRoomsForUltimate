@@ -6,31 +6,33 @@
 
 TrainingRooms 0.2.0-rc.17 is the next build on rc.16. It fixes the clip editor and Ledge Trap faults reported from a Switch, lets five Kirby hats load at Ready Hats 0, and adds saved set-ups to three practice games.
 
-**PENDING** marks every line that is not yet shown in Eden on the build that will ship. Nothing in rc.17 has run on a Switch.
+**PENDING** marks every line that is not yet shown in Eden. A “yes” comes from a part's own branch; the boot of the whole build is **PENDING** for every part. Nothing in rc.17 has run on a Switch.
 
 ### rc.17: draft status
 
-As of 2026-11-29 00:30Z. This table leaves the notes when the build ships.
+As of 2026-11-29 00:45Z. This table leaves the notes when the build ships.
 
 | Part | Head | Review | On the build branch | Shown in Eden |
 | --- | --- | --- | --- | --- |
-| Clip editor fixes | `44481fbe` | PASS | Merged (`771206e3`) | Yes, on its own head with mods off; all mods **PENDING** |
-| Ledge Trap fixes | `56701af0` | PASS | **PENDING** | Yes, on the build of `5ae2e26c` (only the version footer differs) |
-| First Kirby hat | `b22eb67e` | HOLD; the reviewer's correction `575fc4d3` waits for its gate | **PENDING** | Falco and Mr. Game & Watch on `b22eb67e`; the corrected head **PENDING** |
-| Saved set-ups: named lists | `b29d7b40` | HOLD, three findings; the reviewer's fix `fa2dbc5a` is in review | **PENDING** | **PENDING** (never run in a game) |
+| Clip editor fixes | `44481fbe` | PASS | Merged (`771206e3`); its release and size checks **PENDING** | Yes, on its own head with mods off; all mods **PENDING** |
+| Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); its checks **PENDING** | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer |
+| First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); its checks **PENDING** | Falco and Mr. Game & Watch on `b22eb67e`; the corrected head **PENDING** |
+| Saved set-ups: named lists | `cf4a5a16`: `b29d7b40` with the reviewer's three fixes `fa2dbc5a` | The fixes passed review; the merged head is not checked yet | **PENDING** | **PENDING** (never run in a game) |
 | Saved set-ups: from a replay frame | being built | **PENDING** | **PENDING** | **PENDING** |
-| Saved set-ups: scenario marks | `34c23c2b`, being built | The model is on HOLD, one finding | **PENDING** | **PENDING** |
+| Saved set-ups: scenario marks | `4dbe5db2`, being built | The first model was held on one finding; its fix is merged. Open: 256 marks a capture, or a side | **PENDING** | **PENDING** |
 | Tests and size gate on Windows | being written | **PENDING** | **PENDING** | Not applicable: the plugin does not change |
 | The combined boot of the whole build, all mods on | | | | **PENDING** |
 
+<a id="release-notes-rc17--changes"></a>
+
 ### rc.17: what was reported and what changed
 
-Reports are from a Switch on rc.16, in the reporter's words.
+The first five reports are from a Switch on rc.16, in the reporter's words. The sixth is from film runs in Eden.
 
 | Reported | What was wrong | What changed | Shown in Eden |
 | --- | --- | --- | --- |
 | Clip editor: "when we switch the character from the prompt that's when it isn't visible anymore", handheld and on the TV | After the switch the editor came back in a state the screen never drew. It still took L, Right and B. | The editor is drawn again as soon as the fighter has loaded. | Yes after Just CPU: docked, handheld mode and a waiting room. All mods **PENDING** |
-| Clip editor: "it's also not applying the right fighters. It should prompt for p1 and or cpu"; the question came up with both fighters already right | The question compared the selected track's fighter with the CPU only. | It compares each role with its own fighter and offers only what applies: None, Just P1, Just CPU, Both. ZL+L and ZL+R switch later. | Yes for None, Just CPU and Both. Just P1 alone **PENDING** |
+| Clip editor: "it's also not applying the right fighters. It should prompt for p1 and or cpu as well as give the option to switch them later with a button combination" | The question could only keep or switch one fighter. | When the question opens, it names the capture's fighter for each role and offers only what applies: None, Just P1, Just CPU, Both. ZL+L and ZL+R switch later. What makes the question open is unchanged. | Yes for Just CPU and Both. None ran, without the three-second watch after it. Just P1 alone **PENDING** |
 | Clip editor: the other fighter turned into a yellow body while scrubbing | Yellow is an intangible hurtbox. Posing a frame inside an intangible move left the body intangible on every later frame. | The scrub resets the body's hit status before each pose. A frame whose move really is intangible still shows yellow. | Yes: the reported frame is grey |
 | Ledge Trap: "it doesn't spawn them at the ledge itself but hovering near it" | The start point was in the air beside the ledge, and the CPU was held asleep there. | The CPU is dropped beside the ledge, catches it with the game's own catch and is held hanging. Ready counts only while it hangs. | Yes: Final Destination and Battlefield in Training, and a waiting room |
 | Ledge Trap: "picking the side subsequently doesn't show them on either ledge. The cursor does go to the other side" | The sleeping body was moved through the stage's collision, and the stage's end stopped it. | A side change places the CPU again from scratch. Guard the Edge's side change does the same. | Yes: both directions on Final Destination, left to right on Battlefield, both in a waiting room |
@@ -51,9 +53,9 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 
 | New | How | State |
 | --- | --- | --- |
-| A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, under **Set up…** in each game | Built, in review; **PENDING** in Eden |
+| A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, right after **Set up…** in each game | Built, in review; **PENDING** in Eden |
 | Load, Rename, Duplicate, Delete | On a file's own screen; the five used last come first | Built, in review; **PENDING** in Eden |
-| A set-up from any replay frame | ZL+A in the clip editor, pick the game, name it | Being built; **PENDING** |
+| A set-up from a replay frame | ZL+A in the clip editor, pick a game the frame fits, name it. The frame needs no mark | Being built; **PENDING** |
 | Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Being built; **PENDING** |
 
 | Rule | What it means |
@@ -76,7 +78,7 @@ Unchanged from rc.16 (**PENDING**: confirm against the shipping build's plugin l
 | Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
 | ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [ARCropolis fork](https://git.syntaxbyexample.com/intpa/ARCropolis) | Rebuilds damaged mod caches and refreshes lookup tables after mod changes. |
 
-libnro_hook and libparam_hook are not needed.
+TrainingRooms needs neither libnro_hook nor libparam_hook.
 
 ### rc.17: install
 
@@ -84,6 +86,9 @@ libnro_hook and libparam_hook are not needed.
 2. Copy `libtraining_rooms.nro` from the rc.17 download into that folder, replacing the previous copy.
 3. Keep `manifest.json` and `SHA256SUMS.txt` on your computer to verify the download; keep settings and recordings in `sd:/ultimate/TrainingRooms/`.
 4. Remove `libtraining_modpack.nro` (the old Training Modpack) if present. Never install both.
+5. Optional: delete `libnro_hook.nro`. If you use FX Control, the tile cursor or dispatcher-backoff, first update them to [FX Control 0.3.1](https://git.syntaxbyexample.com/intpa/ssbu-fx-control/releases/tag/v0.3.1), [tile cursor 0.1.0+frame-repeat.2](https://git.syntaxbyexample.com/intpa/ssbu-tile-cursor/releases/tag/v0.1.0+frame-repeat.2) and [dispatcher-backoff 0.1.2](https://git.syntaxbyexample.com/intpa/ssbu-dispatcher-backoff/releases/tag/v0.1.2), which no longer ask for it.
+
+Keep `libnro_hook.nro` or `libparam_hook.nro` only if another mod of yours needs it.
 
 To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that file and keep saved data. Saved set-ups made in rc.17 stay on the card.
 
@@ -91,11 +96,11 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 
 | Change | Read more |
 | --- | --- |
-| See the clip editor again after switching fighters from its question | [Guide](guide/recording.md#crop) |
-| Answer None, Just P1, Just CPU or Both when a capture's fighters differ | [Guide](guide/recording.md#fighter-mismatch) |
-| Scrub without the other fighter staying yellow | [Menu](menu/recording.md#replays) |
-| Start Ledge Trap with the CPU hanging on the ledge, on either side | [Menu](menu/practice-games.md#ledge-trap) |
-| Load a Falco, Mr. Game & Watch, Wii Fit Trainer, Steve or Kazuya hat at Ready Hats 0 | [Menu](menu/fighters-and-stages.md#kirby-hats) |
+| See the clip editor again after switching fighters from its question | [What changed](#release-notes-rc17--changes) |
+| Answer None, Just P1, Just CPU or Both to the clip editor's fighter question | [Guide](guide/recording.md#fighter-mismatch) |
+| Scrub without the other fighter staying yellow | [What changed](#release-notes-rc17--changes) |
+| Start Ledge Trap with the CPU hanging on the ledge, on either side | [What changed](#release-notes-rc17--changes) |
+| Load a Falco, Mr. Game & Watch, Wii Fit Trainer, Steve or Kazuya hat at Ready Hats 0 | [What changed](#release-notes-rc17--changes) |
 | Save and load named set-ups in Guard the Edge, Juggler and Ledge Trap | [Guide](guide/saved-setups.md) |
 | Make a set-up from a replay frame, and step through scenario marks | [Guide](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 
@@ -104,7 +109,7 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 | Feature | Hardware (Switch) | Eden |
 | --- | --- | --- |
 | The clip editor after a fighter switch | no | yes, mods off; all mods **PENDING** |
-| None, Just P1, Just CPU, Both | no | yes, except Just P1 alone: **PENDING** |
+| None, Just P1, Just CPU, Both | no | yes for Just CPU and Both; None ran without its three-second watch; Just P1 alone **PENDING** |
 | Scrubbing no longer leaves a yellow body | no | yes |
 | Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination, Battlefield, a waiting room |
 | Ledge Trap: the other side | no | yes: the same stages |
@@ -125,10 +130,10 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 | rc.16, the base | 211,583 | 5,451,776 B | 2,808,864 B | 1,716,904 B |
 | Clip editor fixes | +242 | +4,096 B | +2,080 B (one commit before its head) | 0 |
 | Ledge Trap fixes | +324 | +4,096 B | +3,424 B | +16 B |
-| First Kirby hat (before the reviewer's correction) | +20 | 0 | +208 B | 0 |
-| Saved set-ups: named lists (before the reviewer's fix) | +718 | −8,192 B | −13,984 B | +16 B |
+| First Kirby hat | +11 | 0 | **PENDING** (+208 B before the reviewer's correction) | 0 |
+| Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B | −13,984 B before the fixes | +16 B before the fixes |
 | Saved set-ups: from a replay frame | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
-| Saved set-ups: scenario marks | **PENDING** (the model alone: +524) | **PENDING** | **PENDING** | **PENDING** (planned: 0) |
+| Saved set-ups: scenario marks | **PENDING** (the model alone, at `348930d1`: +524) | **PENDING** | **PENDING** | **PENDING** (planned: 0) |
 | Tests and size gate on Windows | 0 in the plugin | **PENDING** (expected: the same bytes) | **PENDING** | **PENDING** |
 | **rc.17, the whole build** | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
 

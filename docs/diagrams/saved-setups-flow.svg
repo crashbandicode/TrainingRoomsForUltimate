@@ -33,7 +33,7 @@
     <text x="343" y="158">place the CPU, then yourself</text>
     <text x="578" y="158">name it on the keyboard</text>
     <text x="343" y="348">step through the marks</text>
-    <text x="578" y="348">pick the game, name it</text>
+    <text x="578" y="348">pick a game that fits, name it</text>
     <text x="1046" y="253">floor must match</text>
     <text x="1198" y="253">plays it</text>
   </g>
@@ -66,5 +66,5 @@
   <text x="402" y="447" font-size="13" fill="#cfd3da">Juggle → Juggler</text>
   <rect x="608" y="436" width="44" height="12" rx="3" fill="#b388eb"/>
   <text x="662" y="447" font-size="13" fill="#cfd3da">Ledge trap → Ledge Trap</text>
-  <text x="28" y="480" font-size="12" fill="#8a90a0">ZL+A works on any frame, with or without a mark under the playhead.</text>
+  <text x="28" y="480" font-size="12" fill="#8a90a0">ZL+A needs no mark under the playhead; a game takes only a frame that fits it.</text>
 </svg>
