@@ -1106,6 +1106,12 @@ mod tests {
         ], truncated: false, breaks: Vec::new() }
     }
 
+    fn scenario_session_with_later_move() -> crate::engine::macros::ReplaySession {
+        let mut session = scenario_session();
+        for track in &mut session.tracks { track.frames[35].input.buttons = 1; }
+        session
+    }
+
     fn scenario_is_off_unless_exactly_two_tracks() {
         let session = scenario_session();
         let mut one = session.clone();
@@ -1278,7 +1284,7 @@ mod tests {
 
     fn editor_with_scenario_marks() -> crate::engine::macro_ui::clip_panel::ClipEditor {
         use crate::engine::macro_ui::clip_panel::ClipEditor;
-        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+        let mut editor = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
         let cache = Cache { frames: 40, key: (3, 0), sets: [
             vec![Mark { kind: Kind::OffStage, start: 0, len: 12 },
@@ -1343,7 +1349,8 @@ mod tests {
         assert_eq!(editor.frame_game(), Some(Drill::LedgeTrap));
         editor.scenario_parts().1.refuse(Why::OtherStage);
         assert!(editor.frame_stage_blocked());
-        assert_eq!(editor.view().scenario_notice, "No scenario marks: this recording is from another stage.");
+        assert_eq!(editor.view().scenario_notice, "");
+        assert_eq!(editor.view().move_text, "No scenario marks: another stage");
         editor.on_action(ClipAction::ToggleCapture);
         assert!(!editor.frame_stage_blocked());
         assert_eq!(editor.frame_game(), None);
@@ -1356,16 +1363,18 @@ mod tests {
     fn editor_scenario_key_texts_and_composed_lines_fit() {
         use crate::engine::macro_ui::clip_panel::{clip_help, ClipEditor};
         use crate::engine::macro_ui::scrub_track::Pos;
-        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+        let mut editor = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
-        assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, "Finding scenario marks…");
+        let snap_hint = "Press ZL+Y to snap to the move start, then X to preview.";
+        assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, snap_hint);
         for (why, text) in [
-            (Why::OtherStage, "No scenario marks: this recording is from another stage."),
-            (Why::StageUnread, "No scenario marks: this stage can't be read."),
-            (Why::StageTooBig, "No scenario marks: this stage can't be read."),
+            (Why::OtherStage, "No scenario marks: another stage"),
+            (Why::StageUnread, "No scenario marks: stage unreadable"),
+            (Why::StageTooBig, "No scenario marks: stage unreadable"),
         ] {
             editor.scenario_parts().1.refuse(why);
-            assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, text);
+            assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, snap_hint);
+            assert_eq!(editor.view().move_text, text);
         }
         let ready = editor_with_scenario_marks();
         let mut view = ready.view();
@@ -1421,18 +1430,100 @@ mod tests {
         view.fighter_keys = true;
         for handle in [Handle::Playhead, Handle::In, Handle::Out] {
             view.handle = handle;
-            for notice in ["Finding scenario marks…", "No scenario marks: this recording is from another stage.",
-                "No scenario marks: this stage can't be read.", "Plus / Minus: scenario marks."] {
-                view.scenario_notice = notice;
-                let help = clip_help(&view, "ZL or ZR", "ZL", 0);
-                let composed = format!("{} {}", help.follow, help.notice);
-                assert!(composed.encode_utf16().count() <= 160, "{composed}");
-                assert!(help.controls.encode_utf16().count() <= 160, "{}", help.controls);
-                let mut frame = crate::model::frame::Frame::new();
-                crate::editors::clip::clip_frame(&view, "Fighter", 0, &mut frame);
-                assert_eq!(frame.help[1].string_lossy(), composed);
-            }
+            view.scenario_notice = "Plus / Minus: scenario marks.";
+            let help = clip_help(&view, "ZL or ZR", "ZL", 0);
+            let composed = format!("{} {}", help.follow, help.notice);
+            assert!(composed.encode_utf16().count() <= 160, "{composed}");
+            assert!(help.controls.encode_utf16().count() <= 160, "{}", help.controls);
+            let mut frame = crate::model::frame::Frame::new();
+            crate::editors::clip::clip_frame(&view, "Fighter", 0, &mut frame);
+            assert_eq!(frame.help[1].string_lossy(), composed);
         }
+        for text in ["Finding scenario marks…", "No scenario marks: another stage",
+            "No scenario marks: stage unreadable"] {
+            assert!(text.len() <= 48, "{text}");
+            view.move_text = text.into();
+            assert!(view.move_text.encode_utf16().count() <= 160, "{text}");
+            let mut frame = crate::model::frame::Frame::new();
+            crate::editors::clip::clip_frame(&view, "Fighter", 0, &mut frame);
+            assert_eq!(frame.rows[1].value.string_lossy(), text);
+        }
+    }
+
+    fn scenario_move_line_shows_refusal_and_scanning() {
+        use crate::engine::macro_ui::clip_panel::{clip_help, ClipEditor};
+        let mut editor = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0)));
+        editor.note_fighters([Some(8), Some(18)], true);
+        let fighter = editor.view().fighter_line;
+        assert!(!fighter.is_empty());
+        for (phase, text) in [
+            (Phase::Copying, "Finding scenario marks…"),
+            (Phase::Scanning, "Finding scenario marks…"),
+            (Phase::Refused(Why::OtherStage), "No scenario marks: another stage"),
+            (Phase::Refused(Why::StageUnread), "No scenario marks: stage unreadable"),
+            (Phase::Refused(Why::StageTooBig), "No scenario marks: stage unreadable"),
+        ] {
+            editor.scenario_parts().1.phase = phase;
+            let view = editor.view();
+            assert_eq!(view.move_text, text);
+            assert_eq!(clip_help(&view, "ZL/ZR", "ZL", 0).notice, fighter);
+        }
+        let source = include_str!("clip_panel.rs");
+        for old in ["No scenario marks: this recording is from another stage.",
+            "No scenario marks: this stage can't be read."] {
+            assert!(!source.contains(old), "{old}");
+        }
+    }
+
+    fn scenario_move_line_keeps_real_text_and_exclusions() {
+        use crate::engine::macro_ui::clip_panel::{ClipAction, ClipEditor};
+        use crate::engine::macros::MacroRecording;
+        let mut session = scenario_session();
+        session.tracks[0].frames[0].input.buttons = 1;
+        let mut moved = ClipEditor::new(session, vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0)));
+        let actual = moved.view().move_text;
+        assert!(actual.starts_with("Start of "), "{actual}");
+        moved.scenario_parts().1.refuse(Why::OtherStage);
+        assert_eq!(moved.view().move_text, actual);
+
+        let mut marked = editor_with_scenario_marks();
+        let mut baseline = editor_with_scenario_marks();
+        assert_eq!(marked.view().move_text, "Off stage · mark 1 of 2 · 12 frames");
+        marked.on_action(ClipAction::Nudge(12));
+        baseline.on_action(ClipAction::Nudge(12));
+        assert_eq!(marked.view().move_text, "No move here");
+        marked.scenario_parts().1.refuse(Why::OtherStage);
+        marked.on_action(ClipAction::SelectIn);
+        baseline.on_action(ClipAction::SelectIn);
+        assert_eq!(marked.view().move_text, baseline.view().move_text);
+        marked.on_action(ClipAction::SelectOut);
+        baseline.on_action(ClipAction::SelectOut);
+        assert_eq!(marked.view().move_text, baseline.view().move_text);
+
+        let mut empty = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0)));
+        empty.scenario_parts().1.refuse(Why::OtherStage);
+        assert_eq!(empty.view().move_text, "No move marks yet: X previews and marks them");
+
+        let mut previous = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0))).with_previous(Some(scenario_session_with_later_move()));
+        previous.scenario_parts().1.refuse(Why::OtherStage);
+        previous.on_action(ClipAction::ToggleCapture);
+        assert_eq!(previous.view().move_text, "No move here");
+
+        let session = scenario_session_with_later_move();
+        let recording = MacroRecording::new("Test", "13.0.5", session.tracks[0].frames[0].start,
+            session.tracks[0].frames.iter().map(|frame| frame.input).collect()).unwrap();
+        let mut file = ClipEditor::macro_file(recording, true).unwrap();
+        file.scenario_parts().1.refuse(Why::OtherStage);
+        assert_eq!(file.view().move_text, "No move here");
+        let mut single = scenario_session_with_later_move();
+        single.tracks.pop();
+        let mut one = ClipEditor::new(single, vec![IDS.ground]).unwrap();
+        one.scenario_parts().1.refuse(Why::OtherStage);
+        assert_eq!(one.view().move_text, "No move here");
     }
 
     fn scenario_plus_uses_the_raw_edge_before_modal_pause_suppression() {
@@ -1627,6 +1718,8 @@ mod tests {
             ("editor_scenario_key_texts_and_composed_lines_fit", editor_scenario_key_texts_and_composed_lines_fit as fn()),
             ("scenario_marks_use_heap_block_and_spare_rectangles", scenario_marks_use_heap_block_and_spare_rectangles as fn()),
             ("scenario_every_notice_fits_the_composed_strip_line", scenario_every_notice_fits_the_composed_strip_line as fn()),
+            ("scenario_move_line_shows_refusal_and_scanning", scenario_move_line_shows_refusal_and_scanning as fn()),
+            ("scenario_move_line_keeps_real_text_and_exclusions", scenario_move_line_keeps_real_text_and_exclusions as fn()),
             ("scenario_plus_uses_the_raw_edge_before_modal_pause_suppression", scenario_plus_uses_the_raw_edge_before_modal_pause_suppression as fn()),
             ("scenario_cache_limits_reach_the_worker", scenario_cache_limits_reach_the_worker as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
