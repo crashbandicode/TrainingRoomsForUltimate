@@ -187,7 +187,7 @@ fn the_plugin_has_one_global_allocator() {
 #[test]
 fn the_feature_matrix_lists_every_feature() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let out = match std::process::Command::new("python3").current_dir(root).args(["-I", "tools/feature_matrix.py", "--list", "--set", "all"]).output() {
+    let out = match std::process::Command::new(crate::common::PYTHON).current_dir(root).args(["-I", "tools/feature_matrix.py", "--list", "--set", "all"]).output() {
         Ok(out) => out,
         Err(_) => return, // no python on this host
     };

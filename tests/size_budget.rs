@@ -7,8 +7,9 @@
 //! The test shells out to Python on purpose: the count must be the primary's counter itself (sloc4), the one that
 //! measured the fork, not a second implementation in Rust that could drift from it. A missing Python (or one
 //! older than 3.11, without `tomllib`) fails this test; there is no skip switch, because a gate that can be
-//! skipped is not a gate. The interpreter is `/usr/bin/python3`.
+//! skipped is not a gate. The interpreter is `/usr/bin/python3` (`python` on Windows).
 
+use crate::common::PYTHON;
 use std::process::Command;
 
 fn python(script: &str) {
@@ -17,16 +18,16 @@ fn python(script: &str) {
         // The remote gate may pause the rest of the suite for an Eden load.
         // A size scan uses a hard wall-clock timeout and must finish first.
         let mut command = Command::new("/usr/bin/flock");
-        command.arg("--shared").arg(lock).arg("/usr/bin/python3");
+        command.arg("--shared").arg(lock).arg(PYTHON);
         command
     } else {
-        Command::new("/usr/bin/python3")
+        Command::new(PYTHON)
     };
     let output = command
         .args(["-I", &path])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
-        .unwrap_or_else(|error| panic!("the size gate needs /usr/bin/python3: {error}"));
+        .unwrap_or_else(|error| panic!("the size gate needs {PYTHON}: {error}"));
     let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     assert!(output.status.success(), "{script} failed:\n{text}");
     println!("{text}");
