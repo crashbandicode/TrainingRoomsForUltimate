@@ -2230,7 +2230,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "f22809129e3e876e26efd13162fffa46dbdaddbfeb542d730b06538fd41aef48",
+   "dest_sha256": "a33836b68f1d17ee5a61d1ef766ba354071568d8968b648649af233e43e0c153",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3442,6 +3442,36 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "        let release = service.find(\"SLOT.released()\").expect(\"release report\");\n        let take = service.find(\"take_wanted_fighter()\").expect(\"take wanted fighter\");\n        assert!(release < take);\n        assert!(service.contains(\"roster_requests::request_clip_kind(player, kind as u32)\"));\n        assert!(service.contains(\"roster_requests::clip_outcome()\"));\n        let worker = source.split(\"fn worker_preview_notices(\").nth(1).unwrap();\n        let play = worker.find(\"service_wanted_play();\").expect(\"wanted play\");\n",
      "new": "        let release = service.find(\"SLOT.released()\").expect(\"release report\");\n        let take = service.find(\"take_wanted_fighter()\").expect(\"take wanted fighter\");\n        assert!(release < take);\n        assert!(service.contains(\"roster_requests::request_clip_kind(player, kind as u32, generation)\"));\n        assert!(service.contains(\"roster_requests::clip_outcome()\"));\n        let worker = source.split(\"fn worker_preview_notices(\").nth(1).unwrap();\n        let play = worker.find(\"service_wanted_play();\").expect(\"wanted play\");\n"
+    },
+    {
+     "reason": "Scenario marks: keep each capture scan in its clip editor and borrow the original session",
+     "old": "            (\"automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs\", automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs as fn()),\n            (\"peeking_a_selection_names_the_candidate_and_changes_nothing\", peeking_a_selection_names_the_candidate_and_changes_nothing as fn()),\n            (\"peeking_the_capture_toggle_names_the_previous_capture_without_swapping\", peeking_the_capture_toggle_names_the_previous_capture_without_swapping as fn()),\n            (\"holding_left_moves_the_end_instead_of_the_fighter\", holding_left_moves_the_end_instead_of_the_fighter as fn()),\n            (\"held_scrub_speeds_up_and_the_fast_modifier_starts_ahead\", held_scrub_speeds_up_and_the_fast_modifier_starts_ahead as fn()),\n        ]);\n",
+     "new": "            (\"automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs\", automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs as fn()),\n            (\"peeking_a_selection_names_the_candidate_and_changes_nothing\", peeking_a_selection_names_the_candidate_and_changes_nothing as fn()),\n            (\"peeking_the_capture_toggle_names_the_previous_capture_without_swapping\", peeking_the_capture_toggle_names_the_previous_capture_without_swapping as fn()),\n            (\"scenario_scan_keeps_the_opened_capture_when_previous_is_selected\", scenario_scan_keeps_the_opened_capture_when_previous_is_selected as fn()),\n            (\"holding_left_moves_the_end_instead_of_the_fighter\", holding_left_moves_the_end_instead_of_the_fighter as fn()),\n            (\"held_scrub_speeds_up_and_the_fast_modifier_starts_ahead\", held_scrub_speeds_up_and_the_fast_modifier_starts_ahead as fn()),\n        ]);\n"
+    },
+    {
+     "reason": "Scenario marks: keep each capture scan in its clip editor and borrow the original session",
+     "old": "        assert_eq!(e.peek_selection(ClipAction::ToggleCapture), Some((1, 18, false)));\n    }\n\n    fn holding_left_moves_the_end_instead_of_the_fighter() {\n        let mut editor = unequal_tracks();\n        editor.on_action(ClipAction::SelectOut);\n",
+     "new": "        assert_eq!(e.peek_selection(ClipAction::ToggleCapture), Some((1, 18, false)));\n    }\n\n    fn scenario_scan_keeps_the_opened_capture_when_previous_is_selected() {\n        use crate::engine::macro_ui::scenario::Phase;\n        let previous = editor().session;\n        let mut e = unequal_tracks().with_scenario(Some(\"saved-id\".into()), Some((3, 0))).with_previous(Some(previous));\n        assert_eq!(e.scenario_parts().0.tracks.len(), 2);\n        assert_eq!(e.scenario_parts().1.phase(), Phase::Copying);\n        e.on_action(ClipAction::ToggleCapture);\n        assert!(e.view().previous_selected);\n        let (session, scenario) = e.scenario_parts();\n        assert_eq!(session.tracks.len(), 2);\n        assert_eq!(scenario.capture(), Some(\"saved-id\"));\n        assert_eq!(scenario.phase(), Phase::Copying);\n        assert!(scenario.attach_copy());\n        assert!(!scenario.attach_copy());\n    }\n\n    fn holding_left_moves_the_end_instead_of_the_fighter() {\n        let mut editor = unequal_tracks();\n        editor.on_action(ClipAction::SelectOut);\n"
+    },
+    {
+     "reason": "Scenario marks: keep each capture scan in its clip editor and borrow the original session",
+     "old": "    pub fn with_move_rules(mut self, rules: MoveStartRules) -> Self {\n        self.move_rules = Some(rules);\n        self\n    }\n\n    pub fn with_previous(mut self, previous: Option<ReplaySession>) -> Self {\n",
+     "new": "    pub fn with_move_rules(mut self, rules: MoveStartRules) -> Self {\n        self.move_rules = Some(rules);\n        self\n    }\n\n    pub fn with_scenario(mut self, capture: Option<String>, recorded: Option<crate::model::edge_juggle::saved::StageKey>) -> Self {\n        self.scenario = crate::engine::macro_ui::scenario::Scenario::new(&self.session, capture, recorded);\n        self\n    }\n\n    pub fn scenario_parts(&mut self) -> (&ReplaySession, &mut crate::engine::macro_ui::scenario::Scenario) {\n        let session = if self.previous_selected { self.previous.as_ref().unwrap_or(&self.session) } else { &self.session };\n        (session, &mut self.scenario)\n    }\n\n    pub fn with_previous(mut self, previous: Option<ReplaySession>) -> Self {\n"
+    },
+    {
+     "reason": "Scenario marks: keep each capture scan in its clip editor and borrow the original session",
+     "old": "        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session: ReplaySession { tracks: Vec::new(), truncated: false, breaks: Vec::new() },\n            file: Some(file), previous: None, previous_selected: false, track: 0,\n            window: FrameWindow::new(total).map_err(|error| error.to_string())?, handle: Handle::Playhead, playing: false, browsed: false,\n            clean_statuses: Vec::new(), move_rules: None, move_start: None,\n",
+     "new": "        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session: ReplaySession { tracks: Vec::new(), truncated: false, breaks: Vec::new() },\n            scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None),\n            file: Some(file), previous: None, previous_selected: false, track: 0,\n            window: FrameWindow::new(total).map_err(|error| error.to_string())?, handle: Handle::Playhead, playing: false, browsed: false,\n            clean_statuses: Vec::new(), move_rules: None, move_start: None,\n"
+    },
+    {
+     "reason": "Scenario marks: keep each capture scan in its clip editor and borrow the original session",
+     "old": "        let marks = track_marks(&session.tracks[0]);\n        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session, file: None, previous: None, previous_selected: false, track: 0, window,\n            handle: Handle::Playhead, playing: false, browsed: false, clean_statuses, move_rules: None, move_start: None,\n            source_name: \"Latest Vault capture\".into(), previous_name: \"Previous Vault capture\".into(),\n            open_guard, error: None, marks, replay_player: false, watch_base: 0, anchor, noted: Pos::Held, wanted: None,\n",
+     "new": "        let marks = track_marks(&session.tracks[0]);\n        let mut open_guard = OpenInputGuard::new();\n        open_guard.arm();\n        Ok(Self { session, scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None), file: None, previous: None, previous_selected: false, track: 0, window,\n            handle: Handle::Playhead, playing: false, browsed: false, clean_statuses, move_rules: None, move_start: None,\n            source_name: \"Latest Vault capture\".into(), previous_name: \"Previous Vault capture\".into(),\n            open_guard, error: None, marks, replay_player: false, watch_base: 0, anchor, noted: Pos::Held, wanted: None,\n"
+    },
+    {
+     "reason": "Scenario marks: keep each capture scan in its clip editor and borrow the original session",
+     "old": "\npub struct ClipEditor {\n    session: ReplaySession,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n",
+     "new": "\npub struct ClipEditor {\n    session: ReplaySession,\n    scenario: crate::engine::macro_ui::scenario::Scenario,\n    file: Option<FileSource>,\n    previous: Option<ReplaySession>,\n    previous_selected: bool,\n"
     }
    ]
   },
@@ -6230,7 +6260,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "76af07bbbeea0fc434e9caacfe10103779421c4dbff13e1661cce81042af1285",
+   "dest_sha256": "ecc0c5c1d710a14261770a9a475a42f2f69e2f999e5e42842581a3e6c100595f",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7381,6 +7411,21 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n",
      "new": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, fighter_generation:u64, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n"
+    },
+    {
+     "reason": "Scenario marks: open, service and delete a saved captures stage scan",
+     "old": "        SLOT.close();\n        return;\n    };\n    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n    let (shown, ask) = (editor.shown_frame(), editor.scrub().0);\n    let observed = SLOT.with(|block| {\n        block.ask_at(shown, ask);\n        (block.pos(), [block.pose(0).0, block.pose(1).0])\n    });\n",
+     "new": "        SLOT.close();\n        return;\n    };\n    if !SLOT.live() && !SLOT.empty() { SLOT.reap(); }\n    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n    let (shown, ask) = (editor.shown_frame(), editor.scrub().0);\n    let observed = SLOT.with(|block| {\n        super::scenario_scan::service(&mut editor.clip, block);\n        block.ask_at(shown, ask);\n        (block.pos(), [block.pose(0).0, block.pose(1).0])\n    });\n"
+    },
+    {
+     "reason": "Scenario marks: open, service and delete a saved captures stage scan",
+     "old": "        session.mii_for_track(miis,entry as i32,kind).map_err(str::to_string)\n    });\n    let result = ClipEditor::new(session, clean_statuses().to_vec())\n        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()));\n    match result {\n        Ok(mut editor) => {\n            // Do not take preview/named-UI locks under BROWSER: their visibility\n",
+     "new": "        session.mii_for_track(miis,entry as i32,kind).map_err(str::to_string)\n    });\n    let result = ClipEditor::new(session, clean_statuses().to_vec())\n        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()).with_scenario(id.strip_prefix(\"saved:\").map(str::to_owned), None));\n    match result {\n        Ok(mut editor) => {\n            // Do not take preview/named-UI locks under BROWSER: their visibility\n"
+    },
+    {
+     "reason": "Scenario marks: open, service and delete a saved captures stage scan",
+     "old": "    };\n    if let Err(error) = deleted {\n        notify(format!(\"Saved capture library: {error}\"));\n    }\n}\n\n",
+     "new": "    };\n    if let Err(error) = deleted {\n        notify(format!(\"Saved capture library: {error}\"));\n    } else if matches!(deleted, Ok(true)) {\n        super::scenario_scan::delete(id);\n    }\n}\n\n"
     }
    ]
   },
