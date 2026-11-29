@@ -77,13 +77,18 @@ pub unsafe fn acquire_in(current_context: Option<Context>) -> bool {
     OWNED.lock().acquire(current)
 }
 
-pub fn forget() { OWNED.lock().retire(); }
+fn clear_scenario_lease() {
+    crate::engine::macro_ui::scrub_track::SLOT.with(|block| { block.set_stage_owned(false); });
+}
+
+pub fn forget() { clear_scenario_lease(); OWNED.lock().retire(); }
 
 /// Whether a practice session (the entry lease) is held now.
 pub fn owned() -> bool { OWNED.lock().active() }
 
 /// Invoked before consumer callbacks and before native entry destruction.
 pub fn retire() {
+    clear_scenario_lease();
     let owned = OWNED.lock().retire();
     if owned || crate::engine::rr_host::previewing() || super::recording_or_playback() {
         super::clear_session_state(false);
@@ -121,6 +126,7 @@ pub fn scene_departed() {
 }
 
 fn depart_session() {
+    clear_scenario_lease();
     practice_policy::depart_session(
         || { OWNED.lock().retire(); },
         || super::clear_session_state(false),

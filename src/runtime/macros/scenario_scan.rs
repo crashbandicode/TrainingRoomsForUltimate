@@ -1,5 +1,4 @@
 //! Worker-side stage handoff, sliced scenario scan and marks cache.
-use std::io::Read;
 use std::path::PathBuf;
 
 use crate::engine::macro_ui::clip_panel::ClipEditor;
@@ -20,9 +19,8 @@ fn directory() -> PathBuf {
 }
 
 fn read_cache(capture: &str, key: StageKey) -> Option<String> {
-    let file = std::fs::File::open(directory().join(scenario::cache_name(capture, key))).ok()?;
-    let mut bytes = Vec::new();
-    file.take((Cache::MAX_BYTES + 1) as u64).read_to_end(&mut bytes).ok()?;
+    let path = directory().join(scenario::cache_name(capture, key));
+    let bytes = crate::model::store::read_bounded(&path, Cache::MAX_BYTES as u64).ok()?;
     String::from_utf8(bytes).ok()
 }
 
@@ -35,19 +33,23 @@ fn write_cache(capture: &str, key: StageKey, json: &str) {
 
 pub(super) fn delete(id: &str) {
     let Some(capture) = id.strip_prefix("saved:") else { return };
-    let Ok(entries) = std::fs::read_dir(directory()) else { return };
-    for entry in entries.flatten() {
-        if entry.file_name().to_str().is_some_and(|name| scenario::cache_of(name, capture)) {
-            let _ = std::fs::remove_file(entry.path());
+    let dir = directory();
+    let mut listing = crate::model::store::CatalogListing::open(&dir);
+    while listing.step(None) {}
+    if let Some(files) = listing.finish() {
+        for stem in files.keys() {
+            let name = format!("{stem}.json");
+            if scenario::cache_of(&name, capture) {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
         }
     }
 }
 
 /// Called while the worker owns the editor; the stage is borrowed only while the block is locked.
 pub(super) fn service(editor: &mut ClipEditor, block: &Block) {
-    if !crate::runtime::ui::facts::fact_practice_enabled()
-        || !crate::runtime::lobby::training::practice::owned()
-    {
+    if !crate::runtime::ui::facts::fact_practice_enabled() {
+        block.set_stage_owned(false);
         block.set_stage_active(false);
         return;
     }
@@ -62,6 +64,7 @@ pub(super) fn service(editor: &mut ClipEditor, block: &Block) {
         *copy = StageCopy::new();
     }
     block.set_stage_active(true);
+    if !block.stage_owned() { return; }
     match copy.state {
         CopyState::Failed(why) => { scenario.refuse(why); block.set_stage_active(false); return; }
         CopyState::Wanted | CopyState::Sweeping => return,

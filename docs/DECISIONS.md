@@ -201,7 +201,7 @@ ledge (`nearest_ledge`). P is you, O the other fighter. "Near" a ledge: P is wit
 - **Thresholds.** Off stage and Ledge trap use only the stage's lines and the 16 units of Ledge Trap's own start
   (twice `HANG_OUT`). Juggle's 20 and 40 units are the only free numbers; they are guesses to tune on real captures.
 - **A mark** is a run of qualifying frames at least 12 long. Gaps of up to 6 frames are bridged. No mark crosses a
-  capture break. At most 256 marks per capture.
+  capture break. At most 256 marks per role set (512 per capture); the marks' heap stays at or under 6 KiB at 512.
 - A frame cannot qualify twice: the three rules need different situations or places.
 
 ### Phase 3: the marks on screen and in the cache

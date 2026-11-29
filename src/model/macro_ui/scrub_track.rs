@@ -132,6 +132,7 @@ fn key(at: [f32; 2]) -> u64 {
 pub struct Block {
     pub stage: hos_lock::Mutex<crate::engine::macro_ui::scenario::StageCopy>,
     stage_active: AtomicBool,
+    stage_owned: AtomicBool,
     ask: hos_lock::Published<Ask>,
     seen: [AtomicU32; 2],
     posed: [(AtomicU32, AtomicU64); 2],
@@ -163,6 +164,7 @@ impl Block {
         Box::new(Self {
             stage: hos_lock::Mutex::new(crate::engine::macro_ui::scenario::StageCopy::new()),
             stage_active: AtomicBool::new(false),
+            stage_owned: AtomicBool::new(false),
             ask: hos_lock::Published::new(Ask::None),
             seen: [const { AtomicU32::new(SEEN_IDLE) }; 2],
             posed: [const { (AtomicU32::new(POSE_NONE), AtomicU64::new(0)) }; 2],
@@ -186,6 +188,8 @@ impl Block {
 
     pub fn stage_active(&self) -> bool { self.stage_active.load(Ordering::Acquire) }
     pub fn set_stage_active(&self, active: bool) { self.stage_active.store(active, Ordering::Release); }
+    pub fn stage_owned(&self) -> bool { self.stage_owned.load(Ordering::Acquire) }
+    pub fn set_stage_owned(&self, owned: bool) -> bool { self.stage_owned.swap(owned, Ordering::AcqRel) }
 
     /// The worker: what the fighters show from the next frame on.
     pub fn set_ask(&self, ask: Ask) {
