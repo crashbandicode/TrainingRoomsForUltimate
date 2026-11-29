@@ -1227,6 +1227,7 @@ mod tests {
         assert_eq!(marks[0], (0, 480, 0));
         assert_eq!(editor.view().move_text, "Off stage · mark 1 of 2 · 12 frames");
         editor.on_action(ClipAction::SelectIn);
+        assert_ne!(editor.view().move_text, "Off stage · mark 1 of 2 · 12 frames");
         editor.on_action(ClipAction::StepMark { forward: true });
         assert_eq!((editor.view().handle, editor.view().cursor), (Handle::Playhead, 15));
         assert_eq!(editor.view().shown, Some(15));
@@ -1259,11 +1260,11 @@ mod tests {
         use crate::engine::macro_ui::scrub_track::Pos;
         let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
-        assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, "Finding scenarios…");
+        assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, "Finding scenario marks…");
         for (why, text) in [
-            (Why::OtherStage, "Marks are for another stage."),
-            (Why::StageUnread, "Can't read this stage for marks."),
-            (Why::StageTooBig, "Stage too large for marks."),
+            (Why::OtherStage, "No scenario marks: this recording is from another stage."),
+            (Why::StageUnread, "No scenario marks: this stage can't be read."),
+            (Why::StageTooBig, "No scenario marks: this stage can't be read."),
         ] {
             editor.scenario_parts().1.refuse(why);
             assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, text);
@@ -1273,7 +1274,8 @@ mod tests {
         let help = clip_help(&view, "ZL/ZR", "ZL", 0);
         assert_eq!(help.notice, "Plus / Minus: scenario marks.");
         assert!(help.controls.contains("+/- marks. "));
-        for line in [&help.primary, &help.follow, &help.controls, &help.notice, &view.move_text] {
+        for line in [&help.primary, &help.controls, &help.notice, &view.move_text,
+            &format!("{} {}", help.follow, help.notice)] {
             assert!(line.encode_utf16().count() <= 160, "{line}");
         }
         view.pos = Pos::Off;

@@ -14,6 +14,7 @@ pub enum Handle { Playhead, In, Out }
 pub enum ClipAction {
     SelectIn, SelectOut, Nudge(i32), TogglePlay, Restart, Snap, SwapTarget,
     PreviousFighter, NextFighter, ToggleCapture, UseLeadIn, Confirm, Cancel, ToggleFighter { player: bool },
+    StepMark { forward: bool },
 }
 pub enum ClipEffect {
     None, StopPreview, Preview(Box<MacroRecording>), Close,
@@ -144,11 +145,12 @@ pub struct ClipHelp {
 
 /// Button text for the step the crop editor is actually on.
 pub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {
-    let controls = format!("{}{}{}{}Y snap. A save. B close.",
+    let controls = format!("{}{}{}{}{}Y snap. A save. B close.",
         if view.fighter_keys { format!("{chord}+L / {chord}+R: fighters. ") } else { String::new() },
         if view.context.fighters() { "D-pad Up/Down: fighter. " } else { "" },
         if view.target.is_some() { "ZR Player/CPU. " } else { "" },
-        if view.context.preview() { "X preview. " } else { "" });
+        if view.context.preview() { "X preview. " } else { "" },
+        if view.scenario_controls { "+/- marks. " } else { "" });
     let (mut primary, follow) = match view.handle {
         Handle::Out => (
             "End selected. Hold Left or Right to move it.".to_owned(),
@@ -196,6 +198,9 @@ pub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipH
         if loading { primary = view.fighter_line.clone(); }
         // A line about the take's positions keeps its place: another fighter would not show that take's moves either.
         else if view.pos.text().is_empty() { notice = view.fighter_line.clone(); }
+    }
+    if notice.is_empty() && view.error.is_none() {
+        notice = view.scenario_notice.to_owned();
     }
     if let Some(error) = &view.error {
         let [mut primary, follow] = feedback_lines(error);
@@ -359,6 +364,8 @@ pub struct ClipView {
     pub poses: [&'static str; 2],
     pub fighter_line: String,
     pub fighter_keys: bool,
+    pub scenario_notice: &'static str,
+    pub scenario_controls: bool,
 }
 
 pub struct ClipEditor {
@@ -656,6 +663,15 @@ impl ClipEditor {
         (session, &mut self.scenario)
     }
 
+    fn scenario_marks(&self) -> &[crate::engine::macro_ui::scenario::Mark] {
+        if self.file.is_some() || self.previous_selected { &[] } else { self.scenario.marks(self.track) }
+    }
+
+    pub fn shown_marks(&self) -> ([(u16, u16, u8); crate::engine::macro_ui::scenario::SHOWN], u8) {
+        crate::engine::macro_ui::scenario::shown(self.scenario_marks(), self.window.cursor(),
+            self.window.total(), CLIP_BAR_UNITS)
+    }
+
     pub fn with_previous(mut self, previous: Option<ReplaySession>) -> Self {
         self.previous = previous.and_then(prepare);
         self
@@ -754,16 +770,36 @@ impl ClipEditor {
             Handle::Out => (self.window.end(), true),
             Handle::Playhead => (self.window.cursor(), false),
         };
+        let scenario_marks = self.scenario_marks();
+        let scenario_notice = if self.previous_selected || self.file.is_some() {
+            ""
+        } else {
+            use crate::engine::macro_ui::scenario::{Phase, Why};
+            match self.scenario.phase() {
+                Phase::Off => "",
+                Phase::Copying | Phase::Scanning => "Finding scenario marks…",
+                Phase::Ready if !scenario_marks.is_empty() && self.handle == Handle::Playhead && !self.browsed =>
+                    "Plus / Minus: scenario marks.",
+                Phase::Ready => "",
+                Phase::Refused(Why::OtherStage) => "No scenario marks: this recording is from another stage.",
+                Phase::Refused(Why::StageUnread | Why::StageTooBig) => "No scenario marks: this stage can't be read.",
+            }
+        };
+        let move_text = (self.handle == Handle::Playhead)
+            .then(|| crate::engine::macro_ui::scenario::under(scenario_marks, self.window.cursor())).flatten()
+            .map(|(index, mark)| crate::engine::macro_ui::scenario::line(index, scenario_marks.len(), mark))
+            .unwrap_or_else(|| self.marks.text(at, out_handle));
         ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),
             cursor: self.window.cursor(), shown: self.shown_frame(), handle: self.handle, playing: self.playing,
             entry, fighter_kind, previous_selected: self.previous_selected, previous_available: self.previous.is_some(),
             clean_start, move_start: self.move_start, quantized, truncated: self.session.truncated,
             source_name: self.source_name.clone(), error: self.error.clone(),
-            marks, mark_count, move_text: self.marks.text(at, out_handle),
+            marks, mark_count, move_text,
             mark_total: self.marks.list().len() as u32, near: self.marks.nearest(self.window.cursor()),
             target: self.plays_on_player(), pos: match self.scrub().1 { Pos::Held | Pos::NoMoves if matches!(self.noted, Pos::Off | Pos::None) => self.noted, pos => pos },
             fighters: [self.fighter_word(0), self.fighter_word(1)], poses: self.poses,
-            fighter_line: self.fighter_line(), fighter_keys: self.fighter_keys() }
+            fighter_line: self.fighter_line(), fighter_keys: self.fighter_keys(),
+            scenario_notice, scenario_controls: !scenario_marks.is_empty() }
     }
 
     /// What the fighters show at `shown_frame` (the selected handle's frame, or the moved playhead's), and what the
@@ -953,6 +989,15 @@ impl ClipEditor {
 
     fn apply_action(&mut self, action: ClipAction) -> ClipEffect {
         match action {
+            ClipAction::StepMark { forward } => {
+                let Some(at) = crate::engine::macro_ui::scenario::step(self.scenario_marks(), self.window.cursor(), forward) else {
+                    return ClipEffect::None;
+                };
+                self.pause();
+                self.handle = Handle::Playhead;
+                self.browsed = true;
+                self.window.seek(at);
+            }
             ClipAction::ToggleFighter { player } => {
                 if !self.context().preview() { return ClipEffect::None; }
                 let slot = usize::from(!player);
