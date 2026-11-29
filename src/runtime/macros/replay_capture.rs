@@ -314,6 +314,7 @@ struct CaptureSource {
     name: String,
     previous: Option<ReplaySession>,
     miis: Option<crate::engine::mii::replay::ReplayMiis>,
+    stage_key: Option<crate::model::edge_juggle::saved::StageKey>,
 }
 
 fn open_capture(id: &str, revision: u64) -> Result<(), String> {
@@ -399,16 +400,18 @@ fn service_file_name() {
 /// Finish archive/JSON decoding before reserving the large editor construction frame.
 #[inline(never)]
 fn read_capture_source(id: &str) -> Result<CaptureSource, String> {
-    let (session, name, previous, miis) = match id {
+    let (session, name, previous, miis, stage_key) = match id {
         "latest" => (
             latest().ok_or("No latest Vault capture")?,
             "Latest Vault capture".to_owned(),
             CAPTURE.lock().unwrap().previous.clone(),
             None,
+            None,
         ),
         "previous" => (
             CAPTURE.lock().unwrap().previous.clone().ok_or("No previous Vault capture")?,
             "Previous Vault capture".to_owned(),
+            None,
             None,
             None,
         ),
@@ -418,16 +421,16 @@ fn read_capture_source(id: &str) -> Result<CaptureSource, String> {
             if saved.game_version != "13.0.5" {
                 return Err(format!("Capture is for Smash {}, expected 13.0.5", saved.game_version));
             }
-            (saved.session, saved.replay_name, None, saved.miis)
+            (saved.session, saved.replay_name, None, saved.miis, saved.stage_key)
         }
     };
-    Ok(CaptureSource { session, name, previous, miis })
+    Ok(CaptureSource { session, name, previous, miis, stage_key })
 }
 
 /// The editor publication fence and its payload live only after decoding has unwound.
 #[inline(never)]
 fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Result<(), String> {
-    let CaptureSource { session, name, previous, miis } = source;
+    let CaptureSource { session, name, previous, miis, stage_key } = source;
     // Inspect the full owned session once, before ClipEditor selects/crops a track.
     let association=std::array::from_fn(|entry| {
         let miis=miis.as_ref().ok_or_else(||"This capture has no exact Mii configuration; ordinary Mii preferences cannot substitute".to_string())?;
@@ -437,7 +440,7 @@ fn install_capture_source(source: CaptureSource, revision: u64, id: &str) -> Res
         session.mii_for_track(miis,entry as i32,kind).map_err(str::to_string)
     });
     let result = ClipEditor::new(session, clean_statuses().to_vec())
-        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()).with_scenario(id.strip_prefix("saved:").map(str::to_owned), None));
+        .map(|editor| editor.with_move_rules(crate::runtime::macros::replay_move_start::rules()).with_scenario(id.strip_prefix("saved:").map(str::to_owned), stage_key));
     match result {
         Ok(mut editor) => {
             // Do not take preview/named-UI locks under BROWSER: their visibility
