@@ -4,7 +4,7 @@
 
 ## rc.17 · DRAFT, not released
 
-TrainingRooms 0.2.0-rc.17 is the next build on rc.16. It fixes the clip editor and Ledge Trap faults reported from a Switch, lets five Kirby hats load at Ready Hats 0, and adds saved set-ups to three practice games.
+TrainingRooms 0.2.0-rc.17 is the next build on rc.16. Switch players reported clip editor and Ledge Trap faults. Eden film runs exposed a separate Kirby hat fault. The tables below show which fixes have run in Eden. Saved set-ups for three practice games are **PENDING** in Eden.
 
 **PENDING** marks every line that is not yet shown in Eden. A “yes” comes from a part's own branch; the boot of the whole build is **PENDING** for every part. Nothing in rc.17 has run on a Switch.
 
@@ -27,12 +27,12 @@ As of 2026-11-29 00:45Z. This table leaves the notes when the build ships.
 
 ### rc.17: what was reported and what changed
 
-The first five reports are from a Switch on rc.16, in the reporter's words. The sixth is from film runs in Eden.
+The first five reports are from a Switch on rc.16, quoted or summarized below. The sixth is from film runs in Eden.
 
 | Reported | What was wrong | What changed | Shown in Eden |
 | --- | --- | --- | --- |
 | Clip editor: "when we switch the character from the prompt that's when it isn't visible anymore", handheld and on the TV | After the switch the editor came back in a state the screen never drew. It still took L, Right and B. | The editor is drawn again as soon as the fighter has loaded. | Yes after Just CPU: docked, handheld mode and a waiting room. All mods **PENDING** |
-| Clip editor: "it's also not applying the right fighters. It should prompt for p1 and or cpu as well as give the option to switch them later with a button combination" | The question could only keep or switch one fighter. | When the question opens, it names the capture's fighter for each role and offers only what applies: None, Just P1, Just CPU, Both. ZL+L and ZL+R switch later. What makes the question open is unchanged. | Yes for Just CPU and Both. None ran, without the three-second watch after it. Just P1 alone **PENDING** |
+| Clip editor: "it's also not applying the right fighters. It should prompt for p1 and or cpu as well as give the option to switch them later with a button combination" | The question could only keep or switch one fighter. | When the question opens, it names the capture's fighter for each role and offers only what applies: None, Just P1, Just CPU, Both. ZL+L and ZL+R switch later. What makes the question open is unchanged. | Yes for Just CPU and Both. None ran. The three-second check afterwards is **PENDING**. Just P1 alone **PENDING** |
 | Clip editor: the other fighter turned into a yellow body while scrubbing | Yellow is an intangible hurtbox. Posing a frame inside an intangible move left the body intangible on every later frame. | The scrub resets the body's hit status before each pose. A frame whose move really is intangible still shows yellow. | Yes: the reported frame is grey |
 | Ledge Trap: "it doesn't spawn them at the ledge itself but hovering near it" | The start point was in the air beside the ledge, and the CPU was held asleep there. | The CPU is dropped beside the ledge, catches it with the game's own catch and is held hanging. Ready counts only while it hangs. | Yes: Final Destination and Battlefield in Training, and a waiting room |
 | Ledge Trap: "picking the side subsequently doesn't show them on either ledge. The cursor does go to the other side" | The sleeping body was moved through the stage's collision, and the stage's end stopped it. | A side change places the CPU again from scratch. Guard the Edge's side change does the same. | Yes: both directions on Final Destination, left to right on Battlefield, both in a waiting room |
@@ -43,13 +43,11 @@ Found while proving the Ledge Trap fix, and fixed with it:
 | Fault | Change |
 | --- | --- |
 | The hanging CPU let go every 6 seconds | The game's ledge timer is topped up while the CPU is held |
-| A placement straight after a hang missed once | The game's re-catch refusal is cleared when the CPU is placed |
+| A placement straight after a hang missed once | The game normally makes the CPU wait before it can grab the ledge again. That wait is cleared when the CPU is placed |
 
 ### rc.17: saved set-ups
 
 New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved-setups.md). Nothing in this section has run in a game yet: **PENDING**.
-
-![Two ways to make a saved set-up, and how one is played](diagrams/saved-setups-flow.svg)
 
 | New | How | State |
 | --- | --- | --- |
@@ -100,16 +98,16 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 | Answer None, Just P1, Just CPU or Both to the clip editor's fighter question | [Guide](guide/recording.md#fighter-mismatch) |
 | Scrub without the other fighter staying yellow | [What changed](#release-notes-rc17--changes) |
 | Start Ledge Trap with the CPU hanging on the ledge, on either side | [What changed](#release-notes-rc17--changes) |
-| Load a Falco, Mr. Game & Watch, Wii Fit Trainer, Steve or Kazuya hat at Ready Hats 0 | [What changed](#release-notes-rc17--changes) |
-| Save and load named set-ups in Guard the Edge, Juggler and Ledge Trap | [Guide](guide/saved-setups.md) |
-| Make a set-up from a replay frame, and step through scenario marks | [Guide](guide/saved-setups.md#make-a-set-up-from-a-replay) |
+| Load the first hat at Ready Hats 0 (Falco and Mr. Game & Watch shown in Eden; Wii Fit Trainer, Steve and Kazuya **PENDING**) | [What changed](#release-notes-rc17--changes) |
+| Save and load named set-ups in Guard the Edge, Juggler and Ledge Trap (**PENDING** in Eden) | [Guide](guide/saved-setups.md) |
+| Make a set-up from a replay frame, and step through scenario marks (**PENDING** in Eden) | [Guide](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 
 ### rc.17: tested on
 
 | Feature | Hardware (Switch) | Eden |
 | --- | --- | --- |
 | The clip editor after a fighter switch | no | yes, mods off; all mods **PENDING** |
-| None, Just P1, Just CPU, Both | no | yes for Just CPU and Both; None ran without its three-second watch; Just P1 alone **PENDING** |
+| None, Just P1, Just CPU, Both | no | yes for Just CPU and Both; the three-second check after None is **PENDING**; Just P1 alone **PENDING** |
 | Scrubbing no longer leaves a yellow body | no | yes |
 | Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination, Battlefield, a waiting room |
 | Ledge Trap: the other side | no | yes: the same stages |
@@ -131,7 +129,7 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 | Clip editor fixes | +242 | +4,096 B | +2,080 B (one commit before its head) | 0 |
 | Ledge Trap fixes | +324 | +4,096 B | +3,424 B | +16 B |
 | First Kirby hat | +11 | 0 | **PENDING** (+208 B before the reviewer's correction) | 0 |
-| Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B | −13,984 B before the fixes | +16 B before the fixes |
+| Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B before the fixes; current size **PENDING** | −13,984 B before the fixes | +16 B before the fixes |
 | Saved set-ups: from a replay frame | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
 | Saved set-ups: scenario marks | **PENDING** (the model alone, at `348930d1`: +524) | **PENDING** | **PENDING** | **PENDING** (planned: 0) |
 | Tests and size gate on Windows | 0 in the plugin | **PENDING** (expected: the same bytes) | **PENDING** | **PENDING** |
@@ -147,7 +145,6 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 - **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
 - **Kirby hats:** the case where both of the game's helper slots are already held was not run.
 - **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks.
-- `docs/media/rc6-replay-window.gif` still shows the old clip-editor question.
 
 <a id="release-notes-rc16"></a>
 
