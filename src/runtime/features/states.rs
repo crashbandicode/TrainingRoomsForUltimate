@@ -1473,11 +1473,17 @@ pub unsafe fn state_no_star_ko_hook(a0: usize, a1: usize, a2: usize, a3: usize, 
 pub unsafe fn state_joker_summon_hook(accessor: usize, a: bool, b: bool) -> u32 {
     let _scope = HookScope::enter();
     let result = call_original!(accessor, a, b);
-    let summon = konst(C::JokerStatusSummon);
-    if summon != UNRESOLVED && result == summon as u32 && fighter_buffing(accessor) && scene::is_training() {
-        return 0xFFFF_FFFF;
+    if !scene::is_training() {
+        return result;
     }
-    result
+    let summon = konst(C::JokerStatusSummon);
+    let buffing = fighter_buffing(accessor);
+    let status_now = if buffing && summon != UNRESOLVED && result == summon as u32 {
+        natives::status_kind(accessor)
+    } else {
+        UNRESOLVED
+    };
+    hooks::summon_reply(result, summon, buffing, status_now)
 }
 
 /// The shared UI-update routine (entry data, value): Little Mac's KO meter reads 100 while a load with

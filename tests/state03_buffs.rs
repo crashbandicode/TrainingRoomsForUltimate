@@ -5,6 +5,8 @@ use crate::model;
 
 use model::cpu::rng::Rng;
 use model::state::buff::{Art, BuffFacts, BuffKind, BuffOut, BuffState, Spell, Waft};
+use model::state::hooks::{summon_reply, SUMMON_UNCHECKED_STATUSES};
+use model::state::ids::UNRESOLVED;
 use model::state::settings::Buffs;
 
 fn buffs(options: &[u32]) -> Buffs {
@@ -130,6 +132,50 @@ fn state03_bookkeeping_by_record_and_clear() {
     assert_eq!(player, BuffState::new());
 }
 
+fn state03_summon_reply_standing_joker_rerequests_wait() {
+    assert_eq!(summon_reply(481, 481, true, 0), 0);
+}
+
+fn state03_summon_reply_falling_joker_rerequests_fall() {
+    for status in [14, 15] {
+        assert_eq!(summon_reply(481, 481, true, status), status as u32);
+    }
+}
+
+fn state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses() {
+    for status in [0, 14, 15] {
+        assert_ne!(summon_reply(481, 481, true, status), 0xFFFF_FFFF);
+    }
+}
+
+fn state03_summon_reply_other_statuses_get_no_dispatch() {
+    for status in (1..=13).chain([16, 481, 500, -1]) {
+        assert_eq!(summon_reply(481, 481, true, status), 0xFFFF_FFFF);
+    }
+}
+
+fn state03_summon_reply_not_buffing_passes_summon_through() {
+    assert_eq!(summon_reply(481, 481, false, 0), 481);
+}
+
+fn state03_summon_reply_dismiss_and_nothing_pass_through() {
+    for original in [482, 0xFFFF_FFFF] {
+        assert_eq!(summon_reply(original, 481, true, 0), original);
+    }
+}
+
+fn state03_summon_reply_unresolved_constant_passes_through() {
+    for original in [481, 0xFFFF_FFFF] {
+        assert_eq!(summon_reply(original, UNRESOLVED, true, 0), original);
+    }
+}
+
+fn state03_summon_reply_mask_matches_the_game() {
+    assert_eq!(SUMMON_UNCHECKED_STATUSES, 0xC001);
+    let set: Vec<_> = (0..32).filter(|status| SUMMON_UNCHECKED_STATUSES & (1u32 << status) != 0).collect();
+    assert_eq!(set, [0, 14, 15]);
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
@@ -142,5 +188,13 @@ fn case_table() {
         ("state03_wiifit_breathing_no_heal", state03_wiifit_breathing_no_heal as fn()),
         ("state03_minmin_sequence", state03_minmin_sequence as fn()),
         ("state03_bookkeeping_by_record_and_clear", state03_bookkeeping_by_record_and_clear as fn()),
+        ("state03_summon_reply_standing_joker_rerequests_wait", state03_summon_reply_standing_joker_rerequests_wait as fn()),
+        ("state03_summon_reply_falling_joker_rerequests_fall", state03_summon_reply_falling_joker_rerequests_fall as fn()),
+        ("state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses", state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses as fn()),
+        ("state03_summon_reply_other_statuses_get_no_dispatch", state03_summon_reply_other_statuses_get_no_dispatch as fn()),
+        ("state03_summon_reply_not_buffing_passes_summon_through", state03_summon_reply_not_buffing_passes_summon_through as fn()),
+        ("state03_summon_reply_dismiss_and_nothing_pass_through", state03_summon_reply_dismiss_and_nothing_pass_through as fn()),
+        ("state03_summon_reply_unresolved_constant_passes_through", state03_summon_reply_unresolved_constant_passes_through as fn()),
+        ("state03_summon_reply_mask_matches_the_game", state03_summon_reply_mask_matches_the_game as fn()),
     ]);
 }
