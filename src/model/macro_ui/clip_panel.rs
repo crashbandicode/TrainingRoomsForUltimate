@@ -830,26 +830,31 @@ impl ClipEditor {
             Handle::Playhead => (self.window.cursor(), false),
         };
         let scenario_marks = self.scenario_marks();
-        let scenario_notice = if self.previous_selected || self.file.is_some() {
-            ""
+        let (scenario_notice, scenario_move) = if self.previous_selected || self.file.is_some() || self.session.tracks.len() != 2 {
+            ("", "")
         } else {
             use crate::engine::macro_ui::scenario::{Phase, Why};
             match self.scenario.phase() {
-                Phase::Off => "",
-                Phase::Copying | Phase::Scanning => "Finding scenario marks…",
+                Phase::Off => ("", ""),
+                Phase::Copying | Phase::Scanning => ("", "Finding scenario marks…"),
                 Phase::Ready if !scenario_marks.is_empty() && self.handle == Handle::Playhead && !self.browsed =>
-                    "Plus / Minus: scenario marks.",
-                Phase::Ready => "",
+                    ("Plus / Minus: scenario marks.", ""),
+                Phase::Ready => ("", ""),
                 // restriction: scenario-other-stage
-                Phase::Refused(Why::OtherStage) => "No scenario marks: this recording is from another stage.",
+                Phase::Refused(Why::OtherStage) => ("", "No scenario marks: another stage"),
                 // restriction: scenario-stage-unread
-                Phase::Refused(Why::StageUnread | Why::StageTooBig) => "No scenario marks: this stage can't be read.",
+                Phase::Refused(Why::StageUnread | Why::StageTooBig) => ("", "No scenario marks: stage unreadable"),
             }
         };
         let move_text = (self.handle == Handle::Playhead)
             .then(|| crate::engine::macro_ui::scenario::under(scenario_marks, self.window.cursor())).flatten()
             .map(|(index, mark)| crate::engine::macro_ui::scenario::line(index, scenario_marks.len(), mark))
             .unwrap_or_else(|| self.marks.text(at, out_handle));
+        let move_text = if self.handle == Handle::Playhead && move_text == "No move here" && !scenario_move.is_empty() {
+            scenario_move.to_owned()
+        } else {
+            move_text
+        };
         ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),
             cursor: self.window.cursor(), shown: self.shown_frame(), handle: self.handle, playing: self.playing,
             entry, fighter_kind, previous_selected: self.previous_selected, previous_available: self.previous.is_some(),
