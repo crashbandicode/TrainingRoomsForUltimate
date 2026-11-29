@@ -4,7 +4,7 @@
 //! fork's old file name.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::model;
 
@@ -232,6 +232,7 @@ fn core04_save_publishes_through_the_same_replace() {
 #[test]
 fn core04_invalid_undeletable_settings_defaults_once_without_writing_elsewhere() {
     use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
     struct WritableOnDrop(PathBuf, fs::Permissions);
     impl Drop for WritableOnDrop {
         fn drop(&mut self) {
