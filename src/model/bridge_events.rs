@@ -3,6 +3,9 @@ use std::collections::VecDeque;
 
 pub use crate::model::adapter::Direction;
 
+/// The bridge's `StateApiV1` event limit (ssbu-hw-bridge `state::EVENT_MAX`): a longer text is refused, never cut.
+pub const EVENT_MAX: usize = 240;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Hold { dir: Direction, polls: u32, fires: u32, jump: bool },
@@ -74,13 +77,13 @@ impl MoveText {
 }
 
 impl Clip {
-    pub fn text(self) -> String {
+    fn line(self, pos: bool, fighters: bool, move_text: bool) -> String {
         let mut line = format!("clip ctx={} total={} in={} out={} cursor={} playing={} handle={} running={}",
             self.ctx, self.total, self.start, self.end, self.cursor, u8::from(self.playing), self.handle, u8::from(self.running));
-        if !matches!(self.pos, "" | "none") {
+        if pos && !matches!(self.pos, "" | "none") {
             let _ = write!(line, " pos={}", self.pos);
         }
-        if !self.fighter[0].is_empty() {
+        if fighters && !self.fighter[0].is_empty() {
             let _ = write!(line, " pose.p1={} pose.cpu={} fighter.p1={} fighter.cpu={}",
                 self.pose[0], self.pose[1], self.fighter[0], self.fighter[1]);
         }
@@ -90,32 +93,66 @@ impl Clip {
             Some((start, None)) => write!(line, "{start}-none"),
             None => line.write_str("none"),
         };
-        let _ = write!(line, " move=\"{}\"", self.text.as_str());
+        if move_text { let _ = write!(line, " move=\"{}\"", self.text.as_str()); }
         line
+    }
+
+    pub fn text(self) -> String { self.line(true, true, true) }
+
+    pub fn lines(self) -> (String, Option<String>) {
+        let text = self.text();
+        if text.len() <= EVENT_MAX { return (text, None); }
+        let mut pos = !matches!(self.pos, "" | "none");
+        let mut fighters = !self.fighter[0].is_empty();
+        let mut move_text = true;
+        let main = loop {
+            let line = self.line(pos, fighters, move_text);
+            if line.len() <= EVENT_MAX { break line; }
+            if move_text { move_text = false; }
+            else if fighters { fighters = false; }
+            else if pos { pos = false; }
+            else { break line; }
+        };
+        let mut more = format!("clip.more cursor={}", self.cursor);
+        if !pos && !matches!(self.pos, "" | "none") { let _ = write!(more, " pos={}", self.pos); }
+        if !fighters && !self.fighter[0].is_empty() {
+            let _ = write!(more, " pose.p1={} pose.cpu={} fighter.p1={} fighter.cpu={}",
+                self.pose[0], self.pose[1], self.fighter[0], self.fighter[1]);
+        }
+        if !move_text { let _ = write!(more, " move=\"{}\"", self.text.as_str()); }
+        (main, Some(more))
     }
 }
 
 #[derive(Default)]
 pub struct ClipSeen {
     seen: Option<Clip>,
-    unsent: bool,
+    stage: u8,
     skipped: u32,
 }
 
 impl ClipSeen {
     pub fn send(&mut self, current: Option<Clip>, mut send: impl FnMut(&str) -> i32) {
         if current != self.seen {
-            if self.unsent { self.skipped = self.skipped.saturating_add(1); }
+            if self.stage != 0 { self.skipped = self.skipped.saturating_add(1); }
             self.seen = current;
-            self.unsent = true;
+            self.stage = 1;
         }
-        if !self.unsent { return; }
+        if self.stage == 0 { return; }
         if self.skipped != 0 {
             if send(&format!("clip lost={}", self.skipped)) != 0 { return; }
             self.skipped = 0;
         }
-        let text = self.seen.map_or_else(|| "clip closed".to_string(), Clip::text);
-        if send(&text) == 0 { self.unsent = false; }
+        let (main, more) = self.seen.map_or_else(|| ("clip closed".to_string(), None), Clip::lines);
+        if self.stage == 1 {
+            if send(&main) != 0 { return; }
+            self.stage = if more.is_some() { 2 } else { 0 };
+        }
+        if self.stage == 2 {
+            if let Some(more) = more {
+                if send(&more) == 0 { self.stage = 0; }
+            }
+        }
     }
 }
 
