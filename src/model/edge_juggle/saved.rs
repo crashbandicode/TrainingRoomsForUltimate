@@ -87,7 +87,7 @@ pub fn frame_fit(
         StartRefusal::NoLedge => FrameRefusal::NoLedge,
     })?;
     let [x, y] = stage.player_cursor(drill, you).ok_or(FrameRefusal::Unread)?;
-    let platforms = drill == Drill::Juggler;
+    let platforms = drill != Drill::GuardEdge;
     let top = if platforms { (y + geometry::SLACK).min(camera[2]) } else { camera[2] };
     let floor = probe.first([x, top], camera[3], platforms).map_err(|_| FrameRefusal::Unread)?
         .filter(|line| line.stand && (platforms || !line.through)).ok_or(FrameRefusal::NoFloor)?;
