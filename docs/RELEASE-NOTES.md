@@ -10,13 +10,13 @@ TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch repor
 
 ### rc.17: draft status
 
-As of 2026-11-29 00:45Z. This table leaves the notes when the build ships.
+As of 2026-11-29 00:55Z. This table leaves the notes when the build ships.
 
 | Part | Head | Review | On the build branch | Shown in Eden |
 | --- | --- | --- | --- | --- |
 | Clip editor fixes | `44481fbe` | PASS | Merged (`771206e3`); its release and size checks **PENDING** | Yes, on its own head with mods off; all mods **PENDING** |
 | Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); its checks **PENDING** | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer |
-| First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); its checks **PENDING** | Falco and Mr. Game & Watch on `b22eb67e`; the corrected head **PENDING** |
+| First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); its checks **PENDING** | Falco and Mr. Game & Watch, on `b22eb67e` and on `0fab5d03` with all mods on |
 | Saved set-ups: named lists | `cf4a5a16`: `b29d7b40` with the reviewer's three fixes `fa2dbc5a` | The fixes passed review; the merged head is not checked yet | **PENDING** | **PENDING** (never run in a game) |
 | Saved set-ups: from a replay frame | being built | **PENDING** | **PENDING** | **PENDING** |
 | Saved set-ups: scenario marks | `4dbe5db2`, being built | The first model was held on one finding; its fix is merged. Open: 256 marks a capture, or a side | **PENDING** | **PENDING** |
@@ -143,7 +143,7 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 - **A freeze is not fixed.** On rc.16 in Eden, swapping Player 1 from a Kirby with the Sheik hat to Mario froze the game once (Ready Fighters 2, Ready Hats 5). Seven more such swaps did not freeze, and no cause is known.
 - **Ledge Trap** was not run on Pokémon Stadium 2, Small Battlefield, Smashville or Town and City, and only with Mario (Simon in the waiting room). A fighter with a short ledge reach was not tried.
 - **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
-- **Kirby hats:** the case where both of the game's helper slots are already held was not run.
+- **Kirby hats:** two cases were not run: both of the game's helper slots already held, and a lobby reset while a hat is loading.
 - **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks.
 
 <a id="release-notes-rc16"></a>
