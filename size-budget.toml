@@ -3368,3 +3368,11 @@ ceiling = 215025
 date = "2026-11-29"
 reason = "A refused or still-scanning capture says so on the clip editor's move line (fix/editor-refusal-visible 814de11d, part a): the fighter line hid every scenario notice in the replay hunt's boot. Measured 215025 on 8d647ce9 (215018): +7. 215018 + 7 = 215025."
 approved_by = "tr-primary-3 2026-11-29 ~13:21Z (+7 lines granted for part a, under the operator's 2026-11-28 ~23:27Z \"size is fine\" for saved set-ups; part b's lines are granted when measured). Raw .bss +0."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215102
+date = "2026-11-29"
+reason = "A capture that won't open says why on its own menu screen at once (fix/editor-refusal-visible 7049cdb1, part b): the refusal was hidden behind the open menu in the replay hunt's boot. Measured 215102 on the 215025 of the entry above: +77. 215025 + 77 = 215102."
+approved_by = "tr-primary-3 2026-11-29 ~13:59Z (+77 lines granted for part b, under the operator's 2026-11-28 ~23:27Z \"size is fine\" for saved set-ups). Measured against 8d647ce9's release: NRO 5,480,448 to 5,476,352 B (-4,096 B), .text +528 B, .rodata -64 B, .data +0, raw .bss +0."
