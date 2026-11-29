@@ -88,13 +88,14 @@ fn static_locks(root: &Path) -> Vec<(String, String)> {
 /// Receivers named otherwise than their type's module (docs lane review R2, finding 1): the inline keyboard is held as `keyboard`
 /// (`name_keyboard`, `native_keyboard`: `inline_keyboard::Keyboard`), the catalog request's `Broker` as `broker`.
 const RECEIVER_MODULES: &[(&str, &str)] = &[("keyboard", "inline_keyboard"), ("broker", "mii_catalog_request"), ("saved_kind", "layouts"),
-    ("bridge", "bridge_state")];
+    ("bridge", "bridge_state"), ("question", "drill_saved"), ("queue", "practice_trace_core")];
 
 /// Ambiguous method calls left unfollowed although a runtime candidate reaches a lock, by `(method, receivers, why none of the runtime
 /// candidates is meant)`; `?` is a receiver that is not an identifier (a call's result, a path). Docs lane review R2, finding 1.
 const FOREIGN_RECEIVERS: &[(&str, &[&str], &str)] = &[
     ("read_value", &["MENU", "source"], "the compat Readable impls: TYPED_STATIC_CALLS follows MENU's; the others take no lock"),
     ("assign_value", &["target"], "the compat Assignable impls: TYPED_STATIC_CALLS follows MENU's (assign -> store)"),
+    ("close", &["SLOT"], "scrub_track::SLOT is the model's atomic handoff, not a runtime question"),
     ("open", &["?", "keeper", "list"], PANELS),
     ("tick", &["?", "queue", "ui"], PANELS),
     ("tick", &["sync"], "record_place::Sync is the model's start synchroniser, a plain value with no lock"),

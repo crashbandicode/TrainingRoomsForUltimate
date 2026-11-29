@@ -271,6 +271,7 @@ fn a_frame_makes_a_setup_only_for_the_games_it_fits() {
         (Drill::GuardEdge, [-250.0, -80.0], expected([-250.0, -80.0], true)),
         (Drill::GuardEdge, [-250.0, 60.0], Err(FrameRefusal::NotOffStage)),
         (Drill::Juggler, [-250.0, 60.0], expected([-250.0, 60.0], false)),
+        (Drill::Juggler, [-375.0, -50.0], Err(FrameRefusal::NotAboveStage)),
         (Drill::Juggler, [-250.0, -80.0], Err(FrameRefusal::NotAboveStage)),
         (Drill::LedgeTrap, near_ledge, expected([-330.0 - HANG_OUT, 0.014], false)),
         (Drill::LedgeTrap, far_ledge, Err(FrameRefusal::NotAtLedge)),
@@ -301,7 +302,12 @@ fn a_frame_setup_is_one_the_wizard_would_accept() {
         let wizard = Wizard::new(drill, stage, player, 0, (308, 0), None).unwrap();
         for other in [[-375.0, -50.0], [-250.0, -80.0], [-250.0, 60.0], [-250.0, -10.0]] {
             let place = classify(&mut Copied(&lines), TRAINING_BLAST, other).unwrap();
-            let accepts = wizard.takes(place, StartOptions { under: true, jumps_used: false });
+            let in_cursor = match drill {
+                Drill::GuardEdge => stage.edge_cursor(other) == Some(other),
+                Drill::Juggler => stage.camera_point(other) == Some(other),
+                Drill::LedgeTrap => unreachable!(),
+            };
+            let accepts = in_cursor && wizard.takes(place, StartOptions { under: true, jumps_used: false });
             assert_eq!(frame_fit(&mut Copied(&lines), drill, TRAINING_BLAST, TRAINING_CAMERA, you, other).is_ok(),
                 accepts, "{drill:?} {other:?} {place:?}");
         }
