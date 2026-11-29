@@ -174,7 +174,10 @@ BUDGET_SENTENCES = 1
 BUDGET_GOOD_ROWS = 5
 # Visuals (operator, through tr-primary-2 03:32:34Z): on a menu page every `##` section opens with one embedded clip or
 # picture; a guide page has at least one. A visual (its video or image line and its caption) is not counted as words.
-BUDGET_VISUALS = {"docs/menu/*.md": "sections", "docs/guide/*.md": "page", "README.md": "sections",
+# Missing opening clips awaiting filming. Lower each count as clips land and remove it at zero.
+VISUAL_PENDING = {"docs/guide/ledge-trap.md": 4, "docs/guide/saved-setups.md": 2}
+BUDGET_VISUALS = {"docs/guide/ledge-trap.md": "sections", "docs/guide/saved-setups.md": "sections",
+                  "docs/menu/*.md": "sections", "docs/guide/*.md": "page", "README.md": "sections",
                   "docs/CURRENT-RELEASE.md": "sections"}
 # page -> the word budget of its newest release section, which `wall` and `budget` read as a page of its own. Ordered
 # 2026-11-29 (operator, through tr-primary-3 23:35:05Z): the rc.17 notes had grown to 6,228 words outside the gate.
@@ -207,6 +210,7 @@ class Config(NamedTuple):
     budget_words: list = BUDGET_WORDS
     budget_pending: dict = BUDGET_PENDING
     budget_visuals: dict = BUDGET_VISUALS
+    visual_pending: dict = VISUAL_PENDING
     newest_section: dict = NEWEST_SECTION
 
 
@@ -1027,6 +1031,9 @@ def is_visual(block):
     return block.startswith(("<video", "!["))
 
 
+MISSING_VISUAL = "the section does not open with a clip or picture"
+
+
 def budget(text, limit, visuals=None):
     """(line, what is wrong) of each way a page is over its word budget or lacks its visuals."""
     words = counted_words(text)
@@ -1039,11 +1046,8 @@ def budget(text, limit, visuals=None):
         for index, (line, block) in enumerate(found):
             if not block.startswith("## "):
                 continue
-            opening = index + 1  # a section may open with a sub-heading whose own first block is the visual
-            while opening < len(found) and re.match(r"#{3,6}\s", found[opening][1]):
-                opening += 1
-            if not (opening < len(found) and is_visual(found[opening][1])):
-                yield line, "the section does not open with a clip or picture"
+            if index + 1 >= len(found) or not is_visual(found[index + 1][1]):
+                yield line, MISSING_VISUAL
     for number, line in enumerate(mask_blocks(text).split("\n"), 1):
         if not line.lstrip().startswith("|") or re.match(r"^\s*\|[\s:|-]+$", line):
             continue
@@ -1096,6 +1100,14 @@ def check_budgets(tree, config, problems):
         text = tree.text(rel)
         visuals = next((kind for pattern, kind in config.budget_visuals.items() if fnmatch.fnmatchcase(rel, pattern)), None)
         found, words, allowed = list(budget(text, limit, visuals)), counted_words(text), config.budget_pending.get(rel)
+        if rel in config.visual_pending:
+            ceiling = config.visual_pending[rel]
+            missing = sum(what == MISSING_VISUAL for _, what in found)
+            if missing <= ceiling:
+                found = [(line, what) for line, what in found if what != MISSING_VISUAL]
+            if missing < ceiling or ceiling == 0:
+                action = f"lower it to {missing}" if missing else "remove the entry"
+                problems.append(Problem("allowlist-stale", rel, 1, f"visual_pending is {ceiling}: {action}"))
         if allowed is None:
             problems.extend(Problem("budget", rel, line, what) for line, what in found)
         elif words > allowed:
@@ -1104,6 +1116,9 @@ def check_budgets(tree, config, problems):
             problems.append(Problem("allowlist-stale", "tools/docs_check.py", 1, f"budget_pending entry for {rel}: the page meets its budget, remove the entry"))
         elif words < allowed:
             problems.append(Problem("allowlist-stale", "tools/docs_check.py", 1, f"budget_pending entry for {rel} is {allowed} but the page has {words} words: lower it to {words}"))
+    for rel in config.visual_pending:
+        if rel not in tree.files:
+            problems.append(Problem("allowlist-stale", rel, 1, "visual_pending entry matches no page"))
     for rel in config.budget_pending:
         if rel not in tree.files:
             problems.append(Problem("allowlist-stale", "tools/docs_check.py", 1, f"budget_pending entry `{rel}` matches no page"))
