@@ -4,23 +4,23 @@
 
 ## rc.17 · DRAFT, not released
 
-TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch reported clip editor and Ledge Trap faults. Eden film runs exposed a separate Kirby hat fault. The tables below show which fixes have run in Eden. Saved set-ups for three practice games are **PENDING** in Eden.
+TrainingRooms 0.2.0-rc.17 is the next build on rc.16. A player on a Switch reported clip editor and Ledge Trap faults. Eden film runs exposed a separate Kirby hat fault. The tables below show which fixes have run in Eden. Saved set-ups: the named lists have run in Eden in Guard the Edge; a set-up from a replay and the scenario marks are **PENDING**.
 
 **PENDING** marks every line that is not yet shown in Eden. A “yes” comes from a part's own branch; the boot of the whole build is **PENDING** for every part. Nothing in rc.17 has run on a Switch.
 
 ### rc.17: draft status
 
-As of 2026-11-29 01:10Z. This table leaves the notes when the build ships.
+As of 2026-11-29 03:50Z. This table leaves the notes when the build ships.
 
 | Part | Head | Review | On the build branch | Shown in Eden |
 | --- | --- | --- | --- | --- |
 | Clip editor fixes | `44481fbe` | PASS | Merged (`771206e3`); all checks pass | Yes, on its own head with mods off; all mods **PENDING** |
 | Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); all checks pass | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer |
 | First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); all checks pass | Falco and Mr. Game & Watch, on `b22eb67e` and on `0fab5d03` with all mods on |
-| Saved set-ups: named lists | `cf4a5a16`: `b29d7b40` with the reviewer's three fixes `fa2dbc5a` | The fixes passed review; the merged head is not checked yet | **PENDING** | **PENDING** (never run in a game) |
-| Saved set-ups: from a replay frame | being built | **PENDING** | **PENDING** | **PENDING** |
-| Saved set-ups: scenario marks | being built on `feat/scenario-marks` | The first model was held on one finding; its fix is merged. Open: 256 marks a capture, or a side | **PENDING** | **PENDING** |
-| Tests and size gate on Windows | being written | **PENDING** | **PENDING** | Not applicable: the plugin does not change |
+| Saved set-ups: named lists | `fa2dbc5a`: `b29d7b40` with the reviewer's three fixes | The fixes passed review | **PENDING**: merges once, with the two parts below | Yes, in Guard the Edge, on the build of `fa2dbc5a` with all mods on: runs `saved-proof-xps-5` and `saved-proof-xps-6` |
+| Saved set-ups: from a replay frame | built on `feat/saved-setups`; `dd7d9e31` passes its checks | **PENDING**: not yet offered for review | **PENDING** | **PENDING** |
+| Saved set-ups: scenario marks | `059f5425` | PASS on the source at `1b61e598`; `059f5425` adds no code | **PENDING** | **PENDING** |
+| Tests and size gate on Windows | `3a29ee4c` | PASS | Merged (`7319a791`); all checks pass, on the XPS and natively on the Ally | Not applicable: the plugin's code does not change |
 | The combined boot of the whole build, all mods on | | | | **PENDING** |
 
 <a id="release-notes-rc17--changes"></a>
@@ -47,12 +47,12 @@ Found while proving the Ledge Trap fix, and fixed with it:
 
 ### rc.17: saved set-ups
 
-New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved-setups.md). Nothing in this section has run in a game yet: **PENDING**.
+New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved-setups.md). The named lists have run in Eden in Guard the Edge on Final Destination, on the build of `fa2dbc5a` with all mods on (runs `saved-proof-xps-5` and `saved-proof-xps-6`). The two replay parts are **PENDING**.
 
 | New | How | State |
 | --- | --- | --- |
-| A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, right after **Set up…** in each game | Built, in review; **PENDING** in Eden |
-| Load, Rename, Duplicate, Delete | On a file's own screen; the five used last come first | Built, in review; **PENDING** in Eden |
+| A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, right after **Set up…** in each game | Shown in Eden in Guard the Edge: two saves, then the list. Juggler and Ledge Trap **PENDING** |
+| Load, Rename, Duplicate, Delete | On a file's own screen; the five used last come first | Shown in Eden: Load, then Start puts both fighters at the saved starts with the CPU at 80%; Rename, Duplicate and Delete |
 | A set-up from a replay frame | ZL+A in the clip editor, pick a game the frame fits, name it. The frame needs no mark | Being built; **PENDING** |
 | Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Being built; **PENDING** |
 
@@ -99,7 +99,7 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 | Scrub without the other fighter staying yellow | [What changed](#release-notes-rc17--changes) |
 | Start Ledge Trap with the CPU hanging on the ledge, on either side | [Guide](guide/ledge-trap.md) |
 | Load the first hat at Ready Hats 0 (Falco and Mr. Game & Watch shown in Eden; Wii Fit Trainer, Steve and Kazuya **PENDING**) | [What changed](#release-notes-rc17--changes) |
-| Save and load named set-ups in Guard the Edge, Juggler and Ledge Trap (**PENDING** in Eden) | [Guide](guide/saved-setups.md) |
+| Save and load named set-ups in Guard the Edge, Juggler and Ledge Trap (shown in Eden in Guard the Edge; the other two **PENDING**) | [Guide](guide/saved-setups.md) |
 | Make a set-up from a replay frame, and step through scenario marks (**PENDING** in Eden) | [Guide](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 
 ### rc.17: tested on
@@ -112,7 +112,12 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 | Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination, Battlefield, a waiting room |
 | Ledge Trap: the other side | no | yes: the same stages |
 | First Kirby hat at Ready Hats 0 | no | yes: Falco, Mr. Game & Watch; three hats **PENDING** |
-| Saved set-ups: save, load, rename, duplicate, delete | no | **PENDING** |
+| Saved set-ups: two saves, the list, Load then Start | no | yes: Guard the Edge on Final Destination (`saved-proof-xps-5`, `saved-proof-xps-6`) |
+| Saved set-ups: Rename, Duplicate, Delete | no | yes (`saved-proof-xps-6`) |
+| Saved set-ups: Save with nothing to save is refused | no | yes, in Juggler and in a waiting room (`saved-proof-xps-5`) |
+| Saved set-ups in a waiting room | no | the list opens there; a save and a load there **PENDING** |
+| Saved set-ups in Juggler and Ledge Trap; on another floor; in a later boot | no | **PENDING** |
+| The other saved-file lists keep their order (layouts, save states, macros, recordings) | no | yes (`saved-proof-xps-6`) |
 | A set-up from a replay frame | no | **PENDING** |
 | Scenario marks, Plus and Minus | no | **PENDING** |
 | The whole build with all mods on | no | **PENDING** |
@@ -132,12 +137,13 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 | **The three fixes together**, merged (`57b68743`) | +577 | +8,192 B | +5,776 B | +16 B |
 | Saved set-ups: named lists | +718 before the reviewer's fixes; with them **PENDING** | −8,192 B before the fixes and with them (`fa2dbc5a`); the merged head **PENDING** | −13,984 B before the fixes | +16 B before the fixes |
 | Saved set-ups: from a replay frame | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
-| Saved set-ups: scenario marks | **PENDING** (the model alone, at `348930d1`: +524) | **PENDING** | **PENDING** | **PENDING** (planned: 0) |
-| Tests and size gate on Windows | 0 in the plugin | **PENDING** (expected: the same bytes) | **PENDING** | **PENDING** |
+| Saved set-ups: scenario marks | +1,349 on top of the named lists | **PENDING** | +15,040 B on top of the named lists | 0 |
+| Tests and size gate on Windows | 0 | 0 | 0 | 0 |
 | **rc.17, the whole build** | **PENDING** | **PENDING** | **PENDING** | **PENDING** |
 
 - The named lists shrink the file because four sorting and reading routines are now shared by every saved-file list.
 - The three fixes together count 212,160 lines of 212,180 granted. Their NRO is 5,459,968 B, sha256 `c3165686f1dc6ab9c95f73f1171516103ce1d9efcc87ca1d6df81f60848c7652`.
+- With the Windows test changes merged (`7319a791`) the code is the same. That NRO's sha256 is `ce8fd971750ff970e8f6e9b41eaa0f8eb7a1cf3031fc8437113aa5333c54a9b2`; only the commit id it carries differs.
 - The whole build's NRO sha256 and its size against the granted line ceiling go here when the last part is merged: **PENDING**.
 
 ### rc.17: known limits
@@ -146,7 +152,7 @@ Each part is measured alone against rc.16, on its own branch. The NRO file grows
 - **Ledge Trap** was not run on Pokémon Stadium 2, Small Battlefield, Smashville or Town and City, and only with Mario (Simon in the waiting room). A fighter with a short ledge reach was not tried.
 - **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
 - **Kirby hats:** two cases were not run: both of the game's helper slots already held, and a lobby reset while a hat is loading.
-- **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks.
+- **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run in Guard the Edge only, on Final Destination with Mario; a set-up was not loaded in a later boot, and the refusal on another floor was not run.
 
 <a id="release-notes-rc16"></a>
 

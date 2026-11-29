@@ -1,12 +1,12 @@
 # Saved set-ups
 
-The saved set-up controls, file contents and scenario marks planned for rc.17 are **PENDING** in Eden.
+The named lists have run in Eden in Guard the Edge; the replay parts planned for rc.17 are **PENDING**.
 
 | Part | Built | Shown in Eden |
 |---|---|---|
-| Named lists: save, load, rename, duplicate, delete | Yes, in review | PENDING |
-| A set-up from a replay frame (ZL+A) | In progress | PENDING |
-| Scenario marks on the replay timeline (Plus, Minus) | In progress | PENDING |
+| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in Guard the Edge; Juggler and Ledge Trap PENDING |
+| A set-up from a replay frame (ZL+A) | Yes, not yet reviewed | PENDING |
+| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | PENDING |
 
 ## Save and load a set-up
 
@@ -17,12 +17,14 @@ The saved set-up controls, file contents and scenario marks planned for rc.17 ar
 | Goal | What to do | Shown in Eden |
 |---|---|---|
 | Make a start | Use **Set up…** in the game's screen ([Practice games](../menu/practice-games.md#guard-the-edge-and-juggler)). | yes (rc.16) |
-| Save it | Choose **Save this set-up…** and name it. | PENDING |
-| Open the list | **Saved set-ups** lists this game's files for the stage in play. | PENDING |
-| Load one | Press A on a file, choose **Load**, then **Start**. | PENDING |
-| Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. | PENDING |
-| Find one quickly | The five used last come first; the rest follow by name. | PENDING |
-| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | PENDING |
+| Save it | Choose **Save this set-up…** and name it. | yes |
+| Open the list | **Saved set-ups** lists this game's files for the stage in play. | yes |
+| Load one | Press A on a file, choose **Load**, then **Start**. | yes |
+| Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. | yes |
+| Find one quickly | The five used last come first; the rest follow by name. | yes for the last used; by name PENDING |
+| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | file written: yes; a later boot PENDING |
+
+Every yes above is from Guard the Edge on Final Destination; Juggler and Ledge Trap are PENDING.
 
 ## What a set-up keeps
 
@@ -33,7 +35,7 @@ The saved set-up controls, file contents and scenario marks planned for rc.17 ar
 | Guard the Edge: Under the stage, CPU midair jumps | Ledge Trap: CPU fighter and level, Fail after, Round time |
 | Ledge Trap: Ledge options | |
 
-Loading writes the kept percent and options into the game's rows; Juggler has no percent row, so its percent stays in the set-up (PENDING).
+Loading writes the kept percent (shown in Eden) and options (PENDING) into the game's rows; Juggler has no percent row, so its percent stays in the set-up.
 
 ## Make a set-up from a replay
 
