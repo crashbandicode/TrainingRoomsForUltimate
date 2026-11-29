@@ -1,10 +1,13 @@
 //! Named drill set-ups.
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
 use super::{perfect::Segment, Drill, Kept, Setup, StartRefusal};
+use crate::model::menu::Menu;
 use crate::model::recording_menu::{hot_five, ordered};
+use crate::model::settings::WEIGHT_MAX;
 use crate::model::store::{lowest_free, Record, Store, StoreError};
 
 /// Folder holding the three drills' set-ups.
@@ -86,8 +89,13 @@ impl Record for Saved {
         let name = self.name.trim();
         let named = !name.is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control);
         let finite = self.run.iter().flatten().chain(self.cpu.iter()).chain(self.p1.iter()).all(|v| v.is_finite());
+        let options_fit = match self.game {
+            Drill::GuardEdge => !self.under || self.under_stage,
+            Drill::LedgeTrap => self.ledge.iter().all(|&weight| weight <= WEIGHT_MAX),
+            Drill::Juggler => true,
+        };
         if self.schema_version == 1 && named && self.stage >= 0 && self.form <= 2 && finite
-            && self.run[0][0] < self.run[1][0] && self.percent <= 300 {
+            && self.run[0][0] < self.run[1][0] && self.percent <= 300 && options_fit {
             Ok(())
         } else {
             Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a drill set-up")))
@@ -154,6 +162,25 @@ pub fn fit(now: StageKey, file: StageKey, run: Segment, found: Result<Segment, S
         _ => Fit::OtherFloor,
     }
 }
+/// Pack an optional stage and form for publication.
+pub fn stage_word(key: Option<StageKey>) -> u64 {
+    key.map_or(u64::MAX, |(id, form)| ((id as u32 as u64) << 32) | u64::from(form))
+}
+/// Unpack a published stage and form.
+pub fn stage_of(word: u64) -> Option<StageKey> {
+    (word != u64::MAX).then_some(((word >> 32) as u32 as i32, word as u32))
+}
+/// One menu-pass reading of the stage and an optional floor check.
+pub fn read_stage(word: &AtomicU64, now: Option<StageKey>, ask: Option<(StageKey, Segment)>,
+    found: impl FnOnce() -> Result<Segment, StartRefusal>) -> Option<Fit> {
+    word.store(stage_word(now), Ordering::Release);
+    let (key, run) = ask?;
+    Some(match now {
+        None => Fit::Unread,
+        Some(now) if now != key => Fit::OtherFloor,
+        Some(now) => fit(now, key, run, found()),
+    })
+}
 /// A file-loaded start for its own stage, if there is one.
 pub fn own_start(kept: Option<(StageKey, Kept)>, own_floor: bool, now: StageKey) -> Option<Kept> {
     kept.filter(|(key, _)| own_floor && *key == now).map(|(_, kept)| kept)
@@ -176,6 +203,15 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreEr
     if let Some(name) = name { saved.name = name.trim().to_owned(); }
     saved.used = next_use(&all);
     lib.overwrite(id, &saved)
+}
+/// A load of the record the floor check answered for: its use is written to the card first; only then do the menu
+/// rows change. An error leaves the rows, the queued start and the file as they were.
+pub fn load_into(root: &Path, id: &str, checked: &Saved, menu: &mut Menu) -> Result<(Saved, bool), StoreError> {
+    let mut stamped = checked.clone();
+    stamped.used = next_use(&all(root).0);
+    library(root).overwrite(id, &stamped)?;
+    let running = menu.load_drill(stamped.game, &stamped.rows());
+    Ok((stamped, running))
 }
 /// Save a newly named copy as the most recently used.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
