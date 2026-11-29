@@ -25,7 +25,7 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 ## Break the Targets
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d8dc78d3f34bd83e7c687ed7ce791010bd1556e8" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/03ac219bf33bfdb5a62413efe63eb06593eddbc3" autoplay muted loop playsinline controls></video>
 
 *Mario punches the placed target.* [Open the clip](../media/tut-break-the-targets.mp4)
 

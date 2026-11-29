@@ -15,6 +15,8 @@ The [crop-editor GIF receipt](media/rc15-crop-editor.json) lists the source-fram
 
 The labelled menu key and six detail pictures in the [menu tour](../README.md#about-trainingrooms) are crops of actual menu frames, not mock-ups.
 
+The five timestamps below refer to the original menu-tour clip at commit `c73b1d60`.
+
 | Picture (`docs/media/`) | Source | Frame or time |
 | --- | --- | --- |
 | `readme-tour-key.png` | `tut-menu-tour.mp4`, CPU tab; navigation labels added outside the rows | 1.30 s |
@@ -33,11 +35,11 @@ The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `
 
 The legend labels the strip at 4.5 s in `tut-clip-scrub-moves.mp4`, with In selected.
 
-The menu tour, menu option and button-chord films come from `tut-c51f4d81-yoga-1` on release build `c51f4d81`.
-They crop a 1842×1036 region at (39, 44) from the 1080p capture and scale it to 720p, removing the capture tool's
+The first menu tour, menu option and button-chord films came from `tut-c51f4d81-yoga-1` on release build `c51f4d81`; all three have since been filmed again as whole frames.
+They cropped a 1842×1036 region at (39, 44) from the 1080p capture and scaled it to 720p, removing the capture tool's
 yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows name their own source runs.
 
-- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6` and the four of run `tut-dc5302f1-yoga-7`, which are whole frames.
+- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c` and the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b`, which are whole frames.
 - The first, middle and last frame of all 34 files then published were read on 2026-11-27: none shows the mark.
 - Ten lost content of the game's own at the top edge.
 - Two of those, `tut-input-special-direction` and `tut-spacing-grader`, were retired the same day with two other clips; the eight below remained published on November 27 and were listed for a whole-frame take:
@@ -50,15 +52,15 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 | Clip | Shows | Film, cut | Bytes | SHA256 (first 16) | Pages at capture time |
 | --- | --- | --- | ---: | --- | --- |
-| `tut-menu-tour.mp4` | [Shows](#take-tut-menu-tourmp4) | `t01-menu-tour`, 0.3–9.8 s | 1,301,566 | `866d3984b6c2c2cc` | [Getting started](guide/getting-started.md) |
-| `readme-menu-tour.gif` | The same film as an image preview: 1280×720, 10 fps, 128 colours, no dithering | cut from `tut-menu-tour.mp4` (build `c51f4d81`), its whole 9.5 s | 6,353,868 | `a107cbf0955c5f56` | Former README opening |
-| `tut-menu-change-option.mp4` | CPU › Crouch flips On with D-pad Right, the menu closes, the CPU crouches | `t02-menu-change-option`, 1.6–8.6 s | 1,514,380 | `9ef6bc2ccd65da7c` | [Using the menu](guide/using-the-menu.md) |
-| `tut-controls-change-chord.mp4` | Button chords: Save State Save is changed to ZL + D-pad Left, which then saves | `t04-controls-change-chord`, 0.2–7.8 s | 1,867,343 | `4b49a4cb454bea75` | [Controls](guide/controls.md) |
+| `tut-menu-tour.mp4` | [Shows](#take-tut-menu-tourmp4) | `k08-menu-tour` of run `tut-b9f4125a-yoga-11` (release build of rc.16 `b9f4125a`, 1x, whole frame), 0.5–17.5 s (1,020 frames) | 4,339,872 | `f23a2039d9d511ed` | [Getting started](guide/getting-started.md) |
+| `readme-menu-tour.gif` (retired) | Image preview of the original menu tour: 1280×720, 10 fps, 128 colours, no dithering | cut from the first `tut-menu-tour.mp4` (build `c51f4d81`, since filmed again), its whole 9.5 s | 6,353,868 | `a107cbf0955c5f56` | Former README opening, removed in `e84dd292` |
+| `tut-menu-change-option.mp4` | Crouch is switched On on the CPU page, the menu closes, the CPU crouches | `k09-menu-change-option` of run `tut-b9f4125a-yoga-11`, 0.5–27.0 s (1,590 frames) | 4,322,357 | `981c41854fb2e9ec` | [Using the menu](guide/using-the-menu.md) |
+| `tut-controls-change-chord.mp4` | Button chords: the Save State Save chord is rebound, then a save with the new chord | `f10-change-chord` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 1.5–18.0 s | 3,976,434 | `665cded5a46dea05` | [Controls](guide/controls.md) |
 | `tut-save-load.mp4` | [Shows](#take-tut-save-loadmp4) | [Film, cut](#take-tut-save-loadmp4) | 3,748,140 | `435f35b4f8e24e1c` | [Save states](guide/save-states.md) |
 | `tut-clip-scrub.mp4` | [Shows](#take-tut-clip-scrubmp4) | `t41-clip-scrub` of run `tut-5df3d9dc-yoga-3` (the diagnostic build of `5df3d9dc`), 0.6–10.8 s | 2,866,172 | `0aafcffcbbcd865d` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
-| `tut-clip-playhead.mp4` | [Shows](#take-tut-clip-playheadmp4) | `t42-clip-playhead` of the same run, 0.6–12.0 s | 3,376,060 | `24744f80377dec3e` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
+| `tut-clip-playhead.mp4` | [Shows](#take-tut-clip-playheadmp4) | `s1-crop-scrub` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 6.0–37.6 s | 10,927,124 | `984a60bed085882e` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
 | `tut-clip-scrub-moves.mp4` | [Shows](#take-tut-clip-scrub-movesmp4) | `t41-clip-scrub` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`, 2026-11-27), 0.8–12.0 s | 3,199,071 | `4144b9be50b9797d` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
-| `tut-clip-snap.mp4` | [Shows](#take-tut-clip-snapmp4) | `t43-clip-snap` of the same run, 0.6–10.6 s | 3,190,826 | `9d9b2403110f13df` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
+| `tut-clip-snap.mp4` | [Shows](#take-tut-clip-snapmp4) | `s2-replay-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 7.0–53.2 s | 14,932,595 | `c50907c3c92fb62e` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
 | `tut-toggle-p1.mp4` | [Shows](#take-tut-toggle-p1mp4) | [Film, cut](#take-tut-toggle-p1mp4) | 7,712,561 | `2490a45569a7451f` | [menu](menu/recording.md#fighter-toggle) |
 | `tut-toggle-cpu.mp4` | [Shows](#take-tut-toggle-cpump4) | [Film, cut](#take-tut-toggle-cpump4) | 9,104,856 | `658362bcfa521968` | [menu](menu/recording.md#fighter-toggle) |
 | `tut-clip-scrub-home.mp4` | [Shows](#take-tut-clip-scrub-homemp4) | [Film, cut](#take-tut-clip-scrub-homemp4) | 6,713,883 | `7b0c4a55203f46a1` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
@@ -71,14 +73,14 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-practice-start-stop.mp4` | The seven games, Eggs-ercise Start, a target, Stop, back to the list | `k17-practice-start-stop` of the same run, 5.5–21.5 s | 3,176,531 | `433912992002bc84` | [Practice games](menu/practice-games.md) |
 | `tut-input-display-whole.mp4` | Two jabs on the whole frame strip, each A press marked; no link verdict | `k12-input-display` of the same run, 0.5–6.5 s | 3,013,673 | `52dd9ed2dfc98dee` | [Display & Controls](menu/display-and-controls.md) |
 | `tut-juggler-setup-and-result.mp4` | [Shows](#take-tut-juggler-setup-and-resultmp4) | `t44-juggler` of run `tut-5df3d9dc-yoga-3`, 11.5–29.5 s | 6,320,217 | `1dd2fb6407149b0f` | [Juggler](guide/juggler.md) |
-| `tut-guard-edge-setup-and-score.mp4` | [Shows](#take-tut-guard-edge-setup-and-scoremp4) | `t45-guard-edge` of the same run, 18–51 s | 12,687,556 | `52df2bbb56168a07` | [Guard the Edge](guide/guard-the-edge.md) |
-| `tut-menu-list-scroll.mp4` | [Shows](#take-tut-menu-list-scrollmp4) | `t03-menu-list-scroll` of run `tut-5df3d9dc-yoga-3`, 0.5–20.0 s | 566,038 | `c0352b105b434bbc` | [Using the menu](guide/using-the-menu.md) |
-| `tut-notice-save-states-off.mp4` | The save chord refused with Save States Off; Save States On; the chord saves | `t05-notice-save-states-off` of the same run, 0.3–9.0 s | 2,463,368 | `911d7fd9435aff39` | [Troubleshooting](guide/troubleshooting.md) |
-| `tut-record-macro.mp4` | [Shows](#take-tut-record-macromp4) | `t08-record-macro` of the same run, 0.3–7.5 s | 3,349,706 | `9e94692216f4955e` | [Recording](guide/recording.md) |
+| `tut-guard-edge-setup-and-score.mp4` | [Shows](#take-tut-guard-edge-setup-and-scoremp4) | `f15-guard-edge` of run `film2-dc5302f1-yoga-5` (`dc5302f1`, whole frame), 11.8–36.5 s | 8,873,839 | `269112ebeb844054` | [Guard the Edge](guide/guard-the-edge.md) |
+| `tut-menu-list-scroll.mp4` (retired) | [Shows](#take-tut-menu-list-scrollmp4) | `t03-menu-list-scroll` of run `tut-5df3d9dc-yoga-3`, 0.5–20.0 s | 566,038 | `c0352b105b434bbc` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
+| `tut-notice-save-states-off.mp4` | With Save States Off the save chord is refused; the notice names the Saves page | `n01-save-states-off-notice` of run `tut-dc5302f1-yoga-10c` (release build of `dc5302f1`, 1x, whole frame), 0.5 s to the film's end at 6.25 s (345 frames) | 2,945,282 | `a559d6c549b4cbfa` | [Troubleshooting](guide/troubleshooting.md) |
+| `tut-record-macro.mp4` | [Shows](#take-tut-record-macromp4) | `f07-record-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 0.8–10.0 s | 3,477,475 | `4c4390525fb68592` | [Recording](guide/recording.md) |
 | `tut-mash-out.mp4` | Mash out: a mashed hold reads Good · 30f, the next one Poor · 90f | `t14-mash-out` of run `tut-cc71537c-yoga-4`, 7.5–15.0 s | 3,873,860 | `053d7299efc52285` | [Mash out](guide/mash-out.md), [Practice games](menu/fighters-and-stages.md#practice-games) |
-| `tut-break-the-targets.mp4` | Mario misses the target, then punches it; it flashes and disappears | `t15-break-the-targets` of run `tut-cc71537c-yoga-4`, 14.5–25.5 s | 4,896,200 | `3571a7f96cafadc2` | [Break the Targets](guide/break-the-targets.md) |
-| `tut-tech-practice.mp4` | Missed at 3/20. The final notice shows the earlier launch failure. | `t16-tech-practice` of run `tut-5df3d9dc-yoga-3`, 13.5–30.0 s | 7,511,366 | `b5a88dc8254878ed` | [Tech practice](guide/tech-practice.md) |
-| `tut-hitbox-visualization.mp4` | Hurtbox pills on both fighters; a jab and a grab with their boxes drawn | `t18-hitbox-visualization` of the same run, 0.3–6.0 s | 2,508,502 | `3506e99fdcd8da32` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
+| `tut-break-the-targets.mp4` | Place targets, the placing view, Start with two targets; Mario's punch breaks one and the count reads 1/2 | `f02b-btt` of run `film2-8d647ce9-yoga-1` (rc.17, whole frame), 5.5–18.0 s | 3,727,093 | `d96cbf2604906474` | [Break the Targets](guide/break-the-targets.md) |
+| `tut-tech-practice.mp4` | Five attempts, all missed; the counter reads 3/20 after the third; Stop | `f13b-tech` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), requested window 1.0–25.5 s (published cut: 1,469 frames at 60 fps, 24.483 s) | 9,220,353 | `52629dee0d8129a2` | [Tech practice](guide/tech-practice.md) |
+| `tut-hitbox-visualization.mp4` | Hurtbox pills on both fighters; a jab and a grab with their boxes drawn | `t18-hitbox-visualization` of run `tut-5df3d9dc-yoga-3`, 0.3–6.0 s | 2,508,502 | `3506e99fdcd8da32` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
 | `tut-hitbox-colour-legend.mp4` | The Hitbox Visualization checklist and its Colour legend | `t20-hitbox-colour-legend` of the same run, 0.3–5.0 s | 130,141 | `1d90ab63bde904b0` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
 | `tut-cpu-mash.mp4` | CPU Mash: Link answers a jab out of hitstun | `t26-cpu-mash` of the same run, 0.3–8.5 s | 4,249,903 | `00e5cd16878ebc16` | [CPU behaviour](guide/cpu-behaviour.md#mash-and-followup) |
 | `tut-cpu-shield.mp4` | CPU Shield held through three jabs | `t27-cpu-shield` of the same run, 0.3–6.0 s | 2,369,048 | `4d834abd0cc27050` | [CPU behaviour](guide/cpu-behaviour.md) |
@@ -87,21 +89,23 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-fighter-cycle.mp4` | Cycle Player: Mario becomes Donkey Kong in place | `t31-fighter-cycle` of the same run, 0.3–6.0 s | 2,499,823 | `a629bd963f6b3bd0` | [Fighter cycles](guide/fighter-cycles.md), [Fighters & Stages](menu/fighters-and-stages.md) |
 | `tut-game-speed.mp4` | The same forward smash at normal speed and at 1/4, with the speed label | `t35-game-speed` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`), 0.5–10.0 s | 4,099,078 | `fe364b3f1c192320` | [README](../README.md), [Game speed](guide/game-speed.md) |
 | `tut-input-display.mp4` | [Shows](#take-tut-input-displaymp4) | `t21-input-display` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`), 0.3–6.3 s | 2,592,316 | `0f412a197ed9e93c` | [Frame strip](guide/frame-strip.md) |
-| `tut-input-special-direction.mp4` | [Shows](#take-tut-input-special-directionmp4) | `t22-input-special-direction` of the same run, 0.5–9.0 s | 4,439,496 | `9aa72ee27664cb3c` | [Frame strip](guide/frame-strip.md) |
-| `tut-input-delay.mp4` | A jab at Input Delay 0, the setting moved to 10, the same jab again | `t24-input-delay` of the same run, 0.5–14.0 s | 2,552,981 | `898728fd56ca087e` | [Display & Controls](menu/display-and-controls.md#input-delay) |
-| `tut-spacing-grader.mp4` | Spacing grader on: one jab hits and the strip tags it Good | `t25-spacing-grader` of the same run, 0.3–6.0 s | 2,182,109 | `45c52d205a7a3589` | [Display & Controls](menu/display-and-controls.md#spacing-grader) |
+| `tut-input-special-direction.mp4` (retired) | [Shows](#take-tut-input-special-directionmp4) | `t22-input-special-direction` of the same run, 0.5–9.0 s | 4,439,496 | `9aa72ee27664cb3c` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
+| `tut-input-delay.mp4` | Input Delay changed from 0 to 10 in Display & Controls, then back to the game | `f09-input-delay` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 1.0–20.0 s | 3,616,176 | `0a6d2fe9aec42d4f` | [Display & Controls](menu/display-and-controls.md#input-delay) |
+| `tut-spacing-grader.mp4` (retired) | Spacing grader on: one jab hits and the strip tags it Good | `t25-spacing-grader` of run `tut-cc71537c-yoga-4`, 0.3–6.0 s | 2,182,109 | `45c52d205a7a3589` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-kirby-hat.mp4` | Kirby as Player 1 gets Mario's cap from hold B + left-stick click; one hat | `t32-kirby-hat` of the same run, 0.8–10.0 s | 3,793,315 | `7771d3b17eea8633` | [Fighter cycles](guide/fighter-cycles.md), [Extras](menu/fighters-and-stages.md#extras) |
 | `tut-stage-change.mp4` | [Shows](#take-tut-stage-changemp4) | `t33-stage-change` of the same run, 0.3–12.0 s | 6,532,251 | `2ef8e6dc3f63a8d6` | [README](../README.md), [Stages](guide/stages.md), [Stages menu](menu/fighters-and-stages.md#stages) |
-| `tut-input-drill-record.mp4` | Player 1 red while a drill is recorded; DRILLS lists Drill 1; a try follows | `t10-input-drill-record` of the same run, 14–30 s | 4,072,178 | `c8272b9b40882c26` | [Recording](guide/recording.md#input-drills) |
-| `tut-one-frame.mp4` | The 1 Frame label, small changes in Mario's stance, then normal speed | `t36-one-frame` of the same run, 0.3–14.0 s | 2,311,554 | `595a432f3380c8e5` | [Game speed](guide/game-speed.md) |
-| `tut-hitbox-windboxes.mp4` | [Shows](#take-tut-hitbox-windboxesmp4) | `t19-hitbox-windboxes` of the same run, 8.5–20.5 s | 4,854,247 | `fec8c3c7867e1ba0` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
+| `tut-input-drill-record.mp4` | Drills › Record drill…; Kirby red while four moves are recorded; the list then shows the new Drill 2 first (a Drill 1 from the rehearsal is already there) | `g10-drill-record` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 0.5–22.0 s | 4,161,169 | `c362cafd3569298b` | [Recording](guide/recording.md#input-drills) |
+| `tut-one-frame.mp4` | The 1 Frame label, small changes in Mario's stance, then normal speed | `t36-one-frame` of run `tut-cc71537c-yoga-4`, 0.3–14.0 s | 2,311,554 | `595a432f3380c8e5` | [Game speed](guide/game-speed.md) |
+| `tut-hitbox-windboxes.mp4` (retired) | [Shows](#take-tut-hitbox-windboxesmp4) | `t19-hitbox-windboxes` of the same run, 8.5–20.5 s | 4,854,247 | `fec8c3c7867e1ba0` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-mii-pick.mp4` | [Shows](#take-tut-mii-pickmp4) | `t34-mii-pick` of the same run, 6–22 s | 4,670,765 | `eb1a5e950691f406` | [Mii Fighters](guide/mii.md) |
+| `tut-ledge-trap-hang.mp4` | Ledge Trap from the Practice games menu: Set up… with the CPU hanging on the left ledge, Y to the right ledge, your spot, Start, Ready with the CPU hanging, then the round; whole frame | `f1-ledge-trap-hang` of run `tut-8d647ce9-yoga-14b` (release build of rc.17 `8d647ce9`, 1x, filmed with the test bridge off), 1.0–38.5 s; 60 distinct frames in every full second | 17,860,905 | `36ed50fc66197ed2` | written for the rc.17 guide pages, which join with the rc.17 docs |
+| `tut-saved-setups-load.mp4` | Guard the Edge: Saved set-ups, the list, the file's screen with Load, the notice that names the loaded set-up, Start, the first Ready at the saved starts; whole frame | `f2-saved-setups` of run `tut-8d647ce9-yoga-14` (same build, 1x, test bridge off), 1.500–28.267 s (1,606 frames); 60 distinct frames in every full second | 7,069,906 | `a7fc6f9abb291b32` | written for the rc.17 guide pages, which join with the rc.17 docs |
 
 <a id="take-tut-menu-tourmp4"></a>
 
 **tut-menu-tour.mp4**
 
-- **Shows** · B + D-pad Up opens the menu, R turns through the five pages, B closes it, Mario walks
+- **Shows** · B + D-pad Up opens the menu, R turns through the five pages, B closes it
 
 <a id="take-tut-save-loadmp4"></a>
 
@@ -121,7 +125,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 **tut-clip-playhead.mp4**
 
-- **Shows** · Right browses to 64, Y takes it to the start of the nearest move, at 66, L sets In there; R later keeps frame 100 (Out 101)
+- **Shows** · Recordings opens the Kirby vs Hero replay in the clip editor on Battlefield; the playhead runs to frame 96 and on to 192 with both fighters posed at every step; L sets the start at 96, R the end at 193
 
 <a id="take-tut-clip-scrub-movesmp4"></a>
 
@@ -134,8 +138,8 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 **tut-clip-snap.mp4**
 
-- **Shows** · Replay window on a King K. Rool capture: X is refused with In mid-action.
-  - Y snaps In to the aerial's start; X then previews on the CPU.
+- **Shows** · Replay window on the Kirby vs Hero capture: scrub to 192 and back to 150, set the start and snap it to the move's start.
+  - Make macro; the Recording page then lists the new "Replay clip …" macros first.
 
 <a id="take-tut-toggle-p1mp4"></a>
 
@@ -191,7 +195,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 **tut-guard-edge-setup-and-score.mp4**
 
-- **Shows** · Guard the Edge: Set up… (CPU start off stage, Player 1's start, Preview), Start, three attempts, “Secured 1/3”
+- **Shows** · Guard the Edge: Set up…, the placing view with the CPU's start off stage, Start, two attempts: “Recovered on stage 0/1”, then “Secured 1/2”
 
 <a id="take-tut-menu-list-scrollmp4"></a>
 
@@ -203,7 +207,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 **tut-record-macro.mp4**
 
-- **Shows** · Player 1 turns red while recording; Mario's forward smash hits Link for 18.5%; the tint clears
+- **Shows** · Player 1 turns red while recording; one forward smash; the recording stops and plays back
 
 <a id="take-tut-input-displaymp4"></a>
 
