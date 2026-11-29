@@ -979,6 +979,11 @@ fn paint_recording(menu: &Menu, frame: &mut Frame) {
         }
         let _ = frame.help[1].write_str(&joined);
     }
+    if let Some(refusal) = rec.refusal().filter(|_| face == Face::Page && !rec.picker_open()) {
+        frame.help[0].clear();
+        frame.help[1].clear();
+        let _ = frame.help[0].write_str(refusal);
+    }
 }
 
 fn paint_file(rec: &RecordingScreens, frame: &mut Frame) {
@@ -1267,14 +1272,6 @@ mod tests {
         menu
     }
 
-    trait RefusalBeforeFix {
-        fn refuse(&mut self, text: String) -> bool;
-    }
-
-    impl RefusalBeforeFix for RecordingScreens {
-        fn refuse(&mut self, _: String) -> bool { false }
-    }
-
     fn a_capture_refusal_replaces_the_file_screen_help() {
         use crate::model::menu::table::SAVES_MACROS;
         use crate::model::recording_menu::{Face, RecordingFile, RecordingSide};
@@ -1288,12 +1285,14 @@ mod tests {
         }]);
         rec.handle_page(Button::A, true, SAVES_MACROS);
         assert!(rec.file_open());
-        let text = "Open the clip editor while the CPU is idle or falling";
-        assert!(rec.refuse(text.into()));
         let mut frame = Frame::new();
-        page_frame(&menu, &mut frame);
-        assert_eq!(frame.help[0].string_lossy(), text);
-        assert_eq!(frame.help[1].string_lossy(), "");
+        for text in ["Open the clip editor while the CPU is idle or falling",
+            "Wait for the practice CPU before opening a capture"] {
+            assert!(menu.recording_mut().refuse(text.into()));
+            page_frame(&menu, &mut frame);
+            assert_eq!(frame.help[0].string_lossy(), text);
+            assert_eq!(frame.help[1].string_lossy(), "");
+        }
     }
 
     fn popup_with_settings(settings: Settings, waiting_room: bool) -> Menu {

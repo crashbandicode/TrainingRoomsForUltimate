@@ -47,6 +47,7 @@
 | Goal | What to do |
 |---|---|
 | Open the editor | **Crop** a file, or select a capture from **Replay window**. |
+| Capture cannot open | Its screen says why until the next press. |
 | Different capture fighters | ZL+L (P1), ZL+R (CPU) switch later or back. |
 | Delete a match capture | Y on the capture **in the list** deletes without confirmation; exported clips stay. |
 | Choose inputs to keep | On a two-sided capture, D-pad Up/Down picks the recorded fighter. |
