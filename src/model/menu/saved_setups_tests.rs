@@ -30,6 +30,9 @@ fn loading_a_setup_writes_its_percent_and_options_into_the_rows() {
     assert!(!menu.load_drill(Drill::LedgeTrap, &trap));
     assert_eq!(menu.drill_rows(Drill::LedgeTrap), trap);
     assert_eq!(menu.get("trap_options"), &[1, 0, 1, 0]);
+    let max_trap = Rows { percent: 300, ledge: [5, 0, 5, 5], ..Rows::default() };
+    assert!(!menu.load_drill(Drill::LedgeTrap, &max_trap));
+    assert_eq!(menu.drill_rows(Drill::LedgeTrap), max_trap);
     let before = menu.settings().clone();
     assert!(!menu.load_drill(Drill::Juggler, &Rows { percent: 99, ..Rows::default() }));
     assert_eq!(menu.drill_rows(Drill::Juggler), Rows::default());

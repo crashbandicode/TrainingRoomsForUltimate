@@ -74,10 +74,10 @@ impl SavedList for DrillSetups {
         let menu = menu?;
         Some(match answer {
             Fit::Loads => self.file(&id).and_then(|file| {
-                let running = menu.load_drill(self.drill, &file.rows());
+                let (file, running) = saved::load_into(root, &id, &file, menu).map_err(|e| e.to_string())?;
                 game::load(self.drill, (file.stage, file.form), file.kept());
                 let next = if running { "back to Ready with it" } else { "Start plays it" };
-                saved::use_file(root, &id, None).map(|()| format!("Loaded {}: {next}", file.name)).map_err(|e| e.to_string())
+                Ok(format!("Loaded {}: {next}", file.name))
             }),
             Fit::OtherFloor => Err("This set-up's floor is not on the stage now".to_owned()), // restriction: drill-setup-other-floor
             Fit::Unread => Err(STAGE_UNREAD.to_owned()),

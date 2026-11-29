@@ -2,6 +2,9 @@ lib_unit_tests! {
 use super::{saved::*, Drill, Kept, Setup, StartRefusal};
 use crate::model::btt;
 use crate::model::store::Record;
+use crate::model::menu::{Env, Menu};
+use crate::model::settings::Settings;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn sample(game: Drill, name: &str, stage: i32, form: u32, used: u64) -> Saved {
     Saved {
@@ -60,6 +63,74 @@ fn a_file_with_another_schema_version_is_skipped_not_rewritten() {
     std::fs::write(dir.join("future.json"), &bytes).unwrap();
     assert_eq!(all(&root), (vec![], 1));
     assert_eq!(std::fs::read(dir.join("future.json")).unwrap(), bytes);
+}
+
+#[test]
+fn a_failed_card_write_leaves_the_rows_the_start_and_the_file_unchanged() {
+    let root = crate::test_scratch::Scratch::new("drill-failed-load");
+    let id = save_new(&root, sample(Drill::GuardEdge, "Checked", 3, 0, 0)).unwrap();
+    let checked = library(&root).load(&id).unwrap();
+    let path = root.join(DIR).join(format!("{id}.json"));
+    let original = std::fs::read(&path).unwrap();
+    let tmp = root.join(DIR).join(format!("{id}.json.tmp"));
+    std::fs::create_dir(&tmp).unwrap();
+    let game = Drill::GuardEdge.game();
+    let mut menu = Menu::new(Settings::factory(), Env { running: Some(game), ..Env::default() });
+    let initial = Rows { percent: 42, under_stage: true, jumps_used: true, ..Rows::default() };
+    assert!(menu.load_drill(Drill::GuardEdge, &initial));
+    assert_eq!(menu.take_outbox().start, Some(game));
+    assert!(load_into(&root, &id, &checked, &mut menu).is_err());
+    assert_eq!(menu.drill_rows(Drill::GuardEdge), initial);
+    assert_eq!(menu.take_outbox().start, None);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir(&tmp).unwrap();
+    let (stamped, running) = load_into(&root, &id, &checked, &mut menu).unwrap();
+    assert!(running);
+    assert_eq!(stamped.used, 2);
+    assert_eq!(library(&root).load(&id).unwrap(), stamped);
+    assert_eq!(menu.drill_rows(Drill::GuardEdge), checked.rows());
+    assert_eq!(menu.take_outbox().start, Some(game));
+}
+
+#[test]
+fn an_unreadable_stage_clears_the_key_and_answers_a_pending_ask() {
+    let word = AtomicU64::new(u64::MAX);
+    let a = (3, 0);
+    let b = (4, 1);
+    let run = kept().run;
+    assert_eq!(read_stage(&word, Some(a), None, || panic!("no ask")), None);
+    assert_eq!(stage_of(word.load(Ordering::Acquire)), Some(a));
+    assert_eq!(read_stage(&word, None, Some((a, run)), || panic!("no stage")), Some(Fit::Unread));
+    assert_eq!(word.load(Ordering::Acquire), u64::MAX);
+    assert_eq!(read_stage(&word, None, None, || panic!("no ask")), None);
+    assert_eq!(stage_of(word.load(Ordering::Acquire)), None);
+    assert_eq!(read_stage(&word, Some(b), None, || panic!("no ask")), None);
+    assert_eq!(stage_of(word.load(Ordering::Acquire)), Some(b));
+    assert_eq!(read_stage(&word, Some(a), Some((a, run)), || Ok(run)), Some(Fit::Loads));
+    assert_eq!(read_stage(&word, Some(b), Some((a, run)), || Ok(run)), Some(Fit::OtherFloor));
+}
+
+#[test]
+fn a_file_the_menu_rows_cannot_hold_is_skipped() {
+    let root = crate::test_scratch::Scratch::new("drill-invalid-options");
+    let dir = root.join(DIR);
+    std::fs::create_dir_all(&dir).unwrap();
+    let trap = Saved { ledge: [6, 0, 0, 0], ..sample(Drill::LedgeTrap, "Trap", 3, 0, 1) };
+    let edge = Saved { under: true, under_stage: false, ..sample(Drill::GuardEdge, "Edge", 3, 0, 2) };
+    let trap_bytes = serde_json::to_vec(&trap).unwrap();
+    let edge_bytes = serde_json::to_vec(&edge).unwrap();
+    std::fs::write(dir.join("trap.json"), &trap_bytes).unwrap();
+    std::fs::write(dir.join("edge.json"), &edge_bytes).unwrap();
+    assert_eq!(all(&root), (vec![], 2));
+    assert!(library(&root).load("trap").is_err());
+    assert!(library(&root).load("edge").is_err());
+    assert_eq!(std::fs::read(dir.join("trap.json")).unwrap(), trap_bytes);
+    assert_eq!(std::fs::read(dir.join("edge.json")).unwrap(), edge_bytes);
+    std::fs::write(dir.join("trap.json"), serde_json::to_vec(&Saved { ledge: [5, 0, 0, 0], ..trap }).unwrap()).unwrap();
+    std::fs::write(dir.join("edge.json"), serde_json::to_vec(&Saved { under_stage: true, ..edge }).unwrap()).unwrap();
+    let (listed, skipped) = all(&root);
+    assert_eq!(skipped, 0);
+    assert_eq!(listed.len(), 2);
 }
 
 #[test]
