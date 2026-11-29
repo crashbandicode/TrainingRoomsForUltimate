@@ -1475,7 +1475,7 @@ pub unsafe fn state_joker_summon_hook(accessor: usize, a: bool, b: bool) -> u32 
     let result = call_original!(accessor, a, b);
     let summon = konst(C::JokerStatusSummon);
     if summon != UNRESOLVED && result == summon as u32 && fighter_buffing(accessor) && scene::is_training() {
-        return 0xFFFF_FFFF;
+        return hooks::summon_reply(result, summon, true, natives::status_kind(accessor));
     }
     result
 }
