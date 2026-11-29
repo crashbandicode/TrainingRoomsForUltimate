@@ -1096,6 +1096,46 @@ mod tests {
         assert_eq!(unsaved.phase(), Phase::Ready);
     }
 
+    fn scenario_keeps_only_two_bounded_role_sets() {
+        assert!(std::mem::size_of::<Mark>() * 2 * MAX_MARKS <= 6 * 1024);
+        let session = scenario_session();
+        let lines = lines();
+        let mut state = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+        state.staged(&session, &IDS, &stage(&lines), (3, 0), None).unwrap();
+        let first = state.run.as_ref().unwrap().marks.as_ptr();
+        assert_eq!(state.advance(&session, &IDS, &stage(&lines), 40).unwrap(), None);
+        assert_eq!(state.sets[0].as_ptr(), first);
+        let second = state.run.as_ref().unwrap().marks.as_ptr();
+        assert!(state.advance(&session, &IDS, &stage(&lines), 40).unwrap().is_some());
+        assert_eq!(state.phase(), Phase::Ready);
+        assert_eq!(state.sets[1].as_ptr(), second);
+        assert!(state.run.is_none());
+        assert!(state.sets.iter().map(Vec::capacity).sum::<usize>() * std::mem::size_of::<Mark>() <= 6 * 1024);
+        let source = include_str!("scenario.rs");
+        let advance = source.split_once("    pub fn advance(").unwrap().1
+            .split_once("    pub fn marks(").unwrap().0;
+        assert!(!advance.contains("self.sets.clone()"));
+    }
+
+    fn scenario_cache_limits_reach_the_worker() {
+        let session = scenario_session();
+        let lines = lines();
+        let marks = (0..=MAX_MARKS).map(|i| format!("[0,{i},1]")).collect::<Vec<_>>().join(",");
+        let oversized_set = format!(r#"{{"schema_version":1,"detector":1,"frames":40,"stage":3,"form":0,"sets":[[],[{marks}]]}}"#);
+        for cached in [oversized_set, " ".repeat(Cache::MAX_BYTES + 1)] {
+            let mut state = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+            state.staged(&session, &IDS, &stage(&lines), (3, 0), Some(&cached)).unwrap();
+            assert_eq!(state.phase(), Phase::Scanning);
+            assert!(state.marks(0).is_empty() && state.marks(1).is_empty());
+        }
+        let worker = include_str!("../../runtime/macros/scenario_scan.rs");
+        assert!(worker.contains("store::read_bounded("));
+        assert!(worker.contains("Cache::MAX_BYTES as u64"));
+        assert!(worker.contains("scenario.staged(session, &ids, &stage, key, cached.as_deref())"));
+        let store = include_str!("../store.rs");
+        assert!(store.contains(".take(max.saturating_add(1))"));
+    }
+
     fn scenario_swapping_track_roles_swaps_sets() {
         let session = scenario_session();
         let mut swapped = session.clone();
@@ -1214,6 +1254,8 @@ mod tests {
             ("scenario_refuses_a_different_stage_before_trying_cache", scenario_refuses_a_different_stage_before_trying_cache as fn()),
             ("scenario_uses_valid_cache_and_rejects_stale_cache", scenario_uses_valid_cache_and_rejects_stale_cache as fn()),
             ("scenario_slices_both_roles_and_returns_json_once", scenario_slices_both_roles_and_returns_json_once as fn()),
+            ("scenario_keeps_only_two_bounded_role_sets", scenario_keeps_only_two_bounded_role_sets as fn()),
+            ("scenario_cache_limits_reach_the_worker", scenario_cache_limits_reach_the_worker as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
             ("scenario_stops_at_the_shorter_track", scenario_stops_at_the_shorter_track as fn()),
             ("scenario_copy_is_heap_owned_gated_and_nonblocking", scenario_copy_is_heap_owned_gated_and_nonblocking as fn()),
