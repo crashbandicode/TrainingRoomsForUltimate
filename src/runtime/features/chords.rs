@@ -63,6 +63,7 @@ pub unsafe fn on_poll(controller: usize) {
     let reentry = POLLED.swap(controller, Ordering::Relaxed) != controller;
     // P1's poll with no Training controller to read (`input_delay::note`) only records the gap.
     if controller == 0 {
+        PLUS_KEPT.store(0, Ordering::Relaxed);
         return;
     }
     let read = |offset: usize| ((controller + offset) as *const u32).read_volatile();
@@ -156,9 +157,21 @@ pub unsafe fn on_poll(controller: usize) {
             ((controller + offset) as *mut u32).write_volatile(now);
         }
     }
-    for &offset in chords::persistent_plus_fields(modal, accepted, chord_bits) {
-        let at = (controller + offset) as *mut u32;
-        at.write_volatile(at.read_volatile() & !chords::bit::PLUS_MASK);
+    if modal || accepted {
+        let found = field::BUTTONS.map(read);
+        let (kept, left) = chords::modal_plus(if reentry { 0 } else { PLUS_KEPT.load(Ordering::Relaxed) }, found);
+        for (offset, (was, now)) in field::BUTTONS.into_iter().zip(found.into_iter().zip(left)) {
+            if was != now {
+                ((controller + offset) as *mut u32).write_volatile(now);
+            }
+        }
+        PLUS_KEPT.store(kept, Ordering::Relaxed);
+    } else {
+        for &offset in chords::persistent_plus_fields(modal, accepted, chord_bits) {
+            let at = (controller + offset) as *mut u32;
+            at.write_volatile(at.read_volatile() & !chords::bit::PLUS_MASK);
+        }
+        PLUS_KEPT.store(0, Ordering::Relaxed);
     }
     // A chord's buttons do not reach the game while they are held (the Play chord's ZR was a 10-frame shield): they are
     // cleared for this mapping call only and put back when it returns (`after_mapping`), so the controller's own
@@ -186,6 +199,13 @@ pub unsafe fn on_poll(controller: usize) {
 
 /// rc.15: the step bits the last poll kept out of the current set (`lobby_speed::StepKeep`; P1's poll only).
 static STEP_KEPT: AtomicU32 = AtomicU32::new(0);
+
+/// The Plus bits the modal clear kept on the last poll (P1's poll only).
+static PLUS_KEPT: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn plus_kept() -> u32 {
+    PLUS_KEPT.load(Ordering::Relaxed)
+}
 
 /// The logical buttons held on the last poll a wizard took (P1's poll only).
 static WIZARD_TOOK: AtomicU32 = AtomicU32::new(0);
