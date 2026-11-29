@@ -193,9 +193,10 @@ fn the_feature_matrix_lists_every_feature() {
     };
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let listing = String::from_utf8_lossy(&out.stdout);
+    // Windows Python writes CRLF to its pipe.
     for name in features().keys() {
-        assert!(listing.contains(&format!("default+{name} --features {name}\n")), "{name} missing from the `each` set");
-        assert!(listing.contains(&format!("alone:{name} --no-default-features --features {name}\n")), "{name} missing from the `alone` set");
+        assert!(listing.lines().any(|line| line.ends_with(&format!("default+{name} --features {name}"))), "{name} missing from the `each` set");
+        assert!(listing.lines().any(|line| line.ends_with(&format!("alone:{name} --no-default-features --features {name}"))), "{name} missing from the `alone` set");
     }
     assert!(listing.contains("--features diag,console-practice-trace,plugin-heap-meter"));
 }
