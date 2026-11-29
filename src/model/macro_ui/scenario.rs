@@ -1,4 +1,6 @@
 //! Scenario marks from recorded bodies and copied stage geometry.
+use std::fmt::Write as _;
+
 use crate::engine::macros::{ReplayFrame, ReplaySession};
 use crate::model::cpu::ids::UNRESOLVED;
 use crate::model::edge_juggle::{saved::StageKey, trap::HANG_OUT};
@@ -218,11 +220,22 @@ impl Cache {
     pub const MAX_BYTES: usize = 16 * 1024;
 
     /// Compact JSON with the schema, detector version, key and both role sets.
-    pub fn to_json(&self) -> String {
-        let sets: Vec<Vec<[u32; 3]>> = self.sets.iter().map(|set| set.iter()
-            .map(|mark| [mark.kind as u32, mark.start, mark.len]).collect()).collect();
-        format!(r#"{{"schema_version":1,"detector":{VERSION},"frames":{},"stage":{},"form":{},"sets":{}}}"#,
-            self.frames, self.key.0, self.key.1, serde_json::to_string(&sets).expect("integer arrays serialize"))
+    pub fn to_json(&self) -> String { Self::encode(self.frames, self.key, &self.sets) }
+
+    fn encode(frames: u32, key: StageKey, sets: &[Vec<Mark>; 2]) -> String {
+        let mut json = format!(r#"{{"schema_version":1,"detector":{VERSION},"frames":{frames},"stage":{},"form":{},"sets":["#,
+            key.0, key.1);
+        for (role, set) in sets.iter().enumerate() {
+            if role != 0 { json.push(','); }
+            json.push('[');
+            for (index, mark) in set.iter().enumerate() {
+                if index != 0 { json.push(','); }
+                write!(json, "[{},{},{}]", mark.kind as u32, mark.start, mark.len).expect("write to String");
+            }
+            json.push(']');
+        }
+        json.push_str("]}");
+        json
     }
 
     /// Read only a supported, bounded record for this frame count and stage.
@@ -337,9 +350,8 @@ impl Scenario {
                 self.role += 1;
                 if self.role == 2 {
                     self.phase = Phase::Ready;
-                    return Ok(self.capture.as_ref().map(|_| Cache {
-                        frames: self.total, key: self.key.expect("scanning has a stage key"), sets: self.sets.clone(),
-                    }.to_json()));
+                    return Ok(self.capture.as_ref().map(|_|
+                        Cache::encode(self.total, self.key.expect("scanning has a stage key"), &self.sets)));
                 }
                 self.cursor = 0;
                 self.run = Some(Runs::new());
@@ -1168,6 +1180,11 @@ mod tests {
         let block = Block::new();
         assert_eq!(block.stage.lock().state, CopyState::Wanted);
         assert!(!block.stage_active());
+        assert!(!block.stage_owned());
+        assert!(!block.set_stage_owned(true));
+        assert!(block.stage_owned());
+        assert!(block.set_stage_owned(false));
+        assert!(!block.stage_owned());
         block.set_stage_active(true);
         let slot = Slot::new();
         assert!(slot.publish(block).is_ok());
@@ -1188,17 +1205,27 @@ mod tests {
         assert!(copy.contains("natives::camera_limit_range()"));
         assert!(copy.contains("natives::stage_id()") && copy.contains("natives::stage_form(id)"));
         assert!(copy.contains(".step(&mut probe, 24, lines, len)"));
+        assert!(copy.contains("if !block.set_stage_owned(true) { crate::runtime::ui::worker::wake(); }"));
+        let practice = include_str!("../../runtime/lobby/training/practice.rs");
+        assert!(practice.contains("block.set_stage_owned(false)"));
+        for name in ["pub fn forget()", "pub fn retire()", "fn depart_session()"] {
+            let body = practice.split_once(name).unwrap().1.split_once('}').unwrap().0;
+            assert!(body.contains("clear_scenario_lease()"));
+        }
     }
 
     fn scenario_worker_uses_bounded_cache_and_keeps_the_scan_awake() {
         let worker = include_str!("../../runtime/macros/scenario_scan.rs");
         assert!(worker.contains("fact_practice_enabled()"));
-        assert!(worker.contains("training::practice::owned()"));
-        assert!(worker.contains("file.take((Cache::MAX_BYTES + 1) as u64)"));
+        assert!(worker.contains("block.stage_owned()"));
+        assert!(!worker.contains("training::practice::owned()"));
+        assert!(worker.contains("store::read_bounded("));
+        assert!(worker.contains("Cache::MAX_BYTES as u64"));
         assert!(worker.contains("scenario.advance(session, &ids, &stage, 512)"));
         assert!(worker.contains("crate::runtime::ui::worker::wake()"));
         assert!(worker.contains("store::write_replace"));
-        assert!(worker.contains("scenario::cache_of(name, capture)"));
+        assert!(worker.contains("scenario::cache_of(&name, capture)"));
+        assert!(worker.contains("store::CatalogListing::open(&dir)"));
         let capture = include_str!("../../runtime/macros/replay_capture.rs");
         let service = capture.split_once("fn scrub_service() {").unwrap().1
             .split_once("fn hold_play(").unwrap().0;

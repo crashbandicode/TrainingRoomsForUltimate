@@ -30,7 +30,7 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     fmt, fs,
-    io::{self, BufWriter, Write},
+    io::{self, BufWriter, Read, Write},
     marker::PhantomData,
     path::{Path, PathBuf},
     sync::{atomic::{AtomicU64, Ordering}, Mutex, MutexGuard, TryLockError},
@@ -625,11 +625,15 @@ pub(crate) fn catalog_metadata_reads() -> usize {
     METADATA_READS.with(core::cell::Cell::get)
 }
 
-/// Reads a whole file after checking its size against `max`.
-fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, StoreError> {
+/// Reads at most `max` bytes, rejecting files that exceed the bound.
+pub(crate) fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, StoreError> {
     payload_read()?;
-    check_len(fs::metadata(path)?.len(), max)?;
-    Ok(fs::read(path)?)
+    let file = fs::File::open(path)?;
+    check_len(file.metadata()?.len(), max)?;
+    let mut bytes = Vec::new();
+    file.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+    check_len(bytes.len() as u64, max)?;
+    Ok(bytes)
 }
 
 fn payload_read() -> Result<(), StoreError> {
@@ -1063,6 +1067,19 @@ mod tests {
         assert_eq!(store.list().unwrap().entries, vec!["alpha:Alpha".to_owned(), "beta:beta".to_owned()]);
     }
 
+    fn bounded_read_and_directory_scan_handle_cache_files() {
+        let tmp = TempDir::new();
+        let path = tmp.0.join("ab.3-0.json");
+        fs::write(&path, vec![b' '; 16 * 1024]).unwrap();
+        assert_eq!(read_bounded(&path, 16 * 1024).unwrap().len(), 16 * 1024);
+        fs::write(&path, vec![b' '; 16 * 1024 + 1]).unwrap();
+        assert!(matches!(read_bounded(&path, 16 * 1024),
+            Err(StoreError::FileTooLarge { bytes: 16385, max: 16384 })));
+        let mut listing = CatalogListing::open(&tmp.0);
+        while listing.step(None) {}
+        assert_eq!(listing.finish().unwrap().get("ab.3-0"), Some(&16385));
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -1072,6 +1089,7 @@ mod tests {
             ("listing_reports_version_size_and_corruption_and_touches_nothing", listing_reports_version_size_and_corruption_and_touches_nothing as fn()),
             ("a_missing_directory_is_an_empty_store_and_an_orphaned_backup_is_restored", a_missing_directory_is_an_empty_store_and_an_orphaned_backup_is_restored as fn()),
             ("listing_is_sorted_by_name_ignoring_case", listing_is_sorted_by_name_ignoring_case as fn()),
+            ("bounded_read_and_directory_scan_handle_cache_files", bounded_read_and_directory_scan_handle_cache_files as fn()),
         ]);
     }
     }

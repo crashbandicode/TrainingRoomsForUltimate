@@ -5,6 +5,7 @@ use crate::runtime::game::natives;
 
 /// The caller is Player 1's fighter frame in owned practice.
 pub(super) unsafe fn frame(block: &Block, accessor: usize) {
+    if !block.set_stage_owned(true) { crate::runtime::ui::worker::wake(); }
     if !block.stage_active() { return; }
     let Some(mut copy) = block.stage.try_lock() else { return };
     if !matches!(copy.state, CopyState::Wanted | CopyState::Sweeping) { return; }
