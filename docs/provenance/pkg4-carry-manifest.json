@@ -6375,7 +6375,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "5ffe937c795309684d3e427ba787edf0d3d921a1a4bfd6edfc0021b0c35b6516",
+   "dest_sha256": "2911b73fffda626bcc9202c962e31aaae20828e219ca12da40b513ccc86f1327",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7561,6 +7561,11 @@
      "reason": "Capture stage: pass the loaded stage to the scenario",
      "old": "    name: String,\n    previous: Option<ReplaySession>,\n    miis: Option<crate::engine::mii::replay::ReplayMiis>,\n}\n\nfn open_capture(id: &str, revision: u64) -> Result<(), String> {\n",
      "new": "    name: String,\n    previous: Option<ReplaySession>,\n    miis: Option<crate::engine::mii::replay::ReplayMiis>,\n    stage_key: Option<crate::model::edge_juggle::saved::StageKey>,\n}\n\nfn open_capture(id: &str, revision: u64) -> Result<(), String> {\n"
+    },
+    {
+     "reason": "Scenario marks: retain the existing scrub slot retirement behavior",
+     "old": "        SLOT.close();\n        return;\n    };\n    if !SLOT.live() && !SLOT.empty() { SLOT.reap(); }\n    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n",
+     "new": "        SLOT.close();\n        return;\n    };\n    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n"
     }
    ]
   },
