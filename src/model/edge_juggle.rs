@@ -23,6 +23,12 @@ mod offstage_tests;
 #[cfg(test)]
 #[path = "edge_juggle/trap_tests.rs"]
 mod trap_tests;
+#[cfg(test)]
+#[path = "edge_juggle/spawn_tests.rs"]
+mod spawn_tests;
+#[cfg(test)]
+#[path = "edge_juggle/spawn2_tests.rs"]
+mod spawn2_tests;
 
 const EDGE_TIMEOUT: u32 = 15 * 60;
 const RESULT_FRAMES: u16 = 90;
@@ -420,6 +426,10 @@ pub enum Phase {
 }
 
 impl Phase {
+    pub fn trap_live(self, drill: Drill) -> bool {
+        drill == Drill::LedgeTrap && self == Self::Live
+    }
+
     pub const fn card(self) -> &'static str {
         match self {
             Self::Return(_) => "KO · get back to the stage",
@@ -499,6 +509,7 @@ pub enum PlacementAction {
     AwaitNativeWait,
     RequestFall,
     HoldStart,
+    Reach,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -510,13 +521,32 @@ pub struct PlacementFrame {
     pub airborne: bool,
     pub wait: bool,
     pub fall: bool,
+    pub hanging: bool,
+    pub cliff_wait: bool,
+    pub trap: bool,
+    pub reach_frames: u8,
 }
 
 impl Placement {
+    pub fn wizard_retarget(placed: Option<[f32; 2]>, asked: [f32; 2], held: bool, hanging: bool) -> bool {
+        placed.is_some_and(|point| point != asked) || held && !hanging
+    }
+
     pub fn action(self, frame: PlacementFrame) -> PlacementAction {
         use PlacementAction as A;
         if frame.dead_or_rebirthing || frame.player_ko {
             return A::RestartPlacement;
+        }
+        if frame.trap && self == Self::Airborne {
+            return if frame.hanging && frame.cliff_wait {
+                A::HoldStart
+            } else if frame.hanging {
+                A::AwaitNativeWait
+            } else if frame.airborne && frame.reach_frames < trap::REACH_FRAMES {
+                A::Reach
+            } else {
+                A::RestartPlacement
+            };
         }
         match self {
             Self::ResetResources => A::ResetResources,
@@ -591,6 +621,15 @@ impl Session {
     pub fn discard_attempt(&mut self) {
         if matches!(self.phase, Phase::Ready(_) | Phase::Live | Phase::Return(_)) {
             self.phase = Phase::Place;
+        }
+    }
+
+    pub fn guard_trap_ready(&mut self, hanging: bool) -> bool {
+        if self.drill == Drill::LedgeTrap && matches!(self.phase, Phase::Ready(_)) && !hanging {
+            self.discard_attempt();
+            false
+        } else {
+            true
         }
     }
 
@@ -1288,17 +1327,21 @@ impl Wizard {
         (kept.run == stage.ledges && taken).then(|| self.remembered(stage, kept.setup, kept.unmoved))
     }
 
-    pub fn set_side_default(&mut self, stage: Stage, other: bool) {
+    pub fn set_side_default(&mut self, stage: Stage, other: bool) -> bool {
         if self.drill == Drill::Juggler || self.step != WizardStep::Cpu || (other && self.starts.contains(&None)) {
-            return;
+            return false;
         }
         let side = stage.side(self.setup.cpu[0]) ^ usize::from(other);
         // The point's own side may have no ledge with open air: its default is then the other side's.
         let own = || self.default_cpu(stage, side).or_else(|| self.default_cpu(stage, side ^ 1));
         if let Some(cpu) = if other { self.default_cpu(stage, side) } else { own() } {
+            let changed = self.setup.cpu != cpu;
             self.setup.cpu = cpu;
             self.moved = false;
             self.cross.jump(cpu);
+            changed
+        } else {
+            false
         }
     }
 
