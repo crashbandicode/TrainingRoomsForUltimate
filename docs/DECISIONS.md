@@ -197,14 +197,16 @@ ledge (`nearest_ledge`). P is you, O the other fighter. "Near" a ledge: P is wit
 | | | P is lower than O, within 40 units sideways, and not KO'd |
 | | | O is under the camera's top |
 | Ledge trap | Ledge Trap | O hangs on a ledge (the situation the drill itself reads) |
-| | | That ledge is an open-air end of a floor run, within 16 units of O |
+| | | The nearest open-air ledge to O, which must be an end of P's floor run; a hang farther than 32 units from it is ignored |
 | | | P is on the ground on the same floor run, near that ledge |
 
 - **Statuses.** Hitstun is the game's damage statuses up to tumble, the range Ledge Trap already uses
   (`trap::stunned`); tumble is `DAMAGE_FALL`; a fall is `FALL`, `FALL_AERIAL` or `FALL_SPECIAL`; KO'd is `DEAD`,
   `STANDBY` or `REBIRTH`. The runtime resolves the numbers once, as it does for the editor's clean statuses.
-- **Thresholds.** Off stage and Ledge trap use only the stage's lines and the 16 units of Ledge Trap's own start
-  (twice `HANG_OUT`). Juggle's 20 and 40 units are the only free numbers; they are guesses to tune on real captures.
+- **Thresholds.** Ledge trap uses the nearest open-air ledge to O, which must be an end of P's floor run; a hang
+  farther than 32 units from it is ignored as a nonsense frame. Off stage uses the stage's lines. Juggle's 20 and
+  40 units are guesses to tune on real captures.
+- Older captures from stages with the same main floor are not told apart (the floor test, SD3 A).
 - **A mark** is a run of qualifying frames at least 12 long. Gaps of up to 6 frames are bridged. No mark crosses a
   capture break. At most 256 marks per role set (512 per capture); the marks' heap stays at or under 6 KiB at 512.
 - A frame cannot qualify twice: the three rules need different situations or places.
