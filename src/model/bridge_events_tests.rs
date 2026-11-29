@@ -65,6 +65,7 @@ fn longest_clip_fields_fit_and_are_delivered_once() {
 fn short_clip_is_unchanged_and_has_no_more_event() {
     let c = clip();
     assert!(c.text().len() <= 240);
+    assert_eq!(c.lines(), (c.text(), None));
     let mut got = Vec::new();
     ClipSeen::default().send(Some(c), |s| { got.push(s.to_owned()); 0 });
     assert_eq!(got, vec![c.text()]);
