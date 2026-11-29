@@ -5,7 +5,7 @@
 //! The block lives on the heap while an editor is open. The game side reaches it through `Slot`, a published pointer
 //! with a reader count, and never through a lock the worker holds.
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::engine::macros::{InputFrame, PackedPose, ReplayFrame, StartState, MAX_FRAMES};
 use crate::model::crosshair::CpuPreview;
@@ -130,6 +130,8 @@ fn key(at: [f32; 2]) -> u64 {
 
 /// One editor's scrub state.
 pub struct Block {
+    pub stage: hos_lock::Mutex<crate::engine::macro_ui::scenario::StageCopy>,
+    stage_active: AtomicBool,
     ask: hos_lock::Published<Ask>,
     seen: [AtomicU32; 2],
     posed: [(AtomicU32, AtomicU64); 2],
@@ -159,6 +161,8 @@ pub struct Block {
 impl Block {
     pub fn new() -> Box<Self> {
         Box::new(Self {
+            stage: hos_lock::Mutex::new(crate::engine::macro_ui::scenario::StageCopy::new()),
+            stage_active: AtomicBool::new(false),
             ask: hos_lock::Published::new(Ask::None),
             seen: [const { AtomicU32::new(SEEN_IDLE) }; 2],
             posed: [const { (AtomicU32::new(POSE_NONE), AtomicU64::new(0)) }; 2],
@@ -179,6 +183,9 @@ impl Block {
     pub fn ask(&self) -> Ask {
         self.ask.read()
     }
+
+    pub fn stage_active(&self) -> bool { self.stage_active.load(Ordering::Acquire) }
+    pub fn set_stage_active(&self, active: bool) { self.stage_active.store(active, Ordering::Release); }
 
     /// The worker: what the fighters show from the next frame on.
     pub fn set_ask(&self, ask: Ask) {
@@ -469,6 +476,7 @@ impl Slot {
     /// The worker: cancel the request and keep the slot reachable until the fighters have released it.
     pub fn close(&self) {
         let idle = self.with(|block| {
+            block.set_stage_active(false);
             block.set_ask(Ask::None);
             // An earlier reader may have its point but not yet have published SEEN_HELD.
             // Once this is the only reader, any new fighter can see only the cancelled request.

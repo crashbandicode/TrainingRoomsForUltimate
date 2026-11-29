@@ -363,6 +363,7 @@ pub struct ClipView {
 
 pub struct ClipEditor {
     session: ReplaySession,
+    scenario: crate::engine::macro_ui::scenario::Scenario,
     file: Option<FileSource>,
     previous: Option<ReplaySession>,
     previous_selected: bool,
@@ -546,7 +547,7 @@ impl ClipEditor {
         let marks = track_marks(&session.tracks[0]);
         let mut open_guard = OpenInputGuard::new();
         open_guard.arm();
-        Ok(Self { session, file: None, previous: None, previous_selected: false, track: 0, window,
+        Ok(Self { session, scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None), file: None, previous: None, previous_selected: false, track: 0, window,
             handle: Handle::Playhead, playing: false, browsed: false, clean_statuses, move_rules: None, move_start: None,
             source_name: "Latest Vault capture".into(), previous_name: "Previous Vault capture".into(),
             open_guard, error: None, marks, replay_player: false, watch_base: 0, anchor, noted: Pos::Held, wanted: None,
@@ -580,6 +581,7 @@ impl ClipEditor {
         let mut open_guard = OpenInputGuard::new();
         open_guard.arm();
         Ok(Self { session: ReplaySession { tracks: Vec::new(), truncated: false, breaks: Vec::new() },
+            scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None),
             file: Some(file), previous: None, previous_selected: false, track: 0,
             window: FrameWindow::new(total).map_err(|error| error.to_string())?, handle: Handle::Playhead, playing: false, browsed: false,
             clean_statuses: Vec::new(), move_rules: None, move_start: None,
@@ -642,6 +644,16 @@ impl ClipEditor {
     pub fn with_move_rules(mut self, rules: MoveStartRules) -> Self {
         self.move_rules = Some(rules);
         self
+    }
+
+    pub fn with_scenario(mut self, capture: Option<String>, recorded: Option<crate::model::edge_juggle::saved::StageKey>) -> Self {
+        self.scenario = crate::engine::macro_ui::scenario::Scenario::new(&self.session, capture, recorded);
+        self
+    }
+
+    pub fn scenario_parts(&mut self) -> (&ReplaySession, &mut crate::engine::macro_ui::scenario::Scenario) {
+        let session = if self.previous_selected { self.previous.as_ref().unwrap_or(&self.session) } else { &self.session };
+        (session, &mut self.scenario)
     }
 
     pub fn with_previous(mut self, previous: Option<ReplaySession>) -> Self {
@@ -2457,6 +2469,22 @@ mod tests {
         assert_eq!(e.peek_selection(ClipAction::ToggleCapture), Some((1, 18, false)));
     }
 
+    fn scenario_scan_keeps_the_opened_capture_when_previous_is_selected() {
+        use crate::engine::macro_ui::scenario::Phase;
+        let previous = editor().session;
+        let mut e = unequal_tracks().with_scenario(Some("saved-id".into()), Some((3, 0))).with_previous(Some(previous));
+        assert_eq!(e.scenario_parts().0.tracks.len(), 2);
+        assert_eq!(e.scenario_parts().1.phase(), Phase::Copying);
+        e.on_action(ClipAction::ToggleCapture);
+        assert!(e.view().previous_selected);
+        let (session, scenario) = e.scenario_parts();
+        assert_eq!(session.tracks.len(), 2);
+        assert_eq!(scenario.capture(), Some("saved-id"));
+        assert_eq!(scenario.phase(), Phase::Copying);
+        assert!(scenario.attach_copy());
+        assert!(!scenario.attach_copy());
+    }
+
     fn holding_left_moves_the_end_instead_of_the_fighter() {
         let mut editor = unequal_tracks();
         editor.on_action(ClipAction::SelectOut);
@@ -2559,6 +2587,7 @@ mod tests {
             ("automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs", automatic_cpu_selection_and_full_range_fighter_switch_keep_all_inputs as fn()),
             ("peeking_a_selection_names_the_candidate_and_changes_nothing", peeking_a_selection_names_the_candidate_and_changes_nothing as fn()),
             ("peeking_the_capture_toggle_names_the_previous_capture_without_swapping", peeking_the_capture_toggle_names_the_previous_capture_without_swapping as fn()),
+            ("scenario_scan_keeps_the_opened_capture_when_previous_is_selected", scenario_scan_keeps_the_opened_capture_when_previous_is_selected as fn()),
             ("holding_left_moves_the_end_instead_of_the_fighter", holding_left_moves_the_end_instead_of_the_fighter as fn()),
             ("held_scrub_speeds_up_and_the_fast_modifier_starts_ahead", held_scrub_speeds_up_and_the_fast_modifier_starts_ahead as fn()),
         ]);
