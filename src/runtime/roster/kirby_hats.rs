@@ -54,15 +54,18 @@ static SHORTCUT: Mutex<ShortcutLatch> = Mutex::new(ShortcutLatch::new());
 static OPERATOR_SHORTCUT: Mutex<ShortcutLatch> = Mutex::new(ShortcutLatch::new());
 static PENDING_ROLES: AtomicU8 = AtomicU8::new(0);
 
-fn clear_pending(role: usize, state: &mut State) {
-    if let Some(pending) = state.pending {
+fn finish_pending(state: &mut State) {
+    if let Some(pending) = state.pending.take() {
         if let Some(lease) = pending.lease {
             if pending.started { sources::retain_hat(lease, pending.body_id); }
             else { sources::release(lease); }
         }
     }
+}
+
+fn clear_pending(role: usize, state: &mut State) {
+    finish_pending(state);
     sources::cancel(role);
-    state.pending = None;
     PENDING_ROLES.fetch_and(!(1 << role), Ordering::Release);
 }
 
@@ -323,10 +326,6 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             let snapshot = HatSnapshot { cycle: state.cycle, equipped: Some(pending.kind) };
             state.continuation.observe(snapshot);
         }
-        if let Some(lease) = pending.lease.take() {
-            sources::retain_hat(lease, pending.body_id);
-        }
-        state.pending = Some(pending);
         clear_pending(role, &mut state);
         drop(state);
         crate::runtime::roster::cycle_preload::completed(role,true,pending.kind);
@@ -437,10 +436,7 @@ pub fn cancel_pending() {
 fn invalidate_runtime(same_lobby: Option<bool>) {
     for state in &STATES {
         let mut state = state.lock();
-        if let Some(lease) = state.pending.filter(|pending| !pending.started).and_then(|pending| pending.lease) {
-            sources::release(lease);
-        }
-        state.pending = None;
+        finish_pending(&mut state);
         if let Some(same_lobby) = same_lobby {
             state.cycle = HatCycle::new();
             state.continuation.scene_changed(same_lobby);
