@@ -368,6 +368,12 @@ fn a_frame_setup_keeps_both_facings_the_capture_and_the_frame() {
     for capture in ["a".repeat(201), "line\nbreak".into()] {
         assert!(Saved { capture: Some(capture), ..loaded.clone() }.validate().is_err());
     }
+    let longest = format!("saved:{}", "61".repeat(96));
+    let mut path = crate::model::storage::FixedPath::<200>::new();
+    path.prepend_fitting(&longest);
+    assert_eq!(path.as_str(), longest);
+    assert!(Saved { capture: Some(longest.clone()), ..loaded.clone() }.validate().is_ok());
+    assert!(Saved { capture: Some(format!("{longest}61")), ..loaded.clone() }.validate().is_err());
     let dir = root.join(DIR);
     let invalid = Saved { facing: Some([0.0, 1.0]), ..loaded };
     std::fs::write(dir.join("invalid.json"), serde_json::to_vec(&invalid).unwrap()).unwrap();
