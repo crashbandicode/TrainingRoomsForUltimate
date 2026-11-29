@@ -3360,3 +3360,11 @@ ceiling = 215018
 date = "2026-11-29"
 reason = "One Plus press steps one scenario mark (fix/editor-plus-repoll d5c12dd6): the modal clear of Plus keeps the frame-step guard's mark, so a poll repeated before the game refreshes the controller is not a second press. Measured 215018 on 881f1983 (214987): +31, one line over the 215017 of the entry above. 215017 + 1 = 215018."
 approved_by = "tr-primary-3 2026-11-29 10:36Z (+1 line granted, 215,017 to 215,018, under the operator's 2026-11-28 ~23:27Z \"size is fine\" for saved set-ups). Flagged: raw .bss +16 B (PLUS_KEPT 4 B, alignment padding 12 B)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215025
+date = "2026-11-29"
+reason = "A refused or still-scanning capture says so on the clip editor's move line (fix/editor-refusal-visible 814de11d, part a): the fighter line hid every scenario notice in the replay hunt's boot. Measured 215025 on 8d647ce9 (215018): +7. 215018 + 7 = 215025."
+approved_by = "tr-primary-3 2026-11-29 ~13:21Z (+7 lines granted for part a, under the operator's 2026-11-28 ~23:27Z \"size is fine\" for saved set-ups; part b's lines are granted when measured). Raw .bss +0."
