@@ -571,6 +571,17 @@ mod tests {
         ]
     }
 
+    fn battlefield() -> Vec<Met> {
+        vec![
+            met([-79.986, 0.0], [79.989, 0.0], true, false),
+            met([-79.986, 0.0], [0.0, -40.1], false, false),
+            met([0.0, -40.1], [79.989, 0.0], false, false),
+            met([-57.6, 27.2], [-20.0, 27.2], true, true),
+            met([20.0, 27.2], [57.6, 27.2], true, true),
+            met([-18.8, 54.4], [18.8, 54.4], true, true),
+        ]
+    }
+
     fn stage(lines: &[Met]) -> Stage<'_> {
         Stage { lines, blast: BLAST, camera_top: 150.0 }
     }
@@ -663,6 +674,25 @@ mod tests {
     }
     fn ledge_requires_reach() {
         assert_none(body([30.0, 0.0], IDS.ground, 0), body([80.0, -16.1], IDS.cliff, 0));
+    }
+    fn battlefield_hero_hang_is_a_ledge_trap() {
+        assert_eq!(qualifies(&IDS, &stage(&battlefield()), body([-40.0, 0.0], IDS.ground, 0),
+            body([-82.6, -19.0], IDS.cliff, 0)), Ok(Some(Kind::LedgeTrap)));
+    }
+    fn battlefield_kirby_and_mario_hangs_are_ledge_traps() {
+        let lines = battlefield();
+        for at in [[-84.78, -9.6], [-81.70, -10.70]] {
+            assert_eq!(qualifies(&IDS, &stage(&lines), body([-40.0, 0.0], IDS.ground, 0),
+                body(at, IDS.cliff, 0)), Ok(Some(Kind::LedgeTrap)), "{at:?}");
+        }
+    }
+    fn battlefield_mirrored_hero_hang_is_a_ledge_trap() {
+        assert_eq!(qualifies(&IDS, &stage(&battlefield()), body([40.0, 0.0], IDS.ground, 0),
+            body([82.58, -19.0], IDS.cliff, 0)), Ok(Some(Kind::LedgeTrap)));
+    }
+    fn battlefield_nonsense_hang_is_not_a_ledge_trap() {
+        assert_eq!(qualifies(&IDS, &stage(&battlefield()), body([-40.0, 0.0], IDS.ground, 0),
+            body([-82.6, -32.5], IDS.cliff, 0)), Ok(None));
     }
     fn ledge_requires_the_opponents_own_floor_run() {
         let lines = [
@@ -940,6 +970,11 @@ mod tests {
         assert_eq!(Cache::from_json(&too_many, 1000, (3, 0)), None);
         assert_eq!(Cache::from_json(&json, 101, (3, 0)), None);
         assert_eq!(Cache::from_json(&json, 100, (3, 1)), None);
+    }
+
+    fn old_detector_cache_is_refused() {
+        let old = r#"{"schema_version":1,"detector":1,"frames":100,"stage":3,"form":0,"sets":[[[0,1,12]],[]]}"#;
+        assert_eq!(Cache::from_json(old, 100, (3, 0)), None);
     }
 
     fn shown_under_step_and_text() {
@@ -1515,6 +1550,10 @@ mod tests {
             ("ledge_requires_a_floor_run", ledge_requires_a_floor_run as fn()),
             ("ledge_requires_an_open_side_ledge", ledge_requires_an_open_side_ledge as fn()),
             ("ledge_requires_reach", ledge_requires_reach as fn()),
+            ("battlefield_hero_hang_is_a_ledge_trap", battlefield_hero_hang_is_a_ledge_trap as fn()),
+            ("battlefield_kirby_and_mario_hangs_are_ledge_traps", battlefield_kirby_and_mario_hangs_are_ledge_traps as fn()),
+            ("battlefield_mirrored_hero_hang_is_a_ledge_trap", battlefield_mirrored_hero_hang_is_a_ledge_trap as fn()),
+            ("battlefield_nonsense_hang_is_not_a_ledge_trap", battlefield_nonsense_hang_is_not_a_ledge_trap as fn()),
             ("ledge_requires_the_opponents_own_floor_run", ledge_requires_the_opponents_own_floor_run as fn()),
             ("ledge_requires_nearness", ledge_requires_nearness as fn()),
             ("juggle_requires_air", juggle_requires_air as fn()),
@@ -1538,6 +1577,7 @@ mod tests {
             ("scan_splits_at_breaks_and_missing_track_frames", scan_splits_at_breaks_and_missing_track_frames as fn()),
             ("fit_uses_key_or_nine_tenths_of_ground_samples", fit_uses_key_or_nine_tenths_of_ground_samples as fn()),
             ("cache_round_trips_and_rejects_incompatible_records", cache_round_trips_and_rejects_incompatible_records as fn()),
+            ("old_detector_cache_is_refused", old_detector_cache_is_refused as fn()),
             ("shown_under_step_and_text", shown_under_step_and_text as fn()),
             ("sweep_finds_lines_in_slices_and_matches_geometry", sweep_finds_lines_in_slices_and_matches_geometry as fn()),
             ("sweep_discovers_joined_narrow_lines_and_reports_unread", sweep_discovers_joined_narrow_lines_and_reports_unread as fn()),
