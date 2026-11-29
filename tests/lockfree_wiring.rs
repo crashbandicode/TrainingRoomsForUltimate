@@ -104,6 +104,21 @@ fn the_clip_editor_posts_a_frame_only_on_modifier_confirm() {
 }
 
 #[test]
+fn frame_question_uses_the_existing_prompt_owner_and_editor_notice() {
+    let named = include_str!("../src/runtime/macros/named_macros.rs");
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let question = include_str!("../src/runtime/ui/drill_saved.rs");
+    let editor = include_str!("../src/runtime/macros/replay_capture.rs");
+    assert!(body(named, "fighter_prompt_up").contains("FRAME_QUESTION.load("));
+    assert!(body(named, "on_pad").contains("FRAME_QUESTION.load("));
+    assert!(body(worker, "press").contains("s.phase == Phase::Prompt"));
+    assert!(body(worker, "sync_panels").contains("edge_juggle::saved::frame_fit()"));
+    assert!(question.contains("named_macros::offer_external_name_titled("));
+    assert!(question.contains("saved::save_new(") && question.contains("replay_capture::notify(note)"));
+    assert!(body(editor, "on_input").contains("named_macros::fighter_prompt_up()"));
+}
+
+#[test]
 fn a_settled_load_writes_the_card_before_publishing_the_kept_start() {
     let ui = include_str!("../src/runtime/ui/drill_saved.rs");
     let settled = ui.split_once("    fn settled(").unwrap().1.split_once("\n    }").unwrap().0;

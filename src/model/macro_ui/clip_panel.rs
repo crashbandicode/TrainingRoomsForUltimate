@@ -144,11 +144,12 @@ pub struct ClipHelp {
 
 /// Button text for the step the crop editor is actually on.
 pub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {
-    let controls = format!("{}{}{}{}Y snap. A save. B close.",
+    let controls = format!("{}{}{}{}{}Y snap. A save. B close.",
         if view.fighter_keys { format!("{chord}+L / {chord}+R: fighters. ") } else { String::new() },
         if view.context.fighters() { "D-pad Up/Down: fighter. " } else { "" },
         if view.target.is_some() { "ZR Player/CPU. " } else { "" },
-        if view.context.preview() { "X preview. " } else { "" });
+        if view.context.preview() { "X preview. " } else { "" },
+        if matches!(view.context, ClipContext::Replay { .. }) { format!("{chord}+A: drill set-up. ") } else { String::new() });
     let (mut primary, follow) = match view.handle {
         Handle::Out => (
             "End selected. Hold Left or Right to move it.".to_owned(),
@@ -417,8 +418,14 @@ fn track_marks(track: &ReplayTrack) -> Marks {
 
 impl ClipEditor {
     pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {
-        None
+        if self.file.is_some() || self.session.tracks.len() != 2 { return None; }
+        let frame = self.window.cursor();
+        let you = self.session.tracks.get(self.track)?.frames.get(frame as usize)?;
+        let other = self.session.tracks.get(1 - self.track)?.frames.get(frame as usize)?;
+        Some(([you, other], frame))
     }
+
+    pub fn previous_selected(&self) -> bool { self.previous_selected }
 
     pub fn recorded_kind(&self, slot: usize) -> Option<i32> {
         if slot > 1 { return None; }
@@ -1478,10 +1485,11 @@ mod tests {
     fn the_strip_names_the_fighter_and_its_key() {
         let mut e = duo_capture();
         let plain = clip_help(&e.view(), "ZL/ZR", "ZL", 1);
-        assert_eq!(plain.controls, "D-pad Up/Down: fighter. ZR Player/CPU. X preview. Y snap. A save. B close.");
+        assert_eq!(plain.controls, "D-pad Up/Down: fighter. ZR Player/CPU. X preview. ZL+A: drill set-up. Y snap. A save. B close.");
         assert!(e.note_fighters([Some(8), Some(18)], true));
         let help = clip_help(&e.view(), "ZL/ZR", "ZL", 1);
         assert!(help.controls.starts_with("ZL+L / ZL+R: fighters. "));
+        assert!(help.controls.len() <= 160);
         assert_eq!(help.notice, "Moves show on Kirby. ZL + L switches Player 1.");
         let mut cpu = duo_capture();
         cpu.note_fighters([Some(6), Some(18)], true);

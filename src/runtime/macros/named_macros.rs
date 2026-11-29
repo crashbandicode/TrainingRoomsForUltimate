@@ -23,6 +23,7 @@ static UI: RwLock<MacroUi> = RwLock::new(MacroUi::new());
 static SUSPENDED: AtomicBool = AtomicBool::new(false);
 static CONFIRMED_NAME: RwLock<Option<NameConfirmation>> = RwLock::new(None);
 static LIST_ACTION: RwLock<Option<String>> = RwLock::new(None);
+static FRAME_QUESTION: AtomicBool = AtomicBool::new(false);
 
 /// Keyboard result for a draft the caller still owns.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -423,7 +424,7 @@ pub fn publish_queries() {
 
 /// The shared Fighter Mismatch question is up (any origin). With the menu closed the worker draws it alone (`flow::Phase::Prompt`).
 pub fn fighter_prompt_up() -> bool {
-    !suspended() && lock_read(&UI).fighter_prompt().is_some()
+    !suspended() && (FRAME_QUESTION.load(Ordering::Acquire) || lock_read(&UI).fighter_prompt().is_some())
 }
 
 pub fn panel_view() -> Option<View> {
@@ -588,6 +589,12 @@ pub fn on_pad(pad: Pad) {
         assign(&menu::MENU_RECEIVED_INPUT, true);
         return;
     }
+    if FRAME_QUESTION.load(Ordering::Acquire) {
+        let effect = lock_write(&UI).on_pad(pad);
+        apply_effect(effect);
+        assign(&menu::MENU_RECEIVED_INPUT, true);
+        return;
+    }
     if crate::runtime::macros::replay_capture::loading() {
         if pad == Pad::Back { crate::runtime::macros::replay_capture::cancel_reload(); }
         return;
@@ -663,6 +670,21 @@ pub fn open_external_library(
     }
     lock_write(&UI).open_library_forward(rows, skipped, title, alternate);
     assign(&menu::MENU_RECEIVED_INPUT, true);
+}
+
+pub fn open_frame_question(rows: Vec<LibraryRow>, title: String) -> bool {
+    if !practice_ready() || suspended() { return false; }
+    let mut ui = lock_write(&UI);
+    if ui.is_open() { return false; }
+    ui.open_library_forward(rows, 0, title, None);
+    drop(ui);
+    FRAME_QUESTION.store(true, Ordering::Release);
+    assign(&menu::MENU_RECEIVED_INPUT, true);
+    true
+}
+
+pub fn end_frame_question() {
+    FRAME_QUESTION.store(false, Ordering::Release);
 }
 
 fn practice_ready() -> bool {
