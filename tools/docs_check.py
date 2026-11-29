@@ -44,7 +44,8 @@ Rules (a problem's rule name is the first word of its line):
                    as "save again" and "load again". Comments and char literals of the Rust source do not count. This
                    proves the wording exists in shipped code, not that the notice shows in the situation the page describes.
                    Texts built from pieces at run time go in `NOTICE_OK` with the reason.
-  wall             a wall of text on a menu or guide page (`WALL_PAGES`): a caption (a block that starts with one `*`)
+  wall             a wall of text on a menu or guide page, the README, the status page (`WALL_PAGES`) or the
+                   newest release section of the release notes (`NEWEST_SECTION`): a caption (a block that starts with one `*`)
                    of more than 120 visible characters, its "Open the clip" link not counted; a paragraph or list item
                    of more than two sentences, or of more than 300 visible characters; a list item that starts with
                    **Values:**, **Default:** or **How:**. Table rows, headings, code blocks, HTML and an image's alt
@@ -56,6 +57,9 @@ Rules (a problem's rule name is the first word of its line):
                    more than one sentence of prose; a second "Good to know" heading, or more than five rows under it;
                    a `##` section of a menu page that does not open with a clip or picture; a guide page with none.
                    A page not yet cut is in `BUDGET_PENDING` with its word count, which only falls.
+                   The README (600 words) and docs/CURRENT-RELEASE.md (800) are held like a menu page. So is the
+                   newest release section of docs/RELEASE-NOTES.md (800 words, `NEWEST_SECTION`): the text from
+                   the first `## ` heading up to the next one. Older release sections are history and are not read.
   allowlist-stale  an entry of the lists below that matches no file, or whose sentence or text is gone.
 
 Anchors follow the slug rules of the forge's Markdown renderer (Forgejo). They are NOT GitHub's: GitHub drops punctuation
@@ -149,7 +153,8 @@ RELEASE_TOKEN = re.compile(r"(?<![A-Za-z0-9])rc\.?(\d+)(?:\.\d+)*(?![A-Za-z0-9])
 # Walls of text (`wall`): the player pages the rule reads, its limits, and the pages not yet rewritten.
 # Ordered 2026-11-27 (operator, through tr-primary-2 02:33:44Z): a caption is one short line, a paragraph is at most
 # two short sentences, a setting's Values / Default / How bullets are a table.
-WALL_PAGES = ["docs/menu/*.md", "docs/guide/*.md"]
+# The README and the status page joined on 2026-11-29 (operator, through tr-primary-3 23:35:05Z).
+WALL_PAGES = ["docs/menu/*.md", "docs/guide/*.md", "README.md", "docs/CURRENT-RELEASE.md"]
 WALL_CAPTION = 120
 WALL_SENTENCES = 2
 WALL_CHARS = 300
@@ -162,14 +167,18 @@ WALL_PENDING = {}  # empty since 2026-11-27: every menu and guide page is held t
 
 # Word budgets (`budget`). Ordered 2026-11-27 (operator, through tr-primary-2 03:16:29Z): the pages were too long.
 # Words are counted as the order counted them: the file's text split on white space, tables and links included.
-BUDGET_WORDS = [("docs/menu/*.md", 1500), ("docs/guide/*.md", 800)]
+BUDGET_WORDS = [("docs/menu/*.md", 1500), ("docs/guide/*.md", 800), ("README.md", 600), ("docs/CURRENT-RELEASE.md", 800)]
 BUDGET_CELL = 15
 BUDGET_CAPTION = 60
 BUDGET_SENTENCES = 1
 BUDGET_GOOD_ROWS = 5
 # Visuals (operator, through tr-primary-2 03:32:34Z): on a menu page every `##` section opens with one embedded clip or
 # picture; a guide page has at least one. A visual (its video or image line and its caption) is not counted as words.
-BUDGET_VISUALS = {"docs/menu/*.md": "sections", "docs/guide/*.md": "page"}
+BUDGET_VISUALS = {"docs/menu/*.md": "sections", "docs/guide/*.md": "page", "README.md": "sections",
+                  "docs/CURRENT-RELEASE.md": "sections"}
+# page -> the word budget of its newest release section, which `wall` and `budget` read as a page of its own. Ordered
+# 2026-11-29 (operator, through tr-primary-3 23:35:05Z): the rc.17 notes had grown to 6,228 words outside the gate.
+NEWEST_SECTION = {"docs/RELEASE-NOTES.md": 800}
 # page -> its word count, for the pages not yet cut to the budget. Such a page is not held to the rule, but it may not
 # grow, a shorter page lowers its number, and a page that meets the budget leaves the list. Empty before a release.
 BUDGET_PENDING = {}  # empty since 2026-11-27: every menu and guide page meets its budget
@@ -198,6 +207,7 @@ class Config(NamedTuple):
     budget_words: list = BUDGET_WORDS
     budget_pending: dict = BUDGET_PENDING
     budget_visuals: dict = BUDGET_VISUALS
+    newest_section: dict = NEWEST_SECTION
 
 
 class Link(NamedTuple):
@@ -965,7 +975,21 @@ def walls(text):
             yield line, f"a paragraph of {len(shown)} characters (at most {WALL_CHARS})"
 
 
+def newest_section(text):
+    """(its first line, its text) of a page's newest release section: the first `## ` heading up to the next one."""
+    lines = text.split("\n")
+    starts = [index for index, line in enumerate(mask_blocks(text).split("\n")) if line.startswith("## ")]
+    if not starts:
+        return 1, ""
+    end = starts[1] if len(starts) > 1 else len(lines)
+    return starts[0] + 1, "\n".join(lines[starts[0]:end])
+
+
 def check_walls(tree, config, problems):
+    for rel in sorted(config.newest_section):
+        if rel in tree.files:
+            first, section = newest_section(tree.text(rel))
+            problems.extend(Problem("wall", rel, first + line - 1, what) for line, what in walls(section))
     for rel in tree.files:
         if not any(fnmatch.fnmatchcase(rel, pattern) for pattern in config.wall_pages):
             continue
@@ -1055,6 +1079,11 @@ def budget(text, limit, visuals=None):
 
 
 def check_budgets(tree, config, problems):
+    for rel, limit in sorted(config.newest_section.items()):
+        if rel in tree.files:
+            first, section = newest_section(tree.text(rel))
+            problems.extend(Problem("budget", rel, first + line - 1, what.replace("the page has", "the newest release section has"))
+                            for line, what in budget(section, limit, "sections"))
     for rel in tree.files:
         limit = next((words for pattern, words in config.budget_words if fnmatch.fnmatchcase(rel, pattern)), None)
         if limit is None:
