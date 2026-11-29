@@ -1,12 +1,12 @@
 # Saved set-ups
 
-The named lists have run in Eden in all three games; a set-up from a replay is **PENDING**, and the scenario marks are shown in part.
+The named lists have run in Eden in all three games; so have a set-up from a replay frame and the scenario marks.
 
 | Part | Built | Shown in Eden |
 |---|---|---|
 | Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in all three games |
-| A set-up from a replay frame (ZL+A) | Yes, reviewed | The question and a refusal: yes. A set-up made: PENDING |
-| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | Off stage, Juggle: yes. Ledge trap, Plus, Minus: PENDING |
+| A set-up from a replay frame (ZL+A) | Yes, reviewed | Yes: made, loaded and started |
+| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | Yes: all three kinds, Plus and Minus |
 
 ## Save and load a set-up
 
@@ -45,11 +45,11 @@ Recordings made before rc.17 don't store their stage, so stages with the same ma
 |---|---|---|
 | Open a capture | Choose **Replay window**, then a capture ([Crop](recording.md#crop)). | yes (rc.16) |
 | Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. | PENDING |
-| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | yes for Off stage and Juggle; Ledge trap PENDING |
-| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | PENDING |
-| Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. | PENDING |
+| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | yes |
+| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | yes; wrapping PENDING |
+| Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. | yes, with ZL+A |
 | On a mark | The question opens with that mark's game selected; without a mark, pick one. | PENDING |
-| Play it | It is saved first in that game's list; load it there. | PENDING |
+| Play it | It is saved first in that game's list; load it there. | yes |
 
 | Mark | Colour | Makes a set-up for | In short, a frame qualifies when |
 |---|---|---|---|
