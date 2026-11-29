@@ -1,17 +1,22 @@
 # Decisions for the operator
 
 <a id="saved-setups-design"></a>
-## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phase 1 built
+## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phases 1 and 2 built
 
 Asked on 2026-11-28: can Guard the Edge, Juggler and Ledge Trap scenarios be saved, as a sub-menu in each game, and
 can a light detector find off-stage, juggle and ledge-trap moments in a replay to import as drills? The operator said
-to start (about 15:38Z). The later phases below remain designs, not measured on a build.
+to start (about 15:38Z). Phase 3 below remains a design, not measured on a build.
 
 - **Decided:** A on SD1–SD5 (operator 2026-11-28 about 21:12Z, relayed by tr-primary-3).
 - **Phase 1 as built differs from this entry in three approved points** (tr-primary-3 about 21:20Z):
   - Save this set-up… is not greyed; A with nothing to save shows a notice.
   - Saved set-ups has no count on its row, like Saved layouts.
   - `facing` is not in the phase-1 file; phase 2 adds it.
+- **Phase 2 as built differs from this entry in three approved points** (tr-primary-3 2026-11-28 23:26Z):
+  - No rows are greyed; the reason is under the cursor and A on such a row shows it as a notice.
+  - Ledge Trap needs a floor under you.
+  - The file has flat `capture` and `frame` fields, not a nested `source`.
+- ZL+A is phase 2's (tr-primary-3 23:56Z); phase 3 adds only the marks, the ticks and Plus/Minus.
 - Load asks the game for the floor first and shows "Loading …" until the answer.
 
 - **Today:** not saved. Each game remembers its last set-up until the game closes; nothing is on the card.
@@ -82,9 +87,9 @@ to start (about 15:38Z). The later phases below remain designs, not measured on 
 | `percent` | 0 to 300 | The CPU's percent |
 | `cpu_default` | true or false | The CPU start is the side's default, so it follows the CPU fighter as today |
 | `under` | true or false | Guard the Edge: A confirmed a start under the stage |
-| `facing` | two signs, optional | Phase 2: both fighters face as stored |
+| `facing` | two nonzero finite values, optional | Player 1 and CPU face as stored; Ledge Trap's CPU faces the stage |
 | `under_stage`, `jumps_used`, `ledge` | per game, optional | SD1's start options |
-| `source` | capture id and frame, optional | Phase 2: a set-up made from a replay |
+| `capture`, `frame` | capture id and frame, optional | A set-up made from a replay |
 
 ### Phase 1: the rules
 
@@ -136,8 +141,8 @@ to start (about 15:38Z). The later phases below remain designs, not measured on 
 ```text
 editor on a capture ─ ZL+A ─▶ which game? ─ A ─▶ keyboard (name) ─▶ drill_setups/<id>.json
                                   │                                        │
-                 games the frame doesn't fit are greyed          listed first in that game's
-                 with the reason                                 Saved set-ups on this stage
+                 the reason sits under the cursor                listed first in that game's
+                 on a game the frame doesn't fit                 Saved set-ups on this stage
 ```
 
 - "You" are the editor's selected fighter (Inputs from); the CPU is the other fighter. A capture with more or fewer
@@ -149,7 +154,7 @@ editor on a capture ─ ZL+A ─▶ which game? ─ A ─▶ keyboard (name) ─
 | --- | --- | --- | --- |
 | Guard the Edge | The other fighter's point | Your x on your floor run, kept off its ends | The point is open air, or under the stage |
 | Juggler | The other fighter's point, inside the camera box | The floor under you | The point is over the stage or in open air |
-| Ledge Trap | Beside the ledge it hangs on | The floor under you, else your point in open air | It hangs, or is within 16 units of a ledge |
+| Ledge Trap | Beside the nearest open ledge | The floor under you | The other fighter is within 16 units of a ledge |
 
 - For Guard the Edge and Juggler, "offered when" is the test the game's own wizard applies to a CPU start today
   (`Wizard::takes`). Ledge Trap's wizard only picks a ledge; the 16 units are twice its start distance (`HANG_OUT`).
