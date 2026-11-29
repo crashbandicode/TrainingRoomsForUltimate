@@ -1,6 +1,6 @@
 # Saved set-ups
 
-Keep named starts for Guard the Edge, Juggler and Ledge Trap, or make one from a replay frame.
+The saved set-up controls, file contents and scenario marks planned for rc.17 are **PENDING** in Eden.
 
 | Part | Built | Shown in Eden |
 |---|---|---|
