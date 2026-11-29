@@ -62,8 +62,8 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 | One game, one stage, one floor | A set-up loads only on the floor it was made on; otherwise a notice, and nothing changes |
 | What a file keeps | Both starts, the CPU's percent and the start options. The CPU fighter stays a menu setting |
 | A replay keeps no percent | A set-up made from a frame takes the game's CPU percent (Juggler: 60) |
-| A replay made on another stage | Recordings made in rc.17 store their stage. No fit: no marks, and ZL+A makes nothing |
-| An older recording | It stores no stage and is judged by where the fighters stood. Stages with the same main floor, such as Battlefield and Final Destination, are not told apart |
+| A replay made on another stage | Recordings made in rc.17 store their stage: checked by host tests, not yet seen in Eden. No fit: no marks, and ZL+A makes nothing |
+| An older recording | It stores no stage and is judged by the floor check: where the fighters stood. Stages with the same main floor, such as Battlefield and Final Destination, are not told apart |
 | Ledge Trap from a frame | Your start keeps the height of the platform you stood on |
 | Where the files are | `sd:/ultimate/TrainingRooms/drill_setups/`; marks are cached in `replay_marks/` |
 
@@ -125,6 +125,7 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 | The other saved-file lists keep their order (layouts, save states, macros, recordings) | no | yes (`saved-proof-xps-6`) |
 | A set-up from a replay frame | no | the question opens and a frame no game fits is refused, on the first candidate (`rc17-p23-surface-1`); a set-up made, loaded and started **PENDING** |
 | Scenario marks | no | Off stage and Juggle marks drawn, on the first candidate (`rc17-smoke-yoga-2`); a Ledge trap mark, Plus and Minus **PENDING** |
+| Recordings made in rc.17 store their stage | no | not yet seen in Eden; checked by host tests. Older recordings use the floor check |
 | The shipping build `881f1983` with all mods on | no | **PENDING**. Its base, the first candidate `c3c33d88`, flew three times |
 
 “No” means a passing run is unconfirmed for this release. A “yes” is from a part's own branch unless it names the first candidate `c3c33d88`. None is from the shipping build `881f1983` yet; which results stand for it is said at the top of these notes.
@@ -166,7 +167,7 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 - **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
 - **Kirby hats:** two cases were not run: both of the game's helper slots already held, and a lobby reset while a hat is loading.
 - **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run on Final Destination only, with Mario. The other-floor refusal was shown with a file edited to name another floor, not with one saved on another floor.
-- **Older recordings:** a recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart, so such a recording gets marks as if it were made on the stage in play. Recordings made in rc.17 store their stage.
+- **Older recordings:** a recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart, so such a recording gets marks as if it were made on the stage in play. Recordings made in rc.17 store their stage; that is checked by host tests and not yet seen in Eden.
 
 <a id="release-notes-rc16"></a>
 
