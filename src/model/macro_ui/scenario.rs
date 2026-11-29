@@ -832,6 +832,116 @@ mod tests {
         for line in many { assert!(copied.contains(&line)); }
     }
 
+    fn scenario_session() -> crate::engine::macros::ReplaySession {
+        use crate::engine::macros::{InputFrame, PackedPose, ReplayFrame, ReplaySession, ReplayTrack, StartState};
+        let frame = |at: Point, situation| {
+            let mut start = StartState::neutral(7, 0, 1.0);
+            start.situation = situation;
+            ReplayFrame { input: InputFrame::default(), start, x: at[0], y: at[1], pose: PackedPose::NONE }
+        };
+        let first = (0..40).map(|i| if i < 20 {
+            frame([-40.0, 0.0], IDS.ground)
+        } else { frame([100.0, 10.0], IDS.air) }).collect();
+        let second = (0..40).map(|i| if i < 20 {
+            frame([-100.0, 10.0], IDS.air)
+        } else { frame([40.0, 0.0], IDS.ground) }).collect();
+        ReplaySession { tracks: vec![
+            ReplayTrack { entry: 0, frames: first, quantized_analog: false, fighter: None },
+            ReplayTrack { entry: 1, frames: second, quantized_analog: false, fighter: None },
+        ], truncated: false, breaks: Vec::new() }
+    }
+
+    fn scenario_is_off_unless_exactly_two_tracks() {
+        let session = scenario_session();
+        let mut one = session.clone();
+        one.tracks.pop();
+        let mut three = session.clone();
+        three.tracks.push(three.tracks[0].clone());
+        for session in [&one, &three] {
+            let scenario = Scenario::new(session, Some("abc".into()), None);
+            assert_eq!(scenario.phase(), Phase::Off);
+            assert!(scenario.marks(0).is_empty());
+        }
+        assert_eq!(Scenario::new(&session, None, None).phase(), Phase::Copying);
+    }
+
+    fn scenario_refuses_a_different_stage_before_trying_cache() {
+        let session = scenario_session();
+        let lines = lines();
+        let mut scenario = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+        scenario.staged(&session, &IDS, &stage(&lines), (4, 0), Some("not json")).unwrap();
+        assert_eq!(scenario.phase(), Phase::Refused(Why::OtherStage));
+        assert!(scenario.marks(0).is_empty());
+        assert_eq!(scenario.advance(&session, &IDS, &stage(&lines), 100).unwrap(), None);
+    }
+
+    fn scenario_uses_valid_cache_and_rejects_stale_cache() {
+        let session = scenario_session();
+        let lines = lines();
+        let cached = Cache { frames: 40, key: (3, 0),
+            sets: [vec![mark(Kind::Juggle, 0, 12)], vec![mark(Kind::LedgeTrap, 20, 12)]] }.to_json();
+        let mut hit = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+        hit.staged(&session, &IDS, &stage(&lines), (3, 0), Some(&cached)).unwrap();
+        assert_eq!(hit.phase(), Phase::Ready);
+        assert_eq!(hit.marks(0), [mark(Kind::Juggle, 0, 12)]);
+        assert_eq!(hit.marks(1), [mark(Kind::LedgeTrap, 20, 12)]);
+        assert_eq!(hit.advance(&session, &IDS, &stage(&lines), 100).unwrap(), None);
+        let stale = cached.replace(r#""detector":1"#, r#""detector":2"#);
+        let mut miss = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+        miss.staged(&session, &IDS, &stage(&lines), (3, 0), Some(&stale)).unwrap();
+        assert_eq!(miss.phase(), Phase::Scanning);
+        assert!(miss.marks(0).is_empty());
+    }
+
+    fn scenario_slices_both_roles_and_returns_json_once() {
+        let session = scenario_session();
+        let lines = lines();
+        let mut small = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+        let mut large = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+        for state in [&mut small, &mut large] {
+            state.staged(&session, &IDS, &stage(&lines), (3, 0), None).unwrap();
+            assert_eq!(state.phase(), Phase::Scanning);
+            assert!(state.marks(0).is_empty());
+        }
+        let mut json = None;
+        for _ in 0..80 {
+            let next = small.advance(&session, &IDS, &stage(&lines), 1).unwrap();
+            assert!(json.is_none() || next.is_none());
+            if next.is_some() { json = next; }
+        }
+        let large_json = large.advance(&session, &IDS, &stage(&lines), 100).unwrap();
+        assert_eq!(small.phase(), Phase::Ready);
+        assert_eq!(large.phase(), Phase::Ready);
+        assert_eq!(small.marks(0), [mark(Kind::OffStage, 0, 20)]);
+        assert_eq!(small.marks(1), [mark(Kind::OffStage, 20, 20)]);
+        assert_eq!(small.marks(0), large.marks(0));
+        assert_eq!(small.marks(1), large.marks(1));
+        assert_eq!(json, large_json);
+        assert!(json.is_some());
+        assert_eq!(small.advance(&session, &IDS, &stage(&lines), 1).unwrap(), None);
+        assert_eq!(small.capture(), Some("abc"));
+        assert!(small.marks(2).is_empty());
+        let mut unsaved = Scenario::new(&session, None, Some((3, 0)));
+        unsaved.staged(&session, &IDS, &stage(&lines), (3, 0), None).unwrap();
+        assert_eq!(unsaved.advance(&session, &IDS, &stage(&lines), 100).unwrap(), None);
+        assert_eq!(unsaved.phase(), Phase::Ready);
+    }
+
+    fn scenario_swapping_track_roles_swaps_sets() {
+        let session = scenario_session();
+        let mut swapped = session.clone();
+        swapped.tracks.swap(0, 1);
+        let lines = lines();
+        let mut original = Scenario::new(&session, None, Some((3, 0)));
+        let mut reversed = Scenario::new(&swapped, None, Some((3, 0)));
+        original.staged(&session, &IDS, &stage(&lines), (3, 0), None).unwrap();
+        reversed.staged(&swapped, &IDS, &stage(&lines), (3, 0), None).unwrap();
+        original.advance(&session, &IDS, &stage(&lines), 100).unwrap();
+        reversed.advance(&swapped, &IDS, &stage(&lines), 100).unwrap();
+        assert_eq!(original.marks(0), reversed.marks(1));
+        assert_eq!(original.marks(1), reversed.marks(0));
+    }
+
     #[test]
     fn case_table() {
         crate::test_table::run(&[
@@ -874,6 +984,11 @@ mod tests {
             ("sweep_discovers_joined_narrow_lines_and_reports_unread", sweep_discovers_joined_narrow_lines_and_reports_unread as fn()),
             ("sweep_skips_vertical_lines_and_reaches_what_is_below", sweep_skips_vertical_lines_and_reaches_what_is_below as fn()),
             ("sweep_capacity_is_the_callers_buffer", sweep_capacity_is_the_callers_buffer as fn()),
+            ("scenario_is_off_unless_exactly_two_tracks", scenario_is_off_unless_exactly_two_tracks as fn()),
+            ("scenario_refuses_a_different_stage_before_trying_cache", scenario_refuses_a_different_stage_before_trying_cache as fn()),
+            ("scenario_uses_valid_cache_and_rejects_stale_cache", scenario_uses_valid_cache_and_rejects_stale_cache as fn()),
+            ("scenario_slices_both_roles_and_returns_json_once", scenario_slices_both_roles_and_returns_json_once as fn()),
+            ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
         ]);
     }
     }
