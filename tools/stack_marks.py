@@ -26,7 +26,7 @@ def marks(paths):
     out = {}
     for f in files:
         try:
-            text = f.read_text(errors="replace")
+            text = f.read_text(errors="replace", encoding="utf-8")
         except OSError:
             continue
         for m in MARK_RE.finditer(text):
@@ -69,7 +69,7 @@ def main(argv):
     if not argv:
         print(__doc__)
         return 2
-    rows = stack_depth.table_rows(table.read_text())
+    rows = stack_depth.table_rows(table.read_text(encoding="utf-8"))
     lines, bad = check(marks(argv), rows)
     print("\n".join(lines) if lines else "no [ThreadStack] high_water lines")
     return 1 if bad else 0

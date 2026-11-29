@@ -20,8 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
 def tools_dir():
-    sysroot = subprocess.run(['rustc', '--print', 'sysroot'], capture_output=True, text=True, check=True).stdout.strip()
-    host = subprocess.run(['rustc', '-vV'], capture_output=True, text=True, check=True).stdout.split('host: ')[1].split('\n')[0]
+    sysroot = subprocess.run(['rustc', '--print', 'sysroot'], capture_output=True, text=True, check=True, encoding='utf-8').stdout.strip()
+    host = subprocess.run(['rustc', '-vV'], capture_output=True, text=True, check=True, encoding='utf-8').stdout.split('host: ')[1].split('\n')[0]
     return os.path.join(sysroot, 'lib', 'rustlib', host, 'bin')
 
 
@@ -33,9 +33,9 @@ def binaries(target):
 
 def list_cases(binary, repo):
     env = dict(os.environ, TR_TABLE_LIST='1', LLVM_PROFILE_FILE='/dev/null')
-    out = subprocess.run([binary, '--list'], capture_output=True, text=True, cwd=repo, env=env).stdout
+    out = subprocess.run([binary, '--list'], capture_output=True, text=True, cwd=repo, env=env, encoding='utf-8').stdout
     tests = [l[:-len(': test')] for l in out.split('\n') if l.endswith(': test')]
-    out = subprocess.run([binary, '--nocapture', '--test-threads=1', 'case_table'], capture_output=True, text=True, cwd=repo, env=env).stdout
+    out = subprocess.run([binary, '--nocapture', '--test-threads=1', 'case_table'], capture_output=True, text=True, cwd=repo, env=env, encoding='utf-8').stdout
     rows = {}
     for l in out.split('\n'):
         if 'TABLE-CASE\t' in l:  # the harness prints `test <name> ... ` before a table's first row
@@ -59,7 +59,7 @@ def measure_one(args):
     if case:
         env['TR_TABLE_CASE'] = case
     run = subprocess.run([binary, '--exact', test, '--test-threads=1', '--nocapture'],
-                         capture_output=True, text=True, cwd=repo, env=env)
+                         capture_output=True, text=True, cwd=repo, env=env, encoding='utf-8')
     ok = run.returncode == 0
     lines = set()
     raws = [os.path.join(rawdir, f) for f in os.listdir(rawdir)]
@@ -68,7 +68,7 @@ def measure_one(args):
         subprocess.run([os.path.join(tools, 'llvm-profdata'), 'merge', '-sparse'] + raws + ['-o', data], check=True)
         lcov = subprocess.run([os.path.join(tools, 'llvm-cov'), 'export', '-format=lcov', '-instr-profile=' + data,
                                r'-ignore-filename-regex=(/\.cargo/|/rustc/|/toolchain/tools/|/registry/)', binary],
-                              capture_output=True, text=True).stdout
+                              capture_output=True, text=True, encoding='utf-8').stdout
         cur = None
         for l in lcov.split('\n'):
             if l.startswith('SF:'):
@@ -83,7 +83,7 @@ def measure_one(args):
         for f in raws + [data]:
             os.remove(f)
     os.rmdir(rawdir)
-    with open(os.path.join(out, 'lines', f'{n}.txt'), 'w') as f:
+    with open(os.path.join(out, 'lines', f'{n}.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(sorted(lines)) + ('\n' if lines else ''))
     return n, ok, len(lines)
 
@@ -105,7 +105,7 @@ def main():
     cases = []
     for b in binaries(target):
         cases += list_cases(b, repo)
-    with open(os.path.join(out, 'cases.tsv'), 'w') as f:
+    with open(os.path.join(out, 'cases.tsv'), 'w', encoding='utf-8', newline='\n') as f:
         for n, (b, t, c, file) in enumerate(cases):
             f.write(f'{n}\t{re.sub(r"-[0-9a-f]{16}$", "", os.path.basename(b))}\t{t}\t{c}\t{file}\n')
     print(f'{len(cases)} cases in {len(set(c[0] for c in cases))} binaries', flush=True)

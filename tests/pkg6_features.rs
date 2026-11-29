@@ -187,17 +187,29 @@ fn the_plugin_has_one_global_allocator() {
 #[test]
 fn the_feature_matrix_lists_every_feature() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let out = match std::process::Command::new("python3").current_dir(root).args(["-I", "tools/feature_matrix.py", "--list", "--set", "all"]).output() {
+    let out = match std::process::Command::new(crate::common::PYTHON).current_dir(root).args(["-I", "tools/feature_matrix.py", "--list", "--set", "all"]).output() {
         Ok(out) => out,
         Err(_) => return, // no python on this host
     };
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let listing = String::from_utf8_lossy(&out.stdout);
+    // Windows Python writes CRLF to its pipe.
     for name in features().keys() {
-        assert!(listing.contains(&format!("default+{name} --features {name}\n")), "{name} missing from the `each` set");
-        assert!(listing.contains(&format!("alone:{name} --no-default-features --features {name}\n")), "{name} missing from the `alone` set");
+        assert!(has_matrix_row(&listing, &format!("default+{name} --features {name}")), "{name} missing from the `each` set");
+        assert!(has_matrix_row(&listing, &format!("alone:{name} --no-default-features --features {name}")), "{name} missing from the `alone` set");
     }
     assert!(listing.contains("--features diag,console-practice-trace,plugin-heap-meter"));
+}
+
+fn has_matrix_row(listing: &str, row: &str) -> bool {
+    listing.lines().any(|line| line == row)
+}
+
+#[test]
+fn matrix_labels_must_match_from_the_start_of_a_line() {
+    let row = "default+arc-probe --features arc-probe";
+    assert!(has_matrix_row(&format!("another row\r\n{row}\r\n"), row));
+    assert!(!has_matrix_row(&format!("not-{row}\r\n"), row));
 }
 
 /// Both mutually exclusive observer experiments have been retired. There must

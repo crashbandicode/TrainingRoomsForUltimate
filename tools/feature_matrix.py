@@ -164,12 +164,12 @@ def main():
             print(f"skip  {label}: the fork's exclusion, {why}", flush=True)
             continue
         started = time.time()
-        proc = subprocess.run(base + flags, cwd=args.root, env=env, capture_output=True, text=True)
+        proc = subprocess.run(base + flags, cwd=args.root, env=env, capture_output=True, text=True, encoding="utf-8")
         text = (proc.stdout + proc.stderr).strip().splitlines()
         tail = [line for line in text if line.startswith("error") or line.lstrip().startswith("-->")][:24] or text[-6:]
         if proc.returncode != 0 and args.log_dir:
             os.makedirs(args.log_dir, exist_ok=True)
-            with open(os.path.join(args.log_dir, label.replace(":", "_") + ".log"), "w", encoding="utf-8") as f:
+            with open(os.path.join(args.log_dir, label.replace(":", "_") + ".log"), "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(text) + "\n")
         status = "ok" if proc.returncode == 0 else "FAIL"
         print(f"{status:4} {time.time() - started:6.1f}s {args.mode} {label}", flush=True)

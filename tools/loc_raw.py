@@ -308,7 +308,7 @@ def main():
     for key, g in sorted(groups.items(), key=lambda kv: -(kv[1]['prod'] + kv[1]['diag'] + kv[1]['host']))[:top]:
         print(f"{key:60} {g['files']:5} {g['prod']:7} {g['diag']:6} {g['host']:6} {g['test']:7}")
     if "--json" in args:
-        with open(args[args.index("--json") + 1], "w") as fh:
+        with open(args[args.index("--json") + 1], "w", encoding="utf-8", newline="\n") as fh:
             json.dump({"total": tot, "files": {rel: c for rel, c in rows}}, fh, indent=0)
 
 

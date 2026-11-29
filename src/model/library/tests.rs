@@ -1,7 +1,6 @@
 //! File, index, and migration behavior for the recording redesign.
 
 lib_unit_tests! {
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -19,6 +18,16 @@ const DATE: &str = "2026-03-04";
 
 fn scratch(tag: &str) -> crate::test_scratch::Scratch {
     crate::test_scratch::Scratch::new(&format!("tr-rr1-{tag}"))
+}
+
+/// Whether two names are one file: what is written through one is read through the other. The file's bytes are put back.
+fn same_file(path: &Path, other: &Path) -> bool {
+    let bytes = std::fs::read(path).unwrap();
+    let mark = b"same-file mark";
+    std::fs::write(other, mark).unwrap();
+    let seen = std::fs::read(path).unwrap();
+    std::fs::write(other, &bytes).unwrap();
+    seen == mark
 }
 
 fn frame(buttons: u32) -> Vec<InputFrame> {
@@ -150,15 +159,19 @@ fn migration_is_idempotent() {
 
     let before = snapshot(&root);
     let index_path = root.join(INDEX_FILE);
-    let inode = std::fs::metadata(&index_path).unwrap().ino();
+    // A second name for the index file, outside the tree `snapshot` reads: a replaced index would leave it behind.
+    let witness_dir = scratch("migrate-witness");
+    let witness = witness_dir.join("index");
+    std::fs::hard_link(&index_path, &witness).unwrap();
     let again = migrate(&root, &slots, DATE).unwrap();
     assert_eq!(again, receipt);
-    assert_eq!(std::fs::metadata(&index_path).unwrap().ino(), inode);
+    assert!(same_file(&index_path, &witness), "the second migration did not replace the index file");
     assert_eq!(snapshot(&root), before);
 
     // A crash before the flag: the index is gone, the named files are still there, and a retry reuses them.
     std::fs::remove_file(&index_path).unwrap();
     let retried = migrate(&root, &slots, DATE).unwrap();
+    assert!(!same_file(&index_path, &witness), "a new index is another file");
     assert_eq!(retried.recordings, receipt.recordings);
     assert_eq!(retried.saves, receipt.saves);
     assert_eq!(retried.bound_save, receipt.bound_save);

@@ -257,7 +257,7 @@ def main():
         renders.append({"file": f"renders/{name}", "source": str(render_dir / name), "sha256": sha,
                         "size": list(Image.open(render_dir / name).size)})
     run = subprocess.run([VENV_PYTHON, "-I", str(REPO / "tools" / "render_sdi_stretch.py"), str(ROOT / W9_DIR),
-                          str(OUT / "renders")], capture_output=True, text=True)
+                          str(OUT / "renders")], capture_output=True, text=True, encoding="utf-8")
     if run.returncode:
         sys.exit(f"render_sdi_stretch.py failed ({run.returncode}): {run.stderr.strip() or run.stdout.strip()}")
     stretch = json.loads(run.stdout)
@@ -275,7 +275,7 @@ def main():
         "w9_renders": {"path": str(render_dir), "manifest_sha256": render_manifest_sha, "files": renders},
         "sdi_stretch": stretch,
     }
-    (OUT / "crops.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (OUT / "crops.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {len(cells)} crops, {len(items)} item icons, the DI streak and the SDI spark (+ In check) to {OUT}")
 
 

@@ -651,7 +651,7 @@ class GateStage(unittest.TestCase):
         root = build(dict(CLEAN, **(extra or {})))
         git(root, "init", "-q")
         if ignore:
-            pathlib.Path(root, ".gitignore").write_text(ignore)
+            pathlib.Path(root, ".gitignore").write_text(ignore, encoding="utf-8", newline="\n")
         git(root, "add", "-A")
         git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
             "commit", "-qm", "fixture")
@@ -698,8 +698,8 @@ class GateStage(unittest.TestCase):
 
     def test_an_untracked_file_that_is_not_ignored_counts_while_authoring(self):
         root = self.stage()
-        pathlib.Path(root, "docs/media/new.gif").write_text("GIF")
-        pathlib.Path(root, "README.md").write_text(CLEAN["README.md"] + "\n![x](docs/media/new.gif)\n")
+        pathlib.Path(root, "docs/media/new.gif").write_text("GIF", encoding="utf-8", newline="\n")
+        pathlib.Path(root, "README.md").write_text(CLEAN["README.md"] + "\n![x](docs/media/new.gif)\n", encoding="utf-8", newline="\n")
         self.assertEqual(d.check(root, NO_ALLOWANCE), [])
 
     def test_the_case_of_a_path_must_match_git_s_list(self):
@@ -712,7 +712,7 @@ class GateStage(unittest.TestCase):
 
     def test_a_git_that_cannot_list_is_an_error_not_a_pass(self):
         root = build(CLEAN)
-        pathlib.Path(root, ".git").write_text("not a repository")
+        pathlib.Path(root, ".git").write_text("not a repository", encoding="utf-8", newline="\n")
         with self.assertRaises(OSError):
             d.check(root, NO_ALLOWANCE)
 

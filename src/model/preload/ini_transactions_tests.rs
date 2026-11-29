@@ -24,7 +24,8 @@ impl Dir {
         self.0.join(name)
     }
     fn path(&self, name: &str) -> String {
-        self.child(name).to_str().unwrap().to_owned()
+        // The plugin uses sd:/…; store_ini takes the folder before the last /, and Windows file calls take / too.
+        self.child(name).to_str().unwrap().replace('\\', "/")
     }
     fn names(&self) -> Vec<String> {
         let mut names: Vec<String> =

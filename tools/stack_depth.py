@@ -127,7 +127,7 @@ def link(funcs):
 
 
 def analyse(elf):
-    out = subprocess.run([OBJDUMP, "-d", "--no-show-raw-insn", "--demangle", elf], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([OBJDUMP, "-d", "--no-show-raw-insn", "--demangle", elf], capture_output=True, text=True, check=True, encoding="utf-8").stdout
     return link(parse(out))
 
 
@@ -428,7 +428,7 @@ def main():
                         print(f"   {g['frame']:7d}  blr={g['indirect']:<3d} {g['name'][:200]}")
     elif cmd == "table":
         path = sys.argv[3] if len(sys.argv) > 3 else "src/model/thread_stacks.rs"
-        text = open(path).read()
+        text = open(path, encoding="utf-8").read()
         lines, bad = check_table(funcs, table_rows(text))
         callback_lines, callback_bad = check_callbacks(funcs, callback_rows(text))
         print("\n".join(lines + callback_lines))

@@ -79,7 +79,8 @@ mod tests {
             Self(crate::test_scratch::Scratch::new(&format!("tr-preload-boot-{name}")))
         }
         fn path(&self) -> String {
-            self.0.join("cycle_preload.ini").to_str().unwrap().to_owned()
+            // The plugin uses sd:/…; store_ini takes the folder before the last /, and Windows file calls take / too.
+            self.0.join("cycle_preload.ini").to_str().unwrap().replace('\\', "/")
         }
     }
     fn imported() -> TrainingModpackMenu {

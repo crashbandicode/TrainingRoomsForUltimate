@@ -146,9 +146,9 @@ class Statuses(unittest.TestCase):
     def test_nothing_is_changed(self):
         with Server() as s:
             root = tree(s.base, "/gone")
-            before = (pathlib.Path(root) / "README.md").read_text()
+            before = (pathlib.Path(root) / "README.md").read_text(encoding="utf-8")
             report(root, api=None)
-        self.assertEqual((pathlib.Path(root) / "README.md").read_text(), before)
+        self.assertEqual((pathlib.Path(root) / "README.md").read_text(encoding="utf-8"), before)
 
 
 class StaleRelease(unittest.TestCase):
