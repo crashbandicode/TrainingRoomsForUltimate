@@ -1203,6 +1203,83 @@ mod tests {
         assert_eq!(later.stage_key, Some((5, 2)));
     }
 
+    fn editor_with_scenario_marks() -> crate::engine::macro_ui::clip_panel::ClipEditor {
+        use crate::engine::macro_ui::clip_panel::ClipEditor;
+        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0)));
+        let cache = Cache { frames: 40, key: (3, 0), sets: [
+            vec![Mark { kind: Kind::OffStage, start: 0, len: 12 },
+                Mark { kind: Kind::Juggle, start: 15, len: 12 }],
+            vec![Mark { kind: Kind::LedgeTrap, start: 25, len: 12 }],
+        ] }.to_json();
+        let lines = lines();
+        let (session, scenario) = editor.scenario_parts();
+        scenario.staged(session, &IDS, &stage(&lines), (3, 0), Some(&cache)).unwrap();
+        assert_eq!(scenario.phase(), Phase::Ready);
+        editor
+    }
+
+    fn editor_steps_marks_in_role_order_and_uses_playhead() {
+        use crate::engine::macro_ui::clip_panel::{ClipAction, Handle};
+        let mut editor = editor_with_scenario_marks();
+        let (marks, count) = editor.shown_marks();
+        assert_eq!(count, 2);
+        assert_eq!(marks[0], (0, 480, 0));
+        assert_eq!(editor.view().move_text, "Off stage · mark 1 of 2 · 12 frames");
+        editor.on_action(ClipAction::SelectIn);
+        editor.on_action(ClipAction::StepMark { forward: true });
+        assert_eq!((editor.view().handle, editor.view().cursor), (Handle::Playhead, 15));
+        assert_eq!(editor.view().shown, Some(15));
+        assert_eq!(editor.view().move_text, "Juggle · mark 2 of 2 · 12 frames");
+        editor.on_action(ClipAction::StepMark { forward: true });
+        assert_eq!(editor.view().cursor, 0, "wrap forward");
+        editor.on_action(ClipAction::StepMark { forward: false });
+        assert_eq!(editor.view().cursor, 15, "wrap backward");
+        editor.on_action(ClipAction::NextFighter);
+        assert_eq!(editor.shown_marks().1, 1);
+        editor.on_action(ClipAction::StepMark { forward: true });
+        assert_eq!(editor.view().cursor, 25);
+        assert_eq!(editor.view().move_text, "Ledge trap · mark 1 of 1 · 12 frames");
+    }
+
+    fn editor_marks_are_only_for_the_opened_two_fighter_capture() {
+        use crate::engine::macro_ui::clip_panel::ClipAction;
+        let mut editor = editor_with_scenario_marks().with_previous(Some(scenario_session()));
+        editor.on_action(ClipAction::ToggleCapture);
+        assert_eq!(editor.shown_marks().1, 0);
+        let cursor = editor.view().cursor;
+        editor.on_action(ClipAction::StepMark { forward: true });
+        assert_eq!(editor.view().cursor, cursor);
+        editor.on_action(ClipAction::ToggleCapture);
+        assert_eq!(editor.shown_marks().1, 2);
+    }
+
+    fn editor_scenario_key_texts_and_composed_lines_fit() {
+        use crate::engine::macro_ui::clip_panel::{clip_help, ClipEditor};
+        use crate::engine::macro_ui::scrub_track::Pos;
+        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0)));
+        assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, "Finding scenarios…");
+        for (why, text) in [
+            (Why::OtherStage, "Marks are for another stage."),
+            (Why::StageUnread, "Can't read this stage for marks."),
+            (Why::StageTooBig, "Stage too large for marks."),
+        ] {
+            editor.scenario_parts().1.refuse(why);
+            assert_eq!(clip_help(&editor.view(), "ZL/ZR", "ZL", 0).notice, text);
+        }
+        let ready = editor_with_scenario_marks();
+        let mut view = ready.view();
+        let help = clip_help(&view, "ZL/ZR", "ZL", 0);
+        assert_eq!(help.notice, "Plus / Minus: scenario marks.");
+        assert!(help.controls.contains("+/- marks. "));
+        for line in [&help.primary, &help.follow, &help.controls, &help.notice, &view.move_text] {
+            assert!(line.encode_utf16().count() <= 160, "{line}");
+        }
+        view.pos = Pos::Off;
+        assert_eq!(clip_help(&view, "ZL/ZR", "ZL", 0).notice, Pos::Off.text());
+    }
+
     fn scenario_cache_limits_reach_the_worker() {
         let session = scenario_session();
         let lines = lines();
@@ -1360,6 +1437,9 @@ mod tests {
             ("capture_stage_header_round_trips_and_old_header_is_none", capture_stage_header_round_trips_and_old_header_is_none as fn()),
             ("capture_stage_wiring_is_owned_by_the_record_and_writer", capture_stage_wiring_is_owned_by_the_record_and_writer as fn()),
             ("capture_stage_follows_bound_record_not_latest_global_word", capture_stage_follows_bound_record_not_latest_global_word as fn()),
+            ("editor_steps_marks_in_role_order_and_uses_playhead", editor_steps_marks_in_role_order_and_uses_playhead as fn()),
+            ("editor_marks_are_only_for_the_opened_two_fighter_capture", editor_marks_are_only_for_the_opened_two_fighter_capture as fn()),
+            ("editor_scenario_key_texts_and_composed_lines_fit", editor_scenario_key_texts_and_composed_lines_fit as fn()),
             ("scenario_cache_limits_reach_the_worker", scenario_cache_limits_reach_the_worker as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
             ("scenario_stops_at_the_shorter_track", scenario_stops_at_the_shorter_track as fn()),
