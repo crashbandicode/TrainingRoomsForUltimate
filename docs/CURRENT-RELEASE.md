@@ -59,6 +59,12 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 - No successful tech was produced in the Eden runs of Tech practice with a Set start; launches and grading ran.
 - When scrubbing a recording without pose data, you see only the fighters’ recorded positions. [Practice restrictions](RESTRICTIONS.md).
 
+## Next build
+
+| Build | State | Draft notes |
+| --- | --- | --- |
+| rc.17 | Being assembled; not released | [Draft release notes](RELEASE-NOTES.md#release-notes-rc17) |
+
 ## Which build is mine?
 
 The TrainingRooms menu footer shows the release and build.
