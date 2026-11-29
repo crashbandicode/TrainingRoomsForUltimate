@@ -889,14 +889,17 @@ pub struct Stage {
     spots: [Option<[f32; 2]>; 2],
 }
 
+/// Stored facings override the defaults, except Ledge Trap's CPU faces the stage.
 pub fn placed_facing(
     drill: Drill, stored: Option<[f32; 2]>, default_p1: f32, default_cpu: f32, trap_cpu: f32,
 ) -> [f32; 2] {
     [stored.map_or(default_p1, |f| f[0]), if drill == Drill::LedgeTrap { trap_cpu } else { stored.map_or(default_cpu, |f| f[1]) }]
 }
 
+/// Starting damage for a Juggler set-up made from a frame.
 pub const JUGGLE_PERCENT: u16 = 60;
 
+/// Whether a drill's CPU start accepts this classified point.
 pub fn takes_start(drill: Drill, place: geometry::Place, options: StartOptions) -> bool {
     match drill {
         Drill::GuardEdge => place.off_stage(options.under),

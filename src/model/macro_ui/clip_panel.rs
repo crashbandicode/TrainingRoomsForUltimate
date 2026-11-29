@@ -417,6 +417,7 @@ fn track_marks(track: &ReplayTrack) -> Marks {
 }
 
 impl ClipEditor {
+    /// The selected fighter and other fighter at the playhead, for a two-track replay.
     pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {
         if self.file.is_some() || self.session.tracks.len() != 2 { return None; }
         let frame = self.window.cursor();

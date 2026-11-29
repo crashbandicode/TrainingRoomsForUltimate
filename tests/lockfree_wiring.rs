@@ -138,7 +138,18 @@ fn frame_question_has_one_pad_owner_and_retires_library_results() {
     assert!(question.contains("named_macros::close_frame_question_list()"));
     assert!(question.contains("named_macros::end_frame_question()"));
     assert!(question.contains("named_macros::discard_external_name(token)"));
-    assert!(body(worker, "sync_panels").contains("replay_capture::editor_open()"));
+    let press = question.split_once("pub fn press(&mut self, button: Button)").unwrap().1
+        .split_once("\n    }\n").unwrap().0;
+    assert!(press.contains("Button::Up") && press.contains("stepped(self.cursor, DRILLS.len(), false)"));
+    assert!(press.contains("Button::Down") && press.contains("stepped(self.cursor, DRILLS.len(), true)"));
+    assert!(press.contains("Button::B => return false"));
+    assert!(press.contains("Button::A => match self.fit.fits[self.cursor]"));
+    assert!(!press.contains("named_macros::on_pad("));
+    let sync = body(worker, "sync_panels");
+    assert!(sync.contains("replay_capture::editor_open()"));
+    assert!(sync.contains("if let Some(question) = s.frame_question.take() { question.close(); }"));
+    let tick = question.split_once("pub fn tick(&mut self)").unwrap().1.split_once("\n    }\n").unwrap().0;
+    assert!(tick.contains("saved::save_new(") && tick.contains("return false;"));
 }
 
 #[test]

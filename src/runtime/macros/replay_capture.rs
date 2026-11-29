@@ -189,6 +189,7 @@ pub(crate) fn notify(message: String) {
     crate::runtime::lobby::training::ui::notifications::notification("Clip Editor".into(), message.into(), 180);
 }
 
+/// Show a pending frame-request refusal on the editor's notice line.
 pub fn report_frame_error() {
     if FRAME_NO_SECOND.swap(false, Ordering::AcqRel) && panel_visible() {
         notify(crate::engine::macro_ui::clip_panel::NO_SECOND_FIGHTER.into());

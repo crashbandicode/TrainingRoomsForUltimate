@@ -1177,13 +1177,13 @@ fn sync_panels(s: &mut Session) {
     }
     if let Some(fit) = crate::runtime::features::edge_juggle::saved::frame_fit() {
         if s.frame_question.is_none() && replay_capture::editor_open() && LAYOUT_READY.load(Ordering::Acquire) {
-            s.frame_question = super::drill_saved::FrameQuestion::open(fit);
+            let settings = SETTINGS.lock().clone().unwrap_or_else(Settings::factory);
+            s.frame_question = super::drill_saved::FrameQuestion::open(fit, &settings.menu);
         }
     }
     if s.frame_question.is_some() {
-        let settings = SETTINGS.lock().clone().unwrap_or_else(Settings::factory);
         let keep = replay_capture::editor_open() && !named_macros::suspended()
-            && s.frame_question.as_mut().is_some_and(|question| question.tick(&settings.menu));
+            && s.frame_question.as_mut().is_some_and(|question| question.tick());
         if !keep {
             if let Some(question) = s.frame_question.take() { question.close(); }
         }
@@ -1476,8 +1476,7 @@ fn publish_frame(s: &Session) {
     let mut next = NEXT_FRAME.lock();
     next.reset();
     if s.phase == Phase::Prompt && s.frame_question.as_ref().is_some_and(|question| question.asked()) {
-        let settings = SETTINGS.lock().clone().unwrap_or_else(Settings::factory);
-        if let Some(question) = &s.frame_question { question.paint(menu, &settings.menu, &mut next); }
+        if let Some(question) = &s.frame_question { question.paint(menu, &mut next); }
     } else if (s.phase == Phase::Panel || s.phase == Phase::Prompt) && s.panel.is_some_and(layouts::is_layouts) && s.layouts.paint(menu, &mut next) {
         // Break the Targets' Saved layouts list: drawn like the Recording lists (btt-5).
     } else if s.phase == Phase::Panel || s.phase == Phase::Prompt {

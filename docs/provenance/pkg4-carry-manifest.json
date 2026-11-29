@@ -61,7 +61,7 @@
    "dest": "src/model/macros/capture_archive.rs",
    "crate": "macros",
    "src_sha256": "dbfdf217e08fe1421c292b302ea58e60d541a817b7fc17b410b166e8c7458d5f",
-   "dest_sha256": "983fc037826a5f16eac6680ad03f9774cd31df683f199217e6c6ad6ff9024cbc",
+   "dest_sha256": "d7cee9d06ec89ce5ef3abde1a1af71631bba3c9e23aeab5fa380262a53cdc57b",
    "edits": [
     {
      "old": "file_id.as_bytes().chunks_exact(2) {",
@@ -367,6 +367,11 @@
      "reason": "rc-next 93d29c28: isolated test scratch folders",
      "old": "    use super::*;\n    use std::io::{Seek, SeekFrom};\n\n    static NEXT_TEST_DIR: AtomicU64 = AtomicU64::new(0);\n\n    struct TestDir(PathBuf);\n\n    impl TestDir {\n        fn new() -> Self {\n            let path = std::env::temp_dir().join(format!(\n                \"training-mod-capture-{}-{}\",\n                std::process::id(),\n                NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed)\n            ));\n            fs::create_dir_all(&path).unwrap();\n            Self(path)\n        }\n    }\n\n    impl Drop for TestDir {\n        fn drop(&mut self) {\n            let _ = fs::remove_dir_all(&self.0);\n        }\n    }\n\n",
      "new": "    use super::*;\n    use std::io::{Seek, SeekFrom};\n\n    struct TestDir(crate::test_scratch::Scratch);\n\n    impl TestDir {\n        fn new() -> Self {\n            Self(crate::test_scratch::Scratch::new(\"training-mod-capture\"))\n        }\n    }\n\n"
+    },
+    {
+     "old": "pub const LEGACY_CAPTURE_RECORD_BYTES: usize = 44;\n/// Maximum UTF-8 byte length of the native replay id stored in the header.\npub const MAX_CAPTURE_REPLAY_ID_BYTES: usize = 96;\n/// Maximum UTF-8 byte length of the display name stored in the header.\npub const MAX_CAPTURE_REPLAY_NAME_BYTES: usize = 1024;\n/// Hard file bound: fixed header + JSON header + every allowed track sample.\n",
+     "new": "pub const LEGACY_CAPTURE_RECORD_BYTES: usize = 44;\n/// Maximum UTF-8 byte length of the native replay id stored in the header.\npub const MAX_CAPTURE_REPLAY_ID_BYTES: usize = 96;\n/// Maximum bytes in a replay picker's saved-capture id.\npub const MAX_CAPTURE_BROWSER_ID_BYTES: usize = \"saved:\".len() + 2 * MAX_CAPTURE_REPLAY_ID_BYTES;\n/// Maximum UTF-8 byte length of the display name stored in the header.\npub const MAX_CAPTURE_REPLAY_NAME_BYTES: usize = 1024;\n/// Hard file bound: fixed header + JSON header + every allowed track sample.\n",
+     "reason": "frame question ownership and capture bound"
     }
    ]
   },
@@ -1916,7 +1921,7 @@
    "dest": "src/model/macros/mod.rs",
    "crate": "macros",
    "src_sha256": "561c0de012c6f235d735c9d956305c7aa98fe0cdf7a1c560552a0a6275abc4ad",
-   "dest_sha256": "71f6b3921be3e1d4c98e20f2bac7d91e84bb54d9127880b108e810e0762c793f",
+   "dest_sha256": "4c63390d603a5669c00a748e357afe6eacd2e3f531111982e0a01411cd78298f",
    "edits": [
     {
      "old": "mod capture_settings;\n",
@@ -2063,6 +2068,11 @@
      "reason": "scrub-moves SM5 B: packed capture pose and explicit absent pose in existing samples",
      "old": "mod live_capture;\nmod live_frame;\nmod move_start;\npub mod positions;\nmod recording;\nmod replay;\n",
      "new": "mod live_capture;\nmod live_frame;\nmod move_start;\nmod pose;\npub mod positions;\nmod recording;\nmod replay;\n"
+    },
+    {
+     "old": "mod shared_capture;\nmod window;\n\npub use capture_archive::{CaptureArchive, CaptureEntry, CaptureSaveOutcome, SavedCapture};\n#[cfg(test)]\npub use capture_archive::CaptureListing;\npub use crate::model::capture_settings::{recover_previous_ini, CaptureSettings, IniRecovery, DEFAULT_CAPTURE_INI};\n",
+     "new": "mod shared_capture;\nmod window;\n\npub use capture_archive::{CaptureArchive, CaptureEntry, CaptureSaveOutcome, SavedCapture, MAX_CAPTURE_BROWSER_ID_BYTES};\n#[cfg(test)]\npub use capture_archive::CaptureListing;\npub use crate::model::capture_settings::{recover_previous_ini, CaptureSettings, IniRecovery, DEFAULT_CAPTURE_INI};\n",
+     "reason": "frame question ownership and capture bound"
     }
    ]
   },
@@ -2230,7 +2240,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "6f6b6c1a05b73a64038411ab6d07672c3c3c7ad92e693fbf32f3f330b8e8385a",
+   "dest_sha256": "c87c197e28a211f3157236e1cc0df1868f3be8457c7f9aa8f72fb09fd964285c",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3472,6 +3482,11 @@
      "reason": "Saved drill set-ups from replay frames: expose the selected pair and advertise the editor key.",
      "old": "\n/// Button text for the step the crop editor is actually on.\npub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {\n    let controls = format!(\"{}{}{}{}Y snap. A save. B close.\",\n        if view.fighter_keys { format!(\"{chord}+L / {chord}+R: fighters. \") } else { String::new() },\n        if view.context.fighters() { \"D-pad Up/Down: fighter. \" } else { \"\" },\n        if view.target.is_some() { \"ZR Player/CPU. \" } else { \"\" },\n        if view.context.preview() { \"X preview. \" } else { \"\" });\n    let (mut primary, follow) = match view.handle {\n        Handle::Out => (\n            \"End selected. Hold Left or Right to move it.\".to_owned(),\n",
      "new": "\n/// Button text for the step the crop editor is actually on.\npub fn clip_help(view: &ClipView, coarse: &str, chord: &str, pace: i32) -> ClipHelp {\n    let controls = format!(\"{}{}{}{}{}Y snap. A save. B close.\",\n        if view.fighter_keys { format!(\"{chord}+L / {chord}+R: fighters. \") } else { String::new() },\n        if view.context.fighters() { \"D-pad Up/Down: fighter. \" } else { \"\" },\n        if view.target.is_some() { \"ZR Player/CPU. \" } else { \"\" },\n        if view.context.preview() { \"X preview. \" } else { \"\" },\n        if matches!(view.context, ClipContext::Replay { .. }) { format!(\"{chord}+A: drill set-up. \") } else { String::new() });\n    let (mut primary, follow) = match view.handle {\n        Handle::Out => (\n            \"End selected. Hold Left or Right to move it.\".to_owned(),\n"
+    },
+    {
+     "old": "}\n\nimpl ClipEditor {\n    pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {\n        if self.file.is_some() || self.session.tracks.len() != 2 { return None; }\n        let frame = self.window.cursor();\n",
+     "new": "}\n\nimpl ClipEditor {\n    /// The selected fighter and other fighter at the playhead, for a two-track replay.\n    pub fn frame_pair(&self) -> Option<([&ReplayFrame; 2], u32)> {\n        if self.file.is_some() || self.session.tracks.len() != 2 { return None; }\n        let frame = self.window.cursor();\n",
+     "reason": "frame question ownership and capture bound"
     }
    ]
   },
@@ -4970,7 +4985,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "3f19317bf63683c6d7138b6c817374cbc5a6e0bd34a90dfdb3fca77031c5f079",
+   "dest_sha256": "b0f440ee5f2bc15002a9359c756122708d188841c1634e02c68abedee3ed7ab3",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6068,6 +6083,26 @@
      "reason": "The replay-frame question shares the existing prompt ownership and input route.",
      "old": "static SUSPENDED: AtomicBool = AtomicBool::new(false);\nstatic CONFIRMED_NAME: RwLock<Option<NameConfirmation>> = RwLock::new(None);\nstatic LIST_ACTION: RwLock<Option<String>> = RwLock::new(None);\n\n/// Keyboard result for a draft the caller still owns.\n#[derive(Clone, Debug, PartialEq, Eq)]\n",
      "new": "static SUSPENDED: AtomicBool = AtomicBool::new(false);\nstatic CONFIRMED_NAME: RwLock<Option<NameConfirmation>> = RwLock::new(None);\nstatic LIST_ACTION: RwLock<Option<String>> = RwLock::new(None);\nstatic FRAME_QUESTION: AtomicBool = AtomicBool::new(false);\n\n/// Keyboard result for a draft the caller still owns.\n#[derive(Clone, Debug, PartialEq, Eq)]\n"
+    },
+    {
+     "old": "    true\n}\n\npub fn end_frame_question() {\n    FRAME_QUESTION.store(false, Ordering::Release);\n}\n\n",
+     "new": "    true\n}\n\n/// Close the frame question's temporary library without forwarding an answer.\npub fn close_frame_question_list() {\n    if FRAME_QUESTION.load(Ordering::Acquire) { lock_write(&UI).on_pad(Pad::Back); }\n}\n\n/// Release the frame question and discard its transient library results.\npub fn end_frame_question() {\n    lock_write(&LIST_CHOICE).take();\n    lock_write(&LIST_ACTION).take();\n    lock_write(&LIST_RENAME).take();\n    FRAME_QUESTION.store(false, Ordering::Release);\n}\n\n",
+     "reason": "frame question ownership and capture bound"
+    },
+    {
+     "old": "    assign(&menu::MENU_RECEIVED_INPUT, true);\n}\n\npub fn open_frame_question(rows: Vec<LibraryRow>, title: String) -> bool {\n    if !practice_ready() || suspended() { return false; }\n    let mut ui = lock_write(&UI);\n",
+     "new": "    assign(&menu::MENU_RECEIVED_INPUT, true);\n}\n\n/// Reserve the prompt owner for the clip editor's frame question.\npub fn open_frame_question(rows: Vec<LibraryRow>, title: String) -> bool {\n    if !practice_ready() || suspended() { return false; }\n    let mut ui = lock_write(&UI);\n",
+     "reason": "frame question ownership and capture bound"
+    },
+    {
+     "old": "        return;\n    }\n    if FRAME_QUESTION.load(Ordering::Acquire) {\n        let effect = lock_write(&UI).on_pad(pad);\n        apply_effect(effect);\n        assign(&menu::MENU_RECEIVED_INPUT, true);\n        return;\n    }\n    if crate::runtime::macros::replay_capture::loading() {\n",
+     "new": "        return;\n    }\n    if FRAME_QUESTION.load(Ordering::Acquire) {\n        return;\n    }\n    if crate::runtime::macros::replay_capture::loading() {\n",
+     "reason": "frame question ownership and capture bound"
+    },
+    {
+     "old": "\n/// Release the frame question and discard its transient library results.\npub fn end_frame_question() {\n    lock_write(&LIST_CHOICE).take();\n    lock_write(&LIST_ACTION).take();\n    lock_write(&LIST_RENAME).take();\n    FRAME_QUESTION.store(false, Ordering::Release);\n}\n\n",
+     "new": "\n/// Release the frame question and discard its transient library results.\npub fn end_frame_question() {\n    let _ = lock_write(&LIST_CHOICE).take();\n    let _ = lock_write(&LIST_ACTION).take();\n    let _ = lock_write(&LIST_RENAME).take();\n    FRAME_QUESTION.store(false, Ordering::Release);\n}\n\n",
+     "reason": "frame question ownership and capture bound"
     }
    ]
   },
@@ -6280,7 +6315,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "92ed4ffc1afe82a0d02fa75173846d094862a113bfe0ca1a12723cb9136e4a72",
+   "dest_sha256": "06ddc0f600f9605d22e8f1346047b4892f05bd449866efe47570c1cf06da8e77",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7461,6 +7496,11 @@
      "reason": "Use the selected replay frame to request a drill set-up and report its result in the editor.",
      "old": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, fighter_generation:u64, source:Option<(String,bool)>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n",
      "new": "/// `switch` is set only by an answered Switch prompt: the recorded fighter is then\n/// requested once, and cleared when that request settles, fails or is cancelled. An\n/// editor without it never changes the CPU, whatever fighter the track recorded.\nstruct Editor { clip:ClipEditor, association:[Result<RawMii,String>;8], resolved:[Option<Configuration>;8], resolve_failed:u8, switch:bool, fighter_generation:u64, source:Option<(String,bool)>, capture_id:Option<String>, request:Option<crate::engine::macro_ui::recordings::OpenRequest> }\nimpl std::ops::Deref for Editor {type Target=ClipEditor;fn deref(&self)->&ClipEditor {&self.clip}}\nimpl std::ops::DerefMut for Editor {fn deref_mut(&mut self)->&mut ClipEditor {&mut self.clip}}\nimpl Editor {\n"
+    },
+    {
+     "old": "    crate::runtime::lobby::training::ui::notifications::notification(\"Clip Editor\".into(), message.into(), 180);\n}\n\npub fn report_frame_error() {\n    if FRAME_NO_SECOND.swap(false, Ordering::AcqRel) && panel_visible() {\n        notify(crate::engine::macro_ui::clip_panel::NO_SECOND_FIGHTER.into());\n",
+     "new": "    crate::runtime::lobby::training::ui::notifications::notification(\"Clip Editor\".into(), message.into(), 180);\n}\n\n/// Show a pending frame-request refusal on the editor's notice line.\npub fn report_frame_error() {\n    if FRAME_NO_SECOND.swap(false, Ordering::AcqRel) && panel_visible() {\n        notify(crate::engine::macro_ui::clip_panel::NO_SECOND_FIGHTER.into());\n",
+     "reason": "frame question ownership and capture bound"
     }
    ]
   },

@@ -23,9 +23,10 @@ pub struct FrameStart<'a> {
     pub game: Option<Drill>,
 }
 
+/// A frame request copied into the game-side mailbox.
 #[derive(Clone, Copy)]
 pub struct FrameAsk {
-    pub capture: FixedPath<200>,
+    pub capture: FixedPath<{ crate::engine::macros::MAX_CAPTURE_BROWSER_ID_BYTES }>,
     pub frame: u32,
     pub you: [f32; 2],
     pub you_facing: f32,
@@ -40,6 +41,7 @@ static FRAME_ASKED: AtomicBool = AtomicBool::new(false);
 static FRAME_DONE: AtomicU32 = AtomicU32::new(0);
 static FRAME_SEEN: AtomicU32 = AtomicU32::new(0);
 
+/// The game's fit results for the three drills.
 #[derive(Clone, Copy)]
 pub struct FrameFit {
     pub ask: FrameAsk,
@@ -53,7 +55,7 @@ static FRAME_FIT: TripleBuffer<Option<FrameFit>> = TripleBuffer::new(None);
 /// `false`: an earlier request is still being answered; nothing was taken.
 pub fn make_from_frame(start: FrameStart<'_>) -> bool {
     if FRAME_BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() { return false; }
-    let mut capture = FixedPath::<200>::new();
+    let mut capture = FixedPath::<{ crate::engine::macros::MAX_CAPTURE_BROWSER_ID_BYTES }>::new();
     capture.prepend_fitting(start.capture);
     let posted = FRAMES.post(FrameAsk {
         capture, frame: start.frame, you: start.you, you_facing: start.you_facing,
@@ -64,8 +66,10 @@ pub fn make_from_frame(start: FrameStart<'_>) -> bool {
     posted
 }
 
+/// Whether a replay frame awaits the game-side fit.
 pub fn frame_asked() -> bool { FRAME_ASKED.load(Ordering::Acquire) }
 
+/// Take a newly published frame fit, once.
 pub fn frame_fit() -> Option<FrameFit> {
     let generation = FRAME_DONE.load(Ordering::Acquire);
     if generation == FRAME_SEEN.load(Ordering::Relaxed) { return None; }
