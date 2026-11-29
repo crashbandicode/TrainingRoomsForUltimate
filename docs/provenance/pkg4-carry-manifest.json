@@ -2310,7 +2310,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "ed755f109443f52628e1d331f1b08fa034423ede5015f51d9165faf36bd875ad",
+   "dest_sha256": "2213950c3e70e0591ce69e43f1a4d96ec657fb21b2d3af923a8d1deb8af2367d",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3607,6 +3607,11 @@
      "reason": "Scenario marks: step and show the selected role set",
      "old": "pub enum ClipAction {\n    SelectIn, SelectOut, Nudge(i32), TogglePlay, Restart, Snap, SwapTarget,\n    PreviousFighter, NextFighter, ToggleCapture, UseLeadIn, Confirm, Cancel, ToggleFighter { player: bool },\n}\npub enum ClipEffect {\n    None, StopPreview, Preview(Box<MacroRecording>), Close,\n",
      "new": "pub enum ClipAction {\n    SelectIn, SelectOut, Nudge(i32), TogglePlay, Restart, Snap, SwapTarget,\n    PreviousFighter, NextFighter, ToggleCapture, UseLeadIn, Confirm, Cancel, ToggleFighter { player: bool },\n    StepMark { forward: bool },\n}\npub enum ClipEffect {\n    None, StopPreview, Preview(Box<MacroRecording>), Close,\n"
+    },
+    {
+     "reason": "Scenario status has priority over the ordinary snap hint",
+     "old": "        // A line about the take's positions keeps its place: another fighter would not show that take's moves either.\n        else if view.pos.text().is_empty() { notice = view.fighter_line.clone(); }\n    }\n    if notice.is_empty() && view.error.is_none() && !loading && view.fighter_line.is_empty()\n        && view.pos.text().is_empty() {\n        notice = view.scenario_notice.to_owned();\n    }\n    if let Some(error) = &view.error {\n",
+     "new": "        // A line about the take's positions keeps its place: another fighter would not show that take's moves either.\n        else if view.pos.text().is_empty() { notice = view.fighter_line.clone(); }\n    }\n    if view.error.is_none() && !loading && view.fighter_line.is_empty()\n        && view.pos.text().is_empty() && !view.scenario_notice.is_empty() {\n        notice = view.scenario_notice.to_owned();\n    }\n    if let Some(error) = &view.error {\n"
     }
    ]
   },
