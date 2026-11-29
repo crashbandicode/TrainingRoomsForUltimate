@@ -25,6 +25,7 @@ pub(super) unsafe fn frame(slot: usize, accessor: usize) {
         return;
     }
     SLOT.with(|block| {
+        if slot == 0 { super::scenario_copy::frame(block, accessor); }
         // Read before the ask: a frame that read an older ask reports the older generation (`Block::released`).
         let generation = block.generation();
         let Some(mut holds) = block.holds.try_lock() else { return };

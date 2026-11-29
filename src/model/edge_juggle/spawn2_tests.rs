@@ -70,7 +70,7 @@ fn spawn2_10_lift_uses_the_trap_only_write() {
     assert!(clear.contains("natives::set_int("));
     assert!(clear.contains("WORK_SET_INT_OFFSET"));
     assert_eq!(executor.matches("try_place(").count(), 1);
-    assert!(executor.contains("run.options, wizard)"));
+    assert!(executor.contains("PlacementOptions { start: run.options, wizard, facing: run.facing }"));
 }
 
 #[test]

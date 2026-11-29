@@ -36,6 +36,8 @@ use crate::model::stage_geometry as geometry;
 mod zoom;
 #[path = "edge_juggle/practice_cpu.rs"]
 pub(in crate::runtime) mod practice_cpu;
+#[path = "edge_juggle/saved.rs"]
+pub(in crate::runtime) mod saved;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::best_time;
 use crate::model::practice_state::CpuView;
@@ -54,7 +56,7 @@ mod niche_pad;
 mod startup_dodge;
 
 const NOTICE: u8 = 0x34;
-const JUGGLE_PERCENT: u16 = 60;
+use crate::model::edge_juggle::JUGGLE_PERCENT;
 type StageKey = (i32, u32);
 type BestKey = (Drill, i32, u8, Mode);
 
@@ -119,6 +121,12 @@ struct Engine {
     run: Option<Run>,
     /// Per drill: the stage and the setup kept on it (`edge_juggle::Kept`).
     kept: [Option<(StageKey, Kept)>; 3],
+    /// Per drill, the kept set-up was loaded from a file and names its own floor.
+    own_floor: [bool; 3],
+    /// Per drill, the facings a loaded file names.
+    facing: [Option<[f32; 2]>; 3],
+    /// The kept set-ups changed since the frame last told the menu worker.
+    kept_dirty: bool,
     bests: [Option<(BestKey, u32)>; 24],
     streaks: [Option<(BestKey, u32)>; 24],
     held_cpu: Option<CpuBody>,
@@ -129,6 +137,9 @@ struct Engine {
 static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     run: None,
     kept: [None; 3],
+    own_floor: [false; 3],
+    facing: [None; 3],
+    kept_dirty: false,
     bests: [None; 24],
     streaks: [None; 24],
     held_cpu: None,
@@ -155,6 +166,7 @@ struct Run {
     /// How the picker shows the CPU point this frame (`crosshair::cpu_view`).
     cpu_view: CpuView,
     setup: Setup,
+    facing: Option<[f32; 2]>,
     rounds: Session,
     body: CpuBody,
     previous_damage: Option<f32>,
@@ -1576,6 +1588,9 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
     let Engine {
         run: Some(run),
         kept,
+        own_floor,
+        facing,
+        kept_dirty,
         preview,
         ..
     } = &mut *engine
@@ -1642,6 +1657,10 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
         if wizard.step == WizardStep::Preview {
             run.setup = wizard.setup;
             kept[run.drill as usize] = Some((run.stage_key, wizard.kept(run.stage)));
+            own_floor[run.drill as usize] = false;
+            facing[run.drill as usize] = None;
+            run.facing = None;
+            *kept_dirty = true;
             run.wizard = None;
             run.placement = Placement::ResetResources;
             run.reach_frames = 0;
@@ -1657,9 +1676,13 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
 
 /// The stage a drill starts on: the floor run Player 1 stands on, by the off-stage rule, on Player 1's frame.
 unsafe fn setup_stage(p1: usize, drill: Drill) -> Result<(Stage, [f32; 2]), StartRefusal> {
+    setup_stage_at(p1, drill, [natives::pos_x(p1), natives::pos_y(p1)])
+}
+
+unsafe fn setup_stage_at(p1: usize, drill: Drill, at: [f32; 2]) -> Result<(Stage, [f32; 2]), StartRefusal> {
     let read = || Some((natives::camera_limit_range()?, super::tech_surfaces::training_blast_bounds()?, RayProbe::new(p1)?));
     let (camera, blast, mut stage) = read().ok_or(StartRefusal::Unread)?;
-    crate::model::edge_juggle::start_stage(&mut stage, drill, blast, camera, [natives::pos_x(p1), natives::pos_y(p1)])
+    crate::model::edge_juggle::start_stage(&mut stage, drill, blast, camera, at)
 }
 
 unsafe fn snap_player(p1: usize, drill: Drill, stage: Stage, [x, y]: [f32; 2]) -> Option<[f32; 2]> {
@@ -1780,10 +1803,18 @@ unsafe fn clear_trap_no_catch(cpu: usize, drill: Drill) {
     }
 }
 
+/// Start options and saved facing for a wizard or round placement.
+struct PlacementOptions {
+    start: StartOptions,
+    wizard: bool,
+    facing: Option<[f32; 2]>,
+}
+
 unsafe fn try_place(
-    bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: Stage, setup: Setup, options: StartOptions, wizard: bool,
+    bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: Stage, setup: Setup, place: PlacementOptions,
 ) -> Option<[f32; 2]> {
     use crate::model::sites_pkg3 as s;
+    let PlacementOptions { start: options, wizard, facing: stored } = place;
     let [cx, _] = setup.cpu;
     let (at, round) = if wizard {
         if drill != Drill::LedgeTrap
@@ -1825,17 +1856,17 @@ unsafe fn try_place(
         ([x, y], Some((jump_count, damage)))
     };
     let [x, y] = at;
-    let facing = if cx < x { -1.0 } else { 1.0 };
+    let default_p1 = if cx < x { -1.0 } else { 1.0 };
+    let trap_cpu = if stage.side(cx) == 0 { 1.0 } else { -1.0 };
+    let default_cpu = if drill == Drill::LedgeTrap { trap_cpu } else {
+        crate::model::edge_juggle::recovery_away_facing(
+            drill, stage_key, stage, setup, natives::fighter_kind(bodies.cpu),
+        ).unwrap_or(-default_p1)
+    };
+    let [facing, cpu_facing] = crate::model::edge_juggle::placed_facing(drill, stored, default_p1, default_cpu, trap_cpu);
     if round.is_some() {
         placement::stand(bodies.p1, [x, y], facing);
     }
-    let cpu_facing = if drill == Drill::LedgeTrap {
-        if stage.side(cx) == 0 { 1.0 } else { -1.0 }
-    } else {
-        crate::model::edge_juggle::recovery_away_facing(
-            drill, stage_key, stage, setup, natives::fighter_kind(bodies.cpu),
-        ).unwrap_or(-facing)
-    };
     placement::lift(bodies.cpu, setup.cpu, cpu_facing);
     clear_trap_no_catch(bodies.cpu, drill);
     if let Some((jump_count, damage)) = round {
@@ -2000,6 +2031,9 @@ pub unsafe fn frame(fighter: usize) {
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
+    if OPEN.load(Ordering::Acquire) || saved::frame_asked() {
+        saved::menu_pass(fighter);
+    }
     unsafe fn execute_placement_step(
         run: &mut Run, held_cpu: &mut Option<CpuBody>, body: CpuBody, p1: usize, frame: PlacementFrame,
         point: [f32; 2], wizard: bool,
@@ -2026,7 +2060,8 @@ pub unsafe fn frame(fighter: usize) {
                 let watch = !wizard && placed_player(p1).watch()
                     && game::granted(sites::POS_X_OFFSET) && game::granted(sites::POS_Y_OFFSET);
                 let setup = Setup { cpu: point, ..run.setup };
-                if let Some(at) = try_place(&Bodies { p1, cpu }, drill, run.stage_key, run.stage, setup, run.options, wizard) {
+                if let Some(at) = try_place(&Bodies { p1, cpu }, drill, run.stage_key, run.stage, setup,
+                    PlacementOptions { start: run.options, wizard, facing: run.facing }) {
                     if !wizard {
                         run.settle = watch.then_some(at);
                     }
@@ -2049,7 +2084,9 @@ pub unsafe fn frame(fighter: usize) {
                     PlacedPlayer::before_ready(watched, falling, drill)
                 };
                 if let (true, Some(at)) = (rewrite, run.settle) {
-                    placement::stand(p1, at, if run.setup.cpu[0] < at[0] { -1.0 } else { 1.0 });
+                    let default = if run.setup.cpu[0] < at[0] { -1.0 } else { 1.0 };
+                    let facing = crate::model::edge_juggle::placed_facing(run.drill, run.facing, default, 0.0, 0.0)[0];
+                    placement::stand(p1, at, facing);
                     run.rounds.player_rewritten();
                 }
                 if falling {
@@ -2071,7 +2108,6 @@ pub unsafe fn frame(fighter: usize) {
             }
         }
     }
-
     let drill = wanted();
     let capture = drill.map(|drill| PracticeCapture::of(drill.game()));
     if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire) {
@@ -2089,6 +2125,7 @@ pub unsafe fn frame(fighter: usize) {
     let Some(mut engine) = ENGINE.try_lock() else {
         return;
     };
+    saved::apply(&mut engine);
     if scene::practice_scene().is_none() {
         clear_trap_publication();
         if let Some(old) = engine.run.take() {
@@ -2213,16 +2250,18 @@ pub unsafe fn frame(fighter: usize) {
             .is_none_or(|run| run.drill != drill || run.stage_key != stage_key)
     {
         clear_trap_publication();
-        let (stage, p1_start) = match setup_stage(p1, drill) {
+        let own = crate::model::edge_juggle::saved::own_start(engine.kept[drill as usize], engine.own_floor[drill as usize], stage_key)
+            .and_then(|kept| setup_stage_at(p1, drill, kept.setup.p1).ok().filter(|(stage, _)| stage.ledges == kept.run));
+        let (stage, p1_start) = match own.map_or_else(|| setup_stage(p1, drill), Ok) {
             Ok(found) => found,
             Err(_) if start == 0 => return,
             // A Start that cannot happen says why and ends the game, so the menu reads Start again.
             Err(refusal) => {
                 clear_trap_publication();
                 match refusal {
-                    StartRefusal::Unread => notices::refuse("The stage could not be read"), // restriction: edge-juggle-stage-unread
+                    StartRefusal::Unread => notices::refuse(crate::model::edge_juggle::saved::STAGE_UNREAD), // restriction: edge-juggle-stage-unread
                     StartRefusal::NoFloor => notices::refuse("Stand on the stage to start this drill"), // restriction: edge-juggle-start-no-floor
-                    StartRefusal::NoLedge => notices::refuse("This floor has no ledge to guard"), // restriction: edge-juggle-no-open-ledge
+                    StartRefusal::NoLedge => notices::refuse(crate::model::edge_juggle::saved::NO_LEDGE), // restriction: edge-juggle-no-open-ledge
                 }
                 engine.wake_cpu(Some(body));
                 engine.run = None;
@@ -2267,6 +2306,7 @@ pub unsafe fn frame(fighter: usize) {
             stage_key,
             wizard: editing.then_some(wizard),
             setup,
+            facing: if own.is_some() && !editing { engine.facing[drill as usize] } else { None },
             defaults: wizard.setup,
             confirm_player: false,
             options: config.options,

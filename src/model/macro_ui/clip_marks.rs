@@ -816,7 +816,7 @@ mod tests {
         assert_eq!((editor.view().target, editor.view().play_role()), (Some(false), Role::Cpu));
         assert!(line(&editor).contains("ctx=replay") && line(&editor).contains(" target=cpu "));
         let controls = clip_panel::clip_help(&editor.view(), "ZL or ZR", "ZL", 0).controls;
-        assert_eq!(controls, "D-pad Up/Down: fighter. ZR Player/CPU. X preview. Y snap. A save. B close.");
+        assert_eq!(controls, "D-pad Up/Down: fighter. ZR Player/CPU. X preview. ZL+A: drill set-up. Y snap. A save. B close.");
         // A tap swaps the target; X then previews the capture's kept inputs for Player 1.
         assert!(matches!(press(&mut editor, &[bit::ZR, bit::ZR, 0]), Some(ClipEffect::None)));
         assert_eq!((editor.view().target, editor.view().play_role()), (Some(true), Role::Player));

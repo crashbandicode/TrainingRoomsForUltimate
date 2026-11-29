@@ -48,6 +48,155 @@ fn ordered(src: &str, steps: &[&str]) {
 }
 
 #[test]
+fn saved_drill_publication_has_one_frame_writer_and_never_publishes_from_a_hook() {
+    let frame = include_str!("../src/runtime/features/edge_juggle.rs");
+    let saved = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let poll = body(frame, "poll");
+    assert!(poll.contains("own_floor[run.drill as usize] = false"));
+    assert!(poll.contains("*kept_dirty = true"));
+    assert!(!poll.contains("KEPT.write") && !poll.contains("wizard_kept"));
+    ordered(body(frame, "frame"), &["OPEN.load", "saved::menu_pass(fighter)", "ENGINE.try_lock()", "saved::apply(&mut engine)"]);
+    let menu = body(saved, "menu_pass");
+    assert!(menu.contains("ENGINE.try_lock()") && !menu.contains(".publish("));
+    let apply = body(saved, "apply");
+    ordered(apply, &["LOAD.read_if_newer", "engine.kept_dirty = true", "KEPT.write(engine.kept)", "engine.kept_dirty = false"]);
+    assert_eq!(saved.matches("KEPT.write(").count(), 1);
+    assert!(!apply.contains(".publish(") && !apply.contains(".lock()"));
+}
+
+#[test]
+fn saved_drill_frame_seam_posts_without_a_lock_or_heap() {
+    let src = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let seam = body(src, "make_from_frame");
+    for forbidden in [".lock()", ".publish(", "format!", "to_owned", "String", "Vec"] {
+        assert!(!seam.contains(forbidden), "{forbidden}");
+    }
+    assert!(seam.contains("capture.prepend_fitting(start.capture)"));
+    assert!(seam.contains("FRAMES.post("));
+    assert!(seam.contains("FRAME_ASKED.store("));
+    assert!(src.contains("static FRAMES: hos_lock::Mailbox<FrameAsk, 1>"));
+}
+
+#[test]
+fn frame_requests_have_one_game_side_consumer_and_writer() {
+    let src = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let menu = body(src, "menu_pass");
+    assert_eq!(src.matches("FRAMES.drain(").count(), 1);
+    assert_eq!(src.matches("FRAME_FIT.write(").count(), 1);
+    ordered(menu, &["saved::read_stage(", "FRAME_ASKED.load(", "FRAMES.drain(", "FRAME_FIT.write(",
+        "FRAME_DONE.fetch_add(", "FRAME_ASKED.store(false"]);
+    let frame = include_str!("../src/runtime/features/edge_juggle.rs");
+    assert!(body(frame, "frame").contains("saved::frame_asked()"));
+}
+
+#[test]
+fn the_clip_editor_posts_a_frame_only_on_modifier_confirm() {
+    let src = include_str!("../src/runtime/macros/replay_capture.rs");
+    let input = body(src, "on_input");
+    let modifier = input.find("if modifier && p.a()").expect("modifier plus A");
+    let post = input.find("make_from_frame(").expect("frame request");
+    assert!(modifier < post);
+    let branch = &input[modifier..post];
+    assert!(branch.contains("frame_pair()"));
+    assert!(!branch.contains("ClipAction::Confirm"));
+    assert_eq!(input.matches("make_from_frame(").count(), 1);
+    assert!(input[post..].contains("return;"));
+}
+
+#[test]
+fn the_frame_seam_checks_the_scenario_stage_and_uses_the_mark() {
+    let src = include_str!("../src/runtime/macros/replay_capture.rs");
+    let input = body(src, "on_input");
+    let branch = input.split_once("if modifier && p.a()").unwrap().1
+        .split_once("let action =").unwrap().0;
+    ordered(branch, &["if confirm && !editor.frame_stage_blocked()", "editor.frame_pair()",
+        "make_from_frame(", "game: editor.frame_game()"]);
+}
+
+#[test]
+fn frame_question_uses_the_existing_prompt_owner_and_editor_notice() {
+    let named = include_str!("../src/runtime/macros/named_macros.rs");
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let question = include_str!("../src/runtime/ui/drill_saved.rs");
+    let editor = include_str!("../src/runtime/macros/replay_capture.rs");
+    assert!(body(named, "fighter_prompt_up").contains("FRAME_QUESTION.load("));
+    assert!(body(named, "on_pad").contains("FRAME_QUESTION.load("));
+    assert!(body(worker, "press").contains("s.phase == Phase::Prompt"));
+    assert!(body(worker, "sync_panels").contains("edge_juggle::saved::frame_fit()"));
+    assert!(question.contains("named_macros::offer_external_name_titled("));
+    assert!(question.contains("saved::save_new(") && question.contains("replay_capture::notify(note)"));
+    assert!(body(editor, "on_input").contains("named_macros::fighter_prompt_up()"));
+}
+
+#[test]
+fn frame_question_has_one_pad_owner_and_retires_library_results() {
+    let named = include_str!("../src/runtime/macros/named_macros.rs");
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let question = include_str!("../src/runtime/ui/drill_saved.rs");
+    let pad = body(named, "on_pad");
+    let frame_gate = pad.split_once("if FRAME_QUESTION.load(Ordering::Acquire) {").unwrap().1
+        .split_once("\n    }").unwrap().0;
+    assert!(frame_gate.contains("return;"));
+    assert!(!frame_gate.contains(".on_pad(") && !frame_gate.contains("apply_effect("));
+    let press = body(worker, "press");
+    ordered(press, &["s.phase == Phase::Prompt", "question.asked()", "question.press(button)",
+        "question.close()", "return;", "external::press_panel(button)"]);
+    let end = body(named, "end_frame_question");
+    for slot in ["LIST_CHOICE", "LIST_ACTION", "LIST_RENAME"] {
+        assert!(end.contains(slot), "question close must retire {slot}");
+    }
+    assert!(question.contains("named_macros::close_frame_question_list()"));
+    assert!(question.contains("named_macros::end_frame_question()"));
+    assert!(question.contains("named_macros::discard_external_name(token)"));
+    let press = question.split_once("pub fn press(&mut self, button: Button)").unwrap().1
+        .split_once("\n    }\n").unwrap().0;
+    assert!(press.contains("Button::Up") && press.contains("stepped(self.cursor, DRILLS.len(), false)"));
+    assert!(press.contains("Button::Down") && press.contains("stepped(self.cursor, DRILLS.len(), true)"));
+    assert!(press.contains("Button::B => return false"));
+    assert!(press.contains("Button::A => match self.fit.fits[self.cursor]"));
+    assert!(!press.contains("named_macros::on_pad("));
+    let sync = body(worker, "sync_panels");
+    assert!(sync.contains("replay_capture::editor_open()"));
+    assert!(sync.contains("if let Some(question) = s.frame_question.take() { question.close(); }"));
+    let tick = question.split_once("pub fn tick(&mut self)").unwrap().1.split_once("\n    }\n").unwrap().0;
+    assert!(tick.contains("saved::save_new(") && tick.contains("return false;"));
+}
+
+#[test]
+fn frame_question_uses_one_rows_snapshot_for_display_and_save() {
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let question = include_str!("../src/runtime/ui/drill_saved.rs");
+    let sync = body(worker, "sync_panels");
+    let frame = sync.split_once("if let Some(fit) =").unwrap().1
+        .split_once("// A keyboard name").unwrap().0;
+    assert!(frame.contains("FrameQuestion::open(fit, &settings.menu)"));
+    assert!(frame.contains("question.tick()"));
+    assert_eq!(frame.matches("SETTINGS.lock().clone()").count(), 1);
+    let paint = body(worker, "publish_frame");
+    assert!(paint.contains("question.paint(menu, &mut next)"));
+    assert!(!paint.contains("SETTINGS.lock().clone()"));
+    assert!(question.contains("rows: [saved::Rows; 3]"));
+    assert!(question.contains("self.rows[drill as usize]"));
+}
+
+#[test]
+fn a_settled_load_writes_the_card_before_publishing_the_kept_start() {
+    let ui = include_str!("../src/runtime/ui/drill_saved.rs");
+    let settled = ui.split_once("    fn settled(").unwrap().1.split_once("\n    }").unwrap().0;
+    ordered(settled, &["saved::load_into(", "game::load("]);
+    assert!(!settled.contains("menu.load_drill("));
+    assert!(!settled.contains("saved::use_file("));
+}
+
+#[test]
+fn an_unreadable_stage_is_published_before_any_early_exit() {
+    let src = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let menu = body(src, "menu_pass");
+    let before = menu.split_once("saved::read_stage(").expect("stage publication").0;
+    assert!(!before.contains("return"));
+}
+
+#[test]
 fn the_command_hooks_hand_over_and_phase_8_applies_before_it_samples() {
     let src = include_str!("../src/runtime/features/hitbox.rs");
     for name in ["animation_command", "wind_command", "hitbox_rebound_hook"] {

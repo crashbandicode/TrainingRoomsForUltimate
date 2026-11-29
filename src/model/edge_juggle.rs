@@ -14,6 +14,11 @@ pub mod picker;
 pub mod trap;
 #[path = "edge_juggle/zoom.rs"]
 pub mod zoom;
+#[path = "edge_juggle/saved.rs"]
+pub mod saved;
+#[cfg(test)]
+#[path = "edge_juggle/saved_tests.rs"]
+mod saved_tests;
 #[cfg(test)]
 #[path = "edge_juggle/crosshair_tests.rs"]
 mod crosshair_tests;
@@ -38,7 +43,8 @@ pub const RETURN_FRAMES: u16 = 10 * 60;
 /// the fighter to 0.96; this inset stays outside that range. See docs/design/gj4-player-start.md.
 pub const PLAYER_INSET: f32 = 1.25;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Drill {
     GuardEdge,
     Juggler,
@@ -883,6 +889,25 @@ pub struct Stage {
     spots: [Option<[f32; 2]>; 2],
 }
 
+/// Stored facings override the defaults, except Ledge Trap's CPU faces the stage.
+pub fn placed_facing(
+    drill: Drill, stored: Option<[f32; 2]>, default_p1: f32, default_cpu: f32, trap_cpu: f32,
+) -> [f32; 2] {
+    [stored.map_or(default_p1, |f| f[0]), if drill == Drill::LedgeTrap { trap_cpu } else { stored.map_or(default_cpu, |f| f[1]) }]
+}
+
+/// Starting damage for a Juggler set-up made from a frame.
+pub const JUGGLE_PERCENT: u16 = 60;
+
+/// Whether a drill's CPU start accepts this classified point.
+pub fn takes_start(drill: Drill, place: geometry::Place, options: StartOptions) -> bool {
+    match drill {
+        Drill::GuardEdge => place.off_stage(options.under),
+        Drill::Juggler => matches!(place, geometry::Place::OverStage | geometry::Place::Open),
+        Drill::LedgeTrap => true,
+    }
+}
+
 /// Why a drill cannot start where Player 1 stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartRefusal {
@@ -1370,11 +1395,7 @@ impl Wizard {
     /// Whether the drill takes a CPU start at this place: Guard the Edge in open air, or under the stage with
     /// that option; Juggler over the stage or in open air.
     pub fn takes(&self, place: geometry::Place, options: StartOptions) -> bool {
-        match self.drill {
-            Drill::GuardEdge => place.off_stage(options.under),
-            Drill::Juggler => matches!(place, geometry::Place::OverStage | geometry::Place::Open),
-            Drill::LedgeTrap => true,
-        }
+        takes_start(self.drill, place, options)
     }
 
     /// A on the CPU page, once the rule has classed the point A was pressed on. `None`: the press is stale, the

@@ -27,6 +27,8 @@ pub mod build_split;
 pub mod cpu;
 #[path = "model/capture_settings.rs"]
 pub mod capture_settings;
+#[path = "model/capture_id.rs"]
+pub mod capture_id;
 #[path = "model/capabilities.rs"]
 pub mod capabilities;
 #[path = "model/chords.rs"]

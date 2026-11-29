@@ -23,6 +23,7 @@ pub(crate) mod identity;
 pub(crate) mod replay_move_start;
 pub(crate) mod replay_capture;
 pub(crate) mod replay_store;
+mod scenario_scan;
 
 // The fork's `training` names the carried files reach through `super::`.
 pub(crate) use crate::runtime::lobby::training::{lobby, practice};
@@ -162,6 +163,17 @@ pub(crate) fn sync_owner() {
             published::INPUT_OWNERS.fetch_and(!owner.bits(), std::sync::atomic::Ordering::AcqRel);
         }
     }
+}
+
+pub(crate) fn post_editor_plus(buttons: u32, gamecube: bool) {
+    if !ready() || !named_macros::hook_queries().clip_foreground { return; }
+    use port::input::{Buttons, Controller, ControllerStyle};
+    port::post_clip_input(Controller {
+        current_buttons: Buttons(buttons),
+        just_down: Buttons(crate::model::chords::bit::PLUS),
+        just_release: Buttons(0),
+        style: if gamecube { ControllerStyle::GCController } else { ControllerStyle::Other },
+    });
 }
 
 /// P1's physical controls while the clip editor is in the foreground (the Replay Window's own controls): `out` is made neutral.

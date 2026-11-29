@@ -851,7 +851,7 @@ fn guard_the_edge_runtime_enters_and_leaves_through_the_shared_path() {
     let no_body = frame.split_once("let Some((drill, body))").unwrap().1.split_once("let cpu = body.accessor").unwrap().0;
     assert!(no_body.contains("WIZARDS.set_up(Kind::DrillStart, false)"), "ended drill or missing body");
     let stage_change = frame.split_once("if engine.run.as_ref().is_some_and(|run| run.wizard.is_some() && run.stage_key != stage_key)").unwrap().1
-        .split_once("let (stage, p1_start) = match setup_stage(p1, drill)").unwrap().0;
+        .split_once("let own = crate::model::edge_juggle::saved::own_start").unwrap().0;
     assert!(stage_change.contains("WIZARDS.set_up(Kind::DrillStart, false)"), "stage change clears even if new setup fails");
     assert!(frame.contains("WIZARDS.set_up(Kind::DrillStart, editing)"), "wizard entry and non-editing start");
     let worker = src("src/runtime/ui/worker.rs");

@@ -6,14 +6,14 @@ the 3 above it (playbook `docs/CHECKLIST.md`, the "cites an approved restriction
 Find a restriction by subsystem, then look up its ID in the table.
 
 - **Placing fighters:** `record-place-practice`, `record-place-start`, `record-place-load`, `place-save-write`
-- **Clip editor and replays:** `clip-cut-here-order`, `clip-no-second-fighter`, `clip-fighter-swap-wait`, `clip-fighter-refused`, `clip-fighter-by-kind`, `scrub-point-not-standable`, `replay-preview-fighter`, `replay-mii-metadata`, `replay-mii-loader-build`
+- **Clip editor and replays:** `clip-cut-here-order`, `clip-no-second-fighter`, `clip-fighter-swap-wait`, `clip-fighter-refused`, `clip-fighter-by-kind`, `scrub-point-not-standable`, `scenario-other-stage`, `scenario-stage-unread`, `replay-preview-fighter`, `replay-mii-metadata`, `replay-mii-loader-build`
 - **Combos, drills and recordings:** `drill-capacity`, `combo-capacity`, `combo-file-size`, `combos-training-only`, `combo-save-wait-load`, `combo-name-online-default`, `chain-recordings-only`, `macro-start-save-missing`, `playback-slot-empty`, `drill-preview-rerecord`
 - **Save states and settings:** `state-export-invalid-settings`, `save-load-off`, `save-load-empty`, `save-load-busy`, `save-load-player-cpu`, `save-load-deluxe-page`, `save-load-gamecube-triggers`, `save-load-not-ready`
 - **Fighters, stages and loading:** `mii-class-unavailable`, `preload-wait-memory`, `preload-wait-pool`, `preload-failed-and-waiting`, `custom-stage-missing`, `character-swap-busy`, `hide-cpu-play`
 - **Mash out:** `MASH-R2-NO-END`, `MASH-R2-NO-SAVING`, `M3-T2-NATIVE-EPOCH`, `MASH-M1-MISMATCH`, `mashout-not-mashable`, `mashout-blizzard-practice`, `mashout-ganon-tech`, `M3-READER-GUARD`, `MASH-NATIVE-SLOT`, `MASH-NATIVE-END`, `MASH-RIDLEY-FIXTURE`, `mashout-sora-prep`, `MASH-TROLLEY-FLOOR`
 - **Tech practice:** `tech-wizard-preview-blocked`, `tech-wizard-preview-unavailable`, `tech-surface-unavailable-after-rebuild`, `tech-hit-damage-multiplier-unavailable`, `tech-no-launch-fits`, `tech-calibration-unmeasured`, `tech-native-observation-unavailable`
 - **Parry practice:** `parry-practice-start-save-missing`, `parry-practice-macro-missing`, `parry-practice-no-recording`, `parry-mash-ignored`
-- **Practice games:** `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`
+- **Practice games:** `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`, `drill-setup-other-floor`, `drill-setup-none-to-save`, `drill-frame-not-off-stage`, `drill-frame-not-above-stage`, `drill-frame-not-at-ledge`, `drill-frame-no-floor`
 
 ![Five placement pages and four refusal notices.](diagrams/placement-flow.svg)
 
@@ -30,6 +30,8 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `clip-fighter-swap-wait` | "Wait for the character swap to finish." | A second toggle or preview waits until the current fighter switch settles or is cancelled. | the decided SM3 design, 2026-11-26 (`docs/DECISIONS.md`: one load at a time) |
 | `clip-fighter-refused` | "The roster refused the fighter switch" | [Reason](#restrictions-4) | tr-primary-2, 2026-11-26 21:20:57Z (SM3 admission reply) |
 | `clip-fighter-by-kind` | (none: a behaviour) | [Reason](#restrictions-5) | [Approval](#restrictions-6) |
+| `scenario-other-stage` | "No scenario marks: this recording is from another stage." | A capture's marks are places on one stage's floors; SD3 A's fit check refuses another stage. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
+| `scenario-stage-unread` | "No scenario marks: this stage can't be read." | The stage's lines could not be copied, or it has more than 256; no marks rather than wrong ones. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
 | MASH-R2-NO-END | Escaped · {elapsed}f · fastest {fastest}f (no grade: this hold never ends on its own) | [Reason](#restrictions-7) | primary R2, 2026-11-15 |
 | MASH-R2-NO-SAVING | Escaped · {elapsed}f · Mashing can't shorten this hold | F equals the no-input duration, including Robin at damage >=120; no best/streak entry. | primary R2, 2026-11-15 |
 | M3-T2-NATIVE-EPOCH | Capture restarted · no grade | [Reason](#restrictions-8) | primary approved t2 design/guard exception and conditional grading, 2026-11-16 |
@@ -85,6 +87,12 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `edge-juggle-cpu-playback-busy` | "Stop CPU playback before starting this drill" | [Reason](#restrictions-56) | Primary tr-primary-2, 2026-11-20 v3 task, explicitly permits refusing Start while library playback owns the CPU. |
 | `edge-juggle-start-over-stage` | "Pick a point off the stage" | [Reason](#restrictions-57) | [Approval](#restrictions-58) |
 | `edge-juggle-stage-unread` | "The stage could not be read" | [Reason](#restrictions-59) | tr-primary-2 2026-11-25 18:06:32Z (texts approved); operator 2026-11-25 ~17:05Z (the off-stage rule in this build) |
+| `drill-setup-other-floor` | "This set-up's floor is not on the stage now" | A set-up loads only on its saved floor run. | tr-primary-3 2026-11-28 about 21:20Z (texts as written; the designed behaviour of the stage and floor-run rule, operator A on all five about 21:12Z) |
+| `drill-setup-none-to-save` | "No set-up to save yet: use Set up… first" | Saving needs a kept set-up on this stage. | tr-primary-3 2026-11-28 about 21:20Z (texts as written; the designed behaviour of the stage and floor-run rule, operator A on all five about 21:12Z) |
+| `drill-frame-not-off-stage` | "The other fighter isn't off stage here" | A set-up from a replay frame needs the other fighter where that game starts its CPU. | tr-primary-3 2026-11-28 23:26Z (texts as written) |
+| `drill-frame-not-above-stage` | "The other fighter isn't above the stage here" | A set-up from a replay frame needs the other fighter where that game starts its CPU. | tr-primary-3 2026-11-28 23:26Z (texts as written) |
+| `drill-frame-not-at-ledge` | "The other fighter isn't at a ledge here" | A set-up from a replay frame needs the other fighter where that game starts its CPU. | tr-primary-3 2026-11-28 23:26Z (texts as written) |
+| `drill-frame-no-floor` | "You aren't above a floor here" | A set-up from a replay frame needs a floor under you. | tr-primary-3 2026-11-28 23:26Z (texts as written) |
 | `edge-juggle-start-no-floor` | "Stand on the stage to start this drill" | [Reason](#restrictions-60) | tr-primary-2 2026-11-25 18:06:32Z |
 | `edge-juggle-no-open-ledge` | "This floor has no ledge to guard" | [Reason](#restrictions-61) | tr-primary-2 2026-11-25 18:06:32Z (wording changed from "no ledge with open air") |
 | `edge-juggle-juggler-start` | "Pick a point over the stage or beside it" | [Reason](#restrictions-62) | tr-primary-2 2026-11-25 17:11:49Z and 18:06:32Z |

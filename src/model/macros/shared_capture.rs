@@ -141,8 +141,15 @@ impl SharedCaptureArchive {
 
     /// The optional replay Mii payload and editor cache publish in the same bundle rename.
     /// An existing capture keeps its original association, including unavailable metadata.
+    #[cfg(test)]
     pub fn save_with_miis(&self, replay_id: &str, replay_name: &str, game_version: &str,
         session: &LiveSession, miis: Option<&ReplayMiis>) -> io::Result<CaptureSaveOutcome> {
+        self.save_with_stage(replay_id, replay_name, game_version, session, miis, None)
+    }
+
+    pub fn save_with_stage(&self, replay_id: &str, replay_name: &str, game_version: &str,
+        session: &LiveSession, miis: Option<&ReplayMiis>,
+        stage_key: Option<crate::model::edge_juggle::saved::StageKey>) -> io::Result<CaptureSaveOutcome> {
         self.require_absolute()?;
         validate_replay_id(replay_id).map_err(bad)?;
         validate_replay_name(replay_name).map_err(bad)?;
@@ -258,7 +265,7 @@ impl SharedCaptureArchive {
             track.fighter = live.fighter;
             for (frame, live) in track.frames.iter_mut().zip(&live.frames) { frame.pose = live.pose; }
         }
-        CaptureArchive::new(&staging).save_with_miis(replay_id, replay_name, game_version, &projected, projected_miis.as_ref())?;
+        CaptureArchive::new(&staging).save_with_stage(replay_id, replay_name, game_version, &projected, projected_miis.as_ref(), stage_key)?;
         prescan(&staging.join(TIMELINE_FILE))?;
         bounded_file(&staging.join(MANIFEST_FILE), MAX_MANIFEST)?;
         // Caller serializes publication. Never replace a concurrently appearing path.
@@ -327,7 +334,7 @@ impl SharedCaptureArchive {
             track.fighter = cached.fighter;
             for (frame, cached) in track.frames.iter_mut().zip(&cached.frames) { frame.pose = cached.pose; }
         }
-        Ok(SavedCapture { replay_id, replay_name: name.into(), game_version: version.into(), session, miis })
+        Ok(SavedCapture { replay_id, replay_name: name.into(), game_version: version.into(), session, miis, stage_key: cache.stage_key })
     }
 }
 
@@ -670,9 +677,9 @@ mod tests {
         let mut archive = LiveArchive::new();
         let key = tokens.start_record(0);
         archive.apply(1, LiveEvent::Start { key }, 0);
-        archive.apply(2, LiveEvent::Sample { key, entry: 1, tick: 20, sample: frame([0.0; 4]) }, 0);
+        archive.apply(2, LiveEvent::Sample { key, entry: 1, tick: 20, sample: frame([0.0; 4]), stage_word: 0 }, 0);
         archive.apply(3, LiveEvent::Fighter { key, entry: 1, fighter }, 0);
-        archive.apply(4, LiveEvent::Sample { key, entry: 1, tick: 21, sample: frame([0.0; 4]) }, 0);
+        archive.apply(4, LiveEvent::Sample { key, entry: 1, tick: 21, sample: frame([0.0; 4]), stage_word: 0 }, 0);
         archive.apply(5, LiveEvent::Finish { partial: false }, 0);
         archive.apply(6, LiveEvent::Bind { save: 11, key }, 0);
         let title = FixedReplayTitle::new(&"Native title".encode_utf16().collect::<Vec<_>>()).unwrap();
