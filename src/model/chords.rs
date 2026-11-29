@@ -598,12 +598,25 @@ impl Detector {
     }
 }
 
-/// An opaque modal or accepted menu shortcut clears all four fields (SPEC-input-04 §4).
 /// A retained chord clears only the edges so a repeated poll can still see the physical hold.
+/// Modal and accepted shortcut clears use `modal_plus` instead.
 pub fn persistent_plus_fields(modal: bool, accepted: bool, hidden: u32) -> &'static [usize] {
-    if modal || accepted { &field::BUTTONS }
-    else if hidden & bit::PLUS_MASK != 0 { &field::BUTTONS[2..] }
+    if !modal && !accepted && hidden & bit::PLUS_MASK != 0 { &field::BUTTONS[2..] }
     else { &[] }
+}
+
+/// The modal clear of Plus with the frame-step guard's mark: Plus leaves the current set and both edge sets, and a
+/// Plus that was down stays in the previous set as the mark (`lobby_speed::StepKeep::keep`), so a poll repeated
+/// before the game refreshes the controller still reads it as held. Returns what is kept and the four sets to leave.
+pub const fn modal_plus(kept: u32, sets: [u32; 4]) -> (u32, [u32; 4]) {
+    let (keep, left) = super::lobby_speed::StepKeep(kept).keep(sets, bit::PLUS_MASK);
+    (keep.0, left)
+}
+
+/// Player 1's buttons as the menu's poll reads them: the current set, with a Plus the modal clear kept on the last
+/// poll counted as held while its mark stands (`StepKeep::seen`).
+pub const fn menu_buttons(kept: u32, sets: [u32; 4]) -> u32 {
+    super::lobby_speed::StepKeep(kept).seen(sets).0
 }
 
 /// Whether an accepted OpenMenu this poll came through a shortcut that contains Plus (the pause press
@@ -687,6 +700,73 @@ mod tests {
 
     fn factory_row(id: &str) -> &[u8] {
         DEFS.iter().find(|def| def.id == id).unwrap_or_else(|| panic!("{id} missing")).default
+    }
+
+    fn refresh(left: [u32; 4], raw: u32) -> [u32; 4] {
+        [raw, left[0], raw & !left[0], left[0] & !raw]
+    }
+
+    fn repeat(left: [u32; 4]) -> [u32; 4] {
+        [left[0], left[1], 0, 0]
+    }
+
+    #[test]
+    fn one_plus_hold_with_repeated_polls_is_one_press() {
+        use crate::model::adapter::{Adapter, Style};
+        use super::bit;
+
+        fn run(style: Style, old_clear: bool) -> (usize, usize) {
+            let plus = bit::PLUS_MASK;
+            let other = bit::X;
+            let mut adapter = Adapter::new();
+            adapter.poll(other, style, false, false, [Chord(0); 2]);
+            let mut left = [other, 0, other, 0];
+            let mut kept = 0;
+            let mut first = 0;
+            let mut total = 0;
+            let inputs = [Some(other | plus), None, None, Some(other | plus), None,
+                          Some(other), None, Some(other), Some(other | plus), None, Some(other)];
+            for (index, raw) in inputs.into_iter().enumerate() {
+                let sets = raw.map_or_else(|| repeat(left), |value| refresh(left, value));
+                let buttons = if old_clear { sets[0] } else { super::menu_buttons(kept, sets) };
+                let step = adapter.poll(buttons, style, false, false, [Chord(0); 2]);
+                if step.pressed == 1 << logical::PLUS {
+                    total += 1;
+                    if index < 8 { first += 1; }
+                }
+                left = if old_clear {
+                    sets.map(|value| value & !plus)
+                } else {
+                    let (next, result) = super::modal_plus(kept, sets);
+                    kept = next;
+                    for i in 0..4 {
+                        assert_eq!(result[i] & !plus, sets[i] & !plus, "other bits on poll {index}");
+                    }
+                    assert_eq!((result[0] | result[2] | result[3]) & plus, 0, "poll {index}");
+                    result
+                };
+            }
+            (first, total)
+        }
+        for style in [Style::Pro, Style::GameCube] {
+            assert_eq!(run(style, false), (1, 2), "one edge per physical press");
+            assert!(run(style, true).0 > 1, "the old all-four clear invents a second edge");
+        }
+    }
+
+    #[test]
+    fn plus_repoll_runtime_wiring_keeps_the_mark_before_hidden_snapshot() {
+        let input = include_str!("../runtime/ui/input.rs");
+        let runtime = include_str!("../runtime/features/chords.rs");
+        assert!(input.contains("chords::menu_buttons("));
+        assert!(input.contains("features::chords::plus_kept()"));
+        let poll = runtime.split("pub unsafe fn on_poll").nth(1).unwrap().split("pub unsafe fn after_mapping").next().unwrap();
+        assert!(poll.find("chords::modal_plus(").unwrap() < poll.find("*HIDDEN.lock()").unwrap());
+        let gap = poll.split("if controller == 0").nth(1).unwrap().split("let read").next().unwrap();
+        assert!(gap.contains("PLUS_KEPT.store(0"));
+        assert!(poll.contains("PLUS_KEPT.store(kept"));
+        assert!(poll.contains("PLUS_KEPT.store(0"));
+        assert!(poll.contains("if reentry { 0 } else { PLUS_KEPT.load"));
     }
 
     #[test]

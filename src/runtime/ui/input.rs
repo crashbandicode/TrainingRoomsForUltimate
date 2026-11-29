@@ -35,7 +35,9 @@ unsafe fn read_record(holder: usize) -> Option<(u32, Style)> {
     if record == 0 || record % 4 != 0 {
         return None;
     }
-    let buttons = *((record + crate::model::chords::field::CURRENT_BUTTONS) as *const u32);
+    use crate::model::chords;
+    let sets = chords::field::BUTTONS.map(|offset| *((record + offset) as *const u32));
+    let buttons = chords::menu_buttons(crate::runtime::features::chords::plus_kept(), sets);
     let style = *((record + crate::model::chords::field::STYLE) as *const u32);
     Some((buttons, Style::from_raw(style)))
 }

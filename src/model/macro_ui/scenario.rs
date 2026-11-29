@@ -1446,7 +1446,8 @@ mod tests {
         assert_eq!(poll(&mut adapter, chords::bit::PLUS).pressed, 0, "a hold does not repeat");
         assert_eq!(poll(&mut adapter, 0).pressed, 0);
         assert_eq!(poll(&mut adapter, chords::bit::PLUS).pressed, plus);
-        assert_eq!(chords::persistent_plus_fields(true, false, 0), &chords::field::BUTTONS);
+        assert_eq!(chords::modal_plus(0, [chords::bit::PLUS, 0, chords::bit::PLUS, 0]),
+                   (chords::bit::PLUS, [0, chords::bit::PLUS, 0, 0]));
         let hook = include_str!("../../runtime/features/input_delay.rs");
         assert!(hook.find("ui::input::on_p1_poll(state)").unwrap() < hook.find("chords::on_poll(controller)").unwrap());
         let input = include_str!("../../runtime/ui/input.rs");
