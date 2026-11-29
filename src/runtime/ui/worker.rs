@@ -408,11 +408,13 @@ fn run() {
             toggle_input_display(presses);
         }
         // The named-macro layer's model is this thread's (design C): its worker tick runs before the panels are looked at.
-        crate::runtime::macros::port::worker_tick();
+        crate::runtime::macros::port::worker_tick(session.menu.as_mut().map(|menu| menu.recording_mut()));
         // A recording's opening waits for the CPU to be idle (the waiting room): its screen says so, and why it ended.
         let waiting = replay_capture::recording_waiting();
         let ended = replay_capture::take_recording_timeout();
-        if ended { session.refusal = Some(replay_capture::CPU_NOT_SETTLED); }
+        if ended && session.menu.as_ref().and_then(|menu| menu.recording().refusal()).is_none() {
+            session.refusal = Some(replay_capture::CPU_NOT_SETTLED);
+        }
         if session.menu.as_mut().is_some_and(|menu| menu.recording_mut().set_opening(waiting)) || ended {
             publish_frame(&session);
         }
@@ -881,7 +883,7 @@ fn post_recording_effect(menu: &mut Menu, observed: Option<(u64, u64)>) {
         Effect::ListRecordings => menu.recording_mut().set_recordings(crate::runtime::macros::replay_capture::recordings()),
         Effect::CancelRecording => crate::runtime::macros::replay_capture::cancel_recording(),
         Effect::OpenRecording { id, entry, player, make, play } => {
-            crate::runtime::macros::replay_capture::open_recording(&id, crate::engine::macro_ui::recordings::OpenRequest { entry, player, make, play });
+            crate::runtime::macros::replay_capture::open_recording(&id, crate::engine::macro_ui::recordings::OpenRequest { entry, player, make, play }, Some(menu.recording_mut()));
         }
         Effect::OpenCrop { source, combo, player } => {
             crate::runtime::macros::replay_capture::open_file_editor(&source, combo, player);

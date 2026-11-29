@@ -462,6 +462,7 @@ struct FileScreen {
     cursor: usize,
     capture_side: usize,
     capture_player: bool,
+    refusal: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -858,6 +859,19 @@ impl RecordingScreens {
 
     pub fn file_open(&self) -> bool {
         self.file.is_some()
+    }
+
+    pub fn refuse(&mut self, text: String) -> bool {
+        if let Some(file) = self.file.as_mut().filter(|file| file.kind == ItemKind::Captured) {
+            file.refusal = Some(text);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn refusal(&self) -> Option<&str> {
+        self.file.as_ref()?.refusal.as_deref()
     }
 
     pub fn picker_open(&self) -> bool {
@@ -1478,7 +1492,7 @@ impl RecordingScreens {
             self.close_chain_gap(&id);
         }
         self.overlay_face = Face::Page;
-        self.file = Some(FileScreen { id, kind, cursor: 0, capture_side: 0, capture_player: self.page_role == ViewRole::Player });
+        self.file = Some(FileScreen { id, kind, cursor: 0, capture_side: 0, capture_player: self.page_role == ViewRole::Player, refusal: None });
         self.picker = None;
         self.keyboard = None;
     }
@@ -1520,6 +1534,8 @@ impl RecordingScreens {
     }
 
     fn press_file(&mut self, button: Button) -> bool {
+        let clears = self.opening || !matches!(button, Button::X | Button::Y | Button::L | Button::R | Button::ZL | Button::ZR);
+        if let Some(file) = self.file.as_mut().filter(|_| clears) { file.refusal = None; }
         if self.opening {
             // The opening owns the screen until the CPU is idle: only B acts, and it drops the opening.
             if button == Button::B {
@@ -4012,19 +4028,9 @@ mod tests {
         assert!(screens.file_open());
     }
 
-    trait RefusalBeforeFix {
-        fn refuse(&mut self, text: String) -> bool;
-        fn refusal(&self) -> Option<&str>;
-    }
-
-    impl RefusalBeforeFix for RecordingScreens {
-        fn refuse(&mut self, _: String) -> bool { false }
-        fn refusal(&self) -> Option<&str> { None }
-    }
-
     fn capture_refusal_lasts_until_the_next_press_and_can_be_replaced() {
         let text = "Open the clip editor while the CPU is idle or falling";
-        for button in [Button::Up, Button::Down, Button::A, Button::B] {
+        for button in [Button::Up, Button::Down, Button::Left, Button::Right, Button::JumpUp, Button::JumpDown, Button::A, Button::B] {
             let mut screens = screens();
             open_vault_file(&mut screens, vault_sides());
             screens.set_file_cursor(3);
@@ -4050,6 +4056,14 @@ mod tests {
         assert_eq!(screens.refusal(), None);
     }
 
+    fn capture_refusal_does_not_attach_to_a_different_screen() {
+        let mut screens = screens();
+        assert!(!screens.refuse("refusal".into()));
+        screens.open_file("other".into(), ItemKind::Recording);
+        assert!(!screens.refuse("refusal".into()));
+        assert_eq!(screens.refusal(), None);
+    }
+
     fn capture_refusal_routes_to_the_open_menu_without_a_hud_duplicate() {
         let source = include_str!("../runtime/macros/replay_capture.rs");
         assert!(source.contains("fn notify_recording("));
@@ -4058,9 +4072,21 @@ mod tests {
         assert!(body.contains(".refuse("));
         assert!(body.contains("return;"));
         assert!(body.contains("notify(message)"));
+        assert!(!body.contains("notification("));
+        assert!(body.find(".refuse(") < body.find("return;"));
+        assert!(body.find("return;") < body.find("notify(message)"));
         let notify = source.split("pub(crate) fn notify(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(notify.contains("editor.report_error(message)"));
         assert!(notify.contains("notifications::notification(\"Clip Editor\".into(), message.into(), 180)"));
+        let open = source.split("pub fn open_recording(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(open.contains("notify_recording("));
+        assert!(open.contains("browser_effect(effect, revision, screen)"));
+        let effects = source.split("fn browser_effect(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(effects.contains("notify_recording(error, screen)"));
+        assert!(effects.contains("notify_recording(CPU_NOT_SETTLED.into(), screen)"));
+        let worker = include_str!("../runtime/ui/worker.rs");
+        assert!(worker.contains("worker_tick(session.menu.as_mut().map(|menu| menu.recording_mut()))"));
+        assert!(worker.contains("Some(menu.recording_mut())"));
     }
 
     fn a_capture_with_no_player_one_track_offers_only_the_sides_it_has() {
@@ -4651,6 +4677,7 @@ mod tests {
         crate::test_table::run(&[
             ("capture_refusal_lasts_until_the_next_press_and_can_be_replaced", capture_refusal_lasts_until_the_next_press_and_can_be_replaced as fn()),
             ("capture_refusal_is_gone_after_leaving_and_reentering", capture_refusal_is_gone_after_leaving_and_reentering as fn()),
+            ("capture_refusal_does_not_attach_to_a_different_screen", capture_refusal_does_not_attach_to_a_different_screen as fn()),
             ("capture_refusal_routes_to_the_open_menu_without_a_hud_duplicate", capture_refusal_routes_to_the_open_menu_without_a_hud_duplicate as fn()),
             ("a_capture_with_no_player_one_track_offers_only_the_sides_it_has", a_capture_with_no_player_one_track_offers_only_the_sides_it_has as fn()),
             ("the_recording_screen_offers_inputs_from_and_plays_on", the_recording_screen_offers_inputs_from_and_plays_on as fn()),
