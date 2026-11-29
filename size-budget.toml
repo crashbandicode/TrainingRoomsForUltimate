@@ -3320,3 +3320,11 @@ ceiling = 211907
 date = "2026-11-28"
 reason = "Ledge Trap spawn fix (fix/ledge-trap-spawn): the CPU hangs on the ledge through the game's own catch in the wizard and at the round's start, and a side change places it again. +324 counted lines on the 211583 of v0.2.0-rc.16 (b9f4125a); release NRO +4,096 B; raw .bss +16 B."
 approved_by = "tr-primary-3 2026-11-28 ~21:37Z (direct message, on ledge-trap's request in the inbox at 21:34:38Z: +324 lines, NRO +4,096 B, .bss +16 B; the .bss growth flagged to the operator)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 213316
+date = "2026-11-28"
+reason = "saved drill set-ups, phases 1 and 2 (phase 1 was 212,301 at b29d7b40; +33 the review fixes; merged with the Ledge Trap spawn fix): 213316"
+approved_by = "Operator 2026-11-28 ~23:27Z via tr-primary-3 23:29Z: 'size is fine' (saved set-ups, phases 1–3 by their measured numbers)"
