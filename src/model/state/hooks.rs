@@ -69,9 +69,12 @@ pub fn effect_hidden(loading: bool, fighter_buffing: bool) -> bool {
 pub const SUMMON_UNCHECKED_STATUSES: u32 = 0xC001;
 
 pub fn summon_reply(original: u32, summon: i32, buffing: bool, status_now: i32) -> u32 {
-    let _ = status_now;
     if summon != UNRESOLVED && original == summon as u32 && buffing {
-        0xFFFF_FFFF
+        if (0..=15).contains(&status_now) && (1u32 << status_now) & SUMMON_UNCHECKED_STATUSES != 0 {
+            status_now as u32
+        } else {
+            0xFFFF_FFFF
+        }
     } else {
         original
     }
