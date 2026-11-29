@@ -6,7 +6,7 @@ Current release: rc.17
 
 TrainingRooms 0.2.0-rc.17 is the build after rc.16 for players editing replays and practising at the ledge. Release date: **PENDING**. It has not been tested on a Switch yet.
 
-**PENDING** marks every line not yet shown in Eden on the shipped build.
+**PENDING** marks every line not yet shown in Eden on the shipped build. Its first combined boot, `rc17-smoke-yoga-1`, was not green; a second is **PENDING**.
 
 ### What you need
 
@@ -51,10 +51,11 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 | The clip editor after a fighter switch | no | **PENDING** |
 | None, Just P1, Just CPU, Both | no | **PENDING** |
 | Scrubbing no longer leaves a yellow body | no | **PENDING** |
-| Ledge Trap: the CPU hangs on the ledge | no | **PENDING** |
-| Ledge Trap: the other side | no | **PENDING** |
-| First Kirby hat at Ready Hats 0 | no | **PENDING** |
-| Saved set-ups: save, load, rename, duplicate, delete | no | **PENDING** |
+| Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination (`rc17-smoke-yoga-1`) |
+| Ledge Trap: the other side | no | yes: left to right on Final Destination (`rc17-smoke-yoga-1`) |
+| First Kirby hat at Ready Hats 0 | no | yes: Falco (`rc17-smoke-yoga-1`); the other four hats **PENDING** |
+| Saved set-ups: save, the list, Load then Start | no | yes in Juggler (`rc17-smoke-yoga-1`); Guard the Edge and Ledge Trap **PENDING** |
+| Saved set-ups: rename, duplicate, delete | no | **PENDING** |
 | A set-up from a replay frame | no | **PENDING** |
 | Scenario marks, Plus and Minus | no | **PENDING** |
 
