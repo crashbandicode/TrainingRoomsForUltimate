@@ -38,13 +38,13 @@ def relocs(elf):
 
 def objdump(path, start, stop):
     out = subprocess.run(["/usr/bin/llvm-objdump", "-d", "--no-show-raw-insn", f"--start-address={start:#x}", f"--stop-address={stop:#x}", path],
-                         capture_output=True, text=True, check=True).stdout
+                         capture_output=True, text=True, check=True, encoding="utf-8").stdout
     return [line for line in out.splitlines() if re.match(r"^\s+[0-9a-f]+:", line)]
 
 
 def thunk_slots(path):
     out = subprocess.run(["/usr/bin/llvm-objdump", "-d", "--no-show-raw-insn", "--start-address=0x1fd00c0", "--stop-address=0x1fd1300", path],
-                         capture_output=True, text=True, check=True).stdout
+                         capture_output=True, text=True, check=True, encoding="utf-8").stdout
     slots, current = set(), None
     for line in out.splitlines():
         m = re.match(r"^[0-9a-f]{16} <(.+)>:", line)

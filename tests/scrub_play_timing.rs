@@ -58,7 +58,9 @@ fn play_start_timings() {
     let json = fs::metadata(root.join(MACROS_DIR).join(format!("{}.json", ids[0]))).unwrap().len();
     let pos = fs::metadata(root.join(MACROS_DIR).join(format!("{}.pos", ids[0]))).unwrap().len();
     assert_eq!(pos, 40 + 88 * frames as u64, "both sides have the same positions file beside each macro");
-    // Everything written so far is flushed, and the host settles, before anything is timed.
+    // Everything written so far is flushed, and the host settles, before anything is timed. Each file was synced by its
+    // own write; the system-wide `sync` is run where there is one.
+    #[cfg(unix)]
     assert!(Command::new("sync").status().unwrap().success());
     std::thread::sleep(Duration::from_millis(500));
     report("load", frames, json, || { assert_eq!(library.load(&ids[0]).unwrap().frames.len(), frames); });

@@ -288,6 +288,8 @@ mod tech_spike_attack_accessor;
 mod tech_stop_span;
 #[path = "../thread_stacks.rs"]
 mod thread_stacks;
+#[path = "../tools_text_io.rs"]
+mod tools_text_io;
 #[path = "../u4_sites.rs"]
 mod u4_sites;
 #[path = "../u4b_sites.rs"]

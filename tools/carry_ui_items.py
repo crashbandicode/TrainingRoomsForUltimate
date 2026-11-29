@@ -21,8 +21,8 @@ def main():
     parser.add_argument("--carry", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    manifest = json.loads((root / "docs/provenance/ui-item-assets.json").read_text())
-    provenance = {r["path"]: r for r in json.loads((root / "docs/provenance/provenance-files.json").read_text())["files"]}
+    manifest = json.loads((root / "docs/provenance/ui-item-assets.json").read_text(encoding="utf-8"))
+    provenance = {r["path"]: r for r in json.loads((root / "docs/provenance/provenance-files.json").read_text(encoding="utf-8"))["files"]}
     if args.carry and args.stage is None:
         parser.error("--carry requires --stage")
     rows = manifest["files"]
@@ -65,9 +65,9 @@ def main():
     content = "\n".join(ledger) + "\n"
     target = root / "tools/provenance-data/ui-item-assets-ledger.txt"
     if args.carry:
-        target.write_text(content)
+        target.write_text(content, encoding="utf-8", newline="\n")
     else:
-        assert target.read_text() == content, "stale asset ledger"
+        assert target.read_text(encoding="utf-8") == content, "stale asset ledger"
     print("43 UI asset files and ledger verified")
 
 

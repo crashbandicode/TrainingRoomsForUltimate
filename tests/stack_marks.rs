@@ -2,18 +2,19 @@
 //! `model::thread_stacks` to the largest `[ThreadStack] high_water` mark the diag build painted in Eden, kept in
 //! `tests/fixtures/stack_marks/` with its run: a row whose `measured` is below one fails. `tr-menu`'s row said 30,848 B measured
 //! while the runs painted 54,960 B, and the next combo crop overflowed its 56 KiB. The tool's own host tests run first. The
-//! interpreter is `/usr/bin/python3`, as in `tests/size_budget.rs`.
+//! interpreter is `/usr/bin/python3` (`python` on Windows), as in `tests/size_budget.rs`.
 
+use crate::common::PYTHON;
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn python(args: &[&str]) -> Output {
-    Command::new("/usr/bin/python3")
+    Command::new(PYTHON)
         .args(["-B", "-I"])
         .args(args)
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")))
         .output()
-        .unwrap_or_else(|error| panic!("the stack-marks gate needs /usr/bin/python3: {error}"))
+        .unwrap_or_else(|error| panic!("the stack-marks gate needs {PYTHON}: {error}"))
 }
 
 fn text(out: &Output) -> String {

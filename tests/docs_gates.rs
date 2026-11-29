@@ -8,18 +8,19 @@
 //! break and passes on the clean case; the external-link script's tests use a server on 127.0.0.1 only. The network check
 //! itself (`tools/check_external_links.py`) is a release step and is not run here (docs/BUILD.md, "Release checklist").
 //!
-//! Like the size gate's host tests (`tests/size_budget.rs`) these shell out to `/usr/bin/python3` and have no skip switch. Neither this
+//! Like the size gate's host tests (`tests/size_budget.rs`) these shell out to `/usr/bin/python3` (`python` on Windows) and have no skip switch. Neither this
 //! file nor the scripts are counted by the size gate (`tools/sloc.py` leaves `tests/` out and counts Rust only).
 
+use crate::common::PYTHON;
 use std::process::Command;
 
 fn python(script: &str) {
     let path = format!("{}/tools/{script}", env!("CARGO_MANIFEST_DIR"));
-    let output = Command::new("/usr/bin/python3")
+    let output = Command::new(PYTHON)
         .args(["-I", &path])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
-        .unwrap_or_else(|error| panic!("the docs gates need /usr/bin/python3: {error}"));
+        .unwrap_or_else(|error| panic!("the docs gates need {PYTHON}: {error}"));
     let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     assert!(output.status.success(), "{script} failed:\n{text}");
 }

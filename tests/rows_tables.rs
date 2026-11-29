@@ -1,3 +1,4 @@
+use crate::common::PYTHON;
 use std::process::Command;
 
 #[test]
@@ -13,10 +14,10 @@ fn every_generated_table_is_what_its_generator_writes() {
         println!("SKIPPED every_generated_table_is_what_its_generator_writes: {} absent", elf);
         return;
     }
-    let out = Command::new("python3")
+    let out = Command::new(PYTHON)
         .current_dir(root)
         .args(["-I", "tools/check_rows_tables.py", elf])
         .output()
-        .expect("the table check needs python3");
+        .unwrap_or_else(|error| panic!("the table check needs {PYTHON}: {error}"));
     assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }

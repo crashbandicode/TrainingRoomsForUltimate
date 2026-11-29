@@ -93,7 +93,7 @@ def effects(op, args):
 
 def parse(elf):
     return parse_text(subprocess.run([OBJDUMP, "-d", "--no-show-raw-insn", "--demangle", elf], capture_output=True,
-                                     text=True, check=True).stdout)
+                                     text=True, check=True, encoding="utf-8").stdout)
 
 
 def parse_text(text):
@@ -204,7 +204,7 @@ def allowed():
     Each entry names the exact instruction, so a changed function reports again and needs a new review."""
     out = {}
     try:
-        lines = open(ALLOW).read().splitlines()
+        lines = open(ALLOW, encoding="utf-8").read().splitlines()
     except OSError:
         return out
     for line in lines:

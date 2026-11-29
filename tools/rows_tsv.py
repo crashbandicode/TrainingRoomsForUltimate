@@ -168,7 +168,7 @@ def main():
         text = open(sys.argv[2], encoding='utf-8').read()
         found = [t for t in tables_of(text) if len(sys.argv) < 5 or t[0] == sys.argv[4]]
         assert len(found) == 1, [t[0] for t in found]
-        open(sys.argv[3], 'w', encoding='utf-8').write(tsv(*found[0][4]))
+        open(sys.argv[3], 'w', encoding='utf-8', newline='\n').write(tsv(*found[0][4]))
         print('wrote', sys.argv[3], len(found[0][4][2]), 'rows')
         return
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -182,11 +182,11 @@ def main():
         for name, amp, start, close_at, (struct, names, rows) in reversed(found):
             key = f'{stem}.{name}'
             assert not os.path.exists(os.path.join(out_dir, key + '.tsv')), key
-            open(os.path.join(out_dir, key + '.tsv'), 'w', encoding='utf-8').write(tsv(struct, names, rows))
+            open(os.path.join(out_dir, key + '.tsv'), 'w', encoding='utf-8', newline='\n').write(tsv(struct, names, rows))
             text = text[:start] + amp + f'include!(concat!(env!("OUT_DIR"), "/tables/{key}.rs"))' + text[close_at + 1:]
             total += len(rows)
             print(f'{key}: {len(rows)} rows of {struct}')
-        open(path, 'w', encoding='utf-8').write(text)
+        open(path, 'w', encoding='utf-8', newline='\n').write(text)
     print('rows moved', total)
 
 

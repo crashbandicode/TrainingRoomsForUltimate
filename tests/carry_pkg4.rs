@@ -3,11 +3,12 @@
 //! `verify` also re-derives each file from the stage; that run is made by hand at each re-sync. The ledger table is generated
 //! from the manifest and must be current.
 
+use crate::common::PYTHON;
 use std::process::Command;
 
 fn run(args: &[&str]) -> Option<std::process::Output> {
     let root = env!("CARGO_MANIFEST_DIR");
-    Command::new("python3").current_dir(root).arg("-I").args(args).output().ok() // no python on this host: the check runs where there is one
+    Command::new(PYTHON).current_dir(root).arg("-I").args(args).output().ok() // no python on this host: the check runs where there is one
 }
 
 #[test]

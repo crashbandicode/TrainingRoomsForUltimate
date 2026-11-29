@@ -47,7 +47,7 @@ def main():
             ]
             for script, *arguments in commands:
                 result = subprocess.run([sys.executable, "-I", str(tools / script), *map(str, arguments)],
-                                        capture_output=True, text=True)
+                                        capture_output=True, text=True, encoding="utf-8")
                 if result.returncode:
                     details = (result.stdout + result.stderr).splitlines()
                     print(f"FAILS: {script}: {details[-1] if details else 'no output'}")

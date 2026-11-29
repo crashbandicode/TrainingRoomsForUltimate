@@ -5,6 +5,10 @@
 
 #![allow(dead_code)]
 
+/// The host's Python for the script gates: `/usr/bin/python3` on the Linux hosts; `python` on Windows, where the
+/// python.org install has no `python3`. A missing interpreter still fails the gates that have no skip switch.
+pub const PYTHON: &str = if cfg!(windows) { "python" } else { "/usr/bin/python3" };
+
 const ELF_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../research/game-13.0.5/main-13.0.5.elf");
 
 /// One section of the ELF: its address (`main`-relative, `.text` maps at 0), file offset and size.

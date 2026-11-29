@@ -192,7 +192,7 @@ class Canvas:
 
     def save(self, slug):
         self.img.convert("RGB").save(OUT / f"{slug}.png")
-        (OUT / f"{slug}.svg").write_text("\n".join(self.svg + ["</svg>"]) + "\n", encoding="utf-8")
+        (OUT / f"{slug}.svg").write_text("\n".join(self.svg + ["</svg>"]) + "\n", encoding="utf-8", newline="\n")
 
 
 def dashed(pts, on, off):
@@ -1323,7 +1323,7 @@ def main():
         fn().save(name)
         index.append(f"- `{name}.png` / `.svg` — {what}")
     index += image_sources()
-    (OUT / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+    (OUT / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {2 * len(screens)} files to {OUT}")
 
 

@@ -441,23 +441,25 @@ mod tests {
     }
 
     fn runtime_gates() -> Vec<(String, usize, String, &'static str)> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
-        rust_files(&root, &mut files);
+        rust_files(&root.join("src/runtime"), &mut files);
         files.sort();
         let mut found = Vec::new();
         for path in files {
+            let file = path.strip_prefix(root).unwrap().components()
+                .map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
             for (index, line) in text.lines().enumerate() {
                 if !line.contains("is_training(") && !line.contains("is_training_mode(") {
                     continue;
                 }
-                let site = class(path.to_str().unwrap_or(""), line).unwrap_or_else(|| {
-                    panic!("unclassified {}:{}: {line}", path.display(), index + 1)
+                let site = class(&file, line).unwrap_or_else(|| {
+                    panic!("unclassified {file}:{}: {line}", index + 1)
                 });
                 found.push((
-                    path.display().to_string(),
+                    file.clone(),
                     index + 1,
                     line.trim().to_string(),
                     site,

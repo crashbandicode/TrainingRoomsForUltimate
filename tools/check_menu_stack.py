@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--objdump", default=stack_depth.OBJDUMP)
     args = parser.parse_args()
     stack_depth.OBJDUMP = args.objdump
-    menu, = (row for row in stack_depth.table_rows(args.table.read_text()) if row[1] == "tr-menu")
+    menu, = (row for row in stack_depth.table_rows(args.table.read_text(encoding="utf-8")) if row[1] == "tr-menu")
     if menu[2] > 90_112 or menu[3] > 57_152:
         sys.exit("tr-menu's allocation or bound was raised")
     lines, failed = stack_depth.check_table(stack_depth.analyse(args.elf), [menu])

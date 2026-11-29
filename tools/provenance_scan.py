@@ -23,7 +23,7 @@ import sys
 
 
 def rg_files(root):
-    out = subprocess.run(["rg", "--files", root], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["rg", "--files", root], capture_output=True, text=True, check=True, encoding="utf-8").stdout
     rel = []
     for line in out.splitlines():
         if not line:
@@ -160,10 +160,10 @@ def main():
     summary["dropped-by-fork"] = len(dropped)
 
     result = {"stage": stage, "upstream": upstream, "summary": summary, "files": rows, "dropped_by_fork": dropped}
-    with open(out_json, "w", encoding="utf-8") as f:
+    with open(out_json, "w", encoding="utf-8", newline="\n") as f:
         json.dump(result, f, indent=1)
 
-    with open(out_md, "w", encoding="utf-8") as f:
+    with open(out_md, "w", encoding="utf-8", newline="\n") as f:
         f.write("| Path | Origin | Stage lines | Upstream lines | Retained upstream | Fork-only lines | Fork-only ranges (stage line numbers) |\n")
         f.write("| --- | --- | ---: | ---: | ---: | ---: | --- |\n")
         for r in rows:

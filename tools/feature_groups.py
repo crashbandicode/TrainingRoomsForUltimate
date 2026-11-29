@@ -147,7 +147,7 @@ def main():
         elif row["origin"] == "upstream-identical":
             g["retained"] += row.get("stage_lines", 0) or 0
     order = [r[0] for r in RULES] + ["UNMAPPED"]
-    with open(out_md, "w", encoding="utf-8") as f:
+    with open(out_md, "w", encoding="utf-8", newline="\n") as f:
         f.write("| Feature | Disposition | Files | ours-new | mixed | upstream-identical | other | fork-only lines | retained upstream lines |\n")
         f.write("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
         for feature in order:
@@ -182,7 +182,7 @@ def main():
             f.write("## Unmapped\n\n| File | Origin |\n| --- | --- |\n")
             for r in un["files"]:
                 f.write("| `%s` | %s |\n" % (r["path"], r["origin"]))
-    with open(out_json, "w", encoding="utf-8") as f:
+    with open(out_json, "w", encoding="utf-8", newline="\n") as f:
         json.dump({k: {"disposition": v["disposition"], "origins": v["origins"], "files": [r["path"] for r in v["files"]]} for k, v in groups.items()}, f, indent=1)
     for feature in order:
         g = groups.get(feature)

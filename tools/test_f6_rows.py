@@ -19,22 +19,22 @@ class Rows(unittest.TestCase):
             root = Path(temp)
             (root / "route.py").touch()
             diag = root / "practice-diagnostics.log"
-            diag.write_text("[GroupSwap] prefetched\n" if prefetch else "")
+            diag.write_text("[GroupSwap] prefetched\n" if prefetch else "", encoding="utf-8", newline="\n")
             if native and native_off:
-                with diag.open("a") as stream:
+                with diag.open("a", encoding="utf-8", newline="\n") as stream:
                     stream.write("[CyclePreload] loaded slots=0 fighters=true bank_members=0 group_swap=false\n")
             if bootstrap and observed:
-                with diag.open("a") as stream:
+                with diag.open("a", encoding="utf-8", newline="\n") as stream:
                     stream.write("[CharacterRoster] observed owner=0\n[CharacterRoster] observed owner=1\n")
             if bootstrap and delivered:
-                with diag.open("a") as stream:
+                with diag.open("a", encoding="utf-8", newline="\n") as stream:
                     stream.write('[PreloadStatus] delivered text=Some("Swap both once to load")\n')
             presses = []
 
             def press(buttons, hold):
                 presses.append(buttons)
                 if complete:
-                    with diag.open("a") as stream:
+                    with diag.open("a", encoding="utf-8", newline="\n") as stream:
                         role = 0 if buttons == "zl,right" else 1
                         stream.write(f"[CharacterRoster] queued owner={role}\n")
                         if events is not None:
@@ -64,7 +64,7 @@ class Rows(unittest.TestCase):
                 except SystemExit as exc:
                     error = str(exc)
             receipt = root / "runs/f6-99" / ("bootstrap.jsonl" if bootstrap else "laps.jsonl")
-            records = [json.loads(line) for line in receipt.read_text().splitlines()] if receipt.exists() else []
+            records = [json.loads(line) for line in receipt.read_text(encoding="utf-8").splitlines()] if receipt.exists() else []
             return presses, records, error
 
     def test_missing_prefetch_sends_no_input(self):

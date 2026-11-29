@@ -361,7 +361,7 @@ fn clip_switch_reports_the_rosters_answer_on_the_next_worker_pass() {
     let runtime = include_str!("../src/runtime/macros/replay_capture.rs");
     let source = include_str!("support/clip_admission.rs")
         .replace("// WORKER", block(runtime, "fn service_wanted_fighter()"))
-        .replace("PROJECT_ROOT", env!("CARGO_MANIFEST_DIR"));
+        .replace("PROJECT_ROOT", &env!("CARGO_MANIFEST_DIR").replace('\\', "/"));
     let scratch = crate::test_scratch::Scratch::new("clip-admission");
     let src = scratch.join("check.rs");
     let exe = scratch.join("check");

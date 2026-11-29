@@ -95,7 +95,7 @@ def main():
         fields = [f'"{label}"', f'"{GROUP}"', f"{at:#x}", f"SeamKind::{kind}", window(elf, secs, at).hex(),
                   f'"{FEATURE}"', "Scopes::ALL", read_only, "false", "Sharing::None", '"' + note.replace('"', '\\"') + '"']
         lines.append("\t".join(fields))
-    open(sys.argv[2], "w").write("\n".join(lines) + "\n")
+    open(sys.argv[2], "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
     print("wrote", sys.argv[2], len(ROWS), "rows")
 
 

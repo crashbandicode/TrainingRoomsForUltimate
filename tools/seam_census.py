@@ -12,7 +12,7 @@ seams = root / 'src/model/seams/native_seams'
 ROW = re.compile(r'(Seam|ImageSeam) \{ label: "([^"]+)", group: "([^"]+)",(.*?)(?=\n\s*(?:Seam|ImageSeam) \{ label:|\n\];)', re.S)
 rows = []
 for f in sorted(list(seams.glob('rows_*.rs')) + [seams / 'images.rs']):
-    text = f.read_text()
+    text = f.read_text(encoding='utf-8')
     for m in ROW.finditer(text):
         body = m.group(4)
         off = re.search(r'offset: (0x[0-9a-fA-F_]+)', body)
@@ -26,7 +26,7 @@ for p in root.rglob('*.rs'):
         continue
     rel = p.relative_to(root).as_posix()
     bucket = tests if rel.startswith('tests/') or rel.endswith('native_seams/tests.rs') or rel.endswith('_tests.rs') else code
-    bucket[rel] = p.read_text(errors='replace')
+    bucket[rel] = p.read_text(errors='replace', encoding='utf-8')
 named_by_rows = {n for r in rows for n in r['names']}
 
 def offset_pattern(off):
@@ -67,4 +67,4 @@ for name, g in sorted(out.items(), key=lambda kv: (kv[1]['consumed'] > 0, kv[0])
     print(f"{name:28s} rows={g['rows']:3d} consumed={g['consumed']:3d} files={','.join(sorted(g['files']))}"
           + (f"  e.g. {sorted(g['evidence'])[:2]}" if g['evidence'] else ''))
 if '--json' in sys.argv:
-    json.dump(rows, open(sys.argv[sys.argv.index('--json') + 1], 'w'), indent=1)
+    json.dump(rows, open(sys.argv[sys.argv.index('--json') + 1], 'w', encoding='utf-8', newline='\n'), indent=1)
