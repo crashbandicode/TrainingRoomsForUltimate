@@ -1313,7 +1313,7 @@ mod tests {
         assert!(worker.contains("editor.clip.shown_marks(); block.set_marks(&marks, count)"));
         let draw = include_str!("../../runtime/ui/view.rs");
         assert!(draw.contains("SLOT.with(|block| block.marks())"));
-        assert!(draw.contains("2 * crate::engine::macro_ui::clip_marks::SHOWN_MARKS"));
+        assert!(draw.contains("2 * move_slots"));
         assert_eq!(panes::SCENARIO_COLOURS, [[240, 150, 40, 255], [70, 150, 255, 255], [170, 110, 240, 255]]);
     }
 

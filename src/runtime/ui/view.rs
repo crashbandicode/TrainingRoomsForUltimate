@@ -933,10 +933,17 @@ impl Panes {
                 self.hide(band);
             }
         }
-        let (marks, count) = crate::engine::macro_ui::scrub_track::SLOT.with(|block| block.marks())
-            .unwrap_or(([(0, 0, 0); crate::engine::macro_ui::scenario::SHOWN], 0));
+        #[cfg(target_os = "switch")]
+        {
+            let (marks, count) = crate::engine::macro_ui::scrub_track::SLOT.with(|block| block.marks())
+                .unwrap_or(([(0, 0, 0); crate::engine::macro_ui::scenario::SHOWN], 0));
+            self.draw_scenario_marks(&marks, count, bar.marks.len());
+        }
+    }
+
+    pub(crate) unsafe fn draw_scenario_marks(&self, marks: &[(u16, u16, u8)], count: u8, move_slots: usize) {
         for (i, &(from, to, kind)) in marks.iter().enumerate() {
-            let tick = IDX_TILE_STRIPE + 2 * crate::engine::macro_ui::clip_marks::SHOWN_MARKS + 2 * i;
+            let tick = IDX_TILE_STRIPE + 2 * move_slots + 2 * i;
             let band = tick + 1;
             if i >= usize::from(count) || usize::from(kind) >= p::SCENARIO_COLOURS.len() {
                 self.hide(tick);
