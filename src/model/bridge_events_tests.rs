@@ -10,6 +10,86 @@ fn clip() -> Clip {
         pose: [""; 2], fighter: [""; 2] }
 }
 
+fn long_clip() -> Clip {
+    Clip { ctx: "replay", total: 12692, start: 6494, end: 12692, cursor: 6494, handle: "in", pos: "held",
+        pose: ["other_fighter"; 2], fighter: ["current"; 2], target: "p1", marks: 107,
+        mark: Some((6480, Some(6520))), text: MoveText::new("Off stage · mark 55 of 107 · 158 frames"), ..clip() }
+}
+
+#[test]
+fn long_clip_arrives_without_a_false_lost_event() {
+    let mut seen = ClipSeen::default();
+    let mut got = Vec::new();
+    let c = long_clip();
+    seen.send(Some(c), |s| {
+        if s.len() > 240 { return -2; }
+        got.push(s.to_owned()); 0
+    });
+    assert_eq!(got.len(), 2);
+    assert!(got[0].starts_with("clip ctx=replay ") && got[0].contains(" cursor=6494 "));
+    assert!(got[1].starts_with("clip.more cursor=6494 ") &&
+        got[1].contains("move=\"Off stage · mark 55 of 107 · 158 frames\""));
+    got.clear();
+    seen.send(Some(Clip { cursor: 6495, ..c }), |s| { got.push(s.to_owned()); 0 });
+    assert!(!got.iter().any(|s| s.starts_with("clip lost=")));
+}
+
+#[test]
+fn longest_clip_fields_fit_and_are_delivered_once() {
+    for pos in ["none", "no_track"] {
+        for fighter in [[""; 2], ["recorded"; 2]] {
+            for text in ["", "123456789012345678901234567890123456789012345678"] {
+                let c = Clip { total: u32::MAX, start: u32::MAX, end: u32::MAX, cursor: u32::MAX,
+                    marks: u32::MAX, mark: Some((u32::MAX, Some(u32::MAX))), handle: "playhead",
+                    pos, pose: ["other_fighter"; 2], fighter, target: "none", text: MoveText::new(text), ..clip() };
+                let mut seen = ClipSeen::default();
+                let mut got = Vec::new();
+                seen.send(Some(c), |s| { if s.len() > 240 { return -2; } got.push(s.to_owned()); 0 });
+                assert!(!got.is_empty(), "{}", c.text());
+                assert!(got.iter().all(|s| s.len() <= 240));
+                let joined = got.join(" ");
+                for field in ["ctx=", "total=", "in=", "out=", "playing=", "handle=", "running=",
+                    "target=", "marks=", "mark=", "move="] {
+                    assert_eq!(joined.matches(field).count(), 1, "{field}: {joined}");
+                }
+                assert_eq!(joined.matches("pos=").count(), usize::from(pos != "none"));
+                for field in ["pose.p1=", "pose.cpu=", "fighter.p1=", "fighter.cpu="] {
+                    assert_eq!(joined.matches(field).count(), usize::from(!fighter[0].is_empty()), "{joined}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn short_clip_is_unchanged_and_has_no_more_event() {
+    let c = clip();
+    assert!(c.text().len() <= 240);
+    let mut got = Vec::new();
+    ClipSeen::default().send(Some(c), |s| { got.push(s.to_owned()); 0 });
+    assert_eq!(got, vec![c.text()]);
+}
+
+#[test]
+fn refused_more_is_retried_without_main_and_change_counts_a_loss() {
+    let c = long_clip();
+    let mut seen = ClipSeen::default();
+    let mut first = Vec::new();
+    seen.send(Some(c), |s| { first.push(s.to_owned()); if s.starts_with("clip.more") { -2 } else { 0 } });
+    assert_eq!(first.len(), 2);
+    let mut retried = Vec::new();
+    seen.send(Some(c), |s| { retried.push(s.to_owned()); 0 });
+    assert_eq!(retried, vec![first[1].clone()]);
+    seen.send(Some(c), |_| panic!("already sent"));
+
+    let mut seen = ClipSeen::default();
+    seen.send(Some(c), |s| if s.starts_with("clip.more") { -2 } else { 0 });
+    let mut changed = Vec::new();
+    seen.send(Some(Clip { cursor: 6495, ..c }), |s| { changed.push(s.to_owned()); 0 });
+    assert_eq!(changed[0], "clip lost=1");
+    assert!(changed[1].starts_with("clip ctx=replay "));
+}
+
 #[test]
 fn the_clip_line_carries_the_pose_and_fighter_words() {
     assert_eq!(clip().text(), "clip ctx=replay total=200 in=12 out=157 cursor=156 playing=1 handle=playhead running=1 \
