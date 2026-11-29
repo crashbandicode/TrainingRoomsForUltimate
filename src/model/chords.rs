@@ -85,6 +85,8 @@ impl Buttons {
     pub const fn b(self) -> bool { self.has(bit::B) }
     pub const fn x(self) -> bool { self.has(bit::X) }
     pub const fn y(self) -> bool { self.has(bit::Y) }
+    pub const fn plus(self) -> bool { self.has(bit::PLUS) }
+    pub const fn minus(self) -> bool { self.has(bit::MINUS) }
     pub const fn l(self) -> bool { self.has(bit::L) }
     pub const fn r(self) -> bool { self.has(bit::R) }
     pub const fn zl(self) -> bool { self.has(bit::ZL) }

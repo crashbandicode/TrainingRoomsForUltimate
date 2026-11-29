@@ -51,6 +51,7 @@
 | Choose whose inputs to keep | On a two-sided capture, D-pad Up/Down picks the recorded fighter. |
 | Change the playback target | Tap ZR alone to switch between Player 1 and CPU; this stops a running preview. |
 | Browse a macro or capture | With neither handle selected, Left/Right moves the playhead; Y seeks the nearest move. |
+| Browse scenario marks | In a two-fighter capture, Plus/Minus goes to the next/previous mark. Orange is off stage, blue is juggle, violet is ledge trap. |
 | Cut at the playhead | After browsing, L makes this the first kept frame; R makes it the last. |
 | Adjust a cut | L selects In; R selects Out. Left/Right moves it; the same shoulder deselects it. |
 | Scrub faster | Hold Left/Right to accelerate; add ZL or ZR to start fast (GameCube: Z). |
@@ -63,3 +64,6 @@
 | The editor names a different fighter | Press ZL+L for Player 1 or ZL+R for CPU; press again to switch back. |
 | X refuses a mid-action capture | Select In, press Y to snap to a move start, then X to preview. |
 | Keep the result | A names a new file; the original stays. Combos crop by link, drills by step. |
+
+Scenario marks are not shown for another stage, or when the current stage cannot be read. The editor says
+“No scenario marks: this recording is from another stage.” or “No scenario marks: this stage can't be read.”

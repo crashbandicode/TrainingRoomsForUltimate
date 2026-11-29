@@ -939,6 +939,7 @@ fn scrub_service() {
     let (shown, ask) = (editor.shown_frame(), editor.scrub().0);
     let observed = SLOT.with(|block| {
         super::scenario_scan::service(&mut editor.clip, block);
+        let (marks, count) = editor.clip.shown_marks(); block.set_marks(&marks, count);
         block.ask_at(shown, ask);
         (block.pos(), [block.pose(0).0, block.pose(1).0])
     });
@@ -1323,6 +1324,8 @@ pub fn on_input(controller: &crate::runtime::macros::port::input::Controller) {
         else if confirm { Some(ClipAction::Confirm) }
         else if p.x() { Some(if modifier { ClipAction::ToggleCapture } else { ClipAction::TogglePlay }) }
         else if p.y() { Some(if modifier { ClipAction::UseLeadIn } else { ClipAction::Snap }) }
+        else if p.plus() { Some(ClipAction::StepMark { forward: true }) }
+        else if p.minus() { Some(ClipAction::StepMark { forward: false }) }
         else if let Some(action) = shoulder_action(p.l() || (gcc && p.real_digital_l()), p.r() || (gcc && p.real_digital_r()), modifier) { Some(action) }
         else {
             direction_action(
