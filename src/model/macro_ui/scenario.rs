@@ -457,6 +457,16 @@ mod tests {
     fn ledge_requires_reach() {
         assert_none(body([30.0, 0.0], IDS.ground, 0), body([80.0, -16.1], IDS.cliff, 0));
     }
+    fn ledge_requires_the_opponents_own_floor_run() {
+        let lines = [
+            met([-80.0, 0.0], [0.0, 0.0], true, false),
+            met([12.0, 0.0], [92.0, 0.0], true, false),
+        ];
+        let p = body([-5.0, 0.0], IDS.ground, 0);
+        let hanging = |x| body([x, -3.0], IDS.cliff, 0);
+        assert_eq!(qualifies(&IDS, &stage(&lines), p, hanging(1.0)), Ok(Some(Kind::LedgeTrap)));
+        assert_eq!(qualifies(&IDS, &stage(&lines), p, hanging(11.0)), Ok(None));
+    }
     fn ledge_requires_nearness() {
         assert_none(body([-30.0, 0.0], IDS.ground, 0), body([80.0, -5.0], IDS.cliff, 0));
     }
@@ -847,6 +857,7 @@ mod tests {
             ("ledge_requires_a_floor_run", ledge_requires_a_floor_run as fn()),
             ("ledge_requires_an_open_side_ledge", ledge_requires_an_open_side_ledge as fn()),
             ("ledge_requires_reach", ledge_requires_reach as fn()),
+            ("ledge_requires_the_opponents_own_floor_run", ledge_requires_the_opponents_own_floor_run as fn()),
             ("ledge_requires_nearness", ledge_requires_nearness as fn()),
             ("juggle_requires_air", juggle_requires_air as fn()),
             ("juggle_requires_a_hitstun_tumble_or_fall", juggle_requires_a_hitstun_tumble_or_fall as fn()),
