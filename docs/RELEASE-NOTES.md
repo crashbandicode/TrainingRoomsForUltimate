@@ -50,7 +50,7 @@ Neither libnro_hook nor libparam_hook is needed; to install, follow the [install
 
 | What | Switch | Eden |
 | --- | --- | --- |
-| Every fix and feature above, except the rows below | no | yes: the shipping file or an earlier candidate |
+| Every fix and feature above, except the rows below | no | yes: the shipping file, a candidate or a parts own build |
 | The question: Just P1 alone, and the check three seconds after None | no | not run |
 | First hats of Wii Fit Trainer, Steve and Kazuya | no | not run |
 | A save and a load inside a waiting room | no | not run |
@@ -73,7 +73,7 @@ Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-tes
 | Area | Limit |
 | --- | --- |
 | A freeze seen once on rc.16 | Not fixed: Player 1 swapped away from a hat-wearing Kirby; cause unknown |
-| Ledge Trap | Run on Final Destination and Battlefield only, with Mario |
+| Ledge Trap | Final Destination, Battlefield and a waiting room; Mario and Simon only |
 | Clip editor | Not run: a Mii through Both; B while a switch loads |
 | Kirby hats | Not run: both helper slots held; a lobby reset while a hat loads |
 | Saved set-ups | A moving floor can fail the floor match; lists run on Final Destination only |
