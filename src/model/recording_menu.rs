@@ -4030,7 +4030,7 @@ mod tests {
 
     fn capture_refusal_lasts_until_the_next_press_and_can_be_replaced() {
         let text = "Open the clip editor while the CPU is idle or falling";
-        for button in [Button::Up, Button::Down, Button::Left, Button::Right, Button::JumpUp, Button::JumpDown, Button::A, Button::B] {
+        for button in [Button::Up, Button::Down, Button::Left, Button::Right, Button::JumpUp, Button::JumpDown, Button::A, Button::B, Button::X, Button::Y, Button::L, Button::R, Button::ZL, Button::ZR] {
             let mut screens = screens();
             open_vault_file(&mut screens, vault_sides());
             screens.set_file_cursor(3);
