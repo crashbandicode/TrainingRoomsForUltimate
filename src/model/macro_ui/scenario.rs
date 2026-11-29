@@ -1,5 +1,5 @@
 //! Scenario marks from recorded bodies and copied stage geometry.
-use crate::engine::macros::ReplayFrame;
+use crate::engine::macros::{ReplayFrame, ReplaySession};
 use crate::model::cpu::ids::UNRESOLVED;
 use crate::model::edge_juggle::{saved::StageKey, trap::HANG_OUT};
 use crate::model::stage_geometry::{classify, floor_run, Copied, Met, Place, Point, Probe, Unread, SLACK};
@@ -248,6 +248,113 @@ impl Cache {
         }
         Some(Self { frames, key, sets: result })
     }
+}
+
+/// Why a capture has no scenario marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why { OtherStage, StageUnread, StageTooBig }
+
+/// The current stage of a capture's scenario scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase { Off, Copying, Scanning, Ready, Refused(Why) }
+
+/// An editor's stage copy and two role sets.
+pub struct Scenario {
+    phase: Phase,
+    capture: Option<String>,
+    recorded: Option<StageKey>,
+    key: Option<StageKey>,
+    total: u32,
+    role: usize,
+    cursor: u32,
+    run: Option<Runs>,
+    sets: [Vec<Mark>; 2],
+}
+
+impl Scenario {
+    /// Two-track captures wait for a stage copy; other sessions stay off.
+    pub fn new(session: &ReplaySession, capture: Option<String>, recorded: Option<StageKey>) -> Self {
+        let total = if session.tracks.len() == 2 {
+            u32::try_from(session.tracks[0].frames.len().min(session.tracks[1].frames.len())).unwrap_or(u32::MAX)
+        } else { 0 };
+        Self { phase: if session.tracks.len() == 2 { Phase::Copying } else { Phase::Off },
+            capture, recorded, key: None, total, role: 0, cursor: 0, run: None, sets: [Vec::new(), Vec::new()] }
+    }
+
+    pub fn phase(&self) -> Phase { self.phase }
+
+    fn bodies(session: &ReplaySession, role: usize, frame: u32) -> Option<(Body, Body)> {
+        let p = session.tracks.get(role)?.frames.get(frame as usize)?;
+        let o = session.tracks.get(role ^ 1)?.frames.get(frame as usize)?;
+        Some((Body::of(p), Body::of(o)))
+    }
+
+    /// Fit the copied stage and use a compatible saved cache, or begin scanning.
+    pub fn staged(&mut self, session: &ReplaySession, ids: &Ids, stage: &Stage<'_>, key: StageKey,
+        cached: Option<&str>) -> Result<(), Unread>
+    {
+        if self.phase != Phase::Copying { return Ok(()); }
+        let fit = match fits(self.recorded, key, ids, stage, self.total, |at| Self::bodies(session, 0, at)) {
+            Ok(fit) => fit,
+            Err(error) => { self.refuse(Why::StageUnread); return Err(error); }
+        };
+        if !fit { self.refuse(Why::OtherStage); return Ok(()); }
+        self.key = Some(key);
+        if let Some(cache) = self.capture.as_ref().and(cached).and_then(|text| Cache::from_json(text, self.total, key)) {
+            self.sets = cache.sets;
+            self.phase = Phase::Ready;
+        } else {
+            self.run = Some(Runs::new());
+            self.phase = Phase::Scanning;
+        }
+        Ok(())
+    }
+
+    pub fn refuse(&mut self, why: Why) {
+        self.phase = Phase::Refused(why);
+        self.run = None;
+        self.sets = [Vec::new(), Vec::new()];
+    }
+
+    /// Scan at most `frames` role-frames and emit a saved cache only at completion.
+    pub fn advance(&mut self, session: &ReplaySession, ids: &Ids, stage: &Stage<'_>,
+        frames: u32) -> Result<Option<String>, Unread>
+    {
+        if self.phase != Phase::Scanning { return Ok(None); }
+        let mut remaining = frames;
+        loop {
+            if self.cursor == self.total {
+                self.sets[self.role] = self.run.take().expect("scanning has a run").finish();
+                self.role += 1;
+                if self.role == 2 {
+                    self.phase = Phase::Ready;
+                    return Ok(self.capture.as_ref().map(|_| Cache {
+                        frames: self.total, key: self.key.expect("scanning has a stage key"), sets: self.sets.clone(),
+                    }.to_json()));
+                }
+                self.cursor = 0;
+                self.run = Some(Runs::new());
+            }
+            if remaining == 0 { return Ok(None); }
+            let to = self.cursor.saturating_add(remaining).min(self.total);
+            let role = self.role;
+            if let Err(error) = scan(ids, stage, &session.breaks, self.cursor, to,
+                |at| Self::bodies(session, role, at), self.run.as_mut().expect("scanning has a run"))
+            {
+                self.refuse(Why::StageUnread);
+                return Err(error);
+            }
+            remaining -= to - self.cursor;
+            self.cursor = to;
+        }
+    }
+
+    /// The complete role set, or no marks until both sets are ready.
+    pub fn marks(&self, track: usize) -> &[Mark] {
+        if self.phase == Phase::Ready { self.sets.get(track).map_or(&[], Vec::as_slice) } else { &[] }
+    }
+
+    pub fn capture(&self) -> Option<&str> { self.capture.as_deref() }
 }
 
 fn distance(mark: Mark, cursor: u32) -> u32 {
@@ -873,6 +980,13 @@ mod tests {
         assert_eq!(scenario.phase(), Phase::Refused(Why::OtherStage));
         assert!(scenario.marks(0).is_empty());
         assert_eq!(scenario.advance(&session, &IDS, &stage(&lines), 100).unwrap(), None);
+        let mut unknown = Scenario::new(&session, None, None);
+        unknown.staged(&session, &IDS, &stage(&[]), (4, 0), None).unwrap();
+        assert_eq!(unknown.phase(), Phase::Refused(Why::OtherStage));
+        let mut unread = Scenario::new(&session, None, None);
+        unread.refuse(Why::StageUnread);
+        assert_eq!(unread.phase(), Phase::Refused(Why::StageUnread));
+        assert!(unread.marks(0).is_empty());
     }
 
     fn scenario_uses_valid_cache_and_rejects_stale_cache() {
@@ -942,6 +1056,18 @@ mod tests {
         assert_eq!(original.marks(1), reversed.marks(0));
     }
 
+    fn scenario_stops_at_the_shorter_track() {
+        let mut session = scenario_session();
+        session.tracks[1].frames.truncate(25);
+        let lines = lines();
+        let mut state = Scenario::new(&session, Some("abc".into()), Some((3, 0)));
+        state.staged(&session, &IDS, &stage(&lines), (3, 0), None).unwrap();
+        let json = state.advance(&session, &IDS, &stage(&lines), 100).unwrap().unwrap();
+        assert_eq!(state.marks(0), [mark(Kind::OffStage, 0, 20)]);
+        assert!(state.marks(1).is_empty());
+        assert!(Cache::from_json(&json, 25, (3, 0)).is_some());
+    }
+
     #[test]
     fn case_table() {
         crate::test_table::run(&[
@@ -989,6 +1115,7 @@ mod tests {
             ("scenario_uses_valid_cache_and_rejects_stale_cache", scenario_uses_valid_cache_and_rejects_stale_cache as fn()),
             ("scenario_slices_both_roles_and_returns_json_once", scenario_slices_both_roles_and_returns_json_once as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
+            ("scenario_stops_at_the_shorter_track", scenario_stops_at_the_shorter_track as fn()),
         ]);
     }
     }
