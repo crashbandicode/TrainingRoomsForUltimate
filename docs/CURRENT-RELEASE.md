@@ -68,7 +68,7 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 - Ledge Trap was run on Final Destination and Battlefield only, with Mario.
 - A saved set-up loads only on the floor it was made on. A stage whose floor moves can fail that match.
 - A replay keeps no percent, so a set-up made from a frame takes the game's CPU percent.
-- A recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart. Recordings made in rc.17 store their stage.
+- A recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart. Recordings made in rc.17 store their stage; that is checked by host tests and not yet seen in Eden.
 - When scrubbing a recording without pose data, you see only the fighters’ recorded positions. [Practice restrictions](RESTRICTIONS.md).
 
 ## Which build is mine?
