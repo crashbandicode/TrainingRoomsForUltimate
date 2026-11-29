@@ -4012,6 +4012,57 @@ mod tests {
         assert!(screens.file_open());
     }
 
+    trait RefusalBeforeFix {
+        fn refuse(&mut self, text: String) -> bool;
+        fn refusal(&self) -> Option<&str>;
+    }
+
+    impl RefusalBeforeFix for RecordingScreens {
+        fn refuse(&mut self, _: String) -> bool { false }
+        fn refusal(&self) -> Option<&str> { None }
+    }
+
+    fn capture_refusal_lasts_until_the_next_press_and_can_be_replaced() {
+        let text = "Open the clip editor while the CPU is idle or falling";
+        for button in [Button::Up, Button::Down, Button::A, Button::B] {
+            let mut screens = screens();
+            open_vault_file(&mut screens, vault_sides());
+            screens.set_file_cursor(3);
+            assert!(screens.refuse(text.into()));
+            assert_eq!(screens.refusal(), Some(text));
+            screens.handle_page(button, true, SAVES_MACROS);
+            assert_eq!(screens.refusal(), None, "{button:?}");
+            if button != Button::B {
+                assert!(screens.refuse("First refusal".into()));
+                assert!(screens.refuse("Second refusal".into()));
+                assert_eq!(screens.refusal(), Some("Second refusal"));
+            }
+        }
+    }
+
+    fn capture_refusal_is_gone_after_leaving_and_reentering() {
+        let mut screens = screens();
+        open_vault_file(&mut screens, vault_sides());
+        assert!(screens.refuse("A refusal".into()));
+        screens.handle_page(Button::B, true, SAVES_MACROS);
+        screens.handle_page(Button::A, true, SAVES_MACROS);
+        assert!(screens.file_open());
+        assert_eq!(screens.refusal(), None);
+    }
+
+    fn capture_refusal_routes_to_the_open_menu_without_a_hud_duplicate() {
+        let source = include_str!("../runtime/macros/replay_capture.rs");
+        assert!(source.contains("fn notify_recording("));
+        let body = source.split("fn notify_recording(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(body.contains("ui::state::OPEN.load(Ordering::Acquire)"));
+        assert!(body.contains(".refuse("));
+        assert!(body.contains("return;"));
+        assert!(body.contains("notify(message)"));
+        let notify = source.split("pub(crate) fn notify(").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(notify.contains("editor.report_error(message)"));
+        assert!(notify.contains("notifications::notification(\"Clip Editor\".into(), message.into(), 180)"));
+    }
+
     fn a_capture_with_no_player_one_track_offers_only_the_sides_it_has() {
         let mut screens = screens();
         open_vault_file(&mut screens, vec![RecordingSide { entry: 1, fighter: "Fox".into() }]);
@@ -4598,6 +4649,9 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("capture_refusal_lasts_until_the_next_press_and_can_be_replaced", capture_refusal_lasts_until_the_next_press_and_can_be_replaced as fn()),
+            ("capture_refusal_is_gone_after_leaving_and_reentering", capture_refusal_is_gone_after_leaving_and_reentering as fn()),
+            ("capture_refusal_routes_to_the_open_menu_without_a_hud_duplicate", capture_refusal_routes_to_the_open_menu_without_a_hud_duplicate as fn()),
             ("a_capture_with_no_player_one_track_offers_only_the_sides_it_has", a_capture_with_no_player_one_track_offers_only_the_sides_it_has as fn()),
             ("the_recording_screen_offers_inputs_from_and_plays_on", the_recording_screen_offers_inputs_from_and_plays_on as fn()),
             ("recordings_has_its_own_row_in_macros_like_drills", recordings_has_its_own_row_in_macros_like_drills as fn()),
