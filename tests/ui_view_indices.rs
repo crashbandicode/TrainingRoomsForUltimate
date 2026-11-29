@@ -131,6 +131,27 @@ fn the_renderer_runs_every_view_over_the_real_pane_array() {
     unsafe { panes.draw(&frame) };
 }
 
+#[test]
+fn scenario_marks_draw_on_spare_stripes_and_hide_when_empty() {
+    let mut panes = absent();
+    let mut tick: Box<nn::ui2d::Picture> = Box::new(unsafe { core::mem::zeroed() });
+    let mut band: Box<nn::ui2d::Picture> = Box::new(unsafe { core::mem::zeroed() });
+    let move_slots = Frame::new().clip.marks.len();
+    let first = p::IDX_TILE_STRIPE + 2 * move_slots;
+    panes.all[first] = &mut tick.pane;
+    panes.all[first + 1] = &mut band.pane;
+    let mut marks = [(0, 0, 0); 16];
+    marks[0] = (10, 90, 1);
+    unsafe { panes.draw_scenario_marks(&marks, 1, move_slots) };
+    assert_eq!((tick.pane.pos_x, tick.pane.size_x, tick.pane.size_y), (-790.0, 4.0, 16.0));
+    assert_eq!((band.pane.pos_x, band.pane.size_x, band.pane.size_y), (-750.0, 80.0, 6.0));
+    assert_eq!(tick.vertex_colors, [p::linear(p::SCENARIO_COLOURS[1]); 4]);
+    assert_eq!(band.vertex_colors, [p::linear(p::SCENARIO_COLOURS[1]); 4]);
+    unsafe { panes.draw_scenario_marks(&marks, 0, move_slots) };
+    assert_eq!(tick.pane.flags, 0);
+    assert_eq!(band.pane.flags, 0);
+}
+
 /// rc.13: every give-item tile has its picture (Wario's bike, tile 38, included): one icon pane per tile, and the
 /// layout builder's `assets/item-icons/icon-NN.png` for each.
 #[test]
