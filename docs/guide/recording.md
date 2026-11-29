@@ -54,8 +54,8 @@
 | Browse a take | With neither handle selected, Left/Right moves the playhead; Y seeks the nearest move. |
 | Browse scenario marks | In a two-fighter capture, Plus/Minus steps between marks. |
 | Mark colours | Orange: off stage; blue: juggle; violet: ledge trap. |
-| No scenario marks | “No scenario marks: this recording is from another stage.” |
-| No scenario marks | “No scenario marks: this stage can't be read.” |
+| No scenario marks | “No scenario marks: another stage” |
+| No scenario marks | “No scenario marks: stage unreadable” |
 | Cut at the playhead | After browsing, L makes this the first kept frame; R makes it the last. |
 | Adjust a cut | L selects In; R selects Out. Left/Right moves it; the same shoulder deselects it. |
 | Scrub faster | Hold Left/Right to accelerate; add ZL or ZR to start fast (GameCube: Z). |
