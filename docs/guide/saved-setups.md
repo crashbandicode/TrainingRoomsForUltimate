@@ -5,8 +5,8 @@ The named lists have run in Eden in all three games; a set-up from a replay is *
 | Part | Built | Shown in Eden |
 |---|---|---|
 | Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in all three games |
-| A set-up from a replay frame (ZL+A) | Yes, reviewed | PENDING |
-| Scenario marks on the replay timeline (Plus, Minus) | Yes; one change is being added | Off stage, Juggle: yes. Ledge trap, Plus, Minus: PENDING |
+| A set-up from a replay frame (ZL+A) | Yes, reviewed | The question and a refusal: yes. A set-up made: PENDING |
+| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | Off stage, Juggle: yes. Ledge trap, Plus, Minus: PENDING |
 
 ## Save and load a set-up
 
