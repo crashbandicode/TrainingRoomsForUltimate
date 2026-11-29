@@ -47,6 +47,8 @@ pub fn make_from_frame(start: FrameStart<'_>) -> bool {
     })
 }
 
+pub fn frame_asked() -> bool { false }
+
 #[derive(Clone, Copy)]
 struct Ask {
     drill: Drill,

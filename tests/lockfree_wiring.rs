@@ -73,7 +73,34 @@ fn saved_drill_frame_seam_posts_without_a_lock_or_heap() {
     }
     assert!(seam.contains("capture.prepend_fitting(start.capture)"));
     assert!(seam.contains("FRAMES.post("));
+    assert!(seam.contains("FRAME_ASKED.store("));
     assert!(src.contains("static FRAMES: hos_lock::Mailbox<FrameAsk, 1>"));
+}
+
+#[test]
+fn frame_requests_have_one_game_side_consumer_and_writer() {
+    let src = include_str!("../src/runtime/features/edge_juggle/saved.rs");
+    let menu = body(src, "menu_pass");
+    assert_eq!(src.matches("FRAMES.drain(").count(), 1);
+    assert_eq!(src.matches("FRAME_FIT.write(").count(), 1);
+    ordered(menu, &["saved::read_stage(", "FRAME_ASKED.load(", "FRAMES.drain(", "FRAME_FIT.write(",
+        "FRAME_DONE.fetch_add(", "FRAME_ASKED.store(false"]);
+    let frame = include_str!("../src/runtime/features/edge_juggle.rs");
+    assert!(body(frame, "frame").contains("saved::frame_asked()"));
+}
+
+#[test]
+fn the_clip_editor_posts_a_frame_only_on_modifier_confirm() {
+    let src = include_str!("../src/runtime/macros/replay_capture.rs");
+    let input = body(src, "on_input");
+    let modifier = input.find("if modifier && p.a()").expect("modifier plus A");
+    let post = input.find("make_from_frame(").expect("frame request");
+    assert!(modifier < post);
+    let branch = &input[modifier..post];
+    assert!(branch.contains("frame_pair()"));
+    assert!(!branch.contains("ClipAction::Confirm"));
+    assert_eq!(input.matches("make_from_frame(").count(), 1);
+    assert!(input[post..].contains("return;"));
 }
 
 #[test]

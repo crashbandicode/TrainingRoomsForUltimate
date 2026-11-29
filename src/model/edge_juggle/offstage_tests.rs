@@ -5,8 +5,8 @@ lib_unit_tests! {
 use super::*;
 use crate::model::stage_geometry::{classify, Copied, Met, Place, Point, Probe, Unread};
 
-const TRAINING_BLAST: [f32; 4] = [-590.0, 500.0, 360.0, -137.852];
-const TRAINING_CAMERA: [f32; 4] = [-510.0, 420.0, 280.0, -39.864];
+pub(super) const TRAINING_BLAST: [f32; 4] = [-590.0, 500.0, 360.0, -137.852];
+pub(super) const TRAINING_CAMERA: [f32; 4] = [-510.0, 420.0, 280.0, -39.864];
 const BATTLEFIELD_BLAST: [f32; 4] = [-240.0, 240.0, 192.0, -140.0];
 const BATTLEFIELD_CAMERA: [f32; 4] = [-170.0, 170.0, 130.0, -80.0];
 const ON: StartOptions = StartOptions { under: true, jumps_used: false };
@@ -17,7 +17,7 @@ fn line(ends: [Point; 2], stand: bool, through: bool) -> Met {
 }
 
 /// The left block (its top and its low floor), the island with its platforms, and the long floor.
-fn training() -> Vec<Met> {
+pub(super) fn training() -> Vec<Met> {
     vec![
         line([[-635., 47.391], [-490., 47.391]], true, false),
         line([[-490., 0.], [-420., 0.]], true, false),
@@ -45,7 +45,7 @@ fn battlefield() -> Vec<Met> {
 }
 
 /// A stage that cannot be read.
-struct Gone;
+pub(super) struct Gone;
 impl Probe for Gone {
     fn first(&mut self, _: Point, _: f32, _: bool) -> Result<Option<Met>, Unread> {
         Err(Unread)

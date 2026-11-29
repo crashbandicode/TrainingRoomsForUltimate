@@ -28,6 +28,33 @@ pub struct Rows {
     pub ledge: [u8; 4],
 }
 
+impl Rows {
+    pub fn read(_snapshot: &crate::model::settings::Snapshot, _drill: Drill) -> Self {
+        Self::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameRefusal {
+    Unread,
+    NoFloor,
+    NoLedge,
+    NotOffStage,
+    NotAboveStage,
+    NotAtLedge,
+}
+
+impl FrameRefusal {
+    pub fn text(self) -> &'static str { "" }
+}
+
+pub fn frame_fit(
+    _stage: &mut impl crate::model::stage_geometry::Probe, _drill: Drill, _blast: [f32; 4],
+    _camera: [f32; 4], _you: [f32; 2], _other: [f32; 2],
+) -> Result<Kept, FrameRefusal> {
+    Err(FrameRefusal::Unread)
+}
+
 /// A named start on one stage and floor run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
@@ -66,6 +93,12 @@ pub struct Saved {
     /// Ledge Trap's four option weights.
     #[serde(default)]
     pub ledge: [u8; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facing: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<u32>,
 }
 
 /// The game's answer to a saved floor check.
@@ -119,7 +152,12 @@ impl Saved {
             percent: if game == Drill::Juggler { kept.setup.percent } else { rows.percent },
             cpu_default: kept.unmoved, under: kept.under,
             under_stage: options.under_stage, jumps_used: options.jumps_used, ledge: options.ledge,
+            facing: None, capture: None, frame: None,
         }
+    }
+    pub fn from_frame(name: String, drill: Drill, key: StageKey, kept: Kept, rows: Rows,
+        _facing: [f32; 2], _capture: &str, _frame: u32) -> Self {
+        Self::of(name, drill, key, kept, rows)
     }
     /// The start to keep in the game engine.
     pub fn kept(&self) -> Kept {
@@ -189,6 +227,12 @@ pub fn own_start(kept: Option<(StageKey, Kept)>, own_floor: bool, now: StageKey)
 pub fn default_name(all: &[(String, Saved)], drill: Drill, key: StageKey, stage_name: &str) -> String {
     lowest_free(|n| format!("Set-up {n} · {stage_name}"),
         all.iter().filter(|e| e.1.game == drill && (e.1.stage, e.1.form) == key).map(|e| e.1.name.as_str()))
+}
+pub fn frame_name(_all: &[(String, Saved)], _drill: Drill, _key: StageKey, _frame: u32, _stage_name: &str) -> String {
+    String::new()
+}
+pub fn frame_footer(_fit: &Result<Kept, FrameRefusal>, _drill: Drill, _percent: u16) -> String {
+    String::new()
 }
 fn next_use(all: &[(String, Saved)]) -> u64 { all.iter().map(|e| e.1.used).max().unwrap_or(0) + 1 }
 /// Save a new file as the most recently used.

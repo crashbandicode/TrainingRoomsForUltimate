@@ -11,6 +11,7 @@ fn sample(game: Drill, name: &str, stage: i32, form: u32, used: u64) -> Saved {
         schema_version: 1, name: name.into(), game, stage, form,
         run: [[-80.0, 0.0], [80.0, 0.0]], used, cpu: [-100.0, 12.0], p1: [-60.0, 0.0],
         percent: 80, cpu_default: false, under: false, under_stage: false, jumps_used: false, ledge: [0; 4],
+        facing: None, capture: None, frame: None,
     }
 }
 
@@ -213,7 +214,7 @@ fn a_setup_carries_the_starts_percent_and_start_options() {
     keys.sort_unstable();
     assert_eq!(keys, ["cpu", "cpu_default", "form", "game", "jumps_used", "ledge", "name", "p1", "percent",
         "run", "schema_version", "stage", "under", "under_stage", "used"]);
-    json["facing"] = serde_json::json!([1.0, -1.0]);
+    json["future_facing"] = serde_json::json!([1.0, -1.0]);
     json["source"] = serde_json::json!({"capture": "take", "frame": 123});
     assert_eq!(serde_json::from_value::<Saved>(json.clone()).unwrap(), file);
     let object = json.as_object_mut().unwrap();
@@ -250,6 +251,164 @@ fn default_names_take_the_lowest_free_number_per_game_and_stage() {
         ("other-form".into(), sample(Drill::GuardEdge, "Set-up 2 · Stage", 3, 1, 0)),
     ];
     assert_eq!(default_name(&files, Drill::GuardEdge, (3, 0), "Stage"), "Set-up 2 · Stage");
+}
+
+#[test]
+fn a_frame_makes_a_setup_only_for_the_games_it_fits() {
+    use super::offstage_tests::{training, Gone, TRAINING_BLAST, TRAINING_CAMERA};
+    use crate::model::edge_juggle::trap::HANG_OUT;
+    use crate::model::stage_geometry::Copied;
+    let lines = training();
+    let you = [-250.0, 0.024];
+    let run = [[-330.0, 0.014], [-170.0, 0.014]];
+    let expected = |cpu, under| Ok(Kept {
+        run, setup: Setup { p1: [-250.0, 0.014], cpu, percent: 0 }, unmoved: false, under,
+    });
+    let near_ledge = [-330.0 - 2.0 * HANG_OUT + 0.01, 0.014];
+    let far_ledge = [-330.0 - 2.0 * HANG_OUT - 0.01, 0.014];
+    for (drill, other, answer) in [
+        (Drill::GuardEdge, [-375.0, -50.0], expected([-375.0, -50.0], false)),
+        (Drill::GuardEdge, [-250.0, -80.0], expected([-250.0, -80.0], true)),
+        (Drill::GuardEdge, [-250.0, 60.0], Err(FrameRefusal::NotOffStage)),
+        (Drill::Juggler, [-250.0, 60.0], expected([-250.0, 60.0], false)),
+        (Drill::Juggler, [-250.0, -80.0], Err(FrameRefusal::NotAboveStage)),
+        (Drill::LedgeTrap, near_ledge, expected([-330.0 - HANG_OUT, 0.014], false)),
+        (Drill::LedgeTrap, far_ledge, Err(FrameRefusal::NotAtLedge)),
+    ] {
+        assert_eq!(frame_fit(&mut Copied(&lines), drill, TRAINING_BLAST, TRAINING_CAMERA, you, other), answer, "{drill:?} {other:?}");
+    }
+    for drill in [Drill::GuardEdge, Drill::Juggler, Drill::LedgeTrap] {
+        assert_eq!(frame_fit(&mut Copied(&lines), drill, TRAINING_BLAST, TRAINING_CAMERA,
+            [-375.0, 20.0], [-250.0, 60.0]), Err(FrameRefusal::NoFloor), "{drill:?}");
+        assert_eq!(frame_fit(&mut Gone, drill, TRAINING_BLAST, TRAINING_CAMERA, you, you),
+            Err(FrameRefusal::Unread), "{drill:?}");
+    }
+    for drill in [Drill::GuardEdge, Drill::LedgeTrap] {
+        assert_eq!(frame_fit(&mut Copied(&lines), drill, TRAINING_BLAST, TRAINING_CAMERA,
+            [-520.0, 47.4], [-510.0, 90.0]), Err(FrameRefusal::NoLedge), "{drill:?}");
+    }
+}
+
+#[test]
+fn a_frame_setup_is_one_the_wizard_would_accept() {
+    use super::{start_stage, StartOptions, Wizard};
+    use super::offstage_tests::{training, TRAINING_BLAST, TRAINING_CAMERA};
+    use crate::model::stage_geometry::{classify, Copied};
+    let lines = training();
+    let you = [-250.0, 0.024];
+    for drill in [Drill::GuardEdge, Drill::Juggler] {
+        let (stage, player) = start_stage(&mut Copied(&lines), drill, TRAINING_BLAST, TRAINING_CAMERA, you).unwrap();
+        let wizard = Wizard::new(drill, stage, player, 0, (308, 0), None).unwrap();
+        for other in [[-375.0, -50.0], [-250.0, -80.0], [-250.0, 60.0], [-250.0, -10.0]] {
+            let place = classify(&mut Copied(&lines), TRAINING_BLAST, other).unwrap();
+            let accepts = wizard.takes(place, StartOptions { under: true, jumps_used: false });
+            assert_eq!(frame_fit(&mut Copied(&lines), drill, TRAINING_BLAST, TRAINING_CAMERA, you, other).is_ok(),
+                accepts, "{drill:?} {other:?} {place:?}");
+        }
+    }
+}
+
+#[test]
+fn a_frame_setup_takes_its_percent_from_the_games_row_and_juggler_sixty() {
+    use crate::model::settings::Snapshot;
+    let mut snapshot = Snapshot::factory();
+    let mut edge = vec![0; 301];
+    edge[80] = 1;
+    let mut trap = vec![0; 301];
+    trap[120] = 1;
+    snapshot.set("edge_cpu_percent", &edge).unwrap();
+    snapshot.set("trap_cpu_percent", &trap).unwrap();
+    snapshot.set("trap_options", &[1, 2, 3, 4]).unwrap();
+    let guard_rows = Rows::read(&snapshot, Drill::GuardEdge);
+    let trap_rows = Rows::read(&snapshot, Drill::LedgeTrap);
+    assert_eq!(guard_rows.percent, 80);
+    assert_eq!((trap_rows.percent, trap_rows.ledge), (120, [1, 2, 3, 4]));
+    for (drill, rows, percent) in [
+        (Drill::GuardEdge, guard_rows, 80), (Drill::Juggler, Rows::read(&snapshot, Drill::Juggler), 60),
+        (Drill::LedgeTrap, trap_rows, 120),
+    ] {
+        let file = Saved::from_frame("Frame".into(), drill, (3, 0), kept(), rows, [1.0, -1.0], "capture", 7);
+        assert_eq!(file.percent, percent, "{drill:?}");
+        assert_eq!(file.kept().setup.percent, percent);
+    }
+}
+
+#[test]
+fn a_frame_setup_keeps_both_facings_the_capture_and_the_frame() {
+    let root = crate::test_scratch::Scratch::new("frame-setup");
+    let mut start = kept();
+    start.under = false;
+    let saved = Saved::from_frame("Frame".into(), Drill::GuardEdge, (3, 0), start,
+        Rows { percent: 80, ..Rows::default() }, [-1.0, 1.0], "clip-42", 17);
+    let json = serde_json::to_value(&saved).unwrap();
+    assert_eq!(json["facing"], serde_json::json!([-1.0, 1.0]));
+    assert_eq!(json["capture"], "clip-42");
+    assert_eq!(json["frame"], 17);
+    assert!(saved.detail().ends_with(" · from a replay"));
+    let id = save_new(&root, saved).unwrap();
+    use_file(&root, &id, None).unwrap();
+    let checked = library(&root).load(&id).unwrap();
+    let mut menu = Menu::new(Settings::factory(), Env::default());
+    let (loaded, _) = load_into(&root, &id, &checked, &mut menu).unwrap();
+    assert_eq!((loaded.facing, loaded.capture.as_deref(), loaded.frame), (Some([-1.0, 1.0]), Some("clip-42"), Some(17)));
+    let old = sample(Drill::GuardEdge, "Old", 3, 0, 0);
+    let old_json = serde_json::to_value(&old).unwrap();
+    assert!(old_json.get("facing").is_none() && old_json.get("capture").is_none() && old_json.get("frame").is_none());
+    assert_eq!(serde_json::from_value::<Saved>(old_json).unwrap(), old);
+    for bad in [[0.0, 1.0], [1.0, f32::NAN], [f32::INFINITY, -1.0]] {
+        assert!(Saved { facing: Some(bad), ..loaded.clone() }.validate().is_err(), "{bad:?}");
+    }
+    for capture in ["a".repeat(201), "line\nbreak".into()] {
+        assert!(Saved { capture: Some(capture), ..loaded.clone() }.validate().is_err());
+    }
+    let dir = root.join(DIR);
+    let invalid = Saved { facing: Some([0.0, 1.0]), ..loaded };
+    std::fs::write(dir.join("invalid.json"), serde_json::to_vec(&invalid).unwrap()).unwrap();
+    assert_eq!(all(&root).1, 1);
+}
+
+#[test]
+fn frame_names_take_the_lowest_free_replay_number() {
+    let files = vec![
+        ("one".into(), sample(Drill::GuardEdge, "Replay 42 · Stage", 3, 0, 0)),
+        ("three".into(), sample(Drill::GuardEdge, "Replay 42 (3) · Stage", 3, 0, 0)),
+        ("other-game".into(), sample(Drill::Juggler, "Replay 42 (2) · Stage", 3, 0, 0)),
+        ("other-stage".into(), sample(Drill::GuardEdge, "Replay 42 (2) · Stage", 4, 0, 0)),
+    ];
+    assert_eq!(frame_name(&[], Drill::GuardEdge, (3, 0), 42, "Stage"), "Replay 42 · Stage");
+    assert_eq!(frame_name(&files, Drill::GuardEdge, (3, 0), 42, "Stage"), "Replay 42 (2) · Stage");
+    assert_eq!(frame_name(&files, Drill::GuardEdge, (3, 0), 43, "Stage"), "Replay 43 · Stage");
+}
+
+#[test]
+fn each_refusal_has_its_approved_text() {
+    for (reason, expected) in [
+        (FrameRefusal::NotOffStage, "The other fighter isn't off stage here"),
+        (FrameRefusal::NotAboveStage, "The other fighter isn't above the stage here"),
+        (FrameRefusal::NotAtLedge, "The other fighter isn't at a ledge here"),
+        (FrameRefusal::NoFloor, "You aren't above a floor here"),
+        (FrameRefusal::NoLedge, "This floor has no ledge to guard"),
+        (FrameRefusal::Unread, "The stage could not be read"),
+    ] {
+        assert_eq!(reason.text(), expected);
+        assert_eq!(frame_footer(&Err(reason), Drill::GuardEdge, 80), expected);
+    }
+    let mut start = kept();
+    start.under = false;
+    assert_eq!(frame_footer(&Ok(start), Drill::GuardEdge, 80), "CPU at the other fighter's point · CPU 80%");
+    assert_eq!(frame_footer(&Ok(start), Drill::Juggler, 60), "CPU at the other fighter's point · CPU 60%");
+    assert_eq!(frame_footer(&Ok(start), Drill::LedgeTrap, 120), "CPU on the left ledge · CPU 120%");
+}
+
+#[test]
+fn a_loaded_facing_overrides_the_default_and_ledge_trap_cpu_still_faces_the_stage() {
+    use super::placed_facing;
+    for drill in [Drill::GuardEdge, Drill::Juggler] {
+        assert_eq!(placed_facing(drill, None, 1.0, -1.0, 1.0), [1.0, -1.0]);
+        assert_eq!(placed_facing(drill, Some([-1.0, 1.0]), 1.0, -1.0, -1.0), [-1.0, 1.0]);
+    }
+    assert_eq!(placed_facing(Drill::LedgeTrap, None, 1.0, -1.0, 1.0), [1.0, 1.0]);
+    assert_eq!(placed_facing(Drill::LedgeTrap, Some([-1.0, -1.0]), 1.0, 1.0, 1.0), [-1.0, 1.0]);
 }
 
 #[test]

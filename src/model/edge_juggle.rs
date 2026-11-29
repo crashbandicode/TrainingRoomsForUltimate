@@ -889,6 +889,12 @@ pub struct Stage {
     spots: [Option<[f32; 2]>; 2],
 }
 
+pub fn placed_facing(
+    _drill: Drill, _stored: Option<[f32; 2]>, default_p1: f32, default_cpu: f32, _trap_cpu: f32,
+) -> [f32; 2] {
+    [default_p1, default_cpu]
+}
+
 /// Why a drill cannot start where Player 1 stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartRefusal {
