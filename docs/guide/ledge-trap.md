@@ -15,7 +15,7 @@
 | 5. Wait for Ready | The CPU keeps hanging while Ready counts, then takes a ledge option. |
 | 6. Trap it | Hit or grab the CPU before it has stood on the stage too long. |
 | Retry | **Start** reuses the set-up on the same stage and floor; otherwise Set up… opens. |
-| Keep a set-up for later | See [Saved set-ups](saved-setups.md) (PENDING). |
+| Keep a set-up for later | See [Saved set-ups](saved-setups.md). |
 
 ## How a round ends
 
