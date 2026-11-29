@@ -29236,7 +29236,7 @@
    "dest": "src/runtime/lobby/training/practice.rs",
    "crate": "root",
    "src_sha256": "290e866742b0665a4d8b487a3c24f034adba166b43901e0bfd5e04a3769de49d",
-   "dest_sha256": "5a78d4e8079454d20a8fc340356bb55e61787b825724c9bf33d05558eac46457",
+   "dest_sha256": "4b35843331da19cfb789e6865d3265455f604b3056f1ee75185af4151ebe2a51",
    "edits": [
     {
      "old": "    common::try_get_battle_object(owner).is_some_and(|body|\n        body.module_accessor.as_ref().is_some_and(|module|\n            module.battle_object_id == owner && role(module).is_some()))",
@@ -29347,6 +29347,16 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "pub fn retire() {\n    let owned = OWNED.lock().retire();\n    if owned || crate::engine::rr_host::previewing() || super::recording_or_playback() {\n        super::clear_session_state();\n    }\n}\n\n",
      "new": "pub fn retire() {\n    let owned = OWNED.lock().retire();\n    if owned || crate::engine::rr_host::previewing() || super::recording_or_playback() {\n        super::clear_session_state(false);\n    }\n}\n\n"
+    },
+    {
+     "reason": "Scenario marks: retire the block ownership handoff with the practice lease",
+     "old": "}\n\nfn depart_session() {\n    practice_policy::depart_session(\n        || { OWNED.lock().retire(); },\n        || super::clear_session_state(false),\n",
+     "new": "}\n\nfn depart_session() {\n    clear_scenario_lease();\n    practice_policy::depart_session(\n        || { OWNED.lock().retire(); },\n        || super::clear_session_state(false),\n"
+    },
+    {
+     "reason": "Scenario marks: retire the block ownership handoff with the practice lease",
+     "old": "    OWNED.lock().acquire(current)\n}\n\npub fn forget() { OWNED.lock().retire(); }\n\n/// Whether a practice session (the entry lease) is held now.\npub fn owned() -> bool { OWNED.lock().active() }\n\n/// Invoked before consumer callbacks and before native entry destruction.\npub fn retire() {\n    let owned = OWNED.lock().retire();\n    if owned || crate::engine::rr_host::previewing() || super::recording_or_playback() {\n        super::clear_session_state(false);\n",
+     "new": "    OWNED.lock().acquire(current)\n}\n\nfn clear_scenario_lease() {\n    crate::engine::macro_ui::scrub_track::SLOT.with(|block| { block.set_stage_owned(false); });\n}\n\npub fn forget() { clear_scenario_lease(); OWNED.lock().retire(); }\n\n/// Whether a practice session (the entry lease) is held now.\npub fn owned() -> bool { OWNED.lock().active() }\n\n/// Invoked before consumer callbacks and before native entry destruction.\npub fn retire() {\n    clear_scenario_lease();\n    let owned = OWNED.lock().retire();\n    if owned || crate::engine::rr_host::previewing() || super::recording_or_playback() {\n        super::clear_session_state(false);\n"
     }
    ]
   },
