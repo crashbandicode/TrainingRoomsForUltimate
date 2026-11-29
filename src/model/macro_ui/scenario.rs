@@ -62,6 +62,14 @@ pub const FIT_NUM: u32 = 9;
 /// The design's floor-fit denominator.
 pub const FIT_DEN: u32 = 10;
 
+pub fn pack_stage(key: StageKey) -> u64 {
+    (key.0 as u32 as u64) | ((key.1 as u64) << 32) | (1u64 << 63)
+}
+
+pub fn unpack_stage(word: u64) -> Option<StageKey> {
+    (word & (1u64 << 63) != 0).then_some((word as u32 as i32, ((word >> 32) as u32) & 0x7fff_ffff))
+}
+
 fn is(value: i32, id: i32) -> bool { id != UNRESOLVED && value == id }
 
 fn not_ko(status: i32, ids: &Ids) -> bool {

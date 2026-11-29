@@ -20,6 +20,7 @@ use {crate::engine::macros::CaptureToggle, crate::engine::macros::LiveFrame, cra
 use crate::engine::macros::completion_trace::{CompletionTrace, Event as CompletionEvent};
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+static CAPTURE_STAGE: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "named-input-trace")]
 static CLOCK_TRACE_LEFT: AtomicUsize = AtomicUsize::new(0);
 static CAPTURE: hos_lock::Mutex<Capture> = hos_lock::Mutex::new(Capture {
@@ -112,7 +113,7 @@ pub fn worker_events() {
                     return;
                 }
             }
-            crate::runtime::macros::replay_store::persist_committed(commit.id, commit.title, commit.session, commit.miis);
+            crate::runtime::macros::replay_store::persist_committed(commit.id, commit.title, commit.session, commit.miis, commit.stage_key);
         }
     });
     let dropped = EVENTS.take_dropped();
@@ -158,7 +159,7 @@ impl HookPool {
     }
     fn push(&mut self, key: NativeRecordKey, entry: i32, tick: u32, sample: LiveFrame) -> bool {
         if !self.tokens.wants_sample(key, entry, tick) { return false; }
-        let posted = post(LiveEvent::Sample { key, entry, tick, sample });
+        let posted = post(LiveEvent::Sample { key, entry, tick, sample, stage_word: CAPTURE_STAGE.load(Ordering::Acquire) });
         if posted { self.tokens.sampled(key, entry, tick); } else { self.tokens.seal(key, entry); }
         posted
     }
@@ -361,6 +362,7 @@ unsafe fn start_recording(state: usize, segment: u32) -> u32 {
     capture.pending = [None; 8];
     let epoch = capture.epoch;
     if segment as u8 == 0 {
+        CAPTURE_STAGE.store(0, Ordering::Release);
         #[cfg(feature = "diag")]
         capture.completion_trace.clear();
         // Ownership is tracked for armed and unarmed records alike (R1). A record
@@ -682,6 +684,14 @@ fn live_scene() -> bool {
         && unsafe { !crate::runtime::compat::common::is_native_training_mode() && crate::runtime::game::is_ready_go() }
 }
 
+unsafe fn publish_capture_stage() {
+    if CAPTURE_STAGE.load(Ordering::Acquire) != 0 { return; }
+    let id = crate::runtime::game::natives::stage_id();
+    if let Some(form) = crate::runtime::game::natives::stage_form(id).filter(|form| *form < 0x8000_0000) {
+        CAPTURE_STAGE.store(crate::engine::macro_ui::scenario::pack_stage((id, form)), Ordering::Release);
+    }
+}
+
 pub unsafe fn before_frame(fighter: &mut Fighter) {
     if BASE.load(Ordering::Acquire) == 0 { return; }
     // Sampling early-out (R1): an idle or unarmed record takes no mutex here.
@@ -696,6 +706,7 @@ pub unsafe fn before_frame(fighter: &mut Fighter) {
     let Some(tick) = capture.clock else { return };
     let Some(key) = capture.pool.active_key() else { return };
     if capture.pool.wants_sample(key, entry, tick) {
+        publish_capture_stage();
         let Some(sample) = crate::runtime::macros::replay_capture::live_state(module) else {
             #[cfg(feature = "diag")]
             capture.completion_note(CompletionEvent::State, Some(entry as u8), 0, Some(tick));
