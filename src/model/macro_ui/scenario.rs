@@ -778,7 +778,7 @@ mod tests {
             (p, body(o.at, IDS.ground, 0)),
             (body(p.at, IDS.air, 0), o),
             (body([100.0, 0.0], IDS.ground, 0), o),
-            (p, body([80.0, -16.1], IDS.cliff, 0)),
+            (p, body([80.0, -32.1], IDS.cliff, 0)),
             (body([-30.0, 0.0], IDS.ground, 0), o),
         ] {
             assert_eq!(qualifies(&IDS, &view, p, o), Ok(None), "{p:?} {o:?}");
