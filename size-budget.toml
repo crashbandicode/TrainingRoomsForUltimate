@@ -3344,3 +3344,11 @@ ceiling = 214966
 date = "2026-11-29"
 reason = "Saved set-ups, phases 1 to 3 (feat/saved-setups 6a9db6ee) join the fold for the next build: +2786 as granted, on the 212180 of the entry above. 212180 + 2786 = 214966. The branch's own entries (ending at 214693) were counted on rc.16 plus the Ledge Trap spawn fix without the other items; this entry replaces them, and their text is in the merge's second parent 6a9db6ee."
 approved_by = "the operator 2026-11-28 ~23:27Z (\"size is fine\": saved set-ups phases 1 to 3 granted; relayed by tr-primary-3 23:28:20Z) and tr-primary-3's GO for the final rc.17 merge of 2026-11-29 ~05:41Z (merge 6a9db6ee). Flagged: raw .bss +336 B with the Ledge Trap fix's 16 B."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215017
+date = "2026-11-29"
+reason = "The scenario detector's reach for tall fighters and the bridge clip event split (feat/scenario-marks f697cee7) join the fold for rc.17: +51 as granted for the clip split, on the 214966 of the entry above. 214966 + 51 = 215017. The branch's own entry (213701) was counted on b29d7b40 without the other items; this entry replaces it, and its text is in the merge's second parent f697cee7."
+approved_by = "tr-primary-3 2026-11-29 07:50Z (raise the phase-3 ceiling to the measured total for the bridge fix: +51) and its rebuild order of 2026-11-29 08:42Z (merge f697cee7; rv-r3 PASS 08:24:46Z)."
