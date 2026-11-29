@@ -163,6 +163,20 @@ fn frame_question_has_one_pad_owner_and_retires_library_results() {
 }
 
 #[test]
+fn the_frame_question_shows_a_refusal_once() {
+    let question = include_str!("../src/runtime/ui/drill_saved.rs");
+    let fields = question.split_once("pub struct FrameQuestion {").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(!fields.contains("note:"), "the footer already presents the refusal");
+    let paint = question.split_once("    pub fn paint(&self, menu: &Menu, frame:").unwrap().1
+        .split_once("\n    }\n").unwrap().0;
+    assert!(!paint.contains("frame.help[1]"), "the footer must not be duplicated");
+    let press = question.split_once("pub fn press(&mut self, button: Button)").unwrap().1
+        .split_once("\n    }\n").unwrap().0;
+    let refusal = press.split_once("Err(why) => {").unwrap().1.split_once("Ok(_) => {").unwrap().0;
+    assert!(refusal.contains("replay_capture::notify("), "the editor must still receive the refusal");
+}
+
+#[test]
 fn frame_question_uses_one_rows_snapshot_for_display_and_save() {
     let worker = include_str!("../src/runtime/ui/worker.rs");
     let question = include_str!("../src/runtime/ui/drill_saved.rs");
