@@ -363,7 +363,7 @@ pub struct ClipView {
 
 pub struct ClipEditor {
     session: ReplaySession,
-    scenario: crate::engine::macro_ui::scenario::Scenario,
+    scenario: Box<crate::engine::macro_ui::scenario::Scenario>,
     file: Option<FileSource>,
     previous: Option<ReplaySession>,
     previous_selected: bool,
@@ -547,7 +547,7 @@ impl ClipEditor {
         let marks = track_marks(&session.tracks[0]);
         let mut open_guard = OpenInputGuard::new();
         open_guard.arm();
-        Ok(Self { session, scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None), file: None, previous: None, previous_selected: false, track: 0, window,
+        Ok(Self { session, scenario: Box::new(crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None)), file: None, previous: None, previous_selected: false, track: 0, window,
             handle: Handle::Playhead, playing: false, browsed: false, clean_statuses, move_rules: None, move_start: None,
             source_name: "Latest Vault capture".into(), previous_name: "Previous Vault capture".into(),
             open_guard, error: None, marks, replay_player: false, watch_base: 0, anchor, noted: Pos::Held, wanted: None,
@@ -581,7 +581,7 @@ impl ClipEditor {
         let mut open_guard = OpenInputGuard::new();
         open_guard.arm();
         Ok(Self { session: ReplaySession { tracks: Vec::new(), truncated: false, breaks: Vec::new() },
-            scenario: crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None),
+            scenario: Box::new(crate::engine::macro_ui::scenario::Scenario::new(&ReplaySession::default(), None, None)),
             file: Some(file), previous: None, previous_selected: false, track: 0,
             window: FrameWindow::new(total).map_err(|error| error.to_string())?, handle: Handle::Playhead, playing: false, browsed: false,
             clean_statuses: Vec::new(), move_rules: None, move_start: None,
@@ -647,7 +647,7 @@ impl ClipEditor {
     }
 
     pub fn with_scenario(mut self, capture: Option<String>, recorded: Option<crate::model::edge_juggle::saved::StageKey>) -> Self {
-        self.scenario = crate::engine::macro_ui::scenario::Scenario::new(&self.session, capture, recorded);
+        self.scenario = Box::new(crate::engine::macro_ui::scenario::Scenario::new(&self.session, capture, recorded));
         self
     }
 
