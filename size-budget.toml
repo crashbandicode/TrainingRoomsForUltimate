@@ -3360,3 +3360,11 @@ ceiling = 215018
 date = "2026-11-29"
 reason = "One Plus press steps one scenario mark (fix/editor-plus-repoll d5c12dd6): the modal clear of Plus keeps the frame-step guard's mark, so a poll repeated before the game refreshes the controller is not a second press. Measured 215018 on 881f1983 (214987): +31, one line over the 215017 of the entry above. 215017 + 1 = 215018."
 approved_by = "tr-primary-3 2026-11-29 10:36Z (+1 line granted, 215,017 to 215,018, under the operator's 2026-11-28 ~23:27Z \"size is fine\" for saved set-ups). Flagged: raw .bss +16 B (PLUS_KEPT 4 B, alignment padding 12 B)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215031
+date = "2026-11-29"
+reason = "Joker buffed-load freeze fix: the summon hook's reply (one pure function + its const). Measured on 2a6b96cb against 8d647ce9: 215018 -> 215031 counted lines, release NRO +0 B, .text +48 B, .bss 0."
+approved_by = "tr-primary-3 2026-11-29 ~14:58Z (GRANT +13 lines, NRO +0 B, .text +48 B, .bss 0; reply to the 14:57:00Z request in the TR inbox)."
