@@ -9,6 +9,15 @@ use crate::model::stage_geometry::{Place, Unread};
 pub const HANG_OUT: f32 = 8.0;
 /// Frames after release in which the CPU has to hang, stand or be touched; else the attempt is not counted.
 pub const HANG_FRAMES: u32 = 120;
+pub const REACH_FRAMES: u8 = 30;
+
+pub fn cliff_no_catch_write(drill: super::Drill, work_id: i32) -> Option<(i32, i32)> {
+    (drill == super::Drill::LedgeTrap && work_id != UNRESOLVED).then_some((work_id, 0))
+}
+
+pub fn reach_pad(toward: i8, buttons: u32) -> Option<Correction> {
+    matches!(toward, -1 | 1).then(|| Trap::new(Rules::DEFAULT).pad(false, f32::from(toward), buttons))
+}
 
 /// The CPU is in hitlag or hitstun.
 pub fn stunned(damage_stop: bool, status: i32, id: impl Fn(C) -> i32) -> bool {

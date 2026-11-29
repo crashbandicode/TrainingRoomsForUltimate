@@ -3320,3 +3320,11 @@ ceiling = 211836
 date = "2026-11-28"
 reason = "The Fighter Mismatch question's role options and wording, its key line, the clip editor drawn again after its own fighter load, and Part 5's coming fix."
 approved_by = "tr-primary-3 2026-11-28 18:59:28Z (+250 lines, NRO +4,096 B accepted, .bss 0)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 212160
+date = "2026-11-28"
+reason = "The Ledge Trap spawn fix 56701af0 joins the fold for the next build: +324 as granted, on the 211836 of the entry above. 211836 + 324 = 212160. Its own entry (211907) was counted on rc.16 without the editor item; this entry replaces it, and its text is in the merge's second parent 56701af0."
+approved_by = "tr-primary-3 2026-11-28 ~21:37Z (grant of +324 lines, NRO +4,096 B, .bss +16 B for fix/ledge-trap-spawn; direct message on ledge-trap's request of 21:34:38Z) and its integration order of ~22:40Z (artifacts/phase23/next-build/BRIEF-INTEGRATION.md: merge 44481fbe and 56701af0)."

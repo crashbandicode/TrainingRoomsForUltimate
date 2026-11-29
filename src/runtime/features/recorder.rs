@@ -57,8 +57,6 @@ pub fn set_enabled(on: bool) {
 static CONSTS_READY: AtomicU8 = AtomicU8::new(0);
 static KIND_SHULK: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static FLAG_SHULK_DIAL: AtomicI32 = AtomicI32::new(UNRESOLVED);
-static INT_CLIFF_REST: AtomicI32 = AtomicI32::new(UNRESOLVED);
-static STATUS_CLIFF_WAIT: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static STATUS_CLIFF_CATCH: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static MODEL_COLOR_BLEND: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static INT_COLOR: AtomicI32 = AtomicI32::new(UNRESOLVED);
@@ -151,13 +149,31 @@ fn load_consts() -> bool {
     let Some(table) = cpu::ids() else { return false };
     KIND_SHULK.store(table.get(C::KindShulk), Ordering::Release);
     FLAG_SHULK_DIAL.store(table.get(C::WorkFlagShulkDial), Ordering::Release);
-    INT_CLIFF_REST.store(table.get(C::WorkIntCliffRestTime), Ordering::Release);
-    STATUS_CLIFF_WAIT.store(table.get(C::StatusCliffWait), Ordering::Release);
     STATUS_CLIFF_CATCH.store(table.get(C::StatusCliffCatch), Ordering::Release);
     MODEL_COLOR_BLEND.store(table.get(C::ModelColorBlend), Ordering::Release);
     INT_COLOR.store(table.get(C::WorkIntColor), Ordering::Release);
     CONSTS_READY.store(1, Ordering::Release);
     true
+}
+
+pub(super) unsafe fn maintain_cliff_rest(accessor: usize) {
+    let rest = cpu::konst(C::WorkIntCliffRestTime);
+    let wait = cpu::konst(C::StatusCliffWait);
+    if [rest, wait].contains(&UNRESOLVED)
+        || ![
+            crate::model::sites_pkg2::STATUS_KIND_OFFSET,
+            crate::model::sites_pkg2::WORK_GET_INT_OFFSET,
+            sites_pkg4::WORK_SET_INT_OFFSET,
+        ].into_iter().all(game::granted)
+    {
+        return;
+    }
+    if game::natives::status_kind(accessor) != wait {
+        return;
+    }
+    if let Some(value) = crate::model::recording::cliff_rest_refresh(true, natives::get_int(accessor, rest)) {
+        natives::set_int(accessor, value, rest);
+    }
 }
 
 /// A fighter entry's active body, resolved now (no pointer is kept between frames).
@@ -274,6 +290,15 @@ unsafe fn on_ai_frame(ai: usize) {
         return;
     };
     let buttons = ((controller + CTRL_BUTTONS) as *const u32).read();
+    let reach = super::edge_juggle::controls_cpu(body.accessor)
+        .then(|| super::edge_juggle::reach_pad(buttons)).flatten();
+    if let Some((reach, [x, y])) = reach.and_then(|reach| reach.stick.map(|stick| (reach, stick))) {
+        write_controller(controller, Inject {
+            buttons: (buttons & !reach.release) | reach.press,
+            stick_x: x, stick_y: y, clamped_x: x, clamped_y: y,
+        });
+        return;
+    }
     if let Some(hold) = super::btt_camera::placement_pad(buttons) {
         write_controller(controller, Inject { buttons: (buttons & !hold.release) | hold.press, ..Inject::NEUTRAL });
         return;
@@ -352,13 +377,7 @@ unsafe fn on_ai_frame(ai: usize) {
         }
     }
     if role.hold_cliff_timer {
-        let rest = INT_CLIFF_REST.load(Ordering::Acquire);
-        if rest != UNRESOLVED
-            && game::natives::status_kind(body.accessor) == STATUS_CLIFF_WAIT.load(Ordering::Acquire)
-            && natives::get_int(body.accessor, rest) < crate::model::recording::CLIFF_REST_TIMER_LOW
-        {
-            natives::set_int(body.accessor, crate::model::recording::CLIFF_REST_TIMER, rest);
-        }
+        maintain_cliff_rest(body.accessor);
     }
 
     let queue_head = key.and_then(cpu::mash_head);
