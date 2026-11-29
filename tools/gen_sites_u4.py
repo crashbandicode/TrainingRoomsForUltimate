@@ -104,7 +104,7 @@ def main():
     out.append("];")
     out.append("")
     out.append("const _: () = assert!(GUARD_BYTES == 64);")
-    open(sys.argv[2], "w").write("\n".join(out) + "\n")
+    open(sys.argv[2], "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
 
 
 main()

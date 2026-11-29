@@ -13,7 +13,7 @@ def cache_evidence(path):
     for phase in ('before', 'after'):
         file = path / f'cache-{phase}.json'
         if file.exists():
-            record = json.loads(file.read_text())
+            record = json.loads(file.read_text(encoding='utf-8'))
             inventories[phase] = dict(sha256=hashlib.sha256(file.read_bytes()).hexdigest(), utc=record['utc'],
                                      valid=all(name in record.get('roots', {}) for name in ('user/shader','user/cache','xdg-cache')))
         else:
@@ -80,13 +80,13 @@ def main():
     hashes = {}
     for path, native in ((args.off, True), (args.on, False)):
         proof_path = path / 'f6-matched-proof.json'
-        proof = json.loads(proof_path.read_text())
+        proof = json.loads(proof_path.read_text(encoding='utf-8'))
         assert proof['native_baseline'] == native
         lines = []
         for name in ('practice-diagnostics.previous.log', 'practice-diagnostics.log'):
             log = path / 'TrainingRooms' / name
             if log.exists():
-                lines.extend(log.read_text().splitlines())
+                lines.extend(log.read_text(encoding='utf-8').splitlines())
                 hashes[str(log)] = hashlib.sha256(log.read_bytes()).hexdigest()
         hashes[str(proof_path)] = hashlib.sha256(proof_path.read_bytes()).hexdigest()
         summaries.append(summarize(proof, lines))
@@ -99,7 +99,7 @@ def main():
                   request_latency_delta_on_minus_off_ms={
                       key: on[key]['request_to_ready_ms']-off[key]['request_to_ready_ms']
                       for key in ('first_kirby', 'repeat_kirby')})
-    args.out.write_text(json.dumps(result, indent=2)+'\n')
+    args.out.write_text(json.dumps(result, indent=2)+'\n', encoding='utf-8', newline='\n')
     print(json.dumps(result['request_latency_delta_on_minus_off_ms']))
 
 

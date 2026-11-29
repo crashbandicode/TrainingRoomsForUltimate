@@ -1,6 +1,6 @@
 import json
 src = '/home/intpa/smash-training-lobby/artifacts/enhancements/console-practice91/lobby-parity167/parked-reuse175/refactor/stages/m5q/stage/scripts/stage-grid/catalog.json'
-d = json.load(open(src))
+d = json.load(open(src, encoding='utf-8'))
 out = []
 out.append('//! The stage thumbnails\' UI texture files (SPEC-core-07 section 4.5): per selectable stage, the name that completes')
 out.append('//! `ui/replace/stage/stage_1/stage_1_<name>.bntx` (`ui/replace_patch/...` for a patch stage). Data only, no pixels.')
@@ -60,5 +60,5 @@ out.append('        }')
 out.append('        assert_eq!(STAGE_TEXTURES.iter().filter(|(_, _, patch)| *patch).count(), 12);')
 out.append('    }')
 out.append('}')
-open('/home/intpa/smash-training-lobby/TrainingRoomsForUltimate-pkg5/src/model/ui/stage_textures.rs', 'w').write('\n'.join(out) + '\n')
+open('/home/intpa/smash-training-lobby/TrainingRoomsForUltimate-pkg5/src/model/ui/stage_textures.rs', 'w', encoding='utf-8', newline='\n').write('\n'.join(out) + '\n')
 print(len(d), sum(1 for e in d if e['is_patch']))

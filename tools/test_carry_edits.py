@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import carry_edits
 
 with tempfile.TemporaryDirectory() as directory:
-    Path(directory, "manifest.json").write_text(json.dumps({"stage": "test", "modules": {}, "files": []}), encoding="utf-8")
+    Path(directory, "manifest.json").write_text(json.dumps({"stage": "test", "modules": {}, "files": []}), encoding="utf-8", newline="\n")
     with patch.object(sys, "argv", ["carry_pkg4.py", "verify", "--dest-only", "--root", directory,
                                     "--manifest", "manifest.json"]), contextlib.redirect_stdout(io.StringIO()):
         import carry_pkg4
@@ -136,12 +136,12 @@ class CarryEditsTests(unittest.TestCase):
             root = Path(directory)
             base = "".join(lines(20))
             wanted = base.replace("line 10\n", "changed\n")
-            (root / "base").write_text(base, encoding="utf-8")
-            (root / "wanted").write_text(wanted, encoding="utf-8")
+            (root / "base").write_text(base, encoding="utf-8", newline="\n")
+            (root / "wanted").write_text(wanted, encoding="utf-8", newline="\n")
             old = {"reason": "existing", "old": "old", "new": "new"}
             manifest = {"files": [{"dest": "wanted", "dest_sha256": hashlib.sha256(base.encode()).hexdigest(), "edits": [old]}]}
             path = root / "pkg4-carry-manifest.json"
-            path.write_text(json.dumps(manifest), encoding="utf-8")
+            path.write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
             args = ["wanted", str(root / "base"), "--reason", "new reason", "--root", directory,
                     "--manifest", "pkg4-carry-manifest.json"]
             with contextlib.redirect_stdout(io.StringIO()):
@@ -168,10 +168,10 @@ class CarryEditsTests(unittest.TestCase):
         self.replay(base, base, edits)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "base").write_text(base, encoding="utf-8")
-            (root / "wanted").write_text(base, encoding="utf-8")
+            (root / "base").write_text(base, encoding="utf-8", newline="\n")
+            (root / "wanted").write_text(base, encoding="utf-8", newline="\n")
             manifest = root / "manifest.json"
-            manifest.write_text('{"files": []}', encoding="utf-8")
+            manifest.write_text('{"files": []}', encoding="utf-8", newline="\n")
             before = manifest.read_bytes()
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
@@ -200,14 +200,14 @@ class RebuildTests(unittest.TestCase):
                  "src_sha256": hashlib.sha256(source).hexdigest(),
                  "dest_sha256": hashlib.sha256(wanted).hexdigest(), "edits": edits}
         manifest = root / "pkg4-carry-manifest.json"
-        manifest.write_text(json.dumps({"stage": "s1", "modules": {}, "files": [entry]}), encoding="utf-8")
+        manifest.write_text(json.dumps({"stage": "s1", "modules": {}, "files": [entry]}), encoding="utf-8", newline="\n")
         return root, stages, source, wanted, edits, manifest
 
     def run_rebuild(self, root, stages, manifest):
         tool = Path(__file__).resolve().with_name("carry_edits.py")
         return subprocess.run([sys.executable, "-I", str(tool), "dest.txt", "--rebuild", "--stage", "s1",
                                "--reason", "fresh reason", "--root", str(root), "--manifest", str(manifest)],
-                              env={**os.environ, "TR_CARRY_STAGES": str(stages)}, capture_output=True, text=True)
+                              env={**os.environ, "TR_CARRY_STAGES": str(stages)}, capture_output=True, text=True, encoding="utf-8")
 
     def test_rebuild_keeps_the_edits_that_apply_and_derives_the_rest(self):
         with tempfile.TemporaryDirectory() as directory:

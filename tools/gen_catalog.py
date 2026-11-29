@@ -1,7 +1,7 @@
 import json,re,sys
 S=sys.argv[1]
-cat=json.load(open(S+'/scripts/stage-grid/catalog.json'))
-src=open(S+'/training_mod_consts/src/character_items.rs').read()
+cat=json.load(open(S+'/scripts/stage-grid/catalog.json', encoding='utf-8'))
+src=open(S+'/training_mod_consts/src/character_items.rs', encoding='utf-8').read()
 m=re.search(r'ITEM_NAMES: \[&str; 38\] = \[(.*?)\];',src,re.S)
 items=re.findall(r'"((?:[^"\\]|\\.)*)"',m.group(1))
 print(len(cat),len(items))
@@ -10,4 +10,4 @@ out=['//! The names the item and stage grids show: the stage list (the earlier f
 out.append('pub static ITEMS: [&str; %d] = ['%len(items))
 for i in items: out.append('    "%s",'%esc(i))
 out.append('];'); out.append('')
-open(sys.argv[2],'w').write('\n'.join(out))
+open(sys.argv[2],'w', encoding='utf-8', newline='\n').write('\n'.join(out))

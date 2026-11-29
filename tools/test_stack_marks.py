@@ -26,7 +26,7 @@ class StackMarks(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.root = Path(self.dir.name)
         (self.root / "run" / "out").mkdir(parents=True)
-        (self.root / "run" / "out" / "practice-diagnostics.log").write_text(LOG)
+        (self.root / "run" / "out" / "practice-diagnostics.log").write_text(LOG, encoding="utf-8", newline="\n")
         self.rows = stack_depth.table_rows(TABLE)
 
     def tearDown(self):
@@ -48,16 +48,16 @@ class StackMarks(unittest.TestCase):
         self.assertEqual(bad, 0, lines)
 
     def test_a_thread_without_a_row_is_held_to_its_own_stack(self):
-        (self.root / "boot.log").write_text("1 #24 [ThreadStack] high_water name=boot used=33200 size=65536 free=32336 low=false\n")
+        (self.root / "boot.log").write_text("1 #24 [ThreadStack] high_water name=boot used=33200 size=65536 free=32336 low=false\n", encoding="utf-8", newline="\n")
         _, bad = sm.check(sm.marks([self.root]), self.rows)
         self.assertEqual(bad, 1, "only tr-menu's growth")
-        (self.root / "boot.log").write_text("1 #24 [ThreadStack] high_water name=boot used=60000 size=65536 free=5536 low=true\n")
+        (self.root / "boot.log").write_text("1 #24 [ThreadStack] high_water name=boot used=60000 size=65536 free=5536 low=true\n", encoding="utf-8", newline="\n")
         _, bad = sm.check(sm.marks([self.root]), self.rows)
         self.assertEqual(bad, 2, "a rowless stack with less than the SDK reserve left fails")
 
     def test_the_command_exits_1_on_growth_and_0_without_lines(self):
         table = self.root / "thread_stacks.rs"
-        table.write_text(TABLE)
+        table.write_text(TABLE, encoding="utf-8", newline="\n")
         self.assertEqual(sm.main([str(self.root / "run"), "--table", str(table)]), 1)
         (self.root / "empty").mkdir()
         self.assertEqual(sm.main([str(self.root / "empty"), "--table", str(table)]), 0)

@@ -165,7 +165,7 @@ def main():
     ap.add_argument("--root", default=".")
     a = ap.parse_args()
     mpath = os.path.join(a.root, a.manifest)
-    manifest = json.load(open(mpath))
+    manifest = json.load(open(mpath, encoding="utf-8"))
     stage_name = a.stage or manifest["stage"]
     stage_dir = os.path.join(STAGES, stage_name, "stage")
     modules = manifest["modules"]
@@ -229,8 +229,8 @@ def main():
                 open(dest, "wb").write(out)
                 entry["dest_sha256"] = sha(out)
         manifest["stage"] = stage_name
-        json.dump(manifest, open(mpath, "w"), indent=1)
-        open(mpath, "a").write("\n")
+        json.dump(manifest, open(mpath, "w", encoding="utf-8", newline="\n"), indent=1)
+        open(mpath, "a", encoding="utf-8", newline="\n").write("\n")
         for c in changed:
             print("re-synced", *c)
         print(f"carried {len(manifest['files'])} files from stage {stage_name}")
@@ -241,7 +241,7 @@ def main():
 def write_ledger(root, manifest):
     """The carried-file table of CARRY-OVER.md (stage, path, sha256, clean-room changes), generated from the manifest."""
     path = os.path.join(root, LEDGER)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(f"# Package 4 carried files (stage {manifest['stage']})\n\n")
         f.write("| Ledger key | Meaning |\n")
         f.write("| --- | --- |\n")

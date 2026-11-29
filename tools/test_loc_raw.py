@@ -38,18 +38,18 @@ check('not(test)', loc_raw.classify_pred('not(test)'), 'prod')
 # a file reached only through a test-gated `mod name;` is test code
 with tempfile.TemporaryDirectory() as root:
     os.makedirs(os.path.join(root, 'src'))
-    open(os.path.join(root, 'src', 'lib.rs'), 'w').write('mod a;\n#[cfg(test)]\nmod a_tests;\n')
-    open(os.path.join(root, 'src', 'a.rs'), 'w').write('pub fn a() {}\n')
-    open(os.path.join(root, 'src', 'a_tests.rs'), 'w').write('fn t() {}\nfn u() {}\n')
+    open(os.path.join(root, 'src', 'lib.rs'), 'w', encoding='utf-8', newline='\n').write('mod a;\n#[cfg(test)]\nmod a_tests;\n')
+    open(os.path.join(root, 'src', 'a.rs'), 'w', encoding='utf-8', newline='\n').write('pub fn a() {}\n')
+    open(os.path.join(root, 'src', 'a_tests.rs'), 'w', encoding='utf-8', newline='\n').write('fn t() {}\nfn u() {}\n')
     out = os.path.join(root, 'out.json')
     sys.argv = ['loc_raw.py', root, '--json', out, '--top', '0']
     stdout = sys.stdout
-    sys.stdout = open(os.devnull, 'w')
+    sys.stdout = open(os.devnull, 'w', encoding='utf-8', newline='\n')
     try:
         loc_raw.main()
     finally:
         sys.stdout = stdout
     import json
-    total = json.load(open(out))['total']
+    total = json.load(open(out, encoding='utf-8'))['total']
     check('gated file', total, {'prod': 2, 'test': 4, 'diag': 0, 'host': 0})
 print('ok')

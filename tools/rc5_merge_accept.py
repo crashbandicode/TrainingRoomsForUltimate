@@ -26,7 +26,7 @@ TIPS = (
 
 
 def git(root, *args):
-    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
 
 def tips_are_ancestors(root):
@@ -61,7 +61,7 @@ def _cargo_list(crate, target):
     cargo = env.get("CARGO", "/home/intpa/.cargo/bin/cargo")
     result = subprocess.run(
         [cargo, "test", "--locked", "--", "--list"],
-        cwd=crate, env=env, capture_output=True, text=True,
+        cwd=crate, env=env, capture_output=True, text=True, encoding="utf-8",
     )
     sys.stderr.write(result.stderr)
     if result.returncode != 0:
