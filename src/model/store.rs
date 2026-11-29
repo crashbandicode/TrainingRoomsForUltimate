@@ -629,8 +629,9 @@ pub(crate) fn catalog_metadata_reads() -> usize {
 pub(crate) fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, StoreError> {
     payload_read()?;
     let file = fs::File::open(path)?;
-    check_len(file.metadata()?.len(), max)?;
-    let mut bytes = Vec::new();
+    let len = file.metadata()?.len();
+    check_len(len, max)?;
+    let mut bytes = Vec::with_capacity(usize::try_from(len.saturating_add(1)).unwrap_or(0));
     file.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     check_len(bytes.len() as u64, max)?;
     Ok(bytes)
