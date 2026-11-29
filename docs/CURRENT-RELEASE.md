@@ -6,7 +6,7 @@ Current release: rc.17
 
 TrainingRooms 0.2.0-rc.17 is the build after rc.16 for players editing replays and practising at the ledge. Release date: **PENDING**. It has not been tested on a Switch yet.
 
-**PENDING** marks every line not yet shown in Eden on the shipped build. Its first combined boot, `rc17-smoke-yoga-1`, was not green; a second is **PENDING**.
+**PENDING** marks every line not yet shown in Eden. Every “yes” below is from the candidate `c3c33d88`, flown twice with all mods on (`rc17-smoke-yoga-1`, `rc17-smoke-yoga-2`). The shipped build is that candidate plus one change to the scenario marks; its own boot is **PENDING**.
 
 ### What you need
 
@@ -48,16 +48,17 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 
 | Feature | Hardware (Switch) | Eden |
 | --- | --- | --- |
-| The clip editor after a fighter switch | no | **PENDING** |
+| The clip editor after a fighter switch | no | stills show it; the row's check did not finish: **PENDING** |
 | None, Just P1, Just CPU, Both | no | **PENDING** |
 | Scrubbing no longer leaves a yellow body | no | **PENDING** |
-| Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination (`rc17-smoke-yoga-1`) |
-| Ledge Trap: the other side | no | yes: left to right on Final Destination (`rc17-smoke-yoga-1`) |
-| First Kirby hat at Ready Hats 0 | no | yes: Falco (`rc17-smoke-yoga-1`); the other four hats **PENDING** |
-| Saved set-ups: save, the list, Load then Start | no | yes in Juggler (`rc17-smoke-yoga-1`); Guard the Edge and Ledge Trap **PENDING** |
+| Ledge Trap: the CPU hangs on the ledge | no | yes: both ledges of Final Destination, and a waiting room by stills |
+| Ledge Trap: the other side | no | yes: left to right on Final Destination |
+| First Kirby hat at Ready Hats 0 | no | yes: Falco; the other four hats **PENDING** |
+| Saved set-ups: save, Load then Start | no | yes, in Guard the Edge, Juggler and Ledge Trap |
+| Saved set-ups: a load on another floor is refused | no | yes, with a file edited to name another floor |
 | Saved set-ups: rename, duplicate, delete | no | **PENDING** |
 | A set-up from a replay frame | no | **PENDING** |
-| Scenario marks, Plus and Minus | no | **PENDING** |
+| Scenario marks | no | Off stage and Juggle marks drawn; a Ledge trap mark, Plus and Minus **PENDING** |
 
 “No” means a passing run is unconfirmed for this release. What each part showed on its own branch is in the [release notes](RELEASE-NOTES.md#release-notes-rc17).
 
@@ -67,6 +68,7 @@ To update, replace only `libtraining_rooms.nro`. To uninstall, remove only that 
 - Ledge Trap was run on Final Destination and Battlefield only, with Mario.
 - A saved set-up loads only on the floor it was made on. A stage whose floor moves can fail that match.
 - A replay keeps no percent, so a set-up made from a frame takes the game's CPU percent.
+- A recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart. Recordings made in rc.17 store their stage.
 - When scrubbing a recording without pose data, you see only the fighters’ recorded positions. [Practice restrictions](RESTRICTIONS.md).
 
 ## Which build is mine?
