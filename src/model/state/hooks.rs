@@ -68,6 +68,7 @@ pub fn effect_hidden(loading: bool, fighter_buffing: bool) -> bool {
 /// `main+0xb30e00`, `+0xb30e28..0xb30e40`, `+0xb311c4`, `+0xb33c78`, `+0xb36020`).
 pub const SUMMON_UNCHECKED_STATUSES: u32 = 0xC001;
 
+/// What the summon hook answers: a safe status or suppression while buffing, otherwise the original.
 pub fn summon_reply(original: u32, summon: i32, buffing: bool, status_now: i32) -> u32 {
     if summon != UNRESOLVED && original == summon as u32 && buffing {
         if (0..=15).contains(&status_now) && (1u32 << status_now) & SUMMON_UNCHECKED_STATUSES != 0 {
