@@ -2,7 +2,7 @@
 use crate::engine::macros::{ReplayFrame, ReplaySession};
 use crate::model::cpu::ids::UNRESOLVED;
 use crate::model::edge_juggle::{saved::StageKey, trap::HANG_OUT};
-use crate::model::stage_geometry::{classify, floor_run, Copied, Met, Place, Point, Probe, Unread, SLACK};
+use crate::model::stage_geometry::{classify, floor_run, nearest_ledge, Copied, Met, Place, Point, Probe, Unread, SLACK};
 
 /// Which drill a mark becomes. The discriminants are the cache file's numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,11 +74,19 @@ fn juggle_status(status: i32, ids: &Ids) -> bool {
 
 fn near_ledge(stage: &mut impl Probe, blast: [f32; 4], p: Body, o: Body, reach: bool) -> Result<bool, Unread> {
     let Some(run) = floor_run(stage, blast, p.at)? else { return Ok(false) };
-    let side = usize::from(o.at[0] >= p.at[0]);
-    let Some(ledge) = run.ledges[side] else { return Ok(false) };
-    if reach && (ledge.at[0] - o.at[0]).hypot(ledge.at[1] - o.at[1]) > LEDGE_REACH {
-        return Ok(false);
-    }
+    let ledge = if reach {
+        let Some(hanging) = nearest_ledge(stage, blast, o.at)? else { return Ok(false) };
+        if !run.ledges.contains(&Some(hanging))
+            || (hanging.at[0] - o.at[0]).hypot(hanging.at[1] - o.at[1]) > LEDGE_REACH
+        {
+            return Ok(false);
+        }
+        hanging
+    } else {
+        let side = usize::from(o.at[0] >= p.at[0]);
+        let Some(ledge) = run.ledges[side] else { return Ok(false) };
+        ledge
+    };
     Ok((p.at[0] - ledge.at[0]).abs() <= (run.ends[1][0] - run.ends[0][0]) / 2.0)
 }
 
@@ -600,6 +608,16 @@ mod tests {
     }
     fn ledge_requires_reach() {
         assert_none(body([30.0, 0.0], IDS.ground, 0), body([80.0, -16.1], IDS.cliff, 0));
+    }
+    fn ledge_requires_the_opponents_own_floor_run() {
+        let lines = [
+            met([-80.0, 0.0], [0.0, 0.0], true, false),
+            met([12.0, 0.0], [92.0, 0.0], true, false),
+        ];
+        let p = body([-5.0, 0.0], IDS.ground, 0);
+        let hanging = |x| body([x, -3.0], IDS.cliff, 0);
+        assert_eq!(qualifies(&IDS, &stage(&lines), p, hanging(1.0)), Ok(Some(Kind::LedgeTrap)));
+        assert_eq!(qualifies(&IDS, &stage(&lines), p, hanging(11.0)), Ok(None));
     }
     fn ledge_requires_nearness() {
         assert_none(body([-30.0, 0.0], IDS.ground, 0), body([80.0, -5.0], IDS.cliff, 0));
@@ -1164,6 +1182,7 @@ mod tests {
             ("ledge_requires_a_floor_run", ledge_requires_a_floor_run as fn()),
             ("ledge_requires_an_open_side_ledge", ledge_requires_an_open_side_ledge as fn()),
             ("ledge_requires_reach", ledge_requires_reach as fn()),
+            ("ledge_requires_the_opponents_own_floor_run", ledge_requires_the_opponents_own_floor_run as fn()),
             ("ledge_requires_nearness", ledge_requires_nearness as fn()),
             ("juggle_requires_air", juggle_requires_air as fn()),
             ("juggle_requires_a_hitstun_tumble_or_fall", juggle_requires_a_hitstun_tumble_or_fall as fn()),
