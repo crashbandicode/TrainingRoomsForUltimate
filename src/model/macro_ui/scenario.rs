@@ -1161,12 +1161,38 @@ mod tests {
         assert!(frame.contains("capture.pool.wants_sample(key, entry, tick)"));
         assert!(frame.contains("publish_capture_stage()"));
         assert!(live.contains("natives::stage_id()") && live.contains("natives::stage_form(id)"));
+        assert!(live.contains("stage_word: CAPTURE_STAGE.load(Ordering::Acquire)"));
         let writer = include_str!("../../runtime/macros/replay_store.rs");
-        assert!(writer.contains("live_replay::recorded_stage()"));
+        assert!(writer.contains("saved.stage_key"));
+        assert!(!writer.contains("CAPTURE_STAGE"));
         assert!(writer.contains("archive.save_with_stage("));
         let editor = include_str!("../../runtime/macros/replay_capture.rs");
         assert!(editor.contains("saved.stage_key"));
         assert!(editor.contains(".with_scenario(id.strip_prefix(\"saved:\").map(str::to_owned), stage_key)"));
+    }
+
+    fn capture_stage_follows_bound_record_not_latest_global_word() {
+        use crate::engine::macros::handoff::{FixedReplayId, FixedReplayTitle, LiveArchive, LiveEvent};
+        use crate::engine::macros::{LiveFrame, LiveInput, NativeRecordKey, PackedPose, StartState};
+        let mut archive = LiveArchive::new();
+        let frame = LiveFrame { input: LiveInput::default(), start: StartState::neutral(8, 0, 1.0),
+            x: 0.0, y: 0.0, position_z: 0.0, speed_z: 0.0, body: 1, pose: PackedPose::NONE };
+        let first = NativeRecordKey { generation: 1, index: 0 };
+        let second = NativeRecordKey { generation: 2, index: 1 };
+        let id = FixedReplayId::new("test").unwrap();
+        let title = FixedReplayTitle::new(&[77]).unwrap();
+        archive.apply(1, LiveEvent::Start { key: first }, 0);
+        archive.apply(2, LiveEvent::Sample { key: first, entry: 0, tick: 0, sample: frame, stage_word: pack_stage((3, 0)) }, 0);
+        archive.apply(3, LiveEvent::Finish { partial: false }, 0);
+        archive.apply(4, LiveEvent::Bind { save: 1, key: first }, 0);
+        archive.apply(5, LiveEvent::Start { key: second }, 0);
+        archive.apply(6, LiveEvent::Sample { key: second, entry: 0, tick: 0, sample: frame, stage_word: pack_stage((5, 2)) }, 0);
+        archive.apply(7, LiveEvent::Finish { partial: false }, 0);
+        archive.apply(8, LiveEvent::Bind { save: 2, key: second }, 0);
+        let later = archive.apply(9, LiveEvent::Commit { save: 2, id, title, miis: false }, 0).unwrap();
+        let earlier = archive.apply(10, LiveEvent::Commit { save: 1, id, title, miis: false }, 0).unwrap();
+        assert_eq!(earlier.stage_key, Some((3, 0)));
+        assert_eq!(later.stage_key, Some((5, 2)));
     }
 
     fn scenario_cache_limits_reach_the_worker() {
@@ -1325,6 +1351,7 @@ mod tests {
             ("capture_stage_word_round_trips_and_zero_is_unknown", capture_stage_word_round_trips_and_zero_is_unknown as fn()),
             ("capture_stage_header_round_trips_and_old_header_is_none", capture_stage_header_round_trips_and_old_header_is_none as fn()),
             ("capture_stage_wiring_is_owned_by_the_record_and_writer", capture_stage_wiring_is_owned_by_the_record_and_writer as fn()),
+            ("capture_stage_follows_bound_record_not_latest_global_word", capture_stage_follows_bound_record_not_latest_global_word as fn()),
             ("scenario_cache_limits_reach_the_worker", scenario_cache_limits_reach_the_worker as fn()),
             ("scenario_swapping_track_roles_swaps_sets", scenario_swapping_track_roles_swaps_sets as fn()),
             ("scenario_stops_at_the_shorter_track", scenario_stops_at_the_shorter_track as fn()),
