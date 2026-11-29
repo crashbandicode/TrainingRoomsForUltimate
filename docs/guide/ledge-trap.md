@@ -2,9 +2,9 @@
 
 ## Keep the CPU off the stage
 
-![The CPU hangs on the left ledge of Final Destination; Player 1 waits on stage](../media/tut-ledge-trap-hang.png)
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0efe3cf261fcd828bc112098bc06d90bc7a55da2" autoplay muted loop playsinline controls></video>
 
-*The CPU hangs from the left ledge. Player 1 waits on stage.* [Open the still](../media/tut-ledge-trap-hang.png)
+*Set up…: the CPU hangs left, then Y moves it right.* [Open the clip](../media/tut-ledge-trap-hang.mp4)
 
 | Step | What to do |
 |---|---|
@@ -52,8 +52,8 @@
 
 | If | Then |
 |---|---|
-| You play another stage | Rounds are shown on Final Destination, the Set up… hang also on Battlefield; others PENDING. |
-| The CPU isn't Mario | Mario was shown in Training, Simon in a waiting room; others are PENDING. |
+| You play another stage | Rounds ran on Final Destination, the Set up… hang also on Battlefield; others not run. |
+| The CPU isn't Mario | Mario was shown in Training, Simon in a waiting room; others are not run. |
 | Y changes nothing | The floor has only one usable ledge. |
 | You practise in a waiting room | Ledge Trap runs there too, with the same hang. |
 | The CPU was beside the ledge before | rc.16 held it in the air there; it now hangs. |

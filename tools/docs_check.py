@@ -1037,7 +1037,12 @@ def budget(text, limit, visuals=None):
         yield 1, "the page has no clip or picture (a guide page has at least one)"
     if visuals == "sections":
         for index, (line, block) in enumerate(found):
-            if block.startswith("## ") and not (index + 1 < len(found) and is_visual(found[index + 1][1])):
+            if not block.startswith("## "):
+                continue
+            opening = index + 1  # a section may open with a sub-heading whose own first block is the visual
+            while opening < len(found) and re.match(r"#{3,6}\s", found[opening][1]):
+                opening += 1
+            if not (opening < len(found) and is_visual(found[opening][1])):
                 yield line, "the section does not open with a clip or picture"
     for number, line in enumerate(mask_blocks(text).split("\n"), 1):
         if not line.lstrip().startswith("|") or re.match(r"^\s*\|[\s:|-]+$", line):
