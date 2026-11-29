@@ -585,6 +585,41 @@ mod tests {
         assert_eq!(qualifies(&IDS, &stage(&lines()), p, o), Ok(None));
     }
 
+    fn a_frame_cannot_qualify_for_two_scenario_rules() {
+        let lines = lines();
+        let stage = stage(&lines);
+        let only_off = Ids { cliff: UNRESOLVED, damage: UNRESOLVED, damage_fall: UNRESOLVED,
+            falls: [UNRESOLVED; 3], ..IDS };
+        let only_juggle = Ids { ground: UNRESOLVED, ..IDS };
+        let only_ledge = Ids { air: UNRESOLVED, ..IDS };
+        let kinds = [Kind::OffStage, Kind::Juggle, Kind::LedgeTrap];
+        let situations = [IDS.ground, IDS.air, IDS.cliff, UNRESOLVED];
+        let statuses = [(0, 0), (0, IDS.damage), (0, IDS.damage_fall), (0, IDS.falls[0]),
+            (0, IDS.kos[0]), (IDS.kos[0], IDS.damage), (UNRESOLVED, IDS.damage), (0, UNRESOLVED)];
+        let xs = [-120.0, -80.0, -40.0, 0.0, 40.0, 80.0, 120.0];
+        let ys = [-35.0, -5.0, 0.0, 10.0, 30.0, 50.0, 80.0];
+        let mut hits = [0usize; 3];
+        for px in xs { for py in ys { for ox in xs { for oy in ys {
+            for ps in situations { for os in situations { for (p_status, o_status) in statuses {
+                let p = body([px, py], ps, p_status);
+                let o = body([ox, oy], os, o_status);
+                let answers = [only_off, only_juggle, only_ledge].map(|ids|
+                    qualifies(&ids, &stage, p, o).unwrap());
+                let mut matched = None;
+                for (i, answer) in answers.into_iter().enumerate() {
+                    if let Some(kind) = answer {
+                        assert_eq!(kind, kinds[i]);
+                        assert!(matched.is_none(), "{p:?} {o:?}: {matched:?} and {kind:?}");
+                        hits[i] += 1;
+                        matched = Some(kind);
+                    }
+                }
+                assert_eq!(qualifies(&IDS, &stage, p, o), Ok(matched), "{p:?} {o:?}");
+            }}}
+        }}}}
+        assert!(hits.into_iter().all(|count| count > 0), "{hits:?}");
+    }
+
     fn off_requires_air() {
         assert_none(body([40.0, 0.0], IDS.ground, 0), body([100.0, 10.0], IDS.ground, 0));
     }
@@ -1467,6 +1502,7 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("a_frame_cannot_qualify_for_two_scenario_rules", a_frame_cannot_qualify_for_two_scenario_rules as fn()),
             ("off_requires_air", off_requires_air as fn()),
             ("off_requires_the_other_not_ko", off_requires_the_other_not_ko as fn()),
             ("off_requires_player_ground", off_requires_player_ground as fn()),
