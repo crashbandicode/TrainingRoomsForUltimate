@@ -1278,6 +1278,15 @@ mod tests {
             &format!("{} {}", help.follow, help.notice)] {
             assert!(line.encode_utf16().count() <= 160, "{line}");
         }
+        view.fighter_line = "fighter unavailable".into();
+        assert_eq!(clip_help(&view, "ZL/ZR", "ZL", 0).notice, "fighter unavailable");
+        view.fighter_line = "fighter loading".into();
+        view.fighters = ["loading", ""];
+        let loading = clip_help(&view, "ZL/ZR", "ZL", 0);
+        assert_eq!(loading.primary, "fighter loading");
+        assert_ne!(loading.notice, "Plus / Minus: scenario marks.");
+        view.fighters = ["", ""];
+        view.fighter_line.clear();
         view.pos = Pos::Off;
         assert_eq!(clip_help(&view, "ZL/ZR", "ZL", 0).notice, Pos::Off.text());
     }
