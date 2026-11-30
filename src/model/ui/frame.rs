@@ -296,6 +296,23 @@ impl MarkIcon {
 }
 
 impl Frame {
+    pub fn clear_recording_chrome(&mut self) {
+        self.icons = [MarkIcon::HIDDEN; super::panes::FLOPPIES + super::panes::LOOPS];
+        self.green = [false; ROW_LINES];
+        self.white_cursor = false;
+        self.hairline = None;
+        self.outline = [None; 2];
+        self.chain = [false; ROW_LINES];
+        self.conn_head.clear();
+        self.conn.fill(Text::new());
+        self.conn_tone = [Tone::Normal; super::panes::CONN_LINES];
+        self.conn_count = 0;
+        self.conn_kind = [super::recording_menu::ConnKind::Detail; super::panes::CONN_LINES];
+        self.band = [false; ROW_LINES];
+        self.head_tag = [None; 2];
+        self.badges = [None; super::panes::BADGES];
+    }
+
     /// A tile's width and height on the current grid.
     pub fn tile_cell(&self) -> (f32, f32) {
         let (cols, rows) = (f32::from(self.tile_cols.max(1)), f32::from(self.tile_rows.max(1)));
@@ -378,24 +395,11 @@ impl Frame {
         self.focus = None;
         self.help.fill(Text::new());
         self.hint.clear();
-        self.icons = [MarkIcon::HIDDEN; super::panes::FLOPPIES + super::panes::LOOPS];
+        self.clear_recording_chrome();
         self.popup = false;
         self.dialog = false;
-        self.green = [false; ROW_LINES];
-        self.white_cursor = false;
-        self.hairline = None;
-        self.outline = [None; 2];
-        self.chain = [false; ROW_LINES];
-        self.conn_head.clear();
-        self.conn.fill(Text::new());
-        self.conn_tone = [Tone::Normal; super::panes::CONN_LINES];
-        self.conn_count = 0;
-        self.conn_kind = [super::recording_menu::ConnKind::Detail; super::panes::CONN_LINES];
         self.role_tab = None;
         self.role_keys = super::panes::RoleKeys::None;
-        self.band = [false; ROW_LINES];
-        self.head_tag = [None; 2];
-        self.badges = [None; super::panes::BADGES];
         self.tab_boxes = false;
         self.pop = PopView::EMPTY;
     }

@@ -77,6 +77,7 @@ fn cleared_page(menu: &Menu, frame: &mut Frame) {
     frame.focus = None;
     frame.help = [Text::new(); 2];
     frame.hint.clear();
+    frame.clear_recording_chrome();
 }
 
 fn base(menu: &Menu, screen: &Screen, frame: &mut Frame) {
@@ -684,6 +685,7 @@ mod tests {
         assert_eq!(frame.hairline, None);
         assert!(frame.badges.iter().all(Option::is_none));
         assert!(frame.band.iter().all(|on| !on));
+        assert!(frame.head_tag.iter().all(Option::is_none));
         assert!(frame.chain.iter().all(|on| !on));
         assert!(!frame.white_cursor);
     }
