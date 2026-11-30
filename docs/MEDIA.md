@@ -40,6 +40,7 @@ They cropped a 1842×1036 region at (39, 44) from the 1080p capture and scaled i
 yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows name their own source runs.
 
 - Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1`, which are whole frames.
+- Run `filmx2-docs-rc17-yoga-1` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC with the bridge off and the frame strip, Cosmic Destination and gamepad overlay visible.
 - The first, middle and last frame of all 34 files then published were read on 2026-11-27: none shows the mark.
 - Ten lost content of the game's own at the top edge.
 - Two of those, `tut-input-special-direction` and `tut-spacing-grader`, were retired the same day with two other clips; the eight below remained published on November 27 and were listed for a whole-frame take:
@@ -243,27 +244,24 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 **tut-hitbox-visualization.mp4**
 
 - **Shows** · Hurtbox pills on both fighters; Mario's jab with its pink hitbox, then his grab with its purple grab box
-- **Film, cut** · `hitbox-visualization` of run `filmx2-docs-rc17-yoga-1` (release build of rc.17 `aa6a5ad0`, 1x, whole frame, filmed 2026-11-30 UTC with the test bridge off), 1.0–9.0 s (479 frames)
+- **Film, cut** · `hitbox-visualization` of run `filmx2-docs-rc17-yoga-1`, 1.0–9.0 s (479 frames)
   - Link starts at 2.7%, left from the rehearsal's jab
-  - Also in frame: the frame strip, and two card mods (the Cosmic Destination stage, the gamepad overlay's controller)
 
 <a id="take-tut-cpu-dimp4"></a>
 
 **tut-cpu-di.mp4**
 
 - **Shows** · A forward smash on Link at 80% with DI Direction Left; Load State; the grid changed to Right; the same smash on a flatter line
-- **Film, cut** · `cpu-di` of run `filmx2-docs-rc17-yoga-1` (release build of rc.17 `aa6a5ad0`, 1x, whole frame, filmed 2026-11-30 UTC with the test bridge off), 10.8–35.0 s (1,451 frames)
+- **Film, cut** · `cpu-di` of run `filmx2-docs-rc17-yoga-1`, 10.8–35.0 s (1,451 frames)
   - The take's own check failed: the settings read afterwards still said Left, while the film shows Right ticked and a different flight
-  - Also in frame: the frame strip, and two card mods (the Cosmic Destination stage, the gamepad overlay's controller)
 
 <a id="take-tut-cpu-hidemp4"></a>
 
 **tut-cpu-hide.mp4**
 
 - **Shows** · CPU › Level: Hide CPU On, the menu closes, Link and his damage panel are gone; Off, Link is back
-- **Film, cut** · `cpu-hide` of run `filmx2-docs-rc17-yoga-1` (release build of rc.17 `aa6a5ad0`, 1x, whole frame, filmed 2026-11-30 UTC with the test bridge off), 21.5–36.0 s (870 frames)
+- **Film, cut** · `cpu-hide` of run `filmx2-docs-rc17-yoga-1`, 21.5–36.0 s (870 frames)
   - Link stands at 5.1%, left from the take before
-  - Also in frame: the frame strip, and two card mods (the Cosmic Destination stage, the gamepad overlay's controller)
 
 ### Earlier waiting-room example
 
