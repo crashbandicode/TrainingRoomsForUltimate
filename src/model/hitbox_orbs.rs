@@ -370,7 +370,7 @@ fn place_one(s: &Sphere, place: &mut impl FnMut(&Sphere) -> Option<[f32; 3]>) ->
 /// targets. How many were written.
 pub fn target_hurt_orbs(looks: &[Option<([f32; 2], super::panes::EggLook)>], out: &mut [Orb]) -> usize {
     let color = super::panes::linear(tint_colour(super::hitbox::HURTBOX_TINT, ORB_ALPHA));
-    let live = looks.iter().flatten().filter(|(_, look)| *look == super::panes::EGG_WHOLE);
+    let live = looks.iter().flatten().filter(|(_, look)| super::panes::EggLook { purple: false, ..*look } == super::panes::EGG_WHOLE);
     let mut n = 0;
     for (slot, (k, ([x, y], _))) in out.iter_mut().zip(live.enumerate()) {
         let centre = [*x, *y, 0.0];

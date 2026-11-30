@@ -32,6 +32,7 @@ static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 /// the mode is on is the running game (`practice::is`, rc.15 practice menu), no longer the `btt` row.
 static PROJECTILES: AtomicBool = AtomicBool::new(true);
 static STREAK_SETTING: AtomicBool = AtomicBool::new(false);
+static START_SAVE: AtomicBool = AtomicBool::new(false);
 static STREAK_RUN: AtomicBool = AtomicBool::new(false);
 /// The projectiles rule of the run: latched by Start (rc.15 practice menu: a running game's settings apply at its next
 /// Start), read by the hit path.
@@ -85,6 +86,7 @@ pub fn stage_label(stage: i32) -> String {
 /// Every settings publish: whether projectiles break targets.
 pub fn publish(snapshot: &Snapshot) {
     STREAK_SETTING.store(eggs::choice(snapshot, "btt_hit_streak") == 1, Ordering::Release);
+    START_SAVE.store(eggs::choice(snapshot, "btt_start_save") == 1, Ordering::Release);
     PROJECTILES.store(snapshot.get("btt_projectiles").is_none_or(|r| r.get(1) == Some(&1)), Ordering::Release);
 }
 
@@ -176,6 +178,11 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !START.load(Ordering::Acquire) {
         capture.submit(|| mode.practice_fields());
+    }
+    let reload = mode.take_reload();
+    drop(mode);
+    if reload && START_SAVE.load(Ordering::Acquire) {
+        super::states::request_load();
     }
     hide
 }
@@ -300,8 +307,12 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
         }
     }
+    let reload = mode.take_reload();
     drop(mode);
-    // Placement alone owns Fixed; X start, Off and UI/scene ownership restore the saved native mode.
+    if reload && START_SAVE.load(Ordering::Acquire) {
+        super::states::request_load();
+    }
+    // Placement alone owns Fixed; Start, Off and UI/scene ownership restore the saved native mode.
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, btt::wants_camera(phase, owners.covers_strip(), facts));
     broken
 }
@@ -313,7 +324,7 @@ pub fn service() {
     ASKS.drain(|ask| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at) => btt::save_new(root, stage, &stage_label(stage), &at[..usize::from(n)]).map(|_| saved = true),
+            Ask::Save(stage, n, at, purple) => btt::save_new(root, stage, &stage_label(stage), &at[..usize::from(n)], purple).map(|_| saved = true),
             Ask::Use(id) => btt::use_file(root, id.as_str(), None),
             Ask::Delete(id) => btt::library(root).delete(id.as_str()),
         };

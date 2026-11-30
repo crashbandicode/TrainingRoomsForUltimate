@@ -48,7 +48,7 @@ pub const LRA_RESET: usize = 1;
 pub const STAGE_HAZARDS: usize = 2;
 
 /// Number of rows.
-pub const COUNT: usize = 191;
+pub const COUNT: usize = 192;
 
 /// The rows this build knows, in menu order of their first appearance in SPEC-core-02 §2.7. The
 /// first three keep the indices the earlier packages use.
@@ -289,6 +289,7 @@ pub static DEFS: [Def; COUNT] = [
     // rc.15 per-game Hit streak: Off / On.
     row!("eggsercise_hit_streak", Single, 2, [0]),
     row!("btt_hit_streak", Single, 2, [0]),
+    row!("btt_start_save", Single, 2, [0]),
     row!("link_history", Single, 2, [0]),
     row!("move_names", Single, 2, [1]),
     row!("playback_indicator", Single, 2, [0]),

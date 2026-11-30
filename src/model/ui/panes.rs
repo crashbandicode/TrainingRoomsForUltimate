@@ -461,9 +461,9 @@ pub const IDX_ORB: usize = IDX_ORBS + 1;
 const ORB_PREFIXES: [&str; 6] = ["tr_oa_", "tr_ob_", "tr_oc_", "tr_od_", "tr_oe_", "tr_of_"];
 /// The practice games' pictures (rc.14), under `RootPane` and drawn under the orbs, each in its own texture's colours
 /// (`assets/egg-target/`, drawn by `tools/draw_egg_target.py`): `EGGS` targets (`tr_egg_00`.., `target.png`; the SPEC's
-/// maximum of 10), `BURSTS` break pictures (`tr_eggcr_00`.., `cracked.png`; at most 2 breaks at once) and the placing
+/// maximum of 30), `BURSTS` break pictures (`tr_eggcr_00`.., `cracked.png`; at most 2 breaks at once) and the placing
 /// cursor (`tr_egg_cursor`, `cursor.png`), drawn above the targets.
-pub const EGGS: usize = 10;
+pub const EGGS: usize = 30;
 pub const BURSTS: usize = 2;
 pub const EGG_PANES: usize = EGGS + BURSTS + 1;
 pub const IDX_EGG: usize = IDX_ORB + ORBS;
@@ -488,9 +488,11 @@ pub struct EggLook {
     pub scale: f32,
     pub alpha: u8,
     pub picture: EggPicture,
+    pub purple: bool,
 }
 
-pub const EGG_WHOLE: EggLook = EggLook { scale: 1.0, alpha: 255, picture: EggPicture::Whole };
+pub const EGG_WHOLE: EggLook = EggLook { scale: 1.0, alpha: 255, picture: EggPicture::Whole, purple: false };
+pub const EGG_PURPLE: [u8; 4] = [150, 60, 220, 255];
 
 /// The combo bar's pane indices and geometry (canvas units; the bar's centre is the origin of its panes).
 pub mod cb {
