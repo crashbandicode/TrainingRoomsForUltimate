@@ -2,7 +2,7 @@
 
 ## Make the CPU answer a hit
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/67d92f30104dd21a740499e4b780336754029284" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/86b7ad20c9b5a793b33f08cd904d5b91a42c1e6a" autoplay muted loop playsinline controls></video>
 
 *Link attacks after Mario's jab.* [Open the clip](../media/tut-cpu-mash.mp4)
 
