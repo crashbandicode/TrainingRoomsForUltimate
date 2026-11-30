@@ -1067,7 +1067,7 @@ fn service_wanted_fighter() {
             if matches!(told, FighterOutcome::Refused | FighterOutcome::Withdrawn) { roster_requests::clear_clip(); }
             refused = told == FighterOutcome::Refused;
         }
-        let wanted = if editor.wanted_fighter().is_some() && SLOT.released() {
+        let wanted = if editor.wanted_fighter().is_some() && SLOT.released() && !roster_requests::copies_loading() {
             editor.take_wanted_fighter().map(|(player,kind)|(player,kind,editor.fighter_generation))
         } else { None };
         (wanted, refused)
