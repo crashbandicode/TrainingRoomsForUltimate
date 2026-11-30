@@ -177,6 +177,14 @@ pub fn admit(headroom: Option<u64>, outstanding: u64, cost: GroupCost) -> Decisi
     Decision { admission, headroom, outstanding, available, need }
 }
 
+/// The cost a Reload is admitted on and the build its outgoing window returns: kinds the outgoing window already
+/// holds bring no new files, so a form made only of them is charged its build alone.
+pub fn reload_cost(incoming: &[u32], outgoing: &[u32]) -> (GroupCost, u64) {
+    let mut cost = group_cost(incoming);
+    if incoming.iter().all(|k| outgoing.contains(k)) { cost.prefetch = 0; }
+    (cost, group_cost(outgoing).build)
+}
+
 /// What a fighter Reload does about process memory (F6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReloadRoom { Fits, Freeing, Short }
@@ -192,8 +200,11 @@ pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, outgoing_bui
 
 /// An admitted Reload fits; a refused one waits for parked groups on their way out, or is short.
 pub fn reload_room(decision: &Decision, parked_leaving: bool) -> ReloadRoom {
-    if decision.admission == Admission::Admit { ReloadRoom::Fits }
-    else if parked_leaving { ReloadRoom::Freeing } else { ReloadRoom::Short }
+    match (decision.admission, parked_leaving) {
+        (Admission::Admit, _) => ReloadRoom::Fits,
+        (_, true) => ReloadRoom::Freeing,
+        _ => ReloadRoom::Short,
+    }
 }
 
 /// rc.6 window admission (primary 2026-11-09 13:28Z; Eden `final-e39-xps-hot` hs08b on `e39479df`: the window
@@ -318,6 +329,18 @@ mod tests {
         assert_eq!((upper.admission, upper.available), (Admission::Refuse, 63_721_472));
     }
 
+    fn a_reload_of_resident_kinds_is_charged_its_build_only() {
+        let (same, returned) = reload_cost(&[0x4a], &[0x4a]);
+        assert_eq!(same, GroupCost { prefetch: 0, build: kind_cost(0x4a).build });
+        assert_eq!(returned, kind_cost(0x4a).build);
+        assert_eq!(reload_admission(Some(36_917_248), same, returned).admission, Admission::Admit);
+        let (pair, returned) = reload_cost(&[0x4b, 0x4c], &[0x4a]);
+        assert_eq!(pair.prefetch, 59_506_688);
+        assert_eq!(reload_admission(Some(36_917_248), pair, returned).admission, Admission::Refuse);
+        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b]).0.prefetch, 59_506_688);
+        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b, 0x4c, 0x14]).0.prefetch, 0);
+    }
+
     fn a_reload_that_fits_is_admitted() {
         let pair = group_cost(&[0x4b, 0x4c]);
         let returned = 24_707_072;
@@ -366,6 +389,7 @@ mod tests {
             ("a_seat_speculative_load_leaves_what_the_cycle_waits_for", a_seat_speculative_load_leaves_what_the_cycle_waits_for as fn()),
             ("the_ice_climbers_pair_is_charged_its_measured_cost", the_ice_climbers_pair_is_charged_its_measured_cost as fn()),
             ("reload_at_boot3_numbers_is_refused", reload_at_boot3_numbers_is_refused as fn()),
+            ("a_reload_of_resident_kinds_is_charged_its_build_only", a_reload_of_resident_kinds_is_charged_its_build_only as fn()),
             ("a_reload_that_fits_is_admitted", a_reload_that_fits_is_admitted as fn()),
             ("an_unreadable_headroom_admits_the_reload", an_unreadable_headroom_admits_the_reload as fn()),
             ("a_short_reload_frees_parked_groups_before_it_is_refused", a_short_reload_frees_parked_groups_before_it_is_refused as fn()),

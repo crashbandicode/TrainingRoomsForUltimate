@@ -979,6 +979,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             ReloadRoom::Freeing=>return false,
             ReloadRoom::Short=>{
                 clear_request_with_notice(request,false);
+                // restriction: reload-short-memory
                 notify(Role::Player,"Not enough memory to load this fighter".into());return false;
             }
         }
