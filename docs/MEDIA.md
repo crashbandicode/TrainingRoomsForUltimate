@@ -41,7 +41,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 - Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-aa6a5ad0-yoga-1`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1` and the two of run `filmx2-docs-rc17-yoga-2`, which are whole frames.
 - Runs `filmx2-docs-rc17-yoga-1` and `filmx2-docs-rc17-yoga-2` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC with the bridge off and the frame strip, Cosmic Destination and gamepad overlay visible.
-- Runs `tut-aa6a5ad0-ally-15`, `tut-aa6a5ad0-ally-16`, `tut-aa6a5ad0-ally-17`, `tut-aa6a5ad0-ally-19` and `tut-aa6a5ad0-ally-20` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC on the Ally, with Eden's native recorder, the bridge off, and whole frames. For runs 15 and 16 the recorder's final-status receipts (dropped frames, recorded time) were not kept; their rows give the distinct frames measured in each raw film.
+- Runs `tut-aa6a5ad0-ally-15`, `tut-aa6a5ad0-ally-16`, `tut-aa6a5ad0-ally-17`, `tut-aa6a5ad0-ally-19`, `tut-aa6a5ad0-ally-20` and `tut-aa6a5ad0-ally-21` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC on the Ally, with Eden's native recorder, the bridge off, and whole frames. For runs 15 and 16 the recorder's final-status receipts (dropped frames, recorded time) were not kept; their rows give the distinct frames measured in each raw film.
 - The first, middle and last frame of all 34 files then published were read on 2026-11-27: none shows the mark.
 - Ten lost content of the game's own at the top edge.
 - Two of those, `tut-input-special-direction` and `tut-spacing-grader`, were retired the same day with two other clips; the eight below remained published on November 27 and were listed for a whole-frame take:
@@ -73,7 +73,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-btt-place-start-stop.mp4` | A target is placed, Start, the count and clock top left, Stop | `k15-break-the-targets` of the same run, 5.5–23.5 s | 7,397,617 | `a1f1b05a10bcbac7` | [Practice games](menu/practice-games.md) |
 | `tut-practice-start-stop.mp4` | The seven games, Eggs-ercise Start, a target, Stop, back to the list | `k17-practice-start-stop` of the same run, 5.5–21.5 s | 3,176,531 | `433912992002bc84` | [Practice games](menu/practice-games.md) |
 | `tut-input-display-whole.mp4` | Two jabs on the whole frame strip, each A press marked; no link verdict | `k12-input-display` of the same run, 0.5–6.5 s | 3,013,673 | `52dd9ed2dfc98dee` | [Display & Controls](menu/display-and-controls.md) |
-| `tut-juggler-setup-and-result.mp4` | [Shows](#take-tut-juggler-setup-and-resultmp4) | `t44-juggler` of run `tut-5df3d9dc-yoga-3`, 11.5–29.5 s | 6,320,217 | `1dd2fb6407149b0f` | [Juggler](guide/juggler.md) |
+| `tut-juggler-setup-and-result.mp4` | [Shows](#take-tut-juggler-setup-and-resultmp4) | [Film, cut](#take-tut-juggler-setup-and-resultmp4) | 23,442,382 | `b0e33568ae714fea` | [Juggler](guide/juggler.md) |
 | `tut-guard-edge-setup-and-score.mp4` | [Shows](#take-tut-guard-edge-setup-and-scoremp4) | `f15-guard-edge` of run `film2-aa6a5ad0-yoga-1` (rc.17 final, whole frame, native recorder), 11.0–41.0 s | 12,845,754 | `f236820dfb741d70` | [Guard the Edge](guide/guard-the-edge.md) |
 | `tut-menu-list-scroll.mp4` (retired) | [Shows](#take-tut-menu-list-scrollmp4) | `t03-menu-list-scroll` of run `tut-5df3d9dc-yoga-3`, 0.5–20.0 s | 566,038 | `c0352b105b434bbc` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-notice-save-states-off.mp4` | With Save States Off the save chord is refused; the notice names the Saves page | `n01-save-states-off-notice` of run `tut-dc5302f1-yoga-10c` (release build of `dc5302f1`, 1x, whole frame), 0.5 s to the film's end at 6.25 s (345 frames) | 2,945,282 | `a559d6c549b4cbfa` | [Troubleshooting](guide/troubleshooting.md) |
@@ -107,6 +107,8 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-saved-setups-load.mp4` | Guard the Edge: Saved set-ups, the list, the file's screen with Load, the notice that names the loaded set-up, Start, the first Ready at the saved starts; whole frame | `f2-saved-setups` of run `tut-8d647ce9-yoga-14` (same build, 1x, test bridge off), 1.500–28.267 s (1,606 frames); 60 distinct frames in every full second | 7,069,906 | `a7fc6f9abb291b32` | [Saved set-ups](guide/saved-setups.md), [release notes](RELEASE-NOTES.md#release-notes-rc17) |
 | `tut-saved-setups-keeps.mp4` | Guard the Edge: the CPU percent row, Saved set-ups, the file's screen with Load, the Loaded notice, then the CPU percent row again; whole frame | `g5-saved-keeps` of run `tut-aa6a5ad0-ally-16`, 7.5–34.5 s; the raw film holds 60 distinct frames in every second | 4,430,945 | `1a0ebd82bb020e4a` | [Saved set-ups](guide/saved-setups.md#what-a-set-up-keeps) |
 | `tut-saved-setups-lists.mp4` | Open each list: Juggler is empty and Guard the Edge holds Set-up 1. | `tut-aa6a5ad0-ally-17/g6-saved-lists`, 9.5–33.5 s, 39999/40000 ms, 0 dropped, 60 distinct FPS | 1,923,754 | `2416f53ecd795f5e` | [Saved set-ups](guide/saved-setups.md#good-to-know) |
+| `tut-make-refused.mp4` | With Guard the Edge running, Make combo… and Make drill… show their reason at once. | `tut-aa6a5ad0-ally-21/q3-make-refused`, 8.5–31.0 s, 43000/43000 ms, 0 dropped, 57–60 distinct FPS | 3,032,357 | `6d6d76a6ec96449e` | [Recording](guide/recording.md#crop) |
+| `tut-marks-other-stage.mp4` | A Battlefield replay opened on Smashville: “No scenario marks: another stage”. | `tut-aa6a5ad0-ally-21/q2-other-stage`, 9.5–30.0 s, 37000/37000 ms, 0 dropped, 58–60 distinct FPS | 3,676,507 | `20defe01092d7b82` | [Recording](guide/recording.md#crop) |
 | `tut-cpu-p1-control.mp4` | CPU Pilot takes over Mario at level 3 and attacks Link. | `filmx1-aa6a5ad0-yoga-p1c-1`, `c1-cpu-p1-control`, 19.6–36.0 s (984 frames), 60 distinct FPS | 7,608,449 | `d6d91d61ddf1cbed` | [CPU](menu/cpu.md#player-1-control) |
 
 The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recording with the bridge off; the pinned Online Deluxe config shows only CPU Pilot.
@@ -198,7 +200,9 @@ The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recordi
 
 **tut-juggler-setup-and-result.mp4**
 
-- **Shows** · Juggler: Set up… (CPU spot, percent, Player 1's start, Preview), Start; the CPU lands unhit and the result notice shows
+- **Shows** · Juggler's page with Saved set-ups and Save this set-up…; a saved set-up loaded; Start; Player 1 hits the launched CPU in the air, with airtime and hits on the HUD
+  - Player 1 is Pikachu driven by the CPU Pilot, so its name plate reads “CPU Lv9”; the Set up… wizard is not shown
+- **Film, cut** · film-2's Juggler take of run `film2-aa6a5ad0-ally-action-1` (rc.17 `aa6a5ad0`, 1x, native recorder, whole frame): 8,148 frames, 0 dropped, 59–60 distinct FPS; 70.0–113.0 s of its whole-take cut
 
 <a id="take-tut-guard-edge-setup-and-scoremp4"></a>
 

@@ -2,9 +2,9 @@
 
 ## Keep the CPU airborne
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ae07e1c044536e8277929f277930681ee0353dbe" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/63411fbb73aa485ee857069d046ab6be46568a55" autoplay muted loop playsinline controls></video>
 
-*The CPU lands and the airtime result appears.* [Open the clip](../media/tut-juggler-setup-and-result.mp4)
+*Load a saved set-up, press Start, then juggle the CPU.* [Open the clip](../media/tut-juggler-setup-and-result.mp4)
 
 | Step | What to do |
 |---|---|
