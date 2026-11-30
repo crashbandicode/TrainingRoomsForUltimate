@@ -27,7 +27,7 @@ rc.17 fixes rc.16's reported faults and adds saved set-ups; it is being rebuilt 
 | F1: L+R+A in the clip editor opened the Save keyboard | It only resets | — |
 | F2, F3: the question left menu pieces; Both flashed a third Mii body | Gone | — |
 | F4: a fresh other-stage capture gave no reason | It says so | — |
-| F5: Both could refuse to switch Player 1 | In review | — |
+| F5: Both could refuse to switch Player 1 | Not fixed yet | — |
 | F6: Cycle CPU froze on a low-memory reload | In review: it refuses instead | — |
 | F7: Duck Hunt as the CPU after the Mii editor | Your fighters return | — |
 | F8: a save state outside the blast zone respawned forever | PENDING: one KO | — |
@@ -43,7 +43,7 @@ rc.17 fixes rc.16's reported faults and adds saved set-ups; it is being rebuilt 
 | Scenario marks on the replay timeline | Plus and Minus step through them | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | Frame strip scrollback | 30 s, up from 13 s | — |
 | Break the Targets: purple “don't break” targets | PENDING: X toggles; breaking one fails and restarts the run | — |
-| Break the Targets: limit 30; save state bound per course; Hide CPU any time | PENDING | — |
+| Break the Targets: limit 30; save state bound per course | PENDING | — |
 
 ### rc.17: what you need
 
@@ -66,7 +66,8 @@ To install, follow the [install steps](CURRENT-RELEASE.md#install).
 | Rows without an F number, on `aa6a5ad0` | no | yes |
 | F1, F2, F3, F4, F7 | no | yes, on each fix's own build |
 | F9, F10, the 30 s strip | no | no: host tests only |
-| F5, F6 | no | fault reproduced; fix in review |
+| F5 | no | its fix failed its proof |
+| F6 | no | fault reproduced; fix in review |
 | F8, Break the Targets | no | PENDING |
 | The rebuilt file | no | not yet |
 
