@@ -3,6 +3,36 @@
 //! callback, consults this module and acts at once. No native reads or calls live here.
 //! Design: artifacts/enhancements/mii-hud54-design/DESIGN.md (A1/A2) and ROOT-FLAG-RESPONSE.md.
 
+/// World z the portrait render's temporary helper body is held at: far outside the match camera's view.
+pub const PORTRAIT_BODY_Z: f32 = -100_000.0;
+/// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).
+pub fn portrait_body_offstage(_armed_entry: usize, _body_entry: usize) -> bool { false }
+
+#[cfg(test)]
+#[test]
+fn portrait_body_armed_helper_body_is_held_offstage() {
+    assert!(portrait_body_offstage(0x1000, 0x1000));
+}
+
+#[cfg(test)]
+#[test]
+fn portrait_body_other_bodies_stay() {
+    assert!(!portrait_body_offstage(0x1000, 0x2000));
+}
+
+#[cfg(test)]
+#[test]
+fn portrait_body_nothing_armed_holds_nothing() {
+    assert!(!portrait_body_offstage(0, 0));
+    assert!(!portrait_body_offstage(0, 0x1000));
+}
+
+#[cfg(test)]
+#[test]
+fn portrait_body_z_is_far_outside_the_stage() {
+    assert!(PORTRAIT_BODY_Z.abs() >= 10_000.0);
+}
+
 /// Candidate request subs on a helper row. Nothing here claims native code never uses
 /// them: first use requires `RequestWords::idle_unregistered`, and an owned request that
 /// stops reading live is disowned.
