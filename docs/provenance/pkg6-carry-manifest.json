@@ -9807,7 +9807,7 @@
    "dest": "src/model/mii_root/mii_hud_portrait_policy.rs",
    "crate": "root",
    "src_sha256": "aa4526a723fa74aa0b811c2883a7671c699797bda691622e5348604c674a2c33",
-   "dest_sha256": "f5a41b29ccad0e23b9d2a4452edb43acaee6f94514eaf336b994edc05ebc6ceb",
+   "dest_sha256": "9987f4ef74a119ceb66788209ade2b6d9210ea8428f9c259b2b6d03713949bb6",
    "edits": [
     {
      "old": "\n/// Candidate request subs on a helper row. Nothing here claims native code never uses\n/// them: first use requires `RequestWords::idle_unregistered`, and an owned request that\n/// stops reading live is disowned.\npub const PORTRAIT_SUBS: [u32; 3] = [7, 8, 9];\npub const VISIBLE_OWNERS: usize = 2;\n/// Two helper rows times three subs.\npub const OWNED_CAPACITY: usize = 6;\n\n/// The two exact-portrait request channels in the shared source registry.\n/// Configuration alone cannot identify a portrait: Kirby Mii hats carry it too.\npub const SOURCE_CHANNELS: [usize; 2] = [3, 4];\npub fn source_channel_admitted(channel: usize, exact: bool, menu_open: bool) -> bool {\n    !menu_open || (SOURCE_CHANNELS.contains(&channel) && exact)\n}\n\n/// Count active helper acquisition attempts, not time deliberately spent behind\n",
@@ -10054,6 +10054,11 @@
       ]
      ],
      "reason": "rc.10 S3 (docs/CODE-REDUCTION-rc10.md): items no Switch build uses removed; items only tests use moved behind #[cfg(test)], with their imports"
+    },
+    {
+     "reason": "Test the offstage portrait body policy before implementation",
+     "old": "//! The adapter (`mii_hud_portrait.rs`) reads every word fresh in the thread-80 service\n//! callback, consults this module and acts at once. No native reads or calls live here.\n//! Design: artifacts/enhancements/mii-hud54-design/DESIGN.md (A1/A2) and ROOT-FLAG-RESPONSE.md.\n\n/// Candidate request subs on a helper row. Nothing here claims native code never uses\n/// them: first use requires `RequestWords::idle_unregistered`, and an owned request that\n",
+     "new": "//! The adapter (`mii_hud_portrait.rs`) reads every word fresh in the thread-80 service\n//! callback, consults this module and acts at once. No native reads or calls live here.\n//! Design: artifacts/enhancements/mii-hud54-design/DESIGN.md (A1/A2) and ROOT-FLAG-RESPONSE.md.\n\n/// World z the portrait render's temporary helper body is held at: far outside the match camera's view.\npub const PORTRAIT_BODY_Z: f32 = -100_000.0;\n/// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).\npub fn portrait_body_offstage(_armed_entry: usize, _body_entry: usize) -> bool { false }\n\n#[cfg(test)]\n#[test]\nfn portrait_body_armed_helper_body_is_held_offstage() {\n    assert!(portrait_body_offstage(0x1000, 0x1000));\n}\n\n#[cfg(test)]\n#[test]\nfn portrait_body_other_bodies_stay() {\n    assert!(!portrait_body_offstage(0x1000, 0x2000));\n}\n\n#[cfg(test)]\n#[test]\nfn portrait_body_nothing_armed_holds_nothing() {\n    assert!(!portrait_body_offstage(0, 0));\n    assert!(!portrait_body_offstage(0, 0x1000));\n}\n\n#[cfg(test)]\n#[test]\nfn portrait_body_z_is_far_outside_the_stage() {\n    assert!(PORTRAIT_BODY_Z.abs() >= 10_000.0);\n}\n\n/// Candidate request subs on a helper row. Nothing here claims native code never uses\n/// them: first use requires `RequestWords::idle_unregistered`, and an owned request that\n"
     }
    ]
   },
