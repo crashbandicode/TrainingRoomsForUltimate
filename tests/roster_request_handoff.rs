@@ -374,28 +374,32 @@ fn clip_switch_reports_the_rosters_answer_on_the_next_worker_pass() {
 }
 
 #[test]
-fn clip_settlement_waits_for_copy_packages() {
-    let source = include_str!("../src/runtime/roster/roster_requests.rs");
-    let service = block(source, "pub(crate) fn service()");
-    // Either role's packages: the CPU's switch to Kirby starts the Player's loading (F5).
-    assert!(service.contains("let copies = unsafe { super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1) };"));
-    assert!(service.contains("let busy = copies || super::character_roster::notice_blocked();"));
+fn the_editor_asks_for_a_fighter_only_while_no_copy_packages_load() {
+    // Both's CPU switch is not a clip ticket (`editor.switch`), so the wait sits where the editor asks: f5-proof-xps-1
+    // and f5-proof-ally-1 showed a wait on the ticket's BUSY bit never held Player 1's request back.
+    let editor = include_str!("../src/runtime/macros/replay_capture.rs");
+    let wanted = block(editor, "fn service_wanted_fighter()");
+    assert!(wanted.contains("editor.wanted_fighter().is_some() && SLOT.released() && !roster_requests::copies_loading()"));
+    let requests = include_str!("../src/runtime/roster/roster_requests.rs");
+    let service = block(requests, "pub(crate) fn service()");
+    assert!(service.contains("super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1)"));
+    assert!(service.contains("COPIES_LOADING.store(false, Ordering::Release);"));
+    assert!(service.contains("let busy = super::character_roster::notice_blocked();"), "the ticket's BUSY bit is the roster's alone");
 }
 
 #[test]
-fn a_copy_package_acquisition_marks_the_clip_ticket_busy_at_once() {
-    // The CPU's bank takes a package as it becomes ready, after that frame's `service` read "resident": without the
-    // mark the editor settles the switch and asks for Player 1 before the next frame's read (F5, f5-diag-xps-3).
+fn a_copy_package_acquisition_is_published_at_once() {
+    // The CPU's bank takes a package as it becomes ready, after that frame's `service` read "resident"; the editor's
+    // worker asks for Player 1 twelve milliseconds later (f5-diag-xps-3). The acquisition itself raises the flag.
     let packages = include_str!("../src/runtime/roster/copy_packages.rs");
     let sync = block(packages, "pub(crate) unsafe fn sync(");
     let (acquire, mark) = ("call(acquire, g68, acquisition);", "if !plan.acquire.is_empty() { super::roster_requests::copies_acquired(); }");
     assert!(sync.contains(mark));
     assert!(sync.find(acquire) < sync.find(mark));
     let requests = include_str!("../src/runtime/roster/roster_requests.rs");
-    let acquired = block(requests, "pub(crate) fn copies_acquired()");
-    assert!(acquired.contains("matches!(word & STATE, ADMITTED | COMMITTED).then_some(word | BUSY)"));
+    assert!(block(requests, "pub(crate) fn copies_acquired()").contains("COPIES_LOADING.store(true, Ordering::Release);"));
+    assert!(block(requests, "pub(crate) fn copies_loading() -> bool").contains("COPIES_LOADING.load(Ordering::Acquire)"));
 }
-
 #[test]
 fn copy_package_readiness_has_one_native_query_shared_with_admit() {
     let source = include_str!("../src/runtime/roster/copy_packages.rs");
