@@ -41,7 +41,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 - Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-aa6a5ad0-yoga-1`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1` and the two of run `filmx2-docs-rc17-yoga-2`, which are whole frames.
 - Runs `filmx2-docs-rc17-yoga-1` and `filmx2-docs-rc17-yoga-2` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC with the bridge off and the frame strip, Cosmic Destination and gamepad overlay visible.
-- Runs `tut-aa6a5ad0-ally-15`, `tut-aa6a5ad0-ally-16` and `tut-aa6a5ad0-ally-17` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC on the Ally, with Eden's native recorder, the bridge off, and whole frames. For runs 15 and 16 the recorder's final-status receipts (dropped frames, recorded time) were not kept; their rows give the distinct frames measured in each raw film.
+- Runs `tut-aa6a5ad0-ally-15`, `tut-aa6a5ad0-ally-16`, `tut-aa6a5ad0-ally-17`, `tut-aa6a5ad0-ally-19` and `tut-aa6a5ad0-ally-20` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC on the Ally, with Eden's native recorder, the bridge off, and whole frames. For runs 15 and 16 the recorder's final-status receipts (dropped frames, recorded time) were not kept; their rows give the distinct frames measured in each raw film.
 - The first, middle and last frame of all 34 files then published were read on 2026-11-27: none shows the mark.
 - Ten lost content of the game's own at the top edge.
 - Two of those, `tut-input-special-direction` and `tut-spacing-grader`, were retired the same day with two other clips; the eight below remained published on November 27 and were listed for a whole-frame take:
@@ -60,11 +60,11 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-controls-change-chord.mp4` | Button chords: the Save State Save chord is rebound, then a save with the new chord | `f10-change-chord` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 1.5–18.0 s | 3,976,434 | `665cded5a46dea05` | [Controls](guide/controls.md) |
 | `tut-save-load.mp4` | [Shows](#take-tut-save-loadmp4) | [Film, cut](#take-tut-save-loadmp4) | 3,748,140 | `435f35b4f8e24e1c` | [Save states](guide/save-states.md) |
 | `tut-clip-scrub.mp4` | [Shows](#take-tut-clip-scrubmp4) | `t41-clip-scrub` of run `tut-5df3d9dc-yoga-3` (the diagnostic build of `5df3d9dc`), 0.6–10.8 s | 2,866,172 | `0aafcffcbbcd865d` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
-| `tut-clip-playhead.mp4` | [Shows](#take-tut-clip-playheadmp4) | `s1-crop-scrub` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 6.0–37.6 s | 10,927,124 | `984a60bed085882e` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
+| `tut-clip-playhead.mp4` | [Shows](#take-tut-clip-playheadmp4) | `tut-aa6a5ad0-ally-19/r3-clip-playhead`, 8.5–40.0 s, 46999/47000 ms, 0 dropped, 59–60 distinct FPS | 17,212,589 | `fba9b24b2f3d238a` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
 | `tut-clip-scrub-moves.mp4` | [Shows](#take-tut-clip-scrub-movesmp4) | `t41-clip-scrub` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`, 2026-11-27), 0.8–12.0 s | 3,199,071 | `4144b9be50b9797d` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
 | `tut-clip-snap.mp4` | [Shows](#take-tut-clip-snapmp4) | `s2-replay-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 7.0–53.2 s | 14,932,595 | `c50907c3c92fb62e` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
-| `tut-toggle-p1.mp4` | [Shows](#take-tut-toggle-p1mp4) | [Film, cut](#take-tut-toggle-p1mp4) | 7,712,561 | `2490a45569a7451f` | [menu](menu/recording.md#fighter-toggle) |
-| `tut-toggle-cpu.mp4` | [Shows](#take-tut-toggle-cpump4) | [Film, cut](#take-tut-toggle-cpump4) | 9,104,856 | `658362bcfa521968` | [menu](menu/recording.md#fighter-toggle) |
+| `tut-toggle-p1.mp4` | [Shows](#take-tut-toggle-p1mp4) | [Film, cut](#take-tut-toggle-p1mp4) | 7,948,527 | `4a95b5b34e187e6d` | [menu](menu/recording.md#fighter-toggle) |
+| `tut-toggle-cpu.mp4` | [Shows](#take-tut-toggle-cpump4) | [Film, cut](#take-tut-toggle-cpump4) | 9,134,366 | `f2d4affabe3c01c0` | [menu](menu/recording.md#fighter-toggle) |
 | `tut-clip-scrub-home.mp4` | [Shows](#take-tut-clip-scrub-homemp4) | [Film, cut](#take-tut-clip-scrub-homemp4) | 6,713,883 | `7b0c4a55203f46a1` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
 | `tut-clip-x-preview.mp4` | [Shows](#take-tut-clip-x-previewmp4) | [Film, cut](#take-tut-clip-x-previewmp4) | 5,792,564 | `6dabd909faf837e5` | [Recording](guide/recording.md#crop) |
 | `tut-loading-ready-fighter-bodies.png` | [Shows](#take-tut-loading-ready-fighter-bodiespng) | [Film, cut](#take-tut-loading-ready-fighter-bodiespng) | 650,251 | `a87297fadbf60a4b` | [menu](menu/fighters-and-stages.md) |
@@ -134,7 +134,7 @@ The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recordi
 
 **tut-clip-playhead.mp4**
 
-- **Shows** · Recordings opens the Kirby vs Hero replay in the clip editor on Battlefield; the playhead runs to frame 96 and on to 192 with both fighters posed at every step; L sets the start at 96, R the end at 193
+- **Shows** · The Kirby vs Hero replay in the clip editor on Battlefield, with rc.17's scenario marks under the timeline; the playhead runs to 96 and on to 190 with both fighters posed at every step; L sets the start at 96, then R sets the end
 
 <a id="take-tut-clip-scrub-movesmp4"></a>
 
@@ -156,15 +156,14 @@ The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recordi
 
 - **Shows** · ZL+L loads King K. Rool as Player 1 in the replay window for his capture.
   - ZL+L again brings Mario back; B closes the editor.
-- **Film, cut** · `k01-toggle-p1` of run `tut-dc5302f1-yoga-6` (the release build of `dc5302f1`, 2026-11-27, at 1x), 1.5–21.8 s, whole frame, the capture tool off during the take
+- **Film, cut** · `r1-toggle-p1` of run `tut-aa6a5ad0-ally-20` (rc.17 `aa6a5ad0`, 1x, native recorder, bridge off), 6.5–24.0 s, whole frame; recorder 0 dropped, 31000/31000 ms; 57–60 distinct FPS, one second at 53
 
 <a id="take-tut-toggle-cpump4"></a>
 
 **tut-toggle-cpu.mp4**
 
 - **Shows** · In the same capture, ZL+R loads King K. Rool as the CPU; ZL+R again brings Link back.
-  - B closes the editor at the end
-- **Film, cut** · `k02-toggle-cpu` of the same run, 1.5–26.5 s, whole frame, the capture tool off during the take
+- **Film, cut** · `r2-toggle-cpu` of the same run, 6.5–29.0 s, whole frame; recorder 0 dropped, 37000/37000 ms; 56–60 distinct FPS, one second at 53
 
 <a id="take-tut-clip-scrub-homemp4"></a>
 

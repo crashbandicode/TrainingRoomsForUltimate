@@ -40,7 +40,7 @@
 
 ## Crop
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/521a81974bc534f3011ed611c720feb3b7a584ee" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ddf6d085cd0f5b52f0733cefd6ebcf4f5c3c9eb3" autoplay muted loop playsinline controls></video>
 
 *Browse a take before setting its crop handles.* [Open the clip](../media/tut-clip-playhead.mp4)
 
