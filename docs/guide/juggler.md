@@ -4,7 +4,7 @@
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/63411fbb73aa485ee857069d046ab6be46568a55" autoplay muted loop playsinline controls></video>
 
-*Load a saved set-up, press Start, then juggle the CPU.* [Open the clip](../media/tut-juggler-setup-and-result.mp4)
+*CPU Pilot controls P1 Pikachu as it juggles Mario.* [Open the clip](../media/tut-juggler-setup-and-result.mp4)
 
 | Step | What to do |
 |---|---|
