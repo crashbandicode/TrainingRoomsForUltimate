@@ -8,7 +8,7 @@
 //!
 //! The queues are [`DropRing`]s: one producer each (the worker for requests, the game frame for replies), bounded and
 //! preallocated; a full ring drops the oldest and counts it, never waits.
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::model::drop_ring::DropRing;
 
@@ -123,12 +123,18 @@ pub(crate) fn clip_outcome() -> Option<ClipOutcome> {
     })
 }
 
-/// The game side, as a bank takes new copy packages: a switch in flight is busy from now, not from the next frame's
-/// read in [`service`], which clears the bit once they are resident. A switch asked while they load falls back.
+/// A bank took copy packages that are still loading. A fighter switch asked meanwhile falls back in the bank and is
+/// dropped (F5), so the editor asks once this is clear. Raised by the game side as it takes them, at once and not at
+/// the next frame's read; [`service`] lowers it when every package is resident.
+static COPIES_LOADING: AtomicBool = AtomicBool::new(false);
+
 pub(crate) fn copies_acquired() {
-    let _ = CLIP_REPLY.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-        matches!(word & STATE, ADMITTED | COMMITTED).then_some(word | BUSY)
-    });
+    COPIES_LOADING.store(true, Ordering::Release);
+}
+
+/// Worker. [`COPIES_LOADING`].
+pub(crate) fn copies_loading() -> bool {
+    COPIES_LOADING.load(Ordering::Acquire)
 }
 
 /// Only an accepted, settled request may finish on the observed fighter. Terminal answers must reach the editor.
@@ -195,6 +201,10 @@ pub(crate) fn player_kind() -> Option<u32> {
 /// and the clip switch's ticket.
 pub(crate) fn service() {
     PLAYER_KIND.store(super::character_roster::player_kind().unwrap_or(NONE), Ordering::Release);
+    let base = super::character_roster::main_base();
+    if copies_loading() && !unsafe { super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1) } {
+        COPIES_LOADING.store(false, Ordering::Release);
+    }
     let mut replied = false;
     while let Some([what, payload]) = REQUESTS.pop() {
         let kind = payload as u32;
@@ -231,11 +241,8 @@ pub(crate) fn service() {
             let took = super::character_roster::withdraw_direct(player, (word >> 32) as u32);
             replied |= step(ticket, &[ADMITTED], if took { WITHDRAWN } else { COMMITTED });
         }
-        // The roster's own state for the worker's read; the worker never takes the roster's locks. Copy packages a
-        // switch started still load: a switch asked now would fall back, so this one is not settled yet.
-        let base = super::character_roster::main_base();
-        let copies = unsafe { super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1) };
-        let busy = copies || super::character_roster::notice_blocked();
+        // The roster's own state for the worker's read; the worker never takes the roster's locks.
+        let busy = super::character_roster::notice_blocked();
         let _ = CLIP_REPLY.fetch_update(Ordering::AcqRel, Ordering::Acquire, |now| {
             (now & TICKET == ticket && matches!(now & STATE, ADMITTED | COMMITTED))
                 .then_some(if busy { now | BUSY } else { now & !BUSY })
