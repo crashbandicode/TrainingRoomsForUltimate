@@ -1176,8 +1176,10 @@ unsafe fn stage_class_now() -> StageClass {
 }
 
 /// Write the fixed centre into the camera manager (`manager + 0xbd0`, three floats of the game's vector).
-unsafe fn write_camera_centre(manager: usize, centre: [f32; 3]) {
-    ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3]).write(centre);
+unsafe fn write_camera_centre(manager: usize, centre: Option<[f32; 3]>) {
+    if let (Some(centre), true) = (centre, manager != 0) {
+        ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3]).write(centre);
+    }
 }
 
 /// Inline hook right after the prologue of the camera manager's change-active-camera function (x0 the manager,
@@ -1196,9 +1198,7 @@ pub unsafe fn cpu_camera_mode_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let held = super::btt_camera::holding();
     let centre = with(|cpu| cpu.camera_mode(class, mode, held)).flatten();
     cpu_event!("camera_mode mode={mode} class={class:?} stage={} write={centre:?}", natives::stage_id());
-    if let (Some(centre), true) = (centre, manager != 0) {
-        write_camera_centre(manager, centre);
-    }
+    write_camera_centre(manager, centre);
 }
 
 /// The Training fixed-camera setup (`values` first field: the centre the game uses). The centre is remembered as
@@ -1218,9 +1218,7 @@ pub unsafe fn cpu_camera_setup_hook(unused: usize, values: *const [f32; 3]) {
     cpu_event!("camera_setup game={game:?} class={class:?} stage={} write={centre:?}", natives::stage_id());
     let slot = (game::text_base() + sites_pkg2::CAMERA_MANAGER_SLOT_OFFSET) as *const *const usize;
     let manager = if slot.read().is_null() { 0 } else { slot.read().read() };
-    if let (Some(centre), true) = (centre, manager != 0) {
-        write_camera_centre(manager, centre);
-    }
+    write_camera_centre(manager, centre);
 }
 
 /// Once per frame (the player entry's frame): the shield damage multiplier, 0.0 while Training is active and
