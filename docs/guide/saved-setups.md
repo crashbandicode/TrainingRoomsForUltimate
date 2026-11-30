@@ -67,6 +67,10 @@ Recordings made before rc.17 don't store their stage, so stages with the same ma
 
 ## Good to know
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d9a0b1f25655bb29144da08ff1540566f12bb4e" autoplay muted loop playsinline controls></video>
+
+*Juggler's list is empty; Guard the Edge's holds the file.* [Open the clip](../media/tut-saved-setups-lists.mp4)
+
 | If | Then |
 |---|---|
 | Load does nothing but show a notice | A set-up loads only on the floor it was made on. |
