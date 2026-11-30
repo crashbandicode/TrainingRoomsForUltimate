@@ -60,9 +60,7 @@ fn long_lines_are_cut_at_the_per_line_limit_with_a_marker() {
     assert_eq!(ring.stats().truncated, 1);
 }
 
-fn only_the_portrait_body_tag_is_shipped() {
-    assert!(diag_ring::shipped(b"[PortraitBody] held offstage owner=0 row=2 activation=1 frames=0"));
-    assert!(!diag_ring::shipped(b"[MiiPortrait] body held offstage owner=0 row=2 activation=1 frames=0"));
+fn portrait_traces_are_not_shipped() {
     assert!(!diag_ring::shipped(b"[MiiPortrait] ordinary trace"));
 }
 
@@ -72,6 +70,6 @@ fn case_table() {
     crate::test_table::run(&[
         ("a_full_ring_drops_and_counts_and_never_blocks", a_full_ring_drops_and_counts_and_never_blocks as fn()),
         ("long_lines_are_cut_at_the_per_line_limit_with_a_marker", long_lines_are_cut_at_the_per_line_limit_with_a_marker as fn()),
-        ("only_the_portrait_body_tag_is_shipped", only_the_portrait_body_tag_is_shipped as fn()),
+        ("portrait_traces_are_not_shipped", portrait_traces_are_not_shipped as fn()),
     ]);
 }

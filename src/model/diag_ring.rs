@@ -43,7 +43,6 @@ pub const SHIPPED_TAGS: &[&str] = &[
     "[NativeGcGuard]",
     "[NativeInstall]",
     "[NativeUnlink]",
-    "[PortraitBody]",
     "[PracticeDiagnostics]",
     "[PracticeSave]",
     "[PreloadMetrics]",
