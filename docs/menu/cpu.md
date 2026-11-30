@@ -19,7 +19,7 @@ Build a [two-action response](../guide/cpu-behaviour.md#mash-and-followup) by ch
 
 ## Defence
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/33d1eaf8950f69680e4cf2116dd880001009bb4e" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c318a5230382d4843629147d6d0f074a6b2f987" autoplay muted loop playsinline controls></video>
 
 *The same smash launches Link at two different angles.* [Open the clip](../media/tut-cpu-di.mp4)
 
@@ -99,7 +99,7 @@ The rows you see depend on whether the separate [CPU Pilot](../guide/controls.md
 
 ## Level
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7998f407ba2350b1fdda8bdefd090162e1015a00" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8f056fa4d93245c6c23375257123e15192ff0881" autoplay muted loop playsinline controls></video>
 
 *Hide CPU removes Link; turning it off brings him back.* [Open the clip](../media/tut-cpu-hide.mp4)
 

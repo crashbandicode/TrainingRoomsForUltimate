@@ -4,7 +4,7 @@ Choose what you see during practice and which buttons control it.
 
 ## On screen
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b5760c58e2de36d18ee1fc677043ffb7c7376dce" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f05bacae170f401d664c79ae213bce8791ddba9f" autoplay muted loop playsinline controls></video>
 
 *Mario's jab and grab show different boxes.* [Open the clip](../media/tut-hitbox-visualization.mp4)
 

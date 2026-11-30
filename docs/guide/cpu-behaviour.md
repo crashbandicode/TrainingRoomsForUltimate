@@ -16,7 +16,7 @@
 
 ## Steer a launch
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/33d1eaf8950f69680e4cf2116dd880001009bb4e" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c318a5230382d4843629147d6d0f074a6b2f987" autoplay muted loop playsinline controls></video>
 
 *The same smash sends Link in two directions.* [Open the clip](../media/tut-cpu-di.mp4)
 
