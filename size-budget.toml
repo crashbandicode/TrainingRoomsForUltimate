@@ -3392,3 +3392,11 @@ ceiling = 215392
 date = "2026-11-30"
 reason = "Break the Targets purple targets, 30 targets and per-course start-save binding: 215115 + 193 = 215308 (215261 + 47 for the binding); plus rv-fusion-g4's start fence c962eb22c (ordered bind and load, Ready waits for the restore): 215308 + 86 = 215394; minus the Hide CPU row in Display and Controls, dropped on the operator's word (2026-11-30 ~17:05Z: the CPU tab already has it): 215394 - 2 = 215392."
 approved_by = "operator 2026-11-30 13:52Z via tr-primary-3 (rc.17 respin additions approved); tr-primary-3 2026-11-30 16:32:10Z (+86 GRANTED for the start-fence fix c962eb22c, 215,394)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215815
+date = "2026-11-30"
+reason = "The rc.17 respin combined (integration/rc17-respin): F3 and F5 to F11, the 30-second frame strip scrollback and Break the Targets, merged on fix/editor-reset-question e2dc01eb (215110). Measured 215815 on 8add2f7f after the last merge: +705 on that base, +423 on the 215392 of the entry above, which is Break the Targets' own entry and came in with its branch. Each part's own count on the base: F7 d476fc3d +65; 30 s scrollback 38de6e66 +0; F9 48455bc9 +3; F3 0ee0a6ee +1; F10 c54956e2 +5; F8 38bc6ce7 +80; F6 0a0cfccd +243; F5 69d939d2 +28; F11 687f38ba +0; Break the Targets 9018c766 +282. Their sum is 215817; the measured union is 2 fewer. The ceiling is the measured union."
+approved_by = "operator 2026-11-30 ~13:52Z via tr-primary-3 (the respin's size increase approved, with the 30 s scrollback and Break the Targets in this respin); tr-primary-3's per-part grants under that approval, inbox of 2026-11-30: F10 15:56:56Z, Break the Targets 16:32:10Z, F6 17:57:47Z, F5 ~18:36Z, F11 into the respin 18:55:56Z. Set once for the combined tree by the respin integrator (tech-manual-reach)."
