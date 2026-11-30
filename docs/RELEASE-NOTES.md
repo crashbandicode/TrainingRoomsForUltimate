@@ -8,7 +8,7 @@
 
 *New: load a saved set-up, then Start.* [Open the clip](media/tut-saved-setups-load.mp4)
 
-TrainingRooms 0.2.0-rc.17 fixes the faults reported on rc.16 and adds saved set-ups; it has run in Eden, not yet on a Switch.
+rc.17 fixes rc.16's reported faults and adds saved set-ups; it is being rebuilt before its tag and has run in Eden only.
 
 <a id="release-notes-rc17--changes"></a>
 
@@ -16,29 +16,34 @@ TrainingRooms 0.2.0-rc.17 fixes the faults reported on rc.16 and adds saved set-
 
 | You saw | Fixed | Clip |
 | --- | --- | --- |
-| The clip editor vanished after you switched fighters from its question | It is drawn again once the fighter has loaded | — |
-| The question could keep or switch only one fighter | It offers None, Just P1, Just CPU or Both; ZL+L and ZL+R switch later | [Guide](guide/recording.md#fighter-mismatch) |
-| The other fighter stayed yellow while you scrubbed | Each pose resets the body's hit status | — |
-| Ledge Trap: the CPU hovered beside the ledge | The CPU catches the ledge and hangs while Ready counts | [Clip](media/tut-ledge-trap-hang.mp4) |
-| Ledge Trap: the other side showed no CPU | A side change places the CPU again; Guard the Edge does the same | [Clip](media/tut-ledge-trap-hang.mp4) |
-| Kirby's first hat never loaded at Ready Hats 0 | Five hats, Falco's among them, ask for their source first | — |
-| An already marked replay from another stage gave no reason | The strip reads “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
-| Make macro… gave its reason only after the menu closed | The reason shows at once on the replay's own screen | [Make combo… and Make drill…](media/tut-make-refused.mp4) |
-| A CPU Joker froze after a load with Buffs on load set to Arsène | The buff step keeps the fighter's status | — |
-| The editor's L+R+A opened the Save keyboard; its question left menu pieces | Fixed | — |
-| Both flashed a third Mii body | Gone | — |
-| A fresh other-stage capture gave no reason | Awaiting Eden proof | — |
-| Both could refuse to switch Player 1 without saying why | Pending | — |
-| Cycle CPU froze the game once between Mii classes | Pending | — |
-| The CPU became Duck Hunt after the Mii editor | Pending | — |
+| The clip editor vanished after a fighter switch | Drawn again after the load | — |
+| The question switched one fighter only | None, Just P1, Just CPU or Both; ZL+L, ZL+R later | [Guide](guide/recording.md#fighter-mismatch) |
+| The other fighter stayed yellow while scrubbing | Fixed | — |
+| Ledge Trap: the CPU hovered; the other side showed none | It hangs on either ledge | [Clip](media/tut-ledge-trap-hang.mp4) |
+| Kirby's first hat never loaded at Ready Hats 0 | Fixed for five hats | — |
+| A marked replay from another stage gave no reason | “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
+| Make macro… gave its reason after the menu closed | It shows at once | [Make combo… and Make drill…](media/tut-make-refused.mp4) |
+| A CPU Joker froze after an Arsène load | Fixed | — |
+| F1: L+R+A in the clip editor opened the Save keyboard | It only resets | — |
+| F2, F3: the question left menu pieces; Both flashed a third Mii body | Gone | — |
+| F4: a fresh other-stage capture gave no reason | It says so | — |
+| F5: Both could refuse to switch Player 1 | In review | — |
+| F6: Cycle CPU froze on a low-memory reload | In review: it refuses instead | — |
+| F7: Duck Hunt as the CPU after the Mii editor | Your fighters return | — |
+| F8: a save state outside the blast zone respawned forever | PENDING: one KO | — |
+| F9: Make combo saved nothing | It saves | — |
+| F10: throw links were not saved | Saved | — |
 
 ### rc.17: new
 
 | New | How | Guide |
 | --- | --- | --- |
-| Named set-ups in Guard the Edge, Juggler and Ledge Trap | **Saved set-ups** and **Save this set-up…**, after **Set up…** | [Saved set-ups](guide/saved-setups.md) |
-| A set-up from a replay frame | ZL+A or ZR+A in the clip editor; GameCube: Z+A | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
-| Scenario marks on the replay timeline | Plus and Minus step through Off stage, Juggle and Ledge trap marks | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
+| Named set-ups in three practice games | **Saved set-ups**, **Save this set-up…** | [Saved set-ups](guide/saved-setups.md) |
+| A set-up from a replay frame | ZL+A or ZR+A in the clip editor | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
+| Scenario marks on the replay timeline | Plus and Minus step through them | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
+| Frame strip scrollback | 30 s, up from 13 s | — |
+| Break the Targets: purple “don't break” targets | PENDING: X toggles; breaking one fails and restarts the run | — |
+| Break the Targets: limit 30; save state bound per course; Hide CPU any time | PENDING | — |
 
 ### rc.17: what you need
 
@@ -48,40 +53,42 @@ TrainingRooms 0.2.0-rc.17 fixes the faults reported on rc.16 and adds saved set-
 | Atmosphère | [latest](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Atmosphère fork](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Unmaps plugin memory when loading fails. |
 | Super Smash Bros. Ultimate | 13.0.5 | — | — |
 | Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
-| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [ARCropolis fork](https://git.syntaxbyexample.com/intpa/ARCropolis) | Rebuilds damaged mod caches and refreshes lookup tables after mod changes. |
+| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [ARCropolis fork](https://git.syntaxbyexample.com/intpa/ARCropolis) | Rebuilds damaged mod caches. |
+| libparam_hook | — | — | Not needed |
+| libnro_hook | — | — | Not needed |
 
-Neither libnro_hook nor libparam_hook is needed; to install, follow the [install steps](CURRENT-RELEASE.md#install).
+To install, follow the [install steps](CURRENT-RELEASE.md#install).
 
 ### rc.17: tested
 
-| What | Switch | Eden |
+| What | Hardware | Eden |
 | --- | --- | --- |
-| Changes above without a pending check | no | yes: the shipping file, a candidate or a part's own build |
+| Rows without an F number, on `aa6a5ad0` | no | yes |
+| F1, F2, F3, F4, F7 | no | yes, on each fix's own build |
+| F9, F10, the 30 s strip | no | no: host tests only |
+| F5, F6 | no | fault reproduced; fix in review |
+| F8, Break the Targets | no | PENDING |
+| The rebuilt file | no | not yet |
 
-Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-test-runs).
+Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 
 ### rc.17: file
 
 | Item | Value |
 | --- | --- |
-| File | `libtraining_rooms.nro`, 5,480,448 B (+28,672 B on rc.16) |
-| SHA-256 | `5175a45a6ec32a7ea12ba95ad663b003fa8811fc7e8fa805bd4ee0738af5b3c1` |
-| Menu footer | `0.2.0-rc.17 · rc17 aa6a5ad0` |
-| Size by part | [Test provenance](TEST-PROVENANCE.md#rc17-size) |
+| File | `libtraining_rooms.nro` |
+| Size, SHA-256, menu footer | Pending the respin build |
 
 ### rc.17: known limits
 
+Cycle CPU may refuse a reload with 'Not enough memory' when the game has room the plugin cannot see; press again later.
+
 | Area | Limit |
 | --- | --- |
-| A freeze seen once on rc.16 | Not fixed: Player 1 swapped away from a hat-wearing Kirby; cause unknown |
-| Ledge Trap | Six stages and a waiting room; on four of them the left ledge only |
-| Clip editor | Not run: changing capture inside the editor |
-| Kirby hats | Not run: both helper slots loading at once |
-| Saved set-ups | A moving floor can fail the floor match; a typed waiting-room name not run |
-| Older recordings | They store no stage; Battlefield and Final Destination are not told apart |
-| Buffs on load | Not run: a Player 1 fighter loaded in the air; five fighters as Player 1 |
-
-Everything that was not run: [Test provenance](TEST-PROVENANCE.md#rc17-not-run).
+| A freeze seen once on rc.16 | Not fixed; cause unknown |
+| Saved set-ups | A moving floor can fail the floor match |
+| Older recordings | No stored stage; same-floor stages are not told apart |
+| Not run | [Test provenance](TEST-PROVENANCE.md#rc17-not-run) |
 
 <a id="release-notes-rc16"></a>
 

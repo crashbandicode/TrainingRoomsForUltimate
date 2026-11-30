@@ -8,7 +8,15 @@ Current release: rc.17
 
 *Ledge Trap: the CPU now hangs on the ledge you pick.* [Open the clip](media/tut-ledge-trap-hang.mp4)
 
-rc.17 follows rc.16 with clip editor, Ledge Trap and Kirby hat fixes and saved set-ups; it has run in Eden, not yet on a Switch.
+rc.17 follows rc.16 with fixes, saved set-ups and a 30 s frame strip; it is being rebuilt before its tag and has run in Eden only.
+
+| Part of the rebuild | State |
+| --- | --- |
+| Fixes F1 to F4, F7, F9, F10 and the 30 s frame strip | Merged |
+| Fixes F5 and F6 | In review |
+| Fix F8 and Break the Targets | PENDING |
+| Tested on a Switch | Nothing yet |
+| Clips of the new parts | After the smoke on the final build |
 
 | Read | Where |
 | --- | --- |
