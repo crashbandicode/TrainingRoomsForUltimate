@@ -65,3 +65,13 @@ fn unarmed_or_uncaptured_role_needs_no_request() {
     assert_eq!(policy.observe(0, 59), None);
     assert_eq!(policy.observe(1, 59), Some(2));
 }
+
+#[test]
+fn stale_acceptance_does_not_clear_a_new_target() {
+    let mut policy = EditorReturn::new();
+    policy.arm([Some(2), None]);
+    assert_eq!(policy.observe(0, 59), Some(2));
+    policy.arm([Some(3), None]);
+    policy.accepted(0, 2);
+    assert_eq!(policy.observe(0, 59), Some(3));
+}

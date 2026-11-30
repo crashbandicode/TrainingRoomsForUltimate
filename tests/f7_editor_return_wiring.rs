@@ -32,13 +32,17 @@ fn service_retries_explicit_loads_and_not_waiting_restores() {
     let sync = service.find("role.sync_selection(fighter, live_owner(role, fighter.kind()))").expect("sync");
     let retry = service.find("retry_editor_return(role, kind)").expect("retry");
     assert!(sync < retry);
-    assert!(service.contains("if !current_scope.waiting()"));
+    assert!(service.contains("if !current_scope.waiting() && retry_editor_return(role, kind)"));
     let helper = between(ROSTER, "fn retry_editor_return(", "\nfn ");
     assert!(helper.contains("EDITOR_RETURN.lock().observe("));
     assert!(helper.contains("request_cpu_kind(target)"));
     assert!(helper.contains("request_player_kind(target)"));
     assert!(helper.contains("EDITOR_RETURN.lock().accepted("));
     assert!(!helper.contains("queue_request("));
+    let cpu = between(ROSTER, "fn request_cpu_kind_with(", "pub fn request_practice_cpu_kind(");
+    let player = between(ROSTER, "pub fn request_player_kind(", "pub(crate) fn withdraw_direct(");
+    assert!(cpu.contains("state_for(Role::Cpu).lock().pending.is_some()"));
+    assert!(player.contains("state_for(Role::Player).lock().pending.is_some()"));
     let scene = between(ROSTER, "pub fn scene_changed(", "\n#[inline]");
     assert!(scene.contains("EDITOR_RETURN.lock().scene_changed()"));
     assert!(ROSTER.contains("WAITING_MEMORY.lock().restore_target(role as usize).is_some_and(|v|!v.owned && v.fighter==target)"));
