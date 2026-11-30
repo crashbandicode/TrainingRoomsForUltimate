@@ -78,11 +78,11 @@ Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats)
 
 ### Items on demand
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2d795002aed42bf7095a161813f4f7f5d3dfff46" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/527dd247b63f0d9c721618234951b2521731391e" autoplay muted loop playsinline controls></video>
 
-*Mario takes an item from the item grid* [Open the clip](docs/media/rc11-give-item.mp4)
+*Daisy takes her own turnip from the item grid.* [Open the clip](docs/media/tut-character-item.mp4)
 
-[Choose an item for Player 1](docs/menu/fighters-and-stages.md#give-item) and close the menu to use it, without loading a save.
+[Give Player 1 a fighter's own item](docs/menu/fighters-and-stages.md#give-item), such as Daisy's turnip, and close the menu to use it.
 
 ## About TrainingRooms
 
