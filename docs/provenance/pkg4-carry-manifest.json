@@ -6635,7 +6635,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "922bede941652de94b9aafe133300e9a7e75a83670861223e0ddf73f466304c3",
+   "dest_sha256": "f89de9d44a6a38d14e57d82a394ad74d178265b71243c9dca96952cd6f0533b4",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7966,6 +7966,11 @@
      "reason": "Route capture-opening refusals to the worker-owned recording screen",
      "old": "use crate::engine::rr_host;\nuse {crate::engine::macros::InputFrame, crate::engine::macros::LiveFrame, crate::engine::macros::LiveInput, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES};\nuse {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::ViewRole;\n\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\n",
      "new": "use crate::engine::rr_host;\nuse {crate::engine::macros::InputFrame, crate::engine::macros::LiveFrame, crate::engine::macros::LiveInput, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES};\nuse {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::{RecordingScreens, ViewRole};\n\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\n"
+    },
+    {
+     "reason": "Close the clip editor before a deferred Training reset",
+     "old": "\nfn close_editor_inner(was_loading: bool) {\n",
+     "new": "\npub fn close_for_reset() {\n    if loading() { cancel_reload(); }\n    let withdraw = EDITOR.lock().unwrap().as_mut().is_some_and(|editor| editor.cancel_fighter());\n    if withdraw { roster_requests::withdraw_clip(); }\n    if panel_visible() {\n        on_action(ClipAction::Cancel);\n        if panel_visible() { on_action(ClipAction::Cancel); }\n    } else if browser_visible() {\n        close_editor();\n    }\n}\n\nfn close_editor_inner(was_loading: bool) {\n"
     }
    ]
   },
