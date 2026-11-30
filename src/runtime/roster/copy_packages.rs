@@ -90,6 +90,8 @@ pub(crate) unsafe fn sync(base: usize, role: usize, owner: u32, r: usize, sets: 
     for acquisition in plan.acquire.iter() {
         call(acquire, g68, acquisition);
     }
+    // New packages load from now: an editor switch in flight is not settled until they are resident (F5).
+    if !plan.acquire.is_empty() { super::roster_requests::copies_acquired(); }
     let released = {
         let mut held = HELD[role].lock();
         let mut released = empty_holdings();
