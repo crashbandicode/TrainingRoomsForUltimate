@@ -58,6 +58,10 @@
 
 ## Good to know
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/747c6f9013e6eadb736a4d192a46e3758edc3191" autoplay muted loop playsinline controls></video>
+
+*On Battlefield, Y moves the CPU to the other ledge.* [Open the clip](../media/tut-ledge-trap-battlefield.mp4)
+
 | If | Then |
 |---|---|
 | You play another stage | Rounds ran on Final Destination, the Set up… hang also on Battlefield; others not run. |
