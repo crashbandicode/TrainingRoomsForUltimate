@@ -40,6 +40,7 @@ pub const SHIPPED_TAGS: &[&str] = &[
     "[MiiHelper]",
     "[MiiOrdinaryCpu]",
     "[MiiOrdinaryPlayer]",
+    "[MiiPortrait]",
     "[NativeGcGuard]",
     "[NativeInstall]",
     "[NativeUnlink]",

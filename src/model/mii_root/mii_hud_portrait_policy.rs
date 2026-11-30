@@ -6,7 +6,9 @@
 /// World z the portrait render's temporary helper body is held at: far outside the match camera's view.
 pub const PORTRAIT_BODY_Z: f32 = -100_000.0;
 /// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).
-pub fn portrait_body_offstage(_armed_entry: usize, _body_entry: usize) -> bool { false }
+pub fn portrait_body_offstage(armed_entry: usize, body_entry: usize) -> bool {
+    armed_entry != 0 && armed_entry == body_entry
+}
 
 #[cfg(test)]
 #[test]

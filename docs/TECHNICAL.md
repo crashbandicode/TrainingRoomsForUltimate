@@ -991,6 +991,7 @@ that ran them are listed under [Eden, rc.6](#mii--eden-rc-6).
 **Display the selected portrait**
 
 - HUD portraits show the chosen Mii (Training, the Local Wireless CPU icon, the Quickplay CPU); the Ready card keeps the real-match fighter
+- During a portrait render, the temporary helper body is held at offstage world z without changing its x or y.
 
 <a id="mii--mii-16"></a>
 
