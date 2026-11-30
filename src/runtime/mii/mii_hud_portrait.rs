@@ -1941,9 +1941,7 @@ unsafe fn presentation_ready(base: usize, job: &Job) -> Result<(), &'static str>
             Ok(())
         }
         Layout::Ldn | Layout::Quickplay => {
-            if !pipeline_present(base) {
-                return Err(NO_PIPELINE);
-            }
+            require(pipeline_present(base), NO_PIPELINE)?;
             waiting_uv(base, job.physical).map(|_| ())
         }
     }
@@ -1980,7 +1978,7 @@ unsafe fn pane_state(base: usize, job: &Job) -> Result<(u32, bool), &'static str
         Layout::Training => {
             let (_, slot_ptr) = slot_of_owner(base, job.physical)?;
             require(part_ready(slot_ptr), NO_PART)?;
-            let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {
+            let index = if bust_mode(slot_ptr) {
                 read::<u32>(slot_ptr, 0x1ac)
             } else {
                 0
@@ -2176,9 +2174,7 @@ pub(crate) unsafe fn slot_of_owner(base: usize, owner: u32) -> Result<(i32, *con
         .find(|record| read::<i32>(*record, 0xd68) == owner as i32)
         .map(|record| read::<i32>(record, 0xd60))
         .ok_or("no HUD record for this owner")?;
-    if !(0..8).contains(&slot) {
-        return Err("HUD record slot out of range");
-    }
+    require((0..8).contains(&slot), "HUD record slot out of range")?;
     Ok((slot, slots.add(slot as usize * 0x200)))
 }
 
@@ -2192,9 +2188,7 @@ pub(crate) unsafe fn bust_mode(slot_ptr: *const u8) -> bool {
 /// A bust-mode slot, or the unsupported-scope refusal.
 unsafe fn visible_slot(base: usize, owner: u32) -> Result<(i32, *const u8), &'static str> {
     let (slot, slot_ptr) = slot_of_owner(base, owner)?;
-    if !bust_mode(slot_ptr) {
-        return Err(NO_BUST);
-    }
+    require(bust_mode(slot_ptr), NO_BUST)?;
     Ok((slot, slot_ptr))
 }
 

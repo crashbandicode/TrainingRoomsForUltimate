@@ -23306,7 +23306,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "f5aafb747f98aeece19e3ed91bb72d7fa348b006f72f45c4eb98255e053f871f",
+   "dest_sha256": "6de52cd8a4d9d1dd3cfa6791813900560d52f92d5ef5d16d7cb07c052d33837a",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -23960,6 +23960,26 @@
      "reason": "Share identical boolean admission result conversion without moving guards.",
      "old": "    }\n}\n\nfn require_writable_scene() -> Result<(), &'static str> {\n    scene_writable().then_some(()).ok_or(\"scene does not allow portrait writes\")\n}\n\nunsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {\n",
      "new": "    }\n}\n\nfn require(condition: bool, reason: &'static str) -> Result<(), &'static str> {\n    condition.then_some(()).ok_or(reason)\n}\n\nunsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {\n"
+    },
+    {
+     "reason": "Reuse identical bust and refusal guards while preserving checks and errors.",
+     "old": "/// A bust-mode slot, or the unsupported-scope refusal.\nunsafe fn visible_slot(base: usize, owner: u32) -> Result<(i32, *const u8), &'static str> {\n    let (slot, slot_ptr) = slot_of_owner(base, owner)?;\n    if !bust_mode(slot_ptr) {\n        return Err(NO_BUST);\n    }\n    Ok((slot, slot_ptr))\n}\n\n",
+     "new": "/// A bust-mode slot, or the unsupported-scope refusal.\nunsafe fn visible_slot(base: usize, owner: u32) -> Result<(i32, *const u8), &'static str> {\n    let (slot, slot_ptr) = slot_of_owner(base, owner)?;\n    require(bust_mode(slot_ptr), NO_BUST)?;\n    Ok((slot, slot_ptr))\n}\n\n"
+    },
+    {
+     "reason": "Reuse identical bust and refusal guards while preserving checks and errors.",
+     "old": "        .find(|record| read::<i32>(*record, 0xd68) == owner as i32)\n        .map(|record| read::<i32>(record, 0xd60))\n        .ok_or(\"no HUD record for this owner\")?;\n    if !(0..8).contains(&slot) {\n        return Err(\"HUD record slot out of range\");\n    }\n    Ok((slot, slots.add(slot as usize * 0x200)))\n}\n\n",
+     "new": "        .find(|record| read::<i32>(*record, 0xd68) == owner as i32)\n        .map(|record| read::<i32>(record, 0xd60))\n        .ok_or(\"no HUD record for this owner\")?;\n    require((0..8).contains(&slot), \"HUD record slot out of range\")?;\n    Ok((slot, slots.add(slot as usize * 0x200)))\n}\n\n"
+    },
+    {
+     "reason": "Reuse identical bust and refusal guards while preserving checks and errors.",
+     "old": "        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require(part_ready(slot_ptr), NO_PART)?;\n            let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {\n                read::<u32>(slot_ptr, 0x1ac)\n            } else {\n                0\n",
+     "new": "        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require(part_ready(slot_ptr), NO_PART)?;\n            let index = if bust_mode(slot_ptr) {\n                read::<u32>(slot_ptr, 0x1ac)\n            } else {\n                0\n"
+    },
+    {
+     "reason": "Reuse identical bust and refusal guards while preserving checks and errors.",
+     "old": "            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n            if !pipeline_present(base) {\n                return Err(NO_PIPELINE);\n            }\n            waiting_uv(base, job.physical).map(|_| ())\n        }\n    }\n",
+     "new": "            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n            require(pipeline_present(base), NO_PIPELINE)?;\n            waiting_uv(base, job.physical).map(|_| ())\n        }\n    }\n"
     }
    ]
   },
