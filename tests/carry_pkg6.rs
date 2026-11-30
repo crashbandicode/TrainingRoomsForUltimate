@@ -8,7 +8,7 @@ use std::process::Command;
 #[test]
 fn carried_files_match_the_manifest() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "tools/carry_pkg6.py", "verify", "--dest-only"]).output() {
+    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "-B", "tools/carry_pkg6.py", "verify", "--dest-only"]).output() {
         Ok(out) => out,
         Err(_) => return, // no python on this host: the same check runs on the hosts that have it
     };
@@ -20,7 +20,7 @@ fn the_ledger_is_generated_from_the_manifest() {
     let root = env!("CARGO_MANIFEST_DIR");
     let path = format!("{root}/tools/provenance-data/pkg6-carry-ledger.txt");
     let before = std::fs::read_to_string(&path).expect("ledger present");
-    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "tools/carry_pkg6.py", "ledger"]).output() {
+    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "-B", "tools/carry_pkg6.py", "ledger"]).output() {
         Ok(out) => out,
         Err(_) => return, // no python on this host: the same check runs on the hosts that have it
     };
@@ -35,7 +35,7 @@ fn the_ledger_is_generated_from_the_manifest() {
 #[test]
 fn the_carry_tools_pass_their_host_tests() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "tools/test_carry_tools.py"]).output() {
+    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "-B", "tools/test_carry_tools.py"]).output() {
         Ok(out) => out,
         Err(_) => return,
     };
@@ -45,7 +45,7 @@ fn the_carry_tools_pass_their_host_tests() {
 #[test]
 fn the_provenance_check_passes_its_host_tests() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "tools/test_check_provenance.py"]).output() {
+    let out = match Command::new(PYTHON).current_dir(root).args(["-I", "-B", "tools/test_check_provenance.py"]).output() {
         Ok(out) => out,
         Err(_) => return,
     };

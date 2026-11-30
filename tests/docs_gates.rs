@@ -17,7 +17,7 @@ use std::process::Command;
 fn python(script: &str) {
     let path = format!("{}/tools/{script}", env!("CARGO_MANIFEST_DIR"));
     let output = Command::new(PYTHON)
-        .args(["-I", &path])
+        .args(["-I", "-B", &path])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap_or_else(|error| panic!("the docs gates need {PYTHON}: {error}"));
