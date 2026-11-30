@@ -387,9 +387,10 @@ mod tests {
         let source = include_str!("../../../runtime/roster/native_body_bank.rs");
         let body = source.split("pub(super) fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
         let watch = body.find("RELEASE_WATCH.lock()").unwrap();
+        let admission = body.find("admit_reload(").unwrap();
         let purge = body.find("memory::reload_purge(").unwrap();
         let short = body.find("refused consumer=reload").unwrap();
-        assert!(watch < purge && purge < short);
+        assert!(watch < admission && admission < purge && purge < short);
     }
 
     fn reload_wait_is_bounded_before_a_short_decision() {

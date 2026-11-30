@@ -5434,7 +5434,7 @@
    "dest": "src/model/swap/body_bank/memory.rs",
    "crate": "consts",
    "src_sha256": "bfbc9c80a215184a125634c4b90fbf97c63007608db892a95df466d784869915",
-   "dest_sha256": "0fe62cada8ff09b9d1f7101e5906b57c6c56925b3162a4464d3746d0eedd7755",
+   "dest_sha256": "afa86db7f5fedbcc8a7652ffbd961e3fd0bcb6afa6fc3a725e4c8a2692a1314d",
    "edits": [
     {
      "old": "        GroupState::Prefetching => with_margin(cost.total()),\n        GroupState::Prefetched => with_margin(cost.build),\n        GroupState::Planned | GroupState::Built | GroupState::Failed => 0,\n    }\n}\n",
@@ -5591,6 +5591,11 @@
      "reason": "F6: ask one purge before refusing a short Reload.",
      "old": "    }\n}\n\n/// rc.6 window admission (primary 2026-11-09 13:28Z; Eden `final-e39-xps-hot` hs08b on `e39479df`: the window\n/// `[42, 44, 1c]` was planned at 27.6 MB of headroom, both supplements were acquired and the page commit aborted in the\n/// build). How many of a switch's new window's supplemental members, in the planner's order, the process can hold, and\n",
      "new": "    }\n}\n\n/// The heap can hold freed pages outside the figure: ask for one purge before the next reading decides.\npub fn reload_purge(decision: &Decision, coming: bool, asked: bool) -> bool {\n    decision.admission != Admission::Admit && !coming && !asked\n}\n\n/// rc.6 window admission (primary 2026-11-09 13:28Z; Eden `final-e39-xps-hot` hs08b on `e39479df`: the window\n/// `[42, 44, 1c]` was planned at 27.6 MB of headroom, both supplements were acquired and the page commit aborted in the\n/// build). How many of a switch's new window's supplemental members, in the planner's order, the process can hold, and\n"
+    },
+    {
+     "reason": "F6: guard that the watch is read before sampling Reload headroom.",
+     "old": "        let source = include_str!(\"../../../runtime/roster/native_body_bank.rs\");\n        let body = source.split(\"pub(super) fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let purge = body.find(\"memory::reload_purge(\").unwrap();\n        let short = body.find(\"refused consumer=reload\").unwrap();\n        assert!(watch < purge && purge < short);\n    }\n\n    fn reload_wait_is_bounded_before_a_short_decision() {\n",
+     "new": "        let source = include_str!(\"../../../runtime/roster/native_body_bank.rs\");\n        let body = source.split(\"pub(super) fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let admission = body.find(\"admit_reload(\").unwrap();\n        let purge = body.find(\"memory::reload_purge(\").unwrap();\n        let short = body.find(\"refused consumer=reload\").unwrap();\n        assert!(watch < admission && admission < purge && purge < short);\n    }\n\n    fn reload_wait_is_bounded_before_a_short_decision() {\n"
     }
    ]
   },
@@ -17844,7 +17849,7 @@
    "dest": "src/runtime/roster/native_body_bank.rs",
    "crate": "root",
    "src_sha256": "ccf7ac678691fa0101a1eff5dbd9300a1b12fe64e9ebbde515697adfbb841c98",
-   "dest_sha256": "b9b60d433440db50eccc89e35265ccaddd115fdcd2690da0115d3a94b8ef6f10",
+   "dest_sha256": "da83289544cbe1d8617d35e14a8fd624a0910c3f61226d758322eedf3db55567",
    "edits": [
     {
      "old": "unsafe fn finalize_entry(entry: *mut u8) -> u64 {\n",
@@ -21153,6 +21158,16 @@
      "reason": "F6: request one existing-path purge before refusing a short Reload.",
      "old": "/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic RELOAD_WAITED: AtomicU32 = AtomicU32::new(0);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n",
      "new": "/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic RELOAD_WAITED: AtomicU32 = AtomicU32::new(0);\nstatic RELOAD_PURGE_ASKED: AtomicBool = AtomicBool::new(false);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n"
+    },
+    {
+     "reason": "F6: observe completed release before the headroom sample.",
+     "old": "            leaving |= group.leaving && group.release_now && group.state != GroupState::Released;\n        }\n    }\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let coming = room_coming(finished, leaving);\n    let waited = RELOAD_WAITED.load(Ordering::Acquire);\n    if memory::reload_purge(&decision, coming, RELOAD_PURGE_ASKED.load(Ordering::Acquire)) {\n",
+     "new": "            leaving |= group.leaving && group.release_now && group.state != GroupState::Released;\n        }\n    }\n    let coming = room_coming(finished, leaving);\n    let waited = RELOAD_WAITED.load(Ordering::Acquire);\n    if memory::reload_purge(&decision, coming, RELOAD_PURGE_ASKED.load(Ordering::Acquire)) {\n"
+    },
+    {
+     "reason": "F6: observe completed release before the headroom sample.",
+     "old": "    let (wanted, wanted_count) = kinds(incoming);\n    let (current, current_count) = kinds(outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        RELOAD_WAITED.store(0, Ordering::Release);\n",
+     "new": "    let (wanted, wanted_count) = kinds(incoming);\n    let (current, current_count) = kinds(outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        RELOAD_WAITED.store(0, Ordering::Release);\n"
     }
    ]
   },
