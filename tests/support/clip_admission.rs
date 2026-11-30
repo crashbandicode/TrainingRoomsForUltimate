@@ -98,6 +98,7 @@ fn press_b() {
     if asked { roster_requests::withdraw_clip(); }
 }
 fn loading() -> Option<(usize, i32)> { EDITOR.lock().unwrap().as_ref().unwrap().loading }
+fn wanted() -> Option<(usize, i32)> { EDITOR.lock().unwrap().as_ref().unwrap().wanted }
 fn notice() -> String { EDITOR.lock().unwrap().as_ref().unwrap().notice.clone() }
 fn pending(role: usize) -> Option<u32> { character_roster::PENDING.lock().unwrap()[role] }
 /// The cases of the toggle fix (tr-primary-2 2026-11-27 00:40:25Z, 01:02:26Z), for one role and the fighter it takes.
@@ -154,22 +155,21 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     admitted();
     for _ in 0..2_000 { roster_requests::service(); service_wanted_fighter(); }
     check("2,000 passes: still loading, no line", loading() == Some((role, kind)) && notice().is_empty());
-    character_roster::PENDING.lock().unwrap()[role] = None;
-    copy_packages::LOADING.store(true, Ordering::Release);
-    roster_requests::service();
-    check("copy packages block settlement after the roster settles", !roster_requests::clip_can_settle());
-    copy_packages::LOADING.store(false, Ordering::Release);
-    roster_requests::service();
-    check("resident copy packages allow settlement", roster_requests::clip_can_settle());
-    // A bank takes a package after this frame's read: the ticket is busy at once, and stays so until they are resident.
+    // Copy packages a bank just took (the CPU's bank takes one as it becomes ready, after that frame's read): a
+    // wanted fighter is not asked for until they are resident. Asked meanwhile, the bank's swap falls back (F5).
+    character_roster::reset();
+    *EDITOR.lock().unwrap() = Some(Editor { wanted: Some((role, kind)), fighter_generation:roster_requests::clip_generation(role==0), ..Editor::default() });
     roster_requests::copies_acquired();
-    check("an acquisition blocks settlement before the next game frame", !roster_requests::clip_can_settle());
+    service_wanted_fighter();
+    check("an acquisition holds the wanted fighter back at once", wanted() == Some((role, kind)) && loading().is_none());
     copy_packages::LOADING.store(true, Ordering::Release);
     roster_requests::service();
-    check("the acquired packages keep it blocked while they load", !roster_requests::clip_can_settle());
+    service_wanted_fighter();
+    check("it stays held while the packages load", wanted() == Some((role, kind)) && loading().is_none());
     copy_packages::LOADING.store(false, Ordering::Release);
     roster_requests::service();
-    check("and it settles once they are resident", roster_requests::clip_can_settle());
+    service_wanted_fighter();
+    check("it is asked once they are resident", wanted().is_none() && loading() == Some((role, kind)));
     // The roster gives the request up and says so.
     admitted();
     // Another fighter's request given up for this role is not this switch's.
