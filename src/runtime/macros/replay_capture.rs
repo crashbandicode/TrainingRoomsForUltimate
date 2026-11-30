@@ -1154,6 +1154,18 @@ pub fn close_editor() {
     close_editor_inner(false);
 }
 
+pub fn close_for_reset() {
+    if loading() { cancel_reload(); }
+    let withdraw = EDITOR.lock().unwrap().as_mut().is_some_and(|editor| editor.cancel_fighter());
+    if withdraw { roster_requests::withdraw_clip(); }
+    if panel_visible() {
+        on_action(ClipAction::Cancel);
+        if panel_visible() { on_action(ClipAction::Cancel); }
+    } else if browser_visible() {
+        close_editor();
+    }
+}
+
 fn close_editor_inner(was_loading: bool) {
     close_editor_revision(was_loading, None);
 }

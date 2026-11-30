@@ -47,8 +47,10 @@ fn facts(x8: u64, loading: bool, now_ms: u64) -> lra_reset::Facts {
     lra_reset::Facts { x8, lra_reset_on: true, native_training: true, loading, now_ms, ..Default::default() }
 }
 
-fn with_editor(facts: lra_reset::Facts, _editor_open: bool) -> lra_reset::Facts { facts }
-fn close_editor(_step: lra_reset::Step) -> bool { false }
+fn with_editor(facts: lra_reset::Facts, editor_holds: bool) -> lra_reset::Facts {
+    lra_reset::Facts { editor_holds, ..facts }
+}
+fn close_editor(step: lra_reset::Step) -> bool { step.close_editor }
 
 fn with_editor_sources(facts: lra_reset::Facts, owner: bool, released: bool) -> lra_reset::Facts {
     with_editor(facts, owner || !released)
@@ -114,7 +116,7 @@ fn editor_reset_waits_for_loading_and_preserves_cancels() {
 #[test]
 fn editor_reset_runtime_wiring() {
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
-    assert!(reset.contains("editor_open:") && reset.contains("replay_editor_occupied()"));
+    assert!(reset.contains("editor_holds:") && reset.contains("replay_editor_occupied()"));
     assert!(reset.contains("step.close_editor") && reset.contains("post_clip_close"));
     assert!(reset.contains("SLOT.released()"));
     let input = include_str!("../src/runtime/macros/mod.rs");

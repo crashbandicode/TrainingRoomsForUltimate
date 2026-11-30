@@ -98,6 +98,7 @@ pub(crate) fn worker_tick(screen: Option<&mut crate::model::recording_menu::Reco
         match event.kind {
             ClipEventKind::Input(controller) => super::replay_capture::on_input(&controller),
             ClipEventKind::Draw => super::replay_capture::after_draw(),
+            ClipEventKind::Close => super::replay_capture::close_for_reset(),
         }
     });
     let dropped = CLIP_EVENTS.take_dropped();
@@ -120,7 +121,7 @@ pub(crate) fn worker_tick(screen: Option<&mut crate::model::recording_menu::Reco
 }
 
 #[derive(Clone, Copy)]
-enum ClipEventKind { Input(input::Controller), Draw }
+enum ClipEventKind { Input(input::Controller), Draw, Close }
 #[derive(Clone, Copy)]
 struct ClipEvent { revision: u64, kind: ClipEventKind }
 static CLIP_EVENTS: hos_lock::Mailbox<ClipEvent, 16> = hos_lock::Mailbox::new();
@@ -132,6 +133,10 @@ fn post_clip(kind: ClipEventKind) {
 
 pub(crate) fn post_clip_input(controller: input::Controller) {
     post_clip(ClipEventKind::Input(controller));
+}
+
+pub(crate) fn post_clip_close() {
+    post_clip(ClipEventKind::Close);
 }
 
 pub(crate) fn post_clip_draw() {

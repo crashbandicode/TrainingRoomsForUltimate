@@ -187,7 +187,7 @@ pub(crate) unsafe fn on_p1_input(controller: usize, out: *mut crate::model::inpu
     use crate::model::macro_handoff::{route_clip_input, ClipInputRoute};
     let route = route_clip_input(named_macros::hook_queries, || {
         replay_capture::owns_close_input(crate::runtime::scene::is_training(), input.current_buttons.b())
-    });
+    }, crate::runtime::features::input_delay::reset_commanded(controller));
     match route {
         ClipInputRoute::Pass => return,
         ClipInputRoute::Consume => {}
