@@ -78,12 +78,17 @@ impl RequestScope {
 }
 
 #[derive(Clone, Copy)]
+struct ReloadWait(u32);
+impl ReloadWait { const NEW: Self = Self(0); }
+
+#[derive(Clone, Copy)]
 struct GenericRequest {
     scope: RequestScope,
     epoch: u64,
     entry: usize,
     selection: Selection,
     age: u8,
+    reload_wait: ReloadWait,
     restoring: bool,
     once: bool,
 }
@@ -397,6 +402,7 @@ mod mii_ordinary_cpu {
     }
 
     struct State {
+        reload_wait: ReloadWait,
         owner: Option<Owner>,
         capture: bool,
         reservation: Reservation,
@@ -411,6 +417,7 @@ mod mii_ordinary_cpu {
     impl State {
         const fn empty() -> Self {
             Self {
+                reload_wait: ReloadWait::NEW,
                 owner: None,
                 capture: false,
                 reservation: Reservation,
@@ -677,7 +684,7 @@ fn explicit_pick_preserves_pending_user_but_replaces_automatic_request() {
         reset_fixture();
         state_for(Role::Cpu).lock().pending = Some(GenericRequest {
             scope: scope(Role::Cpu).unwrap(), epoch: 1, entry: 17,
-            selection, age: 7, restoring, once: false,
+            selection, age: 7, reload_wait: ReloadWait(7), restoring, once: false,
         });
         let picked = Selection::Direct(Fighter(0x54));
         assert_eq!(queue_admitted(Role::Cpu, picked, false, true), expected);
@@ -685,6 +692,7 @@ fn explicit_pick_preserves_pending_user_but_replaces_automatic_request() {
         if expected == Admission::Busy {
             assert_eq!(pending.selection, selection);
             assert_eq!(pending.age, 7, "refusal preserves the original request");
+            assert_eq!(pending.reload_wait.0, 7);
             assert_eq!(NOTICES.lock().last().map(String::as_str),
                 Some(engine::swap::cycle_members::FIGHTER_STILL_LOADING));
         } else {
