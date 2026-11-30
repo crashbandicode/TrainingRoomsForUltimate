@@ -1,10 +1,11 @@
 lib_unit_tests! {
 use super::*;
-use crate::model::frame_strip::{Button, Move, Sample};
+use crate::model::frame_strip::{Button, Move, Sample, Shown, Verdict, AIMS, MARKS, TAGS};
 use crate::model::frame_strip_plan::{at, Look, Renderer, StripDraw, COUNT};
 use crate::model::input_delay::MappedInputs;
 use crate::model::panes::strip_layout::C;
 use crate::model::spacing::{Grade, Taken};
+use crate::model::spots::Spot;
 use crate::model::strip_scroll::{Cursor, Dir, ScrollEvent};
 
 fn idle() -> Sample {
@@ -30,20 +31,81 @@ fn looks(tracker: &Tracker) -> Vec<Look> {
     looks
 }
 
+/// Thirty seconds of busy frames, one column each.
+const THIRTY_SECONDS: u32 = 1800;
+
+fn press_frame(frame: u32) -> bool { frame * 16 % 60 < 16 }
+fn aim_frame(frame: u32) -> bool { frame % 15 == 5 }
+fn mark_frame(frame: u32) -> bool { matches!(frame % 15, 7 | 14) }
+fn tag_frame(frame: u32) -> bool { matches!(frame % 15, 3 | 11) }
+fn link_frame(frame: u32) -> bool { frame % 15 == 9 }
+
+/// Busy play at the live strip's capacity: every 60 frames hold 16 presses, 4 direction marks, 8 spot marks, 8 grade
+/// tags and 4 links, each put into the tracker's own ring on its frame.
+fn dense(tracker: &mut Tracker, back: &mut Back, frames: u32) {
+    for _ in 0..frames {
+        let frame = tracker.frame() + 1;
+        let buttons = if press_frame(frame) { 1 + frame % 2 } else { 0 };
+        tracker.step(Sample::default(), Sample::default(), MappedInputs { buttons, ..MappedInputs::NEUTRAL });
+        if aim_frame(frame) {
+            tracker.aims[tracker.aim_head] = Some(Aim { frame, dir: (frame % 8) as u8 });
+            tracker.aim_head = (tracker.aim_head + 1) % AIMS;
+        }
+        if mark_frame(frame) {
+            tracker.marks[tracker.mark_head] = Some(Mark { frame, lane: 1, spot: Spot::Sweet });
+            tracker.mark_head = (tracker.mark_head + 1) % MARKS;
+        }
+        if tag_frame(frame) {
+            tracker.push_tag(1, Grade::Good);
+        }
+        if link_frame(frame) {
+            tracker.history.rotate_right(1);
+            tracker.history[0] = Some(Link {
+                verdict: Verdict::True(Some(0)), hit: frame, free: None, actionable: frame - 4, press: frame - 3,
+                input: 1, window: None, from: Move::Jab, to: Move::Jab, shown: [Shown::default(); 2],
+                variants: [0; 2], owners: [0; 2], spot: None,
+            });
+        }
+        back.record(tracker);
+    }
+}
+
+/// The frames of `kind` up to `newest`, newest first, at most `keep` of them.
+fn newest_first(kind: fn(u32) -> bool, newest: u32, keep: usize) -> Vec<u32> {
+    (1..=newest).rev().filter(|frame| kind(*frame)).take(keep).collect()
+}
+
+/// What the history holds, newest first: columns, presses, direction marks, spot marks, grade tags and links.
+fn kept(back: &Back) -> [Vec<u32>; 6] {
+    [
+        (0..back.kept).map(|i| back.columns[(back.head + COLUMNS - 1 - i) % COLUMNS].frame).collect(),
+        back.presses.newest_first().map(|press| press.frame).collect(),
+        back.aims.newest_first().map(|aim| aim.frame).collect(),
+        back.marks.newest_first().map(|mark| mark.frame).collect(),
+        back.tags.newest_first().map(|tag| tag.frame).collect(),
+        back.links.newest_first().map(|link| link.hit).collect(),
+    ]
+}
+
 #[test]
-fn the_history_keeps_ten_seconds_of_columns_and_no_more() {
+fn the_history_keeps_thirty_seconds_of_columns_and_no_more() {
+    assert_eq!((COLUMNS, PRESSES, NOTES, LINKS), (1800, 480, 240, 120));
+    assert_eq!(COLUMNS, 30 * WINDOW);
+    assert_eq!(PRESSES, 30 * crate::model::frame_strip::PRESSES);
+    assert!(NOTES >= 30 * AIMS && NOTES >= 30 * MARKS && NOTES >= 30 * TAGS);
+    assert_eq!(LINKS, 30 * HISTORY);
     let mut tracker = Tracker::new();
     let mut back = Back::new();
-    busy(&mut tracker, &mut back, 700);
-    assert_eq!(back.span(), (700, 600));
+    busy(&mut tracker, &mut back, 1900);
+    assert_eq!(back.span(), (1900, 1800));
     let mut oldest = tracker;
     let mut boundary = tracker;
-    assert_eq!(back.rewind(&mut oldest, 100), Some(540));
+    assert_eq!(back.rewind(&mut oldest, 100), Some(1740));
     assert_eq!(oldest.columns().next().unwrap().frame, 101);
     assert_eq!(oldest.columns().last().unwrap().frame, 160);
-    assert_eq!(back.rewind(&mut boundary, 160), Some(540));
+    assert_eq!(back.rewind(&mut boundary, 160), Some(1740));
     assert_eq!(oldest.columns().collect::<Vec<_>>(), boundary.columns().collect::<Vec<_>>());
-    assert!(core::mem::size_of::<Back>() <= 12 * 1024);
+    assert!(core::mem::size_of::<Back>() <= 34 * 1024, "{} bytes", core::mem::size_of::<Back>());
 }
 
 #[test]
@@ -51,12 +113,67 @@ fn the_history_tells_how_many_columns_back_a_view_is() {
     let mut tracker = Tracker::new();
     let mut back = Back::new();
     assert_eq!(back.columns_back(5), 0);
-    busy(&mut tracker, &mut back, 700);
-    assert_eq!(back.columns_back(685), 15);
-    assert_eq!(back.columns_back(700), 0);
-    assert_eq!(back.columns_back(100), 540);
+    busy(&mut tracker, &mut back, 1900);
+    assert_eq!(back.columns_back(1885), 15);
+    assert_eq!(back.columns_back(1900), 0);
+    assert_eq!(back.columns_back(100), 1740);
     assert_eq!(back.columns_back(0), 0);
-    assert_eq!(back.columns_back(701), 0);
+    assert_eq!(back.columns_back(1901), 0);
+}
+
+#[test]
+fn the_oldest_entries_drop_first_and_in_order() {
+    let mut tracker = Tracker::new();
+    let mut back = Back::new();
+    let mut frames = 0;
+    for more in [THIRTY_SECONDS, 1, 59, 600, 1800] {
+        dense(&mut tracker, &mut back, more);
+        frames += more;
+        assert_eq!(back.span(), (frames, THIRTY_SECONDS), "after {frames} frames");
+        let expected = [
+            newest_first(|_| true, frames, COLUMNS),
+            newest_first(press_frame, frames, PRESSES),
+            newest_first(aim_frame, frames, NOTES),
+            newest_first(mark_frame, frames, NOTES),
+            newest_first(tag_frame, frames, NOTES),
+            newest_first(link_frame, frames, LINKS),
+        ];
+        for (index, (have, want)) in kept(&back).iter().zip(&expected).enumerate() {
+            assert_eq!(have, want, "ring {index} after {frames} frames");
+        }
+        // Thirty seconds at this pace fill the press, spot-mark, tag and link rings exactly: nothing of them is
+        // dropped before its column is.
+        let oldest_column = frames - THIRTY_SECONDS + 1;
+        for index in [1, 3, 4, 5] {
+            let oldest = expected[index].last().copied().unwrap_or(0);
+            assert!((oldest_column..oldest_column + 15).contains(&oldest), "ring {index} after {frames} frames");
+        }
+    }
+}
+
+#[test]
+fn thirty_seconds_at_the_live_strips_capacity_keep_every_chip_mark_and_link() {
+    let mut tracker = Tracker::new();
+    let mut back = Back::new();
+    dense(&mut tracker, &mut back, THIRTY_SECONDS);
+    for anchor in [60, 75, 900, 1799, 1800] {
+        let mut view = tracker;
+        assert_eq!(back.rewind(&mut view, anchor), Some(THIRTY_SECONDS - anchor), "view at {anchor}");
+        let window = |kind: fn(u32) -> bool, keep: usize| -> Vec<u32> {
+            newest_first(kind, anchor, keep).into_iter().filter(|frame| frame + 60 > anchor).collect()
+        };
+        assert_eq!(view.columns().map(|column| column.frame).collect::<Vec<_>>(), (anchor - 59..=anchor).collect::<Vec<_>>());
+        let presses: Vec<u32> = view.presses().map(|press| press.frame).collect();
+        assert_eq!((presses.len(), &presses), (16, &window(press_frame, 16)), "presses at {anchor}");
+        let aims: Vec<u32> = view.aims().map(|aim| aim.frame).collect();
+        assert_eq!((aims.len(), &aims), (4, &window(aim_frame, 4)), "direction marks at {anchor}");
+        let marks: Vec<u32> = view.marks().map(|mark| mark.frame).collect();
+        assert_eq!((marks.len(), &marks), (8, &window(mark_frame, 8)), "spot marks at {anchor}");
+        let tags: Vec<u32> = view.tags().map(|tag| tag.frame).collect();
+        assert_eq!((tags.len(), &tags), (8, &window(tag_frame, 8)), "grade tags at {anchor}");
+        let links: Vec<u32> = view.history().map(|link| link.hit).collect();
+        assert_eq!((links.len(), &links), (4, &window(link_frame, 4)), "links at {anchor}");
+    }
 }
 
 #[test]
