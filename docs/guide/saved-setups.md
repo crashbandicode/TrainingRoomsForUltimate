@@ -28,6 +28,10 @@ Every yes above is from Guard the Edge on Final Destination; save and Load then 
 
 ## What a set-up keeps
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9092068791db95311050dc56a84cacfa5a49d5a5" autoplay muted loop playsinline controls></video>
+
+*Load writes the set-up's CPU percent into the row.* [Open the clip](../media/tut-saved-setups-keeps.mp4)
+
 | Kept in the file | Stays a menu setting |
 |---|---|
 | Both starts and the CPU's percent | All three games: Attempts |
