@@ -28,9 +28,9 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     let scratch = dir("save");
     let root = scratch.join("root");
     assert_eq!(all(&root), (vec![], 0), "no folder: no layouts, nothing wrong");
-    let first = save_new(&root, 0, "Battlefield", &[[-20.0, 15.0], [0.0, 15.0]], 0).unwrap();
+    let first = save_new(&root, 0, "Battlefield", &[[-20.0, 15.0], [0.0, 15.0]], 0, None).unwrap();
     let bytes = std::fs::read(root.join(DIR).join(format!("{first}.json"))).unwrap();
-    let second = save_new(&root, 0, "Battlefield", &[[-20.0, 15.0], [0.0, 15.0]], 0).unwrap();
+    let second = save_new(&root, 0, "Battlefield", &[[-20.0, 15.0], [0.0, 15.0]], 0, None).unwrap();
     assert_ne!(first, second, "the same targets again: a second file");
     assert_eq!(std::fs::read(root.join(DIR).join(format!("{first}.json"))).unwrap(), bytes, "the first file is untouched");
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -45,12 +45,12 @@ fn layout_default_name_takes_the_lowest_free_number() {
     let scratch = dir("name");
     let root = scratch.join("root");
     for _ in 0..3 {
-        save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0).unwrap();
+        save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
     }
     let two = all(&root).0.into_iter().find(|r| r.1.name == "Layout 2 · Battlefield").unwrap().0;
     library(&root).delete(&two).unwrap();
-    save_new(&root, 2, "Big Battlefield", &[[0.0, 15.0]], 0).unwrap();
-    save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0).unwrap();
+    save_new(&root, 2, "Big Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
+    save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
     assert_eq!(names(&root, 0).0[0], "Layout 2 · Battlefield", "2 was free again");
     assert_eq!(names(&root, 2).0, ["Layout 1 · Big Battlefield"], "Big Battlefield counts its own");
     let _ = std::fs::remove_dir_all(root);
@@ -61,7 +61,7 @@ fn layouts_hot_five_newest_first_then_by_name() {
     let scratch = dir("hot");
     let root = scratch.join("root");
     for _ in 0..7 {
-        save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0).unwrap();
+        save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
     }
     let id = |name: &str| all(&root).0.into_iter().find(|r| r.1.name == name).unwrap().0;
     let n = |k: u32| format!("Layout {k} · Battlefield");
@@ -78,7 +78,7 @@ fn layouts_sixth_use_pushes_the_oldest_out_the_file_stays() {
     let scratch = dir("sixth");
     let root = scratch.join("root");
     for _ in 0..6 {
-        save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0).unwrap();
+        save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
     }
     let (rows, hot) = names(&root, 0);
     assert_eq!((hot, rows.len(), rows[5].as_str()), (5, 6, "Layout 1 · Battlefield"), "Layout 1, the oldest, left the five");
@@ -91,8 +91,8 @@ fn layouts_sixth_use_pushes_the_oldest_out_the_file_stays() {
 fn layouts_list_only_this_stage() {
     let scratch = dir("stage");
     let root = scratch.join("root");
-    save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0).unwrap();
-    save_new(&root, 2, "Big Battlefield", &[[1.0, 15.0], [9.0, 15.0]], 0).unwrap();
+    save_new(&root, 0, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
+    save_new(&root, 2, "Big Battlefield", &[[1.0, 15.0], [9.0, 15.0]], 0, None).unwrap();
     std::fs::create_dir_all(root.join("targets")).unwrap();
     std::fs::write(root.join("targets/0.json"), "{\"version\":1,\"stage\":0,\"slots\":[null,null,null,null,null]}").unwrap();
     std::fs::write(root.join(DIR).join("broken.json"), "{ not json").unwrap();
@@ -112,8 +112,8 @@ fn layouts_list_only_this_stage() {
 fn layout_rename_keeps_the_file_duplicate_makes_a_copy_delete_removes() {
     let scratch = dir("files");
     let root = scratch.join("root");
-    let id = save_new(&root, 0, "Battlefield", &[[3.0, 4.0]], 0).unwrap();
-    save_new(&root, 0, "Battlefield", &[[5.0, 6.0]], 0).unwrap();
+    let id = save_new(&root, 0, "Battlefield", &[[3.0, 4.0]], 0, None).unwrap();
+    save_new(&root, 0, "Battlefield", &[[5.0, 6.0]], 0, None).unwrap();
     use_file(&root, &id, Some("  Ledge trap ")).unwrap();
     let after = all(&root).0;
     assert!(after.iter().any(|r| r.0 == id && r.1.name == "Ledge trap"), "renamed in its own file");
@@ -124,7 +124,7 @@ fn layout_rename_keeps_the_file_duplicate_makes_a_copy_delete_removes() {
     library(&root).delete(&id).unwrap();
     assert_eq!(names(&root, 0).0, ["Layout 1 · Battlefield", "Layout 2 · Battlefield"]);
     assert!(use_file(&root, &copy, Some("")).is_err() && use_file(&root, &copy, Some(&"x".repeat(49))).is_err());
-    assert!(library(&root).save_new(&Layout { schema_version: 1, name: "Many".into(), stage: 0, used: 1, targets: vec![[0.0, 0.0]; 31], purple: vec![] }).is_err());
+    assert!(library(&root).save_new(&Layout { schema_version: 1, name: "Many".into(), stage: 0, used: 1, targets: vec![[0.0, 0.0]; 31], purple: vec![], start_save: None }).is_err());
     assert_eq!(library(&root).load(&copy).unwrap().name, "Layout 1 · Battlefield", "a refused rename wrote nothing");
     let _ = std::fs::remove_dir_all(root);
 }
@@ -142,7 +142,7 @@ fn layouts_hot_order_is_recordings() {
             let used = at as u64 + 1;
             match layouts.iter_mut().find(|l| l.0 == ids[*i]) {
                 Some(l) => l.1.used = used,
-                None => layouts.push((ids[*i].into(), Layout { schema_version: 1, name: ids[*i].into(), stage: 0, used, targets: vec![[0.0, 0.0]], purple: vec![] })),
+                None => layouts.push((ids[*i].into(), Layout { schema_version: 1, name: ids[*i].into(), stage: 0, used, targets: vec![[0.0, 0.0]], purple: vec![], start_save: None })),
             }
         }
         let saves: Vec<SaveFile> = layouts.iter().map(|l| SaveFile { id: l.0.clone(), name: l.0.clone(), fighters: String::new() }).collect();
@@ -177,7 +177,7 @@ fn layouts_list_paints_the_outline_and_hairline() {
 
 /// The list's footer: the layout under the cursor and the keys; the files skipped, if any; with none saved, how to save one.
 fn layouts_list_footer() {
-    let layout = |name: &str, n: usize| (name.to_owned(), Layout { schema_version: 1, name: name.into(), stage: 0, used: 1, targets: vec![[0.0, 0.0]; n], purple: vec![] });
+    let layout = |name: &str, n: usize| (name.to_owned(), Layout { schema_version: 1, name: name.into(), stage: 0, used: 1, targets: vec![[0.0, 0.0]; n], purple: vec![], start_save: None });
     let rows = [layout("Ledge trap", 1), layout("Layout 1 · Battlefield", 6)];
     assert_eq!(list_footer(&rows, 1, 0), "Layout 1 · Battlefield · 6 targets\nA open   B back");
     assert_eq!(list_footer(&rows, 0, 2), "Ledge trap · 1 target\nA open   B back   2 files skipped");
@@ -189,7 +189,7 @@ fn layouts_list_footer() {
 fn purple_layout_schema_legacy_duplicate_and_bounds() {
     let scratch = dir("purple-reuse");
     let root = scratch.join("root");
-    let red = save_new(&root, 10, "Battlefield", &[[0.0, 15.0]], 0).unwrap();
+    let red = save_new(&root, 10, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join(DIR).join(format!("{red}.json"))).unwrap()).unwrap();
     assert_eq!(json["schema_version"], 1);
     assert!(json.get("purple").is_none());
@@ -197,7 +197,7 @@ fn purple_layout_schema_legacy_duplicate_and_bounds() {
     let old: Layout = serde_json::from_str(legacy).unwrap();
     assert!(old.purple.is_empty());
     old.validate().unwrap();
-    let mixed = save_new(&root, 10, "Battlefield", &[[0.0, 15.0], [20.0, 15.0]], 2).unwrap();
+    let mixed = save_new(&root, 10, "Battlefield", &[[0.0, 15.0], [20.0, 15.0]], 2, None).unwrap();
     let layout = library(&root).load(&mixed).unwrap();
     assert_eq!((layout.schema_version, layout.purple.as_slice()), (2, &[1][..]));
     assert_eq!(five(&[(mixed.clone(), layout)], 1)[0].unwrap().purple, 2);
@@ -206,7 +206,33 @@ fn purple_layout_schema_legacy_duplicate_and_bounds() {
     let mut invalid = library(&root).load(&mixed).unwrap();
     invalid.purple = vec![2];
     assert!(invalid.validate().is_err());
-    assert!(save_new(&root, 10, "Battlefield", &[[0.0, 0.0]; 31], 0).is_err());
+    assert!(save_new(&root, 10, "Battlefield", &[[0.0, 0.0]; 31], 0, None).is_err());
+}
+
+#[test]
+fn course_save_link_schema_and_duplicate() {
+    let scratch = dir("course-save");
+    let root = scratch.join("root");
+    let save_id = "0000000000000001";
+    assert!(crate::engine::library::id_ok(Kind::Save, save_id));
+    let linked = save_new(&root, 10, "Battlefield", &[[0.0, 15.0]], 0, Some(save_id.into())).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join(DIR).join(format!("{linked}.json"))).unwrap()).unwrap();
+    assert_eq!(json["schema_version"], 2);
+    assert_eq!(json["start_save"], save_id);
+    assert!(json.get("purple").is_none());
+    let layout = library(&root).load(&linked).unwrap();
+    assert_eq!(layout.start_save.as_deref(), Some(save_id));
+    let copy = duplicate(&root, &linked, "Battlefield").unwrap();
+    assert_eq!(library(&root).load(&copy).unwrap().start_save, layout.start_save);
+
+    let plain = save_new(&root, 10, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join(DIR).join(format!("{plain}.json"))).unwrap()).unwrap();
+    assert_eq!(json["schema_version"], 1);
+    assert!(json.get("start_save").is_none());
+    let legacy = r#"{"schema_version":1,"name":"Legacy","stage":10,"used":7,"targets":[[0.0,15.0]]}"#;
+    let old: Layout = serde_json::from_str(legacy).unwrap();
+    assert_eq!(old.start_save, None);
+    old.validate().unwrap();
 }
 
 /// The cases of this module in one table.

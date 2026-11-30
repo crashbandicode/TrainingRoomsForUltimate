@@ -6885,6 +6885,29 @@ mod tests {
         assert_eq!(saves.load(&made).unwrap().player.x, 1.0);
     }
 
+    fn named_binding_follows_the_file_and_preserves_a_missing_save() {
+        let _hold = hold();
+        reset_host();
+        let root = scratch("course-bound");
+        assert_eq!(bound_id(&root), None);
+        migrate_at_boot(&root, &none(), "2026-11-08").unwrap();
+        let saves = Store::<NamedSave>::new(root.join(SAVES_DIR));
+        let left = saves.save_new(&NamedSave::new("Left", at_x(-70.0), at_x(-40.0)).unwrap()).unwrap();
+        let right = saves.save_new(&NamedSave::new("Right", at_x(40.0), at_x(70.0)).unwrap()).unwrap();
+        let mut index = RecordingIndex::load(&root).unwrap();
+        index.bind_save(Some(&left), 1).unwrap();
+        index.save(&root).unwrap();
+        assert_eq!(bound_id(&root).as_deref(), Some(left.as_str()));
+        assert_eq!(bound_sync(&root).unwrap().unwrap()[0].x, -70.0);
+        assert!(bind_named(&root, &right));
+        assert_eq!(bound_id(&root).as_deref(), Some(right.as_str()));
+        let pair = bound_sync(&root).unwrap().unwrap();
+        assert_eq!((pair[0].x, pair[1].x), (40.0, 70.0));
+        assert!(!bind_named(&root, "missing-save"));
+        assert_eq!(bound_id(&root).as_deref(), Some(right.as_str()));
+        assert!(bound_sync(&root).is_none());
+    }
+
     /// Primary 2026-11-08 #70 (a): Edit placement edits the Recording pop-up role's active macro, the file Play plays. Eden
     /// rc6-covrec-diag2 cov-edit-placement refused with a macro active, and Play never read a placement. The anchor is
     /// where the start save puts the role; Play's warp adds the file's offset (or a kept one) to that role only.
@@ -8328,6 +8351,7 @@ mod tests {
             ("a_numbered_row_drills_that_combo_alone_with_its_own_target_and_the_sequence_file_stays", a_numbered_row_drills_that_combo_alone_with_its_own_target_and_the_sequence_file_stays as fn()),
             ("delete_and_edit_reach_the_card", delete_and_edit_reach_the_card as fn()),
             ("the_active_slot_follows_the_bound_save_and_save_writes_it", the_active_slot_follows_the_bound_save_and_save_writes_it as fn()),
+            ("named_binding_follows_the_file_and_preserves_a_missing_save", named_binding_follows_the_file_and_preserves_a_missing_save as fn()),
             ("edit_placement_targets_the_active_macro_and_play_warps_with_its_offset", edit_placement_targets_the_active_macro_and_play_warps_with_its_offset as fn()),
             ("a_placement_save_rewrites_only_the_edited_half_of_the_file", a_placement_save_rewrites_only_the_edited_half_of_the_file as fn()),
             ("a_save_with_nothing_edited_writes_no_file", a_save_with_nothing_edited_writes_no_file as fn()),

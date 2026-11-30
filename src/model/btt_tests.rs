@@ -173,6 +173,8 @@ fn start_from_save_row_is_after_layouts_and_defaults_off() {
     let row = &ROWS[layouts + 1];
     assert_eq!(row.id, "btt_start_save");
     assert_eq!(row.title, "Start from save state");
+    assert_eq!(row.help_lines(), ("On: runs begin by loading your save state. A layout saved",
+        "while On keeps that save and binds it again when loaded."));
     assert!(matches!(row.control, Control::Dropdown(values) if core::ptr::eq(values, &crate::model::menu::options::BTT)));
     let def = crate::model::factory::DEFS.iter().find(|d| d.id == "btt_start_save").unwrap();
     assert_eq!(def.default, &[1, 0]);
@@ -529,7 +531,7 @@ fn btt_layout_per_stage() {
 
 /// A saved layout as the writer publishes it: file `id`, `name`, its targets.
 fn hot(id: &str, name: &str, at: &[[f32; 2]]) -> Hot {
-    let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec(), purple: vec![] };
+    let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec(), purple: vec![], start_save: None };
     five(&[(id.into(), layout)], 1)[0].expect("one")
 }
 
@@ -1159,6 +1161,26 @@ fn reload_wiring_drops_btt_before_requesting_the_existing_load() {
         assert!(taken < dropped && dropped < load);
         assert!(body.contains("START_SAVE.load(Ordering::Acquire)"), "setting gates Load");
     }
+}
+
+#[test]
+fn course_save_wiring_records_and_rebinds_after_use() {
+    let source = include_str!("../runtime/features/btt.rs");
+    let service = source.split_once("pub fn service()").unwrap().1;
+    let save = service.split_once("Ask::Save(").unwrap().1.split_once("Ask::Use(").unwrap().0;
+    assert!(save.find("START_SAVE.load(Ordering::Acquire)").unwrap() < save.find("rr_host::bound_id(root)").unwrap());
+    assert!(save.contains(".then(||"));
+    let use_arm = service.split_once("Ask::Use(").unwrap().1.split_once("Ask::Delete(").unwrap().0;
+    assert!(use_arm.find("btt::use_file(").unwrap() < use_arm.find("bind_course_save(").unwrap());
+    let bind = source.split_once("pub fn bind_course_save(").unwrap().1.split_once("pub fn service()").unwrap().0;
+    assert!(bind.contains("btt::library(root).load(id)"));
+    assert!(bind.contains("rr_host::bind_named(root, &save)"));
+
+    let layouts = include_str!("../runtime/ui/layouts.rs");
+    let own = layouts.split_once("impl SavedList for BttLayouts").unwrap().1.split_once("impl Ui").unwrap().0;
+    let use_action = own.split_once("fn saved_use(").unwrap().1;
+    assert!(use_action.find("btt::use_file(root, id, None)").unwrap() < use_action.find("bind_course_save(root, id)").unwrap());
+    assert!(!own.split_once("fn saved_use(").unwrap().0.contains("bind_course_save"));
 }
 
 /// The cases of this module in one table.
