@@ -6143,7 +6143,7 @@
    "dest": "src/model/swap/swap_model/copy_registry.rs",
    "crate": "consts",
    "src_sha256": "ae8205b2e710ea906058b3dfedb8675327113bdca5c0e71eddb96af4c509853f",
-   "dest_sha256": "b14d650ade7d3a1eb7bbc9c8629a338edc55e39705eef5052e3bf4c784012357",
+   "dest_sha256": "5e7685f3ae9117a4e0328f2878dec029fba270bf163f554cab0e8494859d9e9e",
    "edits": [
     {
      "table_tests": true,
@@ -6271,6 +6271,11 @@
      "old": "    ops.register(window);\n",
      "new": "    ops.register(window);\n}\n\npub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) {\n    teardown_end(ops, window);\n",
      "reason": "F12 red: specify unregistered teardown"
+    },
+    {
+     "old": "pub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) {\n    teardown_end(ops, window);\n}\n",
+     "new": "/// Restore the header without registering when copy packages are not resident. The later window\n/// unload's `unprepare` calls are no-ops on the empty cells, as in [`restore`].\npub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) { ops.write_header(window); }\n",
+     "reason": "F12: leave teardown window unregistered when copy packages are unavailable"
     }
    ]
   },
@@ -18034,7 +18039,7 @@
    "dest": "src/runtime/roster/native_body_bank.rs",
    "crate": "root",
    "src_sha256": "ccf7ac678691fa0101a1eff5dbd9300a1b12fe64e9ebbde515697adfbb841c98",
-   "dest_sha256": "ecc70a5ca8d6e7ef44a371b54bbef5539ad58ab200eb21b7f01cf12eb3dc8596",
+   "dest_sha256": "7d32a617db1c17f0962f1bd3f51e077635229a0cdba80e3fa2045963bca54a9d",
    "edits": [
     {
      "old": "unsafe fn finalize_entry(entry: *mut u8) -> u64 {\n",
@@ -21378,6 +21383,26 @@
      "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
      "old": "/// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,\n/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic RELOAD_WAITED: AtomicU32 = AtomicU32::new(0);\nstatic RELOAD_PURGE_ASKED: AtomicBool = AtomicBool::new(false);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n",
      "new": "/// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,\n/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n"
+    },
+    {
+     "old": "        copy_registry::teardown_end(registry, *window);\n",
+     "new": "        let resident = alias_ok && crate::runtime::roster::copy_packages::admit(base, role, owner, alias, &copy_sets);\n        if resident {\n            copy_registry::teardown_end(registry, *window);\n        } else {\n            copy_registry::teardown_end_unregistered(registry, *window);\n            trace!(\"[Registry] teardown owner={} reason={} window not registered again: copy packages not resident\", owner, reason);\n        }\n",
+     "reason": "F12: admit retained sets before teardown window registration"
+    },
+    {
+     "old": "    if !alias_ok {\n",
+     "new": "    if !alias_ok {\n        if bundles.iter().any(|group| !group.bodies.is_empty()) {\n            trace!(\"[Registry] teardown owner={} reason={} window not registered again: copy packages not resident\", owner, reason);\n        }\n",
+     "reason": "F12: admit retained sets before teardown window registration"
+    },
+    {
+     "old": "        (bundles, (identities, live_mii), token, alias, groups, mii_sets, kept)\n",
+     "new": "        let mut copy_sets = copy_package_sets(bank);\n        if copy_sets.is_empty() {\n            let mut words = [u32::MAX; NATIVE_MEMBERS];\n            let count = bank.members.count().min(NATIVE_MEMBERS);\n            words[..count].copy_from_slice(&bank.members.kinds()[..count]);\n            assert!(copy_sets.push(words));\n        }\n        (bundles, (identities, live_mii), token, alias, groups, mii_sets, kept, copy_sets)\n",
+     "reason": "F12: admit retained sets before teardown window registration"
+    },
+    {
+     "old": "    let (mut bundles, identities, token, alias, groups, mii_sets, kept) = {\n",
+     "new": "    let (mut bundles, identities, token, alias, groups, mii_sets, kept, copy_sets) = {\n",
+     "reason": "F12: admit retained sets before teardown window registration"
     }
    ]
   },

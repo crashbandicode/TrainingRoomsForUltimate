@@ -312,9 +312,9 @@ pub fn teardown_end<O: RegistryOps>(ops: &mut O, window: Members) {
     ops.register(window);
 }
 
-pub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) {
-    teardown_end(ops, window);
-}
+/// Restore the header without registering when copy packages are not resident. The later window
+/// unload's `unprepare` calls are no-ops on the empty cells, as in [`restore`].
+pub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) { ops.write_header(window); }
 
 #[cfg(test)]
 mod tests {
