@@ -50,8 +50,7 @@ Neither libnro_hook nor libparam_hook is needed; to install, follow the [install
 
 | What | Switch | Eden |
 | --- | --- | --- |
-| Every fix and feature above, except the rows below | no | yes: the shipping file, a candidate or a part's own build |
-| New recordings store their stage | no | host tests only |
+| Every fix and feature above | no | yes: the shipping file, a candidate or a part's own build |
 
 Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-test-runs).
 
@@ -70,7 +69,7 @@ Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-tes
 | --- | --- |
 | A freeze seen once on rc.16 | Not fixed: Player 1 swapped away from a hat-wearing Kirby; cause unknown |
 | Ledge Trap | Six stages and a waiting room; on four of them the left ledge only |
-| Clip editor | Not run: changing capture inside the editor. Three faults found: [Test provenance](TEST-PROVENANCE.md#rc17-not-run) |
+| Clip editor | Not run: changing capture inside the editor. Four faults found: [Test provenance](TEST-PROVENANCE.md#rc17-not-run) |
 | Kirby hats | Not run: both helper slots loading at once |
 | Saved set-ups | A moving floor can fail the floor match; a typed waiting-room name not run |
 | Older recordings | They store no stage; Battlefield and Final Destination are not told apart |
