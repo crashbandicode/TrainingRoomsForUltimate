@@ -532,7 +532,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 | A cycle changes in Training | Preloading starts for eligible newcomers; they are not necessarily ready on that frame |
 | Fighters leave a cycle | Retired groups are freed when you next open the pause menu. |
 | Memory pressure | Newcomers needing their room force immediate release and a brief pause. |
-| A Reload still cannot fit | Parked groups leave first; if it is still short, the current fighter stays and a memory notice appears. |
+| A Reload still cannot fit | Parked groups leave first; wait boundedly for released memory, ask for one purge when nothing is coming, then keep the current fighter and show a memory notice if still short. |
 | You leave a Mii for a group already built | A warm switch, not a reload |
 | Kirby active | The build waits while the game handles Kirby’s copy-loading step. |
 | Bank-managed copy loading | Kirby alone permits the build. |

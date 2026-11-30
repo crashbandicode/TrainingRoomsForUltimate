@@ -61,7 +61,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `combo-save-wait-load` | "Wait for the practice fighters to finish loading" (`src/runtime/ui/combos.rs`, and since rc.14 `src/runtime/ui/layouts.rs`) | [Reason](#restrictions-32) | [Approval](#restrictions-33) |
 | `combo-name-online-default` | (retired; the refusal is gone from `src/`) | [Reason](#restrictions-34) | Retired 2026-11-15 by order; it had been approved 2026-11-05 as option A |
 | `preload-wait-memory` | `" ({} waiting for memory)"` (Cycle Preload notice, `cycle_preload_policy.rs` `CacheText`) | [Reason](#restrictions-35) | Approved 2026-11-05, one of two approved together |
-| `reload-short-memory` | "Not enough memory to load this fighter" | After parked groups leave, a Reload that still does not fit is refused and the current fighter stays. | tr-primary-3, H67 fighter Reload memory admission |
+| `reload-short-memory` | "Not enough memory to load this fighter" | A Reload waits boundedly for released room and asks for one purge when nothing is coming; if still short, the current fighter stays. | tr-primary-3, H67/H72 fighter Reload memory admission |
 | `preload-wait-pool` | `" ({} waiting for pool space)"` (Cycle Preload notice, `cycle_preload_policy.rs` `CacheText`) | [Reason](#restrictions-36) | Approved 2026-11-05, one of two approved together |
 | `preload-failed-and-waiting` | `" ({} failed, {} waiting for {})"` (Cycle Preload notice, `cycle_preload_policy.rs` `CacheText`) | Failed and held groups at once, in one bracket (P-HOT §8) | Approved 2026-11-05, one of two approved together |
 | `chain-recordings-only` | (none) | a chain inside a chain would need a loop check | operator 2026-11-06, revision 8 Q13 |
