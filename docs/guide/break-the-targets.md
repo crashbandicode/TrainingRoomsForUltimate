@@ -18,6 +18,8 @@
 | Keep this course | Use the Save chord while placing; edited layouts save as new layouts. |
 | Recall a course | ZL + Left/Right selects a recent layout; the Load chord loads it. |
 | Start from save state | On loads your [Load save state](../menu/saves.md) at Start and after each run. |
+| Clock with On | Inputs start the clock only after the load has landed or was refused. |
+| Random slots | A course start loads the bound save, not a random slot. |
 | Save with On | The course remembers the save bound when you save it. |
 | Load a course | Its remembered save is bound again; Load goes there. |
 | Deleted save | The binding stays as it is; Load uses the current save. |
