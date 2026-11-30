@@ -23306,7 +23306,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "20b69c47a587af9d812e1cc5cca74752a64ea2ca6409e50636d9b0c57385a6f5",
+   "dest_sha256": "f5aafb747f98aeece19e3ed91bb72d7fa348b006f72f45c4eb98255e053f871f",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -23915,6 +23915,51 @@
      "reason": "Reuse identical scene and table refusals in their original guard order.",
      "old": "        Some(mode) => policy::may_write_scene(mode.melee, mode.mode),\n        None => false,\n    }\n}\n\nunsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {\n",
      "new": "        Some(mode) => policy::may_write_scene(mode.melee, mode.mode),\n        None => false,\n    }\n}\n\nfn require_writable_scene() -> Result<(), &'static str> {\n    scene_writable().then_some(()).ok_or(\"scene does not allow portrait writes\")\n}\n\nunsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "    let _lock = PoolLock::acquire(base, table as usize + 0x100);\n    let current = read::<usize>(table, index as usize * 8);\n    Some(current)\n}\n\nunsafe fn require_table_entry(base: usize, index: u32) -> Result<(), &'static str> {\n    (table_at(base, index).unwrap_or(0) != 0).then_some(()).ok_or(\"table slot is empty\")\n}\n\nunsafe fn mirrors_of(entry: usize) -> Option<Mirrors> {\n",
+     "new": "    let _lock = PoolLock::acquire(base, table as usize + 0x100);\n    let current = read::<usize>(table, index as usize * 8);\n    Some(current)\n}\n\nunsafe fn mirrors_of(entry: usize) -> Option<Mirrors> {\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "\nunsafe fn rebind(base: usize, owner: u32, index: u32) -> Result<i32, &'static str> {\n    let (slot, slot_ptr) = visible_slot(base, owner)?;\n    require_table_entry(base, index)?;\n    rebind_slot(base, slot, slot_ptr, index)?;\n    Ok(slot)\n}\n",
+     "new": "\nunsafe fn rebind(base: usize, owner: u32, index: u32) -> Result<i32, &'static str> {\n    let (slot, slot_ptr) = visible_slot(base, owner)?;\n    require(table_at(base, index).unwrap_or(0) != 0, \"table slot is empty\")?;\n    rebind_slot(base, slot, slot_ptr, index)?;\n    Ok(slot)\n}\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "        && pointer_chain(slot_ptr, &[0xe0, 0]).is_some()\n}\n\nunsafe fn require_part_ready(slot_ptr: *const u8) -> Result<(), &'static str> {\n    part_ready(slot_ptr).then_some(()).ok_or(NO_PART)\n}\n\nunsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {\n    require_writable_scene()?;\n    require_part_ready(slot_ptr)?;\n    let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or(\"HUD root unavailable\")?;\n    let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or(\"HUD slots unavailable\")?;\n    let rebind: unsafe extern \"C\" fn(*const u8, i32, i32) = std::mem::transmute(base + REBIND);\n",
+     "new": "        && pointer_chain(slot_ptr, &[0xe0, 0]).is_some()\n}\n\nunsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {\n    require(scene_writable(), \"scene does not allow portrait writes\")?;\n    require(part_ready(slot_ptr), NO_PART)?;\n    let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or(\"HUD root unavailable\")?;\n    let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or(\"HUD slots unavailable\")?;\n    let rebind: unsafe extern \"C\" fn(*const u8, i32, i32) = std::mem::transmute(base + REBIND);\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "/// Training bind of `table[index]` into the owner's slot, shared by a render's bind and a\n/// native-reset rebind of the retained texture.\nunsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: u32) -> Result<i32, &'static str> {\n    require_writable_scene()?;\n    let (slot, slot_ptr) = slot_of_owner(base, physical)?;\n    require_table_entry(base, index)?;\n    require_part_ready(slot_ptr)?;\n    let original = Flipped {\n        slot,\n        mode: read(slot_ptr, 0x1a8),\n",
+     "new": "/// Training bind of `table[index]` into the owner's slot, shared by a render's bind and a\n/// native-reset rebind of the retained texture.\nunsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: u32) -> Result<i32, &'static str> {\n    require(scene_writable(), \"scene does not allow portrait writes\")?;\n    let (slot, slot_ptr) = slot_of_owner(base, physical)?;\n    require(table_at(base, index).unwrap_or(0) != 0, \"table slot is empty\")?;\n    require(part_ready(slot_ptr), NO_PART)?;\n    let original = Flipped {\n        slot,\n        mode: read(slot_ptr, 0x1a8),\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "/// Waiting: `379e9c0([card+8], descriptor, 0)` binds the native 1024px render;\n/// its existing UV quad frames the face/shoulders, with a retained native baseline.\nunsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> Result<i32, &'static str> {\n    require_writable_scene()?;\n    match job.layout {\n        Layout::Training => bind_training_slot(base, job.physical, job.logical as usize, index),\n        Layout::Ldn | Layout::Quickplay => {\n",
+     "new": "/// Waiting: `379e9c0([card+8], descriptor, 0)` binds the native 1024px render;\n/// its existing UV quad frames the face/shoulders, with a retained native baseline.\nunsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> Result<i32, &'static str> {\n    require(scene_writable(), \"scene does not allow portrait writes\")?;\n    match job.layout {\n        Layout::Training => bind_training_slot(base, job.physical, job.logical as usize, index),\n        Layout::Ldn | Layout::Quickplay => {\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require_part_ready(slot_ptr)?;\n            let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {\n                read::<u32>(slot_ptr, 0x1ac)\n            } else {\n",
+     "new": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require(part_ready(slot_ptr), NO_PART)?;\n            let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {\n                read::<u32>(slot_ptr, 0x1ac)\n            } else {\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require_part_ready(slot_ptr)?;\n            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n",
+     "new": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require(part_ready(slot_ptr), NO_PART)?;\n            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "/// Admission and issue, all words fresh, nothing retained. Returns Err silently on every\n/// deferral; the caller logs only the transition.\nunsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> Result<(policy::Request, Option<Mirrors>), &'static str> {\n    require_writable_scene()?;\n    let lease = job.lease.ok_or(\"no lease\")?;\n    let h = job.helper;\n    if mii_backend::current().is_none_or(|l| !l.helpers().contains(&h)) {\n",
+     "new": "/// Admission and issue, all words fresh, nothing retained. Returns Err silently on every\n/// deferral; the caller logs only the transition.\nunsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> Result<(policy::Request, Option<Mirrors>), &'static str> {\n    require(scene_writable(), \"scene does not allow portrait writes\")?;\n    let lease = job.lease.ok_or(\"no lease\")?;\n    let h = job.helper;\n    if mii_backend::current().is_none_or(|l| !l.helpers().contains(&h)) {\n"
+    },
+    {
+     "reason": "Share identical boolean admission result conversion without moving guards.",
+     "old": "    }\n}\n\nfn require_writable_scene() -> Result<(), &'static str> {\n    scene_writable().then_some(()).ok_or(\"scene does not allow portrait writes\")\n}\n\nunsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {\n",
+     "new": "    }\n}\n\nfn require(condition: bool, reason: &'static str) -> Result<(), &'static str> {\n    condition.then_some(()).ok_or(reason)\n}\n\nunsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {\n"
     }
    ]
   },
