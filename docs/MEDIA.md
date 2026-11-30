@@ -39,7 +39,7 @@ The first menu tour, menu option and button-chord films came from `tut-c51f4d81-
 They cropped a 1842×1036 region at (39, 44) from the 1080p capture and scaled it to 720p, removing the capture tool's
 yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows name their own source runs.
 
-- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1` and the two of run `filmx2-docs-rc17-yoga-2`, which are whole frames.
+- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-aa6a5ad0-yoga-1`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1` and the two of run `filmx2-docs-rc17-yoga-2`, which are whole frames.
 - Runs `filmx2-docs-rc17-yoga-1` and `filmx2-docs-rc17-yoga-2` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC with the bridge off and the frame strip, Cosmic Destination and gamepad overlay visible.
 - The first, middle and last frame of all 34 files then published were read on 2026-11-27: none shows the mark.
 - Ten lost content of the game's own at the top edge.
@@ -73,7 +73,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-practice-start-stop.mp4` | The seven games, Eggs-ercise Start, a target, Stop, back to the list | `k17-practice-start-stop` of the same run, 5.5–21.5 s | 3,176,531 | `433912992002bc84` | [Practice games](menu/practice-games.md) |
 | `tut-input-display-whole.mp4` | Two jabs on the whole frame strip, each A press marked; no link verdict | `k12-input-display` of the same run, 0.5–6.5 s | 3,013,673 | `52dd9ed2dfc98dee` | [Display & Controls](menu/display-and-controls.md) |
 | `tut-juggler-setup-and-result.mp4` | [Shows](#take-tut-juggler-setup-and-resultmp4) | `t44-juggler` of run `tut-5df3d9dc-yoga-3`, 11.5–29.5 s | 6,320,217 | `1dd2fb6407149b0f` | [Juggler](guide/juggler.md) |
-| `tut-guard-edge-setup-and-score.mp4` | [Shows](#take-tut-guard-edge-setup-and-scoremp4) | `f15-guard-edge` of run `film2-dc5302f1-yoga-5` (`dc5302f1`, whole frame), 11.8–36.5 s | 8,873,839 | `269112ebeb844054` | [Guard the Edge](guide/guard-the-edge.md) |
+| `tut-guard-edge-setup-and-score.mp4` | [Shows](#take-tut-guard-edge-setup-and-scoremp4) | `f15-guard-edge` of run `film2-aa6a5ad0-yoga-1` (rc.17 final, whole frame, native recorder), 11.0–41.0 s | 12,845,754 | `f236820dfb741d70` | [Guard the Edge](guide/guard-the-edge.md) |
 | `tut-menu-list-scroll.mp4` (retired) | [Shows](#take-tut-menu-list-scrollmp4) | `t03-menu-list-scroll` of run `tut-5df3d9dc-yoga-3`, 0.5–20.0 s | 566,038 | `c0352b105b434bbc` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-notice-save-states-off.mp4` | With Save States Off the save chord is refused; the notice names the Saves page | `n01-save-states-off-notice` of run `tut-dc5302f1-yoga-10c` (release build of `dc5302f1`, 1x, whole frame), 0.5 s to the film's end at 6.25 s (345 frames) | 2,945,282 | `a559d6c549b4cbfa` | [Troubleshooting](guide/troubleshooting.md) |
 | `tut-record-macro.mp4` | [Shows](#take-tut-record-macromp4) | `f07-record-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 0.8–10.0 s | 3,477,475 | `4c4390525fb68592` | [Recording](guide/recording.md) |
@@ -195,7 +195,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 
 **tut-guard-edge-setup-and-score.mp4**
 
-- **Shows** · Guard the Edge: Set up…, the placing view with the CPU's start off stage, Start, two attempts: “Recovered on stage 0/1”, then “Secured 1/2”
+- **Shows** · Guard the Edge: Set up…, the placing view with the CPU's start off stage, Start, three attempts: “Recovered at the ledge 0/1”, “Recovered on stage 0/2”, then “Secured 1/3”
 
 <a id="take-tut-menu-list-scrollmp4"></a>
 
