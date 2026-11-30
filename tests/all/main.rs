@@ -108,6 +108,10 @@ mod findings_docs_audit;
 mod findings_menu_close;
 #[path = "../findings_single_settings.rs"]
 mod findings_single_settings;
+#[path = "../f7_editor_return.rs"]
+mod f7_editor_return;
+#[path = "../f7_editor_return_wiring.rs"]
+mod f7_editor_return_wiring;
 #[path = "../frame_strip_settings.rs"]
 mod frame_strip_settings;
 #[path = "../fs027_busy_sees_rr_host.rs"]
