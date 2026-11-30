@@ -8,7 +8,7 @@
 
 *New: load a saved set-up, then Start.* [Open the clip](media/tut-saved-setups-load.mp4)
 
-rc.17 fixes rc.16's reported faults and adds saved set-ups; it is being rebuilt before its tag and has run in Eden only.
+rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has run in Eden only.
 
 <a id="release-notes-rc17--changes"></a>
 
@@ -28,7 +28,7 @@ rc.17 fixes rc.16's reported faults and adds saved set-ups; it is being rebuilt 
 | F2, F3: the question left menu pieces; Both flashed a third Mii body | Gone | — |
 | F4: a fresh other-stage capture gave no reason | It says so | — |
 | F5: Both could refuse to switch Player 1 | Not fixed yet | — |
-| F6: Cycle CPU froze on a low-memory reload | In review: it refuses instead | — |
+| F6: Cycle CPU froze on a low-memory reload | PENDING | — |
 | F7: Duck Hunt as the CPU after the Mii editor | Your fighters return | — |
 | F8: a save state outside the blast zone respawned forever | PENDING: one KO | — |
 | F9: Make combo saved nothing | It saves | — |
@@ -39,7 +39,7 @@ rc.17 fixes rc.16's reported faults and adds saved set-ups; it is being rebuilt 
 | New | How | Guide |
 | --- | --- | --- |
 | Named set-ups in three practice games | **Saved set-ups**, **Save this set-up…** | [Saved set-ups](guide/saved-setups.md) |
-| A set-up from a replay frame | ZL+A or ZR+A in the clip editor | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
+| A set-up from a replay frame | ZL+A or ZR+A in the editor | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | Scenario marks on the replay timeline | Plus and Minus step through them | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | Frame strip scrollback | 30 s, up from 13 s | — |
 | Break the Targets: purple “don't break” targets | PENDING: X toggles; breaking one fails and restarts the run | — |
@@ -57,7 +57,7 @@ rc.17 fixes rc.16's reported faults and adds saved set-ups; it is being rebuilt 
 | libparam_hook | — | — | Not needed |
 | libnro_hook | — | — | Not needed |
 
-To install, follow the [install steps](CURRENT-RELEASE.md#install).
+[Install steps](CURRENT-RELEASE.md#install).
 
 ### rc.17: tested
 
@@ -65,9 +65,9 @@ To install, follow the [install steps](CURRENT-RELEASE.md#install).
 | --- | --- | --- |
 | Rows without an F number, on `aa6a5ad0` | no | yes |
 | F1, F2, F3, F4, F7 | no | yes, on each fix's own build |
-| F9, F10, the 30 s strip | no | no: host tests only |
-| F5 | no | its fix failed its proof |
-| F6 | no | fault reproduced; fix in review |
+| F9, F10, the 30 s strip | no | no: host tests |
+| F5 | no | its fix failed |
+| F6 | no | PENDING |
 | F8, Break the Targets | no | PENDING |
 | The rebuilt file | no | not yet |
 
@@ -78,14 +78,15 @@ Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 | Item | Value |
 | --- | --- |
 | File | `libtraining_rooms.nro` |
-| Size, SHA-256, menu footer | Pending the respin build |
+| Size, SHA-256, menu footer | Pending |
 
 ### rc.17: known limits
 
-Cycle CPU may refuse a reload with 'Not enough memory' when the game has room the plugin cannot see; press again later.
+With very little memory left, Cycle CPU or Player may answer 'Not enough memory to load this fighter' for a fighter that was already preloaded.
 
 | Area | Limit |
 | --- | --- |
+| When that happens | The current fighter stays; free a fighter from the cycle or press again later. |
 | A freeze seen once on rc.16 | Not fixed; cause unknown |
 | Saved set-ups | A moving floor can fail the floor match |
 | Older recordings | No stored stage; same-floor stages are not told apart |

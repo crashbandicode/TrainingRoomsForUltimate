@@ -13,7 +13,7 @@ rc.17 follows rc.16 with fixes, saved set-ups and a 30 s frame strip; it is bein
 | Part of the rebuild | State |
 | --- | --- |
 | Fixes F1 to F4, F7, F9, F10 and the 30 s frame strip | Merged |
-| Fix F6 | In review |
+| Fix F6 | PENDING |
 | Fix F5 | Not fixed yet: its fix failed its proof |
 | Fix F8 and Break the Targets | PENDING |
 | Tested on a Switch | Nothing yet |
