@@ -1067,13 +1067,18 @@ fn service_wanted_fighter() {
             if matches!(told, FighterOutcome::Refused | FighterOutcome::Withdrawn) { roster_requests::clear_clip(); }
             refused = told == FighterOutcome::Refused;
         }
-        let wanted = if editor.wanted_fighter().is_some() && SLOT.released() {
+        let wanted = if editor.wanted_fighter().is_some() && SLOT.released() && !roster_requests::copies_loading() {
             editor.take_wanted_fighter().map(|(player,kind)|(player,kind,editor.fighter_generation))
         } else { None };
         (wanted, refused)
     };
     if refused {
-        notify(FIGHTER_REFUSED.into());
+        // restriction: clip-fighter-loading
+        if outcome == Some(roster_requests::ClipOutcome::Dropped) {
+            notify(crate::engine::swap::cycle_members::FIGHTER_STILL_LOADING.into());
+        } else {
+            notify(FIGHTER_REFUSED.into());
+        }
     }
     if let Some((player, kind, generation)) = wanted {
         // restriction: clip-fighter-by-kind

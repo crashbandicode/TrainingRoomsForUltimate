@@ -372,3 +372,62 @@ fn clip_switch_reports_the_rosters_answer_on_the_next_worker_pass() {
     let run = Command::new(exe).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
+
+#[test]
+fn the_editor_asks_for_a_fighter_only_while_no_copy_packages_load() {
+    // Both's CPU switch is not a clip ticket (`editor.switch`), so the wait sits where the editor asks: f5-proof-xps-1
+    // and f5-proof-ally-1 showed a wait on the ticket's BUSY bit never held Player 1's request back.
+    let editor = include_str!("../src/runtime/macros/replay_capture.rs");
+    let wanted = block(editor, "fn service_wanted_fighter()");
+    assert!(wanted.contains("editor.wanted_fighter().is_some() && SLOT.released() && !roster_requests::copies_loading()"));
+    let requests = include_str!("../src/runtime/roster/roster_requests.rs");
+    let service = block(requests, "pub(crate) fn service()");
+    assert!(service.contains("super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1)"));
+    assert!(service.contains("COPIES_LOADING.store(false, Ordering::Release);"));
+    assert!(service.contains("let busy = super::character_roster::notice_blocked();"), "the ticket's BUSY bit is the roster's alone");
+}
+
+#[test]
+fn a_copy_package_acquisition_is_published_at_once() {
+    // The CPU's bank takes a package as it becomes ready, after that frame's `service` read "resident"; the editor's
+    // worker asks for Player 1 twelve milliseconds later (f5-diag-xps-3). The acquisition itself raises the flag.
+    let packages = include_str!("../src/runtime/roster/copy_packages.rs");
+    let sync = block(packages, "pub(crate) unsafe fn sync(");
+    let (acquire, mark) = ("call(acquire, g68, acquisition);", "if !plan.acquire.is_empty() { super::roster_requests::copies_acquired(); }");
+    assert!(sync.contains(mark));
+    assert!(sync.find(acquire) < sync.find(mark));
+    let requests = include_str!("../src/runtime/roster/roster_requests.rs");
+    assert!(block(requests, "pub(crate) fn copies_acquired()").contains("COPIES_LOADING.store(true, Ordering::Release);"));
+    assert!(block(requests, "pub(crate) fn copies_loading() -> bool").contains("COPIES_LOADING.load(Ordering::Acquire)"));
+}
+#[test]
+fn copy_package_readiness_has_one_native_query_shared_with_admit() {
+    let source = include_str!("../src/runtime/roster/copy_packages.rs");
+    let loading = block(source, "pub(crate) unsafe fn loading(base: usize, role: usize) -> bool");
+    let admit = block(source, "pub(crate) unsafe fn admit(");
+    let read = "fields::read::<usize>(vtable, 0x30)";
+    assert_eq!(source.matches(read).count(), 1);
+    assert!(loading.contains(read));
+    assert!(loading.contains("!ready(g68)"));
+    assert!(admit.contains("let resident = !loading(base, role);"));
+}
+
+#[test]
+fn copy_admission_reads_the_role_holdings_once_before_the_native_query() {
+    // One emptiness read, in `loading`, and its guard is gone before the trace below takes the lock again.
+    let source = include_str!("../src/runtime/roster/copy_packages.rs");
+    let loading = block(source, "pub(crate) unsafe fn loading(base: usize, role: usize) -> bool");
+    let admit = block(source, "pub(crate) unsafe fn admit(");
+    assert!(loading.contains("if HELD[role].lock().is_empty() { return false; }"));
+    assert!(!admit.contains("is_empty()"));
+}
+
+#[test]
+fn dropped_and_refused_clip_tickets_show_their_own_notices() {
+    let source = include_str!("../src/runtime/macros/replay_capture.rs");
+    let service = block(source, "fn service_wanted_fighter()");
+    assert!(service.contains(
+        "if outcome == Some(roster_requests::ClipOutcome::Dropped) {\n            notify(crate::engine::swap::cycle_members::FIGHTER_STILL_LOADING.into());\n        } else {\n            notify(FIGHTER_REFUSED.into());\n        }"
+    ));
+    assert!(service.contains("Some(roster_requests::ClipOutcome::Refused | roster_requests::ClipOutcome::Dropped) => FighterOutcome::Refused"));
+}
