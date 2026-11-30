@@ -19,10 +19,6 @@
 
 ## How a round ends
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dbfa17c74b4e2cae6613e2babdcf311f14b48030" autoplay muted loop playsinline controls></video>
-
-*The CPU gets up and the attempt ends On stage.* [Open the clip](../media/tut-ledge-trap-round-end.mp4)
-
 | Result | When |
 |---|---|
 | Kept off · KO | The CPU is KO'd after it was hit or grabbed. |
