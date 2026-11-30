@@ -1027,6 +1027,36 @@ fn f8_placement_death_case_table() {
     ]);
 }
 
+#[test]
+fn f8_placement_cut_does_not_strand_a_paired_start() {
+    use model::state::record::StartState;
+    for cpu_first in [true, false] {
+        let mut cpu = saved(5.0, 0.0, 1.0, GROUND, 7);
+        cpu.start_state = StartState::Trip;
+        let mut machine = machine_with(saved(-337.93515, -97.01208, 1.0, AIR, 7), cpu, 0);
+        let s = StateSettings { autoload: true, ..settings() };
+        let mut random = rng();
+        assert!(request(&mut machine, &s, &mut random).stop_playback);
+        for entry in [0, 1] {
+            machine.frame(&input(entry), &s, &mut random);
+            assert!(machine.frame(&input(entry), &s, &mut random).placing.is_some());
+        }
+        let cpu_ready = FrameIn { status: StatusNow::Wait, ..input(1) };
+        if cpu_first {
+            machine.frame(&cpu_ready, &s, &mut random);
+            assert_eq!(machine.marker(Role::Cpu, 0), Marker::WaitStart);
+        }
+        let dead = machine.frame(&FrameIn { dead: true, ..input(0) }, &s, &mut random);
+        assert_eq!(dead.cut, Some(Cut::Death));
+        let next = machine.frame(&cpu_ready, &s, &mut random);
+        assert!(!machine.is_loading(), "unpaired CPU left at {:?} (cpu_first={cpu_first})",
+            machine.marker(Role::Cpu, 0));
+        assert_eq!(u8::from(dead.restored.is_some()) + u8::from(next.restored.is_some()), 1);
+        assert!(next.start.is_none());
+        assert!(request(&mut machine, &s, &mut random).stop_playback);
+    }
+}
+
 fn complete_cpu(machine: &mut Machine, s: &StateSettings, random: &mut Rng) {
     let kill = machine.frame(&input(1), s, random);
     assert!(kill.force_dead && kill.restored.is_none());
