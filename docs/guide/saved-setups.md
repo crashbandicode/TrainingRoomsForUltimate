@@ -1,12 +1,6 @@
 # Saved set-ups
 
-The named lists have run in Eden in all three games; so have a set-up from a replay frame and the scenario marks.
-
-| Part | Built | Shown in Eden |
-|---|---|---|
-| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in all three games |
-| A set-up from a replay frame (ZL+A) | Yes, reviewed | Yes: made, loaded and started |
-| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | Yes: all three kinds, Plus and Minus |
+Name a start in Guard the Edge, Juggler or Ledge Trap and load it later, or make one from a replay frame.
 
 ## Save and load a set-up
 
@@ -14,17 +8,15 @@ The named lists have run in Eden in all three games; so have a set-up from a rep
 
 *Saved set-ups: pick a file, Load, then Start.* [Open the clip](../media/tut-saved-setups-load.mp4)
 
-| Goal | What to do | Shown in Eden |
-|---|---|---|
-| Make a start | Use **Set up…** in the game's screen ([Practice games](../menu/practice-games.md#guard-the-edge-and-juggler)). | yes (rc.16) |
-| Save it | Choose **Save this set-up…** and name it. | yes |
-| Open the list | **Saved set-ups** lists this game's files for the stage in play. | yes |
-| Load one | Press A on a file, choose **Load**, then **Start**. | yes |
-| Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. | yes |
-| Find one quickly | The five used last come first; the rest follow by name. | yes for the last used; by name not run |
-| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | yes: files from an earlier boot loaded |
-
-Every yes above is from Guard the Edge on Final Destination; save and Load then Start also ran in Juggler and Ledge Trap.
+| Goal | What to do |
+|---|---|
+| Make a start | Use **Set up…** in the game's screen ([Practice games](../menu/practice-games.md#guard-the-edge-and-juggler)). |
+| Save it | Choose **Save this set-up…** and name it. |
+| Open the list | **Saved set-ups** lists this game's files for the stage in play. |
+| Load one | Press A on a file, choose **Load**, then **Start**. |
+| Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. |
+| Find one quickly | The five used last come first; the rest follow by name. |
+| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. |
 
 ## What a set-up keeps
 
@@ -39,7 +31,7 @@ Every yes above is from Guard the Edge on Final Destination; save and Load then 
 | Guard the Edge: Under the stage, CPU midair jumps | Ledge Trap: CPU fighter and level, Fail after, Round time |
 | Ledge Trap: Ledge options | |
 
-Loading writes the kept percent (shown in Eden) and options (not run) into the game's rows; Juggler has no percent row, so its percent stays in the set-up.
+Loading writes the kept percent and options into the game's rows; Juggler has no percent row, so its percent stays in the set-up.
 
 ## Make a set-up from a replay
 
@@ -49,15 +41,15 @@ Loading writes the kept percent (shown in Eden) and options (not run) into the g
 
 Recordings made before rc.17 don't store their stage, so stages with the same main floor, such as Battlefield and Final Destination, aren't told apart.
 
-| Goal | What to do | Shown in Eden |
-|---|---|---|
-| Open a capture | Choose **Replay window**, then a capture ([Crop](recording.md#crop)). | yes (rc.16) |
-| Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. | not run |
-| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | yes |
-| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | yes; wrapping not run |
-| Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. | yes, with ZL+A |
-| On a mark | The question opens with that mark's game selected; without a mark, pick one. | not run |
-| Play it | It is saved first in that game's list; load it there. | yes |
+| Goal | What to do |
+|---|---|
+| Open a capture | Choose **Replay window**, then a capture ([Crop](recording.md#crop)). |
+| Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. |
+| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. |
+| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. |
+| Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. |
+| On a mark | The question opens with that mark's game selected; without a mark, pick one. |
+| Play it | It is saved first in that game's list; load it there. |
 
 | Mark | Colour | Makes a set-up for | In short, a frame qualifies when |
 |---|---|---|---|

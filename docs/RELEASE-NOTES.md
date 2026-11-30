@@ -55,7 +55,7 @@ Neither libnro_hook nor libparam_hook is needed; to install, follow the [install
 | First hats of Wii Fit Trainer, Steve and Kazuya | no | not run |
 | A save and a load inside a waiting room | no | not run |
 | Make combo… and Make drill… reasons | no | not run; same code as Make macro… |
-| New recordings store their stage; the frame question's refusal drawn once | no | host tests only |
+| New recordings store their stage | no | host tests only |
 
 Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-test-runs).
 
