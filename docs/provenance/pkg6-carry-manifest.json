@@ -5920,7 +5920,7 @@
    "dest": "src/model/swap/swap_model/copy_packages.rs",
    "crate": "consts",
    "src_sha256": "a39d0ce52841ce038c3d0e67a8c747a87e5a182edef9a03b03487e508ee0c655",
-   "dest_sha256": "6a86f4736218b91800a0e1dcf9fe8484c5e3bc0f42fae7beb8113890ec0f14d7",
+   "dest_sha256": "ec17bdc25bb77f0383745f925a7fc2361c0bcb31c351a117beb8836c29b38184",
    "edits": [
     {
      "old": "//! member set it may register, exactly what the completion would take for that set\n//! ([`acquisitions`]). It releases each with the same inputs (exact inverse), and admits a\n//! registration only once G68 reports ready.\n\nuse super::copy_registry::{registry_costume, Registry, Roster, ENTRIES, NO_KIND, SUBS};\nuse super::request_bit::{acquired_keys, completion_members, copy_key, released_keys};\nuse std::collections::BTreeMap;\n\n/// One native acquisition `0x17efb40(G68, roster, member, costume)`. Its release is\n/// `0x17f0290(G68, roster, member, costume)` with the same values.\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Acquisition {\n    pub set: [u32; SUBS],\n    pub member: u32,\n    pub costume: u32,\n    pub roster: Roster,\n",
@@ -6110,6 +6110,31 @@
      "old": "        .filter(|a| acquired_keys_iter(&a.roster, a.member, a.costume).next().is_some())\n",
      "new": "        .filter(|a| acquired_keys_iter(&a.roster, a.member, a.costume).next().is_some())\n}\n\npub fn wanted_holdings(live: &Roster, _stored: Option<&Roster>, owner: u32, sets: &PackageSets,\n    costume: u32, region: u32) -> Holdings {\n    let mut wanted = empty_holdings();\n    for acquisition in sets.iter().flat_map(|set| acquisitions_iter(live, owner, *set, costume, region)) {\n        assert!(wanted.push(acquisition));\n    }\n    wanted\n",
      "reason": "F12 red: specify stored roster holdings"
+    },
+    {
+     "old": "pub fn roster_from_bytes(_bytes: &[u8; ROSTER_BYTES]) -> Roster {\n    [super::copy_registry::Record::DEFAULT; ENTRIES]\n",
+     "new": "pub fn roster_from_bytes(bytes: &[u8; ROSTER_BYTES]) -> Roster {\n    std::array::from_fn(|i| {\n        let at = i * 0x80;\n        super::copy_registry::Record {\n            entry: i32::from_le_bytes(bytes[at + 0x8..at + 0xc].try_into().unwrap()),\n            kinds: std::array::from_fn(|j| u32::from_le_bytes(\n                bytes[at + 0x28 + 4 * j..at + 0x2c + 4 * j].try_into().unwrap())),\n            costume: u32::from(bytes[at + 0x51]),\n        }\n    })\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "        assert!(wanted.push(acquisition));\n",
+     "new": "        assert!(wanted.push(acquisition));\n    }\n    if let (Some(stored), Some(window)) = (stored, sets.first()) {\n        for acquisition in acquisitions_iter(stored, owner, *window, costume, region) {\n            if !wanted.contains(&acquisition) { assert!(wanted.push(acquisition)); }\n        }\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "pub fn wanted_holdings(live: &Roster, _stored: Option<&Roster>, owner: u32, sets: &PackageSets,\n",
+     "new": "pub fn wanted_holdings(live: &Roster, stored: Option<&Roster>, owner: u32, sets: &PackageSets,\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 1) * NATIVE_MEMBERS;\n",
+     "new": "pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS;\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "//! member set it may register, exactly what the completion would take for that set\n//! ([`acquisitions`]). It releases each with the same inputs (exact inverse), and admits a\n//! registration only once G68 reports ready.\n",
+     "new": "//! member set it may register, what the completion would take against the live roster, plus what\n//! the attached window needs against its stored registration roster. It releases each with the\n//! same inputs (exact inverse), and admits a registration only once G68 reports ready.\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
     }
    ]
   },
@@ -12214,7 +12239,7 @@
    "dest": "src/runtime/roster/copy_packages.rs",
    "crate": "root",
    "src_sha256": "ba20b01f8183e5b3d3316135e502686ae28fdcb0e74c44e084aa147d12a735f8",
-   "dest_sha256": "24183667210fdde9c41f4f3484890c68cc77f065e446e75affa73fd5d3959b70",
+   "dest_sha256": "d50a7b896ea7c06f1216c39039210865460e27a5bb34282517f3ee674600abf7",
    "edits": [
     {
      "old": "    }\n    roster\n}\n\n/// What the bank should hold for `sets` (the window and every group with bodies or keys).\nunsafe fn wanted(base: usize, owner: u32, r: usize, sets: &[[u32; SUBS]]) -> Vec<Acquisition> {\n    let roster = roster_now(base);\n    let costume = fields::read::<u32>(r, 0x64).unwrap_or(0);\n    let region = fields::read::<u32>(base, REGION_WORD).unwrap_or(0);\n    sets.iter().flat_map(|set| model::acquisitions(&roster, owner, *set, costume, region)).collect()\n}\n\n/// Bring the role's holdings to `sets`. Acquisitions come first, then releases, so a key two sets\n/// share never drops to zero in between. Returns whether anything changed.\n///\n",
@@ -12325,6 +12350,21 @@
      "old": "        call(acquire, g68, acquisition);\n    }\n    let released = {\n",
      "new": "        call(acquire, g68, acquisition);\n    }\n    // New packages load from now: an editor switch in flight is not settled until they are resident (F5).\n    if !plan.acquire.is_empty() { super::roster_requests::copies_acquired(); }\n    let released = {\n",
      "reason": "Mark an editor switch in flight busy as new copy packages are taken"
+    },
+    {
+     "old": "/// `base` is the main image base; `r` is the role's proved resource owner in this callback; no\n/// bank lock is held.\n",
+     "new": "/// `base` is the main image base; if `sets` is nonempty, `r` is the role's proved resource owner\n/// in this callback. The alias proof supplies mapped readability and lifetime; checked field reads\n/// reject only structural errors. No bank lock is held.\n",
+     "reason": "F12: derive holdings from live and proved stored rosters"
+    },
+    {
+     "old": "    let mut wanted = empty_holdings();\n    for acquisition in sets.iter().flat_map(|set| model::acquisitions_iter(&roster, owner, *set, costume, region)) {\n        assert!(wanted.push(acquisition));\n    }\n    wanted\n",
+     "new": "    let stored = if sets.is_empty() { None } else {\n        fields::read::<[u8; model::ROSTER_BYTES]>(r, 0xb0).map(|bytes| model::roster_from_bytes(&bytes))\n    };\n    model::wanted_holdings(&roster, stored.as_ref(), owner, sets, costume, region)\n",
+     "reason": "F12: derive holdings from live and proved stored rosters"
+    },
+    {
+     "old": "//! register (the attached window and each group with bodies or keys). The roster is the one\n//! `0x17e4f50` would write at that registration. Each holding is released with the identical\n//! roster bytes, member and costume. A registration is admitted only once G68's own readiness\n",
+     "new": "//! register (the attached window and each group with bodies or keys) against the live roster, and\n//! what the attached window needs against its stored `R+0xb0` roster. Each holding is released with\n//! the identical roster bytes, member and costume. A registration is admitted only once G68's own readiness\n",
+     "reason": "F12: derive holdings from live and proved stored rosters"
     }
    ]
   },

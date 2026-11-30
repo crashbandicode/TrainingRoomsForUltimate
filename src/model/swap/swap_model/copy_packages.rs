@@ -26,9 +26,9 @@
 //! Native preloads the packages for a window's bodies before constructing them, and its tails return
 //! them by kind. The bank registers bodies outside that lifecycle: a Phase B construction, U18's
 //! attach re-registration, and the teardown's window registration. So the bank holds, for every
-//! member set it may register, exactly what the completion would take for that set
-//! ([`acquisitions`]). It releases each with the same inputs (exact inverse), and admits a
-//! registration only once G68 reports ready.
+//! member set it may register, what the completion would take against the live roster, plus what
+//! the attached window needs against its stored registration roster. It releases each with the
+//! same inputs (exact inverse), and admits a registration only once G68 reports ready.
 
 use super::copy_registry::{registry_costume, Roster, ENTRIES, NO_KIND, SUBS};
 #[cfg(test)]
@@ -44,7 +44,7 @@ use crate::engine::swap::body_bank::{MAX_EXTRA_GROUPS, NATIVE_MEMBERS};
 /// The attached window plus the bank's physical groups; each has at most three
 /// completion members. This bounds native holdings, not the generic model API.
 pub type PackageSets = FixedList<[u32; NATIVE_MEMBERS], { MAX_EXTRA_GROUPS + 1 }>;
-pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 1) * NATIVE_MEMBERS;
+pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS;
 pub type Holdings = FixedList<Acquisition, MAX_HOLDINGS>;
 
 pub const fn empty_holdings() -> Holdings {
@@ -104,11 +104,16 @@ pub fn acquisitions_iter(roster: &Roster, owner: u32, set: [u32; SUBS], costume:
         .filter(|a| acquired_keys_iter(&a.roster, a.member, a.costume).next().is_some())
 }
 
-pub fn wanted_holdings(live: &Roster, _stored: Option<&Roster>, owner: u32, sets: &PackageSets,
+pub fn wanted_holdings(live: &Roster, stored: Option<&Roster>, owner: u32, sets: &PackageSets,
     costume: u32, region: u32) -> Holdings {
     let mut wanted = empty_holdings();
     for acquisition in sets.iter().flat_map(|set| acquisitions_iter(live, owner, *set, costume, region)) {
         assert!(wanted.push(acquisition));
+    }
+    if let (Some(stored), Some(window)) = (stored, sets.first()) {
+        for acquisition in acquisitions_iter(stored, owner, *window, costume, region) {
+            if !wanted.contains(&acquisition) { assert!(wanted.push(acquisition)); }
+        }
     }
     wanted
 }
@@ -226,8 +231,16 @@ pub fn roster_bytes(roster: &Roster) -> [u8; ROSTER_BYTES] {
     bytes
 }
 
-pub fn roster_from_bytes(_bytes: &[u8; ROSTER_BYTES]) -> Roster {
-    [super::copy_registry::Record::DEFAULT; ENTRIES]
+pub fn roster_from_bytes(bytes: &[u8; ROSTER_BYTES]) -> Roster {
+    std::array::from_fn(|i| {
+        let at = i * 0x80;
+        super::copy_registry::Record {
+            entry: i32::from_le_bytes(bytes[at + 0x8..at + 0xc].try_into().unwrap()),
+            kinds: std::array::from_fn(|j| u32::from_le_bytes(
+                bytes[at + 0x28 + 4 * j..at + 0x2c + 4 * j].try_into().unwrap())),
+            costume: u32::from(bytes[at + 0x51]),
+        }
+    })
 }
 
 #[cfg(test)]
