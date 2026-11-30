@@ -43,15 +43,9 @@ pub enum ClipInputRoute { Pass, Consume, Forward }
 pub fn route_clip_input(
     read_queries: impl FnOnce() -> MacroQueries,
     poll_close: impl FnOnce() -> bool,
-    reset_commanded: bool,
 ) -> ClipInputRoute {
     let queries = read_queries();
-    let close_owned = poll_close();
-    if reset_commanded && (queries.clip_foreground || queries.replay_loading) {
-        ClipInputRoute::Consume
-    } else {
-        queries.clip_input_route(close_owned)
-    }
+    queries.clip_input_route(poll_close())
 }
 
 impl MacroQueries {

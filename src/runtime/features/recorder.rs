@@ -615,11 +615,6 @@ pub fn replay_editor_occupied() -> bool {
     owners.contains(Owners::REPLAY_EDITOR) || owners.contains(Owners::REPLAY_LOADING)
 }
 
-/// A replay capture is loading (S4-4's clip loader; false until that layer exists).
-pub fn replay_capture_loading() -> bool {
-    false
-}
-
 /// Playback Mash Interrupt (SPEC-cpu-01 §3, decision B5): the CPU's mash asked the running playback to stop. A
 /// recording in progress is not touched.
 pub fn interrupt_playback() {

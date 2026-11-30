@@ -176,18 +176,18 @@ fn plus_passthrough_and_suppression() {
     d.poll(&set, plus, false);
     assert!(!d.is_pending(Request::OpenMenu));
     assert!(!plus_shortcut_accepted(&set, plus));
-    assert!(persistent_plus_fields(false, false, 0).is_empty());
+    assert_eq!(d.hidden() & (1 << logical::PLUS), 0);
     // An explicit Plus shortcut consumes its pause press.
     let mut with_plus = set;
     with_plus.shortcuts = with_plus.shortcuts.with_slot(1, c(&[logical::PLUS]));
     assert!(plus_shortcut_accepted(&with_plus, plus));
     d.poll(&with_plus, plus, false);
     assert!(d.is_pending(Request::OpenMenu));
-    assert!(persistent_plus_fields(false, true, 0).is_empty());
+    let runtime = include_str!("../src/runtime/features/chords.rs");
+    assert!(runtime.contains("if modal || accepted {") && runtime.contains("chords::modal_plus("));
     // The modal clear keeps a mark in previous, but no current or edge bit.
     assert_eq!(model::chords::modal_plus(0, [bit::PLUS, 0, bit::PLUS, 0]),
                (bit::PLUS, [0, bit::PLUS, 0, 0]));
-    assert!(persistent_plus_fields(true, false, 0).is_empty());
 }
 
 #[test]
@@ -510,7 +510,8 @@ fn wizard_ownership_is_bound_before_native_mapping_and_combined_with_placing() {
     let runtime = include_str!("../src/runtime/features/chords.rs");
     assert!(runtime.contains("detector.poll_owned(set, sample, block, wizard)"));
     assert!(runtime.contains("let chord_bits = chord_bits | if hide && wizard"), "placing must preserve retained Plus ownership");
-    assert!(runtime.contains("chords::persistent_plus_fields(modal, accepted, chord_bits)"), "later native UI must not see a restored consumed Plus");
+    assert!(runtime.contains("if chord_bits & chords::bit::PLUS_MASK != 0"));
+    assert!(runtime.contains("for &offset in &field::BUTTONS[2..]"), "later native UI must not see a restored consumed Plus");
     let boundary = include_str!("../src/runtime/features/input_delay.rs");
     assert!(boundary.find("chords::on_poll(controller)").unwrap() < boundary.find("pub unsafe fn caller_a_note").unwrap());
     assert!(boundary.contains("chords::after_mapping()"));
@@ -531,8 +532,10 @@ fn sixth_wizard_take_does_not_recreate_the_consumed_plus_edge() {
     let mut poll = |raw: &mut [u32], wizard| {
         detector.poll_owned(&chords, Sample::of(style, raw[current], raw[pressed]), false, wizard);
         let hidden = if wizard { u32::MAX } else { physical_mask(style, detector.hidden()) };
-        for &offset in persistent_plus_fields(false, false, hidden) {
-            raw[offset / 4] &= !plus;
+        if hidden & bit::PLUS_MASK != 0 {
+            for &offset in &field::BUTTONS[2..] {
+                raw[offset / 4] &= !plus;
+            }
         }
         hidden
     };

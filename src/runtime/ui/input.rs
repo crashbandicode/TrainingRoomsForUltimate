@@ -93,7 +93,7 @@ pub fn on_p1_poll(holder: usize) {
     adapter.set_backlog(worker::input_pending());
     let step = adapter.poll(buttons, style, open || popup, allowed, shortcuts);
     if !open && !popup && step.pressed == 1 << crate::model::chords::logical::PLUS {
-        crate::runtime::macros::post_editor_plus(buttons, style.is_gamecube());
+        crate::runtime::macros::post_editor_press(buttons, style.is_gamecube(), crate::model::chords::bit::PLUS);
     }
     for end in step.hold_ends.into_iter().flatten() {
         crate::runtime::bridge_state::note_event(crate::model::bridge_events::Event::Hold {
