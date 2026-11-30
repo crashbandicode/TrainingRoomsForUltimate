@@ -205,7 +205,7 @@ class RebuildTests(unittest.TestCase):
 
     def run_rebuild(self, root, stages, manifest):
         tool = Path(__file__).resolve().with_name("carry_edits.py")
-        return subprocess.run([sys.executable, "-I", str(tool), "dest.txt", "--rebuild", "--stage", "s1",
+        return subprocess.run([sys.executable, "-I", "-B", str(tool), "dest.txt", "--rebuild", "--stage", "s1",
                                "--reason", "fresh reason", "--root", str(root), "--manifest", str(manifest)],
                               env={**os.environ, "TR_CARRY_STAGES": str(stages)}, capture_output=True, text=True, encoding="utf-8")
 

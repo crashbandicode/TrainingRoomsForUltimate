@@ -461,6 +461,7 @@ pub unsafe fn on_frame(body: &mut smash::app::BattleObjectModuleAccessor) {
     if !crate::runtime::compat::common::is_ready_go() || crate::runtime::compat::common::menu::captures_input() {
         return;
     }
+    crate::runtime::roster::character_roster::body_bank::advance_release_watch();
     if settings.slots == 0 && !settings.measurements { return; }
     // The UI gates defer every load and are visible operations. `preload_blocked` also holds
     // speculation behind the preloader's own helper and hat loads, which never pause the notice.

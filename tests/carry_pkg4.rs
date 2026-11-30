@@ -8,7 +8,7 @@ use std::process::Command;
 
 fn run(args: &[&str]) -> Option<std::process::Output> {
     let root = env!("CARGO_MANIFEST_DIR");
-    Command::new(PYTHON).current_dir(root).arg("-I").args(args).output().ok() // no python on this host: the check runs where there is one
+    Command::new(PYTHON).current_dir(root).args(["-I", "-B"]).args(args).output().ok() // no python on this host: the check runs where there is one
 }
 
 #[test]

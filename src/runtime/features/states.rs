@@ -1904,6 +1904,17 @@ pub fn start_diag_triggers() {
                 diagnostic(format_args!("[TrainingRooms] state diag_memory_reserve bytes={bytes}"));
             }
         }
+        if let Some(path) = FixedPath::<128>::in_root("diag-memory-leave.req") {
+            if let Ok(text) = std::fs::read_to_string(path.as_str()) {
+                let _ = std::fs::remove_file(path.as_str());
+                let leave = text.trim().parse::<u64>().unwrap_or(0);
+                let before = crate::engine::preload::preload_metrics::MemorySample::capture().headroom();
+                let (held, result) = unsafe {crate::runtime::roster::character_roster::process_memory::diag_leave(leave)};
+                let headroom = crate::engine::preload::preload_metrics::MemorySample::capture().headroom();
+                diagnostic(format_args!("[TrainingRooms] state diag_memory_leave leave={} held={} result={:#x} before={:?} headroom={:?}",
+                    leave, held, result, before, headroom));
+            }
+        }
         for (name, action) in [
             ("diag-save.req", request_save as fn()),
             ("diag-load.req", request_load as fn()),

@@ -1914,6 +1914,46 @@ fn a_path_module_call_and_an_indexed_take_are_seen() {
     assert!(taken.iter().any(|l| l.ends_with("native_body_bank.rs::BANKS")), "BANKS[role].lock() not seen: {taken:?}");
 }
 
+#[test]
+fn release_watch_advances_before_preload_guards() {
+    let source = include_str!("../src/runtime/roster/cycle_preload.rs");
+    let on_frame = source.split("pub unsafe fn on_frame(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    let poll = on_frame.find("POLL.fetch_add").unwrap();
+    let advance = on_frame.find("body_bank::advance_release_watch()").unwrap();
+    for guard in ["settings.slots == 0", "preload_blocked_reason()", "body_bank::plan_budget("] {
+        assert!(poll < advance && advance < on_frame.find(guard).unwrap(), "{guard}");
+    }
+    let source = include_str!("../src/runtime/roster/native_body_bank.rs");
+    let plan = source.split("fn plan_groups(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(plan.contains("advance_release_watch()"));
+}
+
+#[test]
+fn reload_room_bank_takes_are_seen_from_both_mii_adapters() {
+    let graph = runtime_graph();
+    let (ctx, scan) = scan(&graph);
+    let one = |key: &str| {
+        let found = graph.find(key);
+        assert_eq!(found.len(), 1, "{key}");
+        found[0]
+    };
+    let reload = one("native_body_bank::reload_room");
+    for adapter in ["mii_ordinary_cpu::begin_prepare", "mii_ordinary_player::begin_prepare", "character_roster::service_body"] {
+        assert!(graph.callees(one(adapter)).contains(&reload), "{adapter} -> reload_room not followed");
+    }
+    let taken: Vec<String> = scan.takes[reload].iter().map(|t| lock_name(&ctx, t.lock)).collect();
+    assert!(taken.iter().any(|l| l.ends_with("native_body_bank.rs::BANKS")), "BANKS take not seen: {taken:?}");
+}
+
+#[test]
+fn full_reload_checks_the_descriptor_that_goes_to_install() {
+    for source in [include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), include_str!("../src/runtime/mii/mii_ordinary_player.rs")] {
+        let prepare = source.split_once("unsafe fn begin_prepare(").unwrap().1.split_once("\n}\n").unwrap().0;
+        let checked = prepare.split_once("super::body_bank::reload_room(").unwrap().1.split_once(')').unwrap().0;
+        assert!(checked.contains("&physical,"), "bank build checked the logical target instead of the submitted window: {checked}");
+    }
+}
+
 /// The class check on a fixture: a hook that waits on a lock a plugin thread holds (blocking, and with a `try_lock`), a hook
 /// that only `try_lock`s one, and a typed static read whose impl differs by thread.
 #[test]

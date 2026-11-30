@@ -10,6 +10,7 @@ use {crate::engine::compat::menu::OnOff, crate::engine::compat::menu::TrainingMo
 use {crate::runtime::compat::sync::lock_write, crate::runtime::compat::sync::read as setting};
 
 use crate::engine::swap::character_memory::WaitingSession;
+use crate::engine::swap::body_bank::memory::{ReloadRoom, ReloadWait};
 use crate::engine::mii::ordinary_player::{persists_selection, Requester};
 use crate::engine::swap::cycle_members::{admitted, over_pending, Admission};
 use crate::runtime::compat::common::{
@@ -238,20 +239,21 @@ impl Scope {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Selection {
     Direct(TrioFighter),
     Cycle,
     RefreshPartners,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Request {
     scope: Scope,
     epoch: usize,
     entry: usize,
     selection: Selection,
     age: usize,
+    reload_wait: ReloadWait,
     restoring: bool,
     /// One explicit Direct load the user chose outside the cycle (a combo's Switch,
     /// `request_player_kind`, or a portrait pick): admitted even while the role's cycle is off.
@@ -831,6 +833,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         entry,
         selection,
         age: 0,
+        reload_wait: ReloadWait::NEW,
         restoring,
         once,
     });
@@ -1568,6 +1571,32 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         clip_dropped(role, request.selection, request.restoring);
         return;
     };
+    let outgoing = native_fighter_install::Descriptor::copy_from(entry);
+    let mut descriptor = outgoing;
+    descriptor.request_group(native_fighter_install::Group {
+        count: forms.count, kinds: forms.kinds, actor_count: forms.actor_count,
+    });
+    // Leave the press visible and do not nest the roster lock with the release watch or either bank.
+    state.pending = Some(request);
+    drop(state);
+    let mut wait = request.reload_wait;
+    let room = body_bank::reload_room(owner, descriptor.bytes(), outgoing.bytes(), &mut wait);
+    let mut state = state_for(role).lock();
+    if state.pending != Some(request) || state.epoch != request.epoch { return; }
+    request.reload_wait = wait;
+    match room {
+        ReloadRoom::Fits => state.pending = None,
+        ReloadRoom::Freeing => { state.pending = Some(request); return; }
+        ReloadRoom::Short => {
+            state.pending = None;
+            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }
+            drop(state);
+            clip_dropped(role, request.selection, request.restoring);
+            // restriction: reload-short-memory
+            notify(role, "Not enough memory to load this fighter".into());
+            return;
+        }
+    }
     let Some(install_token) = INSTALL.try_begin(true) else {
         state.pending = Some(request);
         return;
@@ -1595,14 +1624,6 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     REBUILT[role as usize].store(false, Ordering::Release);
     state.active = Some(active);
     drop(state);
-    // 653240 synchronously copies this descriptor. Preserve all native role,
-    // controller/team/costume options; replace the complete canonical group.
-    let mut descriptor = native_fighter_install::Descriptor::copy_from(entry);
-    descriptor.request_group(native_fighter_install::Group {
-        count: forms.count,
-        kinds: forms.kinds,
-        actor_count: forms.actor_count,
-    });
     training::clear_session_state(super::roster_requests::owns_install(role == Role::Player, target.kind()));
     trace!("[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}",
         owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);
