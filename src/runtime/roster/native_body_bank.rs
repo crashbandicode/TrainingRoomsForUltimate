@@ -1384,15 +1384,15 @@ pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x7
     };
     let (wanted, wanted_count) = kinds(incoming);
     let (current, current_count) = kinds(outgoing);
-    let returned = memory::group_cost(&current[..current_count]).build;
-    let decision = super::process_memory::admit_reload(memory::group_cost(&wanted[..wanted_count]), returned);
+    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);
+    let decision = super::process_memory::admit_reload(cost, returned);
     if decision.admission == Admission::Admit { return ReloadRoom::Fits; }
     let mut leaving = false;
     for role in 0..2 {
         let mut state = BANKS[role].lock();
         let Some(bank) = state.as_mut().filter(|bank| bank.phase == Phase::Ready && !bank.departed) else { continue; };
         for (index, group) in bank.groups.iter_mut().enumerate() {
-            if group.leaving && leaves_at_pause(group.state) && group.state != GroupState::Released && !group.release_now {
+            if group.leaving && leaves_at_pause(group.state) && !group.release_now {
                 group.release_now = true;
                 trace!("[GroupSwap] release now owner={} group={} kinds={:x?} reason=a Reload needs its memory; the entry tick frees it",
                     bank.owner, index, &group.members.kinds()[..group.members.count()]);
@@ -1402,6 +1402,7 @@ pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x7
     }
     let room = memory::reload_room(&decision, leaving);
     if room == ReloadRoom::Short {
+        // restriction: reload-short-memory
         trace!("[ProcessMemory] refused consumer=reload owner={} kinds={:x?} admission=Refuse headroom={:?} returned={} need={}; the fighter stays",
             owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);
     }

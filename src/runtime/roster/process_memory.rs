@@ -48,6 +48,7 @@ static mut DIAG_HELD: u64 = 0;
 
 /// Commit memory to leave approximately `leave` bytes of physical headroom; 0 frees the held pages.
 /// The sole caller is the state diagnostic thread.
+/// The `FreeMemoryPages` link name is unverified until the first diag boot.
 #[cfg(feature = "diag")]
 pub(crate) unsafe fn diag_leave(leave: u64) -> (u64, u32) {
     const REGION: u64 = 2 * 1024 * 1024 * 1024;

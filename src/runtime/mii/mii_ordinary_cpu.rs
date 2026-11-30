@@ -23,6 +23,7 @@ use crate::engine::swap::body_bank::memory::ReloadRoom;
 use super::mii_ordinary_player::native::{self as provenance,Scalars};
 
 static ENABLED:AtomicBool=AtomicBool::new(false);
+const MEMORY_REFUSAL:&str="fighter does not fit in memory";
 // Const kernel lock: the first native callback must not allocate a pthread
 // mutex. Keep exclusion for all callers; no game-thread-only assumption.
 static STATE:OwnerMutex<State>=OwnerMutex::new(State {
@@ -408,6 +409,7 @@ fn request_dropped(direct:Option<u32>) {
 #[inline(never)]
 fn load_dropped() {crate::runtime::roster::roster_requests::note_owner_drop(false);}
 fn refuse_request(request:Request,reason:&'static str) {
+    let memory=reason==MEMORY_REFUSAL;
     let mut s=STATE.lock();
     let mut restore_refused=false;
     let mut cycle_refused=false;
@@ -424,8 +426,8 @@ fn refuse_request(request:Request,reason:&'static str) {
     drop(s);
     if restore_refused {
         WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);
-        if reason!="fighter does not fit in memory" {notify(Role::Cpu,"Practice fighter could not be restored".into());}
-    } else if cycle_refused && reason!="fighter does not fit in memory" {
+        if !memory {notify(Role::Cpu,"Practice fighter could not be restored".into());}
+    } else if cycle_refused && !memory {
         notify(Role::Cpu,"This CPU character cannot be loaded".into());
     }
 }
@@ -1196,7 +1198,8 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             ReloadRoom::Fits=>{}
             ReloadRoom::Freeing=>return false,
             ReloadRoom::Short=>{
-                refuse_request(request,"fighter does not fit in memory");
+                refuse_request(request,MEMORY_REFUSAL);
+                // restriction: reload-short-memory
                 notify(Role::Cpu,"Not enough memory to load this fighter".into());return false;
             }
         }
