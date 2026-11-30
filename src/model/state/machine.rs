@@ -18,6 +18,10 @@ use super::record::{Charge, Marker, SavedState, StartState, Steve};
 use super::refused::{Action, Refused};
 use super::settings::StateSettings;
 
+/// Frames a fighter may spend being placed: 2 s at 60 fps; the largest measured ordinary load was
+/// 10 frames (`f8-measure-0b467007-surface-1`).
+pub const PLACE_LIMIT: u16 = 120;
+
 /// Which half of a slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -177,6 +181,12 @@ pub struct Done {
     pub pokemon_switch: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    Death,
+    Timeout,
+}
+
 /// The answer for one fighter frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Out {
@@ -193,6 +203,8 @@ pub struct Out {
     /// The training reset hub runs this frame (every PosMove frame).
     pub run_hub: bool,
     pub done: Option<Done>,
+    /// This role's placement was ended without placing him, and why.
+    pub cut: Option<Cut>,
     /// A Save is captured for this fighter now (`slot`); the runtime reads the values and calls
     /// `Machine::capture`.
     pub capture: Option<usize>,
@@ -225,6 +237,8 @@ pub struct Machine {
     temporary: Option<[SavedState; 2]>,
     start_targets: [Option<StartWait>; 2],
     start_states: bool,
+    spared: [bool; 2],
+    placing: [u16; 2],
 }
 
 impl Default for Machine {
@@ -244,6 +258,8 @@ impl Machine {
             temporary: None,
             start_targets: [None; 2],
             start_states: true,
+            spared: [false; 2],
+            placing: [0; 2],
         }
     }
 
@@ -301,7 +317,10 @@ impl Machine {
     }
 
     fn load_done_marker(&self, slot: usize) -> Marker {
-        if self.start_states && [Role::Player, Role::Cpu].iter().any(|role| self.load_record(*role, slot).start_state != StartState::Standard) {
+        let roles = [Role::Player, Role::Cpu];
+        // A cut partner is already done and will never supply its half of a start pose.
+        if self.start_states && roles.iter().all(|role| self.load_marker(*role, slot) != Marker::NoAction)
+            && roles.iter().any(|role| self.load_record(*role, slot).start_state != StartState::Standard) {
             Marker::WaitStart
         } else {
             Marker::NoAction
@@ -336,6 +355,7 @@ impl Machine {
         }
         self.temporary = Some(pair);
         self.start_targets = [None; 2];
+        self.placing = [0; 2];
         // This index is only bookkeeping for the existing per-role machine;
         // every load access above selects the temporary pair while it exists.
         self.active = Some(0);
@@ -399,6 +419,8 @@ impl Machine {
         self.restore_pending = false;
         self.temporary = None;
         self.start_targets = [None; 2];
+        self.spared = [false; 2];
+        self.placing = [0; 2];
     }
 
     /// Accept a load request if none is in progress (OQ 5): pick the slot (a weighted random one when
@@ -430,6 +452,7 @@ impl Machine {
     fn start_load(&mut self, slot: usize, settings: &StateSettings, rng: &mut Rng) {
         self.active = Some(slot);
         self.start_targets = [None; 2];
+        self.placing = [0; 2];
         for role in [Role::Player, Role::Cpu] {
             self.set_marker(role, slot, Marker::KillPlayer);
         }
@@ -486,7 +509,11 @@ impl Machine {
         let marker = self.load_marker(role, slot);
 
         // 5.1 Load request.
-        let auto = settings.autoload && !input.suspend_autoload && marker == Marker::NoAction && input.dead;
+        if !input.nana && !input.dead {
+            self.spared[role.index()] = false;
+        }
+        let auto = settings.autoload && !input.suspend_autoload && marker == Marker::NoAction && input.dead
+            && !self.spared[role.index()];
         if (auto || input.load_chord) && !input.nana && !self.temporary_active() {
             match self.begin_load(settings, rng) {
                 Ok(()) => out.stop_playback = true,
@@ -502,33 +529,51 @@ impl Machine {
 
         let slot = self.current_slot(settings);
         let marker = self.load_marker(role, slot);
-        match marker {
-            Marker::KillPlayer if !input.nana => {
-                out.pokemon_predeath = input.pokemon;
-                out.force_dead = !input.dead;
-                self.set_load_marker(role, slot, Marker::WaitForAlive);
-            }
-            Marker::WaitForAlive => {
-                out.pokemon_predeath = input.pokemon;
-                if !input.dead && !input.nana {
-                    out.cleanup = true;
-                    self.set_load_marker(role, slot, Marker::PosMove);
-                    self.place(role, slot, input, settings, rng, &mut out);
+        let timed_out = if input.nana {
+            false
+        } else if matches!(marker, Marker::KillPlayer | Marker::WaitForAlive | Marker::PosMove | Marker::NanaPosMove) {
+            let count = &mut self.placing[role.index()];
+            *count = count.saturating_add(1);
+            *count >= PLACE_LIMIT
+        } else {
+            self.placing[role.index()] = 0;
+            false
+        };
+        if timed_out {
+            self.end_placement(role, slot, Cut::Timeout, &mut out);
+        } else {
+            match marker {
+                Marker::KillPlayer if !input.nana => {
+                    out.pokemon_predeath = input.pokemon;
+                    out.force_dead = !input.dead;
+                    self.set_load_marker(role, slot, Marker::WaitForAlive);
                 }
+                Marker::WaitForAlive => {
+                    out.pokemon_predeath = input.pokemon;
+                    if !input.dead && !input.nana {
+                        out.cleanup = true;
+                        self.set_load_marker(role, slot, Marker::PosMove);
+                        self.place(role, slot, input, settings, rng, &mut out);
+                    }
+                }
+                Marker::PosMove if !input.nana => {
+                    if input.dead {
+                        self.end_placement(role, slot, Cut::Death, &mut out);
+                    } else {
+                        self.place(role, slot, input, settings, rng, &mut out);
+                    }
+                }
+                Marker::NanaPosMove if input.nana && !input.standby => {
+                    self.place(role, slot, input, settings, rng, &mut out)
+                }
+                // The waits of the features: the runtime steps them and calls `finish_wait` when done.
+                Marker::ApplyBuff | Marker::WaitForPokemonSwitch | Marker::WaitForCopyAbility
+                    if !input.nana =>
+                {
+                    out.wait = Some(marker)
+                }
+                _ => {}
             }
-            Marker::PosMove if !input.nana => {
-                self.place(role, slot, input, settings, rng, &mut out)
-            }
-            Marker::NanaPosMove if input.nana && !input.standby => {
-                self.place(role, slot, input, settings, rng, &mut out)
-            }
-            // The waits of the features: the runtime steps them and calls `finish_wait` when done.
-            Marker::ApplyBuff | Marker::WaitForPokemonSwitch | Marker::WaitForCopyAbility
-                if !input.nana =>
-            {
-                out.wait = Some(marker)
-            }
-            _ => {}
         }
         if !input.nana && self.load_marker(role, slot) == Marker::WaitStart {
             out.start = self.start_targets[role.index()];
@@ -567,6 +612,21 @@ impl Machine {
             self.active = None;
         }
         out
+    }
+
+    fn end_placement(&mut self, role: Role, slot: usize, cut: Cut, out: &mut Out) {
+        self.spared[role.index()] = true;
+        self.placing[role.index()] = 0;
+        self.set_load_marker(role, slot, Marker::NoAction);
+        let peer = match role { Role::Player => Role::Cpu, Role::Cpu => Role::Player };
+        if self.load_marker(peer, slot) == Marker::WaitStart {
+            self.set_load_marker(peer, slot, Marker::NoAction);
+        }
+        out.done = Some(Done {
+            damage: None, item: None, charge: None, steve: None,
+            reset_sound: false, next: Marker::NoAction, pokemon_switch: false,
+        });
+        out.cut = Some(cut);
     }
 
     /// Steps 2 to 9 of §5.3 for one body.

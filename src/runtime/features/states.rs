@@ -32,7 +32,7 @@ use crate::model::state::{charge, persist};
 use crate::model::state::file::{SaveFile, SLOTS};
 use crate::model::state::hooks::{self, DeathParam};
 use crate::model::state::ids::{self, Table, C, UNRESOLVED};
-use crate::model::state::machine::{Done, FrameIn, Machine, Out, Placing, Request, Role, StatusNow};
+use crate::model::state::machine::{Cut, Done, FrameIn, Machine, Out, Placing, Request, Role, StatusNow};
 use crate::model::state::pokemon::{self, Descriptor, Kinds, KirbyKinds, PtWait, Sound, SwitchEffect};
 use crate::model::state::record::{Marker, SavedState};
 use crate::model::state::refused::{Action, Refused};
@@ -849,6 +849,15 @@ unsafe fn hud_load(role: usize, started: bool) {
 /// Do what the frame asked, with no lock held.
 unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
     let accessor = raw.accessor;
+    if let Some(cut) = out.cut {
+        // The peer may already have submitted the first of two required start targets.
+        super::record_place::load_cancelled();
+        let role = match raw.role { Role::Player => "player", Role::Cpu => "cpu" };
+        let reason = match cut { Cut::Death => "death", Cut::Timeout => "timeout" };
+        crate::runtime::diag_log::diagnostic(format_args!(
+            "[TrainingRooms] save_state placement ended role={role} reason={reason}"
+        ));
+    }
     if out.stop_playback {
         // A new load: no buff carries over.
         with(|state| state.buff.iter_mut().for_each(BuffState::clear));
