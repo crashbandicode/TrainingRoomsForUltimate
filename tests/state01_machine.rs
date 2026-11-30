@@ -7,7 +7,7 @@ use model::cpu::rng::Rng;
 use model::cpu::settings::Weights;
 use model::state::file::SLOTS;
 use model::state::hooks::{self, DeathParam};
-use model::state::machine::{Done, FrameIn, Machine, Out, Placing, Request, Role, SituationIds, StatusNow};
+use model::state::machine::{Cut, Done, FrameIn, Machine, Out, Placing, Request, Role, SituationIds, StatusNow, PLACE_LIMIT};
 use model::state::place;
 use model::state::record::{Marker, SavedState};
 use model::state::refused::{Action, Refused};
@@ -18,12 +18,7 @@ const GROUND: i32 = 0;
 const AIR: i32 = 2;
 const CLIFF: i32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Cut { Death, Timeout }
-
-const PLACE_LIMIT: u16 = 120;
-
-fn cut(_: &Out) -> Option<Cut> { None }
+fn cut(out: &Out) -> Option<Cut> { out.cut }
 
 fn input(entry: i32) -> FrameIn {
     FrameIn {
