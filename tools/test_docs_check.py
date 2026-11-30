@@ -68,7 +68,8 @@ def cfg(**changes):
     No word budget either: the fixtures of the other rules add a sentence to a guide page (`Budgets` turns it on)."""
     base = dict(historical=[("docs/RELEASE-NOTES.md", "a past release")], orphan_ok=[], claim_ok=[], must_name=d.MUST_NAME,
                 notice_ok=[], notice_pages=[], notice_columns={}, wall_pending={}, budget_words=[], budget_pending={},
-                budget_visuals={}, visual_pending={}, wall_pages=["docs/menu/*.md", "docs/guide/*.md"], newest_section={})
+                budget_visuals={}, visual_pending={}, wall_pages=["docs/menu/*.md", "docs/guide/*.md"], newest_section={},
+                test_status_pages=[])
     return d.Config(**dict(base, **changes))
 
 
