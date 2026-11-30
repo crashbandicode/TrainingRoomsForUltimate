@@ -1243,7 +1243,9 @@ unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> R
     if !policy::row_free_for(&STATE.lock().own.bound, owner, h) {
         return Err(ROW_SHARED);
     }
-    require(sources::portrait_lease_valid(lease, job.holder), "portrait lease no longer valid")?;
+    if !sources::portrait_lease_valid(lease, job.holder) {
+        return Err("portrait lease no longer valid");
+    }
     let helper_entry = native_source::entry(h).ok_or("helper entry unavailable")?;
     if helper_entry as usize != job.helper_entry {
         return Err("helper entry identity changed");
