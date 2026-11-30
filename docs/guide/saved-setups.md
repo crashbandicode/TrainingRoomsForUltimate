@@ -35,6 +35,10 @@ Loading writes the kept percent and options into the game's rows; Juggler has no
 
 ## Make a set-up from a replay
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7337298763b8d68980b0118221dcee4610a75a38" autoplay muted loop playsinline controls></video>
+
+*A Juggle mark becomes a saved Juggler set-up.* [Open the clip](../media/tut-setup-from-replay.mp4)
+
 ![Two ways to make a saved set-up, and how one is played](../diagrams/saved-setups-flow.svg)
 
 *From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
