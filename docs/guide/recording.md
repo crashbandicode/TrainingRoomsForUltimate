@@ -60,7 +60,7 @@
 | Cut at the playhead | After browsing, L makes this the first kept frame; R makes it the last. |
 | Adjust a cut | L selects In; R selects Out. Left/Right moves it; the same shoulder deselects it. |
 | Scrub faster | Hold Left/Right to accelerate; add ZL or ZR to start fast (GameCube: Z). |
-| Snap selected handles ([Clip](../media/tut-crop-snap.mp4)) | Y snaps In toward move starts or zero; Out includes move ends and take end. |
+| Snap selected handles ([Snap In on a macro](../media/tut-crop-snap.mp4)) | Y snaps In toward move starts or zero; Out includes move ends and take end. |
 | If no move end is known | Out uses the next start or the end of the take. |
 | Include a captured move's setup | Hold ZL or ZR (GameCube: Z), press Y, then release the modifier before previewing. |
 | Compare Vault captures | From Latest, ZR + X swaps Previous and resets the cut. |
