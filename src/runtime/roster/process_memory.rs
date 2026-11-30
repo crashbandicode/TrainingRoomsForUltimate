@@ -11,7 +11,8 @@
 //! | helper owner creation for a speculative target (`sources::create_capacity`) | with the load it hosts, beside what the cycle waits for | (that load) |
 //! | speculative load on a created entry (`sources::service`) | discretionary, beside what the cycle waits for ([`admit_created`]) | in flight: all |
 //! | helper source load for a visible request (demand) | not refused here | in flight: all |
-//! | a switch's new window, its supplemental members (`body_bank::proposed`) | the planner's prefix that fits ([`admit_window`]); the target is never refused | built under the switch's INSTALL |
+//! | a switch's new window, its supplemental members (`body_bank::proposed`) | the planner's prefix that fits ([`admit_window`]); a Reload's target has its own `reload_room` | built under the switch's INSTALL |
+//! | a fighter Reload (`mii_ordinary_*::begin_prepare`) | visible request admission ([`admit_reload`]); free parked groups first, then refuse if short | not held back by discretionary loads |
 //! | Kirby copy packages (`swap_native::copy_packages`) | inside the admitted group (first tick of its prefetch) | the group's |
 //!
 //! Never call with a bank lock or the source lock held: [`outstanding`] takes each in turn.
@@ -44,6 +45,11 @@ fn headroom(sample: &MemorySample) -> Option<u64> {
 pub(crate) fn admit(cost: GroupCost) -> (Decision, MemorySample) {
     let sample = MemorySample::capture();
     (memory::admit(headroom(&sample), outstanding(), cost), sample)
+}
+
+/// The visible Reload request's admission, with the outgoing window's build returned first.
+pub(crate) fn admit_reload(incoming: GroupCost, outgoing_build: u64) -> Decision {
+    memory::reload_admission(headroom(&MemorySample::capture()), incoming, outgoing_build)
 }
 
 /// rc.6 window admission (hs08b): how many of a switch's new window's supplemental members, in the planner's order, the

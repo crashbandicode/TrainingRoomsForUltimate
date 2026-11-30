@@ -177,23 +177,32 @@ pub fn admit(headroom: Option<u64>, outstanding: u64, cost: GroupCost) -> Decisi
     Decision { admission, headroom, outstanding, available, need }
 }
 
-/// What a fighter Reload does about process memory.
+/// What a fighter Reload does about process memory (F6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReloadRoom { Fits, Freeing, Short }
 
-pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, _outgoing_build: u64) -> Decision {
-    admit(headroom, 0, incoming)
+/// A Reload's own admission: the outgoing window's build returns before the incoming form loads. Outstanding is 0
+/// because the visible request is not held back by discretionary loads; unreadable headroom admits as before.
+pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, outgoing_build: u64) -> Decision {
+    let mut decision = admit(headroom.map(|h| h.saturating_add(outgoing_build)), 0, incoming);
+    decision.headroom = headroom;
+    if headroom.is_none() { decision.admission = Admission::Admit; }
+    decision
 }
 
-pub fn reload_room(_decision: &Decision, _parked_leaving: bool) -> ReloadRoom { ReloadRoom::Fits }
+/// An admitted Reload fits; a refused one waits for parked groups on their way out, or is short.
+pub fn reload_room(decision: &Decision, parked_leaving: bool) -> ReloadRoom {
+    if decision.admission == Admission::Admit { ReloadRoom::Fits }
+    else if parked_leaving { ReloadRoom::Freeing } else { ReloadRoom::Short }
+}
 
 /// rc.6 window admission (primary 2026-11-09 13:28Z; Eden `final-e39-xps-hot` hs08b on `e39479df`: the window
 /// `[42, 44, 1c]` was planned at 27.6 MB of headroom, both supplements were acquired and the page commit aborted in the
 /// build). How many of a switch's new window's supplemental members, in the planner's order, the process can hold, and
 /// the decision that stopped the count, if one did. The prefix `supplements[..k]` is admitted while [`admit`] admits
 /// its [`group_cost`] against the headroom less what every other consumer still holds: a group prefetch's rule and
-/// margin. A `Defer` stops it too: the window is built at this request and cannot wait. The target is not charged: it is
-/// the visible request, never refused, and its Reload destroys the outgoing window first.
+/// margin. A `Defer` stops it too: the window is built at this request and cannot wait. The target is not charged here:
+/// a Reload's own visible request has its separate [`reload_admission`].
 pub fn window_extras(headroom: Option<u64>, outstanding: u64, supplements: &[u32]) -> (usize, Option<Decision>) {
     for k in 1..=supplements.len() {
         let decision = admit(headroom, outstanding, group_cost(&supplements[..k]));
@@ -335,7 +344,7 @@ mod tests {
     fn reload_admission_is_wired_before_install_for_both_roles() {
         for (source, refusal, role) in [
             (include_str!("../../../runtime/mii/mii_ordinary_cpu.rs"), "refuse_request(request", "Role::Cpu"),
-            (include_str!("../../../runtime/mii/mii_ordinary_player.rs"), "clear_request(request", "Role::Player"),
+            (include_str!("../../../runtime/mii/mii_ordinary_player.rs"), "clear_request_with_notice(request,false)", "Role::Player"),
         ] {
             let body = source.split("unsafe fn begin_prepare(").nth(1).unwrap().split("\n}\n").next().unwrap();
             let demand = body.find("if waits {return false;}").unwrap();

@@ -178,7 +178,7 @@ use std::convert::TryInto;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use hos_lock::Mutex;
 use crate::engine::swap::body_bank::{dispatcher_array_header_ok, dispatcher_idle_words, native_group_request, original_bankable, original_form_bankable, pair_request, pair_resource_references, plan_extra_groups_with, prefetch_outcome, info_wrapper, swap_commit_index_in, async_build_eligible, construction_task, TickGap, background_build_eligible, next_background, next_step, NextStep, BACKGROUND_INFO_SPANS, trainer_task, HolderStep, object_rearm_due, object_ready, PT_OBJECT_KIND, GroupBudget, GroupExchange, GroupOwner, GroupPolicy, GroupState, Hold, Members, Phase, Special, SpecialPolicy, BANK_FLAG, MAX_EXTRA_GROUPS, NANA, NATIVE_MEMBERS, PAIR_ACTIVE_FLAG, POOL_RESERVE, POPO, entry_bytes_of, mii_exit_bytes_match, mii_reuse_bytes_match, MiiEntryBytes, MiiIdentity, MII_ENTRY_START, RESOURCE_WORDS, baseline_words, identity_move, IdentityMove, leaves_at_pause, count_group_members, kept_members, release_for_new_members, capacity_release, leaves_now, ReleaseWatch, arriving_room, room_coming, still_short, next_window_plan, own_words, shadow_values, LiveIdentity, speculative_step_admitted, serving_step, Serving, reload_window, reload_extras, notice_extras, canonical_replaces_window, neighbour_group, pack_neighbours};
-use crate::engine::swap::body_bank::memory::{self, Admission};
+use crate::engine::swap::body_bank::memory::{self, Admission, ReloadRoom};
 use crate::engine::swap::body_bank::mii_publish::{PublishAttempts, PublishRefusal, PublishStep};
 use crate::engine::preload::preload_metrics::MemorySample;
 use crate::engine::preload::cycle_preload_config::Settings;
@@ -1376,6 +1376,38 @@ pub(super) fn demand(owner: u32, kind: u32, configuration: Option<Configuration>
     true
 }
 
+/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.
+pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> ReloadRoom {
+    let kinds = |descriptor: &[u8; 0x70]| {
+        let word = |at| u32::from_le_bytes(descriptor[at..at + 4].try_into().unwrap());
+        ([word(0x18), word(0x1c), word(0x20)], (word(0x14) as usize).min(3))
+    };
+    let (wanted, wanted_count) = kinds(incoming);
+    let (current, current_count) = kinds(outgoing);
+    let returned = memory::group_cost(&current[..current_count]).build;
+    let decision = super::process_memory::admit_reload(memory::group_cost(&wanted[..wanted_count]), returned);
+    if decision.admission == Admission::Admit { return ReloadRoom::Fits; }
+    let mut leaving = false;
+    for role in 0..2 {
+        let mut state = BANKS[role].lock();
+        let Some(bank) = state.as_mut().filter(|bank| bank.phase == Phase::Ready && !bank.departed) else { continue; };
+        for (index, group) in bank.groups.iter_mut().enumerate() {
+            if group.leaving && leaves_at_pause(group.state) && group.state != GroupState::Released && !group.release_now {
+                group.release_now = true;
+                trace!("[GroupSwap] release now owner={} group={} kinds={:x?} reason=a Reload needs its memory; the entry tick frees it",
+                    bank.owner, index, &group.members.kinds()[..group.members.count()]);
+            }
+            leaving |= group.leaving && group.release_now && group.state != GroupState::Released;
+        }
+    }
+    let room = memory::reload_room(&decision, leaving);
+    if room == ReloadRoom::Short {
+        trace!("[ProcessMemory] refused consumer=reload owner={} kinds={:x?} admission=Refuse headroom={:?} returned={} need={}; the fighter stays",
+            owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);
+    }
+    room
+}
+
 /// rc.14 Gap 3: whether an ordinary group of `members` can be built in the background beside this bank's live window
 /// (`background_build_eligible`; beside a live Mii window only with the owner's ordinary baseline and its hooks on).
 fn exit_buildable(bank: &Bank, members: Members, observed: Option<u32>) -> bool {
@@ -1613,7 +1645,7 @@ pub(super) fn proposed(owner: u32, target: Forms, upcoming: &[u32]) -> Option<Me
     // planned at 27.6 MB of headroom, `prepare_resources` acquired both supplements and the game's page commit aborted in
     // the build). The members beyond the target's own form are admitted here, in the planner's order, against the
     // process headroom like a group prefetch (`memory::window_extras`); the planner runs again with the count admitted,
-    // so `prepare_resources` acquires only those. The target is the visible request and is never refused.
+    // so `prepare_resources` acquires only those. The Reload's target has its own admission in `reload_room`.
     let mut supplements = FixedList::<u32, NATIVE_MEMBERS>::new(0);
     for kind in lane[..count].iter().copied() {
         if members.kinds()[..members.count()].contains(&kind)
