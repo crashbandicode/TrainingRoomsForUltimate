@@ -383,6 +383,20 @@ fn clip_settlement_waits_for_copy_packages() {
 }
 
 #[test]
+fn a_copy_package_acquisition_marks_the_clip_ticket_busy_at_once() {
+    // The CPU's bank takes a package as it becomes ready, after that frame's `service` read "resident": without the
+    // mark the editor settles the switch and asks for Player 1 before the next frame's read (F5, f5-diag-xps-3).
+    let packages = include_str!("../src/runtime/roster/copy_packages.rs");
+    let sync = block(packages, "pub(crate) unsafe fn sync(");
+    let (acquire, mark) = ("call(acquire, g68, acquisition);", "if !plan.acquire.is_empty() { super::roster_requests::copies_acquired(); }");
+    assert!(sync.contains(mark));
+    assert!(sync.find(acquire) < sync.find(mark));
+    let requests = include_str!("../src/runtime/roster/roster_requests.rs");
+    let acquired = block(requests, "pub(crate) fn copies_acquired()");
+    assert!(acquired.contains("matches!(word & STATE, ADMITTED | COMMITTED).then_some(word | BUSY)"));
+}
+
+#[test]
 fn copy_package_readiness_has_one_native_query_shared_with_admit() {
     let source = include_str!("../src/runtime/roster/copy_packages.rs");
     let loading = block(source, "pub(crate) unsafe fn loading(base: usize, role: usize) -> bool");
