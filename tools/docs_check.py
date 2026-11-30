@@ -150,6 +150,15 @@ CLAIM_WORDS = re.compile(
 RELEASE_TOKEN = re.compile(r"(?<![A-Za-z0-9])rc\.?(\d+)(?:\.\d+)*(?![A-Za-z0-9])", re.I)
 
 
+# Test notes (`test-status`): what was tested, on which build and how is a record, and its home is
+# docs/TEST-PROVENANCE.md. A player page says what a feature does. Ordered 2026-11-30 (operator, through tr-primary-3):
+# docs/guide/saved-setups.md carried "Shown in Eden" columns, "yes (rc.16)" and "not run" cells.
+TEST_STATUS_PAGES = ["docs/menu/*.md", "docs/guide/*.md", "README.md"]
+TEST_STATUS = re.compile(
+    r"yes \(rc\.\d+\)|shown in eden|not yet seen in eden|\bhost tests?\b|\breviewed\b"
+    r"|(?<!\bdo )(?<!\bdoes )(?<!\bdid )(?<!\bwill )(?<!\bmust )(?<!\bshould )(?<!\bcan)(?<!\bcould )\bnot run\b",
+    re.IGNORECASE)
+
 # Walls of text (`wall`): the player pages the rule reads, its limits, and the pages not yet rewritten.
 # Ordered 2026-11-27 (operator, through tr-primary-2 02:33:44Z): a caption is one short line, a paragraph is at most
 # two short sentences, a setting's Values / Default / How bullets are a table.
@@ -211,6 +220,7 @@ class Config(NamedTuple):
     budget_pending: dict = BUDGET_PENDING
     budget_visuals: dict = BUDGET_VISUALS
     visual_pending: dict = VISUAL_PENDING
+    test_status_pages: list = TEST_STATUS_PAGES
     newest_section: dict = NEWEST_SECTION
 
 
@@ -956,6 +966,17 @@ def check_heading_links(tree, problems):
                 problems.append(Problem("heading-link", rel, number, "a heading holds a link, so the forge gives it another id than its text: use a plain heading and put the link below it"))
 
 
+def check_test_status(tree, config, problems):
+    """A test note on a player page: one problem per line, naming the first phrase found."""
+    for rel in tree.files:
+        if not any(fnmatch.fnmatchcase(rel, pattern) for pattern in config.test_status_pages):
+            continue
+        for number, line in enumerate(mask_blocks(tree.text(rel)).split("\n"), 1):
+            found = TEST_STATUS.search(line)
+            if found:
+                problems.append(Problem("test-status", rel, number, f"a test note on a player page (`{found.group(0)}`): say what the feature does, and move what was tested to docs/TEST-PROVENANCE.md"))
+
+
 def walls(text):
     """(line, what is wrong) of each wall of text on a page: a long caption, a long paragraph, a settings bullet."""
     for line, block in blocks(text):
@@ -1149,6 +1170,7 @@ def check(root, config=None, used=None):
     check_versions(tree, config, problems, used)
     check_notices(tree, config, problems, used)
     check_heading_links(tree, problems)
+    check_test_status(tree, config, problems)
     check_walls(tree, config, problems)
     check_budgets(tree, config, problems)
     check_allowlists(tree, config, used, problems)
