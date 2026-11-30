@@ -571,7 +571,7 @@ pub static ROWS: [Row; 193] = [
     r(BTT, "Saved layouts", "btt_layouts", Control::Editor(Editor::Layouts),
       "This stage's saved layouts, the five used last first.\nPlacing: ZL + Left/Right picks, ZL + Down saves, ZL + Up loads."),
     r(BTT, "Start from save state", "btt_start_save", Control::Dropdown(&o::BTT),
-      "On: each run begins by loading your save state: at Start,\nafter a purple break and after a finished run. Off: no load."),
+      "On: runs begin by loading your save state. A layout saved\nwhile On keeps that save and binds it again when loaded."),
     r(BTT, "Hit streak", "btt_hit_streak", Control::Dropdown(&o::BTT),
       "Show your current hit streak and session best.\nA whiff resets the streak. Applies at the next Start."),
     // The same setting as in Eggs-ercise (Q3): one key, two rows.

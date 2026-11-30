@@ -1604,6 +1604,21 @@ pub(crate) fn invalidate_bound() {
     BOUND_DIRTY.store(true, Ordering::Release);
 }
 
+/// The bound save's id: the file the Save and Load chords use.
+pub fn bound_id(root: &Path) -> Option<String> {
+    RecordingIndex::load(root).ok()?.bound().map(str::to_owned)
+}
+
+/// A named save becomes the bound save, as the pop-up's A on it: Load goes there. Nothing changes when its file is gone.
+pub fn bind_named(root: &Path, id: &str) -> bool {
+    let bound = Store::<NamedSave>::new(root.join(SAVES_DIR)).load(id).is_ok()
+        && RecordingIndex::update(root, |index| index.bind_save(Some(id), unix_now()).map(|()| true)).is_ok();
+    if bound {
+        invalidate_bound();
+    }
+    bound
+}
+
 /// What the save-state machine's active slot must hold now, when that changed since the last call or a setup restore
 /// used the slot (`setup_restored`): the bound save's pair, or `Some(None)` (an empty slot) when nothing is bound. Load and Auto-load warp to that slot, so they follow
 /// the binding (pop-up A on a save, the Bind row, Delete) and the bound file. Nothing before the library is built: the

@@ -317,6 +317,14 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
     broken
 }
 
+pub fn bind_course_save(root: &Path, id: &str) {
+    if let Ok(layout) = btt::library(root).load(id) {
+        if let Some(save) = layout.start_save {
+            crate::engine::rr_host::bind_named(root, &save);
+        }
+    }
+}
+
 /// The writer thread, every poll: the game thread's asks (a Save makes a new file, a Load uses one, a Delete removes one), then,
 /// when anything changed or was asked for, this stage's hot five for the game thread.
 pub fn service() {
@@ -324,8 +332,9 @@ pub fn service() {
     ASKS.drain(|ask| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple) => btt::save_new(root, stage, &stage_label(stage), &at[..usize::from(n)], purple).map(|_| saved = true),
-            Ask::Use(id) => btt::use_file(root, id.as_str(), None),
+            Ask::Save(stage, n, at, purple) => btt::save_new(root, stage, &stage_label(stage), &at[..usize::from(n)], purple,
+                START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten()).map(|_| saved = true),
+            Ask::Use(id) => btt::use_file(root, id.as_str(), None).map(|()| bind_course_save(root, id.as_str())),
             Ask::Delete(id) => btt::library(root).delete(id.as_str()),
         };
         if let Err(why) = done {

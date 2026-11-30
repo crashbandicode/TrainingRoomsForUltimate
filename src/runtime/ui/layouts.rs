@@ -114,7 +114,10 @@ impl SavedList for BttLayouts {
         CMDS.post(hot);
         let running = menu.is_some_and(|m| m.btt_running());
         let next = if running { "back to Ready with it" } else { "Start plays it" };
-        btt::use_file(root, id, None).map(|()| format!("Loaded {}: {next}", layout.name)).map_err(|e| e.to_string())
+        btt::use_file(root, id, None).map(|()| {
+            crate::runtime::features::btt::bind_course_save(root, id);
+            format!("Loaded {}: {next}", layout.name)
+        }).map_err(|e| e.to_string())
     }
 }
 
