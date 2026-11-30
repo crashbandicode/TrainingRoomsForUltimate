@@ -5434,7 +5434,7 @@
    "dest": "src/model/swap/body_bank/memory.rs",
    "crate": "consts",
    "src_sha256": "bfbc9c80a215184a125634c4b90fbf97c63007608db892a95df466d784869915",
-   "dest_sha256": "afa86db7f5fedbcc8a7652ffbd961e3fd0bcb6afa6fc3a725e4c8a2692a1314d",
+   "dest_sha256": "f18aac16f296921fb05a98c0efbb66c0f2eb2cdbba77c300c6f5c700a11a0626",
    "edits": [
     {
      "old": "        GroupState::Prefetching => with_margin(cost.total()),\n        GroupState::Prefetched => with_margin(cost.build),\n        GroupState::Planned | GroupState::Built | GroupState::Failed => 0,\n    }\n}\n",
@@ -5596,6 +5596,21 @@
      "reason": "F6: guard that the watch is read before sampling Reload headroom.",
      "old": "        let source = include_str!(\"../../../runtime/roster/native_body_bank.rs\");\n        let body = source.split(\"pub(super) fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let purge = body.find(\"memory::reload_purge(\").unwrap();\n        let short = body.find(\"refused consumer=reload\").unwrap();\n        assert!(watch < purge && purge < short);\n    }\n\n    fn reload_wait_is_bounded_before_a_short_decision() {\n",
      "new": "        let source = include_str!(\"../../../runtime/roster/native_body_bank.rs\");\n        let body = source.split(\"pub(super) fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let admission = body.find(\"admit_reload(\").unwrap();\n        let purge = body.find(\"memory::reload_purge(\").unwrap();\n        let short = body.find(\"refused consumer=reload\").unwrap();\n        assert!(watch < admission && admission < purge && purge < short);\n    }\n\n    fn reload_wait_is_bounded_before_a_short_decision() {\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS - 1), ReloadRoom::Freeing);\n        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS), ReloadRoom::Short);\n        assert_eq!(reload_room(&short, false, 0), ReloadRoom::Short);\n    }\n\n    fn reload_admission_is_wired_before_install_for_both_roles() {\n",
+     "new": "        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS - 1), ReloadRoom::Freeing);\n        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS), ReloadRoom::Short);\n        assert_eq!(reload_room(&short, false, 0), ReloadRoom::Short);\n        let (mut cpu, mut player) = (ReloadWait::NEW, ReloadWait::NEW);\n        for _ in 0..RELOAD_WAIT_TICKS {\n            assert_eq!(cpu.step(&short, true), (ReloadRoom::Freeing, false));\n        }\n        // A peer asks for its first purge just as the CPU's last allowed tick settles.\n        assert_eq!(player.step(&short, false), (ReloadRoom::Freeing, true));\n        assert_eq!(cpu.step(&short, false), (ReloadRoom::Short, false));\n        assert_eq!(player.step(&short, false), (ReloadRoom::Short, false));\n        assert_eq!((cpu.ticks, player.ticks), (300, 1));\n    }\n\n    fn reload_admission_is_wired_before_install_for_both_roles() {\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        let body = source.split(\"pub(super) fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let admission = body.find(\"admit_reload(\").unwrap();\n        let purge = body.find(\"memory::reload_purge(\").unwrap();\n        let short = body.find(\"refused consumer=reload\").unwrap();\n        assert!(watch < admission && admission < purge && purge < short);\n    }\n",
+     "new": "        let body = source.split(\"pub(super) fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let admission = body.find(\"admit_reload(\").unwrap();\n        let purge = body.find(\"wait.step(\").unwrap();\n        let short = body.find(\"refused consumer=reload\").unwrap();\n        assert!(watch < admission && admission < purge && purge < short);\n    }\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "pub enum ReloadRoom { Fits, Freeing, Short }\n\npub const RELOAD_WAIT_TICKS: u32 = 300;\n\n/// A Reload's own admission: the outgoing window's build returns before the incoming form loads. Outstanding is 0\n/// because the visible request is not held back by discretionary loads; unreadable headroom admits as before.\n",
+     "new": "pub enum ReloadRoom { Fits, Freeing, Short }\n\npub const RELOAD_WAIT_TICKS: u32 = 300;\n\n/// Owned by one pending press; the release watch it observes is process-wide.\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct ReloadWait { pub ticks: u32, asked: bool }\nimpl ReloadWait {\n    pub const NEW: Self = Self { ticks: 0, asked: false };\n\n    pub fn step(&mut self, decision: &Decision, coming: bool) -> (ReloadRoom, bool) {\n        let purge = self.ticks < RELOAD_WAIT_TICKS && reload_purge(decision, coming, self.asked);\n        let room = reload_room(decision, coming || purge, self.ticks);\n        self.asked |= purge;\n        if room == ReloadRoom::Freeing { self.ticks += 1; }\n        (room, purge)\n    }\n}\n\n/// A Reload's own admission: the outgoing window's build returns before the incoming form loads. Outstanding is 0\n/// because the visible request is not held back by discretionary loads; unreadable headroom admits as before.\n"
     }
    ]
   },
@@ -12978,7 +12993,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "191a9668e69d9e5d14f8bc015934dbf27c077bb9a2834d7b1aadbd961b51f0c1",
+   "dest_sha256": "707b53f97e5b873abfd72eea6c7158e14581a8ecf0ecf91da98964221c0c7799",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -14581,6 +14596,31 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "        kinds: forms.kinds,\n        actor_count: forms.actor_count,\n    });\n    training::clear_session_state();\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n    if owner == 0 {\n",
      "new": "        kinds: forms.kinds,\n        actor_count: forms.actor_count,\n    });\n    training::clear_session_state(super::roster_requests::owns_install(role == Role::Player, target.kind()));\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n    if owner == 0 {\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    REBUILT[role as usize].store(false, Ordering::Release);\n    state.active = Some(active);\n    drop(state);\n    // 653240 synchronously copies this descriptor. Preserve all native role,\n    // controller/team/costume options; replace the complete canonical group.\n    let mut descriptor = native_fighter_install::Descriptor::copy_from(entry);\n    descriptor.request_group(native_fighter_install::Group {\n        count: forms.count,\n        kinds: forms.kinds,\n        actor_count: forms.actor_count,\n    });\n    training::clear_session_state(super::roster_requests::owns_install(role == Role::Player, target.kind()));\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n",
+     "new": "    REBUILT[role as usize].store(false, Ordering::Release);\n    state.active = Some(active);\n    drop(state);\n    training::clear_session_state(super::roster_requests::owns_install(role == Role::Player, target.kind()));\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        clip_dropped(role, request.selection, request.restoring);\n        return;\n    };\n    let Some(install_token) = INSTALL.try_begin(true) else {\n        state.pending = Some(request);\n        return;\n",
+     "new": "        clip_dropped(role, request.selection, request.restoring);\n        return;\n    };\n    let outgoing = native_fighter_install::Descriptor::copy_from(entry);\n    let mut descriptor = outgoing;\n    descriptor.request_group(native_fighter_install::Group {\n        count: forms.count, kinds: forms.kinds, actor_count: forms.actor_count,\n    });\n    // Leave the press visible and do not nest the roster lock with the release watch or either bank.\n    state.pending = Some(request);\n    drop(state);\n    let mut wait = request.reload_wait;\n    let room = body_bank::reload_room(owner, descriptor.bytes(), outgoing.bytes(), &mut wait);\n    let mut state = state_for(role).lock();\n    if state.pending != Some(request) || state.epoch != request.epoch { return; }\n    request.reload_wait = wait;\n    match room {\n        ReloadRoom::Fits => state.pending = None,\n        ReloadRoom::Freeing => { state.pending = Some(request); return; }\n        ReloadRoom::Short => {\n            state.pending = None;\n            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }\n            drop(state);\n            clip_dropped(role, request.selection, request.restoring);\n            // restriction: reload-short-memory\n            notify(role, \"Not enough memory to load this fighter\".into());\n            return;\n        }\n    }\n    let Some(install_token) = INSTALL.try_begin(true) else {\n        state.pending = Some(request);\n        return;\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        entry,\n        selection,\n        age: 0,\n        restoring,\n        once,\n    });\n",
+     "new": "        entry,\n        selection,\n        age: 0,\n        reload_wait: ReloadWait::NEW,\n        restoring,\n        once,\n    });\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    }\n}\n\n#[derive(Clone, Copy, Debug)]\nenum Selection {\n    Direct(TrioFighter),\n    Cycle,\n    RefreshPartners,\n}\n\n#[derive(Clone, Copy, Debug)]\nstruct Request {\n    scope: Scope,\n    epoch: usize,\n    entry: usize,\n    selection: Selection,\n    age: usize,\n    restoring: bool,\n    /// One explicit Direct load the user chose outside the cycle (a combo's Switch,\n    /// `request_player_kind`, or a portrait pick): admitted even while the role's cycle is off.\n",
+     "new": "    }\n}\n\n#[derive(Clone, Copy, Debug, PartialEq)]\nenum Selection {\n    Direct(TrioFighter),\n    Cycle,\n    RefreshPartners,\n}\n\n#[derive(Clone, Copy, Debug, PartialEq)]\nstruct Request {\n    scope: Scope,\n    epoch: usize,\n    entry: usize,\n    selection: Selection,\n    age: usize,\n    reload_wait: ReloadWait,\n    restoring: bool,\n    /// One explicit Direct load the user chose outside the cycle (a combo's Switch,\n    /// `request_player_kind`, or a portrait pick): admitted even while the role's cycle is off.\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "use {crate::runtime::compat::sync::lock_write, crate::runtime::compat::sync::read as setting};\n\nuse crate::engine::swap::character_memory::WaitingSession;\nuse crate::engine::mii::ordinary_player::{persists_selection, Requester};\nuse crate::engine::swap::cycle_members::{admitted, over_pending, Admission};\nuse crate::runtime::compat::common::{\n",
+     "new": "use {crate::runtime::compat::sync::lock_write, crate::runtime::compat::sync::read as setting};\n\nuse crate::engine::swap::character_memory::WaitingSession;\nuse crate::engine::swap::body_bank::memory::{ReloadRoom, ReloadWait};\nuse crate::engine::mii::ordinary_player::{persists_selection, Requester};\nuse crate::engine::swap::cycle_members::{admitted, over_pending, Admission};\nuse crate::runtime::compat::common::{\n"
     }
    ]
   },
@@ -17849,7 +17889,7 @@
    "dest": "src/runtime/roster/native_body_bank.rs",
    "crate": "root",
    "src_sha256": "ccf7ac678691fa0101a1eff5dbd9300a1b12fe64e9ebbde515697adfbb841c98",
-   "dest_sha256": "da83289544cbe1d8617d35e14a8fd624a0910c3f61226d758322eedf3db55567",
+   "dest_sha256": "ecc70a5ca8d6e7ef44a371b54bbef5539ad58ab200eb21b7f01cf12eb3dc8596",
    "edits": [
     {
      "old": "unsafe fn finalize_entry(entry: *mut u8) -> u64 {\n",
@@ -21168,6 +21208,31 @@
      "reason": "F6: observe completed release before the headroom sample.",
      "old": "    let (wanted, wanted_count) = kinds(incoming);\n    let (current, current_count) = kinds(outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        RELOAD_WAITED.store(0, Ordering::Release);\n",
      "new": "    let (wanted, wanted_count) = kinds(incoming);\n    let (current, current_count) = kinds(outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        RELOAD_WAITED.store(0, Ordering::Release);\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    for value in &ROLE_BUDGET { value.store(0, Ordering::Release); }\n    for value in &PLANNED_TARGETS { value.store(0, Ordering::Release); }\n    for value in &RELEASE_MEMBERS { value.store(0, Ordering::Release); }\n    RELOAD_WAITED.store(0, Ordering::Release);\n    RELOAD_PURGE_ASKED.store(false, Ordering::Release);\n    *RELEASE_WATCH.lock() = ReleaseWatch::Settled;\n    res_unload::clear();\n    // P-HOT B (\u00a712): a start-up window the new scene's own configure published before this callback saw the scene\n",
+     "new": "    for value in &ROLE_BUDGET { value.store(0, Ordering::Release); }\n    for value in &PLANNED_TARGETS { value.store(0, Ordering::Release); }\n    for value in &RELEASE_MEMBERS { value.store(0, Ordering::Release); }\n    *RELEASE_WATCH.lock() = ReleaseWatch::Settled;\n    res_unload::clear();\n    // P-HOT B (\u00a712): a start-up window the new scene's own configure published before this callback saw the scene\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        }\n    }\n    if let Some(members) = proposed(owner, forms, upcoming) {\n        // Cell map (CellRule::PinCell0): `Members::laid_out` put a pinned member (Kirby, Solo Popo) at cell 0\n        // and the others in rotation order; the target activates through its own cell, requested\n        // as the descriptor's starting form (`+0x43`), so the Reload reaches it at Ready.\n",
+     "new": "        }\n    }\n    if let Some(members) = proposed(owner, forms, upcoming) {\n        // Optional neighbours must fit alongside the target, not just in isolation.\n        // Otherwise keep the canonical form; the adapter admits that actual reload.\n        if members.count() > forms.count as usize {\n            let outgoing = super::native_fighter_install::Descriptor::copy_from(entry);\n            let (current, count) = reload_kinds(outgoing.bytes());\n            let (cost, returned) = memory::reload_cost(&members.kinds()[..members.count()], &current[..count]);\n            if super::process_memory::admit_reload(cost, returned).admission != Admission::Admit { return result; }\n        }\n        // Cell map (CellRule::PinCell0): `Members::laid_out` put a pinned member (Kirby, Solo Popo) at cell 0\n        // and the others in rotation order; the target activates through its own cell, requested\n        // as the descriptor's starting form (`+0x43`), so the Reload reaches it at Ready.\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        }\n    }\n    let coming = room_coming(finished, leaving);\n    let waited = RELOAD_WAITED.load(Ordering::Acquire);\n    if memory::reload_purge(&decision, coming, RELOAD_PURGE_ASKED.load(Ordering::Acquire)) {\n        RELOAD_PURGE_ASKED.store(true, Ordering::Release);\n        {\n            let mut watch = RELEASE_WATCH.lock();\n            *watch = watch.freed();\n        }\n        RELOAD_WAITED.fetch_add(1, Ordering::AcqRel);\n        // restriction: reload-short-memory\n        trace!(\"[ProcessMemory] reload owner={} kinds={:x?} headroom={:?} need={}: one purge before it is refused\",\n            owner, &wanted[..wanted_count], decision.headroom, decision.need);\n        return ReloadRoom::Freeing;\n    }\n    let room = memory::reload_room(&decision, coming, waited);\n    if coming && waited == memory::RELOAD_WAIT_TICKS {\n        // restriction: reload-short-memory\n        trace!(\"[ProcessMemory] reload owner={} waited {} ticks for released memory; deciding on the current reading\", owner, waited);\n    }\n    if room == ReloadRoom::Freeing { RELOAD_WAITED.fetch_add(1, Ordering::AcqRel); }\n    if room == ReloadRoom::Short {\n        RELOAD_WAITED.store(0, Ordering::Release);\n        RELOAD_PURGE_ASKED.store(false, Ordering::Release);\n        // restriction: reload-short-memory\n        trace!(\"[ProcessMemory] refused consumer=reload owner={} kinds={:x?} admission=Refuse headroom={:?} returned={} need={}; the fighter stays\",\n            owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);\n",
+     "new": "        }\n    }\n    let coming = room_coming(finished, leaving);\n    let waited = wait.ticks;\n    let (room, purge) = wait.step(&decision, coming);\n    if purge {\n        {\n            let mut watch = RELEASE_WATCH.lock();\n            *watch = watch.freed();\n        }\n        // restriction: reload-short-memory\n        trace!(\"[ProcessMemory] reload owner={} kinds={:x?} headroom={:?} need={}: one purge before it is refused\",\n            owner, &wanted[..wanted_count], decision.headroom, decision.need);\n    }\n    if coming && waited == memory::RELOAD_WAIT_TICKS {\n        // restriction: reload-short-memory\n        trace!(\"[ProcessMemory] reload owner={} waited {} ticks for released memory; deciding on the current reading\", owner, waited);\n    }\n    if room == ReloadRoom::Short {\n        // restriction: reload-short-memory\n        trace!(\"[ProcessMemory] refused consumer=reload owner={} kinds={:x?} admission=Refuse headroom={:?} returned={} need={}; the fighter stays\",\n            owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    true\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\npub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> ReloadRoom {\n    let kinds = |descriptor: &[u8; 0x70]| {\n        let word = |at| u32::from_le_bytes(descriptor[at..at + 4].try_into().unwrap());\n        ([word(0x18), word(0x1c), word(0x20)], (word(0x14) as usize).min(3))\n    };\n    let (wanted, wanted_count) = kinds(incoming);\n    let (current, current_count) = kinds(outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        RELOAD_WAITED.store(0, Ordering::Release);\n        RELOAD_PURGE_ASKED.store(false, Ordering::Release);\n        return ReloadRoom::Fits;\n    }\n    let mut leaving = false;\n",
+     "new": "    true\n}\n\nfn reload_kinds(descriptor: &[u8; 0x70]) -> ([u32; 3], usize) {\n    let word = |at| u32::from_le_bytes(descriptor[at..at + 4].try_into().unwrap());\n    ([word(0x18), word(0x1c), word(0x20)], (word(0x14) as usize).min(3))\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\npub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {\n    let (wanted, wanted_count) = reload_kinds(incoming);\n    let (current, current_count) = reload_kinds(outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        return ReloadRoom::Fits;\n    }\n    let mut leaving = false;\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "/// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,\n/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic RELOAD_WAITED: AtomicU32 = AtomicU32::new(0);\nstatic RELOAD_PURGE_ASKED: AtomicBool = AtomicBool::new(false);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n",
+     "new": "/// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,\n/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n"
     }
    ]
   },
@@ -24092,7 +24157,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "4eb977dd3bfc39acf7d6f1d7ff4c476de57bc7514ad63d2669aeb4c0398c71d9",
+   "dest_sha256": "625e97f7535f1c755380507be8423cbfe8816184da4640276677df73de3a4860",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -25150,6 +25215,46 @@
      "reason": "F6: admit a fighter Reload after crediting its outgoing build; free parked groups or refuse when memory is short.",
      "old": "use crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\nuse crate::engine::swap::source_load::{Blocker,Waiting};\n#[path=\"mii_ordinary_cpu_native.rs\"] mod native;\nuse super::mii_ordinary_player::native::{self as provenance,Scalars};\n\nstatic ENABLED:AtomicBool=AtomicBool::new(false);\n// Const kernel lock: the first native callback must not allocate a pthread\n// mutex. Keep exclusion for all callers; no game-thread-only assumption.\nstatic STATE:OwnerMutex<State>=OwnerMutex::new(State {\n",
      "new": "use crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\nuse crate::engine::swap::source_load::{Blocker,Waiting};\nuse crate::engine::swap::body_bank::memory::ReloadRoom;\n#[path=\"mii_ordinary_cpu_native.rs\"] mod native;\nuse super::mii_ordinary_player::native::{self as provenance,Scalars};\n\nstatic ENABLED:AtomicBool=AtomicBool::new(false);\nconst MEMORY_REFUSAL:&str=\"fighter does not fit in memory\";\n// Const kernel lock: the first native callback must not allocate a pthread\n// mutex. Keep exclusion for all callers; no game-thread-only assumption.\nstatic STATE:OwnerMutex<State>=OwnerMutex::new(State {\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        if waits {return false;}\n    }\n    if !reuse {\n        match super::body_bank::reload_room(current.binding.owner,&descriptor,&current.descriptor) {\n            ReloadRoom::Fits=>{}\n            ReloadRoom::Freeing=>return false,\n            ReloadRoom::Short=>{\n                refuse_request(request,MEMORY_REFUSAL);\n                // restriction: reload-short-memory\n",
+     "new": "        if waits {return false;}\n    }\n    if !reuse {\n        let mut wait=STATE.lock().reload_wait;\n        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {\n            ReloadRoom::Fits=>{}\n            ReloadRoom::Freeing=>{\n                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}\n                return false;\n            }\n            ReloadRoom::Short=>{\n                refuse_request(request,MEMORY_REFUSAL);\n                // restriction: reload-short-memory\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        }\n        s.restore=None;\n        if user_request {WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);}\n        s.request=request;\n        s.waiting=Waiting::new();\n        drop(s);\n        // FAIL 2: an accepted request has a line too; automatic partner refreshes stay quiet.\n",
+     "new": "        }\n        s.restore=None;\n        if user_request {WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);}\n        s.reload_wait=ReloadWait::NEW;s.request=request;\n        s.waiting=Waiting::new();\n        drop(s);\n        // FAIL 2: an accepted request has a line too; automatic partner refreshes stay quiet.\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    if s.departed || s.capture || s.busy() || s.request.is_some()\n        || s.owner.as_ref().is_none_or(|o|o.origin.binding.epoch!=epoch()) {return true;}\n    if WAITING_MEMORY.lock().restore_target(Role::Cpu as usize)!=Some(value) {return true;}\n    s.restore=Some(value);s.request=Some(Request::CYCLE);\n    true\n}\n/// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.\n",
+     "new": "    if s.departed || s.capture || s.busy() || s.request.is_some()\n        || s.owner.as_ref().is_none_or(|o|o.origin.binding.epoch!=epoch()) {return true;}\n    if WAITING_MEMORY.lock().restore_target(Role::Cpu as usize)!=Some(value) {return true;}\n    s.reload_wait=ReloadWait::NEW;s.restore=Some(value);s.request=Some(Request::CYCLE);\n    true\n}\n/// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    }\n    let request=Request::from_menu(mii_saved_alpha::menu_epoch(),context.epoch,\n        context.active.cpu,o.live.target.publish(o.origin_saved).map(|c|c.canonical()),action);\n    s.request=request;s.restore=None;\n    if request.is_some() {WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);}\n    if request.is_none() {drop(s);note(\"CPU menu-close refused: active configuration/epoch changed\");}\n    true\n",
+     "new": "    }\n    let request=Request::from_menu(mii_saved_alpha::menu_epoch(),context.epoch,\n        context.active.cpu,o.live.target.publish(o.origin_saved).map(|c|c.canonical()),action);\n    s.reload_wait=ReloadWait::NEW;s.request=request;s.restore=None;\n    if request.is_some() {WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);}\n    if request.is_none() {drop(s);note(\"CPU menu-close refused: active configuration/epoch changed\");}\n    true\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        }\n        s.request=Request::acknowledge_replay(selection);\n    } else {s.request=Request::from_replay(selection);}\n    if s.request.is_some() {s.replay_result=None;true} else {false}\n}\nfn request_current(request:Request,active:Option<Configuration>)->bool {\n    request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical()))\n",
+     "new": "        }\n        s.request=Request::acknowledge_replay(selection);\n    } else {s.request=Request::from_replay(selection);}\n    if s.request.is_some() {s.reload_wait=ReloadWait::NEW;s.replay_result=None;true} else {false}\n}\nfn request_current(request:Request,active:Option<Configuration>)->bool {\n    request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical()))\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    descriptor:[u8;0x70],\n}\nstruct State {\n    owner:Option<Owner>,track:Option<Track>,catalog:Option<Arc<Catalog>>,\n    capture:bool,capture_at:(u64,u64),menu_valid:bool,request:Option<Request>,next:u64,\n    reservation:crate::engine::mii::ordinary_cpu::Reservation,departed:bool,\n",
+     "new": "    descriptor:[u8;0x70],\n}\nstruct State {\n    reload_wait:ReloadWait,\n    owner:Option<Owner>,track:Option<Track>,catalog:Option<Arc<Catalog>>,\n    capture:bool,capture_at:(u64,u64),menu_valid:bool,request:Option<Request>,next:u64,\n    reservation:crate::engine::mii::ordinary_cpu::Reservation,departed:bool,\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    reservation:crate::engine::mii::ordinary_cpu::Reservation::empty(),departed:false,replay_result:None,generic:None,restore:None,\n    recapture_log:None,waiting:Waiting::new(),\n    bank:None,\n    mii_exit:None,demand:None,\n});\nstruct Owner {\n    origin:native::Snapshot,\n",
+     "new": "    reservation:crate::engine::mii::ordinary_cpu::Reservation::empty(),departed:false,replay_result:None,generic:None,restore:None,\n    recapture_log:None,waiting:Waiting::new(),\n    bank:None,\n    mii_exit:None,demand:None,reload_wait:ReloadWait::NEW,\n});\nstruct Owner {\n    origin:native::Snapshot,\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "use crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\nuse crate::engine::swap::source_load::{Blocker,Waiting};\nuse crate::engine::swap::body_bank::memory::ReloadRoom;\n#[path=\"mii_ordinary_cpu_native.rs\"] mod native;\nuse super::mii_ordinary_player::native::{self as provenance,Scalars};\n\n",
+     "new": "use crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\nuse crate::engine::swap::source_load::{Blocker,Waiting};\nuse crate::engine::swap::body_bank::memory::{ReloadRoom, ReloadWait};\n#[path=\"mii_ordinary_cpu_native.rs\"] mod native;\nuse super::mii_ordinary_player::native::{self as provenance,Scalars};\n\n"
     }
    ]
   },
@@ -26068,7 +26173,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "b4c0352a1e02b4238e3b3129b041875801fc265315f53420c2f11de2746509af",
+   "dest_sha256": "dc2aaa394baad2a02f47390fee28659625b4c270de285653c79b48bfcd4354ab",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -27031,6 +27136,41 @@
      "reason": "F6: admit a fighter Reload after crediting its outgoing build; free parked groups or refuse when memory is short.",
      "old": "};\nuse crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\n#[path=\"mii_ordinary_native.rs\"] pub(super) mod native;\n#[path=\"mii_ordinary_gate.rs\"] mod hook;\n\n",
      "new": "};\nuse crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\nuse crate::engine::swap::body_bank::memory::ReloadRoom;\n#[path=\"mii_ordinary_native.rs\"] pub(super) mod native;\n#[path=\"mii_ordinary_gate.rs\"] mod hook;\n\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        if waits {return false;}\n    }\n    if !reuse {\n        match super::body_bank::reload_room(current.binding.owner,&descriptor,&current.descriptor) {\n            ReloadRoom::Fits=>{}\n            ReloadRoom::Freeing=>return false,\n            ReloadRoom::Short=>{\n                clear_request_with_notice(request,false);\n                // restriction: reload-short-memory\n",
+     "new": "        if waits {return false;}\n    }\n    if !reuse {\n        let mut wait=STATE.lock().reload_wait;\n        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {\n            ReloadRoom::Fits=>{}\n            ReloadRoom::Freeing=>{\n                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}\n                return false;\n            }\n            ReloadRoom::Short=>{\n                clear_request_with_notice(request,false);\n                // restriction: reload-short-memory\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "        }\n        s.restore=None;\n        if user_request {WAITING_MEMORY.lock().manual_request(Role::Player as usize);}\n        s.request=request;\n        Some(crate::engine::swap::cycle_members::Admission::Accepted)\n    } else {\n        drop(s);note(\"request refused: owned Player request busy or unsupported\");\n",
+     "new": "        }\n        s.restore=None;\n        if user_request {WAITING_MEMORY.lock().manual_request(Role::Player as usize);}\n        s.reload_wait=ReloadWait::NEW;s.request=request;\n        Some(crate::engine::swap::cycle_members::Admission::Accepted)\n    } else {\n        drop(s);note(\"request refused: owned Player request busy or unsupported\");\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    if s.capture || s.busy() || s.request.is_some()\n        || s.owner.as_ref().is_none_or(|o|o.origin.binding.epoch!=epoch()) {return true;}\n    if WAITING_MEMORY.lock().restore_target(Role::Player as usize)!=Some(value) {return true;}\n    s.restore=Some(value);s.request=Some(Request::CYCLE);\n    true\n}\n/// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.\n",
+     "new": "    if s.capture || s.busy() || s.request.is_some()\n        || s.owner.as_ref().is_none_or(|o|o.origin.binding.epoch!=epoch()) {return true;}\n    if WAITING_MEMORY.lock().restore_target(Role::Player as usize)!=Some(value) {return true;}\n    s.reload_wait=ReloadWait::NEW;s.restore=Some(value);s.request=Some(Request::CYCLE);\n    true\n}\n/// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    if context.original!=original {drop(s);note(\"menu original identity changed\");return true;}\n    let request=Request::from_menu(mii_saved_alpha::menu_epoch(),context.epoch,\n        context.original,context.active.player,owner.active.map(|c|c.canonical()),action);\n    s.request=request;s.restore=None;\n    if request.is_some() {WAITING_MEMORY.lock().manual_request(Role::Player as usize);}\n    if request.is_none() {\n        drop(s);note(\"menu-close request refused: ordinary active configuration changed or out of scope\");\n",
+     "new": "    if context.original!=original {drop(s);note(\"menu original identity changed\");return true;}\n    let request=Request::from_menu(mii_saved_alpha::menu_epoch(),context.epoch,\n        context.original,context.active.player,owner.active.map(|c|c.canonical()),action);\n    s.reload_wait=ReloadWait::NEW;s.request=request;s.restore=None;\n    if request.is_some() {WAITING_MEMORY.lock().manual_request(Role::Player as usize);}\n    if request.is_none() {\n        drop(s);note(\"menu-close request refused: ordinary active configuration changed or out of scope\");\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    token:InstallToken,before:native::Snapshot,expected:native::Snapshot,descriptor:[u8;0x70],\n}\nstruct State {\n    owner:Option<Owner>,track:Option<Track>,catalog:Option<Arc<Catalog>>,\n    capture:bool,capture_at:(u64,u64),menu_valid:bool,request:Option<Request>,next:u64,\n    generic:Option<Generic>,\n",
+     "new": "    token:InstallToken,before:native::Snapshot,expected:native::Snapshot,descriptor:[u8;0x70],\n}\nstruct State {\n    reload_wait:ReloadWait,\n    owner:Option<Owner>,track:Option<Track>,catalog:Option<Arc<Catalog>>,\n    capture:bool,capture_at:(u64,u64),menu_valid:bool,request:Option<Request>,next:u64,\n    generic:Option<Generic>,\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "    owner:None,track:None,catalog:None,capture:false,capture_at:(0,0),menu_valid:false,request:None,next:1,\n    generic:None,restore:None,\n    bank:None,\n    mii_exit:None,demand:None,\n});\nstruct Owner {\n    origin:native::Snapshot,\n",
+     "new": "    owner:None,track:None,catalog:None,capture:false,capture_at:(0,0),menu_valid:false,request:None,next:1,\n    generic:None,restore:None,\n    bank:None,\n    mii_exit:None,demand:None,reload_wait:ReloadWait::NEW,\n});\nstruct Owner {\n    origin:native::Snapshot,\n"
+    },
+    {
+     "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
+     "old": "};\nuse crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\nuse crate::engine::swap::body_bank::memory::ReloadRoom;\n#[path=\"mii_ordinary_native.rs\"] pub(super) mod native;\n#[path=\"mii_ordinary_gate.rs\"] mod hook;\n\n",
+     "new": "};\nuse crate::engine::mii_root::mii_menu::Context as MenuContext;\nuse crate::engine::swap::mii_cycle::{self,Identity,Live};\nuse crate::engine::swap::body_bank::memory::{ReloadRoom, ReloadWait};\n#[path=\"mii_ordinary_native.rs\"] pub(super) mod native;\n#[path=\"mii_ordinary_gate.rs\"] mod hook;\n\n"
     }
    ]
   },

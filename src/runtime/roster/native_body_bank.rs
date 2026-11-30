@@ -381,8 +381,6 @@ static RELEASE_MEMBERS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
 /// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,
 /// never under another lock.
 static RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);
-static RELOAD_WAITED: AtomicU32 = AtomicU32::new(0);
-static RELOAD_PURGE_ASKED: AtomicBool = AtomicBool::new(false);
 static EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
 /// Extra-group bodies per role (planned, prefetched or built; failed excluded).
 static GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
@@ -1380,20 +1378,19 @@ pub(super) fn demand(owner: u32, kind: u32, configuration: Option<Configuration>
     true
 }
 
+fn reload_kinds(descriptor: &[u8; 0x70]) -> ([u32; 3], usize) {
+    let word = |at| u32::from_le_bytes(descriptor[at..at + 4].try_into().unwrap());
+    ([word(0x18), word(0x1c), word(0x20)], (word(0x14) as usize).min(3))
+}
+
 /// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.
-pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> ReloadRoom {
-    let kinds = |descriptor: &[u8; 0x70]| {
-        let word = |at| u32::from_le_bytes(descriptor[at..at + 4].try_into().unwrap());
-        ([word(0x18), word(0x1c), word(0x20)], (word(0x14) as usize).min(3))
-    };
-    let (wanted, wanted_count) = kinds(incoming);
-    let (current, current_count) = kinds(outgoing);
+pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {
+    let (wanted, wanted_count) = reload_kinds(incoming);
+    let (current, current_count) = reload_kinds(outgoing);
     let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);
     let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());
     let decision = super::process_memory::admit_reload(cost, returned);
     if decision.admission == Admission::Admit {
-        RELOAD_WAITED.store(0, Ordering::Release);
-        RELOAD_PURGE_ASKED.store(false, Ordering::Release);
         return ReloadRoom::Fits;
     }
     let mut leaving = false;
@@ -1410,28 +1407,22 @@ pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x7
         }
     }
     let coming = room_coming(finished, leaving);
-    let waited = RELOAD_WAITED.load(Ordering::Acquire);
-    if memory::reload_purge(&decision, coming, RELOAD_PURGE_ASKED.load(Ordering::Acquire)) {
-        RELOAD_PURGE_ASKED.store(true, Ordering::Release);
+    let waited = wait.ticks;
+    let (room, purge) = wait.step(&decision, coming);
+    if purge {
         {
             let mut watch = RELEASE_WATCH.lock();
             *watch = watch.freed();
         }
-        RELOAD_WAITED.fetch_add(1, Ordering::AcqRel);
         // restriction: reload-short-memory
         trace!("[ProcessMemory] reload owner={} kinds={:x?} headroom={:?} need={}: one purge before it is refused",
             owner, &wanted[..wanted_count], decision.headroom, decision.need);
-        return ReloadRoom::Freeing;
     }
-    let room = memory::reload_room(&decision, coming, waited);
     if coming && waited == memory::RELOAD_WAIT_TICKS {
         // restriction: reload-short-memory
         trace!("[ProcessMemory] reload owner={} waited {} ticks for released memory; deciding on the current reading", owner, waited);
     }
-    if room == ReloadRoom::Freeing { RELOAD_WAITED.fetch_add(1, Ordering::AcqRel); }
     if room == ReloadRoom::Short {
-        RELOAD_WAITED.store(0, Ordering::Release);
-        RELOAD_PURGE_ASKED.store(false, Ordering::Release);
         // restriction: reload-short-memory
         trace!("[ProcessMemory] refused consumer=reload owner={} kinds={:x?} admission=Refuse headroom={:?} returned={} need={}; the fighter stays",
             owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);
@@ -1848,6 +1839,14 @@ unsafe fn plan_in(entry: *const u8, owner: u32, descriptor: [u8; 0x70], upcoming
         }
     }
     if let Some(members) = proposed(owner, forms, upcoming) {
+        // Optional neighbours must fit alongside the target, not just in isolation.
+        // Otherwise keep the canonical form; the adapter admits that actual reload.
+        if members.count() > forms.count as usize {
+            let outgoing = super::native_fighter_install::Descriptor::copy_from(entry);
+            let (current, count) = reload_kinds(outgoing.bytes());
+            let (cost, returned) = memory::reload_cost(&members.kinds()[..members.count()], &current[..count]);
+            if super::process_memory::admit_reload(cost, returned).admission != Admission::Admit { return result; }
+        }
         // Cell map (CellRule::PinCell0): `Members::laid_out` put a pinned member (Kirby, Solo Popo) at cell 0
         // and the others in rotation order; the target activates through its own cell, requested
         // as the descriptor's starting form (`+0x43`), so the Reload reaches it at Ready.
@@ -7563,8 +7562,6 @@ pub(super) fn scene_changed() {
     for value in &ROLE_BUDGET { value.store(0, Ordering::Release); }
     for value in &PLANNED_TARGETS { value.store(0, Ordering::Release); }
     for value in &RELEASE_MEMBERS { value.store(0, Ordering::Release); }
-    RELOAD_WAITED.store(0, Ordering::Release);
-    RELOAD_PURGE_ASKED.store(false, Ordering::Release);
     *RELEASE_WATCH.lock() = ReleaseWatch::Settled;
     res_unload::clear();
     // P-HOT B (§12): a start-up window the new scene's own configure published before this callback saw the scene
