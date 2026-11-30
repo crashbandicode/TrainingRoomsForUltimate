@@ -1350,7 +1350,7 @@ fn overlay_board_exposes_only_the_completed_simulation_frame() {
 #[test]
 fn paused_editor_polls_update_pictures_without_advancing_the_world_sample() {
     use model::btt::{Btt, Pad, Phase};
-    use model::chords::logical::{A, X};
+    use model::chords::logical::{A, PLUS};
     use model::panes::EggPicture;
 
     let mut board = Board::new();
@@ -1381,7 +1381,7 @@ fn paused_editor_polls_update_pictures_without_advancing_the_world_sample() {
     }));
     assert!(mode.sample_simulation_pictures().iter().all(Option::is_none));
 
-    let confirm = 1u16 << X;
+    let confirm = 1u16 << PLUS;
     assert!(mode.feed(Pad { held: confirm, pressed: confirm, ..Pad::default() }));
     assert_eq!(mode.phase(), Phase::Ready);
     assert!(!mode.feed(Pad { held: place, pressed: place, ..Pad::default() }));
@@ -1402,6 +1402,22 @@ fn paused_editor_polls_update_pictures_without_advancing_the_world_sample() {
     assert!(sample.into_iter().flatten().any(|(point, _)| Some(point) == cursor(moved)));
     assert!(sample.into_iter().flatten().all(|(_, look)| look.picture != EggPicture::Whole));
     assert!(mode.editor_pictures().is_none(), "the HUD uses the current simulation sample");
+}
+
+#[test]
+fn purple_uses_same_picture_pool_and_hurtbox_disc() {
+    use model::panes::{self as p, EggPicture, EGG_WHOLE};
+    assert_eq!((p::EGGS, p::BURSTS, p::EGG_PANES), (30, 2, 33));
+    assert_eq!(p::EGG_POOLS, [(0, 30), (30, 2), (32, 1)]);
+    assert_eq!(p::name_of(p::IDX_EGG + 29).as_str(), "tr_egg_29");
+    let purple = p::EggLook { purple: true, ..EGG_WHOLE };
+    let cursor = p::EggLook { picture: EggPicture::Cursor, purple: true, ..EGG_WHOLE };
+    let looks = [Some(([1.0, 2.0], EGG_WHOLE)), Some(([3.0, 4.0], purple)), Some(([5.0, 6.0], cursor))];
+    let mut out = [Orb::NONE; 3];
+    assert_eq!(orbs::target_hurt_orbs(&looks, &mut out), 2);
+    assert_eq!(out[1].centre, [3.0, 4.0, 0.0]);
+    let source = include_str!("../src/runtime/features/hitbox.rs");
+    assert!(source.contains("if look.purple { p::linear(p::EGG_PURPLE) } else { [255; 4] }"));
 }
 
 const RESET_ACCESSOR: usize = 0x1000;
