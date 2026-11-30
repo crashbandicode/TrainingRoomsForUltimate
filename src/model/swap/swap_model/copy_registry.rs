@@ -312,6 +312,10 @@ pub fn teardown_end<O: RegistryOps>(ops: &mut O, window: Members) {
     ops.register(window);
 }
 
+pub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) {
+    teardown_end(ops, window);
+}
+
 #[cfg(test)]
 mod tests {
     lib_unit_tests! {
@@ -761,6 +765,27 @@ mod tests {
             "unregister [6, 5]", "header [1b]", "destroy [1b] 7", "header [6, 5]", "register [6, 5]"]);
     }
 
+    fn unregistered_teardown_can_unload_window() {
+        let mut world = World::new(Policy::U18);
+        world.reload(1, m(&[KIRBY]));
+        world.reload(0, m(&[YOSHI, FOX]));
+        world.build_group(0, m(&[CHROM]));
+        let window = world.window[0].unwrap();
+        let detached = world.detached[0][0];
+        world.at = 0;
+        teardown_begin(&mut world, window);
+        teardown_group(&mut world, detached);
+        world.unload(0, detached);
+        teardown_end_unregistered(&mut world, window);
+        assert_eq!(world.header[0], window.kinds());
+        assert_eq!(world.reg.kind(0, 0), NO_KIND);
+        assert!(world.reg.balanced() && world.reg.is_empty());
+        world.unload(0, window);
+        world.unload(1, m(&[KIRBY]));
+        assert!(world.reg.faults.is_empty() && world.reg.balanced() && world.reg.is_empty());
+        assert_eq!(world.reg.dropped, 0);
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -774,6 +799,7 @@ mod tests {
             ("both_roles_interleaved_stay_symmetric", both_roles_interleaved_stay_symmetric as fn()),
             ("k15_header_only_still_self_mirrors", k15_header_only_still_self_mirrors as fn()),
             ("the_protocol_orders_its_native_calls_like_a_reload", the_protocol_orders_its_native_calls_like_a_reload as fn()),
+            ("unregistered_teardown_can_unload_window", unregistered_teardown_can_unload_window as fn()),
         ]);
     }
     }
