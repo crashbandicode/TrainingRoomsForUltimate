@@ -1476,6 +1476,55 @@ mod tests {
         }
     }
 
+    fn editor_without_move_marks() -> crate::engine::macro_ui::clip_panel::ClipEditor {
+        use crate::engine::macro_ui::clip_panel::ClipEditor;
+        let mut editor = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
+            .with_scenario(Some("capture".into()), Some((3, 0)));
+        editor.note_fighters([Some(8), Some(18)], true);
+        assert_eq!(editor.view().mark_total, 0);
+        assert!(!editor.view().fighter_line.is_empty());
+        editor
+    }
+
+    #[test]
+    fn scenario_no_moves_other_stage() {
+        let mut editor = editor_without_move_marks();
+        editor.scenario_parts().1.phase = Phase::Refused(Why::OtherStage);
+        assert_eq!(editor.view().move_text, "No scenario marks: another stage");
+    }
+
+    #[test]
+    fn scenario_no_moves_stage_unreadable() {
+        let mut editor = editor_without_move_marks();
+        editor.scenario_parts().1.phase = Phase::Refused(Why::StageUnread);
+        assert_eq!(editor.view().move_text, "No scenario marks: stage unreadable");
+    }
+
+    #[test]
+    fn scenario_no_moves_copying() {
+        let mut editor = editor_without_move_marks();
+        editor.scenario_parts().1.phase = Phase::Copying;
+        assert_eq!(editor.view().move_text, "Finding scenario marks…");
+    }
+
+    #[test]
+    fn scenario_no_moves_scanning() {
+        let mut editor = editor_without_move_marks();
+        editor.scenario_parts().1.phase = Phase::Scanning;
+        assert_eq!(editor.view().move_text, "Finding scenario marks…");
+    }
+
+    #[test]
+    fn scenario_no_moves_ready_and_in_handle_keep_placeholder() {
+        use crate::engine::macro_ui::clip_panel::ClipAction;
+        let mut editor = editor_without_move_marks();
+        editor.scenario_parts().1.phase = Phase::Ready;
+        assert_eq!(editor.view().move_text, "No move marks yet: X previews and marks them");
+        editor.scenario_parts().1.phase = Phase::Refused(Why::OtherStage);
+        editor.on_action(ClipAction::SelectIn);
+        assert_eq!(editor.view().move_text, "No move marks yet: X previews and marks them");
+    }
+
     fn scenario_move_line_keeps_real_text_and_exclusions() {
         use crate::engine::macro_ui::clip_panel::{ClipAction, ClipEditor};
         use crate::engine::macros::MacroRecording;
@@ -1505,7 +1554,7 @@ mod tests {
         let mut empty = ClipEditor::new(scenario_session(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0)));
         empty.scenario_parts().1.refuse(Why::OtherStage);
-        assert_eq!(empty.view().move_text, "No move marks yet: X previews and marks them");
+        assert_eq!(empty.view().move_text, "No scenario marks: another stage");
 
         let mut previous = ClipEditor::new(scenario_session_with_later_move(), vec![IDS.ground]).unwrap()
             .with_scenario(Some("capture".into()), Some((3, 0))).with_previous(Some(scenario_session_with_later_move()));
