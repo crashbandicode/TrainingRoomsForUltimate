@@ -7,7 +7,7 @@ use model::cpu::rng::Rng;
 use model::cpu::settings::Weights;
 use model::state::file::SLOTS;
 use model::state::hooks::{self, DeathParam};
-use model::state::machine::{FrameIn, Machine, Out, Placing, Request, Role, SituationIds, StatusNow};
+use model::state::machine::{Cut, Done, FrameIn, Machine, Out, Placing, Request, Role, SituationIds, StatusNow, PLACE_LIMIT};
 use model::state::place;
 use model::state::record::{Marker, SavedState};
 use model::state::refused::{Action, Refused};
@@ -17,6 +17,8 @@ const SITUATIONS: SituationIds = SituationIds { ground: 0, air: 2, cliff: 1 };
 const GROUND: i32 = 0;
 const AIR: i32 = 2;
 const CLIFF: i32 = 1;
+
+fn cut(out: &Out) -> Option<Cut> { out.cut }
 
 fn input(entry: i32) -> FrameIn {
     FrameIn {
@@ -898,4 +900,401 @@ fn an_empty_slot_loads_nothing_on_the_chord_or_a_death() {
     let mut machine = machine_with(saved(4.0, 0.0, 1.0, GROUND, 7), SavedState::never_saved(), 0);
     assert!(request(&mut machine, &settings, &mut random).stop_playback);
     assert!(machine.is_loading());
+}
+
+fn bare_done(out: &Out) {
+    let done = out.done.as_ref().expect("a completed role");
+    assert_eq!((done.damage, done.item, done.charge, done.steve), (None, None, None, None));
+    assert!(!done.reset_sound && !done.pokemon_switch);
+    assert_eq!(done.next, Marker::NoAction);
+    assert!(out.placing.is_none() && !out.force_dead && !out.run_hub && !out.nana_next);
+}
+
+fn placement_death(autoload: bool) -> (Machine, Rng, StateSettings) {
+    let mut machine = machine_with(saved(-337.93515, -97.01208, 1.0, AIR, 7), saved(5.0, 0.0, 1.0, GROUND, 7), 0);
+    let settings = StateSettings { autoload, ..settings() };
+    let mut random = rng();
+    let mut outputs = vec![request(&mut machine, &settings, &mut random)];
+    assert!(outputs[0].stop_playback);
+    for entry in [0, 1] {
+        let out = machine.frame(&input(entry), &settings, &mut random);
+        assert!(out.force_dead);
+        outputs.push(out);
+    }
+    let player = machine.frame(&input(0), &settings, &mut random);
+    let placing = player.placing.expect("first alive placement");
+    assert_eq!((placing.x, placing.y, placing.request), (-337.93515, -97.01208, Some(Request::Fall)));
+    assert_eq!(machine.marker(Role::Player, 0), Marker::PosMove);
+    outputs.push(player);
+    let cpu = machine.frame(&input(1), &settings, &mut random);
+    assert!(cpu.placing.is_some() && cpu.done.is_none());
+    outputs.push(cpu);
+    let dead = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+    bare_done(&dead);
+    assert_eq!(cut(&dead), Some(Cut::Death));
+    assert_eq!(machine.marker(Role::Player, 0), Marker::NoAction);
+    outputs.push(dead);
+    let cpu = machine.frame(&FrameIn { status: StatusNow::Wait, ..input(1) }, &settings, &mut random);
+    assert!(cpu.done.is_some());
+    outputs.push(cpu);
+    assert!(!machine.is_loading());
+    assert_eq!(outputs.iter().filter(|out| out.restored.is_some()).count(), 1);
+    (machine, random, settings)
+}
+
+fn a_fighter_killed_while_being_placed_ends_his_load() {
+    let (mut machine, mut random, settings) = placement_death(false);
+    for _ in 0..8 {
+        let out = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+        assert!(out.placing.is_none() && !out.stop_playback && out.restored.is_none());
+        assert!(!machine.is_loading());
+    }
+}
+
+fn a_death_that_ended_a_placement_does_not_auto_load() {
+    let (mut machine, mut random, settings) = placement_death(true);
+    for _ in 0..8 {
+        let out = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+        assert!(!out.stop_playback && out.placing.is_none());
+        assert!(!machine.is_loading());
+    }
+    let alive = machine.frame(&input(0), &settings, &mut random);
+    assert!(!alive.stop_playback && !machine.is_loading());
+    let later = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+    assert!(later.stop_playback && machine.is_loading());
+}
+
+fn a_load_into_the_blast_zone_is_one_ko_and_then_stops() {
+    for autoload in [false, true] {
+        let mut machine = machine_with(saved(-337.93515, -97.01208, 1.0, AIR, 7), saved(5.0, 0.0, 1.0, GROUND, 7), 0);
+        let settings = StateSettings { autoload, ..settings() };
+        let mut random = rng();
+        assert!(request(&mut machine, &settings, &mut random).stop_playback);
+        let mut dead_left = [0u8; 2];
+        let mut pending_ko = [false; 2];
+        let mut deaths = 0;
+        let mut placements_after_ko = 0;
+        for _ in 0..600 {
+            for entry in [0usize, 1] {
+                if dead_left[entry] == 0 && pending_ko[entry] {
+                    pending_ko[entry] = false;
+                    dead_left[entry] = 2;
+                    if entry == 0 { deaths += 1; }
+                }
+                let dead = dead_left[entry] > 0;
+                let out = machine.frame(&FrameIn {
+                    dead, status: StatusNow::Wait, stage_id: 3, ..input(entry as i32)
+                }, &settings, &mut random);
+                if dead_left[entry] > 0 { dead_left[entry] -= 1; }
+                if out.force_dead { dead_left[entry] = 2; }
+                if let Some(placing) = out.placing {
+                    if entry == 0 && deaths > 0 { placements_after_ko += 1; }
+                    if placing.x.abs() > 240.0 { pending_ko[entry] = true; }
+                }
+            }
+        }
+        assert_eq!(deaths, 1, "autoload={autoload}");
+        assert_eq!(placements_after_ko, 0, "autoload={autoload}");
+        assert!(!machine.is_loading(), "autoload={autoload}");
+    }
+}
+
+fn a_temporary_load_killed_while_placing_ends_too() {
+    let mut machine = Machine::default();
+    let settings = settings();
+    let mut random = rng();
+    assert!(machine.begin_temporary([saved(-300.0, 1.0, 1.0, AIR, 7), saved(5.0, 0.0, 1.0, GROUND, 7)]));
+    for entry in [0, 1] {
+        assert!(machine.frame(&input(entry), &settings, &mut random).force_dead);
+    }
+    assert_eq!(machine.frame(&input(0), &settings, &mut random).placing.unwrap().request, Some(Request::Fall));
+    machine.frame(&input(1), &settings, &mut random);
+    let dead = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+    bare_done(&dead);
+    let cpu = machine.frame(&FrameIn { status: StatusNow::Wait, ..input(1) }, &settings, &mut random);
+    assert_eq!(cpu.restored, Some(false));
+    assert!(!machine.temporary_active() && !machine.is_loading());
+    assert!(machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random).placing.is_none());
+}
+
+#[test]
+fn f8_placement_death_case_table() {
+    crate::test_table::run(&[
+        ("a_fighter_killed_while_being_placed_ends_his_load", a_fighter_killed_while_being_placed_ends_his_load as fn()),
+        ("a_death_that_ended_a_placement_does_not_auto_load", a_death_that_ended_a_placement_does_not_auto_load as fn()),
+        ("a_load_into_the_blast_zone_is_one_ko_and_then_stops", a_load_into_the_blast_zone_is_one_ko_and_then_stops as fn()),
+        ("a_temporary_load_killed_while_placing_ends_too", a_temporary_load_killed_while_placing_ends_too as fn()),
+    ]);
+}
+
+#[test]
+fn f8_placement_cut_does_not_strand_a_paired_start() {
+    use model::state::record::StartState;
+    for cpu_first in [true, false] {
+        let mut cpu = saved(5.0, 0.0, 1.0, GROUND, 7);
+        cpu.start_state = StartState::Trip;
+        let mut machine = machine_with(saved(-337.93515, -97.01208, 1.0, AIR, 7), cpu, 0);
+        let s = StateSettings { autoload: true, ..settings() };
+        let mut random = rng();
+        assert!(request(&mut machine, &s, &mut random).stop_playback);
+        for entry in [0, 1] {
+            machine.frame(&input(entry), &s, &mut random);
+            assert!(machine.frame(&input(entry), &s, &mut random).placing.is_some());
+        }
+        let cpu_ready = FrameIn { status: StatusNow::Wait, ..input(1) };
+        if cpu_first {
+            machine.frame(&cpu_ready, &s, &mut random);
+            assert_eq!(machine.marker(Role::Cpu, 0), Marker::WaitStart);
+        }
+        let dead = machine.frame(&FrameIn { dead: true, ..input(0) }, &s, &mut random);
+        assert_eq!(dead.cut, Some(Cut::Death));
+        let next = machine.frame(&cpu_ready, &s, &mut random);
+        assert!(!machine.is_loading(), "unpaired CPU left at {:?} (cpu_first={cpu_first})",
+            machine.marker(Role::Cpu, 0));
+        assert_eq!(u8::from(dead.restored.is_some()) + u8::from(next.restored.is_some()), 1);
+        assert!(next.start.is_none());
+        assert!(request(&mut machine, &s, &mut random).stop_playback);
+    }
+}
+
+fn complete_cpu(machine: &mut Machine, s: &StateSettings, random: &mut Rng) {
+    let kill = machine.frame(&input(1), s, random);
+    assert!(kill.force_dead && kill.restored.is_none());
+    let placed = machine.frame(&input(1), s, random);
+    assert_eq!(placed.placing.unwrap().request, Some(Request::Wait));
+    assert!(placed.restored.is_none());
+    let done = machine.frame(&FrameIn { status: StatusNow::Wait, ..input(1) }, s, random);
+    assert!(done.done.is_some() && done.restored.is_none());
+}
+
+fn start_stalled(machine: &mut Machine, s: &StateSettings, random: &mut Rng, temporary: bool) {
+    if temporary {
+        assert!(machine.begin_temporary([saved(0.0, 0.0, 1.0, GROUND, 7), saved(0.0, 0.0, 1.0, GROUND, 7)]));
+    } else {
+        let out = request(machine, s, random);
+        assert!(out.stop_playback && out.restored.is_none());
+    }
+    complete_cpu(machine, s, random);
+    let kill = machine.frame(&input(0), s, random);
+    assert!(kill.force_dead && kill.restored.is_none());
+    assert_eq!(cut(&kill), None);
+}
+
+fn finish_stalled(machine: &mut Machine, s: &StateSettings, random: &mut Rng) {
+    for frame in 2..PLACE_LIMIT {
+        let out = machine.frame(&input(0), s, random);
+        assert_eq!(out.placing.unwrap().request, Some(Request::Wait), "placement frame {frame}");
+        assert!(out.done.is_none() && out.restored.is_none());
+        assert_eq!(cut(&out), None);
+    }
+    let out = machine.frame(&input(0), s, random);
+    bare_done(&out);
+    assert_eq!(cut(&out), Some(Cut::Timeout));
+    assert_eq!(machine.marker(Role::Player, 0), Marker::NoAction);
+    assert_eq!(out.restored, Some(false));
+    assert!(!machine.is_loading());
+}
+
+fn a_placement_that_never_completes_ends_at_the_limit() {
+    for autoload in [false, true] {
+        let mut machine = loaded();
+        let s = StateSettings { autoload, ..settings() };
+        let mut random = rng();
+        start_stalled(&mut machine, &s, &mut random, false);
+        finish_stalled(&mut machine, &s, &mut random);
+        for _ in 0..8 {
+            let out = machine.frame(&input(0), &s, &mut random);
+            assert!(out.placing.is_none() && !out.stop_playback && out.restored.is_none());
+            assert_eq!(cut(&out), None);
+            assert!(!machine.is_loading());
+        }
+    }
+}
+
+fn a_fighter_who_never_comes_back_ends_at_the_limit() {
+    let mut machine = loaded();
+    let s = StateSettings { autoload: true, ..settings() };
+    let mut random = rng();
+    assert!(request(&mut machine, &s, &mut random).stop_playback);
+    complete_cpu(&mut machine, &s, &mut random);
+    assert!(machine.frame(&input(0), &s, &mut random).force_dead);
+    let dead = FrameIn { dead: true, ..input(0) };
+    for _ in 2..PLACE_LIMIT {
+        let out = machine.frame(&dead, &s, &mut random);
+        assert!(out.placing.is_none() && out.done.is_none() && out.restored.is_none());
+        assert_eq!(cut(&out), None);
+        assert_eq!(machine.marker(Role::Player, 0), Marker::WaitForAlive);
+    }
+    let out = machine.frame(&dead, &s, &mut random);
+    bare_done(&out);
+    assert_eq!(cut(&out), Some(Cut::Timeout));
+    assert_eq!(out.restored, Some(false));
+    assert!(!machine.is_loading());
+    for _ in 0..8 {
+        let out = machine.frame(&dead, &s, &mut random);
+        assert!(!out.stop_playback && out.placing.is_none() && out.restored.is_none());
+        assert!(!machine.is_loading());
+    }
+    assert!(!machine.frame(&input(0), &s, &mut random).stop_playback);
+    assert!(machine.frame(&dead, &s, &mut random).stop_playback);
+    assert!(machine.is_loading());
+}
+
+fn nana_who_is_never_placed_ends_at_the_limit() {
+    let mut machine = machine_with(saved(0.0, 0.0, 1.0, GROUND, 0x4b), saved(0.0, 0.0, 1.0, GROUND, 7), 0);
+    let s = settings();
+    let mut random = rng();
+    assert!(request(&mut machine, &s, &mut random).stop_playback);
+    complete_cpu(&mut machine, &s, &mut random);
+    let popo = FrameIn { popo: true, kind: 0x4b, prev_rebirth: true, ..input(0) };
+    assert!(machine.frame(&popo, &s, &mut random).force_dead);
+    assert_eq!(machine.frame(&popo, &s, &mut random).placing.unwrap().request, Some(Request::Wait));
+    let placed = machine.frame(&FrameIn { status: StatusNow::Wait, ..popo }, &s, &mut random);
+    assert!(placed.nana_next);
+    assert_eq!(cut(&placed), None);
+    assert_eq!(machine.marker(Role::Player, 0), Marker::NanaPosMove);
+    let nana = FrameIn { nana: true, standby: true, kind: 0x4c, ..input(0) };
+    for _ in 4..PLACE_LIMIT {
+        for _ in 0..3 {
+            let out = machine.frame(&nana, &s, &mut random);
+            assert!(out.placing.is_none() && out.done.is_none());
+            assert_eq!(cut(&out), None);
+        }
+        let out = machine.frame(&popo, &s, &mut random);
+        assert!(out.placing.is_none() && out.done.is_none());
+        assert_eq!(cut(&out), None);
+    }
+    let out = machine.frame(&popo, &s, &mut random);
+    bare_done(&out);
+    assert_eq!(cut(&out), Some(Cut::Timeout));
+    assert_eq!(out.restored, Some(false));
+    assert!(!machine.is_loading());
+    let out = machine.frame(&FrameIn { standby: false, ..nana }, &s, &mut random);
+    assert!(out.placing.is_none() && out.restored.is_none());
+}
+
+fn expected_placing(request: Option<Request>) -> Placing {
+    Placing { x: 0.0, y: 0.0, lr: 1.0, grounded: true, request }
+}
+
+fn expected_done(cpu: bool, nana: bool, pokemon: bool) -> Done {
+    Done {
+        damage: None,
+        item: None,
+        charge: (!nana).then_some(model::state::record::Charge::default()),
+        steve: Some(model::state::record::Steve::START),
+        reset_sound: cpu,
+        next: if pokemon { Marker::WaitForPokemonSwitch } else { Marker::NoAction },
+        pokemon_switch: pokemon,
+    }
+}
+
+fn unchanged(out: Out, expected: Out) {
+    assert_eq!(cut(&out), None);
+    assert_eq!(out, expected);
+}
+
+fn a_normal_load_is_untouched_by_the_limit() {
+    for mode in 0..3 {
+        let ice = mode == 1;
+        let pokemon = mode == 2;
+        let kind = if ice { 0x4b } else { 7 };
+        let mut machine = machine_with(saved(0.0, 0.0, 1.0, GROUND, kind), saved(0.0, 0.0, 1.0, GROUND, 7), 0);
+        let s = settings();
+        let mut random = rng();
+        let p1 = FrameIn { kind, popo: ice, prev_rebirth: ice, pokemon, ..input(0) };
+        unchanged(request(&mut machine, &s, &mut random), Out { stop_playback: true, ..Out::default() });
+        unchanged(machine.frame(&p1, &s, &mut random),
+                  Out { force_dead: true, pokemon_predeath: pokemon, ..Out::default() });
+        unchanged(machine.frame(&input(1), &s, &mut random), Out { force_dead: true, ..Out::default() });
+        unchanged(machine.frame(&p1, &s, &mut random),
+                  Out { cleanup: true, pokemon_predeath: pokemon, placing: Some(expected_placing(Some(Request::Wait))),
+                        run_hub: true, ..Out::default() });
+        unchanged(machine.frame(&input(1), &s, &mut random),
+                  Out { cleanup: true, placing: Some(expected_placing(Some(Request::Wait))), run_hub: true, ..Out::default() });
+        unchanged(machine.frame(&FrameIn { status: StatusNow::Wait, ..p1 }, &s, &mut random),
+                  Out { placing: Some(expected_placing(None)), run_hub: true, done: Some(expected_done(false, false, pokemon)),
+                        nana_next: ice, ..Out::default() });
+        unchanged(machine.frame(&FrameIn { status: StatusNow::Wait, ..input(1) }, &s, &mut random),
+                  Out { placing: Some(expected_placing(None)), run_hub: true, done: Some(expected_done(true, false, false)),
+                        restored: if mode == 0 { Some(false) } else { None }, ..Out::default() });
+        if ice {
+            let nana = FrameIn { nana: true, kind: 0x4c, status: StatusNow::Wait, ..input(0) };
+            unchanged(machine.frame(&nana, &s, &mut random),
+                      Out { placing: Some(expected_placing(None)), run_hub: true, done: Some(expected_done(false, true, false)),
+                            restored: Some(false), ..Out::default() });
+        } else if pokemon {
+            unchanged(machine.frame(&p1, &s, &mut random), Out { wait: Some(Marker::WaitForPokemonSwitch), ..Out::default() });
+            machine.finish_wait(Role::Player);
+            unchanged(machine.frame(&p1, &s, &mut random), Out { restored: Some(false), ..Out::default() });
+        }
+        assert!(!machine.is_loading());
+    }
+    let mut machine = loaded();
+    let s = settings();
+    let mut random = rng();
+    start_stalled(&mut machine, &s, &mut random, false);
+    for _ in 2..PLACE_LIMIT - 1 {
+        let out = machine.frame(&input(0), &s, &mut random);
+        assert_eq!(out.placing.unwrap().request, Some(Request::Wait));
+        assert_eq!(cut(&out), None);
+    }
+    let out = machine.frame(&FrameIn { status: StatusNow::Wait, ..input(0) }, &s, &mut random);
+    assert!(out.done.is_some() && out.placing.is_some());
+    assert_eq!(cut(&out), None);
+    assert_eq!(out.restored, Some(false));
+    assert!(!machine.is_loading());
+}
+
+fn the_waits_after_placement_are_not_limited() {
+    for marker in [Marker::ApplyBuff, Marker::WaitForPokemonSwitch, Marker::WaitForCopyAbility, Marker::WaitStart] {
+        let mut machine = loaded();
+        let s = settings();
+        let mut random = rng();
+        assert!(request(&mut machine, &s, &mut random).stop_playback);
+        complete_cpu(&mut machine, &s, &mut random);
+        machine.set_marker(Role::Player, 0, marker);
+        for _ in 0..600 {
+            let out = machine.frame(&input(0), &s, &mut random);
+            assert_eq!(cut(&out), None);
+            assert!(out.done.is_none() && out.restored.is_none());
+            assert_eq!(machine.marker(Role::Player, 0), marker);
+            assert!(machine.is_loading());
+            if marker != Marker::WaitStart { assert_eq!(out.wait, Some(marker)); }
+        }
+    }
+}
+
+fn a_new_load_after_a_timeout_gets_the_full_limit() {
+    for temporary in [false, true] {
+        let mut machine = loaded();
+        let s = settings();
+        let mut random = rng();
+        for _ in 0..2 {
+            start_stalled(&mut machine, &s, &mut random, temporary);
+            finish_stalled(&mut machine, &s, &mut random);
+        }
+    }
+}
+
+fn a_temporary_load_that_never_completes_ends_at_the_limit() {
+    let mut machine = Machine::default();
+    let s = settings();
+    let mut random = rng();
+    start_stalled(&mut machine, &s, &mut random, true);
+    finish_stalled(&mut machine, &s, &mut random);
+    assert!(!machine.temporary_active());
+}
+
+#[test]
+fn f8_placement_limit_case_table() {
+    crate::test_table::run(&[
+        ("a_placement_that_never_completes_ends_at_the_limit", a_placement_that_never_completes_ends_at_the_limit as fn()),
+        ("a_fighter_who_never_comes_back_ends_at_the_limit", a_fighter_who_never_comes_back_ends_at_the_limit as fn()),
+        ("nana_who_is_never_placed_ends_at_the_limit", nana_who_is_never_placed_ends_at_the_limit as fn()),
+        ("a_normal_load_is_untouched_by_the_limit", a_normal_load_is_untouched_by_the_limit as fn()),
+        ("the_waits_after_placement_are_not_limited", the_waits_after_placement_are_not_limited as fn()),
+        ("a_new_load_after_a_timeout_gets_the_full_limit", a_new_load_after_a_timeout_gets_the_full_limit as fn()),
+        ("a_temporary_load_that_never_completes_ends_at_the_limit", a_temporary_load_that_never_completes_ends_at_the_limit as fn()),
+    ]);
 }
