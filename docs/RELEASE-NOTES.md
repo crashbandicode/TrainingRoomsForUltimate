@@ -25,6 +25,12 @@ TrainingRooms 0.2.0-rc.17 fixes the faults reported on rc.16 and adds saved set-
 | A replay from another stage had no scenario marks and no reason | The strip reads “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
 | Make macro… gave its reason only after the menu closed | The reason shows at once on the replay's own screen | [Make combo… and Make drill…](media/tut-make-refused.mp4) |
 | A CPU Joker froze after a load with Buffs on load set to Arsène | The buff step keeps the fighter's status | — |
+| The editor's L+R+A opened the Save keyboard; its question left menu pieces | Fixed | — |
+| Both flashed a third Mii body | Gone | — |
+| A fresh other-stage capture gave no reason | It reads “No scenario marks: another stage” | — |
+| Both could leave Player 1 unchanged, unexplained | Pending | — |
+| Cycle CPU froze the game once between Mii classes | Pending | — |
+| The CPU became Duck Hunt after the Mii editor | Pending | — |
 
 ### rc.17: new
 
@@ -69,7 +75,7 @@ Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-tes
 | --- | --- |
 | A freeze seen once on rc.16 | Not fixed: Player 1 swapped away from a hat-wearing Kirby; cause unknown |
 | Ledge Trap | Six stages and a waiting room; on four of them the left ledge only |
-| Clip editor | Not run: changing capture inside the editor. Four faults found: [Test provenance](TEST-PROVENANCE.md#rc17-not-run) |
+| Clip editor | Not run: changing capture inside the editor |
 | Kirby hats | Not run: both helper slots loading at once |
 | Saved set-ups | A moving floor can fail the floor match; a typed waiting-room name not run |
 | Older recordings | They store no stage; Battlefield and Final Destination are not told apart |
