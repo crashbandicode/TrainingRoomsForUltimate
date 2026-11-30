@@ -487,6 +487,11 @@ static MAKE_ASK: Mutex<Option<MakeAsk>> = Mutex::new(None);
 pub fn request_make(ask: MakeAsk) { *lock(&MAKE_ASK) = Some(ask); }
 pub fn make_actor_cpu() -> bool { MAKE_ROLE.load(Ordering::Acquire) == ROLE_CPU }
 pub fn make_cpu_inputs() -> MappedInputs { to_mapped(unpack(MAKE_CPU_FRAME.load(Ordering::Acquire))) }
+/// Whether the menu's hold on Player 1's input (`menu`) hides this frame from the frame strip. Make combo plays its
+/// file under its own open menu, so the strip keeps reading while one runs (F9: the hits went unseen).
+pub fn menu_hides_strip(menu: bool) -> bool {
+    menu && MAKE_ROLE.load(Ordering::Acquire) == 0
+}
 
 /// What the worker keeps between passes: the index and each playing file with its start save. Read again at every
 /// start and after an in-mod write; ordinary playback passes do not read the held files.
@@ -5982,6 +5987,33 @@ mod tests {
         assert!(online.diags.iter().any(|line| line == "screen=rename header=Name macro"));
     }
 
+    /// F9 (B2b row 34, rc.17 final): Make combo plays its file under its own open menu. The menu's hold on Player 1's
+    /// input hides frames from the strip for a recorded or practised drill, and must not while a Make's file plays.
+    fn the_menu_hides_the_strip_except_while_make_combo_plays() {
+        let _hold = hold();
+        reset_host();
+        let root = scratch("make-under-menu");
+        let source = one_macro(&root, "Jabs", 1, 8, None);
+        assert!(menu_hides_strip(true), "no Make: the menu hides the frame");
+        assert!(!menu_hides_strip(false));
+        set_strip_sample((0, None, CaptureOwner::UNKNOWN));
+        post_effect(Effect::MakeCombo { source, chain: false });
+        let playing = service_at(&root, &none(), "2026-11-30", state(8), state(7));
+        assert!(playing.diags.iter().any(|line| line.contains("screen=make-combo") && line.contains("playing=1")));
+        assert!(!menu_hides_strip(true), "the Make's file plays under the menu and the strip reads it");
+        assert!(!menu_hides_strip(false));
+        let mut input = MappedInputs::NEUTRAL;
+        assert!(unsafe { on_player_poll(&mut input) });
+        // The played poll is observed by the strip's frame step (under the menu) before the worker converts it.
+        let pending = service_at(&root, &none(), "2026-11-30", state(8), state(7));
+        assert!(pending.diags.iter().all(|line| !line.contains("saved=")) && pending.notices.is_empty());
+        observe_input(Snap { buttons: input.buttons, facing: -1, ..Snap::empty(1) }, Late::NONE, crate::model::combo::Settings::factory().tolerance, true);
+        set_strip_sample((1, Some(sample_combo()), CaptureOwner::UNKNOWN));
+        let saved = service_at(&root, &none(), "2026-11-30", state(8), state(7));
+        assert!(saved.diags.iter().any(|line| line.contains("screen=make-combo") && line.contains("saved=1")), "{:?}", saved.diags);
+        assert!(menu_hides_strip(true), "the Make has finished: the menu hides the frame again");
+    }
+
     /// Eden rc6-seq-explore1 `seq-make` (2026-11-08 12:28Z, primary inbox 13:31Z): a played macro that lands no hit was
     /// saved as the strip's PREVIOUS exchange. RECORDING.md: Make combo records the exchange the file plays. Only a
     /// link the strip captured after Make combo began counts; none gives the empty notice and no file.
@@ -8307,6 +8339,7 @@ mod tests {
             ("x_during_a_play_on_player_one_starts_no_drill_preview",x_during_a_play_on_player_one_starts_no_drill_preview as fn()),
             ("make_preserves_an_open_record_prefix_and_physical_cstick",make_preserves_an_open_record_prefix_and_physical_cstick as fn()),
             ("direct_drill_overflow_saves_nothing_and_reopening_cancels_arm",direct_drill_overflow_saves_nothing_and_reopening_cancels_arm as fn()),
+            ("the_menu_hides_the_strip_except_while_make_combo_plays", the_menu_hides_the_strip_except_while_make_combo_plays as fn()),
             ("make_combo_no_hit_saves_input_drill_not_previous_exchange", make_combo_no_hit_saves_input_drill_not_previous_exchange as fn()),
             ("save_last_combo_writes_the_latest_exchange_names_it_and_drills_it", save_last_combo_writes_the_latest_exchange_names_it_and_drills_it as fn()),
             ("a_player_take_stores_the_record_the_poll_was_given", a_player_take_stores_the_record_the_poll_was_given as fn()),
