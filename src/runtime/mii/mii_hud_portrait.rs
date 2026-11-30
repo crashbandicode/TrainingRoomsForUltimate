@@ -51,8 +51,9 @@ use crate::engine::swap::source_lifetime::Holder;
 // or the exact render hook. Nullable parents use the centralized chain walker;
 // required fields use its unchecked volatile primitive only after admission.
 // Stored addresses are identities, rederived before use, never Rust ownership.
-use crate::runtime::mii::mii_native_access::PoolLock;
+use crate::runtime::{game::natives, mii::mii_native_access::PoolLock};
 use smash::app::{lua_bind::PostureModule, BattleObjectModuleAccessor};
+use smash::phx::Vector3f;
 use skyline::hooks::InlineCtx;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use hos_lock::Mutex;
@@ -352,24 +353,21 @@ fn disarm() {
     ARMED_ROW_SUB.store(0, Ordering::Release);
 }
 
-unsafe fn move_body_offstage(fighter: usize) {
-    let body = crate::runtime::game::natives::fighter_accessor(fighter);
+unsafe fn move_body_offstage(body: usize) {
     if body == 0 { return; }
     let body = body as *mut BattleObjectModuleAccessor;
     let position = PostureModule::pos(body);
-    if position.is_null() { return; }
-    let mut target = *position;
-    target.z = policy::PORTRAIT_BODY_Z;
-    PostureModule::set_pos(body, &target);
+    if !position.is_null() {
+        PostureModule::set_pos(body, &Vector3f { z: policy::PORTRAIT_BODY_Z, ..*position });
+    }
 }
 
 pub(crate) unsafe fn hold_portrait_body(fighter: usize) {
     let armed = ARMED_ENTRY.load(Ordering::Acquire);
     if armed == 0 || fighter == 0 { return; }
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
-    let body_entry = crate::runtime::game::natives::fighter_entry(entry);
-    if policy::portrait_body_offstage(armed, body_entry) {
-        move_body_offstage(fighter);
+    if policy::portrait_body_offstage(armed, natives::fighter_entry(entry)) {
+        move_body_offstage(natives::fighter_accessor(fighter));
     }
 }
 
@@ -927,7 +925,12 @@ unsafe fn ensure_pipeline(base: usize, layout: Layout, kind: u32) -> Result<bool
         || read::<usize>(source, 0x58) != base + 0x3303a80
         || read::<usize>(source, 0x60) != 0
     { return Err("native portrait setup identity or scope unavailable"); }
-    let words = pipeline_words(base, source, Some(ready));
+    let words = policy::PipelineStart {
+        queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },
+        ready, portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),
+        batch_present: read::<usize>(root, BATCH_HOLDER) != 0,
+        scene_object_present: read::<usize>(root, NATIVE_SCENE_HOLDER) != 0,
+    };
     if !words.allowed() {
         // A native Mii scene may still be completing its own setup. Wait without
         // writing its queue or taking a helper; the caller bounds this wait.
@@ -978,10 +981,10 @@ fn request_pipeline_retirement() {
     for lease in leases.iter().flatten().copied() { sources::release(lease); }
 }
 
-unsafe fn pipeline_words(base: usize, source: *const u8, ready: Option<u8>) -> policy::PipelineStart {
+unsafe fn pipeline_words(base: usize, source: *const u8) -> policy::PipelineStart {
     policy::PipelineStart {
         queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },
-        ready: ready.unwrap_or_else(|| read(source, 0x328)), portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),
+        ready: read(source, 0x328), portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),
         batch_present: read::<usize>(base as *const u8, BATCH_HOLDER) != 0,
         scene_object_present: read::<usize>(base as *const u8, NATIVE_SCENE_HOLDER) != 0,
     }
@@ -1068,7 +1071,7 @@ unsafe fn begin_pipeline_retirement(base: usize, source: *const u8) -> bool {
         STATE.lock().own.unbind(1);
     }
     if STATE.lock().own.in_flight.is_some() { drain_tick(base, None); }
-    let words = pipeline_words(base, source, None);
+    let words = pipeline_words(base, source);
     let flight = STATE.lock().own.in_flight.is_some();
     if !words.retirable(read(source, 0xe8), read(source, 0x144), flight) { return false; }
     if batch == 0 { return false; }
@@ -1095,7 +1098,7 @@ unsafe fn finish_pipeline_retirement(base: usize, source: *const u8) {
         retirement_failed("source changed during native reset");
         return;
     }
-    if !pipeline_words(base, source, None).reset_completed(read(source, 0xe8), read(source, 0x2d0)) {
+    if !pipeline_words(base, source).reset_completed(read(source, 0xe8), read(source, 0x2d0)) {
         retirement_failed("native reset readback did not match unused pipeline");
         return;
     }
@@ -2365,7 +2368,7 @@ unsafe fn template_skip(ctx: &mut InlineCtx) {
     if skip {
         ctx.registers[9].set_x(0);
         HOOK_SKIPS.fetch_add(1, Ordering::Relaxed);
-        move_body_offstage(crate::runtime::game::natives::entry_active_body(x19));
+        move_body_offstage(natives::fighter_accessor(natives::entry_active_body(x19)));
     }
 }
 
