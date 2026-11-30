@@ -6640,7 +6640,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "922bede941652de94b9aafe133300e9a7e75a83670861223e0ddf73f466304c3",
+   "dest_sha256": "3a313d1227ec20484705589e6d7ca7e36c732e9fdfa90332bb2acbf495cc70be",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7971,6 +7971,11 @@
      "reason": "Route capture-opening refusals to the worker-owned recording screen",
      "old": "use crate::engine::rr_host;\nuse {crate::engine::macros::InputFrame, crate::engine::macros::LiveFrame, crate::engine::macros::LiveInput, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES};\nuse {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::ViewRole;\n\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\n",
      "new": "use crate::engine::rr_host;\nuse {crate::engine::macros::InputFrame, crate::engine::macros::LiveFrame, crate::engine::macros::LiveInput, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES};\nuse {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::{RecordingScreens, ViewRole};\n\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\n"
+    },
+    {
+     "reason": "F5: show the existing loading notice for a dropped clip fighter request",
+     "old": "        (wanted, refused)\n    };\n    if refused {\n        notify(FIGHTER_REFUSED.into());\n    }\n    if let Some((player, kind, generation)) = wanted {\n        // restriction: clip-fighter-by-kind\n",
+     "new": "        (wanted, refused)\n    };\n    if refused {\n        // restriction: clip-fighter-loading\n        if outcome == Some(roster_requests::ClipOutcome::Dropped) {\n            notify(crate::engine::swap::cycle_members::FIGHTER_STILL_LOADING.into());\n        } else {\n            notify(FIGHTER_REFUSED.into());\n        }\n    }\n    if let Some((player, kind, generation)) = wanted {\n        // restriction: clip-fighter-by-kind\n"
     }
    ]
   },
