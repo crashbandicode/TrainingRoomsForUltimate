@@ -23306,7 +23306,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "8e3c532566910972b29d57ae023a03a1af28f9facabb50d8268e6da08b4eaf69",
+   "dest_sha256": "0c596d6f428041011d72b10ca21eef128982c0c0e87e35d5639559a3fb11ac65",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -23860,6 +23860,26 @@
      "reason": "Reuse pipeline observation with the existing ready read and unchanged native read order.",
      "old": "        || read::<usize>(source, 0x58) != base + 0x3303a80\n        || read::<usize>(source, 0x60) != 0\n    { return Err(\"native portrait setup identity or scope unavailable\"); }\n    let words = policy::PipelineStart {\n        queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },\n        ready, portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),\n        batch_present: read::<usize>(root, BATCH_HOLDER) != 0,\n        scene_object_present: read::<usize>(root, NATIVE_SCENE_HOLDER) != 0,\n    };\n    if !words.allowed() {\n        // A native Mii scene may still be completing its own setup. Wait without\n        // writing its queue or taking a helper; the caller bounds this wait.\n",
      "new": "        || read::<usize>(source, 0x58) != base + 0x3303a80\n        || read::<usize>(source, 0x60) != 0\n    { return Err(\"native portrait setup identity or scope unavailable\"); }\n    let words = pipeline_words(base, source, Some(ready));\n    if !words.allowed() {\n        // A native Mii scene may still be completing its own setup. Wait without\n        // writing its queue or taking a helper; the caller bounds this wait.\n"
+    },
+    {
+     "reason": "Share the same native part-chain refusal without changing guard order or message.",
+     "old": "        && pointer_chain(slot_ptr, &[0xe0, 0]).is_some()\n}\n\nunsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {\n    if !scene_writable() {\n        return Err(\"scene does not allow portrait writes\");\n    }\n    if !part_ready(slot_ptr) { return Err(NO_PART); }\n    let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or(\"HUD root unavailable\")?;\n    let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or(\"HUD slots unavailable\")?;\n    let rebind: unsafe extern \"C\" fn(*const u8, i32, i32) = std::mem::transmute(base + REBIND);\n",
+     "new": "        && pointer_chain(slot_ptr, &[0xe0, 0]).is_some()\n}\n\nunsafe fn require_part_ready(slot_ptr: *const u8) -> Result<(), &'static str> {\n    part_ready(slot_ptr).then_some(()).ok_or(NO_PART)\n}\n\nunsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {\n    if !scene_writable() {\n        return Err(\"scene does not allow portrait writes\");\n    }\n    require_part_ready(slot_ptr)?;\n    let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or(\"HUD root unavailable\")?;\n    let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or(\"HUD slots unavailable\")?;\n    let rebind: unsafe extern \"C\" fn(*const u8, i32, i32) = std::mem::transmute(base + REBIND);\n"
+    },
+    {
+     "reason": "Share the same native part-chain refusal without changing guard order or message.",
+     "old": "    if table_at(base, index).unwrap_or(0) == 0 {\n        return Err(\"table slot is empty\");\n    }\n    if !part_ready(slot_ptr) {\n        return Err(NO_PART);\n    }\n    let original = Flipped {\n        slot,\n        mode: read(slot_ptr, 0x1a8),\n",
+     "new": "    if table_at(base, index).unwrap_or(0) == 0 {\n        return Err(\"table slot is empty\");\n    }\n    require_part_ready(slot_ptr)?;\n    let original = Flipped {\n        slot,\n        mode: read(slot_ptr, 0x1a8),\n"
+    },
+    {
+     "reason": "Share the same native part-chain refusal without changing guard order or message.",
+     "old": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            if !part_ready(slot_ptr) {\n                return Err(NO_PART);\n            }\n            let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {\n                read::<u32>(slot_ptr, 0x1ac)\n            } else {\n",
+     "new": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require_part_ready(slot_ptr)?;\n            let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {\n                read::<u32>(slot_ptr, 0x1ac)\n            } else {\n"
+    },
+    {
+     "reason": "Share the same native part-chain refusal without changing guard order or message.",
+     "old": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            if !part_ready(slot_ptr) {\n                return Err(NO_PART);\n            }\n            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n",
+     "new": "    match job.layout {\n        Layout::Training => {\n            let (_, slot_ptr) = slot_of_owner(base, job.physical)?;\n            require_part_ready(slot_ptr)?;\n            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n"
     }
    ]
   },
