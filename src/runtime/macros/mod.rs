@@ -185,18 +185,15 @@ pub(crate) unsafe fn on_p1_input(controller: usize, out: *mut crate::model::inpu
     let input = port::input::Controller::read(controller);
     // Query-before-guard ordering cannot miss an arm preceding a closed publish.
     use crate::model::macro_handoff::{route_clip_input, ClipInputRoute};
+    use crate::runtime::features::input_delay::reset_commanded;
     let route = route_clip_input(named_macros::hook_queries, || {
         replay_capture::owns_close_input(crate::runtime::scene::is_training(), input.current_buttons.b())
     });
     match route {
         ClipInputRoute::Pass => return,
-        ClipInputRoute::Consume => {}
         // A parked editor still owns B cancellation; only the worker reads RELOAD.
-        ClipInputRoute::Forward => {
-            if !crate::runtime::features::input_delay::reset_commanded(controller) {
-                port::post_clip_input(input);
-            }
-        }
+        ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(input),
+        ClipInputRoute::Consume | ClipInputRoute::Forward => {}
     }
     *out = crate::model::input_delay::MappedInputs::NEUTRAL;
 }
