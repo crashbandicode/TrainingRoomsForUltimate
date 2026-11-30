@@ -1389,6 +1389,7 @@ pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x7
     let (wanted, wanted_count) = kinds(incoming);
     let (current, current_count) = kinds(outgoing);
     let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);
+    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());
     let decision = super::process_memory::admit_reload(cost, returned);
     if decision.admission == Admission::Admit {
         RELOAD_WAITED.store(0, Ordering::Release);
@@ -1408,7 +1409,6 @@ pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x7
             leaving |= group.leaving && group.release_now && group.state != GroupState::Released;
         }
     }
-    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());
     let coming = room_coming(finished, leaving);
     let waited = RELOAD_WAITED.load(Ordering::Acquire);
     if memory::reload_purge(&decision, coming, RELOAD_PURGE_ASKED.load(Ordering::Acquire)) {
