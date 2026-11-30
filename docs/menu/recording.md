@@ -71,7 +71,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | --- | --- | --- |
 | <a id="ask-before-switching-fighter"></a>Ask before switching fighter | **On**, Off | On: a file recorded on another fighter asks first. Off: your fighter stays. |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
-| <a id="replay-window"></a>Replay window | Opens the capture list | Choose a capture, then select a fighter and input range in the editor. [Clip](../media/tut-clip-snap.mp4) |
+| <a id="replay-window"></a>Replay window | Opens the capture list | Choose a capture, then select a fighter and input range in the editor. [Clip](../media/tut-clip-playhead.mp4) |
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R in the clip editor | Player 1, CPU | Switch recorded/original fighter; cancel only while the footer says **B cancels**. [Player 1](../media/tut-toggle-p1.mp4), [CPU](../media/tut-toggle-cpu.mp4) |
 | ZL/ZR+A in the replay editor (GameCube: Z+A) | Make drill set-up | The selected fighter becomes you; the other becomes the CPU. |

@@ -27,7 +27,7 @@ The five timestamps below refer to the original menu-tour clip at commit `c73b1d
 | `readme-tour-recording.png` | [Source still of the named combos](media/rc13-combo-library.png) | still |
 | `readme-tour-saves.png` | `tut-menu-tour.mp4`, damage and mirroring settings | 3.25 s |
 
-The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-input-drill-record`, `tut-clip-snap`, `tut-fighter-cycle`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `rc11-give-item`.
+The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-input-drill-record`, `tut-clip-playhead`, `tut-fighter-cycle`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `rc11-give-item`.
 
 ## Tutorial clips (2026-11-25 through 2026-11-27)
 
@@ -62,7 +62,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-clip-scrub.mp4` | [Shows](#take-tut-clip-scrubmp4) | `t41-clip-scrub` of run `tut-5df3d9dc-yoga-3` (the diagnostic build of `5df3d9dc`), 0.6–10.8 s | 2,866,172 | `0aafcffcbbcd865d` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
 | `tut-clip-playhead.mp4` | [Shows](#take-tut-clip-playheadmp4) | `tut-aa6a5ad0-ally-19/r3-clip-playhead`, 8.5–40.0 s, 46999/47000 ms, 0 dropped, 59–60 distinct FPS | 17,212,589 | `fba9b24b2f3d238a` | [Recording](guide/recording.md#crop), [menu](menu/recording.md#replay-window) |
 | `tut-clip-scrub-moves.mp4` | [Shows](#take-tut-clip-scrub-movesmp4) | `t41-clip-scrub` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`, 2026-11-27), 0.8–12.0 s | 3,199,071 | `4144b9be50b9797d` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
-| `tut-clip-snap.mp4` | [Shows](#take-tut-clip-snapmp4) | `s2-replay-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 7.0–53.2 s | 14,932,595 | `c50907c3c92fb62e` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
+| `tut-clip-snap.mp4` (retired) | [Shows](#take-tut-clip-snapmp4) | `s2-replay-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 7.0–53.2 s | 14,932,595 | `c50907c3c92fb62e` | none: an rc.16 film, retired on 2026-11-30; `tut-clip-playhead.mp4` replaces it |
 | `tut-toggle-p1.mp4` | [Shows](#take-tut-toggle-p1mp4) | [Film, cut](#take-tut-toggle-p1mp4) | 7,948,527 | `4a95b5b34e187e6d` | [menu](menu/recording.md#fighter-toggle) |
 | `tut-toggle-cpu.mp4` | [Shows](#take-tut-toggle-cpump4) | [Film, cut](#take-tut-toggle-cpump4) | 9,134,366 | `f2d4affabe3c01c0` | [menu](menu/recording.md#fighter-toggle) |
 | `tut-clip-scrub-home.mp4` | [Shows](#take-tut-clip-scrub-homemp4) | [Film, cut](#take-tut-clip-scrub-homemp4) | 6,713,883 | `7b0c4a55203f46a1` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
