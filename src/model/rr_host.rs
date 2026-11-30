@@ -329,9 +329,9 @@ pub fn set_parry(on: bool) {
     PARRY_PASSES.fetch_min(if on { u32::MAX } else { 0 }, Ordering::AcqRel);
 }
 
-/// The CPU plays a library run now (the parry pass the detector arms on).
+/// The CPU still plays a library run, including its uncut queued frames (the parry pass the detector arms on).
 pub fn cpu_run_active() -> bool {
-    RUN_CPU.load(Ordering::Acquire)
+    role_playing(Role::Cpu)
 }
 
 /// Parry passes still to play after the current one (`u32::MAX`: the Loop is infinite), and the detector has an attempt open.
@@ -4534,6 +4534,45 @@ mod tests {
         reset_host();
     }
 
+    fn parry_stays_armed_until_a_short_recording_is_played_out() {
+        let _hold = hold();
+        for (length, stop) in [(2, false), (34, false), (crate::engine::frame_queue::AHEAD, false), (2, true)] {
+            reset_host();
+            let root = scratch("parry-armed-buffer");
+            let _ = service_at(&root, &none(), "2026-11-18", state(8), state(7));
+            let save = NamedSave::new("Parry start", state(8), state(7)).unwrap();
+            let save_id = Store::<NamedSave>::new(root.join(SAVES_DIR)).save_new(&save).unwrap();
+            let frames = vec![InputFrame { buttons: 2, ..InputFrame::default() }; length];
+            let mut recording = super::super::macros::MacroRecording::new("Short", "13.0.5", StartState::neutral(7, 0, 1.0), frames).unwrap();
+            recording.set_start_save(Some(&save_id)).unwrap();
+            let id = Library::new(root.join(MACROS_DIR)).save_new(&recording).unwrap();
+            let mut index = RecordingIndex::load(&root).unwrap();
+            index.set_active(Role::Cpu, Some(&id), 1).unwrap();
+            index.set_loop(Role::Cpu, LoopCount::Finite(1));
+            index.save(&root).unwrap();
+            set_parry(true);
+            on_chords(false, false, true);
+            assert_eq!(service_at(&root, &none(), "2026-11-18", state(8), state(7)).warp.as_deref(), Some(save_id.as_str()));
+            warp_landed();
+            let _ = service_at(&root, &none(), "2026-11-18", state(8), state(7));
+            assert!(cpu_run_active(), "the {length}-frame pass is queued, not played out");
+            if stop {
+                on_chords(false, false, true);
+                let _ = service_at(&root, &none(), "2026-11-18", state(8), state(7));
+                assert!(!cpu_run_active(), "the stopped pass must not arm");
+            } else {
+                for _ in 0..length {
+                    assert!(cpu_run_active(), "the {length}-frame pass still has frames to play");
+                    assert_eq!(take_cpu_frame().map(|frame| frame.buttons), Some(2));
+                }
+                let _ = service_at(&root, &none(), "2026-11-18", state(8), state(7));
+                assert!(!cpu_run_active(), "the {length}-frame pass has played out");
+            }
+            assert_eq!(take_cpu_frame(), None);
+        }
+        reset_host();
+    }
+
     /// tr-review-astra-2 finding 1 (70bb16e9): a second Play while the last pass's frames are still queued stops the
     /// practice; it must not leave a pass owed that `parry_next_pass` then starts.
     fn parry_stop_during_buffered_playback_owes_no_pass() {
@@ -8310,6 +8349,7 @@ mod tests {
             ("a_warped_cpu_play_feeds_its_first_frame_after_the_restore", a_warped_cpu_play_feeds_its_first_frame_after_the_restore as fn()),
             ("a_cpu_play_without_a_start_save_feeds_at_once", a_cpu_play_without_a_start_save_feeds_at_once as fn()),
             ("parry_each_pass_warps_to_the_start_save", parry_each_pass_warps_to_the_start_save as fn()),
+            ("parry_stays_armed_until_a_short_recording_is_played_out", parry_stays_armed_until_a_short_recording_is_played_out as fn()),
             ("parry_stop_during_buffered_playback_owes_no_pass", parry_stop_during_buffered_playback_owes_no_pass as fn()),
             ("parry_off_cancels_owed_passes", parry_off_cancels_owed_passes as fn()),
             ("parry_passes_owed_are_a_running_cpu_playback", parry_passes_owed_are_a_running_cpu_playback as fn()),
