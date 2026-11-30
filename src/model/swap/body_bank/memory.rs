@@ -189,6 +189,8 @@ pub fn reload_cost(incoming: &[u32], outgoing: &[u32]) -> (GroupCost, u64) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReloadRoom { Fits, Freeing, Short }
 
+pub const RELOAD_WAIT_TICKS: u32 = 300;
+
 /// A Reload's own admission: the outgoing window's build returns before the incoming form loads. Outstanding is 0
 /// because the visible request is not held back by discretionary loads; unreadable headroom admits as before.
 pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, outgoing_build: u64) -> Decision {
@@ -198,9 +200,9 @@ pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, outgoing_bui
     decision
 }
 
-/// An admitted Reload fits; a refused one waits for parked groups on their way out, or is short.
-pub fn reload_room(decision: &Decision, parked_leaving: bool) -> ReloadRoom {
-    match (decision.admission, parked_leaving) {
+/// An admitted Reload fits; a refused one waits boundedly for released room, or is short.
+pub fn reload_room(decision: &Decision, coming: bool, waited: u32) -> ReloadRoom {
+    match (decision.admission, coming && waited < RELOAD_WAIT_TICKS) {
         (Admission::Admit, _) => ReloadRoom::Fits,
         (_, true) => ReloadRoom::Freeing,
         _ => ReloadRoom::Short,
@@ -358,10 +360,17 @@ mod tests {
         let pair = group_cost(&[0x4b, 0x4c]);
         let short = reload_admission(Some(36_917_248), pair, 24_707_072);
         let fits = reload_admission(Some(127_619_072), pair, 24_707_072);
-        assert_eq!(reload_room(&short, true), ReloadRoom::Freeing);
-        assert_eq!(reload_room(&short, false), ReloadRoom::Short);
-        assert_eq!(reload_room(&fits, true), ReloadRoom::Fits);
-        assert_eq!(reload_room(&fits, false), ReloadRoom::Fits);
+        assert_eq!(reload_room(&short, true, 0), ReloadRoom::Freeing);
+        assert_eq!(reload_room(&short, false, 0), ReloadRoom::Short);
+        assert_eq!(reload_room(&fits, true, 0), ReloadRoom::Fits);
+        assert_eq!(reload_room(&fits, false, 0), ReloadRoom::Fits);
+    }
+
+    fn reload_wait_is_bounded_before_a_short_decision() {
+        let short = reload_admission(Some(36_917_248), group_cost(&[0x4b, 0x4c]), 24_707_072);
+        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS - 1), ReloadRoom::Freeing);
+        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS), ReloadRoom::Short);
+        assert_eq!(reload_room(&short, false, 0), ReloadRoom::Short);
     }
 
     fn reload_admission_is_wired_before_install_for_both_roles() {
@@ -393,6 +402,7 @@ mod tests {
             ("a_reload_that_fits_is_admitted", a_reload_that_fits_is_admitted as fn()),
             ("an_unreadable_headroom_admits_the_reload", an_unreadable_headroom_admits_the_reload as fn()),
             ("a_short_reload_frees_parked_groups_before_it_is_refused", a_short_reload_frees_parked_groups_before_it_is_refused as fn()),
+            ("reload_wait_is_bounded_before_a_short_decision", reload_wait_is_bounded_before_a_short_decision as fn()),
             ("reload_admission_is_wired_before_install_for_both_roles", reload_admission_is_wired_before_install_for_both_roles as fn()),
         ]);
     }
