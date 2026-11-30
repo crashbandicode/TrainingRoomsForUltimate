@@ -19,6 +19,10 @@
 
 ## How a round ends
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0cdb9e1c45923b562b0d00a5f7d92892b48994f1" autoplay muted loop playsinline controls></video>
+
+*Each round is scored on the HUD, then Ready returns.* [Open the clip](../media/tut-ledge-trap-round-end-alt.mp4)
+
 | Result | When |
 |---|---|
 | Kept off · KO | The CPU is KO'd after it was hit or grabbed. |
