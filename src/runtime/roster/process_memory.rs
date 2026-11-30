@@ -11,7 +11,8 @@
 //! | helper owner creation for a speculative target (`sources::create_capacity`) | with the load it hosts, beside what the cycle waits for | (that load) |
 //! | speculative load on a created entry (`sources::service`) | discretionary, beside what the cycle waits for ([`admit_created`]) | in flight: all |
 //! | helper source load for a visible request (demand) | not refused here | in flight: all |
-//! | a switch's new window, its supplemental members (`body_bank::proposed`) | the planner's prefix that fits ([`admit_window`]); the target is never refused | built under the switch's INSTALL |
+//! | a switch's new window, its supplemental members (`body_bank::proposed`) | the planner's prefix that fits ([`admit_window`]); a Reload's target has its own `reload_room` | built under the switch's INSTALL |
+//! | a fighter Reload (`mii_ordinary_*::begin_prepare`) | visible request admission ([`admit_reload`]); free parked groups, wait for room and purge once before refusing if short | not held back by discretionary loads |
 //! | Kirby copy packages (`swap_native::copy_packages`) | inside the admitted group (first tick of its prefetch) | the group's |
 //!
 //! Never call with a bank lock or the source lock held: [`outstanding`] takes each in turn.
@@ -30,6 +31,46 @@ pub(crate) fn outstanding() -> u64 {
 #[cfg(feature = "diag")]
 pub(crate) static DIAG_RESERVE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
+#[cfg(feature = "diag")]
+static mut DIAG_BLOCKS: [usize; 1024] = [0; 1024];
+
+/// Hold blocks from the game's heap to leave approximately `leave` bytes of physical headroom; 0 frees them.
+/// The sole caller is the state diagnostic thread. Each block is at most the headroom left above `leave`,
+/// so its allocation never asks the process to commit more than its remaining headroom.
+#[cfg(feature = "diag")]
+pub(crate) unsafe fn diag_leave(leave: u64) -> (u64, u32) {
+    const BLOCK: usize = 1024 * 1024;
+    let base = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as usize;
+    let alloc: unsafe extern "C" fn(usize, usize) -> usize = std::mem::transmute(base + 0x392e290);
+    let free: unsafe extern "C" fn(usize) = std::mem::transmute(base + 0x392eb40);
+    let blocks = core::ptr::addr_of_mut!(DIAG_BLOCKS).cast::<usize>();
+    for index in 0..1024 {
+        let slot = blocks.add(index);
+        let address = slot.read();
+        if address != 0 {
+            free(address);
+            slot.write(0);
+        }
+    }
+    if leave == 0 { return (0, 0); }
+    let mut count = 0;
+    while count < 1024 {
+        match MemorySample::capture().headroom() {
+            Some(headroom) if headroom.saturating_sub(leave) >= BLOCK as u64 => {}
+            _ => break,
+        }
+        let address = alloc(0x10, BLOCK);
+        if address == 0 { break; }
+        blocks.add(count).write(address);
+        count += 1;
+    }
+    let result = match MemorySample::capture().headroom() {
+        Some(headroom) if headroom <= leave.saturating_add(2 * BLOCK as u64) => 0,
+        _ => 1,
+    };
+    (count as u64 * BLOCK as u64, result)
+}
+
 /// The headroom an admission reads from `sample` (less [`DIAG_RESERVE`] in the diag build).
 fn headroom(sample: &MemorySample) -> Option<u64> {
     #[cfg(feature = "diag")]
@@ -44,6 +85,11 @@ fn headroom(sample: &MemorySample) -> Option<u64> {
 pub(crate) fn admit(cost: GroupCost) -> (Decision, MemorySample) {
     let sample = MemorySample::capture();
     (memory::admit(headroom(&sample), outstanding(), cost), sample)
+}
+
+/// The visible Reload request's admission, with the outgoing window's build returned first.
+pub(crate) fn admit_reload(incoming: GroupCost, outgoing_build: u64) -> Decision {
+    memory::reload_admission(headroom(&MemorySample::capture()), incoming, outgoing_build)
 }
 
 /// rc.6 window admission (hs08b): how many of a switch's new window's supplemental members, in the planner's order, the

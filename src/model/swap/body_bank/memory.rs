@@ -177,13 +177,65 @@ pub fn admit(headroom: Option<u64>, outstanding: u64, cost: GroupCost) -> Decisi
     Decision { admission, headroom, outstanding, available, need }
 }
 
+/// The cost a Reload is admitted on and the build its outgoing window returns: kinds the outgoing window already
+/// holds bring no new files, so a form made only of them is charged its build alone.
+pub fn reload_cost(incoming: &[u32], outgoing: &[u32]) -> (GroupCost, u64) {
+    let mut cost = group_cost(incoming);
+    if incoming.iter().all(|k| outgoing.contains(k)) { cost.prefetch = 0; }
+    (cost, group_cost(outgoing).build)
+}
+
+/// What a fighter Reload does about process memory (F6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReloadRoom { Fits, Freeing, Short }
+
+pub const RELOAD_WAIT_TICKS: u32 = 300;
+
+/// Owned by one pending press; the release watch it observes is process-wide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReloadWait { pub ticks: u32, asked: bool }
+impl ReloadWait {
+    pub const NEW: Self = Self { ticks: 0, asked: false };
+
+    pub fn step(&mut self, decision: &Decision, coming: bool) -> (ReloadRoom, bool) {
+        let purge = self.ticks < RELOAD_WAIT_TICKS && reload_purge(decision, coming, self.asked);
+        let room = reload_room(decision, coming || purge, self.ticks);
+        self.asked |= purge;
+        if room == ReloadRoom::Freeing { self.ticks += 1; }
+        (room, purge)
+    }
+}
+
+/// A Reload's own admission: the outgoing window's build returns before the incoming form loads. Outstanding is 0
+/// because the visible request is not held back by discretionary loads; unreadable headroom admits as before.
+pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, outgoing_build: u64) -> Decision {
+    let mut decision = admit(headroom.map(|h| h.saturating_add(outgoing_build)), 0, incoming);
+    decision.headroom = headroom;
+    if headroom.is_none() { decision.admission = Admission::Admit; }
+    decision
+}
+
+/// An admitted Reload fits; a refused one waits boundedly for released room, or is short.
+pub fn reload_room(decision: &Decision, coming: bool, waited: u32) -> ReloadRoom {
+    match (decision.admission, coming && waited < RELOAD_WAIT_TICKS) {
+        (Admission::Admit, _) => ReloadRoom::Fits,
+        (_, true) => ReloadRoom::Freeing,
+        _ => ReloadRoom::Short,
+    }
+}
+
+/// The heap can hold freed pages outside the figure: ask for one purge before the next reading decides.
+pub fn reload_purge(decision: &Decision, coming: bool, asked: bool) -> bool {
+    decision.admission != Admission::Admit && !coming && !asked
+}
+
 /// rc.6 window admission (primary 2026-11-09 13:28Z; Eden `final-e39-xps-hot` hs08b on `e39479df`: the window
 /// `[42, 44, 1c]` was planned at 27.6 MB of headroom, both supplements were acquired and the page commit aborted in the
 /// build). How many of a switch's new window's supplemental members, in the planner's order, the process can hold, and
 /// the decision that stopped the count, if one did. The prefix `supplements[..k]` is admitted while [`admit`] admits
 /// its [`group_cost`] against the headroom less what every other consumer still holds: a group prefetch's rule and
-/// margin. A `Defer` stops it too: the window is built at this request and cannot wait. The target is not charged: it is
-/// the visible request, never refused, and its Reload destroys the outgoing window first.
+/// margin. A `Defer` stops it too: the window is built at this request and cannot wait. The target is not charged here:
+/// a Reload's own visible request has its separate [`reload_admission`].
 pub fn window_extras(headroom: Option<u64>, outstanding: u64, supplements: &[u32]) -> (usize, Option<Decision>) {
     for k in 1..=supplements.len() {
         let decision = admit(headroom, outstanding, group_cost(&supplements[..k]));
@@ -287,6 +339,107 @@ mod tests {
         assert_eq!(admit(Some(255_021_056), 0, pair).admission, Admission::Admit, "rr1-n1 #8903's headroom");
     }
 
+    fn reload_at_boot3_numbers_is_refused() {
+        let pair = group_cost(&[0x4b, 0x4c]);
+        assert_eq!(pair, GroupCost { prefetch: 59_506_688, build: 19_398_656 });
+        assert_eq!(kind_cost(0x4a).build, 24_707_072);
+        let decision = reload_admission(Some(36_917_248), pair, 24_707_072);
+        assert_eq!((decision.admission, decision.need, decision.available, decision.headroom),
+            (Admission::Refuse, 105_545_728, 61_624_320, Some(36_917_248)));
+        // The logged helper figure is the upper end.
+        let upper = reload_admission(Some(36_917_248), pair, 26_804_224);
+        assert_eq!((upper.admission, upper.available), (Admission::Refuse, 63_721_472));
+    }
+
+    fn a_reload_of_resident_kinds_is_charged_its_build_only() {
+        let (same, returned) = reload_cost(&[0x4a], &[0x4a]);
+        assert_eq!(same, GroupCost { prefetch: 0, build: kind_cost(0x4a).build });
+        assert_eq!(returned, kind_cost(0x4a).build);
+        assert_eq!(reload_admission(Some(36_917_248), same, returned).admission, Admission::Admit);
+        let (pair, returned) = reload_cost(&[0x4b, 0x4c], &[0x4a]);
+        assert_eq!(pair.prefetch, 59_506_688);
+        assert_eq!(reload_admission(Some(36_917_248), pair, returned).admission, Admission::Refuse);
+        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b]).0.prefetch, 59_506_688);
+        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b, 0x4c, 0x14]).0.prefetch, 0);
+    }
+
+    fn a_reload_that_fits_is_admitted() {
+        let pair = group_cost(&[0x4b, 0x4c]);
+        let returned = 24_707_072;
+        assert_eq!(reload_admission(Some(127_619_072), pair, returned).admission, Admission::Admit);
+        let boundary = admit(Some(u64::MAX), 0, pair).need - returned;
+        assert_eq!(reload_admission(Some(boundary), pair, returned).admission, Admission::Admit);
+        assert_eq!(reload_admission(Some(boundary - 1), pair, returned).admission, Admission::Refuse);
+    }
+
+    fn an_unreadable_headroom_admits_the_reload() {
+        assert_eq!(reload_admission(None, group_cost(&[0x4b, 0x4c]), 24_707_072).admission, Admission::Admit);
+    }
+
+    fn a_short_reload_frees_parked_groups_before_it_is_refused() {
+        let pair = group_cost(&[0x4b, 0x4c]);
+        let short = reload_admission(Some(36_917_248), pair, 24_707_072);
+        let fits = reload_admission(Some(127_619_072), pair, 24_707_072);
+        assert_eq!(reload_room(&short, true, 0), ReloadRoom::Freeing);
+        assert_eq!(reload_room(&short, false, 0), ReloadRoom::Short);
+        assert_eq!(reload_room(&fits, true, 0), ReloadRoom::Fits);
+        assert_eq!(reload_room(&fits, false, 0), ReloadRoom::Fits);
+    }
+
+    fn a_short_reload_requests_one_purge_when_no_room_is_coming() {
+        let cost = group_cost(&[0x4b, 0x4c]);
+        let short = reload_admission(Some(36_917_248), cost, 24_707_072);
+        let fits = reload_admission(Some(127_619_072), cost, 24_707_072);
+        for coming in [false, true] {
+            for asked in [false, true] {
+                assert!(!reload_purge(&fits, coming, asked));
+                assert_eq!(reload_purge(&short, coming, asked), !coming && !asked);
+            }
+        }
+    }
+
+    fn reload_watch_and_purge_are_checked_before_the_refusal() {
+        let source = include_str!("../../../runtime/roster/native_body_bank.rs");
+        let body = source.split("pub(super) fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let watch = body.find("RELEASE_WATCH.lock()").unwrap();
+        let admission = body.find("admit_reload(").unwrap();
+        let purge = body.find("wait.step(").unwrap();
+        let short = body.find("refused consumer=reload").unwrap();
+        assert!(watch < admission && admission < purge && purge < short);
+    }
+
+    fn reload_wait_is_bounded_before_a_short_decision() {
+        let short = reload_admission(Some(36_917_248), group_cost(&[0x4b, 0x4c]), 24_707_072);
+        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS - 1), ReloadRoom::Freeing);
+        assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS), ReloadRoom::Short);
+        assert_eq!(reload_room(&short, false, 0), ReloadRoom::Short);
+        let (mut cpu, mut player) = (ReloadWait::NEW, ReloadWait::NEW);
+        for _ in 0..RELOAD_WAIT_TICKS {
+            assert_eq!(cpu.step(&short, true), (ReloadRoom::Freeing, false));
+        }
+        // A peer asks for its first purge just as the CPU's last allowed tick settles.
+        assert_eq!(player.step(&short, false), (ReloadRoom::Freeing, true));
+        assert_eq!(cpu.step(&short, false), (ReloadRoom::Short, false));
+        assert_eq!(player.step(&short, false), (ReloadRoom::Short, false));
+        assert_eq!((cpu.ticks, player.ticks), (300, 1));
+    }
+
+    fn reload_admission_is_wired_before_install_for_both_roles() {
+        for (source, refusal, role) in [
+            (include_str!("../../../runtime/mii/mii_ordinary_cpu.rs"), "refuse_request(request", "Role::Cpu"),
+            (include_str!("../../../runtime/mii/mii_ordinary_player.rs"), "clear_request_with_notice(request,false)", "Role::Player"),
+        ] {
+            let body = source.split("unsafe fn begin_prepare(").nth(1).unwrap().split("\n}\n").next().unwrap();
+            let demand = body.find("if waits {return false;}").unwrap();
+            let room = body.find("super::body_bank::reload_room(").unwrap();
+            let install = body.find("INSTALL.try_begin").unwrap();
+            assert!(demand < room && room < install, "{role}: {demand} {room} {install}");
+            let short = body[room..].split("ReloadRoom::Short").nth(1).unwrap().split("return false;").next().unwrap();
+            assert!(short.contains(refusal) && short.contains("notify(") && short.contains(role));
+            assert!(short.contains("Not enough memory to load this fighter"));
+        }
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -295,6 +448,15 @@ mod tests {
             ("a_created_entry_gives_way_to_what_the_cycle_waits_for", a_created_entry_gives_way_to_what_the_cycle_waits_for as fn()),
             ("a_seat_speculative_load_leaves_what_the_cycle_waits_for", a_seat_speculative_load_leaves_what_the_cycle_waits_for as fn()),
             ("the_ice_climbers_pair_is_charged_its_measured_cost", the_ice_climbers_pair_is_charged_its_measured_cost as fn()),
+            ("reload_at_boot3_numbers_is_refused", reload_at_boot3_numbers_is_refused as fn()),
+            ("a_reload_of_resident_kinds_is_charged_its_build_only", a_reload_of_resident_kinds_is_charged_its_build_only as fn()),
+            ("a_reload_that_fits_is_admitted", a_reload_that_fits_is_admitted as fn()),
+            ("an_unreadable_headroom_admits_the_reload", an_unreadable_headroom_admits_the_reload as fn()),
+            ("a_short_reload_frees_parked_groups_before_it_is_refused", a_short_reload_frees_parked_groups_before_it_is_refused as fn()),
+            ("reload_wait_is_bounded_before_a_short_decision", reload_wait_is_bounded_before_a_short_decision as fn()),
+            ("a_short_reload_requests_one_purge_when_no_room_is_coming", a_short_reload_requests_one_purge_when_no_room_is_coming as fn()),
+            ("reload_watch_and_purge_are_checked_before_the_refusal", reload_watch_and_purge_are_checked_before_the_refusal as fn()),
+            ("reload_admission_is_wired_before_install_for_both_roles", reload_admission_is_wired_before_install_for_both_roles as fn()),
         ]);
     }
     }

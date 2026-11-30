@@ -15,6 +15,7 @@
 | Try it | Press B until practice resumes, then use the role's [cycle chord](../menu/display-and-controls.md#button-chords). |
 | Your fighter doesn't switch | Enable [Player Swapping](../menu/fighters-and-stages.md#player-swapping); the CPU chord doesn't require it. |
 | <a id='what-the-loading-rows-do'></a>A swap takes time | Check [Loading](../menu/fighters-and-stages.md#loading) or the [loading notice](troubleshooting.md). |
+| Not enough memory to load this fighter | The current fighter stays. Free memory, then try the cycle again. |
 
 ## Cycle Kirby's hats
 

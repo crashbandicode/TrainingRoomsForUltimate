@@ -18,10 +18,12 @@ use crate::engine::mii::{
 use crate::engine::mii_root::mii_menu::Context as MenuContext;
 use crate::engine::swap::mii_cycle::{self,Identity,Live};
 use crate::engine::swap::source_load::{Blocker,Waiting};
+use crate::engine::swap::body_bank::memory::{ReloadRoom, ReloadWait};
 #[path="mii_ordinary_cpu_native.rs"] mod native;
 use super::mii_ordinary_player::native::{self as provenance,Scalars};
 
 static ENABLED:AtomicBool=AtomicBool::new(false);
+const MEMORY_REFUSAL:&str="fighter does not fit in memory";
 // Const kernel lock: the first native callback must not allocate a pthread
 // mutex. Keep exclusion for all callers; no game-thread-only assumption.
 static STATE:OwnerMutex<State>=OwnerMutex::new(State {
@@ -29,7 +31,7 @@ static STATE:OwnerMutex<State>=OwnerMutex::new(State {
     reservation:crate::engine::mii::ordinary_cpu::Reservation::empty(),departed:false,replay_result:None,generic:None,restore:None,
     recapture_log:None,waiting:Waiting::new(),
     bank:None,
-    mii_exit:None,demand:None,
+    mii_exit:None,demand:None,reload_wait:ReloadWait::NEW,
 });
 struct Owner {
     origin:native::Snapshot,
@@ -101,6 +103,7 @@ struct Generic {
     descriptor:[u8;0x70],
 }
 struct State {
+    reload_wait:ReloadWait,
     owner:Option<Owner>,track:Option<Track>,catalog:Option<Arc<Catalog>>,
     capture:bool,capture_at:(u64,u64),menu_valid:bool,request:Option<Request>,next:u64,
     reservation:crate::engine::mii::ordinary_cpu::Reservation,departed:bool,
@@ -407,6 +410,7 @@ fn request_dropped(direct:Option<u32>) {
 #[inline(never)]
 fn load_dropped() {crate::runtime::roster::roster_requests::note_owner_drop(false);}
 fn refuse_request(request:Request,reason:&'static str) {
+    let memory=reason==MEMORY_REFUSAL;
     let mut s=STATE.lock();
     let mut restore_refused=false;
     let mut cycle_refused=false;
@@ -423,8 +427,8 @@ fn refuse_request(request:Request,reason:&'static str) {
     drop(s);
     if restore_refused {
         WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);
-        notify(Role::Cpu,"Practice fighter could not be restored".into());
-    } else if cycle_refused {
+        if !memory {notify(Role::Cpu,"Practice fighter could not be restored".into());}
+    } else if cycle_refused && !memory {
         notify(Role::Cpu,"This CPU character cannot be loaded".into());
     }
 }
@@ -449,7 +453,7 @@ fn request_replay_intent(selection:crate::engine::mii::replay::Selection,receipt
         }
         s.request=Request::acknowledge_replay(selection);
     } else {s.request=Request::from_replay(selection);}
-    if s.request.is_some() {s.replay_result=None;true} else {false}
+    if s.request.is_some() {s.reload_wait=ReloadWait::NEW;s.replay_result=None;true} else {false}
 }
 fn request_current(request:Request,active:Option<Configuration>)->bool {
     request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical()))
@@ -465,7 +469,7 @@ pub(super) fn menu_close(context:MenuContext,action:Action)->bool {
     }
     let request=Request::from_menu(mii_saved_alpha::menu_epoch(),context.epoch,
         context.active.cpu,o.live.target.publish(o.origin_saved).map(|c|c.canonical()),action);
-    s.request=request;s.restore=None;
+    s.reload_wait=ReloadWait::NEW;s.request=request;s.restore=None;
     if request.is_some() {WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);}
     if request.is_none() {drop(s);note("CPU menu-close refused: active configuration/epoch changed");}
     true
@@ -498,7 +502,7 @@ pub(super) fn request_restore(value:WaitingValue)->bool {
     if s.departed || s.capture || s.busy() || s.request.is_some()
         || s.owner.as_ref().is_none_or(|o|o.origin.binding.epoch!=epoch()) {return true;}
     if WAITING_MEMORY.lock().restore_target(Role::Cpu as usize)!=Some(value) {return true;}
-    s.restore=Some(value);s.request=Some(Request::CYCLE);
+    s.reload_wait=ReloadWait::NEW;s.restore=Some(value);s.request=Some(Request::CYCLE);
     true
 }
 /// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.
@@ -558,7 +562,7 @@ pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,req
         }
         s.restore=None;
         if user_request {WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);}
-        s.request=request;
+        s.reload_wait=ReloadWait::NEW;s.request=request;
         s.waiting=Waiting::new();
         drop(s);
         // FAIL 2: an accepted request has a line too; automatic partner refreshes stay quiet.
@@ -1189,6 +1193,21 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         let waits=configuration.is_some_and(|c|super::body_bank::demand(current.binding.owner,kind,c,exit));
         STATE.lock().demand=waits.then_some(request);
         if waits {return false;}
+    }
+    if !reuse {
+        let mut wait=STATE.lock().reload_wait;
+        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {
+            ReloadRoom::Fits=>{}
+            ReloadRoom::Freeing=>{
+                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}
+                return false;
+            }
+            ReloadRoom::Short=>{
+                refuse_request(request,MEMORY_REFUSAL);
+                // restriction: reload-short-memory
+                notify(Role::Cpu,"Not enough memory to load this fighter".into());return false;
+            }
+        }
     }
     if !permitted(){return false;}
     let Some(pose)=capture_reload_pose(entry,current.binding.owner) else {
