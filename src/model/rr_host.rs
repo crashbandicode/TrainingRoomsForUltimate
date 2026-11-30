@@ -329,9 +329,9 @@ pub fn set_parry(on: bool) {
     PARRY_PASSES.fetch_min(if on { u32::MAX } else { 0 }, Ordering::AcqRel);
 }
 
-/// The CPU plays a library run now (the parry pass the detector arms on).
+/// The CPU still plays a library run, including its uncut queued frames (the parry pass the detector arms on).
 pub fn cpu_run_active() -> bool {
-    RUN_CPU.load(Ordering::Acquire)
+    role_playing(Role::Cpu)
 }
 
 /// Parry passes still to play after the current one (`u32::MAX`: the Loop is infinite), and the detector has an attempt open.
