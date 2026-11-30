@@ -4,13 +4,13 @@
 use super::{Aim, Cell, Column, Link, Mark, Press, Tag, Tracker, HISTORY, WINDOW};
 
 /// Columns kept in history.
-pub const COLUMNS: usize = 600;
+pub const COLUMNS: usize = 30 * WINDOW;
 /// Presses kept in history.
-pub const PRESSES: usize = 128;
+pub const PRESSES: usize = 30 * super::PRESSES;
 /// Direction marks, spot marks and grade tags kept in each history ring.
-pub const NOTES: usize = 64;
+pub const NOTES: usize = 30 * super::MARKS;
 /// Links kept in history.
-pub const LINKS: usize = 16;
+pub const LINKS: usize = 30 * HISTORY;
 
 struct Ring<T: Copy + PartialEq, const N: usize> {
     items: [Option<T>; N],
