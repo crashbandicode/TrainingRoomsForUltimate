@@ -14,6 +14,7 @@ use crate::model::game_speed::FRAME;
 pub struct Counter {
     pub frames: u32,
     pub counting: bool,
+    /// The share of the next game frame run since the count began (twelfths, `game_speed::FRAME`).
     pub part: u8,
 }
 
@@ -32,6 +33,7 @@ impl Counter {
         self.advance(FRAME);
     }
 
+    /// One 60 Hz update that ran `share` twelfths of a game frame (`Speed::frame_share`).
     pub fn advance(&mut self, share: u8) {
         if !self.counting {
             return;
