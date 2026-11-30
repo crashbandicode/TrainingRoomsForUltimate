@@ -225,6 +225,7 @@ pub struct Machine {
     temporary: Option<[SavedState; 2]>,
     start_targets: [Option<StartWait>; 2],
     start_states: bool,
+    spared: [bool; 2],
 }
 
 impl Default for Machine {
@@ -244,6 +245,7 @@ impl Machine {
             temporary: None,
             start_targets: [None; 2],
             start_states: true,
+            spared: [false; 2],
         }
     }
 
@@ -399,6 +401,7 @@ impl Machine {
         self.restore_pending = false;
         self.temporary = None;
         self.start_targets = [None; 2];
+        self.spared = [false; 2];
     }
 
     /// Accept a load request if none is in progress (OQ 5): pick the slot (a weighted random one when
@@ -486,7 +489,11 @@ impl Machine {
         let marker = self.load_marker(role, slot);
 
         // 5.1 Load request.
-        let auto = settings.autoload && !input.suspend_autoload && marker == Marker::NoAction && input.dead;
+        if !input.nana && !input.dead {
+            self.spared[role.index()] = false;
+        }
+        let auto = settings.autoload && !input.suspend_autoload && marker == Marker::NoAction && input.dead
+            && !self.spared[role.index()];
         if (auto || input.load_chord) && !input.nana && !self.temporary_active() {
             match self.begin_load(settings, rng) {
                 Ok(()) => out.stop_playback = true,
@@ -517,7 +524,16 @@ impl Machine {
                 }
             }
             Marker::PosMove if !input.nana => {
-                self.place(role, slot, input, settings, rng, &mut out)
+                if input.dead {
+                    self.spared[role.index()] = true;
+                    self.set_load_marker(role, slot, Marker::NoAction);
+                    out.done = Some(Done {
+                        damage: None, item: None, charge: None, steve: None,
+                        reset_sound: false, next: Marker::NoAction, pokemon_switch: false,
+                    });
+                } else {
+                    self.place(role, slot, input, settings, rng, &mut out);
+                }
             }
             Marker::NanaPosMove if input.nana && !input.standby => {
                 self.place(role, slot, input, settings, rng, &mut out)
