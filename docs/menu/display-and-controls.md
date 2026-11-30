@@ -17,7 +17,7 @@ Choose what you see during practice and which buttons control it.
 
 ## Colour legend
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/92d7297c170fb3d7be983666052e3c45c7df40c1" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/aa12bc6137bd032889cb0853094a06ab58c0bdc4" autoplay muted loop playsinline controls></video>
 
 *The checklist shows the colour key for selected layers.* [Open the clip](../media/tut-hitbox-colour-legend.mp4)
 
