@@ -32,43 +32,43 @@ pub(crate) fn outstanding() -> u64 {
 pub(crate) static DIAG_RESERVE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 #[cfg(feature = "diag")]
-extern "C" {
-    #[link_name = "_ZN2nn2os21AllocateAddressRegionEPmm"]
-    fn allocate_address_region(address: *mut u64, size: u64) -> u32;
-    #[link_name = "_ZN2nn2os19AllocateMemoryPagesEmm"]
-    fn allocate_memory_pages(address: u64, size: u64) -> u32;
-    #[link_name = "_ZN2nn2os15FreeMemoryPagesEmm"]
-    fn free_memory_pages(address: u64, size: u64) -> u32;
-}
+static mut DIAG_BLOCKS: [usize; 1024] = [0; 1024];
 
-#[cfg(feature = "diag")]
-static mut DIAG_ADDRESS: u64 = 0;
-#[cfg(feature = "diag")]
-static mut DIAG_HELD: u64 = 0;
-
-/// Commit memory to leave approximately `leave` bytes of physical headroom; 0 frees the held pages.
-/// The sole caller is the state diagnostic thread.
-/// The `FreeMemoryPages` link name is unverified until the first diag boot.
+/// Hold blocks from the game's heap to leave approximately `leave` bytes of physical headroom; 0 frees them.
+/// The sole caller is the state diagnostic thread. Each block is at most the headroom left above `leave`,
+/// so its allocation never asks the process to commit more than its remaining headroom.
 #[cfg(feature = "diag")]
 pub(crate) unsafe fn diag_leave(leave: u64) -> (u64, u32) {
-    const REGION: u64 = 2 * 1024 * 1024 * 1024;
-    if DIAG_ADDRESS == 0 && leave > 0 {
-        let mut address = 0;
-        let result = allocate_address_region(&mut address, REGION);
-        if result != 0 { return (0, result); }
-        DIAG_ADDRESS = address;
-    }
-    if DIAG_HELD != 0 {
-        let result = free_memory_pages(DIAG_ADDRESS, DIAG_HELD);
-        if result != 0 { return (DIAG_HELD, result); }
-        DIAG_HELD = 0;
+    const BLOCK: usize = 1024 * 1024;
+    let base = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as usize;
+    let alloc: unsafe extern "C" fn(usize, usize) -> usize = std::mem::transmute(base + 0x392e290);
+    let free: unsafe extern "C" fn(usize) = std::mem::transmute(base + 0x392eb40);
+    let blocks = core::ptr::addr_of_mut!(DIAG_BLOCKS).cast::<usize>();
+    for index in 0..1024 {
+        let slot = blocks.add(index);
+        let address = slot.read();
+        if address != 0 {
+            free(address);
+            slot.write(0);
+        }
     }
     if leave == 0 { return (0, 0); }
-    let held = MemorySample::capture().headroom().unwrap_or(0).saturating_sub(leave).min(REGION) & !0xffff;
-    if held == 0 { return (0, 0); }
-    let result = allocate_memory_pages(DIAG_ADDRESS, held);
-    if result == 0 { DIAG_HELD = held; }
-    (DIAG_HELD, result)
+    let mut count = 0;
+    while count < 1024 {
+        match MemorySample::capture().headroom() {
+            Some(headroom) if headroom.saturating_sub(leave) >= BLOCK as u64 => {}
+            _ => break,
+        }
+        let address = alloc(0x10, BLOCK);
+        if address == 0 { break; }
+        blocks.add(count).write(address);
+        count += 1;
+    }
+    let result = match MemorySample::capture().headroom() {
+        Some(headroom) if headroom <= leave.saturating_add(2 * BLOCK as u64) => 0,
+        _ => 1,
+    };
+    (count as u64 * BLOCK as u64, result)
 }
 
 /// The headroom an admission reads from `sample` (less [`DIAG_RESERVE`] in the diag build).
