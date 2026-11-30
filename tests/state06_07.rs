@@ -251,7 +251,7 @@ fn crash0900_r1_the_reset_gate_calls_no_native_entry_lookup() {
     for native in ["native_source", "get_fighter_entry", "fighter_entry(", "FighterManager", "natives::", "native_fields"] {
         assert!(!hook.contains(native), "the reset hook must not reach `{native}`");
     }
-    assert!(hook.contains("loading: crate::runtime::roster::character_roster::busy(),"));
+    assert!(hook.contains("let loading = crate::runtime::roster::character_roster::busy();"));
     let busy = std::fs::read_to_string(format!("{root}/src/runtime/roster/character_roster.rs")).unwrap();
     assert!(busy.contains("pub fn busy() -> bool {\n    INSTALL.suspends_practice()\n}"), "busy() is the install token alone");
 }
