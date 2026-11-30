@@ -846,15 +846,18 @@ impl ClipEditor {
                 Phase::Refused(Why::StageUnread | Why::StageTooBig) => ("", "No scenario marks: stage unreadable"),
             }
         };
+        // Where no move is under the handle: the scenario status at the playhead, else why the line is empty.
+        let none = if self.handle == Handle::Playhead && !scenario_move.is_empty() {
+            scenario_move
+        } else if self.marks.list().is_empty() {
+            "No move marks yet: X previews and marks them"
+        } else {
+            "No move here"
+        };
         let move_text = (self.handle == Handle::Playhead)
             .then(|| crate::engine::macro_ui::scenario::under(scenario_marks, self.window.cursor())).flatten()
             .map(|(index, mark)| crate::engine::macro_ui::scenario::line(index, scenario_marks.len(), mark))
-            .unwrap_or_else(|| self.marks.text(at, out_handle));
-        let move_text = if self.handle == Handle::Playhead && move_text == "No move here" && !scenario_move.is_empty() {
-            scenario_move.to_owned()
-        } else {
-            move_text
-        };
+            .unwrap_or_else(|| self.marks.text(at, out_handle, none));
         ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),
             cursor: self.window.cursor(), shown: self.shown_frame(), handle: self.handle, playing: self.playing,
             entry, fighter_kind, previous_selected: self.previous_selected, previous_available: self.previous.is_some(),
