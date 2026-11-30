@@ -381,6 +381,7 @@ static RELEASE_MEMBERS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
 /// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,
 /// never under another lock.
 static RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);
+static RELOAD_WAITED: AtomicU32 = AtomicU32::new(0);
 static EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
 /// Extra-group bodies per role (planned, prefetched or built; failed excluded).
 static GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
@@ -1388,7 +1389,10 @@ pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x7
     let (current, current_count) = kinds(outgoing);
     let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);
     let decision = super::process_memory::admit_reload(cost, returned);
-    if decision.admission == Admission::Admit { return ReloadRoom::Fits; }
+    if decision.admission == Admission::Admit {
+        RELOAD_WAITED.store(0, Ordering::Release);
+        return ReloadRoom::Fits;
+    }
     let mut leaving = false;
     for role in 0..2 {
         let mut state = BANKS[role].lock();
@@ -1402,8 +1406,17 @@ pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x7
             leaving |= group.leaving && group.release_now && group.state != GroupState::Released;
         }
     }
-    let room = memory::reload_room(&decision, leaving);
+    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());
+    let coming = room_coming(finished, leaving);
+    let waited = RELOAD_WAITED.load(Ordering::Acquire);
+    let room = memory::reload_room(&decision, coming, waited);
+    if coming && waited == memory::RELOAD_WAIT_TICKS {
+        // restriction: reload-short-memory
+        trace!("[ProcessMemory] reload owner={} waited {} ticks for released memory; deciding on the current reading", owner, waited);
+    }
+    if room == ReloadRoom::Freeing { RELOAD_WAITED.fetch_add(1, Ordering::AcqRel); }
     if room == ReloadRoom::Short {
+        RELOAD_WAITED.store(0, Ordering::Release);
         // restriction: reload-short-memory
         trace!("[ProcessMemory] refused consumer=reload owner={} kinds={:x?} admission=Refuse headroom={:?} returned={} need={}; the fighter stays",
             owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);
@@ -7535,6 +7548,7 @@ pub(super) fn scene_changed() {
     for value in &ROLE_BUDGET { value.store(0, Ordering::Release); }
     for value in &PLANNED_TARGETS { value.store(0, Ordering::Release); }
     for value in &RELEASE_MEMBERS { value.store(0, Ordering::Release); }
+    RELOAD_WAITED.store(0, Ordering::Release);
     *RELEASE_WATCH.lock() = ReleaseWatch::Settled;
     res_unload::clear();
     // P-HOT B (§12): a start-up window the new scene's own configure published before this callback saw the scene

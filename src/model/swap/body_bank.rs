@@ -2029,6 +2029,10 @@ impl ReleaseWatch {
     pub fn settled(self) -> bool {
         self == ReleaseWatch::Settled
     }
+    /// A completed purge has returned the room even if the planner has not settled the watch yet.
+    pub fn arrived(self, purges: u32) -> bool {
+        self.settled() || self.requested().is_some_and(|ticket| purges.wrapping_sub(ticket) as i32 >= 0)
+    }
 }
 
 /// The state the notice shows for a group while a free's room is `arriving` ([`ReleaseWatch`]): a prefetch held for
@@ -2725,6 +2729,14 @@ mod tests {
         assert_eq!(shown(true, true), (2, 0, None), "a release decided for it is in progress");
         assert_eq!(shown(false, true), (2, 0, None));
         assert_eq!(shown(true, false), (0, 2, Some(Hold::Memory)), "nothing can be freed: waiting for memory");
+    }
+
+    fn reload_watch_arrival_includes_a_completed_purge() {
+        assert!(ReleaseWatch::Settled.arrived(4));
+        assert!(!ReleaseWatch::Unloading.arrived(4));
+        assert!(!ReleaseWatch::Purging { ticket: 5 }.arrived(4));
+        assert!(ReleaseWatch::Purging { ticket: 5 }.arrived(5));
+        assert!(ReleaseWatch::Purging { ticket: u32::MAX }.arrived(0));
     }
 
     /// The entry tick frees a parked group only when the planner (or a refused prefetch) marked it to go now; any other
@@ -4610,6 +4622,7 @@ mod tests {
             ("a_change_that_does_not_fit_frees_just_enough_parked_bodies", a_change_that_does_not_fit_frees_just_enough_parked_bodies as fn()),
             ("nothing_parked_and_a_real_shortage_still_waits_for_memory", nothing_parked_and_a_real_shortage_still_waits_for_memory as fn()),
             ("a_release_in_progress_shows_loading_never_waiting", a_release_in_progress_shows_loading_never_waiting as fn()),
+            ("reload_watch_arrival_includes_a_completed_purge", reload_watch_arrival_includes_a_completed_purge as fn()),
             ("a_parked_group_leaves_on_the_entry_tick_only_when_marked", a_parked_group_leaves_on_the_entry_tick_only_when_marked as fn()),
             ("a_background_build_takes_native_groups_and_builds_beside_a_live_native_window", a_background_build_takes_native_groups_and_builds_beside_a_live_native_window as fn()),
             ("a_retired_trainer_group_takes_its_object_kind_again_before_its_rebuild", a_retired_trainer_group_takes_its_object_kind_again_before_its_rebuild as fn()),
