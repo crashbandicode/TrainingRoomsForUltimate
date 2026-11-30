@@ -92,7 +92,7 @@ fn the_history_keeps_thirty_seconds_of_columns_and_no_more() {
     assert_eq!((COLUMNS, PRESSES, NOTES, LINKS), (1800, 480, 240, 120));
     assert_eq!(COLUMNS, 30 * WINDOW);
     assert_eq!(PRESSES, 30 * crate::model::frame_strip::PRESSES);
-    assert!(NOTES >= 30 * AIMS && NOTES >= 30 * MARKS && NOTES >= 30 * TAGS);
+    const { assert!(NOTES >= 30 * AIMS && NOTES >= 30 * MARKS && NOTES >= 30 * TAGS) };
     assert_eq!(LINKS, 30 * HISTORY);
     let mut tracker = Tracker::new();
     let mut back = Back::new();
