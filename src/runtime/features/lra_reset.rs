@@ -27,7 +27,7 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
         lra_reset_on: published::lra_reset(),
         native_training: scene::is_training(),
         loading: crate::runtime::roster::character_roster::busy(),
-        editor_holds: super::recorder::replay_editor_occupied() || !crate::engine::macro_ui::scrub_track::SLOT.released(),
+        editor_holds: super::recorder::replay_editor_occupied(),
         menu_open: published::input_owners().contains(crate::model::input_delay::Owners::MENU),
         save_state_loading: super::states::is_loading(),
         install_aborts: crate::runtime::roster::character_roster::install_aborts(),
