@@ -1034,17 +1034,8 @@ fn popo_candidate(menu: &crate::engine::compat::menu::TrainingModpackMenu, logic
         if special.pair { form == Forms::starting(POPO) } else { policy.solo_popo_groups && form == Forms::solo_popo() }
     }
 }
-/// Value-only group planning on the sparse planner: appends `Planned` groups to
-/// a Ready window bank; never removes or touches a native object. Returns the
-/// extra-group bodies charged to the shared budget and the per-role UI targets.
-
-fn plan_groups(settings: &crate::engine::preload::cycle_preload_config::Settings,
-    menu: &crate::engine::compat::menu::TrainingModpackMenu,
-    lanes: &[[Option<crate::runtime::roster::cycle_preload::Target>; crate::runtime::roster::cycle_preload::MAX_TARGETS]; 4],
-    originals: [Option<u32>; 2], targets: &mut [u8; 2]) -> usize {
-    // Operator rule 2026-11-09 16:06Z and option C (17:57Z, primary 19:47Z): a free's room is arriving until the game has
-    // unloaded what the frees queued (`res_unload`, read each pass) and then a purge requested after that has run on
-    // MainThread (`purge_on_main_thread`); the pass that sees it settles.
+/// Advance the release watch; a second pass in the same frame is a no-op unless unloading or the purge completes.
+pub(crate) fn advance_release_watch() -> (ReleaseWatch, ReleaseWatch) {
     let unloading = res_unload::waiting();
     let (before, after) = {
         let mut watch = RELEASE_WATCH.lock();
@@ -1058,6 +1049,17 @@ fn plan_groups(settings: &crate::engine::preload::cycle_preload_config::Settings
         trace!("[GroupSwap] released room {:?} -> {:?} unloading={:?} committed={:?}", before, after,
             unloading.map(|(u, _)| u), MemorySample::capture().committed.get());
     }
+    (before, after)
+}
+
+/// Value-only group planning on the sparse planner: appends `Planned` groups to
+/// a Ready window bank; never removes or touches a native object. Returns the
+/// extra-group bodies charged to the shared budget and the per-role UI targets.
+fn plan_groups(settings: &crate::engine::preload::cycle_preload_config::Settings,
+    menu: &crate::engine::compat::menu::TrainingModpackMenu,
+    lanes: &[[Option<crate::runtime::roster::cycle_preload::Target>; crate::runtime::roster::cycle_preload::MAX_TARGETS]; 4],
+    originals: [Option<u32>; 2], targets: &mut [u8; 2]) -> usize {
+    let (_, after) = advance_release_watch();
     let capacity = POOL_CAPACITY.load(Ordering::Acquire) as usize;
     let live = POOL_LIVE.load(Ordering::Acquire) as usize;
     let pool_free = if capacity == 0 { 0 } else { capacity.saturating_sub(live).saturating_sub(POOL_RESERVE) };

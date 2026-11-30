@@ -1915,6 +1915,20 @@ fn a_path_module_call_and_an_indexed_take_are_seen() {
 }
 
 #[test]
+fn release_watch_advances_before_preload_guards() {
+    let source = include_str!("../src/runtime/roster/cycle_preload.rs");
+    let on_frame = source.split("pub unsafe fn on_frame(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    let poll = on_frame.find("POLL.fetch_add").unwrap();
+    let advance = on_frame.find("body_bank::advance_release_watch()").unwrap();
+    for guard in ["settings.slots == 0", "preload_blocked_reason()", "body_bank::plan_budget("] {
+        assert!(poll < advance && advance < on_frame.find(guard).unwrap(), "{guard}");
+    }
+    let source = include_str!("../src/runtime/roster/native_body_bank.rs");
+    let plan = source.split("fn plan_groups(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(plan.contains("advance_release_watch()"));
+}
+
+#[test]
 fn reload_room_bank_takes_are_seen_from_both_mii_adapters() {
     let graph = runtime_graph();
     let (ctx, scan) = scan(&graph);
