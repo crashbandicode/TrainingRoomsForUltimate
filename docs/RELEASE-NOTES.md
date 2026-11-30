@@ -22,13 +22,13 @@ TrainingRooms 0.2.0-rc.17 fixes the faults reported on rc.16 and adds saved set-
 | Ledge Trap: the CPU hovered beside the ledge | The CPU catches the ledge and hangs while Ready counts | [Clip](media/tut-ledge-trap-hang.mp4) |
 | Ledge Trap: the other side showed no CPU | A side change places the CPU again; Guard the Edge does the same | [Clip](media/tut-ledge-trap-hang.mp4) |
 | Kirby's first hat never loaded at Ready Hats 0 | Five hats, Falco's among them, ask for their source first | — |
-| A replay from another stage had no scenario marks and no reason | The strip reads “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
+| An already marked replay from another stage gave no reason | The strip reads “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
 | Make macro… gave its reason only after the menu closed | The reason shows at once on the replay's own screen | [Make combo… and Make drill…](media/tut-make-refused.mp4) |
 | A CPU Joker froze after a load with Buffs on load set to Arsène | The buff step keeps the fighter's status | — |
 | The editor's L+R+A opened the Save keyboard; its question left menu pieces | Fixed | — |
 | Both flashed a third Mii body | Gone | — |
-| A fresh other-stage capture gave no reason | It reads “No scenario marks: another stage” | — |
-| Both could leave Player 1 unchanged, unexplained | Pending | — |
+| A fresh other-stage capture gave no reason | Awaiting Eden proof | — |
+| Both could refuse to switch Player 1 without saying why | Pending | — |
 | Cycle CPU froze the game once between Mii classes | Pending | — |
 | The CPU became Duck Hunt after the Mii editor | Pending | — |
 
@@ -56,7 +56,7 @@ Neither libnro_hook nor libparam_hook is needed; to install, follow the [install
 
 | What | Switch | Eden |
 | --- | --- | --- |
-| Every fix and feature above | no | yes: the shipping file, a candidate or a part's own build |
+| Changes above without a pending check | no | yes: the shipping file, a candidate or a part's own build |
 
 Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-test-runs).
 
