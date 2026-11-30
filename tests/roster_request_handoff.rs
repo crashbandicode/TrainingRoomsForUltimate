@@ -377,32 +377,31 @@ fn clip_switch_reports_the_rosters_answer_on_the_next_worker_pass() {
 fn clip_settlement_waits_for_copy_packages() {
     let source = include_str!("../src/runtime/roster/roster_requests.rs");
     let service = block(source, "pub(crate) fn service()");
-    assert!(service.contains(
-        "super::character_roster::notice_blocked() || unsafe { super::copy_packages::loading(super::character_roster::main_base()) }"
-    ));
+    // Either role's packages: the CPU's switch to Kirby starts the Player's loading (F5).
+    assert!(service.contains("let copies = unsafe { super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1) };"));
+    assert!(service.contains("let busy = copies || super::character_roster::notice_blocked();"));
 }
 
 #[test]
 fn copy_package_readiness_has_one_native_query_shared_with_admit() {
     let source = include_str!("../src/runtime/roster/copy_packages.rs");
-    let loading = block(source, "pub(crate) unsafe fn loading(base: usize) -> bool");
+    let loading = block(source, "pub(crate) unsafe fn loading(base: usize, role: usize) -> bool");
     let admit = block(source, "pub(crate) unsafe fn admit(");
     let read = "fields::read::<usize>(vtable, 0x30)";
     assert_eq!(source.matches(read).count(), 1);
     assert!(loading.contains(read));
     assert!(loading.contains("!ready(g68)"));
-    assert!(admit.contains("!loading(base)"));
+    assert!(admit.contains("let resident = !loading(base, role);"));
 }
 
 #[test]
-fn copy_admission_releases_the_role_lock_before_querying_readiness() {
+fn copy_admission_reads_the_role_holdings_once_before_the_native_query() {
+    // One emptiness read, in `loading`, and its guard is gone before the trace below takes the lock again.
     let source = include_str!("../src/runtime/roster/copy_packages.rs");
+    let loading = block(source, "pub(crate) unsafe fn loading(base: usize, role: usize) -> bool");
     let admit = block(source, "pub(crate) unsafe fn admit(");
-    let empty = "let empty = HELD[role].lock().is_empty();";
-    let resident = "let resident = empty || !loading(base);";
-    assert!(admit.contains(empty));
-    assert!(admit.contains(resident));
-    assert!(admit.find(empty) < admit.find(resident));
+    assert!(loading.contains("if HELD[role].lock().is_empty() { return false; }"));
+    assert!(!admit.contains("is_empty()"));
 }
 
 #[test]

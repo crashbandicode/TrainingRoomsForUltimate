@@ -27,7 +27,7 @@ pub mod runtime {
 mod copy_packages {
     use std::sync::atomic::{AtomicBool, Ordering};
     pub static LOADING: AtomicBool = AtomicBool::new(false);
-    pub unsafe fn loading(_: usize) -> bool { LOADING.load(Ordering::Acquire) }
+    pub unsafe fn loading(_: usize, _: usize) -> bool { LOADING.load(Ordering::Acquire) }
 }
 /// The roster as the ticket sees it: a role takes its own fighter (6 for Player 1, 7 for the CPU) while nothing waits.
 mod character_roster {
