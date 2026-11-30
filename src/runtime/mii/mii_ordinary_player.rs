@@ -13,7 +13,7 @@ use crate::engine::mii::{
 };
 use crate::engine::mii_root::mii_menu::Context as MenuContext;
 use crate::engine::swap::mii_cycle::{self,Identity,Live};
-use crate::engine::swap::body_bank::memory::ReloadRoom;
+use crate::engine::swap::body_bank::memory::{ReloadRoom, ReloadWait};
 #[path="mii_ordinary_native.rs"] pub(super) mod native;
 #[path="mii_ordinary_gate.rs"] mod hook;
 
@@ -24,7 +24,7 @@ static STATE:OwnerMutex<State>=OwnerMutex::new(State {
     owner:None,track:None,catalog:None,capture:false,capture_at:(0,0),menu_valid:false,request:None,next:1,
     generic:None,restore:None,
     bank:None,
-    mii_exit:None,demand:None,
+    mii_exit:None,demand:None,reload_wait:ReloadWait::NEW,
 });
 struct Owner {
     origin:native::Snapshot,
@@ -94,6 +94,7 @@ struct Generic {
     token:InstallToken,before:native::Snapshot,expected:native::Snapshot,descriptor:[u8;0x70],
 }
 struct State {
+    reload_wait:ReloadWait,
     owner:Option<Owner>,track:Option<Track>,catalog:Option<Arc<Catalog>>,
     capture:bool,capture_at:(u64,u64),menu_valid:bool,request:Option<Request>,next:u64,
     generic:Option<Generic>,
@@ -294,7 +295,7 @@ pub(super) fn menu_close(context:MenuContext,action:Action)->bool {
     if context.original!=original {drop(s);note("menu original identity changed");return true;}
     let request=Request::from_menu(mii_saved_alpha::menu_epoch(),context.epoch,
         context.original,context.active.player,owner.active.map(|c|c.canonical()),action);
-    s.request=request;s.restore=None;
+    s.reload_wait=ReloadWait::NEW;s.request=request;s.restore=None;
     if request.is_some() {WAITING_MEMORY.lock().manual_request(Role::Player as usize);}
     if request.is_none() {
         drop(s);note("menu-close request refused: ordinary active configuration changed or out of scope");
@@ -361,7 +362,7 @@ pub(super) fn request_restore(value:WaitingValue)->bool {
     if s.capture || s.busy() || s.request.is_some()
         || s.owner.as_ref().is_none_or(|o|o.origin.binding.epoch!=epoch()) {return true;}
     if WAITING_MEMORY.lock().restore_target(Role::Player as usize)!=Some(value) {return true;}
-    s.restore=Some(value);s.request=Some(Request::CYCLE);
+    s.reload_wait=ReloadWait::NEW;s.restore=Some(value);s.request=Some(Request::CYCLE);
     true
 }
 /// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.
@@ -427,7 +428,7 @@ pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,rea
         }
         s.restore=None;
         if user_request {WAITING_MEMORY.lock().manual_request(Role::Player as usize);}
-        s.request=request;
+        s.reload_wait=ReloadWait::NEW;s.request=request;
         Some(crate::engine::swap::cycle_members::Admission::Accepted)
     } else {
         drop(s);note("request refused: owned Player request busy or unsupported");
@@ -974,9 +975,13 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         if waits {return false;}
     }
     if !reuse {
-        match super::body_bank::reload_room(current.binding.owner,&descriptor,&current.descriptor) {
+        let mut wait=STATE.lock().reload_wait;
+        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {
             ReloadRoom::Fits=>{}
-            ReloadRoom::Freeing=>return false,
+            ReloadRoom::Freeing=>{
+                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}
+                return false;
+            }
             ReloadRoom::Short=>{
                 clear_request_with_notice(request,false);
                 // restriction: reload-short-memory

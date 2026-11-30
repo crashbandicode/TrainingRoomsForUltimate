@@ -191,6 +191,21 @@ pub enum ReloadRoom { Fits, Freeing, Short }
 
 pub const RELOAD_WAIT_TICKS: u32 = 300;
 
+/// Owned by one pending press; the release watch it observes is process-wide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReloadWait { pub ticks: u32, asked: bool }
+impl ReloadWait {
+    pub const NEW: Self = Self { ticks: 0, asked: false };
+
+    pub fn step(&mut self, decision: &Decision, coming: bool) -> (ReloadRoom, bool) {
+        let purge = self.ticks < RELOAD_WAIT_TICKS && reload_purge(decision, coming, self.asked);
+        let room = reload_room(decision, coming || purge, self.ticks);
+        self.asked |= purge;
+        if room == ReloadRoom::Freeing { self.ticks += 1; }
+        (room, purge)
+    }
+}
+
 /// A Reload's own admission: the outgoing window's build returns before the incoming form loads. Outstanding is 0
 /// because the visible request is not held back by discretionary loads; unreadable headroom admits as before.
 pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, outgoing_build: u64) -> Decision {
@@ -388,7 +403,7 @@ mod tests {
         let body = source.split("pub(super) fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
         let watch = body.find("RELEASE_WATCH.lock()").unwrap();
         let admission = body.find("admit_reload(").unwrap();
-        let purge = body.find("memory::reload_purge(").unwrap();
+        let purge = body.find("wait.step(").unwrap();
         let short = body.find("refused consumer=reload").unwrap();
         assert!(watch < admission && admission < purge && purge < short);
     }
@@ -398,6 +413,15 @@ mod tests {
         assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS - 1), ReloadRoom::Freeing);
         assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS), ReloadRoom::Short);
         assert_eq!(reload_room(&short, false, 0), ReloadRoom::Short);
+        let (mut cpu, mut player) = (ReloadWait::NEW, ReloadWait::NEW);
+        for _ in 0..RELOAD_WAIT_TICKS {
+            assert_eq!(cpu.step(&short, true), (ReloadRoom::Freeing, false));
+        }
+        // A peer asks for its first purge just as the CPU's last allowed tick settles.
+        assert_eq!(player.step(&short, false), (ReloadRoom::Freeing, true));
+        assert_eq!(cpu.step(&short, false), (ReloadRoom::Short, false));
+        assert_eq!(player.step(&short, false), (ReloadRoom::Short, false));
+        assert_eq!((cpu.ticks, player.ticks), (300, 1));
     }
 
     fn reload_admission_is_wired_before_install_for_both_roles() {
