@@ -8,7 +8,7 @@
 //!
 //! The queues are [`DropRing`]s: one producer each (the worker for requests, the game frame for replies), bounded and
 //! preallocated; a full ring drops the oldest and counts it, never waits.
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::model::drop_ring::DropRing;
 
@@ -123,6 +123,20 @@ pub(crate) fn clip_outcome() -> Option<ClipOutcome> {
     })
 }
 
+/// A bank took copy packages that are still loading. A fighter switch asked meanwhile falls back in the bank and is
+/// dropped (F5), so the editor asks once this is clear. Raised by the game side as it takes them, at once and not at
+/// the next frame's read; [`service`] lowers it when every package is resident.
+static COPIES_LOADING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn copies_acquired() {
+    COPIES_LOADING.store(true, Ordering::Release);
+}
+
+/// Worker. [`COPIES_LOADING`].
+pub(crate) fn copies_loading() -> bool {
+    COPIES_LOADING.load(Ordering::Acquire)
+}
+
 /// Only an accepted, settled request may finish on the observed fighter. Terminal answers must reach the editor.
 pub(crate) fn clip_can_settle() -> bool {
     let word = CLIP_REPLY.load(Ordering::Acquire);
@@ -187,6 +201,10 @@ pub(crate) fn player_kind() -> Option<u32> {
 /// and the clip switch's ticket.
 pub(crate) fn service() {
     PLAYER_KIND.store(super::character_roster::player_kind().unwrap_or(NONE), Ordering::Release);
+    let base = super::character_roster::main_base();
+    if copies_loading() && !unsafe { super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1) } {
+        COPIES_LOADING.store(false, Ordering::Release);
+    }
     let mut replied = false;
     while let Some([what, payload]) = REQUESTS.pop() {
         let kind = payload as u32;
