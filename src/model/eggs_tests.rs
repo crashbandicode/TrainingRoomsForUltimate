@@ -988,7 +988,7 @@ fn eggs_break_anim_timing() {
     pass(&mut run, &[hit(spot, 0.0)], false);
     let looks = own(&mut run);
     assert_eq!(looks.len(), 2, "the next target and one animation");
-    let cracked = EggLook { scale: 1.0, alpha: 255, picture: EggPicture::Cracked };
+    let cracked = EggLook { picture: EggPicture::Cracked, ..EGG_WHOLE };
     assert_eq!(looks[1], (spot, cracked), "starts at the spot, the cracked picture at full size");
     let mut last = looks[1].1;
     for tick in 1..BURST_TICKS {

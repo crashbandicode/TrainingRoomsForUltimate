@@ -3384,3 +3384,11 @@ ceiling = 215115
 date = "2026-11-29"
 reason = "The Joker buffed-load freeze fix (fix/joker-buff-load-freeze 485d9df6) joins the fold for rc.17: +13 as granted, on the 215102 of the entry above. 215102 + 13 = 215115. Its own entry (215031) was counted on 8d647ce9 without the visible capture refusals; this entry replaces it, and its text is in the merge's second parent 485d9df6."
 approved_by = "tr-primary-3 2026-11-29 ~14:58Z (GRANT +13 lines, NRO +0 B, .text +48 B, .bss 0, for the Joker buff-load fix) and its GO REBUILD 2 of 2026-11-29 ~15:37Z (merge 485d9df6; rv-r3 PASS 15:36:23Z)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215392
+date = "2026-11-30"
+reason = "Break the Targets purple targets, 30 targets and per-course start-save binding: 215115 + 193 = 215308 (215261 + 47 for the binding); plus rv-fusion-g4's start fence c962eb22c (ordered bind and load, Ready waits for the restore): 215308 + 86 = 215394; minus the Hide CPU row in Display and Controls, dropped on the operator's word (2026-11-30 ~17:05Z: the CPU tab already has it): 215394 - 2 = 215392."
+approved_by = "operator 2026-11-30 13:52Z via tr-primary-3 (rc.17 respin additions approved); tr-primary-3 2026-11-30 16:32:10Z (+86 GRANTED for the start-fence fix c962eb22c, 215,394)"

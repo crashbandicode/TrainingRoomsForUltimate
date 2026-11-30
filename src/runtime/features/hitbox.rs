@@ -1089,7 +1089,7 @@ unsafe fn write_pane(target: usize, at: [f32; 2], size: [f32; 2], rot: f32, colo
 /// on the next free pane of `look.picture`'s pool (a pool's extra pictures are not drawn). The panes that showed last
 /// frame and not this one hide.
 unsafe fn write_eggs(cache: &mut OrbPanes, eggs: &[Option<(orbs::Pill, EggLook)>]) {
-    use crate::model::panes::EGG_POOLS;
+    use crate::model::panes::{self as p, EGG_POOLS};
     use crate::runtime::ui::pane;
     let mut used = [0; 3];
     for (pill, look) in eggs.iter().flatten().copied() {
@@ -1098,7 +1098,7 @@ unsafe fn write_eggs(cache: &mut OrbPanes, eggs: &[Option<(orbs::Pill, EggLook)>
         let slot = first + used[pool];
         if used[pool] < count && cache.egg.0[slot] != 0 {
             let (target, size) = (cache.egg.0[slot], [pill.size * look.scale; 2]);
-            write_pane(target, pill.band, size, 0.0, [255; 4]);
+            write_pane(target, pill.band, size, 0.0, if look.purple { p::linear(p::EGG_PURPLE) } else { [255; 4] });
             pane::set_alpha(target as *mut _, look.alpha);
             used[pool] += 1;
         }

@@ -40,7 +40,7 @@ fn assert_bounded(name: &str, b: &NoticeBox, text: &[u16]) {
         let (width, _) = measure(line.iter().copied(), NOTICE_BODY_FONT.0);
         assert!(width <= MAX_TEXT_W + 1e-3, "{name}: line {} is {width}", String::from_utf16_lossy(line));
     }
-    let (compact, wide) = ("10/10 0:07.12", "3/10   A place  B undo  X start");
+    let (compact, wide) = ("30/30 0:07.12", "3/30   A place  B undo  + start");
     for (body, strip, bar) in [(compact, true, true), (wide, false, false), (wide, true, false), (wide, true, true)] {
         let chip = p::btt_hud_box(body, strip, bar);
         let bottom = b.plate[1] - b.plate[3] / 2.0 + stack(b.plate[3], Some(chip));
@@ -213,7 +213,7 @@ fn notice_box_stacks_below_btt_chip() {
         let chip = p::btt_hud_box("10/10 0:07.12", strip, bar);
         let top = p::NOTICE_TOP + stack(h, Some(chip));
         assert_eq!(top, chip[1] - chip[3] / 2.0 - GAP, "under the compact chip");
-        let placing = p::btt_hud_box("3/10   A place  B undo  X start", strip, bar);
+        let placing = p::btt_hud_box("3/30   A place  B undo  + start", strip, bar);
         let at = stack(h, Some(placing));
         if strip {
             assert_eq!(at, 0.0, "the wide chip under the strip leaves the corner free");
@@ -280,7 +280,7 @@ fn lobby_drop_clears_native_waiting_hud() {
     let waiting_pill = [588.0, 450.0, 937.0, 522.0];
     let right_column = [697.0, -30.0, 930.0, 184.0];
     let damage_panels = [685.0, 12.0, 925.0, 331.0];
-    let (compact, wide) = ("10/10 0:07.12", "3/10   A place  B undo  X start");
+    let (compact, wide) = ("30/30 0:07.12", "3/30   A place  B undo  + start");
     for (drop, native) in [(p::LOBBY_DROP, vec![leave_battle, waiting_pill, right_column]), (0.0, vec![damage_panels])] {
         use p::strip_layout::C;
         let [x, y, w, h] = C.strip.bounds(true, true);
