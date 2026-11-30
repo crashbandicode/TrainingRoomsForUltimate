@@ -184,7 +184,7 @@ fn plus_passthrough_and_suppression() {
     d.poll(&with_plus, plus, false);
     assert!(d.is_pending(Request::OpenMenu));
     let runtime = include_str!("../src/runtime/features/chords.rs");
-    assert!(runtime.contains("if modal || accepted {") && runtime.contains("chords::modal_plus("));
+    assert!(runtime.contains("if modal || accepted || btt_placing || btt_plus_keep != 0 {") && runtime.contains("chords::modal_plus("));
     // The modal clear keeps a mark in previous, but no current or edge bit.
     assert_eq!(model::chords::modal_plus(0, [bit::PLUS, 0, bit::PLUS, 0]),
                (bit::PLUS, [0, bit::PLUS, 0, 0]));
