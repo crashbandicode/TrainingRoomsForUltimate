@@ -51,10 +51,7 @@ Neither libnro_hook nor libparam_hook is needed; to install, follow the [install
 | What | Switch | Eden |
 | --- | --- | --- |
 | Every fix and feature above, except the rows below | no | yes: the shipping file, a candidate or a parts own build |
-| The question: Just P1 alone, and the check three seconds after None | no | not run |
-| First hats of Wii Fit Trainer, Steve and Kazuya | no | not run |
 | A save and a load inside a waiting room | no | not run |
-| Make combo… and Make drill… reasons | no | not run; same code as Make macro… |
 | New recordings store their stage | no | host tests only |
 
 Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-test-runs).
@@ -73,12 +70,12 @@ Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-tes
 | Area | Limit |
 | --- | --- |
 | A freeze seen once on rc.16 | Not fixed: Player 1 swapped away from a hat-wearing Kirby; cause unknown |
-| Ledge Trap | Final Destination, Battlefield and a waiting room; Mario and Simon only |
-| Clip editor | Not run: a Mii through Both; B while a switch loads |
-| Kirby hats | Not run: both helper slots held; a lobby reset while a hat loads |
+| Ledge Trap | Six stages and a waiting room; on four of them the left ledge only |
+| Clip editor | Not run: changing capture inside the editor. Three faults found: [Test provenance](TEST-PROVENANCE.md#rc17-not-run) |
+| Kirby hats | Not run: both helper slots loading at once; a lobby reset while a hat loads |
 | Saved set-ups | A moving floor can fail the floor match; lists run on Final Destination only |
 | Older recordings | They store no stage; Battlefield and Final Destination are not told apart |
-| Buffs on load | Not run: other Monado Arts, lower waft levels, a buff in the air |
+| Buffs on load | Not run: a Player 1 fighter loaded in the air; five fighters as Player 1 |
 
 Everything that was not run: [Test provenance](TEST-PROVENANCE.md#rc17-not-run).
 

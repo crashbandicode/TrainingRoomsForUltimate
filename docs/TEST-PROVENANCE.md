@@ -5,7 +5,7 @@
 ## rc.17 test runs
 
 These records were written in the rc.17 release notes while the build was tested, and moved here on 2026-11-29.
-“Not run” and “not measured” are as of that day.
+“Not run” and “not measured” are as of that day, except where a line names `t1-clip-editor-xps-1`, `rc17-t2-yoga-1` or `t3-ledge-saved-yoga-1`: those three runs flew the shipping file on 2026-11-30.
 
 ### rc.17: builds and candidates
 
@@ -32,13 +32,13 @@ The first five reports are from a Switch on rc.16, quoted or summarized below. T
 | Reported | What was wrong | What changed | Shown in Eden |
 | --- | --- | --- | --- |
 | Clip editor: "when we switch the character from the prompt that's when it isn't visible anymore", handheld and on the TV | After the switch the editor came back in a state the screen never drew. It still took L, Right and B. | The editor is drawn again as soon as the fighter has loaded. | Yes after Just CPU: docked, handheld mode and a waiting room. All mods not run |
-| Clip editor: "it's also not applying the right fighters. It should prompt for p1 and or cpu as well as give the option to switch them later with a button combination" | The question could only keep or switch one fighter. | When the question opens, it names the capture's fighter for each role and offers only what applies: None, Just P1, Just CPU, Both. ZL+L and ZL+R switch later. What makes the question open is unchanged. | Yes for Just CPU and Both. None ran. The three-second check afterwards is not run. Just P1 alone not run |
+| Clip editor: "it's also not applying the right fighters. It should prompt for p1 and or cpu as well as give the option to switch them later with a button combination" | The question could only keep or switch one fighter. | When the question opens, it names the capture's fighter for each role and offers only what applies: None, Just P1, Just CPU, Both. ZL+L and ZL+R switch later. What makes the question open is unchanged. | Yes for Just CPU and Both. On the shipping file (`t1-clip-editor-xps-1`): None, with the editor drawn the same three seconds later, and Just P1 alone |
 | Clip editor: the other fighter turned into a yellow body while scrubbing | Yellow is an intangible hurtbox. Posing a frame inside an intangible move left the body intangible on every later frame. | The scrub resets the body's hit status before each pose. A frame whose move really is intangible still shows yellow. | Yes: the reported frame is grey |
 | Ledge Trap: "it doesn't spawn them at the ledge itself but hovering near it" | The start point was in the air beside the ledge, and the CPU was held asleep there. | The CPU is dropped beside the ledge, catches it with the game's own catch and is held hanging. Ready counts only while it hangs. | Yes: Final Destination and Battlefield in Training, and a waiting room. Both ledges of Final Destination and a waiting room again on the first candidate `c3c33d88`; Final Destination again on the third candidate |
 | Ledge Trap: "picking the side subsequently doesn't show them on either ledge. The cursor does go to the other side" | The sleeping body was moved through the stage's collision, and the stage's end stopped it. | A side change places the CPU again from scratch. Guard the Edge's side change does the same. | Yes: both directions on Final Destination, left to right on Battlefield, both in a waiting room. Left to right again on the first candidate `c3c33d88` and on the third candidate |
-| Not from a Switch. Film runs in Eden: at Ready Hats 0 a Falco hat never came, then "Kirby hat could not be loaded" | For five hats the build waited for a part that loads only after the hat's source is asked for, and asked for the source afterwards. | It asks for the source first. The hats are Falco, Mr. Game & Watch, Wii Fit Trainer, Steve and Kazuya. | Yes: Falco and Mr. Game & Watch; Falco again on the first candidate `c3c33d88`. The other three not run |
+| Not from a Switch. Film runs in Eden: at Ready Hats 0 a Falco hat never came, then "Kirby hat could not be loaded" | For five hats the build waited for a part that loads only after the hat's source is asked for, and asked for the source afterwards. | It asks for the source first. The hats are Falco, Mr. Game & Watch, Wii Fit Trainer, Steve and Kazuya. | Yes: Falco and Mr. Game & Watch; Falco again on the first candidate `c3c33d88`. Wii Fit Trainer, Steve and Kazuya on the shipping file (`rc17-t2-yoga-1`) |
 | Not from a Switch. Test boots: a replay made on another stage showed no scenario marks and did not say why | The strip stayed empty when the stage did not fit | The strip reads “No scenario marks: another stage”, and “Finding scenario marks…” while it scans | The still shows the other-stage message and the bridge recorded the scan text, on the build of `4736ea1d` (the shipping build less the Joker fix), run `refusal-proof-yoga-1`; carried by diff |
-| Not from a Switch. Test boots: when Make macro…, Make combo… or Make drill… could not run on a replay, the explanation came only after the menu closed | The explanation was drawn where the open menu covers it | It shows at once on the replay's own screen, and is not shown again after the menu closes | Yes for Make macro… while Guard the Edge runs, on the same build and run; carried by diff. Make combo… and Make drill… share that code and were not run |
+| Not from a Switch. Test boots: when Make macro…, Make combo… or Make drill… could not run on a replay, the explanation came only after the menu closed | The explanation was drawn where the open menu covers it | It shows at once on the replay's own screen, and is not shown again after the menu closes | Yes for Make macro… while Guard the Edge runs, on the same build and run; carried by diff. Make combo… and Make drill… on the shipping file (`t1-clip-editor-xps-1`), while Guard the Edge runs |
 | Not from a Switch. Test boots: with **Saves → Buffs on load** set to Arsène, loading a save state left a CPU Joker frozen. rc.16 has the fault too | After the buff was applied the CPU Joker had no status and did not act | The buff step hands the game the fighter's current status | Yes, on the shipping file (`rc17-buffs-surface-1`): Joker with Arsène, and eight more buff kinds, each acting after the load |
 
 Found while proving the Ledge Trap fix, and fixed with it:
@@ -54,7 +54,7 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 
 | New | How | State |
 | --- | --- | --- |
-| A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, right after **Set up…** in each game | Shown in Eden in all three games: two saves and the list in Guard the Edge; a save and a load in Juggler and Ledge Trap on the first candidate |
+| A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, right after **Set up…** in each game | Shown in Eden in all three games: two saves and the list in Guard the Edge; a save and a load in Juggler and Ledge Trap on the first candidate; Juggler on Town and City against Ganondorf on the shipping file (`t3-ledge-saved-yoga-1`) |
 | Load, Rename, Duplicate, Delete | On a file's own screen; the five used last come first | Shown in Eden: Load, then Start puts both fighters at the saved starts with the CPU at 80%; Rename, Duplicate and Delete |
 | A set-up from a replay frame | ZL+A or ZR+A in the clip editor (GameCube: Z+A), pick a game the frame fits, name it. On a mark, that mark's game is selected first; no mark is needed | Shown in Eden on the third candidate: ZL+A on an Off stage mark makes a Guard the Edge set-up, and Load then Start puts both fighters at its points. A refusal is shown on the first candidate |
 | Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Shown in Eden on the third candidate: all three kinds of mark are drawn, and each press of Plus or Minus steps one mark |
@@ -95,7 +95,7 @@ Make a set-up from a replay.
 | On a mark | not run |
 | Play it | yes |
 
-Ledge Trap guide: rounds ran on Final Destination, the Set up… hang also on Battlefield, other stages not run; the CPU was Mario in Training and Simon in a waiting room, other fighters not run.
+Ledge Trap guide: rounds ran on Final Destination, the Set up… hang also on Battlefield; the CPU was Mario in Training and Simon in a waiting room. Four more stages with Pichu and Ganondorf ran on the shipping file (`t3-ledge-saved-yoga-1`).
 
 <a id="rc17-tested-on"></a>
 
@@ -104,16 +104,16 @@ Ledge Trap guide: rounds ran on Final Destination, the Set up… hang also on Ba
 | Feature | Hardware (Switch) | Eden |
 | --- | --- | --- |
 | The clip editor after a fighter switch | no | yes, mods off; with all mods on after Just CPU, on the first candidate (`rc17-smoke-yoga-3`) and on the third candidate (`rc17-smoke-yoga-6`) |
-| None, Just P1, Just CPU, Both | no | yes for Just CPU and Both; the three-second check after None is not run; Just P1 alone not run |
+| None, Just P1, Just CPU, Both | no | yes for Just CPU and Both; on the shipping file (`t1-clip-editor-xps-1`): None with the three-second check, and Just P1 alone |
 | Scrubbing no longer leaves a yellow body | no | yes |
-| Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination, Battlefield, a waiting room; both ledges of Final Destination and a waiting room also on the first candidate (`rc17-smoke-yoga-2`); Final Destination also on the third candidate (`rc17-smoke-xps-7`) |
+| Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination, Battlefield, a waiting room; both ledges of Final Destination and a waiting room also on the first candidate (`rc17-smoke-yoga-2`); Final Destination also on the third candidate (`rc17-smoke-xps-7`); on the shipping file (`t3-ledge-saved-yoga-1`): Small Battlefield, Pokémon Stadium 2, Smashville and Town and City, left ledge, CPU Pichu and Ganondorf |
 | Ledge Trap: the other side | no | yes: the same stages |
-| First Kirby hat at Ready Hats 0 | no | yes: Falco, Mr. Game & Watch; Falco also on the first candidate `c3c33d88`; three hats not run |
+| First Kirby hat at Ready Hats 0 | no | yes: Falco, Mr. Game & Watch; Falco also on the first candidate `c3c33d88`; Wii Fit Trainer, Steve and Kazuya on the shipping file (`rc17-t2-yoga-1`) |
 | Saved set-ups: two saves, the list, Load then Start | no | yes: Guard the Edge on Final Destination (`saved-proof-xps-5`, `saved-proof-xps-6`); again on the first candidate (`rc17-smoke-yoga-2`); one save, the list and Load then Start on the third candidate, read from stills (`tut-8d647ce9-surface-13c`) |
 | Saved set-ups: Rename, Duplicate, Delete | no | yes (`saved-proof-xps-6`) |
 | Saved set-ups: Save with nothing to save is refused | no | yes, in Juggler and in a waiting room (`saved-proof-xps-5`) |
 | Saved set-ups in a waiting room | no | the list opens there; a save and a load there not run |
-| Saved set-ups in Juggler and Ledge Trap: save, Load then Start | no | yes, on the first candidate (`rc17-smoke-yoga-1`, `rc17-smoke-yoga-2`) |
+| Saved set-ups in Juggler and Ledge Trap: save, Load then Start | no | yes, on the first candidate (`rc17-smoke-yoga-1`, `rc17-smoke-yoga-2`); Juggler on Town and City against Ganondorf on the shipping file (`t3-ledge-saved-yoga-1`) |
 | Saved set-ups: a load on another floor is refused | no | yes, on the first candidate, with a file edited to name another floor (`rc17-smoke-yoga-2`) |
 | Saved set-ups: files from an earlier boot load | no | yes, on the first candidate: the two files of `saved-proof-xps-6`, carried over byte for byte (`rc17-smoke-yoga-2`); again on the third candidate (`rc17-smoke-yoga-6`) |
 | The other saved-file lists keep their order (layouts, save states, macros, recordings) | no | yes (`saved-proof-xps-6`) |
@@ -122,9 +122,9 @@ Ledge Trap guide: rounds ran on Final Destination, the Set up… hang also on Ba
 | Scenario marks, Plus and Minus | no | yes, on the third candidate: all three kinds drawn; ten presses of Plus and one of Minus each stepped one mark (`rc17-smoke-yoga-6`), and again in `rc17-smoke-xps-7` |
 | Recordings made in rc.17 store their stage | no | not yet seen in Eden; checked by host tests. Older recordings use the floor check |
 | The strip says why a replay has no marks | no | yes, on the build of `4736ea1d` (`refusal-proof-yoga-1`); carried by diff to the shipping build |
-| Make macro… that cannot run says why at once | no | yes, on the same build and run; carried by diff. Make combo… and Make drill… were not run |
+| Make macro… that cannot run says why at once | no | yes, on the same build and run; carried by diff. Make combo… and Make drill… on the shipping file (`t1-clip-editor-xps-1`) |
 | Buffs on load: a CPU Joker with Arsène acts after a load | no | yes, on the shipping file (`rc17-buffs-surface-1`) |
-| Buffs on load: the other eight kinds | no | yes, on the shipping file: each fighter keeps a status and acts. Sephiroth's wing in the first seconds and Wario's waft were not confirmed by eye |
+| Buffs on load: the other eight kinds | no | yes, on the shipping file: each fighter keeps a status and acts. Wario's Mini and Half Waft were confirmed by eye (`rc17-t2-yoga-1`); Sephiroth's wing in the first seconds and Wario's Full Waft were not |
 | The shipping build `aa6a5ad0` with all mods on | no | the Joker fix and the buffs only; everything else is carried from the candidates |
 
 “No” means a passing run is unconfirmed for this release. A “yes” is from a part's own branch unless the row names another build or the shipping file. What is carried from the earlier candidates is said under the builds above.
@@ -170,12 +170,12 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 ### rc.17: not fixed and not run
 
 - **A freeze is not fixed.** In one Eden test run of rc.16, swapping Player 1 from a Kirby wearing a copy hat to another fighter through Player Character froze the game (Ready Fighters 2, Ready Hats 5). It did not happen again in six further attempts, five of them with the hat, and its cause is not known. It was never reported from a Switch. rc.17 does not change this.
-- **Ledge Trap** was not run on Pokémon Stadium 2, Small Battlefield, Smashville or Town and City, and only with Mario (Simon in the waiting room). A fighter with a short ledge reach was not tried.
-- **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
-- **Kirby hats:** two cases were not run: both of the game's helper slots already held, and a lobby reset while a hat is loading.
+- **Ledge Trap** ran on Small Battlefield, Pokémon Stadium 2, Smashville and Town and City with Pichu and Ganondorf (`t3-ledge-saved-yoga-1`): left ledge only, one start and one later attempt per stage. Not run there: Y to the other side. No fighter's ledge reach was measured; Pichu was picked as the smallest.
+- **Clip editor**, shown on the shipping file (`t1-clip-editor-xps-1`): a Mii through Both; the question raised by changing track inside the editor; B while a switch loads (the editor closes; a load already started finishes); the question from Play on a macro with the menu closed. Not run: the question raised by changing capture inside the editor. Three faults were found in that run and are in `aa6a5ad0`: L+R+A in the open editor resets the fighters and also opens the Save keyboard; pieces of the Recording page stay on screen under the closed-menu question; on Both, a third Mii body shows for a tenth of a second.
+- **Kirby hats:** with both helper slots filled by ready fighters the hat comes: it takes one slot and that fighter is loaded back afterwards (`rc17-t2-yoga-1`). Not run: both slots busy loading at the same moment, and a lobby reset while a hat is loading.
 - **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run on Final Destination only, with Mario. The other-floor refusal was shown with a file edited to name another floor, not with one saved on another floor. The shipping build still lacks a refusal-count run; see the [row-by-row results](#rc-17-tested-on-row-by-row).
 - **Older recordings:** a recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart, so such a recording gets marks as if it were made on the stage in play. Recordings made in rc.17 store their stage; that is checked by host tests and not yet seen in Eden.
-- **Buffs on load:** not run: Shulk's other Monado Arts, Wario's two lower waft levels, a buff applied to a fighter in the air, and most of the buffed fighters as Player 1.
+- **Buffs on load:** shown on the shipping file (`rc17-t2-yoga-1`): Shulk's Jump, Shield, Buster and Smash; Wario's Mini and Half Waft, used after the load; a CPU Joker loaded in the air; Wario and Cloud as Player 1. Not run: a Player 1 fighter loaded in the air; Joker, Little Mac, Sephiroth, Wii Fit Trainer and Min Min as Player 1.
 - **Clip editor texts:** “No scenario marks: stage unreadable” was not seen in Eden; it goes through the same code as the text for another stage.
 
 <a id="coverage-rc9"></a>
