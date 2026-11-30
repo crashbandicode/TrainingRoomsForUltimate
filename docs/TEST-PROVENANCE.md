@@ -19,11 +19,11 @@ As of 2026-11-29 17:05Z. The shipping build is `aa6a5ad0` on the build branch: t
 | Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); all checks pass | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer. Again on the first candidate `c3c33d88`, Final Destination, and on the third candidate (`rc17-smoke-xps-7`; stills of `tut-8d647ce9-surface-13c`) |
 | First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); all checks pass | Falco and Mr. Game & Watch, on `b22eb67e` and on `0fab5d03` with all mods on. Falco again on the first candidate `c3c33d88` |
 | Saved set-ups: named lists | `fa2dbc5a`: `b29d7b40` with the reviewer's three fixes | The fixes passed review | Merged with the two parts below | Yes, in Guard the Edge, on the build of `fa2dbc5a` with all mods on: runs `saved-proof-xps-5` and `saved-proof-xps-6`. In all three games on the first candidate (`rc17-smoke-yoga-2`) |
-| Saved set-ups: from a replay frame | `b9e856e0` with the reviewer's correction `4c5cdc2c` | Held on one finding: a Ledge Trap frame lost the height of the platform under you. The correction passed the author's review; `f7716177` PASS | Merged with the row above; `f7716177` merged (`881f1983`) | On the first candidate the question opens, and a frame that fits no game is refused with no file made (`rc17-p23-surface-1`). A set-up made at an Off stage mark, loaded and started: on the second candidate and on the third candidate (`rc17-smoke-yoga-4`, `rc17-smoke-yoga-6`, `rc17-smoke-xps-7`). The refusal drawn once: checked by host tests, not yet seen in Eden |
+| Saved set-ups: from a replay frame | `b9e856e0` with the reviewer's correction `4c5cdc2c` | Held on one finding: a Ledge Trap frame lost the height of the platform under you. The correction passed the author's review; `f7716177` PASS | Merged with the row above; `f7716177` merged (`881f1983`) | On the first candidate the question opens, and a frame that fits no game is refused with no file made (`rc17-p23-surface-1`). A set-up made at an Off stage mark, loaded and started: on the second candidate and on the third candidate (`rc17-smoke-yoga-4`, `rc17-smoke-yoga-6`, `rc17-smoke-xps-7`). Host tests also cover the refusal; see the [row-by-row results](#rc-17-tested-on-row-by-row). |
 | Saved set-ups: scenario marks | `059f5425` | PASS on the source at `1b61e598`; the tall-fighter fix `f697cee7` PASS | Merged with the rows above; `f697cee7` merged (`10ea89dc`), `93b352e2` merged (`8d647ce9`) | On the third candidate all three kinds of mark are drawn, and each press of Plus or Minus steps one mark (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`) |
 | Saved set-ups, the three parts together | `6a9db6ee` | Each part as above | Merged (`01378428`); all checks pass | Each part as above |
 | Tests and size gate on Windows | `3a29ee4c` | PASS | Merged (`7319a791`); all checks pass, on the XPS and natively on the Ally | Not applicable: the plugin's code does not change |
-| The combined boot of the whole build, all mods on | `8d647ce9` | | All checks pass | Three boots of the first candidate (`rc17-smoke-yoga-1`, `rc17-smoke-yoga-2`, `rc17-smoke-yoga-3`) and one for the replay-frame part (`rc17-p23-surface-1`). Shown: the Ledge Trap hang on both ledges, the Falco first hat, set-ups loaded and started in all three games, the other-floor refusal, a stage change, Ledge Trap in a waiting room (by stills), the clip editor after Just CPU. The 100 read for 80 in the first boot was a follow-on of a row that had stopped, not a fault. Then two boots of the second candidate (`rc17-smoke-yoga-4`, `rc17-smoke-yoga-5`) and three of the third candidate (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`, `tut-8d647ce9-surface-13c`): the scenario marks with Plus and Minus, a set-up made from a replay frame then loaded and started, set-ups from an earlier boot, the clip editor and the Ledge Trap hang again. Not shown on any build: the frame question's refusal drawn once |
+| The combined boot of the whole build, all mods on | `8d647ce9` | | All checks pass | Three boots of the first candidate (`rc17-smoke-yoga-1`, `rc17-smoke-yoga-2`, `rc17-smoke-yoga-3`) and one for the replay-frame part (`rc17-p23-surface-1`). Shown: the Ledge Trap hang on both ledges, the Falco first hat, set-ups loaded and started in all three games, the other-floor refusal, a stage change, Ledge Trap in a waiting room (by stills), the clip editor after Just CPU. The 100 read for 80 in the first boot was a follow-on of a row that had stopped, not a fault. Then two boots of the second candidate (`rc17-smoke-yoga-4`, `rc17-smoke-yoga-5`) and three of the third candidate (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`, `tut-8d647ce9-surface-13c`): the scenario marks with Plus and Minus, a set-up made from a replay frame then loaded and started, set-ups from an earlier boot, the clip editor and the Ledge Trap hang again. These combined boots did not check the frame question's refusal count. |
 
 ### rc.17: what was reported and what changed
 
@@ -59,6 +59,44 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 | A set-up from a replay frame | ZL+A or ZR+A in the clip editor (GameCube: Z+A), pick a game the frame fits, name it. On a mark, that mark's game is selected first; no mark is needed | Shown in Eden on the third candidate: ZL+A on an Off stage mark makes a Guard the Edge set-up, and Load then Start puts both fighters at its points. A refusal is shown on the first candidate |
 | Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Shown in Eden on the third candidate: all three kinds of mark are drawn, and each press of Plus or Minus steps one mark |
 
+### rc.17: the Saved set-ups guide, step by step
+
+These columns stood in the [Saved set-ups guide](guide/saved-setups.md) until 2026-11-30; a player page says what a feature does, and what was tested lives here.
+
+| Part | Built | Shown in Eden |
+| --- | --- | --- |
+| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in all three games |
+| A set-up from a replay frame (ZL+A) | Yes, reviewed | Yes: made, loaded and started |
+| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | Yes: all three kinds, Plus and Minus |
+
+Save and load a set-up. Every yes is from Guard the Edge on Final Destination; save and Load then Start also ran in Juggler and Ledge Trap.
+
+| Guide step | Shown in Eden |
+| --- | --- |
+| Make a start | yes (rc.16) |
+| Save it | yes |
+| Open the list | yes |
+| Load one | yes |
+| Rename, copy or remove one | yes |
+| Find one quickly | yes for the last used; by name not run |
+| Keep it after closing the game | yes: files from an earlier boot loaded |
+
+Loading writes the kept percent into the game's row: shown in Eden. Loading writes the kept options: not run.
+
+Make a set-up from a replay.
+
+| Guide step | Shown in Eden |
+| --- | --- |
+| Open a capture | yes (rc.16) |
+| Choose your side | not run |
+| Find a moment | yes |
+| Step through marks | yes; wrapping not run |
+| Make the set-up | yes, with ZL+A |
+| On a mark | not run |
+| Play it | yes |
+
+Ledge Trap guide: rounds ran on Final Destination, the Set up… hang also on Battlefield, other stages not run; the CPU was Mario in Training and Simon in a waiting room, other fighters not run.
+
 <a id="rc17-tested-on"></a>
 
 ### rc.17: tested on, row by row
@@ -80,7 +118,7 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 | Saved set-ups: files from an earlier boot load | no | yes, on the first candidate: the two files of `saved-proof-xps-6`, carried over byte for byte (`rc17-smoke-yoga-2`); again on the third candidate (`rc17-smoke-yoga-6`) |
 | The other saved-file lists keep their order (layouts, save states, macros, recordings) | no | yes (`saved-proof-xps-6`) |
 | A set-up from a replay frame | no | yes, on the third candidate: made at an Off stage mark for Guard the Edge, then Load and Start (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`). A frame no game fits is refused, on the first candidate (`rc17-p23-surface-1`) |
-| The frame question's refusal is drawn once | no | not yet seen in Eden; checked by host tests |
+| The frame question's refusal is drawn once | no | yes, on candidate build `c329daea` (`replay-hunt-yoga-1`): at a frame no game fits, each of the four refusal lines is drawn exactly once, and no file is made |
 | Scenario marks, Plus and Minus | no | yes, on the third candidate: all three kinds drawn; ten presses of Plus and one of Minus each stepped one mark (`rc17-smoke-yoga-6`), and again in `rc17-smoke-xps-7` |
 | Recordings made in rc.17 store their stage | no | not yet seen in Eden; checked by host tests. Older recordings use the floor check |
 | The strip says why a replay has no marks | no | yes, on the build of `4736ea1d` (`refusal-proof-yoga-1`); carried by diff to the shipping build |
@@ -135,7 +173,7 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 - **Ledge Trap** was not run on Pokémon Stadium 2, Small Battlefield, Smashville or Town and City, and only with Mario (Simon in the waiting room). A fighter with a short ledge reach was not tried.
 - **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
 - **Kirby hats:** two cases were not run: both of the game's helper slots already held, and a lobby reset while a hat is loading.
-- **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run on Final Destination only, with Mario. The other-floor refusal was shown with a file edited to name another floor, not with one saved on another floor. The frame question's refusal was shown before the fix that draws it once; that fix is checked by host tests and not yet seen in Eden.
+- **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run on Final Destination only, with Mario. The other-floor refusal was shown with a file edited to name another floor, not with one saved on another floor. The shipping build still lacks a refusal-count run; see the [row-by-row results](#rc-17-tested-on-row-by-row).
 - **Older recordings:** a recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart, so such a recording gets marks as if it were made on the stage in play. Recordings made in rc.17 store their stage; that is checked by host tests and not yet seen in Eden.
 - **Buffs on load:** not run: Shulk's other Monado Arts, Wario's two lower waft levels, a buff applied to a fighter in the air, and most of the buffed fighters as Player 1.
 - **Clip editor texts:** “No scenario marks: stage unreadable” was not seen in Eden; it goes through the same code as the text for another stage.
