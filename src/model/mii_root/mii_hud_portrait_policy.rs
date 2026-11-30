@@ -10,31 +10,6 @@ pub fn portrait_body_offstage(armed_entry: usize, body_entry: usize) -> bool {
     armed_entry != 0 && armed_entry == body_entry
 }
 
-#[cfg(test)]
-#[test]
-fn portrait_body_armed_helper_body_is_held_offstage() {
-    assert!(portrait_body_offstage(0x1000, 0x1000));
-}
-
-#[cfg(test)]
-#[test]
-fn portrait_body_other_bodies_stay() {
-    assert!(!portrait_body_offstage(0x1000, 0x2000));
-}
-
-#[cfg(test)]
-#[test]
-fn portrait_body_nothing_armed_holds_nothing() {
-    assert!(!portrait_body_offstage(0, 0));
-    assert!(!portrait_body_offstage(0, 0x1000));
-}
-
-#[cfg(test)]
-#[test]
-fn portrait_body_z_is_far_outside_the_stage() {
-    assert!(PORTRAIT_BODY_Z.abs() >= 10_000.0);
-}
-
 /// Candidate request subs on a helper row. Nothing here claims native code never uses
 /// them: first use requires `RequestWords::idle_unregistered`, and an owned request that
 /// stops reading live is disowned.

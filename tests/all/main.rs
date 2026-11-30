@@ -190,6 +190,8 @@ mod mii_helper147_headgear;
 mod mii_ldn_handshake;
 #[path = "../mii_player146_headgear_ownership.rs"]
 mod mii_player146_headgear_ownership;
+#[path = "../mii_portrait_body.rs"]
+mod mii_portrait_body;
 #[path = "../mii_replay185_headgear.rs"]
 mod mii_replay185_headgear;
 #[path = "../mii_role_adapter.rs"]

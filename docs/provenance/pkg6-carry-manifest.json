@@ -9807,7 +9807,7 @@
    "dest": "src/model/mii_root/mii_hud_portrait_policy.rs",
    "crate": "root",
    "src_sha256": "aa4526a723fa74aa0b811c2883a7671c699797bda691622e5348604c674a2c33",
-   "dest_sha256": "b853773df70e0fe9b1f49c37473418b5c8b8b31024604089e2b2f6a7df8ff5e3",
+   "dest_sha256": "0e98b53cb45bb22b375b104427a55b8d7129afba82172a5604bfb59a7590bc39",
    "edits": [
     {
      "old": "\n/// Candidate request subs on a helper row. Nothing here claims native code never uses\n/// them: first use requires `RequestWords::idle_unregistered`, and an owned request that\n/// stops reading live is disowned.\npub const PORTRAIT_SUBS: [u32; 3] = [7, 8, 9];\npub const VISIBLE_OWNERS: usize = 2;\n/// Two helper rows times three subs.\npub const OWNED_CAPACITY: usize = 6;\n\n/// The two exact-portrait request channels in the shared source registry.\n/// Configuration alone cannot identify a portrait: Kirby Mii hats carry it too.\npub const SOURCE_CHANNELS: [usize; 2] = [3, 4];\npub fn source_channel_admitted(channel: usize, exact: bool, menu_open: bool) -> bool {\n    !menu_open || (SOURCE_CHANNELS.contains(&channel) && exact)\n}\n\n/// Count active helper acquisition attempts, not time deliberately spent behind\n",
@@ -10064,6 +10064,11 @@
      "reason": "Hold only the armed portrait helper body offstage",
      "old": "/// World z the portrait render's temporary helper body is held at: far outside the match camera's view.\npub const PORTRAIT_BODY_Z: f32 = -100_000.0;\n/// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).\npub fn portrait_body_offstage(_armed_entry: usize, _body_entry: usize) -> bool { false }\n\n#[cfg(test)]\n#[test]\n",
      "new": "/// World z the portrait render's temporary helper body is held at: far outside the match camera's view.\npub const PORTRAIT_BODY_Z: f32 = -100_000.0;\n/// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).\npub fn portrait_body_offstage(armed_entry: usize, body_entry: usize) -> bool {\n    armed_entry != 0 && armed_entry == body_entry\n}\n\n#[cfg(test)]\n#[test]\n"
+    },
+    {
+     "reason": "Move portrait body policy tests to the integration suite",
+     "old": "/// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).\npub fn portrait_body_offstage(armed_entry: usize, body_entry: usize) -> bool {\n    armed_entry != 0 && armed_entry == body_entry\n}\n\n#[cfg(test)]\n#[test]\nfn portrait_body_armed_helper_body_is_held_offstage() {\n    assert!(portrait_body_offstage(0x1000, 0x1000));\n}\n\n#[cfg(test)]\n#[test]\nfn portrait_body_other_bodies_stay() {\n    assert!(!portrait_body_offstage(0x1000, 0x2000));\n}\n\n#[cfg(test)]\n#[test]\nfn portrait_body_nothing_armed_holds_nothing() {\n    assert!(!portrait_body_offstage(0, 0));\n    assert!(!portrait_body_offstage(0, 0x1000));\n}\n\n#[cfg(test)]\n#[test]\nfn portrait_body_z_is_far_outside_the_stage() {\n    assert!(PORTRAIT_BODY_Z.abs() >= 10_000.0);\n}\n\n/// Candidate request subs on a helper row. Nothing here claims native code never uses\n",
+     "new": "/// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).\npub fn portrait_body_offstage(armed_entry: usize, body_entry: usize) -> bool {\n    armed_entry != 0 && armed_entry == body_entry\n}\n\n/// Candidate request subs on a helper row. Nothing here claims native code never uses\n"
     }
    ]
   },
@@ -23286,7 +23291,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "62a879908a4b8218bdf602bf1fee8434e00b404aab453400c831431abd9f71ad",
+   "dest_sha256": "d20b1c498ca664b1bd0a7a77f193330e937e344733d04fc4a8ab13249828cade",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -23715,6 +23720,11 @@
      "reason": "Hold the armed portrait helper body offstage and report render hold counts",
      "old": "//! key. Ordinary-origin slots require the part-chain admission described below. Both owners' renders\n//! on one helper row register into the same `table[0x12+row]`, and the applier re-binds from\n//! that entry on re-apply, so one bust row serves one owner at a time.\n//! hud66/hud71: presentation targets are layout-aware. Training: a slot not yet in bust mode\n//! (`+0x1a8 == 0`, an ordinary origin) whose part chain `141b8a0` dereferences is present is put\n//! into bust mode (`+0x1a8 = 1`, original words saved and logged) and bound with the same\n",
      "new": "//! key. Ordinary-origin slots require the part-chain admission described below. Both owners' renders\n//! on one helper row register into the same `table[0x12+row]`, and the applier re-binds from\n//! that entry on re-apply, so one bust row serves one owner at a time.\n//! Native rendering temporarily activates the helper's fighter body in the match.\n//! Its world z is held at `PORTRAIT_BODY_Z` for the armed render.\n//! hud66/hud71: presentation targets are layout-aware. Training: a slot not yet in bust mode\n//! (`+0x1a8 == 0`, an ordinary origin) whose part chain `141b8a0` dereferences is present is put\n//! into bust mode (`+0x1a8 = 1`, original words saved and logged) and bound with the same\n"
+    },
+    {
+     "reason": "Give the portrait body release diagnostic its own tag",
+     "old": "        paint_hud(job.entry, job.physical, job.kind);\n    }\n    if job.stage == Stage::Issued {\n        trace!(\"[MiiPortrait] body held offstage owner={} row={} activation={} frames={}\",\n            owner, job.helper,\n            BODY_HOLDS_ACTIVATION.load(Ordering::Relaxed).wrapping_sub(job.body_activation),\n            BODY_HOLDS_FRAME.load(Ordering::Relaxed).wrapping_sub(job.body_frames));\n",
+     "new": "        paint_hud(job.entry, job.physical, job.kind);\n    }\n    if job.stage == Stage::Issued {\n        trace!(\"[PortraitBody] held offstage owner={} row={} activation={} frames={}\",\n            owner, job.helper,\n            BODY_HOLDS_ACTIVATION.load(Ordering::Relaxed).wrapping_sub(job.body_activation),\n            BODY_HOLDS_FRAME.load(Ordering::Relaxed).wrapping_sub(job.body_frames));\n"
     }
    ]
   },

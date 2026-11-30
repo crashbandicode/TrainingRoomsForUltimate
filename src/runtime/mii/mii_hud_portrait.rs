@@ -1578,7 +1578,7 @@ unsafe fn finish_job(base: usize, svc: Option<ServiceCallback>, owner: usize, te
         paint_hud(job.entry, job.physical, job.kind);
     }
     if job.stage == Stage::Issued {
-        trace!("[MiiPortrait] body held offstage owner={} row={} activation={} frames={}",
+        trace!("[PortraitBody] held offstage owner={} row={} activation={} frames={}",
             owner, job.helper,
             BODY_HOLDS_ACTIVATION.load(Ordering::Relaxed).wrapping_sub(job.body_activation),
             BODY_HOLDS_FRAME.load(Ordering::Relaxed).wrapping_sub(job.body_frames));
