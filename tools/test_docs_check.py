@@ -839,5 +839,50 @@ class ReleasePages(unittest.TestCase):
         self.assertEqual((first, section), (7, "## A\n\nx\n"))
 
 
+def status_problems(page, text, **config):
+    """test-status problems of `page` with `text` (linked from docs/README.md, so it is no orphan)."""
+    files = {page: text}
+    if page.startswith("docs/") and page != "docs/README.md":
+        files["docs/README.md"] = CLEAN["docs/README.md"] + f"- [p]({page[len('docs/'):]})\n"
+    config = cfg(**dict(dict(test_status_pages=d.TEST_STATUS_PAGES), **config))
+    return [(r, p, t) for r, p, t in problems(files, config=config) if r == "test-status"]
+
+
+class TestStatus(unittest.TestCase):
+    """Test notes belong in docs/TEST-PROVENANCE.md, not on a player page (operator, through tr-primary-3, 2026-11-30)."""
+
+    PHRASES = ["| Save it | Choose Save. | yes (rc.16) |", "| Part | Built | Shown in Eden |", "Options (not run) are kept.",
+               "| Lists | Yes, reviewed | Yes |", "It is not yet seen in Eden.", "Checked by host tests only.",
+               "| Lists | yes: shown in eden |"]
+
+    def test_each_phrase_fails_on_a_guide_page(self):
+        for phrase in self.PHRASES:
+            with self.subTest(phrase=phrase):
+                got = status_problems("docs/guide/page.md", f"# T\n\nOne.\n\n{phrase}\n")
+                self.assertEqual([(r, p) for r, p, _ in got], [("test-status", "docs/guide/page.md")])
+                self.assertIn("docs/TEST-PROVENANCE.md", got[0][2])
+
+    def test_menu_pages_and_the_readme_are_held_too(self):
+        self.assertEqual(len(status_problems("docs/menu/page.md", "# T\n\nOne.\n\nOthers are not run.\n")), 1)
+        readme = CLEAN["README.md"] + "\nShown in Eden on rc.16.\n"
+        self.assertEqual([p for _, p, _ in status_problems("README.md", readme)], ["README.md"])
+
+    def test_record_pages_may_say_what_was_tested(self):
+        notes = CLEAN["docs/RELEASE-NOTES.md"] + "\n| Lists | no | not run; host tests only |\n"
+        self.assertEqual(status_problems("docs/RELEASE-NOTES.md", notes), [])
+        self.assertEqual(status_problems("docs/TEST-PROVENANCE.md", "# Runs\n\nShown in Eden: yes (rc.16), reviewed.\n"), [])
+
+    def test_player_wording_and_code_are_not_test_notes(self):
+        page = ("# T\n\nDon't run both plugins. Run the game, then open the menu.\n\n"
+                "| If | Then |\n|---|---|\n| Nothing is shown in the list | Save one first. |\n\n"
+                "```\nnot run; shown in Eden\n```\n")
+        self.assertEqual(status_problems("docs/guide/page.md", page), [])
+
+    def test_one_problem_per_line_names_the_phrase(self):
+        got = status_problems("docs/guide/page.md", "# T\n\n| A | yes (rc.16) | not run |\n")
+        self.assertEqual(len(got), 1)
+        self.assertIn("yes (rc.16)", got[0][2])
+
+
 if __name__ == "__main__":
     unittest.main()
