@@ -30,6 +30,10 @@
 
 ## The timers
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ceaa2531e8c3fbebeee94cbb3ef967b73c7d4059" autoplay muted loop playsinline controls></video>
+
+*Fail after and Round time, changed with Left and Right.* [Open the clip](../media/tut-ledge-trap-timers.mp4)
+
 | Timer | Values (default in bold) | What it does |
 |---|---|---|
 | Fail after | **2.0 s**, 2.5 s, 3.0 s | How long the CPU may stand within your floor's ends. |
@@ -39,6 +43,10 @@
 | The hang | | Once caught, the CPU stays hanging through Set up… and Ready. |
 
 ## Settings
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/18d524c6478e01c731eca12c9d9d77efc031abaa" autoplay muted loop playsinline controls></video>
+
+*The Ledge options checklist, then CPU percent.* [Open the clip](../media/tut-ledge-trap-settings.mp4)
 
 | Setting | Values (default in bold) | What it does |
 |---|---|---|
