@@ -111,18 +111,26 @@ pub(crate) unsafe fn sync(base: usize, role: usize, owner: u32, r: usize, sets: 
     true
 }
 
-/// Sync for `sets`, then whether every package the bank holds is resident: G68's own readiness
-/// (vtable `+0x30`). Vacuously true when the bank holds nothing.
+/// The role's bank holds a package that is still loading: G68's own readiness (vtable `+0x30`).
+/// False when the bank holds nothing.
+///
+/// # Safety
+/// As for [`sync`].
+pub(crate) unsafe fn loading(base: usize, role: usize) -> bool {
+    if HELD[role].lock().is_empty() { return false; }
+    let Some(g68) = g68(base) else { return true; };
+    let Some(ready) = fields::child(g68, 0).and_then(|vtable| fields::read::<usize>(vtable, 0x30)).filter(|f| *f != 0) else { return true; };
+    let ready: unsafe extern "C" fn(usize) -> bool = std::mem::transmute(ready);
+    !ready(g68)
+}
+
+/// Sync for `sets`, then whether every package the bank holds is resident ([`loading`]).
 ///
 /// # Safety
 /// As for [`sync`].
 pub(crate) unsafe fn admit(base: usize, role: usize, owner: u32, r: usize, sets: &PackageSets) -> bool {
     sync(base, role, owner, r, sets, "admission");
-    if HELD[role].lock().is_empty() { return true; }
-    let Some(g68) = g68(base) else { return false; };
-    let Some(ready) = fields::child(g68, 0).and_then(|vtable| fields::read::<usize>(vtable, 0x30)).filter(|f| *f != 0) else { return false; };
-    let ready: unsafe extern "C" fn(usize) -> bool = std::mem::transmute(ready);
-    let resident = ready(g68);
+    let resident = !loading(base, role);
     if !resident {
         let held = HELD[role].lock();
         trace!("[CopyPkg] loading owner={} keys={:x?}", owner, DebugIter(model::referenced_keys(held.iter().copied())));

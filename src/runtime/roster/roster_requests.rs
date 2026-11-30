@@ -223,8 +223,11 @@ pub(crate) fn service() {
             let took = super::character_roster::withdraw_direct(player, (word >> 32) as u32);
             replied |= step(ticket, &[ADMITTED], if took { WITHDRAWN } else { COMMITTED });
         }
-        // The roster's own state for the worker's read; the worker never takes the roster's locks.
-        let busy = super::character_roster::notice_blocked();
+        // The roster's own state for the worker's read; the worker never takes the roster's locks. Copy packages a
+        // switch started still load: a switch asked now would fall back, so this one is not settled yet.
+        let base = super::character_roster::main_base();
+        let copies = unsafe { super::copy_packages::loading(base, 0) || super::copy_packages::loading(base, 1) };
+        let busy = copies || super::character_roster::notice_blocked();
         let _ = CLIP_REPLY.fetch_update(Ordering::AcqRel, Ordering::Acquire, |now| {
             (now & TICKET == ticket && matches!(now & STATE, ADMITTED | COMMITTED))
                 .then_some(if busy { now | BUSY } else { now & !BUSY })
