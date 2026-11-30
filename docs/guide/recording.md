@@ -47,7 +47,7 @@
 | Goal | What to do |
 |---|---|
 | Open the editor | **Crop** a file, or select a capture from **Replay window**. |
-| Capture cannot open | Its screen says why until the next press. |
+| Capture cannot open | Its screen says why until the next press. [Clip](../media/tut-make-refused.mp4) |
 | Different capture fighters | ZL+L (P1), ZL+R (CPU) switch later or back. |
 | Delete a match capture | Y on the capture **in the list** deletes without confirmation; exported clips stay. |
 | Choose inputs to keep | On a two-sided capture, D-pad Up/Down picks the recorded fighter. |
@@ -55,7 +55,7 @@
 | Browse a take | With neither handle selected, Left/Right moves the playhead; Y seeks the nearest move. |
 | Browse scenario marks | In a two-fighter capture, Plus/Minus steps between marks. |
 | Mark colours | Orange: off stage; blue: juggle; violet: ledge trap. |
-| No scenario marks | “No scenario marks: another stage” |
+| No scenario marks | “No scenario marks: another stage” [Clip](../media/tut-marks-other-stage.mp4) |
 | No scenario marks | “No scenario marks: stage unreadable” |
 | Cut at the playhead | After browsing, L makes this the first kept frame; R makes it the last. |
 | Adjust a cut | L selects In; R selects Out. Left/Right moves it; the same shoulder deselects it. |

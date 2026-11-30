@@ -22,8 +22,8 @@ TrainingRooms 0.2.0-rc.17 fixes the faults reported on rc.16 and adds saved set-
 | Ledge Trap: the CPU hovered beside the ledge | The CPU catches the ledge and hangs while Ready counts | [Clip](media/tut-ledge-trap-hang.mp4) |
 | Ledge Trap: the other side showed no CPU | A side change places the CPU again; Guard the Edge does the same | [Clip](media/tut-ledge-trap-hang.mp4) |
 | Kirby's first hat never loaded at Ready Hats 0 | Five hats, Falco's among them, ask for their source first | — |
-| A replay from another stage had no scenario marks and no reason | The strip reads “No scenario marks: another stage” | — |
-| Make macro… gave its reason only after the menu closed | The reason shows at once on the replay's own screen | — |
+| A replay from another stage had no scenario marks and no reason | The strip reads “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
+| Make macro… gave its reason only after the menu closed | The reason shows at once on the replay's own screen | [Clip](media/tut-make-refused.mp4) |
 | A CPU Joker froze after a load with Buffs on load set to Arsène | The buff step keeps the fighter's status | — |
 
 ### rc.17: new
