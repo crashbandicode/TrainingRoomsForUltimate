@@ -1,4 +1,4 @@
-//! Break the Targets (rc.14, `artifacts/rc14-eggsercise/SPEC.md` §V2.5): place up to ten targets on the stage, zoomed out, then
+//! Break the Targets (rc.14, `artifacts/rc14-eggsercise/SPEC.md` §V2.5): place up to thirty targets on the stage, zoomed out, then
 //! break them all against the clock. The target, its hit test (`eggs::breaks`) and its break animation are Eggs-ercise's; this
 //! module is the state: Placing (the cursor and the layout), Ready, Running and Done, the placing box, the session's bests,
 //! the layout kept per stage, and the saved layouts (btt-5, `artifacts/rc14-btt-layouts/DESIGN.md`): one file each in
@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, X, Y, ZL};
+use super::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, PLUS, X, Y, ZL};
 use super::eggs::{self, Bursts, View, END_FRAMES, RADIUS};
 use super::hitbox_orbs::CANVAS_HALF;
 use super::panes::{EggLook, EggPicture, EGG_WHOLE};
@@ -24,8 +24,8 @@ pub const ROW: &str = "btt";
 pub const ROW_PLACE: &str = "btt_place";
 pub const ROW_LAYOUTS: &str = "btt_layouts";
 pub const HEADER: &str = "Break the Targets";
-/// At most ten targets in one course.
-pub const MAX: usize = 10;
+/// At most thirty targets in one course.
+pub const MAX: usize = 30;
 /// The hot five: a stage's saved layouts used last (Recording's convention), which the chords step through.
 pub const HOT: usize = 5;
 /// The saved layouts' folder, one file each, under the data folder.
@@ -78,6 +78,7 @@ pub struct Hot {
     pub name: FixedPath<64>,
     pub n: u8,
     pub at: [[f32; 2]; MAX],
+    pub purple: u64,
 }
 
 /// This stage's hot five, newest first, the empty ones last.
@@ -87,9 +88,36 @@ pub type Five = [Option<Hot>; HOT];
 /// use of a file (Load), Delete.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
-    Save(i32, u8, [[f32; 2]; MAX]),
+    Save(i32, u8, [[f32; 2]; MAX], u64),
     Use(FixedPath<48>),
     Delete(FixedPath<48>),
+    Race(u32),
+}
+
+/// One ticket per start; a worker replying after cancellation cannot advance the next race.
+#[derive(Default)]
+pub struct CourseStart(std::sync::atomic::AtomicU32);
+impl CourseStart {
+    pub const MASK: u32 = 7;
+    pub const REBOUND: u32 = 2;
+    pub const SYNCED: u32 = 3;
+    pub const RESTORING: u32 = 4;
+    pub const fn new() -> Self { Self(std::sync::atomic::AtomicU32::new(0)) }
+    pub fn queue(&self) -> u32 {
+        use std::sync::atomic::Ordering::*;
+        let next = |v: u32| (v & !7).wrapping_add(8) | 1;
+        next(self.0.fetch_update(AcqRel, Acquire, |v| Some(next(v))).unwrap())
+    }
+    pub fn advance(&self, from: u32) -> bool {
+        use std::sync::atomic::Ordering::*;
+        self.0.compare_exchange(from, from.wrapping_add(1), AcqRel, Acquire).is_ok()
+    }
+    pub fn state(&self) -> u32 { self.0.load(std::sync::atomic::Ordering::Acquire) }
+    pub fn finish(&self, ticket: u32) {
+        use std::sync::atomic::Ordering::*;
+        let _ = self.0.compare_exchange(ticket, ticket & !7, AcqRel, Acquire);
+    }
+    pub fn cancel(&self) { self.0.fetch_and(!7, std::sync::atomic::Ordering::AcqRel); }
 }
 
 /// The placing box `[x, y]` in the fighters' plane: the stage's camera range `[l, r, t, b]` cut to what the camera shows (`view`)
@@ -107,7 +135,7 @@ pub fn bounds(range: Option<[f32; 4]>, view: Option<View>, ground: f32) -> [[f32
     }
     b
 }
-/// A saved layout's file, `layouts/<id>.json`: its name, its stage (the native id), its use number and its 1 to 10 targets.
+/// A saved layout's file, `layouts/<id>.json`: its name, its stage (the native id), its use number and its 1 to 30 targets.
 /// Each save, load, duplicate and rename stamps the file with one more than the folder's highest use: the hot five's order,
 /// with no clock (two uses in one second still order).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -118,6 +146,10 @@ pub struct Layout {
     #[serde(default)]
     pub used: u64,
     pub targets: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub purple: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_save: Option<String>,
 }
 
 /// A name's most characters (the keyboard's, as Recording's Rename).
@@ -126,14 +158,15 @@ const NAME_CHARS: usize = 48;
 impl Record for Layout {
     type Error = StoreError;
     type Summary = (String, Layout);
-    const SCHEMA_VERSIONS: &'static [u32] = &[1];
+    const SCHEMA_VERSIONS: &'static [u32] = &[1, 2];
     const MAX_FILE_BYTES: u64 = 4096;
 
     fn validate(&self) -> Result<(), StoreError> {
         let name = self.name.trim();
         let named = !name.is_empty() && name.chars().count() <= NAME_CHARS && !name.chars().any(char::is_control);
         let targets = (1..=MAX).contains(&self.targets.len()) && self.targets.iter().flatten().all(|v| v.is_finite());
-        if self.schema_version == 1 && named && self.stage >= 0 && targets {
+        if Self::SCHEMA_VERSIONS.contains(&self.schema_version) && named && self.stage >= 0 && targets
+            && self.purple.iter().all(|&i| usize::from(i) < self.targets.len()) {
             Ok(())
         } else {
             Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a target layout")))
@@ -175,10 +208,13 @@ pub fn listed(all: &[(String, Layout)], stage: i32) -> (Vec<(String, Layout)>, u
 pub fn five(listed: &[(String, Layout)], hot: usize) -> Five {
     let mut out = [None; HOT];
     for (slot, (id, layout)) in out.iter_mut().zip(listed.iter().take(hot)) {
-        let mut h = Hot { id: FixedPath::new(), name: FixedPath::new(), n: layout.targets.len().min(MAX) as u8, at: [[0.0; 2]; MAX] };
+        let mut h = Hot { id: FixedPath::new(), name: FixedPath::new(), n: layout.targets.len().min(MAX) as u8, at: [[0.0; 2]; MAX], purple: 0 };
         let _ = (h.id.write_str(cut(id, 48)), h.name.write_str(cut(&layout.name, 64)));
         for (d, t) in h.at.iter_mut().zip(&layout.targets) {
             *d = *t;
+        }
+        for &i in &layout.purple {
+            if usize::from(i) < MAX { h.purple |= 1u64 << i; }
         }
         *slot = Some(h);
     }
@@ -200,11 +236,12 @@ fn next_use(all: &[(String, Layout)]) -> u64 {
 
 /// Save: `targets` on `stage` as a new file (never over another), named `Layout N · <stage>` with the lowest N this stage's
 /// files leave free, and used last. Its id.
-pub fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]]) -> Result<String, StoreError> {
+pub fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64, start_save: Option<String>) -> Result<String, StoreError> {
     let (all, _) = all(root);
     let names = all.iter().filter(|e| e.1.stage == stage).map(|e| e.1.name.as_str());
     let name = lowest_free(|n| format!("Layout {n} · {stage_name}"), names);
-    library(root).save_new(&Layout { schema_version: 1, name, stage, used: next_use(&all), targets: targets.to_vec() })
+    let purple: Vec<u8> = (0..targets.len().min(MAX)).filter(|i| purple >> i & 1 != 0).map(|i| i as u8).collect();
+    library(root).save_new(&Layout { schema_version: if purple.is_empty() && start_save.is_none() { 1 } else { 2 }, name, stage, used: next_use(&all), targets: targets.to_vec(), purple, start_save })
 }
 
 /// A use of the file `id` (a load, or a rename to `name`): it becomes the newest of its stage's hot five, in its own file.
@@ -221,7 +258,8 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreEr
 /// Duplicate: a copy of `id` as a new file, `Layout N · <stage>`, used last. The copy's id.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
     let layout = library(root).load(id)?;
-    save_new(root, layout.stage, stage_name, &layout.targets)
+    let purple = layout.purple.iter().fold(0u64, |mask, &i| mask | 1u64 << i);
+    save_new(root, layout.stage, stage_name, &layout.targets, purple, layout.start_save)
 }
 
 /// A count and its noun: `1 target`, `6 targets`, `1 file`.
@@ -310,9 +348,10 @@ fn placing_parts(p: &Pad, was: u16, repeat_age: &mut u8) -> ([f32; 2], [f32; 2])
 }
 
 /// The layout's identity for the session's best: its target positions to half a unit, in no order.
-fn key(at: &[[f32; 2]]) -> u64 {
+fn key(at: &[[f32; 2]], purple: u64) -> u64 {
     let h = |v: f32, m: u64| ((v * 2.0).round() as i64 as u64).wrapping_mul(m);
     at.iter().fold(at.len() as u64, |k, p| k.wrapping_add(h(p[0], 0x9E37_79B9_7F4A_7C15) ^ h(p[1], 0xC2B2_AE3D_27D4_EB4F)))
+        ^ purple.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
 /// The mode's state. Fixed storage, no allocation: a game thread owns it.
@@ -321,7 +360,10 @@ pub struct Btt {
     /// The current layout, which of its targets this run has broken, and the cursor.
     at: [[f32; 2]; MAX],
     n: usize,
-    broken: u16,
+    broken: u64,
+    purple: u64,
+    kind: bool,
+    reload: bool,
     bursts: Bursts,
     layout_pending: bool,
     cursor: [f32; 2],
@@ -350,7 +392,7 @@ pub struct Btt {
     /// The placing box the last layout tick's view gave, and for how many ticks running it has stayed the same (`see`).
     seen: [[f32; 2]; 2],
     calm: u8,
-    kept: [(i32, [[f32; 2]; MAX], usize); KEPT],
+    kept: [(i32, [[f32; 2]; MAX], usize, u64); KEPT],
     /// The session's best per layout (its key, frames), and the one of the run just done.
     best: [Option<(u64, u32)>; BESTS],
     top: u32,
@@ -366,6 +408,9 @@ impl Btt {
         at: [[0.0; 2]; MAX],
         n: 0,
         broken: 0,
+        purple: 0,
+        kind: false,
+        reload: false,
         bursts: [None; 2],
         layout_pending: false,
         cursor: [0.0; 2],
@@ -386,7 +431,7 @@ impl Btt {
         ground: 0.0,
         seen: [[0.0; 2]; 2],
         calm: 0,
-        kept: [(i32::MIN, [[0.0; 2]; MAX], 0); KEPT],
+        kept: [(i32::MIN, [[0.0; 2]; MAX], 0, 0); KEPT],
         best: [None; BESTS],
         top: 0,
         streak: super::hit_streak::Streak::EMPTY,
@@ -400,6 +445,14 @@ impl Btt {
 
     pub fn layout(&self) -> &[[f32; 2]] {
         &self.at[..self.n]
+    }
+
+    fn red(&self) -> u64 {
+        ((1u64 << self.n) - 1) & !self.purple
+    }
+
+    pub fn take_reload(&mut self) -> bool {
+        core::mem::take(&mut self.reload)
     }
 
     /// Each breakable slot keeps its index as other targets are broken.
@@ -426,10 +479,10 @@ impl Btt {
             wizard_value: self.pick.map(|index| index as u32),
             wizard_point: self.cursor(),
             score: Some(self.broken.count_ones()),
-            target_count: Some(self.n as u32),
+            target_count: Some(self.red().count_ones()),
             attempt_frames: Some(self.frames),
             remaining_frames: (self.phase == Phase::Done).then_some(u32::from(self.left)),
-            best: super::practice_games::best_time(&self.best, key(self.layout())),
+            best: super::practice_games::best_time(&self.best, key(self.layout(), self.purple)),
             last_outcome: if self.phase == Phase::Done { "complete" } else { "" },
             ..Fields::default()
         }
@@ -443,8 +496,9 @@ impl Btt {
     pub fn look(&self) -> [Option<([f32; 2], EggLook)>; LOOKS] {
         let mut pointer = EGG_WHOLE;
         pointer.picture = EggPicture::Cursor;
+        pointer.purple = self.kind;
         let live = (0..self.n).filter(|i| self.broken >> i & 1 == 0);
-        let whole = live.map(|i| (self.at[i], EGG_WHOLE));
+        let whole = live.map(|i| (self.at[i], EggLook { purple: self.purple >> i & 1 != 0, ..EGG_WHOLE }));
         let bursts = self.bursts.into_iter().flatten().map(eggs::burst);
         let cursor = self.cursor().map(|c| (c, pointer));
         let mut out = [None; LOOKS];
@@ -461,8 +515,8 @@ impl Btt {
             Phase::Placing | Phase::Ready => Some(self.look()),
             Phase::Running | Phase::Done if self.layout_pending => {
                 let mut pictures = [None; LOOKS];
-                for (slot, &at) in pictures.iter_mut().zip(self.layout()) {
-                    *slot = Some((at, EGG_WHOLE));
+                for (i, (slot, &at)) in pictures.iter_mut().zip(self.layout()).enumerate() {
+                    *slot = Some((at, EggLook { purple: self.purple >> i & 1 != 0, ..EGG_WHOLE }));
                 }
                 Some(pictures)
             }
@@ -554,6 +608,11 @@ impl Btt {
         (self.frames, self.left, self.still) = (0, 0, false);
     }
 
+    fn restart(&mut self) {
+        self.ready();
+        self.reload = true;
+    }
+
     /// The stage in play (every pass): a new one keeps this stage's layout for the session and takes its own, empty if it has
     /// none, and opens Ready or Placing as the layout says. True when it changed: the stage's saved layouts are to be listed.
     pub fn enter(&mut self, stage: i32) -> bool {
@@ -565,13 +624,13 @@ impl Btt {
             self.kept.rotate_left(1);
             KEPT - 1
         });
-        self.kept[i] = (self.stage, self.at, self.n);
+        self.kept[i] = (self.stage, self.at, self.n, self.purple);
         let kept = self.kept.iter().find(|k| k.0 == stage).copied();
-        let (_, at, n) = kept.unwrap_or((stage, [[0.0; 2]; MAX], 0));
-        (self.stage, self.at, self.n, self.five, self.pick) = (stage, at, n, [None; HOT], None);
+        let (_, at, n, purple) = kept.unwrap_or((stage, [[0.0; 2]; MAX], 0, 0));
+        (self.stage, self.at, self.n, self.purple, self.five, self.pick) = (stage, at, n, purple, [None; HOT], None);
         match self.phase {
             Phase::Off => {}
-            _ if n > 0 => self.ready(),
+            _ if self.red() != 0 => self.ready(),
             _ => self.start(),
         }
         true
@@ -580,10 +639,10 @@ impl Btt {
     /// The menu closed: Off stops; Place targets, or no targets, opens Placing; otherwise Ready, every target back.
     pub fn close_menu(&mut self, on: bool, place: bool) {
         (self.was, self.rep, self.clean, self.msg) = (0, 0, false, (FixedPath::new(), 0));
-        match (on, place || self.n == 0) {
+        match (on, place || self.red() == 0) {
             (false, _) => self.phase = Phase::Off,
             (_, true) => self.start(),
-            _ => self.ready(),
+            _ => self.restart(),
         }
     }
 
@@ -606,6 +665,7 @@ impl Btt {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
                 self.still |= !tilt;
                 if p.pressed != 0 || tilt && self.still {
+                    self.msg.1 = 0;
                     (self.phase, self.layout_pending) = (Phase::Running, true);
                 }
             }
@@ -634,15 +694,21 @@ impl Btt {
         }
         if was & bit(B) != 0 && !held_b && self.clean {
             self.n = self.n.saturating_sub(1);
+            self.purple &= !(1u64 << self.n);
         }
         if pressed(A) && !zl {
             self.put();
         }
         if pressed(X) && !zl {
-            if self.n == 0 {
-                self.say(false, format_args!("Place at least one target"));
+            self.kind = !self.kind;
+            self.say(false, format_args!("{}", if self.kind { "Next: purple, don't break" } else { "Next: red" }));
+        }
+        if pressed(PLUS) {
+            if self.red() == 0 {
+                self.say(false, format_args!("Place at least one red target"));
             } else {
-                self.ready();
+                self.msg.1 = 0;
+                self.restart();
             }
         }
         // The saved layouts: ZL + Y twice deletes the chosen one, ZL + Left / Right step through the hot five, and the Save and
@@ -651,7 +717,7 @@ impl Btt {
         match chosen {
             Some(h) if pressed(Y) && zl && self.say(true, format_args!("ZL + Y again to delete {}", h.name.as_str())) => self.erase(h),
             None if pressed(Y) && zl => self.none(),
-            _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => self.n = 0,
+            _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => (self.n, self.purple) = (0, 0),
             _ => {}
         }
         for (k, d) in [(DPAD_RIGHT, 1), (DPAD_LEFT, count.saturating_sub(1))] {
@@ -674,7 +740,7 @@ impl Btt {
         self.say(false, format_args!("No saved layouts on this stage yet"));
     }
 
-    /// A places a target at the cursor: not an 11th, not on another.
+    /// A places a target at the cursor: not a 31st, not on another.
     fn put(&mut self) {
         let c = self.cursor;
         let near = |t: &[f32; 2]| (t[0] - c[0]).hypot(t[1] - c[1]) < APART;
@@ -683,6 +749,7 @@ impl Btt {
         } else if self.layout().iter().any(near) {
             self.say(false, format_args!("Too close to another target"));
         } else {
+            self.purple = (self.purple & !(1u64 << self.n)) | (u64::from(self.kind) << self.n);
             (self.at[self.n], self.n, self.msg.1) = (c, self.n + 1, 0);
         }
     }
@@ -696,7 +763,7 @@ impl Btt {
             for (d, t) in at.iter_mut().zip(self.layout()) {
                 *d = t.map(|v| (v * 10.0).round() / 10.0);
             }
-            self.ask = Some(Ask::Save(self.stage, self.n as u8, at));
+            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple));
         }
     }
 
@@ -713,7 +780,7 @@ impl Btt {
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
     pub fn apply(&mut self, h: Hot) {
-        (self.at, self.n) = (h.at, usize::from(h.n).min(MAX));
+        (self.at, self.n, self.purple) = (h.at, usize::from(h.n).min(MAX), h.purple);
         self.say(false, format_args!("Loaded: {}", h.name.as_str()));
     }
 
@@ -743,15 +810,23 @@ impl Btt {
                 self.frames += u32::from(tick);
                 for i in 0..self.n {
                     if self.broken >> i & 1 == 0 && hit(i, self.at[i]) {
+                        if self.purple >> i & 1 != 0 {
+                            let at = self.at[i];
+                            self.restart();
+                            self.bursts[0] = Some((at, 0));
+                            self.say(false, format_args!("Purple target broken: start over"));
+                            return 1;
+                        }
                         self.broken |= 1 << i;
                         self.bursts = [Some((self.at[i], 0)), self.bursts[0]];
                     }
                 }
-                if self.broken.count_ones() as usize == self.n {
+                if self.broken & self.red() == self.red() {
                     self.done();
                 }
             }
-            Phase::Done if result_tick(&mut self.left, tick) => self.ready(),
+            Phase::Done if result_tick(&mut self.left, tick) => self.restart(),
+            Phase::Ready if tick => self.msg.1 = self.msg.1.saturating_sub(1),
             _ => {}
         }
         (self.broken & !was).count_ones() as u8
@@ -760,7 +835,7 @@ impl Btt {
     /// The run is over: the clock stops, and the session's best for this layout.
     fn done(&mut self) {
         (self.phase, self.left) = (Phase::Done, END_FRAMES);
-        let k = key(self.layout());
+        let k = key(self.layout(), self.purple);
         self.top = record_time(&mut self.best, k, self.frames);
     }
 
@@ -773,21 +848,21 @@ impl Btt {
         changed.then_some(text)
     }
 
-    /// The notice (SPEC V2.5): `Place targets 3/10   A place  B undo  X start`, `Targets 4/10   0:07.12`, `Done! 10 in
-    /// 0:18.27 (best 0:16.90)`, or a message.
+    /// The notice: placing controls, red targets broken and the clock, the result, or a message.
     pub fn write_notice(&self, out: &mut impl Write) -> fmt::Result {
         let clock = |f: u32| (f * 5 / 3 / 6000, f * 5 / 3 / 100 % 60, f * 5 / 3 % 100);
-        let ((m, s, c), n, got) = (clock(self.frames), self.n, self.broken.count_ones());
+        let ((m, s, c), n, got) = (clock(self.frames), self.red().count_ones(), self.broken.count_ones());
         match self.phase {
             Phase::Off => Ok(()),
             Phase::Placing if self.msg.1 > 0 => out.write_str(self.msg.0.as_str()),
             Phase::Placing => {
-                write!(out, "{n}/{MAX}   ")?;
+                write!(out, "{}/{MAX}   ", self.n)?;
                 match self.pick.and_then(|p| self.five[p].map(|h| (p + 1, h))) {
-                    None => write!(out, "A place  B undo  X start"),
+                    None => write!(out, "A place  B undo  + start"),
                     Some((i, h)) => write!(out, "{i}/{} {}: {}", self.count(), h.name.as_str(), h.n),
                 }
             }
+            Phase::Ready if self.msg.1 > 0 => out.write_str(self.msg.0.as_str()),
             Phase::Ready | Phase::Running => {
                 write!(out, "{got}/{n} {m}:{s:02}.{c:02}")?;
                 self.streak.write(out)
@@ -927,7 +1002,7 @@ mod practice_fields_tests {
         game.n = 2;
         game.broken = 3;
         game.frames = 81;
-        game.best[0] = Some((key(game.layout()), 75));
+        game.best[0] = Some((key(game.layout(), 0), 75));
         let state = game.practice_fields();
         assert_eq!((state.phase, state.score, state.target_count, state.attempt_frames, state.best),
             ("done", Some(2), Some(2), Some(81), Some(75)));
@@ -935,14 +1010,14 @@ mod practice_fields_tests {
 
     #[test]
     fn btt_input_alone_moves_the_published_phase() {
-        use crate::model::chords::logical::{A, X};
+        use crate::model::chords::logical::{A, PLUS};
 
         let mut mode = Btt::IDLE;
         mode.close_menu(true, true);
         assert_eq!(mode.practice_fields().phase, "placing");
         let place = 1u16 << A;
         assert!(mode.feed(Pad { held: place, pressed: place, ..Pad::default() }));
-        let confirm = 1u16 << X;
+        let confirm = 1u16 << PLUS;
         assert!(mode.feed(Pad { held: confirm, pressed: confirm, ..Pad::default() }));
         assert_eq!(mode.practice_fields().phase, "ready");
         assert!(!mode.feed(Pad { held: place, pressed: place, ..Pad::default() }));

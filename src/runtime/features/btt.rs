@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, Ordering};
 
 use hos_lock::{Mailbox, Mutex, Published};
 
+pub(super) use crate::model::btt::CourseStart;
 pub use crate::model::btt::LOOKS;
 use crate::model::btt::{self, Ask, Btt, Five, Hot, Pad, Phase, HEADER, HOT};
 use crate::model::chords::{field, Sample};
@@ -32,6 +33,8 @@ static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 /// the mode is on is the running game (`practice::is`, rc.15 practice menu), no longer the `btt` row.
 static PROJECTILES: AtomicBool = AtomicBool::new(true);
 static STREAK_SETTING: AtomicBool = AtomicBool::new(false);
+static START_SAVE: AtomicBool = AtomicBool::new(false);
+pub(super) static COURSE: CourseStart = CourseStart::new();
 static STREAK_RUN: AtomicBool = AtomicBool::new(false);
 /// The projectiles rule of the run: latched by Start (rc.15 practice menu: a running game's settings apply at its next
 /// Start), read by the hit path.
@@ -85,6 +88,7 @@ pub fn stage_label(stage: i32) -> String {
 /// Every settings publish: whether projectiles break targets.
 pub fn publish(snapshot: &Snapshot) {
     STREAK_SETTING.store(eggs::choice(snapshot, "btt_hit_streak") == 1, Ordering::Release);
+    START_SAVE.store(eggs::choice(snapshot, "btt_start_save") == 1, Ordering::Release);
     PROJECTILES.store(snapshot.get("btt_projectiles").is_none_or(|r| r.get(1) == Some(&1)), Ordering::Release);
 }
 
@@ -171,13 +175,29 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
-    let hide = mode.feed(Pad { stick, held: sample.held, pressed: sample.pressed, save, load });
+    let hide = if mode.phase() == Phase::Ready && COURSE.state() & CourseStart::MASK != 0 { false }
+        else { mode.feed(Pad { stick, held: sample.held, pressed: sample.pressed, save, load }) };
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !START.load(Ordering::Acquire) {
         capture.submit(|| mode.practice_fields());
     }
+    dispatch(&mut mode);
     hide
+}
+
+/// Post in input order, under the game-owned mode lock; no worker takes it.
+fn dispatch(mode: &mut Btt) {
+    if let Some(ask) = mode.take_ask().filter(|ask| !ASKS.post(*ask)) {
+        diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
+    }
+    if mode.take_reload() && START_SAVE.load(Ordering::Acquire) && on() {
+        let ticket = COURSE.queue();
+        if !ASKS.post(Ask::Race(ticket)) {
+            COURSE.finish(ticket);
+            notices::post(HEADER, "Could not start the save-state load", 120, DEFAULT_COLOR);
+        }
+    }
 }
 
 /// The layout tick supplies the camera and reads the input-driven editor in one pass.
@@ -241,6 +261,7 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
     } else {
         let was_placing = mode.phase() == Phase::Placing;
         if stage >= 0 && mode.enter(stage) {
+            COURSE.cancel();
             if was_placing { btt_camera::interrupt_placement(); }
             STAGE.store(stage, Ordering::Release);
             READ.store(true, Ordering::Release);
@@ -282,9 +303,6 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
                 mode.streak.end(body);
             }
         }
-        if let Some(ask) = mode.take_ask().filter(|ask| !ASKS.post(*ask)) {
-            diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
-        }
     }
     let phase = mode.phase();
     set_phase(phase);
@@ -300,10 +318,19 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
         }
     }
+    dispatch(&mut mode);
     drop(mode);
-    // Placement alone owns Fixed; X start, Off and UI/scene ownership restore the saved native mode.
+    // Placement alone owns Fixed; Start, Off and UI/scene ownership restore the saved native mode.
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, btt::wants_camera(phase, owners.covers_strip(), facts));
     broken
+}
+
+pub fn bind_course_save(root: &Path, id: &str) {
+    if let Ok(layout) = btt::library(root).load(id) {
+        if let Some(save) = layout.start_save {
+            crate::engine::rr_host::bind_named(root, &save);
+        }
+    }
 }
 
 /// The writer thread, every poll: the game thread's asks (a Save makes a new file, a Load uses one, a Delete removes one), then,
@@ -313,9 +340,11 @@ pub fn service() {
     ASKS.drain(|ask| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at) => btt::save_new(root, stage, &stage_label(stage), &at[..usize::from(n)]).map(|_| saved = true),
-            Ask::Use(id) => btt::use_file(root, id.as_str(), None),
+            Ask::Save(stage, n, at, purple) => btt::save_new(root, stage, &stage_label(stage), &at[..usize::from(n)], purple,
+                START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten()).map(|_| saved = true),
+            Ask::Use(id) => btt::use_file(root, id.as_str(), None).map(|()| bind_course_save(root, id.as_str())),
             Ask::Delete(id) => btt::library(root).delete(id.as_str()),
+            Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }
         };
         if let Err(why) = done {
             diagnostic(format_args!("[Btt] layout {ask:?} failed: {why}"));

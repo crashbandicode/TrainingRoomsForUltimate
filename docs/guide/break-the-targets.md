@@ -9,9 +9,21 @@
 | Step | What to do |
 |---|---|
 | 1. Open placement | Open [Practice games](../menu/practice-games.md) → **Break the Targets** → **Place targets**. Start opens placement without targets. |
-| 2. Lay out the course | Move the crosshair with the stick or D-pad; A places a target, up to ten. |
+| 2. Lay out the course | Stick or D-pad moves the crosshair; A places a target, up to 30. |
+| Choose a kind | X switches red and purple. Purple has purple bands and dark rings. |
 | 3. Undo | B removes the last target; press Y twice to clear all. |
-| 4. Race | Press X; your first gameplay input starts the clock, the last break stops it. |
+| 4. Race | Press Plus; your first gameplay input starts the clock. |
+| Win | Break every red target to stop the clock. |
+| Purple failure | Breaking purple fails the run and starts over. |
 | Keep this course | Use the Save chord while placing; edited layouts save as new layouts. |
 | Recall a course | ZL + Left/Right selects a recent layout; the Load chord loads it. |
+| Start from save state | On loads your [Load save state](../menu/saves.md) at Start and after each run. |
+| Clock with On | Inputs start the clock only after the load has landed or was refused. |
+| Random slots | A course start loads the bound save, not a random slot. |
+| Save with On | The course remembers the save bound when you save it. |
+| Load a course | Its remembered save is bound again; Load goes there. |
+| Deleted save | The binding stays as it is; Load uses the current save. |
+| Off | Fighters stay where they are on a restart. |
 | Remove a layout | While placing, press ZL + Y twice on the selected layout. |
+| Purple failure clip | PENDING. |
+| Course win clip | PENDING. |

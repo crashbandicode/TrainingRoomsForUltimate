@@ -344,12 +344,16 @@ fn place_open(open: &rr_host::PlaceOpen) {
 /// Save writes the bound save; the save-state machine's active slot holds the bound save (RECORDING.md, "Save states
 /// only warp").
 fn sync_bound(root: &Path) {
+    let course = super::btt::COURSE.state();
     #[cfg(feature = "diag")]
     rr_host::write_saved_with(root, super::writer::diag_bound_hold);
     #[cfg(not(feature = "diag"))]
     rr_host::write_saved_with(root, || {});
     if let Some(pair) = rr_host::bound_sync(root) {
         super::states::post_bound(pair);
+    }
+    if course & super::btt::CourseStart::MASK == super::btt::CourseStart::REBOUND {
+        super::btt::COURSE.advance(course);
     }
 }
 

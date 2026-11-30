@@ -291,7 +291,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 191] = [
+pub static ROWS: [Row; 192] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -561,13 +561,15 @@ pub static ROWS: [Row; 191] = [
       "Hide: the CPU is hidden while a practice game runs.\nAfterwards it's as Hide CPU says. Show: it stays."),
     // Practice games > Break the Targets. Its Off / On row is Start / Stop now; the `btt` key stays in the file.
     r(BTT, "Start", "", Control::Start(Game::Btt),
-      "Closes the menu and starts Break the Targets on this stage.\nWith no targets placed here, the placing view opens first."),
+      "Closes the menu and starts Break the Targets on this stage.\nWith no red targets placed here, the placing view opens first."),
     r(BTT, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),
       "Break the Targets: your projectiles break targets while On.\nOff: only your fighter's attacks. Eggs-ercise uses Breaks on."),
     r(BTT, "Place targets", "btt_place", Control::Editor(Editor::PlaceTargets),
-      "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, B removes the last, X starts."),
+      "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, X red / purple, B removes the last, + starts"),
     r(BTT, "Saved layouts", "btt_layouts", Control::Editor(Editor::Layouts),
       "This stage's saved layouts, the five used last first.\nPlacing: ZL + Left/Right picks, ZL + Down saves, ZL + Up loads."),
+    r(BTT, "Start from save state", "btt_start_save", Control::Dropdown(&o::BTT),
+      "On: runs begin by loading your save state. A layout saved\nwhile On keeps that save and binds it again when loaded."),
     r(BTT, "Hit streak", "btt_hit_streak", Control::Dropdown(&o::BTT),
       "Show your current hit streak and session best.\nA whiff resets the streak. Applies at the next Start."),
     // The same setting as in Eggs-ercise (Q3): one key, two rows.

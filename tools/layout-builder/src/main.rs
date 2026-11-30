@@ -672,8 +672,8 @@ mod tests {
         assert_eq!(next, panes::EGG_PANES);
         assert_eq!(panes::COUNT, panes::IDX_EGG + panes::EGG_PANES, "the egg panes are the table's last");
         let names: Vec<_> = (0..panes::EGG_PANES).map(|k| panes::name_of(panes::IDX_EGG + k)).collect();
-        assert_eq!([names[0].as_str(), names[9].as_str()], ["tr_egg_00", "tr_egg_09"]);
-        assert_eq!([names[10].as_str(), names[11].as_str(), names[12].as_str()], ["tr_eggcr_00", "tr_eggcr_01", "tr_egg_cursor"]);
+        assert_eq!([names[0].as_str(), names[29].as_str()], ["tr_egg_00", "tr_egg_29"]);
+        assert_eq!([names[30].as_str(), names[31].as_str(), names[32].as_str()], ["tr_eggcr_00", "tr_eggcr_01", "tr_egg_cursor"]);
         let table = egg_pictures();
         for (pool, (first, count)) in panes::EGG_POOLS.into_iter().enumerate() {
             for k in first..first + count {
