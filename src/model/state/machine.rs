@@ -317,7 +317,10 @@ impl Machine {
     }
 
     fn load_done_marker(&self, slot: usize) -> Marker {
-        if self.start_states && [Role::Player, Role::Cpu].iter().any(|role| self.load_record(*role, slot).start_state != StartState::Standard) {
+        let roles = [Role::Player, Role::Cpu];
+        // A cut partner is already done and will never supply its half of a start pose.
+        if self.start_states && roles.iter().all(|role| self.load_marker(*role, slot) != Marker::NoAction)
+            && roles.iter().any(|role| self.load_record(*role, slot).start_state != StartState::Standard) {
             Marker::WaitStart
         } else {
             Marker::NoAction
@@ -615,6 +618,10 @@ impl Machine {
         self.spared[role.index()] = true;
         self.placing[role.index()] = 0;
         self.set_load_marker(role, slot, Marker::NoAction);
+        let peer = match role { Role::Player => Role::Cpu, Role::Cpu => Role::Player };
+        if self.load_marker(peer, slot) == Marker::WaitStart {
+            self.set_load_marker(peer, slot, Marker::NoAction);
+        }
         out.done = Some(Done {
             damage: None, item: None, charge: None, steve: None,
             reset_sound: false, next: Marker::NoAction, pokemon_switch: false,
