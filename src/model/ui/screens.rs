@@ -658,6 +658,51 @@ mod tests {
         Menu::new(Settings::factory(), Env::default())
     }
 
+    fn recording_list_with_active_macro() -> Menu {
+        use crate::model::recording_menu::{Catalog, Face, LoopMark, MacroFile};
+        use crate::model::menu::table::SAVES_MACROS;
+        let mut menu = menu();
+        menu.press(Button::R);
+        menu.press(Button::R);
+        let macros: Vec<_> = (0..6).map(|i| MacroFile {
+            id: format!("m{i}"), name: format!("Macro {i}"), chain: false, steps: Vec::new(),
+            start_save: None, start_save_on: true, recorded_on: String::new(), span: 4,
+        }).collect();
+        menu.recording_mut().set_catalog(Catalog {
+            macros, hot_macros: (0..5).map(|i| format!("m{i}")).collect(), ..Catalog::default()
+        });
+        menu.recording_mut().adopt(None, [Some("m2".into()), None],
+                                   [LoopMark::Finite(1), LoopMark::Finite(1)], None);
+        menu.recording_mut().set_cursor(Face::Page, SAVES_MACROS, 1, 5);
+        menu
+    }
+
+    fn assert_no_list_chrome(frame: &Frame) {
+        assert!(frame.icons.iter().all(|icon| !icon.on), "list icons leaked");
+        assert!(frame.green.iter().all(|on| !on), "green row leaked");
+        assert_eq!(frame.outline, [None; 2]);
+        assert_eq!(frame.hairline, None);
+        assert!(frame.badges.iter().all(Option::is_none));
+        assert!(frame.band.iter().all(|on| !on));
+        assert!(frame.chain.iter().all(|on| !on));
+        assert!(!frame.white_cursor);
+    }
+
+    fn recording_list_chrome_stays_out_of_fighter_question_and_panels() {
+        let menu = recording_list_with_active_macro();
+        let mut frame = Frame::new();
+        page_frame(&menu, &mut frame);
+        assert!(frame.green.iter().any(|on| *on), "fixture has an active row");
+        assert!(frame.icons.iter().any(|icon| icon.on), "fixture has header icons");
+        fighter_question_frame(&menu, "Fighter Mismatch", "test", &["Keep", "Switch"], 0, &mut frame);
+        assert_no_list_chrome(&frame);
+        panel_frame(&menu, "Library", "test", &["one"], 0, &mut frame);
+        assert_no_list_chrome(&frame);
+        let rows: Vec<_> = (0..6).map(|i| (format!("row {i}"), String::new())).collect();
+        hot_list_frame(&menu, "List", "", &rows, 0, 5, &mut frame);
+        assert!(frame.white_cursor && frame.outline[0].is_some() && frame.hairline.is_some());
+    }
+
     fn frame(m: &Menu) -> Frame {
         let mut f = Frame::new();
         frame_of(m, &mut f, |i| if i == 0 { "Battlefield" } else { "Stage" });
@@ -930,6 +975,7 @@ mod tests {
     #[test]
     fn case_table() {
         crate::test_table::run(&[
+            ("recording_list_chrome_stays_out_of_fighter_question_and_panels", recording_list_chrome_stays_out_of_fighter_question_and_panels as fn()),
             ("training_tile_follows_the_waiting_room", training_tile_follows_the_waiting_room as fn()),
             ("delay_and_chord_entry_dialogs_hold_their_content", delay_and_chord_entry_dialogs_hold_their_content as fn()),
             ("hitbox_checklist_colour_key_updates_and_clears_with_the_screen", hitbox_checklist_colour_key_updates_and_clears_with_the_screen as fn()),

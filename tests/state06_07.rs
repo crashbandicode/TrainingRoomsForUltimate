@@ -47,6 +47,62 @@ fn facts(x8: u64, loading: bool, now_ms: u64) -> lra_reset::Facts {
     lra_reset::Facts { x8, lra_reset_on: true, native_training: true, loading, now_ms, ..Default::default() }
 }
 
+fn with_editor(facts: lra_reset::Facts, _editor_open: bool) -> lra_reset::Facts { facts }
+fn close_editor(_step: lra_reset::Step) -> bool { false }
+
+#[test]
+fn editor_reset_closes_then_fires_exactly_once() {
+    use lra_reset::{defer_step, RESET_REQUESTED};
+    let mut pending = None;
+    let press = with_editor(facts(RESET_REQUESTED, false, 0), true);
+    let step = defer_step(&mut pending, press);
+    assert_eq!(step.write, Some(0));
+    assert!(pending.is_some() && close_editor(step) && !step.post_notice);
+    let step = defer_step(&mut pending, with_editor(facts(RESET_REQUESTED, false, 10), true));
+    assert_eq!(step.write, Some(0));
+    assert!(close_editor(step) && !step.post_notice && pending.is_some());
+    let step = defer_step(&mut pending, with_editor(facts(0, false, 20), false));
+    assert_eq!((step.write, step.fired, pending), (Some(RESET_REQUESTED), true, None));
+    assert!(!defer_step(&mut pending, facts(0, false, 21)).fired);
+}
+
+#[test]
+fn editor_reset_waits_for_loading_and_preserves_cancels() {
+    use lra_reset::{defer_step, Cancel, RESET_REQUESTED, DEFER_TIMEOUT_MS};
+    let mut pending = None;
+    let step = defer_step(&mut pending, with_editor(facts(RESET_REQUESTED, true, 0), true));
+    assert_eq!(step.write, Some(0));
+    assert!(step.post_notice && close_editor(step));
+    pending.as_mut().unwrap().notified = true;
+    assert!(!defer_step(&mut pending, with_editor(facts(0, true, 10), false)).fired);
+    assert!(!defer_step(&mut pending, with_editor(facts(0, false, 20), true)).fired);
+    assert!(defer_step(&mut pending, facts(0, false, 30)).fired);
+    let base = with_editor(facts(0, false, 1), true);
+    for (f, expected) in [
+        (lra_reset::Facts { generation: 1, ..base }, Cancel::LifecycleEnded),
+        (lra_reset::Facts { native_training: false, ..base }, Cancel::LeftTraining),
+        (lra_reset::Facts { lra_reset_on: false, ..base }, Cancel::SettingOff),
+        (lra_reset::Facts { menu_open: true, ..base }, Cancel::MenuOpened),
+        (lra_reset::Facts { save_state_loading: true, ..base }, Cancel::SaveStateLoad),
+        (lra_reset::Facts { install_aborts: 1, ..base }, Cancel::LoadAborted),
+        (lra_reset::Facts { now_ms: DEFER_TIMEOUT_MS, ..base }, Cancel::TimedOut),
+    ] {
+        let mut pending = None;
+        defer_step(&mut pending, with_editor(facts(RESET_REQUESTED, false, 0), true));
+        let step = defer_step(&mut pending, f);
+        assert_eq!((step.cancelled, step.fired, pending), (Some(expected), false, None));
+    }
+}
+
+#[test]
+fn editor_reset_runtime_wiring() {
+    let reset = include_str!("../src/runtime/features/lra_reset.rs");
+    assert!(reset.contains("editor_open:") && reset.contains("replay_editor_occupied()"));
+    assert!(reset.contains("step.close_editor") && reset.contains("post_clip_close"));
+    let input = include_str!("../src/runtime/macros/mod.rs");
+    assert!(input.contains("reset_commanded(controller)") && input.contains("route_clip_input"));
+}
+
 #[test]
 fn crash0900_a_reset_pressed_mid_load_fires_once_after_the_load_settles() {
     use lra_reset::{defer_step, RESET_REQUESTED};
