@@ -25,7 +25,7 @@ def main():
     # not scheduled until after Plus and the following gameplay input.
     poll = item(runtime, "pub unsafe fn poll(")
     select = poll[poll.index("let hide = "):poll.index("    set_phase(")]
-    dispatch = poll[poll.index("    let reload = "):poll.rindex("    hide")]
+    dispatch = poll[poll.index("    dispatch("):poll.rindex("    hide")]
     functions = "\n".join(item(btt, name) for name in (
         "fn red(", "fn ready(", "fn restart(", "pub fn take_reload(",
         "pub fn feed(", "fn load(&mut self, pick:", "pub fn pass_indexed("))
@@ -40,11 +40,13 @@ impl Streak{fn enabled(&self)->bool{false}fn restart(&mut self,_:bool){}}
 mod eggs {pub fn age<T>(_:&mut T,_:bool){}}
 fn result_tick(_:&mut u16,_:bool)->bool{false}
 #[derive(Clone,Copy)] struct Hot {id:u8,at:[[f32;2];2]}
-#[derive(Debug,PartialEq)] enum Ask{Use(u8)}
+#[derive(Debug,Copy,Clone,PartialEq)] enum Ask{Use(u8),Race(u32)}
 struct Btt {phase:Phase,n:usize,purple:u64,broken:u64,at:[[f32;2];2],bursts:[Option<([f32;2],u16)>;2],
     frames:u32,left:u16,still:bool,reload:bool,was:u16,layout_pending:bool,msg:((),u16),streak:Streak,
     five:[Option<Hot>;1],ask:Option<Ask>}
 impl Btt {
+    fn take_ask(&mut self)->Option<Ask>{self.ask.take()}
+    fn phase(&self)->Phase{self.phase}
     fn done(&mut self){self.phase=Phase::Done}
     fn none(&mut self){} fn say(&mut self,_:bool,_:std::fmt::Arguments){}
     fn apply(&mut self,h:Hot){self.at=h.at;}
@@ -54,11 +56,23 @@ impl Btt {
     }
     FUNCTIONS
 }
+const HEADER:&str=""; const DEFAULT_COLOR:[u8;4]=[0;4];
+macro_rules! diagnostic{($($x:tt)*)=>{}}
+fn diagnostic(_:std::fmt::Arguments){}
+mod notices{pub fn post(_:&str,_:&str,_:u16,_:[u8;4]){}}
+fn on()->bool{true}
+struct Queue(std::sync::Mutex<Vec<Ask>>);
+impl Queue{fn post(&self,a:Ask)->bool{self.0.lock().unwrap().push(a);true}}
+static ASKS:Queue=Queue(std::sync::Mutex::new(Vec::new()));
+struct CourseStart(std::sync::atomic::AtomicU32);
+COURSE_IMPL
+static COURSE:CourseStart=CourseStart::new();
+DISPATCH_FN
 static START_SAVE:AtomicBool=AtomicBool::new(true);
 static LOAD_REQUEST:AtomicBool=AtomicBool::new(false);
 mod states{use super::*;pub fn request_load(){LOAD_REQUEST.store(true,Ordering::Release);}}
 struct Sample{held:u16,pressed:u16}
-fn poll(mode:&mut Btt,held:u16,pressed:u16,load:bool){
+fn poll(mut mode:&mut Btt,held:u16,pressed:u16,load:bool){
     let sample=Sample{held,pressed};let stick=[0.,0.];let save=false;
     SELECT
     DISPATCH
@@ -76,10 +90,22 @@ fn main(){
     b.pass_indexed(true,|_,_|false);
     assert_eq!((stale_request,b.phase,b.frames),(false,Phase::Ready,0),
         "the new course's bind is still outstanding; do not load the old slot or run its clock");
+    let asks=ASKS.0.lock().unwrap();
+    let [Ask::Use(42),Ask::Race(ticket)] = asks.as_slice() else{panic!("not in input order: {asks:?}")};
+    for step in 0..3 {
+        assert!(COURSE.advance(*ticket+step));
+        poll(&mut b,1,1,false);
+        assert_eq!(b.phase,Phase::Ready);
+    }
+    COURSE.finish(*ticket+3);
+    poll(&mut b,1,1,false); b.pass_indexed(true,|_,_|false);
+    assert_eq!((b.phase,b.frames),(Phase::Running,1));
 }
 """
     for key, value in [("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
                        ("FUNCTIONS", functions), ("SELECT", select),
+                       ("COURSE_IMPL", item(btt, "impl CourseStart {")),
+                       ("DISPATCH_FN", item(runtime, "fn dispatch(")),
                        ("DISPATCH", dispatch.replace("super::states", "states"))]:
         probe = probe.replace(key, value)
     with tempfile.TemporaryDirectory() as tmp:

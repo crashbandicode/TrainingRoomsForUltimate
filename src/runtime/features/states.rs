@@ -29,6 +29,7 @@ use crate::model::input_delay::Clear;
 use crate::model::{lra_reset, sites_pkg3 as s};
 use crate::model::state::buff::{BuffFacts, BuffKind, BuffState};
 use crate::model::state::{charge, persist};
+use crate::model::btt::CourseStart;
 use crate::model::state::file::{SaveFile, SLOTS};
 use crate::model::state::hooks::{self, DeathParam};
 use crate::model::state::ids::{self, Table, C, UNRESOLVED};
@@ -294,6 +295,7 @@ pub fn init(settings: StateSettings, file: SaveFile, seed: u64) {
 /// feature is off, the cancel of whatever runs (done by `adopt` at the next hook under `STATE`; the flags clear now).
 pub(crate) fn set_flags(settings: &StateSettings) {
     if !settings.enable && ENABLE.load(Ordering::Acquire) {
+        super::btt::COURSE.cancel();
         CANCEL.store(true, Ordering::Release);
         LOADING.store(false, Ordering::Release);
         KILLING.store(false, Ordering::Release);
@@ -409,6 +411,7 @@ fn apply_bound_post() {
 
 /// Cancel every pending load (scene departure, hot swap: SPEC-state-01 §6.11).
 pub fn cancel_pending() {
+    super::btt::COURSE.cancel();
     with(|state| {
         state.machine.cancel_all();
         state.buff.iter_mut().for_each(BuffState::clear);
@@ -758,10 +761,14 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     }
     let save_chord = SAVE_REQUEST.swap(false, Ordering::AcqRel);
     // The Load chord is read only on a non-CPU-operated, non-Nana fighter's callback.
-    let load_chord = !nana && !reset_hub::cpu_operated(fighter) && LOAD_REQUEST.swap(false, Ordering::AcqRel);
-    if !nana && !reset_hub::cpu_operated(fighter) {
+    let can_load = !nana && !reset_hub::cpu_operated(fighter);
+    let load_chord = can_load && LOAD_REQUEST.swap(false, Ordering::AcqRel);
+    let ticket = super::btt::COURSE.state();
+    if can_load {
         apply_bound_post();
     }
+    let course_load = can_load && ticket & CourseStart::MASK == CourseStart::SYNCED && !BOUND_POST.pending()
+        && super::btt::COURSE.advance(ticket);
     let stage_id = natives::stage_id();
     let suspend_autoload = super::edge_juggle::running();
     let out = with(|state| {
@@ -793,13 +800,14 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             stage_id,
             situation: ids.situations(),
             save_chord,
-            load_chord,
+            load_chord: load_chord || course_load,
             suspend_autoload,
             kirby: ids.is(C::KindKirby, raw.kind),
             pokemon: ids.is(C::KindPokemonSquirtle, raw.kind) || ids.is(C::KindPokemonIvysaur, raw.kind) || ids.is(C::KindPokemonCharizard, raw.kind),
             buffable: ids.is_buffable(raw.kind),
         };
-        let settings = state.settings;
+        let mut settings = state.settings;
+        if course_load { settings.randomize = Default::default(); }
         let out = state.machine.frame(&input, &settings, &mut state.rng);
         LOADING.store(state.machine.is_loading(), Ordering::Release);
         KILLING.store(state.machine.is_killing(), Ordering::Release);
@@ -807,14 +815,22 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         (out, input.situation.classify(raw.situation))
     });
     if let Some((out, _)) = out {
+        let finish = out.restored.is_some() || course_load && out.refused.is_some();
         apply(&raw, nana, out);
-    }
+        let course = if course_load { ticket + 1 } else { ticket };
+        if finish && course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
+    } else if course_load { super::btt::COURSE.finish(ticket + 1); }
     #[cfg(feature = "diag")]
     counts::report_if_due();
 }
 
 /// rc.12: the pending Save (and the Load, when this body may take it) are consumed and refused for `why`.
 fn refuse_pending(load_here: bool, why: Refused) {
+    let ticket = super::btt::COURSE.state();
+    if load_here && ticket & CourseStart::MASK == CourseStart::SYNCED {
+        super::btt::COURSE.finish(ticket);
+        crate::runtime::features::notices::save_state_refused(Action::Load, why);
+    }
     if chords::consume(crate::model::chords::Request::SaveState) {
         crate::runtime::features::notices::save_state_refused(Action::Save, why);
     }

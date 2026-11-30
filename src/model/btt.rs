@@ -91,6 +91,33 @@ pub enum Ask {
     Save(i32, u8, [[f32; 2]; MAX], u64),
     Use(FixedPath<48>),
     Delete(FixedPath<48>),
+    Race(u32),
+}
+
+/// One ticket per start; a worker replying after cancellation cannot advance the next race.
+#[derive(Default)]
+pub struct CourseStart(std::sync::atomic::AtomicU32);
+impl CourseStart {
+    pub const MASK: u32 = 7;
+    pub const REBOUND: u32 = 2;
+    pub const SYNCED: u32 = 3;
+    pub const RESTORING: u32 = 4;
+    pub const fn new() -> Self { Self(std::sync::atomic::AtomicU32::new(0)) }
+    pub fn queue(&self) -> u32 {
+        use std::sync::atomic::Ordering::*;
+        let next = |v: u32| (v & !7).wrapping_add(8) | 1;
+        next(self.0.fetch_update(AcqRel, Acquire, |v| Some(next(v))).unwrap())
+    }
+    pub fn advance(&self, from: u32) -> bool {
+        use std::sync::atomic::Ordering::*;
+        self.0.compare_exchange(from, from.wrapping_add(1), AcqRel, Acquire).is_ok()
+    }
+    pub fn state(&self) -> u32 { self.0.load(std::sync::atomic::Ordering::Acquire) }
+    pub fn finish(&self, ticket: u32) {
+        use std::sync::atomic::Ordering::*;
+        let _ = self.0.compare_exchange(ticket, ticket & !7, AcqRel, Acquire);
+    }
+    pub fn cancel(&self) { self.0.fetch_and(!7, std::sync::atomic::Ordering::AcqRel); }
 }
 
 /// The placing box `[x, y]` in the fighters' plane: the stage's camera range `[l, r, t, b]` cut to what the camera shows (`view`)
