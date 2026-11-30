@@ -2531,3 +2531,25 @@ fn strip_frame_step_never_blocks() {
     assert!(gated.contains("rr_host::observe_input"));
     assert!(gated.contains("combo::after_strip"));
 }
+
+#[test]
+fn teardown_admits_after_destroy_and_preserves_kept_sets() {
+    let source = include_str!("../src/runtime/roster/native_body_bank.rs");
+    let sets = source.split("fn copy_package_sets(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(sets.contains("g.state.holds_keys() || g.state == GroupState::Built"));
+    assert!(sets.find("sets.push(words(*bank.members))").unwrap() < sets.find("sets.push(words(*group.members))").unwrap());
+    let body = source.split("unsafe fn retire_groups(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    let update = body.find("bank.groups.clear()").unwrap();
+    let snapshot = body.find("let mut copy_sets = copy_package_sets(bank)").unwrap();
+    let unlock = snapshot + body[snapshot..].find("\n    };").unwrap();
+    let execute = body.find("graph::execute(").unwrap();
+    let admit = body.find("copy_packages::admit(").unwrap();
+    let end = body.find("copy_registry::teardown_end(").unwrap();
+    assert!(update < snapshot && snapshot < unlock && unlock < execute && execute < admit && admit < end);
+    assert!(body[unlock..end].contains("alias_ok &&"));
+    assert!(body[admit..end].contains("&copy_sets"));
+    assert!(body[end..].contains("copy_registry::teardown_end_unregistered("));
+    let packages = include_str!("../src/runtime/roster/copy_packages.rs");
+    let wanted = packages.split("unsafe fn wanted(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(wanted.contains("0xb0"));
+}
