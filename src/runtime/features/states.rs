@@ -850,6 +850,8 @@ unsafe fn hud_load(role: usize, started: bool) {
 unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
     let accessor = raw.accessor;
     if let Some(cut) = out.cut {
+        // The peer may already have submitted the first of two required start targets.
+        super::record_place::load_cancelled();
         let role = match raw.role { Role::Player => "player", Role::Cpu => "cpu" };
         let reason = match cut { Cut::Death => "death", Cut::Timeout => "timeout" };
         crate::runtime::diag_log::diagnostic(format_args!(
