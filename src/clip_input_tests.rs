@@ -11,7 +11,6 @@ fn a_close_published_at_the_query_read_cannot_follow_an_old_guard_poll() {
             MacroQueries::IDLE
         },
         || close_arm.replace(false),
-        false,
     );
     assert_eq!(route, ClipInputRoute::Consume);
     assert!(!close_arm.get(), "this mapping consumed the published arm");

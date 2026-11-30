@@ -165,12 +165,12 @@ pub(crate) fn sync_owner() {
     }
 }
 
-pub(crate) fn post_editor_plus(buttons: u32, gamecube: bool) {
+pub(crate) fn post_editor_press(buttons: u32, gamecube: bool, press: u32) {
     if !ready() || !named_macros::hook_queries().clip_foreground { return; }
     use port::input::{Buttons, Controller, ControllerStyle};
     port::post_clip_input(Controller {
         current_buttons: Buttons(buttons),
-        just_down: Buttons(crate::model::chords::bit::PLUS),
+        just_down: Buttons(press),
         just_release: Buttons(0),
         style: if gamecube { ControllerStyle::GCController } else { ControllerStyle::Other },
     });
@@ -187,12 +187,16 @@ pub(crate) unsafe fn on_p1_input(controller: usize, out: *mut crate::model::inpu
     use crate::model::macro_handoff::{route_clip_input, ClipInputRoute};
     let route = route_clip_input(named_macros::hook_queries, || {
         replay_capture::owns_close_input(crate::runtime::scene::is_training(), input.current_buttons.b())
-    }, crate::runtime::features::input_delay::reset_commanded(controller));
+    });
     match route {
         ClipInputRoute::Pass => return,
         ClipInputRoute::Consume => {}
         // A parked editor still owns B cancellation; only the worker reads RELOAD.
-        ClipInputRoute::Forward => port::post_clip_input(input),
+        ClipInputRoute::Forward => {
+            if !crate::runtime::features::input_delay::reset_commanded(controller) {
+                port::post_clip_input(input);
+            }
+        }
     }
     *out = crate::model::input_delay::MappedInputs::NEUTRAL;
 }

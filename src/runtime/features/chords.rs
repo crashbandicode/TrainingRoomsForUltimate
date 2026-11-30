@@ -167,9 +167,11 @@ pub unsafe fn on_poll(controller: usize) {
         }
         PLUS_KEPT.store(kept, Ordering::Relaxed);
     } else {
-        for &offset in chords::persistent_plus_fields(modal, accepted, chord_bits) {
-            let at = (controller + offset) as *mut u32;
-            at.write_volatile(at.read_volatile() & !chords::bit::PLUS_MASK);
+        if chord_bits & chords::bit::PLUS_MASK != 0 {
+            for &offset in &field::BUTTONS[2..] {
+                let at = (controller + offset) as *mut u32;
+                at.write_volatile(at.read_volatile() & !chords::bit::PLUS_MASK);
+            }
         }
         PLUS_KEPT.store(0, Ordering::Relaxed);
     }

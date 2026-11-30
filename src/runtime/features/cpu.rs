@@ -1613,7 +1613,7 @@ unsafe fn frame_advantage(player: usize) {
         return;
     }
     // The replay editor or a replay capture loading holds the screen: the measurement clears and waits (SPEC-cpu-07 §3).
-    if recorder::replay_editor_occupied() || recorder::replay_capture_loading() {
+    if recorder::replay_editor_occupied() {
         with(|cpu| cpu.frame_advantage(false, false));
         return;
     }

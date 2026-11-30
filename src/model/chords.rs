@@ -598,13 +598,6 @@ impl Detector {
     }
 }
 
-/// A retained chord clears only the edges so a repeated poll can still see the physical hold.
-/// Modal and accepted shortcut clears use `modal_plus` instead.
-pub fn persistent_plus_fields(modal: bool, accepted: bool, hidden: u32) -> &'static [usize] {
-    if !modal && !accepted && hidden & bit::PLUS_MASK != 0 { &field::BUTTONS[2..] }
-    else { &[] }
-}
-
 /// The modal clear of Plus with the frame-step guard's mark: Plus leaves the current set and both edge sets, and a
 /// Plus that was down stays in the previous set as the mark (`lobby_speed::StepKeep::keep`), so a poll repeated
 /// before the game refreshes the controller still reads it as held. Returns what is kept and the four sets to leave.

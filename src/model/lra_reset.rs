@@ -95,8 +95,6 @@ pub struct Facts {
     pub native_training: bool,
     /// `character_roster::busy()`: the suspending INSTALL token.
     pub loading: bool,
-    /// The runtime fills this from the editor's published owner bits.
-    pub editor_holds: bool,
     pub menu_open: bool,
     pub save_state_loading: bool,
     /// Suspending installs ended without the fighter applied, so far.
@@ -112,7 +110,6 @@ pub struct Facts {
 pub struct Step {
     pub write: Option<u64>,
     pub post_notice: bool,
-    pub close_editor: bool,
     pub fired: bool,
     pub cancelled: Option<Cancel>,
 }
@@ -150,7 +147,7 @@ pub fn defer_step(pending: &mut Option<Pending>, f: Facts) -> Step {
     }
     let requested = f.x8 == RESET_REQUESTED && f.native_training && f.lra_reset_on;
     match *pending {
-        Some(_) if !f.loading && !f.editor_holds => {
+        Some(_) if !f.loading => {
             *pending = None;
             step.write = Some(RESET_REQUESTED);
             step.fired = true;
@@ -159,14 +156,12 @@ pub fn defer_step(pending: &mut Option<Pending>, f: Facts) -> Step {
             if requested {
                 step.write = Some(0);
             }
-            step.close_editor = f.editor_holds;
-            step.post_notice = f.loading && !p.notified;
+            step.post_notice = !p.notified;
         }
-        None if requested && (f.loading || f.editor_holds) && step.cancelled.is_none() => {
+        None if requested && f.loading && step.cancelled.is_none() => {
             *pending = Some(Pending { since_ms: f.now_ms, aborts: f.install_aborts, generation: f.generation, notified: false });
             step.write = Some(0);
-            step.close_editor = f.editor_holds;
-            step.post_notice = f.loading;
+            step.post_notice = true;
         }
         None => step.write = x8_write(f.lra_reset_on, f.native_training, f.loading && requested),
     }

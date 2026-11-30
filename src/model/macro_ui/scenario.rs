@@ -1543,7 +1543,7 @@ mod tests {
         assert!(hook.find("ui::input::on_p1_poll(state)").unwrap() < hook.find("chords::on_poll(controller)").unwrap());
         let input = include_str!("../../runtime/ui/input.rs");
         assert!(input.contains("step.pressed == 1 << crate::model::chords::logical::PLUS"));
-        assert!(input.contains("post_editor_plus(buttons, style.is_gamecube())"));
+        assert!(input.contains("post_editor_press(buttons, style.is_gamecube(), crate::model::chords::bit::PLUS)"));
         let editor = include_str!("../../runtime/macros/replay_capture.rs");
         assert!(editor.contains("p.plus() { Some(ClipAction::StepMark { forward: true }) }"));
         assert!(editor.contains("p.minus() { Some(ClipAction::StepMark { forward: false }) }"));
