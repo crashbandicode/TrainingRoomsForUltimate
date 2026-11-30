@@ -566,6 +566,7 @@ reduction of rc.10 ends with S3b. (The roughly 2,500 dead lines S3 had left are 
 | BTT purple, 30 targets, per-course start save; a second Hide CPU row | 215,115 → 215,308 normalized lines (+193; +47 from 215,261). |
 | BTT start fence (`c962eb22c`): ordered bind and load, Ready waits for the restore | 215,308 → 215,394 (+86). |
 | The second Hide CPU row dropped (operator, 17:05Z: the CPU tab already has it) | 215,394 → 215,392 (−2). |
+| All respin parts combined (`8add2f7f`): F3, F5 to F11, the 30 s scrollback | 215,392 → 215,815 (+423; +705 on the base). |
 | Approval | Operator 2026-11-30 13:52Z via tr-primary-3; +86 granted by tr-primary-3 16:32Z. |
 
 The dated entries below record the November 2, 2026 slim-stream plan and subsequent measurements.
