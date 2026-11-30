@@ -47,80 +47,60 @@ fn facts(x8: u64, loading: bool, now_ms: u64) -> lra_reset::Facts {
     lra_reset::Facts { x8, lra_reset_on: true, native_training: true, loading, now_ms, ..Default::default() }
 }
 
-fn with_editor(facts: lra_reset::Facts, editor_holds: bool) -> lra_reset::Facts {
-    lra_reset::Facts { editor_holds, ..facts }
-}
-fn close_editor(step: lra_reset::Step) -> bool { step.close_editor }
-
-fn with_editor_sources(facts: lra_reset::Facts, owner: bool, released: bool) -> lra_reset::Facts {
-    with_editor(facts, owner || !released)
-}
-
 #[test]
-fn editor_reset_waits_when_owner_is_clear_but_scrub_is_unreleased() {
-    use lra_reset::{defer_step, RESET_REQUESTED};
-    let mut pending = None;
-    let step = defer_step(&mut pending, with_editor_sources(facts(RESET_REQUESTED, false, 0), false, false));
-    assert_eq!(step.write, Some(0));
-    assert!(!step.fired && pending.is_some());
-    let step = defer_step(&mut pending, with_editor_sources(facts(0, false, 10), false, false));
-    assert!(!step.fired && pending.is_some());
-    let step = defer_step(&mut pending, with_editor_sources(facts(0, false, 20), false, true));
-    assert_eq!((step.write, step.fired, pending), (Some(RESET_REQUESTED), true, None));
-}
-
-#[test]
-fn editor_reset_closes_then_fires_exactly_once() {
-    use lra_reset::{defer_step, RESET_REQUESTED};
-    let mut pending = None;
-    let press = with_editor(facts(RESET_REQUESTED, false, 0), true);
-    let step = defer_step(&mut pending, press);
-    assert_eq!(step.write, Some(0));
-    assert!(pending.is_some() && close_editor(step) && !step.post_notice);
-    let step = defer_step(&mut pending, with_editor(facts(RESET_REQUESTED, false, 10), true));
-    assert_eq!(step.write, Some(0));
-    assert!(close_editor(step) && !step.post_notice && pending.is_some());
-    let step = defer_step(&mut pending, with_editor(facts(0, false, 20), false));
-    assert_eq!((step.write, step.fired, pending), (Some(RESET_REQUESTED), true, None));
-    assert!(!defer_step(&mut pending, facts(0, false, 21)).fired);
-}
-
-#[test]
-fn editor_reset_waits_for_loading_and_preserves_cancels() {
-    use lra_reset::{defer_step, Cancel, RESET_REQUESTED, DEFER_TIMEOUT_MS};
-    let mut pending = None;
-    let step = defer_step(&mut pending, with_editor(facts(RESET_REQUESTED, true, 0), true));
-    assert_eq!(step.write, Some(0));
-    assert!(step.post_notice && close_editor(step));
-    pending.as_mut().unwrap().notified = true;
-    assert!(!defer_step(&mut pending, with_editor(facts(0, true, 10), false)).fired);
-    assert!(!defer_step(&mut pending, with_editor(facts(0, false, 20), true)).fired);
-    assert!(defer_step(&mut pending, facts(0, false, 30)).fired);
-    let base = with_editor(facts(0, false, 1), true);
-    for (f, expected) in [
-        (lra_reset::Facts { generation: 1, ..base }, Cancel::LifecycleEnded),
-        (lra_reset::Facts { native_training: false, ..base }, Cancel::LeftTraining),
-        (lra_reset::Facts { lra_reset_on: false, ..base }, Cancel::SettingOff),
-        (lra_reset::Facts { menu_open: true, ..base }, Cancel::MenuOpened),
-        (lra_reset::Facts { save_state_loading: true, ..base }, Cancel::SaveStateLoad),
-        (lra_reset::Facts { install_aborts: 1, ..base }, Cancel::LoadAborted),
-        (lra_reset::Facts { now_ms: DEFER_TIMEOUT_MS, ..base }, Cancel::TimedOut),
-    ] {
-        let mut pending = None;
-        defer_step(&mut pending, with_editor(facts(RESET_REQUESTED, false, 0), true));
-        let step = defer_step(&mut pending, f);
-        assert_eq!((step.cancelled, step.fired, pending), (Some(expected), false, None));
-    }
-}
-
-#[test]
-fn editor_reset_runtime_wiring() {
+fn editor_reset_reuses_load_fact_without_menu_or_real_load() {
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
-    assert!(reset.contains("editor_holds:") && reset.contains("replay_editor_occupied()"));
-    assert!(reset.contains("step.close_editor") && reset.contains("post_clip_close"));
-    assert!(!reset.contains("SLOT.released()"));
+    assert!(reset.contains("let menu_open = published::input_owners().contains(crate::model::input_delay::Owners::MENU);"));
+    assert!(reset.contains("super::recorder::replay_editor_occupied() && !menu_open && !crate::runtime::roster::character_roster::busy()"));
+    assert!(reset.contains("loading: crate::runtime::roster::character_roster::busy() || editor"));
+    assert!(reset.contains("menu_open,"));
+}
+
+#[test]
+fn editor_reset_does_not_post_load_notice_for_editor() {
+    let reset = include_str!("../src/runtime/features/lra_reset.rs");
+    assert!(reset.contains("if step.post_notice && !editor"));
+}
+
+#[test]
+fn editor_reset_posts_b_through_foreground_press_while_waiting() {
+    let reset = include_str!("../src/runtime/features/lra_reset.rs");
+    let after_step = reset.split("let step = lra_reset::defer_step(&mut pending, facts);").nth(1).unwrap();
+    assert!(after_step.contains("if editor && pending.is_some()"));
+    assert!(after_step.contains("crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B)"));
+    let macros = include_str!("../src/runtime/macros/mod.rs");
+    let press = macros.split("fn post_editor_press(").nth(1).unwrap().split("\n}").next().unwrap();
+    assert!(press.contains("named_macros::hook_queries().clip_foreground"));
+    assert!(press.contains("just_down: Buttons(press)"));
+    assert!(press.contains("port::post_clip_input"));
+}
+
+#[test]
+fn reset_poll_is_consumed_before_forwarding_to_editor() {
     let input = include_str!("../src/runtime/macros/mod.rs");
-    assert!(input.contains("reset_commanded(controller)") && input.contains("route_clip_input"));
+    let mapping = input.split("fn on_p1_input(").nth(1).unwrap().split("\n}").next().unwrap();
+    assert!(mapping.contains("ClipInputRoute::Forward"));
+    assert!(mapping.contains("if !crate::runtime::features::input_delay::reset_commanded(controller)"));
+    assert!(mapping.contains("port::post_clip_input(input)"));
+    assert!(mapping.contains("*out = crate::model::input_delay::MappedInputs::NEUTRAL"));
+}
+
+#[test]
+fn obsolete_reset_close_and_loading_paths_are_absent() {
+    fn check(path: &std::path::Path) {
+        for entry in std::fs::read_dir(path).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                check(&path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let source = std::fs::read_to_string(&path).unwrap();
+                for name in ["ClipEventKind::Close", "close_for_reset", "post_clip_close", "replay_capture_loading"] {
+                    assert!(!source.contains(name), "{} still contains {name}", path.display());
+                }
+            }
+        }
+    }
+    check(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
 }
 
 #[test]

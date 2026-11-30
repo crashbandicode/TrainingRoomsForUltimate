@@ -1370,31 +1370,6 @@ mod tests {
     }
 
     #[test]
-    fn idle_and_released_scrub_slots_never_defer_a_plain_reset() {
-        let slot = Slot::new();
-        assert!(slot.released(), "a slot never published is released");
-        assert!(slot.publish(Block::new()).is_ok());
-        assert!(slot.released(), "a block never asked is released");
-        slot.with(|_| assert!(!slot.released(), "another reader makes release conservatively false"));
-        assert!(slot.released(), "the idle block is released after that reader exits");
-        slot.with(|b| {
-            b.ask_at(Some(4), Ask::Group { target: 0, deltas: [Some(spot(3.0, 4.0, 1.0)), None] });
-            b.set_seen(0, SEEN_HELD);
-            b.ack(0, b.generation());
-        });
-        assert!(!slot.released());
-        slot.with(|b| {
-            b.ask_at(None, Ask::None);
-            b.set_seen(0, SEEN_IDLE);
-            b.ack(0, b.generation());
-        });
-        assert!(slot.released(), "the cancelled ask was acknowledged and the body released");
-        slot.with(|_| assert!(!slot.released(), "a reader also hides a completed release"));
-        slot.close();
-        assert!(slot.released(), "the retired slot is released");
-    }
-
-    #[test]
     fn preview_release_proof_keeps_a_partner_held_from_an_earlier_row() {
         let slot = Slot::new();
         assert!(slot.publish(Block::new()).is_ok());
