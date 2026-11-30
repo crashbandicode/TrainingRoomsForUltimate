@@ -23306,7 +23306,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "6de52cd8a4d9d1dd3cfa6791813900560d52f92d5ef5d16d7cb07c052d33837a",
+   "dest_sha256": "9073562bed890e8071aca6e19dc498f0b126a2064e6a2cb183e0e56d511da6a3",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -23980,6 +23980,11 @@
      "reason": "Reuse identical bust and refusal guards while preserving checks and errors.",
      "old": "            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n            if !pipeline_present(base) {\n                return Err(NO_PIPELINE);\n            }\n            waiting_uv(base, job.physical).map(|_| ())\n        }\n    }\n",
      "new": "            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n            require(pipeline_present(base), NO_PIPELINE)?;\n            waiting_uv(base, job.physical).map(|_| ())\n        }\n    }\n"
+    },
+    {
+     "reason": "Reuse the existing require helper for the same halted-scene guard and refusal, in the same order.",
+     "old": "    if s.jobs[owner].is_none_or(|j| j.generation != job.generation || j.stage != Stage::Leased) {\n        return Err(\"job changed\");\n    }\n    if s.halted {\n        return Err(\"portrait halted for this scene\");\n    }\n    let request = match s.own.select(h, words) {\n        policy::Select::Request { request, .. } => request,\n        policy::Select::Defer(reason) | policy::Select::Refuse(reason) => return Err(reason),\n",
+     "new": "    if s.jobs[owner].is_none_or(|j| j.generation != job.generation || j.stage != Stage::Leased) {\n        return Err(\"job changed\");\n    }\n    require(!s.halted, \"portrait halted for this scene\")?;\n    let request = match s.own.select(h, words) {\n        policy::Select::Request { request, .. } => request,\n        policy::Select::Defer(reason) | policy::Select::Refuse(reason) => return Err(reason),\n"
     }
    ]
   },

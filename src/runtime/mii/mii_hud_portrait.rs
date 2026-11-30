@@ -1289,9 +1289,7 @@ unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> R
     if s.jobs[owner].is_none_or(|j| j.generation != job.generation || j.stage != Stage::Leased) {
         return Err("job changed");
     }
-    if s.halted {
-        return Err("portrait halted for this scene");
-    }
+    require(!s.halted, "portrait halted for this scene")?;
     let request = match s.own.select(h, words) {
         policy::Select::Request { request, .. } => request,
         policy::Select::Defer(reason) | policy::Select::Refuse(reason) => return Err(reason),
