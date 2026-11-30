@@ -175,7 +175,7 @@ BUDGET_GOOD_ROWS = 5
 # Visuals (operator, through tr-primary-2 03:32:34Z): on a menu page every `##` section opens with one embedded clip or
 # picture; a guide page has at least one. A visual (its video or image line and its caption) is not counted as words.
 # Missing opening clips awaiting filming. Lower each count as clips land and remove it at zero.
-VISUAL_PENDING = {"docs/guide/ledge-trap.md": 2, "docs/guide/saved-setups.md": 1}
+VISUAL_PENDING = {"docs/guide/ledge-trap.md": 1}
 BUDGET_VISUALS = {"docs/guide/ledge-trap.md": "sections", "docs/guide/saved-setups.md": "sections",
                   "docs/menu/*.md": "sections", "docs/guide/*.md": "page", "README.md": "sections",
                   "docs/CURRENT-RELEASE.md": "sections"}
