@@ -177,6 +177,16 @@ pub fn admit(headroom: Option<u64>, outstanding: u64, cost: GroupCost) -> Decisi
     Decision { admission, headroom, outstanding, available, need }
 }
 
+/// What a fighter Reload does about process memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReloadRoom { Fits, Freeing, Short }
+
+pub fn reload_admission(headroom: Option<u64>, incoming: GroupCost, _outgoing_build: u64) -> Decision {
+    admit(headroom, 0, incoming)
+}
+
+pub fn reload_room(_decision: &Decision, _parked_leaving: bool) -> ReloadRoom { ReloadRoom::Fits }
+
 /// rc.6 window admission (primary 2026-11-09 13:28Z; Eden `final-e39-xps-hot` hs08b on `e39479df`: the window
 /// `[42, 44, 1c]` was planned at 27.6 MB of headroom, both supplements were acquired and the page commit aborted in the
 /// build). How many of a switch's new window's supplemental members, in the planner's order, the process can hold, and
@@ -287,6 +297,57 @@ mod tests {
         assert_eq!(admit(Some(255_021_056), 0, pair).admission, Admission::Admit, "rr1-n1 #8903's headroom");
     }
 
+    fn reload_at_boot3_numbers_is_refused() {
+        let pair = group_cost(&[0x4b, 0x4c]);
+        assert_eq!(pair, GroupCost { prefetch: 59_506_688, build: 19_398_656 });
+        assert_eq!(kind_cost(0x4a).build, 24_707_072);
+        let decision = reload_admission(Some(36_917_248), pair, 24_707_072);
+        assert_eq!((decision.admission, decision.need, decision.available, decision.headroom),
+            (Admission::Refuse, 105_545_728, 61_624_320, Some(36_917_248)));
+        // The logged helper figure is the upper end.
+        let upper = reload_admission(Some(36_917_248), pair, 26_804_224);
+        assert_eq!((upper.admission, upper.available), (Admission::Refuse, 63_721_472));
+    }
+
+    fn a_reload_that_fits_is_admitted() {
+        let pair = group_cost(&[0x4b, 0x4c]);
+        let returned = 24_707_072;
+        assert_eq!(reload_admission(Some(127_619_072), pair, returned).admission, Admission::Admit);
+        let boundary = admit(Some(u64::MAX), 0, pair).need - returned;
+        assert_eq!(reload_admission(Some(boundary), pair, returned).admission, Admission::Admit);
+        assert_eq!(reload_admission(Some(boundary - 1), pair, returned).admission, Admission::Refuse);
+    }
+
+    fn an_unreadable_headroom_admits_the_reload() {
+        assert_eq!(reload_admission(None, group_cost(&[0x4b, 0x4c]), 24_707_072).admission, Admission::Admit);
+    }
+
+    fn a_short_reload_frees_parked_groups_before_it_is_refused() {
+        let pair = group_cost(&[0x4b, 0x4c]);
+        let short = reload_admission(Some(36_917_248), pair, 24_707_072);
+        let fits = reload_admission(Some(127_619_072), pair, 24_707_072);
+        assert_eq!(reload_room(&short, true), ReloadRoom::Freeing);
+        assert_eq!(reload_room(&short, false), ReloadRoom::Short);
+        assert_eq!(reload_room(&fits, true), ReloadRoom::Fits);
+        assert_eq!(reload_room(&fits, false), ReloadRoom::Fits);
+    }
+
+    fn reload_admission_is_wired_before_install_for_both_roles() {
+        for (source, refusal, role) in [
+            (include_str!("../../../runtime/mii/mii_ordinary_cpu.rs"), "refuse_request(request", "Role::Cpu"),
+            (include_str!("../../../runtime/mii/mii_ordinary_player.rs"), "clear_request(request", "Role::Player"),
+        ] {
+            let body = source.split("unsafe fn begin_prepare(").nth(1).unwrap().split("\n}\n").next().unwrap();
+            let demand = body.find("if waits {return false;}").unwrap();
+            let room = body.find("super::body_bank::reload_room(").unwrap();
+            let install = body.find("INSTALL.try_begin").unwrap();
+            assert!(demand < room && room < install, "{role}: {demand} {room} {install}");
+            let short = body[room..].split("ReloadRoom::Short").nth(1).unwrap().split("return false;").next().unwrap();
+            assert!(short.contains(refusal) && short.contains("notify(") && short.contains(role));
+            assert!(short.contains("Not enough memory to load this fighter"));
+        }
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -295,6 +356,11 @@ mod tests {
             ("a_created_entry_gives_way_to_what_the_cycle_waits_for", a_created_entry_gives_way_to_what_the_cycle_waits_for as fn()),
             ("a_seat_speculative_load_leaves_what_the_cycle_waits_for", a_seat_speculative_load_leaves_what_the_cycle_waits_for as fn()),
             ("the_ice_climbers_pair_is_charged_its_measured_cost", the_ice_climbers_pair_is_charged_its_measured_cost as fn()),
+            ("reload_at_boot3_numbers_is_refused", reload_at_boot3_numbers_is_refused as fn()),
+            ("a_reload_that_fits_is_admitted", a_reload_that_fits_is_admitted as fn()),
+            ("an_unreadable_headroom_admits_the_reload", an_unreadable_headroom_admits_the_reload as fn()),
+            ("a_short_reload_frees_parked_groups_before_it_is_refused", a_short_reload_frees_parked_groups_before_it_is_refused as fn()),
+            ("reload_admission_is_wired_before_install_for_both_roles", reload_admission_is_wired_before_install_for_both_roles as fn()),
         ]);
     }
     }

@@ -1914,6 +1914,23 @@ fn a_path_module_call_and_an_indexed_take_are_seen() {
     assert!(taken.iter().any(|l| l.ends_with("native_body_bank.rs::BANKS")), "BANKS[role].lock() not seen: {taken:?}");
 }
 
+#[test]
+fn reload_room_bank_takes_are_seen_from_both_mii_adapters() {
+    let graph = runtime_graph();
+    let (ctx, scan) = scan(&graph);
+    let one = |key: &str| {
+        let found = graph.find(key);
+        assert_eq!(found.len(), 1, "{key}");
+        found[0]
+    };
+    let reload = one("native_body_bank::reload_room");
+    for adapter in ["mii_ordinary_cpu::begin_prepare", "mii_ordinary_player::begin_prepare"] {
+        assert!(graph.callees(one(adapter)).contains(&reload), "{adapter} -> reload_room not followed");
+    }
+    let taken: Vec<String> = scan.takes[reload].iter().map(|t| lock_name(&ctx, t.lock)).collect();
+    assert!(taken.iter().any(|l| l.ends_with("native_body_bank.rs::BANKS")), "BANKS take not seen: {taken:?}");
+}
+
 /// The class check on a fixture: a hook that waits on a lock a plugin thread holds (blocking, and with a `try_lock`), a hook
 /// that only `try_lock`s one, and a typed static read whose impl differs by thread.
 #[test]
