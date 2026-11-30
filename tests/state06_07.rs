@@ -50,6 +50,23 @@ fn facts(x8: u64, loading: bool, now_ms: u64) -> lra_reset::Facts {
 fn with_editor(facts: lra_reset::Facts, _editor_open: bool) -> lra_reset::Facts { facts }
 fn close_editor(_step: lra_reset::Step) -> bool { false }
 
+fn with_editor_sources(facts: lra_reset::Facts, owner: bool, released: bool) -> lra_reset::Facts {
+    with_editor(facts, owner || !released)
+}
+
+#[test]
+fn editor_reset_waits_when_owner_is_clear_but_scrub_is_unreleased() {
+    use lra_reset::{defer_step, RESET_REQUESTED};
+    let mut pending = None;
+    let step = defer_step(&mut pending, with_editor_sources(facts(RESET_REQUESTED, false, 0), false, false));
+    assert_eq!(step.write, Some(0));
+    assert!(!step.fired && pending.is_some());
+    let step = defer_step(&mut pending, with_editor_sources(facts(0, false, 10), false, false));
+    assert!(!step.fired && pending.is_some());
+    let step = defer_step(&mut pending, with_editor_sources(facts(0, false, 20), false, true));
+    assert_eq!((step.write, step.fired, pending), (Some(RESET_REQUESTED), true, None));
+}
+
 #[test]
 fn editor_reset_closes_then_fires_exactly_once() {
     use lra_reset::{defer_step, RESET_REQUESTED};
@@ -99,6 +116,7 @@ fn editor_reset_runtime_wiring() {
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
     assert!(reset.contains("editor_open:") && reset.contains("replay_editor_occupied()"));
     assert!(reset.contains("step.close_editor") && reset.contains("post_clip_close"));
+    assert!(reset.contains("SLOT.released()"));
     let input = include_str!("../src/runtime/macros/mod.rs");
     assert!(input.contains("reset_commanded(controller)") && input.contains("route_clip_input"));
 }
