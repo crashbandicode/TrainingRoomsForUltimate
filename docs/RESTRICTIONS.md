@@ -6,7 +6,7 @@ the 3 above it (playbook `docs/CHECKLIST.md`, the "cites an approved restriction
 Find a restriction by subsystem, then look up its ID in the table.
 
 - **Placing fighters:** `record-place-practice`, `record-place-start`, `record-place-load`, `place-save-write`
-- **Clip editor and replays:** `clip-cut-here-order`, `clip-no-second-fighter`, `clip-fighter-swap-wait`, `clip-fighter-refused`, `clip-fighter-by-kind`, `scrub-point-not-standable`, `scenario-other-stage`, `scenario-stage-unread`, `replay-preview-fighter`, `replay-mii-metadata`, `replay-mii-loader-build`
+- **Clip editor and replays:** `clip-cut-here-order`, `clip-no-second-fighter`, `clip-fighter-swap-wait`, `clip-fighter-refused`, `clip-fighter-loading`, `clip-fighter-by-kind`, `scrub-point-not-standable`, `scenario-other-stage`, `scenario-stage-unread`, `replay-preview-fighter`, `replay-mii-metadata`, `replay-mii-loader-build`
 - **Combos, drills and recordings:** `drill-capacity`, `combo-capacity`, `combo-file-size`, `combos-training-only`, `combo-save-wait-load`, `combo-name-online-default`, `chain-recordings-only`, `macro-start-save-missing`, `playback-slot-empty`, `drill-preview-rerecord`
 - **Save states and settings:** `state-export-invalid-settings`, `save-load-off`, `save-load-empty`, `save-load-busy`, `save-load-player-cpu`, `save-load-deluxe-page`, `save-load-gamecube-triggers`, `save-load-not-ready`
 - **Fighters, stages and loading:** `mii-class-unavailable`, `preload-wait-memory`, `preload-wait-pool`, `preload-failed-and-waiting`, `custom-stage-missing`, `character-swap-busy`, `hide-cpu-play`
@@ -29,6 +29,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `clip-no-second-fighter` | "This take has no second fighter." | [Reason](#restrictions-3) | operator 2026-11-26 about 14:07Z (the line approved with SM3 A; tr-primary-2, inbox 14:06:58Z) |
 | `clip-fighter-swap-wait` | "Wait for the character swap to finish." | A second toggle or preview waits until the current fighter switch settles or is cancelled. | the decided SM3 design, 2026-11-26 (`docs/DECISIONS.md`: one load at a time) |
 | `clip-fighter-refused` | "The roster refused the fighter switch" | [Reason](#restrictions-4) | tr-primary-2, 2026-11-26 21:20:57Z (SM3 admission reply) |
+| `clip-fighter-loading` | "Fighter still loading - pick it again when it is ready" | The roster dropped an accepted editor switch before completion. | tr-primary-3, 2026-11-30 (F5 diagnostic fix) |
 | `clip-fighter-by-kind` | (none: a behaviour) | [Reason](#restrictions-5) | [Approval](#restrictions-6) |
 | `scenario-other-stage` | "No scenario marks: another stage" | A capture's marks are places on one stage's floors; SD3 A's fit check refuses another stage. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
 | `scenario-stage-unread` | "No scenario marks: stage unreadable" | The stage's lines could not be copied, or it has more than 256; no marks rather than wrong ones. | approved tr-primary-3 2026-11-29; design SD3 A (operator 2026-11-28 ~21:12Z) |
@@ -122,7 +123,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 
 **clip-fighter-refused — reason**
 
-- The loader declined the requested switch. The editor stops waiting when it receives the refusal; an accepted switch still waits for the requested body to settle.
+- The loader declined the requested switch. The editor stops waiting when it receives the refusal; an accepted switch waits until the requested body settles or the roster drops it.
 
 <a id="restrictions-5"></a>
 

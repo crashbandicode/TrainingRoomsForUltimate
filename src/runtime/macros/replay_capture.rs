@@ -1073,7 +1073,12 @@ fn service_wanted_fighter() {
         (wanted, refused)
     };
     if refused {
-        notify(FIGHTER_REFUSED.into());
+        // restriction: clip-fighter-loading
+        if outcome == Some(roster_requests::ClipOutcome::Dropped) {
+            notify(crate::engine::swap::cycle_members::FIGHTER_STILL_LOADING.into());
+        } else {
+            notify(FIGHTER_REFUSED.into());
+        }
     }
     if let Some((player, kind, generation)) = wanted {
         // restriction: clip-fighter-by-kind
