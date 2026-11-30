@@ -18,6 +18,7 @@ use crate::engine::mii::{
 use crate::engine::mii_root::mii_menu::Context as MenuContext;
 use crate::engine::swap::mii_cycle::{self,Identity,Live};
 use crate::engine::swap::source_load::{Blocker,Waiting};
+use crate::engine::swap::body_bank::memory::ReloadRoom;
 #[path="mii_ordinary_cpu_native.rs"] mod native;
 use super::mii_ordinary_player::native::{self as provenance,Scalars};
 
@@ -423,8 +424,8 @@ fn refuse_request(request:Request,reason:&'static str) {
     drop(s);
     if restore_refused {
         WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);
-        notify(Role::Cpu,"Practice fighter could not be restored".into());
-    } else if cycle_refused {
+        if reason!="fighter does not fit in memory" {notify(Role::Cpu,"Practice fighter could not be restored".into());}
+    } else if cycle_refused && reason!="fighter does not fit in memory" {
         notify(Role::Cpu,"This CPU character cannot be loaded".into());
     }
 }
@@ -1189,6 +1190,16 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         let waits=configuration.is_some_and(|c|super::body_bank::demand(current.binding.owner,kind,c,exit));
         STATE.lock().demand=waits.then_some(request);
         if waits {return false;}
+    }
+    if !reuse {
+        match super::body_bank::reload_room(current.binding.owner,&descriptor,&current.descriptor) {
+            ReloadRoom::Fits=>{}
+            ReloadRoom::Freeing=>return false,
+            ReloadRoom::Short=>{
+                refuse_request(request,"fighter does not fit in memory");
+                notify(Role::Cpu,"Not enough memory to load this fighter".into());return false;
+            }
+        }
     }
     if !permitted(){return false;}
     let Some(pose)=capture_reload_pose(entry,current.binding.owner) else {

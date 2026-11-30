@@ -13,6 +13,7 @@ use crate::engine::mii::{
 };
 use crate::engine::mii_root::mii_menu::Context as MenuContext;
 use crate::engine::swap::mii_cycle::{self,Identity,Live};
+use crate::engine::swap::body_bank::memory::ReloadRoom;
 #[path="mii_ordinary_native.rs"] pub(super) mod native;
 #[path="mii_ordinary_gate.rs"] mod hook;
 
@@ -327,13 +328,16 @@ fn request_dropped(direct:Option<u32>) {
 #[inline(never)]
 fn load_dropped() {crate::runtime::roster::roster_requests::note_owner_drop(true);}
 fn clear_request(request:Request) {
+    clear_request_with_notice(request,true);
+}
+fn clear_request_with_notice(request:Request,show_notice:bool) {
     let mut s=STATE.lock();
     let restore_refused=s.request==Some(request) && s.restore.is_some();
     if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.direct_kind());}
     drop(s);
     if restore_refused {
         WAITING_MEMORY.lock().manual_request(Role::Player as usize);
-        notify(Role::Player,"Practice fighter could not be restored".into());
+        if show_notice {notify(Role::Player,"Practice fighter could not be restored".into());}
     }
 }
 pub(super) fn enabled()->bool {ENABLED.load(Ordering::Acquire)}
@@ -968,6 +972,16 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         let waits=configuration.is_some_and(|c|super::body_bank::demand(0,kind,c,exit));
         STATE.lock().demand=waits.then_some(request);
         if waits {return false;}
+    }
+    if !reuse {
+        match super::body_bank::reload_room(current.binding.owner,&descriptor,&current.descriptor) {
+            ReloadRoom::Fits=>{}
+            ReloadRoom::Freeing=>return false,
+            ReloadRoom::Short=>{
+                clear_request_with_notice(request,false);
+                notify(Role::Player,"Not enough memory to load this fighter".into());return false;
+            }
+        }
     }
     if !permitted(){return false;}
     let Some(pose)=capture_reload_pose(entry,0) else {
