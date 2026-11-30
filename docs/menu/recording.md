@@ -33,7 +33,7 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
 | Set active | On, Off | On: this view's Play chord plays this macro. |
-| <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | When CPU picks this slot, it plays its macro (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b2aab5ee61a4097dd38ab7fdc1d1ef28df4fd864" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc14-playback-slot.mp4) |
+| <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | When CPU picks this slot, it plays its macro (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dd1452a9d7a95d967f44a466651876016c8e6fca" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc14-playback-slot.mp4) |
 | Trim | Start, End, Both, Off | Skips neutral frames at those sides in playback. The file is unchanged. |
 | Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). |
 | Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). |
