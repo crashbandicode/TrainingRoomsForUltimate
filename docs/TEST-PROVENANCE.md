@@ -59,6 +59,44 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 | A set-up from a replay frame | ZL+A or ZR+A in the clip editor (GameCube: Z+A), pick a game the frame fits, name it. On a mark, that mark's game is selected first; no mark is needed | Shown in Eden on the third candidate: ZL+A on an Off stage mark makes a Guard the Edge set-up, and Load then Start puts both fighters at its points. A refusal is shown on the first candidate |
 | Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Shown in Eden on the third candidate: all three kinds of mark are drawn, and each press of Plus or Minus steps one mark |
 
+### rc.17: the Saved set-ups guide, step by step
+
+These columns stood in the [Saved set-ups guide](guide/saved-setups.md) until 2026-11-30; a player page says what a feature does, and what was tested lives here.
+
+| Part | Built | Shown in Eden |
+| --- | --- | --- |
+| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in all three games |
+| A set-up from a replay frame (ZL+A) | Yes, reviewed | Yes: made, loaded and started |
+| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | Yes: all three kinds, Plus and Minus |
+
+Save and load a set-up. Every yes is from Guard the Edge on Final Destination; save and Load then Start also ran in Juggler and Ledge Trap.
+
+| Guide step | Shown in Eden |
+| --- | --- |
+| Make a start | yes (rc.16) |
+| Save it | yes |
+| Open the list | yes |
+| Load one | yes |
+| Rename, copy or remove one | yes |
+| Find one quickly | yes for the last used; by name not run |
+| Keep it after closing the game | yes: files from an earlier boot loaded |
+
+Loading writes the kept percent into the game's row: shown in Eden. Loading writes the kept options: not run.
+
+Make a set-up from a replay.
+
+| Guide step | Shown in Eden |
+| --- | --- |
+| Open a capture | yes (rc.16) |
+| Choose your side | not run |
+| Find a moment | yes |
+| Step through marks | yes; wrapping not run |
+| Make the set-up | yes, with ZL+A |
+| On a mark | not run |
+| Play it | yes |
+
+Ledge Trap guide: rounds ran on Final Destination, the Set up… hang also on Battlefield, other stages not run; the CPU was Mario in Training and Simon in a waiting room, other fighters not run.
+
 <a id="rc17-tested-on"></a>
 
 ### rc.17: tested on, row by row
@@ -80,7 +118,7 @@ New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved
 | Saved set-ups: files from an earlier boot load | no | yes, on the first candidate: the two files of `saved-proof-xps-6`, carried over byte for byte (`rc17-smoke-yoga-2`); again on the third candidate (`rc17-smoke-yoga-6`) |
 | The other saved-file lists keep their order (layouts, save states, macros, recordings) | no | yes (`saved-proof-xps-6`) |
 | A set-up from a replay frame | no | yes, on the third candidate: made at an Off stage mark for Guard the Edge, then Load and Start (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`). A frame no game fits is refused, on the first candidate (`rc17-p23-surface-1`) |
-| The frame question's refusal is drawn once | no | not yet seen in Eden; checked by host tests |
+| The frame question's refusal is drawn once | no | yes, on the third candidate (`replay-hunt-yoga-1`): at a frame no game fits, each of the four refusal lines is drawn exactly once, and no file is made |
 | Scenario marks, Plus and Minus | no | yes, on the third candidate: all three kinds drawn; ten presses of Plus and one of Minus each stepped one mark (`rc17-smoke-yoga-6`), and again in `rc17-smoke-xps-7` |
 | Recordings made in rc.17 store their stage | no | not yet seen in Eden; checked by host tests. Older recordings use the floor check |
 | The strip says why a replay has no marks | no | yes, on the build of `4736ea1d` (`refusal-proof-yoga-1`); carried by diff to the shipping build |
@@ -135,7 +173,7 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 - **Ledge Trap** was not run on Pokémon Stadium 2, Small Battlefield, Smashville or Town and City, and only with Mario (Simon in the waiting room). A fighter with a short ledge reach was not tried.
 - **Clip editor**, not run: a Mii through Both; the question raised by changing track or capture inside the editor; B while a switch loads; the question from Play on a macro with the menu closed.
 - **Kirby hats:** two cases were not run: both of the game's helper slots already held, and a lobby reset while a hat is loading.
-- **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run on Final Destination only, with Mario. The other-floor refusal was shown with a file edited to name another floor, not with one saved on another floor. The frame question's refusal was shown before the fix that draws it once; that fix is checked by host tests and not yet seen in Eden.
+- **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run on Final Destination only, with Mario. The other-floor refusal was shown with a file edited to name another floor, not with one saved on another floor. The frame question's refusal is shown drawn once on the third candidate (`replay-hunt-yoga-1`), not on the shipping build.
 - **Older recordings:** a recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart, so such a recording gets marks as if it were made on the stage in play. Recordings made in rc.17 store their stage; that is checked by host tests and not yet seen in Eden.
 - **Buffs on load:** not run: Shulk's other Monado Arts, Wario's two lower waft levels, a buff applied to a fighter in the air, and most of the buffed fighters as Player 1.
 - **Clip editor texts:** “No scenario marks: stage unreadable” was not seen in Eden; it goes through the same code as the text for another stage.

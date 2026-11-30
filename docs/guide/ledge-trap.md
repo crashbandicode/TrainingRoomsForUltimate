@@ -64,8 +64,7 @@
 
 | If | Then |
 |---|---|
-| You play another stage | Rounds ran on Final Destination, the Set up… hang also on Battlefield; others not run. |
-| The CPU isn't Mario | Mario was shown in Training, Simon in a waiting room; others are not run. |
+| You play another stage | Set up… offers that floor's ledges; Y takes the other one. |
 | Y changes nothing | The floor has only one usable ledge. |
 | You practise in a waiting room | Ledge Trap runs there too, with the same hang. |
 | The CPU was beside the ledge before | rc.16 held it in the air there; it now hangs. |
