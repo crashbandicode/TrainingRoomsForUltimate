@@ -899,3 +899,127 @@ fn an_empty_slot_loads_nothing_on_the_chord_or_a_death() {
     assert!(request(&mut machine, &settings, &mut random).stop_playback);
     assert!(machine.is_loading());
 }
+
+fn bare_done(out: &Out) {
+    let done = out.done.as_ref().expect("a completed role");
+    assert_eq!((done.damage, done.item, done.charge, done.steve), (None, None, None, None));
+    assert!(!done.reset_sound && !done.pokemon_switch);
+    assert_eq!(done.next, Marker::NoAction);
+    assert!(out.placing.is_none() && !out.force_dead && !out.run_hub && !out.nana_next);
+}
+
+fn placement_death(autoload: bool) -> (Machine, Rng, StateSettings) {
+    let mut machine = machine_with(saved(-337.93515, -97.01208, 1.0, AIR, 7), saved(5.0, 0.0, 1.0, GROUND, 7), 0);
+    let settings = StateSettings { autoload, ..settings() };
+    let mut random = rng();
+    let mut outputs = vec![request(&mut machine, &settings, &mut random)];
+    assert!(outputs[0].stop_playback);
+    for entry in [0, 1] {
+        let out = machine.frame(&input(entry), &settings, &mut random);
+        assert!(out.force_dead);
+        outputs.push(out);
+    }
+    let player = machine.frame(&input(0), &settings, &mut random);
+    let placing = player.placing.expect("first alive placement");
+    assert_eq!((placing.x, placing.y, placing.request), (-337.93515, -97.01208, Some(Request::Fall)));
+    assert_eq!(machine.marker(Role::Player, 0), Marker::PosMove);
+    outputs.push(player);
+    let cpu = machine.frame(&input(1), &settings, &mut random);
+    assert!(cpu.placing.is_some() && cpu.done.is_none());
+    outputs.push(cpu);
+    let dead = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+    bare_done(&dead);
+    assert_eq!(machine.marker(Role::Player, 0), Marker::NoAction);
+    outputs.push(dead);
+    let cpu = machine.frame(&FrameIn { status: StatusNow::Wait, ..input(1) }, &settings, &mut random);
+    assert!(cpu.done.is_some());
+    outputs.push(cpu);
+    assert!(!machine.is_loading());
+    assert_eq!(outputs.iter().filter(|out| out.restored.is_some()).count(), 1);
+    (machine, random, settings)
+}
+
+fn a_fighter_killed_while_being_placed_ends_his_load() {
+    let (mut machine, mut random, settings) = placement_death(false);
+    for _ in 0..8 {
+        let out = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+        assert!(out.placing.is_none() && !out.stop_playback && out.restored.is_none());
+        assert!(!machine.is_loading());
+    }
+}
+
+fn a_death_that_ended_a_placement_does_not_auto_load() {
+    let (mut machine, mut random, settings) = placement_death(true);
+    for _ in 0..8 {
+        let out = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+        assert!(!out.stop_playback && out.placing.is_none());
+        assert!(!machine.is_loading());
+    }
+    let alive = machine.frame(&input(0), &settings, &mut random);
+    assert!(!alive.stop_playback && !machine.is_loading());
+    let later = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+    assert!(later.stop_playback && machine.is_loading());
+}
+
+fn a_load_into_the_blast_zone_is_one_ko_and_then_stops() {
+    for autoload in [false, true] {
+        let mut machine = machine_with(saved(-337.93515, -97.01208, 1.0, AIR, 7), saved(5.0, 0.0, 1.0, GROUND, 7), 0);
+        let settings = StateSettings { autoload, ..settings() };
+        let mut random = rng();
+        assert!(request(&mut machine, &settings, &mut random).stop_playback);
+        let mut dead_left = [0u8; 2];
+        let mut pending_ko = [false; 2];
+        let mut deaths = 0;
+        let mut placements_after_ko = 0;
+        for _ in 0..600 {
+            for entry in [0usize, 1] {
+                if dead_left[entry] == 0 && pending_ko[entry] {
+                    pending_ko[entry] = false;
+                    dead_left[entry] = 2;
+                    if entry == 0 { deaths += 1; }
+                }
+                let dead = dead_left[entry] > 0;
+                let out = machine.frame(&FrameIn {
+                    dead, status: StatusNow::Wait, stage_id: 3, ..input(entry as i32)
+                }, &settings, &mut random);
+                if dead_left[entry] > 0 { dead_left[entry] -= 1; }
+                if out.force_dead { dead_left[entry] = 2; }
+                if let Some(placing) = out.placing {
+                    if entry == 0 && deaths > 0 { placements_after_ko += 1; }
+                    if placing.x.abs() > 240.0 { pending_ko[entry] = true; }
+                }
+            }
+        }
+        assert_eq!(deaths, 1, "autoload={autoload}");
+        assert_eq!(placements_after_ko, 0, "autoload={autoload}");
+        assert!(!machine.is_loading(), "autoload={autoload}");
+    }
+}
+
+fn a_temporary_load_killed_while_placing_ends_too() {
+    let mut machine = Machine::default();
+    let settings = settings();
+    let mut random = rng();
+    assert!(machine.begin_temporary([saved(-300.0, 1.0, 1.0, AIR, 7), saved(5.0, 0.0, 1.0, GROUND, 7)]));
+    for entry in [0, 1] {
+        assert!(machine.frame(&input(entry), &settings, &mut random).force_dead);
+    }
+    assert_eq!(machine.frame(&input(0), &settings, &mut random).placing.unwrap().request, Some(Request::Fall));
+    machine.frame(&input(1), &settings, &mut random);
+    let dead = machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random);
+    bare_done(&dead);
+    let cpu = machine.frame(&FrameIn { status: StatusNow::Wait, ..input(1) }, &settings, &mut random);
+    assert_eq!(cpu.restored, Some(false));
+    assert!(!machine.temporary_active() && !machine.is_loading());
+    assert!(machine.frame(&FrameIn { dead: true, ..input(0) }, &settings, &mut random).placing.is_none());
+}
+
+#[test]
+fn f8_placement_death_case_table() {
+    crate::test_table::run(&[
+        ("a_fighter_killed_while_being_placed_ends_his_load", a_fighter_killed_while_being_placed_ends_his_load as fn()),
+        ("a_death_that_ended_a_placement_does_not_auto_load", a_death_that_ended_a_placement_does_not_auto_load as fn()),
+        ("a_load_into_the_blast_zone_is_one_ko_and_then_stops", a_load_into_the_blast_zone_is_one_ko_and_then_stops as fn()),
+        ("a_temporary_load_killed_while_placing_ends_too", a_temporary_load_killed_while_placing_ends_too as fn()),
+    ]);
+}
