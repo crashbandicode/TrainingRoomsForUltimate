@@ -22,13 +22,14 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
     // No fighter-entry lookup (review R1): the roster's suspending INSTALL token, its abort count, the lifecycle
     // generation (review R3), the menu owner bit and the save-state load flag are atomics.
     let menu_open = published::input_owners().contains(crate::model::input_delay::Owners::MENU);
+    let loading = crate::runtime::roster::character_roster::busy();
     // A parked editor waits like a load; only the foreground editor receives B. A long wait times out.
-    let editor = super::recorder::replay_editor_occupied() && !menu_open && !crate::runtime::roster::character_roster::busy();
+    let editor = super::recorder::replay_editor_occupied() && !menu_open && !loading;
     let facts = lra_reset::Facts {
         x8: ctx.registers[8].x(),
         lra_reset_on: published::lra_reset(),
         native_training: scene::is_training(),
-        loading: crate::runtime::roster::character_roster::busy() || editor,
+        loading: loading || editor,
         menu_open,
         save_state_loading: super::states::is_loading(),
         install_aborts: crate::runtime::roster::character_roster::install_aborts(),
@@ -43,9 +44,6 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
         notified: PENDING_NOTIFIED.load(Ordering::Acquire),
     });
     let step = lra_reset::defer_step(&mut pending, facts);
-    if editor && pending.is_some() {
-        crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B);
-    }
     let after = step.write.unwrap_or(facts.x8);
     // Active waiting-room practice also passes this predicate; its owed flag waits for an eligible native Training CPU init.
     if lra_reset::reset_passes(after, facts.native_training) {
@@ -59,6 +57,8 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
     }
     match pending {
         Some(p) => {
+            // Ask the foreground editor to close; the helper ignores plain Training and parked reloads.
+            crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B);
             PENDING_ABORTS.store(p.aborts, Ordering::Release);
             PENDING_GENERATION.store(p.generation, Ordering::Release);
             PENDING_NOTIFIED.store(p.notified, Ordering::Release);

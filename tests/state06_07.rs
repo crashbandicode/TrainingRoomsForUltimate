@@ -51,8 +51,9 @@ fn facts(x8: u64, loading: bool, now_ms: u64) -> lra_reset::Facts {
 fn editor_reset_reuses_load_fact_without_menu_or_real_load() {
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
     assert!(reset.contains("let menu_open = published::input_owners().contains(crate::model::input_delay::Owners::MENU);"));
-    assert!(reset.contains("super::recorder::replay_editor_occupied() && !menu_open && !crate::runtime::roster::character_roster::busy()"));
-    assert!(reset.contains("loading: crate::runtime::roster::character_roster::busy() || editor"));
+    assert!(reset.contains("let loading = crate::runtime::roster::character_roster::busy();"));
+    assert!(reset.contains("super::recorder::replay_editor_occupied() && !menu_open && !loading"));
+    assert!(reset.contains("loading: loading || editor"));
     assert!(reset.contains("menu_open,"));
 }
 
@@ -66,8 +67,10 @@ fn editor_reset_does_not_post_load_notice_for_editor() {
 fn editor_reset_posts_b_through_foreground_press_while_waiting() {
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
     let after_step = reset.split("let step = lra_reset::defer_step(&mut pending, facts);").nth(1).unwrap();
-    assert!(after_step.contains("if editor && pending.is_some()"));
-    assert!(after_step.contains("crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B)"));
+    let pending_arm = after_step.split("match pending {").nth(1).unwrap()
+        .split("Some(p) => {").nth(1).unwrap().split("\n        }").next().unwrap();
+    assert!(pending_arm.contains("crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B)"));
+    assert!(pending_arm.find("post_editor_press").unwrap() < pending_arm.find("PENDING_ABORTS.store").unwrap());
     let macros = include_str!("../src/runtime/macros/mod.rs");
     let press = macros.split("fn post_editor_press(").nth(1).unwrap().split("\n}").next().unwrap();
     assert!(press.contains("named_macros::hook_queries().clip_foreground"));
@@ -79,9 +82,9 @@ fn editor_reset_posts_b_through_foreground_press_while_waiting() {
 fn reset_poll_is_consumed_before_forwarding_to_editor() {
     let input = include_str!("../src/runtime/macros/mod.rs");
     let mapping = input.split("fn on_p1_input(").nth(1).unwrap().split("\n}").next().unwrap();
-    assert!(mapping.contains("ClipInputRoute::Forward"));
-    assert!(mapping.contains("if !crate::runtime::features::input_delay::reset_commanded(controller)"));
-    assert!(mapping.contains("port::post_clip_input(input)"));
+    assert!(mapping.contains("use crate::runtime::features::input_delay::reset_commanded;"));
+    assert!(mapping.contains("ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(input)"));
+    assert!(mapping.contains("ClipInputRoute::Consume | ClipInputRoute::Forward => {}"));
     assert!(mapping.contains("*out = crate::model::input_delay::MappedInputs::NEUTRAL"));
 }
 
