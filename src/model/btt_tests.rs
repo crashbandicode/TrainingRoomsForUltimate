@@ -3,7 +3,7 @@
 
 lib_unit_tests! {
 use super::*;
-use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, X, Y, ZL};
+use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, PLUS, X, Y, ZL};
 use crate::model::eggs::{self, Hit, View};
 use crate::model::menu::table::{Control, GROUPS, ROWS};
 use crate::model::panes::EggPicture;
@@ -99,7 +99,7 @@ fn ready_with_three() -> Sim {
     for x in [-20.0, 0.0, 20.0] {
         s.place_at(x, 15.0);
     }
-    s.tap(&[X]);
+    s.tap(&[PLUS]);
     s
 }
 
@@ -149,11 +149,11 @@ fn btt_rows_and_help() {
     assert_eq!((ROWS[on].title, ROWS[place].title, ROWS[layouts].title), ("Start", "Place targets", "Saved layouts"));
     assert_eq!(
         ROWS[on].help_lines(),
-        ("Closes the menu and starts Break the Targets on this stage.", "With no targets placed here, the placing view opens first.")
+        ("Closes the menu and starts Break the Targets on this stage.", "With no red targets placed here, the placing view opens first.")
     );
     assert_eq!(
         ROWS[place].help_lines(),
-        ("Close the menu into the placing view, stage zoomed out.", "Stick moves, A places, B removes the last, X starts.")
+        ("Close the menu into the placing view, stage zoomed out.", "Stick moves, A places, X red / purple, B removes the last, + starts")
     );
     assert_eq!(
         ROWS[layouts].help_lines(),
@@ -167,12 +167,23 @@ fn btt_rows_and_help() {
     assert_eq!(def.default, &[1, 0][..], "Off by default");
 }
 
+#[test]
+fn start_from_save_row_is_after_layouts_and_defaults_off() {
+    let layouts = ROWS.iter().position(|row| row.id == ROW_LAYOUTS).unwrap();
+    let row = &ROWS[layouts + 1];
+    assert_eq!(row.id, "btt_start_save");
+    assert_eq!(row.title, "Start from save state");
+    assert!(matches!(row.control, Control::Dropdown(values) if core::ptr::eq(values, &crate::model::menu::options::BTT)));
+    let def = crate::model::factory::DEFS.iter().find(|d| d.id == "btt_start_save").unwrap();
+    assert_eq!(def.default, &[1, 0]);
+}
+
 /// Row 26: A places at the cursor; an 11th or an overlapping target is refused; B on release removes the last; B + D-pad Up
 /// removes nothing; Y twice clears.
 fn btt_placing_inputs() {
     let mut s = Sim::placing();
     assert_eq!((s.btt.phase(), s.btt.cursor()), (Phase::Placing, Some([0.0, 15.0])), "the stage centre, one fighter up");
-    assert_eq!(s.text(), "0/10   A place  B undo  X start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start");
     assert!(s.frame(&[], [0.0; 2]), "Placing keeps P1's controller from the game");
     s.tap(&[A]);
     assert_eq!(s.btt.layout(), [[0.0, 15.0]]);
@@ -183,33 +194,33 @@ fn btt_placing_inputs() {
     s.push([1.0, 0.0], 6);
     assert_eq!(s.btt.cursor(), Some([12.0, 15.0]));
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/10   A place  B undo  X start".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start".to_owned()));
     for (x, y) in [(-80.0, 15.0), (-40.0, 15.0), (40.0, 15.0), (80.0, 15.0), (-80.0, 55.0), (-40.0, 55.0), (0.0, 55.0), (40.0, 55.0)] {
         s.place_at(x, y);
     }
     assert_eq!(s.btt.layout().len(), 10);
     s.push([1.0, 0.0], 6);
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (10, "10 targets: B removes the last".to_owned()), "an 11th is refused");
+    assert_eq!(s.btt.layout().len(), 11, "the 11th is accepted");
     // B acts on release.
     s.frame(&[B], [0.0; 2]);
-    assert_eq!(s.btt.layout().len(), 10, "not on press");
+    assert_eq!(s.btt.layout().len(), 11, "not on press");
     s.frame(&[], [0.0; 2]);
-    assert_eq!(s.btt.layout().len(), 9);
+    assert_eq!(s.btt.layout().len(), 10);
     // B + D-pad Up (the menu's chord) removes nothing; neither does B with another button pressed while it is held.
     s.frame(&[B, DPAD_UP], [0.0; 2]);
     s.frame(&[], [0.0; 2]);
-    assert_eq!(s.btt.layout().len(), 9);
+    assert_eq!(s.btt.layout().len(), 10);
     s.frame(&[B], [0.0; 2]);
     s.frame(&[B, L], [0.0; 2]);
     s.frame(&[], [0.0; 2]);
-    assert_eq!(s.btt.layout().len(), 9, "B then another button is not an undo");
+    assert_eq!(s.btt.layout().len(), 10, "B then another button is not an undo");
     // Y twice within a second clears; a second Y after the question lapsed asks again.
     s.tap(&[Y]);
-    assert_eq!((s.btt.layout().len(), s.text()), (9, "Y again to clear all".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (10, "Y again to clear all".to_owned()));
     s.idle(70);
     s.tap(&[Y]);
-    assert_eq!(s.btt.layout().len(), 9);
+    assert_eq!(s.btt.layout().len(), 10);
     s.tap(&[Y]);
     assert_eq!(s.btt.layout().len(), 0);
     // The D-pad: a unit a press; held, it repeats after 15 frames and then every 2.
@@ -246,7 +257,7 @@ fn btt_overlap_rule_is_strict_at_apart() {
         (s.btt.layout().len() == 2, s.text())
     };
     let refused = "Too close to another target".to_owned();
-    let placed = "2/10   A place  B undo  X start".to_owned();
+    let placed = "2/30   A place  B undo  + start".to_owned();
     assert_eq!(second(7, 0), (false, refused.clone()), "7.0 apart, along x");
     assert_eq!(second(8, 0), (true, placed.clone()), "exactly 8.0 apart, along x: accepted");
     assert_eq!(second(0, 7), (false, refused.clone()), "7.0 apart, along y");
@@ -371,12 +382,12 @@ fn btt_cursor_off_screen_is_clamped_once_settled() {
 /// not before.
 fn btt_ready_waits_for_input() {
     let mut s = Sim::placing();
-    s.tap(&[X]);
-    assert_eq!((s.btt.phase(), s.text()), (Phase::Placing, "Place at least one target".to_owned()));
+    s.tap(&[PLUS]);
+    assert_eq!((s.btt.phase(), s.text()), (Phase::Placing, "Place at least one red target".to_owned()));
     for x in [-20.0, 0.0, 20.0] {
         s.place_at(x, 15.0);
     }
-    s.tap(&[X]);
+    s.tap(&[PLUS]);
     assert_eq!((s.btt.phase(), s.text()), (Phase::Ready, "0/3 0:00.00".to_owned()));
     assert!(!s.frame(&[], [0.0; 2]), "Ready gives P1's controller back");
     for _ in 0..200 {
@@ -387,7 +398,7 @@ fn btt_ready_waits_for_input() {
     // A stick inside the dead zone is not an input; a button is.
     s.frame(&[], [0.1, 0.1]);
     assert_eq!(s.btt.phase(), Phase::Ready);
-    s.frame(&[X], [0.0; 2]);
+    s.frame(&[PLUS], [0.0; 2]);
     assert_eq!(s.btt.phase(), Phase::Running);
     for _ in 0..60 {
         pass(&mut s.btt, &[]);
@@ -396,7 +407,7 @@ fn btt_ready_waits_for_input() {
     // A stick out of its dead zone is an input, but one still tilted from the cursor when X was pressed is not.
     let mut s = Sim::placing();
     s.place_at(0.0, 15.0);
-    s.frame(&[X], [1.0, 0.0]);
+    s.frame(&[PLUS], [1.0, 0.0]);
     s.frame(&[], [1.0, 0.0]);
     assert_eq!(s.btt.phase(), Phase::Ready, "the tilt was there before");
     s.frame(&[], [0.0; 2]);
@@ -445,7 +456,7 @@ fn btt_run_and_best() {
     // Changing the layout starts a new best: a fourth target shows only its own time.
     s.btt.close_menu(true, true);
     s.place_at(40.0, 15.0);
-    s.tap(&[X]);
+    s.tap(&[PLUS]);
     s.tap(&[A]);
     for _ in 0..40 {
         pass(&mut s.btt, &[]);
@@ -518,7 +529,7 @@ fn btt_layout_per_stage() {
 
 /// A saved layout as the writer publishes it: file `id`, `name`, its targets.
 fn hot(id: &str, name: &str, at: &[[f32; 2]]) -> Hot {
-    let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec() };
+    let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec(), purple: vec![] };
     five(&[(id.into(), layout)], 1)[0].expect("one")
 }
 
@@ -552,14 +563,14 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     for _ in 0..2 {
         s.chord(true);
         match s.btt.take_ask() {
-            Some(Ask::Save(10, 3, at)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
+            Some(Ask::Save(10, 3, at, 0)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
             other => panic!("a new file each time: {other:?}"),
         }
     }
     s.btt.adopt(three(), true);
     assert_eq!(s.text(), "Saved: Layout 3 · Battlefield");
     s.idle(130);
-    assert_eq!(s.text(), "3/10   1/3 Layout 3 · Battlefield: 1", "the new file is chosen, first of the five");
+    assert_eq!(s.text(), "3/30   1/3 Layout 3 · Battlefield: 1", "the new file is chosen, first of the five");
 }
 
 /// Row 42 (btt-5): the Load chord puts the chosen layout's targets back, still Placing, and uses its file (the writer moves
@@ -570,7 +581,7 @@ fn layout_load_puts_the_targets_back() {
     s.btt.adopt(three(), false);
     s.tap(&[ZL, DPAD_RIGHT]);
     s.tap(&[ZL, DPAD_RIGHT]);
-    assert_eq!(s.text(), "1/10   2/3 Ledge trap: 2");
+    assert_eq!(s.text(), "1/30   2/3 Ledge trap: 2");
     s.chord(false);
     assert_eq!((s.btt.layout(), s.text()), (&[[-30.0, 21.0], [10.0, 21.0]][..], "Loaded: Ledge trap".to_owned()));
     assert!(matches!(s.btt.take_ask(), Some(Ask::Use(id)) if id.as_str() == "ledge-trap"));
@@ -579,8 +590,8 @@ fn layout_load_puts_the_targets_back() {
     let f = *s.btt.five();
     s.btt.adopt(five_of(&[f[1].unwrap(), f[0].unwrap(), f[2].unwrap()]), false);
     s.idle(130);
-    assert_eq!(s.text(), "2/10   1/3 Ledge trap: 2");
-    s.tap(&[X]);
+    assert_eq!(s.text(), "2/30   1/3 Ledge trap: 2");
+    s.tap(&[PLUS]);
     assert_eq!(s.btt.phase(), Phase::Ready);
     // The Saved layouts screen's Load (the menu worker posts the layout).
     let mut m = Sim::placing();
@@ -603,7 +614,7 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
     s.btt.adopt(three(), false);
     s.idle(130);
-    assert_eq!(s.text(), "1/10   A place  B undo  X start", "nothing chosen yet");
+    assert_eq!(s.text(), "1/30   A place  B undo  + start", "nothing chosen yet");
     let mut seen = vec![];
     for k in [DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
         s.tap(&[ZL, k]);
@@ -644,7 +655,7 @@ fn btt_pictures() {
         s.place_at(x, 15.0);
     }
     assert_eq!((count(&s.btt, EggPicture::Cursor), count(&s.btt, EggPicture::Whole)), (1, 3));
-    s.tap(&[X]);
+    s.tap(&[PLUS]);
     s.tap(&[A]);
     assert_eq!((count(&s.btt, EggPicture::Cursor), count(&s.btt, EggPicture::Whole)), (0, 3), "no cursor once started");
     pass(&mut s.btt, &[hit_at([0.0, 15.0])]);
@@ -672,7 +683,7 @@ fn btt_notice_reports_each_change() {
     s.place_at(0.0, 15.0);
     s.btt.pass(true, |_| false);
     assert!(s.btt.notice().is_some(), "a target placed");
-    s.tap(&[X]);
+    s.tap(&[PLUS]);
     s.btt.pass(true, |_| false);
     assert!(s.btt.notice().is_some(), "Ready");
     s.tap(&[A]);
@@ -769,7 +780,7 @@ fn btt_best_pool_retains_sixteen_fifo_layouts() {
     fn finish(b: &mut Btt, x: f32, frames: u32) {
         let mut at = [[0.0; 2]; MAX];
         at[0] = [x, 15.0];
-        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, at });
+        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, at, purple: 0 });
         b.close_menu(true, false);
         b.feed(Pad { pressed: bit(A), ..Pad::default() });
         for _ in 0..frames { b.pass(true, |_| false); }
@@ -793,10 +804,10 @@ fn btt_best_pool_retains_sixteen_fifo_layouts() {
 fn btt_compact_hud_geometry() {
     use crate::model::panes::{self as p, iv, Kind, strip_layout::C};
     for (strip, bar) in [(false, false), (true, false), (true, true)] {
-        let [x, y, w, h] = p::btt_hud_box("10/10 0:07.12", strip, bar);
+        let [x, y, w, h] = p::btt_hud_box("30/30 0:07.12", strip, bar);
         assert_eq!([x, y, w, h], [-936.0, 504.0, 276.0, 48.0]);
         assert!(x + w <= -iv::STRIP_W / 2.0 - 12.0, "left gutter clears the default strip by 8px at 1280w");
-        let [_, py, _, ph] = p::btt_hud_box("3/10   A place  B undo  X start", strip, bar);
+        let [_, py, _, ph] = p::btt_hud_box("3/30   A place  B undo  + start", strip, bar);
         if strip {
             let [_, y, _, h] = C.strip.bounds(true, bar);
             assert!(py + ph / 2.0 <= C.strip.origin_y + y - h / 2.0 - 8.0);
@@ -808,9 +819,9 @@ fn btt_compact_hud_geometry() {
 
 fn btt_compact_hud_text() {
     let mut s = Sim::placing();
-    assert_eq!(s.text(), "0/10   A place  B undo  X start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start");
     s.tap(&[A]);
-    s.tap(&[X]);
+    s.tap(&[PLUS]);
     assert_eq!(s.text(), "0/1 0:00.00");
     s.tap(&[A]);
     pass(&mut s.btt, &[]);
@@ -1007,6 +1018,141 @@ fn btt_placing_motion_matches_original_bytes() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn purple_kind_and_red_requirement() {
+    let mut s = Sim::placing();
+    s.tap(&[X]);
+    assert_eq!((s.btt.phase(), s.text()), (Phase::Placing, "Next: purple, don't break".into()));
+    assert!(s.btt.look().iter().flatten().any(|(_, look)| look.picture == EggPicture::Cursor && look.purple));
+    s.tap(&[A]);
+    assert!(s.btt.look()[0].unwrap().1.purple);
+    s.tap(&[PLUS]);
+    assert_eq!((s.btt.phase(), s.text()), (Phase::Placing, "Place at least one red target".into()));
+    s.tap(&[X]);
+    assert_eq!(s.text(), "Next: red");
+    s.place_at(20.0, 15.0);
+    assert!(!s.btt.look()[1].unwrap().1.purple);
+    s.tap(&[PLUS]);
+    assert_eq!(s.btt.phase(), Phase::Ready);
+    assert!(s.btt.take_reload());
+    assert!(!s.btt.take_reload());
+}
+
+#[test]
+fn purple_break_restarts_and_reds_win() {
+    let mut s = Sim::placing();
+    s.place_at(-20.0, 15.0);
+    s.tap(&[X]);
+    s.place_at(0.0, 15.0);
+    s.tap(&[X]);
+    s.place_at(20.0, 15.0);
+    s.tap(&[PLUS]);
+    assert!(s.btt.take_reload());
+    s.tap(&[A]);
+    assert_eq!(s.btt.pass_indexed(true, |i, _| i == 0), 1);
+    assert_eq!(s.btt.pass_indexed(true, |i, _| i == 1), 1);
+    assert_eq!((s.btt.phase(), s.btt.broken, s.btt.frames), (Phase::Ready, 0, 0));
+    assert_eq!(s.text(), "Purple target broken: start over");
+    assert_eq!(count(&s.btt, EggPicture::Cracked), 1);
+    assert!(s.btt.take_reload());
+    assert!(!s.btt.take_reload());
+    s.tap(&[A]);
+    assert_eq!(s.btt.pass_indexed(true, |i, _| i != 1), 2);
+    assert_eq!(s.btt.phase(), Phase::Done);
+    assert!(s.text().starts_with("Done! 2 in "));
+    assert!(s.btt.look().iter().flatten().any(|(_, look)| look.picture == EggPicture::Whole && look.purple));
+    countdown(&mut s.btt);
+    assert!(s.btt.take_reload());
+    assert!(!s.btt.take_reload());
+}
+
+#[test]
+fn reload_on_start_but_not_native_reset_or_stage_entry() {
+    let mut s = ready_with_three();
+    assert!(s.btt.take_reload());
+    assert!(!s.btt.take_reload());
+    s.btt.close_menu(true, false);
+    assert!(s.btt.take_reload());
+    assert!(!s.btt.take_reload());
+    s.btt.reset();
+    assert!(!s.btt.take_reload());
+    s.btt.enter(11);
+    s.btt.enter(10);
+    assert!(!s.btt.take_reload());
+}
+
+#[test]
+fn thirty_targets_and_undo_clear_kinds() {
+    let mut s = Sim::placing();
+    s.tap(&[X]);
+    s.tap(&[A]);
+    s.tap(&[B]);
+    s.tap(&[X]);
+    s.tap(&[A]);
+    assert!(!s.btt.look()[0].unwrap().1.purple);
+    s.tap(&[Y]);
+    s.tap(&[Y]);
+    for i in 0..31 {
+        s.btt.cursor = [-80.0 + (i % 9) as f32 * 20.0, 10.0 + (i / 9) as f32 * 12.0];
+        s.tap(&[A]);
+        assert_eq!(s.btt.layout().len(), (i + 1).min(30));
+    }
+    assert_eq!(s.text(), "30 targets: B removes the last");
+}
+
+#[test]
+fn session_best_separates_target_kinds() {
+    let at = [[0.0, 15.0], [20.0, 15.0]];
+    let old_key = 2u64.wrapping_add(30u64.wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+        .wrapping_add(40u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 30u64.wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
+    assert_eq!(key(&at, 0), old_key);
+    assert_ne!(key(&at, 0), key(&at, 2));
+    let mut s = Sim::placing();
+    s.place_at(0.0, 15.0);
+    s.place_at(20.0, 15.0);
+    s.tap(&[PLUS]);
+    s.tap(&[A]);
+    for _ in 0..5 { s.btt.pass(true, |_| false); }
+    s.btt.pass(true, |_| true);
+    let red_best = s.btt.top;
+    s.btt.purple = 2;
+    s.btt.close_menu(true, false);
+    s.tap(&[A]);
+    for _ in 0..9 { s.btt.pass(true, |_| false); }
+    s.btt.pass_indexed(true, |i, _| i == 0);
+    assert!(s.btt.top > red_best);
+    assert_eq!(crate::model::practice_games::best_time(&s.btt.best, old_key), Some(red_best));
+}
+
+#[test]
+fn plus_is_consumed_in_placing_through_release() {
+    use crate::model::chords::{self, bit, logical_set, Sample};
+    let source = include_str!("../runtime/features/chords.rs");
+    assert!(source.contains("if modal || accepted || btt_placing"));
+    assert!(source.contains("|| btt_plus_keep != 0"));
+    let sample = Sample::of(5, bit::PLUS, bit::PLUS);
+    assert_ne!(sample.pressed & (1 << PLUS), 0);
+    assert_eq!(chords::Detector::new().take_placing(), (false, false));
+    assert_ne!(logical_set(5, bit::PLUS) & (1 << PLUS), 0);
+    let (kept, left) = chords::modal_plus(0, [bit::PLUS, 0, bit::PLUS, 0]);
+    assert_eq!((left[0] | left[2] | left[3]) & bit::PLUS, 0);
+    let (_, still_left) = chords::modal_plus(kept, left);
+    assert_eq!((still_left[0] | still_left[2] | still_left[3]) & bit::PLUS, 0);
+}
+
+#[test]
+fn reload_wiring_drops_btt_before_requesting_the_existing_load() {
+    let source = include_str!("../runtime/features/btt.rs");
+    for (start, end) in [("pub unsafe fn poll(", "pub fn editor_pictures("), ("unsafe fn pass(", "pub fn service(")] {
+        let body = source.split_once(start).unwrap().1.split_once(end).unwrap().0;
+        let taken = body.find("mode.take_reload()").expect("reload is consumed");
+        let dropped = body.find("drop(mode)").expect("BTT guard is dropped");
+        let load = body.find("super::states::request_load()").expect("the Load chord request");
+        assert!(taken < dropped && dropped < load);
+        assert!(body.contains("START_SAVE.load(Ordering::Acquire)"), "setting gates Load");
     }
 }
 

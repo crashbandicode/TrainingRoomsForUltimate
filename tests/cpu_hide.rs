@@ -133,7 +133,8 @@ fn hide_cpu_in_the_waiting_room() {
     assert_eq!(model::scene::scene(model::scene::Facts::default()), None);
     assert_eq!(model::scene::scene(model::scene::Facts { lobby_active: true, ..Default::default() }), None);
     // The row: the CPU page's Level group, after CPU Level, Off by default, a plain toggle in Training and in a room.
-    let row = ROWS.iter().position(|r| r.id == "hide_cpu").expect("the Hide CPU row");
+    let row = ROWS.iter().position(|r| r.id == "hide_cpu" && r.page() == model::menu::table::Page::Cpu)
+        .expect("the CPU page's Hide CPU row");
     assert_eq!(ROWS[row - 1].id, "cpu_level");
     assert_eq!(ROWS[row].page(), model::menu::table::Page::Cpu);
     assert!(!CpuSettings::from_snapshot(&Snapshot::factory()).hide_cpu);
