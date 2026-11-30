@@ -50,7 +50,7 @@ Neither libnro_hook nor libparam_hook is needed; to install, follow the [install
 
 | What | Switch | Eden |
 | --- | --- | --- |
-| Every fix and feature above, except the rows below | no | yes: the shipping file, a candidate or a parts own build |
+| Every fix and feature above, except the rows below | no | yes: the shipping file, a candidate or a part's own build |
 | New recordings store their stage | no | host tests only |
 
 Builds, runs and what each showed: [Test provenance](TEST-PROVENANCE.md#rc17-test-runs).
