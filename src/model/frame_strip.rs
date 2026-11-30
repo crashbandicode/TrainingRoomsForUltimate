@@ -522,6 +522,7 @@ pub struct Tracker {
     p1_motion_frame: f32,
     // The CPU.
     cpu_was_stop: bool,
+    cpu_was_hitstun: bool,
     reaction: Option<f32>,
     last_hit: Option<Hit>,
     /// Stun checks for the diag build: a hit not followed up, its predicted and observed free frames.
@@ -576,6 +577,7 @@ impl Tracker {
             p1_status: -1,
             p1_motion_frame: 0.0,
             cpu_was_stop: false,
+            cpu_was_hitstun: false,
             reaction: None,
             last_hit: None,
             stun_check: None,
@@ -900,14 +902,16 @@ impl Tracker {
             self.active_seen = true;
         }
         let cpu_cell = classify(&cpu, false, false);
-        // A hit on the CPU: its hitstop starts while P1 is not the one being hit (SPEC-input-06 §2). On shield when the
-        // CPU is shielding or in shieldstun.
+        // A hit on the CPU begins with hitstop, or with hitstun on a throw release without hitstop.
         let p1_hit = was_hit(&p1);
         let spot = self.spots(&p1, &cpu);
-        if cpu.stop && !self.cpu_was_stop && !p1_hit {
+        let cpu_hit = (cpu.stop && !self.cpu_was_stop)
+            || (!cpu.stop && cpu.hitstun && !self.cpu_was_hitstun && p1.named == Some(Move::Throw));
+        if cpu_hit && !p1_hit {
             self.on_hit(frame, on_shield(&cpu), spot);
         }
         self.cpu_was_stop = cpu.stop;
+        self.cpu_was_hitstun = cpu.hitstun;
         // Both fighters' first actionable frames after the last hit.
         if let Some(hit) = self.last_hit.as_mut() {
             if p1.actionable && hit.p1_free.is_none() {

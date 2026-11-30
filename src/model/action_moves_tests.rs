@@ -128,6 +128,103 @@ fn a_throw_takes_its_variant_when_it_begins() {
 }
 
 #[test]
+fn a_throw_release_without_hitstop_starts_a_link() {
+    let mut tracker = Tracker::new();
+    tracker.step(Sample { motion: CATCH_MOTION, ..named(Move::Grab, CATCH) }, Sample::default(), NONE);
+    tracker.step(Sample { motion: THROW_F_MOTION, ..named(Move::Throw, THROW) }, Sample::default(), NONE);
+    tracker.step(Sample { motion: THROW_F_MOTION, ..named(Move::Throw, THROW) }, stun(), NONE);
+    tracker.step(idle(), stun(), NONE);
+    tracker.step(attack(Move::Jab, ATTACK, 0.0), hit(), NONE);
+    let link = tracker.latest_link().expect("throw release into jab");
+    assert_eq!((link.from, link.to), (Move::Throw, Move::Jab));
+    assert!(matches!(link.verdict, Verdict::True(_)));
+    assert_eq!(link.variants[0], 22);
+}
+
+#[test]
+fn a_hit_then_a_throw_release_without_hitstop_ends_a_link() {
+    let mut tracker = Tracker::new();
+    tracker.step(attack(Move::Jab, ATTACK, 0.0), hit(), NONE);
+    tracker.step(idle(), stun(), NONE);
+    tracker.step(Sample { motion: CATCH_MOTION, ..named(Move::Grab, CATCH) }, Sample::default(), NONE);
+    tracker.step(Sample { motion: THROW_F_MOTION, ..named(Move::Throw, THROW) }, Sample::default(), NONE);
+    tracker.step(Sample { motion: THROW_F_MOTION, ..named(Move::Throw, THROW) }, stun(), NONE);
+    let link = tracker.latest_link().expect("jab into throw release");
+    assert_eq!((link.from, link.to), (Move::Jab, Move::Throw));
+    assert!(matches!(link.verdict, Verdict::True(_)));
+    assert_eq!(link.variants[1], 22);
+    assert_eq!(link.spot, None);
+}
+
+#[test]
+fn a_throw_release_with_hitstop_is_one_hit() {
+    let mut tracker = Tracker::new();
+    tracker.step(named(Move::Grab, CATCH), Sample::default(), NONE);
+    tracker.step(named(Move::Throw, THROW), Sample::default(), NONE);
+    tracker.step(named(Move::Throw, THROW), hit(), NONE);
+    assert_eq!(tracker.exchange(), (1, tracker.frame()));
+    assert!(tracker.contact_now());
+    assert_eq!(tracker.history().count(), 0);
+    let step = include_str!("frame_strip.rs").split("pub fn step(&mut self, p1: Sample, cpu: Sample, inputs: MappedInputs)")
+        .nth(1).unwrap().split("fn spots(").next().unwrap();
+    assert_eq!(step.matches("self.on_hit(").count(), 1);
+}
+
+#[test]
+fn hitstun_without_hitstop_outside_a_throw_is_not_a_hit() {
+    for p1 in [idle(), attack(Move::Jab, ATTACK, 0.0)] {
+        let mut tracker = Tracker::new();
+        tracker.step(p1, Sample::default(), NONE);
+        tracker.step(p1, stun(), NONE);
+        assert_eq!(tracker.exchange(), (0, 0));
+        assert!(!tracker.contact_now());
+        assert!(tracker.latest_link().is_none());
+    }
+}
+
+#[test]
+fn throw_release_is_ignored_when_p1_is_hit() {
+    let mut tracker = Tracker::new();
+    tracker.step(named(Move::Grab, CATCH), Sample::default(), NONE);
+    tracker.step(named(Move::Throw, THROW), Sample::default(), NONE);
+    tracker.step(Sample { hitstun: true, ..named(Move::Throw, THROW) }, stun(), NONE);
+    tracker.step(named(Move::Throw, THROW), stun(), NONE);
+    assert_eq!(tracker.exchange(), (0, 0));
+    assert!(!tracker.contact_now());
+}
+
+#[test]
+fn clearing_resets_the_throw_hitstun_edge() {
+    let mut tracker = Tracker::new();
+    tracker.step(named(Move::Throw, THROW), stun(), NONE);
+    assert!(tracker.contact_now());
+    tracker.clear();
+    tracker.step(named(Move::Throw, THROW), stun(), NONE);
+    assert!(tracker.contact_now());
+    assert_eq!(tracker.exchange(), (1, 1));
+}
+
+#[test]
+fn a_pummel_then_release_updates_the_same_action() {
+    let mut tracker = Tracker::new();
+    tracker.step(named(Move::Grab, CATCH), Sample::default(), NONE);
+    tracker.step(named(Move::Grab, CATCH_ATTACK), hit(), NONE);
+    let action = tracker.action.id;
+    tracker.step(named(Move::Grab, CATCH_WAIT), Sample::default(), NONE);
+    tracker.step(Sample { motion: THROW_F_MOTION, ..named(Move::Throw, THROW) }, Sample::default(), NONE);
+    tracker.step(Sample { motion: THROW_F_MOTION, ..named(Move::Throw, THROW) }, stun(), NONE);
+    assert_eq!(tracker.action.id, action);
+    assert!(tracker.contact_now());
+    assert_eq!(tracker.history().count(), 0);
+    assert_eq!(tracker.exchange().0, 1);
+    tracker.step(idle(), stun(), NONE);
+    tracker.step(attack(Move::Jab, ATTACK, 0.0), hit(), NONE);
+    let link = tracker.latest_link().expect("throw release into jab");
+    assert_eq!((link.from, link.to), (Move::Throw, Move::Jab));
+    assert_eq!(link.variants[0], 22);
+}
+
+#[test]
 fn a_pummel_stays_in_the_action_of_its_grab() {
     let mut tracker = Tracker::new();
     tracker.step(named(Move::Grab, CATCH), stun(), NONE);
