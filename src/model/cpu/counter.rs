@@ -2,20 +2,24 @@
 //! simulation frame and that a Training reset or save-state load clears. Every delay of the CPU specs
 //! (aerial, fast fall, throw, pummel, reaction time, ledge, lay-down lockout) counts on one of them.
 //! Decision B6 gives each fighter body its own set, so Popo's delay never runs on Nana's clock; the
-//! clock itself still ticks exactly once per game frame, from the primary CPU body
-//! (`Cpu::tick_update`), whatever the number of bodies. At a slowed Speed one game frame is several of
-//! that body's 60 Hz updates (rc.13: 1/4 is four), so a delay lasts the same number of game frames.
+//! clock still runs from the primary CPU body's updates (`Cpu::tick_update`), whatever the number of
+//! bodies. Each counter counts game time from its own start, so a delay started on a game frame step
+//! ticks on the game's frame steps. At 1/4 speed a 20-frame delay had fired after 77 updates instead
+//! of 80 (F13).
+
+use crate::model::game_speed::FRAME;
 
 /// One counter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counter {
     pub frames: u32,
     pub counting: bool,
+    pub part: u8,
 }
 
 impl Counter {
     pub const fn new() -> Self {
-        Self { frames: 0, counting: false }
+        Self { frames: 0, counting: false, part: 0 }
     }
 
     /// Count 0 and stop.
@@ -25,7 +29,16 @@ impl Counter {
 
     /// One simulation frame passed.
     pub fn tick(&mut self) {
-        if self.counting {
+        self.advance(FRAME);
+    }
+
+    pub fn advance(&mut self, share: u8) {
+        if !self.counting {
+            return;
+        }
+        self.part += share;
+        if self.part >= FRAME {
+            self.part -= FRAME;
             self.frames = self.frames.saturating_add(1);
         }
     }
@@ -83,6 +96,12 @@ impl Counters {
     pub fn tick(&mut self) {
         for counter in &mut self.0 {
             counter.tick();
+        }
+    }
+
+    pub fn advance(&mut self, share: u8) {
+        for counter in &mut self.0 {
+            counter.advance(share);
         }
     }
 
