@@ -104,6 +104,9 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-ledge-trap-settings.mp4` | Ledge Trap's page: the Ledge options checklist opened, one option unticked and ticked again, then CPU percent changed and put back; whole frame | `g3-trap-settings` of run `tut-aa6a5ad0-ally-16`, 9.5–31.5 s; the raw film holds 60 distinct frames in every second | 1,518,454 | `5ae01dc2a6afef47` | [Ledge Trap](guide/ledge-trap.md#settings) |
 | `tut-saved-setups-load.mp4` | Guard the Edge: Saved set-ups, the list, the file's screen with Load, the notice that names the loaded set-up, Start, the first Ready at the saved starts; whole frame | `f2-saved-setups` of run `tut-8d647ce9-yoga-14` (same build, 1x, test bridge off), 1.500–28.267 s (1,606 frames); 60 distinct frames in every full second | 7,069,906 | `a7fc6f9abb291b32` | [Saved set-ups](guide/saved-setups.md), [release notes](RELEASE-NOTES.md#release-notes-rc17) |
 | `tut-saved-setups-keeps.mp4` | Guard the Edge: the CPU percent row, Saved set-ups, the file's screen with Load, the Loaded notice, then the CPU percent row again; whole frame | `g5-saved-keeps` of run `tut-aa6a5ad0-ally-16`, 7.5–34.5 s; the raw film holds 60 distinct frames in every second | 4,430,945 | `1a0ebd82bb020e4a` | [Saved set-ups](guide/saved-setups.md#what-a-set-up-keeps) |
+| `tut-cpu-p1-control.mp4` | CPU Pilot takes over Mario at level 3 and attacks Link. | `filmx1-aa6a5ad0-yoga-p1c-1`, `c1-cpu-p1-control`, 19.6–36.0 s (984 frames), 60 distinct FPS | 7,608,449 | `d6d91d61ddf1cbed` | [CPU](menu/cpu.md#player-1-control) |
+
+The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recording with the bridge off; the pinned Online Deluxe config shows only CPU Pilot.
 
 <a id="take-tut-menu-tourmp4"></a>
 
@@ -554,7 +557,7 @@ One clip per CPU option of [menu/cpu](menu/cpu.md): the option at its starting v
 | `media/rc11-cpu-tech-options.gif` | `wa-menu2-0c628724`, `wa-tech` | menu/cpu (Tech Options) | 9.8 s, 13.9 MB, 127 frames | 3.4–7.1, 12.5–14.9, 23.4–27.1 s | [What the frames show](#take-rc11-cpu-tech-optionsgif) |
 | `media/rc11-cpu-mistech-options.gif` | `wa-menu2-0c628724`, `wa-mistech` | menu/cpu (Mistech Options) | 9.8 s, 14.5 MB, 127 frames | 3.4–7.1, 12.6–15.0, 23.8–27.5 s | [What the frames show](#take-rc11-cpu-mistech-optionsgif) |
 | `media/rc11-cpu-clatter-strength.gif` | `wa-menu2-0c628724`, `wa-clatter` | menu/cpu (Clatter Strength) until rc.13; replaced by `rc13-clatter-strength.gif` | 9.8 s, 7.5 MB, 125 frames | 3.3–7.0, 9.3–11.7, 20.0–23.7 s | [What the frames show](#take-rc11-cpu-clatter-strengthgif) |
-| `media/rc11-cpu-p1-control.png` | `wa-menu2-0c628724`, `wa-p1control` | menu/cpu (P1 control) | still, 0.12 MB | one shot | [What the frames show](#take-rc11-cpu-p1-controlpng) |
+| `media/rc11-cpu-p1-control.png` | `wa-menu2-0c628724`, `wa-p1control` | menu/cpu (P1 control); replaced by `tut-cpu-p1-control.mp4` | still, 0.12 MB | one shot | [What the frames show](#take-rc11-cpu-p1-controlpng) |
 | `media/rc11-cpu-airdodge-direction.gif` | `wa-menu3-0c628724`, `wa-airdodge` | menu/cpu (Airdodge Direction) | 9.6 s, 11.2 MB, 82 frames | 2.1–5.5, 15.1–17.9, 22.6–25.9 s | [What the frames show](#take-rc11-cpu-airdodge-directiongif) |
 | `media/rc11-cpu-hide-tech-animations.gif` | `wa-menu3-0c628724`, `wa-hidetech` | menu/cpu (Hide Tech Animations) | 9.6 s, 11.1 MB, 81 frames | 1.7–5.1, 10.9–13.7, 18.1–21.5 s | [What the frames show](#take-rc11-cpu-hide-tech-animationsgif) |
 | `media/rc11-cpu-shield-tilt.gif` | `wa-menu2-0c628724`, `wa-shieldtilt` | menu/cpu (Shield Tilt) | 9.6 s, 10.2 MB, 99 frames | 4.7–8.1, 15.9–18.7, 25.6–29.1 s | [What the frames show](#take-rc11-cpu-shield-tiltgif) |
