@@ -1,7 +1,4 @@
-#[path = "../src/model/mii/editor_return.rs"]
-mod editor_return;
-
-use editor_return::EditorReturn;
+use crate::engine::mii::editor_return::EditorReturn;
 
 #[test]
 fn exit_restores_cpu_link_from_duck_hunt() {
