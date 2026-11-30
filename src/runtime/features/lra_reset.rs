@@ -27,6 +27,7 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
         lra_reset_on: published::lra_reset(),
         native_training: scene::is_training(),
         loading: crate::runtime::roster::character_roster::busy(),
+        editor_holds: super::recorder::replay_editor_occupied() || !crate::engine::macro_ui::scrub_track::SLOT.released(),
         menu_open: published::input_owners().contains(crate::model::input_delay::Owners::MENU),
         save_state_loading: super::states::is_loading(),
         install_aborts: crate::runtime::roster::character_roster::install_aborts(),
@@ -41,6 +42,9 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
         notified: PENDING_NOTIFIED.load(Ordering::Acquire),
     });
     let step = lra_reset::defer_step(&mut pending, facts);
+    if step.close_editor {
+        crate::runtime::macros::port::post_clip_close();
+    }
     let after = step.write.unwrap_or(facts.x8);
     // Active waiting-room practice also passes this predicate; its owed flag waits for an eligible native Training CPU init.
     if lra_reset::reset_passes(after, facts.native_training) {

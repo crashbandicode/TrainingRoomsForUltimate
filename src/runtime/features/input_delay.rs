@@ -170,7 +170,7 @@ fn apply() {
 ///
 /// # Safety
 /// `controller` is 0 or the live Controller of this mapping call.
-unsafe fn reset_commanded(controller: usize) -> bool {
+pub(crate) unsafe fn reset_commanded(controller: usize) -> bool {
     if controller == 0 || controller % 4 != 0 { return false; }
     let raw = ((controller + crate::model::chords::field::CURRENT_BUTTONS) as *const u32).read();
     crate::model::state::quick_reset::QuickReset::chord_held(raw)
