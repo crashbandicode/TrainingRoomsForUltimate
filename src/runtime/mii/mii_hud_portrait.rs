@@ -380,6 +380,10 @@ fn scene_writable() -> bool {
     }
 }
 
+fn require_writable_scene() -> Result<(), &'static str> {
+    scene_writable().then_some(()).ok_or("scene does not allow portrait writes")
+}
+
 unsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {
     crate::engine::seams::native_fields::write_unchecked(base as usize, offset, value);
 }
@@ -1230,9 +1234,7 @@ unsafe fn tick_bind(base: usize, ticked_source: usize) {
 /// Admission and issue, all words fresh, nothing retained. Returns Err silently on every
 /// deferral; the caller logs only the transition.
 unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> Result<(policy::Request, Option<Mirrors>), &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
+    require_writable_scene()?;
     let lease = job.lease.ok_or("no lease")?;
     let h = job.helper;
     if mii_backend::current().is_none_or(|l| !l.helpers().contains(&h)) {
@@ -1998,9 +2000,7 @@ unsafe fn pane_state(base: usize, job: &Job) -> Result<(u32, bool), &'static str
 /// Waiting: `379e9c0([card+8], descriptor, 0)` binds the native 1024px render;
 /// its existing UV quad frames the face/shoulders, with a retained native baseline.
 unsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> Result<i32, &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
+    require_writable_scene()?;
     match job.layout {
         Layout::Training => bind_training_slot(base, job.physical, job.logical as usize, index),
         Layout::Ldn | Layout::Quickplay => {
@@ -2024,13 +2024,9 @@ unsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> 
 /// Training bind of `table[index]` into the owner's slot, shared by a render's bind and a
 /// native-reset rebind of the retained texture.
 unsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: u32) -> Result<i32, &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
+    require_writable_scene()?;
     let (slot, slot_ptr) = slot_of_owner(base, physical)?;
-    if table_at(base, index).unwrap_or(0) == 0 {
-        return Err("table slot is empty");
-    }
+    require_table_entry(base, index)?;
     require_part_ready(slot_ptr)?;
     let original = Flipped {
         slot,
@@ -2114,9 +2110,7 @@ unsafe fn require_part_ready(slot_ptr: *const u8) -> Result<(), &'static str> {
 }
 
 unsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
+    require_writable_scene()?;
     require_part_ready(slot_ptr)?;
     let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or("HUD root unavailable")?;
     let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or("HUD slots unavailable")?;
@@ -2222,9 +2216,7 @@ unsafe fn log_slot_words(base: usize, owner: usize, slot: i32, slot_ptr: *const 
 
 unsafe fn rebind(base: usize, owner: u32, index: u32) -> Result<i32, &'static str> {
     let (slot, slot_ptr) = visible_slot(base, owner)?;
-    if table_at(base, index).unwrap_or(0) == 0 {
-        return Err("table slot is empty");
-    }
+    require_table_entry(base, index)?;
     rebind_slot(base, slot, slot_ptr, index)?;
     Ok(slot)
 }
@@ -2249,6 +2241,10 @@ unsafe fn table_at(base: usize, index: u32) -> Option<usize> {
     let _lock = PoolLock::acquire(base, table as usize + 0x100);
     let current = read::<usize>(table, index as usize * 8);
     Some(current)
+}
+
+unsafe fn require_table_entry(base: usize, index: u32) -> Result<(), &'static str> {
+    (table_at(base, index).unwrap_or(0) != 0).then_some(()).ok_or("table slot is empty")
 }
 
 unsafe fn mirrors_of(entry: usize) -> Option<Mirrors> {
