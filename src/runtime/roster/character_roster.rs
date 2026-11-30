@@ -88,16 +88,10 @@ pub(crate) mod mii_hud_portrait; // WP-P: `swap_native::presentation` reads the 
 /// Replay receipts, helpers, and the other role are not returned.
 pub fn current_mii_configuration(role: usize) -> Option<crate::engine::mii::lifetime::Configuration> {
     match role {
-        0 => settled_player_mii(),
-        1 => settled_cpu_mii(),
+        0 => mii_ordinary_player::current_configuration(),
+        1 => mii_ordinary_cpu::current_configuration(),
         _ => None,
     }
-}
-fn settled_player_mii() -> Option<crate::engine::mii::lifetime::Configuration> {
-    mii_ordinary_player::current_configuration()
-}
-fn settled_cpu_mii() -> Option<crate::engine::mii::lifetime::Configuration> {
-    mii_ordinary_cpu::current_configuration()
 }
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
@@ -124,7 +118,25 @@ static SOLO_ACTIVE: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(f
 static REBUILT: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
 static STATES: [OwnerMutex<State>; 2] = [OwnerMutex::new(State::empty()), OwnerMutex::new(State::empty())];
 static WAITING_MEMORY: OwnerMutex<WaitingSession<WaitingValue>> = OwnerMutex::new(WaitingSession::empty());
+static EDITOR_RETURN: OwnerMutex<crate::engine::mii::editor_return::EditorReturn> =
+    OwnerMutex::new(crate::engine::mii::editor_return::EditorReturn::new());
 type WaitingValue=crate::engine::mii::remembered::Value<TrioFighter,Forms>;
+
+pub(crate) fn arm_editor_return(fighters: [Option<u32>; 2]) {
+    EDITOR_RETURN.lock().arm(fighters);
+}
+
+fn retry_editor_return(role: Role, kind: u32) -> bool {
+    let Some(target) = EDITOR_RETURN.lock().observe(role as usize, kind) else { return false; };
+    let accepted = match role {
+        Role::Player => request_player_kind(target),
+        Role::Cpu => request_cpu_kind(target),
+    };
+    if accepted {
+        EDITOR_RETURN.lock().accepted(role as usize, target);
+    }
+    accepted
+}
 
 /// Loaded configuration, or an explicit original restoration. Absence is `NotMii`.
 #[derive(Clone, Copy, Debug)]
@@ -148,13 +160,9 @@ fn remember_owned(role:Role,generation:u64,kind:u32,forms:Forms,
 fn restore_owned(role:Role,value:WaitingValue)->bool {
     // Evaluate the role adapter even when the remembered value is already owned.
     // Missing qualification never falls through to a kind-only Mii load.
-    match role {
-        Role::Player => {
-            value.owned | mii_ordinary_player::request_restore(value)
-        }
-        Role::Cpu => {
-            value.owned | mii_ordinary_cpu::request_restore(value)
-        }
+    value.owned | match role {
+        Role::Player => mii_ordinary_player::request_restore(value),
+        Role::Cpu => mii_ordinary_cpu::request_restore(value),
     }
 }
 fn observe_mii_origin(role:Role,generation:u64,kind:u32,forms:Forms,
@@ -1038,6 +1046,7 @@ fn operator_buttons(player_idx: i32, buttons: u32) -> u64 {
 /// Cancel plugin intent immediately. An already installed native reload belongs
 /// to the native scene teardown; never clear its flags or force its state ahead.
 pub fn scene_changed(mode: game_mode::Mode) {
+    EDITOR_RETURN.lock().scene_changed();
     // CRASH-0900 review R3: a deferred L+R+A reset never outlives its scene.
     crate::model::lra_reset::lifecycle_exit();
     body_bank::scene_changed();
@@ -1442,6 +1451,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                         retire_waiting_lobby();
                     }
                     role.sync_selection(fighter, live_owner(role, fighter.kind()));
+                }
+                if !current_scope.waiting() && retry_editor_return(role, kind) {
+                    return;
                 }
                 // A ready entry can precede the scene's first gameplay frame.
                 // Reloading it during stage initialization races the native

@@ -95,6 +95,7 @@ struct Session {
     request_deadline: Instant,
     observation_bits: u8,
     inputs: [u64; 3],
+    return_fighters: [Option<u32>; 2],
     #[cfg(feature = "diag")]
     input_baseline: Option<native::InputSnapshot>,
     seed: Draft,
@@ -194,7 +195,7 @@ fn begin_session(
         restore_entered: false, restore_frames: 0, restore_state: -1,
         phase: Phase::Requested, owner: 0, editor: 0, thread: 0,
         mode: 0, wait_frames: 0, request_deadline: Instant::now() + Duration::from_secs(10), observation_bits: 0,
-        inputs: [0; 3],
+        inputs: [0; 3], return_fighters: [None; 2],
         #[cfg(feature = "diag")]
         input_baseline: None,
         seed, catalog,
@@ -326,11 +327,16 @@ unsafe fn training_ui(object: usize, args: usize) -> usize {
         } else { s.phase == Phase::Requested && s.owner != 0 && s.thread == current_thread() }
     };
     if begin {
+        let fighters = [
+            crate::runtime::roster::character_roster::player_kind(),
+            crate::runtime::roster::character_roster::cpu_kind(),
+        ];
         let accepted = native::request_quit(base, object);
         {
             let mut state = STATE.lock();
             if let Some(s) = state.as_mut().filter(|s| s.phase == Phase::Requested) {
                 if accepted {
+                    s.return_fighters = fighters;
                     s.phase = Phase::Quitting;
                     s.wait_frames = 0;
                     s.event("native_quit_requested", [object as u64, 0, 0, 0]);
@@ -418,9 +424,9 @@ unsafe fn training_state(context: usize, args: usize) -> usize {
             if !current.drained() { return 0; }
             if !save_ready_for_return(base) { return 0; }
             let released = RELEASED_SCENE.load(Ordering::Acquire);
-            let (mode, expected) = {
+            let (mode, expected, fighters) = {
                 let state = STATE.lock(); let s = state.as_ref().unwrap();
-                (s.mode, s.inputs)
+                (s.mode, s.inputs, s.return_fighters)
             };
             // At this phase the native sequence drain follows child release,
             // completion and deletion. The release token is diagnostic only.
@@ -434,7 +440,10 @@ unsafe fn training_state(context: usize, args: usize) -> usize {
             let queued = unchanged && preview.is_some_and(|(active, _)| active == 0) && current.reenter();
             // Only this successful product reenter marks the next age-zero
             // Training state call as a return rather than a new entry.
-            if queued { crate::runtime::lobby::training_stage_rotation::reenter_requested(context); }
+            if queued {
+                crate::runtime::roster::character_roster::arm_editor_return(fighters);
+                crate::runtime::lobby::training_stage_rotation::reenter_requested(context);
+            }
             let mut state = STATE.lock(); let s = state.as_mut().unwrap();
             s.phase = if queued { Phase::Returning } else { Phase::Refused };
             if !s.interrupted { connected::forget(&s.seed); }

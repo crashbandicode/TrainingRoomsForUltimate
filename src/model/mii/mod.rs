@@ -4,6 +4,7 @@ pub mod inventory;
 pub mod backend;
 pub mod capacity;
 pub mod remembered;
+pub mod editor_return;
 pub mod lifetime;
 pub mod native_values;
 pub mod ordinary_player;
