@@ -22,9 +22,9 @@ Record a dash-back or a string of short hops, then [try to match your timing](do
 
 ### Replay clip editor
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/56c7702603163fb7b08849a96e28f2ffabb91fc5" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ddf6d085cd0f5b52f0733cefd6ebcf4f5c3c9eb3" autoplay muted loop playsinline controls></video>
 
-*Scrub a replay, snap to a move's start, then make a macro.* [Open the clip](docs/media/tut-clip-snap.mp4)
+*Browse a replay, then set the start and end with L and R.* [Open the clip](docs/media/tut-clip-playhead.mp4)
 
 [Scrub through a take](docs/guide/recording.md#crop) to see a matching fighter's recorded pose, then snap the start or end of the clip to a move.
 
