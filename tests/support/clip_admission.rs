@@ -161,6 +161,15 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     copy_packages::LOADING.store(false, Ordering::Release);
     roster_requests::service();
     check("resident copy packages allow settlement", roster_requests::clip_can_settle());
+    // A bank takes a package after this frame's read: the ticket is busy at once, and stays so until they are resident.
+    roster_requests::copies_acquired();
+    check("an acquisition blocks settlement before the next game frame", !roster_requests::clip_can_settle());
+    copy_packages::LOADING.store(true, Ordering::Release);
+    roster_requests::service();
+    check("the acquired packages keep it blocked while they load", !roster_requests::clip_can_settle());
+    copy_packages::LOADING.store(false, Ordering::Release);
+    roster_requests::service();
+    check("and it settles once they are resident", roster_requests::clip_can_settle());
     // The roster gives the request up and says so.
     admitted();
     // Another fighter's request given up for this role is not this switch's.
