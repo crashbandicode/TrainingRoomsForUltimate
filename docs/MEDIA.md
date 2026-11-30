@@ -39,7 +39,7 @@ The first menu tour, menu option and button-chord films came from `tut-c51f4d81-
 They cropped a 1842×1036 region at (39, 44) from the 1080p capture and scaled it to 720p, removing the capture tool's
 yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows name their own source runs.
 
-- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c` and the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b`, which are whole frames.
+- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1`, which are whole frames.
 - The first, middle and last frame of all 34 files then published were read on 2026-11-27: none shows the mark.
 - Ten lost content of the game's own at the top edge.
 - Two of those, `tut-input-special-direction` and `tut-spacing-grader`, were retired the same day with two other clips; the eight below remained published on November 27 and were listed for a whole-frame take:
@@ -79,13 +79,13 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-mash-out.mp4` | Mash out: a mashed hold reads Good · 30f, the next one Poor · 90f | `t14-mash-out` of run `tut-cc71537c-yoga-4`, 7.5–15.0 s | 3,873,860 | `053d7299efc52285` | [Mash out](guide/mash-out.md), [Practice games](menu/fighters-and-stages.md#practice-games) |
 | `tut-break-the-targets.mp4` | Place targets, the placing view, Start with two targets; Mario's punch breaks one and the count reads 1/2 | `f02b-btt` of run `film2-8d647ce9-yoga-1` (rc.17, whole frame), 5.5–18.0 s | 3,727,093 | `d96cbf2604906474` | [Break the Targets](guide/break-the-targets.md) |
 | `tut-tech-practice.mp4` | Five attempts, all missed; the counter reads 3/20 after the third; Stop | `f13b-tech` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), requested window 1.0–25.5 s (published cut: 1,469 frames at 60 fps, 24.483 s) | 9,220,353 | `52629dee0d8129a2` | [Tech practice](guide/tech-practice.md) |
-| `tut-hitbox-visualization.mp4` | Hurtbox pills on both fighters; a jab and a grab with their boxes drawn | `t18-hitbox-visualization` of run `tut-5df3d9dc-yoga-3`, 0.3–6.0 s | 2,508,502 | `3506e99fdcd8da32` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
-| `tut-hitbox-colour-legend.mp4` | The Hitbox Visualization checklist and its Colour legend | `t20-hitbox-colour-legend` of the same run, 0.3–5.0 s | 130,141 | `1d90ab63bde904b0` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
+| `tut-hitbox-visualization.mp4` | [Shows](#take-tut-hitbox-visualizationmp4) | [Film, cut](#take-tut-hitbox-visualizationmp4) | 3,303,076 | `26537de92534fa80` | [Display & Controls](menu/display-and-controls.md#on-screen), [docs index](README.md) |
+| `tut-hitbox-colour-legend.mp4` | The Hitbox Visualization checklist and its Colour legend | `t20-hitbox-colour-legend` of run `tut-5df3d9dc-yoga-3`, 0.3–5.0 s | 130,141 | `1d90ab63bde904b0` | [Display & Controls](menu/display-and-controls.md#hitbox-visualization) |
 | `tut-cpu-mash.mp4` | CPU Mash: Link answers a jab out of hitstun | `t26-cpu-mash` of the same run, 0.3–8.5 s | 4,249,903 | `00e5cd16878ebc16` | [CPU behaviour](guide/cpu-behaviour.md#mash-and-followup) |
 | `tut-cpu-shield.mp4` | CPU Shield held through three jabs | `t27-cpu-shield` of the same run, 0.3–6.0 s | 2,369,048 | `4d834abd0cc27050` | [CPU behaviour](guide/cpu-behaviour.md) |
-| `tut-cpu-di.mp4` | DI Direction Left, then Right: the same smash at 80% sends Link along two lines | `t28-cpu-di` of the same run, 0.5–16.0 s | 9,503,476 | `ea876d6c9fcb0271` | [CPU behaviour](guide/cpu-behaviour.md#direction-chips) |
-| `tut-cpu-hide.mp4` | Hide CPU On, the CPU gone; Off, the CPU back | `t30-cpu-hide` of the same run, 0.5–11.0 s | 2,693,222 | `29c7aa26b49d119f` | [CPU](menu/cpu.md#hide-cpu) |
-| `tut-fighter-cycle.mp4` | Cycle Player: Mario becomes Donkey Kong in place | `t31-fighter-cycle` of the same run, 0.3–6.0 s | 2,499,823 | `a629bd963f6b3bd0` | [Fighter cycles](guide/fighter-cycles.md), [Fighters & Stages](menu/fighters-and-stages.md) |
+| `tut-cpu-di.mp4` | [Shows](#take-tut-cpu-dimp4) | [Film, cut](#take-tut-cpu-dimp4) | 9,090,843 | `e801489c4d8de281` | [CPU](menu/cpu.md#defence), [CPU behaviour](guide/cpu-behaviour.md#direction-chips) |
+| `tut-cpu-hide.mp4` | [Shows](#take-tut-cpu-hidemp4) | [Film, cut](#take-tut-cpu-hidemp4) | 3,254,150 | `3acd9173a2b786ce` | [CPU](menu/cpu.md#level) |
+| `tut-fighter-cycle.mp4` | Cycle Player: Mario becomes Donkey Kong in place | `t31-fighter-cycle` of run `tut-5df3d9dc-yoga-3`, 0.3–6.0 s | 2,499,823 | `a629bd963f6b3bd0` | [Fighter cycles](guide/fighter-cycles.md), [Fighters & Stages](menu/fighters-and-stages.md) |
 | `tut-game-speed.mp4` | The same forward smash at normal speed and at 1/4, with the speed label | `t35-game-speed` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`), 0.5–10.0 s | 4,099,078 | `fe364b3f1c192320` | [README](../README.md), [Game speed](guide/game-speed.md) |
 | `tut-input-display.mp4` | [Shows](#take-tut-input-displaymp4) | `t21-input-display` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`), 0.3–6.3 s | 2,592,316 | `0f412a197ed9e93c` | [Frame strip](guide/frame-strip.md) |
 | `tut-input-special-direction.mp4` (retired) | [Shows](#take-tut-input-special-directionmp4) | `t22-input-special-direction` of the same run, 0.5–9.0 s | 4,439,496 | `9aa72ee27664cb3c` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
@@ -237,6 +237,33 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 **tut-mii-pick.mp4**
 
 - **Shows** · The saved Brawler confirmed again in the Player list; Cycle Player brings it in as Player 1
+
+<a id="take-tut-hitbox-visualizationmp4"></a>
+
+**tut-hitbox-visualization.mp4**
+
+- **Shows** · Hurtbox pills on both fighters; Mario's jab with its pink hitbox, then his grab with its purple grab box
+- **Film, cut** · `hitbox-visualization` of run `filmx2-docs-rc17-yoga-1` (release build of rc.17 `aa6a5ad0`, 1x, whole frame, filmed 2026-11-30 UTC with the test bridge off), 1.0–9.0 s (479 frames)
+  - Link starts at 2.7%, left from the rehearsal's jab
+  - Also in frame: the frame strip, and two card mods (the Cosmic Destination stage, the gamepad overlay's controller)
+
+<a id="take-tut-cpu-dimp4"></a>
+
+**tut-cpu-di.mp4**
+
+- **Shows** · A forward smash on Link at 80% with DI Direction Left; Load State; the grid changed to Right; the same smash on a flatter line
+- **Film, cut** · `cpu-di` of run `filmx2-docs-rc17-yoga-1` (release build of rc.17 `aa6a5ad0`, 1x, whole frame, filmed 2026-11-30 UTC with the test bridge off), 10.8–35.0 s (1,451 frames)
+  - The take's own check failed: the settings read afterwards still said Left, while the film shows Right ticked and a different flight
+  - Also in frame: the frame strip, and two card mods (the Cosmic Destination stage, the gamepad overlay's controller)
+
+<a id="take-tut-cpu-hidemp4"></a>
+
+**tut-cpu-hide.mp4**
+
+- **Shows** · CPU › Level: Hide CPU On, the menu closes, Link and his damage panel are gone; Off, Link is back
+- **Film, cut** · `cpu-hide` of run `filmx2-docs-rc17-yoga-1` (release build of rc.17 `aa6a5ad0`, 1x, whole frame, filmed 2026-11-30 UTC with the test bridge off), 21.5–36.0 s (870 frames)
+  - Link stands at 5.1%, left from the take before
+  - Also in frame: the frame strip, and two card mods (the Cosmic Destination stage, the gamepad overlay's controller)
 
 ### Earlier waiting-room example
 
