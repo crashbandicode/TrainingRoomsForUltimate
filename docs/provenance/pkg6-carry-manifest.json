@@ -9807,7 +9807,7 @@
    "dest": "src/model/mii_root/mii_hud_portrait_policy.rs",
    "crate": "root",
    "src_sha256": "aa4526a723fa74aa0b811c2883a7671c699797bda691622e5348604c674a2c33",
-   "dest_sha256": "d8905142918f35332bad2a02f5b0168fc4207e96d92a4a7f44893f47819e4fa3",
+   "dest_sha256": "0e98b53cb45bb22b375b104427a55b8d7129afba82172a5604bfb59a7590bc39",
    "edits": [
     {
      "old": "\n/// Candidate request subs on a helper row. Nothing here claims native code never uses\n/// them: first use requires `RequestWords::idle_unregistered`, and an owned request that\n/// stops reading live is disowned.\npub const PORTRAIT_SUBS: [u32; 3] = [7, 8, 9];\npub const VISIBLE_OWNERS: usize = 2;\n/// Two helper rows times three subs.\npub const OWNED_CAPACITY: usize = 6;\n\n/// The two exact-portrait request channels in the shared source registry.\n/// Configuration alone cannot identify a portrait: Kirby Mii hats carry it too.\npub const SOURCE_CHANNELS: [usize; 2] = [3, 4];\npub fn source_channel_admitted(channel: usize, exact: bool, menu_open: bool) -> bool {\n    !menu_open || (SOURCE_CHANNELS.contains(&channel) && exact)\n}\n\n/// Count active helper acquisition attempts, not time deliberately spent behind\n",
@@ -10074,6 +10074,11 @@
      "reason": "Share the equivalent unused-pipeline predicate in reset completion.",
      "old": "    /// Restore the originally borrowed ready=0 only after this readback, never\n    /// on an existing/native-owned source or on a newly entered command3.\n    pub fn reset_completed(self, stack_base: u32, flags: [u8; 5]) -> bool {\n        self.queue == (Queue { count: 0, word: 0 }) && stack_base == 0\n            && self.ready == 1 && self.portrait_flag == 0 && self.scene_flag == 1\n            && !self.batch_present && !self.scene_object_present\n            && flags == [1, 0, 0, 1, 1]\n    }\n}\n\n",
      "new": "    /// Restore the originally borrowed ready=0 only after this readback, never\n    /// on an existing/native-owned source or on a newly entered command3.\n    pub fn reset_completed(self, stack_base: u32, flags: [u8; 5]) -> bool {\n        self.ready == 1 && Self { ready: 0, ..self }.allowed()\n            && stack_base == 0 && flags == [1, 0, 0, 1, 1]\n    }\n}\n\n"
+    },
+    {
+     "reason": "Restore flown pipeline reset admission verbatim.",
+     "old": "    /// Restore the originally borrowed ready=0 only after this readback, never\n    /// on an existing/native-owned source or on a newly entered command3.\n    pub fn reset_completed(self, stack_base: u32, flags: [u8; 5]) -> bool {\n        self.ready == 1 && Self { ready: 0, ..self }.allowed()\n            && stack_base == 0 && flags == [1, 0, 0, 1, 1]\n    }\n}\n\n",
+     "new": "    /// Restore the originally borrowed ready=0 only after this readback, never\n    /// on an existing/native-owned source or on a newly entered command3.\n    pub fn reset_completed(self, stack_base: u32, flags: [u8; 5]) -> bool {\n        self.queue == (Queue { count: 0, word: 0 }) && stack_base == 0\n            && self.ready == 1 && self.portrait_flag == 0 && self.scene_flag == 1\n            && !self.batch_present && !self.scene_object_present\n            && flags == [1, 0, 0, 1, 1]\n    }\n}\n\n"
     }
    ]
   },
@@ -23296,7 +23301,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "20ffbd50a7379305bbd614586250a67f258e98c61b5716140f8621dd5fc56120",
+   "dest_sha256": "1268de2fefd43e96fe15dd74f7967e7d84bf354c6b96ec2c7aed082cc092b09a",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -23795,6 +23800,41 @@
      "reason": "Keep the proven body hold while removing flight-only diagnostics and reusing pipeline observation.",
      "old": "// Stored addresses are identities, rederived before use, never Rust ownership.\nuse crate::runtime::mii::mii_native_access::PoolLock;\nuse smash::app::{lua_bind::PostureModule, BattleObjectModuleAccessor};\nuse smash::phx::Vector3f;\nuse skyline::hooks::InlineCtx;\nuse std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};\nuse hos_lock::Mutex;\n",
      "new": "// Stored addresses are identities, rederived before use, never Rust ownership.\nuse crate::runtime::mii::mii_native_access::PoolLock;\nuse smash::app::{lua_bind::PostureModule, BattleObjectModuleAccessor};\nuse skyline::hooks::InlineCtx;\nuse std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};\nuse hos_lock::Mutex;\n"
+    },
+    {
+     "reason": "Restore flown pipeline checks and preserve guarded body writes with a smaller shared helper.",
+     "old": "    if skip {\n        ctx.registers[9].set_x(0);\n        HOOK_SKIPS.fetch_add(1, Ordering::Relaxed);\n        move_body_offstage(crate::runtime::game::natives::entry_active_body(x19));\n    }\n}\n\n",
+     "new": "    if skip {\n        ctx.registers[9].set_x(0);\n        HOOK_SKIPS.fetch_add(1, Ordering::Relaxed);\n        move_body_offstage(natives::fighter_accessor(natives::entry_active_body(x19)));\n    }\n}\n\n"
+    },
+    {
+     "reason": "Restore flown pipeline checks and preserve guarded body writes with a smaller shared helper.",
+     "old": "        retirement_failed(\"source changed during native reset\");\n        return;\n    }\n    if !pipeline_words(base, source, None).reset_completed(read(source, 0xe8), read(source, 0x2d0)) {\n        retirement_failed(\"native reset readback did not match unused pipeline\");\n        return;\n    }\n",
+     "new": "        retirement_failed(\"source changed during native reset\");\n        return;\n    }\n    if !pipeline_words(base, source).reset_completed(read(source, 0xe8), read(source, 0x2d0)) {\n        retirement_failed(\"native reset readback did not match unused pipeline\");\n        return;\n    }\n"
+    },
+    {
+     "reason": "Restore flown pipeline checks and preserve guarded body writes with a smaller shared helper.",
+     "old": "        STATE.lock().own.unbind(1);\n    }\n    if STATE.lock().own.in_flight.is_some() { drain_tick(base, None); }\n    let words = pipeline_words(base, source, None);\n    let flight = STATE.lock().own.in_flight.is_some();\n    if !words.retirable(read(source, 0xe8), read(source, 0x144), flight) { return false; }\n    if batch == 0 { return false; }\n",
+     "new": "        STATE.lock().own.unbind(1);\n    }\n    if STATE.lock().own.in_flight.is_some() { drain_tick(base, None); }\n    let words = pipeline_words(base, source);\n    let flight = STATE.lock().own.in_flight.is_some();\n    if !words.retirable(read(source, 0xe8), read(source, 0x144), flight) { return false; }\n    if batch == 0 { return false; }\n"
+    },
+    {
+     "reason": "Restore flown pipeline checks and preserve guarded body writes with a smaller shared helper.",
+     "old": "    for lease in leases.iter().flatten().copied() { sources::release(lease); }\n}\n\nunsafe fn pipeline_words(base: usize, source: *const u8, ready: Option<u8>) -> policy::PipelineStart {\n    policy::PipelineStart {\n        queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },\n        ready: ready.unwrap_or_else(|| read(source, 0x328)), portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),\n        batch_present: read::<usize>(base as *const u8, BATCH_HOLDER) != 0,\n        scene_object_present: read::<usize>(base as *const u8, NATIVE_SCENE_HOLDER) != 0,\n    }\n",
+     "new": "    for lease in leases.iter().flatten().copied() { sources::release(lease); }\n}\n\nunsafe fn pipeline_words(base: usize, source: *const u8) -> policy::PipelineStart {\n    policy::PipelineStart {\n        queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },\n        ready: read(source, 0x328), portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),\n        batch_present: read::<usize>(base as *const u8, BATCH_HOLDER) != 0,\n        scene_object_present: read::<usize>(base as *const u8, NATIVE_SCENE_HOLDER) != 0,\n    }\n"
+    },
+    {
+     "reason": "Restore flown pipeline checks and preserve guarded body writes with a smaller shared helper.",
+     "old": "        || read::<usize>(source, 0x58) != base + 0x3303a80\n        || read::<usize>(source, 0x60) != 0\n    { return Err(\"native portrait setup identity or scope unavailable\"); }\n    let words = pipeline_words(base, source, Some(ready));\n    if !words.allowed() {\n        // A native Mii scene may still be completing its own setup. Wait without\n        // writing its queue or taking a helper; the caller bounds this wait.\n",
+     "new": "        || read::<usize>(source, 0x58) != base + 0x3303a80\n        || read::<usize>(source, 0x60) != 0\n    { return Err(\"native portrait setup identity or scope unavailable\"); }\n    let words = policy::PipelineStart {\n        queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },\n        ready, portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),\n        batch_present: read::<usize>(root, BATCH_HOLDER) != 0,\n        scene_object_present: read::<usize>(root, NATIVE_SCENE_HOLDER) != 0,\n    };\n    if !words.allowed() {\n        // A native Mii scene may still be completing its own setup. Wait without\n        // writing its queue or taking a helper; the caller bounds this wait.\n"
+    },
+    {
+     "reason": "Restore flown pipeline checks and preserve guarded body writes with a smaller shared helper.",
+     "old": "    ARMED_ROW_SUB.store(0, Ordering::Release);\n}\n\nunsafe fn move_body_offstage(fighter: usize) {\n    let body = crate::runtime::game::natives::fighter_accessor(fighter);\n    if body == 0 { return; }\n    let body = body as *mut BattleObjectModuleAccessor;\n    let position = PostureModule::pos(body);\n    if position.is_null() { return; }\n    let mut target = *position;\n    target.z = policy::PORTRAIT_BODY_Z;\n    PostureModule::set_pos(body, &target);\n}\n\npub(crate) unsafe fn hold_portrait_body(fighter: usize) {\n    let armed = ARMED_ENTRY.load(Ordering::Acquire);\n    if armed == 0 || fighter == 0 { return; }\n    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();\n    let body_entry = crate::runtime::game::natives::fighter_entry(entry);\n    if policy::portrait_body_offstage(armed, body_entry) {\n        move_body_offstage(fighter);\n    }\n}\n\n",
+     "new": "    ARMED_ROW_SUB.store(0, Ordering::Release);\n}\n\nunsafe fn move_body_offstage(body: usize) {\n    if body == 0 { return; }\n    let body = body as *mut BattleObjectModuleAccessor;\n    let position = PostureModule::pos(body);\n    if !position.is_null() {\n        PostureModule::set_pos(body, &Vector3f { z: policy::PORTRAIT_BODY_Z, ..*position });\n    }\n}\n\npub(crate) unsafe fn hold_portrait_body(fighter: usize) {\n    let armed = ARMED_ENTRY.load(Ordering::Acquire);\n    if armed == 0 || fighter == 0 { return; }\n    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();\n    if policy::portrait_body_offstage(armed, natives::fighter_entry(entry)) {\n        move_body_offstage(natives::fighter_accessor(fighter));\n    }\n}\n\n"
+    },
+    {
+     "reason": "Restore flown pipeline checks and preserve guarded body writes with a smaller shared helper.",
+     "old": "// or the exact render hook. Nullable parents use the centralized chain walker;\n// required fields use its unchecked volatile primitive only after admission.\n// Stored addresses are identities, rederived before use, never Rust ownership.\nuse crate::runtime::mii::mii_native_access::PoolLock;\nuse smash::app::{lua_bind::PostureModule, BattleObjectModuleAccessor};\nuse skyline::hooks::InlineCtx;\nuse std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};\nuse hos_lock::Mutex;\n",
+     "new": "// or the exact render hook. Nullable parents use the centralized chain walker;\n// required fields use its unchecked volatile primitive only after admission.\n// Stored addresses are identities, rederived before use, never Rust ownership.\nuse crate::runtime::{game::natives, mii::mii_native_access::PoolLock};\nuse smash::app::{lua_bind::PostureModule, BattleObjectModuleAccessor};\nuse smash::phx::Vector3f;\nuse skyline::hooks::InlineCtx;\nuse std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};\nuse hos_lock::Mutex;\n"
     }
    ]
   },
