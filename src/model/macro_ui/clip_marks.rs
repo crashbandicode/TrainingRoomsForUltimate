@@ -355,8 +355,8 @@ impl Marks {
             .min_by_key(|&boundary| (boundary.abs_diff(at), std::cmp::Reverse(boundary)))
     }
 
-    pub fn text(&self, at: u32, out_handle: bool) -> String {
-        if self.list.is_empty() { return "No move marks yet: X previews and marks them".into(); }
+    /// `none`: what the line says where no move is under the handle.
+    pub fn text(&self, at: u32, out_handle: bool, none: &str) -> String {
         let start = || self.list.iter().find(|mark| mark.start == at).map(|mark| format!("Start of {}", mark.name));
         let end = || self.list.iter().find(|mark| mark.end == Some(at)).map(|mark| format!("End of {}", mark.name));
         if let Some(text) = if out_handle { end() } else { start() } { return text; }
@@ -367,7 +367,7 @@ impl Marks {
                 return format!("{n} frame{} into {}", if n == 1 { "" } else { "s" }, mark.name);
             }
         }
-        (if out_handle { start() } else { end() }).unwrap_or_else(|| "No move here".into())
+        (if out_handle { start() } else { end() }).unwrap_or_else(|| none.into())
     }
 
     pub fn shown(&self, cursor: u32, total: u32, width: u16) -> ([(u16, u16); SHOWN_MARKS], u8) {
