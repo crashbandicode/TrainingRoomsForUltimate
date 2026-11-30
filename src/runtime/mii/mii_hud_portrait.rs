@@ -1935,9 +1935,7 @@ unsafe fn presentation_ready(base: usize, job: &Job) -> Result<(), &'static str>
     match job.layout {
         Layout::Training => {
             let (_, slot_ptr) = slot_of_owner(base, job.physical)?;
-            if !part_ready(slot_ptr) {
-                return Err(NO_PART);
-            }
+            require_part_ready(slot_ptr)?;
             Ok(())
         }
         Layout::Ldn | Layout::Quickplay => {
@@ -1979,9 +1977,7 @@ unsafe fn pane_state(base: usize, job: &Job) -> Result<(u32, bool), &'static str
     match job.layout {
         Layout::Training => {
             let (_, slot_ptr) = slot_of_owner(base, job.physical)?;
-            if !part_ready(slot_ptr) {
-                return Err(NO_PART);
-            }
+            require_part_ready(slot_ptr)?;
             let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {
                 read::<u32>(slot_ptr, 0x1ac)
             } else {
@@ -2035,9 +2031,7 @@ unsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: 
     if table_at(base, index).unwrap_or(0) == 0 {
         return Err("table slot is empty");
     }
-    if !part_ready(slot_ptr) {
-        return Err(NO_PART);
-    }
+    require_part_ready(slot_ptr)?;
     let original = Flipped {
         slot,
         mode: read(slot_ptr, 0x1a8),
@@ -2115,11 +2109,15 @@ unsafe fn part_ready(slot_ptr: *const u8) -> bool {
         && pointer_chain(slot_ptr, &[0xe0, 0]).is_some()
 }
 
+unsafe fn require_part_ready(slot_ptr: *const u8) -> Result<(), &'static str> {
+    part_ready(slot_ptr).then_some(()).ok_or(NO_PART)
+}
+
 unsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {
     if !scene_writable() {
         return Err("scene does not allow portrait writes");
     }
-    if !part_ready(slot_ptr) { return Err(NO_PART); }
+    require_part_ready(slot_ptr)?;
     let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or("HUD root unavailable")?;
     let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or("HUD slots unavailable")?;
     let rebind: unsafe extern "C" fn(*const u8, i32, i32) = std::mem::transmute(base + REBIND);
