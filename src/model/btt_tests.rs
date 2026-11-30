@@ -1151,16 +1151,25 @@ fn plus_is_consumed_in_placing_through_release() {
 }
 
 #[test]
-fn reload_wiring_drops_btt_before_requesting_the_existing_load() {
+fn reload_wiring_orders_layout_asks_before_race_loads() {
     let source = include_str!("../runtime/features/btt.rs");
-    for (start, end) in [("pub unsafe fn poll(", "pub fn editor_pictures("), ("unsafe fn pass(", "pub fn service(")] {
+    for (start, end) in [("pub unsafe fn poll(", "fn dispatch("), ("unsafe fn pass(", "pub fn bind_course_save(")] {
         let body = source.split_once(start).unwrap().1.split_once(end).unwrap().0;
-        let taken = body.find("mode.take_reload()").expect("reload is consumed");
-        let dropped = body.find("drop(mode)").expect("BTT guard is dropped");
-        let load = body.find("super::states::request_load()").expect("the Load chord request");
-        assert!(taken < dropped && dropped < load);
-        assert!(body.contains("START_SAVE.load(Ordering::Acquire)"), "setting gates Load");
+        assert!(body.contains("dispatch(&mut mode)"));
     }
+    let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
+    assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post(Ask::Race(ticket))").unwrap());
+    assert!(dispatch.contains("mode.take_reload() && START_SAVE.load"));
+    let gate = CourseStart::new();
+    let old = gate.queue();
+    gate.cancel();
+    let new = gate.queue();
+    assert!(!gate.advance(old));
+    for step in 0..3 { assert!(gate.advance(new + step)); }
+    gate.finish(old + 3);
+    assert_eq!(gate.state(), new + 3);
+    gate.finish(new + 3);
+    assert_eq!(gate.state() & CourseStart::MASK, 0);
 }
 
 #[test]
@@ -1180,6 +1189,7 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     let own = layouts.split_once("impl SavedList for BttLayouts").unwrap().1.split_once("impl Ui").unwrap().0;
     let use_action = own.split_once("fn saved_use(").unwrap().1;
     assert!(use_action.find("btt::use_file(root, id, None)").unwrap() < use_action.find("bind_course_save(root, id)").unwrap());
+    assert!(use_action.find("bind_course_save(root, id)").unwrap() < use_action.find("CMDS.post(hot)").unwrap());
     assert!(!own.split_once("fn saved_use(").unwrap().0.contains("bind_course_save"));
 }
 

@@ -111,11 +111,11 @@ impl SavedList for BttLayouts {
     fn saved_use(&mut self, root: &Path, id: &str, menu: Option<&mut Menu>) -> Result<String, String> {
         let layout = self.rows.iter().find(|r| r.0 == id).map(|r| r.1.clone()).ok_or_else(|| format!("No layout {id}"))?;
         let hot = btt::five(&[(id.to_owned(), layout.clone())], 1)[0].ok_or_else(|| format!("No layout {id}"))?;
-        CMDS.post(hot);
         let running = menu.is_some_and(|m| m.btt_running());
         let next = if running { "back to Ready with it" } else { "Start plays it" };
         btt::use_file(root, id, None).map(|()| {
             crate::runtime::features::btt::bind_course_save(root, id);
+            CMDS.post(hot);
             format!("Loaded {}: {next}", layout.name)
         }).map_err(|e| e.to_string())
     }

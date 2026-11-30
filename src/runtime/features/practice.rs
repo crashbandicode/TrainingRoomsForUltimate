@@ -43,6 +43,7 @@ pub fn start(game: Game, how: How) {
         return;
     }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
+    super::btt::COURSE.cancel();
     super::hitbox::practice_started();
     if game != Game::Parry {
         super::parry::stopped();
@@ -68,6 +69,7 @@ pub fn start(game: Game, how: How) {
 
 /// Stop the running game (the menu worker, Stop with the menu open).
 pub fn stop() {
+    super::btt::COURSE.cancel();
     let was = Game::from_code(ACTIVE.fetch_and(!GAME_MASK, Ordering::AcqRel) as u8);
     super::edge_juggle::stopped();
     super::parry::stopped();
