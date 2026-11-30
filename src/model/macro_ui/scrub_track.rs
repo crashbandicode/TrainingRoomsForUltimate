@@ -1375,6 +1375,8 @@ mod tests {
         assert!(slot.released(), "a slot never published is released");
         assert!(slot.publish(Block::new()).is_ok());
         assert!(slot.released(), "a block never asked is released");
+        slot.with(|_| assert!(!slot.released(), "another reader makes release conservatively false"));
+        assert!(slot.released(), "the idle block is released after that reader exits");
         slot.with(|b| {
             b.ask_at(Some(4), Ask::Group { target: 0, deltas: [Some(spot(3.0, 4.0, 1.0)), None] });
             b.set_seen(0, SEEN_HELD);
@@ -1387,6 +1389,7 @@ mod tests {
             b.ack(0, b.generation());
         });
         assert!(slot.released(), "the cancelled ask was acknowledged and the body released");
+        slot.with(|_| assert!(!slot.released(), "a reader also hides a completed release"));
         slot.close();
         assert!(slot.released(), "the retired slot is released");
     }

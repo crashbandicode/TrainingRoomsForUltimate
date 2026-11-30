@@ -95,7 +95,7 @@ pub struct Facts {
     pub native_training: bool,
     /// `character_roster::busy()`: the suspending INSTALL token.
     pub loading: bool,
-    /// The editor's owner bits are set or its scrub slot has not released the fighters.
+    /// The runtime fills this from the editor's published owner bits.
     pub editor_holds: bool,
     pub menu_open: bool,
     pub save_state_loading: bool,

@@ -118,7 +118,7 @@ fn editor_reset_runtime_wiring() {
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
     assert!(reset.contains("editor_holds:") && reset.contains("replay_editor_occupied()"));
     assert!(reset.contains("step.close_editor") && reset.contains("post_clip_close"));
-    assert!(reset.contains("SLOT.released()"));
+    assert!(!reset.contains("SLOT.released()"));
     let input = include_str!("../src/runtime/macros/mod.rs");
     assert!(input.contains("reset_commanded(controller)") && input.contains("route_clip_input"));
 }
