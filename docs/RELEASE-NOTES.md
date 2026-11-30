@@ -27,8 +27,8 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | F1: L+R+A in the clip editor opened the Save keyboard | It only resets | — |
 | F2, F3: the question left menu pieces; Both flashed a third Mii body | Gone | — |
 | F4: a fresh other-stage capture gave no reason | It says so | — |
-| F5: Both could refuse to switch Player 1 | Not fixed yet | — |
-| F6: Cycle CPU froze on a low-memory reload | PENDING | — |
+| F5: Both could refuse to switch Player 1 | It waits; if not, it says pick it again | — |
+| F6: Cycle CPU froze on a low-memory reload | It refuses instead | — |
 | F7: Duck Hunt as the CPU after the Mii editor | Your fighters return | — |
 | F8: a save state outside the blast zone respawned forever | PENDING: one KO | — |
 | F9: Make combo saved nothing | It saves | — |
@@ -64,10 +64,9 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | What | Hardware | Eden |
 | --- | --- | --- |
 | Rows without an F number, on `aa6a5ad0` | no | yes |
-| F1, F2, F3, F4, F7 | no | yes, on each fix's own build |
+| F1 to F5, F7 | no | yes, on each fix's own build |
 | F9, F10, the 30 s strip | no | no: host tests |
-| F5 | no | its fix failed |
-| F6 | no | PENDING |
+| F6 | no | yes, before its review correction |
 | F8, Break the Targets | no | PENDING |
 | The rebuilt file | no | not yet |
 
