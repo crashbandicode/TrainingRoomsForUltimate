@@ -36,7 +36,7 @@ class CarryToolsTests(unittest.TestCase):
 
     def run_tool(self, package, root, stages, *args):
         tool = Path(__file__).resolve().with_name(f"carry_{package}.py")
-        return subprocess.run([sys.executable, "-I", str(tool), *args, "--root", str(root), "--manifest", "manifest.json"],
+        return subprocess.run([sys.executable, "-I", "-B", str(tool), *args, "--root", str(root), "--manifest", "manifest.json"],
                               env={**os.environ, "TR_CARRY_STAGES": str(stages)}, capture_output=True, text=True, encoding="utf-8")
 
     def snapshot(self, root, manifest, entries):

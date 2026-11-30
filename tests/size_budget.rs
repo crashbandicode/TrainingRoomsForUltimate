@@ -24,7 +24,7 @@ fn python(script: &str) {
         Command::new(PYTHON)
     };
     let output = command
-        .args(["-I", &path])
+        .args(["-I", "-B", &path])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap_or_else(|error| panic!("the size gate needs {PYTHON}: {error}"));
