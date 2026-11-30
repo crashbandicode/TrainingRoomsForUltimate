@@ -291,7 +291,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 193] = [
+pub static ROWS: [Row; 192] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -478,8 +478,6 @@ pub static ROWS: [Row; 193] = [
       "Which swaps are done as a group. A greyed entry says why.\nPT / Aegis groups need free Ready Fighters: PT 3, Aegis 2."),
     // Display & Controls > On screen
     r(SCREEN, "HUD", "hud", TOGGLE, "On: the game's HUD shows as usual.\nOff: Training hides damage, pointers and off-screen bubbles."),
-    r(SCREEN, "Hide CPU", "hide_cpu", TOGGLE,
-      "On: the CPU is invisible, takes no hits and doesn't move.\nIts tag and panel hide too. Off: it's back where it was."),
     r(SCREEN, "Hitbox Visualization", "hitbox_vis", Control::MultiSelect(&o::HITBOX_ITEMS),
       "Tick what to draw. Article hurtboxes: hittable objects.\nWindboxes: pushes without hitstun. Angles: where hits send."),
     r(SCREEN, "Spacing grader", "spacing_grader", TOGGLE,

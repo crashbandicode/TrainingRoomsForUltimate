@@ -522,40 +522,6 @@ fn cpu_during_a_game_is_one_setting_in_two_screens() {
     assert_eq!(m.value(in_eggs), RowValue::Choice(Some(0)));
 }
 
-#[test]
-fn hide_cpu_is_shared_between_cpu_and_display_controls() {
-    let find = |page| ROWS.iter().position(|row| row.page() == page && row.title == "Hide CPU")
-        .expect("Hide CPU row on each page");
-    let (cpu, display) = (find(Page::Cpu), find(Page::DisplayControls));
-    assert_eq!((ROWS[cpu].id, ROWS[display].id), ("hide_cpu", "hide_cpu"));
-    assert!(matches!((ROWS[cpu].control, ROWS[display].control), (Control::Toggle, Control::Toggle)));
-    let mut m = menu();
-    let practice_cpu = m.get("practice_cpu").to_vec();
-    for _ in 0..6 {
-        if m.page() == Page::DisplayControls { break; }
-        m.press(Button::R);
-    }
-    assert_eq!(focus_row(&mut m, "hide_cpu"), display);
-    m.press(Button::Right);
-    assert_eq!((m.value(display), m.value(cpu)), (RowValue::Toggle(true), RowValue::Toggle(true)));
-    let mut away = false;
-    assert_eq!(crate::model::cpu::hide::step(&mut away, m.toggle_by_id("hide_cpu"), false), Some(true));
-    for _ in 0..6 {
-        if m.page() == Page::Cpu { break; }
-        m.press(Button::R);
-    }
-    assert_eq!(focus_row(&mut m, "hide_cpu"), cpu);
-    m.press(Button::Right);
-    assert_eq!((m.value(cpu), m.value(display)), (RowValue::Toggle(false), RowValue::Toggle(false)));
-    assert_eq!(m.get("practice_cpu"), practice_cpu.as_slice());
-    let game_request = crate::model::eggs::hides_cpu(true, true, false, false);
-    assert!(game_request);
-    assert_eq!(crate::model::cpu::hide::step(&mut away, m.toggle_by_id("hide_cpu"), game_request), Some(true));
-    assert_eq!(crate::model::cpu::hide::step(&mut away, m.toggle_by_id("hide_cpu"), false), Some(false));
-    let reopened = Menu::new(m.commit().clone(), Env::default());
-    assert_eq!((reopened.value(cpu), reopened.value(display)), (RowValue::Toggle(false), RowValue::Toggle(false)));
-}
-
 /// A settings.json written by `c212bc50` (before this change), every practice key set, including a hand-edited file with
 /// all three games on: it loads with every stored value as it was (no migration, nothing normalised away), saves back the
 /// same values, and the menu reads the modes from it.
