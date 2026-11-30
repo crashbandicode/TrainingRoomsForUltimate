@@ -29,14 +29,16 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 *Mario punches the placed target.* [Open the clip](../media/tut-break-the-targets.mp4)
 
-Place up to ten targets, then break them all against the clock ([guide](../guide/break-the-targets.md)).
+Place up to 30 targets, break red against the clock and avoid purple ([guide](../guide/break-the-targets.md)).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
-| Start, Stop | | With no targets placed on this stage, Start opens the placing view. [Clip](../media/tut-btt-place-start-stop.mp4) |
+| Start, Stop | | With no red targets on this stage, Start opens placement. [Clip](../media/tut-btt-place-start-stop.mp4) |
 | Projectiles break targets | Off, **On** | Off: only your fighter's attacks break targets. |
-| Place targets | Opens the placing view | Stick moves, A places, B removes the last, X starts. |
+| Place targets | Opens the placing view | A places, B undoes, X switches red / purple, Plus starts. |
 | Saved layouts | Opens this stage's layouts | The five used last come first. |
+| Purple targets | Purple bands, dark rings | Breaking one starts the run over. |
+| Start from save state | **Off**, On | On loads your [Load save state](saves.md) at Start, failure and finish. |
 | Hit streak | **Off**, On | As in Eggs-ercise. |
 | CPU during a game | **Hide**, Show | The same setting as in Eggs-ercise. |
 

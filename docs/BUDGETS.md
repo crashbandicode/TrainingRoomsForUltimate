@@ -561,6 +561,11 @@ reduction of rc.10 ends with S3b. (The roughly 2,500 dead lines S3 had left are 
 
 [The latest total in the size budget](../size-budget.toml) sets the active normalized ceiling.
 
+| rc.17 respin reuse | Measurement |
+| --- | --- |
+| BTT purple, 30 targets, Start from save state; shared Hide CPU | 215,115 → 215,261 normalized lines (+146); compiler and NRO measurements pending. |
+| Approval | Operator 2026-11-30 13:52Z via tr-primary-3. |
+
 The dated entries below record the November 2, 2026 slim-stream plan and subsequent measurements.
 
 <a id="size-plan--source-size-criterion-adopted-november-2-2026-14-2xz"></a>
