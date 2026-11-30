@@ -168,17 +168,22 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 
 ### rc.17: fixes in the respin
 
-“To fill” means the combined respin still needs a posted proof.
+The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); as of 2026-11-30 16:00Z its head is `8c304f38`. “To fill” means the combined respin still needs a posted proof.
 
 | Fix | Fault found on `aa6a5ad0` | Fix commit | Shown so far | On the respin build |
 | --- | --- | --- | --- | --- |
 | F1 | L+R+A in the open clip editor resets the fighters and also opens the Save keyboard (`t1-clip-editor-xps-1`) | `fix/editor-reset-question` `f36d6b17` | PASS on the fix's own build, NRO `4e92976e` (`f1f2-proof-xps-2`): no keyboard, the editor closes once, then the plain reset | to fill |
 | F2 | The fighter question drawn with the menu closed leaves pieces of the Recording page on screen (`t1-clip-editor-xps-1`) | `f36d6b17` | PASS on the same build and run: no green bar and no icons under the question, from Play and from a track change | to fill |
 | F3 | On Both, a third Mii body shows for a tenth of a second (`t1-clip-editor-xps-1`) | `fix/mii-portrait-body-offstage` `0ee0a6ee` | shown on the fix's own build, NRO `db9564e2` (`rc17-mii3-xps-3`): a Mii through Both, no third body, the HUD bust intact | to fill |
-| F4 | On a capture with no move marks yet, “No scenario marks: another stage” is hidden behind “No move marks yet…” (`ledger-b3-yoga-3`) | `fix/editor-reset-question` `7e978701` | not yet: the fix is committed, its proof boot has not run | to fill |
-| F5 | Both left Player 1 unchanged and the editor read “The roster refused the fighter switch” (`docs-fighter-question-ally-2`, two filmed takes; the same Both worked in that boot's rehearsal) | pending: the cause is not established | not yet | to fill |
-| F6 | The game froze on Cycle CPU from Mii Brawler to the next Mii class, with fighters waiting for memory; seen once (`ledger-b5c-aa6a5ad0-ally-1`) | pending: the cause is not established | not yet | to fill |
-| F7 | After Add New, or Save, and leaving the game's Mii editor, Training comes back with Duck Hunt as the CPU; seen four times (`b5m-ledger-ally-1`) | pending: neither the cause nor the intent is established | not yet | to fill |
+| F4 | On a capture with no move marks yet, “No scenario marks: another stage” is hidden behind “No move marks yet…” (`ledger-b3-yoga-3`) | `fix/editor-reset-question` `e2dc01eb`; rv-r3 PASS | Yoga stills show the reason on an unmarked capture, and marks on the matching stage (rv-r3, 12:14:01Z) | to fill |
+| F5 | Both left Player 1 unchanged: “The roster refused the fighter switch” (`docs-fighter-question-ally-2`). Cause: Both asks for Player 1's fighter 11 ms after the CPU's switch, while its copy packages still load (`f5-diag-ally-1`) | `f227a3a1`, in review (rv-r3); not merged | not yet: its proof boot has not posted | to fill |
+| F6 | The game froze on Cycle CPU with fighters waiting for memory (`ledger-b5c-aa6a5ad0-ally-1`). Cause: a full reload with too little memory makes the game abort; reproduced on the base at 17.2 MB of headroom (`rc17-f6d-before-xps-1`) | `fix/f6-reload-memory` `91da3145`, in review (rv-edge-juggle-sol); not merged. It ships with a stated risk of refusing a reload the game had room for | not yet: `rc17-f6d-after-surface-1` has not posted | to fill |
+| F7 | After Add New, or Save, and leaving the game's Mii editor, Training comes back with Duck Hunt as the CPU (`b5m-ledger-ally-1`). Cause: the return re-enters Training with the game's own fighters; unchanged since before rc.16 | `d476fc3d`; rv-edge-juggle-sol PASS; merged (`cd817172`) | filmed on the fix's own build, NRO `76e73b87` (`f7-proof-yoga-3`) | to fill |
+| F8 | Loading a save state whose spot is outside the blast zone never ends: Player 1 dies and is placed again every frame; reproduced with the operator's files (`f8-repro-aa6a5ad0-surface-2`) | `fix/f8-load-death` `38bc6ce7`; on HOLD (rv-hit-streak: a paired start left the CPU waiting; correction merged, re-gate running); not merged | filmed on `e6879140` with the operator's files: one KO, then the load ends, with Auto-load on death On too (`f8-proof-film-ally-1`); the 2 s placement timeout by host tests only | to fill |
+| F9 | Make combo plays under its own open menu and saves nothing; a regression since rc.15 (film-x2, row 34) | `fix/f9-make-under-menu` `48455bc9`; rv-r3 PASS; merged (`82f79978`) | not flown: host tests and review | to fill |
+| F10 | A throw followed by a move saves no link naming the throw (film-x2, N6) | `fix/f10-throw-link` `c54956e2`; rv-edge-juggle-sol PASS; merged (`8c304f38`) | not flown: host tests only | to fill |
+| Frame strip keeps 30 s | new: it kept 13 s | `feat/strip-back-30s` `38de6e66`; rv-r3 PASS; merged (`d5b3c7c5`) | not flown: host tests and review | to fill |
+| Break the Targets: purple targets, 30 targets, a save state per course, Hide CPU | new | `feat/btt-purple-reuse` `933ca45c`; on HOLD (rv-fusion-g4: the clock starts before the restore); not merged | nothing has run on a game | to fill |
 
 
 
