@@ -18,6 +18,9 @@
 | Keep this course | Use the Save chord while placing; edited layouts save as new layouts. |
 | Recall a course | ZL + Left/Right selects a recent layout; the Load chord loads it. |
 | Start from save state | On loads your [Load save state](../menu/saves.md) at Start and after each run. |
+| Save with On | The course remembers the save bound when you save it. |
+| Load a course | Its remembered save is bound again; Load goes there. |
+| Deleted save | The binding stays as it is; Load uses the current save. |
 | Off | Fighters stay where they are on a restart. |
 | Remove a layout | While placing, press ZL + Y twice on the selected layout. |
 | Purple failure clip | PENDING. |

@@ -39,6 +39,8 @@ Place up to 30 targets, break red against the clock and avoid purple ([guide](..
 | Saved layouts | Opens this stage's layouts | The five used last come first. |
 | Purple targets | Purple bands, dark rings | Breaking one starts the run over. |
 | Start from save state | **Off**, On | On loads your [Load save state](saves.md) at Start, failure and finish. |
+| Course saved with On | | Remembers the bound save; loading the course binds it again. |
+| Deleted course save | | Load stays on its current save. |
 | Hit streak | **Off**, On | As in Eggs-ercise. |
 | CPU during a game | **Hide**, Show | The same setting as in Eggs-ercise. |
 
