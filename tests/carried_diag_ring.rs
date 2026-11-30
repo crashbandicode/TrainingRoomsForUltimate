@@ -60,11 +60,16 @@ fn long_lines_are_cut_at_the_per_line_limit_with_a_marker() {
     assert_eq!(ring.stats().truncated, 1);
 }
 
+fn portrait_traces_are_not_shipped() {
+    assert!(!diag_ring::shipped(b"[MiiPortrait] ordinary trace"));
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
     crate::test_table::run(&[
         ("a_full_ring_drops_and_counts_and_never_blocks", a_full_ring_drops_and_counts_and_never_blocks as fn()),
         ("long_lines_are_cut_at_the_per_line_limit_with_a_marker", long_lines_are_cut_at_the_per_line_limit_with_a_marker as fn()),
+        ("portrait_traces_are_not_shipped", portrait_traces_are_not_shipped as fn()),
     ]);
 }
