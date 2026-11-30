@@ -23306,7 +23306,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "6de52cd8a4d9d1dd3cfa6791813900560d52f92d5ef5d16d7cb07c052d33837a",
+   "dest_sha256": "29e66925a68a00e2e7966fe196e47ade19a1bcaf4b130469ae5923b1e4ab23a6",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -23980,6 +23980,11 @@
      "reason": "Reuse identical bust and refusal guards while preserving checks and errors.",
      "old": "            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n            if !pipeline_present(base) {\n                return Err(NO_PIPELINE);\n            }\n            waiting_uv(base, job.physical).map(|_| ())\n        }\n    }\n",
      "new": "            Ok(())\n        }\n        Layout::Ldn | Layout::Quickplay => {\n            require(pipeline_present(base), NO_PIPELINE)?;\n            waiting_uv(base, job.physical).map(|_| ())\n        }\n    }\n"
+    },
+    {
+     "reason": "Reuse the existing require helper for the same portrait lease validity guard and refusal, in the same order.",
+     "old": "    if !policy::row_free_for(&STATE.lock().own.bound, owner, h) {\n        return Err(ROW_SHARED);\n    }\n    if !sources::portrait_lease_valid(lease, job.holder) {\n        return Err(\"portrait lease no longer valid\");\n    }\n    let helper_entry = native_source::entry(h).ok_or(\"helper entry unavailable\")?;\n    if helper_entry as usize != job.helper_entry {\n        return Err(\"helper entry identity changed\");\n",
+     "new": "    if !policy::row_free_for(&STATE.lock().own.bound, owner, h) {\n        return Err(ROW_SHARED);\n    }\n    require(sources::portrait_lease_valid(lease, job.holder), \"portrait lease no longer valid\")?;\n    let helper_entry = native_source::entry(h).ok_or(\"helper entry unavailable\")?;\n    if helper_entry as usize != job.helper_entry {\n        return Err(\"helper entry identity changed\");\n"
     }
    ]
   },
