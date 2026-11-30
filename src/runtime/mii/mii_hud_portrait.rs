@@ -17,6 +17,8 @@
 //! key. Ordinary-origin slots require the part-chain admission described below. Both owners' renders
 //! on one helper row register into the same `table[0x12+row]`, and the applier re-binds from
 //! that entry on re-apply, so one bust row serves one owner at a time.
+//! Native rendering temporarily activates the helper's fighter body in the match.
+//! Its world z is held at `PORTRAIT_BODY_Z` for the armed render.
 //! hud66/hud71: presentation targets are layout-aware. Training: a slot not yet in bust mode
 //! (`+0x1a8 == 0`, an ordinary origin) whose part chain `141b8a0` dereferences is present is put
 //! into bust mode (`+0x1a8 = 1`, original words saved and logged) and bound with the same
@@ -49,7 +51,9 @@ use crate::engine::swap::source_lifetime::Holder;
 // or the exact render hook. Nullable parents use the centralized chain walker;
 // required fields use its unchecked volatile primitive only after admission.
 // Stored addresses are identities, rederived before use, never Rust ownership.
-use crate::runtime::mii::mii_native_access::PoolLock;
+use crate::runtime::{game::natives, mii::mii_native_access::PoolLock};
+use smash::app::{lua_bind::PostureModule, BattleObjectModuleAccessor};
+use smash::phx::Vector3f;
 use skyline::hooks::InlineCtx;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use hos_lock::Mutex;
@@ -327,7 +331,8 @@ fn new_job(p: Pending, owner: usize) -> Job {
         stage: Stage::Requested,
         holder: Holder { category: HOLDER_CATEGORY, id: owner as u64 | (p.generation << 8) },
         lease: None, helper: u32::MAX, helper_entry: 0, request: None, before: None, next: None,
-        source: 0, batch: 0, hits: 0, skips: 0, camera: 0, draw: 0, hides: 0, deferral: "", pipeline_waits: 0,
+        source: 0, batch: 0, hits: 0, skips: 0, camera: 0, draw: 0, hides: 0,
+        deferral: "", pipeline_waits: 0,
         hud: policy::HudHold::start(
             if p.defer_hud { policy::HudRefresh::DeferUntilPortrait } else { policy::HudRefresh::Now },
             p.generation,
@@ -348,6 +353,24 @@ fn disarm() {
     ARMED_ROW_SUB.store(0, Ordering::Release);
 }
 
+unsafe fn move_body_offstage(body: usize) {
+    if body == 0 { return; }
+    let body = body as *mut BattleObjectModuleAccessor;
+    let position = PostureModule::pos(body);
+    if !position.is_null() {
+        PostureModule::set_pos(body, &Vector3f { z: policy::PORTRAIT_BODY_Z, ..*position });
+    }
+}
+
+pub(crate) unsafe fn hold_portrait_body(fighter: usize) {
+    let armed = ARMED_ENTRY.load(Ordering::Acquire);
+    if armed == 0 || fighter == 0 { return; }
+    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
+    if policy::portrait_body_offstage(armed, natives::fighter_entry(entry)) {
+        move_body_offstage(natives::fighter_accessor(fighter));
+    }
+}
+
 /// Training and the qualified waiting rooms only (`policy::may_write_scene`);
 /// matches, arenas and every other mode store nothing.
 fn scene_writable() -> bool {
@@ -355,6 +378,10 @@ fn scene_writable() -> bool {
         Some(mode) => policy::may_write_scene(mode.melee, mode.mode),
         None => false,
     }
+}
+
+fn require(condition: bool, reason: &'static str) -> Result<(), &'static str> {
+    condition.then_some(()).ok_or(reason)
 }
 
 unsafe fn store<T: Copy>(base: *mut u8, offset: usize, value: T) {
@@ -902,12 +929,7 @@ unsafe fn ensure_pipeline(base: usize, layout: Layout, kind: u32) -> Result<bool
         || read::<usize>(source, 0x58) != base + 0x3303a80
         || read::<usize>(source, 0x60) != 0
     { return Err("native portrait setup identity or scope unavailable"); }
-    let words = policy::PipelineStart {
-        queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },
-        ready, portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),
-        batch_present: read::<usize>(root, BATCH_HOLDER) != 0,
-        scene_object_present: read::<usize>(root, NATIVE_SCENE_HOLDER) != 0,
-    };
+    let words = pipeline_words(base, source, Some(ready));
     if !words.allowed() {
         // A native Mii scene may still be completing its own setup. Wait without
         // writing its queue or taking a helper; the caller bounds this wait.
@@ -958,10 +980,10 @@ fn request_pipeline_retirement() {
     for lease in leases.iter().flatten().copied() { sources::release(lease); }
 }
 
-unsafe fn pipeline_words(base: usize, source: *const u8) -> policy::PipelineStart {
+unsafe fn pipeline_words(base: usize, source: *const u8, ready: Option<u8>) -> policy::PipelineStart {
     policy::PipelineStart {
         queue: policy::Queue { count: read(source, 0x134), word: read(source, 0x138) },
-        ready: read(source, 0x328), portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),
+        ready: ready.unwrap_or_else(|| read(source, 0x328)), portrait_flag: read(source, 0x2d1), scene_flag: read(source, 0x2d4),
         batch_present: read::<usize>(base as *const u8, BATCH_HOLDER) != 0,
         scene_object_present: read::<usize>(base as *const u8, NATIVE_SCENE_HOLDER) != 0,
     }
@@ -1048,7 +1070,7 @@ unsafe fn begin_pipeline_retirement(base: usize, source: *const u8) -> bool {
         STATE.lock().own.unbind(1);
     }
     if STATE.lock().own.in_flight.is_some() { drain_tick(base, None); }
-    let words = pipeline_words(base, source);
+    let words = pipeline_words(base, source, None);
     let flight = STATE.lock().own.in_flight.is_some();
     if !words.retirable(read(source, 0xe8), read(source, 0x144), flight) { return false; }
     if batch == 0 { return false; }
@@ -1075,7 +1097,7 @@ unsafe fn finish_pipeline_retirement(base: usize, source: *const u8) {
         retirement_failed("source changed during native reset");
         return;
     }
-    if !pipeline_words(base, source).reset_completed(read(source, 0xe8), read(source, 0x2d0)) {
+    if !pipeline_words(base, source, None).reset_completed(read(source, 0xe8), read(source, 0x2d0)) {
         retirement_failed("native reset readback did not match unused pipeline");
         return;
     }
@@ -1212,9 +1234,7 @@ unsafe fn tick_bind(base: usize, ticked_source: usize) {
 /// Admission and issue, all words fresh, nothing retained. Returns Err silently on every
 /// deferral; the caller logs only the transition.
 unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> Result<(policy::Request, Option<Mirrors>), &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
+    require(scene_writable(), "scene does not allow portrait writes")?;
     let lease = job.lease.ok_or("no lease")?;
     let h = job.helper;
     if mii_backend::current().is_none_or(|l| !l.helpers().contains(&h)) {
@@ -1269,9 +1289,7 @@ unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> R
     if s.jobs[owner].is_none_or(|j| j.generation != job.generation || j.stage != Stage::Leased) {
         return Err("job changed");
     }
-    if s.halted {
-        return Err("portrait halted for this scene");
-    }
+    require(!s.halted, "portrait halted for this scene")?;
     let request = match s.own.select(h, words) {
         policy::Select::Request { request, .. } => request,
         policy::Select::Defer(reason) | policy::Select::Refuse(reason) => return Err(reason),
@@ -1917,15 +1935,11 @@ unsafe fn presentation_ready(base: usize, job: &Job) -> Result<(), &'static str>
     match job.layout {
         Layout::Training => {
             let (_, slot_ptr) = slot_of_owner(base, job.physical)?;
-            if !part_ready(slot_ptr) {
-                return Err(NO_PART);
-            }
+            require(part_ready(slot_ptr), NO_PART)?;
             Ok(())
         }
         Layout::Ldn | Layout::Quickplay => {
-            if !pipeline_present(base) {
-                return Err(NO_PIPELINE);
-            }
+            require(pipeline_present(base), NO_PIPELINE)?;
             waiting_uv(base, job.physical).map(|_| ())
         }
     }
@@ -1961,10 +1975,8 @@ unsafe fn pane_state(base: usize, job: &Job) -> Result<(u32, bool), &'static str
     match job.layout {
         Layout::Training => {
             let (_, slot_ptr) = slot_of_owner(base, job.physical)?;
-            if !part_ready(slot_ptr) {
-                return Err(NO_PART);
-            }
-            let index = if read::<u8>(slot_ptr, 0x1a8) != 0 && read::<u8>(slot_ptr, 0x1a9) == 1 {
+            require(part_ready(slot_ptr), NO_PART)?;
+            let index = if bust_mode(slot_ptr) {
                 read::<u32>(slot_ptr, 0x1ac)
             } else {
                 0
@@ -1984,9 +1996,7 @@ unsafe fn pane_state(base: usize, job: &Job) -> Result<(u32, bool), &'static str
 /// Waiting: `379e9c0([card+8], descriptor, 0)` binds the native 1024px render;
 /// its existing UV quad frames the face/shoulders, with a retained native baseline.
 unsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> Result<i32, &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
+    require(scene_writable(), "scene does not allow portrait writes")?;
     match job.layout {
         Layout::Training => bind_training_slot(base, job.physical, job.logical as usize, index),
         Layout::Ldn | Layout::Quickplay => {
@@ -2010,16 +2020,10 @@ unsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> 
 /// Training bind of `table[index]` into the owner's slot, shared by a render's bind and a
 /// native-reset rebind of the retained texture.
 unsafe fn bind_training_slot(base: usize, physical: u32, logical: usize, index: u32) -> Result<i32, &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
+    require(scene_writable(), "scene does not allow portrait writes")?;
     let (slot, slot_ptr) = slot_of_owner(base, physical)?;
-    if table_at(base, index).unwrap_or(0) == 0 {
-        return Err("table slot is empty");
-    }
-    if !part_ready(slot_ptr) {
-        return Err(NO_PART);
-    }
+    require(table_at(base, index).unwrap_or(0) != 0, "table slot is empty")?;
+    require(part_ready(slot_ptr), NO_PART)?;
     let original = Flipped {
         slot,
         mode: read(slot_ptr, 0x1a8),
@@ -2098,10 +2102,8 @@ unsafe fn part_ready(slot_ptr: *const u8) -> bool {
 }
 
 unsafe fn rebind_slot(base: usize, slot: i32, slot_ptr: *const u8, index: u32) -> Result<(), &'static str> {
-    if !scene_writable() {
-        return Err("scene does not allow portrait writes");
-    }
-    if !part_ready(slot_ptr) { return Err(NO_PART); }
+    require(scene_writable(), "scene does not allow portrait writes")?;
+    require(part_ready(slot_ptr), NO_PART)?;
     let hud = pointer_chain(base as *const u8, &HUD_ROOT).ok_or("HUD root unavailable")?;
     let slots = pointer_chain(hud, &[0xb0, 0x1790]).ok_or("HUD slots unavailable")?;
     let rebind: unsafe extern "C" fn(*const u8, i32, i32) = std::mem::transmute(base + REBIND);
@@ -2170,9 +2172,7 @@ pub(crate) unsafe fn slot_of_owner(base: usize, owner: u32) -> Result<(i32, *con
         .find(|record| read::<i32>(*record, 0xd68) == owner as i32)
         .map(|record| read::<i32>(record, 0xd60))
         .ok_or("no HUD record for this owner")?;
-    if !(0..8).contains(&slot) {
-        return Err("HUD record slot out of range");
-    }
+    require((0..8).contains(&slot), "HUD record slot out of range")?;
     Ok((slot, slots.add(slot as usize * 0x200)))
 }
 
@@ -2186,9 +2186,7 @@ pub(crate) unsafe fn bust_mode(slot_ptr: *const u8) -> bool {
 /// A bust-mode slot, or the unsupported-scope refusal.
 unsafe fn visible_slot(base: usize, owner: u32) -> Result<(i32, *const u8), &'static str> {
     let (slot, slot_ptr) = slot_of_owner(base, owner)?;
-    if !bust_mode(slot_ptr) {
-        return Err(NO_BUST);
-    }
+    require(bust_mode(slot_ptr), NO_BUST)?;
     Ok((slot, slot_ptr))
 }
 
@@ -2206,9 +2204,7 @@ unsafe fn log_slot_words(base: usize, owner: usize, slot: i32, slot_ptr: *const 
 
 unsafe fn rebind(base: usize, owner: u32, index: u32) -> Result<i32, &'static str> {
     let (slot, slot_ptr) = visible_slot(base, owner)?;
-    if table_at(base, index).unwrap_or(0) == 0 {
-        return Err("table slot is empty");
-    }
+    require(table_at(base, index).unwrap_or(0) != 0, "table slot is empty")?;
     rebind_slot(base, slot, slot_ptr, index)?;
     Ok(slot)
 }
@@ -2338,10 +2334,14 @@ unsafe fn template_skip(ctx: &mut InlineCtx) {
         fresh_request: fresh_request as usize,
     };
     // Same thread as the service callback (run42: thread 80); try_lock only fails closed.
-    let Some(state) = STATE.try_lock() else { return; };
-    if policy::skip_template(view, state.own.in_flight) {
+    let skip = {
+        let Some(state) = STATE.try_lock() else { return; };
+        policy::skip_template(view, state.own.in_flight)
+    };
+    if skip {
         ctx.registers[9].set_x(0);
         HOOK_SKIPS.fetch_add(1, Ordering::Relaxed);
+        move_body_offstage(natives::fighter_accessor(natives::entry_active_body(x19)));
     }
 }
 

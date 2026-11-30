@@ -3,6 +3,13 @@
 //! callback, consults this module and acts at once. No native reads or calls live here.
 //! Design: artifacts/enhancements/mii-hud54-design/DESIGN.md (A1/A2) and ROOT-FLAG-RESPONSE.md.
 
+/// World z the portrait render's temporary helper body is held at: far outside the match camera's view.
+pub const PORTRAIT_BODY_Z: f32 = -100_000.0;
+/// Whether a live body belongs to the helper entry a portrait render is armed for (0 = none armed).
+pub fn portrait_body_offstage(armed_entry: usize, body_entry: usize) -> bool {
+    armed_entry != 0 && armed_entry == body_entry
+}
+
 /// Candidate request subs on a helper row. Nothing here claims native code never uses
 /// them: first use requires `RequestWords::idle_unregistered`, and an owned request that
 /// stops reading live is disowned.
@@ -124,10 +131,8 @@ impl PipelineStart {
     /// Restore the originally borrowed ready=0 only after this readback, never
     /// on an existing/native-owned source or on a newly entered command3.
     pub fn reset_completed(self, stack_base: u32, flags: [u8; 5]) -> bool {
-        self.queue == (Queue { count: 0, word: 0 }) && stack_base == 0
-            && self.ready == 1 && self.portrait_flag == 0 && self.scene_flag == 1
-            && !self.batch_present && !self.scene_object_present
-            && flags == [1, 0, 0, 1, 1]
+        self.ready == 1 && Self { ready: 0, ..self }.allowed()
+            && stack_base == 0 && flags == [1, 0, 0, 1, 1]
     }
 }
 
