@@ -12,7 +12,7 @@
 //! | speculative load on a created entry (`sources::service`) | discretionary, beside what the cycle waits for ([`admit_created`]) | in flight: all |
 //! | helper source load for a visible request (demand) | not refused here | in flight: all |
 //! | a switch's new window, its supplemental members (`body_bank::proposed`) | the planner's prefix that fits ([`admit_window`]); a Reload's target has its own `reload_room` | built under the switch's INSTALL |
-//! | a fighter Reload (`mii_ordinary_*::begin_prepare`) | visible request admission ([`admit_reload`]); free parked groups first, then refuse if short | not held back by discretionary loads |
+//! | a fighter Reload (`mii_ordinary_*::begin_prepare`) | visible request admission ([`admit_reload`]); free parked groups, wait for room and purge once before refusing if short | not held back by discretionary loads |
 //! | Kirby copy packages (`swap_native::copy_packages`) | inside the admitted group (first tick of its prefetch) | the group's |
 //!
 //! Never call with a bank lock or the source lock held: [`outstanding`] takes each in turn.

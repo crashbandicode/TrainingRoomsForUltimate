@@ -2731,6 +2731,15 @@ mod tests {
         assert_eq!(shown(true, false), (0, 2, Some(Hold::Memory)), "nothing can be freed: waiting for memory");
     }
 
+    fn reload_purge_watch_progresses_and_has_an_unavailable_fallback() {
+        let freed = ReleaseWatch::Settled.freed();
+        let purging = freed.pass(None, 7, true);
+        assert_eq!(purging, ReleaseWatch::Purging { ticket: 8 });
+        assert!(!purging.arrived(7));
+        assert!(purging.arrived(8));
+        assert_eq!(freed.pass(None, 7, false), ReleaseWatch::Settled);
+    }
+
     fn reload_watch_arrival_includes_a_completed_purge() {
         assert!(ReleaseWatch::Settled.arrived(4));
         assert!(!ReleaseWatch::Unloading.arrived(4));
@@ -4623,6 +4632,7 @@ mod tests {
             ("nothing_parked_and_a_real_shortage_still_waits_for_memory", nothing_parked_and_a_real_shortage_still_waits_for_memory as fn()),
             ("a_release_in_progress_shows_loading_never_waiting", a_release_in_progress_shows_loading_never_waiting as fn()),
             ("reload_watch_arrival_includes_a_completed_purge", reload_watch_arrival_includes_a_completed_purge as fn()),
+            ("reload_purge_watch_progresses_and_has_an_unavailable_fallback", reload_purge_watch_progresses_and_has_an_unavailable_fallback as fn()),
             ("a_parked_group_leaves_on_the_entry_tick_only_when_marked", a_parked_group_leaves_on_the_entry_tick_only_when_marked as fn()),
             ("a_background_build_takes_native_groups_and_builds_beside_a_live_native_window", a_background_build_takes_native_groups_and_builds_beside_a_live_native_window as fn()),
             ("a_retired_trainer_group_takes_its_object_kind_again_before_its_rebuild", a_retired_trainer_group_takes_its_object_kind_again_before_its_rebuild as fn()),

@@ -209,6 +209,11 @@ pub fn reload_room(decision: &Decision, coming: bool, waited: u32) -> ReloadRoom
     }
 }
 
+/// The heap can hold freed pages outside the figure: ask for one purge before the next reading decides.
+pub fn reload_purge(decision: &Decision, coming: bool, asked: bool) -> bool {
+    decision.admission != Admission::Admit && !coming && !asked
+}
+
 /// rc.6 window admission (primary 2026-11-09 13:28Z; Eden `final-e39-xps-hot` hs08b on `e39479df`: the window
 /// `[42, 44, 1c]` was planned at 27.6 MB of headroom, both supplements were acquired and the page commit aborted in the
 /// build). How many of a switch's new window's supplemental members, in the planner's order, the process can hold, and
@@ -366,6 +371,27 @@ mod tests {
         assert_eq!(reload_room(&fits, false, 0), ReloadRoom::Fits);
     }
 
+    fn a_short_reload_requests_one_purge_when_no_room_is_coming() {
+        let cost = group_cost(&[0x4b, 0x4c]);
+        let short = reload_admission(Some(36_917_248), cost, 24_707_072);
+        let fits = reload_admission(Some(127_619_072), cost, 24_707_072);
+        for coming in [false, true] {
+            for asked in [false, true] {
+                assert!(!reload_purge(&fits, coming, asked));
+                assert_eq!(reload_purge(&short, coming, asked), !coming && !asked);
+            }
+        }
+    }
+
+    fn reload_watch_and_purge_are_checked_before_the_refusal() {
+        let source = include_str!("../../../runtime/roster/native_body_bank.rs");
+        let body = source.split("pub(super) fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let watch = body.find("RELEASE_WATCH.lock()").unwrap();
+        let purge = body.find("memory::reload_purge(").unwrap();
+        let short = body.find("refused consumer=reload").unwrap();
+        assert!(watch < purge && purge < short);
+    }
+
     fn reload_wait_is_bounded_before_a_short_decision() {
         let short = reload_admission(Some(36_917_248), group_cost(&[0x4b, 0x4c]), 24_707_072);
         assert_eq!(reload_room(&short, true, RELOAD_WAIT_TICKS - 1), ReloadRoom::Freeing);
@@ -403,6 +429,8 @@ mod tests {
             ("an_unreadable_headroom_admits_the_reload", an_unreadable_headroom_admits_the_reload as fn()),
             ("a_short_reload_frees_parked_groups_before_it_is_refused", a_short_reload_frees_parked_groups_before_it_is_refused as fn()),
             ("reload_wait_is_bounded_before_a_short_decision", reload_wait_is_bounded_before_a_short_decision as fn()),
+            ("a_short_reload_requests_one_purge_when_no_room_is_coming", a_short_reload_requests_one_purge_when_no_room_is_coming as fn()),
+            ("reload_watch_and_purge_are_checked_before_the_refusal", reload_watch_and_purge_are_checked_before_the_refusal as fn()),
             ("reload_admission_is_wired_before_install_for_both_roles", reload_admission_is_wired_before_install_for_both_roles as fn()),
         ]);
     }
