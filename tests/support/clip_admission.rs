@@ -3,6 +3,9 @@ use std::sync::{Mutex, atomic::Ordering};
 pub mod model { #[path = "PROJECT_ROOT/src/model/drop_ring.rs"] pub mod drop_ring; }
 pub mod engine {
     pub mod compat { pub mod logging { pub fn diagnostic(_: std::fmt::Arguments) {} } }
+    pub mod swap { pub mod cycle_members {
+        pub const FIGHTER_STILL_LOADING: &str = "Fighter still loading - pick it again when it is ready";
+    } }
     pub mod macro_ui { pub mod scrub_track {
         pub struct Slot;
         pub static SLOT: Slot = Slot;
@@ -21,6 +24,11 @@ pub mod runtime {
     pub mod diag_log { pub fn diagnostic(_: std::fmt::Arguments) {} }
 }
 #[path = "PROJECT_ROOT/src/runtime/roster/roster_requests.rs"] mod roster_requests;
+mod copy_packages {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    pub static LOADING: AtomicBool = AtomicBool::new(false);
+    pub unsafe fn loading(_: usize) -> bool { LOADING.load(Ordering::Acquire) }
+}
 /// The roster as the ticket sees it: a role takes its own fighter (6 for Player 1, 7 for the CPU) while nothing waits.
 mod character_roster {
     use std::sync::Mutex;
@@ -31,6 +39,7 @@ mod character_roster {
     }
     pub static PENDING: Mutex<[Option<u32>; 2]> = Mutex::new([None; 2]);
     pub static BEGUN: Mutex<[bool; 2]> = Mutex::new([false; 2]);
+    pub fn main_base() -> usize { 0 }
     pub fn player_kind() -> Option<u32> { Some(6) }
     fn ask(role: usize, kind: u32, takes: u32) -> bool {
         let mut pending = PENDING.lock().unwrap();
@@ -54,6 +63,7 @@ mod character_roster {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FighterOutcome { Loading, Committed, Refused, Withdrawn }
 const FIGHTER_REFUSED: &str = "The roster refused the fighter switch";
+use engine::swap::cycle_members::FIGHTER_STILL_LOADING;
 #[derive(Default)]
 struct Editor { wanted: Option<(usize, i32)>, loading: Option<(usize, i32)>, notice: String, committed: bool, withdrawing: bool, fighter_generation:u64 }
 impl Editor {
@@ -100,7 +110,7 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     service_wanted_fighter();
     roster_requests::service();
     service_wanted_fighter();
-    check("old wanted fighter dispatched after role replacement is refused", pending(role).is_none() && loading().is_none() && notice()==FIGHTER_REFUSED);
+    check("old wanted fighter dispatched after role replacement is dropped", pending(role).is_none() && loading().is_none() && notice()==FIGHTER_STILL_LOADING);
     // The worker can post between the game frame's mailbox drain and scene teardown.
     character_roster::reset();
     ask(role, kind);
@@ -108,14 +118,14 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     roster_requests::service();
     service_wanted_fighter();
     check("scene loss before admission must not dispatch the old request", pending(role).is_none());
-    check("old scene's asked ticket terminates", loading().is_none() && notice() == FIGHTER_REFUSED);
+    check("old scene's asked ticket terminates", loading().is_none() && notice() == FIGHTER_STILL_LOADING);
     // A full production mailbox discards its oldest request, not necessarily a legacy request.
     character_roster::reset();
     ask(role, kind);
     for _ in 0..8 { roster_requests::request_player_kind(99); }
     roster_requests::service();
     service_wanted_fighter();
-    check("evicted clip request ends with the roster's refusal", loading().is_none() && notice() == FIGHTER_REFUSED);
+    check("evicted clip request ends with the loading notice", loading().is_none() && notice() == FIGHTER_STILL_LOADING);
     character_roster::reset();
     for _ in 0..8 { roster_requests::request_player_kind(99); }
     ask(role, kind);
@@ -144,6 +154,13 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     admitted();
     for _ in 0..2_000 { roster_requests::service(); service_wanted_fighter(); }
     check("2,000 passes: still loading, no line", loading() == Some((role, kind)) && notice().is_empty());
+    character_roster::PENDING.lock().unwrap()[role] = None;
+    copy_packages::LOADING.store(true, Ordering::Release);
+    roster_requests::service();
+    check("copy packages block settlement after the roster settles", !roster_requests::clip_can_settle());
+    copy_packages::LOADING.store(false, Ordering::Release);
+    roster_requests::service();
+    check("resident copy packages allow settlement", roster_requests::clip_can_settle());
     // The roster gives the request up and says so.
     admitted();
     // Another fighter's request given up for this role is not this switch's.
@@ -156,7 +173,7 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
         !roster_requests::clip_can_settle());
     service_wanted_fighter();
     check("a dropped switch ends the load", loading().is_none());
-    check("a dropped switch shows the refusal", notice() == FIGHTER_REFUSED);
+    check("a dropped switch shows the loading notice", notice() == FIGHTER_STILL_LOADING);
     // B before the request reached the roster: it is never sent.
     character_roster::reset();
     ask(role, kind);
@@ -186,7 +203,7 @@ fn toggle_cases(role: usize, kind: i32, failed: &mut Vec<String>) {
     character_roster::PENDING.lock().unwrap()[role] = None;
     roster_requests::note_drop(role == 0, None);
     service_wanted_fighter();
-    check("a scene change or a destroyed entry ends a committed load", loading().is_none() && notice() == FIGHTER_REFUSED);
+    check("a scene change or a destroyed entry ends a committed load", loading().is_none() && notice() == FIGHTER_STILL_LOADING);
     // A drop of the other role's request is not this ticket's.
     admitted();
     roster_requests::note_drop(role != 0, None);

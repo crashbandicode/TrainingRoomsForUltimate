@@ -372,3 +372,45 @@ fn clip_switch_reports_the_rosters_answer_on_the_next_worker_pass() {
     let run = Command::new(exe).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
+
+#[test]
+fn clip_settlement_waits_for_copy_packages() {
+    let source = include_str!("../src/runtime/roster/roster_requests.rs");
+    let service = block(source, "pub(crate) fn service()");
+    assert!(service.contains(
+        "super::character_roster::notice_blocked() || unsafe { super::copy_packages::loading(super::character_roster::main_base()) }"
+    ));
+}
+
+#[test]
+fn copy_package_readiness_has_one_native_query_shared_with_admit() {
+    let source = include_str!("../src/runtime/roster/copy_packages.rs");
+    let loading = block(source, "pub(crate) unsafe fn loading(base: usize) -> bool");
+    let admit = block(source, "pub(crate) unsafe fn admit(");
+    let read = "fields::read::<usize>(vtable, 0x30)";
+    assert_eq!(source.matches(read).count(), 1);
+    assert!(loading.contains(read));
+    assert!(loading.contains("!ready(g68)"));
+    assert!(admit.contains("!loading(base)"));
+}
+
+#[test]
+fn copy_admission_releases_the_role_lock_before_querying_readiness() {
+    let source = include_str!("../src/runtime/roster/copy_packages.rs");
+    let admit = block(source, "pub(crate) unsafe fn admit(");
+    let empty = "let empty = HELD[role].lock().is_empty();";
+    let resident = "let resident = empty || !loading(base);";
+    assert!(admit.contains(empty));
+    assert!(admit.contains(resident));
+    assert!(admit.find(empty) < admit.find(resident));
+}
+
+#[test]
+fn dropped_and_refused_clip_tickets_show_their_own_notices() {
+    let source = include_str!("../src/runtime/macros/replay_capture.rs");
+    let service = block(source, "fn service_wanted_fighter()");
+    assert!(service.contains(
+        "if outcome == Some(roster_requests::ClipOutcome::Dropped) {\n            notify(crate::engine::swap::cycle_members::FIGHTER_STILL_LOADING.into());\n        } else {\n            notify(FIGHTER_REFUSED.into());\n        }"
+    ));
+    assert!(service.contains("Some(roster_requests::ClipOutcome::Refused | roster_requests::ClipOutcome::Dropped) => FighterOutcome::Refused"));
+}
