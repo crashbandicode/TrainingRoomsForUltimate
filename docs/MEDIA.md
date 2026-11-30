@@ -27,7 +27,7 @@ The five timestamps below refer to the original menu-tour clip at commit `c73b1d
 | `readme-tour-recording.png` | [Source still of the named combos](media/rc13-combo-library.png) | still |
 | `readme-tour-saves.png` | `tut-menu-tour.mp4`, damage and mirroring settings | 3.25 s |
 
-The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-input-drill-record`, `tut-clip-playhead`, `tut-fighter-cycle`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `rc11-give-item`.
+The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-input-drill-record`, `tut-clip-playhead`, `tut-fighter-cycle`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
 
 ## Tutorial clips (2026-11-25 through 2026-11-27)
 
@@ -111,6 +111,8 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-marks-other-stage.mp4` | A Battlefield replay opened on Smashville: “No scenario marks: another stage”. | `tut-aa6a5ad0-ally-21/q2-other-stage`, 9.5–30.0 s, 37000/37000 ms, 0 dropped, 58–60 distinct FPS | 3,676,507 | `20defe01092d7b82` | [Recording](guide/recording.md#crop) |
 | `tut-setup-from-replay.mp4` | On a Juggle mark, Make drill set-up saves a Juggler set-up. | `film2-aa6a5ad0-ally-action-1` Juggler take, 9.5–24.0 s of its whole-take cut, 0 dropped, 59–60 distinct FPS | 4,797,498 | `aacce9df82108c15` | [Saved set-ups](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | `tut-crop-snap.mp4` | In Crop on a macro, Y snaps In to a move's start (“Start of Flick”). | `ledger-b3-yoga-1/rN4-playhead-snap`, 8.5–17.0 s, 26000/26000 ms, 0 dropped, 57–60 distinct FPS | 4,367,880 | `0ec2319352df7963` | [Recording](guide/recording.md#crop) |
+| `tut-character-item.mp4` | Give item: Daisy's turnip is picked from the grid and appears in her hands. | `tut-553eb1ee-yoga-readme-yoga-a-f03` (rc.17 respin NRO), 9.5–23.0 s, 0 dropped, 58–60 distinct FPS | 4,194,984 | `5b40c299ea152a2a` | [README](../README.md#items-on-demand), [Give item](menu/fighters-and-stages.md#give-item) |
+| `tut-place-crosshair.mp4` | Set up…: the CPU's marker is carried past the ledge towards the blast zone. | `tut-553eb1ee-ally-ra1` (rc.17 respin NRO), 10.0–34.0 s, 0 dropped, 57–60 distinct FPS | 10,957,080 | `baf8eecc8d610d50` | [Guard the Edge](guide/guard-the-edge.md), [Practice games](menu/practice-games.md) |
 | `tut-cpu-p1-control.mp4` | CPU Pilot takes over Mario at level 3 and attacks Link. | `filmx1-aa6a5ad0-yoga-p1c-1`, `c1-cpu-p1-control`, 19.6–36.0 s (984 frames), 60 distinct FPS | 7,608,449 | `d6d91d61ddf1cbed` | [CPU](menu/cpu.md#player-1-control) |
 
 The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recording with the bridge off; the pinned Online Deluxe config shows only CPU Pilot.
