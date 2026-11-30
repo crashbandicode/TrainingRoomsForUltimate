@@ -30,7 +30,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | F5: Both could refuse to switch Player 1 | It waits; if not, it says pick it again | — |
 | F6: Cycle CPU froze on a low-memory reload | It refuses instead | — |
 | F7: Duck Hunt as the CPU after the Mii editor | Your fighters return | — |
-| F8: a save state outside the blast zone respawned forever | PENDING: one KO | — |
+| F8: a save state outside the blast zone respawned forever | One KO, then a normal respawn | — |
 | F9: Make combo saved nothing | It saves | — |
 | F10: throw links were not saved | Saved | — |
 
@@ -63,11 +63,11 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 
 | What | Hardware | Eden |
 | --- | --- | --- |
-| Rows without an F number, on `aa6a5ad0` | no | yes |
-| F1 to F5, F7 | no | yes, on each fix's own build |
+| Rows without an F number | no | yes |
+| F1 to F5, F7, F8 | no | yes, on each fix's own build |
 | F9, F10, the 30 s strip | no | no: host tests |
 | F6 | no | yes, before its review correction |
-| F8, Break the Targets | no | PENDING |
+| Break the Targets | no | PENDING |
 | The rebuilt file | no | not yet |
 
 Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
@@ -87,7 +87,7 @@ With very little memory left, Cycle CPU or Player may answer 'Not enough memory 
 | --- | --- |
 | When that happens | The current fighter stays; free a fighter from the cycle or press again later. |
 | A freeze seen once on rc.16 | Not fixed; cause unknown |
-| Saved set-ups | A moving floor can fail the floor match |
+| Saved set-ups | A moving floor can fail the match |
 | Older recordings | No stored stage; same-floor stages are not told apart |
 | Not run | [Test provenance](TEST-PROVENANCE.md#rc17-not-run) |
 
