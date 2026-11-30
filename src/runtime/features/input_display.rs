@@ -129,7 +129,7 @@ fn unpack(v: u64) -> MappedInputs {
 /// # Safety
 /// `out` is the delayed mapped record of the poll (or null).
 pub unsafe fn on_p1_poll(_controller: usize, out: *const MappedInputs, sticks: Sticks, command: bool) {
-    if !ENABLED.load(Ordering::Acquire) || out.is_null() || published::input_owners().contains(Owners::MENU) {
+    if !ENABLED.load(Ordering::Acquire) || out.is_null() || rr_host::menu_hides_strip(published::input_owners().contains(Owners::MENU)) {
         return;
     }
     INPUTS.store(pack(input_delay::with_reset_command(sticks.onto(*out), command)), Ordering::Release);
@@ -396,7 +396,7 @@ pub unsafe fn sample_frame(player: usize) {
         skip_frame(true);
         return;
     }
-    if input_drill && published::input_owners().contains(Owners::MENU) {
+    if input_drill && rr_host::menu_hides_strip(published::input_owners().contains(Owners::MENU)) {
         skip_frame(true);
         return;
     }
