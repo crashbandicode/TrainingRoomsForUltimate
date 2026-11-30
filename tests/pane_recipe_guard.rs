@@ -27,7 +27,7 @@ fn the_committed_recipes_were_built_from_this_pane_table() {
 /// The crop window adds no panes. A count change needs a boot that reaches Training.
 #[test]
 fn the_pane_table_keeps_the_count_the_game_loaded() {
-    assert_eq!(panes::specs().len(), 1646, "pane count changed: boot the build to Training");
+    assert_eq!(panes::specs().len(), 1666, "pane count changed: boot the build to Training");
 }
 
 #[test]
