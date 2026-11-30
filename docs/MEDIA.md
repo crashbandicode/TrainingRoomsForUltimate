@@ -39,8 +39,8 @@ The first menu tour, menu option and button-chord films came from `tut-c51f4d81-
 They cropped a 1842×1036 region at (39, 44) from the 1080p capture and scaled it to 720p, removing the capture tool's
 yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows name their own source runs.
 
-- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1`, which are whole frames.
-- Run `filmx2-docs-rc17-yoga-1` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC with the bridge off and the frame strip, Cosmic Destination and gamepad overlay visible.
+- Every clip of this table is cut with that same crop, except `tut-save-load.mp4` and the six files of run `tut-dc5302f1-yoga-6`, the four of run `tut-dc5302f1-yoga-7`, the one of run `film2-dc5302f1-yoga-5`, the seven of run `film2-b9f4125a-yoga-1`, the one of run `film2-8d647ce9-yoga-1`, the two of run `tut-b9f4125a-yoga-11`, the one of run `tut-dc5302f1-yoga-10c`, the two of runs `tut-8d647ce9-yoga-14` and `tut-8d647ce9-yoga-14b` and the three of run `filmx2-docs-rc17-yoga-1` and the two of run `filmx2-docs-rc17-yoga-2`, which are whole frames.
+- Runs `filmx2-docs-rc17-yoga-1` and `filmx2-docs-rc17-yoga-2` used rc.17 `aa6a5ad0` at 1x on 2026-11-30 UTC with the bridge off and the frame strip, Cosmic Destination and gamepad overlay visible.
 - The first, middle and last frame of all 34 files then published were read on 2026-11-27: none shows the mark.
 - Ten lost content of the game's own at the top edge.
 - Two of those, `tut-input-special-direction` and `tut-spacing-grader`, were retired the same day with two other clips; the eight below remained published on November 27 and were listed for a whole-frame take:
@@ -87,7 +87,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-cpu-di.mp4` | [Shows](#take-tut-cpu-dimp4) | [Film, cut](#take-tut-cpu-dimp4) | 9,090,843 | `e801489c4d8de281` | [CPU](menu/cpu.md#defence), [CPU behaviour](guide/cpu-behaviour.md#direction-chips) |
 | `tut-cpu-hide.mp4` | [Shows](#take-tut-cpu-hidemp4) | [Film, cut](#take-tut-cpu-hidemp4) | 3,254,150 | `3acd9173a2b786ce` | [CPU](menu/cpu.md#level) |
 | `tut-fighter-cycle.mp4` | Cycle Player: Mario becomes Donkey Kong in place | `t31-fighter-cycle` of run `tut-5df3d9dc-yoga-3`, 0.3–6.0 s | 2,499,823 | `a629bd963f6b3bd0` | [Fighter cycles](guide/fighter-cycles.md), [Fighters & Stages](menu/fighters-and-stages.md) |
-| `tut-game-speed.mp4` | The same forward smash at normal speed and at 1/4, with the speed label | `t35-game-speed` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`), 0.5–10.0 s | 4,099,078 | `fe364b3f1c192320` | [README](../README.md), [Game speed](guide/game-speed.md) |
+| `tut-game-speed.mp4` | [Shows](#take-tut-game-speedmp4) | [Film, cut](#take-tut-game-speedmp4) | 6,023,331 | `64dcf07d7c567697` | [Game speed](guide/game-speed.md#slow-down-an-exchange) |
 | `tut-input-display.mp4` | [Shows](#take-tut-input-displaymp4) | `t21-input-display` of run `tut-cc71537c-yoga-4` (the diagnostic file of preview build `cc71537c`), 0.3–6.3 s | 2,592,316 | `0f412a197ed9e93c` | [Frame strip](guide/frame-strip.md) |
 | `tut-input-special-direction.mp4` (retired) | [Shows](#take-tut-input-special-directionmp4) | `t22-input-special-direction` of the same run, 0.5–9.0 s | 4,439,496 | `9aa72ee27664cb3c` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-input-delay.mp4` | Input Delay changed from 0 to 10 in Display & Controls, then back to the game | `f09-input-delay` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 1.0–20.0 s | 3,616,176 | `0a6d2fe9aec42d4f` | [Display & Controls](menu/display-and-controls.md#input-delay) |
@@ -95,7 +95,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-kirby-hat.mp4` | Kirby as Player 1 gets Mario's cap from hold B + left-stick click; one hat | `t32-kirby-hat` of the same run, 0.8–10.0 s | 3,793,315 | `7771d3b17eea8633` | [Fighter cycles](guide/fighter-cycles.md), [Extras](menu/fighters-and-stages.md#extras) |
 | `tut-stage-change.mp4` | [Shows](#take-tut-stage-changemp4) | `t33-stage-change` of the same run, 0.3–12.0 s | 6,532,251 | `2ef8e6dc3f63a8d6` | [README](../README.md), [Stages](guide/stages.md), [Stages menu](menu/fighters-and-stages.md#stages) |
 | `tut-input-drill-record.mp4` | Drills › Record drill…; Kirby red while four moves are recorded; the list then shows the new Drill 2 first (a Drill 1 from the rehearsal is already there) | `g10-drill-record` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 0.5–22.0 s | 4,161,169 | `c362cafd3569298b` | [Recording](guide/recording.md#input-drills) |
-| `tut-one-frame.mp4` | The 1 Frame label, small changes in Mario's stance, then normal speed | `t36-one-frame` of run `tut-cc71537c-yoga-4`, 0.3–14.0 s | 2,311,554 | `595a432f3380c8e5` | [Game speed](guide/game-speed.md) |
+| `tut-one-frame.mp4` | [Shows](#take-tut-one-framemp4) | [Film, cut](#take-tut-one-framemp4) | 3,650,029 | `a1c6e5e0b26345b1` | [Game speed](guide/game-speed.md#advance-one-frame) |
 | `tut-hitbox-windboxes.mp4` (retired) | [Shows](#take-tut-hitbox-windboxesmp4) | `t19-hitbox-windboxes` of the same run, 8.5–20.5 s | 4,854,247 | `fec8c3c7867e1ba0` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-mii-pick.mp4` | [Shows](#take-tut-mii-pickmp4) | `t34-mii-pick` of the same run, 6–22 s | 4,670,765 | `eb1a5e950691f406` | [Mii Fighters](guide/mii.md) |
 | `tut-ledge-trap-hang.mp4` | Ledge Trap from the Practice games menu: Set up… with the CPU hanging on the left ledge, Y to the right ledge, your spot, Start, Ready with the CPU hanging, then the round; whole frame | `f1-ledge-trap-hang` of run `tut-8d647ce9-yoga-14b` (release build of rc.17 `8d647ce9`, 1x, filmed with the test bridge off), 1.0–38.5 s; 60 distinct frames in every full second | 17,860,905 | `36ed50fc66197ed2` | [Ledge Trap](guide/ledge-trap.md), [status page](CURRENT-RELEASE.md), [release notes](RELEASE-NOTES.md#release-notes-rc17) |
@@ -262,6 +262,21 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 - **Shows** · CPU › Level: Hide CPU On, the menu closes, Link and his damage panel are gone; Off, Link is back
 - **Film, cut** · `cpu-hide` of run `filmx2-docs-rc17-yoga-1`, 21.5–36.0 s (870 frames)
   - Link stands at 5.1%, left from the take before
+
+<a id="take-tut-game-speedmp4"></a>
+
+**tut-game-speed.mp4**
+
+- **Shows** · A forward smash at x1; the speed chord with the label stepping to 1/4; the same smash slow; the chord back to x1
+- **Film, cut** · `game-speed` of run `filmx2-docs-rc17-yoga-2`, 1.4–18.2 s (1,008 frames)
+
+<a id="take-tut-one-framemp4"></a>
+
+**tut-one-frame.mp4**
+
+- **Shows** · A forward smash started at 1/4; one more Left stops it on 1 Frame; twenty ZL taps step it; the chord back to x1
+- **Film, cut** · `one-frame` of run `filmx2-docs-rc17-yoga-2`, second pass, 1.5–17.5 s (960 frames)
+  - The first pass failed before filming: an A pressed with the first ZL step started no move
 
 ### Earlier waiting-room example
 
