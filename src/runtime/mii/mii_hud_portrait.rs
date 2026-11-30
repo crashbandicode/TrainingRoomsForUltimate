@@ -17,6 +17,8 @@
 //! key. Ordinary-origin slots require the part-chain admission described below. Both owners' renders
 //! on one helper row register into the same `table[0x12+row]`, and the applier re-binds from
 //! that entry on re-apply, so one bust row serves one owner at a time.
+//! Native rendering temporarily activates the helper's fighter body in the match.
+//! Its world z is held at `PORTRAIT_BODY_Z` for the armed render.
 //! hud66/hud71: presentation targets are layout-aware. Training: a slot not yet in bust mode
 //! (`+0x1a8 == 0`, an ordinary origin) whose part chain `141b8a0` dereferences is present is put
 //! into bust mode (`+0x1a8 = 1`, original words saved and logged) and bound with the same
@@ -50,6 +52,8 @@ use crate::engine::swap::source_lifetime::Holder;
 // required fields use its unchecked volatile primitive only after admission.
 // Stored addresses are identities, rederived before use, never Rust ownership.
 use crate::runtime::mii::mii_native_access::PoolLock;
+use smash::app::{lua_bind::PostureModule, BattleObjectModuleAccessor};
+use smash::phx::Vector3f;
 use skyline::hooks::InlineCtx;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use hos_lock::Mutex;
@@ -194,6 +198,8 @@ static TICK_BIND: AtomicBool = AtomicBool::new(false);
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 static ARMED_REQUEST: AtomicUsize = AtomicUsize::new(0);
 static ARMED_ENTRY: AtomicUsize = AtomicUsize::new(0);
+static BODY_HOLDS_ACTIVATION: AtomicU32 = AtomicU32::new(0);
+static BODY_HOLDS_FRAME: AtomicU32 = AtomicU32::new(0);
 static ARMED_ROW_SUB: AtomicU64 = AtomicU64::new(0);
 static HOOK_HITS: AtomicU32 = AtomicU32::new(0);
 static HOOK_SKIPS: AtomicU32 = AtomicU32::new(0);
@@ -246,6 +252,7 @@ struct Job {
     /// Issue-time numeric identities (compared, never dereferenced): `S'`, the batch object,
     /// and the hook counters before this job's render.
     source: usize, batch: usize, hits: u32, skips: u32, camera: u32, draw: u32, hides: u32,
+    body_activation: u32, body_frames: u32,
     /// Last logged admission deferral, so each distinct reason is traced once per job.
     deferral: &'static str,
     /// Service callbacks spent before the render is issued. Setup waits always
@@ -327,7 +334,8 @@ fn new_job(p: Pending, owner: usize) -> Job {
         stage: Stage::Requested,
         holder: Holder { category: HOLDER_CATEGORY, id: owner as u64 | (p.generation << 8) },
         lease: None, helper: u32::MAX, helper_entry: 0, request: None, before: None, next: None,
-        source: 0, batch: 0, hits: 0, skips: 0, camera: 0, draw: 0, hides: 0, deferral: "", pipeline_waits: 0,
+        source: 0, batch: 0, hits: 0, skips: 0, camera: 0, draw: 0, hides: 0,
+        body_activation: 0, body_frames: 0, deferral: "", pipeline_waits: 0,
         hud: policy::HudHold::start(
             if p.defer_hud { policy::HudRefresh::DeferUntilPortrait } else { policy::HudRefresh::Now },
             p.generation,
@@ -346,6 +354,28 @@ fn disarm() {
     ARMED_REQUEST.store(0, Ordering::Release);
     ARMED_ENTRY.store(0, Ordering::Release);
     ARMED_ROW_SUB.store(0, Ordering::Release);
+}
+
+unsafe fn move_body_offstage(body: usize) -> bool {
+    if body == 0 { return false; }
+    let body = body as *mut BattleObjectModuleAccessor;
+    let position = PostureModule::pos(body);
+    if position.is_null() { return false; }
+    let target = Vector3f { x: (*position).x, y: (*position).y, z: policy::PORTRAIT_BODY_Z };
+    PostureModule::set_pos(body, &target);
+    true
+}
+
+pub(crate) unsafe fn hold_portrait_body(fighter: usize) {
+    let armed = ARMED_ENTRY.load(Ordering::Acquire);
+    if armed == 0 || fighter == 0 { return; }
+    let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
+    let body_entry = crate::runtime::game::natives::fighter_entry(entry);
+    if policy::portrait_body_offstage(armed, body_entry)
+        && move_body_offstage(crate::runtime::game::natives::fighter_accessor(fighter))
+    {
+        BODY_HOLDS_FRAME.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// Training and the qualified waiting rooms only (`policy::may_write_scene`);
@@ -1291,6 +1321,8 @@ unsafe fn try_issue(base: usize, owner: usize, job: &Job, c: Configuration) -> R
         current.camera = CAMERA_OVERRIDES.load(Ordering::Acquire);
         current.draw = DRAW_OVERRIDES.load(Ordering::Acquire);
         current.hides = HIDE_SKIPS.load(Ordering::Acquire);
+        current.body_activation = BODY_HOLDS_ACTIVATION.load(Ordering::Acquire);
+        current.body_frames = BODY_HOLDS_FRAME.load(Ordering::Acquire);
     }
     arm(req as usize, job.helper_entry, h, request.sub);
     issue(base, source as *mut u8, h, request.sub);
@@ -1546,6 +1578,10 @@ unsafe fn finish_job(base: usize, svc: Option<ServiceCallback>, owner: usize, te
         paint_hud(job.entry, job.physical, job.kind);
     }
     if job.stage == Stage::Issued {
+        trace!("[MiiPortrait] body held offstage owner={} row={} activation={} frames={}",
+            owner, job.helper,
+            BODY_HOLDS_ACTIVATION.load(Ordering::Relaxed).wrapping_sub(job.body_activation),
+            BODY_HOLDS_FRAME.load(Ordering::Relaxed).wrapping_sub(job.body_frames));
         // Read the helper only while this callback proves it alive: valid lease and the same
         // entry in the native slot. Departed or destroyed helpers carry helper_entry 0.
         let live = job.helper_entry != 0
@@ -2338,10 +2374,18 @@ unsafe fn template_skip(ctx: &mut InlineCtx) {
         fresh_request: fresh_request as usize,
     };
     // Same thread as the service callback (run42: thread 80); try_lock only fails closed.
-    let Some(state) = STATE.try_lock() else { return; };
-    if policy::skip_template(view, state.own.in_flight) {
+    let skip = {
+        let Some(state) = STATE.try_lock() else { return; };
+        policy::skip_template(view, state.own.in_flight)
+    };
+    if skip {
         ctx.registers[9].set_x(0);
         HOOK_SKIPS.fetch_add(1, Ordering::Relaxed);
+        let fighter = crate::runtime::game::natives::entry_active_body(x19);
+        let body = crate::runtime::game::natives::fighter_accessor(fighter);
+        if move_body_offstage(body) {
+            BODY_HOLDS_ACTIVATION.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
