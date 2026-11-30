@@ -45,6 +45,7 @@ mod hitbox {
 }
 
 mod btt {
+    pub static COURSE: crate::model::btt::CourseStart = crate::model::btt::CourseStart::new();
     pub fn start(_place: bool) {}
     pub fn running() -> bool { false }
     pub fn starting() -> bool { false }
