@@ -123,6 +123,14 @@ pub(crate) fn clip_outcome() -> Option<ClipOutcome> {
     })
 }
 
+/// The game side, as a bank takes new copy packages: a switch in flight is busy from now, not from the next frame's
+/// read in [`service`], which clears the bit once they are resident. A switch asked while they load falls back.
+pub(crate) fn copies_acquired() {
+    let _ = CLIP_REPLY.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+        matches!(word & STATE, ADMITTED | COMMITTED).then_some(word | BUSY)
+    });
+}
+
 /// Only an accepted, settled request may finish on the observed fighter. Terminal answers must reach the editor.
 pub(crate) fn clip_can_settle() -> bool {
     let word = CLIP_REPLY.load(Ordering::Acquire);
