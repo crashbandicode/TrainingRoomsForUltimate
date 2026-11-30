@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, A
 
 use hos_lock::Mutex;
 
+use crate::engine::lobby::practice_policy::Context;
 use crate::model::cpu::defence::SdiAnswer;
 use crate::model::cpu::command::CmdFacts;
 use crate::model::cpu::facts::{FrameFacts, FrameOut, TechFacts};
@@ -366,10 +367,8 @@ pub fn set_playback(state: PlaybackState) {
     with(|cpu| cpu.playback = state);
 }
 
-/// Fresh native context, not a remembered Lobby flag or a later CPU frame.
-fn role_scene() -> Option<Scene> {
-    use crate::engine::lobby::practice_policy::Context;
-    let scene = match (crate::runtime::scene::current(), crate::runtime::lobby::training::practice::context()) {
+fn admitted_role_scene(scene: Option<Scene>, context: Option<Context>) -> Option<Scene> {
+    let scene = match (scene, context) {
         (Some(Scene::Training), Some(Context::Training)) => Some(Scene::Training),
         (Some(Scene::Lobby), Some(Context::Waiting)) => Some(Scene::Lobby),
         _ => None,
@@ -378,18 +377,16 @@ fn role_scene() -> Option<Scene> {
     scene
 }
 
+/// Fresh native context, not a remembered Lobby flag or a later CPU frame.
+fn role_scene() -> Option<Scene> {
+    admitted_role_scene(crate::runtime::scene::current(), crate::runtime::lobby::training::practice::context())
+}
+
 /// Unknown menu eligibility is Busy, never a scene departure or a new receipt.
 fn try_role_scene() -> Result<Option<Scene>, crate::runtime::compat::menu::MenuBusy> {
-    use crate::engine::lobby::practice_policy::Context;
     let scene = crate::runtime::scene::current();
     let context = crate::runtime::lobby::training::practice::try_context()?;
-    let scene = match (scene, context) {
-        (Some(Scene::Training), Some(Context::Training)) => Some(Scene::Training),
-        (Some(Scene::Lobby), Some(Context::Waiting)) => Some(Scene::Lobby),
-        _ => None,
-    };
-    if scene.is_none() { forget_player_position(); }
-    Ok(scene)
+    Ok(admitted_role_scene(scene, context))
 }
 
 /// All accessor-only hooks pass through current scene AND generation admission.
