@@ -121,6 +121,8 @@ pub struct Layout {
     pub targets: Vec<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub purple: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_save: Option<String>,
 }
 
 /// A name's most characters (the keyboard's, as Recording's Rename).
@@ -207,12 +209,12 @@ fn next_use(all: &[(String, Layout)]) -> u64 {
 
 /// Save: `targets` on `stage` as a new file (never over another), named `Layout N · <stage>` with the lowest N this stage's
 /// files leave free, and used last. Its id.
-pub fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64) -> Result<String, StoreError> {
+pub fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64, start_save: Option<String>) -> Result<String, StoreError> {
     let (all, _) = all(root);
     let names = all.iter().filter(|e| e.1.stage == stage).map(|e| e.1.name.as_str());
     let name = lowest_free(|n| format!("Layout {n} · {stage_name}"), names);
     let purple: Vec<u8> = (0..targets.len().min(MAX)).filter(|i| purple >> i & 1 != 0).map(|i| i as u8).collect();
-    library(root).save_new(&Layout { schema_version: if purple.is_empty() { 1 } else { 2 }, name, stage, used: next_use(&all), targets: targets.to_vec(), purple })
+    library(root).save_new(&Layout { schema_version: if purple.is_empty() && start_save.is_none() { 1 } else { 2 }, name, stage, used: next_use(&all), targets: targets.to_vec(), purple, start_save })
 }
 
 /// A use of the file `id` (a load, or a rename to `name`): it becomes the newest of its stage's hot five, in its own file.
@@ -230,7 +232,7 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreEr
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
     let layout = library(root).load(id)?;
     let purple = layout.purple.iter().fold(0u64, |mask, &i| mask | 1u64 << i);
-    save_new(root, layout.stage, stage_name, &layout.targets, purple)
+    save_new(root, layout.stage, stage_name, &layout.targets, purple, layout.start_save)
 }
 
 /// A count and its noun: `1 target`, `6 targets`, `1 file`.
