@@ -1938,11 +1938,20 @@ fn reload_room_bank_takes_are_seen_from_both_mii_adapters() {
         found[0]
     };
     let reload = one("native_body_bank::reload_room");
-    for adapter in ["mii_ordinary_cpu::begin_prepare", "mii_ordinary_player::begin_prepare"] {
+    for adapter in ["mii_ordinary_cpu::begin_prepare", "mii_ordinary_player::begin_prepare", "character_roster::service_body"] {
         assert!(graph.callees(one(adapter)).contains(&reload), "{adapter} -> reload_room not followed");
     }
     let taken: Vec<String> = scan.takes[reload].iter().map(|t| lock_name(&ctx, t.lock)).collect();
     assert!(taken.iter().any(|l| l.ends_with("native_body_bank.rs::BANKS")), "BANKS take not seen: {taken:?}");
+}
+
+#[test]
+fn full_reload_checks_the_descriptor_that_goes_to_install() {
+    for source in [include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), include_str!("../src/runtime/mii/mii_ordinary_player.rs")] {
+        let prepare = source.split_once("unsafe fn begin_prepare(").unwrap().1.split_once("\n}\n").unwrap().0;
+        let checked = prepare.split_once("super::body_bank::reload_room(").unwrap().1.split_once(')').unwrap().0;
+        assert!(checked.contains("&physical,"), "bank build checked the logical target instead of the submitted window: {checked}");
+    }
 }
 
 /// The class check on a fixture: a hook that waits on a lock a plugin thread holds (blocking, and with a `try_lock`), a hook
