@@ -85,9 +85,9 @@ Use [delay rows](../guide/cpu-behaviour.md#delay-rows) to select individual valu
 
 ## Player 1 control
 
-![With CPU Pilot installed, P1 control is read-only](../media/rc11-cpu-p1-control.png)
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/915afbf775a46289afa80a4d6f655abc83da576d" autoplay muted loop playsinline controls></video>
 
-*With CPU Pilot installed, P1 control is read-only.*
+*P1 control is read-only; CPU Pilot plays Player 1.* [Open the clip](../media/tut-cpu-p1-control.mp4)
 
 The rows you see depend on whether the separate [CPU Pilot](../guide/controls.md#when-the-cpu-pilot-plays-player-1) is installed.
 
