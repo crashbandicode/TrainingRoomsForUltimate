@@ -760,7 +760,7 @@ fn btt_shared_countdown_holds_pauses_and_finishes_once() {
 fn btt_unfinished_attempt_does_not_create_best() {
     use crate::model::practice_games::best_time;
     let mut s = ready_with_three();
-    let layout = key(s.btt.layout());
+    let layout = key(s.btt.layout(), 0);
     assert_eq!(best_time(&s.btt.best, layout), None);
     s.tap(&[A]);
     pass(&mut s.btt, &[hit_at([0.0, 15.0])]);
@@ -790,8 +790,8 @@ fn btt_best_pool_retains_sixteen_fifo_layouts() {
     let mut b = Btt::IDLE;
     assert_eq!(BESTS, 16);
     for x in 0..16 { finish(&mut b, x as f32, x + 10); }
-    let first = key(&[[0.0, 15.0]]);
-    let second = key(&[[1.0, 15.0]]);
+    let first = key(&[[0.0, 15.0]], 0);
+    let second = key(&[[1.0, 15.0]], 0);
     assert_eq!(best_time(&b.best, first), Some(10));
     finish(&mut b, 0.0, 1);
     assert_eq!(best_time(&b.best, first), Some(1));
@@ -1093,14 +1093,19 @@ fn thirty_targets_and_undo_clear_kinds() {
     s.tap(&[X]);
     s.tap(&[A]);
     assert!(!s.btt.look()[0].unwrap().1.purple);
+    s.tap(&[X]);
+    s.place_at(20.0, 15.0);
+    assert!(s.btt.look()[1].unwrap().1.purple);
     s.tap(&[Y]);
     s.tap(&[Y]);
+    s.tap(&[X]);
     for i in 0..31 {
         s.btt.cursor = [-80.0 + (i % 9) as f32 * 20.0, 10.0 + (i / 9) as f32 * 12.0];
         s.tap(&[A]);
         assert_eq!(s.btt.layout().len(), (i + 1).min(30));
     }
     assert_eq!(s.text(), "30 targets: B removes the last");
+    assert!(s.btt.look().iter().flatten().all(|(_, look)| !look.purple));
 }
 
 #[test]
