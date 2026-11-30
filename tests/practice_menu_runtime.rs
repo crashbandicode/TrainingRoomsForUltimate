@@ -1213,3 +1213,20 @@ fn the_original_cpu_comes_back_after_the_picker_put_the_body_back() {
     assert!(ended.find("engine.wake_cpu(body);").unwrap() < ended.find("ENGINE_ACTIVE.store(false, Ordering::Release);").unwrap());
     assert!(item(&runtime, "unsafe fn wake_cpu(").contains("self.preview.take()"));
 }
+
+/// F9 (B2b row 34, rc.17 final): Make combo plays its file under its own open menu, and the frame strip took no frame
+/// and stored no input while the menu held Player 1's input, so the hits were never seen and the answer was "No combo
+/// yet". Both readers take the menu's hold through the one rule that lets a Make through.
+#[test]
+fn make_combo_reads_the_strip_under_its_own_menu() {
+    let display = src("src/runtime/features/input_display.rs");
+    let rule = "rr_host::menu_hides_strip(published::input_owners().contains(Owners::MENU))";
+    for head in ["pub unsafe fn on_p1_poll(", "pub unsafe fn sample_frame("] {
+        let body = item(&display, head);
+        assert_eq!(body.matches(rule).count(), 1, "{head} asks the rule once");
+        assert_eq!(body.matches("Owners::MENU").count(), 1, "{head} reads the menu's hold only through the rule");
+    }
+    assert!(item(&display, "pub unsafe fn sample_frame(").contains(&format!("if input_drill && {rule} {{")));
+    let host = src("src/model/rr_host.rs");
+    assert!(item(&host, "pub fn menu_hides_strip(").contains("menu && MAKE_ROLE.load(Ordering::Acquire) == 0"));
+}
