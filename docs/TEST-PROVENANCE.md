@@ -168,7 +168,7 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 
 ### rc.17: fixes in the respin
 
-The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); its first build is `553eb1ee` (NRO `b9c7b2d8…`: F1 to F11, the frame strip, Break the Targets); its final build is `5a0074a8` (NRO `3141b693…`, 5,545,984 B), which adds F12 to F15 and F17; its combined gate was green at 01:52:40Z on 2026-12-01 (3,604 tests), and it had not flown in a game when this was written. “To fill” means the combined respin still needs a posted proof.
+The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); its first build is `553eb1ee` (NRO `b9c7b2d8…`: F1 to F11, the frame strip, Break the Targets); its final build is `5a0074a8` (NRO `3141b693…`, 5,545,984 B), which adds F12 to F15 and F17; its combined gate was green at 01:52:40Z on 2026-12-01 (3,604 tests), and its menu footer, `0.2.0-rc.17 · rc17 5a0074a8`, was read on a film of the final smoke (`final-smoke-yoga-1`, take `f17-trim`); that smokes verdicts were not all posted when this was written. “To fill” means the combined respin still needs a posted proof.
 
 | Fix | Fault found on `aa6a5ad0` | Fix commit | Shown so far | On the respin build |
 | --- | --- | --- | --- | --- |
