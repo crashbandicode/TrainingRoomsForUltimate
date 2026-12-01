@@ -425,4 +425,80 @@ fn strip_fix_steps_count_from_the_scrolls_own_now() {
     cursor.publish_selection(ScrollEvent::Closed, false);
     assert_eq!(drawn(&back, &tracker, &cursor).0, None, "release is live");
 }
+
+/// Columns 1 to `columns`, recorded through the cursor with the scroll closed.
+fn recorded(columns: u32) -> (Cursor, Tracker, Back) {
+    let (cursor, mut tracker, mut back) = (Cursor::new(), Tracker::new(), Back::new());
+    for _ in 0..columns {
+        tracker.step(Sample::default(), Sample::default(), MappedInputs::NEUTRAL);
+        cursor.record(&mut back, &tracker);
+    }
+    (cursor, tracker, back)
+}
+
+#[test]
+fn strip_fix_a_view_pushed_out_of_the_history_clamps_and_counts_from_its_now() {
+    let (cursor, mut tracker, mut back) = recorded(150);
+    cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
+    for _ in 0..5 { cursor.publish_selection(ScrollEvent::Step(Dir::Back), true); }
+    assert_eq!(cursor.view(), Some((150, 60)));
+    // Play pushes columns 1 to 50 out: the view clamps to the oldest kept window, still counted from the scroll's now.
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 1700);
+    let clamped = drawn(&back, &tracker, &cursor);
+    assert_eq!((clamped.0, clamped.1), (Some(40), 40));
+    assert_eq!(clamped.2, (51..=110).collect::<Vec<_>>());
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 39);
+    let last = drawn(&back, &tracker, &cursor);
+    assert_eq!((last.0, last.1), (Some(1), 1), "the last view older than the scroll's now");
+    assert_eq!(last.2, (90..=149).collect::<Vec<_>>());
+    // No window older than the scroll's now is kept: it counts from live, the view the oldest kept window.
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 1);
+    assert_eq!(back.span(), (1890, 1800));
+    let rebased = drawn(&back, &tracker, &cursor);
+    assert_eq!((rebased.0, rebased.1), (Some(1740), 1740));
+    assert_eq!(rebased.2, (91..=150).collect::<Vec<_>>());
+    cursor.publish_selection(ScrollEvent::Step(Dir::Back), true);
+    assert_eq!(cursor.view(), Some((1890, 150)));
+    assert_eq!(drawn(&back, &tracker, &cursor), rebased);
+}
+
+#[test]
+fn strip_fix_forward_steps_stop_at_the_scrolls_now_while_play_continues() {
+    let (cursor, mut tracker, mut back) = recorded(150);
+    cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
+    for _ in 0..3 { cursor.publish_selection(ScrollEvent::Step(Dir::Back), true); }
+    for newest in [105, 120, 135] {
+        play_while_scrolled(&mut tracker, &mut back, &cursor, 200);
+        cursor.publish_selection(ScrollEvent::Step(Dir::Forward), true);
+        let view = drawn(&back, &tracker, &cursor);
+        assert_eq!((view.0, view.1), (Some(150 - newest), 150 - newest));
+        assert_eq!(view.2, (newest - 59..=newest).collect::<Vec<_>>(), "no column recorded after the scroll opened");
+    }
+    // The step past the scroll's now is live, as before; the next step back opens a new now there.
+    cursor.publish_selection(ScrollEvent::Step(Dir::Forward), true);
+    assert_eq!(drawn(&back, &tracker, &cursor), (None, 0, (691..=750).collect()));
+    cursor.publish_selection(ScrollEvent::Step(Dir::Back), true);
+    assert_eq!(cursor.view(), Some((750, 735)));
+    assert_eq!(drawn(&back, &tracker, &cursor).1, 15);
+}
+
+#[test]
+fn strip_fix_releasing_r3_after_a_long_scroll_returns_to_live() {
+    let (cursor, mut tracker, mut back) = recorded(150);
+    cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
+    // Past the 65,535 columns the cursor word counts behind the scroll's now.
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 66_000);
+    let held = drawn(&back, &tracker, &cursor);
+    assert_eq!((held.0, held.1), (Some(1740), 1740));
+    assert_eq!(held.2, (64_351..=64_410).collect::<Vec<_>>());
+    cursor.publish_selection(ScrollEvent::Step(Dir::Forward), true);
+    assert_eq!(drawn(&back, &tracker, &cursor).1, 1725);
+    cursor.publish_selection(ScrollEvent::Closed, false);
+    assert_eq!(cursor.view(), None);
+    assert_eq!(drawn(&back, &tracker, &cursor), (None, 0, (66_091..=66_150).collect()));
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 10);
+    cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
+    assert_eq!(cursor.view(), Some((66_160, 66_145)));
+    assert_eq!(drawn(&back, &tracker, &cursor).1, 15);
+}
 }
