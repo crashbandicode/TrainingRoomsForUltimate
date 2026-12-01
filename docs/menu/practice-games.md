@@ -80,7 +80,7 @@ Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out
 | --- | --- | --- |
 | <a id="mash-out"></a>Mash out: Start, Stop | | It runs until Stop. |
 | Mash out: Fighter and move | A fighter and its move, or Random; **Mario · Grab, Standing** | The capture to escape. |
-| <a id="parry-practice"></a>Parry practice: Start, Stop | | Play the CPU's macro as usual. Every hit is one attempt. |
+| <a id="parry-practice"></a>Parry practice: Start, Stop | | Play the CPU's macro as usual. Every hit is one attempt. [Clip](../media/tut-parry-lands.mp4) |
 | Parry practice | **10 attempts**, Free practice | Ten attempts end a set with a summary. |
 | Saved parry practices | Opens your saved practices | Use one to start on menu close with its CPU macro and Loop. |
 | Save this parry practice | | Saves the CPU's active macro and Loop as a practice. |
