@@ -28,7 +28,6 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | --- | --- | --- |
 | <a id="recordings"></a>RECORDINGS > | Vault and saved captures | Play one back, or make a macro, a combo or a drill from it. |
 | <a id="a-file-s-own-screen"></a>Bind to Save / Load | On, Off | Save writes here; Load uses it unless a [named setup](saves.md#setup-library) is selected. |
-| Load warps here | The bound save | Its own screen shows this line. |
 | Change placement | On saves and files with a start save | Move the saved fighters before playback. |
 | Start save | On, Off | On: warps both fighters to the macro's start save once, before it plays. |
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
@@ -75,17 +74,29 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | <a id="ask-before-switching-fighter"></a>Ask before switching fighter | **On**, Off | On: a file recorded on another fighter asks first. Off: your fighter stays. |
 | The question on a clip | Four choices | [None](../media/tut-fq-none.mp4), [Just P1](../media/tut-fq-just-p1.mp4), [Just CPU](../media/tut-fq-just-cpu.mp4), [Both](../media/tut-fq-both.mp4) |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
-| <a id="replay-window"></a>Replay window | Opens the capture list | Choose a capture, then select a fighter and input range in the editor. [Clip](../media/tut-clip-playhead.mp4) |
+| <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). [Clip](../media/tut-clip-playhead.mp4) |
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
 | A replay's own screen | Inputs from, Plays on, Play back | Also Make macro…, Make combo…, Make drill… and Delete. |
-| <a id="fighter-toggle"></a>ZL+L, ZL+R in the clip editor | Player 1, CPU | Switch recorded/original fighter; cancel only while the footer says **B cancels**. [Player 1](../media/tut-toggle-p1.mp4), [CPU](../media/tut-toggle-cpu.mp4) |
-| <a id="scenario-marks"></a>Plus / Minus in the replay editor | Scenario marks | Next or previous mark, wrapping. [Marks](../guide/recording.md#scenario-marks) |
-| <a id="drill-set-up"></a>ZL/ZR+A in the replay editor (GameCube: Z+A) | Make drill set-up | You play the selected fighter; pick a game, then a name. [Set-ups](../guide/saved-setups.md#make-a-set-up-from-a-replay) |
-| <a id="moves-while-you-scrub-preview-build"></a>Scrubbing in the clip editor | Positions | The opening In frame lines up with the playback target's current spot. |
-| Scrubbing, pose | Matching fighter and stored pose | Shows the recorded pose; otherwise the editor shows position only. [Clip](../media/tut-clip-scrub-home.mp4) |
+
+## Clip editor keys
 
 ![The clip editor's strip with twelve numbered labels](../diagrams/clip-editor-legend.svg)<br>
 *The clip editor's strip, labelled.* [Open the full-size legend](../diagrams/clip-editor-legend.svg)
+
+Details: [Crop](../guide/recording.md#crop).
+
+| Key | What it does |
+| --- | --- |
+| Left / Right | Moves the playhead or selected handle; hold to speed up. |
+| L, R | Select In or Out; after browsing, set it here. |
+| Y | Nearest move, or snaps the selected handle. |
+| X, A, B | Preview (X or B stops), save a new file, close. |
+| ZR | A tap: playback on Player 1 or CPU. |
+| D-pad Up/Down | Two-fighter capture: whose inputs you keep. |
+| <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4); **B cancels** while shown. |
+| <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. |
+| <a id="drill-set-up"></a>ZL/ZR+A (GameCube: Z+A) | Replays: [drill set-up](../guide/saved-setups.md#make-a-set-up-from-a-replay) from this frame. |
+| <a id="moves-while-you-scrub-preview-build"></a>Scrubbing | In starts at the target's spot; [poses](../media/tut-clip-scrub-home.mp4) need matching fighters. |
 
 ## Options
 
@@ -129,8 +140,7 @@ Playback and grading settings.
 
 | If | Then |
 | --- | --- |
-| You press X or Y in the main lists | Neither changes defaults. The [capture list](../guide/recording.md#crop) has its own delete key. |
+| You press X or Y in the main lists | Neither changes defaults. [Captures](../guide/recording.md#crop) delete with Y. |
 | You reset this page | Your files, the bound save, the active macros and the drill stay. |
 | A combo or drill is too long | It is refused: 16 links or 16 steps at most. |
-| The frame contains no pose | Switching fighters still shows position only. |
 | You want older frame-strip frames | Hold R3 + D-pad Left to [scroll back](../guide/frame-strip.md#scroll-back) up to 30 s. |
