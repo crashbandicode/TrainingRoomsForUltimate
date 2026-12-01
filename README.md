@@ -38,9 +38,9 @@ With Replay capture on, save the replay and [choose a fighter's recorded inputs]
 
 ### Fighter swaps and cycles
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6d08f7457ab8d11ca30c8d7ed1140dd4611397e9" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/27c9bc859fb8af70bb4599fd3d45c53370378d30" autoplay muted loop playsinline controls></video>
 
-*Donkey Kong takes Mario's place on stage.* [Open the clip](docs/media/tut-fighter-cycle.mp4)
+*A cycle of three: Link, Samus, Yoshi, then Mario again.* [Open the clip](docs/media/tut-fighter-cycle-three.mp4)
 
 Stay on stage between matchups: pick a different fighter or [set a rotation](docs/guide/fighter-cycles.md) for yourself and your opponent.
 

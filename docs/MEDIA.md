@@ -27,7 +27,7 @@ The five timestamps below refer to the original menu-tour clip at commit `c73b1d
 | `readme-tour-recording.png` | [Source still of the named combos](media/rc13-combo-library.png) | still |
 | `readme-tour-saves.png` | `tut-menu-tour.mp4`, damage and mirroring settings | 3.25 s |
 
-The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-drill-graded`, `tut-clip-playhead`, `tut-fighter-cycle`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
+The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-drill-graded`, `tut-clip-playhead`, `tut-fighter-cycle-three`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
 
 ## Tutorial clips (2026-11-25 through 2026-11-27)
 
@@ -119,6 +119,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-ledge-trap-catch.mp4` | Ledge Trap: the hang, the getup, two hits; the CPU goes 60 to 65.9%. | ledge-trap's `ledge-film-ally-1`, whole 4.15 s cut, 0 dropped | 3,014,025 | `1f078530e17b33f1` | [Ledge Trap](guide/ledge-trap.md#how-a-round-ends) |
 | `tut-juggler-player.mp4` | Juggler: Pikachu's juggle of a CPU Mario lands a new best, 5.77 s. | film-2's `readme-553eb1ee-ally-1`, 24.0–39.0 s of `readme-juggler-player.mp4`; recorded inputs on Player 1 | 12,040,852 | `4ae4430f63656fed` | [Juggler](guide/juggler.md) |
 | `tut-drill-graded.mp4` | A drill is opened; Kirby's attempt reads “on time” and “clean, 1 of 1”. | `tut-553eb1ee-yoga-rm1` (rc.17 respin NRO), 0.5–13.0 s, 0 dropped, 60 distinct FPS | 4,199,544 | `d3829ed67eecd9de` | [README](../README.md#recordings-you-can-drill) |
+| `tut-fighter-cycle-three.mp4` | The Player list with badges 1, 2, 3; then Mario, Link, Samus, Yoshi, Mario. | film-2's `readme-553eb1ee-ally-1`, cut `readme-cycle-own-123.mp4`, whole 23.2 s, 0 dropped | 9,634,382 | `c429fd027e8b39ec` | [README](../README.md#fighter-swaps-and-cycles) |
 | `tut-cpu-p1-control.mp4` | CPU Pilot takes over Mario at level 3 and attacks Link. | `filmx1-aa6a5ad0-yoga-p1c-1`, `c1-cpu-p1-control`, 19.6–36.0 s (984 frames), 60 distinct FPS | 7,608,449 | `d6d91d61ddf1cbed` | [CPU](menu/cpu.md#player-1-control) |
 
 The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recording with the bridge off; the pinned Online Deluxe config shows only CPU Pilot.
