@@ -36,7 +36,7 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | A CPU on this slot plays it (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ab8a4b878efc7e0ec1c478d341363c496595aef8" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-playback-slot.mp4) *rc.17, 2026-12-01* |
 | Trim | Start, End, Both, Off | Playback skips neutral frames at those ends; inputs stay unchanged. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b19cf5639b48ec3a5b9d0ca21be625cf2768c2" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) *rc.17, 2026-12-01* |
 | Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). [Clip](../media/tut-macro-crop.mp4) *rc.17, 2026-12-01* |
-| Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). |
+| Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). [Clip](../media/tut-macro-make-combo.mp4) *rc.17, 2026-12-01* |
 | + New chain, Edit chain | Opens the numbered picker | [Put macros in playback order](../guide/recording.md#chains). |
 | Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a1ceecd505819565c610fa1fc8e6ae00aadadd08" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) [Rename](../media/tut-macro-rename.mp4) [Delete](../media/tut-macro-delete.mp4) *rc.17, 2026-12-01* |
 
@@ -52,10 +52,10 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 | Setting | Values | What it does |
 | --- | --- | --- |
-| + Save last combo… | | Keeps the last combo the frame strip saw and makes it the drill. |
+| + Save last combo… | | Keeps the frame strip's last combo and makes it the drill. |
 | Made from | A made combo | Names the macro it came from. |
 | <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless Player 1 take; Record starts and stops it. [Clip](../media/tut-input-drill-record.mp4) |
-| + New sequence | Opens the numbered picker | A sequence is combos drilled one after another. |
+| + New sequence | Opens the numbered picker | Combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades. |
 | Crop | Opens the clip editor | Whole links for a combo, whole steps for a drill. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
