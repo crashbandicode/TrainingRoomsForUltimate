@@ -87,7 +87,7 @@ Before each scenario, close Crop or stop the running practice game, then reopen 
 | 1 | D-pad Up/Down selects your fighter on stage, near the other's ledge. |
 | 2 | Plus/Minus finds an orange **Off stage** mark; press ZL+A or ZR+A. |
 | 3 | Guard the Edge is selected; A, then name it. |
-| 4 | B, then [Guard the Edge](guard-the-edge.md)'s **Saved set-ups**; A on file, **Load**, then **Start**. |
+| 4 | B, then [Guard the Edge](guard-the-edge.md)'s **Saved set-ups**; A on the file, **Load**, then **Start**. |
 
 ## Make a juggle scenario
 
@@ -98,7 +98,7 @@ Before each scenario, close Crop or stop the running practice game, then reopen 
 | 1 | D-pad Up/Down selects you below the other fighter, who is in hitstun or falling. |
 | 2 | Plus/Minus finds a blue **Juggle** mark; press ZL+A or ZR+A. |
 | 3 | Juggler is selected; A, then name it. |
-| 4 | B, then [Juggler](juggler.md)'s **Saved set-ups**; A on file, **Load**, then **Start**. |
+| 4 | B, then [Juggler](juggler.md)'s **Saved set-ups**; A on the file, **Load**, then **Start**. |
 
 ## Good to know
 
