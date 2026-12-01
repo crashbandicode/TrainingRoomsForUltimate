@@ -14,9 +14,9 @@ Pick a spot offstage and practise denying the recovery; [Guard the Edge](docs/gu
 
 ### Recordings you can drill
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9c0eea0a1b3fd7c87587f782473ce17abdf1e5e5" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5aca0a0b0d9c7796cacc5aebb653a1877da754c0" autoplay muted loop playsinline controls></video>
 
-*Kirby's recording becomes a drill in the library.* [Open the clip](docs/media/tut-input-drill-record.mp4)
+*Kirby's drill is opened, tried and graded clean, 1 of 1.* [Open the clip](docs/media/tut-drill-graded.mp4)
 
 Record a dash-back or a string of short hops, then [try to match your timing](docs/guide/recording.md#input-drills) without needing to hit an opponent.
 
