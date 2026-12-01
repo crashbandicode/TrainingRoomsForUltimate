@@ -55,7 +55,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it has run in Eden only.
 | Atmosphère | [latest](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Atmosphère fork](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Unmaps plugin memory when loading fails. |
 | Super Smash Bros. Ultimate | 13.0.5 | — | — |
 | Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
-| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [ARCropolis fork](https://git.syntaxbyexample.com/intpa/ARCropolis) | Rebuilds damaged mod caches. |
+| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [v4.1.2-patched.6](https://git.syntaxbyexample.com/intpa/ARCropolis/releases/tag/v4.1.2-patched.6) | [Every fork change](ARCROPOLIS-FORK.md) |
 | libparam_hook, libnro_hook | — | — | Not needed |
 
 [Install steps](CURRENT-RELEASE.md#install).
