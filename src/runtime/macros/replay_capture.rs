@@ -710,6 +710,13 @@ pub fn panel_visible() -> bool {
 
 pub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }
 
+/// The editor is parked for its opening selection's recorded Mii read (`gate_selection(None, ..)` from the open): it was
+/// never on screen, so the menu that opened it still holds Player 1 (F18).
+pub fn opening_parked() -> bool {
+    !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().as_ref()
+        .is_some_and(|reload| reload.resolving.is_some() && reload.selection.is_some_and(|selection| selection.action.is_none()))
+}
+
 /// The open editor has a fighter switch wanted, asked or loading: Player 1 stays neutral, but the editor must not hold
 /// the gates that load waits on.
 pub fn fighter_load() -> bool {

@@ -1263,6 +1263,7 @@ fn sync_panels(s: &mut Session) {
         panel_visible: external::panel_up() || s.setups.panel_up(),
         clip_visible: external::clip_up(),
         clip_foreground: named_macros::clip_foreground(),
+        clip_parked: named_macros::clip_parked(),
         prompt_visible,
     };
     let (phase, step) = flow::next(s.phase, seen);

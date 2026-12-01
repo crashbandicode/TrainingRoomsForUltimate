@@ -32,6 +32,9 @@ pub struct Seen {
     pub clip_foreground: bool,
     /// The layer's fighter question is up and a renderer exists to draw it.
     pub prompt_visible: bool,
+    /// The clip editor is parked for its opening selection's recorded Mii read, before it was ever drawn, and nothing
+    /// else of the layer owns the pad (F18).
+    pub clip_parked: bool,
 }
 
 /// What the worker does about it.
@@ -324,7 +327,7 @@ mod tests {
     }
 
     fn seen(menu_open: bool, panel_visible: bool, clip_visible: bool) -> Seen {
-        Seen { menu_open, panel_visible, clip_visible, clip_foreground: clip_visible, prompt_visible: false }
+        Seen { menu_open, panel_visible, clip_visible, clip_foreground: clip_visible, prompt_visible: false, clip_parked: false }
     }
 
     /// The same runs: the hand-over's own close reset the menu session, and the reset put the worker back in Menu, so
