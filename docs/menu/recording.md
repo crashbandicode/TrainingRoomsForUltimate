@@ -18,9 +18,9 @@ Open the library during practice with your [Recording pop-up chord](display-and-
 
 ## Save states & Macros
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0c6a5475c7c08fac64a812c366e8b6531aa7acc2" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d453edf50f07ca8179086134451c81dedd5b2cec" autoplay muted loop playsinline controls></video>
 
-*Record tints Player 1 red.* [Open the clip](../media/tut-record-macro.mp4)
+*P1 left, CPU right: record, then play. rc.17, 2026-12-01.* [Open the clip](../media/tut-record-play-p1-cpu.mp4)
 
 Press A on a save, macro or chain for its [file controls](../guide/recording.md#a-file-s-own-screen).
 
@@ -42,9 +42,9 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 
 ## Combos & Sequences
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9c0eea0a1b3fd7c87587f782473ce17abdf1e5e5" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0622590d952feb4fe7667af2784ac0390a2bd3c" autoplay muted loop playsinline controls></video>
 
-*The recorded drill appears in the list.* [Open the clip](../media/tut-input-drill-record.mp4)
+*Drill: no contact. Combo: up tilts hit. rc.17, 2026-12-01.* [Open the clip](../media/tut-combo-vs-drill.mp4)
 
 <a id="combos"></a>
 
@@ -54,7 +54,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | --- | --- | --- |
 | + Save last combo… | | Keeps the last combo the frame strip saw and makes it the drill. |
 | Made from | A made combo | Names the macro it came from. |
-| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a Player 1 take that needs no hit. Record starts and stops it. |
+| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless Player 1 take; Record starts and stops it. [Clip](../media/tut-input-drill-record.mp4) |
 | + New sequence | Opens the numbered picker | A sequence is combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades, replacing the previous choice. |
