@@ -32,9 +32,9 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | Start save | On, Off | On: warps both fighters to the macro's start save once, before it plays. |
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
-| Set active | On, Off | On: this view's Play chord plays this macro. [Clip](../media/tut-macro-set-active.mp4) |
+| Set active | On, Off | On: this view's Play chord plays it. [Clip](../media/tut-macro-set-active.mp4) *rc.17, 2026-12-01* |
 | <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | When CPU picks this slot, it plays its macro (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dd1452a9d7a95d967f44a466651876016c8e6fca" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc14-playback-slot.mp4) |
-| Trim | Start, End, Both, Off | Skips neutral frames at those sides in playback; recorded inputs stay unchanged. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b19cf5639b48ec3a5b9d0ca21be625cf2768c2" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) |
+| Trim | Start, End, Both, Off | Playback skips neutral frames at those ends; inputs stay unchanged. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b19cf5639b48ec3a5b9d0ca21be625cf2768c2" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) *rc.17, 2026-12-01* |
 | Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). |
 | Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). |
 | + New chain, Edit chain | Opens the numbered picker | [Put macros in playback order](../guide/recording.md#chains). |
