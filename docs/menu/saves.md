@@ -31,7 +31,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 ## Character buffs
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/04687c818ecd4c08db8cdf628883f00f273ab5a8" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
 
 *Loading with Arsene ticked fills Joker's gauge.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
@@ -50,7 +50,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 ## Setup library
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e45c03b0fbda390bc1179aad1ffd48557aa38f6f" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/62b6ca8fd32422444644ea39c81aed38a224a6bb" autoplay muted loop playsinline controls></video>
 
 *Save setup here… adds Corner trap to the Setup library.* [Open the clip](../media/rc14-save-setup-here.mp4)
 

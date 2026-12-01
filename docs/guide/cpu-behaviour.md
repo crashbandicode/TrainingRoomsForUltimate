@@ -2,7 +2,7 @@
 
 ## Make the CPU answer a hit
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/67d92f30104dd21a740499e4b780336754029284" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/86b7ad20c9b5a793b33f08cd904d5b91a42c1e6a" autoplay muted loop playsinline controls></video>
 
 *Link attacks after Mario's jab.* [Open the clip](../media/tut-cpu-mash.mp4)
 
@@ -16,7 +16,7 @@
 
 ## Steer a launch
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/33d1eaf8950f69680e4cf2116dd880001009bb4e" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3c318a5230382d4843629147d6d0f074a6b2f987" autoplay muted loop playsinline controls></video>
 
 *The same smash sends Link in two directions.* [Open the clip](../media/tut-cpu-di.mp4)
 

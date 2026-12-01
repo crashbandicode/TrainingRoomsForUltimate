@@ -25,7 +25,7 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 ## Break the Targets
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d8dc78d3f34bd83e7c687ed7ce791010bd1556e8" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/03ac219bf33bfdb5a62413efe63eb06593eddbc3" autoplay muted loop playsinline controls></video>
 
 *Mario punches the placed target.* [Open the clip](../media/tut-break-the-targets.mp4)
 
@@ -90,9 +90,9 @@ Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out
 
 ## Guard the Edge and Juggler
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fdc7a4382ed255e1ebda8d4dc1dd87f43ca16e9c" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4f617bfcf12709db297f3a6d204e1dc029aef9b4" autoplay muted loop playsinline controls></video>
 
-*Guard the Edge: Set up…, the placing view, two attempts.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)
+*Guard the Edge: Set up…, the placing view, three attempts.* [Open the clip](../media/tut-guard-edge-setup-and-score.mp4)
 
 Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.md), [Juggler](../guide/juggler.md)).
 
