@@ -168,7 +168,7 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 
 ### rc.17: fixes in the respin
 
-The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); as of 2026-11-30 18:36Z it holds eight fixes (F5's merge is `5d97a99c`). “To fill” means the combined respin still needs a posted proof.
+The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); its first build is `553eb1ee` (NRO `b9c7b2d8…`: F1 to F11, the frame strip, Break the Targets); as of 2026-12-01 01:18Z its head `a2f70ca1` adds F12 to F15. “To fill” means the combined respin still needs a posted proof.
 
 | Fix | Fault found on `aa6a5ad0` | Fix commit | Shown so far | On the respin build |
 | --- | --- | --- | --- | --- |
@@ -183,7 +183,14 @@ The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01e
 | F9 | Make combo plays under its own open menu and saves nothing; a regression since rc.15 (film-x2, row 34) | `fix/f9-make-under-menu` `48455bc9`; rv-r3 PASS; merged (`82f79978`) | not flown: host tests and review | to fill |
 | F10 | A throw followed by a move saves no link naming the throw (film-x2, N6) | `fix/f10-throw-link` `c54956e2`; rv-edge-juggle-sol PASS; merged (`8c304f38`) | not flown: host tests only | to fill |
 | Frame strip keeps 30 s | new: it kept 13 s | `feat/strip-back-30s` `38de6e66`; rv-r3 PASS; merged (`d5b3c7c5`) | not flown: host tests and review | to fill |
-| Break the Targets: purple targets, 30 targets, a save state per course | new | `feat/btt-purple-reuse` `933ca45c`; on HOLD (rv-fusion-g4: the clock starts before the restore); not merged | nothing has run on a game | to fill |
+| F11 | Parry practice arms only by a race when the CPU's recording is 64 frames or shorter (gamepad-crisp, 18:55Z) | `fix/f11-parry-arm` `687f38ba`; rv-hit-streak PASS; merged (`444ed2d7`); in `553eb1ee` | N17 (a parry lands and is graded) PASS on the fix's own build | to fill |
+| F12 | The game's main thread crashes while tearing down the CPU's fighter bank on leaving Training, when the CPU is Kirby holding warm groups; it froze my boot `tut-553eb1ee-yoga-rb1` after Both and a quit | `fix/f12-kirby-teardown` `49713032`; merged (`62e319f2`) | reproduced on the base (`rc17-rq-surface-83`); the proof boot `rc17-rq2-surface-91`: result not read here | to fill |
+| F13 | At ¼ game speed the CPU's delay ends three quarters of a frame early (row 94) | `43fb6f00`, with F14; merged (`a19609db`) | cause read in the source; proof not read here | to fill |
+| F14 | The Frame Advantage notice measures again on every actionable change after a hit, while the strip measures once | `43fb6f00`, with F13; merged (`a19609db`) | proof not read here | to fill |
+| F15 | With Sources = Hats and five hats, the fifth hat can never borrow the parked CPU entry (row 58) | `26317339`; merged (`a2f70ca1`) | proof not read here | to fill |
+| F16 | After the fighter question is answered None, Make macro… on the same capture opens the clip editor hidden; seen twice | PENDING: handheld-editor, cause not finished | not yet | to fill |
+| F17 | A macro's Trim never saves: the press's own index save makes the worker skip the file write; also in `aa6a5ad0` (rv-fusion-g4, read in the source; seen as Trim staying Off in `tut-553eb1ee-yoga-rm1`) | PENDING: `fix/f17-trim-save`, replay-mem | not yet | to fill |
+| Break the Targets: purple targets, 30 targets, a save state per course | new | `feat/btt-purple-reuse`, in the respin build `553eb1ee` | rv-fusion-g4's final PASS of its proof rows X1, R4a, R4a-held and R6 on NRO `b9c7b2d8` (00:48:43Z, 2026-12-01) | to fill |
 
 
 

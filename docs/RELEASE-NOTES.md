@@ -16,23 +16,24 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 
 | You saw | Fixed | Clip |
 | --- | --- | --- |
-| The clip editor vanished after a fighter switch | Drawn again after the load | — |
-| The question switched one fighter only | None, Just P1, Just CPU or Both; ZL+L, ZL+R later | [Guide](guide/recording.md#fighter-mismatch) |
+| The clip editor vanished after a fighter switch | Fixed | — |
+| The question switched one fighter only | Four choices; ZL+L, ZL+R later | [Guide](guide/recording.md#fighter-mismatch) |
 | The other fighter stayed yellow while scrubbing | Fixed | — |
-| Ledge Trap: the CPU hovered; the other side showed none | It hangs on either ledge | [Clip](media/tut-ledge-trap-hang.mp4) |
-| Kirby's first hat never loaded at Ready Hats 0 | Fixed for five hats | — |
+| Ledge Trap: the CPU hovered; the other side showed none | Fixed | [Clip](media/tut-ledge-trap-hang.mp4) |
+| Kirby's first hat never loaded | Fixed | — |
 | A marked replay from another stage gave no reason | “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
-| Make macro… gave its reason after the menu closed | It shows at once | [Make combo… and Make drill…](media/tut-make-refused.mp4) |
+| Make macro… gave its reason after the menu closed | Fixed | [Clip](media/tut-make-refused.mp4) |
 | A CPU Joker froze after an Arsène load | Fixed | — |
-| F1: L+R+A in the clip editor opened the Save keyboard | It only resets | — |
-| F2, F3: the question left menu pieces; Both flashed a third Mii body | Gone | — |
-| F4: a fresh other-stage capture gave no reason | It says so | — |
+| F1 to F3: L+R+A opened the Save keyboard; menu pieces; a third Mii body | Gone | — |
+| F4: a fresh other-stage capture gave no reason | Fixed | — |
 | F5: Both could refuse to switch Player 1 | It waits; if not, it says pick it again | — |
 | F6: Cycle CPU froze on a low-memory reload | It refuses instead | — |
-| F7: Duck Hunt as the CPU after the Mii editor | Your fighters return | — |
-| F8: a save state outside the blast zone respawned forever | One KO, then a normal respawn | — |
-| F9: Make combo saved nothing | It saves | — |
-| F10: throw links were not saved | Saved | — |
+| F7: Duck Hunt as the CPU after the Mii editor | Fixed | — |
+| F8: a save state outside the blast zone respawned forever | One KO | — |
+| F9, F10: Make combo saved nothing; throw links were not saved | Fixed | — |
+| F11, F12: Parry practice armed by luck; a Kirby CPU could crash on leaving Training | Fixed | — |
+| F13 to F15: CPU delay early at ¼ speed; advantage notice re-measured; fifth hat stuck | Fixed | — |
+| F16, F17: Make macro… hid the editor after None; a macro's Trim never saved | PENDING | — |
 
 ### rc.17: new
 
@@ -42,8 +43,8 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | A set-up from a replay frame | ZL+A or ZR+A in the editor | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | Scenario marks on the replay timeline | Plus and Minus step through them | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | Frame strip scrollback | 30 s, up from 13 s | — |
-| Break the Targets: purple “don't break” targets | PENDING: X toggles; breaking one fails and restarts the run | — |
-| Break the Targets: limit 30; save state bound per course | PENDING | — |
+| Break the Targets: purple “don't break” targets | X toggles; breaking one fails and restarts the run | — |
+| Break the Targets: limit 30; save state bound per course | In | — |
 
 ### rc.17: what you need
 
@@ -54,8 +55,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | Super Smash Bros. Ultimate | 13.0.5 | — | — |
 | Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
 | ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [ARCropolis fork](https://git.syntaxbyexample.com/intpa/ARCropolis) | Rebuilds damaged mod caches. |
-| libparam_hook | — | — | Not needed |
-| libnro_hook | — | — | Not needed |
+| libparam_hook, libnro_hook | — | — | Not needed |
 
 [Install steps](CURRENT-RELEASE.md#install).
 
@@ -64,10 +64,10 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | What | Hardware | Eden |
 | --- | --- | --- |
 | Rows without an F number | no | yes |
-| F1 to F5, F7, F8 | no | yes, on each fix's own build |
+| F1 to F5, F7, F8, F11, Break the Targets | no | yes, on each fix's own build |
 | F9, F10, the 30 s strip | no | no: host tests |
 | F6 | no | yes, before its review correction |
-| Break the Targets | no | PENDING |
+| F12 to F17 | no | see Test provenance |
 | The rebuilt file | no | not yet |
 
 Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
