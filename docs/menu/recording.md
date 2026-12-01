@@ -73,6 +73,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | <a id="ask-before-switching-fighter"></a>Ask before switching fighter | **On**, Off | On: a file recorded on another fighter asks first. Off: your fighter stays. |
+| The question on a clip | Four choices | [None](../media/tut-fq-none.mp4), [Just P1](../media/tut-fq-just-p1.mp4), [Just CPU](../media/tut-fq-just-cpu.mp4), [Both](../media/tut-fq-both.mp4) |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
 | <a id="replay-window"></a>Replay window | Opens the capture list | Choose a capture, then select a fighter and input range in the editor. [Clip](../media/tut-clip-playhead.mp4) |
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
