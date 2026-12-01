@@ -33,7 +33,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | F9, F10: Make combo saved nothing; throw links were not saved | Fixed | — |
 | F11, F12: Parry practice armed by luck; a Kirby CPU could crash on leaving Training | Fixed | — |
 | F13 to F15: CPU delay early at ¼ speed; advantage notice re-measured; fifth hat stuck | Fixed | — |
-| F16, F17: Make macro… hid the editor after None; a macro's Trim never saved | PENDING | — |
+| F17: a macro's Trim never saved | PENDING | — |
 
 ### rc.17: new
 
@@ -67,7 +67,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | F1 to F5, F7, F8, F11, Break the Targets | no | yes, on each fix's own build |
 | F9, F10, the 30 s strip | no | no: host tests |
 | F6 | no | yes, before its review correction |
-| F12 to F17 | no | see Test provenance |
+| F12 to F15, F17 | no | see Test provenance |
 | The rebuilt file | no | not yet |
 
 Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).

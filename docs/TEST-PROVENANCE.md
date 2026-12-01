@@ -188,7 +188,7 @@ The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01e
 | F13 | At ¼ game speed the CPU's delay ends three quarters of a frame early (row 94) | `43fb6f00`, with F14; merged (`a19609db`) | cause read in the source; proof not read here | to fill |
 | F14 | The Frame Advantage notice measures again on every actionable change after a hit, while the strip measures once | `43fb6f00`, with F13; merged (`a19609db`) | proof not read here | to fill |
 | F15 | With Sources = Hats and five hats, the fifth hat can never borrow the parked CPU entry (row 58) | `26317339`; merged (`a2f70ca1`) | proof not read here | to fill |
-| F16 | After the fighter question is answered None, Make macro… on the same capture opens the clip editor hidden; seen twice | PENDING: handheld-editor, cause not finished | not yet | to fill |
+| F16 | Withdrawn, not a defect: harness stills suggested Make macro… opened the clip editor hidden after None; the native films of the same moments show the editor (coordinator, 2026-12-01 01:36:40Z) | none | none needed | none |
 | F17 | A macro's Trim never saves: the press's own index save makes the worker skip the file write; also in `aa6a5ad0` (rv-fusion-g4, read in the source; seen as Trim staying Off in `tut-553eb1ee-yoga-rm1`) | PENDING: `fix/f17-trim-save`, replay-mem | not yet | to fill |
 | Break the Targets: purple targets, 30 targets, a save state per course | new | `feat/btt-purple-reuse`, in the respin build `553eb1ee` | rv-fusion-g4's final PASS of its proof rows X1, R4a, R4a-held and R6 on NRO `b9c7b2d8` (00:48:43Z, 2026-12-01) | to fill |
 
