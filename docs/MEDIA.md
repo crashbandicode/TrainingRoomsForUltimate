@@ -27,7 +27,7 @@ The five timestamps below refer to the original menu-tour clip at commit `c73b1d
 | `readme-tour-recording.png` | [Source still of the named combos](media/rc13-combo-library.png) | still |
 | `readme-tour-saves.png` | `tut-menu-tour.mp4`, damage and mirroring settings | 3.25 s |
 
-The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-drill-graded`, `tut-clip-playhead`, `tut-fighter-cycle-three`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
+The README showcase also embeds the existing `tut-practice-games-reel`, `tut-drill-graded`, `tut-clip-playhead`, `tut-fighter-cycle-three`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
 
 ## Tutorial clips (2026-11-25 through 2026-11-27)
 
@@ -123,6 +123,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-ready-fighters-load.mp4` | Ready Fighters goes 2 to 10; the notice reads Loading 4/6, then Ready 6/6. | film-2's `readme-553eb1ee-ally-1`, cut `readme-ready-fighters-2-10.mp4`, whole 15.4 s | 3,517,854 | `88b59a493b1d07c8` | [Loading](menu/fighters-and-stages.md#loading) |
 | `tut-parry-lands.mp4` | Parry practice: Mario parries Link's dash attack; the strip reads Perfect, set 1/10. | gamepad-crisp's `readme-yoga-1` (final NRO), take `n17-parry-t2`, 3.5–8.5 s | 4,449,816 | `2c3a7c9c6ac78d09` | [Practice games](menu/practice-games.md#parry-practice) |
 | `tut-guard-edge-ko.mp4` | Guard the Edge: Pikachu's up smash KOs the recovering CPU; the plate reads Secured 1/1. | film-2's `readme-553eb1ee-ally-1`, cut `readme-guard-edge-ko.mp4`, whole 5.6 s, 0 dropped | 4,319,162 | `8c3ace5b5a2e30f1` | [Guard the Edge](guide/guard-the-edge.md) |
+| `tut-practice-games-reel.mp4` | A reel: the placing crosshair, then seven practice games, about five seconds each. | Trims of eight accepted cuts (rows above and `tut-mash-out-c1`); no Eggs-ercise yet | 27,204,758 | `a63a8b64864316e5` | [README](../README.md#notable-features) |
 | `tut-cpu-p1-control.mp4` | CPU Pilot takes over Mario at level 3 and attacks Link. | `filmx1-aa6a5ad0-yoga-p1c-1`, `c1-cpu-p1-control`, 19.6–36.0 s (984 frames), 60 distinct FPS | 7,608,449 | `d6d91d61ddf1cbed` | [CPU](menu/cpu.md#player-1-control) |
 
 The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recording with the bridge off; the pinned Online Deluxe config shows only CPU Pilot.
