@@ -452,6 +452,19 @@ mod tests {
         assert_eq!(book.current(), None);
     }
 
+    fn only_the_fifth_hat_displaces_a_parked_entry_three() {
+        let member = 0x09u32;
+        let peach_missing = |kind: u32| kind != 0x0d;
+        // rv-edge-juggle-sol 2026-12-01 00:58Z: one fighter on a created entry and one hat is not a fifth hat.
+        let mixed = [Some((0x00u32, FIGHTER)), Some((0x0d, HAT)), None, None, None, None];
+        assert_eq!(seat_offer(mixed, member, peach_missing, true, true), member, "one hat beside a fighter keeps the seat");
+        let four_hats = [Some((0x00u32, HAT)), Some((0x14, HAT)), Some((0x10, HAT)), Some((0x0d, HAT)), None, None];
+        assert_eq!(seat_offer(four_hats, member, peach_missing, true, true), member, "four hats: the created entries hold them all");
+        let five_hats = [Some((0x00u32, HAT)), Some((0x14, HAT)), Some((0x10, HAT)), Some((0x18, HAT)), Some((0x0d, HAT)), None];
+        assert_eq!(seat_offer(five_hats, member, |kind: u32| kind != 0x0d && kind != 0x18, true, true), member, "two hats outstanding: not the borrow's turn");
+        assert_eq!(seat_offer(five_hats, member, peach_missing, true, true), 0x0d);
+    }
+
     fn a_parked_entry_three_asks_the_borrow_offer_before_its_seat_member() {
         let sources = include_str!("../../runtime/roster/character_sources.rs");
         assert!(sources.contains("let want = if slot == BORROW_ENTRY { borrow_offer(state, &targets, want) } else { want };"));
@@ -490,6 +503,7 @@ mod tests {
             ("a_hats_only_plan_creates_four_entries_before_the_borrow", a_hats_only_plan_creates_four_entries_before_the_borrow as fn()),
             ("parked_seats_on_their_members_let_a_hats_only_plan_create_its_entries", parked_seats_on_their_members_let_a_hats_only_plan_create_its_entries as fn()),
             ("the_fifth_hat_borrows_a_parked_entry_three_and_a_raise_to_two_retires_it", the_fifth_hat_borrows_a_parked_entry_three_and_a_raise_to_two_retires_it as fn()),
+            ("only_the_fifth_hat_displaces_a_parked_entry_three", only_the_fifth_hat_displaces_a_parked_entry_three as fn()),
             ("a_parked_entry_three_asks_the_borrow_offer_before_its_seat_member", a_parked_entry_three_asks_the_borrow_offer_before_its_seat_member as fn()),
             ("a_borrowed_entry_3_carries_a_record_f9_reads", a_borrowed_entry_3_carries_a_record_f9_reads as fn()),
         ]);
