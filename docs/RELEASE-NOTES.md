@@ -78,7 +78,7 @@ Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 | --- | --- |
 | File | `libtraining_rooms.nro`, 5,545,984 B |
 | SHA-256 | `3141b6937431366a1e864207aeb7dc3c0e9058657c6f94273ea0848149559d5d` |
-| Menu footer | Pending |
+| Menu footer | `0.2.0-rc.17 · rc17 5a0074a8` |
 
 ### rc.17: known limits
 
