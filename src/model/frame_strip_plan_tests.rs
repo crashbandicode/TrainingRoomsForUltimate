@@ -358,7 +358,7 @@ fn clip_editor_hides_and_restores_both_hud_renderers() {
             };
             assert_eq!(draw(Owners::NONE), [true; 2]);
             let clip = Seen { menu_open: true, panel_visible: true, clip_visible: true,
-                clip_foreground: true, prompt_visible: false };
+                clip_foreground: true, prompt_visible: false, clip_parked: false };
             let (phase, step) = flow::next(entry, clip);
             assert_eq!((phase, step), (Phase::Clip, Step::HandOverToClip));
             // sync_owner retains REPLAY_EDITOR while the editor exists, even after the menu drops.
