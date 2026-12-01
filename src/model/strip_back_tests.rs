@@ -318,4 +318,72 @@ fn scrollback_review_each_timeline_reset_invalidates_the_published_cursor() {
     cursor.publish_selection(ScrollEvent::Step(Dir::Back), true);
     assert_eq!(cursor.anchor(), 75);
 }
+
+/// P1 plays on while R3 is held: each frame a non-quiet sample (a move, then a dash with the stick turning), recorded
+/// on the frame step through the shared cursor, and one held poll, as in the runtime.
+fn play_while_scrolled(tracker: &mut Tracker, back: &mut Back, cursor: &Cursor, frames: u32) {
+    for frame in 0..frames {
+        let (p1, input) = if frame % 2 == 0 {
+            (attack(Move::Jab, 0x27, frame % 20), MappedInputs::NEUTRAL)
+        } else {
+            (idle(), MappedInputs { lstick_x: if frame % 4 == 1 { 100 } else { -100 }, ..MappedInputs::NEUTRAL })
+        };
+        tracker.step(p1, idle(), input);
+        cursor.record(back, tracker);
+        cursor.publish_selection(ScrollEvent::Held, true);
+    }
+}
+
+/// What the HUD draws for the cursor's selection: the frames and columns behind, and the view's columns.
+fn drawn(back: &Back, tracker: &Tracker, cursor: &Cursor) -> (Option<u32>, u32, Vec<u32>) {
+    let mut view = *tracker;
+    let anchor = cursor.anchor();
+    let frames = back.rewind(&mut view, anchor);
+    (frames, back.columns_back(anchor), view.columns().map(|column| column.frame).collect())
+}
+
+#[test]
+fn strip_fix_moving_while_scrolled_keeps_the_view_and_its_label() {
+    let cursor = Cursor::new();
+    let mut tracker = Tracker::new();
+    let mut back = Back::new();
+    for _ in 0..150 {
+        tracker.step(Sample::default(), Sample::default(), MappedInputs::NEUTRAL);
+        cursor.record(&mut back, &tracker);
+    }
+    cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
+    let opened = drawn(&back, &tracker, &cursor);
+    assert_eq!((opened.0, opened.1), (Some(15), 15));
+    assert_eq!(opened.2, (76..=135).collect::<Vec<_>>());
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 120);
+    assert_eq!(back.span().0, 270, "the history kept recording while scrolled");
+    assert_eq!(drawn(&back, &tracker, &cursor), opened, "no D-pad step: the view and its label stay");
+}
+
+#[test]
+fn strip_fix_steps_count_from_the_scrolls_own_now() {
+    let cursor = Cursor::new();
+    let mut tracker = Tracker::new();
+    let mut back = Back::new();
+    for _ in 0..150 {
+        tracker.step(Sample::default(), Sample::default(), MappedInputs::NEUTRAL);
+        cursor.record(&mut back, &tracker);
+    }
+    cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 100);
+    cursor.publish_selection(ScrollEvent::Step(Dir::Back), true);
+    let two = drawn(&back, &tracker, &cursor);
+    assert_eq!((two.0, two.1), (Some(30), 30), "two steps back are 30 columns, however long P1 moved");
+    assert_eq!(two.2, (61..=120).collect::<Vec<_>>());
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 40);
+    cursor.publish_selection(ScrollEvent::Step(Dir::Forward), true);
+    let one = drawn(&back, &tracker, &cursor);
+    assert_eq!((one.0, one.1), (Some(15), 15));
+    assert_eq!(one.2, (76..=135).collect::<Vec<_>>());
+    cursor.publish_selection(ScrollEvent::Step(Dir::Forward), true);
+    assert_eq!(drawn(&back, &tracker, &cursor).0, None, "forward past the scroll's now is live");
+    cursor.publish_selection(ScrollEvent::Step(Dir::Back), true);
+    cursor.publish_selection(ScrollEvent::Closed, false);
+    assert_eq!(drawn(&back, &tracker, &cursor).0, None, "release is live");
+}
 }
