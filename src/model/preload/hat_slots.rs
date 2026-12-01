@@ -182,6 +182,31 @@ pub fn borrow_admitted(cpu_count: Option<u32>, pause_open: bool, replaceable: bo
     cpu_count == Some(1) && !pause_open && replaceable
 }
 
+/// F15 (rv-edge-juggle-sol 2026-12-01 00:23Z and 00:58Z): the one target a parked entry 3 offers while it is not
+/// borrowed. Under the borrow's own gates (`borrow_open`, `created_busy`) the fifth hat goes before the seat's
+/// `member`: the plan lists `READY_HATS_MAX` hat-only targets and exactly one of them is neither held nor loading
+/// (`held`). Otherwise the member, as before. F9 keeps the member for the raise.
+pub fn seat_offer<T: Copy, const N: usize>(
+    plan: [Option<(T, Purpose)>; N],
+    member: T,
+    held: impl Fn(T) -> bool,
+    created_busy: bool,
+    borrow_open: bool,
+) -> T {
+    if !(borrow_open && created_busy) {
+        return member;
+    }
+    let (mut hats, mut missing, mut fifth) = (0usize, 0usize, member);
+    for (target, _) in plan.into_iter().flatten().filter(|(_, purpose)| *purpose == Purpose::Hat) {
+        hats += 1;
+        if !held(target) {
+            missing += 1;
+            fifth = target;
+        }
+    }
+    if hats == usize::from(READY_HATS_MAX) && missing == 1 { fifth } else { member }
+}
+
 /// The borrow record F9 reads (§3.5.1 rule 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Borrow<T, E> {
@@ -405,6 +430,56 @@ mod tests {
         assert!(!creation_filled(false, true, true, true));
     }
 
+    fn the_fifth_hat_borrows_a_parked_entry_three_and_a_raise_to_two_retires_it() {
+        use crate::model::parked_entries::{self, parked_seat, After, Body, CountFacts, Cutover, Seats};
+        let plan = [Some((0x00u32, HAT)), Some((0x14, HAT)), Some((0x10, HAT)), Some((0x18, HAT)), Some((0x0d, HAT)), None];
+        let member = 0x09u32;
+        let four_held = |kind: u32| kind != 0x0d;
+        assert_eq!(parked_seat::<u8>(BORROW_ENTRY as u32, Some(1), false, Some((member, None))), Some((member, None)));
+        assert_eq!(seat_offer(plan, member, four_held, true, true), 0x0d, "the pending fifth hat goes before the seat member");
+        assert_eq!(seat_offer(plan, member, four_held, false, true), member);
+        assert_eq!(seat_offer(plan, member, four_held, true, false), member);
+        assert_eq!(seat_offer(plan, member, |_| true, true, true), member);
+        let fighter_plan = [Some((0x00, HAT)), Some((0x14, HAT)), Some((0x10, HAT)), Some((0x18, HAT)), Some((0x0d, FIGHTER)), None];
+        assert_eq!(seat_offer(fighter_plan, member, four_held, true, true), member);
+
+        let mut book = BorrowBook::<u32, u8>::new();
+        assert!(book.publish(0x0d, 1, 0));
+        assert_eq!(parked_seat::<u8>(BORROW_ENTRY as u32, Some(1), book.current().is_some(), Some((member, None))), None);
+        assert_eq!(slot_view(plan, SlotFacts { training: true, slot: BORROW_ENTRY, created: false, created_busy: true,
+            borrow_open: true, borrowed: Some(0x0d) }), [Some(0x0d), None, None, None, None, None]);
+
+        let decision = parked_entries::on_count(CountFacts {
+            previous: Some(1), quantity: Some(2), borrowed_kind: book.current().map(|b| b.kind),
+            entry2: Body::Ready { id: 2, kind: 0x08 }, entry3: Body::Ready { id: 9, kind: 0x0d },
+            seats: Some(Seats { entry2: 0x08, entry3: member }), thrown_from_entry3: Some(77), kirby_has_copy: true,
+        });
+        assert_eq!(decision.publish[1], None);
+        assert_eq!(decision.after_entry3, Some(After { slot: 3, kind: member, release: Some(parked_entries::Release::Retired),
+            cutover: Some(Cutover { clear_hat: true, copy_kind: Some(member), item: Some(77) }) }));
+        assert_eq!(book.release(super::Release::Retired), Some(Borrow { kind: 0x0d, epoch: 1, since: 0 }));
+        assert_eq!(book.current(), None);
+    }
+
+    fn only_the_fifth_hat_displaces_a_parked_entry_three() {
+        let member = 0x09u32;
+        let peach_missing = |kind: u32| kind != 0x0d;
+        // rv-edge-juggle-sol 2026-12-01 00:58Z: one fighter on a created entry and one hat is not a fifth hat.
+        let mixed = [Some((0x00u32, FIGHTER)), Some((0x0d, HAT)), None, None, None, None];
+        assert_eq!(seat_offer(mixed, member, peach_missing, true, true), member, "one hat beside a fighter keeps the seat");
+        let four_hats = [Some((0x00u32, HAT)), Some((0x14, HAT)), Some((0x10, HAT)), Some((0x0d, HAT)), None, None];
+        assert_eq!(seat_offer(four_hats, member, peach_missing, true, true), member, "four hats: the created entries hold them all");
+        let five_hats = [Some((0x00u32, HAT)), Some((0x14, HAT)), Some((0x10, HAT)), Some((0x18, HAT)), Some((0x0d, HAT)), None];
+        assert_eq!(seat_offer(five_hats, member, |kind: u32| kind != 0x0d && kind != 0x18, true, true), member, "two hats outstanding: not the borrow's turn");
+        assert_eq!(seat_offer(five_hats, member, peach_missing, true, true), 0x0d);
+    }
+
+    fn a_parked_entry_three_asks_the_borrow_offer_before_its_seat_member() {
+        let sources = include_str!("../../runtime/roster/character_sources.rs");
+        assert!(sources.contains("let want = if slot == BORROW_ENTRY { borrow_offer(state, &targets, want) } else { want };"));
+        assert!(sources.contains("hat_slots::seat_offer(plan,member,held,created_busy,borrow_open)"));
+    }
+
     /// Operator decision "1": the record is published at the hat's admission on entry 3, read by F9, kept until F9
     /// retires or promotes the entry (or the scene ends), and while it exists entry 3 holds only the borrowed hat.
     fn a_borrowed_entry_3_carries_a_record_f9_reads() {
@@ -436,6 +511,9 @@ mod tests {
             ("hats_are_budgeted_apart_from_fighters_and_a_shared_kind_is_one_fighter_target", hats_are_budgeted_apart_from_fighters_and_a_shared_kind_is_one_fighter_target as fn()),
             ("a_hats_only_plan_creates_four_entries_before_the_borrow", a_hats_only_plan_creates_four_entries_before_the_borrow as fn()),
             ("parked_seats_on_their_members_let_a_hats_only_plan_create_its_entries", parked_seats_on_their_members_let_a_hats_only_plan_create_its_entries as fn()),
+            ("the_fifth_hat_borrows_a_parked_entry_three_and_a_raise_to_two_retires_it", the_fifth_hat_borrows_a_parked_entry_three_and_a_raise_to_two_retires_it as fn()),
+            ("only_the_fifth_hat_displaces_a_parked_entry_three", only_the_fifth_hat_displaces_a_parked_entry_three as fn()),
+            ("a_parked_entry_three_asks_the_borrow_offer_before_its_seat_member", a_parked_entry_three_asks_the_borrow_offer_before_its_seat_member as fn()),
             ("a_borrowed_entry_3_carries_a_record_f9_reads", a_borrowed_entry_3_carries_a_record_f9_reads as fn()),
         ]);
     }

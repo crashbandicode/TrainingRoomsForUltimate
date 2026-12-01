@@ -640,7 +640,7 @@ fn parked_seat_view(state:&State,slot:u32,view:&[Option<Want>;crate::runtime::ro
 /// no longer wants it (rule 2: F9 ends a borrow, P-HOT never replaces it). The waiting rooms keep the one plan order.
 fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS])
     ->[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS] {
-    use crate::engine::preload::hat_slots::{borrow_admitted,slot_view,Purpose,SlotFacts,BORROW_ENTRY};
+    use crate::engine::preload::hat_slots::{slot_view,Purpose,SlotFacts,BORROW_ENTRY};
     let training=unsafe{crate::runtime::compat::common::is_native_training_mode()};
     let record=if training {ENTRY3_BORROW.lock().current().filter(|b|state.book.is_current(b.epoch))} else {None};
     // F9: a queued Reload owns entries 2 and 3. A live CPU is not a helper seat. A parked seat
@@ -677,6 +677,7 @@ fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::ro
                 configuration,
                 avoid: 0,
             });
+            let want = if slot == BORROW_ENTRY { borrow_offer(state, &targets, want) } else { want };
             let mut only = [None; crate::runtime::roster::cycle_preload::MAX_TARGETS];
             only[0] = Some(want);
             return only;
@@ -686,6 +687,13 @@ fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::ro
     if slot==BORROW_ENTRY && record.is_some() && borrowed.is_none() {return [None;crate::runtime::roster::cycle_preload::MAX_TARGETS];}
     let plan=std::array::from_fn(|i|targets[i].map(|w|(w,state.preload_purpose[i].unwrap_or(Purpose::Fighter))));
     let extras=crate::engine::preload::cycle_preload_capacity::EXTRA_SLOTS;
+    let (created_busy,borrow_open)=borrow_gates(state,&targets,training);
+    slot_view(plan,SlotFacts{training,slot,created:extras.contains(&slot),created_busy,borrow_open,borrowed})
+}
+
+fn borrow_gates(state:&State,targets:&[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS],training:bool)->(bool,bool) {
+    use crate::engine::preload::hat_slots::{borrow_admitted,BORROW_ENTRY};
+    let extras=crate::engine::preload::cycle_preload_capacity::EXTRA_SLOTS;
     let in_plan=|s:usize|state.sources[s].filter(|source|state.book.is_current(source.token.epoch()))
         .is_some_and(|source|targets.iter().flatten().any(|w|w.kind==source.kind&&w.configuration==source.configuration));
     // §5.1: the borrow waits for the created entries the plan may use; one not created yet is not in use.
@@ -694,7 +702,18 @@ fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::ro
         if training {let (allowance,hold)=created_plan(state,Backend::Training); creation::ended_allowance(allowance,hold)} else {0});
     let borrow_open=training&&borrow_admitted(unsafe{native_source::training_cpu_quantity()},
         crate::runtime::ui::state::PAUSE_ACTIVE.load(Ordering::Acquire),state.book.can_replace(BORROW_ENTRY)==Ok(true));
-    slot_view(plan,SlotFacts{training,slot,created:extras.contains(&slot),created_busy,borrow_open,borrowed})
+    (created_busy,borrow_open)
+}
+
+/// F15: the parked entry 3 uses `hat_slots::seat_offer` to prefer an unheld hat when the borrow opens.
+fn borrow_offer(state:&State,targets:&[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS],member:Want)->Want {
+    use crate::engine::preload::hat_slots::Purpose;
+    let plan:[Option<(Want,Purpose)>;crate::runtime::roster::cycle_preload::MAX_TARGETS]=
+        std::array::from_fn(|i|targets[i].map(|w|(w,state.preload_purpose[i].unwrap_or(Purpose::Fighter))));
+    let (created_busy,borrow_open)=borrow_gates(state,targets,true);
+    let held=|target:Want|state.sources.iter().flatten().any(|s|state.book.is_current(s.token.epoch())
+        && state.book.phase(s.token.slot())!=Ok(Phase::Failed) && s.kind==target.kind && s.configuration==target.configuration);
+    crate::engine::preload::hat_slots::seat_offer(plan,member,held,created_busy,borrow_open)
 }
 
 /// A HUD portrait job wants a helper (its channel's request) or holds one until its render is done (its lease).
