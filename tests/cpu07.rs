@@ -65,6 +65,8 @@ fn cpu07_one_hit_gives_one_advantage_the_frame_strips() {
     use model::input_delay::MappedInputs;
     const DAMAGE: i32 = 71;
     const THROWN: i32 = 50;
+    const GUARD: i32 = 29;
+    const GUARD_DAMAGE: i32 = 30;
     /// Rows of (frames, P1 actionable, P1 throwing, the CPU actionable, in hitstop, its status), played into the
     /// notice's measurement and the frame strip alike: the events posted and the strip's advantage at the end.
     fn exchange(rows: &[(u32, bool, bool, bool, bool, i32)]) -> (Vec<i32>, Option<i32>) {
@@ -77,7 +79,8 @@ fn cpu07_one_hit_gives_one_advantage_the_frame_strips() {
                 cpu.tick_clock();
                 shown.extend(cpu.frame_advantage(p1_free, cpu_free, stop, status));
                 let p1 = Sample { actionable: p1_free, stop, named: throwing.then_some(Move::Throw), ..Sample::default() };
-                let body = Sample { actionable: cpu_free, stop, hitstun: status == DAMAGE, ..Sample::default() };
+                let (shieldstun, shielding) = (status == GUARD_DAMAGE, status == GUARD || status == GUARD_DAMAGE);
+                let body = Sample { actionable: cpu_free, stop, hitstun: status == DAMAGE, shieldstun, shielding, ..Sample::default() };
                 strip.step(p1, body, MappedInputs::NEUTRAL);
             }
         }
@@ -120,6 +123,16 @@ fn cpu07_one_hit_gives_one_advantage_the_frame_strips() {
         (10, true, false, true, false, 0),
     ]);
     assert_eq!(throw, (vec![6], Some(6)), "a throw");
+    // A jab on the CPU's shield: hitstop and shieldstun; the CPU is free first.
+    let shield = exchange(&[
+        (5, true, false, true, false, GUARD),
+        (6, false, false, true, false, GUARD),
+        (3, false, false, false, true, GUARD_DAMAGE),
+        (4, false, false, false, false, GUARD_DAMAGE),
+        (9, false, false, true, false, GUARD),
+        (10, true, false, true, false, GUARD),
+    ]);
+    assert_eq!(shield, (vec![-9], Some(-9)), "a hit on shield");
 }
 
 fn cpu07_frame_advantage_gates() {
