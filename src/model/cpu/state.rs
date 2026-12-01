@@ -646,9 +646,10 @@ impl Cpu {
 impl Cpu {
     /// Frame advantage on the player entry's frame: whether each fighter is actionable now and the CPU
     /// body's hitstop and status (F14); the advantage to show, if one was measured (SPEC-cpu-07 §5).
-    pub fn frame_advantage(&mut self, player_actionable: bool, cpu_actionable: bool, _cpu_stop: bool, _cpu_status: i32) -> Option<i32> {
+    pub fn frame_advantage(&mut self, player_actionable: bool, cpu_actionable: bool, cpu_stop: bool, cpu_status: i32) -> Option<i32> {
         let (on, empty) = (self.settings.frame_advantage, self.settings.mash_state.is_empty());
-        self.advantage.step(on, empty, player_actionable, cpu_actionable)
+        let stun = status::in_hitstun(&self.ids, cpu_status) || self.ids.is(super::ids::C::StatusGuardDamage, cpu_status);
+        self.advantage.step(on, empty, player_actionable, cpu_actionable, cpu_stop, stun)
     }
 }
 

@@ -22,7 +22,7 @@ fn exchange(cpu: &mut Cpu, p: u32, c: u32) -> Vec<(u32, i32)> {
     let mut shown = Vec::new();
     for frame in 0..(p.max(c) + 5) {
         cpu.tick_clock();
-        if let Some(a) = cpu.frame_advantage(frame >= p, frame >= c, false, 0) {
+        if let Some(a) = cpu.frame_advantage(frame >= p, frame >= c, frame == 0, 0) {
             shown.push((frame, a));
         }
     }
@@ -132,7 +132,7 @@ fn cpu07_frame_advantage_gates() {
     assert!(!off.advantage.counting);
     let mut cpu = cpu_on();
     cpu.tick_clock();
-    cpu.frame_advantage(false, false, false, 0);
+    cpu.frame_advantage(false, false, true, 0);
     assert!(cpu.advantage.counting);
     let mut snap = Snapshot::factory();
     snap.set("frame_advantage", &[1, 0]).unwrap();
@@ -147,7 +147,7 @@ fn cpu07_frame_advantage_gates() {
 fn cpu07_reset_bundle_clears_the_measurement() {
     let mut cpu = cpu_on();
     cpu.tick_clock();
-    cpu.frame_advantage(false, false, false, 0);
+    cpu.frame_advantage(false, false, true, 0);
     assert!(cpu.advantage.counting);
     model::lra_reset::run_hub(|step| cpu.hub_step(step));
     assert!(!cpu.advantage.counting);

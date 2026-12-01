@@ -1610,12 +1610,12 @@ unsafe fn frame_advantage(player: usize) {
     }
     // The replay editor or a replay capture loading holds the screen: the measurement clears and waits (SPEC-cpu-07 §3).
     if recorder::replay_editor_occupied() {
-        with(|cpu| cpu.frame_advantage(false, false, false, UNRESOLVED));
+        with(|cpu| cpu.advantage.reset());
         return;
     }
     if !with(|cpu| cpu.settings.frame_advantage && cpu.settings.mash_state.is_empty()).unwrap_or(false) {
         // Off, or a mashing CPU: the state clears and nothing is read.
-        with(|cpu| cpu.frame_advantage(false, false, false, UNRESOLVED));
+        with(|cpu| cpu.advantage.reset());
         return;
     }
     let scene = role_scene();
