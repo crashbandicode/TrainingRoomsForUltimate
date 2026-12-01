@@ -67,7 +67,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 *Scrub, then L and R set In and Out. rc.17, 2026-12-01.* [Open the clip](../media/tut-replay-scrub.mp4)
 
-[Edit a capture](../guide/recording.md#crop) or [place saved fighters](../guide/recording.md#change-placement-and-the-replay-window).
+[Edit a capture](../guide/recording.md#crop), [drill it](../guide/recording-in-depth.md) or [place fighters](../guide/recording.md#change-placement-and-the-replay-window).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | Left / Right | Moves the playhead or selected handle; hold to speed up. |
 | L, R | Select In or Out; after browsing, set it here. |
 | Y | Nearest move, or snaps the selected handle. |
-| X, A, B | Preview (X or B stops), save a new file, close. |
+| X, A, B | Preview (X or B stops), save a copy, close. |
 | ZR | A tap: playback on Player 1 or CPU. |
 | D-pad Up/Down | Two-fighter capture: whose inputs you keep. [Clip](../media/tut-replay-choose-side.mp4) *rc.17, 2026-12-01* |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4); **B cancels** while shown. |
