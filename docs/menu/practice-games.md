@@ -25,15 +25,16 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 ## Break the Targets
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/03ac219bf33bfdb5a62413efe63eb06593eddbc3" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b59c1016982ffa00de0ac1e7ef767e10babde83b" autoplay muted loop playsinline controls></video>
 
-*Mario punches the placed target.* [Open the clip](../media/tut-break-the-targets.mp4)
+*The run ends with the purple target still standing.* [Open the clip](../media/tut-btt-purple.mp4)
 
 Place up to ten targets, then break them all against the clock ([guide](../guide/break-the-targets.md)).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | Start, Stop | | With no targets placed on this stage, Start opens the placing view. [Clip](../media/tut-btt-place-start-stop.mp4) |
+| Purple “don't break” target | X toggles it | Breaking one fails and restarts the run. |
 | Projectiles break targets | Off, **On** | Off: only your fighter's attacks break targets. |
 | Place targets | Opens the placing view | Stick moves, A places, B removes the last, X starts. |
 | Saved layouts | Opens this stage's layouts | The five used last come first. |
@@ -42,9 +43,9 @@ Place up to ten targets, then break them all against the clock ([guide](../guide
 
 ## Tech practice
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/06f2e177fd688cb83df11218d9683acbd09a3c47" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2ce004caee45dc588b48d099ef80e596c43116b0" autoplay muted loop playsinline controls></video>
 
-*The counter reads 3/20 after a missed tech.* [Open the clip](../media/tut-tech-practice.mp4)
+*A tech lands and is graded Perfect.* [Open the clip](../media/tut-tech-lands.mp4)
 
 Tech a launch at a chosen or random surface; Set uses the low end of a range ([guide](../guide/tech-practice.md)).
 
