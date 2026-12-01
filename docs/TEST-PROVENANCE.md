@@ -1,5 +1,213 @@
 # Test provenance
 
+<a id="rc17-test-runs"></a>
+
+## rc.17 test runs
+
+These records were written in the rc.17 release notes while the build was tested, and moved here on 2026-11-29.
+“Not run” and “not measured” are as of that day, except where a line names `t1-clip-editor-xps-1`, `rc17-t2-yoga-1` or `t3-ledge-saved-yoga-1`: those runs, and `t4-wr-a-xps-1`, flew the shipping file on 2026-11-30.
+
+### rc.17: builds and candidates
+
+The shipping build is `aa6a5ad0`: the third candidate `8d647ce9` plus two fixes, one to what the clip editor tells you and one to a frozen CPU Joker. A line that names the third candidate was shown on `8d647ce9` with all mods on, in the boots `rc17-smoke-yoga-6`, `rc17-smoke-xps-7` or `tut-8d647ce9-surface-13c`. The two editor refusals ran on `4736ea1d` and carry forward by diff. Joker and eight other buff kinds ran on the shipping file. For results carried from individual branches or the two earlier candidates (`c3c33d88` and `881f1983`), between those builds and the shipping build no line changed in Ledge Trap, the Kirby hats, the stage change, or the saving and loading of set-ups. The two last fixes changed files of the clip editor and of the scenario marks. The marks, Plus, Minus and a set-up from a replay frame were shown before those fixes, on the third candidate, and were not flown again. Nothing in rc.17 has run on a Switch.
+
+As of 2026-11-29 17:05Z. The shipping build is `aa6a5ad0` on the build branch: the third candidate plus `0947ae56` (the clip editor says why, at once) and `485d9df6` (a CPU Joker no longer freezes after a load with Arsène). All checks pass. The third candidate was `8d647ce9`: the first candidate `c3c33d88` plus three merged fixes. `f697cee7` marks a tall fighter's ledge hang, such as Hero's, and splits the line the editor sends to the test bridge. `f7716177` shows the frame question's refusal once, not twice. `93b352e2` stops one press of Plus from stepping two marks. The second candidate, `881f1983`, had the first two. All checks pass.
+
+| Part | Head | Review | On the build branch | Shown in Eden |
+| --- | --- | --- | --- | --- |
+| Clip editor fixes | `44481fbe` | PASS | Merged (`771206e3`); all checks pass | Yes, on its own head with mods off, and with all mods on on the first candidate: the question is asked, Just CPU switches the CPU, and the editor is drawn again (`rc17-smoke-yoga-3`). Again on the third candidate (`rc17-smoke-yoga-6`) |
+| Ledge Trap fixes | `56701af0` | PASS | Merged (`92396752`); all checks pass | Yes, on the build of `5ae2e26c`; the two programs differ only inside the version footer. Again on the first candidate `c3c33d88`, Final Destination, and on the third candidate (`rc17-smoke-xps-7`; stills of `tut-8d647ce9-surface-13c`) |
+| First Kirby hat | `0fab5d03`: the fix `b22eb67e` with the reviewer's correction `575fc4d3` | The correction passed review and its checks | Merged (`57b68743`); all checks pass | Falco and Mr. Game & Watch, on `b22eb67e` and on `0fab5d03` with all mods on. Falco again on the first candidate `c3c33d88` |
+| Saved set-ups: named lists | `fa2dbc5a`: `b29d7b40` with the reviewer's three fixes | The fixes passed review | Merged with the two parts below | Yes, in Guard the Edge, on the build of `fa2dbc5a` with all mods on: runs `saved-proof-xps-5` and `saved-proof-xps-6`. In all three games on the first candidate (`rc17-smoke-yoga-2`) |
+| Saved set-ups: from a replay frame | `b9e856e0` with the reviewer's correction `4c5cdc2c` | Held on one finding: a Ledge Trap frame lost the height of the platform under you. The correction passed the author's review; `f7716177` PASS | Merged with the row above; `f7716177` merged (`881f1983`) | On the first candidate the question opens, and a frame that fits no game is refused with no file made (`rc17-p23-surface-1`). A set-up made at an Off stage mark, loaded and started: on the second candidate and on the third candidate (`rc17-smoke-yoga-4`, `rc17-smoke-yoga-6`, `rc17-smoke-xps-7`). Host tests also cover the refusal; see the [row-by-row results](#rc-17-tested-on-row-by-row). |
+| Saved set-ups: scenario marks | `059f5425` | PASS on the source at `1b61e598`; the tall-fighter fix `f697cee7` PASS | Merged with the rows above; `f697cee7` merged (`10ea89dc`), `93b352e2` merged (`8d647ce9`) | On the third candidate all three kinds of mark are drawn, and each press of Plus or Minus steps one mark (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`) |
+| Saved set-ups, the three parts together | `6a9db6ee` | Each part as above | Merged (`01378428`); all checks pass | Each part as above |
+| Tests and size gate on Windows | `3a29ee4c` | PASS | Merged (`7319a791`); all checks pass, on the XPS and natively on the Ally | Not applicable: the plugin's code does not change |
+| The combined boot of the whole build, all mods on | `8d647ce9` | | All checks pass | Three boots of the first candidate (`rc17-smoke-yoga-1`, `rc17-smoke-yoga-2`, `rc17-smoke-yoga-3`) and one for the replay-frame part (`rc17-p23-surface-1`). Shown: the Ledge Trap hang on both ledges, the Falco first hat, set-ups loaded and started in all three games, the other-floor refusal, a stage change, Ledge Trap in a waiting room (by stills), the clip editor after Just CPU. The 100 read for 80 in the first boot was a follow-on of a row that had stopped, not a fault. Then two boots of the second candidate (`rc17-smoke-yoga-4`, `rc17-smoke-yoga-5`) and three of the third candidate (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`, `tut-8d647ce9-surface-13c`): the scenario marks with Plus and Minus, a set-up made from a replay frame then loaded and started, set-ups from an earlier boot, the clip editor and the Ledge Trap hang again. These combined boots did not check the frame question's refusal count. |
+
+### rc.17: what was reported and what changed
+
+The first five reports are from a Switch on rc.16, quoted or summarized below. The sixth is from film runs in Eden.
+
+| Reported | What was wrong | What changed | Shown in Eden |
+| --- | --- | --- | --- |
+| Clip editor: "when we switch the character from the prompt that's when it isn't visible anymore", handheld and on the TV | After the switch the editor came back in a state the screen never drew. It still took L, Right and B. | The editor is drawn again as soon as the fighter has loaded. | Yes after Just CPU: docked, handheld mode and a waiting room. All mods not run |
+| Clip editor: "it's also not applying the right fighters. It should prompt for p1 and or cpu as well as give the option to switch them later with a button combination" | The question could only keep or switch one fighter. | When the question opens, it names the capture's fighter for each role and offers only what applies: None, Just P1, Just CPU, Both. ZL+L and ZL+R switch later. What makes the question open is unchanged. | Yes for Just CPU and Both. On the shipping file (`t1-clip-editor-xps-1`): None, with the editor drawn the same three seconds later, and Just P1 alone |
+| Clip editor: the other fighter turned into a yellow body while scrubbing | Yellow is an intangible hurtbox. Posing a frame inside an intangible move left the body intangible on every later frame. | The scrub resets the body's hit status before each pose. A frame whose move really is intangible still shows yellow. | Yes: the reported frame is grey |
+| Ledge Trap: "it doesn't spawn them at the ledge itself but hovering near it" | The start point was in the air beside the ledge, and the CPU was held asleep there. | The CPU is dropped beside the ledge, catches it with the game's own catch and is held hanging. Ready counts only while it hangs. | Yes: Final Destination and Battlefield in Training, and a waiting room. Both ledges of Final Destination and a waiting room again on the first candidate `c3c33d88`; Final Destination again on the third candidate |
+| Ledge Trap: "picking the side subsequently doesn't show them on either ledge. The cursor does go to the other side" | The sleeping body was moved through the stage's collision, and the stage's end stopped it. | A side change places the CPU again from scratch. Guard the Edge's side change does the same. | Yes: both directions on Final Destination, left to right on Battlefield, both in a waiting room. Left to right again on the first candidate `c3c33d88` and on the third candidate |
+| Not from a Switch. Film runs in Eden: at Ready Hats 0 a Falco hat never came, then "Kirby hat could not be loaded" | For five hats the build waited for a part that loads only after the hat's source is asked for, and asked for the source afterwards. | It asks for the source first. The hats are Falco, Mr. Game & Watch, Wii Fit Trainer, Steve and Kazuya. | Yes: Falco and Mr. Game & Watch; Falco again on the first candidate `c3c33d88`. Wii Fit Trainer, Steve and Kazuya on the shipping file (`rc17-t2-yoga-1`) |
+| Not from a Switch. Test boots: a replay made on another stage showed no scenario marks and did not say why | The strip stayed empty when the stage did not fit | The strip reads “No scenario marks: another stage”, and “Finding scenario marks…” while it scans | The still shows the other-stage message and the bridge recorded the scan text, on the build of `4736ea1d` (the shipping build less the Joker fix), run `refusal-proof-yoga-1`; carried by diff |
+| Not from a Switch. Test boots: when Make macro…, Make combo… or Make drill… could not run on a replay, the explanation came only after the menu closed | The explanation was drawn where the open menu covers it | It shows at once on the replay's own screen, and is not shown again after the menu closes | Yes for Make macro… while Guard the Edge runs, on the same build and run; carried by diff. Make combo… and Make drill… on the shipping file (`t1-clip-editor-xps-1`), while Guard the Edge runs |
+| Not from a Switch. Test boots: with **Saves → Buffs on load** set to Arsène, loading a save state left a CPU Joker frozen. rc.16 has the fault too | After the buff was applied the CPU Joker had no status and did not act | The buff step hands the game the fighter's current status | Yes, on the shipping file (`rc17-buffs-surface-1`): Joker with Arsène, and eight more buff kinds, each acting after the load |
+
+Found while proving the Ledge Trap fix, and fixed with it:
+
+| Fault | Change |
+| --- | --- |
+| The hanging CPU let go every 6 seconds | The game's ledge timer is topped up while the CPU is held |
+| A placement straight after a hang missed once | The game normally makes the CPU wait before it can grab the ledge again. That wait is cleared when the CPU is placed |
+
+### rc.17: saved set-ups in Eden
+
+New in Guard the Edge, Juggler and Ledge Trap. [Saved set-ups guide](guide/saved-setups.md). The named lists have run in Eden in Guard the Edge on Final Destination, on the build of `fa2dbc5a` with all mods on (runs `saved-proof-xps-5` and `saved-proof-xps-6`), and in all three games on the first candidate `c3c33d88` (`rc17-smoke-yoga-2`). A set-up from a replay frame and the scenario marks have run on the third candidate (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`).
+
+| New | How | State |
+| --- | --- | --- |
+| A named list for each game and stage | **Saved set-ups** and **Save this set-up…**, right after **Set up…** in each game | Shown in Eden in all three games: two saves and the list in Guard the Edge; a save and a load in Juggler and Ledge Trap on the first candidate; Juggler on Town and City against Ganondorf on the shipping file (`t3-ledge-saved-yoga-1`) |
+| Load, Rename, Duplicate, Delete | On a file's own screen; the five used last come first | Shown in Eden: Load, then Start puts both fighters at the saved starts with the CPU at 80%; Rename, Duplicate and Delete |
+| A set-up from a replay frame | ZL+A or ZR+A in the clip editor (GameCube: Z+A), pick a game the frame fits, name it. On a mark, that mark's game is selected first; no mark is needed | Shown in Eden on the third candidate: ZL+A on an Off stage mark makes a Guard the Edge set-up, and Load then Start puts both fighters at its points. A refusal is shown on the first candidate |
+| Scenario marks on the replay timeline | Off stage, Juggle and Ledge trap marks; Plus and Minus step through them | Shown in Eden on the third candidate: all three kinds of mark are drawn, and each press of Plus or Minus steps one mark |
+
+### rc.17: the Saved set-ups guide, step by step
+
+These columns stood in the [Saved set-ups guide](guide/saved-setups.md) until 2026-11-30; a player page says what a feature does, and what was tested lives here.
+
+| Part | Built | Shown in Eden |
+| --- | --- | --- |
+| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in all three games |
+| A set-up from a replay frame (ZL+A) | Yes, reviewed | Yes: made, loaded and started |
+| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | Yes: all three kinds, Plus and Minus |
+
+Save and load a set-up. Every yes is from Guard the Edge on Final Destination; save and Load then Start also ran in Juggler and Ledge Trap.
+
+| Guide step | Shown in Eden |
+| --- | --- |
+| Make a start | yes (rc.16) |
+| Save it | yes |
+| Open the list | yes |
+| Load one | yes |
+| Rename, copy or remove one | yes |
+| Find one quickly | yes for the last used; by name not run |
+| Keep it after closing the game | yes: files from an earlier boot loaded |
+
+Loading writes the kept percent into the game's row: shown in Eden. Loading writes the kept options: not run.
+
+Make a set-up from a replay.
+
+| Guide step | Shown in Eden |
+| --- | --- |
+| Open a capture | yes (rc.16) |
+| Choose your side | not run |
+| Find a moment | yes |
+| Step through marks | yes; wrapping not run |
+| Make the set-up | yes, with ZL+A |
+| On a mark | not run |
+| Play it | yes |
+
+Ledge Trap guide: rounds ran on Final Destination, the Set up… hang also on Battlefield; the CPU was Mario in Training and Simon in a waiting room. Four more stages with Pichu and Ganondorf ran on the shipping file (`t3-ledge-saved-yoga-1`).
+
+<a id="rc17-tested-on"></a>
+
+### rc.17: tested on, row by row
+
+| Feature | Hardware (Switch) | Eden |
+| --- | --- | --- |
+| The clip editor after a fighter switch | no | yes, mods off; with all mods on after Just CPU, on the first candidate (`rc17-smoke-yoga-3`) and on the third candidate (`rc17-smoke-yoga-6`) |
+| None, Just P1, Just CPU, Both | no | yes for Just CPU and Both; on the shipping file (`t1-clip-editor-xps-1`): None with the three-second check, and Just P1 alone |
+| Scrubbing no longer leaves a yellow body | no | yes |
+| Ledge Trap: the CPU hangs on the ledge | no | yes: Final Destination, Battlefield, a waiting room; both ledges of Final Destination and a waiting room also on the first candidate (`rc17-smoke-yoga-2`); Final Destination also on the third candidate (`rc17-smoke-xps-7`); on the shipping file (`t3-ledge-saved-yoga-1`): Small Battlefield, Pokémon Stadium 2, Smashville and Town and City, left ledge, CPU Pichu and Ganondorf |
+| Ledge Trap: the other side | no | yes: the same stages |
+| First Kirby hat at Ready Hats 0 | no | yes: Falco, Mr. Game & Watch; Falco also on the first candidate `c3c33d88`; Wii Fit Trainer, Steve and Kazuya on the shipping file (`rc17-t2-yoga-1`) |
+| Saved set-ups: two saves, the list, Load then Start | no | yes: Guard the Edge on Final Destination (`saved-proof-xps-5`, `saved-proof-xps-6`); again on the first candidate (`rc17-smoke-yoga-2`); one save, the list and Load then Start on the third candidate, read from stills (`tut-8d647ce9-surface-13c`) |
+| Saved set-ups: Rename, Duplicate, Delete | no | yes (`saved-proof-xps-6`) |
+| Saved set-ups: Save with nothing to save is refused | no | yes, in Juggler and in a waiting room (`saved-proof-xps-5`) |
+| Saved set-ups in a waiting room | no | yes, on the shipping file (`t4-wr-a-xps-1`): a set-up saved under its default name, listed, loaded and started in a local-wireless waiting room, the host alone in the room with a guest approved; a typed name not run |
+| Saved set-ups in Juggler and Ledge Trap: save, Load then Start | no | yes, on the first candidate (`rc17-smoke-yoga-1`, `rc17-smoke-yoga-2`); Juggler on Town and City against Ganondorf on the shipping file (`t3-ledge-saved-yoga-1`) |
+| Saved set-ups: a load on another floor is refused | no | yes, on the first candidate, with a file edited to name another floor (`rc17-smoke-yoga-2`). On the shipping file a set-up saved on another stage is not listed at all (`t3b-floor-stage-xps-1`), and one saved on Smashville's moving platform stores the main floor and loads (`t3b-floor-stage-yoga-2`), so the menu cannot reach the refusal with a file it saved |
+| Saved set-ups: files from an earlier boot load | no | yes, on the first candidate: the two files of `saved-proof-xps-6`, carried over byte for byte (`rc17-smoke-yoga-2`); again on the third candidate (`rc17-smoke-yoga-6`) |
+| The other saved-file lists keep their order (layouts, save states, macros, recordings) | no | yes (`saved-proof-xps-6`) |
+| A set-up from a replay frame | no | yes, on the third candidate: made at an Off stage mark for Guard the Edge, then Load and Start (`rc17-smoke-yoga-6`, `rc17-smoke-xps-7`). A frame no game fits is refused, on the first candidate (`rc17-p23-surface-1`) |
+| The frame question's refusal is drawn once | no | yes, on candidate build `c329daea` (`replay-hunt-yoga-1`): at a frame no game fits, each of the four refusal lines is drawn exactly once, and no file is made |
+| Scenario marks, Plus and Minus | no | yes, on the third candidate: all three kinds drawn; ten presses of Plus and one of Minus each stepped one mark (`rc17-smoke-yoga-6`), and again in `rc17-smoke-xps-7` |
+| Recordings made in rc.17 store their stage | no | stored stage: shown (`ledger-b3-yoga-3`, stage_key [361,0]): a match capture recorded on the shipping file names Hollow Bastion in its header. Also checked by host tests. Older recordings use the floor check |
+| The strip says why a replay has no marks | no | yes, on the build of `4736ea1d` (`refusal-proof-yoga-1`); carried by diff to the shipping build, and filmed on it with a capture that has move marks (`tut-aa6a5ad0-ally-21`). Not on a capture with no move marks yet (`ledger-b3-yoga-3`): see the faults below |
+| Make macro… that cannot run says why at once | no | yes, on the same build and run; carried by diff. Make combo… and Make drill… on the shipping file (`t1-clip-editor-xps-1`) |
+| Buffs on load: a CPU Joker with Arsène acts after a load | no | yes, on the shipping file (`rc17-buffs-surface-1`) |
+| Buffs on load: the other eight kinds | no | yes, on the shipping file: each fighter keeps a status and acts. Wario's Mini and Half Waft were confirmed by eye (`rc17-t2-yoga-1`); Sephiroth's wing in the first seconds and Wario's Full Waft were not |
+| The shipping build `aa6a5ad0` with all mods on | no | the Joker fix and the buffs only; everything else is carried from the candidates |
+
+“No” means a passing run is unconfirmed for this release. A “yes” is from a part's own branch unless the row names another build or the shipping file. What is carried from the earlier candidates is said under the builds above.
+
+<a id="rc17-size"></a>
+
+### rc.17: size
+
+Each fix is measured alone against rc.16, on its own branch. The saved set-ups parts were built on top of one another, so each of their rows says what it is measured against. The NRO file grows in steps of 4,096 B, so the parts do not add up.
+
+| Part | Counted lines | NRO file | `.text` | `.bss` |
+| --- | ---: | ---: | ---: | ---: |
+| rc.16, the base | 211,583 | 5,451,776 B | 2,808,864 B | 1,716,904 B |
+| Clip editor fixes | +242 | +4,096 B | +2,080 B (one commit before its head) | 0 |
+| Ledge Trap fixes | +324 | +4,096 B | +3,424 B | +16 B |
+| First Kirby hat | +11 | 0 | not measured (+208 B before the reviewer's correction) | 0 |
+| **The three fixes together**, merged (`57b68743`) | +577 | +8,192 B | +5,776 B | +16 B |
+| Saved set-ups: named lists | +718 before the reviewer's fixes; with them not measured | −8,192 B before the fixes and with them (`fa2dbc5a`); the merged head not measured | −13,984 B before the fixes | +16 B before the fixes |
+| Saved set-ups: from a replay frame | +634 on top of the named lists | +16,384 B on top of the named lists, together with the Ledge Trap fixes | not measured alone | +320 B, together with the Ledge Trap fixes' 16 B |
+| Saved set-ups: scenario marks | +1,349 on top of the named lists | +16,384 B on top of the named lists | +15,040 B on top of the named lists | 0 |
+| **Saved set-ups, the three parts together** (`6a9db6ee`), with the Ledge Trap fixes that branch carries | +3,110 | +24,576 B | +13,504 B | +336 B |
+| Tests and size gate on Windows | 0 | 0 | 0 | 0 |
+| The first candidate (`c3c33d88`) | +3,363 | +28,672 B | +15,920 B | +336 B |
+| The second candidate (`881f1983`) | +3,404 | +28,672 B | +16,528 B | +336 B |
+| The third candidate (`8d647ce9`) | +3,435 | +28,672 B | +16,816 B | +352 B |
+| **rc.17, the shipping build** (`aa6a5ad0`) | +3,529 | +28,672 B | not measured for this file | not measured for this file |
+| **rc.17, the totals** | 215,112 | 5,480,448 B | not measured | not measured |
+
+- The named lists shrink the file because four sorting and reading routines are now shared by every saved-file list.
+- Saved set-ups without the Ledge Trap fixes' 324 lines: +2,786 counted lines. The branch counts 214,693 lines of 214,693 granted. Its NRO is 5,476,352 B, sha256 `71d3805b37b07cb63ca23ee5e9886871455cae329e550fad56480e335c248408`.
+- Of the +336 B of `.bss`, 280 B is the one slot that carries a ZL+A request to the game.
+- The three fixes together count 212,160 lines of 212,180 granted. Their NRO is 5,459,968 B, sha256 `c3165686f1dc6ab9c95f73f1171516103ce1d9efcc87ca1d6df81f60848c7652`.
+- With the Windows test changes merged (`7319a791`) the code is the same. That NRO's sha256 is `ce8fd971750ff970e8f6e9b41eaa0f8eb7a1cf3031fc8437113aa5333c54a9b2`; only the commit id it carries differs.
+- The shipping build counts 215,112 lines of 215,115 granted. Its section sizes were posted only for a build made on another host, so they are left out.
+- The file that ships, once it is tagged: `libtraining_rooms.nro`, 5,480,448 B, sha256 `5175a45a6ec32a7ea12ba95ad663b003fa8811fc7e8fa805bd4ee0738af5b3c1`, built on the XPS. Its menu footer reads `0.2.0-rc.17 · rc17 aa6a5ad0`.
+- The third candidate's file: sha256 `c329daea945bd5fdae8b6d6fba437a900717597d8eba8d03a95ded3779d6a0d6`, footer `0.2.0-rc.17 · rc17 8d647ce9`. The build of `4736ea1d`, on which the clip editor's new texts were checked: 5,476,352 B, sha256 `d9cad81a71fa7d86eded3b6afe773071b01be2c91a890b3ea1f10d8689efb818`.
+- A build of `aa6a5ad0` made on the Ally has another sha256, `c4d6c32941cae5baafbcb728fb771606a00ba31adae5f92de97574a8bbece24c`, because it embeds Windows source paths. It flew the first Joker check (`rc17-jokerfix-yoga-1`) and is not the released file.
+- The earlier candidates' files have the same size. The first: sha256 `8d098e29359fc8a565e89729bdde7d6a13843594776cb6fb25293c58d885f074`, footer `0.2.0-rc.17 · rc17 c3c33d88`. The second: sha256 `e94f40c5d1047afb33f81e27ad427067caf149c6f8c6044c40f304a8dcd9ec75`, footer `0.2.0-rc.17 · rc17 881f1983`. Against the second, the third candidate's `.text` is 288 B larger and its `.bss` 16 B larger.
+- Before the version was raised, the same source built to sha256 `784a119c3194b7c8b368a0d5f7e24f264a80a71f5bac8e0f11179df7bd0de376`. Raising it made `.text` 16 B shorter.
+<a id="rc17-respin"></a>
+
+### rc.17: fixes in the respin
+
+The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); its first build is `553eb1ee` (NRO `b9c7b2d8…`: F1 to F11, the frame strip, Break the Targets); the build before F18 is `5a0074a8` (NRO `3141b693…`, 5,545,984 B), which adds F12 to F15 and F17; its combined gate was green at 01:52:40Z on 2026-12-01 (3,604 tests), and its menu footer, `0.2.0-rc.17 · rc17 5a0074a8`, was read on a film of the final smoke (`final-smoke-yoga-1`, take `f17-trim`); its rows passed review. The final build is `91706908` (NRO `79f95f0c…`, 5,545,984 B), which adds F18; its combined gate was green at 04:24:35Z (3,604 tests). Its menu footer, `0.2.0-rc.17 · rc17 91706908`, was read on a film of `f18-reproof-yoga-1`. F12 to F15 and F17 were proven on the build before F18 and carry to this one by the coordinator's ruling: F18 changes only the direct-open path. “To fill” means the combined respin still needs a posted proof.
+
+| Fix | Fault found on `aa6a5ad0` | Fix commit | Shown so far | On the respin build |
+| --- | --- | --- | --- | --- |
+| F1 | L+R+A in the open clip editor resets the fighters and also opens the Save keyboard (`t1-clip-editor-xps-1`) | `fix/editor-reset-question` `f36d6b17` | PASS on the fix's own build, NRO `4e92976e` (`f1f2-proof-xps-2`): no keyboard, the editor closes once, then the plain reset | to fill |
+| F2 | The fighter question drawn with the menu closed leaves pieces of the Recording page on screen (`t1-clip-editor-xps-1`) | `f36d6b17` | PASS on the same build and run: no green bar and no icons under the question, from Play and from a track change | to fill |
+| F3 | On Both, a third Mii body shows for a tenth of a second (`t1-clip-editor-xps-1`) | `fix/mii-portrait-body-offstage` `0ee0a6ee` | shown on the fix's own build, NRO `db9564e2` (`rc17-mii3-xps-3`): a Mii through Both, no third body, the HUD bust intact | to fill |
+| F4 | On a capture with no move marks yet, “No scenario marks: another stage” is hidden behind “No move marks yet…” (`ledger-b3-yoga-3`) | `fix/editor-reset-question` `e2dc01eb`; rv-r3 PASS | Yoga stills show the reason on an unmarked capture, and marks on the matching stage (rv-r3, 12:14:01Z) | to fill |
+| F5 | Both left Player 1 unchanged: “The roster refused the fighter switch” (`docs-fighter-question-ally-2`). Cause: Both asks for Player 1's fighter 11 ms after the CPU's switch, while its copy packages still load (`f5-diag-ally-1`) | `69d939d2`; rv-r3 PASS 18:34:23Z; merged (`5d97a99c`). The first fix, `f227a3a1`, failed its proof (`f5-proof-xps-1`) | on release NRO `c56ad667` (`f5-proof-ally-2`): three Boths in the order that had failed, each changing both fighters. A switch dropped while loading reads “Fighter still loading - pick it again when it is ready” | to fill |
+| F6 | The game froze on Cycle CPU with fighters waiting for memory (`ledger-b5c-aa6a5ad0-ally-1`). Cause: a full reload with too little memory makes the game abort; reproduced on the base at 17.2 MB of headroom (`rc17-f6d-before-xps-1`) | `fix/f6-reload-memory` `0a0cfccd`, the reviewer's corrected head; merged (`4c341c23`). Known limit: with very little memory left it may refuse a fighter that was already preloaded | the proof on `b54ddb02` was accepted (coordinator, 17:28:55Z: the false refusal is gone); at `0a0cfccd` only its tests are posted | to fill |
+| F7 | After Add New, or Save, and leaving the game's Mii editor, Training comes back with Duck Hunt as the CPU (`b5m-ledger-ally-1`). Cause: the return re-enters Training with the game's own fighters; unchanged since before rc.16 | `d476fc3d`; rv-edge-juggle-sol PASS; merged (`cd817172`) | filmed on the fix's own build, NRO `76e73b87` (`f7-proof-yoga-3`) | to fill |
+| F8 | Loading a save state whose spot is outside the blast zone never ends: Player 1 dies and is placed again every frame; reproduced with the operator's files (`f8-repro-aa6a5ad0-surface-2`) | `fix/f8-load-death` `38bc6ce72`; rv-hit-streak FINAL PASS 16:07:26Z; merged (`aaa6c27e`, 16:40:45Z) | on NRO `e61870e0` with the operator's Final Destination save: one KO and a normal respawn, also with Auto-load on death On; filmed before the reviewer's correction on `e6879140` (`f8-proof-film-ally-1`); the 2 s placement timeout by host tests only | to fill |
+| F9 | Make combo plays under its own open menu and saves nothing; a regression since rc.15 (film-x2, row 34) | `fix/f9-make-under-menu` `48455bc9`; rv-r3 PASS; merged (`82f79978`) | not flown: host tests and review | to fill |
+| F10 | A throw followed by a move saves no link naming the throw (film-x2, N6) | `fix/f10-throw-link` `c54956e2`; rv-edge-juggle-sol PASS; merged (`8c304f38`) | not flown: host tests only | to fill |
+| Frame strip keeps 30 s | new: it kept 13 s | `feat/strip-back-30s` `38de6e66`; rv-r3 PASS; merged (`d5b3c7c5`) | not flown: host tests and review | to fill |
+| F11 | Parry practice arms only by a race when the CPU's recording is 64 frames or shorter (gamepad-crisp, 18:55Z) | `fix/f11-parry-arm` `687f38ba`; rv-hit-streak PASS; merged (`444ed2d7`); in `553eb1ee` | N17 (a parry lands and is graded) PASS on the fix's own build | to fill |
+| F12 | The game's main thread crashes while tearing down the CPU's fighter bank on leaving Training, when the CPU is Kirby holding warm groups; it froze my boot `tut-553eb1ee-yoga-rb1` after Both and a quit | `fix/f12-kirby-teardown` `49713032`; merged (`62e319f2`) | reproduced on the base (`rc17-rq-surface-83`) | PASS on `final-smoke-yoga-1` (NRO `3141b693`) and again on `f18-reproof-yoga-1` (the final NRO): one quit after Both reaches character select and returns to Training (rv-edge-juggle-sol) |
+| F13 | At ¼ game speed the CPU's delay ends three quarters of a frame early (row 94) | `43fb6f00`, with F14; merged (`a19609db`) | cause read in the source | PASS on `final-smoke-yoga-1`, row 94: Delay 20 adds 20 game frames at ¼ speed and at normal speed (rv-hit-streak) |
+| F14 | The Frame Advantage notice measures again on every actionable change after a hit, while the strip measures once | `43fb6f00`, with F13; merged (`a19609db`) | host tests | PASS on `final-smoke-yoga-1`: the shield and no-ledge cases draw one notice each; the ledge case was not flown, its red test stands for it (rv-hit-streak) |
+| F15 | With Sources = Hats and five hats, the fifth hat can never borrow the parked CPU entry (row 58) | `26317339`; merged (`a2f70ca1`) | host tests | PASS on `final-smoke-yoga-1`, row 58: the fifth-hat borrow and the item cutover (rv-edge-juggle-sol) |
+| F16 | Withdrawn, not a defect: harness stills suggested Make macro… opened the clip editor hidden after None; the native films of the same moments show the editor (coordinator, 2026-12-01 01:36:40Z) | none | none needed | none |
+| F17 | A macro's Trim never saves: the press's own index save makes the worker skip the file write; also in `aa6a5ad0` (rv-fusion-g4, read in the source; seen as Trim staying Off in `tut-553eb1ee-yoga-rm1`) | `fix/f17-trim-save` `668ed626`; merged (`fe226773`) | host tests in the combined gate | PASS on `final-smoke-yoga-1`: Set active and Trim are kept after reopening (rv-fusion-g4) |
+| F18 | A recorded Mii track opened directly from Recordings deadlocks its own resolver, so the save is refused (row 68 on the build `5a0074a8`: Player 1 passes, the CPU Mii fails; rv-fusion-g4, read in the source; also in `aa6a5ad0` and rc.11) | `fix/f18-mii-direct-open` `c7cd9c8f`; rv-fusion-g4 PASS; merged (`d54272a5`) | host tests in the second combined gate | PASS on `f18-reproof-yoga-1` (the final NRO), row 68: the direct-opened CPU Mii track saves all 12,692 frames, Switch installs the Mii and it plays back; a non-Mii open with Both is unchanged (rv-fusion-g4, rv-film) |
+| Break the Targets: purple targets, 30 targets, a save state per course | new | `feat/btt-purple-reuse`, in the respin build `553eb1ee` | rv-fusion-g4's final PASS of its proof rows X1, R4a, R4a-held and R6 on NRO `b9c7b2d8` (00:48:43Z, 2026-12-01) | to fill |
+
+
+
+<a id="rc17-not-run"></a>
+
+### rc.17: not fixed and not run
+
+- **A freeze is not fixed.** In one Eden test run of rc.16, swapping Player 1 from a Kirby wearing a copy hat to another fighter through Player Character froze the game (Ready Fighters 2, Ready Hats 5). It did not happen again in six further attempts, five of them with the hat, and its cause is not known. It was never reported from a Switch. rc.17 does not change this.
+- **Ledge Trap** ran on Small Battlefield, Pokémon Stadium 2, Smashville and Town and City with Pichu and Ganondorf (`t3-ledge-saved-yoga-1`): left ledge only, one start and one later attempt per stage. Not run there: Y to the other side. No fighter's ledge reach was measured; Pichu was picked as the smallest.
+- **Clip editor**, shown on the shipping file (`t1-clip-editor-xps-1`): a Mii through Both; the question raised by changing track inside the editor; B while a switch loads (the editor closes; a load already started finishes); the question from Play on a macro with the menu closed. Not run: the question raised by changing capture inside the editor. The [respin table](#rc17-respin) records these faults and their follow-up.
+- **Kirby hats:** with both helper slots filled by ready fighters the hat comes: it takes one slot and that fighter is loaded back afterwards (`rc17-t2-yoga-1`). A lobby reset while a hat is loading: yes, the host leaving its room while the hat's source loads (`b7-wr-a-xps-1`); no crash, no “Kirby hat could not be loaded”, and the next hat in the new room came. The few frames between a started copy and its confirmation were not hit. Not run: both slots busy loading at the same moment. Mr. Game & Watch was requested 3.7 seconds before the challenger prompt and confirmed during approval (`t4-wr-a-xps-1`). This join left the host's lobby running.
+- **Saved set-ups:** a stage whose floor moves can fail the floor match. A capture with more or fewer than two fighters gets no marks. The named lists were run on Final Destination with Mario, in Juggler on Town and City against Ganondorf (`t3-ledge-saved-yoga-1`), and in a waiting room (`t4-wr-a-xps-1`). The other-floor refusal was shown with a file edited to name another floor; that is the only path to it. A list shows only the files of the stage in play, so a set-up saved on another stage is not offered (`t3b-floor-stage-xps-1`), and a file saved on a moving platform stores the main floor and loads (`t3b-floor-stage-yoga-2`). The shipping build still lacks a refusal-count run; see the [row-by-row results](#rc-17-tested-on-row-by-row).
+- **Older recordings:** a recording made before rc.17 does not store its stage. Recordings from stages with the same main floor, such as Battlefield and Final Destination, are not told apart, so such a recording gets marks as if it were made on the stage in play. Recordings made in rc.17 store their stage; stored stage: shown (`ledger-b3-yoga-3`, stage_key [361,0]).
+- **Buffs on load:** shown on the shipping file (`rc17-t2-yoga-1`): Shulk's Jump, Shield, Buster and Smash; Wario's Mini and Half Waft, used after the load; a CPU Joker loaded in the air; Wario and Cloud as Player 1. Not run: a Player 1 fighter loaded in the air; Joker, Little Mac, Sephiroth, Wii Fit Trainer and Min Min as Player 1.
+- **Clip editor texts:** “No scenario marks: stage unreadable” was not seen in Eden; it goes through the same code as the text for another stage.
+
 <a id="coverage-rc9"></a>
 
 <a id="coverage-rc9--rc-9-line-coverage"></a>

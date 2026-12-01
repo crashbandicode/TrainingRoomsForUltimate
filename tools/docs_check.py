@@ -44,7 +44,8 @@ Rules (a problem's rule name is the first word of its line):
                    as "save again" and "load again". Comments and char literals of the Rust source do not count. This
                    proves the wording exists in shipped code, not that the notice shows in the situation the page describes.
                    Texts built from pieces at run time go in `NOTICE_OK` with the reason.
-  wall             a wall of text on a menu or guide page (`WALL_PAGES`): a caption (a block that starts with one `*`)
+  wall             a wall of text on a menu or guide page, the README, the status page (`WALL_PAGES`) or the
+                   newest release section of the release notes (`NEWEST_SECTION`): a caption (a block that starts with one `*`)
                    of more than 120 visible characters, its "Open the clip" link not counted; a paragraph or list item
                    of more than two sentences, or of more than 300 visible characters; a list item that starts with
                    **Values:**, **Default:** or **How:**. Table rows, headings, code blocks, HTML and an image's alt
@@ -56,6 +57,9 @@ Rules (a problem's rule name is the first word of its line):
                    more than one sentence of prose; a second "Good to know" heading, or more than five rows under it;
                    a `##` section of a menu page that does not open with a clip or picture; a guide page with none.
                    A page not yet cut is in `BUDGET_PENDING` with its word count, which only falls.
+                   The README (600 words) and docs/CURRENT-RELEASE.md (800) are held like a menu page. So is the
+                   newest release section of docs/RELEASE-NOTES.md (800 words, `NEWEST_SECTION`): the text from
+                   the first `## ` heading up to the next one. Older release sections are history and are not read.
   allowlist-stale  an entry of the lists below that matches no file, or whose sentence or text is gone.
 
 Anchors follow the slug rules of the forge's Markdown renderer (Forgejo). They are NOT GitHub's: GitHub drops punctuation
@@ -146,10 +150,20 @@ CLAIM_WORDS = re.compile(
 RELEASE_TOKEN = re.compile(r"(?<![A-Za-z0-9])rc\.?(\d+)(?:\.\d+)*(?![A-Za-z0-9])", re.I)
 
 
+# Test notes (`test-status`): what was tested, on which build and how is a record, and its home is
+# docs/TEST-PROVENANCE.md. A player page says what a feature does. Ordered 2026-11-30 (operator, through tr-primary-3):
+# docs/guide/saved-setups.md carried "Shown in Eden" columns, "yes (rc.16)" and "not run" cells.
+TEST_STATUS_PAGES = ["docs/menu/*.md", "docs/guide/*.md", "README.md"]
+TEST_STATUS = re.compile(
+    r"yes \(rc\.\d+\)|shown in eden|not yet seen in eden|\bhost tests?\b|\breviewed\b"
+    r"|(?<!\bdo )(?<!\bdoes )(?<!\bdid )(?<!\bwill )(?<!\bmust )(?<!\bshould )(?<!\bcan)(?<!\bcould )\bnot run\b",
+    re.IGNORECASE)
+
 # Walls of text (`wall`): the player pages the rule reads, its limits, and the pages not yet rewritten.
 # Ordered 2026-11-27 (operator, through tr-primary-2 02:33:44Z): a caption is one short line, a paragraph is at most
 # two short sentences, a setting's Values / Default / How bullets are a table.
-WALL_PAGES = ["docs/menu/*.md", "docs/guide/*.md"]
+# The README and the status page joined on 2026-11-29 (operator, through tr-primary-3 23:35:05Z).
+WALL_PAGES = ["docs/menu/*.md", "docs/guide/*.md", "README.md", "docs/CURRENT-RELEASE.md"]
 WALL_CAPTION = 120
 WALL_SENTENCES = 2
 WALL_CHARS = 300
@@ -162,14 +176,21 @@ WALL_PENDING = {}  # empty since 2026-11-27: every menu and guide page is held t
 
 # Word budgets (`budget`). Ordered 2026-11-27 (operator, through tr-primary-2 03:16:29Z): the pages were too long.
 # Words are counted as the order counted them: the file's text split on white space, tables and links included.
-BUDGET_WORDS = [("docs/menu/*.md", 1500), ("docs/guide/*.md", 800)]
+BUDGET_WORDS = [("docs/menu/*.md", 1500), ("docs/guide/*.md", 800), ("README.md", 600), ("docs/CURRENT-RELEASE.md", 800)]
 BUDGET_CELL = 15
 BUDGET_CAPTION = 60
 BUDGET_SENTENCES = 1
 BUDGET_GOOD_ROWS = 5
 # Visuals (operator, through tr-primary-2 03:32:34Z): on a menu page every `##` section opens with one embedded clip or
 # picture; a guide page has at least one. A visual (its video or image line and its caption) is not counted as words.
-BUDGET_VISUALS = {"docs/menu/*.md": "sections", "docs/guide/*.md": "page"}
+# Missing opening clips awaiting filming. Lower each count as clips land and remove it at zero.
+VISUAL_PENDING = {}
+BUDGET_VISUALS = {"docs/guide/ledge-trap.md": "sections", "docs/guide/saved-setups.md": "sections",
+                  "docs/menu/*.md": "sections", "docs/guide/*.md": "page", "README.md": "sections",
+                  "docs/CURRENT-RELEASE.md": "sections"}
+# page -> the word budget of its newest release section, which `wall` and `budget` read as a page of its own. Ordered
+# 2026-11-29 (operator, through tr-primary-3 23:35:05Z): the rc.17 notes had grown to 6,228 words outside the gate.
+NEWEST_SECTION = {"docs/RELEASE-NOTES.md": 800}
 # page -> its word count, for the pages not yet cut to the budget. Such a page is not held to the rule, but it may not
 # grow, a shorter page lowers its number, and a page that meets the budget leaves the list. Empty before a release.
 BUDGET_PENDING = {}  # empty since 2026-11-27: every menu and guide page meets its budget
@@ -198,6 +219,9 @@ class Config(NamedTuple):
     budget_words: list = BUDGET_WORDS
     budget_pending: dict = BUDGET_PENDING
     budget_visuals: dict = BUDGET_VISUALS
+    visual_pending: dict = VISUAL_PENDING
+    test_status_pages: list = TEST_STATUS_PAGES
+    newest_section: dict = NEWEST_SECTION
 
 
 class Link(NamedTuple):
@@ -942,6 +966,17 @@ def check_heading_links(tree, problems):
                 problems.append(Problem("heading-link", rel, number, "a heading holds a link, so the forge gives it another id than its text: use a plain heading and put the link below it"))
 
 
+def check_test_status(tree, config, problems):
+    """A test note on a player page: one problem per line, naming the first phrase found."""
+    for rel in tree.files:
+        if not any(fnmatch.fnmatchcase(rel, pattern) for pattern in config.test_status_pages):
+            continue
+        for number, line in enumerate(mask_blocks(tree.text(rel)).split("\n"), 1):
+            found = TEST_STATUS.search(line)
+            if found:
+                problems.append(Problem("test-status", rel, number, f"a test note on a player page (`{found.group(0)}`): say what the feature does, and move what was tested to docs/TEST-PROVENANCE.md"))
+
+
 def walls(text):
     """(line, what is wrong) of each wall of text on a page: a long caption, a long paragraph, a settings bullet."""
     for line, block in blocks(text):
@@ -965,7 +1000,21 @@ def walls(text):
             yield line, f"a paragraph of {len(shown)} characters (at most {WALL_CHARS})"
 
 
+def newest_section(text):
+    """(its first line, its text) of a page's newest release section: the first `## ` heading up to the next one."""
+    lines = text.split("\n")
+    starts = [index for index, line in enumerate(mask_blocks(text).split("\n")) if line.startswith("## ")]
+    if not starts:
+        return 1, ""
+    end = starts[1] if len(starts) > 1 else len(lines)
+    return starts[0] + 1, "\n".join(lines[starts[0]:end])
+
+
 def check_walls(tree, config, problems):
+    for rel in sorted(config.newest_section):
+        if rel in tree.files:
+            first, section = newest_section(tree.text(rel))
+            problems.extend(Problem("wall", rel, first + line - 1, what) for line, what in walls(section))
     for rel in tree.files:
         if not any(fnmatch.fnmatchcase(rel, pattern) for pattern in config.wall_pages):
             continue
@@ -1003,6 +1052,9 @@ def is_visual(block):
     return block.startswith(("<video", "!["))
 
 
+MISSING_VISUAL = "the section does not open with a clip or picture"
+
+
 def budget(text, limit, visuals=None):
     """(line, what is wrong) of each way a page is over its word budget or lacks its visuals."""
     words = counted_words(text)
@@ -1013,8 +1065,10 @@ def budget(text, limit, visuals=None):
         yield 1, "the page has no clip or picture (a guide page has at least one)"
     if visuals == "sections":
         for index, (line, block) in enumerate(found):
-            if block.startswith("## ") and not (index + 1 < len(found) and is_visual(found[index + 1][1])):
-                yield line, "the section does not open with a clip or picture"
+            if not block.startswith("## "):
+                continue
+            if index + 1 >= len(found) or not is_visual(found[index + 1][1]):
+                yield line, MISSING_VISUAL
     for number, line in enumerate(mask_blocks(text).split("\n"), 1):
         if not line.lstrip().startswith("|") or re.match(r"^\s*\|[\s:|-]+$", line):
             continue
@@ -1055,6 +1109,11 @@ def budget(text, limit, visuals=None):
 
 
 def check_budgets(tree, config, problems):
+    for rel, limit in sorted(config.newest_section.items()):
+        if rel in tree.files:
+            first, section = newest_section(tree.text(rel))
+            problems.extend(Problem("budget", rel, first + line - 1, what.replace("the page has", "the newest release section has"))
+                            for line, what in budget(section, limit, "sections"))
     for rel in tree.files:
         limit = next((words for pattern, words in config.budget_words if fnmatch.fnmatchcase(rel, pattern)), None)
         if limit is None:
@@ -1062,6 +1121,14 @@ def check_budgets(tree, config, problems):
         text = tree.text(rel)
         visuals = next((kind for pattern, kind in config.budget_visuals.items() if fnmatch.fnmatchcase(rel, pattern)), None)
         found, words, allowed = list(budget(text, limit, visuals)), counted_words(text), config.budget_pending.get(rel)
+        if rel in config.visual_pending:
+            ceiling = config.visual_pending[rel]
+            missing = sum(what == MISSING_VISUAL for _, what in found)
+            if missing <= ceiling:
+                found = [(line, what) for line, what in found if what != MISSING_VISUAL]
+            if missing < ceiling or ceiling == 0:
+                action = f"lower it to {missing}" if missing else "remove the entry"
+                problems.append(Problem("allowlist-stale", rel, 1, f"visual_pending is {ceiling}: {action}"))
         if allowed is None:
             problems.extend(Problem("budget", rel, line, what) for line, what in found)
         elif words > allowed:
@@ -1070,6 +1137,9 @@ def check_budgets(tree, config, problems):
             problems.append(Problem("allowlist-stale", "tools/docs_check.py", 1, f"budget_pending entry for {rel}: the page meets its budget, remove the entry"))
         elif words < allowed:
             problems.append(Problem("allowlist-stale", "tools/docs_check.py", 1, f"budget_pending entry for {rel} is {allowed} but the page has {words} words: lower it to {words}"))
+    for rel in config.visual_pending:
+        if rel not in tree.files:
+            problems.append(Problem("allowlist-stale", rel, 1, "visual_pending entry matches no page"))
     for rel in config.budget_pending:
         if rel not in tree.files:
             problems.append(Problem("allowlist-stale", "tools/docs_check.py", 1, f"budget_pending entry `{rel}` matches no page"))
@@ -1100,6 +1170,7 @@ def check(root, config=None, used=None):
     check_versions(tree, config, problems, used)
     check_notices(tree, config, problems, used)
     check_heading_links(tree, problems)
+    check_test_status(tree, config, problems)
     check_walls(tree, config, problems)
     check_budgets(tree, config, problems)
     check_allowlists(tree, config, used, problems)

@@ -1,32 +1,28 @@
 # Saved set-ups
 
-The named lists have run in Eden in Guard the Edge; the replay parts planned for rc.17 are **PENDING**.
-
-| Part | Built | Shown in Eden |
-|---|---|---|
-| Named lists: save, load, rename, duplicate, delete | Yes, reviewed | Yes, in Guard the Edge; Juggler and Ledge Trap PENDING |
-| A set-up from a replay frame (ZL+A) | Yes, reviewed | PENDING |
-| Scenario marks on the replay timeline (Plus, Minus) | Yes, reviewed | PENDING |
+Name a start in Guard the Edge, Juggler or Ledge Trap and load it later, or make one from a replay frame.
 
 ## Save and load a set-up
 
-![Two ways to make a saved set-up, and how one is played](../diagrams/saved-setups-flow.svg)
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6c4b57065d8b1194866931942d0e2aac5116bc2a" autoplay muted loop playsinline controls></video>
 
-*From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
+*Saved set-ups: pick a file, Load, then Start.* [Open the clip](../media/tut-saved-setups-load.mp4)
 
-| Goal | What to do | Shown in Eden |
-|---|---|---|
-| Make a start | Use **Set up…** in the game's screen ([Practice games](../menu/practice-games.md#guard-the-edge-and-juggler)). | yes (rc.16) |
-| Save it | Choose **Save this set-up…** and name it. | yes |
-| Open the list | **Saved set-ups** lists this game's files for the stage in play. | yes |
-| Load one | Press A on a file, choose **Load**, then **Start**. | yes |
-| Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. | yes |
-| Find one quickly | The five used last come first; the rest follow by name. | yes for the last used; by name PENDING |
-| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. | file written: yes; a later boot PENDING |
-
-Every yes above is from Guard the Edge on Final Destination; Juggler and Ledge Trap are PENDING.
+| Goal | What to do |
+|---|---|
+| Make a start | Use **Set up…** in the game's screen ([Practice games](../menu/practice-games.md#guard-the-edge-and-juggler)). |
+| Save it | Choose **Save this set-up…** and name it. |
+| Open the list | **Saved set-ups** lists this game's files for the stage in play. |
+| Load one | Press A on a file, choose **Load**, then **Start**. |
+| Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. |
+| Find one quickly | The five used last come first; the rest follow by name. |
+| Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. |
 
 ## What a set-up keeps
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9092068791db95311050dc56a84cacfa5a49d5a5" autoplay muted loop playsinline controls></video>
+
+*Load writes the set-up's CPU percent into the row.* [Open the clip](../media/tut-saved-setups-keeps.mp4)
 
 | Kept in the file | Stays a menu setting |
 |---|---|
@@ -35,19 +31,29 @@ Every yes above is from Guard the Edge on Final Destination; Juggler and Ledge T
 | Guard the Edge: Under the stage, CPU midair jumps | Ledge Trap: CPU fighter and level, Fail after, Round time |
 | Ledge Trap: Ledge options | |
 
-Loading writes the kept percent (shown in Eden) and options (PENDING) into the game's rows; Juggler has no percent row, so its percent stays in the set-up.
+Loading writes the kept percent and options into the game's rows; Juggler has no percent row, so its percent stays in the set-up.
 
 ## Make a set-up from a replay
 
-| Goal | What to do | Shown in Eden |
-|---|---|---|
-| Open a capture | Choose **Replay window**, then a capture ([Crop](recording.md#crop)). | yes (rc.16) |
-| Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. | PENDING |
-| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. | PENDING |
-| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. | PENDING |
-| Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. | PENDING |
-| On a mark | The question opens with that mark's game selected; without a mark, pick one. | PENDING |
-| Play it | It is saved first in that game's list; load it there. | PENDING |
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7337298763b8d68980b0118221dcee4610a75a38" autoplay muted loop playsinline controls></video>
+
+*A Juggle mark becomes a saved Juggler set-up.* [Open the clip](../media/tut-setup-from-replay.mp4)
+
+![Two ways to make a saved set-up, and how one is played](../diagrams/saved-setups-flow.svg)
+
+*From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
+
+Recordings made before rc.17 don't store their stage, so stages with the same main floor, such as Battlefield and Final Destination, aren't told apart.
+
+| Goal | What to do |
+|---|---|
+| Open a capture | Choose **Replay window**, then a capture ([Crop](recording.md#crop)). |
+| Choose your side | D-pad Up/Down picks the fighter you play; the other becomes the CPU. |
+| Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. |
+| Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. |
+| Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. |
+| On a mark | The question opens with that mark's game selected; without a mark, pick one. |
+| Play it | It is saved first in that game's list; load it there. |
 
 | Mark | Colour | Makes a set-up for | In short, a frame qualifies when |
 |---|---|---|---|
@@ -56,6 +62,10 @@ Loading writes the kept percent (shown in Eden) and options (PENDING) into the g
 | Ledge trap | Violet | Ledge Trap | The other fighter hangs on an open ledge; you stand near it on that floor. |
 
 ## Good to know
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d9a0b1f25655bb29144da08ff1540566f12bb4e" autoplay muted loop playsinline controls></video>
+
+*Juggler's list is empty; Guard the Edge's holds the file.* [Open the clip](../media/tut-saved-setups-lists.mp4)
 
 | If | Then |
 |---|---|
