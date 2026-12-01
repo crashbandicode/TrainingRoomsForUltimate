@@ -28,6 +28,7 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | --- | --- | --- |
 | <a id="recordings"></a>RECORDINGS > | Vault and saved captures | Play one back, or make a macro, a combo or a drill from it. |
 | <a id="a-file-s-own-screen"></a>Bind to Save / Load | On, Off | Save writes here; Load uses it unless a [named setup](saves.md#setup-library) is selected. |
+| Load warps here | The bound save | Its own screen shows this line. |
 | Change placement | On saves and files with a start save | Move the saved fighters before playback. |
 | Start save | On, Off | On: warps both fighters to the macro's start save once, before it plays. |
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
@@ -53,8 +54,10 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | Setting | Values | What it does |
 | --- | --- | --- |
 | + Save last combo… | | Keeps the last combo the frame strip saw and makes it the drill. |
+| Made from | A made combo | Names the macro it came from. |
 | <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a Player 1 take that needs no hit. Record starts and stops it. |
 | + New sequence | Opens the numbered picker | A sequence is combos drilled one after another. |
+| Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades, replacing the previous choice. |
 | Crop | Opens the clip editor | Whole links for a combo, whole steps for a drill. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
 | X on an input drill | A recorded take is required | Previews the inputs on Player 1. B or X stops it. |
@@ -128,4 +131,5 @@ Playback and grading settings.
 | You press X or Y in the main lists | Neither changes defaults. The [capture list](../guide/recording.md#crop) has its own delete key. |
 | A file was recorded on another fighter | Play asks first, unless Ask before switching fighter is Off. |
 | You reset this page | Your files, the bound save, the active macros and the drill stay. |
+| A combo or drill is too long | It is refused: 16 links or 16 steps at most. |
 | The frame contains no pose | Switching fighters still shows position only. |
