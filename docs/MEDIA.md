@@ -27,7 +27,7 @@ The five timestamps below refer to the original menu-tour clip at commit `c73b1d
 | `readme-tour-recording.png` | [Source still of the named combos](media/rc13-combo-library.png) | still |
 | `readme-tour-saves.png` | `tut-menu-tour.mp4`, damage and mirroring settings | 3.25 s |
 
-The README showcase also embeds the existing `tut-practice-games-reel`, `tut-drill-graded`, `tut-clip-playhead`, `tut-fighter-cycle-three`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
+The README showcase also embeds the existing `tut-practice-games-reel`, `tut-drill-graded`, `tut-clip-playhead`, `tut-fighter-cycle-three`, `tut-ready-fighters-load`, `tut-ready-vs-cold`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
 
 ## Tutorial clips (2026-11-25 through 2026-11-27)
 
