@@ -22,18 +22,19 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | Ledge Trap: the CPU hovered; the other side showed none | Fixed | [Clip](media/tut-ledge-trap-hang.mp4) |
 | Kirby's first hat never loaded | Fixed | — |
 | A marked replay from another stage gave no reason | “No scenario marks: another stage” | [Clip](media/tut-marks-other-stage.mp4) |
-| Make macro… gave its reason after the menu closed | Fixed | [Clip](media/tut-make-refused.mp4) |
+| Make macro… gave its reason late | Fixed | [Clip](media/tut-make-refused.mp4) |
 | A CPU Joker froze after an Arsène load | Fixed | — |
 | F1 to F3: L+R+A opened the Save keyboard; menu pieces; a third Mii body | Gone | — |
 | F4: a fresh other-stage capture gave no reason | Fixed | — |
 | F5: Both could refuse to switch Player 1 | It waits; if not, it says pick it again | — |
-| F6: Cycle CPU froze on a low-memory reload | It refuses instead | — |
+| F6: Cycle CPU froze on a low-memory reload | It refuses | — |
 | F7: Duck Hunt as the CPU after the Mii editor | Fixed | — |
 | F8: a save state outside the blast zone respawned forever | One KO | — |
 | F9, F10: Make combo saved nothing; throw links were not saved | Fixed | — |
-| F11, F12: Parry practice armed by luck; a Kirby CPU could crash on leaving Training | Fixed | — |
+| F11, F12: Parry practice armed by luck; a Kirby CPU could crash leaving Training | Fixed | — |
 | F13 to F15: CPU delay early at ¼ speed; advantage notice re-measured; fifth hat stuck | Fixed | — |
 | F17: a macro's Trim never saved | Fixed | — |
+| F18: a Mii track from Recordings refused its save | PENDING | — |
 
 ### rc.17: new
 
@@ -64,10 +65,10 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | What | Hardware | Eden |
 | --- | --- | --- |
 | Rows without an F number | no | yes |
-| F1 to F5, F7, F8, F11, Break the Targets | no | yes, on each fix's own build |
+| F1 to F5, F7, F8, F11, Break the Targets | no | yes, per fix |
 | F9, F10, the 30 s strip | no | no: host tests |
 | F6 | no | yes, before its review correction |
-| F12 to F15, F17 | no | see Test provenance |
+| F12 to F15, F17, F18 | no | see Test provenance |
 | The rebuilt file | no | not yet |
 
 Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
@@ -76,9 +77,8 @@ Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 
 | Item | Value |
 | --- | --- |
-| File | `libtraining_rooms.nro`, 5,545,984 B |
-| SHA-256 | `3141b6937431366a1e864207aeb7dc3c0e9058657c6f94273ea0848149559d5d` |
-| Menu footer | `0.2.0-rc.17 · rc17 5a0074a8` |
+| File | `libtraining_rooms.nro` |
+| Size, SHA-256, menu footer | Pending |
 
 ### rc.17: known limits
 
