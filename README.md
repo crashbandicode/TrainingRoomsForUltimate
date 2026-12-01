@@ -4,7 +4,7 @@ Practise matchups, edit recordings and play training games in Super Smash Bros. 
 
 ## Notable features
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f114d48f6e2b58aa97cf6270ff640499f9532442" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/60f800c375ce9c29174e296182c4e07a3512a364" autoplay muted loop playsinline controls></video>
 
 *Placing a set-up, then eight practice games in turn.* [Open the clip](docs/media/tut-practice-games-reel.mp4)
 
