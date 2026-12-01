@@ -11,7 +11,7 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
-| Start, Stop | | Starts the game and closes the menu. Stop ends it. |
+| Start, Stop | | Starts the game and closes the menu. Stop ends it. [A target hit](../media/tut-eggs-hit.mp4) |
 | Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | The goal or the time limit. |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which of your hits break a target, projectiles included. |
 | Target | **Disc**, CPU | CPU flies like a disc. With [Hide CPU](cpu.md#hide-cpu) on, a disc replaces it. |

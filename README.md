@@ -4,13 +4,13 @@ Practise matchups, edit recordings and play training games in Super Smash Bros. 
 
 ## Notable features
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7e6b2ab465d5942f53a8dd582c2115baaf84bac3" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f114d48f6e2b58aa97cf6270ff640499f9532442" autoplay muted loop playsinline controls></video>
 
-*Placing a set-up, then seven practice games in turn.* [Open the clip](docs/media/tut-practice-games-reel.mp4)
+*Placing a set-up, then eight practice games in turn.* [Open the clip](docs/media/tut-practice-games-reel.mp4)
 
 ### Practice games
 
-Place yourself and the CPU, then drill one thing with a score on screen: [the practice games](docs/menu/practice-games.md) cover targets, techs, mashing out, parries, edge-guards, juggles and ledge traps.
+Place yourself and the CPU, then drill one thing with a score on screen: [the practice games](docs/menu/practice-games.md) cover Eggs-ercise, targets, techs, mashing out, parries, edge-guards, juggles and ledge traps.
 
 ### Recordings you can drill
 
