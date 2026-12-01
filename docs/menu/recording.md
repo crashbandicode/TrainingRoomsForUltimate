@@ -79,8 +79,8 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
 | A replay's own screen | Inputs from, Plays on, Play back | Also Make macro…, Make combo…, Make drill… and Delete. |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R in the clip editor | Player 1, CPU | Switch recorded/original fighter; cancel only while the footer says **B cancels**. [Player 1](../media/tut-toggle-p1.mp4), [CPU](../media/tut-toggle-cpu.mp4) |
-| ZL/ZR+A in the replay editor (GameCube: Z+A) | Make drill set-up | The selected fighter becomes you; the other becomes the CPU. |
-| Name the set-up | Choose a game | It appears in that game's Saved set-ups on this stage. |
+| <a id="scenario-marks"></a>Plus / Minus in the replay editor | Scenario marks | Next or previous mark, wrapping. [Marks](../guide/recording.md#scenario-marks) |
+| <a id="drill-set-up"></a>ZL/ZR+A in the replay editor (GameCube: Z+A) | Make drill set-up | You play the selected fighter; pick a game, then a name. [Set-ups](../guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | <a id="moves-while-you-scrub-preview-build"></a>Scrubbing in the clip editor | Positions | The opening In frame lines up with the playback target's current spot. |
 | Scrubbing, pose | Matching fighter and stored pose | Shows the recorded pose; otherwise the editor shows position only. [Clip](../media/tut-clip-scrub-home.mp4) |
 
@@ -130,7 +130,7 @@ Playback and grading settings.
 | If | Then |
 | --- | --- |
 | You press X or Y in the main lists | Neither changes defaults. The [capture list](../guide/recording.md#crop) has its own delete key. |
-| A file was recorded on another fighter | Play asks first, unless Ask before switching fighter is Off. |
 | You reset this page | Your files, the bound save, the active macros and the drill stay. |
 | A combo or drill is too long | It is refused: 16 links or 16 steps at most. |
 | The frame contains no pose | Switching fighters still shows position only. |
+| You want older frame-strip frames | Hold R3 + D-pad Left to [scroll back](../guide/frame-strip.md#scroll-back) up to 30 s. |
