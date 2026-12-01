@@ -8,14 +8,14 @@ Current release: rc.17
 
 *Ledge Trap: the CPU now hangs on the ledge you pick.* [Open the clip](media/tut-ledge-trap-hang.mp4)
 
-rc.17 follows rc.16 with fixes, saved set-ups and a 30 s frame strip; it is being rebuilt before its tag and has run in Eden only.
+rc.17 follows rc.16 with fixes, saved set-ups and a 30 s frame strip; it has run in Eden only.
 
 | Part of the rebuild | State |
 | --- | --- |
 | Fixes F1 to F15, F17 and F18, the 30 s frame strip, Break the Targets | Merged |
 | The final file | Built and gated; not yet run in a game |
 | Tested on a Switch | Nothing yet |
-| Clips of the new parts | After the smoke on the final build |
+| Clips of the new parts | In the README and the guides |
 
 | Read | Where |
 | --- | --- |

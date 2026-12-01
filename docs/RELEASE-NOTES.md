@@ -8,7 +8,7 @@
 
 *New: load a saved set-up, then Start.* [Open the clip](media/tut-saved-setups-load.mp4)
 
-rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has run in Eden only.
+rc.17 fixes rc.16's faults and adds saved set-ups; it has run in Eden only.
 
 <a id="release-notes-rc17--changes"></a>
 
