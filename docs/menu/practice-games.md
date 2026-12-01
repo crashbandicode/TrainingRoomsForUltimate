@@ -11,7 +11,7 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
-| Start, Stop | | Starts the game and closes the menu. Stop ends it. |
+| Start, Stop | | Starts the game and closes the menu. Stop ends it. [A target hit](../media/tut-eggs-hit.mp4) |
 | Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | The goal or the time limit. |
 | Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which of your hits break a target, projectiles included. |
 | Target | **Disc**, CPU | CPU flies like a disc. With [Hide CPU](cpu.md#hide-cpu) on, a disc replaces it. |
@@ -25,9 +25,9 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 ## Break the Targets
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/03ac219bf33bfdb5a62413efe63eb06593eddbc3" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b59c1016982ffa00de0ac1e7ef767e10babde83b" autoplay muted loop playsinline controls></video>
 
-*Mario punches the placed target.* [Open the clip](../media/tut-break-the-targets.mp4)
+*The run ends with the purple target still standing.* [Open the clip](../media/tut-btt-purple.mp4)
 
 Place up to 30 targets, break red against the clock and avoid purple ([guide](../guide/break-the-targets.md)).
 
@@ -46,9 +46,9 @@ Place up to 30 targets, break red against the clock and avoid purple ([guide](..
 
 ## Tech practice
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/06f2e177fd688cb83df11218d9683acbd09a3c47" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2ce004caee45dc588b48d099ef80e596c43116b0" autoplay muted loop playsinline controls></video>
 
-*The counter reads 3/20 after a missed tech.* [Open the clip](../media/tut-tech-practice.mp4)
+*A tech lands and is graded Perfect.* [Open the clip](../media/tut-tech-lands.mp4)
 
 Tech a launch at a chosen or random surface; Set uses the low end of a range ([guide](../guide/tech-practice.md)).
 
@@ -83,7 +83,7 @@ Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out
 | --- | --- | --- |
 | <a id="mash-out"></a>Mash out: Start, Stop | | It runs until Stop. |
 | Mash out: Fighter and move | A fighter and its move, or Random; **Mario · Grab, Standing** | The capture to escape. |
-| <a id="parry-practice"></a>Parry practice: Start, Stop | | Play the CPU's macro as usual. Every hit is one attempt. |
+| <a id="parry-practice"></a>Parry practice: Start, Stop | | Play the CPU's macro as usual. Every hit is one attempt. [Clip](../media/tut-parry-lands.mp4) |
 | Parry practice | **10 attempts**, Free practice | Ten attempts end a set with a summary. |
 | Saved parry practices | Opens your saved practices | Use one to start on menu close with its CPU macro and Loop. |
 | Save this parry practice | | Saves the CPU's active macro and Loop as a practice. |
@@ -101,7 +101,7 @@ Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.
 | <a id="guard-the-edge"></a><a id="juggler"></a>Start, Stop | | Reuses your set-up on the floor it was made on. Otherwise the set-up opens. |
 | CPU fighter and mode | **Current CPU**, or a fighter; **CPU 9**, CPU 1 to 8, Perfect, Hero's Zoom | The CPU's fighter and how it recovers or escapes. |
 | Reaction | Frame-perfect, **Human 12 f**, Custom 1 to 30 frames | The CPU's reaction delay. Greyed unless the mode is Perfect. |
-| Set up… | Opens the set-up | Place the CPU first, then yourself. [Juggler](../guide/juggler.md) also asks for CPU percent. |
+| Set up… ([Clip](../media/tut-place-crosshair.mp4)) | Opens the set-up | Place the CPU first, then yourself. [Juggler](../guide/juggler.md) also asks for CPU percent. |
 | Saved set-ups | Opens this game's set-ups on this stage | Load, rename, duplicate or delete; also made from a replay frame. Loading checks the floor. |
 | Save this set-up… | Opens the name keyboard | In all three games: saves the starts, percent and start options. |
 | Attempts | **10**, 20, Free | How many attempts are scored. |

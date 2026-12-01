@@ -9,10 +9,10 @@
 | Step | What to do |
 |---|---|
 | 1. Choose your ledge | Stand on the floor to defend. Open [Practice games](../menu/practice-games.md) → **Guard the Edge**. |
-| 2. Place the fighters | **Set up…** opens CPU start, Player 1 start, then Preview. [Still](../media/tut-gte-setup-help.png) |
+| 2. Place the fighters | **Set up…** opens CPU start, Player 1 start, then Preview. [Still](../media/tut-gte-setup-help.png), [Clip](../media/tut-place-crosshair.mp4) |
 | 3. Pick the CPU spot | Move offstage with the stick or D-pad. A accepts. Y tries the other side. |
 | 4. Pick your spot | Aim above the main floor, press A, then A or Plus on Preview. |
-| 5. Secure a stock | KO the CPU and get back to ground or ledge before the return window closes. |
+| 5. Secure a stock | KO the CPU, then reach ground or ledge before the return window closes. [Clip](../media/tut-guard-edge-ko.mp4) |
 | Save for later | Choose **Save this set-up…**; load it from **Saved set-ups** on the same floor. |
 | If you don't return | Your KO or an expired window earns no secured stock. |
 | If setup opens again | Another floor, or disabling under-stage starts for a saved under-stage spot, requires new placement. |

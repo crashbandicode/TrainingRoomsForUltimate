@@ -4,19 +4,19 @@ Practise matchups, edit recordings and play training games in Super Smash Bros. 
 
 ## Notable features
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4f617bfcf12709db297f3a6d204e1dc029aef9b4" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/60f800c375ce9c29174e296182c4e07a3512a364" autoplay muted loop playsinline controls></video>
 
-*Guard the Edge: two recoveries land, then a stock is lost.* [Open the clip](docs/media/tut-guard-edge-setup-and-score.mp4)
+*Placing a set-up, then eight practice games in turn.* [Open the clip](docs/media/tut-practice-games-reel.mp4)
 
 ### Practice games
 
-Pick a spot offstage and practise denying the recovery; [Guard the Edge](docs/guide/guard-the-edge.md) keeps score when you make it back, too.
+Place yourself and the CPU, then drill one thing with a score on screen: [the practice games](docs/menu/practice-games.md) cover Eggs-ercise, targets, techs, mashing out, parries, edge-guards, juggles and ledge traps.
 
 ### Recordings you can drill
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9c0eea0a1b3fd7c87587f782473ce17abdf1e5e5" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5aca0a0b0d9c7796cacc5aebb653a1877da754c0" autoplay muted loop playsinline controls></video>
 
-*Kirby's recording becomes a drill in the library.* [Open the clip](docs/media/tut-input-drill-record.mp4)
+*Kirby's drill is opened, tried and graded clean, 1 of 1.* [Open the clip](docs/media/tut-drill-graded.mp4)
 
 Record a dash-back or a string of short hops, then [try to match your timing](docs/guide/recording.md#input-drills) without needing to hit an opponent.
 
@@ -38,11 +38,23 @@ With Replay capture on, save the replay and [choose a fighter's recorded inputs]
 
 ### Fighter swaps and cycles
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6d08f7457ab8d11ca30c8d7ed1140dd4611397e9" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/27c9bc859fb8af70bb4599fd3d45c53370378d30" autoplay muted loop playsinline controls></video>
 
-*Donkey Kong takes Mario's place on stage.* [Open the clip](docs/media/tut-fighter-cycle.mp4)
+*A cycle of three: Link, Samus, Yoshi, then Mario again.* [Open the clip](docs/media/tut-fighter-cycle-three.mp4)
 
 Stay on stage between matchups: pick a different fighter or [set a rotation](docs/guide/fighter-cycles.md) for yourself and your opponent.
+
+### Ready fighters
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2391ad5988ce133734cad767297e255c3091c1ed" autoplay muted loop playsinline controls></video>
+
+*Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](docs/media/tut-ready-fighters-load.mp4)
+
+Fighters that aren't preloaded take longer to swap in.
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f2ad6a5992f49e62fb88bb5686d0337776c48131" autoplay muted loop playsinline controls></video>
+
+*The same swap: not ready on the left, ready on the right.* [Open the clip](docs/media/tut-ready-vs-cold.mp4)
 
 ### Waiting-room practice
 
@@ -78,11 +90,11 @@ Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats)
 
 ### Items on demand
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2d795002aed42bf7095a161813f4f7f5d3dfff46" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/527dd247b63f0d9c721618234951b2521731391e" autoplay muted loop playsinline controls></video>
 
-*Mario takes an item from the item grid* [Open the clip](docs/media/rc11-give-item.mp4)
+*Daisy takes her own turnip from the item grid.* [Open the clip](docs/media/tut-character-item.mp4)
 
-[Choose an item for Player 1](docs/menu/fighters-and-stages.md#give-item) and close the menu to use it, without loading a save.
+[Give Player 1 a fighter's own item](docs/menu/fighters-and-stages.md#give-item), such as Daisy's turnip, and close the menu to use it.
 
 ## About TrainingRooms
 

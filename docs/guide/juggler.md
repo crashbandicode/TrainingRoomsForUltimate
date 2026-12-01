@@ -2,9 +2,9 @@
 
 ## Keep the CPU airborne
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/63411fbb73aa485ee857069d046ab6be46568a55" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b487f5543dd0f8746c6cd9be315b51b5c2964283" autoplay muted loop playsinline controls></video>
 
-*CPU Pilot controls P1 Pikachu as it juggles Mario.* [Open the clip](../media/tut-juggler-setup-and-result.mp4)
+*Pikachu's juggle sets a new best: 5.77 s, 5 hits.* [Open the clip](../media/tut-juggler-player.mp4)
 
 | Step | What to do |
 |---|---|

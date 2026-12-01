@@ -25,7 +25,7 @@
 
 | Result | When |
 |---|---|
-| Kept off · KO | The CPU is KO'd after it was hit or grabbed. |
+| Kept off · KO | The CPU is KO'd after it was hit or grabbed. [A getup caught](../media/tut-ledge-trap-catch.mp4) |
 | Kept off · time | **Round time** runs out before a KO or On stage. |
 | On stage | The CPU's standing time within your floor's ends reaches **Fail after**. |
 | P1 KO | You are KO'd before the CPU is. |

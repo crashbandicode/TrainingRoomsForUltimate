@@ -17,7 +17,7 @@
 | Give one macro a separate start | Open **Change placement** from that macro and copy; copying the save leaves macros unchanged. |
 | <a id='chains'></a>Play several takes | **+ New chain**: A numbers macros, R removes, X finishes, B cancels. |
 | <a id='the-loop'></a>Repeat | Set [Loop](../menu/recording.md#loop) for the role; only the first pass warps. |
-| <a id='fighter-mismatch'></a>Fighter Mismatch | Play/drill: keep, switch, B cancels. Clip: None, Just P1, Just CPU, Both. |
+| <a id='fighter-mismatch'></a>Fighter Mismatch | Play/drill: keep, switch, B cancels. Clip: None, Just P1, Just CPU, [Both](../media/tut-fq-both.mp4). |
 | <a id='the-pop-up'></a><a id='a-file-s-own-screen'></a>Manage a file | A acts immediately in the pop-up; on Recording, it opens the file. |
 
 ## Practise a combo or input drill
