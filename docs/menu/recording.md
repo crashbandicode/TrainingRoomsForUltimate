@@ -14,7 +14,7 @@ Open the library during practice with your [Recording pop-up chord](display-and-
 | <a id="the-recording-pop-up"></a>A | Opens the file's own screen. | Acts at once: binds a save, sets a macro active, picks the drill. |
 | X | In MACROS, cycles Loop. On an input drill with a take, previews it. | Cycles Loop in MACROS, opens placement on a save, or previews a drill's take. |
 | ZR | Switches between the Player view and the CPU view. | Switches the side that Record records. |
-| B | Backs out of a file or sublist before closing the menu. | Backs out of DRILLS first; closing the pop-up doesn't reach your fighter. |
+| B | Backs out of a file or sublist first. | Backs out of DRILLS first; closing the pop-up doesn't reach your fighter. |
 
 ## Save states & Macros
 
@@ -28,17 +28,17 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | --- | --- | --- |
 | <a id="recordings"></a>RECORDINGS > | Vault and saved captures | Play one back, or make a macro, a combo or a drill from it. |
 | <a id="a-file-s-own-screen"></a>Bind to Save / Load | On, Off | Save writes here; Load uses it unless a [named setup](saves.md#setup-library) is selected. |
-| Change placement | On saves and files with a start save | Move the saved fighters before playback. |
-| Start save | On, Off | On: warps both fighters to the macro's start save once, before it plays. |
+| Change placement | On saves and files with a start save | Move the saved fighters before playback. [Clip](../media/tut-macro-change-placement.mp4) [Close-up](../media/tut-macro-change-placement-zoom.mp4) *rc.17, 2026-12-01* |
+| Start save | On, Off | On: both fighters warp to its start save once, before playing. [Clip](../media/tut-macro-start-save.mp4) *rc.17, 2026-12-01* |
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
 | Set active | On, Off | On: this view's Play chord plays it. [Clip](../media/tut-macro-set-active.mp4) *rc.17, 2026-12-01* |
 | <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | A CPU on this slot plays it (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ab8a4b878efc7e0ec1c478d341363c496595aef8" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-playback-slot.mp4) *rc.17, 2026-12-01* |
 | Trim | Start, End, Both, Off | Playback skips neutral frames at those ends; inputs stay unchanged. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b19cf5639b48ec3a5b9d0ca21be625cf2768c2" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) *rc.17, 2026-12-01* |
-| Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). |
+| Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). [Clip](../media/tut-macro-crop.mp4) *rc.17, 2026-12-01* |
 | Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). |
 | + New chain, Edit chain | Opens the numbered picker | [Put macros in playback order](../guide/recording.md#chains). |
-| Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a1ceecd505819565c610fa1fc8e6ae00aadadd08" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) [Delete](../media/tut-macro-delete.mp4) *rc.17, 2026-12-01* |
+| Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a1ceecd505819565c610fa1fc8e6ae00aadadd08" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) [Rename](../media/tut-macro-rename.mp4) [Delete](../media/tut-macro-delete.mp4) *rc.17, 2026-12-01* |
 
 ## Combos & Sequences
 
@@ -57,9 +57,9 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless Player 1 take; Record starts and stops it. [Clip](../media/tut-input-drill-record.mp4) |
 | + New sequence | Opens the numbered picker | A sequence is combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
-| Drill, Drill sequence | A selects | Makes this the file the helper grades, replacing the previous choice. |
+| Drill, Drill sequence | A selects | Makes this the file the helper grades. |
 | Crop | Opens the clip editor | Whole links for a combo, whole steps for a drill. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
-| X on an input drill | A recorded take is required | Previews the inputs on Player 1. B or X stops it. |
+| X on an input drill | A recorded take is required | Previews it on Player 1; B or X stops. |
 
 ## Replays
 
