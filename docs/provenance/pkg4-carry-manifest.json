@@ -5290,7 +5290,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "1767148e5c3e2f181ffa808ee323ce88b8302cb2458c182b71174981a574c8cd",
+   "dest_sha256": "d997988ed8156c883e52e10060eb98696ec7aa79d3b82f40e5a1f8eadabd189b",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6413,6 +6413,11 @@
      "reason": "Integrate editor fix with saved set-ups",
      "old": "}\n/// Open the shared prompt for a replay clip or track. The clip editor owns the\n/// candidate and receives the answer through [`apply_effect`].\npub(crate) fn open_clip_fighter_prompt(revision:u64, recorded:String, current:String) -> bool {\n    let opened=lock_write(&UI).open_fighter_prompt(revision,recorded,current);\n    if opened {assign(&menu::MENU_RECEIVED_INPUT,true);}\n    opened\n}\n",
      "new": "}\n/// Open the shared prompt for a replay clip or track. The clip editor owns the\n/// candidate and receives the answer through [`apply_effect`].\npub(crate) fn open_clip_fighter_prompt(revision:u64, ask:crate::engine::macro_ui::macro_panel::ClipAsk) -> bool {\n    let opened=lock_write(&UI).open_clip_fighter_prompt(revision,ask);\n    if opened {assign(&menu::MENU_RECEIVED_INPUT,true);}\n    opened\n}\n"
+    },
+    {
+     "reason": "Tell the menu's flow when the clip editor is parked for its opening selection's recorded Mii read (F18)",
+     "old": "    // while NAME_JOB is taken (tests/lock_order.rs).\n    let open = lock_read(&UI).is_open();\n    !suspended() && !open && crate::runtime::macros::replay_capture::panel_visible()\n        && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()\n}\n\n",
+     "new": "    // while NAME_JOB is taken (tests/lock_order.rs).\n    let open = lock_read(&UI).is_open();\n    !suspended() && !open && crate::runtime::macros::replay_capture::panel_visible()\n        && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()\n}\n\n/// The clip editor is parked for its opening selection's recorded Mii read and nothing else of the layer owns the pad:\n/// `clip_foreground` for an editor that is not on screen yet (F18).\npub fn clip_parked() -> bool {\n    // As in `clip_foreground`: UI's guard ends with this statement.\n    let open = lock_read(&UI).is_open();\n    !suspended() && !open && crate::runtime::macros::replay_capture::opening_parked()\n        && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()\n}\n\n"
     }
    ]
   },
@@ -6640,7 +6645,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "5f614414badf1df9b2464a4c2517abfab795fbac32dcf50d513e15a8defa5bfd",
+   "dest_sha256": "df3cf2c3b5113c596d5c3c1f45df03f1ae17a6a89928dd853bc81e986c25a7ca",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7981,6 +7986,11 @@
      "reason": "Ask the roster for a wanted fighter only while no copy packages load",
      "old": "        }\n        let wanted = if editor.wanted_fighter().is_some() && SLOT.released() {\n            editor.take_wanted_fighter().map(|(player,kind)|(player,kind,editor.fighter_generation))\n",
      "new": "        }\n        let wanted = if editor.wanted_fighter().is_some() && SLOT.released() && !roster_requests::copies_loading() {\n            editor.take_wanted_fighter().map(|(player,kind)|(player,kind,editor.fighter_generation))\n"
+    },
+    {
+     "reason": "Report an editor parked for its opening selection's recorded Mii read (F18)",
+     "old": "}\n\npub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }\n\n/// The open editor has a fighter switch wanted, asked or loading: Player 1 stays neutral, but the editor must not hold\n/// the gates that load waits on.\n",
+     "new": "}\n\npub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }\n\n/// The editor is parked for its opening selection's recorded Mii read (`gate_selection(None, ..)` from the open): it was\n/// never on screen, so the menu that opened it still holds Player 1 (F18).\npub fn opening_parked() -> bool {\n    !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().as_ref()\n        .is_some_and(|reload| reload.resolving.is_some() && reload.selection.is_some_and(|selection| selection.action.is_none()))\n}\n\n/// The open editor has a fighter switch wanted, asked or loading: Player 1 stays neutral, but the editor must not hold\n/// the gates that load waits on.\n"
     }
    ]
   },
