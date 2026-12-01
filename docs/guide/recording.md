@@ -53,10 +53,10 @@
 | Choose inputs to keep | On a two-sided capture, D-pad Up/Down picks the recorded fighter. |
 | Change playback target | ZR alone switches Player 1/CPU and stops preview. |
 | Browse a take | With neither handle selected, Left/Right moves the playhead; Y seeks the nearest move. |
-| Browse scenario marks | In a two-fighter capture, Plus/Minus steps between marks. |
+| <a id='scenario-marks'></a>Browse scenario marks | Two-fighter captures: Plus/Minus steps between marks, wrapping. |
 | Mark colours | Orange: off stage; blue: juggle; violet: ledge trap. |
-| No scenario marks | “No scenario marks: another stage” [Clip](../media/tut-marks-other-stage.mp4) |
-| No scenario marks | “No scenario marks: stage unreadable” |
+| Drill a mark | ZL/ZR+A makes a [saved set-up](saved-setups.md#make-a-set-up-from-a-replay). |
+| No scenario marks | “No scenario marks: another stage” [Clip](../media/tut-marks-other-stage.mp4), or “stage unreadable” |
 | Cut at the playhead | After browsing, L makes this the first kept frame; R makes it the last. |
 | Adjust a cut | L selects In; R selects Out. Left/Right moves it; the same shoulder deselects it. |
 | Scrub faster | Hold Left/Right to accelerate; add ZL or ZR to start fast (GameCube: Z). |
@@ -65,6 +65,6 @@
 | Include a captured move's setup | Hold ZL or ZR (GameCube: Z), press Y, then release the modifier before previewing. |
 | Compare Vault captures | From Latest, ZR + X swaps Previous and resets the cut. |
 | Preview without saving | X previews macros and captures; X or B stops playback or its tail. [Clip](../media/tut-clip-x-preview.mp4) |
-| Leave without saving | B closes the idle editor; both fighters return to their original spots without sliding. |
+| Leave without saving | B closes the idle editor; both fighters return to their spots without sliding. |
 | X refuses a mid-action capture | Select In, press Y to snap to a move start, then X to preview. |
 | Keep the result | A names a new file; the original stays. Combos crop by link, drills by step. |
