@@ -63,11 +63,11 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 ## Replays
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b4e00d007427260ccff3ee35d14c0f976f2e50" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b67b716bf891e2b0ddbb9582cad378a843a3f770" autoplay muted loop playsinline controls></video>
 
-*Scrubbing shows each fighter's move.* [Open the clip](../media/tut-clip-scrub-moves.mp4)
+*Scrub, then L and R set In and Out. rc.17, 2026-12-01.* [Open the clip](../media/tut-replay-scrub.mp4)
 
-[Edit a match capture](../guide/recording.md#crop) or [move a start save's fighters](../guide/recording.md#change-placement-and-the-replay-window).
+[Edit a capture](../guide/recording.md#crop) or [place saved fighters](../guide/recording.md#change-placement-and-the-replay-window).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | The question on a clip | Four choices | [None](../media/tut-fq-none.mp4), [Just P1](../media/tut-fq-just-p1.mp4), [Just CPU](../media/tut-fq-just-cpu.mp4), [Both](../media/tut-fq-both.mp4) |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
 | <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). [Clip](../media/tut-clip-playhead.mp4) |
-| <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
+| <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved. |
 | A replay's own screen | Inputs from, Plays on, Play back | Also Make macro…, Make combo…, Make drill… and Delete. |
 
 ## Clip editor keys
@@ -92,7 +92,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | ZR | A tap: playback on Player 1 or CPU. |
 | D-pad Up/Down | Two-fighter capture: whose inputs you keep. [Clip](../media/tut-replay-choose-side.mp4) *rc.17, 2026-12-01* |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4); **B cancels** while shown. |
-| <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. |
+| <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. [Clip](../media/tut-scenario-marks.mp4) [Close-up](../media/tut-scenario-marks-zoom.mp4) *rc.17, 2026-12-01* |
 | <a id="drill-set-up"></a>ZL/ZR+A (GameCube: Z+A) | Replays: [drill set-up](../guide/saved-setups.md#make-a-set-up-from-a-replay) from this frame. |
 | <a id="moves-while-you-scrub-preview-build"></a>Scrubbing | In starts at the target's spot; [poses](../media/tut-clip-scrub-home.mp4) need matching fighters. |
 
