@@ -108,6 +108,7 @@ const FOREIGN_RECEIVERS: &[(&str, &[&str], &str)] = &[
     ("press", &["editor", "list", "m"], PANELS),
     ("press", &["drill_preview"], "engine::macro_ui::drill_preview::DrillPreview::press is pure and takes no lock"),
     ("view", &["bundle", "editor", "extras", "ui"], PANELS),
+    ("view", &["SCROLL"], "model::strip_scroll::Cursor::view only loads its atomic word and unpacks scalar fields; it takes no lock"),
     ("target", &["active", "cycle", "editor", "proof"], "combos::Ui::target is private to ui/combos.rs"),
     ("target", &["GRADER"], "Grader::target is a lock-free model ring enqueue"),
     (

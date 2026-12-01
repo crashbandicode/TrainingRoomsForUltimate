@@ -3416,3 +3416,11 @@ ceiling = 215956
 date = "2026-12-01"
 reason = "The rc.17 respin's ship-critical fix F18 (a recorded Mii track opened straight from Recordings waited on its own menu and refused the save), found on the final smoke of 5a0074a8 (215935) and merged on integration/rc17-respin. Measured 215956 on d54272a5 after the merge: +21 on the 215935 of the entry above. The fix's own count on that base: F18 c7cd9c8f +21; the measured union differs from it by 0. The ceiling is the measured union."
 approved_by = "operator 2026-11-30 ~19:34Z via tr-primary-3 (ship when the bugs are fixed), under which tr-primary-3 ruled F18 ship-critical on 2026-12-01 03:48:24Z and granted its measured size in the same post (small; I grant the measured size), with the second combined gate's ceiling as measured. Set once for the combined tree by the respin integrator (tech-manual-reach)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215993
+date = "2026-12-01"
+reason = "Patch-release fix of the frame-strip scrollback label (p23/strip-scroll-fix): a scroll counts from its own now, not from the live strip. Measured 215993 on adf0de39b: +37 on the 215956 of the entry above, all the fix's own code (the cursor word's pack/unpack and lag CAS, Back::reference, the now-frame lookup in Back::rewind); tests are not counted. The ceiling is the measured value."
+approved_by = "granted by tr-primary-4, 20:41Z, patch-release fix (2026-12-01 inbox: the measured +37, the fix's own code; no unrelated code to be cut)."
