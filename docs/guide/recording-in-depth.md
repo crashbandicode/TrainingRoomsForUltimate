@@ -16,8 +16,6 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Open the saved match
 
-<!-- clip slot: tut-match-in-tr.mp4 -->
-
 | Step | What to do |
 |---|---|
 | 1 | Enable [Replay capture](../menu/recording.md#replay-capture) before playing; save the replay after the match. |
@@ -70,7 +68,9 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Make a Ledge Trap scenario
 
-<!-- clip slots: tut-ledge-trap-from-replay.mp4, tut-ledge-trap-setup-play.mp4 -->
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d2006d7e4780dcee3ac5eff6d1e8de0fddf8b40b" autoplay muted loop playsinline controls></video>
+
+*Ledge trap mark → save → Load → Start. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-ledge-trap.mp4)
 
 ![Two ways to make a saved set-up, and how one is played](../diagrams/saved-setups-flow.svg)
 
@@ -103,7 +103,9 @@ Before each scenario, close Crop or stop the practice game, then reopen the matc
 
 ## Make a juggle scenario
 
-<!-- clip slot: tut-juggle-from-replay.mp4 -->
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/34c544cc9100773c469f0edb3d516b98839c1bd6" autoplay muted loop playsinline controls></video>
+
+*Juggle mark → Juggler → Start: Hits 1. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-juggler.mp4)
 
 | Step | What to do |
 |---|---|

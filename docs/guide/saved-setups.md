@@ -13,7 +13,7 @@ Name a start in Guard the Edge, Juggler or Ledge Trap and load it later, or make
 | Make a start | Use **Set up…** in the game's screen ([Practice games](../menu/practice-games.md#guard-the-edge-and-juggler)). |
 | Save it | Choose **Save this set-up…** and name it. |
 | Open the list | **Saved set-ups** lists this game's files for the stage in play. |
-| Load one | Press A on a file, choose **Load**, then **Start**. |
+| Load one | Press A on a file, choose **Load**, then **Start**. [Clip](../media/tut-ledge-trap-setup-play.mp4) *rc.17, 2026-12-01* |
 | Rename, copy or remove one | The file's own screen has Rename, Duplicate and Delete. Delete asks once. |
 | Find one quickly | The five used last come first; the rest follow by name. |
 | Keep it after closing the game | Files stay on the card in `sd:/ultimate/TrainingRooms/drill_setups/`. |
@@ -52,7 +52,7 @@ Recordings made before rc.17 don't store their stage, so stages with the same ma
 | Find a moment | Coloured marks sit under the timeline: Off stage, Juggle, Ledge trap. |
 | Step through marks | Plus jumps to the next mark, Minus to the previous. Both wrap. |
 | Make the set-up | Press ZL+A or ZR+A (GameCube: Z+A), pick a game the frame fits, then name it. |
-| On a mark | The question opens with that mark's game selected; without a mark, pick one. |
+| On a mark | A mark preselects its game; without one, pick a game. [Clip](../media/tut-ledge-trap-from-replay.mp4) *rc.17, 2026-12-01* |
 | Play it | It is saved first in that game's list; load it there. |
 
 | Mark | Colour | Makes a set-up for | In short, a frame qualifies when |
