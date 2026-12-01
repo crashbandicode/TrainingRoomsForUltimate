@@ -71,7 +71,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
-| <a id="ask-before-switching-fighter"></a>Ask before switching fighter | **On**, Off | On: a file recorded on another fighter asks first. Off: your fighter stays. |
+| <a id="ask-before-switching-fighter"></a>Ask before switching fighter | **On**, Off | On: a file from another fighter asks first. Off: yours stays. |
 | The question on a clip | Four choices | [None](../media/tut-fq-none.mp4), [Just P1](../media/tut-fq-just-p1.mp4), [Just CPU](../media/tut-fq-just-cpu.mp4), [Both](../media/tut-fq-both.mp4) |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
 | <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). [Clip](../media/tut-clip-playhead.mp4) |
@@ -85,7 +85,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 | Key | What it does |
 | --- | --- |
-| Left / Right | Moves the playhead or selected handle; hold to speed up. |
+| Left / Right | Moves the playhead or selected handle; hold for speed. |
 | L, R | Select In or Out; after browsing, set it here. |
 | Y | Nearest move, or snaps the selected handle. |
 | X, A, B | Preview (X or B stops), save a copy, close. |
@@ -93,7 +93,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | D-pad Up/Down | Two-fighter capture: whose inputs you keep. [Clip](../media/tut-replay-choose-side.mp4) *rc.17, 2026-12-01* |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4); **B cancels** while shown. |
 | <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. [Clip](../media/tut-scenario-marks.mp4) [Close-up](../media/tut-scenario-marks-zoom.mp4) *rc.17, 2026-12-01* |
-| <a id="drill-set-up"></a>ZL/ZR+A (GameCube: Z+A) | Replays: [drill set-up](../guide/saved-setups.md#make-a-set-up-from-a-replay) from this frame. |
+| <a id="drill-set-up"></a>ZL/ZR+A (GameCube: Z+A) | Replays: [drill set-up](../guide/saved-setups.md#make-a-set-up-from-a-replay) from this frame. [Clip](../media/tut-ledge-trap-from-replay.mp4) *rc.17, 2026-12-01* |
 | <a id="moves-while-you-scrub-preview-build"></a>Scrubbing | In starts at the target's spot; [poses](../media/tut-clip-scrub-home.mp4) need matching fighters. |
 
 ## Options
