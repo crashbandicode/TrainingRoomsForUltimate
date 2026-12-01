@@ -54,16 +54,16 @@ Change the stage now, or set up practice in the waiting room ([Stages](../guide/
 
 ## Loading
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7041599edcd080227bffacc615d1f9070f9349ad" autoplay muted loop playsinline controls></video>
-*The same swap with Ready Fighters at 4 and at 10.* [Open the clip](../media/rc12-ready-fighters.mp4)
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2391ad5988ce133734cad767297e255c3091c1ed" autoplay muted loop playsinline controls></video>
+*Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](../media/tut-ready-fighters-load.mp4)
 
-Keep fighters and hats ready to shorten swap times ([Fighter cycles](../guide/fighter-cycles.md#what-the-loading-rows-do)).
+Keep fighters and hats ready to shorten swap times; a fighter that isn't ready takes longer to swap in ([Fighter cycles](../guide/fighter-cycles.md#what-the-loading-rows-do)).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | Cycle Preload | Off, 1 to **5** | How many fighters per role are kept ready for swaps. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b0495f92e86921031f6006dd9dff3c1eeb1e7e89" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-cycle-preload.mp4) |
 | Preload | Fighters, Hats, **Both** | What is kept ready. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9230de51723706177a3b65a05b2f531e0bf45217" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-preload.mp4) |
-| Ready Fighters | 2 to 12, **10** | The total kept ready across both roles, the two on screen included. |
+| Ready Fighters | 2 to 12, **10** | The total kept ready across both roles, the two on screen included. [At 4 and at 10](../media/rc12-ready-fighters.mp4) |
 | Ready Hats | 0 to **5** | Hats kept ready. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a0e1c07ed191705d1e3153e838d47e7b34a27e49" autoplay muted loop playsinline controls></video> *At 5, the hat appears sooner here.* [Open the clip](../media/rc12-preload-hats.mp4) |
 | Ready Fighter Bodies | Off, 2, **3** | Bodies per role slot, including its active fighter. Off disables groups. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fbb2a8b4226113a2f4f638bfad0631bba4b05e94" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-ready-fighter-bodies.mp4) [Still](../media/tut-loading-ready-fighter-bodies.png) |
 | Group Swap | **On**, Off | Allow extra groups per slot. Off keeps both banks without extras. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/774137eee87fbfdee72ce93ba6f92ae241e59655" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-group-swap.mp4) |
