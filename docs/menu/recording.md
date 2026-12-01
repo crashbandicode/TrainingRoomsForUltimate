@@ -30,7 +30,7 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | <a id="a-file-s-own-screen"></a>Bind to Save / Load | On, Off | Save writes here; Load uses it unless a [named setup](saves.md#setup-library) is selected. |
 | Change placement | On saves and files with a start save | Move the saved fighters before playback. [Clip](../media/tut-macro-change-placement.mp4) [Close-up](../media/tut-macro-change-placement-zoom.mp4) *rc.17, 2026-12-01* |
 | Start save | On, Off | On: both fighters warp to its start save once, before playing. [Clip](../media/tut-macro-start-save.mp4) *rc.17, 2026-12-01* |
-| Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
+| Momentum | **Keep recorded speed**, Start at rest | Speed at the first input; shows on airborne starts. [Clip](../media/tut-macro-momentum.mp4) *rc.17, 2026-12-01* |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
 | Set active | On, Off | On: this view's Play chord plays it. [Clip](../media/tut-macro-set-active.mp4) *rc.17, 2026-12-01* |
 | <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | A CPU on this slot plays it (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ab8a4b878efc7e0ec1c478d341363c496595aef8" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-playback-slot.mp4) *rc.17, 2026-12-01* |
