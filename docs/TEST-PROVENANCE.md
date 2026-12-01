@@ -168,7 +168,7 @@ Each fix is measured alone against rc.16, on its own branch. The saved set-ups p
 
 ### rc.17: fixes in the respin
 
-The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); its first build is `553eb1ee` (NRO `b9c7b2d8…`: F1 to F11, the frame strip, Break the Targets); as of 2026-12-01 01:18Z its head `a2f70ca1` adds F12 to F15. “To fill” means the combined respin still needs a posted proof.
+The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01eb` (F1, F2, F4); its first build is `553eb1ee` (NRO `b9c7b2d8…`: F1 to F11, the frame strip, Break the Targets); its final build is `5a0074a8` (NRO `3141b693…`, 5,545,984 B), which adds F12 to F15 and F17; its combined gate was green at 01:52:40Z on 2026-12-01 (3,604 tests), and it had not flown in a game when this was written. “To fill” means the combined respin still needs a posted proof.
 
 | Fix | Fault found on `aa6a5ad0` | Fix commit | Shown so far | On the respin build |
 | --- | --- | --- | --- | --- |
@@ -189,7 +189,7 @@ The respin is `integration/rc17-respin`, on `fix/editor-reset-question` `e2dc01e
 | F14 | The Frame Advantage notice measures again on every actionable change after a hit, while the strip measures once | `43fb6f00`, with F13; merged (`a19609db`) | proof not read here | to fill |
 | F15 | With Sources = Hats and five hats, the fifth hat can never borrow the parked CPU entry (row 58) | `26317339`; merged (`a2f70ca1`) | proof not read here | to fill |
 | F16 | Withdrawn, not a defect: harness stills suggested Make macro… opened the clip editor hidden after None; the native films of the same moments show the editor (coordinator, 2026-12-01 01:36:40Z) | none | none needed | none |
-| F17 | A macro's Trim never saves: the press's own index save makes the worker skip the file write; also in `aa6a5ad0` (rv-fusion-g4, read in the source; seen as Trim staying Off in `tut-553eb1ee-yoga-rm1`) | PENDING: `fix/f17-trim-save`, replay-mem | not yet | to fill |
+| F17 | A macro's Trim never saves: the press's own index save makes the worker skip the file write; also in `aa6a5ad0` (rv-fusion-g4, read in the source; seen as Trim staying Off in `tut-553eb1ee-yoga-rm1`) | `fix/f17-trim-save` `668ed626`; merged (`fe226773`) | host tests in the combined gate; not flown | to fill |
 | Break the Targets: purple targets, 30 targets, a save state per course | new | `feat/btt-purple-reuse`, in the respin build `553eb1ee` | rv-fusion-g4's final PASS of its proof rows X1, R4a, R4a-held and R6 on NRO `b9c7b2d8` (00:48:43Z, 2026-12-01) | to fill |
 
 
