@@ -1,6 +1,6 @@
 # Recording in depth
 
-Make a macro and three practice-game set-ups from one match.
+Make macros and practice-game set-ups from saved matches; the Ledge Trap and Juggler clips use a second match.
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/979df3f9ea335c6c026fcd42d56d5cea9d706957" muted playsinline controls preload="metadata"></video>
 
@@ -81,7 +81,7 @@ Before each scenario, close Crop or stop the practice game, then reopen the matc
 | Step | What to do |
 |---|---|
 | 1 | D-pad Up/Down selects you on stage; the ledge-hanging fighter becomes the CPU. |
-| 2 | Plus/Minus finds **Ledge trap · mark …**; alternatively, Left/Right scrubs to a ledge moment. |
+| 2 | Plus/Minus finds **Ledge trap · mark …**; Left/Right reaches a frame where the fighter hangs. |
 | 3 | ZL+A or ZR+A (GameCube: Z+A) opens **Make drill set-up**. |
 | 4 | Choose **Ledge Trap** with Up/Down; a Ledge trap mark preselects it. |
 | 5 | A, then name it: it is saved first in Ledge Trap's **Saved set-ups**. |
