@@ -1,8 +1,8 @@
 # Recording in depth
 
-From one saved match to drills: open its capture, make and preview a macro, then turn three moments into practice-game set-ups.
+Make a macro and three practice-game set-ups from one match.
 
-<!-- whole-match clip (dc-match; expected name tut-match-cpu-vs-cpu.mp4), long-form embed, no autoplay, no loop:
+<!-- dc-match: whole-match placeholder, no autoplay/loop:
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/<id>" muted playsinline controls preload="metadata"></video>
 
 *<caption: the whole match, rc.17, date>* [Open the clip](../media/tut-match-cpu-vs-cpu.mp4)
@@ -12,15 +12,16 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 
 ## Open the saved match
 
-<!-- clip slot: tut-match-in-tr.mp4 (Recording → Replays → Replay window → the capture) -->
+<!-- clip slot: tut-match-in-tr.mp4 -->
 
 | Step | What to do |
 |---|---|
-| 1 | With [Replay capture](../menu/recording.md#replay-capture) On, save the replay after the match. |
-| 2 | In Training, open the menu and go to **Recording**. |
-| 3 | Under **Replays**, choose **Replay window**, then the capture with A. |
-| 4 | The [clip editor](../menu/recording.md#clip-editor-keys) opens with the playhead selected. |
-| 5 | On a two-fighter capture, coloured scenario marks appear under the timeline. |
+| 1 | Enable [Replay capture](../menu/recording.md#replay-capture) before playing; save the replay after the match. |
+| 2 | Enter Training on the match's stage and form. |
+| 3 | Open the [menu](using-the-menu.md), then **Recording → Replays → Replay window**. |
+| 4 | Select the capture with A; answer [Fighter Mismatch](recording.md#fighter-mismatch) if shown. |
+| 5 | The [clip editor](../menu/recording.md#clip-editor-keys) opens on the playhead. |
+| 6 | Qualifying two-fighter moments get coloured scenario marks under the timeline. |
 
 ## Make a macro from the match
 
@@ -29,48 +30,52 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 | Step | What to do |
 |---|---|
 | 1 | D-pad Up/Down picks the fighter whose inputs you keep. |
-| 2 | Left/Right browses; L sets In and R sets Out at the playhead. |
-| 3 | Y snaps a selected handle to a move start or end. |
-| 4 | A names the new macro; the capture stays as it was. |
-| 5 | Play it with its role's [Play chord](recording.md#set-active-and-the-play-chords). |
+| 2 | Browse with Left/Right; L sets In at the playhead. |
+| 3 | Press L again to deselect In; browse to the ending frame. |
+| 4 | R sets Out; Y snaps the selected handle to a move boundary. |
+| 5 | If In is mid-action, select In, press ZL+Y, then release ZL. |
+| 6 | A names a new macro; saving closes the editor without changing the capture. |
 
 ## Preview it
 
-<!-- clip slot: tut-match-preview.mp4 (the editor while X previews) -->
+<!-- clip slot: tut-match-preview.mp4 -->
 
 | Step | What to do |
 |---|---|
-| 1 | A ZR tap picks where it plays: Player 1 or the CPU. |
-| 2 | X plays the kept inputs from In to Out. |
-| 3 | X or B stops it; B again closes the editor. |
-| X is refused | Select In, press ZL+Y to snap to the move start, then X. |
+| 1 | **Recording → Save states & Macros**: select the saved macro, then **Crop**. |
+| 2 | A ZR tap picks where it plays: Player 1 or the CPU. |
+| 3 | X plays the kept inputs from In to Out. |
+| 4 | X or B stops it; B again closes the editor. |
 
 ## Watch the preview
 
-<!-- clip slot: tut-match-preview-direct.mp4 (the preview itself, menu closed or cropped to the stage) -->
+<!-- clip slot: tut-match-preview-direct.mp4 -->
 
 | Look at | What it tells you |
 |---|---|
 | The chosen side | Player 1 or the CPU plays the kept inputs. |
-| After the last input | The game runs 60 more frames, so the last move finishes. |
-| Move at … + …f setup | Preview starts from the snapped move's short setup. |
+| After the last input | 60 extra frames show the move's follow-through. |
+| Snapped start | The macro includes the captured move's short setup. |
+| Play later | [Set active](recording.md#set-active-and-the-play-chords) for the role, then use its Play chord outside the editor. |
 
 ## Make a Ledge Trap scenario
 
-<!-- clip slots: tut-ledge-trap-from-replay.mp4 (steps 1-5), tut-ledge-trap-setup-play.mp4 (steps 6-7) -->
+<!-- clip slots: tut-ledge-trap-from-replay.mp4, tut-ledge-trap-setup-play.mp4 -->
 
 ![Two ways to make a saved set-up, and how one is played](../diagrams/saved-setups-flow.svg)
 
 *From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
 
+Before each scenario, close Crop or stop the running practice game, then reopen the match through **Replay window**.
+
 | Step | What to do |
 |---|---|
-| 1 | D-pad Up/Down: you play the fighter standing on stage. |
-| 2 | Plus or Minus until the move line reads **Ledge trap · mark …**. |
-| 3 | Or move the playhead with Left/Right to the ledge moment. |
-| 4 | ZL+A or ZR+A (GameCube: Z+A) opens **Make drill set-up** with Ledge Trap selected. |
+| 1 | D-pad Up/Down selects you on stage; the ledge-hanging fighter becomes the CPU. |
+| 2 | Plus/Minus finds **Ledge trap · mark …**; alternatively, Left/Right scrubs to a ledge moment. |
+| 3 | ZL+A or ZR+A (GameCube: Z+A) opens **Make drill set-up**. |
+| 4 | Choose **Ledge Trap** with Up/Down; a Ledge trap mark preselects it. |
 | 5 | A, then name it: it is saved first in Ledge Trap's **Saved set-ups**. |
-| 6 | B closes the editor; open **Fighters & Stages**, then Ledge Trap. |
+| 6 | B closes the editor; open **Fighters & Stages → Practice games → Ledge Trap**. |
 | 7 | **Saved set-ups**, A on the file, **Load**, then **Start**. |
 
 ## Make an edge-guard scenario
@@ -79,10 +84,10 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 
 | Step | What to do |
 |---|---|
-| 1 | You play the fighter on stage, near the ledge the other fighter is off. |
-| 2 | Step to an orange **Off stage** mark, then ZL+A or ZR+A. |
+| 1 | D-pad Up/Down selects your fighter on stage, near the other's ledge. |
+| 2 | Plus/Minus finds an orange **Off stage** mark; press ZL+A or ZR+A. |
 | 3 | Guard the Edge is selected; A, then name it. |
-| 4 | Play it from [Guard the Edge](guard-the-edge.md)'s **Saved set-ups**: Load, then Start. |
+| 4 | B, then [Guard the Edge](guard-the-edge.md)'s **Saved set-ups**; A on file, **Load**, then **Start**. |
 
 ## Make a juggle scenario
 
@@ -90,17 +95,17 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 
 | Step | What to do |
 |---|---|
-| 1 | You play the fighter below; the other is in hitstun or falling above. |
-| 2 | Step to a blue **Juggle** mark, then ZL+A or ZR+A. |
+| 1 | D-pad Up/Down selects you below the other fighter, who is in hitstun or falling. |
+| 2 | Plus/Minus finds a blue **Juggle** mark; press ZL+A or ZR+A. |
 | 3 | Juggler is selected; A, then name it. |
-| 4 | Play it from [Juggler](juggler.md)'s **Saved set-ups**: Load, then Start. |
+| 4 | B, then [Juggler](juggler.md)'s **Saved set-ups**; A on file, **Load**, then **Start**. |
 
 ## Good to know
 
 | If | Then |
 |---|---|
-| No marks appear | The capture is from another stage, the stage is unreadable, or it isn't two fighters. |
+| No marks appear | No qualifying moment, wrong stage/form, unreadable stage, or not a two-fighter capture. |
 | A game can't take the frame | The other fighter's place doesn't fit it, or no floor is under you. |
 | Load shows a notice instead | A set-up loads only on the floor it was made on. |
-| The percent looks wrong | A replay keeps no percent; the game's CPU percent is used (Juggler: 60). |
-| You want the details | See [Saved set-ups](saved-setups.md#make-a-set-up-from-a-replay) and [Crop](recording.md#crop). |
+| The percent looks wrong | The capture keeps no percent; the game's CPU percent is used (Juggler: 60). |
+| Details | [Saved set-ups](saved-setups.md#make-a-set-up-from-a-replay) and [Crop](recording.md#crop). |
