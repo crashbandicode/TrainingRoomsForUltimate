@@ -22,7 +22,7 @@ fn exchange(cpu: &mut Cpu, p: u32, c: u32) -> Vec<(u32, i32)> {
     let mut shown = Vec::new();
     for frame in 0..(p.max(c) + 5) {
         cpu.tick_clock();
-        if let Some(a) = cpu.frame_advantage(frame >= p, frame >= c) {
+        if let Some(a) = cpu.frame_advantage(frame >= p, frame >= c, false, 0) {
             shown.push((frame, a));
         }
     }
@@ -44,7 +44,7 @@ fn cpu07_frame_advantage_math() {
     assert_eq!(first.len(), 1);
     for _ in 0..30 {
         cpu.tick_clock();
-        assert_eq!(cpu.frame_advantage(true, true), None);
+        assert_eq!(cpu.frame_advantage(true, true, false, 0), None);
     }
     // Colours and text.
     assert_eq!((Tint::of(-1).rgba(), Tint::of(0).rgba(), Tint::of(3).rgba()), ((200, 8, 8, 255), (0, 0, 0, 255), (31, 198, 0, 255)));
@@ -61,12 +61,12 @@ fn cpu07_frame_advantage_gates() {
     let mut off = Cpu::factory(1);
     for frame in 0..40 {
         off.tick_clock();
-        assert_eq!(off.frame_advantage(frame > 10, frame > 20), None);
+        assert_eq!(off.frame_advantage(frame > 10, frame > 20, false, 0), None);
     }
     assert!(!off.advantage.counting);
     let mut cpu = cpu_on();
     cpu.tick_clock();
-    cpu.frame_advantage(false, false);
+    cpu.frame_advantage(false, false, false, 0);
     assert!(cpu.advantage.counting);
     let mut snap = Snapshot::factory();
     snap.set("frame_advantage", &[1, 0]).unwrap();
@@ -74,20 +74,20 @@ fn cpu07_frame_advantage_gates() {
     mash[18] = 1;
     snap.set("mash_state", &mash).unwrap();
     cpu.publish(model::cpu::settings::CpuSettings::from_snapshot(&snap), 0);
-    assert_eq!(cpu.frame_advantage(true, true), None);
+    assert_eq!(cpu.frame_advantage(true, true, false, 0), None);
     assert!(!cpu.advantage.counting, "a non-empty Mash Toggles row aborts the measurement");
 }
 
 fn cpu07_reset_bundle_clears_the_measurement() {
     let mut cpu = cpu_on();
     cpu.tick_clock();
-    cpu.frame_advantage(false, false);
+    cpu.frame_advantage(false, false, false, 0);
     assert!(cpu.advantage.counting);
     model::lra_reset::run_hub(|step| cpu.hub_step(step));
     assert!(!cpu.advantage.counting);
     // And a session clear.
     cpu.tick_clock();
-    cpu.frame_advantage(false, false);
+    cpu.frame_advantage(false, false, false, 0);
     cpu.clear_session();
     assert!(!cpu.advantage.counting);
     let _ = HubStep::Combo;

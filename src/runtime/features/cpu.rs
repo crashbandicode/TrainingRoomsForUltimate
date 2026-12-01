@@ -1610,12 +1610,12 @@ unsafe fn frame_advantage(player: usize) {
     }
     // The replay editor or a replay capture loading holds the screen: the measurement clears and waits (SPEC-cpu-07 §3).
     if recorder::replay_editor_occupied() {
-        with(|cpu| cpu.frame_advantage(false, false));
+        with(|cpu| cpu.frame_advantage(false, false, false, UNRESOLVED));
         return;
     }
     if !with(|cpu| cpu.settings.frame_advantage && cpu.settings.mash_state.is_empty()).unwrap_or(false) {
         // Off, or a mashing CPU: the state clears and nothing is read.
-        with(|cpu| cpu.frame_advantage(false, false));
+        with(|cpu| cpu.frame_advantage(false, false, false, UNRESOLVED));
         return;
     }
     let scene = role_scene();
@@ -1626,7 +1626,9 @@ unsafe fn frame_advantage(player: usize) {
     let Some((player, cpu_accessor)) = with(|cpu|
         role_adapter::measurement(cpu, scene, player, fresh_cpu)).flatten() else { return };
     let (p, c) = (actionable(player), actionable(cpu_accessor));
-    if let Some(Some(value)) = with(|cpu| cpu.frame_advantage(p, c)) {
+    // Where a hit begins (F14): the CPU body's hitstop and status.
+    let (stop, status) = (natives::is_stop(cpu_accessor), natives::status_kind(cpu_accessor));
+    if let Some(Some(value)) = with(|cpu| cpu.frame_advantage(p, c, stop, status)) {
         // The notification (SPEC-cpu-07 §2): package 4's notices show it, clearing every other one. Not while the
         // frame strip shows the same number (SPEC-input-06 §3.5): the notice would cover the strip.
         if !crate::runtime::features::input_display::sampling() {
