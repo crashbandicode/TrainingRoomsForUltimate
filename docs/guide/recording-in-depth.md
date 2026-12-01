@@ -2,13 +2,17 @@
 
 Make a macro and three practice-game set-ups from one match.
 
-<!-- dc-match: whole-match placeholder, no autoplay/loop:
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/<id>" muted playsinline controls preload="metadata"></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/979df3f9ea335c6c026fcd42d56d5cea9d706957" muted playsinline controls preload="metadata"></video>
 
-*<caption: the whole match, rc.17, date>* [Open the clip](../media/tut-match-cpu-vs-cpu.mp4)
+*Mario vs DK, then Replay window. 263 s. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-to-replay-window.mp4)
 
-The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m:ss.
--->
+| In the clip | Match clock |
+|---|---|
+| DK edge-guards Mario | 2:16–2:11 |
+| DK on the ledge | 2:13–2:12 |
+| Mario juggles DK | 1:11–1:07 |
+| Mario edge-guards DK | 0:59–0:55 |
+| Replay window part | Filmed later, same session (hard cut) |
 
 ## Open the saved match
 
@@ -21,16 +25,18 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 | 3 | Open the [menu](using-the-menu.md), then **Recording → Replays → Replay window**. |
 | 4 | Select the capture with A; answer [Fighter Mismatch](recording.md#fighter-mismatch) if shown. |
 | 5 | The [clip editor](../menu/recording.md#clip-editor-keys) opens on the playhead. |
-| 6 | Qualifying two-fighter moments get coloured scenario marks under the timeline. |
+| 6 | Qualifying two-fighter moments get coloured marks under the timeline. |
 
 ## Make a macro from the match
 
-<!-- clip slot: tut-match-make-macro.mp4 -->
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd44cc1f9e59240ccccd3154e38b8059f385d195" autoplay muted loop playsinline controls></video>
+
+*Keep Mario, set In and Out, save. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-make-macro.mp4)
 
 | Step | What to do |
 |---|---|
 | 1 | D-pad Up/Down picks the fighter whose inputs you keep. |
-| 2 | Browse with Left/Right; L sets In at the playhead. |
+| 2 | Browse with Left/Right; L sets In there. |
 | 3 | Press L again to deselect In; browse to the ending frame. |
 | 4 | R sets Out; Y snaps the selected handle to a move boundary. |
 | 5 | If In is mid-action, select In, press ZL+Y, then release ZL. |
@@ -38,7 +44,9 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 
 ## Preview it
 
-<!-- clip slot: tut-match-preview.mp4 -->
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dc21aedafe3eaa3bb322576593041e66f6750249" autoplay muted loop playsinline controls></video>
+
+*Crop the saved macro; X previews it. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview.mp4)
 
 | Step | What to do |
 |---|---|
@@ -56,7 +64,7 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 | The chosen side | Player 1 or the CPU plays the kept inputs. |
 | After the last input | 60 extra frames show the move's follow-through. |
 | Snapped start | The macro includes the captured move's short setup. |
-| Play later | [Set active](recording.md#set-active-and-the-play-chords) for the role, then use its Play chord outside the editor. |
+| Play later | [Set active](recording.md#set-active-and-the-play-chords) it, then use the role's Play chord. |
 
 ## Make a Ledge Trap scenario
 
@@ -66,7 +74,7 @@ The match has a ledge situation at m:ss, a juggle at m:ss and an edge-guard at m
 
 *From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
 
-Before each scenario, close Crop or stop the running practice game, then reopen the match through **Replay window**.
+Before each scenario, close Crop or the running game, then reopen the match in **Replay window**.
 
 | Step | What to do |
 |---|---|
@@ -80,11 +88,13 @@ Before each scenario, close Crop or stop the running practice game, then reopen 
 
 ## Make an edge-guard scenario
 
-<!-- clip slot: tut-edge-guard-from-replay.mp4 -->
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8f7ddabef46a1349c0e0305ebd11f0557156ae9a" autoplay muted loop playsinline controls></video>
+
+*Off stage mark → Guard the Edge → Start. rc.17, 2026-12-01.* [Open the clip](../media/tut-p3-guard-edge.mp4)
 
 | Step | What to do |
 |---|---|
-| 1 | D-pad Up/Down selects your fighter on stage, near the other's ledge. |
+| 1 | D-pad Up/Down selects you on stage, near the other's ledge. |
 | 2 | Plus/Minus finds an orange **Off stage** mark; press ZL+A or ZR+A. |
 | 3 | Guard the Edge is selected; A, then name it. |
 | 4 | B, then [Guard the Edge](guard-the-edge.md)'s **Saved set-ups**; A on the file, **Load**, then **Start**. |
@@ -95,7 +105,7 @@ Before each scenario, close Crop or stop the running practice game, then reopen 
 
 | Step | What to do |
 |---|---|
-| 1 | D-pad Up/Down selects you below the other fighter, who is in hitstun or falling. |
+| 1 | D-pad Up/Down selects you below the other fighter in hitstun or falling. |
 | 2 | Plus/Minus finds a blue **Juggle** mark; press ZL+A or ZR+A. |
 | 3 | Juggler is selected; A, then name it. |
 | 4 | B, then [Juggler](juggler.md)'s **Saved set-ups**; A on the file, **Load**, then **Start**. |
