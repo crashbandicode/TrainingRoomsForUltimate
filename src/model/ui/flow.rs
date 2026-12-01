@@ -403,6 +403,44 @@ mod tests {
         assert_eq!(next(Phase::Prompt, seen(false, true, true)), (Phase::Clip, Step::HidePrompt));
     }
 
+    /// F18 (rv-fusion-g4 2026-12-01, ledger row 68): a recorded Mii track opened straight from Recordings parks the editor
+    /// for the Mii's read before it is ever drawn. The menu kept Player 1 (nothing was up to hand over to), the read waits
+    /// for the menu's owner bit to clear, and after 600 ticks the save was refused. The parked opening gets the close an
+    /// opened clip gets, and the read then runs behind the editor's own loading bit alone.
+    fn f18_a_clip_parked_for_its_opening_mii_read_closes_the_menu() {
+        use crate::model::input_delay::Owners;
+        // The menu's owner bit holds the gates the read waits on; the editor's loading bit alone does not.
+        assert!(Owners::MENU.with(Owners::REPLAY_LOADING).holds_gameplay() && !Owners::REPLAY_LOADING.holds_gameplay());
+        for entry in [Phase::Menu, Phase::Panel] {
+            // From the Recordings page, or from the capture browser (its loading view is the panel).
+            let parked = Seen { menu_open: true, panel_visible: entry == Phase::Panel, clip_parked: true, ..Seen::default() };
+            let (phase, step) = next(entry, parked);
+            assert_eq!((phase, step), (Phase::Menu, Step::HandOverToClip), "{entry:?}: the menu closes");
+            // The menu is closed: it owns nothing, and nothing more is asked of the worker while the read runs.
+            assert!(!menu_owns_input(false, false, false, false));
+            assert_eq!(next(phase, Seen { clip_parked: true, ..Seen::default() }), (Phase::Menu, Step::Nothing));
+            // The read is done: the editor is drawn, or its fighter question first.
+            assert_eq!(next(phase, seen(false, true, true)), (Phase::Clip, Step::ShowClip));
+            let asking = Seen { prompt_visible: true, clip_foreground: false, ..seen(false, true, true) };
+            assert_eq!(next(phase, asking), (Phase::Prompt, Step::ShowPrompt));
+        }
+        // An open that parks nothing is as before: the opened clip hands over, and an idle page stays.
+        assert_eq!(next(Phase::Menu, seen(true, true, true)), (Phase::Clip, Step::HandOverToClip));
+        assert_eq!(next(Phase::Menu, seen(true, false, false)), (Phase::Menu, Step::Nothing));
+        // The game side reports the park of the opening selection only, and the read's gates and the Mii save guard stay.
+        let worker = include_str!("../../runtime/ui/worker.rs");
+        assert!(worker.contains("clip_parked: named_macros::clip_parked(),"));
+        let named = include_str!("../../runtime/macros/named_macros.rs");
+        let fact = named.split("pub fn clip_parked(").nth(1).unwrap_or("").split("\n}").next().unwrap();
+        assert!(fact.contains("replay_capture::opening_parked()") && fact.contains("!naming_pending()"));
+        let capture = include_str!("../../runtime/macros/replay_capture.rs");
+        let opening = capture.split("pub fn opening_parked(").nth(1).unwrap_or("").split("\n}").next().unwrap();
+        assert!(opening.contains("reload.resolving.is_some()") && opening.contains("selection.action.is_none()"));
+        assert!(capture.contains("Recorded Mii metadata is unavailable; reopen this capture before saving"));
+        let read = include_str!("../../runtime/mii/mii_replay.rs");
+        assert!(read.contains("|| INSTALL.active() || menu::captures_input()"));
+    }
+
     /// `sync_panels` leaves early when the menu's model is gone and the phase is Menu: the returning editor has to pass
     /// that gate, so the worker gives it what the layer reports.
     fn the_returning_editor_reaches_the_flow() {
@@ -492,6 +530,7 @@ mod tests {
             ("the_hand_over_close_keeps_the_clip_editor_drawn", the_hand_over_close_keeps_the_clip_editor_drawn as fn()),
             ("the_editor_is_drawn_again_after_its_own_fighter_load", the_editor_is_drawn_again_after_its_own_fighter_load as fn()),
             ("the_returning_editors_question_is_drawn", the_returning_editors_question_is_drawn as fn()),
+            ("f18_a_clip_parked_for_its_opening_mii_read_closes_the_menu", f18_a_clip_parked_for_its_opening_mii_read_closes_the_menu as fn()),
             ("the_returning_editor_reaches_the_flow", the_returning_editor_reaches_the_flow as fn()),
             ("clip_sync_outlives_menu_on_both_entry_routes", clip_sync_outlives_menu_on_both_entry_routes as fn()),
             ("a_fighter_question_inside_the_open_menu_stays_the_menu_panels", a_fighter_question_inside_the_open_menu_stays_the_menu_panels as fn()),
