@@ -32,13 +32,13 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | Start save | On, Off | On: warps both fighters to the macro's start save once, before it plays. |
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
-| Set active | On, Off | On: this view's Play chord plays this macro. [Clip](../media/tut-macro-actions.mp4) |
+| Set active | On, Off | On: this view's Play chord plays this macro. [Clip](../media/tut-macro-set-active.mp4) |
 | <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | When CPU picks this slot, it plays its macro (600 frames maximum). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dd1452a9d7a95d967f44a466651876016c8e6fca" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc14-playback-slot.mp4) |
-| Trim | Start, End, Both, Off | Skips neutral frames at those sides in playback. The file is unchanged. |
+| Trim | Start, End, Both, Off | Skips neutral frames at those sides in playback; recorded inputs stay unchanged. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/23b19cf5639b48ec3a5b9d0ca21be625cf2768c2" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) |
 | Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). |
 | Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). |
 | + New chain, Edit chain | Opens the numbered picker | [Put macros in playback order](../guide/recording.md#chains). |
-| Duplicate, Rename, Delete | | Delete removes the file at once, without asking. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a1ceecd505819565c610fa1fc8e6ae00aadadd08" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) |
+| Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a1ceecd505819565c610fa1fc8e6ae00aadadd08" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) |
 
 ## Combos & Sequences
 
@@ -130,7 +130,7 @@ Playback and grading settings.
 
 | Setting | Values | What it does |
 | --- | --- | --- |
-| Reset page to defaults | A, then confirm | Restores saved settings and resets both Loop counts to 1; Replay capture stays unchanged. |
+| Reset page to defaults | A, then confirm | Restores saved settings and both Loop counts to 1; Replay capture stays. |
 
 ## Good to know
 
@@ -141,6 +141,6 @@ Playback and grading settings.
 | If | Then |
 | --- | --- |
 | You press X or Y in the main lists | Neither changes defaults. [Captures](../guide/recording.md#crop) delete with Y. |
-| You reset this page | Your files, the bound save, the active macros and the drill stay. |
+| You reset this page | Files, the bound save, active macros and the drill stay. |
 | A combo or drill is too long | It is refused: 16 links or 16 steps at most. |
 | You want older frame-strip frames | Hold R3 + D-pad Left to [scroll back](../guide/frame-strip.md#scroll-back) up to 30 s. |
