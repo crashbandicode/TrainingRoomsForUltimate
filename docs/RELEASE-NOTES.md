@@ -33,7 +33,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | F9, F10: Make combo saved nothing; throw links were not saved | Fixed | — |
 | F11, F12: Parry practice armed by luck; a Kirby CPU could crash on leaving Training | Fixed | — |
 | F13 to F15: CPU delay early at ¼ speed; advantage notice re-measured; fifth hat stuck | Fixed | — |
-| F17: a macro's Trim never saved | PENDING | — |
+| F17: a macro's Trim never saved | Fixed | — |
 
 ### rc.17: new
 
@@ -76,8 +76,9 @@ Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 
 | Item | Value |
 | --- | --- |
-| File | `libtraining_rooms.nro` |
-| Size, SHA-256, menu footer | Pending |
+| File | `libtraining_rooms.nro`, 5,545,984 B |
+| SHA-256 | `3141b6937431366a1e864207aeb7dc3c0e9058657c6f94273ea0848149559d5d` |
+| Menu footer | Pending |
 
 ### rc.17: known limits
 
