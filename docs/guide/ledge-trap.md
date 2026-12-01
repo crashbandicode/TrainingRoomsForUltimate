@@ -21,11 +21,11 @@
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0cdb9e1c45923b562b0d00a5f7d92892b48994f1" autoplay muted loop playsinline controls></video>
 
-*Each round is scored on the HUD, then Ready returns.* [Open the clip](../media/tut-ledge-trap-round-end-alt.mp4) · [A getup caught](../media/tut-ledge-trap-catch.mp4)
+*Each round is scored on the HUD, then Ready returns.* [Open the clip](../media/tut-ledge-trap-round-end-alt.mp4)
 
 | Result | When |
 |---|---|
-| Kept off · KO | The CPU is KO'd after it was hit or grabbed. |
+| Kept off · KO | The CPU is KO'd after it was hit or grabbed. [A getup caught](../media/tut-ledge-trap-catch.mp4) |
 | Kept off · time | **Round time** runs out before a KO or On stage. |
 | On stage | The CPU's standing time within your floor's ends reaches **Fail after**. |
 | P1 KO | You are KO'd before the CPU is. |
