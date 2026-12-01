@@ -19,9 +19,9 @@ Open the library during practice with your [Recording pop-up chord](display-and-
 
 ## Save states & Macros
 
-<video src="../media/tut-record-macro.mp4" autoplay muted loop playsinline controls></video>
+<video src="../media/tut-record-play-p1-cpu.mp4" autoplay muted loop playsinline controls></video>
 
-*Record tints Player 1 red.* [Open the clip](../media/tut-record-macro.mp4)
+*P1 left, CPU right: record, then play. rc.17, 2026-12-01.* [Open the clip](../media/tut-record-play-p1-cpu.mp4)
 
 Press A on a save, macro or chain for its [file controls](../guide/recording.md#a-file-s-own-screen).
 
@@ -33,19 +33,19 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | Start save | On, Off | On: warps both fighters to the macro's start save once, before it plays. |
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
-| Set active | On, Off | On: this view's Play chord plays this macro. [Clip](../media/tut-macro-actions.mp4) |
+| Set active | On, Off | On: this view's Play chord plays it. [Clip](../media/tut-macro-set-active.mp4) *rc.17, 2026-12-01* |
 | <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | When CPU picks this slot, it plays its macro (600 frames maximum). <video src="../media/rc14-playback-slot.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc14-playback-slot.mp4) |
-| Trim | Start, End, Both, Off | Skips neutral frames at those sides in playback. The file is unchanged. |
+| Trim | Start, End, Both, Off | Playback skips neutral frames at those ends; inputs stay unchanged. <video src="../media/tut-macro-trim.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) *rc.17, 2026-12-01* |
 | Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). |
 | Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). |
 | + New chain, Edit chain | Opens the numbered picker | [Put macros in playback order](../guide/recording.md#chains). |
-| Duplicate, Rename, Delete | | Delete removes the file at once, without asking. <video src="../media/rc13-save-duplicate-delete.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) |
+| Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="../media/rc13-save-duplicate-delete.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) |
 
 ## Combos & Sequences
 
-<video src="../media/tut-input-drill-record.mp4" autoplay muted loop playsinline controls></video>
+<video src="../media/tut-combo-vs-drill.mp4" autoplay muted loop playsinline controls></video>
 
-*The recorded drill appears in the list.* [Open the clip](../media/tut-input-drill-record.mp4)
+*Drill: no contact. Combo: up tilts hit. rc.17, 2026-12-01.* [Open the clip](../media/tut-combo-vs-drill.mp4)
 
 <a id="combos"></a>
 
@@ -55,7 +55,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | --- | --- | --- |
 | + Save last combo… | | Keeps the last combo the frame strip saw and makes it the drill. |
 | Made from | A made combo | Names the macro it came from. |
-| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a Player 1 take that needs no hit. Record starts and stops it. |
+| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless Player 1 take; Record starts and stops it. [Clip](../media/tut-input-drill-record.mp4) |
 | + New sequence | Opens the numbered picker | A sequence is combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades, replacing the previous choice. |
@@ -131,7 +131,7 @@ Playback and grading settings.
 
 | Setting | Values | What it does |
 | --- | --- | --- |
-| Reset page to defaults | A, then confirm | Restores saved settings and resets both Loop counts to 1; Replay capture stays unchanged. |
+| Reset page to defaults | A, then confirm | Restores saved settings and both Loop counts to 1; Replay capture stays. |
 
 ## Good to know
 
@@ -142,7 +142,7 @@ Playback and grading settings.
 | If | Then |
 | --- | --- |
 | You press X or Y in the main lists | Neither changes defaults. [Captures](../guide/recording.md#crop) delete with Y. |
-| You reset this page | Your files, the bound save, the active macros and the drill stay. |
+| You reset this page | Files, the bound save, active macros and the drill stay. |
 | A combo or drill is too long | It is refused: 16 links or 16 steps at most. |
 | You want older frame-strip frames | Hold R3 + D-pad Left to [scroll back](../guide/frame-strip.md#scroll-back) up to 30 s. |
 

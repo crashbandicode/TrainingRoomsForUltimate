@@ -3,9 +3,9 @@
 
 ## Make a take and play it back
 
-<video src="../media/tut-record-macro.mp4" autoplay muted loop playsinline controls></video>
+<video src="../media/tut-record-play-p1-cpu.mp4" autoplay muted loop playsinline controls></video>
 
-*Record a forward smash, then stop the take.* [Open the clip](../media/tut-record-macro.mp4)
+*P1 left, CPU right: record, then play. rc.17, 2026-12-01.* [Open the clip](../media/tut-record-play-p1-cpu.mp4)
 
 | Goal | What to do |
 |---|---|
@@ -23,9 +23,9 @@
 
 ## Practise a combo or input drill
 
-<video src="../media/tut-input-drill-record.mp4" autoplay muted loop playsinline controls></video>
+<video src="../media/tut-combo-vs-drill.mp4" autoplay muted loop playsinline controls></video>
 
-*Kirby's input drill appears in the library.* [Open the clip](../media/tut-input-drill-record.mp4)
+*Drill: no contact. Combo: up tilts hit. rc.17, 2026-12-01.* [Open the clip](../media/tut-combo-vs-drill.mp4)
 
 | Goal | What to do |
 |---|---|
@@ -34,8 +34,8 @@
 | Turn a take into a drill | **Make combo**: linked hits become a combo; contactless inputs become a drill. |
 | Nothing was saved | A lone hit or idle take saves nothing. |
 | <a id='how-a-combo-is-graded'></a>Read the grade | Match the move and timed inputs; the [strip's TRUE verdict](frame-strip.md#link) isn't required. |
-| <a id='input-drills'></a>Practise movement | **DRILLS → + Record drill…**; Record starts and stops inputs. |
-| Preview an input drill | X plays its available take on Player 1; B stops. |
+| <a id='input-drills'></a>Practise movement | **DRILLS → + Record drill…**; Record starts and stops it. [Clip](../media/tut-input-drill-record.mp4) |
+| Preview an input drill | X plays its take on Player 1; B stops. |
 | <a id='sequences-and-the-one-drill'></a>Chain hit combos into a drill | **+ New sequence** numbers hit combos; a drop takes you back to the first. |
 | Share a combo | [Copy its JSON file](combos.md) without sharing the rest of your library. |
 
