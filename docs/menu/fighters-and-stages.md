@@ -73,7 +73,9 @@ Keep fighters and hats ready to shorten swap times; a fighter that isn't ready t
 
 ### Memory limits
 
-<!-- dc-film-xps clip slot: tut-ready-too-many.mp4 (too many fighters loaded), placed when accepted. -->
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fe5c7742ac503ad554d3badc052bd69ad4e1cd6c" autoplay muted loop playsinline controls></video>
+
+*Loaded 9/12; 3 wait for memory; 6 cold. rc.17, 2026-12-01.* [Open the clip](../media/tut-ready-too-many.mp4)
 
 Each ready fighter takes about 35 to 275 MiB, so free memory can keep fewer ready than Ready Fighters asks.
 
@@ -81,7 +83,7 @@ Each ready fighter takes about 35 to 275 MiB, so free memory can keep fewer read
 | --- | --- |
 | Loading 4/6 | Four of six planned fighters are loaded. [Clip](../media/tut-ready-fighters-load.mp4) |
 | Ready 6/6 | Every planned fighter is ready. |
-| Loaded 7/9 (2 waiting for memory) | Two don't fit now; they are retried, or load cold when picked. |
+| Loaded 7/9 (2 waiting for memory) | Two don't fit now; they are retried, or load cold when picked. [Close-up](../media/tut-ready-too-many-zoom.mp4) |
 | Loaded 7/9 (2 load after you pause) | Opening the pause menu frees the room those two need. |
 | Ready Fighters 8/9: 1 stays cold | Your cycles need 9; Ready Fighters keeps 8. [Ready against cold](../media/tut-ready-vs-cold.mp4) |
 | Not enough memory to load this fighter | Your fighter stays. Shorten the cycle, lower Ready Fighters, or retry later. |
