@@ -26,9 +26,9 @@
 //! Native preloads the packages for a window's bodies before constructing them, and its tails return
 //! them by kind. The bank registers bodies outside that lifecycle: a Phase B construction, U18's
 //! attach re-registration, and the teardown's window registration. So the bank holds, for every
-//! member set it may register, exactly what the completion would take for that set
-//! ([`acquisitions`]). It releases each with the same inputs (exact inverse), and admits a
-//! registration only once G68 reports ready.
+//! member set it may register, what the completion would take against the live roster, plus what
+//! the attached window needs against its stored registration roster. It releases each with the
+//! same inputs (exact inverse), and admits a registration only once G68 reports ready.
 
 use super::copy_registry::{registry_costume, Roster, ENTRIES, NO_KIND, SUBS};
 #[cfg(test)]
@@ -44,7 +44,7 @@ use crate::engine::swap::body_bank::{MAX_EXTRA_GROUPS, NATIVE_MEMBERS};
 /// The attached window plus the bank's physical groups; each has at most three
 /// completion members. This bounds native holdings, not the generic model API.
 pub type PackageSets = FixedList<[u32; NATIVE_MEMBERS], { MAX_EXTRA_GROUPS + 1 }>;
-pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 1) * NATIVE_MEMBERS;
+pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS;
 pub type Holdings = FixedList<Acquisition, MAX_HOLDINGS>;
 
 pub const fn empty_holdings() -> Holdings {
@@ -102,6 +102,20 @@ pub fn acquisitions_iter(roster: &Roster, owner: u32, set: [u32; SUBS], costume:
     completion_members_iter(set).filter(move |_| set[0] != NO_KIND)
         .map(move |member| Acquisition { set, member, costume, roster })
         .filter(|a| acquired_keys_iter(&a.roster, a.member, a.costume).next().is_some())
+}
+
+pub fn wanted_holdings(live: &Roster, stored: Option<&Roster>, owner: u32, sets: &PackageSets,
+    costume: u32, region: u32) -> Holdings {
+    let mut wanted = empty_holdings();
+    for acquisition in sets.iter().flat_map(|set| acquisitions_iter(live, owner, *set, costume, region)) {
+        assert!(wanted.push(acquisition));
+    }
+    if let (Some(stored), Some(window)) = (stored, sets.first()) {
+        for acquisition in acquisitions_iter(stored, owner, *window, costume, region) {
+            if !wanted.contains(&acquisition) { assert!(wanted.push(acquisition)); }
+        }
+    }
+    wanted
 }
 
 /// The packages the registrations of `set`'s bodies need: `copy_key(kind, costume)` of every tuple
@@ -217,6 +231,18 @@ pub fn roster_bytes(roster: &Roster) -> [u8; ROSTER_BYTES] {
     bytes
 }
 
+pub fn roster_from_bytes(bytes: &[u8; ROSTER_BYTES]) -> Roster {
+    std::array::from_fn(|i| {
+        let at = i * 0x80;
+        super::copy_registry::Record {
+            entry: i32::from_le_bytes(bytes[at + 0x8..at + 0xc].try_into().unwrap()),
+            kinds: std::array::from_fn(|j| u32::from_le_bytes(
+                bytes[at + 0x28 + 4 * j..at + 0x2c + 4 * j].try_into().unwrap())),
+            costume: u32::from(bytes[at + 0x51]),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     lib_unit_tests! {
@@ -254,6 +280,86 @@ mod tests {
         keys.sort_unstable();
         keys.dedup();
         keys
+    }
+
+    fn roster_bytes_round_trip() {
+        let r: Roster = std::array::from_fn(|i| Record {
+            entry: if i == 7 { -1 } else { i as i32 },
+            kinds: [i as u32, 0x8000_0000 | i as u32, NO_KIND],
+            costume: (i * 31) as u32,
+        });
+        let bytes = roster_bytes(&r);
+        assert_eq!(&bytes[0x8..0xc], &0i32.to_le_bytes());
+        assert_eq!(&bytes[7 * 0x80 + 0x8..7 * 0x80 + 0xc], &(-1i32).to_le_bytes());
+        assert_eq!(bytes[7 * 0x80 + 0x51], 217);
+        assert_eq!(roster_from_bytes(&bytes), r);
+    }
+
+    fn stored_window_covers_both_rosters() {
+        let mut stored = [Record::DEFAULT; ENTRIES];
+        stored[0] = Record { entry: 0, kinds: [MARIO, DK, LINK], costume: 0 };
+        stored[1] = Record { entry: 1, kinds: [KIRBY, N, N], costume: 5 };
+        let mut live = stored;
+        live[0].kinds = [0x53, N, N];
+        let mut sets = PackageSets::new([N; SUBS]);
+        for set in [[KIRBY, N, N], [LINK, SAMUS, SAMUSD], [YOSHI, N, N]] { assert!(sets.push(set)); }
+        let wanted = wanted_holdings(&live, Some(&stored), 1, &sets, 5, 0);
+        let keys = held_keys(&wanted);
+        assert!(keys.contains(&0x0a03003f), "{keys:x?}");
+        for key in needed_by_registration(&stored, 1, sets[0], 5, 0) { assert!(keys.contains(&key), "{key:#x} {keys:x?}"); }
+        for set in sets.iter() {
+            for key in needed_by_registration(&live, 1, *set, 5, 0) { assert!(keys.contains(&key), "{key:#x} {keys:x?}"); }
+        }
+        let today: Vec<_> = sets.iter().flat_map(|set| acquisitions_iter(&live, 1, *set, 5, 0)).collect();
+        assert_eq!(&*wanted_holdings(&live, Some(&live), 1, &sets, 5, 0), today.as_slice());
+        assert_eq!(&*wanted_holdings(&live, None, 1, &sets, 5, 0), today.as_slice());
+        let empty = PackageSets::new([N; SUBS]);
+        assert!(wanted_holdings(&live, Some(&stored), 1, &empty, 5, 0).is_empty());
+    }
+
+    fn non_kirby_window_keeps_stored_kirby() {
+        let mut stored = [Record::DEFAULT; ENTRIES];
+        stored[0] = Record { entry: 0, kinds: [KIRBY, N, N], costume: 3 };
+        stored[1] = Record { entry: 1, kinds: [LINK, N, N], costume: 0 };
+        let mut live = stored;
+        live[0].kinds = [0x53, N, N];
+        let mut sets = PackageSets::new([N; SUBS]);
+        assert!(sets.push([LINK, N, N]));
+        let wanted = wanted_holdings(&live, Some(&stored), 1, &sets, 0, 0);
+        assert!(held_keys(&wanted).contains(&0x0605003f));
+        for key in needed_by_registration(&stored, 1, sets[0], 0, 0) {
+            assert!(held_keys(&wanted).contains(&key), "{key:#x}");
+        }
+    }
+
+    fn holdings_capacity_covers_full_bank() {
+        let mut stored = [Record::DEFAULT; ENTRIES];
+        stored[0] = Record { entry: 0, kinds: [KIRBY, N, N], costume: 3 };
+        stored[1] = Record { entry: 1, kinds: [LINK, SAMUS, SAMUSD], costume: 0 };
+        let mut live = stored;
+        live[0].costume = 5;
+        let mut sets = PackageSets::new([N; SUBS]);
+        for _ in 0..=MAX_EXTRA_GROUPS { assert!(sets.push([LINK, SAMUS, SAMUSD])); }
+        let wanted = wanted_holdings(&live, Some(&stored), 1, &sets, 0, 0);
+        assert_eq!(wanted.len(), (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS);
+        assert_eq!(MAX_HOLDINGS, (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS);
+    }
+
+    fn partial_teardown_preserves_kept_holdings() {
+        let live = roster([KIRBY, N, N], 5, Some(([KIRBY, N, N], 3)));
+        let mut before = PackageSets::new([N; SUBS]);
+        for set in [[KIRBY, N, N], [LINK, SAMUS, SAMUSD], [YOSHI, N, N]] { assert!(before.push(set)); }
+        let held = wanted_holdings(&live, None, 0, &before, 5, 0);
+        let mut kept = PackageSets::new([N; SUBS]);
+        for set in [[KIRBY, N, N], [LINK, SAMUS, SAMUSD]] { assert!(kept.push(set)); }
+        let kept_wanted = wanted_holdings(&live, None, 0, &kept, 5, 0);
+        let plan = sync_bounded(&held, &kept_wanted);
+        assert!(plan.acquire.is_empty());
+        for i in plan.release.iter() { assert_eq!(held[*i].set, [YOSHI, N, N]); }
+        let mut window_only = PackageSets::new([N; SUBS]);
+        assert!(window_only.push([KIRBY, N, N]));
+        let wrong = sync_bounded(&held, &wanted_holdings(&live, None, 0, &window_only, 5, 0));
+        assert!(wrong.release.iter().any(|i| held[*i].set == [LINK, SAMUS, SAMUSD]));
     }
 
     /// For every roster shape, member set and costume: what the bank holds for a set covers every
@@ -299,6 +405,11 @@ mod tests {
     fn case_table() {
         crate::test_table::run(&[
             ("holdings_cover_every_registration", holdings_cover_every_registration as fn()),
+            ("roster_bytes_round_trip", roster_bytes_round_trip as fn()),
+            ("stored_window_covers_both_rosters", stored_window_covers_both_rosters as fn()),
+            ("non_kirby_window_keeps_stored_kirby", non_kirby_window_keeps_stored_kirby as fn()),
+            ("holdings_capacity_covers_full_bank", holdings_capacity_covers_full_bank as fn()),
+            ("partial_teardown_preserves_kept_holdings", partial_teardown_preserves_kept_holdings as fn()),
         ]);
     }
     }

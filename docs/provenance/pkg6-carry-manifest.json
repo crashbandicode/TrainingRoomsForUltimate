@@ -5920,7 +5920,7 @@
    "dest": "src/model/swap/swap_model/copy_packages.rs",
    "crate": "consts",
    "src_sha256": "a39d0ce52841ce038c3d0e67a8c747a87e5a182edef9a03b03487e508ee0c655",
-   "dest_sha256": "bd5d48642b084ff34f3ca6ab694f55da5e9fc97043b4910e9e9abfc3057f24f0",
+   "dest_sha256": "ec17bdc25bb77f0383745f925a7fc2361c0bcb31c351a117beb8836c29b38184",
    "edits": [
     {
      "old": "//! member set it may register, exactly what the completion would take for that set\n//! ([`acquisitions`]). It releases each with the same inputs (exact inverse), and admits a\n//! registration only once G68 reports ready.\n\nuse super::copy_registry::{registry_costume, Registry, Roster, ENTRIES, NO_KIND, SUBS};\nuse super::request_bit::{acquired_keys, completion_members, copy_key, released_keys};\nuse std::collections::BTreeMap;\n\n/// One native acquisition `0x17efb40(G68, roster, member, costume)`. Its release is\n/// `0x17f0290(G68, roster, member, costume)` with the same values.\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Acquisition {\n    pub set: [u32; SUBS],\n    pub member: u32,\n    pub costume: u32,\n    pub roster: Roster,\n",
@@ -6090,6 +6090,51 @@
       ]
      ],
      "reason": "rc.10 S3b (docs/CODE-REDUCTION-rc10.md; the primary 2026-11-12 05:25Z): the rest of the dead code: types no Switch build uses and what touches them are removed, or moved behind #[cfg(test)] where only tests use them"
+    },
+    {
+     "old": "        ]);\n",
+     "new": "            (\"roster_bytes_round_trip\", roster_bytes_round_trip as fn()),\n            (\"stored_window_covers_both_rosters\", stored_window_covers_both_rosters as fn()),\n            (\"non_kirby_window_keeps_stored_kirby\", non_kirby_window_keeps_stored_kirby as fn()),\n            (\"holdings_capacity_covers_full_bank\", holdings_capacity_covers_full_bank as fn()),\n            (\"partial_teardown_preserves_kept_holdings\", partial_teardown_preserves_kept_holdings as fn()),\n        ]);\n",
+     "reason": "F12 red: specify stored roster holdings"
+    },
+    {
+     "old": "        keys\n",
+     "new": "        keys\n    }\n\n    fn roster_bytes_round_trip() {\n        let r: Roster = std::array::from_fn(|i| Record {\n            entry: if i == 7 { -1 } else { i as i32 },\n            kinds: [i as u32, 0x8000_0000 | i as u32, NO_KIND],\n            costume: (i * 31) as u32,\n        });\n        let bytes = roster_bytes(&r);\n        assert_eq!(&bytes[0x8..0xc], &0i32.to_le_bytes());\n        assert_eq!(&bytes[7 * 0x80 + 0x8..7 * 0x80 + 0xc], &(-1i32).to_le_bytes());\n        assert_eq!(bytes[7 * 0x80 + 0x51], 217);\n        assert_eq!(roster_from_bytes(&bytes), r);\n    }\n\n    fn stored_window_covers_both_rosters() {\n        let mut stored = [Record::DEFAULT; ENTRIES];\n        stored[0] = Record { entry: 0, kinds: [MARIO, DK, LINK], costume: 0 };\n        stored[1] = Record { entry: 1, kinds: [KIRBY, N, N], costume: 5 };\n        let mut live = stored;\n        live[0].kinds = [0x53, N, N];\n        let mut sets = PackageSets::new([N; SUBS]);\n        for set in [[KIRBY, N, N], [LINK, SAMUS, SAMUSD], [YOSHI, N, N]] { assert!(sets.push(set)); }\n        let wanted = wanted_holdings(&live, Some(&stored), 1, &sets, 5, 0);\n        let keys = held_keys(&wanted);\n        assert!(keys.contains(&0x0a03003f), \"{keys:x?}\");\n        for key in needed_by_registration(&stored, 1, sets[0], 5, 0) { assert!(keys.contains(&key), \"{key:#x} {keys:x?}\"); }\n        for set in sets.iter() {\n            for key in needed_by_registration(&live, 1, *set, 5, 0) { assert!(keys.contains(&key), \"{key:#x} {keys:x?}\"); }\n        }\n        let today: Vec<_> = sets.iter().flat_map(|set| acquisitions_iter(&live, 1, *set, 5, 0)).collect();\n        assert_eq!(&*wanted_holdings(&live, Some(&live), 1, &sets, 5, 0), today.as_slice());\n        assert_eq!(&*wanted_holdings(&live, None, 1, &sets, 5, 0), today.as_slice());\n        let empty = PackageSets::new([N; SUBS]);\n        assert!(wanted_holdings(&live, Some(&stored), 1, &empty, 5, 0).is_empty());\n    }\n\n    fn non_kirby_window_keeps_stored_kirby() {\n        let mut stored = [Record::DEFAULT; ENTRIES];\n        stored[0] = Record { entry: 0, kinds: [KIRBY, N, N], costume: 3 };\n        stored[1] = Record { entry: 1, kinds: [LINK, N, N], costume: 0 };\n        let mut live = stored;\n        live[0].kinds = [0x53, N, N];\n        let mut sets = PackageSets::new([N; SUBS]);\n        assert!(sets.push([LINK, N, N]));\n        let wanted = wanted_holdings(&live, Some(&stored), 1, &sets, 0, 0);\n        assert!(held_keys(&wanted).contains(&0x0605003f));\n        for key in needed_by_registration(&stored, 1, sets[0], 0, 0) {\n            assert!(held_keys(&wanted).contains(&key), \"{key:#x}\");\n        }\n    }\n\n    fn holdings_capacity_covers_full_bank() {\n        let mut stored = [Record::DEFAULT; ENTRIES];\n        stored[0] = Record { entry: 0, kinds: [KIRBY, N, N], costume: 3 };\n        stored[1] = Record { entry: 1, kinds: [LINK, SAMUS, SAMUSD], costume: 0 };\n        let mut live = stored;\n        live[0].costume = 5;\n        let mut sets = PackageSets::new([N; SUBS]);\n        for _ in 0..=MAX_EXTRA_GROUPS { assert!(sets.push([LINK, SAMUS, SAMUSD])); }\n        let wanted = wanted_holdings(&live, Some(&stored), 1, &sets, 0, 0);\n        assert_eq!(wanted.len(), (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS);\n        assert_eq!(MAX_HOLDINGS, (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS);\n    }\n\n    fn partial_teardown_preserves_kept_holdings() {\n        let live = roster([KIRBY, N, N], 5, Some(([KIRBY, N, N], 3)));\n        let mut before = PackageSets::new([N; SUBS]);\n        for set in [[KIRBY, N, N], [LINK, SAMUS, SAMUSD], [YOSHI, N, N]] { assert!(before.push(set)); }\n        let held = wanted_holdings(&live, None, 0, &before, 5, 0);\n        let mut kept = PackageSets::new([N; SUBS]);\n        for set in [[KIRBY, N, N], [LINK, SAMUS, SAMUSD]] { assert!(kept.push(set)); }\n        let kept_wanted = wanted_holdings(&live, None, 0, &kept, 5, 0);\n        let plan = sync_bounded(&held, &kept_wanted);\n        assert!(plan.acquire.is_empty());\n        for i in plan.release.iter() { assert_eq!(held[*i].set, [YOSHI, N, N]); }\n        let mut window_only = PackageSets::new([N; SUBS]);\n        assert!(window_only.push([KIRBY, N, N]));\n        let wrong = sync_bounded(&held, &wanted_holdings(&live, None, 0, &window_only, 5, 0));\n        assert!(wrong.release.iter().any(|i| held[*i].set == [LINK, SAMUS, SAMUSD]));\n",
+     "reason": "F12 red: specify stored roster holdings"
+    },
+    {
+     "old": "#[cfg(test)]\nmod tests {\n",
+     "new": "pub fn roster_from_bytes(_bytes: &[u8; ROSTER_BYTES]) -> Roster {\n    [super::copy_registry::Record::DEFAULT; ENTRIES]\n}\n\n#[cfg(test)]\nmod tests {\n",
+     "reason": "F12 red: specify stored roster holdings"
+    },
+    {
+     "old": "        .filter(|a| acquired_keys_iter(&a.roster, a.member, a.costume).next().is_some())\n",
+     "new": "        .filter(|a| acquired_keys_iter(&a.roster, a.member, a.costume).next().is_some())\n}\n\npub fn wanted_holdings(live: &Roster, _stored: Option<&Roster>, owner: u32, sets: &PackageSets,\n    costume: u32, region: u32) -> Holdings {\n    let mut wanted = empty_holdings();\n    for acquisition in sets.iter().flat_map(|set| acquisitions_iter(live, owner, *set, costume, region)) {\n        assert!(wanted.push(acquisition));\n    }\n    wanted\n",
+     "reason": "F12 red: specify stored roster holdings"
+    },
+    {
+     "old": "pub fn roster_from_bytes(_bytes: &[u8; ROSTER_BYTES]) -> Roster {\n    [super::copy_registry::Record::DEFAULT; ENTRIES]\n",
+     "new": "pub fn roster_from_bytes(bytes: &[u8; ROSTER_BYTES]) -> Roster {\n    std::array::from_fn(|i| {\n        let at = i * 0x80;\n        super::copy_registry::Record {\n            entry: i32::from_le_bytes(bytes[at + 0x8..at + 0xc].try_into().unwrap()),\n            kinds: std::array::from_fn(|j| u32::from_le_bytes(\n                bytes[at + 0x28 + 4 * j..at + 0x2c + 4 * j].try_into().unwrap())),\n            costume: u32::from(bytes[at + 0x51]),\n        }\n    })\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "        assert!(wanted.push(acquisition));\n",
+     "new": "        assert!(wanted.push(acquisition));\n    }\n    if let (Some(stored), Some(window)) = (stored, sets.first()) {\n        for acquisition in acquisitions_iter(stored, owner, *window, costume, region) {\n            if !wanted.contains(&acquisition) { assert!(wanted.push(acquisition)); }\n        }\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "pub fn wanted_holdings(live: &Roster, _stored: Option<&Roster>, owner: u32, sets: &PackageSets,\n",
+     "new": "pub fn wanted_holdings(live: &Roster, stored: Option<&Roster>, owner: u32, sets: &PackageSets,\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 1) * NATIVE_MEMBERS;\n",
+     "new": "pub const MAX_HOLDINGS: usize = (MAX_EXTRA_GROUPS + 2) * NATIVE_MEMBERS;\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
+    },
+    {
+     "old": "//! member set it may register, exactly what the completion would take for that set\n//! ([`acquisitions`]). It releases each with the same inputs (exact inverse), and admits a\n//! registration only once G68 reports ready.\n",
+     "new": "//! member set it may register, what the completion would take against the live roster, plus what\n//! the attached window needs against its stored registration roster. It releases each with the\n//! same inputs (exact inverse), and admits a registration only once G68 reports ready.\n",
+     "reason": "F12: retain live and stored window roster acquisitions"
     }
    ]
   },
@@ -6098,7 +6143,7 @@
    "dest": "src/model/swap/swap_model/copy_registry.rs",
    "crate": "consts",
    "src_sha256": "ae8205b2e710ea906058b3dfedb8675327113bdca5c0e71eddb96af4c509853f",
-   "dest_sha256": "cabc3a608a1364a32fcc4182e322bce31f5399135c12ad57efb776e511de05eb",
+   "dest_sha256": "5e7685f3ae9117a4e0328f2878dec029fba270bf163f554cab0e8494859d9e9e",
    "edits": [
     {
      "table_tests": true,
@@ -6211,6 +6256,26 @@
       ]
      ],
      "reason": "rc.10 S3b (docs/CODE-REDUCTION-rc10.md; the primary 2026-11-12 05:25Z): the rest of the dead code: types no Switch build uses and what touches them are removed, or moved behind #[cfg(test)] where only tests use them"
+    },
+    {
+     "old": "        ]);\n",
+     "new": "            (\"unregistered_teardown_can_unload_window\", unregistered_teardown_can_unload_window as fn()),\n        ]);\n",
+     "reason": "F12 red: specify unregistered teardown"
+    },
+    {
+     "old": "    /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.\n",
+     "new": "    fn unregistered_teardown_can_unload_window() {\n        let mut world = World::new(Policy::U18);\n        world.reload(1, m(&[KIRBY]));\n        world.reload(0, m(&[YOSHI, FOX]));\n        world.build_group(0, m(&[CHROM]));\n        let window = world.window[0].unwrap();\n        let detached = world.detached[0][0];\n        world.at = 0;\n        teardown_begin(&mut world, window);\n        teardown_group(&mut world, detached);\n        world.unload(0, detached);\n        teardown_end_unregistered(&mut world, window);\n        assert_eq!(world.header[0], window.kinds());\n        assert_eq!(world.reg.kind(0, 0), NO_KIND);\n        assert!(world.reg.balanced() && world.reg.is_empty());\n        world.unload(0, window);\n        world.unload(1, m(&[KIRBY]));\n        assert!(world.reg.faults.is_empty() && world.reg.balanced() && world.reg.is_empty());\n        assert_eq!(world.reg.dropped, 0);\n    }\n\n    /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.\n",
+     "reason": "F12 red: specify unregistered teardown"
+    },
+    {
+     "old": "    ops.register(window);\n",
+     "new": "    ops.register(window);\n}\n\npub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) {\n    teardown_end(ops, window);\n",
+     "reason": "F12 red: specify unregistered teardown"
+    },
+    {
+     "old": "pub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) {\n    teardown_end(ops, window);\n}\n",
+     "new": "/// Restore the header without registering when copy packages are not resident. The later window\n/// unload's `unprepare` calls are no-ops on the empty cells, as in [`restore`].\npub fn teardown_end_unregistered<O: RegistryOps>(ops: &mut O, window: Members) { ops.write_header(window); }\n",
+     "reason": "F12: leave teardown window unregistered when copy packages are unavailable"
     }
    ]
   },
@@ -12179,7 +12244,7 @@
    "dest": "src/runtime/roster/copy_packages.rs",
    "crate": "root",
    "src_sha256": "ba20b01f8183e5b3d3316135e502686ae28fdcb0e74c44e084aa147d12a735f8",
-   "dest_sha256": "24183667210fdde9c41f4f3484890c68cc77f065e446e75affa73fd5d3959b70",
+   "dest_sha256": "d50a7b896ea7c06f1216c39039210865460e27a5bb34282517f3ee674600abf7",
    "edits": [
     {
      "old": "    }\n    roster\n}\n\n/// What the bank should hold for `sets` (the window and every group with bodies or keys).\nunsafe fn wanted(base: usize, owner: u32, r: usize, sets: &[[u32; SUBS]]) -> Vec<Acquisition> {\n    let roster = roster_now(base);\n    let costume = fields::read::<u32>(r, 0x64).unwrap_or(0);\n    let region = fields::read::<u32>(base, REGION_WORD).unwrap_or(0);\n    sets.iter().flat_map(|set| model::acquisitions(&roster, owner, *set, costume, region)).collect()\n}\n\n/// Bring the role's holdings to `sets`. Acquisitions come first, then releases, so a key two sets\n/// share never drops to zero in between. Returns whether anything changed.\n///\n",
@@ -12290,6 +12355,21 @@
      "old": "        call(acquire, g68, acquisition);\n    }\n    let released = {\n",
      "new": "        call(acquire, g68, acquisition);\n    }\n    // New packages load from now: an editor switch in flight is not settled until they are resident (F5).\n    if !plan.acquire.is_empty() { super::roster_requests::copies_acquired(); }\n    let released = {\n",
      "reason": "Mark an editor switch in flight busy as new copy packages are taken"
+    },
+    {
+     "old": "/// `base` is the main image base; `r` is the role's proved resource owner in this callback; no\n/// bank lock is held.\n",
+     "new": "/// `base` is the main image base; if `sets` is nonempty, `r` is the role's proved resource owner\n/// in this callback. The alias proof supplies mapped readability and lifetime; checked field reads\n/// reject only structural errors. No bank lock is held.\n",
+     "reason": "F12: derive holdings from live and proved stored rosters"
+    },
+    {
+     "old": "    let mut wanted = empty_holdings();\n    for acquisition in sets.iter().flat_map(|set| model::acquisitions_iter(&roster, owner, *set, costume, region)) {\n        assert!(wanted.push(acquisition));\n    }\n    wanted\n",
+     "new": "    let stored = if sets.is_empty() { None } else {\n        fields::read::<[u8; model::ROSTER_BYTES]>(r, 0xb0).map(|bytes| model::roster_from_bytes(&bytes))\n    };\n    model::wanted_holdings(&roster, stored.as_ref(), owner, sets, costume, region)\n",
+     "reason": "F12: derive holdings from live and proved stored rosters"
+    },
+    {
+     "old": "//! register (the attached window and each group with bodies or keys). The roster is the one\n//! `0x17e4f50` would write at that registration. Each holding is released with the identical\n//! roster bytes, member and costume. A registration is admitted only once G68's own readiness\n",
+     "new": "//! register (the attached window and each group with bodies or keys) against the live roster, and\n//! what the attached window needs against its stored `R+0xb0` roster. Each holding is released with\n//! the identical roster bytes, member and costume. A registration is admitted only once G68's own readiness\n",
+     "reason": "F12: derive holdings from live and proved stored rosters"
     }
    ]
   },
@@ -17959,7 +18039,7 @@
    "dest": "src/runtime/roster/native_body_bank.rs",
    "crate": "root",
    "src_sha256": "ccf7ac678691fa0101a1eff5dbd9300a1b12fe64e9ebbde515697adfbb841c98",
-   "dest_sha256": "ecc70a5ca8d6e7ef44a371b54bbef5539ad58ab200eb21b7f01cf12eb3dc8596",
+   "dest_sha256": "7d32a617db1c17f0962f1bd3f51e077635229a0cdba80e3fa2045963bca54a9d",
    "edits": [
     {
      "old": "unsafe fn finalize_entry(entry: *mut u8) -> u64 {\n",
@@ -21303,6 +21383,26 @@
      "reason": "F6 reciprocal review: admit the submitted reload, keep optional neighbours only when affordable, and bound each press independently.",
      "old": "/// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,\n/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic RELOAD_WAITED: AtomicU32 = AtomicU32::new(0);\nstatic RELOAD_PURGE_ASKED: AtomicBool = AtomicBool::new(false);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n",
      "new": "/// Operator rule 2026-11-09 16:06Z: whether a free's room is still arriving (`body_bank::ReleaseWatch`). Taken alone,\n/// never under another lock.\nstatic RELEASE_WATCH: Mutex<ReleaseWatch> = Mutex::new(ReleaseWatch::Settled);\nstatic EXTRAS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n/// Extra-group bodies per role (planned, prefetched or built; failed excluded).\nstatic GROUP_BODIES: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];\n"
+    },
+    {
+     "old": "        copy_registry::teardown_end(registry, *window);\n",
+     "new": "        let resident = alias_ok && crate::runtime::roster::copy_packages::admit(base, role, owner, alias, &copy_sets);\n        if resident {\n            copy_registry::teardown_end(registry, *window);\n        } else {\n            copy_registry::teardown_end_unregistered(registry, *window);\n            trace!(\"[Registry] teardown owner={} reason={} window not registered again: copy packages not resident\", owner, reason);\n        }\n",
+     "reason": "F12: admit retained sets before teardown window registration"
+    },
+    {
+     "old": "    if !alias_ok {\n",
+     "new": "    if !alias_ok {\n        if bundles.iter().any(|group| !group.bodies.is_empty()) {\n            trace!(\"[Registry] teardown owner={} reason={} window not registered again: copy packages not resident\", owner, reason);\n        }\n",
+     "reason": "F12: admit retained sets before teardown window registration"
+    },
+    {
+     "old": "        (bundles, (identities, live_mii), token, alias, groups, mii_sets, kept)\n",
+     "new": "        let mut copy_sets = copy_package_sets(bank);\n        if copy_sets.is_empty() {\n            let mut words = [u32::MAX; NATIVE_MEMBERS];\n            let count = bank.members.count().min(NATIVE_MEMBERS);\n            words[..count].copy_from_slice(&bank.members.kinds()[..count]);\n            assert!(copy_sets.push(words));\n        }\n        (bundles, (identities, live_mii), token, alias, groups, mii_sets, kept, copy_sets)\n",
+     "reason": "F12: admit retained sets before teardown window registration"
+    },
+    {
+     "old": "    let (mut bundles, identities, token, alias, groups, mii_sets, kept) = {\n",
+     "new": "    let (mut bundles, identities, token, alias, groups, mii_sets, kept, copy_sets) = {\n",
+     "reason": "F12: admit retained sets before teardown window registration"
     }
    ]
   },

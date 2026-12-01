@@ -3,9 +3,9 @@
 //! completion and construction tails.
 //!
 //! Per role, the bank holds what native's completion would take for every member set the bank may
-//! register (the attached window and each group with bodies or keys). The roster is the one
-//! `0x17e4f50` would write at that registration. Each holding is released with the identical
-//! roster bytes, member and costume. A registration is admitted only once G68's own readiness
+//! register (the attached window and each group with bodies or keys) against the live roster, and
+//! what the attached window needs against its stored `R+0xb0` roster. Each holding is released with
+//! the identical roster bytes, member and costume. A registration is admitted only once G68's own readiness
 //! (vtable `+0x30`, as `0x17eb140(G)` asks it) is true. No lock is held across a native call.
 //!
 //! Lines: `[CopyPkg] sync owner={} reason={} sets={:x?} acquired={} released={} held={} keys={:x?}`,
@@ -64,19 +64,19 @@ unsafe fn wanted(base: usize, owner: u32, r: usize, sets: &PackageSets) -> Holdi
     let roster = roster_now(base);
     let costume = fields::read::<u32>(r, 0x64).unwrap_or(0);
     let region = fields::read::<u32>(base, REGION_WORD).unwrap_or(0);
-    let mut wanted = empty_holdings();
-    for acquisition in sets.iter().flat_map(|set| model::acquisitions_iter(&roster, owner, *set, costume, region)) {
-        assert!(wanted.push(acquisition));
-    }
-    wanted
+    let stored = if sets.is_empty() { None } else {
+        fields::read::<[u8; model::ROSTER_BYTES]>(r, 0xb0).map(|bytes| model::roster_from_bytes(&bytes))
+    };
+    model::wanted_holdings(&roster, stored.as_ref(), owner, sets, costume, region)
 }
 
 /// Bring the role's holdings to `sets`. Acquisitions come first, then releases, so a key two sets
 /// share never drops to zero in between. Returns whether anything changed.
 ///
 /// # Safety
-/// `base` is the main image base; `r` is the role's proved resource owner in this callback; no
-/// bank lock is held.
+/// `base` is the main image base; if `sets` is nonempty, `r` is the role's proved resource owner
+/// in this callback. The alias proof supplies mapped readability and lifetime; checked field reads
+/// reject only structural errors. No bank lock is held.
 pub(crate) unsafe fn sync(base: usize, role: usize, owner: u32, r: usize, sets: &PackageSets, reason: &str) -> bool {
     let Some(g68) = g68(base) else { return false; };
     let wanted = wanted(base, owner, r, sets);
