@@ -57,7 +57,9 @@ Make a macro and three practice-game set-ups from one match.
 
 ## Watch the preview
 
-<!-- clip slot: tut-match-preview-direct.mp4 -->
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2d6ea0bfaa4180977dadd2391dbd39fc8cf22051" autoplay muted loop playsinline controls></video>
+
+*Replay P1 on Player 1, menu closed. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview-direct.mp4)
 
 | Look at | What it tells you |
 |---|---|
