@@ -44,6 +44,18 @@ With Replay capture on, save the replay and [choose a fighter's recorded inputs]
 
 Stay on stage between matchups: pick a different fighter or [set a rotation](docs/guide/fighter-cycles.md) for yourself and your opponent.
 
+### Ready fighters
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2391ad5988ce133734cad767297e255c3091c1ed" autoplay muted loop playsinline controls></video>
+
+*Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](docs/media/tut-ready-fighters-load.mp4)
+
+Fighters that aren't preloaded take longer to swap in.
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f2ad6a5992f49e62fb88bb5686d0337776c48131" autoplay muted loop playsinline controls></video>
+
+*The same swap: not ready on the left, ready on the right.* [Open the clip](docs/media/tut-ready-vs-cold.mp4)
+
 ### Waiting-room practice
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ecaa99248dfc36086acb86b44280fec9c7be9e57" autoplay muted loop playsinline controls></video>
