@@ -192,8 +192,10 @@ pub fn seat_offer<T: Copy, const N: usize>(
     created_busy: bool,
     borrow_open: bool,
 ) -> T {
-    let _ = (&plan, &held, created_busy, borrow_open);
-    member
+    if !(borrow_open && created_busy) {
+        return member;
+    }
+    plan.into_iter().flatten().find(|(target, purpose)| *purpose == Purpose::Hat && !held(*target)).map_or(member, |(target, _)| target)
 }
 
 /// The borrow record F9 reads (§3.5.1 rule 2).
