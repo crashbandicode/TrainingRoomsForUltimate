@@ -27,7 +27,7 @@ The five timestamps below refer to the original menu-tour clip at commit `c73b1d
 | `readme-tour-recording.png` | [Source still of the named combos](media/rc13-combo-library.png) | still |
 | `readme-tour-saves.png` | `tut-menu-tour.mp4`, damage and mirroring settings | 3.25 s |
 
-The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-input-drill-record`, `tut-clip-playhead`, `tut-fighter-cycle`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
+The README showcase also embeds the existing `tut-guard-edge-setup-and-score`, `tut-drill-graded`, `tut-clip-playhead`, `tut-fighter-cycle`, `tut-stage-change`, `tut-kirby-hat` and `tut-mii-pick` MP4s from the tutorial table. Three more clips show replay capture, lobby practice and item selection — `rc13-replay-capture`, `rc11-lobby-practice` and `tut-character-item`.
 
 ## Tutorial clips (2026-11-25 through 2026-11-27)
 
@@ -117,7 +117,8 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-tech-lands.mp4` | Tech practice: the launch, a tech on the floor, the grade “Perfect”. | gamepad-crisp's `pair-xps-1`, take `q-tech-t1`, 13.5–17.6 s, 0 dropped | 2,594,689 | `7aba67d0aeb6e7d6` | [Practice games](menu/practice-games.md#tech-practice) |
 | `tut-btt-purple.mp4` | Break the Targets: the run restarts, then ends with the purple target standing. | btt-purple's `btt-purple-target.mp4`, its last 7 s | 5,263,219 | `a1179a9a9f33ff5c` | [Practice games](menu/practice-games.md#break-the-targets) |
 | `tut-ledge-trap-catch.mp4` | Ledge Trap: the hang, the getup, two hits; the CPU goes 60 to 65.9%. | ledge-trap's `ledge-film-ally-1`, whole 4.15 s cut, 0 dropped | 3,014,025 | `1f078530e17b33f1` | [Ledge Trap](guide/ledge-trap.md#how-a-round-ends) |
-| `tut-juggler-player.mp4` | Juggler: Player 1's Pikachu juggles a CPU Mario; the plate counts hits and airtime. | film-2's `readme-553eb1ee-ally-1`, cut `readme-juggler-player.mp4`, whole | 35,824,946 | `6cc3c8fb8572e340` | [Juggler](guide/juggler.md) |
+| `tut-juggler-player.mp4` | Juggler: Pikachu's juggle of a CPU Mario lands a new best, 5.77 s. | film-2's `readme-553eb1ee-ally-1`, 24.0–39.0 s of `readme-juggler-player.mp4`; recorded inputs on Player 1 | 12,040,852 | `4ae4430f63656fed` | [Juggler](guide/juggler.md) |
+| `tut-drill-graded.mp4` | A drill is opened; Kirby's attempt reads “on time” and “clean, 1 of 1”. | `tut-553eb1ee-yoga-rm1` (rc.17 respin NRO), 0.5–13.0 s, 0 dropped, 60 distinct FPS | 4,199,544 | `d3829ed67eecd9de` | [README](../README.md#recordings-you-can-drill) |
 | `tut-cpu-p1-control.mp4` | CPU Pilot takes over Mario at level 3 and attacks Link. | `filmx1-aa6a5ad0-yoga-p1c-1`, `c1-cpu-p1-control`, 19.6–36.0 s (984 frames), 60 distinct FPS | 7,608,449 | `d6d91d61ddf1cbed` | [CPU](menu/cpu.md#player-1-control) |
 
 The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recording with the bridge off; the pinned Online Deluxe config shows only CPU Pilot.
