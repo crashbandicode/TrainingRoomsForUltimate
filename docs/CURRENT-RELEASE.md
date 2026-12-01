@@ -13,12 +13,13 @@ rc.17 follows rc.16 with fixes, saved set-ups and a 30 s frame strip; it has run
 | Part of the rebuild | State |
 | --- | --- |
 | Fixes F1 to F15, F17 and F18, the 30 s frame strip, Break the Targets | Merged |
-| The final file | Built and gated; not yet run in a game |
+| The final file | Built, gated and run in Eden |
 | Tested on a Switch | Nothing yet |
 | Clips of the new parts | In the README and the guides |
 
 | Read | Where |
 | --- | --- |
+| Download, released December 1, 2026 | [rc.17 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.17) |
 | What changed and what is new | [rc.17 release notes](RELEASE-NOTES.md#release-notes-rc17) |
 | What was tested | [Tested](RELEASE-NOTES.md#rc-17-tested) |
 | Known limits | [Known limits](RELEASE-NOTES.md#rc-17-known-limits) |

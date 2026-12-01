@@ -2,7 +2,7 @@
 
 <a id="release-notes-rc17"></a>
 
-## rc.17 · not yet tagged
+## rc.17 · December 1, 2026
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6c4b57065d8b1194866931942d0e2aac5116bc2a" autoplay muted loop playsinline controls></video>
 
@@ -67,8 +67,8 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it has run in Eden only.
 | F1 to F5, F7, F8, F11, Break the Targets | no | yes, per fix |
 | F9, F10, the 30 s strip | no | no: host tests |
 | F6 | no | yes, before its review correction |
-| F12 to F15, F17, F18 | no | see Test provenance |
-| The rebuilt file | no | not yet |
+| F12 to F15, F17 | no | yes: `final-smoke-yoga-1`, before F18 |
+| F18, Both, F12 again | no | yes: `f18-reproof-yoga-1`, this file |
 
 Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 
@@ -78,7 +78,7 @@ Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 | --- | --- |
 | File | `libtraining_rooms.nro`, 5,545,984 B |
 | SHA-256 | `79f95f0cad92ce3c70b66e8b48d6d287961b5cddaf02d351e02833ffbea68bd6` |
-| Menu footer | `0.2.0-rc.17 · rc17 91706908` |
+| Tag, footer | `v0.2.0-rc.17`, `0.2.0-rc.17 · rc17 91706908` |
 
 ### rc.17: known limits
 
