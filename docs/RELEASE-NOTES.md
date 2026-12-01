@@ -54,7 +54,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it has run in Eden only.
 | Atmosphère | [latest](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Atmosphère fork](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Unmaps plugin memory when loading fails. |
 | Super Smash Bros. Ultimate | 13.0.5 | — | — |
 | Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
-| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [v4.1.2-patched.6](https://git.syntaxbyexample.com/intpa/ARCropolis/releases/tag/v4.1.2-patched.6) | Built on upstream 4.1.2. Updates come only from this fork, and an update offer waits for the ARCropolis menus instead of stopping the boot. A mod file larger than the game's buffer is refused instead of cut, and a texture shorter than its footer is refused instead of crashing (error 2-0069): the stock file loads and each refusal is logged to `replace-errors.log`. Invalid mod caches and shared-file tables are rebuilt, a cache error lets you continue or close the game, and `reject.log` is capped at 64 KiB. |
+| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [v4.1.2-patched.6](https://git.syntaxbyexample.com/intpa/ARCropolis/releases/tag/v4.1.2-patched.6) | [Every fork change](ARCROPOLIS-FORK.md) |
 | libparam_hook, libnro_hook | — | — | Not needed |
 
 [Install steps](CURRENT-RELEASE.md#install).
