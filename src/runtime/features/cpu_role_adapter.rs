@@ -59,20 +59,20 @@ pub fn measurement(
 ) -> Option<(usize, usize)> {
     cpu.role_scene(scene);
     let Some(scene) = scene else {
-        cpu.frame_advantage(false, false);
+        cpu.frame_advantage(false, false, false, 0);
         return None;
     };
     let primary = if scene == Scene::Lobby { 4 } else { 1 };
     let key = FighterKey::new(primary, false)?;
     let Some(fresh) = fresh_cpu else {
-        cpu.frame_advantage(false, false);
+        cpu.frame_advantage(false, false, false, 0);
         return None;
     };
     if !cpu.settings.frame_advantage
         || !cpu.settings.mash_state.is_empty()
         || cpu.roles.accessor_of(Some(scene), key) != Some(fresh)
     {
-        cpu.frame_advantage(false, false);
+        cpu.frame_advantage(false, false, false, 0);
         return None;
     }
     Some((player, fresh))
