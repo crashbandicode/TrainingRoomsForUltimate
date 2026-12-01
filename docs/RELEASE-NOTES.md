@@ -33,8 +33,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | F9, F10: Make combo saved nothing; throw links were not saved | Fixed | — |
 | F11, F12: Parry practice armed by luck; a Kirby CPU could crash leaving Training | Fixed | — |
 | F13 to F15: CPU delay early at ¼ speed; advantage notice re-measured; fifth hat stuck | Fixed | — |
-| F17: a macro's Trim never saved | Fixed | — |
-| F18: a Mii track from Recordings refused its save | PENDING | — |
+| F17, F18: a macro's Trim never saved; a Mii track from Recordings refused its save | Fixed | — |
 
 ### rc.17: new
 
@@ -42,8 +41,8 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it is being rebuilt and has r
 | --- | --- | --- |
 | Named set-ups in three practice games | **Saved set-ups**, **Save this set-up…** | [Saved set-ups](guide/saved-setups.md) |
 | A set-up from a replay frame | ZL+A or ZR+A in the editor | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
-| Scenario marks on the replay timeline | Plus and Minus step through them | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
-| Frame strip scrollback | 30 s, up from 13 s | — |
+| Scenario marks on the replay timeline | Plus and Minus step through | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
+| Frame strip scrollback | 30 s, was 13 s | — |
 | Break the Targets: purple “don't break” targets | X toggles; breaking one fails and restarts the run | — |
 | Break the Targets: limit 30; save state bound per course | In | — |
 
@@ -77,8 +76,9 @@ Runs: [Test provenance](TEST-PROVENANCE.md#rc17-respin).
 
 | Item | Value |
 | --- | --- |
-| File | `libtraining_rooms.nro` |
-| Size, SHA-256, menu footer | Pending |
+| File | `libtraining_rooms.nro`, 5,545,984 B |
+| SHA-256 | `79f95f0cad92ce3c70b66e8b48d6d287961b5cddaf02d351e02833ffbea68bd6` |
+| Menu footer | `0.2.0-rc.17 · rc17 91706908` |
 
 ### rc.17: known limits
 
