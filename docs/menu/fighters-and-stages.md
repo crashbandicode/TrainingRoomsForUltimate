@@ -86,7 +86,7 @@ Each ready fighter takes about 35 to 275 MiB, so free memory can keep fewer read
 | Loaded 7/9 (2 waiting for memory) | Two don't fit now; they are retried, or load cold when picked. [Close-up](../media/tut-ready-too-many-zoom.mp4) |
 | Loaded 7/9 (2 load after you pause) | Opening the pause menu frees the room those two need. |
 | Ready Fighters 8/9: 1 stays cold | Your cycles need 9; Ready Fighters keeps 8. [Ready against cold](../media/tut-ready-vs-cold.mp4) |
-| Not enough memory to load this fighter | Your fighter stays. Shorten the cycle, lower Ready Fighters, or retry. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a9685f8d9878b0def10451ccfd2933e62dad8ed5" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-ready-memory-refused.mp4) [Close-up](../media/tut-ready-memory-refused-zoom.mp4) |
+| Not enough memory to load this fighter | Fighter stays. Shorten cycles, lower Ready Fighters, or retry. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a9685f8d9878b0def10451ccfd2933e62dad8ed5" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-ready-memory-refused.mp4) [Close-up](../media/tut-ready-memory-refused-zoom.mp4) *rc.17, 2026-12-01* |
 | The same for a preloaded fighter | An rc.17 [known limit](../RELEASE-NOTES.md#release-notes-rc17) when very little memory is left. |
 
 ## Practice games
