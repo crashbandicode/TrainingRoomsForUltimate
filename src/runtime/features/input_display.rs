@@ -737,11 +737,10 @@ pub fn hud_tick(
     mut apply: impl FnMut(usize, &Look, Changed),
 ) -> (bool, [Option<u8>; 2], (u32, u32)) {
     let mut tracker = *TRACKER.lock();
-    let anchor = SCROLL.anchor();
-    let (back, columns) = if anchor != 0 {
+    let (back, columns) = if let Some((now, anchor)) = SCROLL.view() {
         let kept = BACK.lock();
-        let back = kept.rewind(&mut tracker, anchor);
-        (back, if back.is_some() { kept.columns_back(anchor) } else { 0 })
+        let back = kept.rewind(&mut tracker, anchor, now);
+        (back, if back.is_some() { kept.columns_back(anchor, now) } else { 0 })
     } else { (None, 0) };
     let (_, history) = RENDERER.lock().draw_with_spec(
         &tracker, StripDraw { shown, back, spots: draw_settings.spots, parry, history_enabled: draw_settings.link_history, cells, spec: &C },

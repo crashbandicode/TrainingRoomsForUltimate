@@ -86,51 +86,84 @@ impl Scroll {
     pub fn clear(&mut self) { *self = Self::new(); }
 }
 
-/// The view's newest column after one step, or `None` for live.
-pub fn stepped(anchor: Option<u32>, dir: Dir, count: u32, kept: u32) -> Option<u32> {
+/// The view after one step as `(now, anchor)`, or `None` for live. `anchor` is the view's newest column; `now` is the
+/// scroll's own newest column, live when it opened. Steps and the view's distance count from `now`, so the columns
+/// that play adds while the scroll is open move neither. Once the history keeps no window newer than `now`, the
+/// scroll counts from live again, the view going on from the oldest window.
+pub fn stepped(view: Option<(u32, u32)>, dir: Dir, count: u32, kept: u32) -> Option<(u32, u32)> {
     if kept <= super::frame_strip::WINDOW as u32 || count == 0 { return None; }
     let oldest = count.saturating_sub(kept).saturating_add(super::frame_strip::WINDOW as u32).min(count);
-    let from = anchor.unwrap_or(count).clamp(oldest, count);
+    let (now, from) = match view {
+        Some((now, anchor)) if oldest < now && now <= count => (now, anchor.clamp(oldest, now)),
+        Some(_) => (count, oldest),
+        None => (count, count),
+    };
     match dir {
-        Dir::Back => Some(from.saturating_sub(STEP).max(oldest)),
+        Dir::Back => Some((now, from.saturating_sub(STEP).max(oldest))),
         Dir::Forward => {
             let to = from.saturating_add(STEP);
-            if to >= count { None } else { Some(to) }
+            (to < now).then_some((now, to))
         }
     }
 }
 
-/// High half: published column count. Low half: the selected column, or zero for live.
+/// High half: the published column count. Low half, while a view is selected: the columns recorded since the scroll's
+/// `now` (bits 16 to 31, saturating) and the view's depth below it (bits 0 to 15, at least 1); zero for live.
 /// A single word prevents a poll based on the previous timeline racing a reset and restoring its anchor.
 pub struct Cursor(AtomicU64);
 
+/// The most columns `now` is kept behind the count: far past the history's 1,800, where `stepped` counts from live.
+const LAG_MAX: u64 = 0xffff;
+
+fn unpack(state: u64) -> (u32, Option<(u32, u32)>) {
+    let count = (state >> 32) as u32;
+    let (lag, depth) = (u32::from((state >> 16) as u16), u32::from(state as u16));
+    let now = count.saturating_sub(lag);
+    // Column numbers start at 1; a saturated lag still names a view older than the history.
+    (count, (depth != 0).then(|| (now, now.saturating_sub(depth).max(1))))
+}
+
+/// `stepped`'s view: `now` within the history and `anchor` below it, so both fields fit.
+fn pack(count: u32, view: Option<(u32, u32)>) -> u64 {
+    let low = view.map_or(0, |(now, anchor)| (u64::from(count - now) << 16) | u64::from(now - anchor));
+    (u64::from(count) << 32) | low
+}
+
 impl Cursor {
     pub const fn new() -> Self { Self(AtomicU64::new(0)) }
-    pub fn anchor(&self) -> u32 { self.0.load(Ordering::Acquire) as u32 }
+    /// The selected view as `(now, anchor)`, or `None` for live.
+    pub fn view(&self) -> Option<(u32, u32)> { unpack(self.0.load(Ordering::Acquire)).1 }
     pub fn clear(&self) { self.0.store(0, Ordering::Release); }
 
-    /// The tracker lock serializes this producer with `clear`; polls only change the low half.
+    /// The tracker lock serializes this producer with `clear`; polls only change the low half. A selected view keeps
+    /// its `now` while the count grows; a count that goes back is another timeline, whose view is gone.
     pub fn record(&self, back: &mut Back, tracker: &Tracker) {
         let old = (self.0.load(Ordering::Relaxed) >> 32) as u32;
         if old == 0 && back.span().0 != 0 { back.clear(); }
         back.record(tracker);
         let count = back.span().0;
         if count != old {
-            self.0.fetch_add(u64::from(count.wrapping_sub(old)) << 32, Ordering::Release);
+            let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                let published = (state >> 32) as u32;
+                let (lag, depth) = ((state >> 16) & LAG_MAX, state & 0xffff);
+                let low = if depth == 0 || count < published { 0 } else {
+                    ((lag + u64::from(count - published)).min(LAG_MAX) << 16) | depth
+                };
+                Some((u64::from(count) << 32) | low)
+            });
         }
     }
 
     pub fn publish_selection(&self, event: ScrollEvent, open: bool) {
         let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
-            let anchor = state as u32;
-            let count = (state >> 32) as u32;
+            let (count, view) = unpack(state);
             let next = match event {
-                _ if !open => 0,
-                ScrollEvent::Opened(dir) | ScrollEvent::Step(dir) =>
-                    stepped((anchor != 0).then_some(anchor), dir, count, count.min(COLUMNS as u32)).unwrap_or(0),
+                _ if !open => None,
+                ScrollEvent::Opened(dir) | ScrollEvent::Step(dir) => stepped(view, dir, count, count.min(COLUMNS as u32)),
                 _ => return None,
             };
-            (next != anchor).then_some((u64::from(count) << 32) | u64::from(next))
+            let next = pack(count, next);
+            (next != state).then_some(next)
         });
     }
 }

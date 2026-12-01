@@ -75,18 +75,40 @@ fn letting_go_of_r3_returns_to_live_at_once() {
 
 #[test]
 fn a_step_back_stops_at_the_oldest_column() {
-    assert_eq!(stepped(None, Dir::Back, 700, 600), Some(685));
-    let mut anchor = None;
-    for _ in 0..100 { anchor = stepped(anchor, Dir::Back, 700, 600); }
-    assert_eq!(anchor, Some(160));
-    assert_eq!(stepped(anchor, Dir::Back, 700, 600), Some(160));
-    assert_eq!(stepped(Some(100), Dir::Back, 700, 600), Some(160));
-    assert_eq!(stepped(Some(690), Dir::Forward, 700, 600), None);
+    assert_eq!(stepped(None, Dir::Back, 700, 600), Some((700, 685)));
+    let mut view = None;
+    for _ in 0..100 { view = stepped(view, Dir::Back, 700, 600); }
+    assert_eq!(view, Some((700, 160)));
+    assert_eq!(stepped(view, Dir::Back, 700, 600), Some((700, 160)));
+    assert_eq!(stepped(Some((700, 100)), Dir::Back, 700, 600), Some((700, 160)));
+    assert_eq!(stepped(Some((700, 690)), Dir::Forward, 700, 600), None);
     for kept in [0, 59, 60] {
         assert_eq!(stepped(None, Dir::Back, 700, kept), None);
         assert_eq!(stepped(None, Dir::Forward, 700, kept), None);
     }
     assert_eq!(stepped(None, Dir::Back, 0, 0), None);
+}
+
+#[test]
+fn strip_fix_steps_count_from_the_scrolls_own_now() {
+    // Opened at column 650; play has since recorded up to 700.
+    assert_eq!(stepped(Some((650, 635)), Dir::Back, 700, 600), Some((650, 620)));
+    assert_eq!(stepped(Some((650, 620)), Dir::Forward, 700, 600), Some((650, 635)));
+    assert_eq!(stepped(Some((650, 640)), Dir::Forward, 700, 600), None, "forward past the scroll's now is live");
+    // The history kept no window newer than the scroll's now: it counts from live, the view going on from the oldest.
+    assert_eq!(stepped(Some((150, 140)), Dir::Back, 700, 600), Some((700, 160)));
+    assert_eq!(stepped(Some((160, 145)), Dir::Forward, 700, 600), Some((700, 175)));
+}
+
+#[test]
+fn strip_fix_the_cursor_word_keeps_the_scrolls_now() {
+    for (count, view) in [(150, None), (150, Some((150, 135))), (1950, Some((210, 150))),
+                          (u32::MAX, Some((u32::MAX - 1740, u32::MAX - 1800)))] {
+        assert_eq!(unpack(pack(count, view)), (count, view));
+    }
+    // 65,535 columns or more since the scroll's now: still a view, older than the history.
+    assert_eq!(unpack((70_000u64 << 32) | (0xffff << 16) | 15), (70_000, Some((70_000 - 0xffff, 70_000 - 0xffff - 15))));
+    assert_eq!(unpack((65_600u64 << 32) | (0xffff << 16) | 1740).1, Some((65, 1)));
 }
 
 #[test]

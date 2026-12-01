@@ -100,10 +100,10 @@ fn the_history_keeps_thirty_seconds_of_columns_and_no_more() {
     assert_eq!(back.span(), (1900, 1800));
     let mut oldest = tracker;
     let mut boundary = tracker;
-    assert_eq!(back.rewind(&mut oldest, 100), Some(1740));
+    assert_eq!(back.rewind(&mut oldest, 100, back.span().0), Some(1740));
     assert_eq!(oldest.columns().next().unwrap().frame, 101);
     assert_eq!(oldest.columns().last().unwrap().frame, 160);
-    assert_eq!(back.rewind(&mut boundary, 160), Some(1740));
+    assert_eq!(back.rewind(&mut boundary, 160, back.span().0), Some(1740));
     assert_eq!(oldest.columns().collect::<Vec<_>>(), boundary.columns().collect::<Vec<_>>());
     assert!(core::mem::size_of::<Back>() <= 34 * 1024, "{} bytes", core::mem::size_of::<Back>());
 }
@@ -112,13 +112,13 @@ fn the_history_keeps_thirty_seconds_of_columns_and_no_more() {
 fn the_history_tells_how_many_columns_back_a_view_is() {
     let mut tracker = Tracker::new();
     let mut back = Back::new();
-    assert_eq!(back.columns_back(5), 0);
+    assert_eq!(back.columns_back(5, back.span().0), 0);
     busy(&mut tracker, &mut back, 1900);
-    assert_eq!(back.columns_back(1885), 15);
-    assert_eq!(back.columns_back(1900), 0);
-    assert_eq!(back.columns_back(100), 1740);
-    assert_eq!(back.columns_back(0), 0);
-    assert_eq!(back.columns_back(1901), 0);
+    assert_eq!(back.columns_back(1885, back.span().0), 15);
+    assert_eq!(back.columns_back(1900, back.span().0), 0);
+    assert_eq!(back.columns_back(100, back.span().0), 1740);
+    assert_eq!(back.columns_back(0, back.span().0), 0);
+    assert_eq!(back.columns_back(1901, back.span().0), 0);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn thirty_seconds_at_the_live_strips_capacity_keep_every_chip_mark_and_link() {
     dense(&mut tracker, &mut back, THIRTY_SECONDS);
     for anchor in [60, 75, 900, 1799, 1800] {
         let mut view = tracker;
-        assert_eq!(back.rewind(&mut view, anchor), Some(THIRTY_SECONDS - anchor), "view at {anchor}");
+        assert_eq!(back.rewind(&mut view, anchor, back.span().0), Some(THIRTY_SECONDS - anchor), "view at {anchor}");
         let window = |kind: fn(u32) -> bool, keep: usize| -> Vec<u32> {
             newest_first(kind, anchor, keep).into_iter().filter(|frame| frame + 60 > anchor).collect()
         };
@@ -188,9 +188,9 @@ fn rv_scroll_time_after_a_long_idle_matches_the_kept_view() {
         back.record(&tracker);
     }
     busy(&mut tracker, &mut back, 1);
-    let columns = back.columns_back(anchor);
+    let columns = back.columns_back(anchor, back.span().0);
     assert!(columns > 0 && columns <= 32, "quiet columns should freeze, got {columns}");
-    let frames = back.rewind(&mut tracker, anchor).unwrap();
+    let frames = back.rewind(&mut tracker, anchor, back.span().0).unwrap();
     assert_eq!(frames, 18_001);
     let stamp = scroll_stamp(500_000, columns, frames);
     assert_eq!(strip_scroll(stamp, 500_001, 500), (columns, 300_016));
@@ -208,7 +208,7 @@ fn a_missed_frame_is_caught_up() {
     back.record(&tracker);
     assert_eq!(back.span(), (8, 8));
     let mut view = tracker;
-    assert_eq!(back.rewind(&mut view, 8), Some(0));
+    assert_eq!(back.rewind(&mut view, 8, back.span().0), Some(0));
     assert_eq!(view.columns().map(|column| column.frame).collect::<Vec<_>>(), (1..=8).collect::<Vec<_>>());
     assert_eq!(view.presses().map(|press| (press.frame, press.button)).collect::<Vec<_>>(),
                [(8, Button::Special), (6, Button::Attack)]);
@@ -245,7 +245,7 @@ fn a_view_of_the_past_draws_what_was_live_then() {
     let then = tracker;
     let anchor = back.span().0;
     busy(&mut tracker, &mut back, 200);
-    assert_eq!(back.rewind(&mut tracker, anchor), Some(200));
+    assert_eq!(back.rewind(&mut tracker, anchor, back.span().0), Some(200));
     let (expected, actual) = (looks(&then), looks(&tracker));
     for index in (at::RUN..at::WINDOW_BAR)
         .chain(at::READ_VALUE + 1..at::READ_VALUE + 3)
@@ -261,14 +261,18 @@ fn the_view_stands_still_while_frames_arrive() {
     let mut tracker = Tracker::new();
     let mut back = Back::new();
     busy(&mut tracker, &mut back, 150);
-    let anchor = 100;
+    let (anchor, now) = (100, 150);
     let mut first = tracker;
-    assert_eq!(back.rewind(&mut first, anchor), Some(50));
+    assert_eq!(back.rewind(&mut first, anchor, now), Some(50));
+    assert_eq!(back.columns_back(anchor, now), 50);
     let columns: Vec<_> = first.columns().collect();
     busy(&mut tracker, &mut back, 30);
     let mut second = tracker;
-    assert_eq!(back.rewind(&mut second, anchor), Some(80));
+    assert_eq!(back.rewind(&mut second, anchor, now), Some(50), "measured from the scroll's now, not from live");
+    assert_eq!(back.columns_back(anchor, now), 50);
     assert_eq!(second.columns().collect::<Vec<_>>(), columns);
+    let mut live = tracker;
+    assert_eq!(back.rewind(&mut live, anchor, back.span().0), Some(80));
 }
 
 #[test]
@@ -278,11 +282,11 @@ fn a_cleared_strip_has_no_past() {
     busy(&mut tracker, &mut back, 100);
     tracker.clear();
     let mut cleared = tracker;
-    assert_eq!(back.rewind(&mut cleared, 60), None);
+    assert_eq!(back.rewind(&mut cleared, 60, back.span().0), None);
     busy(&mut tracker, &mut back, 1);
     assert_eq!(back.span(), (1, 1));
     let mut fresh = tracker;
-    assert_eq!(back.rewind(&mut fresh, 60), None);
+    assert_eq!(back.rewind(&mut fresh, 60, back.span().0), None);
 }
 
 #[test]
@@ -302,7 +306,7 @@ fn scrollback_review_each_timeline_reset_invalidates_the_published_cursor() {
         cursor.record(&mut back, &tracker);
     }
     cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
-    assert_eq!(cursor.anchor(), 85);
+    assert_eq!(anchor(&cursor), 85);
     tracker.clear();
     cursor.clear();
     // Miss enough records to overtake the old timeline's last frame: frame numbers alone cannot detect the reset.
@@ -314,9 +318,9 @@ fn scrollback_review_each_timeline_reset_invalidates_the_published_cursor() {
         cursor.record(&mut back, &tracker);
     }
     cursor.publish_selection(ScrollEvent::Held, true);
-    assert_eq!(cursor.anchor(), 0, "the former column 85 exists again, but the view stays live");
+    assert_eq!(anchor(&cursor), 0, "the former column 85 exists again, but the view stays live");
     cursor.publish_selection(ScrollEvent::Step(Dir::Back), true);
-    assert_eq!(cursor.anchor(), 75);
+    assert_eq!(anchor(&cursor), 75);
 }
 
 /// P1 plays on while R3 is held: each frame a non-quiet sample (a move, then a dash with the stick turning), recorded
@@ -337,9 +341,16 @@ fn play_while_scrolled(tracker: &mut Tracker, back: &mut Back, cursor: &Cursor, 
 /// What the HUD draws for the cursor's selection: the frames and columns behind, and the view's columns.
 fn drawn(back: &Back, tracker: &Tracker, cursor: &Cursor) -> (Option<u32>, u32, Vec<u32>) {
     let mut view = *tracker;
-    let anchor = cursor.anchor();
-    let frames = back.rewind(&mut view, anchor);
-    (frames, back.columns_back(anchor), view.columns().map(|column| column.frame).collect())
+    let (frames, columns) = match cursor.view() {
+        Some((now, anchor)) => (back.rewind(&mut view, anchor, now), back.columns_back(anchor, now)),
+        None => (None, 0),
+    };
+    (frames, columns, view.columns().map(|column| column.frame).collect())
+}
+
+/// The selected view's newest column, 0 for live.
+fn anchor(cursor: &Cursor) -> u32 {
+    cursor.view().map_or(0, |(_, anchor)| anchor)
 }
 
 #[test]
@@ -358,6 +369,34 @@ fn strip_fix_moving_while_scrolled_keeps_the_view_and_its_label() {
     play_while_scrolled(&mut tracker, &mut back, &cursor, 120);
     assert_eq!(back.span().0, 270, "the history kept recording while scrolled");
     assert_eq!(drawn(&back, &tracker, &cursor), opened, "no D-pad step: the view and its label stay");
+}
+
+#[test]
+fn strip_fix_a_scroll_held_past_the_history_counts_from_live_again() {
+    let cursor = Cursor::new();
+    let mut tracker = Tracker::new();
+    let mut back = Back::new();
+    for _ in 0..150 {
+        tracker.step(Sample::default(), Sample::default(), MappedInputs::NEUTRAL);
+        cursor.record(&mut back, &tracker);
+    }
+    cursor.publish_selection(ScrollEvent::Opened(Dir::Back), true);
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 1700);
+    let held = drawn(&back, &tracker, &cursor);
+    assert_eq!((held.0, held.1, held.2.first().copied()), (Some(15), 15, Some(76)));
+    // The history drops the window of the scroll's now: the oldest window, measured from live.
+    play_while_scrolled(&mut tracker, &mut back, &cursor, 100);
+    let oldest = drawn(&back, &tracker, &cursor);
+    assert_eq!((oldest.0, oldest.1), (Some(1740), 1740));
+    assert_eq!(oldest.2, (151..=210).collect::<Vec<_>>());
+    cursor.publish_selection(ScrollEvent::Step(Dir::Forward), true);
+    let forward = drawn(&back, &tracker, &cursor);
+    assert_eq!((forward.0, forward.1), (Some(1725), 1725));
+    // A count that goes back is another timeline: the view is gone.
+    tracker.clear();
+    for _ in 0..10 { tracker.step(Sample::default(), Sample::default(), MappedInputs::NEUTRAL); }
+    cursor.record(&mut back, &tracker);
+    assert_eq!((back.span().0, cursor.view()), (10, None));
 }
 
 #[test]
