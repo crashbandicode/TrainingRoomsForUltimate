@@ -34,6 +34,7 @@ A notification titled "Frame Advantage" with the signed number (`+N`, `-N`, `+0`
 - `frame_advantage`, `mash_state` (live).
 - The player entry's and the CPU entry's module accessors (fork fix: when either is unavailable, do nothing this frame; never panic).
 - Per fighter "actionable" test: any of the transition terms `FIGHTER_STATUS_TRANSITION_TERM_ID_CONT_ESCAPE_AIR` (air dodge), `…_CONT_ATTACK_AIR` (aerial), `…_CONT_GUARD_ON` (shield), `…_CONT_ESCAPE` (spot dodge / roll), `…_DOWN_STAND` (neutral getup from a missed tech or slip) is enabled (`WorkModule::is_enable_transition_term`), or `CancelModule::is_enable_cancel(accessor)` is true.
+- The CPU body's hitstop (`StopModule::is_stop`) and status kind, for where a hit begins (F14).
 - The fighter's entry id (`FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID`): frame advantage runs on the player entry's (entry 0) callback only, so it computes once per frame.
 - Fork interface: "replay preview occupied", "replay capture panel visible / loading" (clear the frame-advantage state and skip while either holds).
 - For the counter service: the once-per-frame dispatch (simulation frames), the UI draw tick (real frames), the primary-CPU-body predicate, reset and save-state events.
@@ -72,25 +73,26 @@ Upstream HEAD `077a8e43` wraps the init-time reset in a condition that only hold
 
 ### Frame advantage (once-per-frame dispatch, player entry's callback)
 
-Skip entirely when `frame_advantage` is Off (open question 1), when `mash_state` is non-empty, when either accessor is missing, or while the fork's replay preview/capture holds (then also reset the state).
+Skip and reset the state when `frame_advantage` is Off (open question 1), when `mash_state` is non-empty, when either accessor is missing, or while the fork's replay preview/capture holds.
 
-State: "counting" flag, the elapsed counter (InGame), the frame each fighter first became actionable ("locked" values), and last frame's actionable flags for edge detection.
+State: "counting" flag, the elapsed counter (InGame), each fighter's first actionable frame after the hit ("locked" values), and last frame's hitstop and stun flags of the CPU body for edge detection.
 
-1. Compute `player_actionable` and `cpu_actionable` with the test in §3; "just actionable" = actionable now and not last frame.
-2. Not counting: if either fighter is not actionable, reset the elapsed counter to 0 and start it, set the locked value of any fighter that is still actionable to 0 (it has no frames to wait out), set counting.
-3. Counting: `elapsed` = counter value. If the player just became actionable, lock `player = elapsed`; if the CPU just became actionable, lock `cpu = elapsed`. When both are actionable: if both locked values exist, `advantage = cpu − player` and show the notification (if On); then reset (full reset of the counter, clear locks, counting = false).
-4. Remember this frame's actionable flags.
+1. Compute `player_actionable` and `cpu_actionable` with the test in §3, and the CPU body's `stop` (in hitstop) and `stun` (its status is hitstun, `DAMAGE ..< DAMAGE_FALL`, or `GUARD_DAMAGE`).
+2. A hit begins when `stop` turns on, or when `stun` turns on without `stop` (a throw's release). On a hit: reset the elapsed counter to 0 and start it, clear both locked values, set counting. A new hit during a measurement starts it again, so a combo measures its last hit.
+3. Counting: `elapsed` = counter value. Lock each fighter's value the first time it is actionable (the hit's own frame included). When both locked values exist, `advantage = cpu − player`; show the notification (if On); then reset (full reset of the counter, clear locks, counting = false).
+4. Not counting and no hit: nothing. A fighter that stops being actionable and becomes so again with no new hit (a ledge hang, a drop, a landing, a whiffed move) starts no measurement. F14: the rule before measured from any frame either fighter was not actionable and posted 0, 33 and 5 for one forward smash that sent the CPU to the ledge. This is the frame strip's rule (SPEC-input-06 §2), so the notification and the strip show the same number (`cpu07_one_hit_gives_one_advantage_the_frame_strips`).
+5. Remember this frame's `stop` and `stun`.
 
 Positive advantage means the player can act before the CPU (plus frames); negative means the CPU acts first.
 
 ### Setting changes
 
-Turning Frame Advantage Off clears the state; turning it On starts measuring at the next exchange. A change to `mash_state` from empty to non-empty aborts a measurement in progress.
+Turning Frame Advantage Off clears the state; turning it On starts measuring at the next hit. A change to `mash_state` from empty to non-empty aborts a measurement in progress.
 
 ## 6. Edge cases and interactions
 
 - **Ice Climbers**: the clock ticks from Popo's body only; Nana does not tick. Frame advantage measures Popo.
-- **Pokémon Trainer**: the CPU body changes on a switch; the accessor lookup resolves the current body each frame; a switch mid-measurement makes the CPU non-actionable, which is counted normally.
+- **Pokémon Trainer**: the CPU body changes on a switch; the accessor lookup resolves the current body each frame. A switch without a hit starts no new measurement; a missing or mismatched body clears the measurement.
 - **Kirby, Mii, Aegis, Steve, Olimar, Rosalina**: no special handling.
 - **Save states**: loading resets the counters and the measurement.
 - **Lobby practice**: the CPU is entry 4; the clock ticks from its body; the real match never ticks.
