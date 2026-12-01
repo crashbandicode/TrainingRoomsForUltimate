@@ -283,12 +283,9 @@ impl Cpu {
         self.advantage.reset();
     }
 
-    /// One game frame passed: every counting counter advances one whole frame.
+    /// One game frame passed: every counting counter advances one whole frame (an update at x1).
     pub fn tick_clock(&mut self) {
-        for fighter in &mut self.fighters {
-            fighter.counters.tick();
-        }
-        self.advantage.elapsed.tick();
+        self.tick_update(crate::model::game_speed::Speed::X1);
     }
 
     /// One 60 Hz update of the primary CPU body at `speed` (rc.13): each counter advances its share

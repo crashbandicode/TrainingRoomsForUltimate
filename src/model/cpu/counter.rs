@@ -35,14 +35,9 @@ impl Counter {
 
     /// One 60 Hz update that ran `share` twelfths of a game frame (`Speed::frame_share`).
     pub fn advance(&mut self, share: u8) {
-        if !self.counting {
-            return;
-        }
-        self.part += share;
-        if self.part >= FRAME {
-            self.part -= FRAME;
-            self.frames = self.frames.saturating_add(1);
-        }
+        let part = self.part + if self.counting { share } else { 0 };
+        self.frames = self.frames.saturating_add(u32::from(part / FRAME));
+        self.part = part % FRAME;
     }
 
     /// "Still waiting?": false at once when `delay == 0`; otherwise start counting when the count is
@@ -96,9 +91,7 @@ impl Counters {
     }
 
     pub fn tick(&mut self) {
-        for counter in &mut self.0 {
-            counter.tick();
-        }
+        self.advance(FRAME);
     }
 
     pub fn advance(&mut self, share: u8) {
