@@ -2481,7 +2481,6 @@ impl RecordingScreens {
         let trim = super::trim::Trim::from_index(next);
         trims.insert(id.to_owned(), trim);
         self.last_effect = Effect::SetTrim { id: id.to_owned(), kind: file_kind, trim };
-        self.selection_changed = true;
     }
 
     fn sequence_by_id(&self, id: &str) -> Option<&SequenceFile> {
