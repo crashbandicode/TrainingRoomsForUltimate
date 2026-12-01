@@ -7062,7 +7062,7 @@ unsafe fn retire_groups(entry: *const u8, owner: u32, reason: &str) {
     pinned.retain(|members| module_pins::pin(resource(base, owner), role, *members));
     // U18: each detached body's group, for the per-group header during the destroys.
     let mut owners = FixedVec::<(u32, Members), { MAX_EXTRA_GROUPS * NATIVE_MEMBERS }>::new();
-    let (mut bundles, identities, token, alias, groups, mii_sets, kept) = {
+    let (mut bundles, identities, token, alias, groups, mii_sets, kept, copy_sets) = {
         let mut state = BANKS[role].lock();
         let Some(bank) = state.as_mut().filter(|bank| bank.entry == entry as usize && bank.owner == owner) else { return; };
         let (kept, kept_sets) = kept_groups(bank, role, Some(&pinned[..]));
@@ -7152,13 +7152,23 @@ unsafe fn retire_groups(entry: *const u8, owner: u32, reason: &str) {
         bank.swap_started = None;
         GROUP_BODIES[role].store(bank.groups.iter().filter(|g| g.state.counts_bodies())
             .map(|g| g.members.count()).sum::<usize>().min(usize::from(u8::MAX)) as u8, Ordering::Release);
-        (bundles, (identities, live_mii), token, alias, groups, mii_sets, kept)
+        let mut copy_sets = copy_package_sets(bank);
+        if copy_sets.is_empty() {
+            let mut words = [u32::MAX; NATIVE_MEMBERS];
+            let count = bank.members.count().min(NATIVE_MEMBERS);
+            words[..count].copy_from_slice(&bank.members.kinds()[..count]);
+            assert!(copy_sets.push(words));
+        }
+        (bundles, (identities, live_mii), token, alias, groups, mii_sets, kept, copy_sets)
     };
     // Without the alias R (`0x3aeb50` and every key release read it) bodies and keys
     // are not touched: they are reported as skipped, as before.
     let alias_ok = alias != 0 && resource(base, owner) == Some(alias);
     let mut unreachable = 0usize;
     if !alias_ok {
+        if bundles.iter().any(|group| !group.bodies.is_empty()) {
+            trace!("[Registry] teardown owner={} reason={} window not registered again: copy packages not resident", owner, reason);
+        }
         for group in bundles.iter_mut() {
             unreachable += group.bodies.len() + group.held_kinds.len();
             group.bodies.clear();
@@ -7229,7 +7239,13 @@ unsafe fn retire_groups(entry: *const u8, owner: u32, reason: &str) {
         graph::execute(base, &plan, &keys, owner, reason, &mut release, &mut before_step)
     };
     if let (Some((registry, window)), Some((before, emptied))) = (registry.as_mut(), cells) {
-        copy_registry::teardown_end(registry, *window);
+        let resident = alias_ok && crate::runtime::roster::copy_packages::admit(base, role, owner, alias, &copy_sets);
+        if resident {
+            copy_registry::teardown_end(registry, *window);
+        } else {
+            copy_registry::teardown_end_unregistered(registry, *window);
+            trace!("[Registry] teardown owner={} reason={} window not registered again: copy packages not resident", owner, reason);
+        }
         let mut detached = FixedList::<Members, MAX_EXTRA_GROUPS>::new(Members::pair_group());
         for (_, group) in owners.iter() {
             if !detached.iter().any(|m| m.kinds()[..m.count()] == group.kinds()[..group.count()]) { detached.push(*group); }

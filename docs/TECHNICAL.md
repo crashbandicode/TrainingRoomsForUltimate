@@ -555,6 +555,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 | Cold transition | A cold-to-cold switch can temporarily load two bodies over budget. |
 | Shrink | `shrink_release` frees the farthest group first, CPU first on ties. |
 | Hats | `src/model/preload/hat_slots.rs::budgeted` budgets hat-only targets separately; matching fighter targets share. |
+| Kirby copy packages | The bank holds the packages needed by each set against the live roster and by the attached window against its stored registration roster. Teardown registers the window again only when those packages are resident. |
 
 | Swap group | Keeps ready | Greyed when |
 | --- | --- | --- |
