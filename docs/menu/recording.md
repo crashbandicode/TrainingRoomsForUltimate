@@ -73,6 +73,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
 | <a id="replay-window"></a>Replay window | Opens the capture list | Choose a capture, then select a fighter and input range in the editor. [Clip](../media/tut-clip-playhead.mp4) |
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
+| A replay's own screen | Inputs from, Plays on, Play back | Also Make macro…, Make combo…, Make drill… and Delete. |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R in the clip editor | Player 1, CPU | Switch recorded/original fighter; cancel only while the footer says **B cancels**. [Player 1](../media/tut-toggle-p1.mp4), [CPU](../media/tut-toggle-cpu.mp4) |
 | ZL/ZR+A in the replay editor (GameCube: Z+A) | Make drill set-up | The selected fighter becomes you; the other becomes the CPU. |
 | Name the set-up | Choose a game | It appears in that game's Saved set-ups on this stage. |
@@ -118,8 +119,9 @@ Playback and grading settings.
 
 ## Good to know
 
-![The Recording page, Player view: RECORDINGS, the role tabs, the bound save and the active macro green, orange floppies](../media/rc13-recording-page.png)<br>
-*Green marks the bound save and the active macro.*
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/40b0c77852eda0c98019e0e187f0e44b183e117f" autoplay muted loop playsinline controls></video>
+
+*The page on rc.17: the lists, then a replay's own screen.* [Open the clip](../media/tut-recording-page.mp4)
 
 | If | Then |
 | --- | --- |
