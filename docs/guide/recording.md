@@ -50,16 +50,16 @@
 | Open the editor | **Crop** a file, or select a capture from **Replay window**. |
 | Capture cannot open | Its screen says why until the next press. [Clip](../media/tut-make-refused.mp4) |
 | Different capture fighters | ZL+L (P1), ZL+R (CPU) switch later or back. |
-| Delete a match capture | Y on the capture **in the list** deletes without confirmation; exported clips stay. |
+| Delete a match capture | Y on the capture **in the list** deletes without asking; exported clips stay. |
 | Choose inputs to keep | On a two-sided capture, D-pad Up/Down picks the recorded fighter. |
 | Change playback target | ZR alone switches Player 1/CPU and stops preview. |
-| Browse a take | With neither handle selected, Left/Right moves the playhead; Y seeks the nearest move. |
-| <a id='scenario-marks'></a>Browse scenario marks | Two-fighter captures: Plus/Minus steps between marks, wrapping. |
+| Browse a take | With no handle selected, Left/Right moves the playhead; Y seeks the nearest move. |
+| <a id='scenario-marks'></a>Browse scenario marks | Two-fighter captures: Plus/Minus steps between marks, wrapping. [Clip](../media/tut-scenario-marks.mp4) [Close-up](../media/tut-scenario-marks-zoom.mp4) *rc.17, 2026-12-01* |
 | Mark colours | Orange: off stage; blue: juggle; violet: ledge trap. |
 | Drill a mark | ZL/ZR+A makes a [saved set-up](saved-setups.md#make-a-set-up-from-a-replay). |
 | No scenario marks | “No scenario marks: another stage” [Clip](../media/tut-marks-other-stage.mp4), or “stage unreadable” |
-| Cut at the playhead | After browsing, L makes this the first kept frame; R makes it the last. |
-| Adjust a cut | L selects In; R selects Out. Left/Right moves it; the same shoulder deselects it. |
+| Cut at the playhead | After browsing, L makes this the first kept frame; R the last. |
+| Adjust a cut | L selects In, R Out. Left/Right moves it; the same shoulder deselects. |
 | Scrub faster | Hold Left/Right to accelerate; add ZL or ZR to start fast (GameCube: Z). |
 | Snap selected handles ([Snap In on a macro](../media/tut-crop-snap.mp4)) | Y snaps In toward move starts or zero; Out includes move ends and take end. |
 | If no move end is known | Out uses the next start or the end of the take. |

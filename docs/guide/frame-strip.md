@@ -18,8 +18,12 @@
 | <a id='link'></a>LINK | TRUE: follow-up landed before escape. DROP: the positive number is frames late. |
 | <a id='input'></a>INPUT | Zero is on time; negative is buffered; positive is late. |
 | LAST | Your most recent follow-ups, newest first. |
-| <a id='scroll-back'></a>Scroll back | Hold R3, press D-pad Left/Right: up to 30 seconds back. Release R3 for live frames. <!-- clip slot: tut-strip-scrollback.mp4 --> |
+| <a id='scroll-back'></a>Scroll back | Hold R3, press D-pad Left/Right: up to 30 seconds back. Release R3 for live. [Close-up](../media/tut-strip-scrollback-zoom.mp4) |
 | Strip not moving? | It freezes during idle stretches to keep the exchange visible. |
 | <a id='turning-it-on-and-off'></a><a id='spot-labels'></a>Change what's shown | See [Input Display](../menu/display-and-controls.md#input-display) and [Spot labels](../menu/display-and-controls.md#spot-labels). |
+
+<video src="../media/tut-strip-scrollback.mp4" autoplay muted loop playsinline controls></video>
+
+*R3 held: back to -13 s, then live. rc.17, 2026-12-01.* [Open the clip](../media/tut-strip-scrollback.mp4)
 
 {% endraw %}

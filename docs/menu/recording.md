@@ -34,12 +34,12 @@ Press A on a save, macro or chain for its [file controls](../guide/recording.md#
 | Momentum | **Keep recorded speed**, Start at rest | The speed the playing side has on its first input. |
 | Offset | Only on macros with an old offset | A clears the offset from the start position. |
 | Set active | On, Off | On: this view's Play chord plays it. [Clip](../media/tut-macro-set-active.mp4) *rc.17, 2026-12-01* |
-| <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | When CPU picks this slot, it plays its macro (600 frames maximum). <video src="../media/rc14-playback-slot.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc14-playback-slot.mp4) |
+| <a id="playback-slot"></a>Playback slot | None, Slot 1 to 5 | A CPU on this slot plays it (600 frames maximum). <video src="../media/tut-macro-playback-slot.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-playback-slot.mp4) *rc.17, 2026-12-01* |
 | Trim | Start, End, Both, Off | Playback skips neutral frames at those ends; inputs stay unchanged. <video src="../media/tut-macro-trim.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-macro-trim.mp4) *rc.17, 2026-12-01* |
 | Crop | Opens the clip editor | Saves a shorter copy; the original stays ([Crop](../guide/recording.md#crop)). |
 | Make combo | Plays once on Player 1 | [What the take can save](../guide/recording.md#practise-a-combo-or-input-drill). |
 | + New chain, Edit chain | Opens the numbered picker | [Put macros in playback order](../guide/recording.md#chains). |
-| Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="../media/rc13-save-duplicate-delete.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) |
+| Duplicate, Rename, Delete | | Delete removes the file without asking. <video src="../media/rc13-save-duplicate-delete.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc13-save-duplicate-delete.mp4) [Delete](../media/tut-macro-delete.mp4) *rc.17, 2026-12-01* |
 
 ## Combos & Sequences
 
@@ -64,11 +64,11 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 
 ## Replays
 
-<video src="../media/tut-clip-scrub-moves.mp4" autoplay muted loop playsinline controls></video>
+<video src="../media/tut-replay-scrub.mp4" autoplay muted loop playsinline controls></video>
 
-*Scrubbing shows each fighter's move.* [Open the clip](../media/tut-clip-scrub-moves.mp4)
+*Scrub, then L and R set In and Out. rc.17, 2026-12-01.* [Open the clip](../media/tut-replay-scrub.mp4)
 
-[Edit a match capture](../guide/recording.md#crop) or [move a start save's fighters](../guide/recording.md#change-placement-and-the-replay-window).
+[Edit a capture](../guide/recording.md#crop) or [place saved fighters](../guide/recording.md#change-placement-and-the-replay-window).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
@@ -76,15 +76,13 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | The question on a clip | Four choices | [None](../media/tut-fq-none.mp4), [Just P1](../media/tut-fq-just-p1.mp4), [Just CPU](../media/tut-fq-just-cpu.mp4), [Both](../media/tut-fq-both.mp4) |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
 | <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). [Clip](../media/tut-clip-playhead.mp4) |
-| <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved automatically. |
+| <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved. |
 | A replay's own screen | Inputs from, Plays on, Play back | Also Make macro…, Make combo…, Make drill… and Delete. |
 
 ## Clip editor keys
 
 ![The clip editor's strip with twelve numbered labels](../diagrams/clip-editor-legend.svg)<br>
 *The clip editor's strip, labelled.* [Open the full-size legend](../diagrams/clip-editor-legend.svg)
-
-Details: [Crop](../guide/recording.md#crop).
 
 | Key | What it does |
 | --- | --- |
@@ -93,9 +91,9 @@ Details: [Crop](../guide/recording.md#crop).
 | Y | Nearest move, or snaps the selected handle. |
 | X, A, B | Preview (X or B stops), save a new file, close. |
 | ZR | A tap: playback on Player 1 or CPU. |
-| D-pad Up/Down | Two-fighter capture: whose inputs you keep. |
+| D-pad Up/Down | Two-fighter capture: whose inputs you keep. [Clip](../media/tut-replay-choose-side.mp4) *rc.17, 2026-12-01* |
 | <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4); **B cancels** while shown. |
-| <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. |
+| <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. [Clip](../media/tut-scenario-marks.mp4) [Close-up](../media/tut-scenario-marks-zoom.mp4) *rc.17, 2026-12-01* |
 | <a id="drill-set-up"></a>ZL/ZR+A (GameCube: Z+A) | Replays: [drill set-up](../guide/saved-setups.md#make-a-set-up-from-a-replay) from this frame. |
 | <a id="moves-while-you-scrub-preview-build"></a>Scrubbing | In starts at the target's spot; [poses](../media/tut-clip-scrub-home.mp4) need matching fighters. |
 
@@ -113,8 +111,8 @@ Playback and grading settings.
 | <a id="hitstun-timing"></a>Hitstun timing | **As Hitstun Ends**, As Hitstop Ends, As Hitstop Begins | When playback starts after the CPU is hit. <video src="../media/rc12-hitstun-timing.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-hitstun-timing.mp4) |
 | <a id="mash-interrupts-playback"></a>Mash interrupts playback | **On**, Off | On: Mash stops CPU playback, except during [Parry practice](../guide/parry-practice.md). <video src="../media/rc11-mash-interrupts.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mash-interrupts.mp4) |
 | <a id="loop"></a>Loop | ∞, **1**, 2, 3, 5, 10 | How many times the active macro plays. X cycles it in MACROS. |
-| <a id="settings-override-playback"></a>Settings override playback | On, **Off** | Off: a playing recording wins over the DI, SDI, air-dodge, tech and throw settings. |
-| <a id="shared-start-save"></a>Shared start save | **Prompt**, Always change, Always copy | Applies when at least one macro starts from the save you're editing. |
+| <a id="settings-override-playback"></a>Settings override playback | On, **Off** | Off: playback wins over the DI, SDI, air-dodge, tech and throw settings. |
+| <a id="shared-start-save"></a>Shared start save | **Prompt**, Always change, Always copy | Applies when a macro starts from the save you're editing. |
 | <a id="combo-helper"></a>Combo helper | **On**, Off | The card shows the result; cells under the strip grade individual links. |
 | <a id="match-sweet-sour-spot"></a>Match sweet/sour spot | On, **Off** | On: a link counts only if it lands the saved spot. |
 | <a id="match-angle-and-deflection"></a>Match angle and deflection | On, **Off** | On: an aimed special must match the saved stick angle and deflection. |
