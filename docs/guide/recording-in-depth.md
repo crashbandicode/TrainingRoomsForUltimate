@@ -1,6 +1,6 @@
 # Recording in depth
 
-Make macros and practice-game set-ups from saved matches; the Ledge Trap and Juggler clips use a second match.
+Make a macro and three practice-game set-ups from one match.
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/979df3f9ea335c6c026fcd42d56d5cea9d706957" muted playsinline controls preload="metadata"></video>
 
