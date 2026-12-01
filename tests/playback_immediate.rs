@@ -2,11 +2,14 @@ use crate::engine::library::{Chain, LoopCount, NamedSave, RecordingIndex, Role, 
 use crate::engine::macros::{InputFrame, Library, MacroRecording, StartState};
 use crate::engine::playback::{Book, Playback};
 use crate::engine::rr_host as host;
-use crate::model::menu::table::{Control, ROWS};
+use crate::model::menu::input::Button;
+use crate::model::menu::table::{Control, ROWS, SAVES_MACROS};
 use crate::model::recording::RecorderSettings;
+use crate::model::recording_menu::{Effect, Face, RecordingScreens};
 use crate::model::settings::{self, Snapshot};
 use crate::model::state::record::SavedState;
 use crate::model::store::{self, Store};
+use crate::model::trim::Trim;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -931,4 +934,72 @@ fn the_start_speed_waits_for_the_first_input_after_the_delay() {
     let source = include_str!("../src/runtime/features/recording_host.rs");
     let player = source.split("pub unsafe fn on_player_poll(").nth(1).unwrap().split("\n}").next().unwrap();
     assert!(player.contains("if rr_host::on_player_poll_seeded(out,") && player.contains("apply_start_speed("));
+}
+
+/// A macro's file screen, opened from the Saves & Macros page on the card's catalog and index, with the cursor on `row`.
+fn macro_file(root: &Path, name: &str, row: &str) -> RecordingScreens {
+    let mut screens = RecordingScreens::new();
+    screens.set_catalog_bundle(crate::engine::rr_runtime::load_catalog(root).unwrap());
+    crate::engine::rr_runtime::apply_index(&RecordingIndex::load(root).unwrap(), &mut screens);
+    let listed = screens.section(Face::Page, SAVES_MACROS, 1).rows;
+    screens.set_cursor(Face::Page, SAVES_MACROS, 1, listed.iter().position(|item| item.name == name).expect("fixture row"));
+    screens.handle_page(Button::A, true, SAVES_MACROS);
+    assert!(screens.file_open(), "fixture opens the file");
+    let at = screens.file_rows().iter().position(|item| item.title == row).expect("file row");
+    screens.set_file_cursor(at);
+    screens
+}
+
+fn trim_row(screens: &RecordingScreens) -> String {
+    screens.file_rows().iter().find(|item| item.title == "Trim").unwrap().value.clone()
+}
+
+/// The menu worker's steps for one press (`runtime::ui::worker::post_recording_effect`), against the catalog and index
+/// the press was made on: the selection is saved first when the press changed it, and the effect is posted only if the
+/// versions still stand. Returns whether the selection was saved and whether the effect was posted.
+fn worker_dispatch(root: &Path, screens: &mut RecordingScreens, observed: (u64, u64)) -> (bool, bool) {
+    let selection = screens.selection();
+    let Some((effect, changed, version)) = host::take_menu_effect(root, screens, Some(observed)) else { return (false, false) };
+    let saved = changed && !matches!(effect, Effect::DeleteSave { .. } | Effect::DeleteFile { .. });
+    if saved && !host::publish_selection_at(root, &selection, None, Some(version)) {
+        return (false, false);
+    }
+    if version != host::recording_version() {
+        return (saved, false);
+    }
+    host::post_effect_at(effect, Some(version));
+    (saved, true)
+}
+
+/// F17 (rv-fusion-g4 2026-12-01: Right on a macro's Trim row showed Start, went back to Off, and the file kept Off): a
+/// Trim press is a file edit and nothing else. `step_trim` also marked the selection as changed, so the menu worker
+/// saved the recording index first, and that save's new index generation made it drop the Trim effect as stale.
+/// The catalog and index generations are process-wide. Every test of this binary that writes a card holds `HostGuard`,
+/// so nothing else moves them while the two presses run.
+#[test]
+fn f17_a_trim_press_reaches_the_macros_file_through_the_menu_worker() {
+    let _guard = HostGuard::new();
+    let root = scratch();
+    let macros = Library::new(root.join(MACROS_DIR));
+    let id = macros.save_new(&recording("Macro", 3)).unwrap();
+    tick(&root);
+    // Set active: the index save is the press's whole result.
+    let mut screens = macro_file(&root, "Macro", "Set active");
+    let observed = host::recording_version();
+    screens.handle_page(Button::Right, true, SAVES_MACROS);
+    assert_eq!(worker_dispatch(&root, &mut screens, observed), (true, false));
+    assert_eq!(RecordingIndex::load(&root).unwrap().active(Role::Player), Some(id.as_str()));
+    tick(&root);
+    // Trim, Off to Start: the macro's file is written and the index is not.
+    let mut screens = macro_file(&root, "Macro", "Trim");
+    assert_eq!(trim_row(&screens), "Off");
+    let observed = host::recording_version();
+    screens.handle_page(Button::Right, true, SAVES_MACROS);
+    assert_eq!(trim_row(&screens), "Start");
+    let dispatched = worker_dispatch(&root, &mut screens, observed);
+    let index_after = host::recording_version().1;
+    tick(&root);
+    assert_eq!((macros.load(&id).unwrap().trim, dispatched, index_after), (Trim::Start, (false, true), observed.1));
+    assert_eq!(trim_row(&macro_file(&root, "Macro", "Trim")), "Start");
+    assert_eq!(RecordingIndex::load(&root).unwrap().active(Role::Player), Some(id.as_str()), "Set active stays");
 }
