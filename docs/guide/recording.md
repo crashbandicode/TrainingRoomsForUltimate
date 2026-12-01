@@ -66,5 +66,5 @@
 | Compare Vault captures | From Latest, ZR + X swaps Previous and resets the cut. |
 | Preview without saving | X previews macros and captures; X or B stops playback or its tail. [Clip](../media/tut-clip-x-preview.mp4) |
 | Leave without saving | B closes the idle editor; both fighters return to their spots without sliding. |
-| X refuses a mid-action capture | Select In, press Y to snap to a move start, then X to preview. |
+| X refuses a mid-action capture | Select In, press ZL+Y (the hint) to snap to the move start, then X. |
 | Keep the result | A names a new file; the original stays. Combos crop by link, drills by step. |
