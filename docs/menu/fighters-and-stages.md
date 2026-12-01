@@ -5,9 +5,9 @@ From the CPU page, press R three times to open Fighters & Stages.
 
 ## Player 1 and CPU
 
-<video src="../media/tut-fighter-cycle.mp4" autoplay muted loop playsinline controls></video>
+<video src="../media/tut-fighter-cycle-three.mp4" autoplay muted loop playsinline controls></video>
 
-*Mario cycles to Donkey Kong.* [Open the clip](../media/tut-fighter-cycle.mp4)
+*Cycle Player: Link, Samus, Yoshi, Mario. rc.17, 2026-11-30.* [Open the clip](../media/tut-fighter-cycle-three.mp4)
 
 Pick both fighters and the order the cycle chords step through ([Fighter cycles](../guide/fighter-cycles.md)).
 
@@ -69,6 +69,24 @@ Keep fighters and hats ready to shorten swap times; a fighter that isn't ready t
 | Ready Fighter Bodies | Off, 2, **3** | Bodies per role slot, including its active fighter. Off disables groups. <video src="../media/rc12-ready-fighter-bodies.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-ready-fighter-bodies.mp4) [Still](../media/tut-loading-ready-fighter-bodies.png) |
 | Group Swap | **On**, Off | Allow extra groups per slot. Off keeps both banks without extras. <video src="../media/rc12-group-swap.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-group-swap.mp4) |
 | Swap groups | Seven entries, **all On** | Choose which swaps happen together. Greyed entries explain why. <video src="../media/rc12-swap-groups.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-swap-groups.mp4) [Help line](../media/tut-loading-swap-groups.png) |
+
+<a id="memory-limits"></a>
+
+### Memory limits
+
+<!-- dc-film-xps clip slot: tut-ready-too-many.mp4 (too many fighters loaded), placed when accepted. -->
+
+Each ready fighter takes about 35 to 275 MiB, so free memory can keep fewer ready than Ready Fighters asks.
+
+| The Fighters notice reads | What it means |
+| --- | --- |
+| Loading 4/6 | Four of six planned fighters are loaded. [Clip](../media/tut-ready-fighters-load.mp4) |
+| Ready 6/6 | Every planned fighter is ready. |
+| Loaded 7/9 (2 waiting for memory) | Two don't fit now; they are retried, or load cold when picked. |
+| Loaded 7/9 (2 load after you pause) | Opening the pause menu frees the room those two need. |
+| Ready Fighters 8/9: 1 stays cold | Your cycles need 9; Ready Fighters keeps 8. [Ready against cold](../media/tut-ready-vs-cold.mp4) |
+| Not enough memory to load this fighter | Your fighter stays. Shorten the cycle, lower Ready Fighters, or retry later. |
+| The same for a preloaded fighter | An rc.17 [known limit](../RELEASE-NOTES.md#release-notes-rc17) when very little memory is left. |
 
 ## Practice games
 

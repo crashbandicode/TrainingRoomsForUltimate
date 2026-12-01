@@ -3,9 +3,9 @@
 
 ## Put fighters in order
 
-<video src="../media/tut-fighter-cycle.mp4" autoplay muted loop playsinline controls></video>
+<video src="../media/tut-fighter-cycle-three.mp4" autoplay muted loop playsinline controls></video>
 
-*Cycle Player brings Donkey Kong into practice.* [Open the clip](../media/tut-fighter-cycle.mp4)
+*Cycle Player: Link, Samus, Yoshi, Mario. rc.17, 2026-11-30.* [Open the clip](../media/tut-fighter-cycle-three.mp4)
 
 | In Character Cycles | What to do |
 |---|---|
@@ -16,7 +16,7 @@
 | Try it | Press B until practice resumes, then use the role's [cycle chord](../menu/display-and-controls.md#button-chords). |
 | Your fighter doesn't switch | Enable [Player Swapping](../menu/fighters-and-stages.md#player-swapping); the CPU chord doesn't require it. |
 | <a id='what-the-loading-rows-do'></a>A swap takes time | Check [Loading](../menu/fighters-and-stages.md#loading) or the [loading notice](troubleshooting.md). |
-| Not enough memory to load this fighter | The current fighter stays. Free memory, then try the cycle again. |
+| Not enough memory to load this fighter | The current fighter stays. See [Memory limits](../menu/fighters-and-stages.md#memory-limits). |
 
 ## Cycle Kirby's hats
 
