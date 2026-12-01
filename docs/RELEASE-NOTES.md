@@ -42,7 +42,7 @@ rc.17 fixes rc.16's faults and adds saved set-ups; it has run in Eden only.
 | Named set-ups in three practice games | **Saved set-ups**, **Save this set-up…** | [Saved set-ups](guide/saved-setups.md) |
 | A set-up from a replay frame | ZL+A or ZR+A in the editor | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
 | Scenario marks on the replay timeline | Plus and Minus step through | [From a replay](guide/saved-setups.md#make-a-set-up-from-a-replay) |
-| Frame strip scrollback | 30 s, was 13 s | — |
+| Frame strip scrollback | 30 s, was 13 s | [Clip](media/tut-strip-scrollback.mp4) *rc.17, 2026-12-01* |
 | Break the Targets: purple “don't break” targets | X toggles; breaking one fails and restarts the run | — |
 | Break the Targets: limit 30; save state bound per course | In | — |
 
