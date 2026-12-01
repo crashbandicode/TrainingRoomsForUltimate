@@ -4,7 +4,7 @@ Make a macro and three practice-game set-ups from one match.
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/979df3f9ea335c6c026fcd42d56d5cea9d706957" muted playsinline controls preload="metadata"></video>
 
-*Mario vs DK, then Replay window. 263 s. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-to-replay-window.mp4)
+*Match → Replay window (hard cut), 263 s. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-to-replay-window.mp4)
 
 | In the clip | Match clock |
 |---|---|
@@ -59,12 +59,12 @@ Make a macro and three practice-game set-ups from one match.
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2d6ea0bfaa4180977dadd2391dbd39fc8cf22051" autoplay muted loop playsinline controls></video>
 
-*Replay P1 on Player 1, menu closed. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview-direct.mp4)
+*Play chord: Replay P1 on Player 1. rc.17, 2026-12-01.* [Open the clip](../media/tut-match-preview-direct.mp4)
 
 | Look at | What it tells you |
 |---|---|
 | The chosen side | Player 1 or the CPU plays the kept inputs. |
-| After the last input | 60 extra frames show the move's follow-through. |
+| After X's last input | 60 extra frames show the move's follow-through. |
 | Snapped start | The macro includes the captured move's short setup. |
 | Play later | [Set active](recording.md#set-active-and-the-play-chords) it, then use the role's Play chord. |
 
@@ -76,7 +76,7 @@ Make a macro and three practice-game set-ups from one match.
 
 *From a placed start or a replay frame to Start.* [Open the diagram](../diagrams/saved-setups-flow.svg)
 
-Before each scenario, close Crop or the running game, then reopen the match in **Replay window**.
+Before each scenario, close Crop or stop the practice game, then reopen the match in **Replay window**.
 
 | Step | What to do |
 |---|---|
