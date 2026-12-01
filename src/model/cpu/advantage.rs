@@ -1,7 +1,8 @@
 //! Frame advantage (SPEC-cpu-07 §5): after an exchange, how many frames earlier or later than the CPU the
 //! player can act again. Pure: the runtime reads whether each fighter is actionable (the five transition
-//! terms or a cancel) once per frame on the player entry's callback and calls `step`; the elapsed clock is
-//! one in-game counter that ticks once per game frame with the others (`Cpu::tick_update`).
+//! terms or a cancel) and the CPU body's hitstop and status once per frame on the player entry's callback
+//! and calls `step`; the elapsed clock is one in-game counter advanced by `Cpu::tick_update`, counting
+//! game frames from its own start.
 
 use super::counter::Counter;
 
@@ -65,13 +66,13 @@ pub struct FrameAdvantage {
     pub elapsed: Counter,
     pub locked_player: Option<u32>,
     pub locked_cpu: Option<u32>,
-    last_player: bool,
-    last_cpu: bool,
+    last_stop: bool,
+    last_stun: bool,
 }
 
 impl FrameAdvantage {
     pub const fn new() -> Self {
-        Self { counting: false, elapsed: Counter::new(), locked_player: None, locked_cpu: None, last_player: false, last_cpu: false }
+        Self { counting: false, elapsed: Counter::new(), locked_player: None, locked_cpu: None, last_stop: false, last_stun: false }
     }
 
     /// Clear everything (the toggle turned Off, a mash set, a reset or a save-state load).
@@ -80,43 +81,38 @@ impl FrameAdvantage {
     }
 
     /// One frame on the player entry's callback. `enabled` is the Frame Advantage row, `mash_empty`
-    /// that Mash Toggles is empty (a mashing CPU spoils the measurement). Returns the advantage to show.
-    pub fn step(&mut self, enabled: bool, mash_empty: bool, player_actionable: bool, cpu_actionable: bool) -> Option<i32> {
+    /// that Mash Toggles is empty. `stop` and `stun` are the CPU body's hitstop and its hitstun or
+    /// shieldstun. Returns one advantage per hit, by the frame strip's rule.
+    pub fn step(&mut self, enabled: bool, mash_empty: bool, player_actionable: bool, cpu_actionable: bool, stop: bool, stun: bool) -> Option<i32> {
         if !enabled || !mash_empty {
             if self.counting {
                 self.reset();
             }
             return None;
         }
-        let player_just = player_actionable && !self.last_player;
-        let cpu_just = cpu_actionable && !self.last_cpu;
-        self.last_player = player_actionable;
-        self.last_cpu = cpu_actionable;
-        if !self.counting {
-            if !(player_actionable && cpu_actionable) {
-                self.elapsed.full_reset();
-                self.elapsed.counting = true;
-                self.locked_player = player_actionable.then_some(0);
-                self.locked_cpu = cpu_actionable.then_some(0);
-                self.counting = true;
-            }
-            return None;
-        }
-        let elapsed = self.elapsed.frames;
-        if player_just {
-            self.locked_player = Some(elapsed);
-        }
-        if cpu_just {
-            self.locked_cpu = Some(elapsed);
-        }
-        if player_actionable && cpu_actionable {
-            let shown = self.locked_player.zip(self.locked_cpu).map(|(p, c)| c as i32 - p as i32);
+        // A hit on the CPU begins with hitstop, or with stun without hitstop (a throw's release): the frame strip's rule.
+        let hit = (stop && !self.last_stop) || (stun && !self.last_stun && !stop);
+        self.last_stop = stop;
+        self.last_stun = stun;
+        if hit {
             self.elapsed.full_reset();
+            self.elapsed.counting = true;
             self.locked_player = None;
             self.locked_cpu = None;
-            self.counting = false;
-            return shown;
+            self.counting = true;
         }
-        None
+        if !self.counting {
+            return None;
+        }
+        // Each fighter's first actionable frame after the hit; one advantage per hit.
+        let elapsed = self.elapsed.frames;
+        self.locked_player = self.locked_player.or(player_actionable.then_some(elapsed));
+        self.locked_cpu = self.locked_cpu.or(cpu_actionable.then_some(elapsed));
+        let (p, c) = self.locked_player.zip(self.locked_cpu)?;
+        self.elapsed.full_reset();
+        self.locked_player = None;
+        self.locked_cpu = None;
+        self.counting = false;
+        Some(c as i32 - p as i32)
     }
 }

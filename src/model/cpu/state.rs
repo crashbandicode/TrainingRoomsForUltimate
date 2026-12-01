@@ -119,8 +119,6 @@ pub struct Cpu {
     pub advantage: FrameAdvantage,
     /// The fixed-camera centre the game set at the last setup (SPEC-cpu-04 section 5 "Camera").
     pub stage_default: Option<[f32; 3]>,
-    /// The share of the current game frame the updates so far ran (`tick_update`, twelfths).
-    pub clock_phase: u8,
 }
 
 impl Cpu {
@@ -139,7 +137,6 @@ impl Cpu {
             shield_damage_cache: None,
             advantage: FrameAdvantage::new(),
             stage_default: None,
-            clock_phase: 0,
         }
     }
 
@@ -223,9 +220,6 @@ impl Cpu {
         if step == HubStep::Combo {
             self.advantage.reset();
         }
-        if step == HubStep::FrameCounters {
-            self.clock_phase = 0;
-        }
         let Self { fighters, settings, rng, .. } = self;
         for fighter in fighters.iter_mut() {
             match step {
@@ -287,28 +281,21 @@ impl Cpu {
         // A replacement body must not inherit a stale "hidden" record.
         self.hidden = None;
         self.advantage.reset();
-        self.clock_phase = 0;
     }
 
-    /// One game frame passed: every counter advances once. The runtime reaches it through `tick_update`
-    /// from the primary CPU body's frame only (SPEC-cpu-07 §5), so the clock ticks once per game frame
-    /// whatever the number of bodies.
+    /// One game frame passed: every counting counter advances one whole frame (an update at x1).
     pub fn tick_clock(&mut self) {
-        for fighter in &mut self.fighters {
-            fighter.counters.tick();
-        }
-        self.advantage.elapsed.tick();
+        self.tick_update(crate::model::game_speed::Speed::X1);
     }
 
-    /// One 60 Hz update of the primary CPU body's frame at `speed` (rc.13): the clock ticks once per game frame, so at
-    /// 1/4 every fourth update. The part of a frame already run carries over a speed change.
+    /// One 60 Hz update of the primary CPU body at `speed` (rc.13): each counter advances its share
+    /// of a game frame from its own start. A counter's part-frame carries over a speed change.
     pub fn tick_update(&mut self, speed: crate::model::game_speed::Speed) {
-        use crate::model::game_speed::FRAME;
-        self.clock_phase += speed.frame_share();
-        if self.clock_phase >= FRAME {
-            self.clock_phase -= FRAME;
-            self.tick_clock();
+        let share = speed.frame_share();
+        for fighter in &mut self.fighters {
+            fighter.counters.advance(share);
         }
+        self.advantage.elapsed.advance(share);
     }
 
     // ---- one body's frame ----------------------------------------------------------------------
@@ -657,11 +644,12 @@ impl Cpu {
 }
 
 impl Cpu {
-    /// Frame advantage on the player entry's frame: whether each fighter is actionable now; the
-    /// advantage to show, if one was measured (SPEC-cpu-07 §5).
-    pub fn frame_advantage(&mut self, player_actionable: bool, cpu_actionable: bool) -> Option<i32> {
+    /// Frame advantage on the player entry's frame: whether each fighter is actionable now and the CPU
+    /// body's hitstop and status (F14); the advantage to show, if one was measured (SPEC-cpu-07 §5).
+    pub fn frame_advantage(&mut self, player_actionable: bool, cpu_actionable: bool, cpu_stop: bool, cpu_status: i32) -> Option<i32> {
         let (on, empty) = (self.settings.frame_advantage, self.settings.mash_state.is_empty());
-        self.advantage.step(on, empty, player_actionable, cpu_actionable)
+        let stun = status::in_hitstun(&self.ids, cpu_status) || self.ids.is(super::ids::C::StatusGuardDamage, cpu_status);
+        self.advantage.step(on, empty, player_actionable, cpu_actionable, cpu_stop, stun)
     }
 }
 

@@ -194,6 +194,49 @@ fn cpu06_fast_fall_at_the_apex_of_a_hop() {
     }
 }
 
+/// F13 (rv-film 2026-11-30, ledger row 94: at Game speed 1/4, Fast Fall Delay 20 fired 77 updates after the apex, 19 1/4
+/// game frames): a delay lasts exactly its frames of game time from the frame step that starts it, whatever part of a
+/// game frame the updates before it had run.
+fn cpu06_a_delay_is_exact_game_frames_at_a_slowed_speed() {
+    use model::cpu::counter::CounterId;
+    use model::game_speed::Speed;
+    // The runtime's order on the primary CPU body (`features::cpu::fighter_frame`): the clock's update, then the frame.
+    let hop = |speed: Speed, rising: usize| {
+        let (mut cpu, key) = cpu_with(&[("fast_fall_delay", delay(&[20]))]);
+        cpu.fighters[key.index()].mash.rolled.fast_fall = true;
+        let update = |cpu: &mut Cpu, falling: bool| {
+            cpu.tick_update(speed);
+            cpu.frame(key, &FrameFacts { status: st(C::StatusJump), situation: Situation::Air, falling, ..FrameFacts::default() }).fast_fall
+        };
+        for _ in 0..rising {
+            assert!(!update(&mut cpu, false), "rising");
+        }
+        // Updates from the apex (the first falling update) to the fast fall.
+        (0..400).find(|_| update(&mut cpu, true))
+    };
+    // 1/4: four updates a game frame. One to four rising updates put the apex on each part of the old shared clock.
+    assert_eq!([1, 2, 3, 4].map(|rising| hop(Speed::Quarter, rising)), [Some(80); 4]);
+    assert_eq!([1, 2].map(|rising| hop(Speed::Half, rising)), [Some(40); 2]);
+    assert_eq!(hop(Speed::X1, 3), Some(20));
+    // The rows the game asks about on its own frame steps, before that update's clock (Aerial, Throw and Pummel Delay, from
+    // the command hook) were exact before F13 and stay exact.
+    let asked_on_steps = |before: usize| {
+        let (mut cpu, key) = cpu_with(&[]);
+        for _ in 0..before {
+            cpu.tick_update(Speed::Quarter);
+        }
+        let mut steps = 0;
+        while cpu.fighters[key.index()].counters.get(CounterId::Throw).should_delay(20) {
+            for _ in 0..4 {
+                cpu.tick_update(Speed::Quarter);
+            }
+            steps += 1;
+        }
+        steps
+    };
+    assert_eq!([0, 1, 2, 3].map(asked_on_steps), [20; 4]);
+}
+
 fn cpu06_attack_angle() {
     // Up and Down values; neutral and an empty row leave the game's; not on the ledge; not during a
     // playback; the angle clears when the queue empties (decision B8).
@@ -456,6 +499,7 @@ fn case_table() {
         ("cpu06_full_hop_hold", cpu06_full_hop_hold as fn()),
         ("cpu06_fast_fall_rules", cpu06_fast_fall_rules as fn()),
         ("cpu06_fast_fall_at_the_apex_of_a_hop", cpu06_fast_fall_at_the_apex_of_a_hop as fn()),
+        ("cpu06_a_delay_is_exact_game_frames_at_a_slowed_speed", cpu06_a_delay_is_exact_game_frames_at_a_slowed_speed as fn()),
         ("cpu06_attack_angle", cpu06_attack_angle as fn()),
         ("cpu06_aerial_drift", cpu06_aerial_drift as fn()),
         ("cpu06_crouch_statuses", cpu06_crouch_statuses as fn()),
