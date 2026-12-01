@@ -153,7 +153,8 @@ fn cpu07_reset_bundle_clears_the_measurement() {
     assert!(!cpu.advantage.counting);
     // And a session clear.
     cpu.tick_clock();
-    cpu.frame_advantage(false, false, false, 0);
+    cpu.frame_advantage(false, false, true, 0);
+    assert!(cpu.advantage.counting);
     cpu.clear_session();
     assert!(!cpu.advantage.counting);
     let _ = HubStep::Combo;
