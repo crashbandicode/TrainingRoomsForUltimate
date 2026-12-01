@@ -182,9 +182,10 @@ pub fn borrow_admitted(cpu_count: Option<u32>, pause_open: bool, replaceable: bo
     cpu_count == Some(1) && !pause_open && replaceable
 }
 
-/// F15 (rv-edge-juggle-sol 2026-12-01 00:23Z): the one target a parked entry 3 offers while it is not borrowed. Under
-/// the borrow's own gates (`borrow_open`, `created_busy`) the plan's first hat-only target that no entry holds or
-/// loads (`held`) goes before the seat's `member`; otherwise the member, as before. F9 keeps the member for the raise.
+/// F15 (rv-edge-juggle-sol 2026-12-01 00:23Z and 00:58Z): the one target a parked entry 3 offers while it is not
+/// borrowed. Under the borrow's own gates (`borrow_open`, `created_busy`) the fifth hat goes before the seat's
+/// `member`: the plan lists `READY_HATS_MAX` hat-only targets and exactly one of them is neither held nor loading
+/// (`held`). Otherwise the member, as before. F9 keeps the member for the raise.
 pub fn seat_offer<T: Copy, const N: usize>(
     plan: [Option<(T, Purpose)>; N],
     member: T,
@@ -195,7 +196,15 @@ pub fn seat_offer<T: Copy, const N: usize>(
     if !(borrow_open && created_busy) {
         return member;
     }
-    plan.into_iter().flatten().find(|(target, purpose)| *purpose == Purpose::Hat && !held(*target)).map_or(member, |(target, _)| target)
+    let (mut hats, mut missing, mut fifth) = (0usize, 0usize, member);
+    for (target, _) in plan.into_iter().flatten().filter(|(_, purpose)| *purpose == Purpose::Hat) {
+        hats += 1;
+        if !held(target) {
+            missing += 1;
+            fifth = target;
+        }
+    }
+    if hats == usize::from(READY_HATS_MAX) && missing == 1 { fifth } else { member }
 }
 
 /// The borrow record F9 reads (§3.5.1 rule 2).
