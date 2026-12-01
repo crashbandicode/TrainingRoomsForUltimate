@@ -443,6 +443,15 @@ pub fn clip_foreground() -> bool {
         && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()
 }
 
+/// The clip editor is parked for its opening selection's recorded Mii read and nothing else of the layer owns the pad:
+/// `clip_foreground` for an editor that is not on screen yet (F18).
+pub fn clip_parked() -> bool {
+    // As in `clip_foreground`: UI's guard ends with this statement.
+    let open = lock_read(&UI).is_open();
+    !suspended() && !open && crate::runtime::macros::replay_capture::opening_parked()
+        && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()
+}
+
 pub fn naming_pending() -> bool { NAME_JOB.lock().unwrap().is_some() }
 
 fn request_native_name() {
