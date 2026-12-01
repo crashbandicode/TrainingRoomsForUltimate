@@ -29,7 +29,7 @@ Kirby's hats, an item for Player 1, and the Mii of each class ([Mii fighters](..
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | <a id="kirby-hats"></a>Kirby Hats | **Mario**, All, or your own order | The hat order Kirby copies, for each role. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/020fa5d092472f535f640bbe279d831337fbcf97" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-kirby-hats.mp4) |
-| <a id="give-item"></a>Give item | 39 items | A picks Player 1's item. Closing the menu delivers it. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2d795002aed42bf7095a161813f4f7f5d3dfff46" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-give-item.mp4) |
+| <a id="give-item"></a>Give item | 39 items | A picks Player 1's item. Closing the menu delivers it. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/527dd247b63f0d9c721618234951b2521731391e" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-character-item.mp4) |
 | <a id="mii-brawler"></a>Mii Brawler | A saved, replay or new Mii | The Mii used for the Brawler. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/dcc4a26703433cc45df63ac6d9d779ad5a8150bf" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-mii-editor.mp4) |
 | <a id="mii-swordfighter"></a>Mii Swordfighter | A saved, replay or new Mii | The Mii used for the Swordfighter. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/58a81ea51475889d6535a0f9629c067e16a1100d" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-swordfighter.mp4) |
 | <a id="mii-gunner"></a>Mii Gunner | A saved, replay or new Mii | The Mii used for the Gunner. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d563811c264584ae48795411eee26d70305b2414" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-gunner.mp4) |
@@ -54,16 +54,16 @@ Change the stage now, or set up practice in the waiting room ([Stages](../guide/
 
 ## Loading
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7041599edcd080227bffacc615d1f9070f9349ad" autoplay muted loop playsinline controls></video>
-*The same swap with Ready Fighters at 4 and at 10.* [Open the clip](../media/rc12-ready-fighters.mp4)
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2391ad5988ce133734cad767297e255c3091c1ed" autoplay muted loop playsinline controls></video>
+*Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](../media/tut-ready-fighters-load.mp4)
 
-Keep fighters and hats ready to shorten swap times ([Fighter cycles](../guide/fighter-cycles.md#what-the-loading-rows-do)).
+Keep fighters and hats ready to shorten swap times; a fighter that isn't ready takes longer to swap in ([Fighter cycles](../guide/fighter-cycles.md#what-the-loading-rows-do)).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | Cycle Preload | Off, 1 to **5** | How many fighters per role are kept ready for swaps. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b0495f92e86921031f6006dd9dff3c1eeb1e7e89" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-cycle-preload.mp4) |
 | Preload | Fighters, Hats, **Both** | What is kept ready. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9230de51723706177a3b65a05b2f531e0bf45217" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-preload.mp4) |
-| Ready Fighters | 2 to 12, **10** | The total kept ready across both roles, the two on screen included. |
+| Ready Fighters | 2 to 12, **10** | The total kept ready across both roles, the two on screen included. [Clip](../media/tut-ready-vs-cold.mp4) |
 | Ready Hats | 0 to **5** | Hats kept ready. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a0e1c07ed191705d1e3153e838d47e7b34a27e49" autoplay muted loop playsinline controls></video> *At 5, the hat appears sooner here.* [Open the clip](../media/rc12-preload-hats.mp4) |
 | Ready Fighter Bodies | Off, 2, **3** | Bodies per role slot, including its active fighter. Off disables groups. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/fbb2a8b4226113a2f4f638bfad0631bba4b05e94" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-ready-fighter-bodies.mp4) [Still](../media/tut-loading-ready-fighter-bodies.png) |
 | Group Swap | **On**, Off | Allow extra groups per slot. Off keeps both banks without extras. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/774137eee87fbfdee72ce93ba6f92ae241e59655" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-group-swap.mp4) |
