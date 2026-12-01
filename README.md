@@ -1,0 +1,116 @@
+{% raw %}
+# TrainingRooms for Ultimate
+Practise matchups, edit recordings and play training games in Super Smash Bros. Ultimate.<br>
+[Download a published release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) · [Player guide](docs/README.md) · [rc.17 status](docs/CURRENT-RELEASE.md)
+
+## Notable features
+
+<video src="docs/media/tut-practice-games-reel.mp4" autoplay muted loop playsinline controls></video>
+
+*A set-up, then eight practice games (rc.17, Dec 1 2026).* [Open the clip](docs/media/tut-practice-games-reel.mp4)
+
+### Practice games
+
+Place yourself and the CPU, then drill one thing with a score on screen: [the practice games](docs/menu/practice-games.md) cover Eggs-ercise, targets, techs, mashing out, parries, edge-guards, juggles and ledge traps.
+
+### Recordings you can drill
+
+<video src="docs/media/tut-drill-graded.mp4" autoplay muted loop playsinline controls></video>
+
+*Kirby's drill is opened, tried and graded clean, 1 of 1.* [Open the clip](docs/media/tut-drill-graded.mp4)
+
+Record a dash-back or a string of short hops, then [try to match your timing](docs/guide/recording.md#input-drills) without needing to hit an opponent.
+
+### Replay clip editor
+
+<video src="docs/media/tut-clip-playhead.mp4" autoplay muted loop playsinline controls></video>
+
+*Browse a replay, then set the start and end with L and R.* [Open the clip](docs/media/tut-clip-playhead.mp4)
+
+[Scrub through a take](docs/guide/recording.md#crop) to see a matching fighter's recorded pose, then snap the start or end of the clip to a move.
+
+### Match recordings in practice
+
+<video src="docs/media/rc13-replay-capture.mp4" autoplay muted loop playsinline controls></video>
+
+*The results screen confirms that the replay was saved* [Open the clip](docs/media/rc13-replay-capture.mp4)
+
+With Replay capture on, save the replay and [choose a fighter's recorded inputs](docs/menu/recording.md#recordings) to practise against.
+
+### Fighter swaps and cycles
+
+<video src="docs/media/tut-fighter-cycle-three.mp4" autoplay muted loop playsinline controls></video>
+
+*A cycle of three: Link, Samus, Yoshi, then Mario again.* [Open the clip](docs/media/tut-fighter-cycle-three.mp4)
+
+Stay on stage between matchups: pick a different fighter or [set a rotation](docs/guide/fighter-cycles.md) for yourself and your opponent.
+
+### Ready fighters
+
+<video src="docs/media/tut-ready-fighters-load.mp4" autoplay muted loop playsinline controls></video>
+
+*Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](docs/media/tut-ready-fighters-load.mp4)
+
+Fighters that aren't preloaded take longer to swap in.
+
+<video src="docs/media/tut-ready-vs-cold.mp4" autoplay muted loop playsinline controls></video>
+
+*The same swap: not ready on the left, ready on the right.* [Open the clip](docs/media/tut-ready-vs-cold.mp4)
+
+### Waiting-room practice
+
+<video src="docs/media/rc11-lobby-practice.mp4" autoplay muted loop playsinline controls></video>
+
+*Lobby Practice on the menu in a local wireless room* [Open the clip](docs/media/rc11-lobby-practice.mp4)
+
+While you wait in Quickplay or local wireless, [practise against the first partner](docs/guide/waiting-rooms.md) with your training settings.
+
+### Stage changes and rotations
+
+<video src="docs/media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
+
+*The fighters move to the Omega form of Battlefield.* [Open the clip](docs/media/tut-stage-change.mp4)
+
+Try the same matchup on a different stage without leaving Training, or [choose a rotation](docs/guide/stages.md) for future visits.
+
+### Choose Kirby's hat lineup
+
+<video src="docs/media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
+
+*Kirby puts on Mario's cap without inhaling Mario.* [Open the clip](docs/media/tut-kirby-hat.mp4)
+
+Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats) to practise without changing the opposing fighter.
+
+### Saved Mii fighters
+
+<video src="docs/media/tut-mii-pick.mp4" autoplay muted loop playsinline controls></video>
+
+*A saved Mii Brawler cycles into Player 1's spot.* [Open the clip](docs/media/tut-mii-pick.mp4)
+
+[Choose the saved Mii](docs/guide/mii.md) you want for either side instead of settling for a default Brawler, Swordfighter or Gunner.
+
+### Items on demand
+
+<video src="docs/media/tut-character-item.mp4" autoplay muted loop playsinline controls></video>
+
+*Daisy takes her own turnip from the item grid.* [Open the clip](docs/media/tut-character-item.mp4)
+
+[Give Player 1 a fighter's own item](docs/menu/fighters-and-stages.md#give-item), such as Daisy's turnip, and close the menu to use it.
+
+## About TrainingRooms
+
+![Menu key: B + D-pad Up opens; L/R switches tabs](docs/media/readme-tour-key.png)
+
+| In the menu | Where to go |
+| --- | --- |
+| ![Mash selected in Reactions](docs/media/readme-tour-cpu.png) | [CPU](docs/menu/cpu.md) · Choose what your opponent does between hits. |
+| ![HUD selected above the visual overlays](docs/media/readme-tour-display.png) | [Display & Controls](docs/menu/display-and-controls.md) · See hitboxes, read frame timing or change a chord. |
+| ![CPU Character selected beside the player options](docs/media/readme-tour-fighters.png) | [Fighters & Stages](docs/menu/fighters-and-stages.md) · Pick both sides of a matchup and where to play. |
+| ![Eggs-ercise selected in the games list](docs/media/readme-tour-games.png) | [Practice games](docs/menu/practice-games.md) · Open a game inside Fighters & Stages and set a challenge. |
+| ![Saved combos in the recording library](docs/media/readme-tour-recording.png) | [Recording](docs/menu/recording.md) · Keep a combo, edit a take or practise a sequence. |
+| ![Mirroring and damage beneath Save States](docs/media/readme-tour-saves.png) | [Saves](docs/menu/saves.md) · Set the damage and positions you return to. |
+
+Smash Ultimate 13.0.5 on Switch or emulator: [Downloads](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) · [Install guide](docs/guide/getting-started.md#installing) · [Release notes](docs/RELEASE-NOTES.md#release-notes-rc17)<br>
+[MIT License](LICENSE) · Made with the assistance of AI · [Technical notes](docs/TECHNICAL.md) · [Build from source](docs/BUILD.md) (`cargo skyline build --release`)
+
+{% endraw %}

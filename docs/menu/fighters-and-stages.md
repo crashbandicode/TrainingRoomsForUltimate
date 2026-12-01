@@ -1,0 +1,114 @@
+{% raw %}
+# Fighters & Stages
+
+From the CPU page, press R three times to open Fighters & Stages.
+
+## Player 1 and CPU
+
+<video src="../media/tut-fighter-cycle.mp4" autoplay muted loop playsinline controls></video>
+
+*Mario cycles to Donkey Kong.* [Open the clip](../media/tut-fighter-cycle.mp4)
+
+Pick both fighters and the order the cycle chords step through ([Fighter cycles](../guide/fighter-cycles.md)).
+
+| Setting | Values (default in bold) | What it does |
+| --- | --- | --- |
+| <a id="player-swapping"></a>Player Swapping | On, **Off** | Enables Cycle Player. Manual fighter picks work either way. |
+| Player Character | Any fighter | Pick Player 1's fighter on the grid. Close the menu to load. <video src="../media/rc12-player-character.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-player-character.mp4) |
+| CPU Character | Any fighter | The same grid for the CPU. <video src="../media/rc11-cpu-character.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cpu-character.mp4) |
+| <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video src="../media/rc11-cycle-switch.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
+| <a id="solo-popo-original-ice-climbers"></a>Solo Popo (original Ice Climbers) | On, **Off** | On: Player 1's Ice Climbers from the character select are Popo alone. <video src="../media/rc11-solo-popo.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
+
+## Extras
+
+<video src="../media/tut-kirby-hat.mp4" autoplay muted loop playsinline controls></video>
+
+*Kirby gets Mario's cap.* [Open the clip](../media/tut-kirby-hat.mp4)
+
+Kirby's hats, an item for Player 1, and the Mii of each class ([Mii fighters](../guide/mii.md)).
+
+| Setting | Values (default in bold) | What it does |
+| --- | --- | --- |
+| <a id="kirby-hats"></a>Kirby Hats | **Mario**, All, or your own order | The hat order Kirby copies, for each role. <video src="../media/rc7-kirby-hats.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-kirby-hats.mp4) |
+| <a id="give-item"></a>Give item | 39 items | A picks Player 1's item. Closing the menu delivers it. <video src="../media/tut-character-item.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-character-item.mp4) |
+| <a id="mii-brawler"></a>Mii Brawler | A saved, replay or new Mii | The Mii used for the Brawler. <video src="../media/rc7-mii-editor.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-mii-editor.mp4) |
+| <a id="mii-swordfighter"></a>Mii Swordfighter | A saved, replay or new Mii | The Mii used for the Swordfighter. <video src="../media/rc11-mii-swordfighter.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-swordfighter.mp4) |
+| <a id="mii-gunner"></a>Mii Gunner | A saved, replay or new Mii | The Mii used for the Gunner. <video src="../media/rc11-mii-gunner.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mii-gunner.mp4) |
+
+## Stages
+
+<video src="../media/tut-stage-change.mp4" autoplay muted loop playsinline controls></video>
+
+*Both fighters move to Battlefield Ω.* [Open the clip](../media/tut-stage-change.mp4)
+
+Change the stage now, or set up practice in the waiting room ([Stages](../guide/stages.md), [Waiting rooms](../guide/waiting-rooms.md)).
+
+| Setting | Values (default in bold) | What it does |
+| --- | --- | --- |
+| <a id="change-stage"></a>Change Stage | 117 game stages, plus Stage Builder stages | Y cycles available forms. A changes stage and closes the menu. <video src="../media/rc11-change-stage.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-change-stage.mp4) |
+| <a id="lobby-practice"></a>Lobby Practice | **On**, Off | On: practice runs in the waiting room too. Off: only in Training. <video src="../media/rc11-lobby-practice.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-practice.mp4) |
+| <a id="lobby-stages"></a>Lobby Stages | **Waiting Room only**, All, or your own order | Set the rotation order. X switches to Direct for one fixed stage. <video src="../media/rc11-lobby-stages.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-stages.mp4) |
+| <a id="training-stage-rotation"></a>Training Stage Rotation | On, **Off** | On: Training moves through the Lobby Stages order. <video src="../media/rc11-stage-rotation.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-stage-rotation.mp4) |
+| <a id="stage-hazards"></a>Stage Hazards | On, **Off** | On: hazards are active. It applies as a stage loads. <video src="../media/rc12-stage-hazards.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-stage-hazards.mp4) |
+| <a id="lobby-items"></a>Lobby Items | **On**, Off | Off stops automatic drops and clears existing items once. <video src="../media/rc12-lobby-items.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-lobby-items.mp4) |
+| <a id="respawn-on-platform"></a>Respawn on platform | On, **Off** | On: respawn on the revival platform, invincible. Off: instant respawn. <video src="../media/rc7-respawn-on.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc7-respawn-on.mp4) |
+
+## Loading
+
+<video src="../media/tut-ready-fighters-load.mp4" autoplay muted loop playsinline controls></video>
+*Ready Fighters to 10: Loading 4/6, then Ready 6/6.* [Open the clip](../media/tut-ready-fighters-load.mp4)
+
+Keep fighters and hats ready to shorten swap times; a fighter that isn't ready takes longer to swap in ([Fighter cycles](../guide/fighter-cycles.md#what-the-loading-rows-do)).
+
+| Setting | Values (default in bold) | What it does |
+| --- | --- | --- |
+| Cycle Preload | Off, 1 to **5** | How many fighters per role are kept ready for swaps. <video src="../media/rc12-cycle-preload.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-cycle-preload.mp4) |
+| Preload | Fighters, Hats, **Both** | What is kept ready. <video src="../media/rc12-preload.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-preload.mp4) |
+| Ready Fighters | 2 to 12, **10** | The total kept ready across both roles, the two on screen included. [Clip](../media/tut-ready-vs-cold.mp4) |
+| Ready Hats | 0 to **5** | Hats kept ready. <video src="../media/rc12-preload-hats.mp4" autoplay muted loop playsinline controls></video> *At 5, the hat appears sooner here.* [Open the clip](../media/rc12-preload-hats.mp4) |
+| Ready Fighter Bodies | Off, 2, **3** | Bodies per role slot, including its active fighter. Off disables groups. <video src="../media/rc12-ready-fighter-bodies.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-ready-fighter-bodies.mp4) [Still](../media/tut-loading-ready-fighter-bodies.png) |
+| Group Swap | **On**, Off | Allow extra groups per slot. Off keeps both banks without extras. <video src="../media/rc12-group-swap.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-group-swap.mp4) |
+| Swap groups | Seven entries, **all On** | Choose which swaps happen together. Greyed entries explain why. <video src="../media/rc12-swap-groups.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-swap-groups.mp4) [Help line](../media/tut-loading-swap-groups.png) |
+
+## Practice games
+
+<video src="../media/tut-mash-out.mp4" autoplay muted loop playsinline controls></video>
+
+*Mash out: Good at 30 frames, Poor at 90.* [Open the clip](../media/tut-mash-out.mp4)
+
+A on a game opens its screen: Start first, then its settings ([Practice games](practice-games.md)).
+
+| Setting | Values | What it does |
+| --- | --- | --- |
+| <a id="eggs-ercise"></a>Eggs-ercise | Start, Stop | Break the targets that appear, against the clock or freely. [Guide](../guide/eggs-ercise.md) |
+| Break the Targets | Start, Stop | Place targets, then break them all against the clock. [Guide](../guide/break-the-targets.md) |
+| <a id="stage-tech-practice"></a>Tech practice | Start, Stop | Practice techs at a chosen or random stage surface. [Guide](../guide/tech-practice.md) |
+| Mash out | Start, Stop | Practice escaping a capture. [Guide](../guide/mash-out.md) |
+| Parry practice | Start, Stop | Parry the CPU's recorded move, in sets of ten or freely. [Guide](../guide/parry-practice.md) |
+| <a id="guard-the-edge-and-juggler"></a>Guard the Edge | Start, Stop | Keep the CPU offstage and secure the stock. [Guide](../guide/guard-the-edge.md) |
+| Juggler | Start, Stop | Keep the CPU airborne for as long as possible. [Guide](../guide/juggler.md) |
+| Ledge Trap | Start, Stop | Practise covering ledge options. All three offer **Saved set-ups** and **Save this set-up…**. |
+
+## Reset page to defaults
+
+<video src="../media/rc13-reset-page-fighters-stages.mp4" autoplay muted loop playsinline controls></video>
+*Reset restores this page's saved defaults.* [Open the clip](../media/rc13-reset-page-fighters-stages.mp4)
+
+| Setting | Values | What it does |
+| --- | --- | --- |
+| Reset page to defaults | A, then confirm | Restores saved defaults. Mii choices and stage forms stay unchanged. |
+
+## Good to know
+
+<video src="../media/rc13-player-swapping-gate.mp4" autoplay muted loop playsinline controls></video>
+*Cycle Player works after Player Swapping is turned on.* [Open the clip](../media/rc13-player-swapping-gate.mp4)
+
+| If | Then |
+| --- | --- |
+| The Cycle Player chord does nothing | Check Player Swapping first; it defaults to Off. |
+| You pick a fighter in a waiting room | Only your practice fighter changes, not the match's. |
+| Respawn on platform is greyed | Save States and Auto-load on death are both On. |
+| You want to preload Pokémon Trainer or Pyra / Mythra as a group | PT / Aegis groups need free Ready Fighters: PT 3, Aegis 2. |
+| You reset this page | The settings inside the games' screens reset too. |
+
+{% endraw %}

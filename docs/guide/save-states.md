@@ -1,0 +1,33 @@
+{% raw %}
+# Save states
+
+## Repeat a position
+
+<video src="../media/tut-save-load.mp4" autoplay muted loop playsinline controls></video>
+
+*Load returns both fighters to the saved spot.* [Open the clip](../media/tut-save-load.mp4)
+
+| To | Do this |
+|---|---|
+| <a id='saving-and-loading'></a>Save here | Position both fighters and press your [Save State Save chord](../menu/display-and-controls.md#button-chords). |
+| Try again | Press Save State Load: both fighters return; no macro starts. |
+| Use another save | Open the Recording pop-up, highlight that save and press A to bind it. |
+| <a id='damage-on-load'></a>Practise at 90–110% | Choose Random Value for CPU damage; set Min to 90 and Max to 110. |
+| <a id='mirroring'></a><a id='buffs'></a>Adjust the restore | See [Saves](../menu/saves.md) for damage, mirroring, buffs and automatic loading. |
+| <a id='auto-load-on-death'></a><a id='respawning'></a>Change a respawn | Check [Respawn on platform](../menu/fighters-and-stages.md#respawn-on-platform) if auto-load isn't taking over. |
+
+## Keep a named setup
+
+<video src="../media/rc14-setup-library.mp4" autoplay muted loop playsinline controls></video>
+
+*Restore here moves both fighters after the menu closes.* [Open the clip](../media/rc14-setup-library.mp4)
+
+| Goal | On the Saves page |
+|---|---|
+| <a id='making-a-setup'></a>Keep this position | Choose **Save setup here…** and name it; the bound save stays unchanged. |
+| Copy the next Load's positions | Choose **Save setup from bound save…**; a setup selected for Load also counts. |
+| <a id='using-a-setup'></a>Move to a setup once | Open **Setup library**, select the named setup, choose **Restore here**, then close the menu. |
+| Restore refused? | Enable Save States and match the stage and both fighters, including exact Miis. |
+| Use the setup for later loads | Choose **Make Load use it**; nobody moves until the next load. |
+
+{% endraw %}
