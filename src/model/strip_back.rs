@@ -114,9 +114,15 @@ impl Back {
         Some(anchor.max(oldest_view))
     }
 
-    /// How many columns behind live a view at `anchor` is; 0 when there is no such view.
-    pub fn columns_back(&self, anchor: u32) -> u32 {
-        self.shown(anchor).map_or(0, |shown| self.count - shown)
+    /// The column a view showing `shown` counts back from: the scroll's own `now` while the history keeps a window
+    /// newer than it, live otherwise (`strip_scroll::stepped`).
+    fn reference(&self, now: u32, shown: u32) -> u32 {
+        if shown < now && now <= self.count { now } else { self.count }
+    }
+
+    /// How many columns behind the scroll's `now` a view at `anchor` is; 0 when there is no such view.
+    pub fn columns_back(&self, anchor: u32, now: u32) -> u32 {
+        self.shown(anchor).map_or(0, |shown| self.reference(now, shown) - shown)
     }
 
     /// Append what the tracker gained on the frame just stepped.
@@ -151,13 +157,17 @@ impl Back {
         self.frame = tracker.frame();
     }
 
-    /// Turn a tracker copy into the strip at `anchor`, clamped to the oldest full window. Returns frames behind live,
-    /// or leaves the tracker untouched when no view is available.
-    pub fn rewind(&self, tracker: &mut Tracker, anchor: u32) -> Option<u32> {
+    /// Turn a tracker copy into the strip at `anchor`, clamped to the oldest full window. Returns frames behind the
+    /// scroll's `now` (live when `now` is the count), or leaves the tracker untouched when no view is available.
+    pub fn rewind(&self, tracker: &mut Tracker, anchor: u32, now: u32) -> Option<u32> {
         if self.count == 0 || anchor == 0 || anchor > self.count || tracker.frame() < self.frame { return None; }
         let live_newest = tracker.newest()?;
         let first_kept = self.count.saturating_sub(self.kept as u32) + 1;
         let anchor = self.shown(anchor)?;
+        let reference = self.reference(now, anchor);
+        let reference = if reference == self.count { live_newest } else {
+            self.columns[(self.head + COLUMNS - self.kept + (reference - first_kept) as usize) % COLUMNS].frame
+        };
         let first = anchor.saturating_sub((WINDOW - 1) as u32).max(first_kept);
         let len = (anchor - first + 1) as usize;
         let start = (self.head + COLUMNS - self.kept + (first - first_kept) as usize) % COLUMNS;
@@ -179,7 +189,7 @@ impl Back {
         tracker.advantage = tracker.advantage.filter(|advantage| {
             (oldest..=newest).contains(&advantage.p1) && (oldest..=newest).contains(&advantage.cpu)
         });
-        Some(live_newest.saturating_sub(newest))
+        Some(reference.saturating_sub(newest))
     }
 }
 
