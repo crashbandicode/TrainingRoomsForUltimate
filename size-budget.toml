@@ -3408,3 +3408,11 @@ ceiling = 215935
 date = "2026-12-01"
 reason = "The rc.17 respin's ship-critical fixes found after its first combined build 553eb1ee (215815), merged on integration/rc17-respin. Measured 215935 on fe226773 after the last merge: +120 on the 215815 of the entry above. Each part's own count on that base: F12 49713032 +60; F13 and F14 43fb6f00 -1; F15 26317339 +62; F17 668ed626 -1. Their sum is 215935; the measured union differs from it by 0. The ceiling is the measured union."
 approved_by = "operator 2026-12-01 via tr-primary-3 (must fix before ship, relayed 00:15:15Z); tr-primary-3's grants of 2026-12-01: F12 and F13 as measured 00:15:15Z, F14 the measured value 00:16:28Z, F15 the measured size 00:24:01Z, and for the combined tree in its order to the integrator of about 01:44Z (set the size ceiling to the measured value; I grant it). Set once for the combined tree by the respin integrator (tech-manual-reach)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 215956
+date = "2026-12-01"
+reason = "The rc.17 respin's ship-critical fix F18 (a recorded Mii track opened straight from Recordings waited on its own menu and refused the save), found on the final smoke of 5a0074a8 (215935) and merged on integration/rc17-respin. Measured 215956 on d54272a5 after the merge: +21 on the 215935 of the entry above. The fix's own count on that base: F18 c7cd9c8f +21; the measured union differs from it by 0. The ceiling is the measured union."
+approved_by = "operator 2026-11-30 ~19:34Z via tr-primary-3 (ship when the bugs are fixed), under which tr-primary-3 ruled F18 ship-critical on 2026-12-01 03:48:24Z and granted its measured size in the same post (small; I grant the measured size), with the second combined gate's ceiling as measured. Set once for the combined tree by the respin integrator (tech-manual-reach)."
