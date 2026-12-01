@@ -45,7 +45,7 @@ pub enum Step {
     CloseLayer,
     /// B on the menu: its row's screen is gone.
     PopRow,
-    /// Commit and close the menu; the clip editor draws alone from now on.
+    /// Commit and close the menu; the clip editor draws alone, or is parked for its opening Mii read.
     HandOverToClip,
     /// The clip editor closed: stop drawing it.
     HideClip,
@@ -187,6 +187,10 @@ pub fn next(phase: Phase, seen: Seen) -> (Phase, Step) {
         // A recording opened from its own menu page can ask about the CPU before the clip gets the pad.
         Phase::Menu if seen.menu_open && seen.clip_visible && seen.prompt_visible => (Phase::Panel, Step::Nothing),
         Phase::Menu if seen.menu_open && seen.clip_visible && seen.clip_foreground => (Phase::Clip, Step::HandOverToClip),
+        // The editor parked for its opening selection's recorded Mii read before it was ever drawn (F18): the close an
+        // opened clip gets, so the read's gates are not held by the menu that opened it. Nothing is drawn while it is
+        // parked; the editor comes back with the menu closed (ShowClip, or ShowPrompt for its question).
+        Phase::Menu if seen.menu_open && seen.clip_parked => (Phase::Menu, Step::HandOverToClip),
         // The editor is up with the menu closed: it came back from its own fighter load (the question's Switch parks it
         // while the CPU installs, and the install's session clear leaves the menu phase).
         Phase::Menu if !seen.menu_open && seen.clip_visible && seen.clip_foreground => (Phase::Clip, Step::ShowClip),
@@ -197,6 +201,7 @@ pub fn next(phase: Phase, seen: Seen) -> (Phase, Step) {
         Phase::Prompt => (Phase::Prompt, Step::Nothing),
         Phase::Panel if !seen.menu_open => (Phase::Menu, Step::CloseLayer),
         Phase::Panel if seen.clip_visible && seen.clip_foreground => (Phase::Clip, Step::HandOverToClip),
+        Phase::Panel if seen.clip_parked => (Phase::Menu, Step::HandOverToClip),
         Phase::Panel if !seen.panel_visible => (Phase::Menu, Step::PopRow),
         Phase::Panel => (Phase::Panel, Step::Nothing),
         Phase::Clip if !seen.clip_visible => (Phase::Menu, Step::HideClip),
