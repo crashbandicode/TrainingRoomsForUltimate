@@ -1250,7 +1250,9 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     ] {
         before(item(&hitbox, entry), guard, access);
     }
-    before(item(&trace, "unsafe fn sample("), "!practice::owned()", "natives::module_accessor(");
+    before(item(&hitbox, "fn sample_target_trace("), "scene::current().is_none()", "natives::module_accessor(");
+    before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "natives::module_accessor(");
+    before(item(&trace, "unsafe fn sample("), "current != status()", "natives::module_accessor(");
     before(item(&trace, "fn hold_result("), "generation != block.generation()", "natives::pos_x(");
     before(item(&scrub, "unsafe fn frame("), "!practice::enabled()", "SLOT.with");
     before(item(&scrub, "unsafe fn frame("), "target_trace::may_hold()", "block.frame_ask(");

@@ -94,21 +94,35 @@ fn push_gaps(take: &mut TraceTake) -> bool {
     (0..GAPS.swap(0, AcqRel)).all(|_| take.push(None, 0, 0.0, &[]))
 }
 
+fn depth_granted() -> bool {
+    crate::runtime::game::granted(crate::model::sites_pkg2::POS_Z_OFFSET)
+}
+
+/// Trace's 3D position is optional for both the capture and the pose holder.
+unsafe fn root_z(accessor: usize) -> Option<f32> {
+    if !depth_granted() { return None; }
+    Some(natives::pos_z(accessor))
+}
+
 /// Called by the installed post-simulation observer once per P1 update.
 /// A zero accessor denotes an unavailable observation for this tick.
 pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
     use smash::app::BattleObjectModuleAccessor;
     let current = status();
-    if current & PHASE != RECORDING || !practice::enabled() || !practice::owned() { return; }
+    // RECORDING is entered only with a live entry lease, and its retirement
+    // clears this epoch. The post-simulation producer separately checks the
+    // current native scene before calling this nonblocking observer.
+    if current & PHASE != RECORDING || !facts::fact_practice_enabled() { return; }
     let Some(mut stored) = SESSION.try_lock() else {
         GAPS.fetch_add(1, AcqRel);
         return;
     };
     let Some(take) = stored.as_mut().filter(|s| s.epoch == current & !PHASE)
         .and_then(|s| s.pending.as_mut()) else { return };
-    let (pose, body, z) = if accessor != 0 && natives::module_accessor(0) == Some(accessor) {
+    if current != status() { return; }
+    let z = if accessor != 0 && natives::module_accessor(0) == Some(accessor) { root_z(accessor) } else { None };
+    let (pose, body, z) = if let Some(z) = z {
         let state = replay_capture::state(&mut *(accessor as *mut BattleObjectModuleAccessor));
-        let z = natives::pos_z(accessor);
         let valid = state.pose.get().is_some()
             && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
         let pose = TracePose {
@@ -127,7 +141,7 @@ pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
     if remaining && take.push(pose, body, z, hits) {
         CAPTURED.store(take.len() as u32, Release);
         #[cfg(feature = "diag")]
-        crate::runtime::diag_log::diagnostic(format_args!(
+        crate::runtime::diag_log::enqueue_diagnostic(format_args!(
             "[TargetTrace] capture tick={} cursor={index} hits={} available={}",
             super::hitbox::trace_tick(), hits.len(), u8::from(pose.is_some()),
         ));
@@ -259,8 +273,8 @@ pub(super) unsafe fn hold_result(block: &Block, generation: u32, accessor: usize
         && !matches!(block.ask(), Ask::None);
     #[cfg(feature = "diag")]
     let first = session.held.is_none();
-    session.held = held.then(|| (frame as usize,
-        [natives::pos_x(accessor), natives::pos_y(accessor), natives::pos_z(accessor)]))
+    session.held = held.then(|| root_z(accessor)).flatten()
+        .map(|z| (frame as usize, [natives::pos_x(accessor), natives::pos_y(accessor), z]))
         .filter(|(_, root)| root.iter().all(|point| point.is_finite()));
     session.refused = !matches!(block.ask(), Ask::None) && session.held.is_none();
     #[cfg(feature = "diag")]
@@ -334,8 +348,9 @@ pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bo
             None
         } else if let Some(take) = session.take.as_ref() {
             if browse != 0 { session.cursor.browse(take, browse); }
-            (accept && session.held.is_some()).then(|| session.cursor.focused_key(take))
-                .flatten().map(|key| (session.cursor.frame, key, take.selection_key(key)))
+            if accept && session.held.is_some() {
+                session.cursor.focused_keys(take).map(|(raw, key)| (session.cursor.frame, raw, key))
+            } else { None }
         } else {
             None
         }
@@ -370,17 +385,32 @@ pub(crate) struct TraceShape {
     pub focused: bool,
 }
 
-impl TraceView {
-    pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
+pub(crate) struct TraceShapes<'a> {
+    hits: crate::model::target_trace::Hitboxes<'a>,
+    root: [f32; 3],
+    focus: Option<u16>,
+}
 
-    pub(crate) fn shapes(&self) -> impl Iterator<Item = TraceShape> + '_ {
-        self.root.filter(|_| self.ready).into_iter().flat_map(move |root| self.take.hitboxes(self.cursor).map(move |(id, key, hit)| {
-            TraceShape { id, key, pill: translate(hit, root), focused: self.focus == Some(id) }
-        }))
+impl Iterator for TraceShapes<'_> {
+    type Item = TraceShape;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (id, key, pill) = self.hits.next()?;
+        Some(TraceShape { id, key, pill: translate(pill, self.root), focused: self.focus == Some(id) })
     }
 }
 
-pub(crate) fn with_view<R>(read: impl FnOnce(&TraceView) -> R) -> Option<R> {
+impl TraceView {
+    pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
+
+    pub(crate) fn shapes(&self) -> TraceShapes<'_> {
+        let index = if self.ready { self.cursor } else { self.total };
+        TraceShapes { hits: self.take.hitboxes(index), root: self.root.unwrap_or_default(), focus: self.focus }
+    }
+}
+
+#[inline(never)]
+fn view() -> Option<TraceView> {
     if !visible() { return None; }
     let current = status();
     let view = {
@@ -393,5 +423,9 @@ pub(crate) fn with_view<R>(read: impl FnOnce(&TraceView) -> R) -> Option<R> {
             ready: root.is_some(), pose_refused: session.refused, truncated: session.truncated,
             take, root, focus: session.cursor.focus }
     };
-    (current == status() && visible()).then(|| read(&view))
+    (current == status() && visible()).then_some(view)
+}
+
+pub(crate) fn with_view<R>(read: impl FnOnce(&TraceView) -> R) -> Option<R> {
+    Some(read(&view()?))
 }

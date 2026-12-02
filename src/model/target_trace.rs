@@ -1,6 +1,5 @@
 //! Session trace data. Retain pose and collision samples from the same observer tick.
 use crate::model::{eggs::Hit, trace_hit::{TraceHit, TraceKey}};
-use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TracePose {
@@ -15,47 +14,55 @@ struct Frame {
     end: u16,
 }
 
-struct Rule {
-    id: u16,
+struct Observation {
     raw: TraceKey,
+    pill: Hit,
+    object: u32,
+    execution: u32,
+    id: u16,
     uses_frame: bool,
+    body: bool,
 }
 
-impl Rule {
+impl Observation {
     fn selection(&self) -> TraceKey {
         if self.uses_frame { self.raw } else { self.raw.without_write_frame() }
     }
-}
-
-struct Observation {
-    rule: u16,
-    object: u32,
-    execution: u32,
-    pill: Hit,
+    fn source(&self) -> (u32, u32) {
+        (self.object, self.execution)
+    }
 }
 
 pub(crate) struct TraceTake {
     frames: Vec<Frame>,
     hits: Vec<Observation>,
-    keys: Vec<Rule>,
     anchor: Option<TracePose>,
+}
+
+pub(crate) struct Hitboxes<'a>(core::slice::Iter<'a, Observation>);
+
+impl Iterator for Hitboxes<'_> {
+    type Item = (u16, TraceKey, Hit);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let hit = self.0.next()?;
+        Some((hit.id, hit.raw, hit.pill))
+    }
 }
 
 /// Both ends move with the fighter's root. An equal pair stays a sphere.
 pub(crate) fn translate(Hit(a, b, radius, damage): Hit, offset: [f32; 3]) -> Hit {
-    let add = |point: [f32; 3]| core::array::from_fn(|i| point[i] + offset[i]);
-    Hit(add(a), add(b), radius, damage)
+    let [x, y, z] = offset;
+    Hit([a[0] + x, a[1] + y, a[2] + z], [b[0] + x, b[1] + y, b[2] + z], radius, damage)
 }
 
 impl TraceTake {
     /// Reserve everything before the game takes ownership of the Record chord.
     pub(crate) fn new(frames: usize, hits: usize) -> Option<Self> {
         if hits > usize::from(u16::MAX) - 8 { return None; }
-        let mut take = Self { frames: Vec::new(), hits: Vec::new(), keys: Vec::new(), anchor: None };
+        let mut take = Self { frames: Vec::new(), hits: Vec::new(), anchor: None };
         take.frames.try_reserve_exact(frames).ok()?;
         take.hits.try_reserve_exact(hits).ok()?;
-        // There can be no more identities than there are shapes.
-        take.keys.try_reserve_exact(hits).ok()?;
         Some(take)
     }
 
@@ -72,46 +79,88 @@ impl TraceTake {
         frame.pose.map(|_| usize::from(frame.end) > self.first_hit(at))
     }
 
-    pub(crate) fn hitboxes(&self, at: usize) -> impl Iterator<Item = (u16, TraceKey, Hit)> + '_ {
-        let range = self.frames.get(at).map_or(0..0, |frame| self.first_hit(at)..usize::from(frame.end));
-        self.hits[range].iter().map(|hit| {
-            let rule = &self.keys[usize::from(hit.rule)];
-            (rule.id, rule.raw, hit.pill)
-        })
+    fn frame_hits(&self, at: usize) -> &[Observation] {
+        let Some(frame) = self.frames.get(at) else { return &[] };
+        &self.hits[self.first_hit(at)..usize::from(frame.end)]
     }
 
-    pub(crate) fn selection_key(&self, raw: TraceKey) -> TraceKey {
-        self.keys.iter().find(|rule| rule.raw == raw).map_or(raw, Rule::selection)
+    pub(crate) fn hitboxes(&self, at: usize) -> Hitboxes<'_> {
+        Hitboxes(self.frame_hits(at).iter())
     }
 
     /// On the worker, test whether identical literals appeared at separate
     /// write frames within one execution, then number the resulting rules.
     pub(crate) fn finish(&mut self) -> bool {
-        let mut occurrences = HashMap::new();
-        if occurrences.try_reserve(self.hits.len()).is_err() { return false; }
-        for hit in &self.hits {
-            let current = usize::from(hit.rule);
-            let literals = self.keys[current].raw.without_write_frame();
-            if let Some(prior) = occurrences.insert((hit.object, hit.execution, literals), current) {
-                if prior != current {
-                    self.keys[prior].uses_frame = true;
-                    self.keys[current].uses_frame = true;
+        let mut order = Vec::new();
+        if order.try_reserve_exact(self.hits.len()).is_err() { return false; }
+        order.extend(0..self.hits.len() as u16);
+        self.order(&mut order, false);
+        let mut rest = order.as_mut_slice();
+        while let Some(&first) = rest.first() {
+            let literals = self.hits[usize::from(first)].raw.without_write_frame();
+            let mut n = 1;
+            let mut qualified = false;
+            while n < rest.len() {
+                let hit = &self.hits[usize::from(rest[n])];
+                if hit.raw.without_write_frame() != literals { break; }
+                let prior = &self.hits[usize::from(rest[n - 1])];
+                qualified |= hit.source() == prior.source() && hit.raw.line != prior.raw.line;
+                n += 1;
+            }
+            let (family, after) = rest.split_at_mut(n);
+            rest = after;
+            if qualified { self.order(family, true); }
+            let mut begin = 0;
+            while begin < family.len() {
+                let line = self.hits[usize::from(family[begin])].raw.line;
+                let end = if qualified {
+                    begin + family[begin..].iter().take_while(|&&index| self.hits[usize::from(index)].raw.line == line).count()
+                } else { family.len() };
+                let first = family[begin..end].iter().copied().min().unwrap();
+                for &index in &family[begin..end] {
+                    let hit = &mut self.hits[usize::from(index)];
+                    hit.id = first;
+                    hit.uses_frame = qualified;
                 }
+                begin = end;
             }
         }
-        occurrences.clear();
-        for rule in self.keys.iter().filter(|rule| rule.uses_frame) {
-            occurrences.insert((0, 0, rule.raw.without_write_frame()), 0);
-        }
-        for rule in &mut self.keys {
-            rule.uses_frame = occurrences.contains_key(&(0, 0, rule.raw.without_write_frame()));
-        }
-        occurrences.clear();
-        for rule in &mut self.keys {
-            let id = occurrences.entry((0, 0, rule.selection())).or_insert(usize::from(rule.id));
-            rule.id = *id as u16;
+
+        // First occurrence owns the display ID. Body slots have eight reserved
+        // IDs, so projectiles cannot take their numbers before the body uses them.
+        let mut native_used = 0u8;
+        let mut next = 8;
+        for index in 0..self.hits.len() {
+            let first = usize::from(self.hits[index].id);
+            let id = if index == first {
+                let hit = &self.hits[index];
+                let slot = hit.raw.slot;
+                if hit.body && slot < 8 && native_used & (1 << slot) == 0 {
+                    native_used |= 1 << slot;
+                    u16::from(slot)
+                } else {
+                    next += 1;
+                    next - 1
+                }
+            } else { self.hits[first].id };
+            self.hits[index].id = id;
         }
         true
+    }
+
+    /// Sort only the indices, keeping the geometry in recorded order.
+    #[inline(never)]
+    fn order(&self, indices: &mut [u16], by_stamp: bool) {
+        indices.sort_unstable_by(|&a, &b| {
+            let left = &self.hits[usize::from(a)];
+            let right = &self.hits[usize::from(b)];
+            if by_stamp { return left.raw.line.cmp(&right.raw.line); }
+            let key = |hit: &Observation| {
+                let raw = hit.raw;
+                (raw.kind, raw.motion, raw.slot, raw.part, raw.without_write_frame().line, hit.source(), raw.line)
+            };
+            key(left).cmp(&key(right))
+        });
     }
 
     /// Full storage ends the take on the last complete frame.
@@ -120,15 +169,9 @@ impl TraceTake {
         if let Some(frame) = pose {
             if hits.len() > self.hits.capacity() - self.hits.len() { return false; }
             let offset = [-frame.at[0], -frame.at[1], -z];
-            let (prev_keys, prev_hits) = (self.keys.len(), self.hits.len());
             for hit in hits {
-                let Some(index) = self.intern(hit, body) else {
-                    self.keys.truncate(prev_keys);
-                    self.hits.truncate(prev_hits);
-                    return false;
-                };
-                self.hits.push(Observation { rule: index, object: hit.object, execution: hit.execution,
-                    pill: translate(hit.pill, offset) });
+                self.hits.push(Observation { raw: hit.key, pill: translate(hit.pill, offset), object: hit.object,
+                    execution: hit.execution, id: 0, uses_frame: false, body: hit.object == body });
             }
             self.anchor.get_or_insert(frame);
         }
@@ -136,23 +179,6 @@ impl TraceTake {
         true
     }
 
-    fn intern(&mut self, hit: &TraceHit, body: u32) -> Option<u16> {
-        if let Some(index) = self.keys.iter().position(|rule| rule.raw == hit.key) {
-            return u16::try_from(index).ok();
-        }
-        if self.keys.len() == self.keys.capacity() { return None; }
-        let index = u16::try_from(self.keys.len()).ok()?;
-        // Reserve the native slot ids for unambiguous body attacks. Rewrites
-        // and weapons get disjoint ids even if their slot numbers coincide.
-        let slot = u16::from(hit.key.slot);
-        let id = if hit.object == body && slot < 8 && !self.keys.iter().any(|rule| rule.id == slot) {
-            slot
-        } else {
-            index.checked_add(8)?
-        };
-        self.keys.push(Rule { id, raw: hit.key, uses_frame: false });
-        Some(index)
-    }
 }
 
 #[derive(Default)]
@@ -164,25 +190,33 @@ pub(crate) struct TraceCursor {
 impl TraceCursor {
     pub(crate) fn seek(&mut self, take: &TraceTake, delta: i32) {
         self.frame = self.frame.saturating_add_signed(delta as isize).min(take.len().saturating_sub(1));
-        let mut ids = take.hitboxes(self.frame).map(|(id, _, _)| id);
-        if !ids.any(|id| Some(id) == self.focus) {
-            self.focus = take.hitboxes(self.frame).map(|(id, _, _)| id).min();
+        let mut first = None;
+        for hit in take.frame_hits(self.frame) {
+            if self.focus == Some(hit.id) { return; }
+            first = Some(first.map_or(hit.id, |id: u16| id.min(hit.id)));
         }
+        self.focus = first;
     }
 
     pub(crate) fn browse(&mut self, take: &TraceTake, direction: i32) {
         let Some(current) = self.focus else { return };
-        let ids = || take.hitboxes(self.frame).map(|(id, _, _)| id);
-        self.focus = if direction < 0 {
-            ids().filter(|&id| id < current).max().or_else(|| ids().max())
-        } else {
-            ids().filter(|&id| id > current).min().or_else(|| ids().min())
-        };
+        // Reversing the order means both directions can pick a minimum.
+        let orient = |id| if direction < 0 { !id } else { id };
+        let here = orient(current);
+        let mut first = u16::MAX;
+        let mut next = None;
+        for hit in take.frame_hits(self.frame) {
+            let id = orient(hit.id);
+            first = first.min(id);
+            if id > here { next = Some(next.map_or(id, |prior: u16| prior.min(id))); }
+        }
+        self.focus = Some(orient(next.unwrap_or(first)));
     }
 
-    pub(crate) fn focused_key(&self, take: &TraceTake) -> Option<TraceKey> {
+    pub(crate) fn focused_keys(&self, take: &TraceTake) -> Option<(TraceKey, TraceKey)> {
         let focus = self.focus?;
-        take.hitboxes(self.frame).find_map(|(id, key, _)| (id == focus).then_some(key))
+        let hit = take.frame_hits(self.frame).iter().find(|hit| hit.id == focus)?;
+        Some((hit.raw, hit.selection()))
     }
 }
 

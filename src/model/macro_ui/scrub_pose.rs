@@ -709,7 +709,7 @@ mod tests {
         // The release: one read of the request for the callback. The partner's hold must be on the body found; the
         // partner is put back, and its hold and its report stay for its own callback.
         let back = [
-            "let ask = block.frame_ask(generation);",
+            "let ask = if super::target_trace::may_hold() { block.frame_ask(generation) } else { Ask::None };",
             "if let (Ask::None, Some(hold)) = (ask, holds[slot ^ 1].as_mut()) {",
             "if let Some(partner) = other_body(slot).filter(|&body| hold.body() == natives::battle_object_id(body)) {",
             "put_back(block, slot ^ 1, hold, partner);",
@@ -741,6 +741,7 @@ mod tests {
         ];
         let taken = at(start[1]).expect("the partner is taken in the role's callback");
         assert_eq!(frame[taken - 1..taken - 1 + start.len()], start);
+        assert_eq!(frame[taken - 1 + start.len()], "if slot == 0 { super::target_trace::hold_result(block, generation, accessor); }");
         assert_eq!(lines(item("unsafe fn put_back(block: &Block, index: usize, hold: &mut CpuPreview, accessor: usize) {")), [
             "if block.pose(index).0 == POSE_SHOWN {",
             "placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL });",

@@ -657,13 +657,23 @@ fn named_library_does_not_offer_the_retired_slot_copy() {
     assert!(!library.contains("Record Slot {}"), "{library}");
 }
 
-/// The runtime half (Switch-only, a source check): the chord step hands the consumed Record chord straight to
-/// `record_chord`, which takes no settings and starts a capture whenever nothing refuses it.
+/// The configured Record request goes to the owning recorder. Both paths ignore the retired Trigger row.
 #[test]
 fn the_record_chord_starts_a_recording_whatever_the_old_trigger_row_holds() {
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     let step = body(recorder, "chord_step");
-    assert!(!step.contains("trigger_chord"), "the Record chord reads the old Trigger row again:\n{step}");
-    ordered(step, &["let record = chords::consume(Request::InputRecord);", "record_chord(record, recording_host::capturing()"]);
+    let player = body(recorder, "tint_player");
+    assert!(!step.contains("trigger_chord") && !player.contains("trigger_chord"));
+    ordered(step, &[
+        "let record = !super::target_trace::record_chord_owned() && chords::consume(Request::InputRecord);",
+        "record_chord(record, recording_host::capturing()",
+    ]);
+    ordered(player, &[
+        "if super::target_trace::record_chord_owned()",
+        "&& natives::module_accessor(0) == Some(accessor)",
+        "&& chords::consume(Request::InputRecord)",
+        "super::target_trace::record_chord();",
+    ]);
+    assert_eq!(recorder.matches("chords::consume(Request::InputRecord)").count(), 2);
     assert_eq!(record_chord(true, false, || None), Ok(true), "a Record chord with nothing refusing it starts a capture");
 }
