@@ -339,7 +339,7 @@ fn buffs_oil_panic_tracks_the_native_full_flag() {
 
 fn buffs_held_joker_off_is_natural() {
     let old = cells(BuffKind::Joker, &[2]);
-    let encoded = serde_json::json!(old);
+    let encoded = serde_json::json!(old.to_vec());
     assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "decode old Off as Natural");
     let out = &run(BuffKind::Joker, old, &idle(1))[0];
     assert!(out.done && !out.buffing && !out.add_rebel && out.plan.is_empty(), "old Off has no effect");
