@@ -92,18 +92,10 @@ fn buffs_percent_cells_write_the_value() {
     }
 }
 
-/// Off removes the state: Joker's gauge and summon, Kazuya's Rage (used for this stock), Wii Fit's Deep Breathing (its
-/// last frame), a raised wing (the game's own deactivation), Min Min's dragon arm.
+/// Off removes Kazuya's Rage (used for this stock), a raised wing, or Min Min's dragon arm.
 fn buffs_off_values_remove_the_state() {
-    let joker = run(BuffKind::Joker, cells(BuffKind::Joker, &[2]), &idle(3));
-    assert!(!joker[0].add_rebel && joker[0].buffing);
-    assert_eq!(steps(&joker[0]), [Step::SetFloat(C::JokerRebelGauge, 0.0), Step::SetFlag(C::JokerDoyleSummon, false)]);
-    assert_eq!(joker.iter().position(|o| o.done), Some(2));
     let kazuya = run(BuffKind::Kazuya, cells(BuffKind::Kazuya, &[2]), &idle(1));
     assert_eq!((kazuya[0].rage, steps(&kazuya[0])), (Some(false), vec![Step::SetFlag(C::KazuyaRageDone, true)]));
-    let wii = run(BuffKind::WiiFit, cells(BuffKind::WiiFit, &[2]), &idle(1));
-    assert!(wii[0].done && !wii[0].wii_force && !wii[0].buffing);
-    assert_eq!(steps(&wii[0]), [Step::SetInt(C::WiiFitEffectiveFrame, 1)]);
     let settled = BuffFacts::default();
     let winged = BuffFacts { wing_activated: true, ..BuffFacts::default() };
     let off = cells(BuffKind::Sephiroth, &[2]);
@@ -178,15 +170,27 @@ fn buffs_revenge_uses_the_game_duration() {
     ));
 }
 
-fn buffs_oil_panic_clears_the_pending_full_flash() {
+fn buffs_oil_panic_tracks_the_native_full_flag() {
     let natural = &run(BuffKind::GameWatch, NATURAL, &idle(1))[0];
     assert!(natural.plan.is_empty());
     for code in 1..=4 {
         let out = &run(BuffKind::GameWatch, cells(BuffKind::GameWatch, &[code]), &idle(1))[0];
-        assert!(out.plan.iter().any(|step| {
-            matches!(step, Step::SetFlag(flag, false)
-                if model::state::ids::NAMES[flag as usize] == "FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLAG_CHARGE_MAX")
-        }), "Oil Panic code {code} must clear the pending full-bucket flash");
+        let full = out.plan.iter().find_map(|step| match step {
+            Step::SetFlag(flag, value)
+                if model::state::ids::NAMES[flag as usize] == "FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLAG_CHARGE_MAX" => Some(value),
+            _ => None,
+        });
+        assert_eq!(full, Some(code == 4), "Oil Panic code {code} must match the native full flag");
+    }
+}
+
+fn buffs_held_off_choices_are_natural() {
+    for kind in [BuffKind::Joker, BuffKind::WiiFit] {
+        let old = cells(kind, &[2]);
+        let encoded = serde_json::json!(old);
+        assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "{kind:?}: decode old Off as Natural");
+        let out = &run(kind, old, &idle(1))[0];
+        assert!(out.done && !out.buffing && !out.add_rebel && !out.wii_force && out.plan.is_empty(), "{kind:?}: old Off has no effect");
     }
 }
 
@@ -381,7 +385,6 @@ fn buffs_table_values_and_cycles() {
     assert_eq!(text(BuffKind::Hero, &[0, 0, 0, 0, 101], 2), "MP ##### 100");
     assert_eq!(text(BuffKind::Joker, &[0], 0), "Arsene Nat");
     assert_eq!(text(BuffKind::Joker, &[1], 0), "Arsene Active");
-    assert_eq!(text(BuffKind::Joker, &[2], 0), "Arsene Off");
     assert_eq!(text(BuffKind::Cloud, &[101], 0), "Limit ##### 100%");
     assert_eq!(text(BuffKind::LittleMac, &[51], 0), "KO Meter ##... 50%");
     assert_eq!(text(BuffKind::Wario, &[2], 0), "Waft Half");
@@ -396,7 +399,10 @@ fn buffs_table_values_and_cycles() {
         }
         seen
     };
-    for kind in [BuffKind::Joker, BuffKind::WiiFit, BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
+    for kind in [BuffKind::Joker, BuffKind::WiiFit] {
+        assert_eq!(cycle(kind, 0), [0, 1], "{kind:?}: Natural, Active");
+    }
+    for kind in [BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
         assert_eq!(cycle(kind, 0), [0, 2, 1], "{kind:?}: Natural, Off, Active");
     }
     assert_eq!(cycle(BuffKind::Wario, 0), [0, 4, 1, 2, 3], "Natural, Empty, Mini, Half, Full");
@@ -658,10 +664,11 @@ fn case_table() {
         ("buffs_table_values_and_cycles", buffs_table_values_and_cycles as fn()),
         ("buffs_percent_cells_write_the_value", buffs_percent_cells_write_the_value as fn()),
         ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
+        ("buffs_held_off_choices_are_natural", buffs_held_off_choices_are_natural as fn()),
         ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
         ("buffs_charge_plans_for_revenge_oil_and_magic", buffs_charge_plans_for_revenge_oil_and_magic as fn()),
         ("buffs_revenge_uses_the_game_duration", buffs_revenge_uses_the_game_duration as fn()),
-        ("buffs_oil_panic_clears_the_pending_full_flash", buffs_oil_panic_clears_the_pending_full_flash as fn()),
+        ("buffs_oil_panic_tracks_the_native_full_flag", buffs_oil_panic_tracks_the_native_full_flag as fn()),
         ("buffs_swap_action_exchanges_whole_slots", buffs_swap_action_exchanges_whole_slots as fn()),
         ("buffs_key_model", buffs_key_model as fn()),
         ("buffs_migrate_both_snapshots_and_roles", buffs_migrate_both_snapshots_and_roles as fn()),
