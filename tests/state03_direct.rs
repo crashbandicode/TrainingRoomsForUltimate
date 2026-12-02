@@ -345,6 +345,29 @@ fn the_mac_meter_reads_its_entry_from_the_routines_own_first_load() {
     assert!(hook.contains("MAC_KO[") && !hook.contains("MAC_PRESENT") && !STATES.contains("KO_SELECTED"));
 }
 
+/// Online audit F1 (2026-12-02): every Buffs write to the game runs from the fighter step, behind its scene gate, which is
+/// false in an online match. Work above the gate, or a new caller of a writer outside the step, would let a buff run in a
+/// match; either fails here.
+fn every_buff_write_runs_behind_the_fighter_steps_scene_gate() {
+    let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\n}\n");
+    let gate = at(frame, "if !crate::model::scene::is_training(scene_facts)");
+    for work in ["unwind_buff_actor(", "retire_replaced_buff_actor(", "admit_buff_requests(", "apply(&raw"] {
+        assert!(gate < at(frame, work), "{work} runs above the scene gate");
+    }
+    // Each writer is named only by its definition and by the callers the gated step reaches.
+    let count = |needle: &str| STATES.matches(needle).count();
+    assert_eq!(count("apply(&raw"), 1, "apply: the gated step alone");
+    assert_eq!(count("apply_buff("), 2, "apply_buff: its definition and run_wait");
+    assert!(body(STATES, "unsafe fn run_wait(", "\n}\n").contains("apply_buff(raw, role)"));
+    assert_eq!(count("run_buff("), 1, "run_buff: apply_buff alone");
+    assert!(body(STATES, "unsafe fn apply_buff(", "\n}\n").contains("state_effects::run_buff("));
+    assert_eq!(count("apply_damage_preset("), 3, "apply_damage_preset: its definition, finish and apply_buff");
+    assert!(body(STATES, "unsafe fn finish(", "\n}\n").contains("apply_damage_preset("));
+    assert!(body(STATES, "unsafe fn apply_buff(", "\n}\n").contains("apply_damage_preset("));
+    assert_eq!(count("run_charge("), 2, "run_charge: finish and Kirby's copy step");
+    assert!(body(STATES, "unsafe fn finish(", "\n}\n").contains("state_effects::run_charge("));
+    assert!(body(STATES, "unsafe fn kirby_copy_started(", "\n}\n").contains("state_effects::run_charge("));
+}
 const STATES: &str = include_str!("../src/runtime/features/states.rs");
 
 fn body<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
@@ -612,5 +635,6 @@ fn case_table() {
         ("damage_presets_have_one_writer_and_one_notice_producer", damage_presets_have_one_writer_and_one_notice_producer as fn()),
         ("a_role_the_running_drill_places_takes_no_damage_preset", a_role_the_running_drill_places_takes_no_damage_preset as fn()),
         ("the_drills_own_damage_writers_make_no_preset_call", the_drills_own_damage_writers_make_no_preset_call as fn()),
+        ("every_buff_write_runs_behind_the_fighter_steps_scene_gate", every_buff_write_runs_behind_the_fighter_steps_scene_gate as fn()),
     ]);
 }

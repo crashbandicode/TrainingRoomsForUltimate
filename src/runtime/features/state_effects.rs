@@ -14,7 +14,8 @@ static AURA_POINTS: [std::sync::atomic::AtomicU32; 3] =
     [const { std::sync::atomic::AtomicU32::new(f32::NAN.to_bits()) }; 3];
 
 pub(crate) fn refresh_aura_points(buffs: &crate::model::state::settings::Buffs) {
-    if buffs.cells.iter().any(|role| role[22] != 0) {
+    // Only where a preset can apply (Training or lobby practice): no read of the game's table during a match.
+    if crate::runtime::scene::is_training() && buffs.cells.iter().any(|role| role[22] != 0) {
         let points = unsafe { read_aura_points() }.unwrap_or([f32::NAN; 3]);
         for (slot, value) in AURA_POINTS.iter().zip(points) {
             slot.store(value.to_bits(), std::sync::atomic::Ordering::Release);

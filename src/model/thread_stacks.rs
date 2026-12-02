@@ -69,6 +69,9 @@ const KIB: usize = 1024;
 // Menu catalog v2: max of exact release and diag c5a5740c (2026-11-19) for Menu, IniWriter, TraceWriter, Archive, MacroDiag.
 // Intermediate c7c17f3e (2026-11-23): SettingsLoad from diag, Menu from release.
 // Runtime paint marks and stack allocations retain their recorded provenance below.
+// 0.3.0 (2026-12-02): StateLoad, IniWriter, Menu and the native service from the exact release and diag ELFs of cbd7e493
+// (stack_depth.py table). The writer's settings path is 13,200 B (13,168 B already in v0.2.0), so its stack grows from
+// 28 to 36 KiB to keep the margin and the SDK reserve.
 pub const THREADS: [ThreadStack; 19] = [
     // Includes the registered TICK steps (indirect calls, outside the static walk): the drain closure's 2,928 B frame plus the
     // deeper step, `p1::service` 5,168 B (diag ELF of the rc.6 hook-allocation fix; report_late's path was 5696 in all); measured11184 dominates.
@@ -79,13 +82,13 @@ pub const THREADS: [ThreadStack; 19] = [
     // settings.json read, recovery and the JSON parse, joined by the boot thread
     row(ThreadId::SettingsLoad, c"tr-settings-load", 32 * KIB, 7_840, 9_904, "Eden st-02..st-12, f6-37/sh-01/s6-10", "boot::load_settings_boxed"),
     // save_states.json read and parse, joined by the boot thread
-    row(ThreadId::StateLoad, c"tr-state-load", 40 * KIB, 17_424, 18_624, "Eden st-02..st-12", "states::load_file"),
+    row(ThreadId::StateLoad, c"tr-state-load", 40 * KIB, 18_224, 18_624, "Eden st-02..st-12", "states::load_file"),
     // save_states.json serialise and atomic replace
     row(ThreadId::StateWriter, c"tr-state-writer", 40 * KIB, 15_184, 18_320, "Eden st-02..st-12, s6-13 save-state write, final-surface-acc-r2", "states::start_writer::{closure#0}"),
     // diag: request files, diag-settings.json parse, publish and apply
     row(ThreadId::StateDiag, c"tr-state-diag", 40 * KIB, 17_616, 8_960, "Eden st-02..st-12, final-surface-of-1261f56c", "states::start_diag_triggers::{closure#0}"),
     // button_config.ini, replay_capture.ini and settings.json atomic writes
-    row(ThreadId::IniWriter, c"tr-ini-writer", 28 * KIB, 9_072, 9_344, "Eden st-02..st-12", "features::writer::run"),
+    row(ThreadId::IniWriter, c"tr-ini-writer", 36 * KIB, 13_200, 9_344, "Eden st-02..st-12", "features::writer::run"),
     // mii-editor-last.json (and the diag results observer trace): serialise from the boxed slot, atomic replace
     // Static depth on bac7a4d5 diag: operator ruling 2026-11-26 ~02:45Z (raising stack limit is fine).
     row(ThreadId::TraceWriter, c"tr-trace-writer", 28 * KIB, 2_896, 8_624, "Eden st-02..st-12, ui18-02 native Mii editor", "compat::filesystem::init::{closure#0}"),
@@ -133,7 +136,7 @@ pub const THREADS: [ThreadStack; 19] = [
     // Mark variants (2026-11-25): a take keeps its marks' variants and its recorded fighter, and the save path holds
     // the larger take by value: 57,152 B on both the release and the diag ELF (gate e6e893f5). The allocation is
     // unchanged: the measured 57,648 B still decides what the stack needs.
-    row(ThreadId::Menu, c"tr-menu", 88 * KIB, 57_152, 57_648, "Eden st-02..st-12, f6-37/sh-01/ui18-02/p4c02, final-surface-cov-4e336da4 cov-crop", "ui::worker::run"),
+    row(ThreadId::Menu, c"tr-menu", 88 * KIB, 58_080, 57_648, "Eden st-02..st-12, f6-37/sh-01/ui18-02/p4c02, final-surface-cov-4e336da4 cov-crop", "ui::worker::run"),
     // returns parked layout archives to the pool after their grace
     row(ThreadId::Archive, c"tr-archive", 28 * KIB, 3_216, 7_840, "Eden st-02..st-12, f6-37/sh-01", "ui::archive::prepare::{closure#2}"),
     // ARCropolis read ABI includes a 131904-byte decoder frame. The qualified
@@ -276,7 +279,7 @@ pub const SERVICE_STACK: CallbackStack = CallbackStack {
     name: "native-service",
     bytes: 236 * KIB,
     count: 2,
-    static_bound: 177_744,
+    static_bound: 178_256,
     native_room: 63_728,
     native_bound: 1_936,
     measured_in: "Eden final-surface-acc-d8679593-r2 ([HookStack] site=native_service min_free=63728)",
