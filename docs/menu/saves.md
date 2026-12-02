@@ -35,7 +35,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 *Earlier build · Load summons Arsene for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
-**Natural** is the default and leaves the mechanic alone, while **Off** clears it wherever offered.
+Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears it wherever offered.
 
 | In Buffs | What to do |
 | --- | --- |
