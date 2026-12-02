@@ -691,13 +691,3 @@ pub fn prev_colour(v: i32) -> i32 {
         4
     }
 }
-
-/// The three colours in line order: held Pikmin first, then the following ones, at most three; absent
-/// when fewer exist.
-pub fn line_order<T: Copy>(held: &[Option<T>], following: &[Option<T>]) -> [Option<T>; 3] {
-    let mut out = [None; 3];
-    for (slot, colour) in out.iter_mut().zip(held.iter().chain(following.iter()).flatten()) {
-        *slot = Some(*colour);
-    }
-    out
-}

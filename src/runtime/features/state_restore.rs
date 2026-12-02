@@ -126,17 +126,17 @@ unsafe fn olimar_troops(accessor: usize, ids: &Table) -> Option<[Option<usize>; 
         }
     }
     let count = |at: usize| (((manager + at) as *const u32).read() as usize).min(3);
-    let mut held = [None; 3];
-    for (i, c) in [C::OlimarHold0, C::OlimarHold1, C::OlimarHold2].into_iter().enumerate().take(count(TROOPS_HELD_COUNT)) {
+    let held = count(TROOPS_HELD_COUNT);
+    let mut troops = [None; 3];
+    for (i, c) in [C::OlimarHold0, C::OlimarHold1, C::OlimarHold2].into_iter().enumerate().take(held) {
         let object = natives::get_int(accessor, id(ids, c)?) as u32;
-        held[i] = owned.iter().find(|(_, id, module)| *module != 0 && *id == object).map(|entry| entry.2);
+        troops[i] = Some(owned.iter().find(|(_, id, module)| *module != 0 && *id == object)?.2);
     }
-    let mut following = [None; 3];
-    for (i, slot) in following.iter_mut().enumerate().take(count(TROOPS_FOLLOW_COUNT)) {
+    for (i, slot) in troops[held..].iter_mut().enumerate().take(count(TROOPS_FOLLOW_COUNT)) {
         let body = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
-        *slot = owned.iter().find(|(object, _, _)| body != 0 && *object == body).map(|entry| entry.2);
+        *slot = Some(owned.iter().find(|(object, _, _)| body != 0 && *object == body)?.2);
     }
-    Some(charge::line_order(&held, &following))
+    Some(troops)
 }
 
 /// The live attack order is held first, followed by the remaining troops.
