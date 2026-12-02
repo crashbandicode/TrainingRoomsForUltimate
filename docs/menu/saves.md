@@ -50,9 +50,9 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Shulk | Jump, Speed, Shield, Buster, Smash | **Natural**, ticked: one ticked Art per load | |
 | Min Min | Power Dragon; Right ARM | **Natural**, Active; Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Mini, Half, Full | |
-| Steve | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, a count: Dirt to Iron share 100, Gold up to 12, Diamond 5, Redstone 15 | |
-| Steve | Sword, Pickaxe, Axe; Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond; Full, Half, Broken for the three (the shovel is kept) | |
-| Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, uses up to 8, 20, 6, 10, 3; at 0 the weapon recharges as after its last use | |
+| Steve | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, a count. Caps: Dirt to Iron 100 together; Gold 12, Diamond 5, Redstone 15 | |
+| Steve | Sword, Pickaxe, Axe; Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond; Full, Half, Broken (not the shovel) | |
+| Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, uses (max 8, 20, 6, 10, 3); 0 recharges as after a last use | |
 | R.O.B. | Fuel; Laser | **Natural**, 0-100% | |
 | Inkling | Ink | **Natural**, 0-100% of the tank | |
 | King K. Rool | Belly armor | **Natural**, 1-100% | |

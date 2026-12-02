@@ -114,9 +114,10 @@ const SEAM_ROWS: usize = 704;
 const SEAM_DIGEST: &str = "cb2c75e34e6f3258900a157be9b79d08b7ed396c5500f98d132e7627858d6adc";
 const EDGE_JUGGLE_ROWS: usize = 24;
 const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c388174d947a5f6478fde";
-// The shared overlay sampler adds the guarded stock process_end entry.
-const SITE_ROWS: usize = 286;
-const SITE_DIGEST: &str = "433784a7c135bc1052671eda2c4d0f83c2b3aac15c98ac9aa8f674ca8e11ee65";
+// The shared overlay sampler adds the guarded stock process_end entry. Buffs (lane f3) adds three called specializers:
+// Inkling's change_ink, Robin's change_hud_kind and Min Min's set_punch_kind.
+const SITE_ROWS: usize = 289;
+const SITE_DIGEST: &str = "6a62fca8281795ad17aff82e8c1ff08ef041e2b67e1f09dfc2f084f0309af344";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;
