@@ -179,14 +179,34 @@ fn buffs_oil_panic_tracks_the_native_full_flag() {
     }
 }
 
-fn buffs_held_off_choices_are_natural() {
-    for kind in [BuffKind::Joker, BuffKind::WiiFit] {
-        let old = cells(kind, &[2]);
-        let encoded = serde_json::json!(old);
-        assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "{kind:?}: decode old Off as Natural");
-        let out = &run(kind, old, &idle(1))[0];
-        assert!(out.done && !out.buffing && !out.add_rebel && !out.wii_force && out.plan.is_empty(), "{kind:?}: old Off has no effect");
-    }
+fn buffs_held_joker_off_is_natural() {
+    let old = cells(BuffKind::Joker, &[2]);
+    let encoded = serde_json::json!(old);
+    assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "decode old Off as Natural");
+    let out = &run(BuffKind::Joker, old, &idle(1))[0];
+    assert!(out.done && !out.buffing && !out.add_rebel && out.plan.is_empty(), "old Off has no effect");
+}
+
+fn buffs_wiifit_off_leaves_inactive_breathing_alone() {
+    let off = cells(BuffKind::WiiFit, &[2]);
+    let settled = &run(BuffKind::WiiFit, off, &idle(1))[0];
+    assert!(settled.done && settled.plan.is_empty(), "zero remaining frames needs no write");
+}
+
+fn buffs_wiifit_off_waits_for_native_expiry() {
+    let off = cells(BuffKind::WiiFit, &[2]);
+    let live = BuffFacts { wii_effective_frames: 180, ..BuffFacts::default() };
+    let final_frame = BuffFacts { wii_effective_frames: 1, ..BuffFacts::default() };
+    let settled = BuffFacts::default();
+    let shortened = run(BuffKind::WiiFit, off, &[live, live, final_frame, settled]);
+    assert!(matches!(steps(&shortened[0]).as_slice(), [Step::SetInt(id, 1)]
+        if model::state::ids::NAMES[*id as usize] == "FIGHTER_WIIFIT_INSTANCE_WORK_ID_INT_SPECIAL_LW_WAZA_EFFECTIVE_FRAME"));
+    assert!(shortened[..3].iter().all(|out| !out.done && !out.buffing && !out.wii_force));
+    assert!(shortened[1..].iter().all(|out| out.plan.is_empty()), "request expiry once");
+    assert!(shortened[3].done, "native expiry cleared the timer");
+    let finishing = run(BuffKind::WiiFit, off, &[final_frame, settled]);
+    assert!(!finishing[0].done && finishing[0].plan.is_empty(), "the last effective frame is already expiring");
+    assert!(finishing[1].done && finishing[1].plan.is_empty());
 }
 
 fn state03_sephiroth_flag_lifecycle() {
@@ -394,10 +414,9 @@ fn buffs_table_values_and_cycles() {
         }
         seen
     };
-    for kind in [BuffKind::Joker, BuffKind::WiiFit] {
-        assert_eq!(cycle(kind, 0), [0, 1], "{kind:?}: Natural, Active");
-    }
-    for kind in [BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
+    assert_eq!(cycle(BuffKind::Joker, 0), [0, 1], "Natural, Active");
+    assert_eq!(text(BuffKind::WiiFit, &[2], 0), "Deep Breathing Off");
+    for kind in [BuffKind::WiiFit, BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
         assert_eq!(cycle(kind, 0), [0, 2, 1], "{kind:?}: Natural, Off, Active");
     }
     assert_eq!(cycle(BuffKind::Wario, 0), [0, 4, 1, 2, 3], "Natural, Empty, Mini, Half, Full");
@@ -659,7 +678,9 @@ fn case_table() {
         ("buffs_table_values_and_cycles", buffs_table_values_and_cycles as fn()),
         ("buffs_percent_cells_write_the_value", buffs_percent_cells_write_the_value as fn()),
         ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
-        ("buffs_held_off_choices_are_natural", buffs_held_off_choices_are_natural as fn()),
+        ("buffs_held_joker_off_is_natural", buffs_held_joker_off_is_natural as fn()),
+        ("buffs_wiifit_off_leaves_inactive_breathing_alone", buffs_wiifit_off_leaves_inactive_breathing_alone as fn()),
+        ("buffs_wiifit_off_waits_for_native_expiry", buffs_wiifit_off_waits_for_native_expiry as fn()),
         ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
         ("buffs_charge_plans_for_revenge_and_magic", buffs_charge_plans_for_revenge_and_magic as fn()),
         ("buffs_revenge_uses_the_game_duration", buffs_revenge_uses_the_game_duration as fn()),
