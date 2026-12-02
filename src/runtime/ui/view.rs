@@ -830,6 +830,10 @@ impl Panes {
                         (Some(IDX_CONN_HEAD), TEXT)
                     },
                     CardText::Value(_) => (labels.next(), TEXT),
+                    CardText::Symbol(s) => {
+                        encode(s);
+                        (labels.next(), [255; 4])
+                    }
                     CardText::Reset => {
                         encode("Y Reset");
                         (lines.next(), TEXT_DIM)
