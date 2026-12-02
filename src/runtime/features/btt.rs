@@ -440,7 +440,7 @@ fn set_phase(phase: Phase) {
 /// Eligible to hand a completed geometry sample to the current attempt.
 pub(super) fn post_sim_attempt() -> Option<u32> {
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Acquire);
-    (attempt & 1 != 0 && on() && projectiles() && !starting()
+    (attempt & 1 != 0 && on() && projectiles() && super::btt_projectiles::ready() && !starting()
         && !super::states::buff_hold() && !published::input_owners().covers_strip())
         .then_some(attempt)
 }
@@ -688,7 +688,8 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
             let (projectile_n, projectile_complete) = if mode.phase() == Phase::Running {
                 post_sim_attempt()
                     .and_then(|attempt| super::hitbox::take_btt_projectiles(at, attempt, &mut post_sim))
-                    .unwrap_or((0, !projectiles() || !super::btt_projectiles::ready()))
+                    // Missing evidence only completes a pass that excludes projectiles.
+                    .unwrap_or((0, !projectiles()))
             } else {
                 (0, false)
             };
