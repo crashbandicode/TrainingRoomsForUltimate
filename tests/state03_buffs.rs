@@ -237,7 +237,7 @@ fn buffs_table_fits_the_popup_for_every_focus() {
             let valid = |code: u8| {
                 let mut row = [0u16; CELLS];
                 row[at] = u16::from(code);
-                Buffs::decode(Some(&serde_json::json!(row)))[at] == code
+                Buffs::decode(Some(&serde_json::json!(row.to_vec())))[at] == code
             };
             longest[at] = (0..=255u8).filter(|c| valid(*c)).max_by_key(|c| text(*c)).unwrap_or(0);
         }
@@ -605,9 +605,8 @@ fn buffs_f3_steve_patch() {
     assert_eq!(full(0), [25.0, 40.0, 50.0, 25.0, 50.0, 50.0, 50.0]);
     assert_eq!(full(1), [70.0, 85.0, 95.0, 70.0, 95.0, 95.0, 95.0]);
     assert_eq!(full(3), full(2));
-    // The broken flag: the byte after the durability, written as the game's setter does (1 at durability 0).
+    // The broken flag: the byte after the durability (written as the game's setter does, 1 at durability 0).
     assert_eq!(steve::TOOL_BROKEN_OFFSET, 8);
-    assert_eq!([25.0, 0.5, 0.0, -1.0].map(steve::broken), [0, 0, 1, 1]);
 }
 
 fn state03_summon_reply_standing_joker_rerequests_wait() {

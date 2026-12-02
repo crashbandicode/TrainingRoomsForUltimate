@@ -524,6 +524,10 @@ impl Plan {
         }
     }
 
+    pub fn extend(&mut self, steps: impl IntoIterator<Item = Step>) {
+        steps.into_iter().for_each(|step| self.push(step));
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = Step> + '_ {
         self.steps[..self.len].iter().flatten().copied()
     }
@@ -570,9 +574,11 @@ pub fn plan_write(ids: &Table, kind: i32, charge: &Charge) -> Plan {
     }
 }
 
-/// The writes of `charge` for the fighter named `kind` (a buff's values, which name their own fighter).
-pub fn plan_of(kind: C, charge: &Charge) -> Plan {
-    ENTRIES.iter().find(|e| e.kinds.contains(&kind)).map_or_else(Plan::default, |entry| plan_entry(entry, charge))
+/// The writes of the charge `set` fills, for the fighter named `kind` (a buff's values, which name their own fighter).
+pub fn plan_of(kind: C, set: impl FnOnce(&mut Charge)) -> Plan {
+    let mut charge = Charge::default();
+    set(&mut charge);
+    ENTRIES.iter().find(|e| e.kinds.contains(&kind)).map_or_else(Plan::default, |entry| plan_entry(entry, &charge))
 }
 
 /// The copied charge a Kirby gets when his copy starts (SPEC-state-05 §5.2 step 4): the record's `int_z`

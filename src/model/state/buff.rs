@@ -16,7 +16,6 @@ use core::fmt::{self, Write};
 
 use super::charge::{self, Plan, Step};
 use super::ids::C;
-use super::record::Charge;
 use crate::model::cpu::rng::Rng;
 use crate::model::menu::input::Button;
 
@@ -162,6 +161,9 @@ const PERCENT: Domain = Domain::Number(0, 100, "%");
 const COUNT: Domain = Domain::Number(0, 100, "");
 /// Steve's craftable tool tiers, coded by the game's material values.
 const MATERIAL: Domain = Domain::Pick(&[(1, "Wood"), (2, "Stone"), (3, "Iron"), (4, "Gold"), (6, "Diamond")]);
+const DURABILITY: Domain = Domain::Pick(&[(1, "Full"), (2, "Half"), (3, "Broken")]);
+/// Min Min's right ARM, coded by the game's punch kind plus one (the mapping is the Eden still per value's).
+const ARM: Domain = Domain::Pick(&[(3, "Ramram"), (2, "Megawatt"), (1, "Dragon")]);
 
 /// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
 /// `buff_state` bits of the same number; 15 is Wario's level; 48-70 are the resource fighters' (67 is reserved).
@@ -184,7 +186,7 @@ pub static DEFS: [Def; 38] = {
         def(Shulk, "Buster", Tick, 1, 12),
         def(Shulk, "Smash", Tick, 2, 13),
         def(MinMin, "Power Dragon", ACTIVE, 0, 14),
-        def(MinMin, "Right ARM", Domain::Pick(&[(3, "Ramram"), (2, "Megawatt"), (1, "Dragon")]), 1, 70),
+        def(MinMin, "Right ARM", ARM, 1, 70),
         def(Wario, "Waft", WAFT, 0, 15),
         def(Steve, "Dirt", COUNT, 0, 48),
         def(Steve, "Wood", COUNT, 0, 49),
@@ -196,7 +198,7 @@ pub static DEFS: [Def; 38] = {
         def(Steve, "Sword", MATERIAL, 2, 55),
         def(Steve, "Pickaxe", MATERIAL, 3, 56),
         def(Steve, "Axe", MATERIAL, 4, 57),
-        def(Steve, "Tool durability", Domain::Pick(&[(1, "Full"), (2, "Half"), (3, "Broken")]), 5, 58),
+        def(Steve, "Tool durability", DURABILITY, 5, 58),
         def(Robin, "Levin Sword", Domain::Number(0, 8, "/8"), 0, 59),
         def(Robin, "Thunder", Domain::Number(0, 20, "/20"), 1, 60),
         def(Robin, "Arcfire", Domain::Number(0, 6, "/6"), 2, 61),
@@ -222,28 +224,34 @@ const ROBIN: [(C, C, i32); 5] = [
 
 /// The writes of a resource fighter's cells, all on one frame (no status, no wait); Natural writes nothing. Percentages are
 /// of the game's full values: R.O.B.'s fuel 160 and laser 860, Inkling's tank 150, King K. Rool's belly 18.01, Piranha
-/// Plant's charge 75.
+/// Plant's charge 75 (through its charge entry, which adds or removes the full-charge visuals).
 fn resources(kind: BuffKind, c: &Cells) -> Plan {
     let value = |i: usize| c[i].checked_sub(1).map(f32::from);
     let share = |i: usize, full: f32| value(i).map(|v| v * full / 100.0);
+    let float = |i: usize, field: C, full: f32| share(i, full).map(|v| Step::SetFloat(field, v));
+    let steve: [u8; 11] = core::array::from_fn(|i| c[48 + i]);
+    let count = share(69, 75.0).map(|v| v.round() as i32);
     let mut plan = Plan::default();
     match kind {
-        BuffKind::Rob => return charge::plan_of(C::KindRob, &Charge { float_x: share(65, 860.0), float_z: share(64, 160.0), ..Charge::default() }),
-        BuffKind::Piranha => return charge::plan_of(C::KindPiranha, &Charge { int_x: share(69, 75.0).map(|v| v.round() as i32), ..Charge::default() }),
-        BuffKind::Krool => share(68, 18.01).into_iter().for_each(|v| plan.push(Step::SetFloat(C::KroolWaistLife, v))),
-        BuffKind::Inkling => share(66, 150.0).into_iter().for_each(|v| plan.push(Step::Ink(v))),
-        BuffKind::MinMin => value(70).into_iter().for_each(|v| plan.push(Step::PunchKind(v as i32))),
-        BuffKind::Steve if c[48..59].iter().any(|v| *v != 0) => plan.push(Step::Steve(core::array::from_fn(|i| c[48 + i]))),
+        BuffKind::Rob => {
+            plan.extend(float(65, C::RobBeam, 860.0));
+            plan.extend(float(64, C::RobBurner, 160.0));
+        }
+        BuffKind::Krool => plan.extend(float(68, C::KroolWaistLife, 18.01)),
+        BuffKind::Inkling => plan.extend(share(66, 150.0).map(Step::Ink)),
+        BuffKind::MinMin => plan.extend(value(70).map(|v| Step::PunchKind(v as i32))),
+        BuffKind::Steve if steve != [0; 11] => plan.push(Step::Steve(steve)),
+        BuffKind::Piranha => return charge::plan_of(C::KindPiranha, |p| p.int_x = count),
         BuffKind::Robin => {
-            for (i, (point, revival, time)) in ROBIN.into_iter().enumerate() {
+            for (i, (at, revival, time)) in ROBIN.into_iter().enumerate() {
                 if let Some(uses) = value(59 + i) {
-                    plan.push(if point == C::RobinRed { Step::SetFloat(point, uses) } else { Step::SetInt(point, uses as i32) });
+                    // Arcfire's uses are a float.
+                    let int = Step::SetInt(at, uses as i32);
+                    plan.push([int, Step::SetFloat(at, uses)][usize::from(at == C::RobinRed)]);
                     plan.push(Step::SetInt(revival, time));
                 }
             }
-            if !plan.is_empty() {
-                plan.push(Step::RobinHud);
-            }
+            plan.extend((!plan.is_empty()).then_some(Step::RobinHud));
         }
         _ => {}
     }
@@ -594,7 +602,8 @@ impl BuffState {
                     }
                 }
             }
-            BuffKind::MinMin | BuffKind::Steve | BuffKind::Robin | BuffKind::Rob | BuffKind::Inkling | BuffKind::Krool | BuffKind::Piranha => {
+            // Min Min and the resource fighters: one frame.
+            _ => {
                 out.minmin = kind == BuffKind::MinMin && cells[14] != 0;
                 out.plan = resources(kind, cells);
                 out.done = true;
