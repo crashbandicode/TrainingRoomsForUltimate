@@ -1087,10 +1087,12 @@ impl Panes {
         }
     }
 
-    #[cfg(target_os = "switch")]
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) unsafe fn draw_precision(&self, numbers: &[Option<([f32; 2], u32)>; crate::model::btt::MAX],
-        summary: Option<crate::model::btt_precision::Summary>) {
+        summary: Option<crate::model::btt_precision::Summary>, waiting: bool) {
         use core::fmt::Write;
+
+        // Tile pictures precede the labels in the layout. The roster stripes draw over them.
         for (i, slot) in numbers.iter().enumerate() {
             let point = slot.and_then(|([x, y], id)| {
                 crate::runtime::features::hitbox::trace_point([x, y, 0.0]).map(|point| (point, id))
@@ -1098,25 +1100,38 @@ impl Panes {
             if let Some(([x, y], id)) = point {
                 let mut label = Text::<16>::new();
                 let _ = write!(label, "#{id}");
-                self.rect_at(IDX_TILE_STRIPE + i, x, y + 48.0, 82.0, 40.0, p::PANEL);
-                self.label(IDX_TILE_LABEL + i, label.units(), x, y + 48.0, 82.0, TEXT);
+                let width = 18.0 * label.units().len() as f32 + 12.0;
+                let x = x.clamp(-952.0 + width / 2.0, 952.0 - width / 2.0);
+                let y = (y + 48.0).clamp(-510.0, 510.0);
+                self.rect_at(IDX_TILE + i, x, y, width, 34.0, p::PANEL);
+                self.label(IDX_TILE_LABEL + i, label.units(), x, y, width - 8.0, TEXT);
             } else {
+                self.hide(IDX_TILE + i);
                 self.hide(IDX_TILE_LABEL + i);
-                self.hide(IDX_TILE_STRIPE + i);
             }
         }
         if let Some(stats) = summary {
-            let mut line = Text::<96>::new();
-            let _ = write!(line, "Valid {}   Wrong {}   Precision ", stats.valid, stats.wrong);
+            // Use the timer's column, to the left of the frame-data strip.
+            const X: f32 = -798.0;
+            let y = 432.0 - p::strip_layout::C.scene_drop(waiting);
+            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, 80.0, p::PANEL);
+            let mut line = Text::<24>::new();
+            let _ = write!(line, "Valid {}", stats.valid);
+            self.label(p::IDX_BUFF_OVERLAY_LABEL, line.units(), X, y + 26.0, 252.0, TEXT);
+            line.clear();
+            let _ = write!(line, "Wrong {}", stats.wrong);
+            self.label(p::IDX_BUFF_OVERLAY_LABEL + 1, line.units(), X, y, 252.0, TEXT);
+            line.clear();
             match stats.percent() {
-                Some(percent) => { let _ = write!(line, "{percent}%"); }
-                None => { let _ = line.write_str("—"); }
+                Some(percent) => { let _ = write!(line, "Precision {percent}%"); }
+                None => { let _ = line.write_str("Precision —"); }
             }
-            self.rect_at(IDX_TILE_STRIPE + crate::model::btt::MAX, -590.0, 373.0, 690.0, 54.0, p::PANEL);
-            self.label(IDX_CRUMB, line.units(), -580.0, 373.0, 665.0, TEXT);
+            self.label(p::IDX_BUFF_OVERLAY_LABEL + 2, line.units(), X, y - 26.0, 252.0, TEXT);
         } else {
-            self.hide(IDX_CRUMB);
-            self.hide(IDX_TILE_STRIPE + crate::model::btt::MAX);
+            self.hide(p::IDX_BUFF_OVERLAY_PANEL);
+            for i in 0..3 {
+                self.hide(p::IDX_BUFF_OVERLAY_LABEL + i);
+            }
         }
     }
 
