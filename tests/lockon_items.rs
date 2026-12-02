@@ -210,3 +210,21 @@ fn the_helpers_hurt_volume_fits_inside_the_picture() {
     // The shipped d6393cb0 helper (scale 0.6, 4 under the centre) reached 8.86: the projectile break outside the picture.
     assert!((lockon::helper_reach(0.6, 4.0) - 8.86).abs() < 0.02);
 }
+
+/// Stock Battlefield f49902: native ground correction lifted the Sandbag after a repeated position write.
+#[test]
+fn a_live_helpers_ground_correction_is_disabled_before_each_target_position_write() {
+    let disc_y = 24.024326;
+    let commanded_y = disc_y - lockon::HELPER_CENTER_HEIGHT;
+    let platform_y = 24.129;
+    assert!(lockon::helper_reach(lockon::HELPER_SCALE, disc_y - platform_y) > lockon::PICTURE_RADIUS);
+    assert!(lockon::helper_reach(lockon::HELPER_SCALE, disc_y - commanded_y) <= lockon::PICTURE_RADIUS);
+
+    // The host cannot run the game's ground solver. Check the native command contract at the
+    // boundary that moves an owned helper; Eden samples the actual posture between writes.
+    let runtime = include_str!("../src/runtime/features/lockon.rs");
+    let place = runtime.split_once("fn place_target_item").unwrap().1.split_once("fn retire_target_item").unwrap().0;
+    let before_move = place.split_once("PostureModule::set_pos").unwrap().0;
+    assert!(before_move.contains("GroundModule::set_correct(accessor,") && before_move.contains("GROUND_CORRECT_KIND_NONE"),
+            "a retained helper is still subject to native platform correction");
+}
