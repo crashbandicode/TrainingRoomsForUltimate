@@ -39,3 +39,7 @@ Pikachu’s Thunder has two choices on the same bolt. Choose the first hit near 
 | Remove a layout | While placing, press ZL + Y twice on the selected layout. |
 | Purple failure clip | PENDING. |
 | Course win clip | PENDING. |
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/703a9092edfa9ab9fe550774daef5a1bd1eca254" autoplay muted loop playsinline controls></video>
+
+*Solid stage rejected · 2026-12-02 · 0.3.0 606497f3.* [Open the clip](../media/battlefield-target-placement.mp4)
