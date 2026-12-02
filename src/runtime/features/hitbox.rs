@@ -1163,16 +1163,15 @@ pub(crate) unsafe fn trace_point(world: [f32; 3]) -> Option<[f32; 2]> {
 
 /// Fit the held native P1 pose and all recorded collision shapes, including
 /// articles that are nowhere near the fighter. This runs on P1's game pass.
-pub(super) unsafe fn trace_preview_shift(view: &super::target_trace::TraceView) -> Option<([f32; 3], bool)> {
+pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame) -> Option<([f32; 3], bool)> {
     if !INSTALLED.load(Ordering::Acquire) { return None; }
-    scene::current()?;
-    let root = view.review_root()?;
+    if !super::target_trace::camera_frame_current(&frame) { return None; }
+    if scene::current()? != frame.scene || natives::stage_id() != frame.stage { return None; }
     let player = natives::module_accessor(0)?;
-    let mut bounds = crate::model::target_trace::PreviewBounds::new(root);
-    // Root keeps the feet in the envelope even on a pose with no lower hurt
-    // capsule. Leave mesh clearance around the native body (which is not drawn
-    // from these capsules).
-    bounds.include_capsule(root, root, 4.0);
+    if player != frame.accessor || natives::battle_object_id(player) != frame.body { return None; }
+    let mut bounds = frame.bounds;
+    // Include the feet and allow clearance for costume mesh around hurt parts.
+    bounds.include_capsule(frame.root, frame.root, 4.0);
     let mut reader = hitbox::GameHurt { accessor: player, load: mem_load };
     let mut complete = true;
     let parts = hitbox::hurt_parts(&mut reader, false, |_, shape, _| {
@@ -1187,15 +1186,11 @@ pub(super) unsafe fn trace_preview_shift(view: &super::target_trace::TraceView) 
         complete = false;
     });
     if parts == 0 || !complete { return None; }
-    for shape in view.shapes() {
-        let eggs::Hit(a, b, radius, _) = shape.pill;
-        bounds.include_capsule(a, b, radius);
-    }
     let half = hud_half()?;
     let project = |world| project_to_canvas(world, half);
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::enqueue_diagnostic(format_args!(
-        "[TargetTrace] frame-camera-observed cursor={} bounds={:?}", view.cursor, bounds.projected_now(&project),
+        "[TargetTrace] frame-camera-observed cursor={} bounds={:?}", frame.cursor, bounds.projected_now(&project),
     ));
     bounds.camera_shift(project)
 }

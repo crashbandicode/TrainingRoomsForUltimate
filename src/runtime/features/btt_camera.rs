@@ -32,7 +32,7 @@ struct ReviewCamera {
     stage: i32,
     saved: [f32; 3],
     settle: u8,
-    cursor: usize,
+    request: u32,
     adjustments: u8,
 }
 
@@ -57,7 +57,7 @@ unsafe fn review_camera(
         (true, None) if manager != 0 => stage.and_then(|(scene, stage)| {
             let saved = ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *const [f32; 3]).read_volatile();
             saved.into_iter().all(f32::is_finite).then_some(ReviewCamera {
-                scene, manager, stage, saved, settle: 3, cursor: usize::MAX, adjustments: 0,
+                scene, manager, stage, saved, settle: 3, request: u32::MAX, adjustments: 0,
             })
         }),
         _ => None,
@@ -72,42 +72,42 @@ unsafe fn frame_review(mut review: ReviewCamera) {
         REVIEW.0.set(Some(review));
         return;
     }
-    super::target_trace::with_view(|view| {
-        if !view.ready { return; }
-        if review.cursor != view.cursor {
-            review.cursor = view.cursor;
-            review.adjustments = 0;
-        }
-        if review.adjustments >= 2 {
-            #[cfg(feature = "diag")]
-            if review.adjustments == 2 {
-                let _ = super::hitbox::trace_preview_shift(view);
-                review.adjustments = 3; // report the final rendered bounds once
-            }
-            return;
-        }
-        let Some((shift, fits)) = super::hitbox::trace_preview_shift(view) else { return; };
-        review.adjustments += 1;
-        review.settle = 3; // projection reads the rendered camera, which lags a native centre write
-        let field = (review.manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3];
-        let centre = field.read_volatile();
-        let next: [f32; 3] = core::array::from_fn(|axis| {
-            let base = review.saved[axis];
-            (centre[axis] + shift[axis]).clamp(base - MAX_CAMERA_SHIFT, base + MAX_CAMERA_SHIFT)
-        });
-        if next.iter().all(|v| v.is_finite()) && next.iter().zip(centre).any(|(a, b)| (a - b).abs() >= 0.25) {
-            field.write_volatile(next);
-        } else {
-            review.adjustments = 2;
-        }
+    let Some(frame) = super::target_trace::camera_frame() else { return; };
+    if review.request != frame.request {
+        review.request = frame.request;
+        review.adjustments = 0;
+    }
+    if review.adjustments >= 2 {
         #[cfg(feature = "diag")]
-        crate::runtime::diag_log::enqueue_diagnostic(format_args!(
-            "[TargetTrace] frame-camera cursor={} projected_fit={} shift={shift:?} centre={next:?}",
-            view.cursor, u8::from(fits),
-        ));
-        #[cfg(not(feature = "diag"))]
-        let _ = fits;
+        if review.adjustments == 2 {
+            let _ = super::hitbox::trace_preview_shift(frame);
+            review.adjustments = 3; // report the final rendered bounds once
+            REVIEW.0.set(Some(review));
+        }
+        return;
+    }
+    let Some((shift, fits)) = super::hitbox::trace_preview_shift(frame) else { return; };
+    if !super::target_trace::camera_frame_current(&frame) { return; }
+    review.adjustments += 1;
+    review.settle = 3; // projection reads the rendered camera, which lags a native centre write
+    let field = (review.manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3];
+    let centre = field.read_volatile();
+    let next: [f32; 3] = core::array::from_fn(|axis| {
+        let base = review.saved[axis];
+        (centre[axis] + shift[axis]).clamp(base - MAX_CAMERA_SHIFT, base + MAX_CAMERA_SHIFT)
     });
+    if next.iter().all(|v| v.is_finite()) && next.iter().zip(centre).any(|(a, b)| (a - b).abs() >= 0.25) {
+        field.write_volatile(next);
+    } else {
+        review.adjustments = 2;
+    }
+    #[cfg(feature = "diag")]
+    crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+        "[TargetTrace] frame-camera cursor={} projected_fit={} shift={shift:?} centre={next:?}",
+        frame.cursor, u8::from(fits),
+    ));
+    #[cfg(not(feature = "diag"))]
+    let _ = fits;
     REVIEW.0.set(Some(review));
 }
 

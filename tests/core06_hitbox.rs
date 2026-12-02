@@ -1576,7 +1576,7 @@ fn core06_hurt_census_window_and_line_format() {
 }
 
 #[test]
-fn core06_release_reads_the_hit_module_only_for_the_visualizer_or_live_perfect() {
+fn core06_release_reads_the_hit_module_only_for_the_visualizer_live_perfect_or_trace_review() {
     // Fighter and article visuals sample at phase 8. Perfect recovery keeps its early gameplay measurement.
     use callgraph::Tok;
 
@@ -1607,8 +1607,9 @@ fn core06_release_reads_the_hit_module_only_for_the_visualizer_or_live_perfect()
     let articles = span("fn", "draw_articles");
     let perfect = span("fn", "perfect_player_height");
     let perfect_visual = span("fn", "perfect_visualizer_height");
+    let trace = span("fn", "trace_preview_shift");
     let constructors = refs("GameHurt");
-    for (reader, expected) in [(&sample, 1), (&articles, 2), (&perfect, 1), (&perfect_visual, 1)] {
+    for (reader, expected) in [(&sample, 1), (&articles, 2), (&perfect, 1), (&perfect_visual, 1), (&trace, 1)] {
         assert_eq!(constructors.iter().filter(|i| reader.contains(i)).count(), expected);
     }
     assert!(src.contains("let hurt = shown(legend::ARTICLE_HURTBOXES) && matches!(scene::current(), Some(Scene::Training));"));
@@ -1633,20 +1634,46 @@ fn core06_release_reads_the_hit_module_only_for_the_visualizer_or_live_perfect()
     assert!(adapter.contains("run.player_height.request(frame, actionable)"));
     let plan = include_str!("../src/model/edge_juggle/perfect.rs");
     assert!(plan.contains("!actionable || self.frame == Some(frame) || self.value.is_some()"));
+    // Prove the Review-specific constructor follows every gate. Removing
+    // any guard has to fail the same production contract.
+    let preview = toks[trace.clone()].to_vec();
+    let gates = [
+        "if !INSTALLED.load(Ordering::Acquire) { return None; }",
+        "if !super::target_trace::camera_frame_current(&frame) { return None; }",
+        "if scene::current()? != frame.scene || natives::stage_id() != frame.stage { return None; }",
+        "let player = natives::module_accessor(0)?;",
+        "if player != frame.accessor || natives::battle_object_id(player) != frame.body { return None; }",
+    ].map(callgraph::lex);
+    let guards_before_read = |body: &[Tok]| {
+        let Some(reader) = body.iter().position(|tok| matches!(tok, Tok::Ident(s) if s == "GameHurt")) else { return false };
+        gates.iter().all(|gate| body[..reader].windows(gate.len()).any(|w| w == gate.as_slice()))
+    };
+    assert!(guards_before_read(&preview));
+    let owner = include_str!("../src/runtime/features/target_trace.rs");
+    assert!(owner.contains("status() == frame.status && visible() && CAMERA_REQUEST.load(Acquire) == frame.request"));
+    assert!(owner.contains("let held = block.seen(0) == SEEN_HELD && block.pose(0).0 == POSE_SHOWN"));
+    assert!(owner.contains("(session.held, session.take.as_ref(), scene::current())"));
+    assert!(owner.contains("if camera_frame_current(&snapshot) {\n            hos_lock::TripleBuffer::write(&CAMERA_FRAME, Some(snapshot));"));
+    for gate in &gates {
+        let mut seeded = preview.clone();
+        let at = seeded.windows(gate.len()).position(|w| w == gate.as_slice()).unwrap();
+        seeded.drain(at..at + gate.len());
+        assert!(!guards_before_read(&seeded), "the Review hurt read escaped without {gate:?}");
+    }
     // Reader construction and raw loads have the same reachability boundary.
     for name in ["GameHurt", "mem_load"] {
         let found = refs(name);
         assert!(!found.is_empty(), "{name} must appear in the runtime file");
         for &i in &found {
             let definition = toks[..i].iter().rev().take(3).any(|t| matches!(t, callgraph::Tok::Ident(s) if s == "fn"));
-            assert!(definition || [&sample, &articles, &perfect, &perfect_visual, &stats].iter().any(|span| span.contains(&i)), "{name} at token {i} is outside the admitted overlay and Perfect readers and diag census");
+            assert!(definition || [&sample, &articles, &perfect, &perfect_visual, &trace, &stats].iter().any(|span| span.contains(&i)), "{name} at token {i} is outside the admitted readers and diag census");
         }
     }
     // The census stays diag-only: its walk and its window type are named only inside the gated module.
     for name in ["hurt_parts", "HurtCensus"] {
         let found = refs(name);
         assert!(!found.is_empty(), "{name} must appear in the runtime file");
-        assert!(found.iter().all(|&i| stats.contains(&i) || name == "hurt_parts" && perfect.contains(&i)), "{name} is outside its allowed readers");
+        assert!(found.iter().all(|&i| stats.contains(&i) || name == "hurt_parts" && (perfect.contains(&i) || trace.contains(&i))), "{name} is outside its allowed readers");
     }
     // The per-frame census call: cfg-gated wherever it sits.
     for i in refs("hurt_census") {
