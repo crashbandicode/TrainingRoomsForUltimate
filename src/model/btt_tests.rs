@@ -1326,7 +1326,11 @@ fn loading_a_full_course_preserves_the_file_when_its_use_stamp_grows() {
     let file = root.join(DIR).join(format!("{id}.json"));
     let original = std::fs::read(&file).unwrap();
 
-    assert!(use_file(root.path(), &id, None).is_ok(), "a valid course remains usable at the size limit");
+    assert_eq!(
+        use_file(root.path(), &id, None).unwrap(),
+        LayoutUse::OrderUnchanged,
+        "a valid course remains usable at the size limit",
+    );
     assert_eq!(std::fs::read(&file).unwrap(), original, "the larger use stamp must not rewrite the file");
     assert_eq!(library(root.path()).load(&id).unwrap(), layout);
 

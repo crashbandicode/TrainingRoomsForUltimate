@@ -419,15 +419,26 @@ fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], pur
     save_new_with_precision(root, stage, stage_name, targets, purple, start_save, &ANY_PRECISION)
 }
 
-/// A use of the file `id` (a load, or a rename to `name`): it becomes the newest of its stage's hot five, in its own file.
-pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreError> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LayoutUse {
+    Updated,
+    OrderUnchanged,
+}
+
+/// A use of the file `id` makes it newest, except when a Load's new use stamp would put the file over its size limit.
+/// Loading still succeeds in that case. Decode failures and an oversized rename remain errors.
+pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<LayoutUse, StoreError> {
     let (all, lib) = (all(root).0, library(root));
     let mut layout = lib.load(id)?;
     if let Some(name) = name {
         layout.name = name.trim().to_owned();
     }
     layout.used = next_use(&all);
-    lib.overwrite(id, &layout)
+    match lib.overwrite(id, &layout) {
+        Ok(()) => Ok(LayoutUse::Updated),
+        Err(StoreError::FileTooLarge { .. }) if name.is_none() => Ok(LayoutUse::OrderUnchanged),
+        Err(error) => Err(error),
+    }
 }
 
 /// Duplicate: a copy of `id` as a new file, `Layout N · <stage>`, used last. The copy's id.
