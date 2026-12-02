@@ -606,7 +606,8 @@ impl BuffState {
                 let (away, hp, wait) = (cells[39], cells[40], cells[41]);
                 let absent = away == 2;
                 out.done = match facts.luma {
-                    _ if (away == 0 && hp == 0) || facts.luma == Luma::Gone => true,
+                    _ if away == 0 && hp == 0 => true,
+                    Luma::Gone => true,
                     Luma::Busy => false,
                     // Present: back now, then its health.
                     Luma::Away if away == 1 => {

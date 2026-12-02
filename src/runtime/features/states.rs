@@ -687,9 +687,9 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
                 diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
                     natives::status_kind(luma), natives::damage(luma, 0), natives::get_int(luma, ids.get(C::TicoStandbyFrame))));
             }
-            let nana = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(accessor, &ids) } else { 0 };
-            if nana != 0 {
-                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(nana, 0)));
+            let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(accessor, &ids) } else { 0 };
+            if partner != 0 {
+                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(partner, 0)));
             }
             if raw.entry == 0 && !nana {
                 diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor)));
