@@ -1,5 +1,21 @@
 # Release notes
 
+## Next release · Character buffs
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
+
+*Joker summons Arsene after a load.* [Open the clip](media/rc11-buffs-on-load.mp4)
+
+Pick buffs separately for Player and CPU in [Saves → Buffs](menu/saves.md#character-buffs).
+
+| Change | What you can do |
+| --- | --- |
+| Drill starts | Apply selected buffs when supported drills start or when you reset Training with L+R+A. |
+| Wario’s Waft | Each side uses one level. Previously, loads picked at random among ticked levels. |
+| Existing Waft settings | Each side keeps the highest ticked level. |
+| New fighter settings | Kazuya, Incineroar, Mr. Game & Watch, Sora, Olimar, Rosalina & Luma, Ice Climbers |
+| | Banjo & Kazooie, Steve, Robin, R.O.B., Inkling, King K. Rool, Piranha Plant |
+
 <a id="release-notes-v020"></a>
 
 ## v0.2.0 · December 1, 2026
