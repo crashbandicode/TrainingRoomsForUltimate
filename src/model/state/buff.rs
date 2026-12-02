@@ -231,7 +231,6 @@ fn resources(kind: BuffKind, c: &Cells) -> Plan {
     let share = |i: usize, full: f32| value(i).map(|v| v * full / 100.0);
     let float = |i: usize, field: C, full: f32| share(i, full).map(|v| Step::SetFloat(field, v));
     let steve: [u8; 11] = core::array::from_fn(|i| c[48 + i]);
-    let count = share(69, 75.0).map(|v| v.round() as i32);
     let mut plan = Plan::default();
     match kind {
         BuffKind::Rob => {
@@ -245,7 +244,7 @@ fn resources(kind: BuffKind, c: &Cells) -> Plan {
         }
         BuffKind::MinMin => plan.extend(value(70).map(|v| Step::PunchKind(v as i32))),
         BuffKind::Steve if steve != [0; 11] => plan.push(Step::Steve(steve)),
-        BuffKind::Piranha => return charge::plan_of(C::KindPiranha, |p| p.int_x = count),
+        BuffKind::Piranha => return charge::plan_of(C::KindPiranha, |p| p.int_x = share(69, 75.0).map(|v| v.round() as i32)),
         BuffKind::Robin => {
             for (i, (at, revival, time)) in ROBIN.into_iter().enumerate() {
                 if let Some(uses) = value(59 + i) {

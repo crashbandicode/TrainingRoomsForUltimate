@@ -57,12 +57,10 @@ pub unsafe fn steve_write(accessor: usize, ids: &Table, steve: &Steve) {
 
 /// `cells` limits a buff to the selected fields. A numbered restore writes the whole record.
 unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::Parts, cells: Option<&[u8; 11]>) {
-    let mut wrote = false;
     for (i, (value, c)) in parts.counts.iter().zip(steve_layout::COUNT_IDS).enumerate() {
         if cells.is_none_or(|cells| cells[steve_layout::COUNT_CELLS[i]] != 0) {
             if let Some(slot) = id(ids, c) {
                 natives::set_int(accessor, *value, slot);
-                wrote = true;
             }
         }
     }
@@ -75,19 +73,15 @@ unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::
             let at = buffer + steve_layout::tool_offset(i);
             if cells.is_none_or(|cells| steve_layout::TOOL_CELLS.get(i).is_some_and(|&cell| cells[cell] != 0)) {
                 ((at + steve_layout::TOOL_MATERIAL_OFFSET) as *mut u8).write(*material);
-                wrote = true;
             }
             if cells.is_none_or(|cells| i < steve_layout::TOOL_CELLS.len() && cells[steve_layout::DURABILITY_CELL] != 0) {
                 ((at + steve_layout::TOOL_DURABILITY_OFFSET) as *mut f32).write(*durability);
                 ((at + steve_layout::TOOL_BROKEN_OFFSET) as *mut u8).write(u8::from(*durability <= 0.0));
-                wrote = true;
             }
         }
     }
-    if wrote {
-        for material in 0..7 {
-            n::sub_material_num(accessor, material);
-        }
+    for material in 0..7 {
+        n::sub_material_num(accessor, material);
     }
 }
 
