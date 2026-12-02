@@ -463,8 +463,8 @@ impl Request {
     pub fn direct(menu_epoch: u64, kind: u32) -> Option<Self> {
         (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })
     }
-    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {
-        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))
+    pub fn direct_choice(self) -> Option<crate::model::trio::TrioFighter> {
+        self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))
     }
     pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }
     /// Menu context is comparison evidence only; current comes from the ordinary owner.

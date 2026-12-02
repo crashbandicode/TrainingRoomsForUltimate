@@ -2868,7 +2868,7 @@
    "dest": "src/model/mii/ordinary_cpu.rs",
    "crate": "mii",
    "src_sha256": "e4628b4e3e7a00dc2c29d715b9755284f5afa3446513824912066178f0cc6caf",
-   "dest_sha256": "ad019b451f9a1b598b5c142c4d9774ad6149ea3e9867e7e503689ecc247c878c",
+   "dest_sha256": "f7012b3ff765d9b882124768bffecfbf3fd85a3d206291bf4584366789199f34",
    "edits": [
     {
      "old": "/// and an extra index/selector equal to the destination refuses. A protected set\n/// that cannot fit the fixed record table refuses instead of truncating.\npub fn assignment_with(layout:crate::engine::mii::backend::Layout,extras:crate::engine::mii::capacity::Extras,\n    destination:usize,owners:&[Option<Owner>;8])->Option<[Option<u16>;8]> {\n    if !layout.selector(destination) || extras.entry(destination).is_some() {return None;}\n    if !layout.shape_with(&owners.map(|o|o.map_or(0,|o|o.entry)),extras) {\n        return None;\n    }\n    let mut protected = [None; 8];\n    let mut used = 0;\n",
@@ -3181,6 +3181,11 @@
      "old": "        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})\n    }\n    pub fn direct_kind(self)->Option<u32> {self.direct.map(|(_,kind)|kind)}\n    pub fn from_replay(selection:crate::engine::mii::replay::Selection)->Option<Self> {\n        if selection.target.configuration().is_none()\n",
      "new": "        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})\n    }\n    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    pub fn from_replay(selection:crate::engine::mii::replay::Selection)->Option<Self> {\n        if selection.target.configuration().is_none()\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})\n    }\n    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
+     "new": "        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
+     "reason": "Share the roster model across all targets and keep its observed native bound current."
     }
    ]
   },
@@ -3189,7 +3194,7 @@
    "dest": "src/model/mii/ordinary_player.rs",
    "crate": "mii",
    "src_sha256": "602bba789924053897d816ea58b838f135f8cec49c8e955a4249d5687cf9b7d6",
-   "dest_sha256": "96a48bec3ee26f0c3c53a4dcd897235d6e36f8c0ff5317c509b382df15d5c7b4",
+   "dest_sha256": "5516c7f89399f6ae48be116086e1fcf1c89592f5159c2f386c778eb4c9a5027f",
    "edits": [
     {
      "table_tests": true,
@@ -3298,6 +3303,11 @@
      "old": "        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct.map(|(_, kind)| kind) }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n    pub fn from_menu(\n",
      "new": "        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })\n    }\n    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n    pub fn from_menu(\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })\n    }\n    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
+     "new": "        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
+     "reason": "Share the roster model across all targets and keep its observed native bound current."
     }
    ]
   },
@@ -9019,7 +9029,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "41e40228bb05dd37d677cca985dc88612aa9eb10edd2446b71ab6ecdda031488",
+   "dest_sha256": "8b7d3650702bcaf117de1cb03b6ae7730c89cdaaef71e1b81defd0361f4f1276",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9191,6 +9201,11 @@
      "old": "    }\n\n    pub(crate) fn pick_value(self) -> u8 {\n        self.form().map_or(1, |form| form as u8 + 1)\n",
      "new": "    }\n\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.0 & 0x2000 != 0 {\n            self == live\n        } else {\n            self.form().is_none_or(|form| live.form() == Some(form))\n        }\n    }\n\n    pub(crate) fn pick_value(self) -> u8 {\n        self.form().map_or(1, |form| form as u8 + 1)\n",
      "reason": "Preserve the selected practice opponent and original costume through a drill."
+    },
+    {
+     "old": "\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.0 & 0x2000 != 0 {\n            self == live\n        } else {\n",
+     "new": "\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.is_saved_costume() {\n            self == live\n        } else {\n",
+     "reason": "Reuse the exact-palette discriminator for temporary practice choices."
     }
    ]
   },
@@ -31761,7 +31776,7 @@
    "dest": "src/runtime/roster/native_fighter_install.rs",
    "crate": "root",
    "src_sha256": "106a7d1043e7f940521d4fb95581fa83b201b632c5bff08662db0b4debb7ef0f",
-   "dest_sha256": "33a7f78f134a9e2555e44bf5f9e5c8b202ca2acc1d913be012e2a2c0c8f121f1",
+   "dest_sha256": "95a33bc0d7c83b49f63d79cef7f67327ab5f4c18939b81579054061f86f8d285",
    "edits": [
     {
      "old": "        self.put(ACTOR_COUNT, group.actor_count);\n    }\n\n    #[cfg_attr(\n        not(any(feature = \"mii-ordinary-player-alpha\", feature = \"mii-ordinary-cpu-alpha\")),\n        allow(dead_code)\n    )]\n    #[inline]\n    pub(crate) fn bytes(&self) -> &[u8; DESCRIPTOR_LEN] {\n        &self.0\n",
@@ -31818,6 +31833,11 @@
      "old": "const KINDS: usize = 0x18;\nconst ACTOR_COUNT: usize = 0x28;\nconst STARTING_FORM: usize = 0x43;\n\n",
      "new": "const KINDS: usize = 0x18;\nconst ACTOR_COUNT: usize = 0x28;\npub(crate) const COSTUME: usize = 0x41;\nconst STARTING_FORM: usize = 0x43;\n\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "    fn bytes_of(words: &[u64; 14]) -> [u8; DESCRIPTOR_LEN] {\n        let mut bytes = [0; DESCRIPTOR_LEN];\n        for (chunk, word) in bytes.chunks_exact_mut(8).zip(words.iter()) {\n            chunk.copy_from_slice(&word.to_ne_bytes());\n        }\n",
+     "new": "    fn bytes_of(words: &[u64; 14]) -> [u8; DESCRIPTOR_LEN] {\n        let mut bytes = [0; DESCRIPTOR_LEN];\n        for (chunk, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words.iter()) {\n            chunk.copy_from_slice(&word.to_ne_bytes());\n        }\n",
+     "reason": "Share the roster model across all targets and keep its observed native bound current."
     }
    ]
   },

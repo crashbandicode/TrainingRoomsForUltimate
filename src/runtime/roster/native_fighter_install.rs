@@ -186,7 +186,7 @@ mod tests {
 
     fn bytes_of(words: &[u64; 14]) -> [u8; DESCRIPTOR_LEN] {
         let mut bytes = [0; DESCRIPTOR_LEN];
-        for (chunk, word) in bytes.chunks_exact_mut(8).zip(words.iter()) {
+        for (chunk, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words.iter()) {
             chunk.copy_from_slice(&word.to_ne_bytes());
         }
         bytes

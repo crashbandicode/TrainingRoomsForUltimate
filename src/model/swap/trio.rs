@@ -139,7 +139,7 @@ impl TrioFighter {
     }
 
     pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {
-        self.kind() == live.kind() && if self.0 & 0x2000 != 0 {
+        self.kind() == live.kind() && if self.is_saved_costume() {
             self == live
         } else {
             self.form().is_none_or(|form| live.form() == Some(form))

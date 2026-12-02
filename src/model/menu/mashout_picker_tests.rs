@@ -1,6 +1,6 @@
 //! rc15/mashout-grid-picker: Practice games > Mash out picks its fighter and move on the portrait grid. A on a chip opens
 //! a popup over it with only that fighter's valid options from the reviewed move table (`moves`); the picker writes the
-//! same three keys and values the State / Attacker move / Grab type dropdowns wrote.
+//! same three keys the State / Attacker move / Grab type dropdowns wrote. The paired tiles also store the shown form.
 lib_unit_tests! {
 use super::*;
 use crate::editors::roster::RosterEditor;
@@ -367,8 +367,8 @@ fn mashout_row_shows_the_chosen_fighter_and_move() {
 
 #[test]
 fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
-    // Parity: every configuration the dropdowns could write is reachable on the grid and written with the same three
-    // keys and values; the grid writes nothing else.
+    // Every old dropdown choice is reachable and uses the same three keys. Choosing a paired tile also records the
+    // first form shown by the factory picker in the existing attacker value.
     let mut cases = Vec::new();
     for state in 0..moves::STATE_LABELS.len() {
         for option in (0..moves::attacker_count(state)).filter(|o| moves::attacker_offered(state, *o)) {
@@ -384,7 +384,10 @@ fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
         let mut m = menu();
         let factory = m.settings().menu.clone();
         open(&mut m);
-        match picker::chip_of(want).expect("a chip") {
+        let chip = picker::chip_of(want).expect("a chip");
+        let attacker_form = matches!(chip, Chip::Fighter(0x2b | 0x56))
+            .then_some(crate::engine::swap::trio::CostumeForm::First);
+        match chip {
             Chip::Random => RosterEditor::new(RosterUse::Mashout).apply(&mut m, RANDOM_CELL, Button::A),
             Chip::Fighter(kind) => _ = a_on(&mut m, kind),
         }
@@ -397,10 +400,13 @@ fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
         let mut old = factory.clone();
         let hot = |len: usize, i: usize| { let mut v = vec![0u8; len]; v[i] = 1; v };
         old.set(moves::STATE_ROW, &hot(moves::STATE_LABELS.len(), want.state)).unwrap();
-        old.set(moves::ATTACKER_ROW, &hot(moves::ATTACKER_LABELS.len(), want.attacker)).unwrap();
+        let mut attacker = hot(moves::ATTACKER_LABELS.len(), want.attacker);
+        if attacker_form.is_some() { attacker[want.attacker] = 2; }
+        old.set(moves::ATTACKER_ROW, &attacker).unwrap();
         if moves::uses_grab(want) { old.set(moves::GRAB_ROW, &hot(moves::GRAB_LABELS.len(), want.grab)).unwrap(); }
         assert_eq!(m.settings().menu, old, "{want:?}");
-        assert_eq!(Config::from_snapshot(&m.settings().menu), Some(Config { grab: if moves::uses_grab(want) { want.grab } else { 0 }, ..want }));
+        let grab = if moves::uses_grab(want) { want.grab } else { 0 };
+        assert_eq!(Config::from_snapshot(&m.settings().menu), Some(Config { grab, attacker_form, ..want }));
     }
 }
 

@@ -126,4 +126,3 @@ fn cold_form_reload_releases_through_the_owner_before_native_configure() {
     let reload = reload.split("\n}").next().unwrap();
     assert!(reload.contains("costume_changed"), "memory admission must discriminate same-kind costume replacement");
 }
-
