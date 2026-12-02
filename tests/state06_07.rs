@@ -561,7 +561,7 @@ fn eggs_run_and_streak_survive_a_cpu_transform_init() {
 
 #[test]
 fn btt_running_run_survives_a_cpu_transform_init() {
-    use model::btt::{Btt, Hot, Pad, Phase, MAX};
+    use model::btt::{Btt, Hot, Pad, Phase, RuleHandle, MAX};
     use model::storage::FixedPath;
     let owed = settled_owed();
     let mut btt = Btt::IDLE;
@@ -569,7 +569,7 @@ fn btt_running_run_survives_a_cpu_transform_init() {
     btt.close_menu(true, true);
     let mut positions = [[0.0; 2]; MAX];
     positions[1] = [20.0, 0.0];
-    btt.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 2, at: positions, purple: 0 });
+    btt.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 2, at: positions, purple: 0, rules: RuleHandle::ANY });
     btt.close_menu(true, false);
     btt.feed(Pad { pressed: 1, ..Pad::default() });
     assert_eq!(btt.phase(), Phase::Running);

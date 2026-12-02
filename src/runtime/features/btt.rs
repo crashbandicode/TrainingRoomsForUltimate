@@ -98,8 +98,6 @@ pub fn toggle_trace(key: TraceKey, number: u32) -> bool {
     post_course(stage(), CourseAction::Edit(CourseEdit::Toggle(CourseSelection { key, number })))
 }
 
-// The precision settings rows are wired by the M3 menu implementation.
-#[allow(dead_code)]
 pub fn set_course_options(options: CourseOptions) -> bool {
     post_course(stage(), CourseAction::Edit(CourseEdit::Options(options)))
 }
@@ -118,8 +116,6 @@ pub fn with_course_rules<R>(read: impl FnOnce(Option<(&[CourseSelection], Course
     with_course_definition(|definition| read(definition.map(|(rules, _)| (rules.selections.as_slice(), rules.options))))
 }
 
-// The M3 menu uses this with the nonblocking snapshot above.
-#[allow(dead_code)]
 pub fn course_revision() -> u32 {
     COURSE_REVISION.load(Ordering::Acquire)
 }
@@ -270,8 +266,6 @@ fn precision_visible() -> bool {
         && crate::runtime::ui::facts::fact_practice_enabled()
 }
 
-// The M3 HUD consumes this snapshot after both detached changes land.
-#[allow(dead_code)]
 pub fn precision_summary() -> Option<Summary> {
     if !precision_visible() { return None; }
     let mode = BTT.try_lock()?;
@@ -282,7 +276,6 @@ pub fn precision_summary() -> Option<Summary> {
     live.options.counters.then_some(live.attempt.summary())
 }
 
-#[allow(dead_code)]
 pub fn target_numbers() -> [Option<([f32; 2], u32)>; btt::MAX] {
     if !precision_visible() { return [None; btt::MAX]; }
     let Some(mode) = BTT.try_lock() else { return [None; btt::MAX]; };
