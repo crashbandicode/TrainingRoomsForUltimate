@@ -641,7 +641,7 @@ fn plan_entry(entry: &'static Entry, charge: &Charge) -> Plan {
         Special::Olimar => {
             let (colour, pre) = ([charge.int_x, charge.int_y, charge.int_z], charge.int_w);
             let bloom = [charge.float_x, charge.float_y, charge.float_z].map(|b| b.map(|b| b as i32));
-            if colour.iter().any(Option::is_some) {
+            if pre.is_some() || colour.iter().any(Option::is_some) {
                 plan.push(Step::OlimarLine(Line { colour, bloom, pre }));
             }
         }
@@ -700,10 +700,4 @@ pub fn line_order<T: Copy>(held: &[Option<T>], following: &[Option<T>]) -> [Opti
         *slot = Some(*colour);
     }
     out
-}
-
-/// What the Pikmin respawn does for a line: for the active count 0, 1, 2 in turn, the colour to spawn
-/// (its two previous colours are written first). A colour that is absent leaves that position empty.
-pub fn spawn_colour(active: i32, line: &[Option<i32>; 3]) -> Option<i32> {
-    usize::try_from(active).ok().and_then(|i| line.get(i).copied().flatten())
 }

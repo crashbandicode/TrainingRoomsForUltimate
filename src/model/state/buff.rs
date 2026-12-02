@@ -13,7 +13,7 @@
 
 use core::fmt::{self, Write};
 
-use super::charge::Line;
+use super::charge::{prev_colour, Line};
 use crate::model::cpu::rng::Rng;
 use crate::model::menu::input::Button;
 
@@ -328,27 +328,33 @@ pub enum Luma {
     Busy,
 }
 
-/// Olimar's line after his cells: a Natural colour or maturity keeps the live one of that slot, a Natural pluck the live
-/// rotation. `None` when every cell is Natural.
-pub fn olimar_line(cells: &Cells, live: &Line) -> Option<Line> {
+/// Change Olimar's live rotation or maturity in place, or rebuild the line when any colour is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PikminChange {
+    Rebuild(Line),
+    Patch { bloom: [Option<i32>; 3], pre: Option<i32> },
+}
+
+/// Natural slots keep their live values. An in-place edit writes only explicitly selected values.
+pub fn olimar_change(cells: &Cells, live: &Line) -> Option<PikminChange> {
     let set = &cells[32..39];
     if set.iter().all(|c| *c == 0) {
         return None;
     }
-    let mut line = *live;
-    for (slot, (&colour, &bloom)) in set[..3].iter().zip(&set[3..6]).enumerate() {
-        if colour != 0 {
-            line.colour[slot] = (colour != 6).then_some(i32::from(colour) - 1);
-        }
-        if let Some(maturity) = bloom.checked_sub(1) {
-            line.bloom[slot] = Some(1200 * i32::from(maturity));
-        }
+    let bloom = core::array::from_fn(|slot| set[3 + slot].checked_sub(1).map(|m| 1200 * i32::from(m)));
+    let pre = set[6].checked_sub(1).map(|colour| prev_colour(i32::from(colour)));
+    if set[..3].iter().all(|c| *c == 0) {
+        return Some(PikminChange::Patch { bloom, pre });
     }
-    if set[6] != 0 {
-        // The game plucks the colour after the last one: last = next - 1, Red after Purple.
-        line.pre = Some((i32::from(set[6]) + 3) % 5);
-    }
-    Some(line)
+    Some(PikminChange::Rebuild(Line {
+        colour: core::array::from_fn(|slot| match set[slot] {
+            0 => live.colour[slot],
+            6 => None,
+            colour => Some(i32::from(colour) - 1),
+        }),
+        bloom: core::array::from_fn(|slot| bloom[slot].or(live.bloom[slot])),
+        pre: pre.or(live.pre),
+    }))
 }
 
 /// The Hero spells, in menu order.
@@ -403,8 +409,8 @@ pub struct BuffOut {
     pub wii_force: bool,
     /// Min Min: the whole Power Dragon sequence.
     pub minmin: bool,
-    /// Olimar: respawn this line.
-    pub pikmin: Option<Line>,
+    /// Olimar: rebuild or edit this line.
+    pub pikmin: Option<PikminChange>,
     /// Banjo: this many Wonderwing feathers, the counter over his head drawn again.
     pub feathers: Option<i32>,
     /// The partner body's damage (Nana's, Luma's), in percent.
@@ -430,11 +436,16 @@ pub struct BuffState {
     art: Option<Art>,
     /// Sephiroth: the rule flags are currently raised by this step.
     wing_raised: bool,
+    /// Rosalina: the Present step has released Luma's native respawn timer.
+    luma_return_requested: bool,
 }
 
 impl BuffState {
     pub const fn new() -> Self {
-        Self { buffing: false, started: false, remaining: 0, delay_started: false, delay_count: 0, art: None, wing_raised: false }
+        Self {
+            buffing: false, started: false, remaining: 0, delay_started: false, delay_count: 0, art: None, wing_raised: false,
+            luma_return_requested: false,
+        }
     }
 
     /// The buffing flag.
@@ -597,7 +608,9 @@ impl BuffState {
             // One frame each.
             BuffKind::MinMin | BuffKind::Olimar | BuffKind::IceClimbers => {
                 out.minmin = kind == BuffKind::MinMin && cells[14] != 0;
-                out.pikmin = olimar_line(cells, &facts.pikmin).filter(|_| kind == BuffKind::Olimar);
+                if kind == BuffKind::Olimar {
+                    out.pikmin = olimar_change(cells, &facts.pikmin);
+                }
                 let nana = cells[43].checked_sub(1).filter(|_| kind == BuffKind::IceClimbers);
                 out.body_damage = nana.map(f32::from);
                 out.done = true;
@@ -611,7 +624,9 @@ impl BuffState {
                     Luma::Busy => false,
                     // Present: back now, then its health.
                     Luma::Away if away == 1 => {
-                        out.luma_wait = Some(0);
+                        // STANDBY requests REBIRTH when its own countdown goes below zero.
+                        out.luma_wait = (!self.luma_return_requested).then_some(0);
+                        self.luma_return_requested = true;
                         false
                     }
                     // Away already (sent, or KO'd before): its respawn timer; Natural leaves an absent Luma alone.

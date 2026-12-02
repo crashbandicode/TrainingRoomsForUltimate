@@ -77,8 +77,6 @@ const TROOPS_MANAGER_ID: i32 = 0x100000C0;
 const TROOPS_FOLLOW_COUNT: usize = 0x10;
 const TROOPS_FOLLOWERS: usize = 0x20;
 const TROOPS_HELD_COUNT: usize = 0x80;
-/// The battle object's id field (the `sv_battle_object` lookups take it).
-const BATTLE_OBJECT_ID_FIELD: usize = 0x8;
 
 /// Count the live troops for recovery physics. The same guarded WorkModule
 /// getter and count fields are used when reading a save state's Pikmin line.
@@ -102,50 +100,69 @@ pub(super) unsafe fn olimar_pikmin_count(accessor: usize) -> Option<u8> {
     u8::try_from(following.checked_add(held)?).ok().filter(|count| *count <= 3)
 }
 
-/// A Pikmin's colour and its bloom count (absent when that constant did not resolve).
-unsafe fn pikmin_colour(object_id: u32, ids: &Table) -> Option<(i32, Option<i32>)> {
-    if !n::object_is_active(object_id) {
-        return None;
-    }
-    let accessor = n::object_accessor(object_id);
-    if accessor == 0 {
-        return None;
-    }
-    let bloom = id(ids, C::PikminBloomCount).map(|slot| natives::get_int(accessor, slot));
-    Some((natives::get_int(accessor, id(ids, C::PikminVariation)?), bloom))
-}
-
-/// Olimar's Pikmin line, held first, and his last pluck (SPEC-state-02 §5.1).
-///
-/// # Safety
-/// As `steve_read`; `accessor` is Olimar's.
-pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
-    let pre = id(ids, C::OlimarPreVariation).map(|slot| natives::get_int(accessor, slot));
+/// Resolve troop manager entries to live, owned Pikmin. Follower addresses are opaque identity keys:
+/// no possibly retired follower pointer is dereferenced to obtain an ID.
+unsafe fn olimar_troops(accessor: usize, ids: &Table) -> Option<[Option<usize>; 3]> {
     let manager = n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize;
+    let article = id(ids, C::ArticleOlimarPikmin)?;
     if manager == 0 {
-        return Line { pre, ..Line::default() };
+        return None;
     }
-    let mut held = [None; 3];
-    let held_count = (((manager + TROOPS_HELD_COUNT) as *const u32).read() as usize).min(3);
-    for (i, c) in [C::OlimarHold0, C::OlimarHold1, C::OlimarHold2].into_iter().enumerate().take(held_count) {
-        if let Some(slot) = id(ids, c) {
-            let object = natives::get_int(accessor, slot);
-            if object > 0 {
-                held[i] = pikmin_colour(object as u32, ids);
+    if !n::article_is_exist(accessor, article) {
+        return Some([None; 3]);
+    }
+    let mut owned = [(0usize, 0u32, 0usize); 3];
+    for ordinal in 0..n::article_active_num(accessor, article).clamp(0, 3) {
+        let child = n::article_get_from_no(accessor, article, ordinal);
+        if child != 0 {
+            let object = n::article_object_id(child);
+            if object >> 28 == 1 && n::object_is_active(object) {
+                let body = n::object_by_id(object);
+                let module = n::object_accessor(object);
+                if body != 0 && module != 0 {
+                    owned[ordinal as usize] = (body, object, module);
+                }
             }
         }
     }
+    let count = |at: usize| (((manager + at) as *const u32).read() as usize).min(3);
+    let mut held = [None; 3];
+    for (i, c) in [C::OlimarHold0, C::OlimarHold1, C::OlimarHold2].into_iter().enumerate().take(count(TROOPS_HELD_COUNT)) {
+        let object = natives::get_int(accessor, id(ids, c)?) as u32;
+        held[i] = owned.iter().find(|(_, id, module)| *module != 0 && *id == object).map(|entry| entry.2);
+    }
     let mut following = [None; 3];
-    let follow_count = (((manager + TROOPS_FOLLOW_COUNT) as *const u32).read() as usize).min(3);
-    for (i, slot) in following.iter_mut().enumerate().take(follow_count) {
-        let object = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
-        if object != 0 {
-            let object_id = ((object + BATTLE_OBJECT_ID_FIELD) as *const u32).read();
-            *slot = pikmin_colour(object_id, ids);
+    for (i, slot) in following.iter_mut().enumerate().take(count(TROOPS_FOLLOW_COUNT)) {
+        let body = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
+        *slot = owned.iter().find(|(object, _, _)| body != 0 && *object == body).map(|entry| entry.2);
+    }
+    Some(charge::line_order(&held, &following))
+}
+
+/// The live attack order is held first, followed by the remaining troops.
+pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
+    let Some(troops) = olimar_troops(accessor, ids) else { return Line::default() };
+    let read = |c| troops.map(|pikmin| pikmin.zip(id(ids, c)).map(|(body, slot)| natives::get_int(body, slot)));
+    Line {
+        colour: read(C::PikminVariation), bloom: read(C::PikminBloomCount),
+        pre: id(ids, C::OlimarPreVariation).map(|slot| natives::get_int(accessor, slot)),
+    }
+}
+
+/// Change only selected maturities on the live troops. The stock growth callback sets the default leaf
+/// mesh, writes BLOOM_STATE, then refreshes visibility. It cannot demote a flower by changing its count alone.
+pub unsafe fn olimar_bloom(accessor: usize, ids: &Table, blooms: &[Option<i32>; 3]) {
+    let (Some(troops), Some(count), Some(state)) = (olimar_troops(accessor, ids), id(ids, C::PikminBloomCount), id(ids, C::PikminBloomState)) else { return };
+    for (pikmin, bloom) in troops.into_iter().zip(*blooms) {
+        if let (Some(pikmin), Some(frames)) = (pikmin, bloom) {
+            let maturity = (frames / 1200).clamp(0, 2);
+            let mesh = [0x0fe69f6e64, 0x0ec36ededb, 0x111d73660d][maturity as usize];
+            natives::set_int(pikmin, frames, count);
+            n::visibility_set_status_default(pikmin, 0x082aef2fed, mesh);
+            natives::set_int(pikmin, maturity, state);
+            n::visibility_set_default_all(pikmin);
         }
     }
-    let line = charge::line_order(&held, &following);
-    Line { colour: line.map(|p| p.map(|p| p.0)), bloom: line.map(|p| p.and_then(|p| p.1)), pre }
 }
 
 /// Remove Olimar's Pikmin, respawn the line in order, order the followers to follow at once and give each its bloom (its
@@ -154,45 +171,26 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
 /// # Safety
 /// As `olimar_line`.
 pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &Line) {
-    let (Some(article), Some(target), Some(pre), Some(before)) = (
-        id(ids, C::ArticleOlimarPikmin),
-        id(ids, C::ArticleAllTarget),
-        id(ids, C::OlimarPreVariation),
-        id(ids, C::OlimarBeforePreVariation),
-    ) else {
-        return;
-    };
+    let (Some(article), Some(target), Some(pre)) = (
+        id(ids, C::ArticleOlimarPikmin), id(ids, C::ArticleAllTarget), id(ids, C::OlimarPreVariation),
+    ) else { return };
     n::article_remove_exist(accessor, article, target);
-    // Gated on the active count being exactly 0, 1 and 2 in turn, so a failed spawn does not shift the
-    // order of the rest.
-    for _ in 0..3 {
-        let active = n::article_active_num(accessor, article);
-        let Some(colour) = charge::spawn_colour(active, &line.colour) else { break };
+    for (i, colour) in line.colour.iter().copied().map_while(|c| c).enumerate() {
+        if n::article_active_num(accessor, article) != i as i32 {
+            break;
+        }
         natives::set_int(accessor, charge::prev_colour(colour), pre);
-        natives::set_int(accessor, charge::prev_colour(charge::prev_colour(colour)), before);
         n::article_generate(accessor, article, -1);
     }
     if let Some(last) = line.pre {
         natives::set_int(accessor, last, pre);
     }
-    let manager = n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize;
-    if manager == 0 {
-        return;
-    }
-    let Some(follow) = id(ids, C::PikminStatusAirFollow) else { return };
-    let follow_count = (((manager + TROOPS_FOLLOW_COUNT) as *const u32).read() as usize).min(3);
-    let count = id(ids, C::PikminBloomCount);
-    for (i, &bloom) in line.bloom.iter().enumerate().take(follow_count) {
-        let object = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
-        if object != 0 {
-            let pikmin = n::object_accessor(((object + BATTLE_OBJECT_ID_FIELD) as *const u32).read());
-            if pikmin != 0 {
-                n::status_request(pikmin, follow);
-                // A fresh Pikmin is a leaf; its growth routine turns it into a bud and a flower, look included, once its
-                // count passes 1200 and 2400 frames.
-                if let (Some(frames), Some(count)) = (bloom, count) {
-                    natives::set_int(pikmin, frames, count);
-                }
+    let (Some(troops), Some(follow)) = (olimar_troops(accessor, ids), id(ids, C::PikminStatusAirFollow)) else { return };
+    for (pikmin, bloom) in troops.into_iter().zip(line.bloom) {
+        if let Some(pikmin) = pikmin {
+            n::status_request(pikmin, follow);
+            if let (Some(frames), Some(count)) = (bloom, id(ids, C::PikminBloomCount)) {
+                natives::set_int(pikmin, frames, count);
             }
         }
     }

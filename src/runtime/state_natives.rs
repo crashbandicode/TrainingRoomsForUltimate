@@ -200,6 +200,14 @@ pub unsafe fn cloud_add_limit(accessor: usize, limit: f32) {
     at::<extern "C" fn(f32, usize, i32)>(s::STATE_CLOUD_ADD_LIMIT_OFFSET).map_or_else(Default::default, |f| f(limit, accessor, 0))
 }
 
+pub unsafe fn object_by_id(id: u32) -> usize {
+    at::<extern "C" fn(u32) -> usize>(s::STATE_OBJECT_BY_ID_OFFSET).map_or(0, |f| f(id))
+}
+
+pub unsafe fn visibility_set_default_all(accessor: usize) {
+    if let Some(f) = at::<extern "C" fn(usize)>(s::STATE_VISIBILITY_SET_DEFAULT_ALL_OFFSET) { f(accessor); }
+}
+
 pub unsafe fn visibility_set_status_default(accessor: usize, a: u64, b: u64) {
     at::<extern "C" fn(usize, u64, u64)>(s::STATE_VISIBILITY_SET_STATUS_DEFAULT_OFFSET).map_or_else(Default::default, |f| f(accessor, a, b))
 }
