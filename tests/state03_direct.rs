@@ -491,10 +491,9 @@ fn the_request_claim_cannot_clear_a_later_drill_start() {
     let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
     assert!(at(frame, "admit_buff_requests(state, roles)") < at(frame, "state.machine.frame("));
     let admission = body(STATES, "fn admit_buff_requests(", "\n}\n");
-    assert!(at(admission, "take_buff_requests(") < at(admission, "state.machine.begin_buffs("));
+    assert!(at(admission, "BUFF_REQUEST") < at(admission, "state.machine.begin_buffs("));
     assert!(!frame.contains("fetch_and(!asked,"));
-    let claim = body(STATES, "fn take_buff_requests(", "\n}\n");
-    assert!(claim.contains("BUFF_REQUEST.fetch_update(") && claim.contains("(word & !mask) | held"),
+    assert!(admission.contains(".fetch_update(") && admission.contains("(word & !mask) | held(word & mask)"),
         "claim carries outstanding roles into the held bit in the same atomic update");
     let publish = body(STATES, "fn publish_buff_hold(", "\n}\n");
     assert!(publish.contains("fetch_and(!BUFF_HELD,"), "finishing cannot erase a later same-role request");
@@ -529,10 +528,10 @@ fn interrupted_buff_state_is_bound_to_its_actor() {
     assert!(unwind.contains("!= u64::from(raw.object_id) + 1") && unwind.contains("C::KindSephiroth"));
     assert!(at(unwind, "pending.load(Ordering::Acquire) == 0") < at(unwind, "pending.swap("));
     let drop = body(STATES, "fn drop_buff_actor(", "\n}\n");
-    assert!(drop.contains("a.accessor == buffing") && drop.contains("C::KindSephiroth"));
-    let actor = body(STATES, "fn buff_actor(&self)", "\n    }\n");
-    assert!(actor.contains("accessor: self.accessor") && actor.contains("object_id: self.object_id"));
-    assert!(at(apply, "state.buff_actor[slot] = Some(raw.buff_actor());") < at(apply, ".step(kind,"));
+    assert!(at(drop, "BUFF_ACC[slot].swap(0, Ordering::AcqRel) != 0") < at(drop, ".take().filter(|_| buffing)"),
+        "only the actor still buffing, by its own object ID, owes the unwind");
+    assert!(body(STATES, "fn retire_replaced_buff_actor(", "\n}\n").contains("actor != raw.object_id"));
+    assert!(at(apply, "state.buff_actor[slot] = Some(raw.object_id);") < at(apply, ".step(kind,"));
 }
 
 #[test]
