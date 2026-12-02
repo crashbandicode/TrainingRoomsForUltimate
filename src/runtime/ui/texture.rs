@@ -39,7 +39,7 @@ static FRAME: AtomicU64 = AtomicU64::new(0);
 /// Frames a retired texture waits after it was unbound.
 pub use facts::RETIRE_DELAY_FRAMES;
 use facts::RETIRE_SLOTS;
-static RETIRED: Mutex<RetireQueue<Texture, RETIRE_SLOTS, { facts::SPIRIT_SLOTS }>> =
+static RETIRED: Mutex<RetireQueue<Texture, RETIRE_SLOTS>> =
     Mutex::new(RetireQueue::new(RETIRE_DELAY_FRAMES));
 
 /// One reference to the game's UI texture: the shared pointer's holder and control block.
@@ -307,16 +307,6 @@ pub unsafe fn release(texture: Texture) {
 /// releases it itself or keeps it).
 pub fn retire(texture: Texture) -> bool {
     RETIRED.lock().push(texture, FRAME.load(Ordering::Acquire))
-}
-
-/// Queue the card's single owned copy of this spirit after all its panes are unbound.
-pub fn retire_spirit(color: usize, texture: Texture) -> bool {
-    RETIRED.lock().park(color, texture, FRAME.load(Ordering::Acquire))
-}
-
-/// Move a recently retired spirit back into the Olimar card without another file request.
-pub fn reclaim_spirit(color: usize) -> Option<Texture> {
-    RETIRED.lock().reclaim(color)
 }
 
 /// One UI frame: advance the clock and release the retired textures whose delay passed. Call once per frame from the layout tick

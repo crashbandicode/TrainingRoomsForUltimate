@@ -1,5 +1,5 @@
 //! The sole owner of the menu's tile texture overrides: stage thumbnails, roster stock icons,
-//! and Buffs card pictures. When a
+//! and Steve's material icons. When a
 //! stage page opens, each tile asks the game for its stage's own UI texture
 //! (`ui/replace[_patch]/stage/stage_1/stage_1_<name>.bntx`, by path hash, through the game's loader,
 //! which is the layer ARCropolis hooks: a stage mod's picture is what loads); when a roster page opens,
@@ -10,7 +10,7 @@
 //! retired when the page changes or the menu closes — except a texture the new page wants at the same tile
 //! (`facts::carry`): a role switch re-shows the same files, and re-requesting a hash whose previous texture
 //! is still being released stalls the game's loader. A tile whose file is missing, refused or too slow
-//! keeps its text tile. The Olimar card shares one game-loaded spirit per colour across its panes.
+//! keeps its text tile.
 //! The Steve card borrows resident particle views and drops its overrides when the source changes.
 //!
 //! Runs on the UI job thread inside the layout tick (`tick::tick`), where `texture` requires its calls. Never allocates
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hos_lock::Mutex;
 
-use crate::model::buff_card::{self, Picture};
+use crate::model::buff_card;
 use crate::model::frame::{Frame, View};
 use crate::model::state::buff::BuffKind;
 use crate::model::{panes as p, stage_textures, ui_texture as facts};
@@ -33,17 +33,14 @@ use crate::runtime::ui::view::Panes;
 /// Frames a requested texture may stay "loading" before its tile gives up and keeps the text (10 s at 60 fps).
 pub const GIVE_UP_FRAMES: u32 = 600;
 
-/// Stock 13.0.5 hash40 keys, ui/replace/spirits/spirits_1/spirits_1_<colour>_pikmin.bntx.
-const SPIRITS: [u64; facts::SPIRIT_SLOTS] = [0x36636992d9, 0x39a0d57098, 0x37c9eb24b1, 0x382c246941, 0x39208f39dc];
 const MATERIALS: usize = 7;
-type CardPanes = [Option<(u8, Picture)>; MATERIALS];
+type StevePanes = [Option<(u8, u8)>; MATERIALS];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     None,
     Stage,
     Roster,
-    Olimar,
     Steve,
 }
 
@@ -52,8 +49,8 @@ enum Slot {
     Idle,
     Loading { texture: Texture, hash: u64, frames: u32 },
     Bound { texture: Texture, hash: u64 },
-    /// A card picture ready to share across the panes that want it.
-    Ready(Texture),
+    /// A wrapped view of one resident Steve material.
+    Resident(Texture),
     /// No file, no texture or too slow: the text tile stays.
     Failed,
 }
@@ -62,7 +59,7 @@ enum Slot {
 fn held(slot: &Slot) -> Option<u64> {
     match slot {
         Slot::Loading { hash, .. } | Slot::Bound { hash, .. } => Some(*hash),
-        Slot::Idle | Slot::Ready(_) | Slot::Failed => None,
+        Slot::Idle | Slot::Resident(_) | Slot::Failed => None,
     }
 }
 
@@ -75,10 +72,10 @@ struct State {
     /// The page signature the slots were requested for (`u32::MAX` = none).
     requested: u32,
     sig: u32,
-    pictures: CardPanes,
-    attached: CardPanes,
+    pictures: StevePanes,
+    attached: StevePanes,
     pickel: Option<(usize, usize)>,
-    /// Owned once per grid pane or once per unique card picture.
+    /// Owned once per grid pane or once per Steve material.
     slots: [Slot; p::TILES],
 }
 
@@ -114,7 +111,6 @@ pub fn note_frame(frame: &Frame) {
     s.page = match frame.view {
         View::Tiles if frame.tile_roster_grid => Page::Roster,
         View::Tiles if frame.tile_stage_grid => Page::Stage,
-        View::BuffCard if frame.tile_n[0] == BuffKind::Olimar as u16 => Page::Olimar,
         View::BuffCard if frame.tile_n[0] == BuffKind::Steve as u16 => Page::Steve,
         _ => Page::None,
     };
@@ -124,12 +120,12 @@ pub fn note_frame(frame: &Frame) {
             s.sig = frame.tile_sig;
             s.want = frame.tile_n;
         }
-        Page::Olimar | Page::Steve => {
+        Page::Steve => {
             s.pictures = [None; MATERIALS];
             let mut pictures = s.pictures.iter_mut();
-            buff_card::pictures(frame, |tile, picture| {
+            buff_card::pictures(frame, |tile, material| {
                 if let Some(slot) = pictures.next() {
-                    *slot = Some((tile as u8, picture));
+                    *slot = Some((tile as u8, material));
                 }
             });
         }
@@ -186,7 +182,6 @@ pub unsafe fn run(panes: &Panes) -> bool {
     }
     changed |= match s.page {
         Page::Stage | Page::Roster => run_grid(&mut s, panes),
-        Page::Olimar => run_olimar(&mut s, panes, opening),
         Page::Steve => run_steve(&mut s, panes, opening),
         Page::None => false,
     };
@@ -273,38 +268,12 @@ unsafe fn release_grid(s: &mut State, panes: Option<&Panes>, keep: bool) -> bool
                     }
                 }
                 Slot::Loading { texture: t, .. } => texture::release(t),
-                Slot::Idle | Slot::Ready(_) | Slot::Failed => {}
+                Slot::Idle | Slot::Resident(_) | Slot::Failed => {}
             },
         }
     }
     s.requested = u32::MAX;
     shown
-}
-
-/// Load each colour once per open, reclaiming any copy still in the GPU grace period.
-unsafe fn run_olimar(s: &mut State, panes: &Panes, opening: bool) -> bool {
-    let mut reclaimed = 0;
-    let mut requested = 0;
-    for (color, (slot, hash)) in s.slots.iter_mut().zip(SPIRITS).enumerate() {
-        if opening {
-            let texture = if let Some(texture) = texture::reclaim_spirit(color) {
-                reclaimed += 1;
-                Some(texture)
-            } else {
-                let texture = texture::load(hash);
-                requested += usize::from(texture.is_some());
-                texture
-            };
-            *slot = texture.map_or(Slot::Failed, |texture| Slot::Loading { texture, hash, frames: 0 });
-        }
-        if let Some((texture, _)) = poll(slot) {
-            *slot = Slot::Ready(texture);
-        }
-    }
-    if opening && cfg!(feature = "diag") {
-        log(format_args!("[Thumbs] Olimar requested={requested} reclaimed={reclaimed}"));
-    }
-    sync_card_panes(s, panes)
 }
 
 /// Advance a file load. On readiness the caller must replace the loading slot.
@@ -326,7 +295,7 @@ unsafe fn run_steve(s: &mut State, panes: &Panes, opening: bool) -> bool {
     let identity = effect_texture::pickel_resource();
     let mut changed = false;
     if opening || identity != s.pickel {
-        changed = release_card(s, Some(panes));
+        changed = release_steve(s, Some(panes));
         s.pickel = identity;
         let mut resolved = 0;
         let mut wrapped = 0;
@@ -339,14 +308,14 @@ unsafe fn run_steve(s: &mut State, panes: &Panes, opening: bool) -> bool {
                         wrapped += usize::from(texture.is_some());
                         texture
                     })
-                    .map_or(Slot::Failed, Slot::Ready);
+                    .map_or(Slot::Failed, Slot::Resident);
             }
         }
         if cfg!(feature = "diag") {
             log(format_args!("[Thumbs] Steve resource={identity:x?} resolved={resolved} wrapped={wrapped}"));
         }
     }
-    sync_card_panes(s, panes) | changed
+    sync_steve_panes(s, panes) | changed
 }
 
 unsafe fn detach(panes: Option<&Panes>, tile: usize) {
@@ -356,7 +325,7 @@ unsafe fn detach(panes: Option<&Panes>, tile: usize) {
     }
 }
 
-unsafe fn sync_card_panes(s: &mut State, panes: &Panes) -> bool {
+unsafe fn sync_steve_panes(s: &mut State, panes: &Panes) -> bool {
     let mut changed = false;
     for (attached, wanted) in s.attached.iter_mut().zip(s.pictures) {
         if *attached != wanted {
@@ -367,11 +336,8 @@ unsafe fn sync_card_panes(s: &mut State, panes: &Panes) -> bool {
         }
     }
     for (attached, wanted) in s.attached.iter_mut().zip(s.pictures) {
-        let Some((tile, picture)) = wanted.filter(|_| attached.is_none()) else { continue };
-        let color = match picture {
-            Picture::Pikmin(color) | Picture::Material(color) => usize::from(color),
-        };
-        let Slot::Ready(t) = s.slots[color] else { continue };
+        let Some((tile, material)) = wanted.filter(|_| attached.is_none()) else { continue };
+        let Slot::Resident(t) = s.slots[usize::from(material)] else { continue };
         let tile = usize::from(tile);
         let pane = panes.all[p::IDX_TILE + tile];
         if !pane.is_null() && texture::bind(pane, &t) {
@@ -383,7 +349,7 @@ unsafe fn sync_card_panes(s: &mut State, panes: &Panes) -> bool {
     changed
 }
 
-unsafe fn release_card(s: &mut State, panes: Option<&Panes>) -> bool {
+unsafe fn release_steve(s: &mut State, panes: Option<&Panes>) -> bool {
     let mut changed = false;
     for (tile, _) in s.attached.into_iter().flatten() {
         detach(panes, usize::from(tile));
@@ -391,15 +357,9 @@ unsafe fn release_card(s: &mut State, panes: Option<&Panes>) -> bool {
     }
     s.attached = [None; MATERIALS];
     s.pickel = None;
-    let spirit = s.loaded == Page::Olimar;
-    let count = if spirit { SPIRITS.len() } else { MATERIALS };
-    for (index, slot) in s.slots[..count].iter_mut().enumerate() {
-        let texture = match core::mem::replace(slot, Slot::Idle) {
-            Slot::Ready(t) | Slot::Loading { texture: t, .. } => t,
-            _ => continue,
-        };
-        let queued = if spirit { texture::retire_spirit(index, texture) } else { texture::retire(texture) };
-        if !queued {
+    for slot in &mut s.slots[..MATERIALS] {
+        let Slot::Resident(texture) = core::mem::replace(slot, Slot::Idle) else { continue };
+        if !texture::retire(texture) {
             texture::release(texture);
         }
     }
@@ -409,7 +369,7 @@ unsafe fn release_card(s: &mut State, panes: Option<&Panes>) -> bool {
 unsafe fn release_all(s: &mut State, panes: Option<&Panes>) -> bool {
     match s.loaded {
         Page::Stage | Page::Roster => release_grid(s, panes, false),
-        Page::Olimar | Page::Steve => release_card(s, panes),
+        Page::Steve => release_steve(s, panes),
         Page::None => false,
     }
 }
