@@ -2,7 +2,7 @@ lib_unit_tests! {
 use super::*;
 use crate::editors::roster::RosterEditor;
 use crate::engine::swap::roster_grid::{Role, RosterGrid};
-use crate::model::buff_card::{field_label, pictures, visit, Fill, Item, Rect, Text};
+use crate::model::buff_card::{field_label, over_grid, pictures, visit, Fill, Item, Rect, Text};
 use crate::model::frame::{Frame, View};
 use crate::model::panes as p;
 use crate::model::state::buff::{self, BuffKind, Cells, Domain};
@@ -109,26 +109,27 @@ fn check_layout(kind: BuffKind, codes: &[u8], focus: usize, items: &[Item]) {
 fn check_focus(menu: &Menu, editor: &RosterEditor, kind: BuffKind, focus: usize, edit: bool) -> Frame {
     let f = card_frame(menu, editor);
     let defs = buff::defs(kind);
-    assert_eq!(f.view, View::BuffCard);
-    assert_eq!(f.tile_n[0], kind as u16);
-    assert_eq!(usize::from(f.tile_focus), focus);
-    assert_eq!(usize::from(f.tile_count), defs.len());
+    assert_eq!(f.view, View::Tiles);
+    let (shown, codes, focused) = f.buff_card().expect("open Buffs card");
+    assert_eq!((shown, codes.len(), focused), (kind, defs.len(), focus));
     assert_eq!(f.range.editing, edit);
     assert_eq!(f.role_tab, Some(u8::from(menu.buffs_cpu())));
     assert_eq!(f.role_keys, p::RoleKeys::ZR);
-    let code = f.tile_state[focus];
+    let code = codes[focus];
     let def = &defs[focus];
-    let items = layout(kind, &f.tile_state[..defs.len()], focus);
-    check_layout(kind, &f.tile_state[..defs.len()], focus, &items);
-    for item in &items {
+    let items = layout(kind, codes, focus);
+    check_layout(kind, codes, focus, &items);
+    let mut overlay = Vec::new();
+    over_grid(&f, kind, codes, focus, |item| overlay.push(item));
+    for item in &overlay {
         let Item::Text { text, bounds } = item else { continue };
         let (label, pane) = match *text {
             Text::Title => (f.conn_head.string_lossy(), p::IDX_CONN_HEAD),
             Text::Reset => ("Y Reset".into(), p::IDX_CONN),
             Text::Caption(s) => (s.into(), p::IDX_CONN),
             Text::Field(i) => (field_label(&defs[i]).into(), p::IDX_CONN),
-            Text::CenteredField(i) => (field_label(&defs[i]).into(), p::IDX_TILE_LABEL),
-            Text::Value(i) => (f.tiles[i].string_lossy(), p::IDX_TILE_LABEL),
+            Text::CenteredField(i) => (field_label(&defs[i]).into(), p::IDX_BUFF_OVERLAY_LABEL),
+            Text::Value(i) => (f.conn[i].string_lossy(), p::IDX_BUFF_OVERLAY_LABEL),
         };
         assert_text_fits(&label, pane, bounds.w);
     }
@@ -136,7 +137,7 @@ fn check_focus(menu: &Menu, editor: &RosterEditor, kind: BuffKind, focus: usize,
     let footer = f.help[0].string_lossy();
     assert_text_fits(&footer, p::IDX_HELP, p::HELP_W);
     assert!(footer.contains(field_label(def)) || footer.contains(def.label), "{kind:?} {focus}: {footer:?}");
-    let value = f.tiles[focus].string_lossy();
+    let value = f.conn[focus].string_lossy();
     if !value.is_empty() {
         assert!(footer.contains(&value), "{kind:?} {focus}: missing {value:?} in {footer:?}");
     }
@@ -199,7 +200,7 @@ fn every_buff_card_control_is_reached_by_dpad_for_both_roles_and_all_value_state
                             menu.press(Button::Right);
                         }
                         let f = check_focus(&menu, &editor, kind, at, false);
-                        assert_eq!(&f.tile_state[..first.len()], &expected, "{kind:?} role={cpu}");
+                        assert_eq!(f.buff_card().unwrap().1, &expected, "{kind:?} role={cpu}");
                         if matches!(d.domain, Domain::Number(..) | Domain::Count(_)) {
                             menu.press(Button::A);
                             check_focus(&menu, &editor, kind, at, true);
@@ -231,7 +232,7 @@ fn olimar_columns_and_both_swap_controls_keep_their_positions_and_actions() {
     cells[32..39].copy_from_slice(&[1, 2, 5, 1, 2, 3, 4]);
     menu.set_kept(BUFF_KEYS[0], Buffs::encode(&cells));
     let f = check_focus(&menu, &editor, kind, 0, false);
-    let items = layout(kind, &f.tile_state[..9], 0);
+    let items = layout(kind, f.buff_card().unwrap().1, 0);
     let values: Vec<_> = (0..6).map(|i| text_box(&items, |text| matches!(text, Text::Value(n) if *n == i))).collect();
     assert!(values[..3].windows(2).all(|pair| pair[0].x < pair[1].x));
     for (colour, maturity) in values[..3].iter().zip(&values[3..]) {
@@ -311,12 +312,12 @@ fn steve_picture_tiles_follow_all_seven_materials_regardless_of_counts() {
         let mut cells = [0; buff::CELLS];
         cells[48..55].copy_from_slice(&codes);
         menu.set_kept(BUFF_KEYS[0], Buffs::encode(&cells));
-        let mut frame = card_frame(&menu, &editor);
+        let frame = card_frame(&menu, &editor);
         let mut wanted = Vec::new();
         pictures(&frame, |slot, picture| wanted.push((slot, picture)));
         assert_eq!(wanted, expected);
 
-        let items = layout(BuffKind::Steve, &frame.tile_state[..11], 0);
+        let items = layout(BuffKind::Steve, frame.buff_card().unwrap().1, 0);
         let tiles: Vec<_> = tile_rects(&items).collect();
         assert_eq!(tiles.len(), 44);
         for (i, (tile, picture)) in wanted.into_iter().enumerate() {
@@ -336,10 +337,11 @@ fn steve_picture_tiles_follow_all_seven_materials_regardless_of_counts() {
             assert!(bound.y - bound.h / 2.0 > label.y + label.h / 2.0);
             assert!(contains(tiles[tile - 1].0, &bound), "picture exceeds its material cell");
         }
-
-        frame.view = View::Tiles;
-        pictures(&frame, |slot, picture| panic!("grid tile {slot} wanted {picture:?}"));
     }
+    menu.press(Button::B);
+    let grid = card_frame(&menu, &editor);
+    assert!(grid.tile_roster_grid && grid.buff_card().is_none());
+    pictures(&grid, |slot, picture| panic!("grid tile {slot} wanted {picture:?}"));
 }
 
 #[test]
@@ -358,15 +360,17 @@ fn every_olimar_slot_draws_its_original_colour_or_neutral_without_pictures() {
     let mut frame = card_frame(&menu, &editor);
     for start in 0..CODE_COLORS.len() {
         let expected = core::array::from_fn::<_, 3, _>(|slot| CODE_COLORS[(start + slot) % CODE_COLORS.len()]);
+        let mut codes = [0; 9];
         for (slot, &(code, _)) in expected.iter().enumerate() {
-            frame.tile_state[slot] = code;
+            codes[slot] = code;
         }
-        frame.tile_state[8] = 5; // The next-to-pluck code does not add a slot swatch.
+        codes[8] = 5; // The next-to-pluck code does not add a slot swatch.
+        frame.set_buff_card(BuffKind::Olimar, &codes, 0);
         let mut requested = Vec::new();
         pictures(&frame, |slot, picture| requested.push((slot, picture)));
         assert!(requested.is_empty(), "Olimar colours {expected:?} requested pictures: {requested:?}");
 
-        let items = layout(BuffKind::Olimar, &frame.tile_state[..9], 0);
+        let items = layout(BuffKind::Olimar, frame.buff_card().unwrap().1, 0);
         let swatches: Vec<_> = tile_rects(&items).filter_map(|(bounds, fill, _)| match fill {
             Fill::Swatch(swatch) => Some((*bounds, *swatch)),
             _ => None,
@@ -416,10 +420,10 @@ fn all_olimar_maturities_are_labelled_chips_below_their_colour() {
         }
         menu.set_kept(BUFF_KEYS[0], Buffs::encode(&cells));
         let frame = card_frame(&menu, &editor);
-        let items = layout(BuffKind::Olimar, &frame.tile_state[..9], 0);
+        let items = layout(BuffKind::Olimar, frame.buff_card().unwrap().1, 0);
         for slot in 0..3 {
             let index = 3 + slot;
-            assert_eq!(frame.tiles[index].string_lossy(), names[(start + slot) % names.len()]);
+            assert_eq!(frame.conn[index].string_lossy(), names[(start + slot) % names.len()]);
             let colour = text_box(&items, |text| matches!(text, Text::Value(n) if *n == slot));
             let maturity = text_box(&items, |text| matches!(text, Text::Value(n) if *n == index));
             assert_eq!(colour.x, maturity.x);
@@ -529,6 +533,8 @@ fn every_buff_card_keeps_the_focused_roster_grid_and_chrome() {
                     let card = card_frame(&menu, &editor);
                     assert_eq!(card.view, View::Tiles, "{kind:?}: keep the grid while the card is open");
                     assert!(card.tile_roster_grid);
+                    let (shown, codes, focus) = card.buff_card().expect("open Buffs card");
+                    assert_eq!((shown, codes.len(), focus), (kind, defs.len(), 0));
                     assert_eq!((card.tile_cols, card.tile_rows, card.tile_centre_last),
                         (grid.tile_cols, grid.tile_rows, grid.tile_centre_last));
                     assert_eq!((card.tile_count, card.tile_focus, card.tile_sig),
@@ -548,7 +554,7 @@ fn every_buff_card_keeps_the_focused_roster_grid_and_chrome() {
 
                 menu.press(Button::B);
                 let closed = card_frame(&menu, &editor);
-                assert!(closed.conn_head.is_empty());
+                assert!(closed.buff_card().is_none() && closed.conn_head.is_empty());
                 assert_eq!((closed.tile_focus, closed.tile_sig, closed.crumb), (grid.tile_focus, grid.tile_sig, grid.crumb));
                 assert!(closed.tile_cpu);
                 menu.press(Button::ZR);

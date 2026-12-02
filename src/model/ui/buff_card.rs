@@ -1,6 +1,6 @@
 //! Pure geometry for the Buffs editor. Code and text indices follow the fighter's definition order.
 
-use crate::model::frame::{Frame, View};
+use crate::model::frame::Frame;
 use crate::model::state::buff::{self, BuffKind, Def, Domain};
 
 /// Pane centre and size in menu coordinates, with positive y up.
@@ -128,17 +128,15 @@ fn sections(kind: BuffKind) -> &'static [(usize, &'static str, Layout)] {
     }
 }
 
-/// Visit Steve's requested material pictures in the renderer's tile pane order.
+/// Visit Steve's requested material pictures in the renderer's overlay pane order.
 pub fn pictures(frame: &Frame, mut emit: impl FnMut(usize, u8)) {
-    let kind = BuffKind::Steve;
-    if frame.view != View::BuffCard || frame.tile_n[0] != kind as u16 {
-        return;
-    }
-    let count = usize::from(frame.tile_count).min(buff::defs(kind).len());
+    let Some((kind @ BuffKind::Steve, codes, focus)) = frame.buff_card() else { return };
     let mut tile = 0;
-    visit(kind, &frame.tile_state[..count], usize::from(frame.tile_focus), |item| {
-        // Rotated check strokes are drawn from the end of the pane family.
-        let Item::Rect { fill, rotation: 0.0, .. } = item else { return };
+    visit(kind, codes, focus, |item| {
+        let Item::Rect { fill, .. } = item else { return };
+        if fill == Fill::Divider {
+            return;
+        }
         if let Fill::Swatch(Swatch { material: Some(material), .. }) = fill {
             emit(tile, material);
         }
@@ -148,7 +146,7 @@ pub fn pictures(frame: &Frame, mut emit: impl FnMut(usize, u8)) {
 
 /// Visit the existing panes needed to draw this card. The renderer places the backdrop
 /// below the content and supplies the role tabs and footer.
-pub fn visit(kind: BuffKind, codes: &[u8], focus: usize, emit: impl FnMut(Item)) {
+pub fn visit(kind: BuffKind, codes: &[u8], focus: usize, emit: impl FnMut(Item)) -> Rect {
     let defs = buff::defs(kind);
     // The header's role plate ends at y = 414.
     let mut card = Card { codes, focus, emit, top: 396.0 };
@@ -177,7 +175,29 @@ pub fn visit(kind: BuffKind, codes: &[u8], focus: usize, emit: impl FnMut(Item))
 
     let top = 472.0;
     let bottom = card.top - 16.0;
-    (card.emit)(Item::Backdrop(Rect::new(0.0, (top + bottom) / 2.0, 1040.0, top - bottom)));
+    let bounds = Rect::new(0.0, (top + bottom) / 2.0, 1040.0, top - bottom);
+    (card.emit)(Item::Backdrop(bounds));
+    bounds
+}
+
+/// Snap the opaque plate to whole roster cells. Size the contents to fit the seven-row grid.
+pub fn over_grid(frame: &Frame, kind: BuffKind, codes: &[u8], focus: usize, mut draw: impl FnMut(Item)) {
+    use crate::model::panes::{ROW_LEFT, ROW_RIGHT, TILE_AREA_H};
+    let local = visit(kind, &[], 0, |_| {});
+    let (cw, ch) = frame.tile_cell();
+    let scale = (TILE_AREA_H / local.h).min(1.0);
+    let rows = ((local.h * scale) / ch).ceil().min(f32::from(frame.tile_rows));
+    let top = 320.0 - ((f32::from(frame.tile_rows) - rows) / 2.0).floor() * ch;
+    let plate = Rect::new((ROW_LEFT + ROW_RIGHT) / 2.0, top - rows * ch / 2.0, ROW_RIGHT - ROW_LEFT - 2.0 * cw, rows * ch);
+    visit(kind, codes, focus, |mut item| {
+        match &mut item {
+            Item::Backdrop(r) => *r = plate,
+            Item::Rect { bounds: r, .. } | Item::Text { bounds: r, .. } | Item::Focus(r) => {
+                *r = Rect::new(plate.x + r.x * scale, plate.y + (r.y - local.y) * scale, r.w * scale, r.h * scale);
+            }
+        }
+        draw(item);
+    });
 }
 
 struct Card<'a, F> {
