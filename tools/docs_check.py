@@ -1076,6 +1076,7 @@ def counted_words(text):
         bare = line.strip()
         if bare.startswith("<video") or re.match(r"^\*[^*\s]", bare):
             continue
+        line = VIDEO_TAG.sub("", line).replace("</video>", "")
         kept.append(re.sub(r"!\[[^\]]*\]\([^)]*\)(?:<br>)?", "", line))
     return len(" ".join(kept).split())
 
