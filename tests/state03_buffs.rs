@@ -149,9 +149,11 @@ fn state03_luma_steps() {
     assert_eq!((out.luma_wait, out.done, out.luma_away), (Some(180), true, false), "already away: the timer only");
     // Present: an away Luma comes back now, then 40 HP is no damage.
     let present = cells(BuffKind::Rosalina, &[1, 41]);
-    let outs = run(BuffKind::Rosalina, present, &[at(Luma::Away), at(Luma::Busy), at(Luma::Live)]);
+    let outs = run(BuffKind::Rosalina, present, &[at(Luma::Away), at(Luma::Away), at(Luma::Busy), at(Luma::Live)]);
     assert_eq!((outs[0].luma_wait, outs[0].done), (Some(0), false));
-    assert_eq!((outs[2].body_damage, outs[2].done), (Some(0.0), true));
+    assert_eq!((outs[1].luma_wait, outs[1].done), (None, false), "let the native timer go negative");
+    assert!(!outs[2].done && outs[2].body_damage.is_none(), "wait for live health work through Rebirth");
+    assert_eq!((outs[3].body_damage, outs[3].done), (Some(0.0), true));
     // Natural leaves an away Luma alone; no Luma ends the step; the timer alone (without Absent) writes nothing.
     for (set, luma) in [(health, Luma::Away), (absent, Luma::Gone), (cells(BuffKind::Rosalina, &[0, 0, 4]), Luma::Live)] {
         let out = run(BuffKind::Rosalina, set, &[at(luma)])[0];
