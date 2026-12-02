@@ -109,10 +109,7 @@ fn state03_olimar_line_from_cells() {
     // The pop-up: the fit witness's four lines; a swap moves a whole slot, Natural included.
     let olimar = buff::defs(BuffKind::Olimar);
     let mut set = cells(BuffKind::Olimar, &[5, 2, 6, 3, 0, 1, 4]);
-    let text = |set: &Cells, focus: usize| -> Vec<String> {
-        (0..buff::lines(olimar)).map(|l| { let mut s = String::new(); pop(BuffKind::Olimar, focus, false).line(olimar, set, l, &mut s).unwrap(); s }).collect()
-    };
-    assert_eq!(text(&set, 0), ["[1 Purple]  2 Yellow  3 None", "1 Flower  2 Nat  3 Leaf", "Swap 1-2  Swap 2-3", "Next to pluck White"]);
+    assert_eq!(pill(BuffKind::Olimar, 0, 5), "Purple");
     let mut p = pop(BuffKind::Olimar, 7, false);
     assert!(p.press(olimar, &mut set, model::menu::input::Button::A));
     assert_eq!(&set[32..39], &[5, 6, 2, 3, 1, 0, 4], "Swap 2-3: colour and maturity of slots 2 and 3");
@@ -221,14 +218,9 @@ fn state03_nana_damage_and_wonderwings() {
         assert!(outs[0].buffing && outs[1].buffing && !outs[0].done);
         assert_eq!(outs.iter().position(|o| o.done), Some(2));
     }
-    let text = |kind: BuffKind, values: &[u8]| {
-        let mut s = String::new();
-        pop(kind, usize::MAX, false).line(buff::defs(kind), &cells(kind, values), 0, &mut s).unwrap();
-        s
-    };
-    assert_eq!(text(BuffKind::IceClimbers, &[151]), "Nana damage ##### 150%");
-    assert_eq!(text(BuffKind::Banjo, &[4]), "Wonderwings ###.. 3");
-    assert_eq!(text(BuffKind::Rosalina, &[2]), "Luma Absent");
+    assert_eq!(pill(BuffKind::IceClimbers, 0, 151), "150%");
+    assert_eq!(pill(BuffKind::Banjo, 0, 4), "3 / 5");
+    assert_eq!(pill(BuffKind::Rosalina, 0, 2), "Absent");
 }
 
 /// Joker, Cloud, Little Mac and Kazuya: one write on the first frame, then a two-frame tail (the voice, KO or Rage sound).
@@ -512,73 +504,36 @@ fn buffs_table_indices_are_frozen_and_grouped() {
     assert_eq!(BuffKind::of(0x4c), Some(BuffKind::IceClimbers), "Nana's body shares the Ice Climbers' cells");
 }
 
-/// Every fighter's pop-up fits the anchored box: at most six lines, each at most 48 UTF-16 units and inside the grid's
-/// width, for every focus position, edit state and value (each cell at its longest text).
+fn pill(kind: BuffKind, at: usize, code: u8) -> String {
+    let mut value = String::new();
+    buff::defs(kind)[at].write_value(code, &mut value).unwrap();
+    value
+}
+
+/// Published card labels fit the tile text pane, including every retained choice.
 fn buffs_table_fits_the_popup_for_every_focus() {
-    use model::frame::{PopView, Text};
-    let max_lines = model::mashout::picker::MAX;
-    let mut kinds: Vec<BuffKind> = DEFS.iter().map(|d| d.fighter).collect();
-    kinds.dedup();
-    for kind in kinds {
-        let defs = buff::defs(kind);
-        let lines = buff::lines(defs);
-        assert!(usize::from(lines) <= max_lines && lines > 0, "{kind:?}");
-        for line in 0..lines {
-            assert!(defs.iter().any(|d| d.line == line), "{kind:?} line {line} is empty");
+    for def in DEFS {
+        for code in (0..=u8::MAX).filter(|code| def.domain.normal(*code) == *code) {
+            let mut value = String::new();
+            def.write_value(code, &mut value).unwrap();
+            assert!(value.encode_utf16().count() <= 28, "{value}");
         }
-        assert!(defs.windows(2).all(|w| w[0].line <= w[1].line), "{kind:?} lines in order");
-        // Each stored cell at its longest value (of the values the decoder keeps).
-        let mut longest = [0; CELLS];
-        for def in defs.iter().filter(|d| d.index != NONE) {
-            let at = usize::from(def.index);
-            let text = |code: u8| { let mut s = String::new(); def.write(code, false, &mut s).unwrap(); s.encode_utf16().count() };
-            let valid = |code: u8| {
-                let mut row = NATURAL;
-                row[at] = code;
-                Buffs::decode(Some(&Buffs::encode(&row)))[at] == code
-            };
-            longest[at] = (0..=255u8).filter(|c| valid(*c)).max_by_key(|c| text(*c)).unwrap_or(0);
-        }
-        for focus in 0..defs.len() {
-            for edit in [false, true] {
-                let mut view = PopView::EMPTY;
-                view.count = lines;
-                for line in 0..lines {
-                    let mut s = String::new();
-                    pop(kind, focus, edit).line(defs, &longest, line, &mut s).unwrap();
-                    assert!(s.encode_utf16().count() <= 48, "{kind:?} focus {focus}: {s:?}");
-                    let mut t = Text::<48>::new();
-                    core::fmt::Write::write_str(&mut t, &s).unwrap();
-                    view.lines[usize::from(line)] = t;
-                }
-                assert!(view.width() <= model::panes::ROW_RIGHT - model::panes::ROW_LEFT, "{kind:?} focus {focus} box");
-            }
-        }
-        // The help line spells Natural out.
-        let mut help = String::new();
-        defs[0].write(0, true, &mut help).unwrap();
-        assert!(help.contains("Natural") || matches!(defs[0].domain, Domain::Swap(_)), "{help}");
     }
 }
 
 /// The values each cell offers, in the spec's order: Natural first, Off before Active, 0-100%, Waft Empty to Full, Revenge
 /// 1x to 3x, Oil Panic Empty to Full, the spells in the game's own cycle; the legacy codes keep their meaning.
 fn buffs_table_values_and_cycles() {
-    let text = |kind: BuffKind, values: &[u8], line: u8| {
-        let mut s = String::new();
-        pop(kind, usize::MAX, false).line(buff::defs(kind), &cells(kind, values), line, &mut s).unwrap();
-        s
-    };
-    assert_eq!(text(BuffKind::Hero, &[1, 0], 0), "x Acceleratle  - Oomph");
-    assert_eq!(text(BuffKind::Hero, &[0, 0, 0, 0, 101], 2), "MP ##### 100");
-    assert_eq!(text(BuffKind::Joker, &[0], 0), "Arsene Nat");
-    assert_eq!(text(BuffKind::Joker, &[1], 0), "Arsene Active");
-    assert_eq!(text(BuffKind::Cloud, &[101], 0), "Limit ##### 100%");
-    assert_eq!(text(BuffKind::LittleMac, &[51], 0), "KO Meter ##... 50%");
-    assert_eq!(text(BuffKind::Wario, &[2], 0), "Waft Half");
-    assert_eq!(text(BuffKind::Incineroar, &[5], 0), "Revenge 3x");
-    assert_eq!(text(BuffKind::GameWatch, &[4], 0), "Oil Panic Full");
-    assert_eq!(text(BuffKind::Sora, &[3], 0), "Magic Thunder");
+    assert_eq!(pill(BuffKind::Hero, 0, 1), "ticked");
+    assert_eq!(pill(BuffKind::Hero, 4, 101), "100 / 100");
+    assert_eq!(pill(BuffKind::Joker, 0, 0), "Natural");
+    assert_eq!(pill(BuffKind::Joker, 0, 1), "Active");
+    assert_eq!(pill(BuffKind::Cloud, 0, 101), "100%");
+    assert_eq!(pill(BuffKind::LittleMac, 0, 51), "50%");
+    assert_eq!(pill(BuffKind::Wario, 0, 2), "Half");
+    assert_eq!(pill(BuffKind::Incineroar, 0, 5), "3x");
+    assert_eq!(pill(BuffKind::GameWatch, 0, 4), "Full");
+    assert_eq!(pill(BuffKind::Sora, 0, 3), "Thunder");
     let cycle = |kind: BuffKind, at: usize| {
         let domain = buff::defs(kind)[at].domain;
         let mut seen = vec![0];
@@ -588,7 +543,7 @@ fn buffs_table_values_and_cycles() {
         seen
     };
     assert_eq!(cycle(BuffKind::Joker, 0), [0, 1], "Natural, Active");
-    assert_eq!(text(BuffKind::WiiFit, &[2], 0), "Deep Breathing Off");
+    assert_eq!(pill(BuffKind::WiiFit, 0, 2), "Off");
     for kind in [BuffKind::WiiFit, BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
         assert_eq!(cycle(kind, 0), [0, 2, 1], "{kind:?}: Natural, Off, Active");
     }
@@ -626,9 +581,7 @@ fn buffs_swap_action_exchanges_whole_slots() {
         assert!(p.press(&defs, &mut cells, button));
     }
     assert_eq!(p.focus, 4, "the swap is its own focus target");
-    let mut line = String::new();
-    p.line(&defs, &cells, 2, &mut line).unwrap();
-    assert_eq!(line, "[Swap 1-2]");
+    assert_eq!(defs[p.focus].label, "Swap 1-2");
     assert!(p.press(&defs, &mut cells, Button::A));
     assert_eq!(&cells[..4], &[0, 1, 2, 0], "colour and maturity move together, Natural included");
     assert!(!p.press(&defs, &mut cells, Button::X), "an action has no previous choice");
@@ -676,10 +629,6 @@ fn buffs_key_model() {
     assert!(!p.edit, "A finishes the edit");
     p.press(cloud, &mut row, Button::X);
     assert_eq!(row[6], 0, "X takes a number down by one");
-    let mut line = String::new();
-    p.edit = true;
-    p.line(cloud, &row, 0, &mut line).unwrap();
-    assert_eq!(line, "<Limit Nat>", "the edited cell is marked");
     // Y restores this fighter's cells only.
     let mut both = cells_with(&[(BuffKind::Hero, &[1, 1, 1, 1]), (BuffKind::Joker, &[1])]);
     let mut p = pop(BuffKind::Hero, 0, false);
@@ -850,9 +799,7 @@ fn buffs_f3_right_arm() {
     for (code, kind, name) in [(3, 2, "Ramram"), (2, 1, "Megawatt"), (1, 0, "Dragon")] {
         let outs = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[0, code]), &idle(1));
         assert_eq!((outs[0].minmin, outs[0].plan.iter().collect::<Vec<_>>()), (None, vec![Step::PunchKind(kind)]), "{name}");
-        let mut line = String::new();
-        pop(BuffKind::MinMin, usize::MAX, false).line(buff::defs(BuffKind::MinMin), &cells(BuffKind::MinMin, &[0, code]), 1, &mut line).unwrap();
-        assert_eq!(line, format!("Right ARM {name}"));
+        assert_eq!(pill(BuffKind::MinMin, 1, code), name);
     }
     let extended = BuffFacts { weapon_in_use: true, ..BuffFacts::default() };
     let delayed = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1, 3]), &[extended, BuffFacts::default()]);
@@ -887,12 +834,9 @@ fn buffs_f3_robin_durability() {
     let robin = buff::defs(BuffKind::Robin);
     let tops: Vec<_> = robin.iter().map(|d| match d.domain { Domain::Number(0, hi, _) => hi, _ => 0 }).collect();
     assert_eq!(tops, [8, 20, 6, 10, 3], "Levin Sword, Thunder, Arcfire, Elwind, Nosferatu uses");
-    let line = |values: &[u8]| {
-        let mut s = String::new();
-        pop(BuffKind::Robin, usize::MAX, false).line(robin, &cells(BuffKind::Robin, values), 0, &mut s).unwrap();
-        s
-    };
-    assert_eq!((line(&[9]), line(&[5]), line(&[1])), ("Levin Sword ##### 8/8".into(), "Levin Sword ##... 4/8".into(), "Levin Sword ..... 0/8".into()));
+    for (code, want) in [(9, "8/8"), (5, "4/8"), (1, "0/8")] {
+        assert_eq!(pill(BuffKind::Robin, 0, code), want);
+    }
 }
 
 /// Steve: one step that patches the live parts (read in the game, written back with the HUD refresh).
@@ -900,9 +844,7 @@ fn buffs_f3_steve_cells() {
     let codes = [21, 13, 16, 9, 5, 3, 6, 6, 6, 3, 1];
     assert_eq!(plan(BuffKind::Steve, &codes), [Step::Steve(codes)]);
     let steve = buff::defs(BuffKind::Steve);
-    let mut line = String::new();
-    pop(BuffKind::Steve, 0, false).line(steve, &cells(BuffKind::Steve, &codes), 0, &mut line).unwrap();
-    assert_eq!(line, "[Dirt 20]  Wood 12  Stone 15  Iron 8", "counters show no bar");
+    assert_eq!(pill(BuffKind::Steve, 0, 21), "20");
     let tops: Vec<_> = steve[..7].iter().map(|d| match d.domain { Domain::Count(hi) => hi, _ => 0 }).collect();
     assert_eq!(tops, [100, 100, 100, 100, 12, 5, 15], "Dirt, Wood, Stone, Iron (the shared 100), Gold, Diamond, Redstone");
     let materials: Vec<_> = (1..=6).map(|c| steve[7].domain.normal(c)).collect();

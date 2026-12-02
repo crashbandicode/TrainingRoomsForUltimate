@@ -2566,6 +2566,9 @@ mod picker_divider_tests;
 #[cfg(test)]
 #[path = "buffs_tests.rs"]
 mod buffs_tests;
+#[cfg(test)]
+#[path = "buff_card_tests.rs"]
+mod buff_card_tests;
 
 #[cfg(test)]
 #[path = "navigation_tests.rs"]
