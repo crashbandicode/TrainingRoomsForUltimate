@@ -692,9 +692,14 @@ fn retire_replaced_buff_actor(state: &mut State, raw: &Raw) {
 }
 
 unsafe fn unwind_buff_actor(raw: &Raw) {
-    let unwind = UNWIND[raw.role.index()].swap(0, Ordering::AcqRel) == u64::from(raw.object_id) + 1
-        && raw.kind == konst(C::KindSephiroth);
-    for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath].map(konst).into_iter().filter(|f| unwind && *f != UNRESOLVED) {
+    let pending = &UNWIND[raw.role.index()];
+    if pending.load(Ordering::Acquire) == 0
+        || pending.swap(0, Ordering::AcqRel) != u64::from(raw.object_id) + 1
+        || raw.kind != konst(C::KindSephiroth)
+    {
+        return;
+    }
+    for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath].map(konst).into_iter().filter(|f| *f != UNRESOLVED) {
         natives::set_flag(raw.accessor, false, flag);
     }
 }
@@ -963,6 +968,8 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             buffable: ids.is_buffable(raw.kind),
         };
         let mut settings = state.settings;
+        // The enable flag is published before the settings snapshot.
+        settings.enable &= save_state_step;
         if course_load { settings.randomize = Default::default(); }
         let out = state.machine.frame(&input, &settings, &mut state.rng);
         if out.stop_playback {
