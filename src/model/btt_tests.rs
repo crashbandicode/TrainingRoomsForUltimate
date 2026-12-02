@@ -680,7 +680,7 @@ fn layout_load_puts_the_targets_back() {
     assert_eq!(s.text(), "1/30   2/3 Ledge trap: 2");
     s.chord(false);
     assert_eq!((s.btt.layout(), s.text()), (&[[-30.0, 21.0], [10.0, 21.0]][..], "Loaded: Ledge trap".to_owned()));
-    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(id)) if id.as_str() == "ledge-trap"));
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "ledge-trap"));
     assert_eq!(s.btt.phase(), Phase::Placing, "still in Placing, to edit or start");
     // The writer's answer: the used file is now the newest; the choice stays on it.
     let f = *s.btt.five();
@@ -1247,7 +1247,7 @@ fn plus_is_consumed_in_placing_through_release() {
 #[test]
 fn reload_wiring_orders_layout_asks_before_race_loads() {
     let source = include_str!("../runtime/features/btt.rs");
-    for (start, end) in [("pub unsafe fn poll(", "fn dispatch("), ("unsafe fn pass(", "pub fn bind_course_save(")] {
+    for (start, end) in [("pub unsafe fn poll(", "fn dispatch("), ("unsafe fn pass(", "fn load_course_for_play(")] {
         let body = source.split_once(start).unwrap().1.split_once(end).unwrap().0;
         assert!(body.contains("dispatch(&mut mode, "));
     }
@@ -1274,13 +1274,19 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(save.find("START_SAVE.load(Ordering::Acquire)").unwrap() < save.find("rr_host::bound_id(root)").unwrap());
     assert!(save.contains(".then(||"));
     let use_arm = service.split_once("Ask::Use(").unwrap().1.split_once("Ask::Delete(").unwrap().0;
-    assert!(use_arm.find("btt::use_file(").unwrap() < use_arm.find("bind_course_save(").unwrap());
-    let bind = source.split_once("pub fn bind_course_save(").unwrap().1.split_once("pub(super) fn service(").unwrap().0;
-    assert!(bind.contains("btt::library(root).load(id)"));
-    assert!(bind.contains("rr_host::bind_named(root, &save)"));
-    let menu_load = bind.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
-    assert!(menu_load.find("btt::use_file(root, file, None)").unwrap() < menu_load.find("bind_course_save(root, file)").unwrap());
-    assert!(menu_load.find("bind_course_save(root, file)").unwrap() < menu_load.find("CourseChange::Load(").unwrap());
+    assert!(use_arm.contains("load_course_for_play(root, id.as_str(), stage)"));
+    let worker_load = source.split_once("fn load_course_for_play(").unwrap().1.split_once("fn note_load_order(").unwrap().0;
+    let load = worker_load.find("btt::load_for_use(root, id, Some(stage))?").unwrap();
+    let bind = worker_load.find("rr_host::bind_named(root, save)").unwrap();
+    assert!(load < bind && bind < worker_load.find("Ok(layout)").unwrap());
+    assert!(worker_load.contains("layout.start_save.as_deref()"));
+    assert!(!worker_load.contains(".load("));
+
+    let menu_load = source.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
+    let snapshot = menu_load.find("load_course_for_play(root, file, request.stage)").unwrap();
+    let rules = menu_load.find("intern(&layout.precision)").unwrap();
+    let geometry = menu_load.find("hot_layout(file, &layout, rules)").unwrap();
+    assert!(snapshot < rules && rules < geometry);
 
     let layouts = include_str!("../runtime/ui/layouts.rs");
     let own = layouts.split_once("impl SavedList for BttLayouts").unwrap().1.split_once("impl Ui").unwrap().0;
@@ -1337,6 +1343,37 @@ fn loading_a_full_course_preserves_the_file_when_its_use_stamp_grows() {
     let invalid = root.join(DIR).join("oversized.json");
     std::fs::write(&invalid, [b' '; Layout::MAX_FILE_BYTES as usize + 1]).unwrap();
     assert!(matches!(use_file(root.path(), "oversized", None), Err(StoreError::FileTooLarge { .. })));
+}
+
+#[test]
+fn playing_a_layout_qualifies_one_snapshot_before_changing_its_order() {
+    let root = crate::test_scratch::Scratch::new("btt-load-snapshot");
+    let store = library(root.path());
+    let mut selected = layout_at_file_limit();
+    selected.precision.selections.pop().unwrap();
+    selected.name = "Precise course".to_owned();
+    selected.start_save = Some("one-start".to_owned());
+    let id = store.save_new(&selected).unwrap();
+    let file = root.join(DIR).join(format!("{id}.json"));
+    let original = std::fs::read(&file).unwrap();
+    let mut other = selected.clone();
+    other.name = "Unrelated layout".to_owned();
+    other.stage = 20;
+    other.used = 18;
+    store.save_new(&other).unwrap();
+
+    let before = crate::model::store::file_reads();
+    assert!(matches!(load_for_use(root.path(), &id, Some(20)), Err(StoreError::NotFound(rejected)) if rejected == id));
+    assert_eq!(crate::model::store::file_reads() - before, 1);
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+
+    let before = crate::model::store::file_reads();
+    let (snapshot, recency) = load_for_use(root.path(), &id, Some(10)).unwrap();
+    assert_eq!(crate::model::store::file_reads() - before, 2, "one selected file read plus one other layout for recency");
+    assert_eq!(recency, LayoutUse::Updated);
+    selected.used = 19;
+    assert_eq!(snapshot, selected);
+    assert_eq!(store.load(&id).unwrap(), snapshot);
 }
 
 #[test]
