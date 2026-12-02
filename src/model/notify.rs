@@ -79,7 +79,7 @@ struct Entry {
     drawn: bool,
     /// The id of a standing notice (`upsert`), `None` for a plain one.
     standing: Option<u8>,
-    /// A required refusal (`post_required`): Combo Display Off does not clear it (CRASH-0900 review R2).
+    /// A required notice (`post_required`): Combo Display Off does not clear it (CRASH-0900 review R2).
     required: bool,
 }
 
@@ -172,8 +172,8 @@ impl Queue {
         self.insert(at, Entry { header, body, length: length.max(1), color, drawn: false, standing: None, required: false });
     }
 
-    /// Append a required plain notice: a refusal the player must see even with the game's Combo Display Off, which
-    /// clears every other notice (`tick`). Placed and dropped as a plain notice otherwise.
+    /// Append a plain notice the player must see even with the game's Combo Display Off.
+    /// It follows the same insertion and eviction rules as other plain notices.
     pub fn post_required(&mut self, header: &'static str, body: Body, length: u16, color: [u8; 4]) {
         if !self.make_room() {
             return;
@@ -317,7 +317,7 @@ impl Queue {
     /// `menu_open` hides the slot and, by decision B8, stops the countdown.
     pub fn tick(&mut self, combo_display: bool, menu_open: bool) -> TickOut {
         if !combo_display {
-            // Every notice but a required refusal (`post_required`); delivery records stay, as in `clear`.
+            // Keep required notices and delivery records.
             let mut i = 0;
             while i < self.len {
                 if self.entries[i].is_some_and(|e| e.required) {

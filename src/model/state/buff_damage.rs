@@ -1,6 +1,10 @@
-//! Damage decisions for the Terry GO and Lucario Aura presets.
+//! Decisions for damage read or restored at the start of a training exercise.
+//! The game derives Terry GO and Lucario Aura from damage after the start.
 
-use crate::model::notify::Body;
+use core::fmt::Write;
+
+use crate::model::notify::{Body, BODY_MAX};
+use crate::model::storage::FixedPath;
 
 pub const NOTICE_HEADER: &str = "Damage Preset";
 
@@ -20,10 +24,55 @@ pub enum Outcome {
     Unavailable,
 }
 
-pub fn adjust(_preset: Option<Preset>, _before: f32, _boundary: Option<f32>) -> Outcome {
-    Outcome::Unchanged
+/// Adjust the established damage with the live threshold or aura point. `None` as a preset is Natural.
+pub fn adjust(preset: Option<Preset>, before: f32, boundary: Option<f32>) -> Outcome {
+    let Some(preset) = preset else {
+        return Outcome::Unchanged;
+    };
+    let Some(boundary) = boundary.filter(|point| point.is_finite() && *point >= 0.0) else {
+        return Outcome::Unavailable;
+    };
+    if !before.is_finite() || before < 0.0 {
+        return Outcome::Unavailable;
+    }
+
+    let to = match preset {
+        Preset::TerryOff | Preset::TerryActive if boundary == 0.0 => return Outcome::Unavailable,
+        Preset::TerryOff if before >= boundary => {
+            // Use a full percentage point below the threshold so the HUD also reads below it.
+            let below = (boundary - 1.0).max(0.0);
+            if below >= boundary {
+                return Outcome::Unavailable;
+            }
+            below
+        }
+        Preset::TerryOff => before,
+        Preset::TerryActive => before.max(boundary),
+        Preset::AuraMinimum | Preset::AuraNormal | Preset::AuraMaximum => boundary,
+    };
+    if to == before {
+        Outcome::Unchanged
+    } else {
+        Outcome::Changed { from: before, to }
+    }
 }
 
-pub fn notice(_cpu: bool, _preset: Preset, _outcome: Outcome) -> Option<Body> {
-    None
+pub fn notice(cpu: bool, preset: Preset, outcome: Outcome) -> Option<Body> {
+    let role = if cpu { "CPU" } else { "Player" };
+    let label = match preset {
+        Preset::TerryOff => "Terry GO Off",
+        Preset::TerryActive => "Terry GO Active",
+        Preset::AuraMinimum => "Lucario Aura Minimum",
+        Preset::AuraNormal => "Lucario Aura Normal",
+        Preset::AuraMaximum => "Lucario Aura Maximum",
+    };
+    match outcome {
+        Outcome::Unchanged => None,
+        Outcome::Unavailable => Some(Body::joined(&[role, " ", label, " · no live damage preset"])),
+        Outcome::Changed { from, to } => {
+            let mut text = FixedPath::<BODY_MAX>::new();
+            let _ = write!(text, "{role} {label} · {from}% → {to}%");
+            Some(Body::copied(text.as_str()))
+        }
+    }
 }

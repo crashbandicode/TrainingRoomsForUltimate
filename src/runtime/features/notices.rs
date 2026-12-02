@@ -20,6 +20,7 @@ use crate::model::cpu::advantage::{format_advantage, Tint, NOTIFICATION_FRAMES};
 use crate::model::notify::{Body, Queue, TickOut, DEFAULT_COLOR};
 use crate::model::recording::{Phase, NOTICE_HEADER};
 use crate::model::sites_pkg4;
+use crate::model::state::buff_damage::{self, Outcome, Preset};
 use crate::runtime::alloc::HookScope;
 use crate::runtime::{published, scene};
 
@@ -108,7 +109,14 @@ pub fn post(header: &'static str, body: &'static str, length: u16, color: [u8; 4
 /// (`Queue::post_required`; CRASH-0900 review R2). False when the mailbox was full and the post was dropped (the
 /// caller tries again). Allocation-free; any thread, including a game hook.
 pub fn post_required(header: &'static str, body: &'static str, length: u16, color: [u8; 4]) -> bool {
-    MAILBOX.post(Mail::PostRequired(header, body, length, color))
+    MAILBOX.post(Mail::PostRequired(header, Body::copied(body), length, color))
+}
+
+/// Publish one role's completed damage preset decision through the notice FIFO.
+pub fn damage_preset(cpu: bool, preset: Preset, outcome: Outcome) {
+    if let Some(body) = buff_damage::notice(cpu, preset, outcome) {
+        send(Mail::PostRequired(buff_damage::NOTICE_HEADER, body, 150, DEFAULT_COLOR));
+    }
 }
 
 /// Post a plain notice whose body was copied into its fixed buffer (`Body`). Allocation-free; any thread.
@@ -145,7 +153,7 @@ pub fn saved(slot: usize) {
 #[derive(Clone, Copy)]
 enum Mail {
     Post(&'static str, &'static str, u16, [u8; 4]),
-    PostRequired(&'static str, &'static str, u16, [u8; 4]),
+    PostRequired(&'static str, Body, u16, [u8; 4]),
     Refuse(&'static str, &'static str, u16),
     PostBody(&'static str, Body, u16, [u8; 4]),
     Upsert(u8, &'static str, Body, u16, [u8; 4]),
@@ -165,7 +173,7 @@ fn send(mail: Mail) {
 fn take_mail(queue: &mut Queue) {
     MAILBOX.drain(|mail| match mail {
         Mail::Post(header, body, length, color) => queue.post_static(header, body, length, color),
-        Mail::PostRequired(header, body, length, color) => queue.post_required(header, Body::copied(body), length, color),
+        Mail::PostRequired(header, body, length, color) => queue.post_required(header, body, length, color),
         Mail::Refuse(header, text, length) => queue.post_refusal(header, Body::copied(text), length, DEFAULT_COLOR),
         Mail::PostBody(header, body, length, color) => queue.post(header, body, length, color),
         Mail::Upsert(id, header, body, length, color) => queue.upsert(id, header, body, length, color),
