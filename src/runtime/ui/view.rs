@@ -274,12 +274,13 @@ impl Panes {
         self.show(IDX_DIVIDER, !frame.popup);
         self.draw_chrome(frame);
         self.draw_connections(frame);
-        self.draw_conn_div(frame);
         self.text(IDX_HELP, frame.help[0].units(), TEXT);
         self.text(IDX_HELP + 1, frame.help[1].units(), TEXT);
         self.text(IDX_HINT, frame.hint.units(), TEXT_DIM);
         self.draw_marks(frame);
-        self.draw_buff_card(frame);
+        let mut divider = frame.conn_div();
+        self.draw_buff_card(frame, &mut divider);
+        self.draw_conn_div(divider);
         self.draw_mashout_pop(frame);
     }
 
@@ -764,21 +765,21 @@ impl Panes {
 }
 
 impl Panes {
-    unsafe fn draw_conn_div(&self, frame: &Frame) {
-        match frame.conn_div() {
+    unsafe fn draw_conn_div(&self, divider: DivWrite) {
+        match divider {
             DivWrite::Hide => self.hide(IDX_CONN_DIV),
             DivWrite::Rect([x, y, w, h], color) => self.rect_at(IDX_CONN_DIV, x, y, w, h, color),
         }
     }
 
     /// The roster keeps its portraits underneath these dedicated menu panes.
-    unsafe fn draw_buff_card(&self, frame: &Frame) {
+    unsafe fn draw_buff_card(&self, frame: &Frame, divider: &mut DivWrite) {
         use crate::model::buff_card::{self, Fill, Item, Rect, Text as CardText};
         use crate::model::state::buff::defs;
         use core::fmt::Write;
 
         // Reset the previous card, including checked strokes and labels a shorter card no longer uses.
-        for index in p::IDX_BUFF_OVERLAY_PANEL..IDX_CONN_DIV {
+        for index in p::IDX_BUFF_OVERLAY_PANEL..p::IDX_BUFF_OVERLAY_LABEL + p::BUFF_OVERLAY_LABELS {
             self.hide(index);
         }
         let Some((kind, codes, focus)) = frame.buff_card() else { return };
@@ -788,7 +789,7 @@ impl Panes {
         let mut lines = IDX_CONN..IDX_CONN + CONN_LINES;
         buff_card::over_grid(frame, kind, codes, focus, |item| match item {
             Item::Backdrop(Rect { x, y, w, h }) => self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, x, y, w, h, [21, 25, 33, 255]),
-            Item::Rect { bounds, fill: Fill::Divider, .. } => self.rect_at(IDX_CONN_DIV, bounds.x, bounds.y, bounds.w, bounds.h, RULE),
+            Item::Rect { bounds, fill: Fill::Divider, .. } => *divider = DivWrite::Rect([bounds.x, bounds.y, bounds.w, bounds.h], RULE),
             Item::Rect { bounds, fill, rotation } => {
                 if let Some(slot) = rects.next() {
                     let index = p::IDX_BUFF_OVERLAY_PICTURE + slot;

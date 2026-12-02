@@ -103,7 +103,7 @@ fn the_role_tabs_draw_the_models_caps() {
     let draw = item(&view, "unsafe fn draw_role_tabs(");
     assert!(draw.contains("p::role_caps(frame.role_keys)"));
     assert!(!draw.contains("const KEYS"));
-    assert!(view.contains("self.show(IDX_TITLE, frame.role_tab.is_none())"));
+    assert!(view.contains("self.show(IDX_TITLE, frame.role_tab.is_none() || card)"));
     let recording = src("src/model/recording_menu.rs");
     assert!(item(&recording, "pub fn handle_page(").contains("self.page_overlay_open()"));
 }
