@@ -1,6 +1,6 @@
 {% raw %}
 # Getting started
-Install TrainingRooms for Smash Ultimate 13.0.5 ([rc.17 release status](../CURRENT-RELEASE.md)), then try one change in Training.
+Install TrainingRooms for Smash Ultimate 13.0.5 ([v0.2.0 release status](../CURRENT-RELEASE.md)), then try one change in Training.
 
 ## Your first practice
 

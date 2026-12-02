@@ -1,7 +1,7 @@
 {% raw %}
 # ARCropolis fork: what it changes
 
-TrainingRooms rc.17 runs with [ARCropolis v4.1.2-patched.6](https://git.syntaxbyexample.com/intpa/ARCropolis/releases/tag/v4.1.2-patched.6),
+TrainingRooms v0.2.0 runs with [ARCropolis v4.1.2-patched.6](https://git.syntaxbyexample.com/intpa/ARCropolis/releases/tag/v4.1.2-patched.6),
 upstream ARCropolis 4.1.2 plus the fork's changes below. Each release keeps everything the earlier ones changed.
 Release pages: [the fork's releases](https://git.syntaxbyexample.com/intpa/ARCropolis/releases).
 

@@ -1,6 +1,21 @@
 {% raw %}
 # Test provenance
 
+<a id="v020-test-runs"></a>
+
+## v0.2.0 test runs
+
+v0.2.0 is rc.17 (`91706908`) with the frame strip scrollback fix and docs; nothing in it has run on a Switch.
+
+| Part | Head | Review | Checks | Shown in Eden |
+| --- | --- | --- | --- | --- |
+| Scrollback fix: a scroll counts from its own now | `dd3570c11` | PASS | All checks pass on the Yoga: 3,596 tests, size 215,993 | Ally `dcsf-dd3570c1-ally-1`, Mario vs Mario: one step back held 9 s while P1 walked and jabbed read -0.2 s throughout; two steps -0.5 s; Right past the scroll's now and the release of R3 went live |
+| Docs since rc.17 | main `d3ff75889` | PASS per page | Docs gate: 0 problems | Not applicable: no code |
+| The release file | the release commit | | Gate, rebuild and smoke boot listed on the release page | One smoke boot: boot, Training, the footer, scroll back while P1 moves |
+
+The strip-fix count is the six top-level Cargo harnesses: 3,596 passed, 0 failed, 4 ignored.
+The gate's original 3,612 included 16 nested single-test subprocess results a second time.
+
 <a id="rc17-test-runs"></a>
 
 ## rc.17 test runs

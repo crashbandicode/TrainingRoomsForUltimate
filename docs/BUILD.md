@@ -161,12 +161,12 @@ The tool uses the operator's own MIT crate **nx-layout-toolbox** as a git depend
   or leaves the repository fails. Links inside code, code blocks and comments are not read.
 - **Orphans.** Every page under `docs/` is reached by a chain of links from `README.md` or `docs/README.md`. A link to a
   folder does not count. The checker supports documented exceptions in `ORPHAN_OK`. Its allowlist is empty.
-- **Versions.** `docs/CURRENT-RELEASE.md` holds one `Current release: rc.N` line.
+- **Versions.** `docs/CURRENT-RELEASE.md` holds one `Current release: rc.N` line for a candidate, or `Current release: vX.Y.Z` for a release with no rc suffix (`v0.2.0`).
   - The README's top (it must link that page), that page, `guide/getting-started.md` and the Status section of `TECHNICAL.md` must name that release.
   - A sentence with "newest", "latest", "currently", "current release/build/version" or "this release/build/version" that names another release fails.
   - Pages that describe their own build (release notes, decisions, provenance, measurements, the media and feature ledgers) are skipped, by the list `HISTORICAL` with a reason each; a sentence that has to stay is listed in `CLAIM_OK` with its reason.
   - A list entry that matches nothing fails.
-  - The crate version in `Cargo.toml` (`0.2.0-rc.N`, with `Cargo.lock`'s own entry) must name that release too: the menu footer starts with it and the release tag is `v0.2.0-rc.N` (decided 2026-11-15: the footer and the tag agree).
+  - The crate version in `Cargo.toml` (`0.2.0-rc.N`, or `X.Y.Z` for `vX.Y.Z`, with `Cargo.lock`'s own entry) must name that release too: the menu footer starts with it and the release tag is `v0.2.0-rc.N` or `vX.Y.Z` (decided 2026-11-15: the footer and the tag agree).
 - **Notice texts.** A text in double quotes that has to be a notice, a refusal or a greyed-row reason must be a string literal of the code the release build compiles in `src/` (or `crates/`), so a reworded notice breaks the page that quotes it.
   - Test code (a `tests/` folder, `*_tests.rs`, `#[cfg(test)]`), host-only simulator code and diag-only code do not count (the size gate's rule, `tools/sloc.py`): the player never sees what only they hold.
   - On `guide/troubleshooting.md` every quoted text counts; on any other player page, a quoted text in a sentence that says notice, refus…, message, help line, reason or greyed; in `RESTRICTIONS.md`, the Message column.
@@ -186,9 +186,10 @@ The tool uses the operator's own MIT crate **nx-layout-toolbox** as a git depend
    `version-name` checks all three; `version-stale` rejects "newest" or "latest" claims about an older release.
 3. Put the release in the crate version in the release's name commit (`Cargo.toml` `version = "0.2.0-rc.N"` and
    `Cargo.lock`'s `training_rooms` entry, with `build.rs` `BUILD_NAME`, `tests/build_tag.rs` and the frame.rs build-tag
-   test): the footer reads `0.2.0-rc.N · rcN <commit>`. Not before: `cargo test` fails (`version-cargo`) while the crate
+   test): the footer reads `0.2.0-rc.N · rcN <commit>`. A release with no rc suffix has the crate version `X.Y.Z` and the
+   build name `release`: the footer reads `0.2.0 · release <commit>`. Not before: `cargo test` fails (`version-cargo`) while the crate
    version and `Current release:` name different releases.
-4. Publish the Forgejo release page (the docs link to `releases/tag/v0.2.0-<rc>`).
+4. Publish the Forgejo release page (the docs link to `releases/tag/v0.2.0-<rc>`, or `releases/tag/vX.Y.Z`).
 5. Run `python3 -I tools/check_external_links.py` from the repository root.
    - It asks the network about every `http(s)` link in `README.md` and `docs/`, and about the forge's release list, prints a report and changes nothing.
    - It exits 1 when a link fails, or when the forge already has a release newer than the one `CURRENT-RELEASE.md` names; fix those by hand.

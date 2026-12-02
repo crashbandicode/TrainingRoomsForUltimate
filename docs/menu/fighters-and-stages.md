@@ -88,7 +88,7 @@ Each ready fighter takes about 35 to 275 MiB, so free memory can keep fewer read
 | Loaded 7/9 (2 load after you pause) | Opening the pause menu frees the room those two need. |
 | Ready Fighters 8/9: 1 stays cold | Your cycles need 9; Ready Fighters keeps 8. [Ready against cold](../media/tut-ready-vs-cold.mp4) |
 | Not enough memory to load this fighter | Fighter stays. Shorten cycles, lower Ready Fighters, or retry. <video src="../media/tut-ready-memory-refused.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/tut-ready-memory-refused.mp4) [Close-up](../media/tut-ready-memory-refused-zoom.mp4) *rc.17, 2026-12-01* |
-| The same for a preloaded fighter | An rc.17 [known limit](../RELEASE-NOTES.md#release-notes-rc17) when very little memory is left. |
+| The same for a preloaded fighter | A [known limit](../RELEASE-NOTES.md#v0-2-0-known-limits) when very little memory is left. |
 
 ## Practice games
 
