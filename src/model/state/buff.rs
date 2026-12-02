@@ -300,6 +300,8 @@ pub struct BuffFacts {
     /// Wii Fit: the current / previous status is `SPECIAL_LW_SUCCESS`.
     pub wii_success_now: bool,
     pub wii_success_before: bool,
+    /// Wii Fit: the remaining Deep Breathing effect duration.
+    pub wii_effective_frames: i32,
     /// Sephiroth: the `ONE_WINGED_ACTIVATED` flag is set.
     pub wing_activated: bool,
     pub mac_meter_max: f32,
