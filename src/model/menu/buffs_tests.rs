@@ -111,7 +111,7 @@ fn the_popup_writes_the_editing_role() {
     m.press(Button::ZR);
     editor.apply(&mut m, cell_of(JOKER), Button::A);
     m.press(Button::A);
-    assert_eq!(stored(&m, true)[4], 1, "CPU Joker Active");
+    assert_eq!(stored(&m, true)[4], 2, "CPU Joker Off");
     assert_eq!(m.kept(BUFF_KEYS[0]), None, "the Player key is untouched");
     m.press(Button::ZR);
     assert!(!m.buffs_cpu() && m.buffs_pop().is_some(), "the same fighter, the other role");
@@ -119,7 +119,7 @@ fn the_popup_writes_the_editing_role() {
     assert_eq!(stored(&m, false)[4], 1, "X: the previous choice, wrapping to Active");
     m.press(Button::Y);
     assert_eq!(stored(&m, false), [0; crate::model::state::buff::CELLS]);
-    assert_eq!(stored(&m, true)[4], 1, "Y: this role only");
+    assert_eq!(stored(&m, true)[4], 2, "Y: this role only");
     let page = m.page();
     for button in [Button::L, Button::R] {
         m.press(button);
@@ -133,7 +133,7 @@ fn the_popup_writes_the_editing_role() {
     assert!(m.screen().is_none());
     // The close commits both edited keys.
     let committed = m.commit_onto(&Settings::factory());
-    assert_eq!(StateSettings::from_snapshot(&committed.menu).buffs.cells[1][4], 1);
+    assert_eq!(StateSettings::from_snapshot(&committed.menu).buffs.cells[1][4], 2);
 }
 
 /// A number: A starts the edit, Up / Down step it, B ends the edit before it closes the pop-up.
@@ -185,7 +185,7 @@ fn reset_restores_both_roles_and_reopen_drops_the_popup() {
     m.press(Button::A);
     m.press(Button::ZR);
     m.press(Button::A);
-    assert!(stored(&m, false)[4] == 1 && stored(&m, true)[4] == 1);
+    assert!(stored(&m, false)[4] == 2 && stored(&m, true)[4] == 2, "A: Off on both roles");
     let row = ROWS.iter().position(|r| matches!(r.control, Control::Editor(Editor::Buffs))).unwrap();
     assert!(m.reset_setting(&ROWS[row]));
     assert_eq!((stored(&m, false), stored(&m, true)), ([0; crate::model::state::buff::CELLS], [0; crate::model::state::buff::CELLS]));
