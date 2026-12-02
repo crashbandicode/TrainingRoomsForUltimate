@@ -1259,3 +1259,13 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     assert!(item(&trace, "fn input(").contains("!visible()"));
     assert!(item(&trace, "fn visible()").contains("facts::fact_practice_enabled()"));
 }
+
+#[test]
+fn trace_review_draws_when_the_clip_transport_owns_the_external_panel() {
+    let tick = src("src/runtime/ui/tick.rs");
+    let draw = item(&tick, "pub unsafe fn tick(");
+    assert!(draw.contains("let trace = !open && !popup && !paused && target_trace::visible();"),
+        "Review Trace also sets EXT_SHOWN via the shared clip transport");
+    assert!(draw.contains("let visible = showing && !trace"));
+    assert!(draw.contains("with_view(|view| panes.draw_trace(view))"));
+}
