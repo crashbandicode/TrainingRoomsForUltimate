@@ -756,7 +756,8 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         Some(crate::engine::mii::ordinary_cpu::SWAP_BUSY_NOTICE)
     } else if training::recording_or_playback() {
         Some("Finish recording or playback before swapping")
-    } else if training::save_states::is_loading() {
+    } else if training::save_states::is_loading() || (training::save_states::costume_pending()
+        && !matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())) {
         Some("Wait for the save-state restore to finish")
     } else if lobby::native_ui_busy() {
         Some("Close the current game menu before swapping")

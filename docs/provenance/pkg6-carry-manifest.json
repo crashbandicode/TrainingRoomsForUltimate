@@ -13475,7 +13475,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "528f4a91568ccf84f6625cfbbdd07c4062698bbc0e1570a949ab399dd73db6d5",
+   "dest_sha256": "27e0708c1ce28a12bc8dd5c11d2609af970c954a8cca43339b5a2504ecc58145",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15253,6 +15253,11 @@
      "old": "}\n\n/// Player 1's fighter kind as the loader last observed it (None before a practice entry).\npub fn player_kind() -> Option<u32> {\n",
      "new": "}\n\n/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = TrioFighter::saved_costume(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\npub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {\n    let role = if player { Role::Player } else { Role::Cpu };\n    let pending = { let state = state_for(role).lock(); state.active.is_some() || state.pending.is_some() };\n    pending || if player { mii_ordinary_player::preload_pending() } else { mii_ordinary_cpu::preload_pending() }\n}\n\nfn clear_roster_session(player: bool, kind: u32, colour: u8, saved: bool) {\n    training::clear_session_state_for(super::roster_requests::owns_install(player, kind),\n        saved.then_some((usize::from(!player), kind, colour)));\n}\n\n/// Player 1's fighter kind as the loader last observed it (None before a practice entry).\npub fn player_kind() -> Option<u32> {\n",
      "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")\n    } else if training::save_states::is_loading() {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
+     "new": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")\n    } else if training::save_states::is_loading() || (training::save_states::costume_pending()\n        && !matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())) {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
+     "reason": "Keep ordinary swaps and recorder starts outside a two-role saved costume restore."
     }
    ]
   },
