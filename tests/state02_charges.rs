@@ -126,6 +126,10 @@ fn state02_olimar_line_keeps_bloom_and_pluck() {
             false
         }
     }
+    let empty = charge::Line { pre: Some(2), ..charge::Line::default() };
+    let saved_empty = charge::read(&ids(), kind(C::KindOlimar), &Olimar(empty));
+    assert!(charge::plan_write(&ids(), kind(C::KindOlimar), &saved_empty).iter().any(|step| step == Step::OlimarLine(empty)),
+            "an empty troop still restores the saved pluck rotation");
     let line = charge::Line { colour: [Some(4), Some(0), None], bloom: [Some(2400), Some(700), None], pre: Some(3) };
     let saved = charge::read(&ids(), kind(C::KindOlimar), &Olimar(line));
     assert_eq!((saved.int_x, saved.int_y, saved.int_z, saved.int_w), (Some(4), Some(0), None, Some(3)));

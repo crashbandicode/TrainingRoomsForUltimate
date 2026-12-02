@@ -99,6 +99,35 @@ fn state03_olimar_line_from_cells() {
     assert_eq!(&set[32..39], &[5, 6, 2, 3, 1, 0, 4], "Swap 2-3: colour and maturity of slots 2 and 3");
 }
 
+fn state03_olimar_non_colour_edits_leave_the_line_in_place() {
+    let facts = BuffFacts {
+        pikmin: Line { colour: [Some(0), Some(1), None], bloom: [Some(400), Some(1500), None], pre: Some(1) },
+        ..BuffFacts::default()
+    };
+    for values in [[0, 0, 0, 0, 0, 0, 3], [0, 0, 0, 0, 1, 0, 0]] {
+        let out = run(BuffKind::Olimar, cells(BuffKind::Olimar, &values), &[facts])[0];
+        assert_eq!(out.pikmin, None, "an isolated rotation or maturity change must leave the current bodies in place");
+    }
+}
+
+fn state03_nana_requires_a_live_same_entry_accessor() {
+    let runtime = include_str!("../src/runtime/features/state_effects.rs");
+    let signature = "pub unsafe fn nana(";
+    let (_, tail) = runtime.split_once(signature).expect("Nana lookup");
+    let (lookup, _) = tail.split_once("\n}").expect("Nana lookup end");
+    let fixture = include_str!("support/state03_nana_fixture.rs");
+    let source = fixture.replace("// NANA_LOOKUP", &format!("{signature}{lookup}\n}}"));
+    let dir = crate::test_scratch::Scratch::new("tr-state03-nana");
+    let input = dir.join("nana.rs");
+    let binary = dir.join("nana");
+    std::fs::write(&input, source).unwrap();
+    let compiled = std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .args(["--edition=2021", "--test"]).arg(&input).arg("-o").arg(&binary).output().unwrap();
+    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    let run = std::process::Command::new(binary).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
+}
+
 /// Rosalina: the step waits while Luma is on its way (after a load it reappears with her), then writes its health, or
 /// sends it away (its KO status) and sets its respawn timer once it is away. It never waits on a request that did not take.
 fn state03_luma_steps() {
@@ -128,6 +157,31 @@ fn state03_luma_steps() {
         let out = run(BuffKind::Rosalina, set, &[at(luma)])[0];
         assert_eq!(out, BuffOut { done: true, ..BuffOut::default() }, "{luma:?}");
     }
+}
+
+fn state03_luma_native_guard_chain() {
+    let effects = include_str!("../src/runtime/features/state_effects.rs");
+    let luma = effects.split_once("pub unsafe fn luma(").unwrap().1.split_once("\n}").unwrap().0;
+    let at = |text| luma.find(text).unwrap_or_else(|| panic!("Luma lookup must qualify {text}"));
+    let read_status = at("natives::status_kind(");
+    let active = at("n::object_is_active(");
+    assert!(at(">> 28 == 1") < active, "a fighter object ID is not a Luma weapon ID");
+    assert!(active < at("n::object_accessor("));
+    assert!(at("n::object_kind(") < read_status, "an active weapon can still be the wrong kind");
+    for id in ["C::TicoStandby", "C::TicoDead", "C::TicoStandbyFrame", "C::TicoDeadParent"] {
+        assert!(at(id) < read_status, "the status/work table must be complete before classifying Luma");
+    }
+    assert!(at("status < 0") < at("Luma::Live"), "an unset status cannot qualify for a live write");
+}
+
+fn state03_luma_diag_reads_only_standby_work() {
+    let states = include_str!("../src/runtime/features/states.rs");
+    let (_, report) = states.split_once("if luma != 0 {").unwrap();
+    let report = report.split_once("\n            }").unwrap().0;
+    assert!(
+        report.find("at == Luma::Away").zip(report.find("natives::get_int(luma,")).is_some_and(|(standby, read)| standby < read),
+        "the standby frame lives in Luma's current status work and must not be read in live, rebirth or dead status"
+    );
 }
 
 /// Nana's damage (from Popo's step, one frame) and Banjo's Wonderwings (buffing through a 2-frame tail, so his counter is
@@ -612,7 +666,11 @@ fn case_table() {
         ("state03_minmin_sequence", state03_minmin_sequence as fn()),
         ("state03_bookkeeping_by_record_and_clear", state03_bookkeeping_by_record_and_clear as fn()),
         ("state03_olimar_line_from_cells", state03_olimar_line_from_cells as fn()),
+        ("state03_olimar_non_colour_edits_leave_the_line_in_place", state03_olimar_non_colour_edits_leave_the_line_in_place as fn()),
+        ("state03_nana_requires_a_live_same_entry_accessor", state03_nana_requires_a_live_same_entry_accessor as fn()),
         ("state03_luma_steps", state03_luma_steps as fn()),
+        ("state03_luma_native_guard_chain", state03_luma_native_guard_chain as fn()),
+        ("state03_luma_diag_reads_only_standby_work", state03_luma_diag_reads_only_standby_work as fn()),
         ("state03_nana_damage_and_wonderwings", state03_nana_damage_and_wonderwings as fn()),
         ("buffs_table_indices_are_frozen_and_grouped", buffs_table_indices_are_frozen_and_grouped as fn()),
         ("buffs_table_fits_the_popup_for_every_focus", buffs_table_fits_the_popup_for_every_focus as fn()),
