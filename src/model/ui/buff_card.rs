@@ -20,6 +20,10 @@ impl Rect {
     const fn inset(self, pad: f32) -> Self {
         Self::new(self.x, self.y, self.w - 2.0 * pad, self.h - 2.0 * pad)
     }
+
+    pub fn holds(self, (x, y): (f32, f32)) -> bool {
+        (x - self.x).abs() < self.w / 2.0 && (y - self.y).abs() < self.h / 2.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -197,15 +201,25 @@ pub fn visit(kind: BuffKind, codes: &[u8], focus: usize, emit: impl FnMut(Item))
     bounds
 }
 
-/// Snap the opaque plate to whole roster cells. Size the contents to fit the seven-row grid.
-pub fn over_grid(frame: &Frame, kind: BuffKind, codes: &[u8], focus: usize, mut draw: impl FnMut(Item)) {
+/// The opaque plate snapped to whole roster cells, the card's own bounds, and the scale that fits it to the seven-row grid.
+fn fit(frame: &Frame, kind: BuffKind) -> (Rect, Rect, f32) {
     use crate::model::panes::{ROW_LEFT, ROW_RIGHT, TILE_AREA_H};
     let local = visit(kind, &[], 0, |_| {});
     let (cw, ch) = frame.tile_cell();
     let scale = (TILE_AREA_H / local.h).min(1.0);
     let rows = ((local.h * scale) / ch).ceil().min(f32::from(frame.tile_rows));
     let top = 320.0 - ((f32::from(frame.tile_rows) - rows) / 2.0).floor() * ch;
-    let plate = Rect::new((ROW_LEFT + ROW_RIGHT) / 2.0, top - rows * ch / 2.0, ROW_RIGHT - ROW_LEFT - 2.0 * cw, rows * ch);
+    (Rect::new((ROW_LEFT + ROW_RIGHT) / 2.0, top - rows * ch / 2.0, ROW_RIGHT - ROW_LEFT - 2.0 * cw, rows * ch), local, scale)
+}
+
+/// The open card's plate. A tile whose centre it holds is wholly under it and draws nothing: a covered name's
+/// descenders and a covered cursor's rim showed below the plate's edge.
+pub fn plate(frame: &Frame) -> Option<Rect> {
+    frame.buff_card().map(|(kind, ..)| fit(frame, kind).0)
+}
+
+pub fn over_grid(frame: &Frame, kind: BuffKind, codes: &[u8], focus: usize, mut draw: impl FnMut(Item)) {
+    let (plate, local, scale) = fit(frame, kind);
     visit(kind, codes, focus, |mut item| {
         match &mut item {
             Item::Backdrop(r) => *r = plate,
