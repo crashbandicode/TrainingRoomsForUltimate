@@ -64,7 +64,7 @@ fn only_fighters_with_buffs_open() {
     assert!(m.take_roster_press().is_none());
     let mut f = frame(&m);
     editor.decorate_mashout(&mut f, &m);
-    for kind in [0x21, 0x32, 0x34, 0x39, CLOUD, JOKER, HERO, 0x57, 0x59] {
+    for kind in [0x1c, 0x21, 0x32, 0x34, 0x39, CLOUD, 0x47, JOKER, HERO, 0x57, 0x59, 0x5c, 0x5d] {
         assert_eq!(f.tile_state[cell_of(kind)], 0, "{kind:#x} selectable");
     }
     assert_eq!(f.tile_state[cell_of(0x00)], TILE_GREYED, "Mario has no buffs");
@@ -145,7 +145,7 @@ fn numeric_edit_in_the_popup() {
     assert!(m.buffs_pop().is_some_and(|p| p.edit));
     assert!(frame(&m).hint.string_lossy().starts_with("Up/Down change"));
     m.press(Button::Up);
-    assert_eq!(stored(&m, false)[6], 101, "Limit 100%");
+    assert_eq!(stored(&m, false)[6], 1, "Limit 0%");
     m.press(Button::B);
     assert!(m.buffs_pop().is_some_and(|p| !p.edit), "B ends the edit first");
     m.press(Button::A);
@@ -164,9 +164,10 @@ fn the_popup_draws_the_table_over_its_chip() {
     m.press(Button::A);
     let f = frame(&m);
     assert_eq!(f.pop.anchor, u8::try_from(cell_of(HERO)).ok());
-    assert_eq!(f.pop.count, 2);
+    assert_eq!(f.pop.count, 3);
     assert_eq!(f.pop.lines[0].string_lossy(), "- Acceleratle  [x Oomph]");
     assert_eq!(f.pop.lines[1].string_lossy(), "- Psyche Up  - Bounce");
+    assert_eq!(f.pop.lines[2].string_lossy(), "MP Nat");
     assert_eq!(f.pop.focus, 0);
     assert_eq!(f.help[0].string_lossy(), "Oomph: ticked");
     m.press(Button::Down);
@@ -184,7 +185,7 @@ fn reset_restores_both_roles_and_reopen_drops_the_popup() {
     m.press(Button::A);
     m.press(Button::ZR);
     m.press(Button::A);
-    assert!(stored(&m, false)[4] == 1 && stored(&m, true)[4] == 1);
+    assert!(stored(&m, false)[4] == 1 && stored(&m, true)[4] == 1, "A: Active on both roles");
     let row = ROWS.iter().position(|r| matches!(r.control, Control::Editor(Editor::Buffs))).unwrap();
     assert!(m.reset_setting(&ROWS[row]));
     assert_eq!((stored(&m, false), stored(&m, true)), ([0; crate::model::state::buff::CELLS], [0; crate::model::state::buff::CELLS]));

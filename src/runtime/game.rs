@@ -648,12 +648,6 @@ pub mod natives {
         })
     }
 
-    /// `EffectModule::kill(accessor, handle, false, true)`: ends one effect by its handle (never by kind). The one wrapper of this
-    /// native: the hitbox spheres and Min Min's arm effect in the save states.
-    pub unsafe fn effect_kill(accessor: usize, handle: u32) {
-        at::<extern "C" fn(usize, u32, bool, bool)>(crate::model::sites_hitbox::HITBOX_KILL_OFFSET).map_or_else(Default::default, |f| f(accessor, handle, false, true))
-    }
-
     /// `ModelModule::joint_global_position_with_offset(accessor, joint, offset, out, false)`: the world position of `offset`
     /// in the bone's frame (`None` when the row was not granted). The guarded thunk (`main+0x2057640`) jumps to the
     /// ModelModule's vtable slot `0x158` with the flag masked to one bit (`and w4, w4, #1`). The plugin passes `false`, which
