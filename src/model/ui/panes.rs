@@ -399,7 +399,13 @@ pub const IDX_LOOP: usize = IDX_FLOPPY + FLOPPIES;
 pub const SUBS: usize = ROWS;
 pub const CONN_LINES: usize = 14;
 pub const IDX_SUB: usize = IDX_LOOP + LOOPS;
-pub const IDX_CONN_DIV: usize = IDX_SUB + SUBS;
+/// Hidden siblings above the roster marks and below CONNECTIONS. Each rectangle uses the picture pane template.
+pub const BUFF_OVERLAY_PICTURES: usize = 46;
+pub const BUFF_OVERLAY_LABELS: usize = 18;
+pub const IDX_BUFF_OVERLAY_PANEL: usize = IDX_SUB + SUBS;
+pub const IDX_BUFF_OVERLAY_PICTURE: usize = IDX_BUFF_OVERLAY_PANEL + 1;
+pub const IDX_BUFF_OVERLAY_LABEL: usize = IDX_BUFF_OVERLAY_PICTURE + BUFF_OVERLAY_PICTURES;
+pub const IDX_CONN_DIV: usize = IDX_BUFF_OVERLAY_LABEL + BUFF_OVERLAY_LABELS;
 pub const IDX_CONN_HEAD: usize = IDX_CONN_DIV + 1;
 pub const IDX_CONN: usize = IDX_CONN_HEAD + 1;
 /// The r8 CONNECTIONS tree (primary 2026-11-08 15:55Z, "as drawn"): a kind box per file (four edges, a pill and its
@@ -857,7 +863,12 @@ pub const fn name_of(index: usize) -> Name {
         i if i >= IDX_TILE_LABEL && i < IDX_TILE_LABEL + TILES => Name::indexed("tr_tl_", i - IDX_TILE_LABEL),
         i if i >= IDX_FLOPPY && i < IDX_LOOP => Name::indexed("tr_floppy_", i - IDX_FLOPPY),
         i if i >= IDX_LOOP && i < IDX_SUB => Name::indexed("tr_loop_", i - IDX_LOOP),
-        i if i >= IDX_SUB && i < IDX_CONN_DIV => Name::indexed("tr_sub_", i - IDX_SUB),
+        i if i >= IDX_SUB && i < IDX_BUFF_OVERLAY_PANEL => Name::indexed("tr_sub_", i - IDX_SUB),
+        IDX_BUFF_OVERLAY_PANEL => Name::new("tr_bf_panel"),
+        i if i >= IDX_BUFF_OVERLAY_PICTURE && i < IDX_BUFF_OVERLAY_LABEL =>
+            Name::indexed("tr_bf_pic_", i - IDX_BUFF_OVERLAY_PICTURE),
+        i if i >= IDX_BUFF_OVERLAY_LABEL && i < IDX_CONN_DIV =>
+            Name::indexed("tr_bf_txt_", i - IDX_BUFF_OVERLAY_LABEL),
         IDX_CONN_DIV => Name::new("tr_conn_div"),
         IDX_CONN_HEAD => Name::new("tr_conn_head"),
         i if i >= IDX_CONN && i < IDX_CONN_BOX => Name::indexed("tr_conn_", i - IDX_CONN),
@@ -1039,10 +1050,15 @@ pub const fn spec(index: usize) -> Spec {
         i if i >= IDX_TILE_LABEL && i < IDX_TILE_LABEL + TILES => hidden(text(name, [0.0, 0.0, 100.0, TILE_LABEL_H], Align::Center, FONT_SMALL, 28, TEXT)),
         i if i >= IDX_TILE_STRIPE && i < IDX_TILE_SOLO => hidden(rect(name, [0.0, 0.0, 4.0, 86.0], TEXT, false)),
         i if i >= IDX_FLOPPY && i < IDX_SUB => hidden(rect(name, [0.0, 0.0, 28.0, 28.0], [255, 255, 255, 255], false)),
-        i if i >= IDX_SUB && i < IDX_CONN_DIV => {
+        i if i >= IDX_SUB && i < IDX_BUFF_OVERLAY_PANEL => {
             let (x, w) = row_label_box(true);
             hidden(text(name, [x, row_y(i - IDX_SUB) - SUB_DROP, w, SUB_H], Align::Left, FONT_SUBLINE, 64, TEXT_DIM))
         }
+        IDX_BUFF_OVERLAY_PANEL => rect(name, [0.0, 0.0, 480.0, 112.0], PANEL, false),
+        i if i >= IDX_BUFF_OVERLAY_PICTURE && i < IDX_BUFF_OVERLAY_LABEL =>
+            rect(name, [0.0, 0.0, 64.0, 64.0], [255; 4], false),
+        i if i >= IDX_BUFF_OVERLAY_LABEL && i < IDX_CONN_DIV =>
+            hidden(text(name, [0.0, 0.0, 380.0, 44.0], Align::Center, FONT_SMALL, 40, TEXT)),
         IDX_CONN_DIV => hidden(rect(name, [CONN_DIVIDER_X, 15.0, 3.0, 640.0], RULE, false)),
         IDX_CONN_HEAD => hidden(text(name, [(CONN_LEFT + CONN_RIGHT) / 2.0, ROW_FIRST_Y, CONN_RIGHT - CONN_LEFT, CONN_LINE_H], Align::Left, FONT_SMALL, 48, TEXT_DIM)),
         i if i >= IDX_CONN && i < IDX_CONN_BOX => hidden(text(name, [(CONN_LEFT + CONN_RIGHT) / 2.0, conn_y(i - IDX_CONN), CONN_RIGHT - CONN_LEFT, CONN_LINE_H], Align::Left, FONT_SMALL, 72, TEXT)),

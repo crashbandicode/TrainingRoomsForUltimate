@@ -445,16 +445,16 @@ mod tests {
     use super::*;
     use nx_layout_toolbox::bntx::decode::decode_texture_image;
 
-    /// The crop window adds no layout resources. A count change needs a boot that reaches Training.
+    /// Pin both rebuilt archives. A pane-count change needs a boot of each layout.
     #[test]
-    fn the_built_layouts_keep_the_counts_the_game_loaded() {
+    fn the_built_layouts_match_the_pinned_resource_counts() {
         fn count(pane: &nx_layout_toolbox::bflyt::BasePane) -> usize {
             1 + pane.children.iter().map(count).sum::<usize>()
         }
         let dir = std::env::var("UI_STOCK_FIXTURE").unwrap_or_else(|_| "/home/intpa/smash-training-lobby/pkg5-scratch/stock".into());
         for (kind, waiting, expected) in [
-            ("training", false, (1824, 132, 89)),
-            ("waiting", true, (1710, 85, 137)),
+            ("training", false, (1909, 132, 89)),
+            ("waiting", true, (1795, 85, 137)),
         ] {
             let stock = std::path::Path::new(&dir).join(format!("info_{kind}.arc"));
             assert!(stock.is_file(), "{kind} stock fixture {} is missing: both archives are required (UI_STOCK_FIXTURE)", stock.display());
