@@ -195,6 +195,19 @@ impl PreviewBounds {
                 lower = fraction;
             }
         }
+        // The Training stage can project equal x/y identically for every
+        // sampled world z. Changing the native Fixed camera distance still
+        // changes its view. Use the rendered extent and remeasure after settle.
+        if let Some((mut shift, overflow, size)) = base {
+            if best.is_some_and(|(delta, _, _)| delta[2] == 0.0)
+                && size > 0.0 && (fits || (current_z - fixed_z) * side < 0.0)
+            {
+                let distance_now = (current_z - edge) * side;
+                let target = (distance_now * size / TARGET_FILL).clamp(4.0, distance.max(4.0));
+                shift[2] = edge + target * side - current_z;
+                return Some((shift, overflow <= 0.0));
+            }
+        }
         best.map(answer)
     }
 
