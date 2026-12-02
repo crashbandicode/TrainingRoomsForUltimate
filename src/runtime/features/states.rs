@@ -681,6 +681,20 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             }
             if ids.is(C::KindOlimar, raw.kind) {
                 diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids)));
+                // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
+                // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
+                let article = ids.get(C::ArticleOlimarPikmin);
+                let ring = n::article_is_exist(accessor, article).then(|| (0..8).map(|no| n::article_get_from_no(accessor, article, no)));
+                for (no, child) in ring.into_iter().flatten().take_while(|child| *child != 0).enumerate() {
+                    let object = n::article_object_id(child);
+                    let active = object >> 28 == 1 && n::object_is_active(object);
+                    let body = if active { n::object_accessor(object) } else { 0 };
+                    let read = |c| if body != 0 { natives::get_int(body, ids.get(c)) } else { -1 };
+                    diagnostic(format_args!(
+                        "[TrainingRooms] state pikmin entry={} no={no} id={object:#x} active={active} colour={} count={} bloom={} dmg={} status={}",
+                        raw.entry, read(C::PikminVariation), read(C::PikminBloomCount), read(C::PikminBloomState),
+                        if body != 0 { natives::damage(body, 0) } else { -1.0 }, if body != 0 { natives::status_kind(body) } else { -1 }));
+                }
             }
             let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(accessor, &ids) } else { (0, Default::default()) };
             if luma != 0 {
@@ -1222,6 +1236,11 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
     BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
     state_effects::run_buff(accessor, body, raw.entry, &ids, &out);
+    #[cfg(feature = "diag")]
+    if out.luma_wait.is_some() || out.luma_away || out.pikmin.is_some() {
+        state_diag!("[TrainingRooms] state buff_write entry={} luma={luma:?} wait={:?} away={} pikmin={:?}", raw.entry,
+            out.luma_wait, out.luma_away, out.pikmin);
+    }
     if out.done {
         with(|s| s.machine.finish_wait(role));
         state_diag!("[TrainingRooms] state buff_done entry={} kind={:?}", raw.entry, kind);
