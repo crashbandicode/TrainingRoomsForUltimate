@@ -1,5 +1,75 @@
 # Release notes
 
+<a id="release-notes-v020"></a>
+
+## v0.2.0 · December 2, 2026
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd44cc1f9e59240ccccd3154e38b8059f385d195" autoplay muted loop playsinline controls></video>
+
+*New guide: a macro from a saved match.* [Open the clip](media/tut-match-make-macro.mp4)
+
+v0.2.0 is rc.17 with one frame strip fix and new guides; it has run in Eden only.
+
+### v0.2.0: what changed
+
+| You saw | Now | Guide |
+| --- | --- | --- |
+| Scrolled back with R3, the time label kept growing while you moved | The label and the view stay put; release R3 for live | [Scroll back](guide/frame-strip.md#scroll-back) |
+| The same while you attacked or jumped | The same: only D-pad steps move the label | — |
+
+### v0.2.0: new
+
+| New | Where |
+| --- | --- |
+| Recording in depth: one match becomes a macro and three practice-game set-ups | [Recording in depth](guide/recording-in-depth.md) |
+| Clip editor keys in one table | [Clip editor keys](menu/recording.md#clip-editor-keys) |
+| Memory limits of ready fighters, with each loading notice explained | [Memory limits](menu/fighters-and-stages.md#memory-limits) |
+| Every ARCropolis fork change on one page | [ARCropolis fork](ARCROPOLIS-FORK.md) |
+| New clips: macro options, replays, scenario marks, scrollback, ready fighters | [Recording](menu/recording.md), [Fighters & Stages](menu/fighters-and-stages.md) |
+
+### v0.2.0: what you need
+
+| Thing | Upstream | Our fork | What the fork changes |
+| --- | --- | --- | --- |
+| Switch firmware | [latest](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22525) | — | — |
+| Atmosphère | [latest](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Atmosphère fork](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) | Unmaps plugin memory when loading fails. |
+| Super Smash Bros. Ultimate | 13.0.5 | — | — |
+| Skyline | [latest](https://github.com/skyline-dev/skyline/releases/latest) | none | — |
+| ARCropolis | [latest](https://github.com/Raytwo/ARCropolis/releases/latest) | [v4.1.2-patched.6](https://git.syntaxbyexample.com/intpa/ARCropolis/releases/tag/v4.1.2-patched.6) | [Every fork change](ARCROPOLIS-FORK.md) |
+| libparam_hook, libnro_hook | — | — | Not needed |
+
+[Install steps](CURRENT-RELEASE.md#install).
+
+### v0.2.0: tested
+
+| What | Hardware | Eden |
+| --- | --- | --- |
+| The scrollback fix, P1 moving and attacking | no | yes: `dcsf-dd3570c1-ally-1` |
+| This file: boot, Training, footer, scrollback | no | yes: one smoke boot |
+| Everything else, unchanged since rc.17 | no | as [rc.17](#rc-17-tested) |
+
+Runs: [Test provenance](TEST-PROVENANCE.md#v020-test-runs).
+
+### v0.2.0: file
+
+| Item | Value |
+| --- | --- |
+| File | `libtraining_rooms.nro`; its size and SHA-256 are in `manifest.json` and `SHA256SUMS.txt` |
+| Tag, footer | `v0.2.0`; the footer reads `0.2.0 · release` and the build's commit |
+
+### v0.2.0: known limits
+
+The limits of rc.17 still hold; one is new.
+
+| Area | Limit |
+| --- | --- |
+| Scroll back held past 30 s of play | The past it opened on is gone; the label then counts from live |
+| Low memory | Cycle CPU or Player may refuse a preloaded fighter |
+| A freeze seen once on rc.16 | Not fixed; cause unknown |
+| Saved set-ups | A moving floor can fail the match |
+| Older recordings | No stored stage; same-floor stages are not told apart |
+| Not run | [Test provenance](TEST-PROVENANCE.md#rc17-not-run) |
+
 <a id="release-notes-rc17"></a>
 
 ## rc.17 · December 1, 2026
