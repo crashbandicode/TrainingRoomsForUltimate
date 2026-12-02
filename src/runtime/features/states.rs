@@ -1207,8 +1207,12 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
         wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
-        weapon_in_use: kind == BuffKind::Steve && ids.resolved(C::SteveHeldTool)
-            && natives::get_int(accessor, ids.get(C::SteveHeldTool)) != -1,
+        weapon_in_use: match kind {
+            BuffKind::Steve => ids.resolved(C::SteveHeldTool) && natives::get_int(accessor, ids.get(C::SteveHeldTool)) != -1,
+            // FIGHTER_TANTAN_GENERATE_ARTICLE_SPIRALRIGHT, generated for the extended right ARM.
+            BuffKind::MinMin => n::article_is_exist(accessor, 1),
+            _ => false,
+        },
     };
     let out = with(|s| {
         let cells = s.settings.buffs.cells[role.index()];
