@@ -52,13 +52,6 @@ pub(crate) use quick_reset::on_input as on_quick_reset_input;
 pub(crate) use quick_reset::request as request_quick_reset;
 pub(crate) use preview::request_home as request_preview_home;
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-struct BuffActor {
-    accessor: usize,
-    object_id: u32,
-    kind: i32,
-}
-
 /// Everything the per-frame step owns, behind one lock.
 struct State {
     machine: Machine,
@@ -71,7 +64,8 @@ struct State {
     last_kinds: [i32; 2],
     /// One buff bookkeeping per record (SPEC-state-03 OQ 5): player, CPU.
     buff: [BuffState; 2],
-    buff_actor: [Option<BuffActor>; 2],
+    /// The body (battle object ID) each record's buff step runs on.
+    buff_actor: [Option<u32>; 2],
     /// One trainer-switch wait per record (SPEC-state-05 open question 2): player, CPU.
     pt_wait: [PtWait; 2],
 }
@@ -345,21 +339,19 @@ fn adopt(state: &mut State, settings: StateSettings) {
     state.settings = settings;
 }
 
-/// Retire this actor and its hook publications. Only an actor that raised the wing rule needs a native unwind.
+/// Retire this actor and its hook publications. Only an actor still buffing may have raised the wing rule: its own next
+/// frame lowers it (`unwind_buff_actor`, Sephiroth only).
 fn drop_buff_actor(state: &mut State, slot: usize) {
-    let actor = state.buff_actor[slot].take();
     state.buff[slot].clear();
-    let buffing = BUFF_ACC[slot].swap(0, Ordering::AcqRel);
-    if let Some(actor) = actor.filter(|a| a.accessor == buffing && state.ids.is(C::KindSephiroth, a.kind)) {
-        UNWIND[slot].store(u64::from(actor.object_id) + 1, Ordering::Release);
+    let buffing = BUFF_ACC[slot].swap(0, Ordering::AcqRel) != 0;
+    if let Some(id) = state.buff_actor[slot].take().filter(|_| buffing) {
+        UNWIND[slot].store(u64::from(id) + 1, Ordering::Release);
     }
     BUFF_WIIFIT[slot].store(false, Ordering::Release);
 }
 
 fn drop_buffs(state: &mut State) {
-    for slot in 0..2 {
-        drop_buff_actor(state, slot);
-    }
+    (0..2).for_each(|slot| drop_buff_actor(state, slot));
 }
 
 /// A drill start asks for its roles' buffs (any thread, lock-free). Only roles whose live fighter has a non-Natural selection
@@ -381,13 +373,8 @@ fn request_roles(roles: u8, kind: impl Fn(usize) -> i32) {
         return;
     }
     let Some(live) = crate::runtime::published::live() else { return };
-    let mut selected = 0;
-    for role in 0..2 {
-        let bit = 1 << role;
-        if roles & bit != 0 && live.states.buffs.selected(role, kind(role)) {
-            selected |= bit;
-        }
-    }
+    let asked = |role: usize| roles & 1 << role != 0 && live.states.buffs.selected(role, kind(role));
+    let selected = (0..2).filter(|role| asked(*role)).fold(0u8, |bits, role| bits | 1 << role);
     // A newly confirmed Natural fighter replaces the outgoing role's pending request.
     let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & !roles) | selected));
 }
@@ -397,17 +384,14 @@ pub fn cancel_buffs() {
     let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & BUFF_HELD) | CANCEL_BUFFS));
 }
 
-fn take_buff_requests(roles: u8) -> u8 {
-    let mask = CANCEL_BUFFS | roles;
-    BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-        let taken = word & mask;
-        let held = if taken & BOTH != 0 { BUFF_HELD } else { 0 };
-        (taken != 0).then_some((word & !mask) | held)
-    }).map_or(0, |word| word & mask)
-}
-
+/// Claim `roles` and a Stop in one atomic update that moves claimed roles into the held bit: a later same-role Start
+/// survives it, and no reader sees neither.
 fn admit_buff_requests(state: &mut State, roles: u8) {
-    let asked = take_buff_requests(roles);
+    let mask = CANCEL_BUFFS | roles;
+    let held = |taken: u8| if taken & BOTH != 0 { BUFF_HELD } else { 0 };
+    let asked = BUFF_REQUEST
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & mask != 0).then_some((word & !mask) | held(word & mask)))
+        .map_or(0, |word| word & mask);
     if asked & CANCEL_BUFFS != 0 && state.machine.cancel_buffs() {
         drop_buffs(state);
     }
@@ -677,15 +661,9 @@ struct Raw {
     fighter: usize,
 }
 
-impl Raw {
-    fn buff_actor(&self) -> BuffActor {
-        BuffActor { accessor: self.accessor, object_id: self.object_id, kind: self.kind }
-    }
-}
-
 fn retire_replaced_buff_actor(state: &mut State, raw: &Raw) {
     let slot = raw.role.index();
-    if state.buff_actor[slot].is_some_and(|actor| actor != raw.buff_actor()) {
+    if state.buff_actor[slot].is_some_and(|actor| actor != raw.object_id) {
         drop_buff_actor(state, slot);
         state.machine.cancel_direct_role(raw.role);
     }
@@ -1364,7 +1342,7 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     };
     let Some(out) = with(|state| {
         let slot = role.index();
-        state.buff_actor[slot] = Some(raw.buff_actor());
+        state.buff_actor[slot] = Some(raw.object_id);
         let out = state.buff[slot].step(kind, state.settings.buffs, &facts, &mut state.rng);
         BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
         BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
