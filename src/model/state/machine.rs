@@ -22,17 +22,9 @@ use super::settings::{Buffs, StateSettings};
 /// Whether `role`'s fighter of `kind` has a non-Natural buff selection: the one thing drill starts and the Mac meter ask of
 /// the buff settings (today's shared bits; the per-fighter cells replace only this function).
 pub fn buffs_selected(buffs: &Buffs, _role: Role, kind: BuffKind) -> bool {
-    let (first, last) = match kind {
-        BuffKind::Hero => (Buffs::ACCELERATE, Buffs::BOUNCE),
-        BuffKind::Joker => (Buffs::ARSENE, Buffs::ARSENE),
-        BuffKind::WiiFit => (Buffs::BREATHING, Buffs::BREATHING),
-        BuffKind::Cloud => (Buffs::LIMIT, Buffs::LIMIT),
-        BuffKind::LittleMac => (Buffs::KO, Buffs::KO),
-        BuffKind::Sephiroth => (Buffs::WING, Buffs::WING),
-        BuffKind::Shulk => (Buffs::MONAD_JUMP, Buffs::MONAD_SMASH),
-        BuffKind::MinMin => (Buffs::POWER_DRAGON, Buffs::POWER_DRAGON),
-        BuffKind::Wario => (Buffs::WAFT_MINI, Buffs::WAFT_FULL),
-    };
+    // Each kind's first and last bit, in `BuffKind` order: Hero, Cloud, Joker, Little Mac, Sephiroth, Wii Fit, Shulk, Min
+    // Min, Wario (`Buffs::ACCELERATE..=BOUNCE`, `LIMIT`, `ARSENE`, `KO`, `WING`, `BREATHING`, `MONAD_*`, `POWER_DRAGON`, `WAFT_*`).
+    let (first, last) = [(0, 3), (6, 6), (4, 4), (7, 7), (8, 8), (5, 5), (9, 13), (14, 14), (15, 17)][kind as usize];
     (first..=last).any(|bit| buffs.has(bit))
 }
 
