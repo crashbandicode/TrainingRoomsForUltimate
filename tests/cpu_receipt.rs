@@ -113,3 +113,18 @@ fn case_table() {
         ("the_request_carries_its_owner", the_request_carries_its_owner as fn()),
     ]);
 }
+
+#[test]
+fn ordinary_loaders_keep_the_requested_form_and_expose_only_native_kind() {
+    use crate::engine::mii::ordinary_player::Request as PlayerRequest;
+    // The dispatch payload carries an explicit second form above the native kind byte.
+    for kind in [0x2b, 0x56] {
+        let pick = kind | (2 << 8);
+        let player = PlayerRequest::direct(1, pick).unwrap();
+        let cpu = Request::direct(1, pick).unwrap();
+        assert_eq!(player.direct_kind(), Some(kind));
+        assert_eq!(cpu.direct_kind(), Some(kind));
+        assert_ne!(player, PlayerRequest::direct(1, kind).unwrap());
+        assert_ne!(cpu, Request::direct(1, kind).unwrap());
+    }
+}
