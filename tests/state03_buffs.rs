@@ -371,7 +371,12 @@ fn joker_gauge_start() {
                             Step::SetInt(C::JokerDispatchWait, 0),
                             Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.saturating_sub(1).min(99))),
                         ]);
-                        assert_eq!(*ready, BuffOut { done: true, ..BuffOut::default() }, "live Off awaits Eden proof");
+                        let leaving = run(BuffKind::Joker, set, &[arriving, live, live, arriving, BuffFacts::default()]);
+                        assert!(!leaving[0].done && leaving[0].doyle_life.is_none());
+                        assert_eq!(leaving[1].doyle_life, Some(1.0), "start the native departure once");
+                        assert!(leaving[2..4].iter().all(|out| out.doyle_life.is_none()));
+                        assert!(leaving[..4].iter().all(|out| !out.done && out.plan.is_empty() && !out.add_rebel));
+                        assert_eq!(leaving[4], outs[0], "only the absent fighter gets the gauge");
                     }
                 }
             }
