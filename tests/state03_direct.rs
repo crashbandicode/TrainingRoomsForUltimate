@@ -569,6 +569,8 @@ fn damage_presets_have_one_writer_and_one_notice_producer() {
     let write = body(STATES, "unsafe fn apply_damage_preset(", "\n}\n");
     assert!(at(write, "state_effects::set_damage(") < at(write, "notices::damage_preset("));
     assert!(write.contains("outcome.load_damage(base)") && write.contains("role == Role::Cpu"));
+    // Boot 7 on the union: in Guard the Edge the notice was drawn only after Stop, 20 to 30 s late, once per start.
+    assert!(write.contains("adjustment.filter(|_| super::practice::active().is_none())"), "no preset notice while a drill owns the notice box");
     let direct = body(STATES, "unsafe fn apply_buff(", "\n}\n");
     assert!(direct.contains("apply_damage_preset(raw.accessor, raw.kind, role, None)"),
         "direct paths without a later percent writer compare live damage");

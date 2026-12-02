@@ -1280,7 +1280,8 @@ unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Opti
     if let Some(target) = adjustment.map_or(base, |(_, outcome)| outcome.load_damage(base)) {
         state_effects::set_damage(accessor, target);
     }
-    if let Some((preset, outcome)) = adjustment {
+    // A running drill keeps the notice box for its own lines: a preset notice would only show after Stop.
+    if let Some((preset, outcome)) = adjustment.filter(|_| super::practice::active().is_none()) {
         super::notices::damage_preset(role == Role::Cpu, preset, outcome);
     }
 }
