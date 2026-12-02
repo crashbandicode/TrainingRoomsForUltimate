@@ -36,6 +36,10 @@ impl Restore {
         Some((role, self.fighters[role].kind as u32, self.costumes[role]?))
     }
 
+    pub fn matches_reload(&self, role: usize, entry: usize, kind: u32, costume: u8) -> bool {
+        self.reloading() == Some((role, kind, costume)) && self.fighters[role].entry == entry
+    }
+
     /// Call after the roster reports the pending reload has settled.
     pub fn step(&mut self, live: [Fighter; 2]) -> Step {
         for (role, (before, now)) in self.fighters.iter().zip(live).enumerate() {

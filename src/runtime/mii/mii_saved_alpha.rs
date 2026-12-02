@@ -452,8 +452,10 @@ unsafe fn settle_saved_track(entry: *mut u8, owner: u32, i: usize, track: Track)
         "saved Mii native ready; exact completion refused"
     };
     if done {
-        publish_mii_presentation(entry, owner, track.epoch, track.after.canonical().class as u32,
-            super::PortraitIntent::Exact(track.after));
+        let role = if owner == 0 { Role::Player } else { Role::Cpu };
+        let kind = track.after.canonical().class as u32;
+        publish_mii_presentation(entry, owner, track.epoch, kind,
+            super::PortraitIntent::Exact(track.after), live_owner(role, kind));
     }
     let released = finish_install(track.token, reason);
     if done {

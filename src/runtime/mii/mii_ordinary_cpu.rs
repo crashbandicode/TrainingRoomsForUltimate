@@ -64,6 +64,7 @@ struct Prepared {
     bank:bool,
     /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).
     requester:Requester,
+    restores_costume:bool,
 }
 impl Prepared {
     /// The cell native activates at Ready and the logical target this transaction settles on.
@@ -684,6 +685,11 @@ pub(super) unsafe fn service(entry:*mut u8,owner:u32)->bool {
     if let Some(t)=tracked {
         if t.ticket.entry!=entry as usize {return false;}
         if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {
+            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {
+                crate::runtime::features::states::refuse_setup_costume_reload(
+                    Role::Cpu as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],
+                );
+            }
             // A refused bank build still finished its native Reload; once native is
             // settled release INSTALL instead of retaining it for this cache. A plain-kind
             // track whose refusal continued natively (D-PTA1b) settles the same way.
@@ -771,7 +777,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                             super::PortraitIntent::Exact(c)
                         } else {
                             super::PortraitIntent::NotMii
-                        });
+                        }, t.requester);
                     crate::runtime::roster::cycle_preload::foreground_settled();
                     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);
                     if t.replay.is_none() {state_for(Role::Cpu).lock().cursor=t.destination.cursor;}
@@ -1251,7 +1257,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                     origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)
                         .then_some(origin.current_record),
                     descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,
-                    requester:request.owner()})};
+                    requester:request.owner(),restores_costume:request.direct_choice().is_some_and(|pick| pick.is_saved_costume())})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };
@@ -1387,7 +1393,7 @@ unsafe fn bank_applied(entry:*mut u8,b:&BankTrack,settled:&native::Settled,publi
     // A Mii group switch whose exact proof was adopted publishes its configuration
     // (the exact HUD portrait); an ordinary switch publishes the live kind.
     publish_mii_presentation(entry,b.before.binding.owner,b.ticket.epoch,logical,
-        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact));
+        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact), b.requester);
     crate::runtime::roster::cycle_preload::foreground_settled();
     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);
     if b.replay.is_none() {state_for(Role::Cpu).lock().cursor=b.destination.cursor;}

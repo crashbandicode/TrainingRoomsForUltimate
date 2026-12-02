@@ -467,6 +467,12 @@ impl Request {
         self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))
     }
     pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }
+    pub fn restores_costume(self) -> bool {
+        self.direct_choice().is_some_and(|fighter| fighter.is_saved_costume())
+    }
+    pub fn clip_kind(self) -> Option<u32> {
+        self.direct_choice().filter(|fighter| !fighter.is_saved_costume()).map(|fighter| fighter.kind())
+    }
     /// Menu context is comparison evidence only; current comes from the ordinary owner.
     pub fn from_menu(
         menu_epoch: u64,

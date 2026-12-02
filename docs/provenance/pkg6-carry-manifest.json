@@ -3199,7 +3199,7 @@
    "dest": "src/model/mii/ordinary_player.rs",
    "crate": "mii",
    "src_sha256": "602bba789924053897d816ea58b838f135f8cec49c8e955a4249d5687cf9b7d6",
-   "dest_sha256": "5516c7f89399f6ae48be116086e1fcf1c89592f5159c2f386c778eb4c9a5027f",
+   "dest_sha256": "8058341350703187d74ca279471205f96edc56e8b65224b5bff6ce11db6f489f",
    "edits": [
     {
      "table_tests": true,
@@ -3313,6 +3313,11 @@
      "old": "        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })\n    }\n    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
      "new": "        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
      "reason": "Share the roster model across all targets and keep its observed native bound current."
+    },
+    {
+     "old": "    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n    pub fn from_menu(\n",
+     "new": "    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    pub fn restores_costume(self) -> bool {\n        self.direct_choice().is_some_and(|fighter| fighter.is_saved_costume())\n    }\n    pub fn clip_kind(self) -> Option<u32> {\n        self.direct_choice().filter(|fighter| !fighter.is_saved_costume()).map(|fighter| fighter.kind())\n    }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n    pub fn from_menu(\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
     }
    ]
   },
@@ -13515,7 +13520,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "4d82f4f8cd4afd468dea50e2de83a9cc9ef828aff7200db5d092f09eb8119c78",
+   "dest_sha256": "0b1455452fcd23cee7f95a5702e2e8b1787b8ee67fbf41f11215b0366b0cc96e",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15303,6 +15308,91 @@
      "old": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu_kind(kind: u32) -> bool {\n    let Some(fighter) = TrioFighter::from_kind(kind) else {\n        return false;\n    };\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n",
      "new": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu(fighter: TrioFighter) -> bool {\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n/// The caller supplies the live CPU kind and its checked accessor on the game thread.\npub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option<TrioFighter> {\n    if TrioFighter::supports_form(kind) {\n        let colour = crate::runtime::features::states::body_costume(kind, accessor)?;\n        TrioFighter::saved_costume(kind, colour)\n    } else {\n        TrioFighter::from_kind(kind)\n    }\n}\n\n",
      "reason": "Preserve the selected practice opponent and original costume through a drill."
+    },
+    {
+     "old": "    REBUILT[role as usize].store(false, Ordering::Release);\n    drop(state);\n    role.sync_selection(fighter, live_owner(role, fighter.kind()));\n    if mii_hud_portrait::should_defer_hud(owner, kind, portrait) {\n        // The exact texture does not exist yet. Keep the previous portrait and let the\n",
+     "new": "    REBUILT[role as usize].store(false, Ordering::Release);\n    drop(state);\n    role.sync_selection(fighter, requester);\n    if mii_hud_portrait::should_defer_hud(owner, kind, portrait) {\n        // The exact texture does not exist yet. Keep the previous portrait and let the\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    kind: u32,\n    portrait: PortraitIntent,\n) {\n    let Some(logical)=mii_backend::current().and_then(|l|l.logical(owner)) else{return;};\n",
+     "new": "    kind: u32,\n    portrait: PortraitIntent,\n    requester: Requester,\n) {\n    let Some(logical)=mii_backend::current().and_then(|l|l.logical(owner)) else{return;};\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "        slot,\n        costume,\n        ticks: 0,\n        phase: u32::MAX,\n",
+     "new": "        slot,\n        costume,\n        restores_costume: restores_costume(request.selection),\n        ticks: 0,\n        phase: u32::MAX,\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        role.sync_selection(target, live_owner(role, target.kind()));\n        if persists_selection(live_owner(role, target.kind())) {\n            notify_selection(role, target, slot);\n        }\n",
+     "new": "            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        let requester = if restores_costume(request.selection) { Requester::Practice } else { live_owner(role, target.kind()) };\n        role.sync_selection(target, requester);\n        if persists_selection(requester) {\n            notify_selection(role, target, slot);\n        }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "            if active.ticks == 600 {\n                trace!(\"[CharacterRoster] reload stalled owner={} phase=0x{:x} departed={}; no forced native advance\", owner, phase, active.departed);\n            }\n            let mut state = state_for(role).lock();\n",
+     "new": "            if active.ticks == 600 {\n                trace!(\"[CharacterRoster] reload stalled owner={} phase=0x{:x} departed={}; no forced native advance\", owner, phase, active.departed);\n                if let Some(costume) = active.costume.filter(|_| active.restores_costume && !active.departed)\n                    .filter(|_| INSTALL.owns(active.install))\n                {\n                    crate::runtime::features::states::refuse_setup_costume_reload(\n                        role as usize, active.entry, active.target.kind(), costume,\n                    );\n                }\n            }\n            let mut state = state_for(role).lock();\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "                owner, active.target.name(), active.target.kind(), active.slot.map(|i| i+1),\n                active.ticks, read::<u32>(read::<*const u8>(entry, 0x4160), 8));\n            if persists_selection(live_owner(role, active.target.kind())) {\n                notify_selection(role, active.target, active.slot);\n            }\n",
+     "new": "                owner, active.target.name(), active.target.kind(), active.slot.map(|i| i+1),\n                active.ticks, read::<u32>(read::<*const u8>(entry, 0x4160), 8));\n            if persists_selection(requester) {\n                notify_selection(role, active.target, active.slot);\n            }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "            }\n            publish_partners(role, active.forms);\n            role.sync_selection(active.target, live_owner(role, active.target.kind()));\n            mii_hud_portrait::before_refresh(entry, owner, active.target.kind());\n            refresh_hud(entry, owner, active.target.kind());\n",
+     "new": "            }\n            publish_partners(role, active.forms);\n            let requester = if active.restores_costume { Requester::Practice } else { live_owner(role, active.target.kind()) };\n            role.sync_selection(active.target, requester);\n            mii_hud_portrait::before_refresh(entry, owner, active.target.kind());\n            refresh_hud(entry, owner, active.target.kind());\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "fn clip_commits(role: Role, selection: Selection, user: bool) -> bool {\n    match (user, selection) {\n        (true, Selection::Direct(f)) => super::roster_requests::commit_direct(role == Role::Player, f.kind()),\n        _ => true,\n    }\n",
+     "new": "fn clip_commits(role: Role, selection: Selection, user: bool) -> bool {\n    match (user, selection) {\n        (true, Selection::Direct(f)) if !f.is_saved_costume() => super::roster_requests::commit_direct(role == Role::Player, f.kind()),\n        _ => true,\n    }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "fn clip_dropped(role: Role, selection: Selection, restoring: bool) {\n    if let (Selection::Direct(fighter), false) = (selection, restoring) {\n        super::roster_requests::note_drop(role == Role::Player, Some(fighter.kind()));\n    }\n}\n",
+     "new": "fn clip_dropped(role: Role, selection: Selection, restoring: bool) {\n    if let (Selection::Direct(fighter), false) = (selection, restoring) {\n        if !fighter.is_saved_costume() {\n            super::roster_requests::note_drop(role == Role::Player, Some(fighter.kind()));\n        }\n    }\n}\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "\nfn clear_roster_session(player: bool, kind: u32, colour: u8, saved: bool) {\n    training::clear_session_state_for(super::roster_requests::owns_install(player, kind),\n        saved.then_some((usize::from(!player), kind, colour)));\n}\n",
+     "new": "\nfn clear_roster_session(player: bool, kind: u32, colour: u8, saved: bool) {\n    training::clear_session_state_for(!saved && super::roster_requests::owns_install(player, kind),\n        saved.then_some((usize::from(!player), kind, colour)));\n}\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "        once,\n    });\n    if scope.waiting() && !restoring && !matches!(selection, Selection::RefreshPartners) {\n        WAITING_MEMORY.lock().manual_request(role as usize);\n    }\n",
+     "new": "        once,\n    });\n    if scope.waiting() && user {\n        WAITING_MEMORY.lock().manual_request(role as usize);\n    }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "        if let Some(target)=target {crate::runtime::roster::cycle_preload::request(role as usize,false,target);}\n    }\n    let user_request=!restoring && !matches!(selection,Selection::RefreshPartners);\n    // LEAD-1 review R3c: an ordinary Mii owner reports what it did (admitted, refused as busy with its own notice, unavailable\n    // with its own notice, or a coalesced refresh); `None` leaves the request to the next owner.\n",
+     "new": "        if let Some(target)=target {crate::runtime::roster::cycle_preload::request(role as usize,false,target);}\n    }\n    let user_request = user;\n    // LEAD-1 review R3c: an ordinary Mii owner reports what it did (admitted, refused as busy with its own notice, unavailable\n    // with its own notice, or a coalesced refresh); `None` leaves the request to the next owner.\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    };\n    if let Some(reason) = occupied {\n        if !restoring && !matches!(selection, Selection::RefreshPartners) {\n            trace!(\"[CharacterRoster] request rejected: {}\", reason);\n            notify(role, reason.into());\n",
+     "new": "    };\n    if let Some(reason) = occupied {\n        if user {\n            trace!(\"[CharacterRoster] request rejected: {}\", reason);\n            notify(role, reason.into());\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")\n    } else if training::save_states::is_loading() || (training::save_states::costume_pending()\n        && !matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())) {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
+     "new": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")\n    } else if state_blocks_roster(saved_costume) {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.\n    let refresh = matches!(selection, Selection::RefreshPartners);\n    let user = !restoring && !refresh;\n    if !admitted(role.enabled_with(&read_menu), once, refresh) {\n        if user {\n",
+     "new": "    // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.\n    let refresh = matches!(selection, Selection::RefreshPartners);\n    let saved_costume = restores_costume(selection) && owner == Requester::Practice;\n    let user = !restoring && !refresh && !saved_costume;\n    if !admitted(role.enabled_with(&read_menu), once, refresh) {\n        if user {\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    slot: Option<usize>,\n    costume: Option<u8>,\n    ticks: usize,\n    phase: u32,\n",
+     "new": "    slot: Option<usize>,\n    costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n    phase: u32,\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "}\n\n#[derive(Clone, Copy, Debug, PartialEq)]\nstruct Request {\n",
+     "new": "}\n\nfn restores_costume(selection: Selection) -> bool {\n    matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())\n}\n\n/// Placement excludes all swaps. The preceding palette phase admits only its own request.\nfn state_blocks_roster(restores_costume: bool) -> bool {\n    training::save_states::is_loading() || (training::save_states::costume_pending() && !restores_costume)\n}\n\n#[derive(Clone, Copy, Debug, PartialEq)]\nstruct Request {\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
     }
    ]
   },
@@ -25239,7 +25329,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "10c5dfb5a97dfd2d59bf0ccc12c7d3036f6076ce19cb7e10ceb417d18d9d6eaa",
+   "dest_sha256": "21946a54cfa29dbdb1889034a8d821ea32d9cce844a3063fab499d3256287f0a",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -26392,6 +26482,31 @@
      "old": "    };\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    training::clear_session_state(crate::runtime::roster::roster_requests::owns_install(false,track.reload_target().kind));\n    trace!(\"[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,\n",
      "new": "    };\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));\n    trace!(\"[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,\n",
      "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "    // (the exact HUD portrait); an ordinary switch publishes the live kind.\n    publish_mii_presentation(entry,b.before.binding.owner,b.ticket.epoch,logical,\n        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact));\n    crate::runtime::roster::cycle_preload::foreground_settled();\n    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);\n",
+     "new": "    // (the exact HUD portrait); an ordinary switch publishes the live kind.\n    publish_mii_presentation(entry,b.before.binding.owner,b.ticket.epoch,logical,\n        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact), b.requester);\n    crate::runtime::roster::cycle_preload::foreground_settled();\n    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "                        .then_some(origin.current_record),\n                    descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,\n                    requester:request.owner()})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "new": "                        .then_some(origin.current_record),\n                    descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,\n                    requester:request.owner(),restores_costume:request.direct_choice().is_some_and(|pick| pick.is_saved_costume())})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "                        } else {\n                            super::PortraitIntent::NotMii\n                        });\n                    crate::runtime::roster::cycle_preload::foreground_settled();\n                    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);\n",
+     "new": "                        } else {\n                            super::PortraitIntent::NotMii\n                        }, t.requester);\n                    crate::runtime::roster::cycle_preload::foreground_settled();\n                    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            // A refused bank build still finished its native Reload; once native is\n            // settled release INSTALL instead of retaining it for this cache. A plain-kind\n",
+     "new": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {\n                crate::runtime::features::states::refuse_setup_costume_reload(\n                    Role::Cpu as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],\n                );\n            }\n            // A refused bank build still finished its native Reload; once native is\n            // settled release INSTALL instead of retaining it for this cache. A plain-kind\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n}\nimpl Prepared {\n",
+     "new": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n    restores_costume:bool,\n}\nimpl Prepared {\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
     }
    ]
   },
@@ -27310,7 +27425,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "c34e77574bc35f11ca0103f07b3ba872dfe06a5118066cb4b6dab55127a238fb",
+   "dest_sha256": "13c0443ec57c6ff834e7163acb4ac56635b0e1d5ac13ae00317354060a4bfbd4",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -28363,6 +28478,81 @@
      "old": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    training::clear_session_state(crate::runtime::roster::roster_requests::owns_install(true,track.reload_target().kind));\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
      "new": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
      "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "    if !s.bank.is_some_and(|now|now.ticket==b.ticket && now.token==b.token) {return;}\n    if effects.drop_bank {s.bank=None;load_dropped();}\n    if effects.drop_request {request_dropped(s.request.and_then(|r|r.direct_kind()));s.request=None;s.restore=None;}\n    if !effects.keep_owner {s.owner=None;s.menu_valid=false;}\n    // Native's own pair goes into the receipt only of the owner the restore compared against.\n",
+     "new": "    if !s.bank.is_some_and(|now|now.ticket==b.ticket && now.token==b.token) {return;}\n    if effects.drop_bank {s.bank=None;load_dropped();}\n    if effects.drop_request {request_dropped(s.request.and_then(Request::clip_kind));s.request=None;s.restore=None;}\n    if !effects.keep_owner {s.owner=None;s.menu_valid=false;}\n    // Native's own pair goes into the receipt only of the owner the restore compared against.\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    let original=b.destination.target==mii_cycle::Target::Original;\n    publish_partners(Role::Player,forms);\n    commit_owned_pick(Role::Player,b.ticket.epoch,logical,b.descriptor[0x41],forms,exact,b.destination.cursor,original,Requester::User);\n    trace!(\"[MiiOrdinaryPlayer] bank ready ticket={:?} target={:#x} physical={:#x} index={} original={} mii={} resource_pair={:?} released={}\",\n        b.ticket,logical,descriptor_kind(&now.descriptor),now.binding.record_index,original,exact.is_some(),settled.resource_pair,released);\n",
+     "new": "    let original=b.destination.target==mii_cycle::Target::Original;\n    publish_partners(Role::Player,forms);\n    commit_owned_pick(Role::Player,b.ticket.epoch,logical,b.descriptor[0x41],forms,exact,b.destination.cursor,original,b.requester);\n    trace!(\"[MiiOrdinaryPlayer] bank ready ticket={:?} target={:#x} physical={:#x} index={} original={} mii={} resource_pair={:?} released={}\",\n        b.ticket,logical,descriptor_kind(&now.descriptor),now.binding.record_index,original,exact.is_some(),settled.resource_pair,released);\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    // is the active configuration itself, never the publication attempt.\n    publish_mii_presentation(entry,0,b.ticket.epoch,logical,\n        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact));\n    crate::runtime::roster::cycle_preload::foreground_settled();\n    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);\n",
+     "new": "    // is the active configuration itself, never the publication attempt.\n    publish_mii_presentation(entry,0,b.ticket.epoch,logical,\n        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact), b.requester);\n    crate::runtime::roster::cycle_preload::foreground_settled();\n    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
+     "new": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],restores_costume);\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "            // Published before the native request; settled only by bank_service.\n            {s.bank=Some(BankTrack {ticket,token,before:current,logical:descriptor_kind(&descriptor),\n                destination,departed:false,publish,descriptor,hat_change,published:None,exit:exit && reuse});}\n            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,bank:bank_build})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "new": "            // Published before the native request; settled only by bank_service.\n            {s.bank=Some(BankTrack {ticket,token,before:current,logical:descriptor_kind(&descriptor),\n                destination,departed:false,requester,publish,descriptor,hat_change,published:None,exit:exit && reuse});}\n            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "        let sequence=s.next;\n        let Some(next)=sequence.checked_add(1) else {\n            s.request=None;drop(s);request_dropped(request.direct_kind());refused_before_submit(token,\"ordinary ticket exhausted\");return false;\n        };\n        let ticket=Ticket{epoch:epoch(),entry:entry as usize,sequence};\n",
+     "new": "        let sequence=s.next;\n        let Some(next)=sequence.checked_add(1) else {\n            s.request=None;drop(s);request_dropped(request.clip_kind());refused_before_submit(token,\"ordinary ticket exhausted\");return false;\n        };\n        let ticket=Ticket{epoch:epoch(),entry:entry as usize,sequence};\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "                publish_partners(Role::Player,descriptor_forms(&descriptor));\n                commit_owned_pick(Role::Player,current.binding.epoch,descriptor_kind(&descriptor),descriptor[0x41],\n                    descriptor_forms(&descriptor),active,destination.cursor,destination.target==mii_cycle::Target::Original,Requester::User);\n                if !request.refresh_partners() {notify(Role::Player,\"Player choice already active\".into());}\n            }\n        }\n",
+     "new": "                publish_partners(Role::Player,descriptor_forms(&descriptor));\n                commit_owned_pick(Role::Player,current.binding.epoch,descriptor_kind(&descriptor),descriptor[0x41],\n                    descriptor_forms(&descriptor),active,destination.cursor,destination.target==mii_cycle::Target::Original,requester);\n                if !request.refresh_partners() && persists_selection(requester) {notify(Role::Player,\"Player choice already active\".into());}\n            }\n        }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    };\n    let Some((origin,origin_saved,expected,active,cursor,Some(catalog),request,restore,admitted))=pending else{return false;};\n    if !request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n        clear_request(request);note(\"menu-close request expired before preparation\");\n        if request.direct_kind().is_some() {notify(Role::Player,\"Character choice expired; select it again\".into());}\n        return false;\n    }\n",
+     "new": "    };\n    let Some((origin,origin_saved,expected,active,cursor,Some(catalog),request,restore,admitted))=pending else{return false;};\n    let restores_costume = request.restores_costume();\n    let requester = if restores_costume { Requester::Practice } else { Requester::User };\n    if !request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n        clear_request(request);note(\"menu-close request expired before preparation\");\n        if request.clip_kind().is_some() {notify(Role::Player,\"Character choice expired; select it again\".into());}\n        return false;\n    }\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    let mut s=STATE.lock();\n    if !s.track.as_ref().is_some_and(|now|now.ticket==t.ticket) {return;}\n    request_dropped(s.request.and_then(|r|r.direct_kind()));load_dropped();\n    s.track=None;s.owner=None;s.menu_valid=false;s.request=None;s.restore=None;\n    drop(s);\n",
+     "new": "    let mut s=STATE.lock();\n    if !s.track.as_ref().is_some_and(|now|now.ticket==t.ticket) {return;}\n    request_dropped(s.request.and_then(Request::clip_kind));load_dropped();\n    s.track=None;s.owner=None;s.menu_valid=false;s.request=None;s.restore=None;\n    drop(s);\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "                    publish_partners(Role::Player,forms);\n                    commit_owned_pick(Role::Player,t.ticket.epoch,target,t.descriptor[0x41],forms,\n                        t.publish,t.destination.cursor,t.destination.target==mii_cycle::Target::Original,Requester::User);\n                    trace!(\"[MiiOrdinaryPlayer] ready ticket={:?} target={:#x} index={} resource={:02x?} released={} saved_files_written=false\",\n                        t.ticket,target,now.binding.record_index,\n",
+     "new": "                    publish_partners(Role::Player,forms);\n                    commit_owned_pick(Role::Player,t.ticket.epoch,target,t.descriptor[0x41],forms,\n                        t.publish,t.destination.cursor,t.destination.target==mii_cycle::Target::Original,t.requester);\n                    trace!(\"[MiiOrdinaryPlayer] ready ticket={:?} target={:#x} index={} resource={:02x?} released={} saved_files_written=false\",\n                        t.ticket,target,now.binding.record_index,\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "                        } else {\n                            super::PortraitIntent::NotMii\n                        });\n                    crate::runtime::roster::cycle_preload::foreground_settled();\n                    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);\n",
+     "new": "                        } else {\n                            super::PortraitIntent::NotMii\n                        }, t.requester);\n                    crate::runtime::roster::cycle_preload::foreground_settled();\n                    let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            // A refused bank build still finished its native Reload; once native is\n            // settled release INSTALL instead of retaining it for this cache. A track whose\n",
+     "new": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {\n                crate::runtime::features::states::refuse_setup_costume_reload(\n                    Role::Player as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],\n                );\n            }\n            // A refused bank build still finished its native Reload; once native is\n            // settled release INSTALL instead of retaining it for this cache. A track whose\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    let mut s=STATE.lock();\n    let restore_refused=s.request==Some(request) && s.restore.is_some();\n    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.direct_kind());}\n    drop(s);\n    if restore_refused {\n",
+     "new": "    let mut s=STATE.lock();\n    let restore_refused=s.request==Some(request) && s.restore.is_some();\n    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.clip_kind());}\n    drop(s);\n    if restore_refused {\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "struct BankTrack {\n    ticket:Ticket, token:InstallToken, before:native::Snapshot, logical:u32,\n    destination:mii_cycle::Step, departed:bool,\n    /// A Mii one-member group switch (MII-GROUPS-DESIGN \u00a75): the exact configuration\n    /// published onto the owner's record before the switch and proven at settlement;\n",
+     "new": "struct BankTrack {\n    ticket:Ticket, token:InstallToken, before:native::Snapshot, logical:u32,\n    destination:mii_cycle::Step, departed:bool, requester:Requester,\n    /// A Mii one-member group switch (MII-GROUPS-DESIGN \u00a75): the exact configuration\n    /// published onto the owner's record before the switch and proven at settlement;\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    destination:mii_cycle::Step,\n    same_class:Option<SameClass>,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
+     "new": "    destination:mii_cycle::Step,\n    same_class:Option<SameClass>,\n    requester:Requester,\n    restores_costume:bool,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
     }
    ]
   },
@@ -28425,7 +28615,7 @@
    "dest": "src/runtime/mii/mii_saved_alpha.rs",
    "crate": "root",
    "src_sha256": "11c19c8277d129eeb64184454664d43c1a1fa00a2ea086c79667923de78649a8",
-   "dest_sha256": "f46220a983d6645285953ede4043ed6c254520406e2e19e8391122e790ec6fab",
+   "dest_sha256": "0666795312942adb992f49674a578364a80904e0c54217b08d6d4dca6fbddf3a",
    "edits": [
     {
      "old": "pub(super) fn init(base: usize) {",
@@ -28775,6 +28965,11 @@
      "reason": "Toggle review: keep the ticket and the editor aligned at withdrawal, commit, and teardown",
      "old": "static WORK: AtomicBool = AtomicBool::new(false);\nstatic MENU_EPOCH: AtomicU64 = AtomicU64::new(1);\nstatic OWNER_EPOCH: [AtomicU64; 2] = [AtomicU64::new(1), AtomicU64::new(1)];\npub(super) fn current_generation(owner: u32) -> u64 {\n    OWNER_EPOCH[owner as usize].load(Ordering::Acquire)\n}\nstruct Owner {\n",
      "new": "static WORK: AtomicBool = AtomicBool::new(false);\nstatic MENU_EPOCH: AtomicU64 = AtomicU64::new(1);\nstatic OWNER_EPOCH: [AtomicU64; 2] = [AtomicU64::new(1), AtomicU64::new(1)];\npub(crate) fn current_generation(owner: u32) -> u64 {\n    OWNER_EPOCH[owner as usize].load(Ordering::Acquire)\n}\nstruct Owner {\n"
+    },
+    {
+     "old": "    };\n    if done {\n        publish_mii_presentation(entry, owner, track.epoch, track.after.canonical().class as u32,\n            super::PortraitIntent::Exact(track.after));\n    }\n    let released = finish_install(track.token, reason);\n",
+     "new": "    };\n    if done {\n        let role = if owner == 0 { Role::Player } else { Role::Cpu };\n        let kind = track.after.canonical().class as u32;\n        publish_mii_presentation(entry, owner, track.epoch, kind,\n            super::PortraitIntent::Exact(track.after), live_owner(role, kind));\n    }\n    let released = finish_install(track.token, reason);\n",
+     "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
     }
    ]
   },
