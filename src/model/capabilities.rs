@@ -90,7 +90,8 @@ pub const fn unit_of(feature: Feature) -> Feature {
 }
 
 fn optional_row(site: &Site) -> bool {
-    super::sites_hitbox::GRADER_ROWS.iter().any(|(name, _)| *name == site.name)
+    site.offset == super::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET
+        || super::sites_hitbox::GRADER_ROWS.iter().any(|(name, _)| *name == site.name)
 }
 
 const fn is_cpu_unit(unit: Feature) -> bool {

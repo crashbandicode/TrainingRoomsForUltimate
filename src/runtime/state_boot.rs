@@ -16,11 +16,11 @@ pub fn check() -> [GuardOutcome; N] {
     game::outcomes(&STATE_SITES)
 }
 
-/// Install the hooks when every row is usable and `frame_wrapper` (the CPU core's per-frame hook) is in.
+/// Install the hooks when boot has admitted the CPU frame wrapper and the StateCore dependency closure.
 /// Returns whether the feature is installed; marks the rows in `written`. When boot has set
 /// `states::KIRBY_HATS` (the roster cycle started and the `state_kirby_opff` row is usable), Kirby's copy
 /// routine hook installs on its own: it carries the Kirby hat step.
-pub fn install(found: &[GuardOutcome; N], frame_wrapper: bool, written: &mut [Written; N]) -> bool {
+pub fn install(found: &[GuardOutcome; N], all: bool, written: &mut [Written; N]) -> bool {
     states::set_active(false);
     for (slot, outcome) in written.iter_mut().zip(found) {
         if outcome.usable() {
@@ -36,7 +36,6 @@ pub fn install(found: &[GuardOutcome; N], frame_wrapper: bool, written: &mut [Wr
     // frame step calls the natives unguarded once it runs. The one exception is Kirby's copy routine:
     // its hook is the Kirby hats' per-Kirby call site (the fork's `SITE_KIRBY_OPFF`), which must not
     // depend on the other save-state rows; its own row still guards it.
-    let all = frame_wrapper && found.iter().all(|f| f.usable());
     if all || states::KIRBY_HATS.load(std::sync::atomic::Ordering::Acquire) {
         skyline::install_hook!(states::state_kirby_opff_hook);
         mark("state_kirby_opff", Written::Far);
