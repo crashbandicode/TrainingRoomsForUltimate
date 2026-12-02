@@ -6,5 +6,5 @@ use super::sites::{Feature, Site};
 pub const ITEM_FACTORY_OFFSET: usize = 0x15db0b0;
 pub const OBJECT_POOLS_SLOT: usize = 0x52b8548;
 
-pub static CALLEES: [Site; 25] =
+pub static CALLEES: [Site; 26] =
     include!(concat!(env!("OUT_DIR"), "/tables/sites_lockon.CALLEES.rs"));
