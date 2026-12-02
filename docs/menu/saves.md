@@ -56,6 +56,10 @@ Natural leaves a mechanic as the load left it; Off removes it.
 | Incineroar | Revenge | **Natural**, 1x, 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
+| Olimar | Pikmin 1-3 (1 attacks first): colour, maturity; Swap 1-2, Swap 2-3; Next to pluck | **Natural**, Red, Yellow, Blue, White, Purple, None; Leaf, Bud, Flower | |
+| Rosalina & Luma | Luma; Luma health; Luma respawn (after Absent) | **Natural**, Present, Absent; 1-40 HP; 1-10 s | |
+| Ice Climbers | Nana damage | **Natural**, 0-150% | |
+| Banjo & Kazooie | Wonderwings | **Natural**, 0-5 feathers, shown over Banjo | |
 | Steve | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, a count. Caps: Dirt to Iron 100 together; Gold 12, Diamond 5, Redstone 15 | |
 | Steve | Sword, Pickaxe, Axe; Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond; Full, Half, Broken (not the shovel) | |
 | Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, uses (max 8, 20, 6, 10, 3); 0 recharges as after a last use | |

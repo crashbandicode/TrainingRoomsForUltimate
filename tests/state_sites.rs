@@ -39,6 +39,10 @@ const PILOT_SITES: [usize; 23] = [
 #[test]
 fn state_sites_are_the_elfs_bytes_at_unique_names() {
     let Some(owned) = common::owned_main("state_sites_are_the_elfs_bytes_at_unique_names") else { return };
+    for offset in [0x3ac560, 0x208c050, 0x208c000, 0x2017840] {
+        assert!(STATE_SITES.iter().any(|s| s.offset == offset && matches!(s.kind, SeamKind::Called)),
+                "guard the live object lookup, the leaf mesh and its refresh, and Banjo's counter effect kill");
+    }
     assert!(STATE_SITES.iter().any(|s| s.offset == 0x1224bd0 && s.feature == Feature::StateBuff && matches!(s.kind, SeamKind::Called)), "stock dragon-arm activation");
     let mut names: Vec<&str> = STATE_SITES.iter().map(|s| s.name).collect();
     names.sort_unstable();

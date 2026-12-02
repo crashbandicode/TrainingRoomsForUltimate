@@ -117,10 +117,8 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // The shared overlay sampler adds the guarded stock process_end entry.
 // Buffs lane f1 adds six Called StateBuff rows to `sites_pkg3` (the Limit clear, Wario's gas reset, Kazuya's set_rage,
 // Min Min's dragon-arm off, revenge_off, set_sp). One stock dragon-arm activation replaces five former calls: 288 rows.
-// Lane f3 keeps EffectModule::kill (Piranha Plant's max-charge effect) and adds three called specializers (Inkling's
-// change_ink, Robin's change_hud_kind, Min Min's set_punch_kind) and InkPaintModule's ink_max and set_ink: 294 rows.
-const SITE_ROWS: usize = 294;
-const SITE_DIGEST: &str = "1301275e78b2e3b524c5b3a9d47cabc89acf8ddbade07da533b1fb27adc52efc";
+const SITE_ROWS: usize = 297;
+const SITE_DIGEST: &str = "95913c66c863b88f25d20fb2f0a09e78090d557f26480e510123d8d0350eb953";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;

@@ -74,7 +74,8 @@ CALLED_M2 = [
     ("StateCharge", "state_article_set_visibility", "_ZN3app8lua_bind34ArticleModule__set_visibility_implEPNS_26BattleObjectModuleAccessorEiN3phx6Hash40ES4_NS_22ArticleOperationTargetE", "ArticleModule::set_visibility: Sheik's needle count."),
     ("StateBuff", "state_motion_set_rate", "_ZN3app8lua_bind27MotionModule__set_rate_implEPNS_26BattleObjectModuleAccessorEf", "MotionModule::set_rate: Hero, Shulk and Wii Fit play their activation fast."),
     ("StateBuff", "state_jack_add_rebel", "_ZN3app23FighterSpecializer_Jack15add_rebel_gaugeERNS_26BattleObjectModuleAccessorENS_14FighterEntryIDEf", "FighterSpecializer_Jack::add_rebel_gauge: Joker's Arsene."),
-    ("StateBuff", "state_effect_kill", "_ZN3app8lua_bind23EffectModule__kill_implEPNS_26BattleObjectModuleAccessorEjbb", "EffectModule::kill: Piranha Plant's max-charge effect."),
+    ("StateBuff", "state_visibility_set_status_default", "_ZN3app8lua_bind41VisibilityModule__set_status_default_implEPNS_26BattleObjectModuleAccessorEN3phx6Hash40ES4_", "VisibilityModule::set_status_default: a live Pikmin's leaf group mesh when a Buffs maturity is set in place."),
+    ("StateBuff", "state_effect_kill", "_ZN3app8lua_bind23EffectModule__kill_implEPNS_26BattleObjectModuleAccessorEjbb", "EffectModule::kill: Banjo's counter and Piranha Plant's max-charge effect."),
     ("StateBuff", "state_inkling_change_ink", "_ZN3app26FighterSpecializer_Inkling10change_inkERNS_7FighterEf", "FighterSpecializer_Inkling::change_ink: Inkling's ink tank and its HUD tank (Buffs)."),
     ("StateBuff", "state_reflet_change_hud_kind", "_ZN3app25FighterSpecializer_Reflet15change_hud_kindERNS_7FighterEi", "FighterSpecializer_Reflet::change_hud_kind: redraws Robin's weapon HUD after his uses are set (Buffs)."),
     ("StateBuff", "state_tantan_set_punch_kind", "_ZN3app25FighterSpecializer_Tantan14set_punch_kindERNS_7FighterEi", "FighterSpecializer_Tantan::set_punch_kind: Min Min's right ARM and its meshes (Buffs)."),
@@ -82,6 +83,8 @@ CALLED_M2 = [
     ("StateBuff", "state_ink_set", "_ZN3app8lua_bind28InkPaintModule__set_ink_implEPNS_26BattleObjectModuleAccessorEfj", "InkPaintModule::set_ink (amount, owner object id): Inkling's ink on the opponent (Buffs)."),
 ]
 OFFSETS_M2 = [
+    ("StateCharge", "state_object_by_id", 0x3ac560, "SeamKind::Called", "Live battle object of an ID. Match owned articles to the troop manager without dereferencing follower pointers."),
+    ("StateBuff", "state_visibility_set_default_all", 0x208c050, "SeamKind::Called", "Refresh the default leaf mesh after changing a live Pikmin maturity."),
     ("StateBuff", "state_cloud_limit_clear", 0x8db970, "SeamKind::Called", "The game's full Limit clear (a callback of (unused, Fighter*)): Cloud's Limit cell clears the gauge before adding its percentage; called, never hooked."),
     ("StateBuff", "state_wario_gass_reset", 0x128b870, "SeamKind::Called", "Wario's gas reset (a callback of (unused, accessor)): Waft Empty; called, never hooked."),
     ("StateBuff", "state_kazuya_set_rage", 0x931ac0, "SeamKind::Called", "Kazuya's Rage on or off (accessor, bool): the Rage cell; called, never hooked."),
