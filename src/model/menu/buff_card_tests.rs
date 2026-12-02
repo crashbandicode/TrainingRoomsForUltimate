@@ -340,50 +340,72 @@ fn steve_picture_tiles_follow_all_seven_materials_regardless_of_counts() {
 }
 
 #[test]
-fn olimar_picture_tiles_follow_all_five_colours_and_keep_neutral_swatches() {
+fn every_olimar_slot_draws_its_original_colour_or_neutral_without_pictures() {
+    const CODE_COLORS: [(u8, [u8; 4]); 8] = [
+        (0, [110, 115, 128, 255]), // Natural
+        (1, [236, 72, 76, 255]),   // Red
+        (2, [249, 204, 71, 255]),  // Yellow
+        (3, [88, 141, 243, 255]),  // Blue
+        (4, [240, 238, 229, 255]), // White
+        (5, [173, 101, 213, 255]), // Purple
+        (6, [110, 115, 128, 255]), // None
+        (255, [110, 115, 128, 255]),
+    ];
     let (menu, editor) = open(BuffKind::Olimar);
     let mut frame = card_frame(&menu, &editor);
-    let mut fallbacks = Vec::new();
-    for code in [0, 1, 2, 3, 4, 5, 6, 255] {
-        frame.tile_state[..3].copy_from_slice(&[code, 3, 0]);
-        frame.tile_state[8] = 5; // Next to pluck uses the same colour codes but has no swatch.
-        let mut wanted = Vec::new();
-        pictures(&frame, |slot, picture| wanted.push((slot, picture)));
-        let picture = (1..=5).contains(&code).then(|| Picture::Pikmin(code - 1));
-        let mut expected = vec![(9, Picture::Pikmin(2))];
-        if let Some(picture) = picture {
-            expected.insert(0, (2, picture));
+    for start in 0..CODE_COLORS.len() {
+        let expected = core::array::from_fn::<_, 3, _>(|slot| CODE_COLORS[(start + slot) % CODE_COLORS.len()]);
+        for (slot, &(code, _)) in expected.iter().enumerate() {
+            frame.tile_state[slot] = code;
         }
-        assert_eq!(wanted, expected, "Olimar code {code}");
+        frame.tile_state[8] = 5; // The next-to-pluck code does not add a slot swatch.
+        let mut requested = Vec::new();
+        pictures(&frame, |slot, picture| requested.push((slot, picture)));
+        assert!(requested.is_empty(), "Olimar colours {expected:?} requested pictures: {requested:?}");
 
         let items = layout(BuffKind::Olimar, &frame.tile_state[..9], 0);
-        let tiles: Vec<_> = tile_rects(&items).collect();
-        assert_eq!(tiles.len(), 28);
-        let (&bounds, &Fill::Swatch(swatch), _) = tiles[2] else { panic!("first slot swatch") };
-        assert_eq!(swatch.picture, picture);
-        let (fallback, color) = swatch.draw(bounds, false);
-        let (bound, tint) = swatch.draw(bounds, true);
-        assert_eq!(fallback.w, fallback.h);
-        assert_eq!(bound.w, bound.h);
-        assert!(bound.h >= 96.0);
-        assert_eq!(color, swatch.fallback);
-        if picture.is_some() {
-            assert_eq!(tint, [255; 4]);
-        } else {
-            assert_eq!(tint, [110, 115, 128, 255]);
+        let swatches: Vec<_> = tile_rects(&items).filter_map(|(bounds, fill, _)| match fill {
+            Fill::Swatch(swatch) => Some((*bounds, *swatch)),
+            _ => None,
+        }).collect();
+        assert_eq!(swatches.len(), 3);
+        for (slot, ((bounds, swatch), (code, color))) in swatches.into_iter().zip(expected).enumerate() {
+            assert_eq!(swatch.picture, None, "slot {slot} code {code}");
+            assert_eq!(swatch.draw(bounds, false), (bounds, color));
+            assert_eq!(swatch.draw(bounds, true), (bounds, color));
+            let label = text_box(&items, |text| matches!(text, Text::CenteredField(n) if *n == slot));
+            let value = text_box(&items, |text| matches!(text, Text::Value(n) if *n == slot));
+            assert_eq!((bounds.x, bounds.w), (value.x, bounds.h));
+            assert!(bounds.y + bounds.h / 2.0 < label.y - label.h / 2.0);
+            assert!(bounds.y - bounds.h / 2.0 > value.y + value.h / 2.0);
         }
-        fallbacks.push(color);
-        let label = text_box(&items, |text| matches!(text, Text::CenteredField(0)));
-        let value = text_box(&items, |text| matches!(text, Text::Value(0)));
-        assert!(bound.y + bound.h / 2.0 < label.y - label.h / 2.0);
-        assert!(bound.y - bound.h / 2.0 > value.y + value.h / 2.0);
-        assert!(contains(tiles[1].0, &bound), "picture exceeds its Pikmin cell");
     }
-    assert_eq!(fallbacks[0], fallbacks[6]);
-    assert_eq!(fallbacks[0], fallbacks[7]);
-    fallbacks.sort_unstable();
-    fallbacks.dedup();
-    assert_eq!(fallbacks.len(), 6);
+}
+
+#[test]
+fn all_olimar_maturities_are_labelled_chips_below_their_colour() {
+    let (mut menu, editor) = open(BuffKind::Olimar);
+    let names = ["Natural", "Leaf", "Bud", "Flower"];
+    for start in 0..names.len() {
+        let mut cells = [0; buff::CELLS];
+        cells[32..35].copy_from_slice(&[4, 5, 0]);
+        for slot in 0..3 {
+            cells[35 + slot] = ((start + slot) % names.len()) as u8;
+        }
+        menu.set_kept(BUFF_KEYS[0], Buffs::encode(&cells));
+        let frame = card_frame(&menu, &editor);
+        let items = layout(BuffKind::Olimar, &frame.tile_state[..9], 0);
+        for slot in 0..3 {
+            let index = 3 + slot;
+            assert_eq!(frame.tiles[index].string_lossy(), names[(start + slot) % names.len()]);
+            let colour = text_box(&items, |text| matches!(text, Text::Value(n) if *n == slot));
+            let maturity = text_box(&items, |text| matches!(text, Text::Value(n) if *n == index));
+            assert_eq!(colour.x, maturity.x);
+            assert!(colour.y > maturity.y);
+            assert!(tile_rects(&items).any(|(bounds, fill, _)| *fill == Fill::Surface
+                && bounds.x == maturity.x && bounds.y == maturity.y && contains(bounds, maturity)));
+        }
+    }
 }
 
 #[test]
