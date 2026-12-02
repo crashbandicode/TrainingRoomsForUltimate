@@ -178,7 +178,25 @@ class StaleRelease(unittest.TestCase):
         self.assertIn("the release list could not be read", text)
 
     def test_newer_releases_reads_tags_only_of_the_rc_pattern(self):
-        self.assertEqual(c.newer_releases(["v0.2.0-rc.15", "v0.2.0-rc.16", "v0.2.0-rc.14", "v1.0.0", "v0.2.0-rc.3.1", "nightly"], "rc.14"), [15, 16])
+        self.assertEqual(c.newer_releases(["v0.2.0-rc.15", "v0.2.0-rc.16", "v0.2.0-rc.14", "v1.0.0", "v0.2.0-rc.3.1", "nightly"], "rc.14"), ["rc.15", "rc.16"])
+
+    def test_a_release_without_an_rc_suffix_is_newer_than_its_candidates(self):
+        tags = ["v0.1.0", "v0.2.0-rc.17", "v0.2.0-rc.3.1", "v0.2.0", "v0.3.0-rc.1", "v0.2.1", "nightly"]
+        self.assertEqual(c.newer_releases(tags, "v0.2.0"), ["v0.2.1", "v0.3.0-rc.1"])
+        self.assertEqual(c.newer_releases(tags[:4], "v0.2.0"), [])
+
+    def test_a_page_that_names_the_release_is_stale_only_after_a_newer_one(self):
+        final = {**fixtures.FINAL}
+        for api, expected in (([{"tag_name": "v0.2.0", "draft": False}, {"tag_name": "v0.2.0-rc.17", "draft": False}], 0),
+                              ([{"tag_name": "v0.2.1", "draft": False}, {"tag_name": "v0.2.0", "draft": False}], 1)):
+            Handler.api = api
+            with self.subTest(api[0]["tag_name"]), Server() as s:
+                root = fixtures.build(dict(final, **{"README.md": final["README.md"] + f"\n[l]({s.base}/ok)\n"}))
+                code, text = report(root, api=f"{s.base}/api")
+                self.assertEqual(code, expected, text)
+                if expected:
+                    self.assertIn("STALE  docs/CURRENT-RELEASE.md says v0.2.0 but the forge has a release v0.2.1", text)
+                self.assertIn("(current release v0.2.0)", text)
 
 
 class Options(unittest.TestCase):
