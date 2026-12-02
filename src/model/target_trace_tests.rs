@@ -8,20 +8,30 @@ fn a_partial_trace_preserves_the_selected_stock_attack_write() {
         (3, 0xa5598d745, 0xda9f7f6cd78b, 15, 19),
         (0x36, 0xc3a4e2597, 0x868cf2f765f4, 5, 24),
     ] {
-        let attack = |frame: u16| TraceHit {
-            key: TraceKey { kind, motion, slot: 2, part: 0,
-                line: literal | (u64::from(16 * frame + 1) << 48) },
-            ..pill(1, 2, literal)
+        let source = crate::model::trace_hit::Source { object: 1, accessor: 8, epoch: 1 };
+        let writes_at = |frames: [f32; 2]| {
+            let mut writes = crate::model::trace_hit::Writes::new();
+            frames.map(|frame| {
+                let mut hit = pill(1, 2, literal);
+                hit.key = TraceKey { kind, motion, slot: 2, part: 0,
+                    line: literal | (u64::from((frame * 16.0).round() as u16 + 1) << 48), ..hit.key };
+                hit.execution = writes.observe(source, motion, frame);
+                writes.put(source, hit.key, hit.execution);
+                hit.key = writes.get(source, 2, 0, motion, hit.execution).unwrap();
+                hit
+            })
         };
-        for (selected, different) in [(early, late), (late, early)] {
+        let recorded = writes_at([early as f32, late as f32]);
+        let live = writes_at([early as f32 + 0.3125, late as f32 + 0.6875]);
+        for selected in 0..2 {
             let mut take = TraceTake::new(1, 1).unwrap();
-            assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[attack(selected)]));
+            assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[recorded[selected]]));
             assert!(take.finish());
             let mut cursor = TraceCursor::default();
             cursor.seek(&take, 0);
             let (_, rule) = cursor.focused_keys(&take).unwrap();
-            assert!(rule.matches(attack(selected).key));
-            assert!(!rule.matches(attack(different).key), "kind {kind}, selected {selected}, other {different}");
+            assert!(rule.matches(live[selected].key));
+            assert!(!rule.matches(live[1 - selected].key), "kind {kind}, selected write {selected}");
         }
     }
 }

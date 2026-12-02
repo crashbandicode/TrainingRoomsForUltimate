@@ -302,6 +302,37 @@ mod tests {
         assert!(first.without_write_frame().matches(repeated));
     }
 
+    fn publish(writes: &mut Writes, source: Source, key: TraceKey, frame: f32) -> TraceKey {
+        let execution = writes.observe(source, key.motion, frame);
+        writes.put(source, key, execution);
+        writes.get(source, key.slot, key.part, key.motion, execution).unwrap()
+    }
+
+    #[test]
+    fn observed_attack_occurrence_matches_across_fractional_write_frames() {
+        let source = Source { object: 9, accessor: 0x1234000, epoch: 12 };
+        let mut writes = Writes::new();
+        let first = publish(&mut writes, source, issue(&segment(true), 15.0), 15.0);
+        writes.observe(source, first.motion, 25.0);
+        let repeated = publish(&mut writes, source, issue(&segment(true), 15.3125), 15.3125);
+        assert_eq!(first.without_write_frame(), repeated.without_write_frame());
+        assert_eq!(serde_json::to_value(first).unwrap()["ordinal"].as_u64(), Some(1));
+        assert!(first.matches(repeated));
+    }
+
+    #[test]
+    fn same_literal_occurrences_survive_interleaving_and_reset_on_rewind() {
+        let source = Source { object: 9, accessor: 0x1234000, epoch: 12 };
+        let mut writes = Writes::new();
+        let first = publish(&mut writes, source, issue(&segment(true), 15.0), 15.0);
+        let other = publish(&mut writes, source, issue(&segment(false), 17.0), 17.0);
+        let second = publish(&mut writes, source, issue(&segment(true), 19.0), 19.0);
+        assert_eq!(serde_json::to_value(other).unwrap()["ordinal"].as_u64(), Some(1));
+        assert_eq!(serde_json::to_value(second).unwrap()["ordinal"].as_u64(), Some(2));
+        assert!(!first.without_write_frame().matches(second));
+        assert!(first.matches(publish(&mut writes, source, issue(&segment(true), 15.0), 15.0)));
+    }
+
     #[test]
     fn damage_size_and_signed_zero_do_not_change_the_key() {
         let original = issue(&segment(true), 0.0);
