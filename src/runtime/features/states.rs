@@ -303,7 +303,7 @@ pub(crate) fn set_flags(settings: &StateSettings) {
     ENABLE.store(settings.enable, Ordering::Release);
     AUTOLOAD.store(settings.autoload, Ordering::Release);
     RESPAWN_INVINCIBILITY.store(settings.respawn_invincibility, Ordering::Release);
-    KO_SELECTED.store(settings.buffs.has(crate::model::state::settings::Buffs::KO), Ordering::Release);
+    KO_SELECTED.store((0..2).any(|role| settings.buffs.selected(role, BuffKind::LittleMac as i32)), Ordering::Release);
 }
 
 fn any_buffing() -> bool {
@@ -804,7 +804,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             suspend_autoload,
             kirby: ids.is(C::KindKirby, raw.kind),
             pokemon: ids.is(C::KindPokemonSquirtle, raw.kind) || ids.is(C::KindPokemonIvysaur, raw.kind) || ids.is(C::KindPokemonCharizard, raw.kind),
-            buffable: ids.is_buffable(raw.kind),
+            buffable: state.settings.buffs.selected(raw.role.index(), raw.kind),
         };
         let mut settings = state.settings;
         if course_load { settings.randomize = Default::default(); }
@@ -1180,7 +1180,7 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     // Facts first, with no lock held.
     let ids = with(|s| s.ids.clone());
     let Some(ids) = ids else { return };
-    let Some(kind) = state_effects::buff_kind(&ids, raw.kind) else {
+    let Some(kind) = BuffKind::of(raw.kind) else {
         with(|s| s.machine.finish_wait(role));
         return;
     };
@@ -1195,8 +1195,8 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
     };
     let out = with(|s| {
-        let buffs = s.settings.buffs;
-        s.buff[role.index()].step(kind, buffs, &facts, &mut s.rng)
+        let cells = s.settings.buffs.cells[role.index()];
+        s.buff[role.index()].step(kind, &cells, &facts, &mut s.rng)
     });
     let Some(out) = out else { return };
     let slot = role.index();

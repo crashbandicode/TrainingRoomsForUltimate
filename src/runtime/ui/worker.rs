@@ -1533,7 +1533,7 @@ fn publish_frame(s: &Session) {
                 if use_ != RosterUse::Mashout {
                     editor.set_mii(mii_tiles(&s.mii));
                 }
-                if matches!(use_, RosterUse::Mashout | RosterUse::PracticeCpu(_)) {
+                if matches!(use_, RosterUse::Mashout | RosterUse::PracticeCpu(_) | RosterUse::Buffs) {
                     editor.decorate_mashout(&mut next, menu);
                 } else {
                     let values = editor.values(menu.kept(editor.key()));

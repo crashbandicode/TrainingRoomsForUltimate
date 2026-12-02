@@ -386,6 +386,7 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
         GridKind::Roster(RosterUse::Hats) => "Kirby Hats",
         GridKind::Roster(RosterUse::Mashout) => "Mash out fighter",
         GridKind::Roster(RosterUse::PracticeCpu(_)) => "CPU fighter and mode",
+        GridKind::Roster(RosterUse::Buffs) => "Buffs",
     };
     let _ = write!(frame.crumb, "  >  {title}   page {} of {}", page + 1, layout.pages());
     let _ = frame.help[0].write_str(match layout.kind {
@@ -400,6 +401,7 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
         GridKind::Roster(RosterUse::PracticeCpu(_)) if menu.practice_cpu_popup().is_some() =>
             "A cycles modes. In CPU mode, X cycles levels 1–9.",
         GridKind::Roster(RosterUse::PracticeCpu(_)) => "A picks the fighter. X previews shared fighter forms.",
+        GridKind::Roster(RosterUse::Buffs) => "A sets the fighter's buffs; ZR switches Player and CPU.",
     });
     let _ = frame.hint.write_str(match layout.kind {
         GridKind::Roster(RosterUse::Mashout) if menu.mashout_pop().is_some() => "D-pad choose   Left/Right grab type   A confirm   B back",
@@ -407,6 +409,11 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
             "A next mode   Up/Down choose   X CPU level   B back",
         GridKind::Roster(RosterUse::PlayerPick | RosterUse::CpuPick | RosterUse::Mashout) => "L/R page   D-pad move   A pick   X form   B back",
         GridKind::Roster(RosterUse::PracticeCpu(_)) => "D-pad move   A pick   X form   B back",
+        GridKind::Roster(RosterUse::Buffs) => match menu.buffs_pop() {
+            Some(pop) if pop.edit => "Up/Down change   A done   ZR role   B done",
+            Some(_) => "D-pad move   A change   X back   Y Natural   ZR role   B back",
+            None => "D-pad move   A open   X form   ZR role   B back",
+        },
         GridKind::Roster(RosterUse::Cycles) => "D-pad move   A pick   R remove   Y Solo Popo   X form   ZR role   B back",
         GridKind::Roster(RosterUse::Hats) => "D-pad move   A pick   R remove   X form   ZR role   B back",
         _ => "D-pad move   L/R page   B back",
@@ -432,6 +439,22 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
         for (i, line) in frame.pop.lines.iter_mut().take(pick.count()).enumerate() {
             let _ = pick.mode_at(i).write(line);
             frame.pop.count = i as u8 + 1;
+        }
+    }
+    // Buffs: the editing role, and the fighter's pop-up of cells with the focused one spelled out on the help line.
+    if layout.kind == GridKind::Roster(RosterUse::Buffs) {
+        let _ = write!(frame.help[1], "Editing the {} buffs.", if menu.buffs_cpu() { "CPU" } else { "Player" });
+        if let Some(pop) = menu.buffs_pop() {
+            use crate::model::state::buff;
+            let (defs, cells) = (buff::defs(pop.kind), menu.buffs_cells());
+            frame.pop.anchor = u8::try_from(pop.cell).ok();
+            frame.pop.focus = defs[pop.focus].line;
+            frame.pop.count = buff::lines(defs).min(frame.pop.lines.len() as u8);
+            for (line, out) in frame.pop.lines.iter_mut().enumerate().take(usize::from(frame.pop.count)) {
+                let _ = buff::write_line(defs, &cells, line as u8, pop.focus, pop.edit, out);
+            }
+            frame.help[0].clear();
+            let _ = defs[pop.focus].write(defs[pop.focus].value(&cells), true, &mut frame.help[0]);
         }
     }
 }

@@ -26,13 +26,8 @@ crate::model::cpu::ids::game_constants! {
     KindPokemonIvysaur = "FIGHTER_KIND_PFUSHIGISOU",
     KindPokemonCharizard = "FIGHTER_KIND_PLIZARDON",
     KindHero = "FIGHTER_KIND_BRAVE",
-    KindCloud = "FIGHTER_KIND_CLOUD",
-    KindJoker = "FIGHTER_KIND_JACK",
     KindLittleMac = "FIGHTER_KIND_LITTLEMAC",
-    KindSephiroth = "FIGHTER_KIND_EDGE",
     KindWiiFit = "FIGHTER_KIND_WIIFIT",
-    KindShulk = "FIGHTER_KIND_SHULK",
-    KindMinMin = "FIGHTER_KIND_TANTAN",
     KindWario = "FIGHTER_KIND_WARIO",
     // The respawn cleanup (SPEC-state-01 §4).
     QuakeKindNone = "CAMERA_QUAKE_KIND_NONE",
@@ -289,23 +284,4 @@ impl Table {
     pub fn keeps_article(&self, kind: i32, article: i32) -> bool {
         KEEP_LIST.iter().any(|(k, a)| self.is(*k, kind) && self.is(*a, article))
     }
-
-    /// The Hero, Cloud, Joker, Little Mac, Sephiroth, Wii Fit, Shulk, Min Min, Wario kinds
-    /// (SPEC-state-01 §5.3 step 8d).
-    pub fn is_buffable(&self, kind: i32) -> bool {
-        [
-            C::KindHero,
-            C::KindCloud,
-            C::KindJoker,
-            C::KindLittleMac,
-            C::KindSephiroth,
-            C::KindWiiFit,
-            C::KindShulk,
-            C::KindMinMin,
-            C::KindWario,
-        ]
-        .iter()
-        .any(|c| self.is(*c, kind))
-    }
-
 }

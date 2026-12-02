@@ -680,6 +680,13 @@ fn snapshot_from(label: &'static str, nested: Option<Nested>, issues: &mut Vec<I
             snapshot.rows[index] = def.default.to_vec();
         }
     }
+    // The Buffs editor's per-role keys: a role without its key takes the legacy checklist's buffs; a present key wins.
+    let legacy = super::state::buff::migrate(snapshot.get("buff_state").unwrap_or(&[]));
+    if legacy.iter().any(|v| *v != 0) {
+        for key in super::state::settings::BUFF_KEYS {
+            snapshot.extra.entry(key).or_insert_with(|| super::state::settings::Buffs::encode(&legacy));
+        }
+    }
     snapshot
 }
 
