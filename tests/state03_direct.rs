@@ -363,7 +363,7 @@ fn at(source: &str, needle: &str) -> usize {
 }
 
 fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
-    // Tech and Eggs-ercise: the Start asks for Player 1's before it is published (a hidden CPU waits in hitlag).
+    // Eggs-ercise and direct Tech starts arm eligible roles before publication.
     let practice = include_str!("../src/runtime/features/practice.rs");
     let start = body(practice, "pub fn start(", "\n}\n");
     assert_eq!(practice.matches("request_buffs(").count(), 1);
@@ -412,7 +412,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(at(tech, "run.controller.stop(&mut run.adapter);\n            run.epoch") < at(tech, "buff_hold()"));
     assert!(at(tech, "buff_hold()") < at(tech, "run.controller.start("));
     let editor_start = body(tech, "if placing() {\n            if !view.start", "let Ok(attempt)");
-    assert!(at(editor_start, "request_pair_buffs(") < at(editor_start, "buff_hold()"),
+    assert!(at(editor_start, "request_confirmed_buffs(at)") < at(editor_start, "if held {"),
         "accepting Start in a Tech editor requests buffs before the attempt advances");
     // Eggs-ercise: the clock, hit scoring and the CPU target's writes.
     let eggs = include_str!("../src/runtime/features/hitbox.rs");
@@ -450,7 +450,8 @@ fn tech_custom_surface_waits_for_a_confirmed_point() {
 fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
     let hitbox = include_str!("../src/runtime/features/hitbox.rs");
     let roles = body(hitbox, "fn target_buff_roles(", "\n}\n");
-    assert!(roles.contains("PRACTICE_HIDE_RUN") && roles.contains("EGG_LIVE"));
+    assert!(roles.contains("PRACTICE_HIDE_RUN") && roles.contains("EGG_LIVE")
+        && roles.contains(".to_le_bytes()[3] == eggs::CPU"));
     assert!(roles.contains("cpu.hide_cpu"), "the global Hide CPU row still hides the fighter in both target games");
     assert!(roles.contains("eggs::hides_cpu(") && roles.contains("Game::Eggs") && roles.contains("Game::Btt"),
         "Buffs and the on-screen fighter use the same latched hide and target settings");

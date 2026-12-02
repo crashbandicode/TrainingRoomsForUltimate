@@ -170,7 +170,8 @@ pub fn practice_started() {
 pub(super) fn target_buff_roles(game: Game) -> u8 {
     let hide = PRACTICE_HIDE_RUN.load(Ordering::Acquire);
     let cpu_target = EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU;
-    if eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) {
+    let globally_hidden = crate::runtime::published::live().is_some_and(|live| live.cpu.hide_cpu);
+    if globally_hidden || eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) {
         super::states::PLAYER
     } else {
         super::states::BOTH

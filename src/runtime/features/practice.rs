@@ -49,10 +49,11 @@ pub fn start(game: Game, how: How) {
     if game != Game::Parry {
         super::parry::stopped();
     }
-    // Direct Tech and Eggs-ercise starts ask before their Start is published. Tech's editors ask when accepted.
+    // Eggs-ercise and direct Tech arm before Start. A custom Tech point is confirmed on the fighter's frame.
+    let direct_tech = game == Game::Tech && !how.tech_point && !how.tech_wizard && !super::tech::custom_surface();
     let roles = match game {
         Game::Eggs => super::hitbox::target_buff_roles(Game::Eggs),
-        Game::Tech if !how.tech_point && !how.tech_wizard => super::states::PLAYER,
+        Game::Tech if direct_tech => super::states::PLAYER,
         _ => 0,
     };
     super::states::request_buffs(roles);
@@ -64,7 +65,7 @@ pub fn start(game: Game, how: How) {
         Game::Mashout => super::mashout::start(),
         Game::Parry => super::parry::start(how.resume_parry),
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
-        Game::Tech => super::tech::start(how.tech_point, how.tech_wizard),
+        Game::Tech => super::tech::start(how.tech_point, how.tech_wizard, !direct_tech),
     }
     ACTIVE.fetch_and(!STARTING, Ordering::Release);
     diagnostic(format_args!("[Practice] start game={game:?} how={how:?}"));
