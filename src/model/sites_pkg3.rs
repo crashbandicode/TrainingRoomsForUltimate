@@ -4,7 +4,7 @@
 use super::guard::{HookForm, Placement, SeamKind};
 use super::sites::{Feature, Site};
 
-pub static STATE_SITES: [Site; 120] = include!(concat!(env!("OUT_DIR"), "/tables/sites_pkg3.STATE_SITES.rs"));
+pub static STATE_SITES: [Site; 117] = include!(concat!(env!("OUT_DIR"), "/tables/sites_pkg3.STATE_SITES.rs"));
 
 /// Offsets the runtime names (each is a row above; `tests/state_sites.rs` checks them against the ELF). The natives package 2 or 4
 /// already wraps (pos_y, lr, work get/set int, stage id) are called through `runtime::game::natives` only (one wrapper per native).
@@ -49,14 +49,11 @@ pub const STATE_ARTICLE_GENERATE_ENABLE_OFFSET: usize = 0x2092ad0;
 pub const STATE_ARTICLE_SET_VISIBILITY_OFFSET: usize = 0x2092cc0;
 pub const STATE_MOTION_SET_RATE_OFFSET: usize = 0x205cc40;
 pub const STATE_JACK_ADD_REBEL_OFFSET: usize = 0xb30c50;
-pub const STATE_VISIBILITY_SET_STATUS_DEFAULT_OFFSET: usize = 0x208c000;
-pub const STATE_VISIBILITY_SET_OFFSET: usize = 0x208bfe0;
-pub const STATE_EFFECT_SET_SCALE_OFFSET: usize = 0x2017a10;
-pub const STATE_MOTION_ADD_PARTIAL_OFFSET: usize = 0x205cf30;
 pub const STATE_CLOUD_ADD_LIMIT_OFFSET: usize = 0x8dc160;
 pub const STATE_CLOUD_LIMIT_CLEAR_OFFSET: usize = 0x8db970;
 pub const STATE_WARIO_GASS_RESET_OFFSET: usize = 0x128b870;
 pub const STATE_KAZUYA_SET_RAGE_OFFSET: usize = 0x931ac0;
+pub const STATE_MINMIN_DRAGON_ON_OFFSET: usize = 0x1224bd0;
 pub const STATE_MINMIN_DRAGON_OFF_OFFSET: usize = 0x1224500;
 pub const STATE_REVENGE_OFF_OFFSET: usize = 0xab86f0;
 pub const STATE_HERO_SET_SP_OFFSET: usize = 0x8529f0;

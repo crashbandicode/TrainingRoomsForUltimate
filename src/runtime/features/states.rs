@@ -1192,7 +1192,8 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         shulk_action_before: is(C::ShulkStatusAction, raw.prev_status),
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
-        wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
+        mac_meter_max: if kind == BuffKind::LittleMac && ids.resolved(C::LittleMacMax) { natives::get_float(accessor, ids.get(C::LittleMacMax)) } else { 0.0 },
+        wing_activated: kind == BuffKind::Sephiroth && ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
     };
     let out = with(|s| {
         let cells = s.settings.buffs.cells[role.index()];

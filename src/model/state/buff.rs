@@ -151,6 +151,7 @@ const fn def(fighter: BuffKind, label: &'static str, domain: Domain, line: u8, i
     Def { fighter, label, domain, line, index }
 }
 
+const ACTIVE_ONLY: Domain = Domain::Pick(&[(1, "Active")]);
 /// Off is `2`, Active `1` (the legacy code).
 const ACTIVE: Domain = Domain::Pick(&[(2, "Off"), (1, "Active")]);
 const PERCENT: Domain = Domain::Number(0, 100, "%");
@@ -174,8 +175,8 @@ pub static DEFS: [Def; 21] = {
         def(Hero, "Psyche Up", Tick, 1, 2),
         def(Hero, "Bounce", Tick, 1, 3),
         def(Hero, "MP", Domain::Number(0, 100, ""), 2, 16),
-        def(Joker, "Arsene", ACTIVE, 0, 4),
-        def(WiiFit, "Deep Breathing", ACTIVE, 0, 5),
+        def(Joker, "Arsene", ACTIVE_ONLY, 0, 4),
+        def(WiiFit, "Deep Breathing", ACTIVE_ONLY, 0, 5),
         def(Cloud, "Limit", PERCENT, 0, 6),
         def(LittleMac, "KO Meter", PERCENT, 0, 7),
         def(Sephiroth, "Wing", ACTIVE, 0, 8),
@@ -301,6 +302,7 @@ pub struct BuffFacts {
     pub wii_success_before: bool,
     /// Sephiroth: the `ONE_WINGED_ACTIVATED` flag is set.
     pub wing_activated: bool,
+    pub mac_meter_max: f32,
 }
 
 /// The Hero spells, in menu order.
@@ -466,7 +468,12 @@ impl BuffState {
                 }
             }
             BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac | BuffKind::Kazuya => {
-                let code = cells[match kind { BuffKind::Cloud => 6, BuffKind::Joker => 4, BuffKind::LittleMac => 7, _ => 17 }];
+                let code = match kind {
+                    BuffKind::Cloud => cells[6],
+                    BuffKind::Joker => u8::from(cells[4] == 1),
+                    BuffKind::LittleMac => cells[7],
+                    _ => cells[17],
+                };
                 if code == 0 {
                     out.done = true;
                 } else {
@@ -474,14 +481,14 @@ impl BuffState {
                         self.started = true;
                         self.buffing = true;
                         let percent = f32::from(code - 1);
-                        match (kind, code) {
-                            (BuffKind::Cloud, _) => out.limit = Some(percent),
-                            (BuffKind::LittleMac, _) => out.plan.push(Step::SetFloat(C::LittleMacKoGauge, percent)),
-                            (BuffKind::Joker, 1) => out.add_rebel = true,
-                            (BuffKind::Joker, _) => {
-                                out.plan.push(Step::SetFloat(C::JokerRebelGauge, 0.0));
-                                out.plan.push(Step::SetFlag(C::JokerDoyleSummon, false));
+                        match kind {
+                            BuffKind::Cloud => out.limit = Some(percent),
+                            BuffKind::LittleMac => {
+                                out.plan.push(Step::SetFloat(C::LittleMacKoGauge, facts.mac_meter_max * percent / 100.0));
+                                out.plan.push(Step::SetInt(C::LittleMacKeepFrame, 0));
+                                out.plan.push(Step::SetFlag(C::LittleMacMaxEffect, code == 101));
                             }
+                            BuffKind::Joker => out.add_rebel = true,
                             _ => {
                                 // Off: Rage ends and counts as used for this stock, so damage does not start it again.
                                 out.rage = Some(code == 1);
@@ -499,13 +506,16 @@ impl BuffState {
                 if cells[8] != 1 {
                     out.wing_flags_off = self.wing_raised;
                     self.wing_raised = false;
-                    if cells[8] == 2 && facts.wing_activated {
+                    self.buffing = false;
+                    out.done = cells[8] != 2 || !facts.wing_activated;
+                    // The game clears the wing on a later frame. Keep waiting without raising the rule flags.
+                    if !out.done && first {
                         out.plan.push(Step::SetFloat(C::SephirothDeactivatePoint, WING_OFF));
-                    }
-                    out.done = true;
-                } else {
-                    if first {
                         self.started = true;
+                    }
+                } else {
+                    self.started = false;
+                    if !self.buffing {
                         self.wing_raised = true;
                         out.wing_flags_on = true;
                     }
@@ -548,10 +558,6 @@ impl BuffState {
             }
             BuffKind::WiiFit => {
                 if cells[5] != 1 {
-                    // Off: one frame of Deep Breathing left, so the game's own expiry ends it.
-                    if cells[5] == 2 {
-                        out.plan.push(Step::SetInt(C::WiiFitEffectiveFrame, 1));
-                    }
                     out.done = true;
                 } else {
                     self.started = true;
@@ -586,9 +592,11 @@ impl BuffState {
                     out.plan.push(Step::SoraSpell(i32::from(cells[20]) - 1));
                 } else if kind == BuffKind::GameWatch && cells[19] != 0 {
                     let gauge = f32::from(cells[19] - 1);
+                    let full = cells[19] == 4;
                     out.plan.push(Step::SetFloat(C::GameWatchGauge, gauge));
                     out.plan.push(Step::SetFloat(C::GameWatchAttack, 0.0));
-                    out.plan.push(Step::Visual([Op::RemoveChargeMax, Op::ChargeMax][usize::from(cells[19] == 4)]));
+                    out.plan.push(Step::SetFlag(C::GameWatchChargeMax, full));
+                    out.plan.push(Step::Visual([Op::RemoveChargeMax, Op::ChargeMax][usize::from(full)]));
                 }
                 out.done = true;
             }

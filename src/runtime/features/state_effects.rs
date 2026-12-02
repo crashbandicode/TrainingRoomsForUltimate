@@ -71,6 +71,12 @@ pub unsafe fn run_charge(accessor: usize, fighter: usize, ids: &Table, plan: &Pl
             }
             Step::OlimarLine(line) => state_restore::olimar_respawn(accessor, ids, &line),
             Step::SoraSpell(saved) => state_restore::sora_spell(accessor, fighter, ids, saved),
+            Step::RevengeTimerFromParam => {
+                if let Some(slot) = id(ids, C::IncineroarRevengeTimer) {
+                    let seconds = natives::get_param_float(accessor, hash40("param_special_lw"), 0x17_1f99_8cf9);
+                    natives::set_int(accessor, (seconds * 60.0) as i32, slot);
+                }
+            }
             Step::RevengeAura(joint) => {
                 follow(accessor, ids, "gaogaen_revenge_aura", joint, [0.0; 3], [0.0; 3], 32768, -1, None);
             }
@@ -170,7 +176,7 @@ pub unsafe fn run_buff(accessor: usize, fighter: usize, entry: i32, ids: &Table,
         n::motion_set_rate(accessor, rate);
     }
     match out.minmin {
-        Some(true) => min_min_dragon(accessor, ids),
+        Some(true) => n::min_min_dragon_on(accessor, n::get_param_int(accessor, 0xdf05c072b, 0xf4fd45d48)),
         Some(false) => n::min_min_dragon_off(fighter),
         None => {}
     }
@@ -184,32 +190,4 @@ pub unsafe fn run_buff(accessor: usize, fighter: usize, entry: i32, ids: &Table,
         n::hero_set_sp(fighter, mp);
     }
     run_charge(accessor, fighter, ids, &out.plan);
-}
-
-/// Min Min's Power Dragon arm: the sequence of the game's own routine, with its raw hash40 values as
-/// opaque constants (SPEC-state-03 open question 6).
-unsafe fn min_min_dragon(accessor: usize, ids: &Table) {
-    n::visibility_set_status_default(accessor, 0x59a6ef56c, 0x9b7cb3e40);
-    n::visibility_set_status_default(accessor, 0xa9ffaf181, 0xef190b4e8);
-    if let Some(spiral) = id(ids, C::MinMinSpiralLeft) {
-        if n::article_get(accessor, spiral) != 0 {
-            n::visibility_set_status_default(accessor, 0x6ec1f4d21, 0xa9aba8db6);
-            n::visibility_set(accessor, 0x59a6ef56c, 0xadd214353);
-        }
-    }
-    let big = n::get_param_int(accessor, 0xdf05c072b, 0xf4fd45d48);
-    if let (Some(slot), Some(flag), Some(handle_slot), Some(part)) =
-        (id(ids, C::MinMinArmBigFrame), id(ids, C::MinMinDragonizeL), id(ids, C::MinMinReinforceHandle), id(ids, C::MinMinPartDragon))
-    {
-        natives::set_int(accessor, big, slot);
-        n::work_on_flag(accessor, flag);
-        let old = natives::get_int(accessor, handle_slot);
-        if old != 0 {
-            natives::effect_kill(accessor, old as u32);
-        }
-        let handle = natives::effect_req(accessor, 0x12600df9d4, &[0.0; 3], &[0.0; 3], 1.0, (0, -1, false, 0));
-        n::effect_set_scale_one(accessor, handle as u32);
-        natives::set_int(accessor, handle as i32, handle_slot);
-        n::motion_add_partial_dragon(accessor, part, 0xc86296416);
-    }
 }
