@@ -1289,6 +1289,73 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(!other_actions.contains("use_course("));
 }
 
+fn layout_at_file_limit() -> Layout {
+    let mut layout = Layout {
+        schema_version: 3, name: "N".to_owned(), stage: 10, used: 9, targets: vec![[0.0, 15.0]],
+        purple: Vec::new(), start_save: None,
+        precision: CoursePrecision {
+            selections: Vec::new(),
+            options: CourseOptions { flash: true, counters: true, random: false },
+        },
+    };
+    let size = |layout| serde_json::to_vec(layout).unwrap().len();
+    let max = Layout::MAX_FILE_BYTES as usize;
+    for number in 0.. {
+        layout.precision.selections.push(CourseSelection {
+            key: TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x12ab_0000_0000 + u64::from(number) },
+            number,
+        });
+        if size(&layout) > max {
+            layout.precision.selections.pop();
+            break;
+        }
+    }
+    let remainder = max - size(&layout);
+    layout.name.push_str(&"🎯".repeat(remainder / 4));
+    layout.name.push_str(&"x".repeat(remainder % 4));
+    assert_eq!(size(&layout), max);
+    layout.validate().unwrap();
+    layout
+}
+
+#[test]
+fn loading_a_full_course_preserves_the_file_when_its_use_stamp_grows() {
+    let root = crate::test_scratch::Scratch::new("btt-full-load");
+    let layout = layout_at_file_limit();
+    let id = library(root.path()).save_new(&layout).unwrap();
+    let file = root.join(DIR).join(format!("{id}.json"));
+    let original = std::fs::read(&file).unwrap();
+
+    assert!(use_file(root.path(), &id, None).is_ok(), "a valid course remains usable at the size limit");
+    assert_eq!(std::fs::read(&file).unwrap(), original, "the larger use stamp must not rewrite the file");
+    assert_eq!(library(root.path()).load(&id).unwrap(), layout);
+
+    let invalid = root.join(DIR).join("oversized.json");
+    std::fs::write(&invalid, [b' '; Layout::MAX_FILE_BYTES as usize + 1]).unwrap();
+    assert!(matches!(use_file(root.path(), "oversized", None), Err(StoreError::FileTooLarge { .. })));
+}
+
+#[test]
+fn full_course_size_checks_include_targets_and_the_name() {
+    let root = crate::test_scratch::Scratch::new("btt-full-save");
+    let layout = layout_at_file_limit();
+    let store = library(root.path());
+    let id = store.save_new(&layout).unwrap();
+    let file = root.join(DIR).join(format!("{id}.json"));
+    let original = std::fs::read(&file).unwrap();
+    let targets = [[123.4, 56.7]; MAX];
+    assert!(matches!(
+        save_new_with_precision(root.path(), 10, "Battlefield", &targets, 0, None, &layout.precision),
+        Err(StoreError::FileTooLarge { max: 4096, .. }),
+    ));
+    assert!(matches!(
+        use_file(root.path(), &id, Some(&"🎯".repeat(NAME_CHARS))),
+        Err(StoreError::FileTooLarge { max: 4096, .. }),
+    ));
+    assert_eq!(std::fs::read(file).unwrap(), original);
+    assert_eq!(all(root.path()).0.len(), 1, "neither rejected write creates another course");
+}
+
 #[test]
 fn precision_course_handles_follow_load_save_retry_and_stage_return() {
     let mut sim = Sim::placing();
