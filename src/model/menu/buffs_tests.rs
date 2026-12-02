@@ -29,10 +29,15 @@ fn frame(m: &Menu) -> Frame {
 
 /// The Buffs grid as the Saves row opens it, and the worker's roster editor for it.
 fn open() -> (Menu, RosterEditor) {
-    let mut m = Menu::new(Settings::factory(), Env::default());
+    open_with(Env::default())
+}
+
+fn open_with(env: Env) -> (Menu, RosterEditor) {
+    let mut m = Menu::new(Settings::factory(), env);
+    let mut editor = RosterEditor::new(RosterUse::Buffs);
     m.open_editor(Editor::Buffs);
-    assert_eq!(m.take_roster_press(), None, "nothing to seek: no fighter is saved");
-    (m, RosterEditor::new(RosterUse::Buffs))
+    apply_roster_press(&mut m, &mut editor);
+    (m, editor)
 }
 
 fn roster_focus(m: &Menu) -> usize {
@@ -53,6 +58,23 @@ fn buffs_open_on_the_first_selectable_fighter_without_a_live_kind() {
     m.open_editor(Editor::Buffs);
     apply_roster_press(&mut m, &mut editor);
     assert_eq!(roster_focus(&m), cell_of(0x4b), "Ice Climbers are first in reading order");
+}
+
+#[test]
+fn buffs_open_on_the_editing_roles_live_fighter() {
+    let (mut m, mut editor) = open_with(Env { fighter_kinds: [Some(HERO), Some(JOKER)], ..Env::default() });
+    assert_eq!(roster_focus(&m), cell_of(HERO));
+    m.press(Button::ZR);
+    assert!(m.buffs_cpu());
+    assert_eq!(roster_focus(&m), cell_of(HERO), "Hero can be edited for either role");
+    m.press(Button::B);
+    m.open_editor(Editor::Buffs);
+    apply_roster_press(&mut m, &mut editor);
+    assert!(m.buffs_cpu());
+    assert_eq!(roster_focus(&m), cell_of(JOKER));
+
+    let (m, _) = open_with(Env { fighter_kinds: [Some(0), Some(JOKER)], ..Env::default() });
+    assert_eq!(roster_focus(&m), cell_of(0x4b), "Mario has no Buffs, so use the first selectable fighter");
 }
 
 #[test]

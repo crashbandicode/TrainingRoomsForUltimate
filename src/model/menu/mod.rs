@@ -46,6 +46,8 @@ pub struct Env {
     pub developer_page: bool,
     /// The standalone CPU pilot plugin is on the card (Q11).
     pub pilot_present: bool,
+    /// Current Player and CPU fighters when the menu opens.
+    pub fighter_kinds: [Option<u32>; 2],
     /// The operation mode now (read again each time a grid opens).
     pub console: ConsoleMode,
     /// `button_config.ini`'s two menu shortcuts (N7).
@@ -73,6 +75,7 @@ impl Default for Env {
         Env {
             developer_page: false,
             pilot_present: false,
+            fighter_kinds: [None; 2],
             console: ConsoleMode::Docked,
             shortcuts: [Chord::DEFAULT_SHORTCUT_1, Chord::NONE],
             // The file of record is the INI, which defaults to off when absent (lead ruling 2026-11-02);
@@ -1590,6 +1593,7 @@ impl Menu {
             }
             Editor::Buffs => {
                 self.buffs_pop = None;
+                self.outbox.roster_press = Some((MASHOUT_SEEK, Button::A));
                 self.roster_screen(RosterUse::Buffs)
             }
             // Place targets is an action: it starts Break the Targets (so any other game stops), the menu closes and the
@@ -2263,6 +2267,10 @@ impl Menu {
             return self.press_buffs_pop(button, pop);
         }
         let screen = |page: usize, cell: usize| Screen::Grid { layout, page, cell };
+        if matches!(layout.kind, GridKind::Roster(_)) && matches!(button, Button::Up | Button::Down | Button::Left | Button::Right) {
+            self.outbox.roster_press = Some((cell as u16, button));
+            return;
+        }
         match button {
             Button::Up => self.top(screen(page, layout.step(page, cell, Move::Up))),
             Button::Down => self.top(screen(page, layout.step(page, cell, Move::Down))),
@@ -2362,8 +2370,7 @@ impl Menu {
     /// The roster editor puts Mash out's grid cursor on `cell` (the saved choice's chip, when the grid opens).
     pub fn picker_focus(&mut self, cell: usize) {
         if let Some(Screen::Grid { layout, page, .. }) = self.screen().copied() {
-            if matches!(layout.kind, GridKind::Roster(RosterUse::Mashout | RosterUse::PracticeCpu(_)))
-                && cell < layout.tiles()
+            if matches!(layout.kind, GridKind::Roster(_)) && cell < layout.tiles()
             {
                 self.top(Screen::Grid { layout, page, cell });
             }

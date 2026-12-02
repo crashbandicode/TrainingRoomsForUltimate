@@ -253,6 +253,10 @@ fn env() -> Env {
     Env {
         developer_page: published::developer_page(),
         pilot_present: crate::runtime::ui::state::PILOT_PRESENT.load(Ordering::Acquire),
+        fighter_kinds: [
+            crate::runtime::roster::roster_requests::player_kind(),
+            crate::runtime::ui::facts::fact_cpu_kind().and_then(|kind| u32::try_from(kind).ok()),
+        ],
         console: console_mode(),
         shortcuts: chords::shortcuts(),
         replay_capture: writer::replay_capture(),
