@@ -375,10 +375,29 @@ fn every_olimar_slot_draws_its_original_colour_or_neutral_without_pictures() {
             assert_eq!(swatch.draw(bounds, true), (bounds, color));
             let label = text_box(&items, |text| matches!(text, Text::CenteredField(n) if *n == slot));
             let value = text_box(&items, |text| matches!(text, Text::Value(n) if *n == slot));
-            assert_eq!((bounds.x, bounds.w), (value.x, bounds.h));
+            assert_eq!(bounds.w, bounds.h);
+            assert!((bounds.x - value.x).abs() + bounds.w / 2.0 <= value.w / 2.0);
             assert!(bounds.y + bounds.h / 2.0 < label.y - label.h / 2.0);
             assert!(bounds.y - bounds.h / 2.0 > value.y + value.h / 2.0);
         }
+    }
+}
+
+#[test]
+fn each_olimar_swatch_has_one_empty_matching_plate_beside_it() {
+    let items = layout(BuffKind::Olimar, &[4, 5, 0, 1, 2, 3], 0);
+    let swatches = with_fill(&items, |fill| matches!(fill, Fill::Swatch(_)));
+    assert_eq!(swatches.len(), 3);
+    for swatch in swatches {
+        let plates: Vec<_> = tile_rects(&items).filter_map(|(bounds, fill, _)| {
+            (*fill == Fill::Border && bounds.x - bounds.w / 2.0 > swatch.x + swatch.w / 2.0
+                && bounds.y == swatch.y && bounds.w == swatch.w && bounds.h == swatch.h).then_some(bounds)
+        }).collect();
+        let plate = plates.first().expect("maturity plate beside the swatch");
+        assert!(plate.x - swatch.x <= swatch.w + 16.0);
+        assert_eq!(plates.iter().filter(|other| other.x - swatch.x <= swatch.w + 16.0).count(), 1);
+        assert_eq!(tile_rects(&items).filter(|(bounds, _, _)| contains(plate, bounds)).count(), 2,
+            "the plate contains only its border and flat surface until a shape is selected");
     }
 }
 
