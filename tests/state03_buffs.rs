@@ -504,7 +504,7 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
     let unused: Vec<usize> = (0..CELLS).filter(|i| !seen[*i]).collect();
-    assert_eq!(unused, (23..32).chain([42]).chain(45..48).collect::<Vec<_>>(), "23–31 free; 42 stays unused");
+    assert_eq!(unused, (23..32).chain([42]).chain(45..48).collect::<Vec<_>>(), "23–31 free; 42 reserved for Joker");
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
     assert_eq!(BuffKind::of(0x4c), Some(BuffKind::IceClimbers), "Nana's body shares the Ice Climbers' cells");
@@ -749,7 +749,7 @@ fn damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_nat
         cells[4] = 1;
         cells[21] = terry;
         cells[22] = aura;
-        cells[42] = 1; // Retired availability cell stays unused.
+        cells[42] = 1; // Reserved for the separate Joker change.
         cells[43] = nana;
         cells[70] = 3;
         cells
