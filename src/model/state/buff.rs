@@ -183,11 +183,6 @@ pub fn lines(defs: &[Def]) -> u8 {
     defs.iter().map(|d| d.line + 1).max().unwrap_or(0)
 }
 
-/// Indices of the selected spells or arts in their frozen storage range.
-fn ticked(cells: &[u8]) -> impl Iterator<Item = usize> + '_ {
-    cells.iter().enumerate().filter_map(|(i, &v)| (v != 0).then_some(i))
-}
-
 /// The old checklist has fixed meanings independent of the current pop-up order.
 pub fn migrate(row: &[u8]) -> Cells {
     let mut cells = [0; CELLS];
@@ -396,21 +391,17 @@ impl BuffState {
     const SPELLS: [Spell; 4] = [Spell::Accelerate, Spell::Oomph, Spell::Psyche, Spell::Bounce];
     const ARTS: [Art; 5] = [Art::Jump, Art::Speed, Art::Shield, Art::Buster, Art::Smash];
 
-    /// The `k`-th ticked Hero spell in menu order.
-    fn hero_spell(cells: &Cells, k: u8) -> Option<Spell> {
-        Self::SPELLS.get(ticked(&cells[..4]).nth(usize::from(k))?).copied()
-    }
-
-    fn hero_count(cells: &Cells) -> u8 {
-        ticked(&cells[..4]).count() as u8
+    fn choices<'a, T: Copy + 'a>(choices: &'a [T], codes: &'a [u8]) -> impl Iterator<Item = T> + Clone + 'a {
+        choices.iter().zip(codes).filter_map(|(&choice, &v)| (v != 0).then_some(choice))
     }
 
     fn draw_art(cells: &Cells, rng: &mut Rng) -> Option<Art> {
-        let count = ticked(&cells[9..14]).count() as u32;
+        let mut arts = Self::choices(&Self::ARTS, &cells[9..14]);
+        let count = arts.clone().count() as u32;
         if count == 0 {
             return None;
         }
-        Self::ARTS.get(ticked(&cells[9..14]).nth(rng.below(count) as usize)?).copied()
+        arts.nth(rng.below(count) as usize)
     }
 
     /// One `ApplyBuff` frame for a fighter of `kind`, with its role's cells.
@@ -419,10 +410,11 @@ impl BuffState {
         let first = !self.started;
         match kind {
             BuffKind::Hero => {
+                let spells = Self::choices(&Self::SPELLS, &cells[..4]);
                 if first {
                     self.started = true;
                     self.buffing = true;
-                    self.remaining = Self::hero_count(cells);
+                    self.remaining = spells.clone().count() as u8;
                 }
                 if facts.hero_cast_before && !facts.hero_cast_now {
                     self.remaining = self.remaining.saturating_sub(1);
@@ -430,7 +422,7 @@ impl BuffState {
                 if self.remaining == 0 {
                     // The spell's sound is late: a 3-frame tail, still silenced.
                     out.done = !self.still_delaying(3);
-                } else if let Some(spell) = Self::hero_spell(cells, self.remaining - 1) {
+                } else if let Some(spell) = spells.clone().nth(usize::from(self.remaining - 1)) {
                     if facts.hero_cast_now {
                         out.motion_rate = Some(50.0);
                     } else {
@@ -438,7 +430,7 @@ impl BuffState {
                     }
                 } else {
                     // The list shrank under the index (a setting changed mid-cast).
-                    self.remaining = Self::hero_count(cells);
+                    self.remaining = spells.clone().count() as u8;
                 }
             }
             BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac => {
