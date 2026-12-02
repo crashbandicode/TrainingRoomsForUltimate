@@ -718,12 +718,72 @@ mod tests {
         assert!((c.alpha1_at(0.3) - 0.4).abs() < 1e-6, "the mean of the random keys");
     }
 
+    fn pickel_folder_resolves_only_its_live_entry() {
+        let mut m = game();
+        assert_eq!(find_pickel(&m, MGR), Err(Absent::NotLoaded));
+        let entry = MGR + ENTRY_BASE + 3 * ENTRY_STRIDE;
+        m.put_u64(entry + ENTRY_HASH, 0x15_ddc0_7fc2);
+        let found = find_pickel(&m, MGR).unwrap();
+        assert_eq!((found.entry, found.effn, found.resource), (3, EFFN, RES));
+        assert_eq!(find_common(&m, MGR), Err(Absent::NotLoaded));
+        m.put_u32(entry + ENTRY_KEY, u32::MAX);
+        assert_eq!(find_pickel(&m, MGR), Err(Absent::NotLoaded));
+    }
+
+    fn pickel_materials_use_the_named_set_and_size_from_emitter_zero() {
+        let mut m = game();
+        // Deliberately shuffle the names and set IDs independently of the card's material order.
+        let names = b"PICKEL_ICON_REDSTONE\0PICKEL_ICON_STONE\0PICKEL_ICON_GOLD\0PICKEL_ICON_SOIL\0PICKEL_ICON_DIAMOND\0PICKEL_ICON_WOOD\0PICKEL_ICON_IRON\0";
+        m.put(EFFN + EFFN_COUNT, &7u16.to_le_bytes());
+        m.put(EFFN + EFFN_ENTRIES + 7 * EFFN_ENTRY_SIZE, names);
+        for (i, set_id) in [5, 6, 2, 4, 1, 7, 3].into_iter().enumerate() {
+            m.put_u32(EFFN + EFFN_ENTRIES + i * EFFN_ENTRY_SIZE + 4, set_id);
+        }
+        m.put_u32(RES + RESOURCE_SET_COUNT, 7);
+        m.put_u32(RES + RESOURCE_TEXTURE_COUNT, 9);
+        // The first slot points to an existing 64x256 texture. The second emitter
+        // points to a correctly sized decoy and must never supply the material.
+        let primary_emitters = 0xb0_0000;
+        m.region(primary_emitters).resize(14 * EMITTER_STRIDE, 0);
+        for (i, set) in [3, 6, 5, 2, 1, 0, 4].into_iter().enumerate() {
+            let icon = BRTI1 + (i + 1) * 0x1000;
+            let slot = 0x100 + i as u64;
+            let emitter = primary_emitters + 2 * i * EMITTER_STRIDE;
+            m.region(icon).resize(0x100, 0);
+            m.put(icon, b"BRTI");
+            m.put_u32(icon + BRTI_WIDTH, if i == 1 { 32 } else { 16 });
+            m.put_u32(icon + BRTI_HEIGHT, 16);
+            m.put_u64(icon + BRTI_SLOT, slot);
+            m.put_u64(icon + BRTI_VIEW, (icon + 0x1_0000) as u64);
+            m.put_u64(BRTI_ARRAY + (i + 2) * 8, icon as u64);
+            m.put_u32(SETS + set * SET_STRIDE + SET_EMITTER_COUNT, 2);
+            m.put_u64(SETS + set * SET_STRIDE + SET_EMITTERS, emitter as u64);
+            m.put_u64(emitter + EMITTER_EMTR, EMTR0 as u64);
+            m.put_u64(emitter + EMITTER_SLOTS[0], 0x0000_0007_0000_0011);
+            m.put_u64(emitter + EMITTER_SLOTS[1], SLOT_NONE);
+            m.put_u64(emitter + EMITTER_SLOTS[2], slot);
+            m.put_u64(emitter + EMITTER_STRIDE + EMITTER_EMTR, EMTR0 as u64);
+            m.put_u64(emitter + EMITTER_STRIDE + EMITTER_SLOTS[0], 0x0000_0007_0000_0012);
+        }
+        m.put_u32(BRTI1 + BRTI_WIDTH, 32);
+        m.put_u32(BRTI1 + BRTI_HEIGHT, 16);
+        for (i, width) in [16, 32, 16, 16, 16, 16, 16].into_iter().enumerate() {
+            let texture = material_texture(&m, (EFFN, RES), i as u8).unwrap();
+            assert_eq!((texture.index, texture.width, texture.height), (i + 2, width, 16));
+        }
+        assert!(material_texture(&m, (EFFN, RES), 7).is_err());
+        m.put_u32(BRTI1 + 2 * 0x1000 + BRTI_WIDTH, 16);
+        assert_eq!(material_texture(&m, (EFFN, RES), 1), Err(Absent::NoTexture));
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
         crate::test_table::run(&[
             ("picture_metadata_keeps_the_tint_and_diagnostic_fields_without_key_arrays", picture_metadata_keeps_the_tint_and_diagnostic_fields_without_key_arrays as fn()),
             ("emitter_colours_follow_the_source_of_each_value", emitter_colours_follow_the_source_of_each_value as fn()),
+            ("pickel_folder_resolves_only_its_live_entry", pickel_folder_resolves_only_its_live_entry as fn()),
+            ("pickel_materials_use_the_named_set_and_size_from_emitter_zero", pickel_materials_use_the_named_set_and_size_from_emitter_zero as fn()),
         ]);
     }
     }

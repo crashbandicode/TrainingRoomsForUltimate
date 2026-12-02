@@ -2,7 +2,7 @@ lib_unit_tests! {
 use super::*;
 use crate::editors::roster::RosterEditor;
 use crate::engine::swap::roster_grid::{Role, RosterGrid};
-use crate::model::buff_card::{field_label, visit, Fill, Item, Rect, Text};
+use crate::model::buff_card::{field_label, pictures, visit, Fill, Item, Picture, Rect, Text};
 use crate::model::frame::{Frame, View};
 use crate::model::panes as p;
 use crate::model::state::buff::{self, BuffKind, Cells, Domain};
@@ -275,7 +275,7 @@ fn hero_ticks_are_a_two_by_two_checklist_above_the_mp_track() {
 fn steve_materials_use_seven_distinct_swatches_and_count_pills_without_bars() {
     let items = layout(BuffKind::Steve, &[21, 13, 16, 9, 5, 3, 6, 6, 6, 3, 1], 0);
     let mut colors: Vec<_> = tile_rects(&items).filter_map(|(_, fill, _)| match fill {
-        Fill::Swatch(color) => Some(*color),
+        Fill::Swatch(swatch) => Some(swatch.fallback),
         _ => None,
     }).collect();
     assert_eq!(colors.len(), 7);
@@ -294,6 +294,96 @@ fn steve_materials_use_seven_distinct_swatches_and_count_pills_without_bars() {
     assert!(positions[7..].windows(2).all(|pair| pair[0].y > pair[1].y));
     assert!(tile_rects(&items).count() <= 44);
     assert!(with_fill(&items, |fill| matches!(fill, Fill::Track | Fill::Handle | Fill::Progress)).is_empty());
+}
+
+#[test]
+fn steve_picture_tiles_follow_all_seven_materials_regardless_of_counts() {
+    let (mut menu, editor) = open(BuffKind::Steve);
+    let expected = [
+        (2, Picture::Material(0)), (7, Picture::Material(1)), (12, Picture::Material(2)),
+        (17, Picture::Material(3)), (22, Picture::Material(4)), (27, Picture::Material(5)),
+        (32, Picture::Material(6)),
+    ];
+    for codes in [[0; 7], [21, 13, 16, 9, 5, 3, 6]] {
+        let mut cells = [0; buff::CELLS];
+        cells[48..55].copy_from_slice(&codes);
+        menu.set_kept(BUFF_KEYS[0], Buffs::encode(&cells));
+        let mut frame = card_frame(&menu, &editor);
+        let mut wanted = Vec::new();
+        pictures(&frame, |slot, picture| wanted.push((slot, picture)));
+        assert_eq!(wanted, expected);
+
+        let items = layout(BuffKind::Steve, &frame.tile_state[..11], 0);
+        let tiles: Vec<_> = tile_rects(&items).collect();
+        assert_eq!(tiles.len(), 44);
+        for (i, (tile, picture)) in wanted.into_iter().enumerate() {
+            let (&bounds, &Fill::Swatch(swatch), _) = tiles[tile] else {
+                panic!("swatch missing on tile {tile}")
+            };
+            assert_eq!(swatch.picture, Some(picture));
+            let (fallback, color) = swatch.draw(bounds, false);
+            let (bound, tint) = swatch.draw(bounds, true);
+            assert_eq!(color, swatch.fallback);
+            assert_eq!(tint, [255; 4]);
+            assert_eq!((fallback.x, fallback.y), (bound.x, bound.y));
+            assert_eq!(fallback.w, fallback.h);
+            assert!(bound.h >= 48.0);
+            assert_eq!(bound.w, bound.h * if picture == Picture::Material(1) { 2.0 } else { 1.0 });
+            let label = text_box(&items, |text| matches!(text, Text::CenteredField(n) if *n == i));
+            assert!(bound.y - bound.h / 2.0 > label.y + label.h / 2.0);
+            assert!(contains(tiles[tile - 1].0, &bound), "picture exceeds its material cell");
+        }
+
+        frame.view = View::Tiles;
+        pictures(&frame, |slot, picture| panic!("grid tile {slot} wanted {picture:?}"));
+    }
+}
+
+#[test]
+fn olimar_picture_tiles_follow_all_five_colours_and_keep_neutral_swatches() {
+    let (menu, editor) = open(BuffKind::Olimar);
+    let mut frame = card_frame(&menu, &editor);
+    let mut fallbacks = Vec::new();
+    for code in [0, 1, 2, 3, 4, 5, 6, 255] {
+        frame.tile_state[..3].copy_from_slice(&[code, 3, 0]);
+        frame.tile_state[8] = 5; // Next to pluck uses the same colour codes but has no swatch.
+        let mut wanted = Vec::new();
+        pictures(&frame, |slot, picture| wanted.push((slot, picture)));
+        let picture = (1..=5).contains(&code).then(|| Picture::Pikmin(code - 1));
+        let mut expected = vec![(9, Picture::Pikmin(2))];
+        if let Some(picture) = picture {
+            expected.insert(0, (2, picture));
+        }
+        assert_eq!(wanted, expected, "Olimar code {code}");
+
+        let items = layout(BuffKind::Olimar, &frame.tile_state[..9], 0);
+        let tiles: Vec<_> = tile_rects(&items).collect();
+        assert_eq!(tiles.len(), 28);
+        let (&bounds, &Fill::Swatch(swatch), _) = tiles[2] else { panic!("first slot swatch") };
+        assert_eq!(swatch.picture, picture);
+        let (fallback, color) = swatch.draw(bounds, false);
+        let (bound, tint) = swatch.draw(bounds, true);
+        assert_eq!(fallback.w, fallback.h);
+        assert_eq!(bound.w, bound.h);
+        assert!(bound.h >= 96.0);
+        assert_eq!(color, swatch.fallback);
+        if picture.is_some() {
+            assert_eq!(tint, [255; 4]);
+        } else {
+            assert_eq!(tint, [110, 115, 128, 255]);
+        }
+        fallbacks.push(color);
+        let label = text_box(&items, |text| matches!(text, Text::CenteredField(0)));
+        let value = text_box(&items, |text| matches!(text, Text::Value(0)));
+        assert!(bound.y + bound.h / 2.0 < label.y - label.h / 2.0);
+        assert!(bound.y - bound.h / 2.0 > value.y + value.h / 2.0);
+        assert!(contains(tiles[1].0, &bound), "picture exceeds its Pikmin cell");
+    }
+    assert_eq!(fallbacks[0], fallbacks[6]);
+    assert_eq!(fallbacks[0], fallbacks[7]);
+    fallbacks.sort_unstable();
+    fallbacks.dedup();
+    assert_eq!(fallbacks.len(), 6);
 }
 
 #[test]
@@ -335,6 +425,7 @@ fn robin_has_five_simultaneous_bars_and_min_min_has_two_arm_sections() {
 #[test]
 fn the_buff_card_keeps_the_size_of_each_published_frame() {
     assert_eq!(core::mem::size_of::<Frame>(), 18_400);
+    assert_eq!(p::specs().len(), 1666);
 }
 }
 
