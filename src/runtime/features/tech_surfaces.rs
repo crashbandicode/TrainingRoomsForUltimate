@@ -30,7 +30,7 @@ struct MemoryInfo {
 }
 /// Same pinned Horizon QueryMemory ABI as custom_stages::readable.
 /// Mapping does not confer lifetime: caller remains on the native game thread.
-unsafe fn readable(address: usize, size: usize) -> bool {
+pub(super) unsafe fn readable(address: usize, size: usize) -> bool {
     let Some(end) = address.checked_add(size) else {
         return false;
     };
@@ -49,7 +49,7 @@ unsafe fn readable(address: usize, size: usize) -> bool {
             .checked_add(info.size)
             .is_some_and(|e| end as u64 <= e)
 }
-unsafe fn pointer(address: usize) -> Option<usize> {
+pub(super) unsafe fn pointer(address: usize) -> Option<usize> {
     (address & 7 == 0 && readable(address, 8)).then(|| (address as *const usize).read())
 }
 /// Verify immutable native code during initialization, before installing hooks.

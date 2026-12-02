@@ -91,6 +91,7 @@ OFFSETS_M2 = [
     ("StateBuff", "state_minmin_dragon_on", 0x1224bd0, "SeamKind::Called", "Min Min's dragon arm activation or extension (accessor, frames)."),
     ("StateBuff", "state_minmin_dragon_off", 0x1224500, "SeamKind::Called", "Min Min's dragon arm off (Fighter*): Power Dragon Off; called, never hooked."),
     ("StateBuff", "state_revenge_off", 0xab86f0, "SeamKind::Called", "FighterSpecializer_Gaogaen::revenge_off (fighter, force): Revenge 1x; called, never hooked."),
+    ("StateBuff", "state_lucario_damage_table", 0xc5c064, "SeamKind::Relied", "Lucario percent aura interpolation: FighterParamAccessor2 singleton, profile +0xa10, table +0xe0 and the three damage knots at +8/+12/+16."),
     ("StateBuff", "state_hero_set_sp", 0x8529f0, "SeamKind::Called", "FighterSpecializer_Brave::set_sp (fighter, mp, false): Hero's MP cell, with its HUD event; called, never hooked."),
     ("StateBuff", "state_cloud_add_limit", 0x8DC160, "SeamKind::Called", "The game's add-limit routine (f32 limit, module accessor, int; it reads the work module at accessor + 0x50): called to give Cloud his Limit; never hooked here."),
     ("StateBuff", "state_joker_summon", 0xB308D0, "REPLACE", "FighterSpecializer_Jack::check_doyle_summon_dispatch: no summon cutscene while buffing (returns 0xFFFFFFFF)."),

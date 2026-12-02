@@ -9,6 +9,31 @@ use crate::runtime::features::state_restore;
 use crate::runtime::game::natives;
 use crate::runtime::state_natives as n;
 
+/// Read the live damage point while the game thread owns the current fighter.
+pub unsafe fn damage_preset(accessor: usize, preset: crate::model::state::buff_damage::Preset) -> Option<f32> {
+    use crate::model::state::buff_damage::Preset::*;
+    use crate::runtime::game;
+    use super::tech_surfaces::{pointer, readable};
+    let word = match preset {
+        TerryOff | TerryActive => {
+            return game::granted(crate::model::sites_pkg2::WORK_GET_PARAM_FLOAT_OFFSET)
+                .then(|| natives::get_param_float(accessor, hash40("param_private"), 0x14240a5def));
+        }
+        AuraMinimum => 2,
+        AuraNormal => 3,
+        AuraMaximum => 4,
+    };
+    if !game::granted(crate::model::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET) {
+        return None;
+    }
+    // The game's percent routine at +0xc5c064 follows this singleton, profile and table.
+    let singleton = pointer(game::text_base() + 0x52bc3b0)?;
+    let profile = pointer(singleton.checked_add(0xa10)?)?;
+    let table = pointer(profile.checked_add(0xe0)?)?;
+    let point = table.checked_add(4 * word)?;
+    readable(point, 4).then(|| (point as *const f32).read())
+}
+
 /// A game constant, `None` when it did not resolve.
 fn id(ids: &Table, c: C) -> Option<i32> {
     ids.resolved(c).then(|| ids.get(c))
