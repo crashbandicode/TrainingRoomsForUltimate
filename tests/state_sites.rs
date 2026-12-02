@@ -44,6 +44,7 @@ fn state_sites_are_the_elfs_bytes_at_unique_names() {
                 "guard the live object lookup, the leaf mesh and its refresh, and Banjo's counter effect kill");
     }
     assert!(STATE_SITES.iter().any(|s| s.offset == 0x1224bd0 && s.feature == Feature::StateBuff && matches!(s.kind, SeamKind::Called)), "stock dragon-arm activation");
+    assert!(STATE_SITES.iter().any(|s| s.offset == 0xc5c064 && matches!(s.kind, SeamKind::Relied)), "guard the live Lucario table loads");
     let mut names: Vec<&str> = STATE_SITES.iter().map(|s| s.name).collect();
     names.sort_unstable();
     names.dedup();
