@@ -24,12 +24,27 @@ const TRACE_HITS: usize = crate::model::trace_hit::POST_SIM_HITS;
 #[cfg(target_os = "switch")]
 const TRACE_STEP_ICONS: usize = IDX_TILE_STRIPE + 32;
 #[cfg(target_os = "switch")]
-const _: () = assert!(3 * TRACE_HITS <= TILES && IDX_GREEN + TRACE_HITS < IDX_ROW);
+const _: () = assert!(3 * TRACE_HITS <= TILES);
 
 #[cfg(target_os = "switch")]
 fn trace_digit_panes(i: usize) -> [usize; 4] {
     [IDX_TILE_LABEL + i, IDX_TILE_LABEL + TRACE_HITS + i,
         IDX_TILE_LABEL + 2 * TRACE_HITS + i, IDX_TILE_BADGE + i]
+}
+
+#[cfg(any(test, target_os = "switch"))]
+fn trace_digit_scale(centers: &[[f32; 2]], at: usize, radius: f32, digits: usize) -> f32 {
+    let [x, y] = centers[at];
+    let mut gap = f32::INFINITY;
+    for (i, &[nx, ny]) in centers.iter().enumerate() {
+        if i != at && nx.is_finite() && ny.is_finite() {
+            gap = gap.min((nx - x).abs().max((ny - y).abs()));
+        }
+    }
+    // The full-size outlined face occupies about 24 x 34 canvas units per digit.
+    let width = 24.0 * digits.max(1) as f32;
+    let inside = radius * 1.65 / width.max(34.0);
+    inside.min(gap * 0.86 / width).clamp(0.25, 1.0)
 }
 
 #[cfg(any(test, target_os = "switch"))]
@@ -1202,25 +1217,33 @@ impl Panes {
             else if view.truncated { "Trace memory full. Left/Right frame   Up/Down hitbox   A choose   B back" }
             else { "Left/Right frame   Up/Down hitbox   A choose   X preview   B back" };
         text(IDX_HINT, 0.0, -500.0, 1750.0, TEXT_DIM, format_args!("{hints}"));
+        let midpoint = |a: [f32; 3], b: [f32; 3]| core::array::from_fn(|i| a[i].midpoint(b[i]));
+        let mut centers = [[f32::NAN; 2]; TRACE_HITS];
+        for (center, shape) in centers.iter_mut().zip(view.shapes()) {
+            if let Some(point) = hitbox::trace_point(midpoint(shape.pill.0, shape.pill.1)) {
+                *center = point;
+            }
+        }
         let mut shown = 0;
         let mut focus = false;
-        for shape in view.shapes() {
-            let middle = core::array::from_fn(|i| shape.pill.0[i].midpoint(shape.pill.1[i]));
-            let Some([x, y]) = hitbox::trace_point(middle) else { continue };
-            if shown == TRACE_HITS { break; }
+        for (at, shape) in view.shapes().take(TRACE_HITS).enumerate() {
+            let [x, y] = centers[at];
+            if !x.is_finite() || !y.is_finite() { continue; }
             let selected = btt::selected_number(shape.key);
             let number = selected.unwrap_or(u32::from(shape.id));
             let mut digits = Text::<16>::new();
             let _ = write!(digits, "{number}");
-            // Borrow flat chrome behind the two centered text panes for contrast against the bright stage.
-            self.rect_at(IDX_GREEN + shown, x, y, 16.0 + 21.0 * digits.units().len() as f32, 48.0, ink_back);
+            let [mx, my, mz] = midpoint(shape.pill.0, shape.pill.1);
+            let radius = hitbox::trace_point([mx, my + shape.pill.2, mz])
+                .map_or(0.0, |edge| (edge[1] - y).abs());
+            let scale = trace_digit_scale(&centers, at, radius, digits.units().len());
             let [left_edge, right_edge, face, weight] = trace_digit_panes(shown);
             for (index, offset) in [(left_edge, -2.8), (right_edge, 2.8)] {
-                self.trace_text(index, digits.units(), [x + offset, y, 135.0], [2.30, 2.16], [6, 8, 12, 255]);
+                self.trace_text(index, digits.units(), [x + offset * scale, y, 135.0], [2.30 * scale, 2.16 * scale], [6, 8, 12, 255]);
             }
-            self.trace_text(face, digits.units(), [x - 0.9, y, 135.0], [2.20, 1.98], TEXT);
+            self.trace_text(face, digits.units(), [x - 0.9 * scale, y, 135.0], [2.20 * scale, 1.98 * scale], TEXT);
             if digits.units().len() < 4 {
-                self.trace_text(weight, digits.units(), [x + 0.9, y, 135.0], [2.20, 1.98], TEXT);
+                self.trace_text(weight, digits.units(), [x + 0.9 * scale, y, 135.0], [2.20 * scale, 1.98 * scale], TEXT);
             } else {
                 self.hide(weight);
             }
@@ -1237,7 +1260,7 @@ impl Panes {
                 let [cx, cy] = callout.label;
                 let mut label = Text::<40>::new();
                 let _ = label.write_str(caption);
-                self.rect_at(IDX_GREEN + TRACE_HITS, cx, cy, 240.0, TRACE_CALLOUT_HEIGHT, ink_back);
+                self.rect_at(IDX_GREEN, cx, cy, 240.0, TRACE_CALLOUT_HEIGHT, ink_back);
                 self.trace_text(p::IDX_BUFF_OVERLAY_LABEL + 2, label.units(), [cx, cy, TRACE_CALLOUT_WIDTH],
                     [1.18, 1.18], color);
                 for (dash, [x, y]) in callout.leader.into_iter().enumerate() {
@@ -1252,12 +1275,12 @@ impl Panes {
             }
         }
         for i in shown..TRACE_HITS {
-            for index in trace_digit_panes(i).into_iter().chain([IDX_GREEN + i]) {
+            for index in trace_digit_panes(i) {
                 self.hide(index);
             }
         }
         if !focus {
-            self.hide(IDX_GREEN + TRACE_HITS);
+            self.hide(IDX_GREEN);
             self.hide(p::IDX_BUFF_OVERLAY_LABEL + 2);
             self.hide(p::IDX_BUFF_OVERLAY_LABEL + 7);
             for i in 24..28 { self.hide(IDX_TILE_STRIPE + i); }
