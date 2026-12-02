@@ -27550,7 +27550,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "750e30a7c473a1621514f4ddb33864031d6700ce88c353d08aefab8c7fee11f1",
+   "dest_sha256": "1427155f5ed5337ad84c914ca0b1f10fdab03df58a13591e6094bca3d8e6c820",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -28713,6 +28713,11 @@
      "old": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "new": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "                    drop(s);trace_recovering(rec);\n                    let reason=other.err().unwrap_or(\"ticket epoch changed before completion\");\n                    trace!(\"[MiiOrdinaryPlayer] terminal ready comparison refusal; INSTALL retained ticket={:?} reason={}\", t.ticket, reason);\n                }\n            }\n",
+     "new": "                    drop(s);trace_recovering(rec);\n                    let reason=other.err().unwrap_or(\"ticket epoch changed before completion\");\n                    trace!(\"[MiiOrdinaryPlayer] Ready comparison failed; INSTALL retained ticket={:?} reason={}\", t.ticket, reason);\n                }\n            }\n",
+     "reason": "Describe the native Ready comparison and its retained install in the diagnostic receipt."
     }
    ]
   },
