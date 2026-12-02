@@ -3432,3 +3432,11 @@ ceiling = 216202
 date = "2026-12-02"
 reason = "Buffs refactor, lane buffs-ui (p23/buffs-ui): one table of per-role buff cells (buff::DEFS, the nine existing fighters as today), the [Player, CPU] cells type with one decoder and the migration from the legacy buff_state, and Saves > Buffs on the shared portrait grid (RosterUse::Buffs) with its table-driven pop-up (buff::Pop: the design's key map, numeric edit, the swap action, Y reset). Measured 216202 on d8ba189b (after review): +209 on the 215993 of the entry above, net of the removed Buffs checklist options (-20), the nine-kind admission list and its constants (-20) and the runtime kind mapping (-16); tests are not counted."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 216387
+date = "2026-12-02"
+reason = "Buffs refactor, lane buffs-f3 (p23/buffs-f3): the resource fighters as cells of buff::DEFS (Steve 11, Robin 5, R.O.B. 2, Inkling 1, King K. Rool 1, Piranha Plant 1, Min Min's right ARM 1; slots 48-70) and one plan of writes per step run by the charge executor (buff::resources), Steve's patch over his live parts (steve::patch, the shared material cap, the tool durability table, the broken flag in steve_write), Piranha Plant's full-charge visuals removed below 75, and three called specializers (change_ink, change_hud_kind, set_punch_kind). Measured 216387 on the lane head: +185 on the 216202 of the entry above (buff.rs +82, charge.rs +25, steve.rs +21, state_effects.rs +17, state_natives.rs +12, state_restore.rs +9, ids.rs +8, settings.rs +7, sites_pkg3.rs +3, states.rs +1); tests and diag-only code are not counted."
+approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"

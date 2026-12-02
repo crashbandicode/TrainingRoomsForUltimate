@@ -690,7 +690,9 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
                 raw.entry,
                 charge::read(&ids, raw.kind, &Fields(accessor, &ids))
             ));
-            // The resource buffs' fields no charge entry reads (floats, then ints), for this fighter only.
+            // The module accessor (a bridge `chain` reads its modules), then the resource buffs' fields no charge entry
+            // reads (floats, then ints), for this fighter only.
+            diagnostic(format_args!("[TrainingRooms] state acc entry={} acc={accessor:#x}", raw.entry));
             let fields: (&[C], &[C]) = match BuffKind::of(raw.kind) {
                 Some(BuffKind::Krool) => (&[C::KroolWaistLife], &[]),
                 Some(BuffKind::Inkling) => (&[C::InklingInk], &[]),
@@ -699,7 +701,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
                 _ => (&[], &[]),
             };
             for c in fields.0.iter().chain(fields.1).filter(|c| ids.resolved(**c)) {
-                let value = if fields.0.contains(c) { natives::get_float(accessor, ids.get(*c)) } else { natives::get_int(accessor, ids.get(*c)) as f32 };
+                let value = if fields.0.contains(c) { charge::Work::get_float(&Fields(accessor, &ids), ids.get(*c)) } else { natives::get_int(accessor, ids.get(*c)) as f32 };
                 diagnostic(format_args!("[TrainingRooms] state meter entry={} {c:?}={value}", raw.entry));
             }
             if ids.is(C::KindKirby, raw.kind) {
@@ -1216,6 +1218,25 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
     state_effects::run_buff(accessor, raw.entry, &ids, &out);
     state_effects::run_charge(accessor, raw.fighter, &ids, &out.plan);
+    // Diag: each field the resource plan wrote, read back from the game on the same frame.
+    #[cfg(feature = "diag")]
+    for step in out.plan.iter() {
+        let (c, float) = match step {
+            charge::Step::SetInt(c, _) => (c, false),
+            charge::Step::SetFloat(c, _) => (c, true),
+            charge::Step::Ink(_) => (C::InklingInk, true),
+            charge::Step::PunchKind(_) => (C::MinMinPunchKindR, false),
+            charge::Step::Steve(_) => {
+                diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {:?}", raw.entry, state_restore::steve_read(accessor, &ids)));
+                continue;
+            }
+            _ => continue,
+        };
+        if ids.resolved(c) {
+            let value = if float { charge::Work::get_float(&Fields(accessor, &ids), ids.get(c)) } else { natives::get_int(accessor, ids.get(c)) as f32 };
+            diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {c:?}={value}", raw.entry));
+        }
+    }
     if out.done {
         with(|s| s.machine.finish_wait(role));
         state_diag!("[TrainingRooms] state buff_done entry={} kind={:?}", raw.entry, kind);
