@@ -333,12 +333,29 @@ fn buffs_oil_panic_tracks_the_native_full_flag() {
     }
 }
 
-fn buffs_held_joker_off_is_natural() {
-    let old = cells(BuffKind::Joker, &[2]);
-    let encoded = Buffs::encode(&old);
-    assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "decode old Off as Natural");
-    let out = &run(BuffKind::Joker, old, &idle(1))[0];
-    assert!(out.done && !out.buffing && !out.add_rebel && out.plan.is_empty(), "old Off has no effect");
+fn joker_gauge_start() {
+    for role in 0..2 {
+        for gauge in [0u8, 1, 11, 51, 100, 101] {
+            for mode in [0, 1, 2] {
+                let mut buffs = Buffs::default();
+                buffs.cells[role][4] = mode;
+                buffs.cells[role][42] = gauge;
+                let outs = run(BuffKind::Joker, buffs.cells[role], &idle(5));
+                match mode {
+                    0 => assert_eq!(outs[0], BuffOut { done: true, ..BuffOut::default() }),
+                    1 => {
+                        assert!(outs[0].add_rebel && outs[1..].iter().all(|out| !out.add_rebel));
+                        assert!(outs.iter().all(|out| !out.done), "wait for the live article");
+                    }
+                    _ => {
+                        assert!(outs[0].done && !outs[0].add_rebel);
+                        assert!(steps(&outs[0]).iter().any(|step| matches!(step, Step::SetFloat(_, v)
+                            if *v == f32::from(gauge.saturating_sub(1).min(99)))));
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn buffs_wiifit_off_leaves_inactive_breathing_alone() {
@@ -450,11 +467,11 @@ fn state03_bookkeeping_by_record_and_clear() {
 // ---- the Buffs cell schema -----------------------------------------------------------------------------------------
 
 /// The storage indices are frozen: 0-14 are the legacy `buff_state` bits, 15 is Waft, 16-20 are lane f1's (Hero's MP,
-/// Kazuya, Incineroar, Game & Watch, Sora), 32-44 companion settings, 48-70 resource settings.
+/// Kazuya, Incineroar, Game & Watch, Sora), 32-41 and 43-44 companion settings, 42 Joker's gauge, 48-70 resources.
 fn buffs_table_indices_are_frozen_and_grouped() {
     let frozen: [(BuffKind, &[u8]); 23] = [
         (BuffKind::Hero, &[0, 1, 2, 3, 16]),
-        (BuffKind::Joker, &[4]),
+        (BuffKind::Joker, &[4, 42]),
         (BuffKind::WiiFit, &[5]),
         (BuffKind::Cloud, &[6]),
         (BuffKind::LittleMac, &[7]),
@@ -498,7 +515,7 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
     let unused: Vec<usize> = (0..CELLS).filter(|i| !seen[*i]).collect();
-    assert_eq!(unused, (21..32).chain([42]).chain(45..48).collect::<Vec<_>>(), "21 and 22 are held (Terry, Lucario), 23-31 free; 42 is held (Nana's availability)");
+    assert_eq!(unused, (21..32).chain(45..48).collect::<Vec<_>>(), "21 and 22 are held (Terry, Lucario)");
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
     assert_eq!(BuffKind::of(0x4c), Some(BuffKind::IceClimbers), "Nana's body shares the Ice Climbers' cells");
@@ -527,7 +544,9 @@ fn buffs_table_values_and_cycles() {
     assert_eq!(pill(BuffKind::Hero, 0, 1), "ticked");
     assert_eq!(pill(BuffKind::Hero, 4, 101), "100 / 100");
     assert_eq!(pill(BuffKind::Joker, 0, 0), "Natural");
-    assert_eq!(pill(BuffKind::Joker, 0, 1), "Active");
+    assert_eq!(pill(BuffKind::Joker, 0, 1), "On");
+    assert_eq!(pill(BuffKind::Joker, 0, 2), "Off");
+    assert_eq!(pill(BuffKind::Joker, 1, 101), "100%");
     assert_eq!(pill(BuffKind::Cloud, 0, 101), "100%");
     assert_eq!(pill(BuffKind::LittleMac, 0, 51), "50%");
     assert_eq!(pill(BuffKind::Wario, 0, 2), "Half");
@@ -542,7 +561,7 @@ fn buffs_table_values_and_cycles() {
         }
         seen
     };
-    assert_eq!(cycle(BuffKind::Joker, 0), [0, 1], "Natural, Active");
+    assert_eq!(cycle(BuffKind::Joker, 0), [0, 2, 1], "Natural, Off, On");
     assert_eq!(pill(BuffKind::WiiFit, 0, 2), "Off");
     for kind in [BuffKind::WiiFit, BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
         assert_eq!(cycle(kind, 0), [0, 2, 1], "{kind:?}: Natural, Off, Active");
@@ -551,7 +570,7 @@ fn buffs_table_values_and_cycles() {
     assert_eq!(cycle(BuffKind::Incineroar, 0), [0, 1, 2, 3, 4, 5], "Natural, 1x, 1.5x, 2x, 2.5x, 3x");
     assert_eq!(cycle(BuffKind::GameWatch, 0), [0, 1, 2, 3, 4], "Natural, Empty, 1, 2, Full");
     assert_eq!(cycle(BuffKind::Sora, 0), [0, 1, 3, 2], "Natural, Fire, Thunder, Blizzard");
-    for (kind, at) in [(BuffKind::Cloud, 0), (BuffKind::LittleMac, 0), (BuffKind::Hero, 4)] {
+    for (kind, at) in [(BuffKind::Cloud, 0), (BuffKind::LittleMac, 0), (BuffKind::Hero, 4), (BuffKind::Joker, 1)] {
         let domain = buff::defs(kind)[at].domain;
         assert_eq!((domain.next(0, true), domain.next(101, true), domain.next(1, false)), (1, 101, 0), "{kind:?}: Natural, 0..=100");
     }
@@ -726,6 +745,23 @@ fn buffs_decoder_pads_and_drops_invalid() {
     assert_eq!(Buffs::decode(None), NATURAL);
     let all = cells_with(&[(BuffKind::Hero, &[1, 0, 1]), (BuffKind::Wario, &[3]), (BuffKind::Cloud, &[101])]);
     assert_eq!(Buffs::decode(Some(&Buffs::encode(&all))), all, "encode and decode round-trip");
+}
+
+fn joker_gauge_storage_keeps_frozen_codes_and_requires_a_mode() {
+    let mut saved = NATURAL;
+    for (mode, gauge, decoded, selected) in [(1, 0, 0, true), (0, 51, 51, false),
+        (2, 1, 1, true), (2, 101, 101, true), (1, 102, 0, true)] {
+        (saved[4], saved[42]) = (mode, gauge);
+        let read = Buffs::decode(Some(&Buffs::encode(&saved)));
+        assert_eq!((read[4], read[42]), (mode, decoded));
+        for role in 0..2 {
+            let mut buffs = Buffs { cells: [NATURAL; 2] };
+            buffs.cells[role] = read;
+            assert_eq!(buffs.selected(role, BuffKind::Joker as i32), selected);
+            assert!(!buffs.selected(1 - role, BuffKind::Joker as i32));
+        }
+    }
+    assert_eq!(Buffs::decode(Some(&serde_json::json!([0, 0, 0, 0, 1]))), cells(BuffKind::Joker, &[1]));
 }
 
 /// The seam the drill initialization asks: does this role's fighter have a non-Natural cell.
@@ -1029,7 +1065,7 @@ fn case_table() {
         ("buffs_table_values_and_cycles", buffs_table_values_and_cycles as fn()),
         ("buffs_percent_cells_write_the_value", buffs_percent_cells_write_the_value as fn()),
         ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
-        ("buffs_held_joker_off_is_natural", buffs_held_joker_off_is_natural as fn()),
+        ("joker_gauge_start", joker_gauge_start as fn()),
         ("buffs_wiifit_off_leaves_inactive_breathing_alone", buffs_wiifit_off_leaves_inactive_breathing_alone as fn()),
         ("buffs_wiifit_off_waits_for_native_expiry", buffs_wiifit_off_waits_for_native_expiry as fn()),
         ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
@@ -1042,6 +1078,7 @@ fn case_table() {
         ("buffs_migrate_all_eight_waft_masks", buffs_migrate_all_eight_waft_masks as fn()),
         ("buffs_present_key_is_authoritative", buffs_present_key_is_authoritative as fn()),
         ("buffs_decoder_pads_and_drops_invalid", buffs_decoder_pads_and_drops_invalid as fn()),
+        ("joker_gauge_storage_keeps_frozen_codes_and_requires_a_mode", joker_gauge_storage_keeps_frozen_codes_and_requires_a_mode as fn()),
         ("buffs_selected_by_role_and_fighter", buffs_selected_by_role_and_fighter as fn()),
         ("buffs_foe_ink_uses_a_live_opponent", buffs_foe_ink_uses_a_live_opponent as fn()),
         ("buffs_f3_meters", buffs_f3_meters as fn()),
