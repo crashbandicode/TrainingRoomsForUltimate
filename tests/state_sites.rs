@@ -61,6 +61,8 @@ fn state_sites_the_symbols_they_name() {
         ("state_stage_id", "_ZN3app14sv_information8stage_idEv"),
         ("state_status_request", "_ZN3app8lua_bind40StatusModule__change_status_request_implEPNS_26BattleObjectModuleAccessorEib"),
         ("state_init_pos", "_ZN3app8lua_bind28PostureModule__init_pos_implEPNS_26BattleObjectModuleAccessorERKN3phx8Vector3fEbb"),
+        ("state_hero_set_sp", "_ZN3app24FighterSpecializer_Brave6set_spERNS_7FighterEfb"),
+        ("state_revenge_off", "_ZN3app26FighterSpecializer_Gaogaen11revenge_offERNS_7FighterEb"),
     ] {
         let site = STATE_SITES.iter().find(|s| s.name == row).unwrap();
         assert_eq!(owned.symbol(symbol), Some(site.offset), "{row}");
