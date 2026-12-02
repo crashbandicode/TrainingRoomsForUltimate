@@ -37,7 +37,9 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 | Setting | Choices; default in bold | What it does |
 | --- | --- | --- |
-| <a id="buffs"></a>Buffs | Per fighter, Player and CPU; **Natural** | A opens a fighter's settings, ZR switches role; applied after a load. Natural leaves a mechanic as the load left it; Off removes it. |
+| <a id="buffs"></a>Buffs | Per fighter, Player and CPU; **Natural** | A opens a fighter's settings, ZR switches role; applied after a load. |
+
+Natural leaves a mechanic as the load left it; Off removes it.
 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |

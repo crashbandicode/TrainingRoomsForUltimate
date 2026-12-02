@@ -3432,3 +3432,11 @@ ceiling = 216202
 date = "2026-12-02"
 reason = "Buffs refactor, lane buffs-ui (p23/buffs-ui): one table of per-role buff cells (buff::DEFS, the nine existing fighters as today), the [Player, CPU] cells type with one decoder and the migration from the legacy buff_state, and Saves > Buffs on the shared portrait grid (RosterUse::Buffs) with its table-driven pop-up (buff::Pop: the design's key map, numeric edit, the swap action, Y reset). Measured 216202 on d8ba189b (after review): +209 on the 215993 of the entry above, net of the removed Buffs checklist options (-20), the nine-kind admission list and its constants (-20) and the runtime kind mapping (-16); tests are not counted."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 216330
+date = "2026-12-02"
+reason = "Buffs refactor, lane buffs-f1 (p23/buffs-f1): Off for Joker, Wii Fit, Sephiroth and Min Min; Cloud and Little Mac 0-100%; Waft Empty; cells 16-20 for Hero MP, Kazuya Rage, Incineroar Revenge, Game & Watch Oil Panic and Sora Magic (buff::DEFS, BuffState::step), the step answering through the charge plan executor and charge::plan_for, and six guarded Called natives (the Limit clear, Wario gas reset, set_rage, the dragon-arm off, revenge_off, set_sp). Measured 216330 on 7d7d36b3: +128 on the 216202 of the entry above, net of the removed KO-gauge runtime write (-5); tests are not counted."
+approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
