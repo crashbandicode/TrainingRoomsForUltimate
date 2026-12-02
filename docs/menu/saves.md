@@ -75,7 +75,7 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 | Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
-| Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) | |
+| Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/97ff04a266a60355477cd3a5e461a988629d4c0c" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-terry.mp4) |
 | Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) | |
 | Olimar | Colour and maturity, slots 1–3 (1 attacks next)<br> Swap 1-2, Swap 2-3<br> Next to pluck | **Natural**<br> Red, Yellow, Blue, White, Purple, None (slots only)<br> Leaf, Bud, Flower (maturity) | |
 | Rosalina & Luma | Luma<br> Luma health<br> Luma respawn (when Absent) | **Natural**, Present, Absent<br> **Natural**, 1–40 HP<br> **Natural**, 1–10 s | |
