@@ -34,8 +34,9 @@ pub const TEXTURE_WIDTH: usize = 0x48;
 pub const TEXTURE_HEIGHT: usize = 0x4a;
 pub const TEXTURE_REGISTERED: usize = 0x5c;
 pub const SLOT_UNSET: u64 = u64::MAX;
-/// A UI frame can replace every grid tile and the DI chip layers.
-pub const MAX_RETIRED_PER_FRAME: usize = super::panes::TILES + 1 + 5;
+pub const STEVE_MATERIALS: usize = 7;
+/// Allow a full grid and the Steve overlay to retire together, alongside the chip reserve.
+pub const MAX_RETIRED_PER_FRAME: usize = super::panes::TILES + STEVE_MATERIALS + 1 + 5;
 pub const RETIRE_DELAY_FRAMES: u64 = 8;
 /// Include the generation being retired before the next clock advance.
 pub const RETIRE_SLOTS: usize = MAX_RETIRED_PER_FRAME * (RETIRE_DELAY_FRAMES as usize + 1);

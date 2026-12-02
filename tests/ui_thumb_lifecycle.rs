@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use crate::model::frame::{Frame, View};
 use crate::model::panes as p;
-use crate::model::state::buff::{defs, BuffKind};
+use crate::model::state::buff::BuffKind;
 use crate::model::ui_texture::{RetireQueue, RETIRE_DELAY_FRAMES, RETIRE_SLOTS};
 use crate::nn::ui2d::Picture;
 use crate::runtime::ui::{thumbs, view::Panes};
@@ -141,11 +141,10 @@ fn fixtures() -> (Vec<Picture>, Vec<Picture>, Panes) {
     (tiles, overlay, panes)
 }
 
-fn card(kind: BuffKind) -> Frame {
+fn card(kind: BuffKind, codes: &[u8]) -> Frame {
     let mut frame = Frame::new();
-    frame.view = View::BuffCard;
-    frame.tile_n[0] = kind as u16;
-    frame.tile_count = defs(kind).len() as u8;
+    frame.view = View::Tiles;
+    frame.set_buff_card(kind, codes, 0);
     frame
 }
 
@@ -154,8 +153,7 @@ fn olimar_card_uses_no_native_file_requests_or_texture_bindings() {
     let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     reset();
     let (_tiles, _overlay, panes) = fixtures();
-    let mut frame = card(BuffKind::Olimar);
-    frame.tile_state[..3].copy_from_slice(&[1, 3, 0]);
+    let frame = card(BuffKind::Olimar, &[1, 3, 0]);
     thumbs::note_frame(&frame);
     unsafe { thumbs::run(&panes) };
     let activity = {
@@ -180,8 +178,7 @@ fn roster() -> Frame {
 }
 
 fn with_steve_card(mut frame: Frame) -> Frame {
-    // Use the old card marker while keeping the roster fixture underneath.
-    frame.view = View::BuffCard;
+    frame.set_buff_card(BuffKind::Steve, &[0; 11], 0);
     frame
 }
 
@@ -236,9 +233,15 @@ fn first_steve_card_frame_binds_roster_and_materials_to_their_own_panes() {
         "the first card frame keeps both portrait requests and seven dedicated material panes",
     );
 
+    assert!(thumbs::is_bound(0) && thumbs::is_bound(1));
+    assert!(thumbs::material_bound(7), "Wood uses an overlay binding flag");
+    assert!(!thumbs::is_bound(7), "Wood leaves the corresponding grid flag clear");
+
     thumbs::note_frame(&roster);
     assert!(unsafe { thumbs::run(&panes) }, "closing removes the material bindings");
     assert!(overlay.iter().all(|pane| texture::binding(pane).is_none()));
+    assert!(!thumbs::material_bound(7));
+    assert!(thumbs::is_bound(0) && thumbs::is_bound(1));
     assert_eq!(texture::retired_waiting(), 7, "only the overlay materials retire");
     NATIVE.lock().unwrap().pickel = Some((0x1000, 0x3000));
     assert!(!unsafe { thumbs::run(&panes) }, "a replacement cannot redraw a closed card");
@@ -251,35 +254,35 @@ fn first_steve_card_frame_binds_roster_and_materials_to_their_own_panes() {
 fn missing_or_replaced_steve_effects_refresh_an_unchanged_frame() {
     let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     reset();
-    let (tiles, _overlay, panes) = fixtures();
+    let (_tiles, overlay, panes) = fixtures();
     const WOOD: usize = 7;
-    let frame = card(BuffKind::Steve);
+    let frame = card(BuffKind::Steve, &[0; 11]);
     thumbs::note_frame(&frame);
     NATIVE.lock().unwrap().pickel = Some((0x1000, 0x2000));
     assert!(unsafe { thumbs::run(&panes) }, "initial resident pictures change the bindings");
-    let original = texture::binding(&tiles[WOOD]).expect("wood was bound");
+    let original = texture::binding(&overlay[WOOD]).expect("wood was bound");
     assert_eq!(NATIVE.lock().unwrap().panes.len(), 7);
     unsafe { panes.draw(&frame) };
-    assert_eq!(tiles[WOOD].vertex_colors, [[255; 4]; 4]);
-    assert_eq!(tiles[WOOD].pane.size_x, 2.0 * tiles[WOOD].pane.size_y);
+    assert_eq!(overlay[WOOD].vertex_colors, [[255; 4]; 4]);
+    assert_eq!(overlay[WOOD].pane.size_x, 2.0 * overlay[WOOD].pane.size_y);
 
     NATIVE.lock().unwrap().pickel = None;
     assert!(unsafe { thumbs::run(&panes) }, "loss of residency invalidates the unchanged frame");
     assert!(NATIVE.lock().unwrap().panes.is_empty());
     unsafe { panes.draw(&frame) };
-    assert_ne!(tiles[WOOD].vertex_colors, [[255; 4]; 4]);
-    assert_eq!(tiles[WOOD].pane.size_x, tiles[WOOD].pane.size_y);
+    assert_ne!(overlay[WOOD].vertex_colors, [[255; 4]; 4]);
+    assert_eq!(overlay[WOOD].pane.size_x, overlay[WOOD].pane.size_y);
 
     // Even a replaced particle resource under the same file requires new bindings.
     NATIVE.lock().unwrap().pickel = Some((0x1000, 0x3000));
     assert!(unsafe { thumbs::run(&panes) });
-    let second = texture::binding(&tiles[WOOD]).expect("new wood bound");
+    let second = texture::binding(&overlay[WOOD]).expect("new wood bound");
     assert_ne!(second, original);
     assert_eq!(NATIVE.lock().unwrap().panes.len(), 7);
 
     NATIVE.lock().unwrap().pickel = Some((0x1000, 0x4000));
     assert!(unsafe { thumbs::run(&panes) }, "a replacement without a missing tick refreshes the panes");
-    assert_ne!(texture::binding(&tiles[WOOD]).expect("replacement wood bound"), second);
+    assert_ne!(texture::binding(&overlay[WOOD]).expect("replacement wood bound"), second);
     assert_eq!(NATIVE.lock().unwrap().panes.len(), 7);
     assert!(!unsafe { thumbs::run(&panes) }, "unchanged residency leaves the bindings alone");
     thumbs::hide();
