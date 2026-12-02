@@ -68,9 +68,9 @@ impl Buffs {
     }
 
     /// Whether `role`'s (0 Player, 1 CPU) fighter of native `kind` has a cell that is not Natural: what decides that a load
-    /// or a drill start waits for its buffs.
+    /// or a drill start waits for its buffs. Nana's body answers for the Ice Climbers (her placement starts their wait).
     pub fn selected(&self, role: usize, kind: i32) -> bool {
-        buff::DEFS.iter().any(|d| d.fighter as i32 == kind && d.value(&self.cells[role & 1]) != 0)
+        buff::BuffKind::of(kind).is_some_and(|f| buff::defs(f).iter().any(|d| d.value(&self.cells[role & 1]) != 0))
     }
 }
 
@@ -106,7 +106,7 @@ impl Default for StateSettings {
             limits_player: (0, 300),
             damage_cpu: DamageMode::Default,
             limits_cpu: (0, 300),
-            buffs: Buffs::default(),
+            buffs: Buffs { cells: [[0; buff::CELLS]; 2] },
         }
     }
 }

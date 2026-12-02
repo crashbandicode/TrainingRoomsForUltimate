@@ -1214,7 +1214,8 @@ fn mashout_required_rows_disable_only_their_reachable_units() {
         grade::{grade, Bounds},
     };
     let calls = capabilities::CROSS_NEEDS.iter().find(|(unit, _)| *unit == Feature::Mashout).unwrap().1;
-    assert_eq!(calls.len(), 35);
+    assert_eq!(calls.len(), 37);
+    assert!(calls.contains(&"article_get_from_no") && calls.contains(&"state_object_by_id"));
     for name in ["state_get_param_int", "work_get_float", "work_get_param_float", "work_set_float"] {
         assert!(calls.contains(&name), "attacker resource refill must fail closed with {name}");
     }

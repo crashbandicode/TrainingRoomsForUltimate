@@ -1,9 +1,4 @@
-//! Buffs applied after a state is placed (SPEC-state-03): Hero's spells and MP, Joker's Arsene, Wii Fit's Deep
-//! Breathing, Cloud's Limit, Little Mac's KO Punch, Sephiroth's Winged form, a Shulk Monado Art, Min Min's
-//! Power Dragon arm, a Wario waft level, Kazuya's Rage, Incineroar's Revenge, Game & Watch's bucket and Sora's spell,
-//! and the resource fighters' meters (Steve, Robin, R.O.B., Inkling, King K. Rool, Piranha Plant, Min Min's right ARM)
-//! as one plan of writes. Pure: one `BuffState` per save-state record (player, CPU)
-//! steps on every `ApplyBuff` frame, reads facts the runtime took from the game and answers what to write.
+//! Per-role buff settings and the fighter's step on each ApplyBuff frame.
 //!
 //! What each role chose is a row of one-byte cells (`Cells`), named by one table (`DEFS`): the Buffs pop-up draws and
 //! edits it, the step reads it. `0` is Natural: the mod leaves that mechanic alone.
@@ -15,7 +10,7 @@
 
 use core::fmt::{self, Write};
 
-use super::charge::{self, Op, Plan, Step};
+use super::charge::{self, prev_colour, Line, Op, Plan, Step};
 use super::ids::C;
 use super::record::Charge;
 use crate::model::cpu::rng::Rng;
@@ -27,13 +22,18 @@ use crate::model::menu::input::Button;
 pub enum BuffKind {
     GameWatch = 0x1c,
     Wario = 0x21,
+    Olimar = 0x2b,
     WiiFit = 0x32,
+    Rosalina = 0x33,
     LittleMac = 0x34,
     Shulk = 0x39,
     Cloud = 0x3e,
     Incineroar = 0x47,
+    /// Popo, the leader; Nana's body (`FIGHTER_KIND_NANA`, 0x4c) shares these cells.
+    IceClimbers = 0x4b,
     Joker = 0x52,
     Hero = 0x53,
+    Banjo = 0x54,
     MinMin = 0x57,
     Sephiroth = 0x59,
     Kazuya = 0x5c,
@@ -49,6 +49,7 @@ pub enum BuffKind {
 impl BuffKind {
     /// The fighter of native kind `kind`, when the table has cells for it.
     pub fn of(kind: i32) -> Option<BuffKind> {
+        let kind = kind - i32::from(kind == 0x4c); // Nana's body (0x4c) is the Ice Climbers'.
         DEFS.iter().map(|d| d.fighter).find(|f| *f as i32 == kind)
     }
 }
@@ -180,12 +181,17 @@ const DURABILITY: Domain = Domain::Pick(&[(1, "Full"), (2, "Half"), (3, "Broken"
 /// Min Min's right ARM, coded by the game's punch kind plus one (the mapping is the Eden still per value's).
 const ARM: Domain = Domain::Pick(&[(3, "Ramram"), (2, "Megawatt"), (1, "Dragon")]);
 
-/// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
-/// `buff_state` bits of the same number; 15 is Wario's level; 16-20 are lane f1's. 21 and 22 stay reserved for Terry's
-/// GO and Lucario's Aura (held for the operator); 48-70 are the resource fighters'.
-pub static DEFS: [Def; 44] = {
+/// A Pikmin colour is its `WEAPON_PIKMIN_PIKMIN_VARIATION_*` plus one; None leaves that slot (and the ones after) empty.
+const COLOURS: &[(u8, &str)] = &[(1, "Red"), (2, "Yellow"), (3, "Blue"), (4, "White"), (5, "Purple"), (6, "None")];
+const COLOUR: Domain = Domain::Pick(COLOURS);
+const PLUCK: Domain = Domain::Pick(COLOURS.split_at(5).0);
+const BLOOM: Domain = Domain::Pick(&[(1, "Leaf"), (2, "Bud"), (3, "Flower")]);
+const LUMA: Domain = Domain::Pick(&[(1, "Present"), (2, "Absent")]);
+
+/// Each fighter occupies one run. Stored indices are frozen; slots 21, 22 and 42 are held.
+pub static DEFS: [Def; 58] = {
     use BuffKind::*;
-    use Domain::Tick;
+    use Domain::{Number, Swap, Tick};
     [
         def(Hero, "Acceleratle", Tick, 0, 0),
         def(Hero, "Oomph", Tick, 0, 1),
@@ -209,6 +215,20 @@ pub static DEFS: [Def; 44] = {
         def(Incineroar, "Revenge", REVENGE, 0, 18),
         def(GameWatch, "Oil Panic", OIL, 0, 19),
         def(Sora, "Magic", MAGIC, 0, 20),
+        def(Olimar, "1", COLOUR, 0, 32),
+        def(Olimar, "2", COLOUR, 0, 33),
+        def(Olimar, "3", COLOUR, 0, 34),
+        def(Olimar, "1", BLOOM, 1, 35),
+        def(Olimar, "2", BLOOM, 1, 36),
+        def(Olimar, "3", BLOOM, 1, 37),
+        def(Olimar, "Swap 1-2", Swap(&[(32, 33), (35, 36)]), 2, NONE),
+        def(Olimar, "Swap 2-3", Swap(&[(33, 34), (36, 37)]), 2, NONE),
+        def(Olimar, "Next to pluck", PLUCK, 3, 38),
+        def(Rosalina, "Luma", LUMA, 0, 39),
+        def(Rosalina, "Luma health", Number(1, 40, " HP"), 1, 40),
+        def(Rosalina, "Luma respawn", Number(1, 10, " s"), 2, 41),
+        def(IceClimbers, "Nana damage", Number(0, 150, "%"), 0, 43),
+        def(Banjo, "Wonderwings", Number(0, 5, ""), 0, 44),
         def(Steve, "Dirt", COUNT, 0, 48),
         def(Steve, "Wood", COUNT, 0, 49),
         def(Steve, "Stone", COUNT, 0, 50),
@@ -398,6 +418,49 @@ pub struct BuffFacts {
     pub mac_meter_max: f32,
     /// Steve has a drawn tool or Min Min has an extended right ARM.
     pub weapon_in_use: bool,
+    /// Olimar: his Pikmin line now.
+    pub pikmin: Line,
+    /// Rosalina: where Luma is now.
+    pub luma: Luma,
+}
+
+/// Where Rosalina's Luma is, from its status.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Luma {
+    /// No Luma object.
+    #[default]
+    Gone,
+    /// On the stage, in a status of its own.
+    Live,
+    /// Away after a KO, its respawn timer running (`STANDBY`, Rosalina alive).
+    Away,
+    /// On its way: entering, being KO'd, reappearing, or waiting for Rosalina to reappear.
+    Busy,
+}
+
+/// Olimar's cells over his live line. Any colour set rebuilds the line through `plan` (one ordered respawn; a Natural slot
+/// keeps its live colour and maturity). Otherwise the live Pikmin stay: the next pluck goes through `plan`, and the
+/// selected maturities come back for an in-place edit. Nothing when every cell is Natural.
+pub fn olimar_change(cells: &Cells, live: &Line, plan: &mut Plan) -> Option<[Option<i32>; 3]> {
+    let set = &cells[32..39];
+    let bloom: [Option<i32>; 3] = core::array::from_fn(|slot| set[3 + slot].checked_sub(1).map(|m| 1200 * i32::from(m)));
+    let pre = set[6].checked_sub(1).map(|colour| prev_colour(i32::from(colour)));
+    if set[..3].iter().any(|c| *c != 0) {
+        plan.push(Step::OlimarLine(Line {
+            colour: core::array::from_fn(|slot| match set[slot] {
+                0 => live.colour[slot],
+                6 => None,
+                colour => Some(i32::from(colour) - 1),
+            }),
+            bloom: core::array::from_fn(|slot| bloom[slot].or(live.bloom[slot])),
+            pre: pre.or(live.pre),
+        }));
+        return None;
+    }
+    if let Some(pre) = pre {
+        plan.push(Step::SetInt(C::OlimarPreVariation, pre));
+    }
+    bloom.iter().any(Option::is_some).then_some(bloom)
 }
 
 /// The Hero spells, in menu order.
@@ -460,7 +523,16 @@ pub struct BuffOut {
     pub rage: Option<bool>,
     pub revenge_off: bool,
     pub hero_mp: Option<f32>,
-    /// Work fields and visuals (the resource fighters' writes too), executed as a charge plan after everything above.
+    /// Olimar: these maturities (bloom counts) on the live Pikmin, in place.
+    pub pikmin: Option<[Option<i32>; 3]>,
+    /// Banjo: this many Wonderwing feathers, the counter over his head drawn again.
+    pub feathers: Option<i32>,
+    /// The partner body's damage (Nana's, Luma's), in percent.
+    pub body_damage: Option<f32>,
+    /// Luma: send it away (its KO status); set its respawn timer, in frames.
+    pub luma_away: bool,
+    pub luma_wait: Option<i32>,
+    /// Work fields and visuals, executed as a charge plan after everything above.
     pub plan: Plan,
     /// The step is complete: clear the flag, the marker goes to `NoAction`.
     pub done: bool,
@@ -480,11 +552,16 @@ pub struct BuffState {
     art: Option<Art>,
     /// Sephiroth: the rule flags are currently raised by this step.
     wing_raised: bool,
+    /// Rosalina: the Present step has released Luma's native respawn timer.
+    luma_return_requested: bool,
 }
 
 impl BuffState {
     pub const fn new() -> Self {
-        Self { buffing: false, started: false, remaining: 0, delay_started: false, delay_count: 0, art: None, wing_raised: false }
+        Self {
+            buffing: false, started: false, remaining: 0, delay_started: false, delay_count: 0, art: None, wing_raised: false,
+            luma_return_requested: false,
+        }
     }
 
     /// The buffing flag.
@@ -562,11 +639,12 @@ impl BuffState {
                     self.remaining = spells.clone().count() as u8;
                 }
             }
-            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac | BuffKind::Kazuya => {
+            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac | BuffKind::Kazuya | BuffKind::Banjo => {
                 let code = match kind {
                     BuffKind::Cloud => cells[6],
                     BuffKind::Joker => u8::from(cells[4] == 1),
                     BuffKind::LittleMac => cells[7],
+                    BuffKind::Banjo => cells[44],
                     _ => cells[17],
                 };
                 if code == 0 {
@@ -578,6 +656,7 @@ impl BuffState {
                         let percent = f32::from(code - 1);
                         match kind {
                             BuffKind::Cloud => out.limit = Some(percent),
+                            BuffKind::Banjo => out.feathers = Some(i32::from(code - 1)),
                             BuffKind::LittleMac => {
                                 out.plan.push(Step::SetFloat(C::LittleMacKoGauge, facts.mac_meter_max * percent / 100.0));
                                 out.plan.push(Step::SetInt(C::LittleMacKeepFrame, 0));
@@ -593,7 +672,7 @@ impl BuffState {
                             }
                         }
                     }
-                    // The voice, KO or Rage sound is late: a 2-frame tail.
+                    // The voice, KO or Rage sound is late, Banjo's counter is drawn on the next frame: a 2-frame tail.
                     out.done = !self.still_delaying(2);
                 }
             }
@@ -705,8 +784,44 @@ impl BuffState {
                 }
                 out.done = true;
             }
+            // One frame each.
+            BuffKind::Olimar | BuffKind::IceClimbers => {
+                if kind == BuffKind::Olimar {
+                    out.pikmin = olimar_change(cells, &facts.pikmin, &mut out.plan);
+                }
+                out.body_damage = cells[43].checked_sub(1).filter(|_| kind == BuffKind::IceClimbers).map(f32::from);
+                out.done = true;
+            }
+            BuffKind::Rosalina => {
+                let (away, hp, wait) = (cells[39], cells[40], cells[41]);
+                let absent = away == 2;
+                out.done = match facts.luma {
+                    _ if away == 0 && hp == 0 => true,
+                    Luma::Gone => true,
+                    Luma::Busy => false,
+                    // Present: back now, then its health.
+                    Luma::Away if away == 1 => {
+                        // STANDBY requests REBIRTH when its own countdown goes below zero.
+                        out.luma_wait = (!self.luma_return_requested).then_some(0);
+                        self.luma_return_requested = true;
+                        false
+                    }
+                    // Away already (sent, or KO'd before): its respawn timer; Natural leaves an absent Luma alone.
+                    Luma::Away => {
+                        out.luma_wait = (absent && wait != 0).then_some((i32::from(wait) - 1) * 60);
+                        true
+                    }
+                    // Sent away, still live: the KO did not take; the step ends rather than wait for it.
+                    Luma::Live if self.started => true,
+                    Luma::Live => {
+                        out.body_damage = (hp != 0 && !absent).then_some(f32::from(41 - hp));
+                        (out.luma_away, self.started) = (absent, absent);
+                        !absent
+                    }
+                };
+            }
             // The resource fighters: one frame.
-            _ => {
+            BuffKind::Steve | BuffKind::Robin | BuffKind::Rob | BuffKind::Inkling | BuffKind::Krool | BuffKind::Piranha => {
                 out.plan = resources(kind, cells);
                 out.done = true;
             }

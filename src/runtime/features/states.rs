@@ -27,7 +27,7 @@ use crate::model::cpu::hash::hash40;
 use crate::model::cpu::rng::Rng;
 use crate::model::input_delay::Clear;
 use crate::model::{lra_reset, sites_pkg3 as s};
-use crate::model::state::buff::{BuffFacts, BuffKind, BuffState};
+use crate::model::state::buff::{BuffFacts, BuffKind, BuffState, Luma};
 use crate::model::state::{charge, persist};
 use crate::model::btt::CourseStart;
 use crate::model::state::file::{SaveFile, SLOTS};
@@ -804,6 +804,30 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             }
             if ids.is(C::KindOlimar, raw.kind) {
                 diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids)));
+                // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
+                // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
+                let article = ids.get(C::ArticleOlimarPikmin);
+                let ring = (ids.resolved(C::ArticleOlimarPikmin) && n::article_is_exist(accessor, article)).then(|| (0..8).map(|no| n::article_get_from_no(accessor, article, no)));
+                for (no, child) in ring.into_iter().flatten().take_while(|child| *child != 0).enumerate() {
+                    let object = n::article_object_id(child);
+                    let active = object >> 28 == 1 && n::object_is_active(object);
+                    let body = if active { n::object_accessor(object) } else { 0 };
+                    let read = |c| if body != 0 && ids.resolved(c) { natives::get_int(body, ids.get(c)) } else { -1 };
+                    diagnostic(format_args!(
+                        "[TrainingRooms] state pikmin entry={} no={no} id={object:#x} active={active} colour={} count={} bloom={} dmg={} status={}",
+                        raw.entry, read(C::PikminVariation), read(C::PikminBloomCount), read(C::PikminBloomState),
+                        if body != 0 { natives::damage(body, 0) } else { -1.0 }, if body != 0 { natives::status_kind(body) } else { -1 }));
+                }
+            }
+            let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(accessor, &ids) } else { (0, Default::default()) };
+            if luma != 0 {
+                let frame = if at == Luma::Away { natives::get_int(luma, ids.get(C::TicoStandbyFrame)) } else { 0 };
+                diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
+                    natives::status_kind(luma), natives::damage(luma, 0), frame));
+            }
+            let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(accessor, &ids) } else { 0 };
+            if partner != 0 {
+                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(partner, 0)));
             }
             if raw.entry == 0 && !nana {
                 diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor)));
@@ -1178,8 +1202,7 @@ unsafe fn finish(raw: &Raw, done: &Done) {
         state_diag!("[TrainingRooms] state popo entry={} nana_removed={}", raw.entry, nana_removed(raw.entry));
     }
     if let Some(target) = done.damage {
-        n::heal(accessor, -natives::damage(accessor, 0));
-        n::add_damage(accessor, target);
+        state_effects::set_damage(accessor, target);
     }
     if done.reset_sound {
         n::play_se_no3d(accessor, hash40("se_system_position_reset"));
@@ -1229,7 +1252,7 @@ unsafe fn finish(raw: &Raw, done: &Done) {
 struct Fields<'a>(usize, &'a Table);
 
 impl charge::Work for Fields<'_> {
-    fn olimar_colours(&self) -> [Option<i32>; 3] {
+    fn olimar_line(&self) -> charge::Line {
         // SAFETY: only used from the frame step with a live fighter's accessor.
         unsafe { state_restore::olimar_line(self.0, self.1) }
     }
@@ -1345,6 +1368,14 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         with(|s| s.machine.finish_wait(role));
         return;
     };
+    // Olimar's line; the partner body the step writes to: Luma (and where it is) or Nana.
+    let (mut pikmin, mut body, mut luma) = (charge::Line::default(), 0, Luma::Gone);
+    match kind {
+        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids),
+        BuffKind::Rosalina => (body, luma) = state_effects::luma(accessor, &ids),
+        BuffKind::IceClimbers => body = state_effects::nana(accessor, &ids),
+        _ => {}
+    }
     let is = |c: C, status: i32| ids.is(c, status);
     let facts = BuffFacts {
         hero_cast_now: is(C::HeroStatusSpecialLwStart, raw.status),
@@ -1360,6 +1391,8 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         },
         mac_meter_max: if kind == BuffKind::LittleMac && ids.resolved(C::LittleMacMax) { natives::get_float(accessor, ids.get(C::LittleMacMax)) } else { 0.0 },
         wing_activated: kind == BuffKind::Sephiroth && ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
+        pikmin,
+        luma,
         weapon_in_use: match kind {
             BuffKind::Steve => ids.resolved(C::SteveHeldTool) && natives::get_int(accessor, ids.get(C::SteveHeldTool)) != -1,
             // FIGHTER_TANTAN_GENERATE_ARTICLE_SPIRALRIGHT, generated for the extended right ARM.
@@ -1379,7 +1412,15 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     if first {
         state_diag!("[TrainingRooms] state buff_begin entry={} kind={:?}", raw.entry, kind);
     }
-    state_effects::run_buff(accessor, raw.fighter, raw.entry, &ids, &out);
+    state_effects::run_buff(accessor, raw.fighter, body, raw.entry, &ids, &out);
+    #[cfg(feature = "diag")]
+    {
+        let rebuild = out.plan.iter().any(|step| matches!(step, charge::Step::OlimarLine(_)));
+        if out.luma_wait.is_some() || out.luma_away || out.pikmin.is_some() || rebuild {
+            state_diag!("[TrainingRooms] state buff_write entry={} luma={luma:?} wait={:?} away={} pikmin={:?} rebuild={rebuild}",
+                raw.entry, out.luma_wait, out.luma_away, out.pikmin);
+        }
+    }
     // Diag: each field the resource plan wrote, read back from the game on the same frame.
     #[cfg(feature = "diag")]
     for step in out.plan.iter() {
