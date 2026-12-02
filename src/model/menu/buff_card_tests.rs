@@ -481,10 +481,46 @@ fn content_starts_just_under_the_header_and_shulks_ticks_are_captioned() {
     text_box(&shulk, |text| matches!(text, Text::Caption("Monado Arts")));
 }
 
+/// The diagnostic draw uses the actual grid breadcrumb and is absent on the card and Saves page.
+#[test]
+fn the_buffs_grid_probe_crumb_is_exact_in_training_and_waiting() {
+    for waiting_room in [false, true] {
+        for console in [ConsoleMode::Docked, ConsoleMode::Handheld] {
+            let mut menu = Menu::new(Settings::factory(), Env { console, waiting_room, ..Env::default() });
+            while menu.page() != Page::Saves {
+                menu.change_page(true);
+            }
+            let mut editor = RosterEditor::new(RosterUse::Buffs);
+            let grid = RosterGrid::new(Role::Player);
+            let joker = (0..crate::engine::swap::roster_grid::CELLS)
+                .find(|&i| grid.info(i).and_then(|c| c.kind()) == Some(BuffKind::Joker as u32))
+                .expect("Joker on the portrait grid");
+
+            menu.open_editor(Editor::Buffs);
+            let frame = card_frame(&menu, &editor);
+            assert_eq!((frame.view, frame.crumb.string_lossy().as_str()), (View::Tiles, "Saves  >  Buffs   page 1 of 1"));
+            menu.press(Button::ZR);
+            assert_eq!(card_frame(&menu, &editor).crumb, frame.crumb);
+
+            editor.apply(&mut menu, joker, Button::A);
+            let card = card_frame(&menu, &editor);
+            assert_eq!(card.view, View::BuffCard);
+            assert!(card.crumb.is_empty());
+
+            menu.press(Button::B);
+            assert_eq!(card_frame(&menu, &editor).crumb, frame.crumb);
+            menu.press(Button::B);
+            let saves = card_frame(&menu, &editor);
+            assert_ne!(saves.view, View::Tiles);
+            assert_ne!(saves.crumb, frame.crumb);
+        }
+    }
+}
+
 #[test]
 fn the_buff_card_keeps_the_size_of_each_published_frame() {
     assert_eq!(core::mem::size_of::<Frame>(), 18_400);
-    assert_eq!(p::specs().len(), 1666);
+    assert_eq!(p::specs().len(), 1731);
 }
 }
 
