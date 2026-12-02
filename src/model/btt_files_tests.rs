@@ -245,6 +245,65 @@ fn numbered(number: u32, line: u64) -> CourseSelection {
     }
 }
 
+fn numbered_phase(number: u32, line: u64, ordinal: u32) -> CourseSelection {
+    let mut value = serde_json::to_value(numbered(number, line)).unwrap();
+    value["key"]["ordinal"] = ordinal.into();
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn precision_course_keeps_distinct_phases_and_toggles_the_same_phase_after_frame_drift() {
+    let line = 0x1234_5678;
+    let first = numbered_phase(7, (3 << 48) | line, 1);
+    let second = numbered_phase(9, (3 << 48) | line, 2);
+    let drifted = numbered_phase(40, (9 << 48) | line, 1);
+    let mut course = CoursePrecision::default();
+    course.toggle(first);
+    let first_signature = course.signature();
+    let mut drifted_course = CoursePrecision::default();
+    drifted_course.toggle(CourseSelection { number: first.number, ..drifted });
+    assert_eq!(drifted_course.signature(), first_signature);
+    course.toggle(second);
+    assert_eq!(course.selections.len(), 2, "identical arguments can identify different phases");
+    assert!(course.selections.iter().all(|entry| entry.key.line == line));
+    course.toggle(drifted);
+    assert_eq!(course.selections, [numbered_phase(9, line, 2)]);
+}
+
+#[test]
+fn precision_file_keeps_legacy_signature_and_round_trips_phase_ordinals() {
+    let old: CoursePrecision = serde_json::from_str(r#"{
+        "selections":[{"key":{"kind":-42,"motion":78187493530,"slot":0,"part":1,"line":281475282130552},"number":7}],
+        "options":{"flash":true,"counters":true,"random":true}
+    }"#).unwrap();
+    let legacy = old.selections[0].key;
+    let mut options = DefaultHasher::new();
+    old.options.hash(&mut options);
+    let mut entry = DefaultHasher::new();
+    (legacy.kind, legacy.motion, legacy.slot, legacy.part, legacy.line, 7_u32).hash(&mut entry);
+    assert_eq!(old.signature(), options.finish().wrapping_add(entry.finish()));
+    assert!(serde_json::to_value(&old).unwrap()["selections"][0]["key"].get("ordinal").is_none());
+
+    let line = 0x1234_5678;
+    let first = numbered_phase(7, line, 1);
+    let second = numbered_phase(9, line, 2);
+    let make_course = |selections| CoursePrecision { selections, options: old.options };
+    assert_ne!(make_course(vec![first]).signature(),
+        make_course(vec![CourseSelection { number: 7, ..second }]).signature());
+    let course = make_course(vec![first, second]);
+    let scratch = dir("precision-phase-ordinals");
+    let id = save_new_with_precision(&scratch, 10, "Battlefield", &[[0.0, 15.0]], 0, None, &course).unwrap();
+    let saved = library(&scratch).load(&id).unwrap();
+    assert_eq!(saved.precision, course);
+    let json = serde_json::to_value(&saved).unwrap();
+    assert_eq!(json["precision"]["selections"][0]["key"]["ordinal"], 1);
+    assert_eq!(json["precision"]["selections"][1]["key"]["ordinal"], 2);
+
+    let mut duplicate = saved;
+    duplicate.precision.selections[1] = numbered_phase(9, (5 << 48) | line, 1);
+    assert!(duplicate.validate().is_err(), "a saved phase cannot be selected twice under different write frames");
+}
+
 #[test]
 fn precision_course_round_trips_through_save_use_rename_duplicate_and_hot_five() {
     let scratch = dir("precision-course");

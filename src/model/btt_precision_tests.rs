@@ -308,6 +308,34 @@ fn assignment_uses_directional_trace_key_matching() {
 }
 
 #[test]
+fn random_assignments_pin_legacy_signatures_and_distinguish_ordinals() {
+    let mut play = Attempt::new(4);
+    let [legacy, _, _] = rules();
+    play.start(0, true, 1, 1, |_| legacy);
+    assert_eq!(play.assignment_signature(), 0xd966_3814_e757_0244);
+
+    let key = |ordinal, stamp| serde_json::from_value(serde_json::json!({
+        "kind": legacy.key.kind,
+        "motion": legacy.key.motion,
+        "slot": legacy.key.slot,
+        "part": legacy.key.part,
+        "line": legacy.key.line | (stamp << 48),
+        "ordinal": ordinal,
+    })).unwrap();
+    let first = NumberedRule { key: key(1_u32, 3_u64), ..legacy };
+    let drifted = NumberedRule { key: key(1, 6), ..legacy };
+    let other = NumberedRule { key: key(2, 3), ..legacy };
+    play.start(0, true, 1, 1, |_| first);
+    let first_signature = play.assignment_signature();
+    assert!(play.accepts(0, drifted.key, |_| false));
+    assert!(!play.accepts(0, other.key, |_| true));
+    play.start(0, true, 1, 1, |_| drifted);
+    assert_eq!(play.assignment_signature(), first_signature);
+    play.start(0, true, 1, 1, |_| other);
+    assert_ne!(play.assignment_signature(), first_signature);
+}
+
+#[test]
 fn frame_keeps_deepest_correct_and_defers_wrong_until_all_contacts() {
     let mut play = attempt(0b11);
     let mut frame = ScoringFrame::new(4);
