@@ -41,8 +41,9 @@ const NO_LAUNCH: &str = "No launch fits these Tech practice values";
 static CONFIG: Published<Option<Config>> = Published::new(None);
 static OPEN: AtomicBool = AtomicBool::new(false);
 static START: AtomicBool = AtomicBool::new(false);
-// True from an explicit editor Start through surface discovery and the editor's accepted Start.
-static EDITOR_PENDING: AtomicBool = AtomicBool::new(false);
+// Zero for an already-armed direct start, one while confirming its custom point, two for an explicit editor.
+const OPEN_EDITOR: u8 = 2;
+static EDITOR_PENDING: AtomicU8 = AtomicU8::new(0);
 /// Training resets not answered yet, as two bits of one byte: `RESET_RUN` for the running Tech session, and
 /// `RESET_OUTLINE` since the outline in `VIEW` was traced (the game may have rebuilt its collision).
 static RESET: AtomicU8 = AtomicU8::new(0);
@@ -151,8 +152,9 @@ pub fn menu_closed() {
     OPEN.store(false, Ordering::Release);
 }
 /// Start (the menu worker), either directly or from the point picker or wizard.
-pub fn start(edit: bool, wizard: bool) {
-    EDITOR_PENDING.store(edit || wizard, Ordering::Release);
+pub(super) fn start(edit: bool, wizard: bool, confirm_point: bool) {
+    let pending = if edit || wizard { OPEN_EDITOR } else { u8::from(confirm_point) };
+    EDITOR_PENDING.store(pending, Ordering::Release);
     WIZARD_REQUEST.store(wizard, Ordering::Release);
     published::WIZARDS.set_up(Kind::TechWizard, wizard);
     START.store(true, Ordering::Release);
@@ -171,7 +173,10 @@ pub fn placing() -> bool {
     published::WIZARDS.is_up(Kind::TechPlacing)
 }
 pub(super) fn editor_pending() -> bool {
-    EDITOR_PENDING.load(Ordering::Acquire)
+    EDITOR_PENDING.load(Ordering::Acquire) != 0
+}
+pub(super) fn custom_surface() -> bool {
+    CONFIG.read().is_some_and(|config| config.surface == 4)
 }
 /// Native decision seam posts the exact attempt-tagged snapshot, before status
 /// mutation. ContactReceipt alone deliberately cannot synthesize this snapshot.
@@ -881,6 +886,11 @@ pub unsafe fn frame(fighter: usize) {
             return;
         }
         if run.restart_pending || run.controller.session.phase == Phase::Off {
+            let placing = EDITOR_PENDING.load(Ordering::Acquire) == OPEN_EDITOR
+                || config.surface == 4 && view.picker.selected.is_none();
+            if !placing && request_confirmed_buffs(at) {
+                return;
+            }
             view.start = false;
             let Some(fighter_kind) = natives::fighter_kind(at) else {
                 return;
@@ -897,7 +907,6 @@ pub unsafe fn frame(fighter: usize) {
             run.sampled = None;
             run.planning_failed = false;
             run.search = planner::Search::default();
-            let placing = editor_pending() || config.surface == 4 && view.picker.selected.is_none();
             published::WIZARDS.set_up(Kind::TechPlacing, placing);
         }
         if placing() {
@@ -940,11 +949,9 @@ pub unsafe fn frame(fighter: usize) {
             if let Some(draft) = view.wizard_config {
                 run.config = draft;
             }
-            if EDITOR_PENDING.swap(false, Ordering::AcqRel) {
-                super::states::request_pair_buffs(super::states::PLAYER, at, 0);
-            }
+            let held = request_confirmed_buffs(at);
             published::WIZARDS.set_up(Kind::TechPlacing, false);
-            if super::states::buff_hold() {
+            if held {
                 return;
             }
         }
@@ -1162,4 +1169,12 @@ pub unsafe fn frame(fighter: usize) {
     let admitted = running() && !open && !published::input_owners().covers_strip();
     super::btt_camera::request(model::TECH_PLACEMENT_OWNER, admitted && placing());
     super::btt_camera::request(model::TECH_CAMERA_OWNER, admitted && camera == 1);
+}
+
+/// Consume a deferred Start only after this frame confirms a point or the player accepts one in the editor.
+unsafe fn request_confirmed_buffs(at: usize) -> bool {
+    if EDITOR_PENDING.swap(0, Ordering::AcqRel) != 0 {
+        super::states::request_pair_buffs(super::states::PLAYER, at, 0);
+    }
+    super::states::buff_hold()
 }
