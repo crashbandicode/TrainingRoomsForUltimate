@@ -1292,6 +1292,20 @@ fn btt_post_simulation_geometry_flows_through_the_existing_overlay() {
 }
 
 #[test]
+fn btt_precision_requires_a_projectile_observation_when_enabled() {
+    let btt = src("src/runtime/features/btt.rs");
+    let attempt = item(&btt, "pub(super) fn post_sim_attempt()");
+    assert!(attempt.contains("&& super::btt_projectiles::ready()"),
+        "an unavailable collector cannot publish or lend an apparently complete sample");
+    let pass = item(&btt, "unsafe fn pass(");
+    assert!(pass.contains(".unwrap_or((0, !projectiles()))"),
+        "an absent projectile sample is complete only when the course disables projectiles");
+    let precision = item(&btt, "unsafe fn gather_precision(");
+    assert!(precision.contains("body_complete && projectiles.1"),
+        "precision wrong-hit adjudication requires both eligible streams");
+}
+
+#[test]
 fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
     let tick = src("src/runtime/ui/tick.rs");
     let pass = item(&tick, "pub unsafe fn tick(");
