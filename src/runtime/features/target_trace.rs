@@ -1,0 +1,382 @@
+//! Session-only Break the Targets trace. The menu worker owns allocation and transport.
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
+
+use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
+use crate::engine::macros::{MAX_FRAMES, PackedPose};
+use crate::model::eggs::Hit;
+use crate::model::target_trace::{translate, TraceCursor, TracePose, TraceTake};
+use crate::model::trace_hit::{TraceHit, TraceKey};
+use crate::runtime::{game::natives, lobby::training::practice, macros::replay_capture, ui::{facts, worker}};
+
+const IDLE: u32 = 0;
+const ARMED: u32 = 1;
+const RECORDING: u32 = 2;
+const FINISH: u32 = 3;
+const REVIEW: u32 = 4;
+const PHASE: u32 = 7;
+const MAX_HITS: usize = 8192;
+
+#[derive(Default)]
+struct Session {
+    epoch: u32,
+    pending: Option<TraceTake>,
+    take: Option<Arc<TraceTake>>,
+    cursor: TraceCursor,
+    playing: bool,
+    confirm_ready: bool,
+    held: Option<(usize, [f32; 3])>,
+    refused: bool,
+    truncated: bool,
+}
+
+static SESSION: hos_lock::Mutex<Option<Session>> = hos_lock::Mutex::new(None);
+static STATUS: AtomicU32 = AtomicU32::new(IDLE);
+static CAPTURED: AtomicU32 = AtomicU32::new(0);
+static GAPS: AtomicU32 = AtomicU32::new(0);
+static FULL: AtomicBool = AtomicBool::new(false);
+static BACK: AtomicBool = AtomicBool::new(false);
+
+fn status() -> u32 { STATUS.load(Acquire) }
+fn phase() -> u32 { status() & PHASE }
+fn transition(current: u32, next: u32) -> bool {
+    STATUS.compare_exchange(current, (current & !PHASE) | next, AcqRel, Acquire).is_ok()
+}
+
+fn worker_session(stored: &mut Option<Session>, current: u32) -> &mut Session {
+    let epoch = current & !PHASE;
+    if stored.as_ref().is_none_or(|session| session.epoch != epoch) {
+        *stored = Some(Session { epoch, ..Session::default() });
+    }
+    stored.as_mut().unwrap()
+}
+
+pub(crate) fn arm() -> bool {
+    let current = status();
+    if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
+        return false;
+    }
+    let Some(take) = TraceTake::new(MAX_FRAMES, MAX_HITS) else { return false };
+    let mut stored = SESSION.lock();
+    let session = worker_session(&mut stored, current);
+    session.pending = Some(take);
+    CAPTURED.store(0, Release);
+    GAPS.store(0, Release);
+    FULL.store(false, Release);
+    transition(current, ARMED)
+}
+
+pub(crate) fn armed() -> bool { phase() == ARMED && facts::fact_practice_enabled() }
+pub(crate) fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
+pub(super) fn wants_sample() -> bool { phase() == RECORDING }
+
+pub(super) fn record_chord() {
+    let current = status();
+    if !practice::enabled() || !practice::owned() { return; }
+    match current & PHASE {
+        ARMED if transition(current, RECORDING) => worker::wake(),
+        RECORDING if transition(current, FINISH) => worker::wake(),
+        _ => {}
+    }
+}
+
+pub(crate) fn captured_frames() -> Option<usize> {
+    let current = status();
+    if current & PHASE != RECORDING || !facts::fact_practice_enabled() { return None; }
+    let frames = CAPTURED.load(Acquire) as usize;
+    (current == status()).then_some(frames)
+}
+
+fn push_gaps(take: &mut TraceTake) -> bool {
+    (0..GAPS.swap(0, AcqRel)).all(|_| take.push(None, 0, 0.0, &[]))
+}
+
+/// Called by the installed post-simulation observer once per P1 update.
+/// A zero accessor denotes an unavailable observation for this tick.
+pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
+    use smash::app::BattleObjectModuleAccessor;
+    let current = status();
+    if current & PHASE != RECORDING || !practice::enabled() || !practice::owned() { return; }
+    let Some(mut stored) = SESSION.try_lock() else {
+        GAPS.fetch_add(1, AcqRel);
+        return;
+    };
+    let Some(take) = stored.as_mut().filter(|s| s.epoch == current & !PHASE)
+        .and_then(|s| s.pending.as_mut()) else { return };
+    let (pose, body, z) = if accessor != 0 && natives::module_accessor(0) == Some(accessor) {
+        let state = replay_capture::state(&mut *(accessor as *mut BattleObjectModuleAccessor));
+        let z = natives::pos_z(accessor);
+        let valid = state.pose.get().is_some()
+            && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
+        let pose = TracePose {
+            at: [state.x, state.y],
+            kind: state.start.fighter_kind,
+            facing: state.start.facing,
+            motion: state.pose.0,
+        };
+        (valid.then_some(pose), natives::battle_object_id(accessor), z)
+    } else {
+        (None, 0, 0.0)
+    };
+    let remaining = push_gaps(take);
+    #[cfg(feature = "diag")]
+    let index = take.len();
+    if remaining && take.push(pose, body, z, hits) {
+        CAPTURED.store(take.len() as u32, Release);
+        #[cfg(feature = "diag")]
+        crate::runtime::diag_log::diagnostic(format_args!(
+            "[TargetTrace] capture tick={} cursor={index} hits={} available={}",
+            super::hitbox::trace_tick(), hits.len(), u8::from(pose.is_some()),
+        ));
+    } else {
+        FULL.store(true, Release);
+        if transition(current, FINISH) { worker::wake(); }
+    }
+}
+
+/// Retirement is also called on the game thread. Only the worker frees the take.
+pub(super) fn session_clear() {
+    let _ = STATUS.fetch_update(AcqRel, Acquire, |current| Some((current & !PHASE).wrapping_add(PHASE + 1)));
+    BACK.store(false, Release);
+    worker::wake();
+}
+
+pub(super) fn record_cancel() {
+    let current = status();
+    if current & PHASE != IDLE && transition(current, IDLE) {
+        worker::wake();
+    }
+}
+
+pub(crate) fn available() -> bool {
+    if !facts::fact_practice_enabled() { return false; }
+    SESSION.try_lock().is_some_and(|stored| stored.as_ref()
+        .is_some_and(|s| s.epoch == status() & !PHASE && s.take.is_some()))
+}
+
+pub(crate) fn visible() -> bool {
+    phase() == REVIEW && facts::fact_practice_enabled()
+}
+
+pub(crate) fn take_menu_request() -> bool {
+    BACK.swap(false, AcqRel) && facts::fact_practice_enabled()
+}
+
+fn open_review(session: &mut Session, current: u32) -> bool {
+    let Some(take) = session.take.as_ref() else { return false };
+    if !transition(current, REVIEW) { return false; }
+    session.cursor = TraceCursor::default();
+    session.cursor.seek(take, 0);
+    session.playing = false;
+    session.confirm_ready = false;
+    session.held = None;
+    session.refused = false;
+    replay_capture::trace_session_changed(false);
+    true
+}
+
+pub(crate) fn review() -> bool {
+    let current = status();
+    if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
+        return false;
+    }
+    let mut stored = SESSION.lock();
+    open_review(worker_session(&mut stored, current), current)
+}
+
+/// Share the regular Clip Editor's position and pose hold.
+pub(crate) fn service() -> bool {
+    let current = status();
+    if current & PHASE == IDLE {
+        if let Some(mut stored) = SESSION.try_lock() {
+            if stored.as_ref().is_some_and(|s| s.epoch != current & !PHASE) {
+                *stored = None;
+            } else if let Some(session) = stored.as_mut() {
+                session.pending = None;
+            }
+        }
+        return false;
+    }
+    if !matches!(current & PHASE, FINISH | REVIEW) || !facts::fact_practice_enabled() {
+        return false;
+    }
+    let mut stored = SESSION.lock();
+    let session = worker_session(&mut stored, current);
+    if current & PHASE == FINISH {
+        let valid = if let Some(mut take) = session.pending.take() {
+            let truncated = FULL.swap(false, AcqRel) || !push_gaps(&mut take);
+            if take.anchor().is_some() && take.finish() {
+                session.take = Some(Arc::new(take));
+                session.truncated = truncated;
+                true
+            } else { false }
+        } else { false };
+        if !(valid && open_review(session, current)) {
+            if transition(current, IDLE) { BACK.store(true, Release); }
+            return false;
+        }
+    }
+    if SLOT.empty() {
+        let _ = SLOT.publish(Block::new());
+    }
+    if let Some(take) = session.take.as_ref() {
+        let frame = session.cursor.frame;
+        let ask = take.anchor().zip(take.pose(frame)).map_or(Ask::None, |(anchor, pose)| {
+            let at = core::array::from_fn(|i| pose.at[i] - anchor.at[i]);
+            let spot = Spot { at, facing: pose.facing, kind: pose.kind, pose: PackedPose(pose.motion) };
+            Ask::Group { target: 0, deltas: [Some(spot), None] }
+        });
+        SLOT.with(|block| block.ask_at(Some(frame as u32), ask));
+    }
+    true
+}
+
+/// Called from the regular scrub hold after it reports what the game accepted.
+pub(super) unsafe fn hold_result(block: &Block, generation: u32, accessor: usize) {
+    use scrub_track::{POSE_SHOWN, SEEN_HELD};
+    if !visible() || !practice::owned() || generation != block.generation() { return; }
+    let Some(frame) = block.shown() else { return };
+    let Some(mut stored) = SESSION.try_lock() else { return };
+    if generation != block.generation() { return; }
+    let Some(session) = stored.as_mut().filter(|s| s.epoch == status() & !PHASE
+        && s.cursor.frame == frame as usize && phase() == REVIEW) else { return };
+    let held = block.seen(0) == SEEN_HELD && block.pose(0).0 == POSE_SHOWN
+        && !matches!(block.ask(), Ask::None);
+    #[cfg(feature = "diag")]
+    let first = session.held.is_none();
+    session.held = held.then(|| (frame as usize,
+        [natives::pos_x(accessor), natives::pos_y(accessor), natives::pos_z(accessor)]))
+        .filter(|(_, root)| root.iter().all(|point| point.is_finite()));
+    session.refused = !matches!(block.ask(), Ask::None) && session.held.is_none();
+    #[cfg(feature = "diag")]
+    if first && session.held.is_some() {
+        let active = session.take.as_ref().and_then(|take| take.activity(frame as usize)).unwrap_or(false);
+        crate::runtime::diag_log::diagnostic(format_args!(
+            "[TargetTrace] view cursor={frame} active={} ready=1", u8::from(active),
+        ));
+    }
+}
+
+fn move_cursor(session: &mut Session, delta: i32) {
+    if let Some(take) = session.take.as_ref() {
+        let before = session.cursor.frame;
+        session.cursor.seek(take, delta);
+        if session.cursor.frame != before {
+            session.held = None;
+            session.refused = false;
+        }
+    }
+}
+
+pub(crate) fn step(delta: i32) {
+    if !visible() { return; }
+    if let Some(session) = SESSION.lock().as_mut() {
+        if !session.playing { move_cursor(session, delta); }
+    }
+    service();
+}
+
+pub(crate) fn playback_tick() -> bool {
+    if !visible() { return false; }
+    {
+        let mut stored = SESSION.lock();
+        let Some(session) = stored.as_mut().filter(|s| s.playing) else { return false };
+        move_cursor(session, 1);
+        if session.take.as_ref().is_some_and(|take| session.cursor.frame + 1 >= take.len()) {
+            session.playing = false;
+        }
+    }
+    service();
+    true
+}
+
+pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bool, held_a: bool) {
+    let current = status();
+    if current & PHASE != REVIEW || !visible() { return; }
+    let key = {
+        let mut stored = SESSION.lock();
+        let Some(session) = stored.as_mut().filter(|s| s.epoch == current & !PHASE) else { return };
+        let accept = session.confirm_ready && confirm;
+        if !held_a { session.confirm_ready = true; }
+        if session.playing {
+            if back || play { session.playing = false; }
+            None
+        } else if back {
+            if transition(current, IDLE) {
+                session.held = None;
+                SLOT.close();
+                replay_capture::trace_session_changed(true);
+                BACK.store(true, Release);
+            }
+            None
+        } else if play {
+            let at_end = session.take.as_ref().is_some_and(|take| session.cursor.frame + 1 >= take.len());
+            if at_end { move_cursor(session, i32::MIN); }
+            session.playing = true;
+            None
+        } else if delta != 0 {
+            move_cursor(session, delta);
+            None
+        } else if let Some(take) = session.take.as_ref() {
+            if browse != 0 { session.cursor.browse(take, browse); }
+            (accept && session.held.is_some()).then(|| session.cursor.focused_key(take))
+                .flatten().map(|key| (session.cursor.frame, key, take.selection_key(key)))
+        } else {
+            None
+        }
+    };
+    if let Some((_frame, _raw, key)) = key.filter(|_| visible()) {
+        super::btt::choose_trace(key);
+        #[cfg(feature = "diag")]
+        crate::runtime::diag_log::diagnostic(format_args!(
+            "[TargetTrace] choose cursor={_frame} selected={} slot={} line={}",
+            u8::from(super::btt::trace_selected(_raw)), _raw.slot, _raw.line,
+        ));
+    }
+    service();
+}
+
+pub(crate) struct TraceView {
+    pub cursor: usize,
+    pub total: usize,
+    pub playing: bool,
+    pub ready: bool,
+    pub pose_refused: bool,
+    pub truncated: bool,
+    take: Arc<TraceTake>,
+    root: Option<[f32; 3]>,
+    focus: Option<u16>,
+}
+
+pub(crate) struct TraceShape {
+    pub id: u16,
+    pub key: TraceKey,
+    pub pill: Hit,
+    pub focused: bool,
+}
+
+impl TraceView {
+    pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
+
+    pub(crate) fn shapes(&self) -> impl Iterator<Item = TraceShape> + '_ {
+        self.root.filter(|_| self.ready).into_iter().flat_map(|root| self.take.hitboxes(self.cursor).map(move |(id, key, hit)| {
+            TraceShape { id, key, pill: translate(hit, root), focused: self.focus == Some(id) }
+        }))
+    }
+}
+
+pub(crate) fn with_view<R>(read: impl FnOnce(&TraceView) -> R) -> Option<R> {
+    if !visible() { return None; }
+    let current = status();
+    let view = {
+        let stored = SESSION.try_lock()?;
+        let session = stored.as_ref().filter(|s| s.epoch == current & !PHASE)?;
+        let take = Arc::clone(session.take.as_ref()?);
+        let cursor = session.cursor.frame;
+        let root = session.held.filter(|(index, _)| *index == cursor).map(|(_, root)| root);
+        TraceView { cursor, total: take.len(), playing: session.playing,
+            ready: root.is_some(), pose_refused: session.refused, truncated: session.truncated,
+            take, root, focus: session.cursor.focus }
+    };
+    (current == status() && visible()).then(|| read(&view))
+}

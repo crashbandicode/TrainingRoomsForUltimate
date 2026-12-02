@@ -30,6 +30,7 @@ struct Resolved {
     shown: bool,
     /// The zone editor's crop window on these panes.
     crop: Crop,
+    trace_mode: u8,
 }
 
 // SAFETY: the pointers are only used on the UI job thread inside the tick.
@@ -42,6 +43,7 @@ static RESOLVED: Mutex<Resolved> = Mutex::new(Resolved {
     drawn_seq: 0,
     shown: false,
     crop: Crop::new(),
+    trace_mode: 0,
 });
 
 /// Set by the registration tick: the layout object is new, so its panes must be resolved again.
@@ -132,7 +134,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         crop.resolved(panes.as_ref());
     }
     let r = &mut *r;
-    let Resolved { panes, status_r, drawn_seq, shown, crop, .. } = r;
+    let Resolved { panes, status_r, drawn_seq, shown, crop, trace_mode, .. } = r;
     let Some(panes) = panes.as_ref() else {
         // The injected archive was refused or the panes are absent: no renderer, so the menu cannot own input (R2-2).
         renderer_lost("panes unresolved");
@@ -162,13 +164,27 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     }
     // An input drill's preview hides the menu and the pop-up while it plays (F10); its strip is drawn in their place.
     let hidden = state::PREVIEW_HIDES.load(Ordering::Acquire) && !state::PREVIEW_STRIP.load(Ordering::Acquire);
-    let visible = showing && !PAUSE_ACTIVE.load(Ordering::Acquire) && !hidden;
+    use crate::runtime::features::target_trace;
+    let foreground = !open && !ext && !popup && !PAUSE_ACTIVE.load(Ordering::Acquire);
+    let trace = foreground && target_trace::visible();
+    let frames = foreground.then(target_trace::captured_frames).flatten();
+    let capture = foreground && (frames.is_some() || target_trace::armed());
+    let visible = showing && !trace && !capture && !PAUSE_ACTIVE.load(Ordering::Acquire) && !hidden;
     MENU_SHOWN.store(visible, Ordering::Release);
     // The zone editor's crop window (design 3) is drawn on the menu's own rectangles while the menu is closed.
     let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && crate::runtime::features::egg_zone::wizard_active();
-    crop.pass(panes, editing, rects.as_ref());
-    pane::set_visible(panes.container, visible || editing);
-    if visible || editing {
+    let mode = if trace { 2 } else { u8::from(capture) };
+    if *trace_mode != mode {
+        crop.resolved(Some(panes));
+        *trace_mode = mode;
+    }
+    crop.pass(panes, editing || trace || capture, if mode == 0 { rects.as_ref() } else { None });
+    if capture { panes.draw_capture(frames); }
+    if trace {
+        crate::runtime::features::target_trace::with_view(|view| panes.draw_trace(view));
+    }
+    pane::set_visible(panes.container, visible || editing || trace || capture);
+    if visible || editing || trace || capture {
         pane::set_alpha(panes.container, if visible { alpha } else { 255 });
     }
     if !status_r.is_null() && visible != *shown {

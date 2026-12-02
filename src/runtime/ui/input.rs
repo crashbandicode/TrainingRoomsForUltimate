@@ -65,7 +65,8 @@ pub fn on_p1_poll(holder: usize) {
     // this poll's raw permanent/INI chords before modal Plus suppression below.
     let chord_open = chords::take_open_menu() || crate::runtime::features::tech::take_menu_request()
         || crate::runtime::features::edge_juggle::take_menu_request()
-        || crate::runtime::features::egg_zone::take_menu_request();
+        || crate::runtime::features::egg_zone::take_menu_request()
+        || crate::runtime::features::target_trace::take_menu_request();
     let Some(mut state) = ADAPTER.try_lock() else { return };
     let generation = worker::input_generation();
     if state.1 != generation {

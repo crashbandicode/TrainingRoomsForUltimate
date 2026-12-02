@@ -40,6 +40,12 @@ const CALM: u8 = 2;
 /// Frames a question stands (a second) or a message shows.
 const ASK: u16 = 60;
 const SHOW: u16 = 120;
+/// A precision course applies the ordinary break rule and XY overlap to the chosen source line.
+pub fn trace_contact(selected: &[super::trace_hit::TraceKey], hit: &super::trace_hit::TraceHit, rule: u8, aerial: bool, at: [f32; 2]) -> Option<f32> {
+    (selected.iter().any(|key| key.matches(hit.key)) && eggs::counts(rule, aerial, hit.pill.3))
+        .then(|| eggs::depth(&hit.pill, at)).flatten()
+}
+
 /// Two targets nearer than this overlap.
 const APART: f32 = 2.0 * RADIUS;
 /// Stages whose layout the session remembers, and the bests it keeps.
@@ -443,6 +449,10 @@ impl Btt {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    pub fn precision_target(&self, index: usize) -> bool {
+        index < self.n && (self.purple | self.broken) & (1 << index) == 0
     }
 
     pub fn layout(&self) -> &[[f32; 2]] {

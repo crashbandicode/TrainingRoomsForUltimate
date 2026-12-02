@@ -428,6 +428,13 @@ pub(crate) unsafe fn tint_player(accessor: usize) {
     if !ENABLED.load(Ordering::Acquire) {
         return;
     }
+    if super::target_trace::record_chord_owned()
+        && crate::runtime::lobby::training::practice::enabled()
+        && natives::module_accessor(0) == Some(accessor)
+        && chords::consume(Request::InputRecord)
+    {
+        super::target_trace::record_chord();
+    }
     let Some(rgb) = recording_host::player_tint() else { return };
     if load_consts() && natives::module_accessor(0) == Some(accessor) {
         tint(accessor, rgb);
@@ -495,7 +502,7 @@ unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, f
 unsafe fn chord_step(body: Body) {
     let play_player = chords::consume(Request::PlayPlayer);
     let playback = chords::consume(Request::InputPlayback);
-    let record = chords::consume(Request::InputRecord);
+    let record = !super::target_trace::record_chord_owned() && chords::consume(Request::InputRecord);
     if super::record_place::wizard_active() {
         return;
     }
@@ -643,6 +650,7 @@ pub fn stop() {
 
 /// A save-state load was accepted (package 3).
 pub fn on_load_request() {
+    super::target_trace::record_cancel();
     stop();
     // SAV-002: the Recording pages macros play in rr_host, which stop does not reach.
     recording_host::note_load();
@@ -650,12 +658,14 @@ pub fn on_load_request() {
 
 /// The Training reset hub's step: the L+R+A reset stops the recorder (decision B8).
 pub fn on_reset(cause: crate::model::input_delay::Clear) {
+    super::target_trace::record_cancel();
     crate::engine::rr_host::clear_playback(cause);
     stop();
 }
 
 /// Session clear: leaving Training, a hot swap, a lobby change.
 pub fn session_clear(keep_clip: bool) {
+    super::target_trace::session_clear();
     super::record_place::session_clear();
     rr_host::slot_stop();
     named_macros::clear_session(keep_clip);

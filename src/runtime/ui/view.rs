@@ -1050,6 +1050,86 @@ impl Panes {
         }
     }
 
+    #[cfg(target_os = "switch")]
+    pub(crate) unsafe fn draw_capture(&self, frames: Option<usize>) {
+        self.rect_at(IDX_CROP, -655.0, 455.0, 510.0, 74.0, p::PANEL);
+        let mut text = Text::<80>::new();
+        use core::fmt::Write;
+        match frames {
+            Some(n) => { let _ = write!(text, "Recording trace · {n} frames"); }
+            None => { let _ = text.write_str("Trace armed"); }
+        }
+        self.label(p::IDX_BUFF_OVERLAY_LABEL, text.units(), -655.0, 455.0, 485.0, TEXT);
+    }
+
+    #[cfg(target_os = "switch")]
+    pub(crate) unsafe fn draw_trace(&self, view: &crate::runtime::features::target_trace::TraceView) {
+        use core::fmt::Write;
+        use crate::runtime::features::{btt, hitbox};
+        let text = |index, x, y, width, color, args: core::fmt::Arguments<'_>| {
+            let mut line = Text::<160>::new();
+            let _ = line.write_fmt(args);
+            self.label(index, line.units(), x, y, width, color);
+        };
+        let green = [37, 205, 100, 255];
+        self.rect_at(IDX_BG, 0.0, -390.0, 1920.0, 300.0, p::PANEL);
+        let first = view.cursor.saturating_sub(12).min(view.total.saturating_sub(24));
+        for cell in 0..24 {
+            let frame = first + cell;
+            let pane = IDX_TILE_STRIPE + cell;
+            if frame >= view.total {
+                self.hide(pane);
+                continue;
+            }
+            let color = if frame == view.cursor { green } else {
+                match view.frame(frame) {
+                    Some(true) => [201, 75, 79, 255],
+                    Some(false) => [51, 57, 71, 255],
+                    None => [128, 118, 100, 255],
+                }
+            };
+            self.rect_at(pane, -759.0 + cell as f32 * 66.0, -333.0, 59.0, 38.0, color);
+        }
+        let x = -759.0 + (view.cursor - first) as f32 * 66.0;
+        for (i, (dx, dy, w, h)) in [(0.0, 20.0, 63.0, 2.0), (0.0, -20.0, 63.0, 2.0),
+            (-30.5, 0.0, 2.0, 39.0), (30.5, 0.0, 2.0, 39.0)].into_iter().enumerate() {
+            self.rect_at(IDX_TILE_STRIPE + 28 + i, x + dx, -333.0 + dy, w, h, TEXT);
+        }
+        text(p::IDX_BUFF_OVERLAY_LABEL + 3, 0.0, -405.0, 780.0, TEXT, format_args!("Frame {} / {}", view.cursor + 1, view.total));
+        text(p::IDX_BUFF_OVERLAY_LABEL + 5, -745.0, -268.0, 390.0, TEXT, format_args!("Trace editor"));
+        text(p::IDX_BUFF_OVERLAY_LABEL + 4, 657.0, -268.0, 440.0, TEXT, format_args!("Player 1 · {}", if view.playing { "Playing" } else { "Paused" }));
+        text(p::IDX_BUFF_OVERLAY_LABEL, -865.0, -333.0, 100.0, TEXT, format_args!("|<"));
+        text(p::IDX_BUFF_OVERLAY_LABEL + 1, 865.0, -333.0, 100.0, TEXT, format_args!(">|"));
+        let hints = if view.pose_refused { "Pose unavailable here. B back" }
+            else if view.truncated { "Trace memory full. Left/Right frame   Up/Down hitbox   A choose   B back" }
+            else { "Left/Right frame   Up/Down hitbox   A choose   X preview   B back" };
+        text(IDX_HINT, 0.0, -500.0, 1750.0, TEXT_DIM, format_args!("{hints}"));
+        let mut shown = 0;
+        let mut focus = false;
+        for shape in view.shapes() {
+            let middle = core::array::from_fn(|i| shape.pill.0[i].midpoint(shape.pill.1[i]));
+            let Some([x, y]) = hitbox::trace_point(middle) else { continue };
+            if shown == TILES { break; }
+            let chosen = btt::trace_selected(shape.key);
+            text(IDX_TILE_LABEL + shown, x, y, 120.0, TEXT, format_args!("{}", shape.id));
+            shown += 1;
+            if shape.focused {
+                focus = true;
+                let color = if chosen { green } else { TEXT };
+                let caption = if chosen { "Selected hitbox" } else { "A choose hitbox" };
+                text(p::IDX_BUFF_OVERLAY_LABEL + 2, x, y - 130.0, 350.0, color, format_args!("{caption}"));
+                for dash in 0..4 {
+                    self.rect_at(IDX_TILE_STRIPE + 24 + dash, x, y - 58.0 - dash as f32 * 12.0, 3.0, 7.0, color);
+                }
+            }
+        }
+        for i in shown..TILES { self.hide(IDX_TILE_LABEL + i); }
+        if !focus {
+            self.hide(p::IDX_BUFF_OVERLAY_LABEL + 2);
+            for i in 24..28 { self.hide(IDX_TILE_STRIPE + i); }
+        }
+    }
+
     pub(crate) unsafe fn draw_scenario_marks(&self, marks: &[(u16, u16, u8)], count: u8, move_slots: usize) {
         for (i, &(from, to, kind)) in marks.iter().enumerate() {
             let tick = IDX_TILE_STRIPE + 2 * move_slots + 2 * i;

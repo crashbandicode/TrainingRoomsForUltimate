@@ -18,6 +18,7 @@ use {crate::engine::macros::InputFrame, crate::engine::macros::LiveFrame, crate:
 use {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};
 use crate::model::recording_menu::{RecordingScreens, ViewRole};
 
+use crate::runtime::features::target_trace;
 use crate::runtime::lobby::game_mode;
 use crate::runtime::game::{self, natives};
 use crate::runtime::roster::{character_roster, roster_requests};
@@ -705,7 +706,17 @@ pub fn editor_open() -> bool {
 }
 
 pub fn panel_visible() -> bool {
-    !crate::runtime::macros::named_macros::suspended() && EDITOR.lock().unwrap().is_some()
+    !crate::runtime::macros::named_macros::suspended()
+        && (target_trace::visible() || EDITOR.lock().unwrap().is_some())
+}
+
+pub(crate) fn trace_session_changed(closing: bool) {
+    SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);
+    *HOLD.lock().unwrap() = (0, 0, false);
+    if closing {
+        crate::runtime::features::recorder::swallow_p1(15);
+        CLOSE_ARM.store(crate::runtime::compat::common::menu::MENU_CLOSE_WAIT_FRAMES, Ordering::Release);
+    }
 }
 
 pub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }
@@ -968,6 +979,7 @@ pub fn clip_fighter_label(view: &ClipView) -> String {
 /// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.
 fn scrub_service() {
     use crate::engine::macro_ui::scrub_track::{Block, SLOT};
+    if target_trace::service() { return; }
     let mut editor = EDITOR.lock().unwrap();
     let Some(editor) = editor.as_mut() else {
         SLOT.close();
@@ -1351,6 +1363,22 @@ pub fn on_input(controller: &crate::runtime::macros::port::input::Controller) {
     let b = controller.current_buttons;
     let gcc = controller.style == ControllerStyle::GCController;
     let modifier = if gcc { b.zr() } else { b.zl() || b.zr() };
+    if target_trace::visible() {
+        let horizontal = track_directions(controller, modifier);
+        let direction = direction_action(
+            p.dpad_left() || p.l_left() || p.r_left(),
+            p.dpad_right() || p.l_right() || p.r_right(),
+            p.dpad_up(), p.dpad_down(), horizontal, modifier,
+        );
+        let (delta, browse) = match direction {
+            Some(ClipAction::Nudge(delta)) => (delta, 0),
+            Some(ClipAction::PreviousFighter) => (0, -1),
+            Some(ClipAction::NextFighter) => (0, 1),
+            _ => (0, 0),
+        };
+        target_trace::input(delta, browse, p.b(), p.x(), p.a(), b.a());
+        return;
+    }
     let held = controller.current_buttons;
     if TARGET_TAP.lock().unwrap().zr_tap(held)
         && clip_view().is_some_and(|v| v.target.is_some()) {
@@ -1369,15 +1397,7 @@ pub fn on_input(controller: &crate::runtime::macros::port::input::Controller) {
         *HOLD.lock().unwrap() = (0, 0, false);
         return;
     }
-    let left = b.dpad_left() || b.l_left() || b.r_left();
-    let right = b.dpad_right() || b.l_right() || b.r_right();
-    let direction = i32::from(right) - i32::from(left);
-    {
-        let mut hold = HOLD.lock().unwrap();
-        if hold.0 != direction { hold.1 = 0; }
-        hold.0 = direction;
-        hold.2 = modifier;
-    }
+    let horizontal = track_directions(controller, modifier);
     // The opening A belongs to the browser: a fresh Confirm needs a release this
     // owned gate observed. B (above all) and the other controls are unaffected.
     let confirm = EDITOR.lock().unwrap().as_mut()
@@ -1415,11 +1435,23 @@ pub fn on_input(controller: &crate::runtime::macros::port::input::Controller) {
                 p.dpad_right() || p.l_right() || p.r_right(),
                 p.dpad_up(),
                 p.dpad_down(),
-                left || right,
+                horizontal,
                 modifier,
             )
         };
     if let Some(action) = action { on_action(action); }
+}
+
+fn track_directions(controller: &crate::runtime::macros::port::input::Controller, modifier: bool) -> bool {
+    let b = controller.current_buttons;
+    let left = b.dpad_left() || b.l_left() || b.r_left();
+    let right = b.dpad_right() || b.l_right() || b.r_right();
+    let direction = i32::from(right) - i32::from(left);
+    let mut hold = HOLD.lock().unwrap();
+    if hold.0 != direction { hold.1 = 0; }
+    hold.0 = direction;
+    hold.2 = modifier;
+    left || right
 }
 
 /// Frames per tick of the current held scrub, or 0 when the end is not being edited.
@@ -1438,6 +1470,10 @@ pub fn after_draw() {
         *HOLD.lock().unwrap() = (0, 0, false);
         return;
     }
+    if target_trace::playback_tick() {
+        *HOLD.lock().unwrap() = (0, 0, false);
+        return;
+    }
     let delta = {
         let mut hold = HOLD.lock().unwrap();
         if hold.0 == 0 { None } else {
@@ -1447,7 +1483,9 @@ pub fn after_draw() {
         }
     };
     if let Some(delta) = delta {
-        if clip_view().is_some_and(|view| view.scrubs()) {
+        if target_trace::visible() {
+            target_trace::step(delta);
+        } else if clip_view().is_some_and(|view| view.scrubs()) {
             on_action(ClipAction::Nudge(delta));
         }
     }
