@@ -280,6 +280,7 @@ struct Active {
     forms: Forms,
     slot: Option<usize>,
     costume: Option<u8>,
+    published_costume: Option<u8>,
     restores_costume: bool,
     ticks: usize,
     phase: u32,
@@ -1177,19 +1178,23 @@ unsafe fn reload_at_pose(
     entry: *mut u8,
     descriptor: &native_fighter_install::Descriptor,
     pose: native_reload_pose::ReloadPose,
-) {
+) -> Option<u8> {
     // A Reload destroys only the native window: detached bank groups go first.
-    {
-        if body_bank::costume_reload(read(entry, 0xe0), descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes()) {
-            body_bank::before_costume_reload(entry);
-            crate::runtime::roster::presentation::publish_costume(base, read(entry, 0xe0), descriptor.costume());
-        } else {
-            body_bank::before_reload(entry);
-        }
-        body_bank::retire_for_canonical(entry, descriptor.bytes());
-    }
+    let owner = read(entry, 0xe0);
+    let published_costume = if body_bank::costume_reload(
+        owner, descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes(),
+    ) {
+        body_bank::before_costume_reload(entry);
+        crate::runtime::roster::presentation::publish_costume(base, owner, descriptor.costume());
+        Some(descriptor.costume())
+    } else {
+        body_bank::before_reload(entry);
+        None
+    };
+    body_bank::retire_for_canonical(entry, descriptor.bytes());
     pose.stage();
     native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);
+    published_costume
 }
 
 unsafe fn ready_forms(entry: *const u8, owner: u32) -> Option<(Forms, u32)> {
@@ -1387,10 +1392,10 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             mii_hud_portrait::before_refresh(entry, owner, active.target.kind());
             refresh_hud(entry, owner, active.target.kind());
             if owner == 0 {
-                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind());
+                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind(), active.published_costume);
             }
             if role == Role::Cpu {
-                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot);
+                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot, active.published_costume);
             }
             crate::runtime::roster::cycle_preload::foreground_settled();
             finish_install(active.install, "roster ready");
@@ -1674,6 +1679,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         forms,
         slot,
         costume,
+        published_costume: None,
         restores_costume: restores_costume(request.selection),
         ticks: 0,
         phase: u32::MAX,
@@ -1694,7 +1700,13 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         mii_ordinary_cpu::begin_generic(entry, install_token, descriptor.bytes());
     }
     let base = BASE.load(Ordering::Acquire);
-    reload_at_pose(base, entry, &descriptor, pose);
+    let published_costume = reload_at_pose(base, entry, &descriptor, pose);
+    if published_costume.is_some() {
+        let mut state = state_for(role).lock();
+        if let Some(current) = state.active.as_mut().filter(|current| current.install == install_token) {
+            current.published_costume = published_costume;
+        }
+    }
 }
 
 /// Called before native entry destruction, while that argument is still owned.

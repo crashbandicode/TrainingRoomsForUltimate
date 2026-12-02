@@ -270,6 +270,7 @@ fn target(t: &Track) -> PublicationTarget<'_> {
         // Saved helper payload always targets the slot record. This publisher
         // does not restore; the pre-request mirror is not the write address.
         original_index: t.data.before.index,
+        published_costume: None,
     }
 }
 pub(super) unsafe fn install(source: SourceToken) -> bool {

@@ -37,6 +37,7 @@ struct Owner {
 struct Track {
     ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,
     retained_o:bool,
+    published_costume: Option<u8>,
     /// WP5c: set once when a committed track can no longer be adopted and waits for exact
     /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.
     recovering:Option<&'static str>,
@@ -660,10 +661,12 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                     }.into());
                 }
                 _ if t.bank => {drop(s);bank_build_refused(t,"terminal bank ready comparison refusal");}
-                _ => {
+                other => {
                     let rec={let now_t=s.track.as_mut().unwrap();now_t.gate.refuse();
                         note_recovering(now_t,"terminal ready comparison refusal; INSTALL retained until exact destruction",None)};
-                    drop(s);trace_recovering(rec);note("terminal ready comparison refusal; INSTALL retained");
+                    drop(s);trace_recovering(rec);
+                    let reason=other.err().unwrap_or("ticket epoch changed before completion");
+                    trace!("[MiiOrdinaryPlayer] terminal ready comparison refusal; INSTALL retained ticket={:?} reason={}", t.ticket, reason);
                 }
             }
 }
@@ -1032,7 +1035,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 destination,departed:false,requester,publish,descriptor,hat_change,published:None,exit:exit && reuse});}
             drop(registry);None
         } else {
-            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,
+            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,published_costume:None,
                 data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,
                     descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};
             s.track=Some(t.clone());drop(registry);Some(t)
@@ -1047,9 +1050,9 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     trace!("[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false",
         track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,
         track.bank,&current.record[88..104]);
-    let submitted=match plan {
-        Some(p) if track.bank => super::body_bank::submit(entry,0,p,pose),
-        _ => {reload_at_pose(base(),entry,&staged,pose);true}
+    let (submitted, published_costume) = match plan {
+        Some(p) if track.bank => (super::body_bank::submit(entry,0,p,pose), None),
+        _ => (true, reload_at_pose(base(),entry,&staged,pose)),
     };
     if !submitted {
         // The bank refused before any native write: no Reload was issued.
@@ -1064,6 +1067,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         return false;
     }
     if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {
+        current.published_costume = published_costume;
         current.installing=false;
     }
     true
@@ -1423,7 +1427,7 @@ pub(super) unsafe fn begin_generic(entry:*mut u8,token:InstallToken,descriptor:&
     s.generic=Some(Generic {token,before,expected,descriptor:*descriptor});
 }
 #[inline(never)]
-pub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32) {
+pub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,published_costume:Option<u8>) {
     if !enabled() {return;}
     let generic={
         let mut s=STATE.lock();
@@ -1432,7 +1436,7 @@ pub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32)
         } else {None}
     };
     let Some(g)=generic else {return;};
-    match native::generic_completed(&g,kind) {
+    match native::generic_completed(&g,kind,published_costume) {
         Ok(now)=>trace!("[MiiOrdinaryPlayer] generic Player0 owner committed kind={:#x} published={:#x}",
             kind,descriptor_kind(&now.descriptor)),
         Err(reason)=>trace!("[MiiOrdinaryPlayer] generic Player0 commit refused; owner unchanged reason={}",reason),
