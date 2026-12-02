@@ -1235,6 +1235,7 @@ pub const EDGE_JUGGLE_OWNER: u8 = 8;
 pub const TECH_PLACEMENT_OWNER: u8 = 16;
 const INTERRUPTED: u8 = 32;
 pub const RECORD_PLACE_OWNER: u8 = 64;
+pub const TRACE_CAMERA_OWNER: u8 = 128;
 const PLACEMENT_OWNERS: u8 = BTT_PLACEMENT_OWNER | EGG_ZONE_OWNER | EDGE_JUGGLE_OWNER | TECH_PLACEMENT_OWNER | RECORD_PLACE_OWNER;
 
 /// Lock-free owner requests; the game thread alone steps the camera state.
@@ -1260,7 +1261,7 @@ impl CameraRequests {
         let owners = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |owners| {
             (owners & INTERRUPTED != 0).then_some(owners & TECH_CAMERA_OWNER)
         }).unwrap_or_else(|owners| owners);
-        !covered && (owners & TECH_CAMERA_OWNER != 0 || placement_wanted(owners))
+        !covered && (owners & TECH_CAMERA_OWNER != 0 || (owners & INTERRUPTED == 0 && owners & TRACE_CAMERA_OWNER != 0) || placement_wanted(owners))
     }
 }
 

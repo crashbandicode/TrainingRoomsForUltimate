@@ -187,6 +187,21 @@ fn each_placement_owner_holds_the_cpu_and_releases_the_previous_view() {
     }
 }
 
+#[test]
+fn trace_review_borrows_the_camera_without_taking_the_placement_controls() {
+    let owners = CameraRequests::idle();
+    let mut camera = Camera::IDLE;
+    owners.request(TRACE_CAMERA_OWNER, true);
+    assert!(!owners.placement(false));
+    assert!(owners.camera_wanted(false));
+    assert_eq!(camera.step(owners.camera_wanted(false), Some(ZOOM)), Some(FIXED));
+    assert!(!owners.camera_wanted(true));
+    assert_eq!(camera.step(owners.camera_wanted(true), Some(FIXED)), Some(ZOOM));
+    owners.interrupt();
+    assert!(!owners.camera_wanted(false));
+    assert!(!owners.camera_wanted(false));
+}
+
 fn running_tech_camera_does_not_hold_the_cpu() {
     let owners = CameraRequests::idle();
     owners.request(TECH_CAMERA_OWNER, true);

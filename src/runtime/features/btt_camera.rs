@@ -1,4 +1,4 @@
-//! Shared practice placement camera (rc.14, `artifacts/rc14-eggsercise/SPEC.md` §V2.5 `camera`), the runtime half of
+//! Shared practice placement and Trace Review camera (rc.14, `artifacts/rc14-eggsercise/SPEC.md` §V2.5 `camera`), the runtime half of
 //! `model::btt_camera`: the game's own Training Fixed camera (mode 4) shows the whole stage while the mode is Placing, and the camera the game was in comes back on every placement exit. The switch is the game's own `change_active_camera`
 //! (`game::natives::change_active_camera`), asked from Player 1's pass on the game thread with no lock held (the camera hooks
 //! take the CPU lock). The row is the camera unit's: a rejected guard turns off this camera and nothing else (boundaries in
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::cell::Cell;
 
 use crate::model::btt::{self as model, Camera, CameraRequests};
-use crate::model::sites_pkg2;
+use crate::model::{scene::Scene, sites_pkg2, target_trace::MAX_CAMERA_SHIFT};
 use crate::runtime::game::{self, natives};
 use crate::runtime::{published, scene};
 
@@ -24,6 +24,92 @@ struct GameCamera(Cell<Camera>);
 // Switch std thread_local! allocates TLS boxes, so the single game-thread state stays in static storage.
 unsafe impl Sync for GameCamera {}
 static CAMERA: GameCamera = GameCamera(Cell::new(Camera::IDLE));
+
+#[derive(Clone, Copy)]
+struct ReviewCamera {
+    scene: Scene,
+    manager: usize,
+    stage: i32,
+    saved: [f32; 3],
+    settle: u8,
+    cursor: usize,
+    adjustments: u8,
+}
+
+struct ReviewSlot(Cell<Option<ReviewCamera>>);
+// SAFETY: as for CAMERA, only the primary fighter's game pass reads or writes this slot.
+unsafe impl Sync for ReviewSlot {}
+static REVIEW: ReviewSlot = ReviewSlot(Cell::new(None));
+
+/// Save before taking Fixed (its native setup may itself write the centre), and
+/// restore on every same-manager exit, including a preview that began in Fixed.
+unsafe fn review_camera(
+    want: bool, stage: Option<(Scene, i32)>, manager: usize, previous: Option<ReviewCamera>,
+) -> Option<ReviewCamera> {
+    let next = match (want, previous) {
+        (false, previous) => {
+            if let Some(p) = previous {
+                ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3]).write_volatile(p.saved);
+            }
+            None
+        }
+        (true, Some(p)) => Some(p),
+        (true, None) if manager != 0 => stage.and_then(|(scene, stage)| {
+            let saved = ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *const [f32; 3]).read_volatile();
+            saved.into_iter().all(f32::is_finite).then_some(ReviewCamera {
+                scene, manager, stage, saved, settle: 3, cursor: usize::MAX, adjustments: 0,
+            })
+        }),
+        _ => None,
+    };
+    REVIEW.0.set(next);
+    next
+}
+
+unsafe fn frame_review(mut review: ReviewCamera) {
+    if review.settle > 0 {
+        review.settle -= 1;
+        REVIEW.0.set(Some(review));
+        return;
+    }
+    super::target_trace::with_view(|view| {
+        if !view.ready { return; }
+        if review.cursor != view.cursor {
+            review.cursor = view.cursor;
+            review.adjustments = 0;
+        }
+        if review.adjustments >= 2 {
+            #[cfg(feature = "diag")]
+            if review.adjustments == 2 {
+                let _ = super::hitbox::trace_preview_shift(view);
+                review.adjustments = 3; // report the final rendered bounds once
+            }
+            return;
+        }
+        let Some((shift, fits)) = super::hitbox::trace_preview_shift(view) else { return; };
+        review.adjustments += 1;
+        review.settle = 3; // projection reads the rendered camera, which lags a native centre write
+        let field = (review.manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3];
+        let centre = field.read_volatile();
+        let next: [f32; 3] = core::array::from_fn(|axis| {
+            let base = review.saved[axis];
+            (centre[axis] + shift[axis]).clamp(base - MAX_CAMERA_SHIFT, base + MAX_CAMERA_SHIFT)
+        });
+        if next.iter().all(|v| v.is_finite()) && next.iter().zip(centre).any(|(a, b)| (a - b).abs() >= 0.25) {
+            field.write_volatile(next);
+        } else {
+            review.adjustments = 2;
+        }
+        #[cfg(feature = "diag")]
+        crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+            "[TargetTrace] frame-camera cursor={} projected_fit={} shift={shift:?} centre={next:?}",
+            view.cursor, u8::from(fits),
+        ));
+        #[cfg(not(feature = "diag"))]
+        let _ = fits;
+    });
+    REVIEW.0.set(Some(review));
+}
 
 pub fn set_usable(on: bool) {
     USABLE.store(on, Ordering::Release);
@@ -75,6 +161,7 @@ pub(super) fn update_placement() -> bool {
     OWNERS.request(model::EGG_ZONE_OWNER, super::egg_zone::wizard_active());
     OWNERS.request(model::EDGE_JUGGLE_OWNER, super::edge_juggle::placement_active());
     OWNERS.request(model::RECORD_PLACE_OWNER, super::record_place::placement_active());
+    OWNERS.request(model::TRACE_CAMERA_OWNER, super::target_trace::visible());
     OWNERS.camera_wanted(covered())
 }
 
@@ -84,13 +171,43 @@ pub(super) fn update_placement() -> bool {
 pub unsafe fn frame(want: bool) {
     if !USABLE.load(Ordering::Acquire) { return; }
     let manager = manager();
-    let mode = (manager != 0 && scene::current().is_some()).then(|| ((manager + sites_pkg2::CAMERA_MODE_FIELD) as *const i32).read_volatile());
+    let scene = scene::current();
+    let previous = REVIEW.0.get();
+    if let Some(review) = previous {
+        if scene.is_none() && review.manager == manager && scene::practice_scene() == Some(review.scene) {
+            // A fighter swap can temporarily suppress practice while retaining
+            // the same camera. Defer the restoration until native reads are safe.
+            HOLD.store(false, Ordering::Release);
+            return;
+        }
+    }
+    let want_review = want && super::target_trace::visible();
+    let stage = scene.filter(|_| manager != 0 && (want_review || previous.is_some()))
+        .map(|scene| (scene, natives::stage_id()));
+    let same_camera = previous.filter(|p| p.manager == manager && stage == Some((p.scene, p.stage)));
+    if previous.is_some() && same_camera.is_none() {
+        CAMERA.0.set(Camera::IDLE);
+    }
+    let review = review_camera(want_review, stage, manager, same_camera);
+    let mode = (manager != 0 && scene.is_some()).then(|| ((manager + sites_pkg2::CAMERA_MODE_FIELD) as *const i32).read_volatile());
     let mut camera = CAMERA.0.get();
     let act = camera.step(want, mode);
     HOLD.store(camera.holding(), Ordering::Release);
     CAMERA.0.set(camera);
-    let Some(to) = act else { return };
+    let Some(to) = act else {
+        if let (Some(review), Some(model::FIXED)) = (review, mode) {
+            frame_review(review);
+        }
+        return;
+    };
     let changed = natives::change_active_camera(manager, to);
+    // Returning to a user's original Fixed mode runs its native setup hook.
+    // Reapply the saved centre only after that hook has returned.
+    if to == model::FIXED && review.is_none() {
+        if let Some(p) = same_camera {
+            ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3]).write_volatile(p.saved);
+        }
+    }
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::enqueue_diagnostic(format_args!(
         "[Btt] camera want={want} mode_before={mode:?} mode_after={} changed={changed:?}",
