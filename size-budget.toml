@@ -3432,3 +3432,10 @@ ceiling = 216161
 date = "2026-12-02"
 reason = "Buffs refactor, lane buffs-rt (p23/buffs-rt): buffs applied at drill initialization (DESIGN Initialization and application). Measured 216161 on 78ffd3e1: +168 on the 215993 of the entry above, all the lane's own code: the machine's direct-buff role mask, hold, retirement on an accepted real load and cancel; the lock-free request, the published hold, Save States Off servicing and the step/publication cleanup with the Sephiroth wing unwind; one producer per drill start and each drill's hold; the passed L+R+A cause; the role-correct Mac meter hook; the selection seam. MAC_PRESENT and KO_SELECTED were removed; tests are not counted. The ceiling is the measured value."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 216352
+date = "2026-12-02"
+reason = "Buffs runtime review. Yoga measured 216352 on d0663d1a, +359 on main 29e3a881 and +201 on author code bbe43f29. Includes role-specific request arbitration, body-bound cast cleanup, Save States Off admission, and confirmed drill starts, reset causes and visibility. Tests are excluded."
+approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
