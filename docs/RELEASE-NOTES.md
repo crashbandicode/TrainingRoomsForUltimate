@@ -1,5 +1,9 @@
 # Release notes
 
+## v0.4.0 · In development
+
+In [Break the Targets](guide/break-the-targets.md), record Player 1’s attack and step through it to choose the hitboxes that count. Early and late hits can have separate numbers. Save a course with several allowed hits, or assign one to each red target. Enable wrong-hit flashes and accuracy tracking to see how often you hit your mark.
+
 <a id="release-notes-v030"></a>
 
 ## v0.3.0 · December 2, 2026
