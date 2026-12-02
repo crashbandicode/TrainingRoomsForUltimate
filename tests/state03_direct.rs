@@ -515,7 +515,7 @@ fn interrupted_buff_state_is_bound_to_its_actor() {
     assert!(at(frame, "retire_replaced_buff_actor(") < at(frame, "admit_buff_requests(state, roles)"),
         "retire the outgoing actor before claiming the incoming actor's request");
     let unwind = body(STATES, "unsafe fn unwind_buff_actor(", "\n}\n");
-    assert!(unwind.contains("!= u64::from(raw.object_id) + 1") && unwind.contains("C::KindSephiroth"));
+    assert!(unwind.contains("!= u64::from(raw.object_id) + 1") && unwind.contains("raw.kind != BuffKind::Sephiroth as i32"));
     assert!(at(unwind, "pending.load(Ordering::Acquire) == 0") < at(unwind, "pending.swap("));
     let drop = body(STATES, "fn drop_buff_actor(", "\n}\n");
     assert!(at(drop, "BUFF_ACC[slot].swap(0, Ordering::AcqRel) != 0") < at(drop, ".take().filter(|_| buffing)"),
