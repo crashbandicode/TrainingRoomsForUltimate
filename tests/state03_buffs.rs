@@ -6,8 +6,11 @@ use crate::model;
 
 use model::cpu::rng::Rng;
 use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Pop, Spell, Waft, CELLS, DEFS, NONE};
+use model::state::charge::{Op, Step};
 use model::state::hooks::{summon_reply, SUMMON_UNCHECKED_STATUSES};
-use model::state::ids::UNRESOLVED;
+use model::state::ids::{C, UNRESOLVED};
+use model::state::record::Steve;
+use model::state::steve;
 use model::state::settings::{Buffs, StateSettings, BUFF_KEYS};
 
 /// One role's cells with `kind`'s stored cells, in table order, set to `values`.
@@ -57,9 +60,11 @@ fn state03_hero_spell_sequence() {
 }
 
 fn state03_unselected_done_immediately() {
-    for kind in [BuffKind::Cloud, BuffKind::Joker, BuffKind::LittleMac, BuffKind::Sephiroth, BuffKind::WiiFit, BuffKind::MinMin, BuffKind::Shulk, BuffKind::Wario] {
+    for kind in [BuffKind::Cloud, BuffKind::Joker, BuffKind::LittleMac, BuffKind::Sephiroth, BuffKind::WiiFit, BuffKind::MinMin, BuffKind::Shulk, BuffKind::Wario,
+        BuffKind::Steve, BuffKind::Robin, BuffKind::Rob, BuffKind::Inkling, BuffKind::Krool, BuffKind::Piranha] {
         let outs = run(kind, NATURAL, &idle(1));
         assert!(outs[0].done && !outs[0].buffing, "{kind:?}");
+        assert!(outs[0].plan.is_empty(), "{kind:?}: Natural writes nothing");
     }
 }
 
@@ -164,7 +169,7 @@ fn state03_bookkeeping_by_record_and_clear() {
 
 /// The storage indices of the existing nine fighters are frozen: 0-14 are the legacy `buff_state` bits, 15 is Waft.
 fn buffs_table_indices_are_frozen_and_grouped() {
-    let frozen: [(BuffKind, &[u8]); 9] = [
+    let frozen: [(BuffKind, &[u8]); 15] = [
         (BuffKind::Hero, &[0, 1, 2, 3]),
         (BuffKind::Joker, &[4]),
         (BuffKind::WiiFit, &[5]),
@@ -172,8 +177,15 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         (BuffKind::LittleMac, &[7]),
         (BuffKind::Sephiroth, &[8]),
         (BuffKind::Shulk, &[9, 10, 11, 12, 13]),
-        (BuffKind::MinMin, &[14]),
+        (BuffKind::MinMin, &[14, 70]),
         (BuffKind::Wario, &[15]),
+        // Lane buffs-f3 (slots 48-79): 67 stays reserved for Inkling's ink on the opponent (held for its probe).
+        (BuffKind::Steve, &[48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]),
+        (BuffKind::Robin, &[59, 60, 61, 62, 63]),
+        (BuffKind::Rob, &[64, 65]),
+        (BuffKind::Inkling, &[66]),
+        (BuffKind::Krool, &[68]),
+        (BuffKind::Piranha, &[69]),
     ];
     for (kind, indices) in frozen {
         let stored: Vec<u8> = buff::defs(kind).iter().map(|d| d.index).filter(|i| *i != NONE).collect();
@@ -195,7 +207,9 @@ fn buffs_table_indices_are_frozen_and_grouped() {
     for def in DEFS.iter().filter(|d| d.index != NONE) {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
-    assert!(seen.iter().all(|s| *s), "no storage index is unused");
+    // Unused: only the other fighter lanes' reserved slots (16-47, until integration) and the held 67.
+    let reserved = |i: usize| (16..48).contains(&i) || i == 67;
+    assert!(seen.iter().enumerate().all(|(i, s)| *s != reserved(i)), "no storage index is unused, none reserved is taken");
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
 }
@@ -456,6 +470,146 @@ fn buffs_selected_by_role_and_fighter() {
     assert_eq!(StateSettings::default().buffs, Buffs::default());
 }
 
+// ---- lane buffs-f3: resources (Steve, Robin, R.O.B., Inkling, King K. Rool, Piranha Plant, Min Min's right ARM) --------
+
+/// The one frame a resource fighter's step takes, and its plan of writes.
+fn plan(kind: BuffKind, values: &[u8]) -> Vec<Step> {
+    let outs = run(kind, cells(kind, values), &idle(1));
+    assert!(outs[0].done && !outs[0].buffing, "{kind:?}: done on its first frame, no buffing flag");
+    outs[0].plan.iter().collect()
+}
+
+/// The float a plan writes to `c`.
+fn float_to(plan: &[Step], c: C) -> f32 {
+    plan.iter().find_map(|s| match s { Step::SetFloat(at, v) if *at == c => Some(*v), _ => None }).unwrap_or(f32::NAN)
+}
+
+/// R.O.B., King K. Rool and Inkling: a share of the meter's full value; Natural leaves a meter alone.
+fn buffs_f3_meters() {
+    // R.O.B.: Fuel of 160 frames, Laser of 860 (the full-charge sound); the gyro is never touched.
+    assert_eq!(plan(BuffKind::Rob, &[51]), [Step::SetFloat(C::RobBurner, 80.0)]);
+    assert_eq!(plan(BuffKind::Rob, &[1, 101]), [Step::SetFloat(C::RobBeam, 860.0), Step::SetFloat(C::RobBurner, 0.0)]);
+    assert_eq!(plan(BuffKind::Rob, &[0, 1]), [Step::SetFloat(C::RobBeam, 0.0)]);
+    // King K. Rool: 1-100% of the belly's 18.01; 0 is never offered (it is not a resting state).
+    assert!((float_to(&plan(BuffKind::Krool, &[101]), C::KroolWaistLife) - 18.01).abs() < 1e-4);
+    assert!((float_to(&plan(BuffKind::Krool, &[51]), C::KroolWaistLife) - 9.005).abs() < 1e-4);
+    let belly = buff::defs(BuffKind::Krool)[0].domain;
+    assert_eq!((belly.next(0, true), belly.normal(1), belly.normal(2)), (2, 0, 2), "1% is the lowest value, 0% reads Natural");
+    // Inkling: the tank through the game's own setter (it refreshes the HUD tank), of 150.
+    assert_eq!(plan(BuffKind::Inkling, &[101]), [Step::Ink(150.0)]);
+    assert_eq!(plan(BuffKind::Inkling, &[1]), [Step::Ink(0.0)]);
+    assert_eq!(plan(BuffKind::Inkling, &[51]), [Step::Ink(75.0)]);
+}
+
+/// Piranha Plant: the count of 75 frames; at 75 the full-charge flash and a fresh smoke (an older smoke's handle killed
+/// first), below it both removed.
+fn buffs_f3_poison_breath() {
+    let kill = Step::Visual(Op::Kill(C::PiranhaEffectHandle));
+    let full = plan(BuffKind::Piranha, &[101]);
+    assert_eq!(full[..3], [Step::SetInt(C::PiranhaCount, 75), kill, Step::Visual(Op::ChargeMax)]);
+    assert!(matches!(full[3], Step::Visual(Op::Follow { effect: "packun_poison_max_smoke", handle: Some(C::PiranhaEffectHandle), .. })));
+    assert!(!full.contains(&Step::Visual(Op::RemoveChargeMax)));
+    let cleared = [Step::Visual(Op::RemoveChargeMax), kill];
+    for (code, count) in [(51, 38), (1, 0), (100, 74)] {
+        let mut want = vec![Step::SetInt(C::PiranhaCount, count)];
+        want.extend(cleared);
+        assert_eq!(plan(BuffKind::Piranha, &[code]), want, "{code}");
+    }
+}
+
+/// Min Min's right ARM: the game's punch kind through its own setter (the arm's meshes follow); Power Dragon apart.
+fn buffs_f3_right_arm() {
+    for (code, kind, name) in [(3, 2, "Ramram"), (2, 1, "Megawatt"), (1, 0, "Dragon")] {
+        let outs = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[0, code]), &idle(1));
+        assert_eq!((outs[0].minmin, outs[0].plan.iter().collect::<Vec<_>>()), (false, vec![Step::PunchKind(kind)]), "{name}");
+        let mut line = String::new();
+        pop(BuffKind::MinMin, usize::MAX, false).line(buff::defs(BuffKind::MinMin), &cells(BuffKind::MinMin, &[0, code]), 1, &mut line).unwrap();
+        assert_eq!(line, format!("Right ARM {name}"));
+    }
+    let both = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1, 3]), &idle(1));
+    assert!(both[0].minmin && both[0].plan.iter().eq([Step::PunchKind(2)]));
+    assert_eq!(buff::defs(BuffKind::MinMin)[1].domain.next(0, true), 3, "Ramram, the default arm, comes first");
+}
+
+/// Robin: each weapon's uses, with the revival count at its full recharge time (a weapon set empty stays empty for
+/// it, the game refills it at 0), then the HUD for the weapon it shows.
+fn buffs_f3_robin_durability() {
+    assert_eq!(plan(BuffKind::Robin, &[1, 0, 7]), [
+        Step::SetInt(C::RobinLevinCharge, 0),
+        Step::SetInt(C::RobinLevinRecharge, 600),
+        Step::SetFloat(C::RobinRed, 6.0),
+        Step::SetInt(C::RobinRedRevival, 720),
+        Step::RobinHud,
+    ]);
+    assert_eq!(plan(BuffKind::Robin, &[0, 21, 0, 11, 4]), [
+        Step::SetInt(C::RobinYellow, 20),
+        Step::SetInt(C::RobinYellowRevival, 720),
+        Step::SetInt(C::RobinGreen, 10),
+        Step::SetInt(C::RobinGreenRevival, 360),
+        Step::SetInt(C::RobinPurple, 3),
+        Step::SetInt(C::RobinPurpleRevival, 1800),
+        Step::RobinHud,
+    ]);
+    let robin = buff::defs(BuffKind::Robin);
+    let tops: Vec<_> = robin.iter().map(|d| match d.domain { Domain::Number(0, hi, _) => hi, _ => 0 }).collect();
+    assert_eq!(tops, [8, 20, 6, 10, 3], "Levin Sword, Thunder, Arcfire, Elwind, Nosferatu uses");
+    let line = |values: &[u8]| {
+        let mut s = String::new();
+        pop(BuffKind::Robin, usize::MAX, false).line(robin, &cells(BuffKind::Robin, values), 0, &mut s).unwrap();
+        s
+    };
+    assert_eq!((line(&[9]), line(&[5]), line(&[1])), ("Levin Sword ##### 8/8".into(), "Levin Sword ##... 4/8".into(), "Levin Sword ..... 0/8".into()));
+}
+
+/// Steve: one step that patches the live parts (read in the game, written back with the HUD refresh).
+fn buffs_f3_steve_cells() {
+    let codes = [21, 13, 16, 9, 5, 3, 6, 6, 6, 3, 1];
+    assert_eq!(plan(BuffKind::Steve, &codes), [Step::Steve(codes)]);
+    let steve = buff::defs(BuffKind::Steve);
+    let mut line = String::new();
+    pop(BuffKind::Steve, 0, false).line(steve, &cells(BuffKind::Steve, &codes), 0, &mut line).unwrap();
+    assert_eq!(line, "[Dirt 20]  Wood 12  Stone 15  Iron 8", "counters show no bar");
+    let tops: Vec<_> = steve[..7].iter().map(|d| match d.domain { Domain::Number(0, hi, "") => hi, _ => 0 }).collect();
+    assert_eq!(tops, [100, 100, 100, 100, 12, 5, 15], "Dirt, Wood, Stone, Iron (the shared 100), Gold, Diamond, Redstone");
+    let materials: Vec<_> = (1..=6).map(|c| steve[7].domain.normal(c)).collect();
+    assert_eq!(materials, [1, 2, 3, 4, 0, 6], "the craftable tiers only: no dirt (0) or redstone (5) tool");
+    assert!(steve[7..10].iter().all(|d| d.domain == steve[7].domain));
+    assert_eq!(steve.iter().map(|d| d.line).collect::<Vec<_>>(), [0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5]);
+}
+
+/// The Steve patch over the live parts (record order: dirt, wood, stone, iron, gold, redstone, diamond; sword, axe, pick,
+/// shovel): Natural keeps the live value; dirt + wood + stone + iron stays within the shared 100, set cells filling what
+/// the Natural ones leave, in record order; tools take the material and the durability; the shovel is kept.
+fn buffs_f3_steve_patch() {
+    let start = steve::parts(&Steve::START);
+    let patched = |codes: [u8; 11]| {
+        let mut parts = start;
+        steve::patch(&mut parts, &codes);
+        parts
+    };
+    let mut only = [0; 11];
+    only[1] = 101; // Wood 100 over the starting 36 dirt and 3 iron
+    assert_eq!(patched(only).counts, [36, 61, 0, 3, 0, 2, 0]);
+    assert_eq!(patched([21, 13, 16, 9, 5, 3, 6, 0, 0, 0, 0]).counts, [20, 12, 15, 8, 4, 5, 2]);
+    assert_eq!(patched([101, 101, 0, 2, 13, 0, 0, 0, 0, 0, 0]).counts, [100, 0, 0, 0, 12, 2, 0], "the room runs out in record order");
+    assert_eq!(patched([0; 11]), start, "all Natural changes nothing");
+    let tools = patched([0, 0, 0, 0, 0, 0, 0, 6, 6, 3, 1]).tools;
+    assert_eq!(tools, [(6, 50.0), (3, 95.0), (6, 95.0), start.tools[3]], "sword, axe, pick at full; the shovel kept");
+    let half = patched([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]).tools;
+    assert_eq!(half, [(1, 12.5), (1, 35.0), (1, 35.0), start.tools[3]], "Natural materials keep theirs, durability halved");
+    let broken = patched([0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 3]).tools;
+    assert_eq!(broken, [(4, 0.0), (1, 0.0), (1, 0.0), start.tools[3]]);
+    assert_eq!(patched([0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0]).tools[0], (2, 25.0), "a material alone keeps the live durability");
+    // The game's full durability by tool and material (get_init_weapon_durability_param): the sword, then the others.
+    let full = |tool: usize| [1, 2, 3, 4, 6, 0, 5].map(|m| steve::full(tool, m));
+    assert_eq!(full(0), [25.0, 40.0, 50.0, 25.0, 50.0, 50.0, 50.0]);
+    assert_eq!(full(1), [70.0, 85.0, 95.0, 70.0, 95.0, 95.0, 95.0]);
+    assert_eq!(full(3), full(2));
+    // The broken flag: the byte after the durability, written as the game's setter does (1 at durability 0).
+    assert_eq!(steve::TOOL_BROKEN_OFFSET, 8);
+    assert_eq!([25.0, 0.5, 0.0, -1.0].map(steve::broken), [0, 0, 1, 1]);
+}
+
 fn state03_summon_reply_standing_joker_rerequests_wait() {
     assert_eq!(summon_reply(481, 481, true, 0), 0);
 }
@@ -523,6 +677,12 @@ fn case_table() {
         ("buffs_present_key_is_authoritative", buffs_present_key_is_authoritative as fn()),
         ("buffs_decoder_pads_and_drops_invalid", buffs_decoder_pads_and_drops_invalid as fn()),
         ("buffs_selected_by_role_and_fighter", buffs_selected_by_role_and_fighter as fn()),
+        ("buffs_f3_meters", buffs_f3_meters as fn()),
+        ("buffs_f3_poison_breath", buffs_f3_poison_breath as fn()),
+        ("buffs_f3_right_arm", buffs_f3_right_arm as fn()),
+        ("buffs_f3_robin_durability", buffs_f3_robin_durability as fn()),
+        ("buffs_f3_steve_cells", buffs_f3_steve_cells as fn()),
+        ("buffs_f3_steve_patch", buffs_f3_steve_patch as fn()),
         ("state03_summon_reply_standing_joker_rerequests_wait", state03_summon_reply_standing_joker_rerequests_wait as fn()),
         ("state03_summon_reply_falling_joker_rerequests_fall", state03_summon_reply_falling_joker_rerequests_fall as fn()),
         ("state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses", state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses as fn()),

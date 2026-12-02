@@ -107,10 +107,23 @@ fn state02_incineroar_revenge() {
     assert!(!off.iter().any(|s| matches!(s, Step::RevengeAura(_) | Step::SetInt(C::IncineroarRevengeTimer, _))));
 }
 
+/// Piranha Plant (buffs-f3): a restored count below 75 removes a full charge's flash and smoke (as the game's own reset
+/// does: remove_common, then the stored handle's effect); at 75 an older smoke is killed before the new one is made.
+fn state02_piranha_visuals() {
+    let kill = Step::Visual(Op::Kill(C::PiranhaEffectHandle));
+    let below = steps(C::KindPiranha, &Charge { int_x: Some(40), ..Charge::default() });
+    assert_eq!(below, [Step::SetInt(C::PiranhaCount, 40), Step::Visual(Op::RemoveChargeMax), kill]);
+    let full = steps(C::KindPiranha, &Charge { int_x: Some(75), ..Charge::default() });
+    assert_eq!(full[..3], [Step::SetInt(C::PiranhaCount, 75), kill, Step::Visual(Op::ChargeMax)]);
+    assert!(!full.contains(&Step::Visual(Op::RemoveChargeMax)));
+    assert!(steps(C::KindPiranha, &Charge::default()).is_empty(), "no saved count: nothing");
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
     crate::test_table::run(&[
+        ("state02_piranha_visuals", state02_piranha_visuals as fn()),
         ("state02_read_table_per_kind", state02_read_table_per_kind as fn()),
         ("state02_sheik_needle_groups", state02_sheik_needle_groups as fn()),
         ("state02_robin_tomes", state02_robin_tomes as fn()),
