@@ -89,6 +89,7 @@ impl Game {
     // STEP
     fn fail(&mut self, text: &'static str) { self.failed = Some(text); }
 }
+const START_REBIND: u8 = 1;
 const START_FRESH: u8 = 2;
 
 unsafe fn actual_restart(game: &mut Game, config: Option<Config>, linked: bool) {
