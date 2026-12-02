@@ -78,34 +78,46 @@ unsafe fn owned_article(article: usize, parent: u32, root: u32) -> Option<(u32, 
     {
         return None;
     }
-    trace_hit::owned_by(root, parent, combat_owner(at)?).then_some((id, at))
+    trace_hit::owned_by(root, parent, hitbox::trace_combat_owner(at)?).then_some((id, at))
 }
 
-/// The guarded TeamModule getter dispatches through a nullable module.
-pub(super) unsafe fn combat_owner(at: usize) -> Option<u32> {
-    fields::child(at, 0xd8)?;
-    natives::team_owner_id(at)
+/// Ownership of a live command issuer. The one permitted intermediate object
+/// must be a live article that itself belongs to Player 1.
+pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Option<()> {
+    if !READY.load(Ordering::Acquire) { return None; }
+    let owner = hitbox::trace_combat_owner(at)?;
+    if owner == root { return Some(()); }
+    if !matches!(owner >> 28, 1 | 4) || owner == issuer || !state_natives::object_is_active(owner) {
+        return None;
+    }
+    let parent = state_natives::object_accessor(owner);
+    if !btt::pointer_ok(parent) || !fields::object(parent) || natives::battle_object_id(parent) != owner {
+        return None;
+    }
+    (hitbox::trace_combat_owner(parent)? == root).then_some(())
 }
 
 /// A single P1-owned level plus each top-level article's live children. The root's
 /// pool supplements its ring for fired articles. The nested walk stops at the child.
 pub(super) unsafe fn owned_articles(owner: usize) -> impl Iterator<Item = (u32, usize)> {
-    let root = natives::battle_object_id(owner);
-    let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
-    let current = ring(owner);
-    let root_articles = pool.into_iter().flatten().chain(current.filter(move |p| !pool.contains(&Some(*p))));
-    root_articles
-        .filter_map(move |article| owned_article(article, root, root))
-        .flat_map(move |(parent, accessor)| {
-            let children = ring(accessor)
-                .filter_map(move |child| owned_article(child, parent, root));
-            std::iter::once((parent, accessor)).chain(children)
-        })
+    let owner = if !READY.load(Ordering::Acquire) { None } else { Some(owner) };
+    owner.into_iter().flat_map(|owner| {
+        let root = natives::battle_object_id(owner);
+        let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
+        let current = ring(owner);
+        let root_articles = pool.into_iter().flatten().chain(current.filter(move |p| !pool.contains(&Some(*p))));
+        root_articles
+            .filter_map(move |article| owned_article(article, root, root))
+            .flat_map(move |(parent, accessor)| {
+                let children = ring(accessor).filter_map(move |child| owned_article(child, parent, root));
+                std::iter::once((parent, accessor)).chain(children)
+            })
+    })
 }
 
 /// This part of the observation runs only when the existing article-accessor guards passed.
 unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, nested: bool) {
-    if !ready() { return; }
+    if !READY.load(Ordering::Acquire) { return; }
     let mut observe = |(id, at)| {
         streak.projectile(body, id, || {
             let (hits, n) = if nested { hitbox::guarded_object_hits(at) } else { hitbox::object_hits(at) };
@@ -127,7 +139,7 @@ unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, neste
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
 pub unsafe fn hit(owner: usize, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
-    if !ready() || !enabled { return None; }
+    if !READY.load(Ordering::Acquire) || !enabled { return None; }
     let read = |at| {
         let (hits, n) = if nested { hitbox::guarded_object_hits(at) } else { hitbox::object_hits(at) };
         #[cfg(feature = "diag")]

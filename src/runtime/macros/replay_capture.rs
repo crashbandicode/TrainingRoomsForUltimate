@@ -668,6 +668,7 @@ pub(crate) fn capture_ready() -> bool {
     crate::runtime::ui::facts::fact_practice_enabled() && !crate::runtime::macros::named_macros::suspended()
         && crate::runtime::ui::facts::fact_ready_go() && !crate::runtime::macros::save_states::is_loading()
         && !crate::runtime::lobby::training::recording_or_playback() && !crate::engine::rr_host::previewing()
+        && !target_trace::busy()
 }
 
 /// The existing browser owns this short neutral-input interval. Native controller
@@ -995,6 +996,7 @@ fn scrub_service() {
         block.ask_at(shown, ask);
         (block.pos(), [block.pose(0).0, block.pose(1).0])
     });
+    target_trace::normal_hold();
     let mut changed = editor.note_fighters(
         // The kinds the game has: the roster's own record of Player 1 lags a Mii owner's completion.
         [Some(rr_host::live_pose(0).fighter_kind).filter(|kind| *kind >= 0), facts::fact_cpu_kind()],

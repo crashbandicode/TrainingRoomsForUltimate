@@ -6645,7 +6645,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "df3cf2c3b5113c596d5c3c1f45df03f1ae17a6a89928dd853bc81e986c25a7ca",
+   "dest_sha256": "b99488893ef7d4bc723bffc5680ee3fe636f915efbae10e8d2e80ae0741da11e",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -7991,6 +7991,56 @@
      "reason": "Report an editor parked for its opening selection's recorded Mii read (F18)",
      "old": "}\n\npub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }\n\n/// The open editor has a fighter switch wanted, asked or loading: Player 1 stays neutral, but the editor must not hold\n/// the gates that load waits on.\n",
      "new": "}\n\npub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }\n\n/// The editor is parked for its opening selection's recorded Mii read (`gate_selection(None, ..)` from the open): it was\n/// never on screen, so the menu that opened it still holds Player 1 (F18).\npub fn opening_parked() -> bool {\n    !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().as_ref()\n        .is_some_and(|reload| reload.resolving.is_some() && reload.selection.is_some_and(|selection| selection.action.is_none()))\n}\n\n/// The open editor has a fighter switch wanted, asked or loading: Player 1 stays neutral, but the editor must not hold\n/// the gates that load waits on.\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "        }\n    };\n    if let Some(delta) = delta {\n        if clip_view().is_some_and(|view| view.scrubs()) {\n            on_action(ClipAction::Nudge(delta));\n        }\n    }\n",
+     "new": "        }\n    };\n    if let Some(delta) = delta {\n        if target_trace::visible() {\n            target_trace::step(delta);\n        } else if clip_view().is_some_and(|view| view.scrubs()) {\n            on_action(ClipAction::Nudge(delta));\n        }\n    }\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "        *HOLD.lock().unwrap() = (0, 0, false);\n        return;\n    }\n    let delta = {\n        let mut hold = HOLD.lock().unwrap();\n        if hold.0 == 0 { None } else {\n",
+     "new": "        *HOLD.lock().unwrap() = (0, 0, false);\n        return;\n    }\n    if target_trace::playback_tick() {\n        *HOLD.lock().unwrap() = (0, 0, false);\n        return;\n    }\n    let delta = {\n        let mut hold = HOLD.lock().unwrap();\n        if hold.0 == 0 { None } else {\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "                p.dpad_right() || p.l_right() || p.r_right(),\n                p.dpad_up(),\n                p.dpad_down(),\n                left || right,\n                modifier,\n            )\n        };\n    if let Some(action) = action { on_action(action); }\n}\n\n/// Frames per tick of the current held scrub, or 0 when the end is not being edited.\n",
+     "new": "                p.dpad_right() || p.l_right() || p.r_right(),\n                p.dpad_up(),\n                p.dpad_down(),\n                horizontal,\n                modifier,\n            )\n        };\n    if let Some(action) = action { on_action(action); }\n}\n\nfn track_directions(controller: &crate::runtime::macros::port::input::Controller, modifier: bool) -> bool {\n    let b = controller.current_buttons;\n    let left = b.dpad_left() || b.l_left() || b.r_left();\n    let right = b.dpad_right() || b.l_right() || b.r_right();\n    let direction = i32::from(right) - i32::from(left);\n    let mut hold = HOLD.lock().unwrap();\n    if hold.0 != direction { hold.1 = 0; }\n    hold.0 = direction;\n    hold.2 = modifier;\n    left || right\n}\n\n/// Frames per tick of the current held scrub, or 0 when the end is not being edited.\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "        *HOLD.lock().unwrap() = (0, 0, false);\n        return;\n    }\n    let left = b.dpad_left() || b.l_left() || b.r_left();\n    let right = b.dpad_right() || b.l_right() || b.r_right();\n    let direction = i32::from(right) - i32::from(left);\n    {\n        let mut hold = HOLD.lock().unwrap();\n        if hold.0 != direction { hold.1 = 0; }\n        hold.0 = direction;\n        hold.2 = modifier;\n    }\n    // The opening A belongs to the browser: a fresh Confirm needs a release this\n    // owned gate observed. B (above all) and the other controls are unaffected.\n    let confirm = EDITOR.lock().unwrap().as_mut()\n",
+     "new": "        *HOLD.lock().unwrap() = (0, 0, false);\n        return;\n    }\n    let horizontal = track_directions(controller, modifier);\n    // The opening A belongs to the browser: a fresh Confirm needs a release this\n    // owned gate observed. B (above all) and the other controls are unaffected.\n    let confirm = EDITOR.lock().unwrap().as_mut()\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "    let b = controller.current_buttons;\n    let gcc = controller.style == ControllerStyle::GCController;\n    let modifier = if gcc { b.zr() } else { b.zl() || b.zr() };\n    let held = controller.current_buttons;\n    if TARGET_TAP.lock().unwrap().zr_tap(held)\n        && clip_view().is_some_and(|v| v.target.is_some()) {\n",
+     "new": "    let b = controller.current_buttons;\n    let gcc = controller.style == ControllerStyle::GCController;\n    let modifier = if gcc { b.zr() } else { b.zl() || b.zr() };\n    if target_trace::visible() {\n        let horizontal = track_directions(controller, modifier);\n        let direction = direction_action(\n            p.dpad_left() || p.l_left() || p.r_left(),\n            p.dpad_right() || p.l_right() || p.r_right(),\n            p.dpad_up(), p.dpad_down(), horizontal, modifier,\n        );\n        let (delta, browse) = match direction {\n            Some(ClipAction::Nudge(delta)) => (delta, 0),\n            Some(ClipAction::PreviousFighter) => (0, -1),\n            Some(ClipAction::NextFighter) => (0, 1),\n            _ => (0, 0),\n        };\n        target_trace::input(delta, browse, p.b(), p.x(), p.a(), b.a());\n        return;\n    }\n    let held = controller.current_buttons;\n    if TARGET_TAP.lock().unwrap().zr_tap(held)\n        && clip_view().is_some_and(|v| v.target.is_some()) {\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "        block.ask_at(shown, ask);\n        (block.pos(), [block.pose(0).0, block.pose(1).0])\n    });\n    let mut changed = editor.note_fighters(\n        // The kinds the game has: the roster's own record of Player 1 lags a Mii owner's completion.\n        [Some(rr_host::live_pose(0).fighter_kind).filter(|kind| *kind >= 0), facts::fact_cpu_kind()],\n",
+     "new": "        block.ask_at(shown, ask);\n        (block.pos(), [block.pose(0).0, block.pose(1).0])\n    });\n    target_trace::normal_hold();\n    let mut changed = editor.note_fighters(\n        // The kinds the game has: the roster's own record of Player 1 lags a Mii owner's completion.\n        [Some(rr_host::live_pose(0).fighter_kind).filter(|kind| *kind >= 0), facts::fact_cpu_kind()],\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "/// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.\nfn scrub_service() {\n    use crate::engine::macro_ui::scrub_track::{Block, SLOT};\n    let mut editor = EDITOR.lock().unwrap();\n    let Some(editor) = editor.as_mut() else {\n        SLOT.close();\n",
+     "new": "/// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.\nfn scrub_service() {\n    use crate::engine::macro_ui::scrub_track::{Block, SLOT};\n    if target_trace::service() { return; }\n    let mut editor = EDITOR.lock().unwrap();\n    let Some(editor) = editor.as_mut() else {\n        SLOT.close();\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "}\n\npub fn panel_visible() -> bool {\n    !crate::runtime::macros::named_macros::suspended() && EDITOR.lock().unwrap().is_some()\n}\n\npub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }\n",
+     "new": "}\n\npub fn panel_visible() -> bool {\n    !crate::runtime::macros::named_macros::suspended()\n        && (target_trace::visible() || EDITOR.lock().unwrap().is_some())\n}\n\npub(crate) fn trace_session_changed(closing: bool) {\n    SELECTION_REVISION.fetch_add(1, Ordering::AcqRel);\n    *HOLD.lock().unwrap() = (0, 0, false);\n    if closing {\n        crate::runtime::features::recorder::swallow_p1(15);\n        CLOSE_ARM.store(crate::runtime::compat::common::menu::MENU_CLOSE_WAIT_FRAMES, Ordering::Release);\n    }\n}\n\npub fn loading() -> bool { !crate::runtime::macros::named_macros::suspended() && RELOAD.lock().unwrap().is_some() }\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "    crate::runtime::ui::facts::fact_practice_enabled() && !crate::runtime::macros::named_macros::suspended()\n        && crate::runtime::ui::facts::fact_ready_go() && !crate::runtime::macros::save_states::is_loading()\n        && !crate::runtime::lobby::training::recording_or_playback() && !crate::engine::rr_host::previewing()\n}\n\n/// The existing browser owns this short neutral-input interval. Native controller\n",
+     "new": "    crate::runtime::ui::facts::fact_practice_enabled() && !crate::runtime::macros::named_macros::suspended()\n        && crate::runtime::ui::facts::fact_ready_go() && !crate::runtime::macros::save_states::is_loading()\n        && !crate::runtime::lobby::training::recording_or_playback() && !crate::engine::rr_host::previewing()\n        && !target_trace::busy()\n}\n\n/// The existing browser owns this short neutral-input interval. Native controller\n"
+    },
+    {
+     "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
+     "old": "use {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::{RecordingScreens, ViewRole};\n\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\nuse crate::runtime::roster::{character_roster, roster_requests};\n",
+     "new": "use {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::{RecordingScreens, ViewRole};\n\nuse crate::runtime::features::target_trace;\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\nuse crate::runtime::roster::{character_roster, roster_requests};\n"
     }
    ]
   },

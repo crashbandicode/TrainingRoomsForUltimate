@@ -486,6 +486,11 @@ fn projected_orbs_map_onto_the_layout_canvas() {
     let x = orbs::plan_pill([[960.0, 540.0], [1060.0, 540.0]], [r20([960.0, 540.0]), r20([1060.0, 540.0])], half, color).unwrap();
     assert_eq!((x.size, x.length, x.rot, x.band), (40.0, 100.0, 0.0, [50.0, 0.0]));
     assert_eq!(x.caps, [[-10.0, 0.0], [110.0, 0.0]]);
+    let outline: Vec<_> = x.outline().collect();
+    assert_eq!(outline.len(), 18);
+    assert!(outline.iter().any(|p| (p[0] + 20.0).abs() < 0.001));
+    assert!(outline.iter().any(|p| (p[0] - 120.0).abs() < 0.001));
+    assert!(outline.iter().all(|p| p[1].abs() <= 20.001));
     // Up the screen is up the canvas (y up), a quarter turn counter-clockwise.
     let up = orbs::plan_pill([[960.0, 540.0], [960.0, 440.0]], [r20([960.0, 540.0]), r20([960.0, 440.0])], half, color).unwrap();
     assert!((up.rot - 90.0).abs() < 1e-4, "{}", up.rot);
