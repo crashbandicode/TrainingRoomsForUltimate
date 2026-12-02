@@ -358,28 +358,24 @@ fn tile_label(kind: GridKind, n: usize, short: bool, stage: StageLabel, out: &mu
     }
 }
 
-/// The open Buffs card owns the roster's tile panes for this frame.
+/// Publish the open card after filling its underlying roster.
 fn buff_card_frame(menu: &Menu, pop: crate::model::state::buff::Pop, frame: &mut Frame) {
     use crate::model::state::buff::{defs, BuffKind, Domain};
     let (defs, cells) = (defs(pop.kind), menu.buffs_cells());
     let name = crate::model::fighter_choices::CHOICES.iter().find(|c| c.0 == pop.kind as u32).map_or("", |c| c.1);
-    frame.view = View::BuffCard;
-    frame.tab_count = 0;
-    frame.crumb.clear();
-    frame.title.clear();
-    frame.help = [Text::new(); 2];
-    frame.tile_n[0] = pop.kind as u16;
-    frame.tile_count = defs.len() as u8;
-    frame.tile_focus = pop.focus as u8;
+    frame.help[0].clear();
+    frame.hint.clear();
     frame.range.editing = pop.edit;
     frame.role_tab = Some(u8::from(menu.buffs_cpu()));
     frame.role_keys = super::panes::RoleKeys::ZR;
     let _ = write!(frame.conn_head, "{name} — Buffs");
+    let mut codes = [0; super::panes::CHIPS];
     for (i, def) in defs.iter().enumerate() {
         let code = def.value(&cells);
-        frame.tile_state[i] = code;
-        let _ = def.write_value(code, &mut frame.tiles[i]);
+        codes[i] = code;
+        let _ = def.write_value(code, &mut frame.conn[i]);
     }
+    frame.set_buff_card(pop.kind, &codes[..defs.len()], pop.focus);
     let def = defs[pop.focus];
     let help = &mut frame.help[0];
     if def.fighter == BuffKind::Olimar && def.line <= 1 {
@@ -387,12 +383,10 @@ fn buff_card_frame(menu: &Menu, pop: crate::model::state::buff::Pop, frame: &mut
     } else if !matches!(def.domain, Domain::Swap(_)) {
         let _ = write!(help, "{}: ", def.label);
     }
-    let _ = def.write_value(def.value(&cells), help);
+    let _ = def.write_value(codes[pop.focus], help);
     if let Domain::Count(hi) = def.domain {
         let _ = write!(help, " (max {hi})");
     }
-    let role = if menu.buffs_cpu() { "CPU" } else { "Player" };
-    let _ = write!(frame.help[1], "Editing the {role} buffs.");
     let hint = if pop.edit { "Up/Down change   A or B done" } else {
         match def.domain {
             Domain::Tick => "D-pad move   A tick   X previous   B back",
@@ -406,10 +400,6 @@ fn buff_card_frame(menu: &Menu, pop: crate::model::state::buff::Pop, frame: &mut
 
 fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cell: usize, stage: StageLabel, frame: &mut Frame) {
     base(menu, screen, frame);
-    if let Some(pop) = menu.buffs_pop().filter(|_| layout.kind == GridKind::Roster(RosterUse::Buffs)) {
-        buff_card_frame(menu, pop, frame);
-        return;
-    }
     frame.view = View::Tiles;
     frame.tile_cols = layout.cols;
     frame.tile_rows = layout.rows;
@@ -491,6 +481,9 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
     if layout.kind == GridKind::Roster(RosterUse::Buffs) {
         let role = ["Player", "CPU"][usize::from(menu.buffs_cpu())];
         let _ = write!(frame.help[1], "Editing the {role} buffs.");
+        if let Some(pop) = menu.buffs_pop() {
+            buff_card_frame(menu, pop, frame);
+        }
     }
 }
 /// Cells of a panel of the named-macro / replay layer: 4 columns by 8 rows (the layer's own page, `NX_SUBMENU_*`).

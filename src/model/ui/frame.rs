@@ -11,6 +11,7 @@ use super::menu::table::{Control, Editor, Info, GROUPS, ROWS};
 use super::menu::{group_of, Entry, Grey, Menu, RowValue, LOOP_ROW};
 use super::panes as p;
 use super::panes::{text_width, GROUPS as GROUP_LINES, ROWS as ROW_LINES, TABS};
+use super::state::buff::BuffKind;
 
 /// Fixed-capacity UTF-16 text: what a text pane's buffer holds. Writing past the capacity cuts the text.
 #[derive(Clone, Copy)]
@@ -179,7 +180,8 @@ pub struct ClipBar {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub view: View,
-    /// Weight of each chip (array index order of options::DIRECTIONS) and the focused chip.
+    buff_kind: Option<BuffKind>,
+    /// Direction chip weights and focus, reused by the Buffs card for codes and focus.
     pub chip_weights: [u8; super::panes::CHIPS],
     pub chip_focus: u8,
     /// Which of the game's own effect visuals the chips draw (SPEC-core-07 section 4.6): DI and SDI only, the other grids keep the arrows.
@@ -244,6 +246,7 @@ pub struct Frame {
     pub conn_head: Text<48>,
     pub conn: [Text<72>; super::panes::CONN_LINES],
     pub conn_tone: [Tone; super::panes::CONN_LINES],
+    /// Number of CONNECTIONS lines on a list or formatted values on a Buffs card.
     pub conn_count: u8,
     /// What each CONNECTIONS line is in the r8 tree: a kind box (with its pill), a heading, a link, a plain line.
     pub conn_kind: [super::recording_menu::ConnKind; super::panes::CONN_LINES],
@@ -359,10 +362,28 @@ impl Frame {
         }
     }
 
+    /// The fighter card, its values in definition order, and its focused control.
+    pub fn buff_card(&self) -> Option<(BuffKind, &[u8], usize)> {
+        if self.view != View::Tiles {
+            return None;
+        }
+        let kind = self.buff_kind?;
+        Some((kind, &self.chip_weights[..usize::from(self.conn_count)], usize::from(self.chip_focus)))
+    }
+
+    pub(crate) fn set_buff_card(&mut self, kind: BuffKind, codes: &[u8], focus: usize) {
+        self.buff_kind = Some(kind);
+        self.conn_count = codes.len() as u8;
+        self.chip_weights.fill(0);
+        self.chip_weights[..codes.len()].copy_from_slice(codes);
+        self.chip_focus = focus as u8;
+    }
+
     /// Reuse a frame in place. Constructing a whole temporary on each nested
     /// screen path exhausted the menu thread's stack when the roster grew.
     pub fn reset(&mut self) {
         self.view = View::List;
+        self.buff_kind = None;
         self.chip_weights.fill(0);
         self.chip_focus = 0;
         self.chip_visual = ChipVisual::None;
@@ -416,6 +437,7 @@ impl Frame {
         };
         Frame {
             view: View::List,
+            buff_kind: None,
             chip_weights: [0; super::panes::CHIPS],
             chip_focus: 0,
             chip_visual: ChipVisual::None,

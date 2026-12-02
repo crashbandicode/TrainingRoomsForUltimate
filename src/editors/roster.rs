@@ -256,7 +256,6 @@ impl RosterEditor {
     /// and tints the cursor with the editing role.
     pub fn decorate_mashout(&self, frame: &mut Frame, menu: &Menu) {
         use crate::model::mashout::picker::{self, Chip};
-        if frame.view == crate::model::frame::View::BuffCard { return; }
         let buffs = (self.use_ == RosterUse::Buffs).then(|| Buffs::from_snapshot(&menu.settings().menu));
         frame.tile_roster_grid = true;
         frame.tile_cpu = buffs.is_none() || menu.buffs_cpu();

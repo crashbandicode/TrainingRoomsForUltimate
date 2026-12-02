@@ -170,11 +170,11 @@ fn the_popup_draws_the_table_over_its_chip() {
         assert_eq!(f.conn_head.string_lossy(), "Hero — Buffs");
         assert_eq!(f.role_tab, Some(u8::from(cpu)));
         assert_eq!(f.pop.anchor, None);
-        assert!(!f.tile_roster_grid);
-        assert_eq!(f.tile_n[0], HERO as u16);
-        assert_eq!(f.tile_count, 5);
-        assert_eq!(f.tile_focus, 1);
-        assert_eq!(f.tile_state[1], u8::from(!cpu));
+        assert_eq!(f.view, crate::model::frame::View::Tiles);
+        assert!(f.tile_roster_grid);
+        let (kind, codes, focus) = f.buff_card().expect("Hero card");
+        assert_eq!((kind, codes.len(), focus), (BuffKind::Hero, 5, 1));
+        assert_eq!(codes[1], u8::from(!cpu));
         assert_eq!(f.help[0].string_lossy(), if cpu { "Oomph: Natural" } else { "Oomph: ticked" });
         assert!(f.hint.string_lossy().contains("Y Reset"));
     }
@@ -184,7 +184,7 @@ fn the_popup_draws_the_table_over_its_chip() {
     assert_eq!(f.view, crate::model::frame::View::Tiles);
     assert!(f.tile_roster_grid && f.tile_cpu);
     assert_eq!(f.tile_badges[0][cell_of(HERO)].string_lossy(), "+");
-    assert!(f.conn_head.is_empty());
+    assert!(f.buff_card().is_none() && f.conn_head.is_empty());
 }
 
 /// The row's Y and the page reset restore both kept keys from the saved defaults, else Natural; reopening the menu
