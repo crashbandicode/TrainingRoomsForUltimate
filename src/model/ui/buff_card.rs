@@ -42,23 +42,17 @@ pub enum Fill {
     Swatch(Swatch),
 }
 
-/// Zero-based position in the Pikmin colour or Steve material definitions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Picture {
-    Pikmin(u8),
-    Material(u8),
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Swatch {
     pub fallback: [u8; 4],
-    pub picture: Option<Picture>,
+    /// Zero-based position in Steve's material definitions.
+    pub material: Option<u8>,
 }
 
 impl Swatch {
     pub fn draw(self, mut bounds: Rect, bound: bool) -> (Rect, [u8; 4]) {
-        let color = match (bound, self.picture) {
-            (true, Some(Picture::Material(1))) => {
+        let color = match (bound, self.material) {
+            (true, Some(1)) => {
                 // Wood's texture contains the side and end of the log side by side.
                 bounds.w *= 2.0;
                 [255; 4]
@@ -134,19 +128,19 @@ fn sections(kind: BuffKind) -> &'static [(usize, &'static str, Layout)] {
     }
 }
 
-/// Visit the pictures requested by this frame in the renderer's tile pane order.
-pub fn pictures(frame: &Frame, mut emit: impl FnMut(usize, Picture)) {
-    if frame.view != View::BuffCard {
+/// Visit Steve's requested material pictures in the renderer's tile pane order.
+pub fn pictures(frame: &Frame, mut emit: impl FnMut(usize, u8)) {
+    let kind = BuffKind::Steve;
+    if frame.view != View::BuffCard || frame.tile_n[0] != kind as u16 {
         return;
     }
-    let Some(kind @ (BuffKind::Steve | BuffKind::Olimar)) = BuffKind::of(i32::from(frame.tile_n[0])) else { return };
     let count = usize::from(frame.tile_count).min(buff::defs(kind).len());
     let mut tile = 0;
     visit(kind, &frame.tile_state[..count], usize::from(frame.tile_focus), |item| {
         // Rotated check strokes are drawn from the end of the pane family.
         let Item::Rect { fill, rotation: 0.0, .. } = item else { return };
-        if let Fill::Swatch(Swatch { picture: Some(picture), .. }) = fill {
-            emit(tile, picture);
+        if let Fill::Swatch(Swatch { material: Some(material), .. }) = fill {
+            emit(tile, material);
         }
         tile += 1;
     });
@@ -291,7 +285,7 @@ impl<F: FnMut(Item)> Card<'_, F> {
                 let (x, w) = column(4, col);
                 self.outline(Rect::new(x, self.top - HEIGHT / 2.0, w, HEIGHT));
                 let material = index - start;
-                let swatch = Swatch { fallback: MATERIAL[material], picture: Some(Picture::Material(material as u8)) };
+                let swatch = Swatch { fallback: MATERIAL[material], material: Some(material as u8) };
                 self.rect(Rect::new(x, self.top - 37.0, 52.0, 52.0), Fill::Swatch(swatch));
                 self.text(Rect::new(x, self.top - 83.0, w - 20.0, 32.0), Text::CenteredField(index));
                 self.pill(index, x, self.top - 128.0, w - 40.0, Text::Value(index));
@@ -303,15 +297,20 @@ impl<F: FnMut(Item)> Card<'_, F> {
 
     fn pikmin(&mut self, start: usize) {
         const HEIGHT: f32 = 248.0;
+        const SQUARE: f32 = 96.0;
+        const GAP: f32 = 8.0;
+        let offset = (SQUARE + GAP) / 2.0;
         for col in 0..3 {
             let index = start + col;
             let (x, w) = column(3, col);
             self.outline(Rect::new(x, self.top - HEIGHT / 2.0, w, HEIGHT));
             self.text(Rect::new(x, self.top - 24.0, w - 16.0, 32.0), Text::CenteredField(index));
             let code = self.codes.get(index).copied().unwrap_or(0);
-            let picture = (1..=5).contains(&code).then(|| Picture::Pikmin(code - 1));
             let fallback = PIKMIN.get(usize::from(code)).copied().unwrap_or(PIKMIN[0]);
-            self.rect(Rect::new(x, self.top - 96.0, 96.0, 96.0), Fill::Swatch(Swatch { fallback, picture }));
+            let y = self.top - 96.0;
+            self.rect(Rect::new(x - offset, y, SQUARE, SQUARE), Fill::Swatch(Swatch { fallback, material: None }));
+            // Leave room for the maturity shape on its own plate.
+            self.outline(Rect::new(x + offset, y, SQUARE, SQUARE));
             self.pill(index, x, self.top - 173.0, 220.0, Text::Value(index));
             self.pill(index + 3, x, self.top - 222.0, 220.0, Text::Value(index + 3));
         }
