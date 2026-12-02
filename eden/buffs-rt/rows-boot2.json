@@ -1,0 +1,1602 @@
+{
+  "optional_reads": [
+    {
+      "keys": [
+        "tr.menu:grid",
+        "tr.menu:grid.kind",
+        "tr.menu:grid.name"
+      ],
+      "where": "routes.py _set_fighter (lines 4780-4799 at the D pin)",
+      "reason": "presence probes: compared only when the key is in the snapshot; plugin a945b0c1 writes none of them, so the branch does not run on this build",
+      "rows": "every row whose _qualify may call routes.set_player"
+    }
+  ],
+  "start": "frontend",
+  "recover": [
+    {
+      "run": "film2_replay_p29.py:recover_p29",
+      "check": true,
+      "reason": "After a continued failure, close the owned keyboard/menu, stop any named practice and return to idle Training."
+    },
+    {
+      "gate": "training"
+    }
+  ],
+  "game_id": "01006A800016E000",
+  "gates": {
+    "training": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "keyboard": "0"
+      },
+      "cap": 12
+    },
+    "loaded": {
+      "library": "loaded",
+      "cap": 300
+    },
+    "docs-training": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "keyboard": "0"
+      },
+      "cap": 15
+    },
+    "rm-idle": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "open": "0",
+        "recording.popup.open": "0",
+        "game.running": "0",
+        "keyboard": "0",
+        "recording.capture.role": ""
+      },
+      "cap": 8
+    },
+    "rm-cold-idle": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "open": "0",
+        "recording.popup.open": "0",
+        "game.running": "0",
+        "keyboard": "0",
+        "recording.capture.role": "",
+        "ack": "0"
+      },
+      "cap": 8
+    },
+    "rm-strip-closed": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "keyboard": "0",
+        "open": "0",
+        "game.running": "0"
+      },
+      "cap": 8
+    },
+    "zone-training-closed": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "open": "0"
+      },
+      "cap": 5
+    },
+    "combined-training": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "keyboard": "0"
+      },
+      "cap": 15
+    },
+    "combined-training-css": {
+      "kind": "state",
+      "provider": "ssbu.ui",
+      "where": {
+        "screen": "css.training",
+        "focus.source": "tile.cursor",
+        "input.owner": "native",
+        "screen.context": "training"
+      },
+      "cap": 12
+    },
+    "combined-native-room": {
+      "kind": "state",
+      "provider": "ssbu.ui",
+      "where": {
+        "screen": "ldn.waiting",
+        "ldn.role": "host"
+      },
+      "cap": 10
+    },
+    "lp-lobby-live": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "lobby",
+        "keyboard": "0",
+        "open": "0"
+      },
+      "cap": 20
+    },
+    "lobby-rm-idle": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "lobby",
+        "open": "0",
+        "recording.popup.open": "0",
+        "game.running": "0",
+        "keyboard": "0",
+        "recording.capture.role": ""
+      },
+      "cap": 8
+    },
+    "lobby-rm-strip-closed": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "lobby",
+        "keyboard": "0",
+        "open": "0",
+        "game.running": "0"
+      },
+      "cap": 8
+    },
+    "zone-lobby-closed": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "lobby",
+        "open": "0"
+      },
+      "cap": 5
+    },
+    "combined-native-training-transition": {
+      "kind": "state",
+      "provider": "ssbu.ui",
+      "where": {
+        "screen.context": "training",
+        "dialog": "none",
+        "input.owner": "native"
+      },
+      "cap": 12
+    },
+    "tech-provider-installed": {
+      "kind": "log",
+      "source": "events",
+      "pattern": "\\bcpu_common=installed\\b",
+      "whole_file": true,
+      "cap": 12
+    },
+    "rp-training-idle": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "training",
+        "open": "0",
+        "place.phase": "idle",
+        "place.popup": "0"
+      },
+      "cap": 8
+    },
+    "rp-lobby-idle": {
+      "kind": "state",
+      "provider": "tr.menu",
+      "where": {
+        "scene": "lobby",
+        "open": "0",
+        "place.phase": "idle",
+        "place.popup": "0"
+      },
+      "cap": 8
+    }
+  },
+  "segments": {
+    "rm-tap-zr": {
+      "cap": 30,
+      "sha256": "f94ec77741dc23517a3a62d777ada0505f856eb089ca84776d8b9ff33a317aa1",
+      "file": "segments/rm-tap-zr.edenmacro.json"
+    },
+    "rm-tap-l": {
+      "cap": 30,
+      "sha256": "c1acd353fd77cc43090768cc96540b082e3504e0450b557fa3f12969064a022b",
+      "file": "segments/rm-tap-l.edenmacro.json"
+    },
+    "rm-tap-r": {
+      "cap": 30,
+      "sha256": "8f8deacb981dee944157e975017303d705b987e9981a8228e10e1857394904fb",
+      "file": "segments/rm-tap-r.edenmacro.json"
+    },
+    "rm-menu-open": {
+      "file": "segments/rm-menu-open.edenmacro.json",
+      "sha256": "1185704f7b97f2981a8bae42fbe42166d5bc37aa2e9cba197bdf585a616f78ce",
+      "cap": 30
+    },
+    "rm-record-chord": {
+      "cap": 30,
+      "sha256": "f2fa1848d9988aea562b142421767175b60a3b836770c3f537b7473e9dd18e04",
+      "file": "segments/rm-record-chord.edenmacro.json",
+      "binding": "input_record",
+      "recipe": [
+        {
+          "buttons": "zr+down",
+          "frames": 2,
+          "gap_frames": 15
+        }
+      ]
+    },
+    "rm-tap-a": {
+      "file": "segments/rm-tap-a.edenmacro.json",
+      "sha256": "512f4c6a67b1057ddd311d360ba8b8e98b2654953685d76bb2600c6bd0490745",
+      "cap": 30
+    },
+    "rm-tap-b": {
+      "file": "segments/rm-tap-b.edenmacro.json",
+      "sha256": "86bb27b8d9a496936ec2bc2d555af823c59ca7208466ec5f541d2251b9d70562",
+      "cap": 30
+    },
+    "zone-stick-down-15": {
+      "file": "zone-segments/stick-down-15.edenmacro.json",
+      "sha256": "0d4f7399663d0b55061b381526197d7ad4798fb98d28803f78f7eb6aeaaf3445",
+      "cap": 30
+    },
+    "zone-stick-down-90": {
+      "file": "zone-segments/stick-down-90.edenmacro.json",
+      "sha256": "ef2a6f723af94329c53804a619faadae6732b4799489da2d359b2c371c84e304",
+      "cap": 30
+    },
+    "zone-stick-left-30": {
+      "file": "zone-segments/stick-left-30.edenmacro.json",
+      "sha256": "c6c89aefcd72789020398db30a1018113d3a5b20d9d1563f89b9814771c7b03b",
+      "cap": 30
+    },
+    "zone-stick-left-90": {
+      "file": "zone-segments/stick-left-90.edenmacro.json",
+      "sha256": "14aa87a24352b9960e02dff055b7c4367f4abc322893d38e3b6b47d2e350f677",
+      "cap": 30
+    },
+    "zone-stick-right-15": {
+      "file": "zone-segments/stick-right-15.edenmacro.json",
+      "sha256": "4cd0cf88735d70cabe356c347fb6fb9ee3068471922680ae3a9d65ba969a5927",
+      "cap": 30
+    },
+    "zone-stick-right-90": {
+      "file": "zone-segments/stick-right-90.edenmacro.json",
+      "sha256": "c1b0aff3d316d8acad5608282e14d33865f06a7ce82986e2e6bc1cafab119bd9",
+      "cap": 30
+    },
+    "zone-stick-up-30": {
+      "file": "zone-segments/stick-up-30.edenmacro.json",
+      "sha256": "a1ec243612e80c7579124f91cb616c23bde5c3b3da5ee05cbd8eeeae06dbe210",
+      "cap": 30
+    },
+    "zone-stick-up-90": {
+      "file": "zone-segments/stick-up-90.edenmacro.json",
+      "sha256": "f77d565fc822ad26e79a4bf0bcfcb2a9dc0811083e22323ae76f5491259310a5",
+      "cap": 30
+    },
+    "zone-tap-a": {
+      "file": "zone-segments/tap-a.edenmacro.json",
+      "sha256": "512f4c6a67b1057ddd311d360ba8b8e98b2654953685d76bb2600c6bd0490745",
+      "cap": 30
+    },
+    "zone-tap-b": {
+      "file": "zone-segments/tap-b.edenmacro.json",
+      "sha256": "86bb27b8d9a496936ec2bc2d555af823c59ca7208466ec5f541d2251b9d70562",
+      "cap": 30
+    },
+    "zone-tap-plus": {
+      "file": "zone-segments/tap-plus.edenmacro.json",
+      "sha256": "44f11f0e074bb11f58c044cabfef04b7bbcd80fa2243df0492808c221aa93162",
+      "cap": 30
+    },
+    "zone-tap-x": {
+      "file": "zone-segments/tap-x.edenmacro.json",
+      "sha256": "3b4e85e55b54a15d952ee1cc6f46f1fd6a9207fe29c9ec750aed4870b4007cf8",
+      "cap": 30
+    },
+    "hold-ddown-30f": {
+      "recipe": [
+        {
+          "buttons": "down",
+          "frames": 30,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-ddown-30f.edenmacro.json",
+      "sha256": "32bd90d5c06c022c6752a3a832501b99b3bc4c57daff9986edf9fcbeee37f208",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "hold-ddown-60f": {
+      "recipe": [
+        {
+          "buttons": "down",
+          "frames": 60,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-ddown-60f.edenmacro.json",
+      "sha256": "2d96fd1d854150cf969398b45d1cd068a7b0c7ab2986e622dfdf6a2d9a4d7ca1",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "hold-ddown-120f": {
+      "recipe": [
+        {
+          "buttons": "down",
+          "frames": 120,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-ddown-120f.edenmacro.json",
+      "sha256": "9c2b2604dc2df0d805f3d36edbdb53d6bf3f19ea9d5fce29ee3cf4bf80972dc0",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "hold-dup-60f": {
+      "recipe": [
+        {
+          "buttons": "up",
+          "frames": 60,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-dup-60f.edenmacro.json",
+      "sha256": "f72875ca9e02ae174c2e31b31e52ea53b86ca1fdb3c08734ad45ff5ecf16c82f",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "hold-lstick-down-60f": {
+      "recipe": [
+        {
+          "stick": [
+            0,
+            -1
+          ],
+          "frames": 60,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-lstick-down-60f.edenmacro.json",
+      "sha256": "d3885218979417ffd03ec22274ca9f5ec78f9c99a0e27326e94620826b2280e0",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "hold-lstick-down-120f": {
+      "recipe": [
+        {
+          "stick": [
+            0,
+            -1
+          ],
+          "frames": 120,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-lstick-down-120f.edenmacro.json",
+      "sha256": "28a193ba58beaf8385052cd5bef09b88435cd2e390191a84381ea2d5d4598173",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "hold-dright-60f": {
+      "recipe": [
+        {
+          "buttons": "right",
+          "frames": 60,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-dright-60f.edenmacro.json",
+      "sha256": "23401a7460137db019a3359b111705dd55e3499bb06b3e8a8f547515a221606d",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "hold-zl-ddown-60f": {
+      "recipe": [
+        {
+          "buttons": "zl+down",
+          "frames": 60,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-zl-ddown-60f.edenmacro.json",
+      "sha256": "106373aeb058f414a7284a57679c48454b144ffc5d6a44e84623c796ff670925",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      },
+      "binding": "save_state_save"
+    },
+    "open-menu-hold-dup-60f": {
+      "recipe": [
+        {
+          "buttons": "b+up",
+          "frames": 60,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/open-menu-hold-dup-60f.edenmacro.json",
+      "sha256": "df1582efa29ebd408a4e8fe64b11bd275b2dc4c81b1e051af1d65a2982e3d8a9",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "press-a-6f": {
+      "recipe": [
+        {
+          "buttons": "a",
+          "frames": 6,
+          "gap_frames": 6
+        }
+      ],
+      "cap": 30,
+      "file": "segments/press-a-6f.edenmacro.json",
+      "sha256": "0611db6fb8c3870e036030f4299feb55faf02806b3b52c58e00820c559f52034",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "press-dup-6f": {
+      "recipe": [
+        {
+          "buttons": "up",
+          "frames": 6,
+          "gap_frames": 6
+        }
+      ],
+      "cap": 30,
+      "file": "segments/press-dup-6f.edenmacro.json",
+      "sha256": "2cafcfa068bd398b87d1ab01f20329cee3fa210da1c5a486bbd00d88f8341c7d",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ej-left": {
+      "recipe": [
+        {
+          "buttons": "left",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-left.edenmacro.json",
+      "sha256": "582167b6c4c058772222013f6afebef7f5b332bf8740985fb4c0fa864dcf2dc2",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ej-right": {
+      "recipe": [
+        {
+          "buttons": "right",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-right.edenmacro.json",
+      "sha256": "246eab9196ea480a7c64e3992e55152502d7be665bb26fbd9bfef54f6301f025",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ej-up": {
+      "recipe": [
+        {
+          "buttons": "up",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-up.edenmacro.json",
+      "sha256": "2014e6437e9a827b16fbebebee4858df037bb88a5b11d183601c72f0b9b6b5e8",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ej-x": {
+      "recipe": [
+        {
+          "buttons": "x",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-x.edenmacro.json",
+      "sha256": "2abc3c577e1e5d8cded9465c86b2abd6048d0b1f65a527c0e9149160e96b83ce",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ej-y": {
+      "recipe": [
+        {
+          "buttons": "y",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-y.edenmacro.json",
+      "sha256": "cf3ae14648ce853112f3d9e6d73bafd7c8c924e3aa7e8512adcd36665cf9d853",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ej-play-chord": {
+      "recipe": [
+        {
+          "buttons": "zr+up",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-play-chord.edenmacro.json",
+      "sha256": "15d1892de60c73b134476ec1caa0c134b58c3a6f8863b13dbe414a751c8c45d5",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      },
+      "binding": "input_playback"
+    },
+    "ej-save-chord": {
+      "recipe": [
+        {
+          "buttons": "zl+down",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-save-chord.edenmacro.json",
+      "sha256": "16faf38e9195902ca2ff5fc73ef6171dbc93cafb43fcb4b69999ae38b0171de1",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      },
+      "binding": "save_state_save"
+    },
+    "ej-page-down": {
+      "recipe": [
+        {
+          "buttons": "zl+down",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/ej-page-down.edenmacro.json",
+      "sha256": "1c94a4c3711968f5db4f4d95d336652f97bc24b33341b7f2347c704c71f86054",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      },
+      "binding": "save_state_save"
+    },
+    "rm-tap-down": {
+      "file": "segments/rm-tap-down.edenmacro.json",
+      "sha256": "73431237047eb127383d59a9bbda24baf0a3f143169120b9f5fab8b3f6b12103",
+      "cap": 30
+    },
+    "ldn-open-room-list": {
+      "recipe": [
+        {
+          "buttons": "zr",
+          "frames": 9,
+          "gap_frames": 43
+        },
+        {
+          "buttons": "down",
+          "frames": 9,
+          "gap_frames": 36
+        },
+        {
+          "buttons": "down",
+          "frames": 10,
+          "gap_frames": 43
+        },
+        {
+          "buttons": "a",
+          "frames": 9,
+          "gap_frames": 37
+        }
+      ],
+      "cap": 15,
+      "file": "segments/ldn-open-room-list.edenmacro.json",
+      "sha256": "9a712dd0e39a9f0ac878368485b373e50a37b7e43675fe281fc54cbf0d07f225",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ldn-open-create": {
+      "file": "segments/ldn-open-create.edenmacro.json",
+      "sha256": "35a1a09ada0b977a04230a76c1f6ab5242df5a90f977bfcc3f97b0363bece4e1",
+      "cap": 30
+    },
+    "ldn-confirm-create": {
+      "recipe": [
+        {
+          "buttons": "plus",
+          "frames": 9,
+          "gap_frames": 43
+        }
+      ],
+      "cap": 15,
+      "file": "segments/ldn-confirm-create.edenmacro.json",
+      "sha256": "475c62cb5dbac9ce365bead13299f5eff5747ace37732c1c2239fa0a1df33ef7",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ldn-first-local-tile": {
+      "file": "segments/ldn-first-local-tile.edenmacro.json",
+      "sha256": "8a012e5a76223282b6b8639194cbb05c0d3adf7cc1293bcb8eb19ff08786446f",
+      "cap": 30
+    },
+    "ldn-ready-local": {
+      "file": "segments/ldn-ready-local.edenmacro.json",
+      "sha256": "0df3c8a4b10857fcc7bccc7f9a84afe219f7d10ccbf8a751e891acdb3a77acc3",
+      "cap": 30
+    },
+    "ldn-leave-stock": {
+      "recipe": [
+        {
+          "buttons": "plus",
+          "frames": 9,
+          "gap_frames": 91
+        },
+        {
+          "buttons": "up",
+          "frames": 9,
+          "gap_frames": 51
+        },
+        {
+          "buttons": "a",
+          "frames": 9,
+          "gap_frames": 91
+        },
+        {
+          "buttons": "right",
+          "frames": 9,
+          "gap_frames": 36
+        },
+        {
+          "buttons": "a",
+          "frames": 9,
+          "gap_frames": 43
+        }
+      ],
+      "cap": 15,
+      "file": "segments/ldn-leave-stock.edenmacro.json",
+      "sha256": "35ec20f10831f7c458ffe3591e71c348372eefc85fb6dcf65616acb320913f57",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "ldn-rooms-back": {
+      "recipe": [
+        {
+          "buttons": "b",
+          "frames": 9,
+          "gap_frames": 43
+        }
+      ],
+      "cap": 15,
+      "file": "segments/ldn-rooms-back.edenmacro.json",
+      "sha256": "b141b5a68c800f783908066449aabdff682fd723571fb0e9fe8afafcb90d6612",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "behavior-step-down": {
+      "file": "release-segments/step-down.edenmacro.json",
+      "sha256": "ae06bcc2cc7ce0b784118c5516379a31179c2c19c76c2754e4543e616dad37fe"
+    },
+    "behavior-step-up": {
+      "file": "release-segments/step-up.edenmacro.json",
+      "sha256": "2b75da02748366f2c952640fd30b15a7c6b61ceb7e9d42b5f99404ed55456aef"
+    },
+    "behavior-step-right": {
+      "file": "release-segments/step-right.edenmacro.json",
+      "sha256": "ab480f5b47b75015fb9bf2d1bf0e782e96e4d193076e79999d97108635cdbac1"
+    },
+    "lobby-set-stop": {
+      "recipe": [
+        {
+          "buttons": "plus",
+          "frames": 9,
+          "gap_frames": 85
+        },
+        {
+          "buttons": "down",
+          "frames": 9,
+          "gap_frames": 44
+        },
+        {
+          "buttons": "right",
+          "frames": 9,
+          "gap_frames": 44
+        },
+        {
+          "buttons": "b",
+          "frames": 9,
+          "gap_frames": 44
+        }
+      ],
+      "cap": 14,
+      "file": "segments/lobby-set-stop.edenmacro.json",
+      "sha256": "83455355ae6541c92a68f2c66a8a74a40a82d95d4ae7443329a430fb380ef22b",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "lobby-set-attack": {
+      "recipe": [
+        {
+          "buttons": "plus",
+          "frames": 9,
+          "gap_frames": 85
+        },
+        {
+          "buttons": "down",
+          "frames": 9,
+          "gap_frames": 44
+        },
+        {
+          "buttons": "left",
+          "frames": 9,
+          "gap_frames": 44
+        },
+        {
+          "buttons": "b",
+          "frames": 9,
+          "gap_frames": 44
+        }
+      ],
+      "cap": 14,
+      "file": "segments/lobby-set-attack.edenmacro.json",
+      "sha256": "6eb8a4f97d554f0bbf99f652f3164d6fbe9e4325ec9f22dee162ebea7af8fd52",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "lobby-reset-lra": {
+      "recipe": [
+        {
+          "buttons": "l+r+a",
+          "frames": 9,
+          "gap_frames": 24
+        }
+      ],
+      "cap": 10,
+      "file": "segments/lobby-reset-lra.edenmacro.json",
+      "sha256": "4e01a21fe42ba1ac5d92df0ae13550b5fcf2273408da9073324d8fc729f5b618",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      }
+    },
+    "publisher-dash-left": {
+      "file": "segments/publisher-dash-left.edenmacro.json",
+      "sha256": "3d61071261e9f24d1419ef5ebf1cb7f2b49494152ed073150cd211e20c5beb22",
+      "cap": 15
+    },
+    "publisher-dash-right": {
+      "file": "segments/publisher-dash-right.edenmacro.json",
+      "sha256": "4af73c4a1613e4ef72daa27ddd03bdbc01af3007cf0dd830b2aaa2cd0db0e7b0",
+      "cap": 15
+    },
+    "behavior-step-left": {
+      "file": "release-segments/step-left.edenmacro.json",
+      "sha256": "f787e7cb5d96457a3cc23880ec9923cadaf2c2c57eb0cb6379d7fb457d049ae0"
+    },
+    "hold-zl-ddown-52f": {
+      "recipe": [
+        {
+          "buttons": "zl+down",
+          "frames": 52,
+          "gap_frames": 30
+        }
+      ],
+      "cap": 30,
+      "file": "segments/hold-zl-ddown-52f.edenmacro.json",
+      "sha256": "ad610b727b82677624f8f982b55d98d6cb76967383cdf9d026e965e3c734d4ca",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      },
+      "binding": "save_state_save"
+    },
+    "film1-p2-zl-a": {
+      "file": "segments/film1-p2-zl-a.edenmacro.json",
+      "sha256": "7b29e3bdf58908135ce1155b43d4f1b3f702d552a8028cdab8dc073d7c8e2547",
+      "cap": 30
+    },
+    "x1-lr-down": {
+      "sha256": "68ea494226e1cfc7be6207f291b9872d60b8e1f0f69caa1fd3d733b2111ae944",
+      "file": "x1-segments/x1-lr-down.edenmacro.json",
+      "cap": 30
+    },
+    "x1-zr-right": {
+      "cap": 30,
+      "sha256": "51eaaa56e4943c2f3ce934a8c2bef3079122d23d13d82601b6b6481274158f04",
+      "file": "segments/rm-popup-chord.edenmacro.json",
+      "recipe": [
+        {
+          "buttons": "zr+dright",
+          "frames": 3,
+          "gap_frames": 21
+        }
+      ],
+      "binding": "recording_popup"
+    },
+    "wizard-y": {
+      "sha256": "5d23547896a7c9c21daeab1c9999bf9702faeb731e1a83caa85be7bc056c5c70",
+      "cap": 20,
+      "file": "segments/wizard-y.edenmacro.json"
+    },
+    "i2-play-p1-chord": {
+      "recipe": [
+        {
+          "buttons": "zr+left",
+          "frames": 3,
+          "gap_frames": 8
+        }
+      ],
+      "cap": 12,
+      "file": "segments/i2-play-p1-left-verified.edenmacro.json",
+      "sha256": "d18bd3010453bc8c84af94c89e5a620af1c1be86662e56ea32d9898f842a15aa",
+      "compiled": {
+        "by": "recipe_macro.py",
+        "fps": 60,
+        "min_frames": 2
+      },
+      "binding": "play_player"
+    },
+    "rm-popup-chord": {
+      "cap": 30,
+      "sha256": "51eaaa56e4943c2f3ce934a8c2bef3079122d23d13d82601b6b6481274158f04",
+      "file": "segments/rm-popup-chord.edenmacro.json",
+      "recipe": [
+        {
+          "buttons": "zr+dright",
+          "frames": 3,
+          "gap_frames": 21
+        }
+      ],
+      "binding": "recording_popup"
+    }
+  },
+  "early_stop": false,
+  "setup": [
+    {
+      "state": "Owned pre-load profile, muted, stub on; the go base settings carry the factory chords",
+      "via": "hook",
+      "ref": "routes:configure_boot",
+      "reason": "The boot rows configure and load the owned profile."
+    },
+    {
+      "state": "Hero (P1) and Joker (CPU) on Final Destination in native Training",
+      "via": "hook",
+      "ref": "routes:reach_training",
+      "reason": "The flown Training route."
+    },
+    {
+      "state": "Hero's four spells and Arsene ticked, Lobby Practice on",
+      "via": "hook",
+      "ref": "routes:tr_settings",
+      "reason": "buff_state and lobby_practice set through the bridge in Training, read back"
+    }
+  ],
+  "note": "buffs-rt: a drill start applies the selected buffs once, before the drill acts (Training L+R+A, Tech, Eggs-ercise with Save States Off, Break the Targets, Guard the Edge, a real load during a cast, Mash out), then a waiting-room smoke. One boot, one Eden, no film.",
+  "target": {
+    "plugin": {
+      "tree": "/home/intpa/buffs/buffs-rt/wt",
+      "commit": "76d22682cccb3c0cc4f94a406962407c00a92a5a",
+      "nro_sha256": "11139240223a0104448ac9cd44f15e70948a008a4e5840d68e6cf583482775ad"
+    },
+    "settings": "fixtures/practice-settings.json"
+  },
+  "rows": [
+    {
+      "id": "boot",
+      "start": "frontend",
+      "end": "guest-loaded",
+      "role": "setup",
+      "needs": [],
+      "gives": [],
+      "reads": [],
+      "on_failure": "stop",
+      "steps": [
+        {
+          "run": "routes:host_network",
+          "check": true,
+          "reason": "Use the flown owned host network setup."
+        },
+        {
+          "run": "film2_allocated_boot.py:configure",
+          "args": {
+            "volume": 0
+          },
+          "check": true,
+          "reason": "Muted, stub-on boot before game.load."
+        },
+        {
+          "run": "film2_allocated_boot.py:load",
+          "args": {},
+          "check": true,
+          "reason": "Load the game on the muted, stub-on profile."
+        }
+      ],
+      "on": "offline",
+      "budget_min": 8
+    },
+    {
+      "id": "bridge",
+      "start": "guest-loaded",
+      "end": "main",
+      "role": "setup",
+      "needs": [],
+      "gives": [],
+      "reads": [
+        "tr.menu:scene",
+        "tr.menu:open",
+        "tr.menu:keyboard",
+        "tr.menu:game.running",
+        "tr.menu:page",
+        "tr.menu:depth",
+        "tr.menu:group",
+        "tr.menu:focus",
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:game",
+        "tr.menu:notice.header",
+        "tr.menu:notice.body",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.capture.role"
+      ],
+      "on_failure": "stop",
+      "steps": [
+        {
+          "run": "routes:bridge_on",
+          "check": true,
+          "reason": "Bridge on from the stub-on Title."
+        },
+        {
+          "run": "routes:to_main",
+          "check": true,
+          "reason": "Start pressed; native Main witnessed."
+        },
+        {
+          "shot": "main-menu",
+          "on": "offline"
+        }
+      ],
+      "on": "offline",
+      "budget_min": 3
+    },
+    {
+      "id": "training-route",
+      "start": "main",
+      "end": "training",
+      "role": "setup",
+      "needs": [],
+      "gives": [],
+      "reads": [
+        "tr.menu:scene",
+        "tr.menu:open",
+        "tr.menu:keyboard",
+        "tr.menu:game.running",
+        "tr.menu:page",
+        "tr.menu:depth",
+        "tr.menu:group",
+        "tr.menu:focus",
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:game",
+        "tr.menu:notice.header",
+        "tr.menu:notice.body",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.capture.role"
+      ],
+      "on_failure": "stop",
+      "steps": [
+        {
+          "run": "routes:reach_training",
+          "args": {
+            "p1": "Hero",
+            "cpu": "Joker",
+            "stage": "Final Destination"
+          },
+          "check": true,
+          "reason": "Training with Hero, Joker and Final Destination."
+        }
+      ],
+      "on": "offline",
+      "budget_min": 5
+    },
+    {
+      "id": "buffs-fixture",
+      "start": "training",
+      "end": "training",
+      "role": "setup",
+      "on_failure": "stop",
+      "on": "offline",
+      "reads": [
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:cursor",
+        "tr.menu:depth",
+        "tr.menu:editor.sel",
+        "tr.menu:focus",
+        "tr.menu:game",
+        "tr.menu:game.running",
+        "tr.menu:group",
+        "tr.menu:keyboard",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:list.value",
+        "tr.menu:notice.body",
+        "tr.menu:notice.header",
+        "tr.menu:open",
+        "tr.menu:page",
+        "tr.menu:place.cpu",
+        "tr.menu:place.cpu.frames",
+        "tr.menu:place.cpu.live",
+        "tr.menu:place.edit",
+        "tr.menu:place.end",
+        "tr.menu:place.ends",
+        "tr.menu:place.first",
+        "tr.menu:place.p1",
+        "tr.menu:place.p1.frames",
+        "tr.menu:place.p1.live",
+        "tr.menu:place.page",
+        "tr.menu:place.phase",
+        "tr.menu:place.popup",
+        "tr.menu:place.recorded",
+        "tr.menu:place.role",
+        "tr.menu:playback.indicator",
+        "tr.menu:recording.capture.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:row",
+        "tr.menu:row_id",
+        "tr.menu:scene",
+        "tr.menu:strip.aims",
+        "tr.menu:strip.back_ms",
+        "tr.menu:strip.scroll"
+      ],
+      "budget_min": 2,
+      "steps": [
+        {
+          "run": "buffs_rt_steps.py:idle",
+          "check": true,
+          "reason": "Idle Training: stop a running practice game through its Start row, close the menu."
+        },
+        {
+          "run": "routes:tr_settings",
+          "args": {
+            "values": {
+              "buff_state": [
+                1,
+                1,
+                1,
+                1,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "lobby_practice": [
+                1,
+                0
+              ]
+            }
+          },
+          "check": true,
+          "reason": "Hero's four spells and Arsene ticked, Lobby Practice on; written and read back."
+        },
+        {
+          "run": "routes:tr_idle",
+          "check": true,
+          "reason": "Back to idle Training."
+        }
+      ]
+    },
+    {
+      "id": "rt-gte",
+      "start": "training",
+      "end": "training",
+      "role": "test",
+      "outcome": "pass-fail",
+      "on_failure": "continue",
+      "on": "offline",
+      "start_gate": "training",
+      "recover": [
+        {
+          "run": "buffs_rt_steps.py:idle",
+          "check": true,
+          "reason": "Stop a running practice game through its Start row and reach idle Training."
+        },
+        {
+          "gate": "training"
+        }
+      ],
+      "reads": [
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:cursor",
+        "tr.menu:depth",
+        "tr.menu:editor.sel",
+        "tr.menu:focus",
+        "tr.menu:game",
+        "tr.menu:game.running",
+        "tr.menu:group",
+        "tr.menu:keyboard",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:list.value",
+        "tr.menu:notice.body",
+        "tr.menu:notice.header",
+        "tr.menu:open",
+        "tr.menu:page",
+        "tr.menu:place.cpu",
+        "tr.menu:place.cpu.frames",
+        "tr.menu:place.cpu.live",
+        "tr.menu:place.edit",
+        "tr.menu:place.end",
+        "tr.menu:place.ends",
+        "tr.menu:place.first",
+        "tr.menu:place.p1",
+        "tr.menu:place.p1.frames",
+        "tr.menu:place.p1.live",
+        "tr.menu:place.page",
+        "tr.menu:place.phase",
+        "tr.menu:place.popup",
+        "tr.menu:place.recorded",
+        "tr.menu:place.role",
+        "tr.menu:playback.indicator",
+        "tr.menu:recording.capture.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:row",
+        "tr.menu:row_id",
+        "tr.menu:scene",
+        "tr.menu:strip.aims",
+        "tr.menu:strip.back_ms",
+        "tr.menu:strip.scroll"
+      ],
+      "steps": [
+        {
+          "run": "buffs_rt_steps.py:gte",
+          "check": true,
+          "effect": true,
+          "reason": "Guard the Edge via its wizard: both roles' buffs once before placement."
+        }
+      ],
+      "budget_min": 5
+    },
+    {
+      "id": "rt-real-load",
+      "start": "training",
+      "end": "training",
+      "role": "test",
+      "outcome": "pass-fail",
+      "on_failure": "continue",
+      "on": "offline",
+      "start_gate": "training",
+      "recover": [
+        {
+          "run": "buffs_rt_steps.py:idle",
+          "check": true,
+          "reason": "Stop a running practice game through its Start row and reach idle Training."
+        },
+        {
+          "gate": "training"
+        }
+      ],
+      "reads": [
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:cursor",
+        "tr.menu:depth",
+        "tr.menu:editor.sel",
+        "tr.menu:focus",
+        "tr.menu:game",
+        "tr.menu:game.running",
+        "tr.menu:group",
+        "tr.menu:keyboard",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:list.value",
+        "tr.menu:notice.body",
+        "tr.menu:notice.header",
+        "tr.menu:open",
+        "tr.menu:page",
+        "tr.menu:place.cpu",
+        "tr.menu:place.cpu.frames",
+        "tr.menu:place.cpu.live",
+        "tr.menu:place.edit",
+        "tr.menu:place.end",
+        "tr.menu:place.ends",
+        "tr.menu:place.first",
+        "tr.menu:place.p1",
+        "tr.menu:place.p1.frames",
+        "tr.menu:place.p1.live",
+        "tr.menu:place.page",
+        "tr.menu:place.phase",
+        "tr.menu:place.popup",
+        "tr.menu:place.recorded",
+        "tr.menu:place.role",
+        "tr.menu:playback.indicator",
+        "tr.menu:recording.capture.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:row",
+        "tr.menu:row_id",
+        "tr.menu:scene",
+        "tr.menu:strip.aims",
+        "tr.menu:strip.back_ms",
+        "tr.menu:strip.scroll"
+      ],
+      "steps": [
+        {
+          "run": "buffs_rt_steps.py:real_load",
+          "check": true,
+          "effect": true,
+          "reason": "L+R+A and a Load chord 6 frames later: the load wins, buffs once each."
+        }
+      ],
+      "budget_min": 3
+    },
+    {
+      "id": "rt-mash",
+      "start": "training",
+      "end": "training",
+      "role": "test",
+      "outcome": "pass-fail",
+      "on_failure": "continue",
+      "on": "offline",
+      "start_gate": "training",
+      "recover": [
+        {
+          "run": "buffs_rt_steps.py:idle",
+          "check": true,
+          "reason": "Stop a running practice game through its Start row and reach idle Training."
+        },
+        {
+          "gate": "training"
+        }
+      ],
+      "reads": [
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:cursor",
+        "tr.menu:depth",
+        "tr.menu:editor.sel",
+        "tr.menu:focus",
+        "tr.menu:game",
+        "tr.menu:game.running",
+        "tr.menu:group",
+        "tr.menu:keyboard",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:list.value",
+        "tr.menu:notice.body",
+        "tr.menu:notice.header",
+        "tr.menu:open",
+        "tr.menu:page",
+        "tr.menu:place.cpu",
+        "tr.menu:place.cpu.frames",
+        "tr.menu:place.cpu.live",
+        "tr.menu:place.edit",
+        "tr.menu:place.end",
+        "tr.menu:place.ends",
+        "tr.menu:place.first",
+        "tr.menu:place.p1",
+        "tr.menu:place.p1.frames",
+        "tr.menu:place.p1.live",
+        "tr.menu:place.page",
+        "tr.menu:place.phase",
+        "tr.menu:place.popup",
+        "tr.menu:place.recorded",
+        "tr.menu:place.role",
+        "tr.menu:playback.indicator",
+        "tr.menu:recording.capture.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:row",
+        "tr.menu:row_id",
+        "tr.menu:scene",
+        "tr.menu:strip.aims",
+        "tr.menu:strip.back_ms",
+        "tr.menu:strip.scroll"
+      ],
+      "steps": [
+        {
+          "run": "buffs_rt_steps.py:mash",
+          "check": true,
+          "effect": true,
+          "reason": "Mash out Start: Player 1's buffs once at Reload's confirmed attacker."
+        }
+      ],
+      "budget_min": 4
+    },
+    {
+      "id": "room",
+      "start": "training",
+      "end": "lobby",
+      "role": "setup",
+      "on_failure": "stop",
+      "on": "offline",
+      "reads": [
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:cursor",
+        "tr.menu:depth",
+        "tr.menu:editor.sel",
+        "tr.menu:focus",
+        "tr.menu:game",
+        "tr.menu:game.running",
+        "tr.menu:group",
+        "tr.menu:keyboard",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:list.value",
+        "tr.menu:notice.body",
+        "tr.menu:notice.header",
+        "tr.menu:open",
+        "tr.menu:page",
+        "tr.menu:place.cpu",
+        "tr.menu:place.cpu.frames",
+        "tr.menu:place.cpu.live",
+        "tr.menu:place.edit",
+        "tr.menu:place.end",
+        "tr.menu:place.ends",
+        "tr.menu:place.first",
+        "tr.menu:place.p1",
+        "tr.menu:place.p1.frames",
+        "tr.menu:place.p1.live",
+        "tr.menu:place.page",
+        "tr.menu:place.phase",
+        "tr.menu:place.popup",
+        "tr.menu:place.recorded",
+        "tr.menu:place.role",
+        "tr.menu:playback.indicator",
+        "tr.menu:recording.capture.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:row",
+        "tr.menu:row_id",
+        "tr.menu:scene",
+        "tr.menu:strip.aims",
+        "tr.menu:strip.back_ms",
+        "tr.menu:strip.scroll"
+      ],
+      "budget_min": 8,
+      "steps": [
+        {
+          "run": "routes:back_to_main",
+          "check": true,
+          "reason": "Leave Training for the room."
+        },
+        {
+          "run": "routes:frontend_room",
+          "args": {
+            "role": "host"
+          },
+          "check": true,
+          "reason": "Host a room."
+        },
+        {
+          "run": "routes:to_main",
+          "check": true,
+          "reason": "Main Menu witnessed."
+        },
+        {
+          "run": "routes:bridge_alive",
+          "check": true,
+          "reason": "The bridge answers in the room."
+        },
+        {
+          "run": "routes:wireless_room",
+          "args": {
+            "ready_cap": 60
+          },
+          "check": true,
+          "reason": "Native waiting room as host."
+        },
+        {
+          "gate": "lp-lobby-live"
+        }
+      ]
+    },
+    {
+      "id": "rt-lobby",
+      "start": "lobby",
+      "end": "lobby",
+      "role": "test",
+      "outcome": "pass-fail",
+      "on_failure": "continue",
+      "on": "offline",
+      "start_gate": "lp-lobby-live",
+      "recover": [],
+      "reads": [
+        "tr.menu:ack",
+        "tr.menu:ack.result",
+        "tr.menu:action",
+        "tr.menu:cursor",
+        "tr.menu:depth",
+        "tr.menu:editor.sel",
+        "tr.menu:focus",
+        "tr.menu:game",
+        "tr.menu:game.running",
+        "tr.menu:group",
+        "tr.menu:keyboard",
+        "tr.menu:list",
+        "tr.menu:list.count",
+        "tr.menu:list.index",
+        "tr.menu:list.value",
+        "tr.menu:notice.body",
+        "tr.menu:notice.header",
+        "tr.menu:open",
+        "tr.menu:page",
+        "tr.menu:place.cpu",
+        "tr.menu:place.cpu.frames",
+        "tr.menu:place.cpu.live",
+        "tr.menu:place.edit",
+        "tr.menu:place.end",
+        "tr.menu:place.ends",
+        "tr.menu:place.first",
+        "tr.menu:place.p1",
+        "tr.menu:place.p1.frames",
+        "tr.menu:place.p1.live",
+        "tr.menu:place.page",
+        "tr.menu:place.phase",
+        "tr.menu:place.popup",
+        "tr.menu:place.recorded",
+        "tr.menu:place.role",
+        "tr.menu:playback.indicator",
+        "tr.menu:recording.capture.role",
+        "tr.menu:recording.page.role",
+        "tr.menu:recording.popup.open",
+        "tr.menu:recording.popup.role",
+        "tr.menu:row",
+        "tr.menu:row_id",
+        "tr.menu:scene",
+        "tr.menu:strip.aims",
+        "tr.menu:strip.back_ms",
+        "tr.menu:strip.scroll"
+      ],
+      "steps": [
+        {
+          "run": "buffs_rt_steps.py:lobby",
+          "check": true,
+          "effect": true,
+          "reason": "Waiting room: a Natural P1's Tech start asks nothing; the quick reset loads once."
+        }
+      ],
+      "budget_min": 6
+    }
+  ]
+}
