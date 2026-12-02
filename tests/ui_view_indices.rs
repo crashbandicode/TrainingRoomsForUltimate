@@ -23,7 +23,9 @@ pub mod nn { pub mod ui2d {
     }
     impl Pane { pub fn set_visible(&mut self, on: bool) { self.flags = u8::from(on); } }
     pub enum PaneFlag { IsGlobalMatrixDirty = 1 }
-    #[repr(C)] pub struct Picture { pub pane: Pane, pub vertex_colors: [[u8; 4]; 4] }
+    #[repr(C)] pub struct Picture {
+        pub pane: Pane, pub vertex_colors: [[u8; 4]; 4], pub uv: [[f32; 2]; 4],
+    }
     #[repr(C)] pub struct TextBox {
         pub pane: Pane, pub text_buf_len: u16, pub text_len: u16, pub text_buf: *mut u16,
         pub bits: u32, pub text_position: u32,
@@ -388,4 +390,58 @@ fn buff_overlay_snaps_to_the_roster_and_releases_its_own_panes_on_back() {
             assert_eq!(plate.pane.flags & 1, 0, "plate left on the grid");
         }
     }
+}
+
+#[test]
+fn olimar_maturity_selects_all_five_atlas_images_on_three_live_panes() {
+    use model::state::buff::BuffKind;
+
+    // In texels, from the approved 128x128 atlas with 40x40 images and one-texel gutters.
+    const ORIGINS: [[f32; 2]; 5] = [[1.0, 1.0], [43.0, 1.0], [85.0, 1.0], [1.0, 43.0], [43.0, 43.0]];
+    let quad = |index: usize| {
+        let [x, y] = ORIGINS[index];
+        [[x, y], [x + 40.0, y], [x, y + 40.0], [x + 40.0, y + 40.0]]
+            .map(|pair| pair.map(|texel| texel / 128.0))
+    };
+    let mut panes = absent();
+    let mut icons: [Box<nn::ui2d::Picture>; 3] = core::array::from_fn(|_| Box::new(unsafe { core::mem::zeroed() }));
+    for (slot, art) in icons.iter_mut().enumerate() {
+        panes.all[p::IDX_BUFF_OVERLAY_PICTURE + 43 + slot] = &raw mut art.pane;
+    }
+    let mut roster = Frame::new();
+    roster.view = View::Tiles;
+    roster.tile_roster_grid = true;
+    roster.tile_cols = 13;
+    roster.tile_rows = 7;
+    let mut card = roster;
+    let draw = |frame: &mut Frame, [a, b, c]: [u8; 3], [first, second, third]: [u8; 3]| {
+        frame.set_buff_card(BuffKind::Olimar, &[a, b, c, first, second, third, 0, 0, 0], 0);
+        unsafe { panes.draw(frame) };
+    };
+    let check = |expected: [Option<usize>; 3]| {
+        for (slot, (art, image)) in icons.iter().zip(expected).enumerate() {
+            assert_eq!(art.pane.flags & 1 != 0, image.is_some(), "maturity slot {slot}");
+            if let Some(image) = image {
+                assert_eq!(art.uv, quad(image), "maturity slot {slot} atlas image {image}");
+                assert!(art.pane.size_x > 0.0 && art.pane.size_y > 0.0, "maturity slot {slot} has visible area");
+                assert_eq!(art.vertex_colors, [[255; 4]; 4], "the atlas retains its own colours");
+            }
+        }
+    };
+
+    for colour in 1..=5 {
+        let images = if colour < 4 { [0, 1, 3] } else { [0, 2, 4] };
+        for offset in 0..3 {
+            let stages = core::array::from_fn(|slot| (slot + offset) % 3);
+            draw(&mut card, [colour; 3], stages.map(|i| i as u8 + 1));
+            check(stages.map(|i| Some(images[i])));
+        }
+    }
+
+    draw(&mut card, [0, 6, 5], [1, 2, 0]); // Natural colour, absent Pikmin, Natural maturity.
+    check([None; 3]);
+    draw(&mut card, [1, 5, 4], [2, 3, 2]);
+    check([Some(1), Some(4), Some(2)]);
+    unsafe { panes.draw(&roster) };
+    check([None; 3]);
 }

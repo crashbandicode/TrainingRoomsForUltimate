@@ -100,6 +100,14 @@ pub mod texture {
         }
     }
 
+    pub unsafe fn set_picture_uv(pane: *mut crate::nn::ui2d::Pane, quad: &[[f32; 2]; 4]) -> bool {
+        if pane.is_null() {
+            return false;
+        }
+        (*pane.cast::<Picture>()).uv = *quad;
+        true
+    }
+
     pub fn binding(picture: &Picture) -> Option<Texture> {
         NATIVE.lock().unwrap().panes.get(&(&picture.pane as *const _ as usize)).copied()
     }
