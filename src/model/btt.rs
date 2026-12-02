@@ -7,7 +7,10 @@
 //! allocates nothing; the file functions run on the writer thread and the menu worker.
 
 use core::fmt::{self, Write};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
+#[cfg(any(test, target_os = "switch"))]
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +22,7 @@ use super::practice_games::{record_time, result_tick};
 use super::recording_menu::{hot_five, ordered};
 use super::storage::FixedPath;
 use super::store::{lowest_free, Record, Store, StoreError};
+use super::trace_hit::TraceKey;
 
 pub const ROW: &str = "btt";
 pub const ROW_PLACE: &str = "btt_place";
@@ -85,6 +89,7 @@ pub struct Hot {
     pub n: u8,
     pub at: [[f32; 2]; MAX],
     pub purple: u64,
+    pub rules: RuleHandle,
 }
 
 /// This stage's hot five, newest first, the empty ones last.
@@ -94,10 +99,144 @@ pub type Five = [Option<Hot>; HOT];
 /// use of a file (Load), Delete.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
-    Save(i32, u8, [[f32; 2]; MAX], u64),
+    Save(i32, u8, [[f32; 2]; MAX], u64, RuleHandle),
     Use(FixedPath<48>),
     Delete(FixedPath<48>),
     Race(u32),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+pub struct CourseSelection {
+    pub key: TraceKey,
+    pub number: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(default)]
+pub struct CourseOptions {
+    pub flash: bool,
+    pub counters: bool,
+    pub random: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct CoursePrecision {
+    pub selections: Vec<CourseSelection>,
+    pub options: CourseOptions,
+}
+
+pub(crate) static ANY_PRECISION: CoursePrecision = CoursePrecision {
+    selections: Vec::new(),
+    options: CourseOptions { flash: false, counters: false, random: false },
+};
+
+impl CoursePrecision {
+    fn is_default(&self) -> bool {
+        self == &ANY_PRECISION
+    }
+
+    fn valid(&self) -> bool {
+        self.selections.iter().enumerate().all(|(i, selection)| {
+            selection.key.motion != 0 && i32::from(selection.key.slot) < super::hitbox::SLOTS
+                && !self.selections[..i].iter().any(|prior| prior.key == selection.key || prior.number == selection.number)
+        })
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn toggle(&mut self, mut selection: CourseSelection) {
+        if let Some(index) = self.selections.iter().position(|prior| prior.key == selection.key) {
+            self.selections.remove(index);
+        } else {
+            if self.is_default() {
+                self.options.flash = true;
+                self.options.counters = true;
+            }
+            let used = |number| self.selections.iter().any(|prior| prior.number == number);
+            if used(selection.number) {
+                selection.number = (0..).find(|number| !used(*number)).unwrap();
+            }
+            self.selections.push(selection);
+        }
+    }
+
+    /// Rules in a different order still describe the same course. Random
+    /// assignments have their own attempt signature.
+    pub fn signature(&self) -> u64 {
+        if self.is_default() { return 0; }
+        let mut options = DefaultHasher::new();
+        self.options.hash(&mut options);
+        self.selections.iter().fold(options.finish(), |signature, selection| {
+            let mut entry = DefaultHasher::new();
+            selection.hash(&mut entry);
+            signature.wrapping_add(entry.finish())
+        })
+    }
+
+    #[cfg(target_os = "switch")]
+    pub(crate) fn fits_record(&self) -> bool {
+        serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() as u64 <= Layout::MAX_FILE_BYTES)
+    }
+}
+
+/// A session-local index into the writer's immutable course rule bank.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RuleHandle(pub(crate) u32);
+
+impl RuleHandle {
+    pub const ANY: Self = Self(0);
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) struct CourseRuleBank {
+    entries: Vec<(CoursePrecision, u64)>,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl CourseRuleBank {
+    pub(crate) const fn new() -> Self { Self { entries: Vec::new() } }
+
+    pub(crate) fn intern(&mut self, rules: &CoursePrecision) -> RuleHandle {
+        if rules.is_default() { return RuleHandle::ANY; }
+        let signature = rules.signature();
+        let index = self.entries.iter().position(|(existing, hash)| *hash == signature && existing == rules)
+            .unwrap_or_else(|| {
+                let index = self.entries.len();
+                self.entries.push((rules.clone(), signature));
+                index
+            });
+        RuleHandle(index as u32 + 1)
+    }
+
+    pub(crate) fn view(&self, rules: RuleHandle) -> Option<(&CoursePrecision, u64)> {
+        if rules == RuleHandle::ANY { return Some((&ANY_PRECISION, 0)); }
+        self.entries.get((rules.0 - 1) as usize).map(|(rules, signature)| (rules, *signature))
+    }
+
+    pub(crate) fn get(&self, rules: RuleHandle) -> Option<&CoursePrecision> {
+        self.view(rules).map(|(rules, _)| rules)
+    }
+}
+
+/// Reserves capacity for each worker request until its reply is applied or
+/// rejected. Scoring remains closed throughout that interval.
+#[derive(Default)]
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) struct CourseFence(AtomicU32);
+
+#[cfg(any(test, target_os = "switch"))]
+impl CourseFence {
+    pub(crate) const CAPACITY: usize = 4;
+    pub(crate) const fn new() -> Self { Self(AtomicU32::new(0)) }
+
+    pub(crate) fn begin(&self) -> bool {
+        self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |pending| {
+            (pending < Self::CAPACITY as u32).then_some(pending + 1)
+        }).is_ok()
+    }
+
+    pub(crate) fn pending(&self) -> bool { self.0.load(Ordering::Acquire) != 0 }
+    pub(crate) fn complete(&self) { self.0.fetch_sub(1, Ordering::AcqRel); }
 }
 
 /// One ticket per start; a worker replying after cancellation cannot advance the next race.
@@ -156,6 +295,8 @@ pub struct Layout {
     pub purple: Vec<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_save: Option<String>,
+    #[serde(default, skip_serializing_if = "CoursePrecision::is_default")]
+    pub precision: CoursePrecision,
 }
 
 /// A name's most characters (the keyboard's, as Recording's Rename).
@@ -164,19 +305,25 @@ const NAME_CHARS: usize = 48;
 impl Record for Layout {
     type Error = StoreError;
     type Summary = (String, Layout);
-    const SCHEMA_VERSIONS: &'static [u32] = &[1, 2];
+    const SCHEMA_VERSIONS: &'static [u32] = &[1, 2, 3];
     const MAX_FILE_BYTES: u64 = 4096;
 
     fn validate(&self) -> Result<(), StoreError> {
         let name = self.name.trim();
         let named = !name.is_empty() && name.chars().count() <= NAME_CHARS && !name.chars().any(char::is_control);
         let targets = (1..=MAX).contains(&self.targets.len()) && self.targets.iter().flatten().all(|v| v.is_finite());
-        if Self::SCHEMA_VERSIONS.contains(&self.schema_version) && named && self.stage >= 0 && targets
-            && self.purple.iter().all(|&i| usize::from(i) < self.targets.len()) {
-            Ok(())
-        } else {
-            Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a target layout")))
+        if !Self::SCHEMA_VERSIONS.contains(&self.schema_version) || !named || self.stage < 0 || !targets
+            || self.purple.iter().any(|&i| usize::from(i) >= self.targets.len())
+            || self.schema_version < 3 && !self.precision.is_default()
+        {
+            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a target layout")));
         }
+        let bytes = serde_json::to_vec(self)?.len() as u64;
+        if bytes > Self::MAX_FILE_BYTES { return Err(StoreError::FileTooLarge { bytes, max: Self::MAX_FILE_BYTES }); }
+        if !self.precision.valid() {
+            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("invalid target precision rules")));
+        }
+        Ok(())
     }
 
     fn name(&self) -> &str {
@@ -211,23 +358,35 @@ pub fn listed(all: &[(String, Layout)], stage: i32) -> (Vec<(String, Layout)>, u
 }
 
 /// The game thread's copy of the hot five (the first `hot` of `listed`), in fixed storage.
-pub fn five(listed: &[(String, Layout)], hot: usize) -> Five {
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn five_with_rules(listed: &[(String, Layout)], hot: usize, mut rule_for: impl FnMut(&CoursePrecision) -> RuleHandle) -> Five {
     let mut out = [None; HOT];
     for (slot, (id, layout)) in out.iter_mut().zip(listed.iter().take(hot)) {
-        let mut h = Hot { id: FixedPath::new(), name: FixedPath::new(), n: layout.targets.len().min(MAX) as u8, at: [[0.0; 2]; MAX], purple: 0 };
-        let _ = (h.id.write_str(cut(id, 48)), h.name.write_str(cut(&layout.name, 64)));
-        for (d, t) in h.at.iter_mut().zip(&layout.targets) {
-            *d = *t;
-        }
-        for &i in &layout.purple {
-            if usize::from(i) < MAX { h.purple |= 1u64 << i; }
-        }
-        *slot = Some(h);
+        *slot = Some(hot_layout(id, layout, rule_for(&layout.precision)));
     }
     out
 }
 
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn hot_layout(id: &str, layout: &Layout, rules: RuleHandle) -> Hot {
+    let mut hot = Hot { id: FixedPath::new(), name: FixedPath::new(), n: layout.targets.len().min(MAX) as u8,
+        at: [[0.0; 2]; MAX], purple: 0, rules };
+    let _ = (hot.id.write_str(cut(id, 48)), hot.name.write_str(cut(&layout.name, 64)));
+    for (d, t) in hot.at.iter_mut().zip(&layout.targets) {
+        *d = *t;
+    }
+    for &i in &layout.purple {
+        if usize::from(i) < MAX { hot.purple |= 1u64 << i; }
+    }
+    hot
+}
+#[cfg(test)]
+fn five(listed: &[(String, Layout)], hot: usize) -> Five {
+    five_with_rules(listed, hot, |_| RuleHandle::ANY)
+}
+
 /// `s` cut to at most `max` bytes, on a character's edge.
+#[cfg(any(test, target_os = "switch"))]
 fn cut(s: &str, max: usize) -> &str {
     let mut end = s.len().min(max);
     while !s.is_char_boundary(end) {
@@ -242,12 +401,22 @@ fn next_use(all: &[(String, Layout)]) -> u64 {
 
 /// Save: `targets` on `stage` as a new file (never over another), named `Layout N · <stage>` with the lowest N this stage's
 /// files leave free, and used last. Its id.
-pub fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64, start_save: Option<String>) -> Result<String, StoreError> {
+pub(crate) fn save_new_with_precision(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64,
+    start_save: Option<String>, precision: &CoursePrecision,
+) -> Result<String, StoreError> {
     let (all, _) = all(root);
     let names = all.iter().filter(|e| e.1.stage == stage).map(|e| e.1.name.as_str());
     let name = lowest_free(|n| format!("Layout {n} · {stage_name}"), names);
     let purple: Vec<u8> = (0..targets.len().min(MAX)).filter(|i| purple >> i & 1 != 0).map(|i| i as u8).collect();
-    library(root).save_new(&Layout { schema_version: if purple.is_empty() && start_save.is_none() { 1 } else { 2 }, name, stage, used: next_use(&all), targets: targets.to_vec(), purple, start_save })
+    let schema_version = if !precision.is_default() { 3 } else if purple.is_empty() && start_save.is_none() { 1 } else { 2 };
+    library(root).save_new(&Layout {
+        schema_version, name, stage, used: next_use(&all), targets: targets.to_vec(), purple, start_save, precision: precision.clone(),
+    })
+}
+
+#[cfg(test)]
+fn save_new(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64, start_save: Option<String>) -> Result<String, StoreError> {
+    save_new_with_precision(root, stage, stage_name, targets, purple, start_save, &ANY_PRECISION)
 }
 
 /// A use of the file `id` (a load, or a rename to `name`): it becomes the newest of its stage's hot five, in its own file.
@@ -265,7 +434,7 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<(), StoreEr
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
     let layout = library(root).load(id)?;
     let purple = layout.purple.iter().fold(0u64, |mask, &i| mask | 1u64 << i);
-    save_new(root, layout.stage, stage_name, &layout.targets, purple, layout.start_save)
+    save_new_with_precision(root, layout.stage, stage_name, &layout.targets, purple, layout.start_save, &layout.precision)
 }
 
 /// A count and its noun: `1 target`, `6 targets`, `1 file`.
@@ -368,6 +537,7 @@ pub struct Btt {
     n: usize,
     broken: u64,
     purple: u64,
+    rules: RuleHandle,
     kind: bool,
     unchecked: u8,
     reload: bool,
@@ -399,9 +569,11 @@ pub struct Btt {
     /// The placing box the last layout tick's view gave, and for how many ticks running it has stayed the same (`see`).
     seen: [[f32; 2]; 2],
     calm: u8,
-    kept: [(i32, [[f32; 2]; MAX], usize, u64); KEPT],
+    kept: [(i32, [[f32; 2]; MAX], usize, u64, RuleHandle); KEPT],
     /// The session's best per layout (its key, frames), and the one of the run just done.
     best: [Option<(u64, u32)>; BESTS],
+    course_signature: u64,
+    assignment_signature: u64,
     top: u32,
     pub(crate) streak: super::hit_streak::Streak,
     shown: FixedPath<96>,
@@ -416,6 +588,7 @@ impl Btt {
         n: 0,
         broken: 0,
         purple: 0,
+        rules: RuleHandle::ANY,
         kind: false,
         unchecked: 0,
         reload: false,
@@ -439,8 +612,10 @@ impl Btt {
         ground: 0.0,
         seen: [[0.0; 2]; 2],
         calm: 0,
-        kept: [(i32::MIN, [[0.0; 2]; MAX], 0, 0); KEPT],
+        kept: [(i32::MIN, [[0.0; 2]; MAX], 0, 0, RuleHandle::ANY); KEPT],
         best: [None; BESTS],
+        course_signature: 0,
+        assignment_signature: 0,
         top: 0,
         streak: super::hit_streak::Streak::EMPTY,
         shown: FixedPath::new(),
@@ -457,6 +632,22 @@ impl Btt {
 
     pub fn layout(&self) -> &[[f32; 2]] {
         &self.at[..self.n]
+    }
+
+    pub fn course_rules(&self) -> RuleHandle { self.rules }
+
+    pub(crate) fn replace_course_rules(&mut self, rules: RuleHandle) {
+        self.rules = rules;
+        self.set_attempt_signatures(0, 0);
+    }
+
+    pub fn set_attempt_signatures(&mut self, course: u64, assignments: u64) {
+        self.course_signature = course;
+        self.assignment_signature = assignments;
+    }
+
+    fn best_key(&self) -> u64 {
+        key(self.layout(), self.purple) ^ self.course_signature.rotate_left(17) ^ self.assignment_signature.rotate_left(39)
     }
 
     fn red(&self) -> u64 {
@@ -494,7 +685,7 @@ impl Btt {
             target_count: Some(self.red().count_ones()),
             attempt_frames: Some(self.frames),
             remaining_frames: (self.phase == Phase::Done).then_some(u32::from(self.left)),
-            best: super::practice_games::best_time(&self.best, key(self.layout(), self.purple)),
+            best: super::practice_games::best_time(&self.best, self.best_key()),
             last_outcome: if self.phase == Phase::Done { "complete" } else { "" },
             ..Fields::default()
         }
@@ -637,10 +828,11 @@ impl Btt {
             KEPT - 1
         });
         self.unchecked = 0;
-        self.kept[i] = (self.stage, self.at, self.n, self.purple);
+        self.kept[i] = (self.stage, self.at, self.n, self.purple, self.rules);
         let kept = self.kept.iter().find(|k| k.0 == stage).copied();
-        let (_, at, n, purple) = kept.unwrap_or((stage, [[0.0; 2]; MAX], 0, 0));
+        let (_, at, n, purple, rules) = kept.unwrap_or((stage, [[0.0; 2]; MAX], 0, 0, RuleHandle::ANY));
         (self.stage, self.at, self.n, self.purple, self.five, self.pick) = (stage, at, n, purple, [None; HOT], None);
+        self.replace_course_rules(rules);
         match self.phase {
             Phase::Off => {}
             _ if self.red() != 0 => self.ready(),
@@ -793,7 +985,7 @@ impl Btt {
             for (d, t) in at.iter_mut().zip(self.layout()) {
                 *d = t.map(|v| (v * 10.0).round() / 10.0);
             }
-            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple));
+            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple, self.rules));
         }
     }
 
@@ -812,6 +1004,7 @@ impl Btt {
     pub fn apply(&mut self, h: Hot) {
         self.unchecked = 0;
         (self.at, self.n, self.purple) = (h.at, usize::from(h.n).min(MAX), h.purple);
+        self.replace_course_rules(h.rules);
         self.say(false, format_args!("Loaded: {}", h.name.as_str()));
     }
 
@@ -866,7 +1059,7 @@ impl Btt {
     /// The run is over: the clock stops, and the session's best for this layout.
     fn done(&mut self) {
         (self.phase, self.left) = (Phase::Done, END_FRAMES);
-        let k = key(self.layout(), self.purple);
+        let k = self.best_key();
         self.top = record_time(&mut self.best, k, self.frames);
     }
 

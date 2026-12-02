@@ -4,22 +4,25 @@
 //! (`look`). The menu worker reaches this module through atomics and mailboxes only. The saved layouts (`layouts/`, one file
 //! each; btt-5) are the writer thread's on the game's behalf (`service`): game threads do no file I/O and allocate nothing here,
 //! they leave a request in an atomic or a mailbox and take this stage's hot five from a published copy (`hos_lock::Published`,
-//! read without waiting). The Saved layouts screen does its own file work on the menu worker and asks for the five again.
+//! read without waiting). The Saved layouts screen also posts Load here so applying positions and rules stays ordered.
 
-use std::path::Path;
+use std::{collections::VecDeque, fmt::Write, path::Path};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, Ordering};
 
 use hos_lock::{Mailbox, Mutex, Published};
 
 pub(super) use crate::model::btt::CourseStart;
 pub use crate::model::btt::LOOKS;
-use crate::model::btt::{self, Ask, Btt, Five, Hot, Pad, Phase, HEADER, HOT};
+use crate::model::btt::{self, Ask, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
+    Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
 use crate::model::chords::{field, Sample};
 use crate::model::eggs::{self, View};
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::Game;
 use crate::model::settings::Snapshot;
-use crate::model::storage::ROOT;
+use crate::model::storage::{FixedPath, ROOT};
+use crate::model::store::StoreError;
+use crate::model::trace_hit::TraceKey;
 use crate::model::wizard::Kind;
 use crate::runtime::diag_log::diagnostic;
 use crate::runtime::features::{btt_camera, notices};
@@ -31,20 +34,111 @@ use crate::runtime::{published, scene};
 static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 /// Projectiles break targets (every settings publish), a Start since the last pass, and whether it was Place targets. Whether
 /// the mode is on is the running game (`practice::is`, rc.15 practice menu), no longer the `btt` row.
-static CHOSEN: Published<Option<crate::model::trace_hit::TraceKey>> = Published::new(None);
+static RULES: Mutex<CourseRuleBank> = Mutex::new(CourseRuleBank::new());
+static ACTIVE_RULES: AtomicU32 = AtomicU32::new(RuleHandle::ANY.0);
+static COURSE_REVISION: AtomicU32 = AtomicU32::new(0);
+static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
+static COURSE_FENCE: CourseFence = CourseFence::new();
 
-pub fn choose_trace(key: crate::model::trace_hit::TraceKey) {
-    if crate::runtime::ui::facts::fact_practice_enabled() {
-        CHOSEN.publish(Some(key));
+#[derive(Clone, Copy)]
+enum CourseAction {
+    Load(FixedPath<48>),
+    Edit(CourseEdit),
+}
+
+#[derive(Clone, Copy)]
+enum CourseEdit {
+    Toggle(CourseSelection),
+    Options(CourseOptions),
+}
+
+#[derive(Clone, Copy)]
+struct CourseRequest {
+    stage: i32,
+    epoch: u32,
+    action: CourseAction,
+}
+
+#[derive(Clone, Copy)]
+enum CourseChange {
+    Load(Hot),
+    Rules(RuleHandle),
+}
+
+impl CourseChange {
+    fn rules(self) -> RuleHandle {
+        match self {
+            Self::Load(hot) => hot.rules,
+            Self::Rules(rules) => rules,
+        }
     }
 }
 
-pub fn trace_selected(key: crate::model::trace_hit::TraceKey) -> bool {
-    CHOSEN.read().is_some_and(|chosen| chosen.matches(key))
+// The fence bounds the total requests in both mailboxes. Only the writer
+// allocates reply storage; the game uses a nonblocking read.
+static COURSE_REQUESTS: Mailbox<CourseRequest, { CourseFence::CAPACITY }> = Mailbox::new();
+static COURSE_REPLIES: Mutex<VecDeque<(CourseRequest, CourseChange)>> = Mutex::new(VecDeque::new());
+
+fn post_course(stage: i32, action: CourseAction) -> bool {
+    let epoch = COURSE_EPOCH.load(Ordering::Acquire);
+    if stage < 0 || !crate::runtime::ui::facts::fact_practice_enabled() || !COURSE_FENCE.begin() { return false; }
+    if COURSE_REQUESTS.post(CourseRequest { stage, epoch, action }) { return true; }
+    COURSE_FENCE.complete();
+    false
+}
+
+pub(super) fn retire_course_requests() {
+    COURSE_EPOCH.fetch_add(1, Ordering::AcqRel);
+}
+
+pub fn toggle_trace(key: TraceKey, number: u32) -> bool {
+    post_course(stage(), CourseAction::Edit(CourseEdit::Toggle(CourseSelection { key, number })))
+}
+
+// The precision settings rows are wired by the M3 menu implementation.
+#[allow(dead_code)]
+pub fn set_course_options(options: CourseOptions) -> bool {
+    post_course(stage(), CourseAction::Edit(CourseEdit::Options(options)))
+}
+
+pub(super) fn with_course_definition<R>(read: impl FnOnce(Option<(&CoursePrecision, u64)>) -> R) -> R {
+    if COURSE_FENCE.pending() { return read(None); }
+    let handle = RuleHandle(ACTIVE_RULES.load(Ordering::Acquire));
+    if handle == RuleHandle::ANY {
+        return read((!COURSE_FENCE.pending()).then_some((&btt::ANY_PRECISION, 0)));
+    }
+    let rules = RULES.try_lock();
+    read(rules.as_ref().filter(|_| !COURSE_FENCE.pending()).and_then(|bank| bank.view(handle)))
+}
+
+pub fn with_course_rules<R>(read: impl FnOnce(Option<(&[CourseSelection], CourseOptions)>) -> R) -> R {
+    with_course_definition(|definition| read(definition.map(|(rules, _)| (rules.selections.as_slice(), rules.options))))
+}
+
+// The M3 menu uses this with the nonblocking snapshot above.
+#[allow(dead_code)]
+pub fn course_revision() -> u32 {
+    COURSE_REVISION.load(Ordering::Acquire)
+}
+
+fn publish_course_rules(rules: RuleHandle) {
+    if ACTIVE_RULES.swap(rules.0, Ordering::AcqRel) != rules.0 {
+        COURSE_REVISION.fetch_add(1, Ordering::Release);
+    }
+}
+
+pub fn selected_number(key: TraceKey) -> Option<u32> {
+    with_course_rules(|rules| rules.and_then(|(rules, _)| {
+        rules.iter().find(|entry| entry.key.matches(key)).map(|entry| entry.number)
+    }))
+}
+
+pub fn trace_selected(key: TraceKey) -> bool {
+    selected_number(key).is_some()
 }
 
 pub fn trace_keys_needed() -> bool {
-    reading() && CHOSEN.read().is_some()
+    reading() && ACTIVE_RULES.load(Ordering::Acquire) != RuleHandle::ANY.0
 }
 
 static PROJECTILES: AtomicBool = AtomicBool::new(true);
@@ -61,8 +155,6 @@ static PLACE: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The mode's phase (`Phase as u8`, 0 Off), for the poll and the chords before they take the lock.
 static PHASE: AtomicU8 = AtomicU8::new(0);
-/// A layout the Saved layouts screen loaded, for the game thread (the menu worker posts, the pass puts it in place).
-pub static CMDS: Mailbox<Hot, 2> = Mailbox::new();
 #[cfg(feature = "diag")]
 static DIAG: AtomicU32 = AtomicU32::new(0);
 /// No stage yet.
@@ -175,6 +267,7 @@ pub fn reading() -> bool {
 /// Nothing to do: it is not the running game, the mode is not running and no menu is open.
 pub fn idle() -> bool {
     !reading() && !OPEN.load(Ordering::Acquire)
+        && !(COURSE_FENCE.pending() && crate::runtime::ui::facts::fact_practice_enabled())
 }
 
 /// One P1 poll (`chords::on_poll`, the game's input thread, before the game maps the controller): while Placing the cursor
@@ -192,8 +285,10 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
-    let hide = if mode.phase() == Phase::Ready && (COURSE.state() & CourseStart::MASK != 0 || super::states::buff_hold()) { false }
+    let hide = if mode.phase() == Phase::Ready
+        && (COURSE.state() & CourseStart::MASK != 0 || COURSE_FENCE.pending() || super::states::buff_hold()) { false }
         else { mode.feed(Pad { stick, held: sample.held, pressed: sample.pressed, save, load }) };
+    publish_course_rules(mode.course_rules());
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !START.load(Ordering::Acquire) {
@@ -206,8 +301,13 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
 /// Post in input order, under the game-owned mode lock; no worker takes it. A run's start (`init`: a Start, Plus from Placing,
 /// a loaded layout; not a purple break or Done) enters Ready by its course restore when that is on, else asks for the buffs.
 fn dispatch(mode: &mut Btt, init: bool) {
-    if let Some(ask) = mode.take_ask().filter(|ask| !ASKS.post(*ask)) {
-        diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
+    if let Some(ask) = mode.take_ask() {
+        // The hot-five chord has already changed the course on the game thread.
+        // Pending edits from the course it replaced must not apply to this one.
+        if matches!(ask, Ask::Use(_)) { retire_course_requests(); }
+        if !ASKS.post(ask) {
+            diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
+        }
     }
     let reload = mode.take_reload() && on();
     if reload && START_SAVE.load(Ordering::Acquire) {
@@ -246,6 +346,23 @@ pub fn reset() {
     BTT.lock().reset();
 }
 
+fn apply_course_changes(mode: &mut Btt, stage: i32) {
+    let Some(mut ready) = COURSE_REPLIES.try_lock() else { return };
+    for (request, change) in ready.drain(..) {
+        if request.stage == stage && request.epoch == COURSE_EPOCH.load(Ordering::Acquire) {
+            match change {
+                CourseChange::Load(hot) => mode.apply(hot),
+                CourseChange::Rules(rules) => mode.replace_course_rules(rules),
+            }
+            if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
+                mode.close_menu(true, false);
+            }
+            publish_course_rules(mode.course_rules());
+        }
+        COURSE_FENCE.complete();
+    }
+}
+
 /// P1's pass (`at`: the fighter's accessor, `top` its top joint; entry 0, Ice Climbers' Nana too; the game thread), after the fighter
 /// pass's reads: the stage, the layout file, the menu close, the run, the notice and the camera. `hit(spot)` says whether a live hit
 /// of P1's breaks a target there (the caller's pills and rule); the number of breaks is returned (the hitlag).
@@ -268,13 +385,9 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
     let on = on();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let (mut broken, mut mode) = (0, BTT.lock());
-    let start = START.swap(false, Ordering::AcqRel);
-    let place = start && PLACE.swap(false, Ordering::AcqRel);
     mode.sense(range, top[1]);
-    if start {
-        mode.streak.restart(STREAK_RUN.load(Ordering::Acquire));
-    }
     if !live {
+        START.store(false, Ordering::Release);
         if mode.streak.enabled() {
             mode.streak.restart(false);
         }
@@ -283,25 +396,24 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
         let was_placing = mode.phase() == Phase::Placing;
         if stage >= 0 && mode.enter(stage) {
             COURSE.cancel();
+            retire_course_requests();
             if was_placing { btt_camera::interrupt_placement(); }
+            publish_course_rules(mode.course_rules());
             STAGE.store(stage, Ordering::Release);
             READ.store(true, Ordering::Release);
         }
         if let Some((_, five, saved)) = RESULT.read_if_newer(&SEEN).filter(|r| r.0 == stage) {
             mode.adopt(five, saved);
         }
+        apply_course_changes(&mut mode, stage);
+        let start = !COURSE_FENCE.pending() && START.swap(false, Ordering::AcqRel);
+        let place = start && PLACE.swap(false, Ordering::AcqRel);
+        if start {
+            mode.streak.restart(STREAK_RUN.load(Ordering::Acquire));
+        }
         if start || !on && mode.phase() != Phase::Off {
             mode.close_menu(on, place);
         }
-        // A layout loaded on the Saved layouts screen replaces the course; a run on the old one goes back to Ready with
-        // every new target up, so no broken mark of the old course carries over. Placing and Off stay. (`close_menu`, not
-        // `Btt::reset`: tests/lock_order.rs resolves calls by name, and a `reset` here reads as `lua_vm::reset`.)
-        CMDS.drain(|hot| {
-            mode.apply(hot);
-            if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
-                mode.close_menu(true, false);
-            }
-        });
         mode.check_placements(|point| {
             use crate::model::stage_geometry::{classify, Place};
             native && super::tech_surfaces::blast_bounds().zip(super::stage_geometry::RayProbe::new(at))
@@ -316,26 +428,35 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
                 None
             };
             let mut contacts = [Contact::Ordinary; btt::MAX];
-            if let Some(key) = CHOSEN.read().filter(|_| mode.phase() == Phase::Running) {
-                for (i, contact) in contacts.iter_mut().enumerate().take(mode.layout().len()) {
-                    if mode.precision_target(i) { *contact = Contact::Rejected; }
-                }
-                super::hitbox::visit_trace_hits(at, projectiles(), |candidate| {
-                    for (_i, (&spot, contact)) in mode.layout().iter().zip(&mut contacts).enumerate() {
-                        if matches!(contact, Contact::Ordinary) { continue; }
-                        if let Some(depth) = btt::trace_contact(std::slice::from_ref(&key), &candidate, rule, aerial, spot) {
-                            if !matches!(contact, Contact::Selected(_, previous) if *previous >= depth) {
-                                *contact = Contact::Selected(candidate.object, depth);
-                            }
-                            #[cfg(feature = "diag")]
-                            diagnostic(format_args!("[BttTrace] contact accepted target={_i} key={:?} depth={depth}", candidate.key));
-                        } else {
-                            #[cfg(feature = "diag")]
-                            if let Some(depth) = eggs::depth(&candidate.pill, spot) {
-                                diagnostic(format_args!("[BttTrace] contact rejected target={_i} key={:?} depth={depth}", candidate.key));
+            if mode.phase() == Phase::Running {
+                with_course_definition(|definition| {
+                    if let Some((course, signature)) = definition {
+                        mode.set_attempt_signatures(signature, 0);
+                        if course.selections.is_empty() { return; }
+                    }
+                    for (i, contact) in contacts.iter_mut().enumerate().take(mode.layout().len()) {
+                        if mode.precision_target(i) { *contact = Contact::Rejected; }
+                    }
+                    let Some((course, _)) = definition else { return; };
+                    super::hitbox::visit_trace_hits(at, projectiles(), |candidate| {
+                        let key = course.selections.iter().find(|entry| entry.key.matches(candidate.key)).map(|entry| entry.key);
+                        for (_i, (&spot, contact)) in mode.layout().iter().zip(&mut contacts).enumerate() {
+                            if matches!(contact, Contact::Ordinary) { continue; }
+                            let depth = key.and_then(|key| btt::trace_contact(std::slice::from_ref(&key), &candidate, rule, aerial, spot));
+                            if let Some(depth) = depth {
+                                if !matches!(contact, Contact::Selected(_, previous) if *previous >= depth) {
+                                    *contact = Contact::Selected(candidate.object, depth);
+                                }
+                                #[cfg(feature = "diag")]
+                                diagnostic(format_args!("[BttTrace] contact accepted target={_i} key={:?} depth={depth}", candidate.key));
+                            } else {
+                                #[cfg(feature = "diag")]
+                                if let Some(depth) = eggs::depth(&candidate.pill, spot) {
+                                    diagnostic(format_args!("[BttTrace] contact rejected target={_i} key={:?} depth={depth}", candidate.key));
+                                }
                             }
                         }
-                    }
+                    });
                 });
             }
             let mut sources = [None; btt::MAX];
@@ -383,6 +504,78 @@ pub fn bind_course_save(root: &Path, id: &str) {
     }
 }
 
+/// Menu Load joins the writer's ordered course commands.
+pub fn use_course(id: &str, stage: i32) -> Result<(), String> {
+    let mut fixed = FixedPath::new();
+    fixed.write_str(id).map_err(|_| format!("No layout {id}"))?;
+    post_course(stage, CourseAction::Load(fixed)).then_some(())
+        .ok_or_else(|| "Could not queue the target layout".to_owned())
+}
+
+fn service_course_requests(root: &Path) -> bool {
+    let mut used = false;
+    COURSE_REPLIES.lock().retain(|(request, _)| {
+        let live = request.epoch == COURSE_EPOCH.load(Ordering::Acquire);
+        if !live { COURSE_FENCE.complete(); }
+        live
+    });
+    COURSE_REQUESTS.drain(|request| {
+        if request.stage != stage() || request.epoch != COURSE_EPOCH.load(Ordering::Acquire) {
+            COURSE_FENCE.complete();
+            return;
+        }
+        let change = match request.action {
+            CourseAction::Load(id) => {
+                let file = id.as_str();
+                let result = btt::library(root).load(file).and_then(|layout| {
+                    if layout.stage != request.stage { return Err(StoreError::NotFound(file.to_owned())); }
+                    btt::use_file(root, file, None)?;
+                    bind_course_save(root, file);
+                    Ok(layout)
+                });
+                match result {
+                    Ok(layout) => {
+                        used = true;
+                        let rules = RULES.lock().intern(&layout.precision);
+                        Some(CourseChange::Load(btt::hot_layout(file, &layout, rules)))
+                    }
+                    Err(why) => {
+                        diagnostic(format_args!("[Btt] menu layout {file:?}: {why}"));
+                        notices::post(HEADER, "Could not load the target layout", 120, DEFAULT_COLOR);
+                        None
+                    }
+                }
+            }
+            CourseAction::Edit(edit) => {
+                let pending = COURSE_REPLIES.lock().back().copied().filter(|(from, _)| {
+                    (from.stage, from.epoch) == (request.stage, request.epoch)
+                }).map(|(_, change)| change.rules());
+                let current = pending.unwrap_or_else(|| RuleHandle(ACTIVE_RULES.load(Ordering::Acquire)));
+                let mut bank = RULES.lock();
+                bank.get(current).cloned().and_then(|mut rules| {
+                    match edit {
+                        CourseEdit::Toggle(selection) => rules.toggle(selection),
+                        CourseEdit::Options(options) => rules.options = options,
+                    }
+                    if !rules.fits_record() {
+                        notices::post(HEADER, "Course rules exceed 4 KiB", 120, DEFAULT_COLOR);
+                        return None;
+                    }
+                    let handle = bank.intern(&rules);
+                    (handle != current).then_some(CourseChange::Rules(handle))
+                })
+            }
+        };
+        let mut ready = COURSE_REPLIES.lock();
+        if let Some(change) = change.filter(|_| request.epoch == COURSE_EPOCH.load(Ordering::Acquire)) {
+            ready.push_back((request, change));
+        } else {
+            COURSE_FENCE.complete();
+        }
+    });
+    used
+}
+
 /// The writer thread, every poll: the game thread's asks (a Save makes a new file, a Load uses one, a Delete removes one), then,
 /// when anything changed or was asked for, this stage's hot five for the game thread.
 pub fn service() {
@@ -390,8 +583,14 @@ pub fn service() {
     ASKS.drain(|ask| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple) => btt::save_new(root, stage, &stage_label(stage), &at[..usize::from(n)], purple,
-                START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten()).map(|_| saved = true),
+            Ask::Save(stage, n, at, purple, handle) => {
+                let precision = RULES.lock().get(handle).cloned();
+                precision.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|precision| {
+                    btt::save_new_with_precision(root, stage, &stage_label(stage), &at[..usize::from(n)], purple,
+                        START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),
+                        &precision).map(|_| saved = true)
+                })
+            }
             Ask::Use(id) => btt::use_file(root, id.as_str(), None).map(|()| bind_course_save(root, id.as_str())),
             Ask::Delete(id) => btt::library(root).delete(id.as_str()),
             Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }
@@ -401,11 +600,16 @@ pub fn service() {
             notices::post(HEADER, "Could not save the target layouts", 120, DEFAULT_COLOR);
         }
     });
+    asked |= service_course_requests(root);
     let stage = stage();
     if (READ.swap(false, Ordering::AcqRel) || asked) && stage != NONE {
         let (all, skipped) = btt::all(root);
         let (rows, hot) = btt::listed(&all, stage);
-        RESULT.publish((stage, btt::five(&rows, hot), saved));
+        let five = {
+            let mut bank = RULES.lock();
+            btt::five_with_rules(&rows, hot, |rules| bank.intern(rules))
+        };
+        RESULT.publish((stage, five, saved));
         // For the Eden rows: the stage's list after each change, its first (newest) file named.
         #[cfg(feature = "diag")]
         {
