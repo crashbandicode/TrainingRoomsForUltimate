@@ -71,7 +71,7 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 | Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
-| Kazuya | Rage | **Natural**, Off (used for this stock), Active | |
+| Kazuya | Rage | **Natural**, Off (used for this stock), Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd4a90589e4f76da2e8525303983169a79d28e00" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-kazuya.mp4) |
 | Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
