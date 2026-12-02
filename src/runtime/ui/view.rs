@@ -280,11 +280,31 @@ impl Panes {
         self.text(IDX_HELP + 1, frame.help[1].units(), TEXT);
         self.text(IDX_HINT, frame.hint.units(), TEXT_DIM);
         self.draw_marks(frame);
+        #[cfg(feature = "diag")]
+        self.draw_buff_overlay_probe(frame);
         if frame.view == View::BuffCard {
             self.draw_buff_card(frame);
         } else {
             self.draw_mashout_pop(frame);
         }
+    }
+
+    /// Draw three witnesses from the new layout panes only on the Buffs roster grid.
+    #[cfg(feature = "diag")]
+    unsafe fn draw_buff_overlay_probe(&self, frame: &Frame) {
+        const CRUMB: &str = "Saves  >  Buffs   page 1 of 1";
+        let shown = frame.view == View::Tiles && frame.crumb.units().iter().copied().eq(CRUMB.encode_utf16());
+        let [panel, rect, label] = [p::IDX_BUFF_OVERLAY_PANEL, p::IDX_BUFF_OVERLAY_PICTURE, p::IDX_BUFF_OVERLAY_LABEL];
+        if !shown {
+            for index in [panel, rect, label] {
+                self.hide(index);
+            }
+            return;
+        }
+        let title: [u16; 19] = b"Buffs overlay probe".map(u16::from);
+        self.rect_at(panel, 220.0, 12.0, 480.0, 112.0, p::PANEL);
+        self.rect_at(rect, 26.0, 12.0, 40.0, 40.0, ACCENT);
+        self.label(label, &title, 242.0, 12.0, 380.0, TEXT);
     }
 
     /// Green row plates, the hot outline, the hairline and the white cursor. Hidden until a recording screen asks.
