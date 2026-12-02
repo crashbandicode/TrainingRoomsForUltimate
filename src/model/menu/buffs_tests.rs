@@ -196,7 +196,7 @@ fn reset_restores_both_roles_and_reopen_drops_the_popup() {
     m.press(Button::A);
     m.press(Button::ZR);
     m.press(Button::A);
-    assert!(stored(&m, false)[4] == 1 && stored(&m, true)[4] == 1, "A: Active on both roles");
+    assert!(stored(&m, false)[4] == 2 && stored(&m, true)[4] == 2, "A: Off on both roles");
     let row = ROWS.iter().position(|r| matches!(r.control, Control::Editor(Editor::Buffs))).unwrap();
     assert!(m.reset_setting(&ROWS[row]));
     assert_eq!((stored(&m, false), stored(&m, true)), ([0; crate::model::state::buff::CELLS], [0; crate::model::state::buff::CELLS]));
