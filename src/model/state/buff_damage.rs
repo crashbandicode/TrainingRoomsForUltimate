@@ -72,10 +72,11 @@ pub fn notice(cpu: bool, preset: Preset, outcome: Outcome) -> Option<Body> {
     };
     match outcome {
         Outcome::Unchanged => None,
-        Outcome::Unavailable => Some(Body::joined(&[role, " ", label, " · no live damage preset"])),
+        // The label keeps its own line; the percents or the reason start the next (`notice_box::wrap` keeps a newline).
+        Outcome::Unavailable => Some(Body::joined(&[role, " ", label, "\nno live damage preset"])),
         Outcome::Changed { from, to } => {
             let mut text = FixedPath::<BODY_MAX>::new();
-            let _ = write!(text, "{role} {label} · {from}% → {to}%");
+            let _ = write!(text, "{role} {label}\n{from}% → {to}%");
             Some(Body::copied(text.as_str()))
         }
     }

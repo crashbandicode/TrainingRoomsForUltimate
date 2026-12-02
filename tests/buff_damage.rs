@@ -1,8 +1,17 @@
-use crate::model::notify::{Queue, DEFAULT_COLOR};
+use crate::model::notify::{Queue, BODY_MAX, DEFAULT_COLOR};
 use crate::model::state::buff_damage::{adjust, notice, Outcome, Preset, NOTICE_HEADER};
+use crate::model::{boot_notices::notice_units, notice_box};
 
 use Outcome::{Changed, Unavailable, Unchanged};
 use Preset::{AuraMaximum, AuraMinimum, AuraNormal, TerryActive, TerryOff};
+
+/// The lines the HUD shows for a notice body, after the compact box's own wrap.
+fn shown_lines(body: &str) -> Vec<String> {
+    let mut units = [0; BODY_MAX];
+    let len = notice_units(body, &mut units);
+    let (_, _, len) = notice_box::layout(NOTICE_HEADER, &mut [0; notice_box::HEADER_UNITS], &mut units, len);
+    String::from_utf16_lossy(&units[..len]).lines().map(str::to_owned).collect()
+}
 
 #[test]
 fn terry_uses_the_live_threshold_and_keeps_damage_on_the_correct_side() {
@@ -52,11 +61,11 @@ fn two_roles_get_independent_notices_with_their_own_damage() {
     assert!(!queue.tick(false, true).visible);
     let first = queue.tick(false, false).draw.unwrap();
     assert_eq!(first.header, NOTICE_HEADER);
-    assert_eq!(first.body.as_str(), "Player Terry GO Off · 135% → 99%");
+    assert_eq!(shown_lines(first.body.as_str()), ["Player Terry GO Off", "135% → 99%"]);
     assert!(queue.tick(false, false).draw.is_none());
     let second = queue.tick(false, false).draw.unwrap();
     assert_eq!(second.header, NOTICE_HEADER);
-    assert_eq!(second.body.as_str(), "CPU Lucario Aura Maximum · 48.5% → 191%");
+    assert_eq!(shown_lines(second.body.as_str()), ["CPU Lucario Aura Maximum", "48.5% → 191%"]);
     assert!(queue.tick(false, false).draw.is_none());
     assert!(!queue.tick(false, false).visible);
 }
@@ -68,7 +77,9 @@ fn unavailable_outcome_shows_one_notice_for_the_affected_role() {
     queue.post_required(NOTICE_HEADER, cpu, 2, DEFAULT_COLOR);
 
     let draw = queue.tick(false, false).draw.unwrap();
-    assert_eq!(draw.body.as_str(), "CPU Lucario Aura Normal · no live damage preset");
+    assert_eq!(shown_lines(draw.body.as_str()), ["CPU Lucario Aura Normal", "no live damage preset"]);
+    let longest = notice(false, AuraMaximum, Unavailable).unwrap();
+    assert_eq!(shown_lines(longest.as_str()), ["Player Lucario Aura Maximum", "no live damage preset"]);
     assert!(queue.tick(false, false).draw.is_none());
     assert!(!queue.tick(false, false).visible);
 }
