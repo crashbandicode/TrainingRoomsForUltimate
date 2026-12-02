@@ -649,7 +649,7 @@ pub mod natives {
     }
 
     /// `EffectModule::kill(accessor, handle, false, true)`: ends one effect by its handle (never by kind). The one wrapper of this
-    /// native: the hitbox spheres and Min Min's arm effect in the save states.
+    /// native: the hitbox spheres and Banjo's Wonderwing counter in the save states.
     pub unsafe fn effect_kill(accessor: usize, handle: u32) {
         at::<extern "C" fn(usize, u32, bool, bool)>(crate::model::sites_hitbox::HITBOX_KILL_OFFSET).map_or_else(Default::default, |f| f(accessor, handle, false, true))
     }

@@ -1155,11 +1155,11 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
     let source = include_str!("../runtime/features/btt.rs");
     for (start, end) in [("pub unsafe fn poll(", "fn dispatch("), ("unsafe fn pass(", "pub fn bind_course_save(")] {
         let body = source.split_once(start).unwrap().1.split_once(end).unwrap().0;
-        assert!(body.contains("dispatch(&mut mode)"));
+        assert!(body.contains("dispatch(&mut mode, "));
     }
     let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
     assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post(Ask::Race(ticket))").unwrap());
-    assert!(dispatch.contains("mode.take_reload() && START_SAVE.load"));
+    assert!(dispatch.contains("let reload = mode.take_reload() && on();") && dispatch.contains("if reload && START_SAVE.load"));
     let gate = CourseStart::new();
     let old = gate.queue();
     gate.cancel();

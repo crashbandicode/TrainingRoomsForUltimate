@@ -150,12 +150,9 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
     }
 }
 
-/// An in-place edit: the last pluck, then only the selected maturities of the live troops, the stock growth callback's
-/// way (count, the leaf group's mesh, BLOOM_STATE, a visibility refresh): a count alone cannot demote a flower.
-pub unsafe fn olimar_patch(olimar: usize, ids: &Table, bloom: [Option<i32>; 3], pre: Option<i32>) {
-    if let (Some(last), Some(slot)) = (pre, id(ids, C::OlimarPreVariation)) {
-        natives::set_int(olimar, last, slot);
-    }
+/// An in-place edit of the selected maturities of the live troops, the stock growth callback's way (count, the leaf
+/// group's mesh, BLOOM_STATE, a visibility refresh): a count alone cannot demote a flower.
+pub unsafe fn olimar_bloom(olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) {
     let (Some(count), Some(state)) = (id(ids, C::PikminBloomCount), id(ids, C::PikminBloomState)) else { return };
     let troops = olimar_troops(olimar, ids).unwrap_or_default();
     for (pikmin, bloom) in troops.into_iter().zip(bloom) {

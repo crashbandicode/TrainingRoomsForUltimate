@@ -758,6 +758,7 @@ struct Game {
     hero: Option<entry::HeroEntry>,
     trail_magic: Option<entry::TrailMagicEntry>,
     prep_damage: Option<u32>,
+    buffed: Option<(usize, u32)>,
 }
 impl Game {
     fn new(plan: Plan, state: State) -> Self {
@@ -795,6 +796,7 @@ impl Game {
             hero: None,
             trail_magic: None,
             prep_damage: None,
+            buffed: None,
         }
     }
     fn fail(&mut self, s: &'static str) {
@@ -853,8 +855,11 @@ unsafe fn update(game: &mut Game, p1: usize, status: i32, cpu: usize, fighter: u
         _ => (),
     }
 }
+const START_FRESH: u8 = 2;
+
 fn cancel(game: &mut Game, status: i32) {
     let ids = ids();
+    let start = 0;
     let restart = true;
     let config = None;
     // LINKS

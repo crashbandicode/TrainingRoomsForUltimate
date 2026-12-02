@@ -175,28 +175,33 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
-    let hide = if mode.phase() == Phase::Ready && COURSE.state() & CourseStart::MASK != 0 { false }
+    // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
+    let hide = if mode.phase() == Phase::Ready && (COURSE.state() & CourseStart::MASK != 0 || super::states::buff_hold()) { false }
         else { mode.feed(Pad { stick, held: sample.held, pressed: sample.pressed, save, load }) };
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !START.load(Ordering::Acquire) {
         capture.submit(|| mode.practice_fields());
     }
-    dispatch(&mut mode);
+    dispatch(&mut mode, true);
     hide
 }
 
-/// Post in input order, under the game-owned mode lock; no worker takes it.
-fn dispatch(mode: &mut Btt) {
+/// Post in input order, under the game-owned mode lock; no worker takes it. A run's start (`init`: a Start, Plus from Placing,
+/// a loaded layout; not a purple break or Done) enters Ready by its course restore when that is on, else asks for the buffs.
+fn dispatch(mode: &mut Btt, init: bool) {
     if let Some(ask) = mode.take_ask().filter(|ask| !ASKS.post(*ask)) {
         diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
     }
-    if mode.take_reload() && START_SAVE.load(Ordering::Acquire) && on() {
+    let reload = mode.take_reload() && on();
+    if reload && START_SAVE.load(Ordering::Acquire) {
         let ticket = COURSE.queue();
         if !ASKS.post(Ask::Race(ticket)) {
             COURSE.finish(ticket);
             notices::post(HEADER, "Could not start the save-state load", 120, DEFAULT_COLOR);
         }
+    } else if reload && init {
+        super::states::request_buffs(super::hitbox::target_buff_roles(Game::Btt));
     }
 }
 
@@ -281,7 +286,8 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
                 mode.close_menu(true, false);
             }
         });
-        if on {
+        dispatch(&mut mode, true);
+        if on && !super::states::buff_hold() {
             let tick = mode.keeper(at) && !owners.covers_strip();
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
                 super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0))
@@ -318,7 +324,7 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
         }
     }
-    dispatch(&mut mode);
+    dispatch(&mut mode, false);
     drop(mode);
     // Placement alone owns Fixed; Start, Off and UI/scene ownership restore the saved native mode.
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, btt::wants_camera(phase, owners.covers_strip(), facts));
