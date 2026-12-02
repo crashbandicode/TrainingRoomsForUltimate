@@ -1754,6 +1754,7 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
                 let chord = crate::model::menu::chord::Chord::from_row(menu.settings().menu.get("input_record").unwrap_or(&[]));
                 notices::post_body("Trace armed", crate::model::notify::Body::copied(&format!("{chord} starts and stops recording")), 240, DEFAULT_COLOR);
             } else if action == Editor::RecordTrace {
+                // restriction: trace-arm
                 notices::post("Break the Targets", "Trace recorder unavailable", 120, DEFAULT_COLOR);
             } else if !target_trace::available() || !target_trace::review() {
                 notices::post("Break the Targets", "Record a trace first", 120, DEFAULT_COLOR);

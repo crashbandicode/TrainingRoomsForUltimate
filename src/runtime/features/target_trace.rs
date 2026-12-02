@@ -374,7 +374,7 @@ impl TraceView {
     pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
 
     pub(crate) fn shapes(&self) -> impl Iterator<Item = TraceShape> + '_ {
-        self.root.filter(|_| self.ready).into_iter().flat_map(|root| self.take.hitboxes(self.cursor).map(move |(id, key, hit)| {
+        self.root.filter(|_| self.ready).into_iter().flat_map(move |root| self.take.hitboxes(self.cursor).map(move |(id, key, hit)| {
             TraceShape { id, key, pill: translate(hit, root), focused: self.focus == Some(id) }
         }))
     }
