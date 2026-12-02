@@ -6645,7 +6645,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "b99488893ef7d4bc723bffc5680ee3fe636f915efbae10e8d2e80ae0741da11e",
+   "dest_sha256": "f21c53f97e2f4aa7717c20bb8f56c529527bcb8faad90574a4e2fad7b7a6c8f1",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -8041,6 +8041,11 @@
      "reason": "BTT 0.4: Route the separate in-memory attack trace through the shared Clip Editor input and scrub hold, with practice-epoch ownership",
      "old": "use {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::{RecordingScreens, ViewRole};\n\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\nuse crate::runtime::roster::{character_roster, roster_requests};\n",
      "new": "use {crate::engine::macro_ui::macro_panel::{fighter_gate, ClipAsk, FighterGate, FighterRoles, FighterSide, LibraryRow, Pad, View}, crate::engine::macro_ui::clip_browser::{ClipBrowser, Effect as BrowserEffect}, crate::engine::macro_ui::clip_panel::{direction_action, scrub_repeat_step, shoulder_action, ClipAction, ClipEditor, ClipEffect, ClipView, CloseInputGuard, FighterOutcome, PreviewTail, FIGHTER_REFUSED}};\nuse crate::model::recording_menu::{RecordingScreens, ViewRole};\n\nuse crate::runtime::features::target_trace;\nuse crate::runtime::lobby::game_mode;\nuse crate::runtime::game::{self, natives};\nuse crate::runtime::roster::{character_roster, roster_requests};\n"
+    },
+    {
+     "reason": "0.4.0 course HUD yields to a replay editor or reload without waiting on the layout thread.",
+     "old": "pub fn editor_open() -> bool {\n    let present = EDITOR.lock().unwrap().is_some();\n    present || RELOAD.lock().unwrap().is_some()\n}\n\npub fn panel_visible() -> bool {\n",
+     "new": "pub fn editor_open() -> bool {\n    let present = EDITOR.lock().unwrap().is_some();\n    present || RELOAD.lock().unwrap().is_some()\n}\n\n/// The layout thread shows the course HUD only when both clip states are idle.\npub(crate) fn editor_idle_for_hud() -> bool {\n    EDITOR.try_lock().is_ok_and(|editor| editor.is_none())\n        && RELOAD.try_lock().is_ok_and(|reload| reload.is_none())\n}\n\npub fn panel_visible() -> bool {\n"
     }
    ]
   },
