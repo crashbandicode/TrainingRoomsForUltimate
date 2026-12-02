@@ -26,6 +26,8 @@ mod model;
 #[allow(dead_code, unused_imports)]
 pub mod engine;
 mod allocation;
+#[path = "../buff_damage.rs"]
+mod buff_damage;
 mod input_json;
 mod slice_load;
 #[path = "../scrub_chain_heap.rs"]
