@@ -199,8 +199,7 @@ fn buffs_wiifit_off_waits_for_native_expiry() {
     let final_frame = BuffFacts { wii_effective_frames: 1, ..BuffFacts::default() };
     let settled = BuffFacts::default();
     let shortened = run(BuffKind::WiiFit, off, &[live, live, final_frame, settled]);
-    assert!(matches!(steps(&shortened[0]).as_slice(), [Step::SetInt(id, 1)]
-        if model::state::ids::NAMES[*id as usize] == "FIGHTER_WIIFIT_INSTANCE_WORK_ID_INT_SPECIAL_LW_WAZA_EFFECTIVE_FRAME"));
+    assert_eq!(steps(&shortened[0]), [Step::SetInt(C::WiiFitEffectiveFrame, 1)]);
     assert!(shortened[..3].iter().all(|out| !out.done && !out.buffing && !out.wii_force));
     assert!(shortened[1..].iter().all(|out| out.plan.is_empty()), "request expiry once");
     assert!(shortened[3].done, "native expiry cleared the timer");
