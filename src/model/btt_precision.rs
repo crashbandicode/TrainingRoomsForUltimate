@@ -1,7 +1,5 @@
 //! Attempt-local scoring, feedback and frozen random requirements for Break the Targets.
 
-use core::num::NonZeroU32;
-
 use super::{btt::MAX, cpu::rng::Rng, trace_hit::TraceKey};
 
 pub const FLASH_TICKS: u32 = 30;
@@ -19,13 +17,29 @@ pub struct Part {
     pub part: u8,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct WrongContact {
-    pub part: Part,
-    /// A proof serial for a new rehit of this target by this part. A caller must
-    /// establish that the rehit was eligible; elapsed wall time is insufficient.
-    /// Serials advance within an activation, and zero is reserved.
-    pub verified_rehit: Option<NonZeroU32>,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IssuerClock {
+    pub execution: u32,
+    pub frame: f32,
+    pub stopped: bool,
+}
+
+impl IssuerClock {
+    fn verified(self) -> Option<Self> {
+        (self.execution != 0 && self.frame.is_finite() && self.frame >= 0.0).then_some(self)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ObservedPart {
+    part: Part,
+    clock: Option<IssuerClock>,
+}
+
+#[derive(Clone, Copy)]
+struct WrongContact {
+    part: Part,
+    interval: u16,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,28 +74,53 @@ struct Target {
 struct PartState {
     part: Part,
     contacted: u32,
-    this_tick: u32,
-    rehit: [Option<NonZeroU32>; MAX],
+    last_wrong: [f32; MAX],
+    clock: Option<IssuerClock>,
+    continuous_since: f32,
+    advanced: bool,
 }
 
 impl PartState {
-    fn contact(&mut self, target: usize, bit: u32, rehit: Option<NonZeroU32>) -> bool {
-        if self.this_tick & bit != 0 {
-            return false;
+    fn new(part: Part) -> Self {
+        Self {
+            part,
+            contacted: 0,
+            last_wrong: [f32::NAN; MAX],
+            clock: None,
+            continuous_since: 0.0,
+            advanced: false,
         }
-        let first = self.contacted & bit == 0;
-        let newer = rehit.is_some_and(|next| {
-            self.rehit[target].is_none_or(|previous| {
-                let distance = next.get().wrapping_sub(previous.get());
-                distance > 0 && distance < (1 << 31)
-            })
+    }
+
+    fn observe(&mut self, clock: Option<IssuerClock>, consecutive: bool) {
+        self.advanced = false;
+        let Some(next) = clock else {
+            self.clock = None;
+            return;
+        };
+        let same_run = consecutive && self.clock.is_some_and(|previous| {
+            previous.execution == next.execution && previous.frame <= next.frame
+                && (!next.stopped || previous.frame == next.frame)
         });
-        if !first && !newer {
+        if same_run {
+            self.advanced = !next.stopped && self.clock.is_some_and(|previous| previous.frame < next.frame);
+        } else {
+            // Keep consumed targets. A fresh interval must be verified before their next strike.
+            self.continuous_since = next.frame;
+            self.last_wrong.fill(f32::NAN);
+        }
+        self.clock = Some(next);
+    }
+
+    fn contact(&mut self, target: usize, bit: u32, interval: u16) -> bool {
+        let frame = self.clock.map_or(f32::NAN, |clock| clock.frame);
+        let first = self.contacted & bit == 0;
+        let since = self.last_wrong[target].max(self.continuous_since);
+        if !(first || interval != 0 && self.advanced && frame - since >= f32::from(interval)) {
             return false;
         }
         self.contacted |= bit;
-        self.this_tick |= bit;
-        self.rehit[target] = rehit;
+        self.last_wrong[target] = frame;
         true
     }
 }
@@ -91,6 +130,7 @@ pub struct Attempt {
     parts: Vec<PartState>,
     capacity: usize,
     tick: u32,
+    sample: Option<u32>,
     complete: bool,
     red: u32,
     broken: u32,
@@ -107,6 +147,7 @@ impl Attempt {
             parts: Vec::with_capacity(max_parts),
             capacity: max_parts,
             tick: 0,
+            sample: None,
             complete: false,
             red: 0,
             broken: 0,
@@ -141,6 +182,7 @@ impl Attempt {
     pub fn retry(&mut self) {
         self.parts.clear();
         self.broken = 0;
+        self.sample = None;
         self.complete = false;
         self.summary = Summary::default();
         for target in &mut self.targets {
@@ -189,14 +231,15 @@ impl Attempt {
             .is_some_and(|target| target.flash.is_some())
     }
 
-    pub fn observe_frame(&mut self, tick: u32, complete: bool, active: &[Part]) {
-        if tick != self.tick {
-            for state in &mut self.parts {
-                state.this_tick = 0;
-            }
-        }
+    fn observe_frame(&mut self, tick: u32, sample: u32, complete: bool, active: &[ObservedPart]) {
         self.tick = tick;
-        self.complete = complete;
+        let distance = self.sample.map_or(1, |previous| sample.wrapping_sub(previous));
+        let consecutive = self.complete && distance == 1;
+        let fresh = (1..(1 << 31)).contains(&distance);
+        if fresh {
+            self.sample = Some(sample);
+        }
+        self.complete = complete && fresh;
         for target in &mut self.targets {
             if target
                 .flash
@@ -205,22 +248,18 @@ impl Attempt {
                 target.flash = None;
             }
         }
-        if !complete {
+        if !self.complete {
             return;
         }
 
-        self.parts.retain(|state| active.contains(&state.part));
-        for &part in active {
-            if self.parts.len() == self.capacity {
-                break;
-            }
-            if self.parts.iter().all(|state| state.part != part) {
-                self.parts.push(PartState {
-                    part,
-                    contacted: 0,
-                    this_tick: 0,
-                    rehit: [None; MAX],
-                });
+        self.parts.retain(|state| active.iter().any(|seen| seen.part == state.part));
+        for &ObservedPart { part, clock } in active {
+            if let Some(state) = self.parts.iter_mut().find(|state| state.part == part) {
+                state.observe(clock, consecutive);
+            } else if self.parts.len() < self.capacity {
+                let mut state = PartState::new(part);
+                state.observe(clock, false);
+                self.parts.push(state);
             }
         }
     }
@@ -228,7 +267,7 @@ impl Attempt {
     /// Submit one decision per target, after checking every overlap. With
     /// incomplete observations a known correct contact still wins, while a
     /// wrong contact requires proof that no correct contact was hidden.
-    pub fn contact(
+    fn contact(
         &mut self,
         target: usize,
         correct: bool,
@@ -258,7 +297,7 @@ impl Attempt {
                 .iter_mut()
                 .find(|state| state.part == overlap.part)
             {
-                if state.contact(target, bit, overlap.verified_rehit) {
+                if state.contact(target, bit, overlap.interval) {
                     self.summary.wrong = self.summary.wrong.saturating_add(1);
                     wrong = true;
                 }
@@ -277,11 +316,19 @@ impl Attempt {
     }
 }
 
+/// Slots in the same part with the same native rehit interval can share an
+/// overlap mask. The part owns one shared contact history per target.
+struct SlotContacts {
+    part: usize,
+    interval: u16,
+    wrong: u32,
+}
+
 /// Preallocated per-pass contact evidence. A checked stamp represents all
 /// eligible active parts, including sources whose volumes miss every target.
 pub struct ScoringFrame {
-    parts: Vec<Part>,
-    wrong: Vec<u32>,
+    active: Vec<ObservedPart>,
+    slots: Vec<SlotContacts>,
     best: [Option<(u32, f32)>; MAX],
     capacity: usize,
     overflow: bool,
@@ -290,8 +337,8 @@ pub struct ScoringFrame {
 impl ScoringFrame {
     pub fn new(max_parts: usize) -> Self {
         Self {
-            parts: Vec::with_capacity(max_parts),
-            wrong: Vec::with_capacity(max_parts),
+            active: Vec::with_capacity(max_parts),
+            slots: Vec::with_capacity(max_parts),
             best: [None; MAX],
             capacity: max_parts,
             overflow: false,
@@ -299,30 +346,44 @@ impl ScoringFrame {
     }
 
     pub fn begin(&mut self) {
-        self.parts.clear();
-        self.wrong.clear();
+        self.active.clear();
+        self.slots.clear();
         self.best.fill(None);
         self.overflow = false;
     }
 
-    pub fn track(&mut self, part: Part) -> Option<usize> {
-        if let Some(i) = self.parts.iter().position(|&active| active == part) {
+    pub fn track(&mut self, part: Part, clock: IssuerClock, interval: u16) -> Option<usize> {
+        let clock = clock.verified();
+        let part = if let Some(i) = self.active.iter().position(|seen| seen.part == part) {
+            if self.active[i].clock != clock {
+                self.active[i].clock = None;
+            }
+            i
+        } else {
+            let i = self.active.len();
+            if i == self.capacity {
+                self.overflow = true;
+                return None;
+            }
+            self.active.push(ObservedPart { part, clock });
+            i
+        };
+        if let Some(i) = self.slots.iter().position(|slot| slot.part == part && slot.interval == interval) {
             return Some(i);
         }
-        let i = self.parts.len();
+        let i = self.slots.len();
         if i == self.capacity {
             self.overflow = true;
             return None;
         }
-        self.parts.push(part);
-        self.wrong.push(0);
+        self.slots.push(SlotContacts { part, interval, wrong: 0 });
         Some(i)
     }
 
     pub fn overlap(
         &mut self,
         target: usize,
-        part: Option<usize>,
+        slot: Option<usize>,
         object: u32,
         depth: f32,
         approved: bool,
@@ -334,30 +395,25 @@ impl ScoringFrame {
             if best.is_none_or(|(_, previous)| depth > previous) {
                 *best = Some((object, depth));
             }
-        } else if let Some(mask) = part.and_then(|i| self.wrong.get_mut(i)) {
-            *mask |= 1 << target;
+        } else if let Some(slot) = slot.and_then(|i| self.slots.get_mut(i)) {
+            slot.wrong |= 1 << target;
         }
     }
 
-    pub fn observe(&self, attempt: &mut Attempt, tick: u32, complete: bool) {
-        attempt.observe_frame(tick, complete && !self.overflow, &self.parts);
+    pub fn observe(&self, attempt: &mut Attempt, tick: u32, sample: u32, complete: bool) {
+        attempt.observe_frame(tick, sample, complete && !self.overflow, &self.active);
     }
 
     pub fn resolve(&self, attempt: &mut Attempt, target: usize) -> (Option<(u32, f32)>, Verdict) {
         let Some(best) = self.best.get(target).copied() else {
             return (None, Verdict::None);
         };
-        // Native geometry does not prove that a victim's rehit timer elapsed.
-        let overlaps = self
-            .parts
-            .iter()
-            .zip(&self.wrong)
-            .filter_map(|(&part, &mask)| {
-                (mask >> target & 1 != 0).then_some(WrongContact {
-                    part,
-                    verified_rehit: None,
-                })
-            });
+        let overlaps = self.slots.iter().filter_map(|slot| {
+            (slot.wrong >> target & 1 != 0).then_some(WrongContact {
+                part: self.active[slot.part].part,
+                interval: slot.interval,
+            })
+        });
         let verdict = attempt.contact(target, best.is_some(), overlaps);
         (best.filter(|_| verdict == Verdict::Valid), verdict)
     }
@@ -399,17 +455,18 @@ mod tests {
     };
 
     fn wrong(part: Part) -> WrongContact {
-        WrongContact {
-            part,
-            verified_rehit: None,
-        }
+        WrongContact { part, interval: 0 }
     }
 
-    fn rehit(part: Part, serial: u32) -> WrongContact {
-        WrongContact {
-            part,
-            verified_rehit: NonZeroU32::new(serial),
-        }
+    fn issuer(execution: u32, frame: f32, stopped: bool) -> IssuerClock {
+        IssuerClock { execution, frame, stopped }
+    }
+
+    fn observe(play: &mut Attempt, tick: u32, complete: bool, parts: &[Part]) {
+        let active: Vec<_> = parts.iter().map(|&part| ObservedPart {
+            part, clock: Some(issuer(1, tick as f32, false)),
+        }).collect();
+        play.observe_frame(tick, tick, complete, &active);
     }
 
     fn rules() -> [NumberedRule; 3] {
@@ -434,7 +491,7 @@ mod tests {
     #[test]
     fn correct_contact_wins_without_wrong_even_when_other_parts_overlap() {
         let mut play = attempt(0b11);
-        play.observe_frame(1, true, &[BODY, ARTICLE]);
+        observe(&mut play, 1, true, &[BODY, ARTICLE]);
         assert_eq!(
             play.contact(0, true, [wrong(BODY), wrong(ARTICLE)]),
             Verdict::Valid
@@ -447,14 +504,14 @@ mod tests {
     #[test]
     fn same_part_reissue_and_separation_without_clear_cannot_rearm() {
         let mut play = attempt(1);
-        play.observe_frame(1, true, &[BODY, BODY]);
+        observe(&mut play, 1, true, &[BODY, BODY]);
         assert_eq!(
             play.contact(0, false, [wrong(BODY), wrong(BODY)]),
             Verdict::Wrong
         );
-        play.observe_frame(2, true, &[BODY]);
+        observe(&mut play, 2, true, &[BODY]);
         assert_eq!(play.contact(0, false, []), Verdict::None);
-        play.observe_frame(3, true, &[BODY]);
+        observe(&mut play, 3, true, &[BODY]);
         assert_eq!(play.contact(0, false, [wrong(BODY)]), Verdict::None);
         assert_eq!(play.summary().wrong, 1);
     }
@@ -462,12 +519,12 @@ mod tests {
     #[test]
     fn absence_in_incomplete_samples_cannot_rearm_or_decide_wrong() {
         let mut play = attempt(0b11);
-        play.observe_frame(1, true, &[BODY]);
+        observe(&mut play, 1, true, &[BODY]);
         assert_eq!(play.contact(0, false, [wrong(BODY)]), Verdict::Wrong);
-        play.observe_frame(2, false, &[]);
+        observe(&mut play, 2, false, &[]);
         assert_eq!(play.contact(1, false, [wrong(ARTICLE)]), Verdict::None);
         assert_eq!(play.contact(1, true, []), Verdict::Valid);
-        play.observe_frame(3, true, &[BODY]);
+        observe(&mut play, 3, true, &[BODY]);
         assert_eq!(play.contact(0, false, [wrong(BODY)]), Verdict::None);
         assert_eq!(play.summary(), Summary { valid: 1, wrong: 1 });
     }
@@ -475,14 +532,14 @@ mod tests {
     #[test]
     fn detached_part_and_fresh_parts_rearm_independently() {
         let mut play = attempt(1);
-        play.observe_frame(1, true, &[BODY]);
+        observe(&mut play, 1, true, &[BODY]);
         assert_eq!(play.contact(0, false, [wrong(BODY)]), Verdict::Wrong);
-        play.observe_frame(2, true, &[NEXT_PART, ARTICLE]);
+        observe(&mut play, 2, true, &[NEXT_PART, ARTICLE]);
         assert_eq!(
             play.contact(0, false, [wrong(NEXT_PART), wrong(ARTICLE)]),
             Verdict::Wrong
         );
-        play.observe_frame(3, true, &[BODY, NEXT_PART, ARTICLE]);
+        observe(&mut play, 3, true, &[BODY, NEXT_PART, ARTICLE]);
         assert_eq!(
             play.contact(0, false, [wrong(BODY), wrong(ARTICLE)]),
             Verdict::Wrong
@@ -491,33 +548,66 @@ mod tests {
     }
 
     #[test]
-    fn verified_rehit_can_rearm_once_per_serial_after_initial_contact() {
+    fn rehit_uses_the_overlapping_slots_interval_and_each_targets_last_contact() {
+        let mut play = attempt(0b11);
+        let mut frame = ScoringFrame::new(4);
+        let pass = |frame: &mut ScoringFrame, play: &mut Attempt, tick, motion, contacts: &[(usize, u16)]| {
+            frame.begin();
+            for &(target, interval) in contacts {
+                let slot = frame.track(ARTICLE, issuer(9, motion, false), interval);
+                frame.overlap(target, slot, ARTICLE.object, 1.0, false);
+            }
+            frame.observe(play, tick, tick, true);
+            [frame.resolve(play, 0).1, frame.resolve(play, 1).1]
+        };
+        assert_eq!(pass(&mut frame, &mut play, 1, 10.0, &[(0, 6), (0, 3)]), [Verdict::Wrong, Verdict::None]);
+        assert_eq!(pass(&mut frame, &mut play, 2, 11.0, &[(0, 3), (1, 3)]), [Verdict::None, Verdict::Wrong]);
+        // An overwritten slot in the same part still uses the previous contact.
+        assert_eq!(pass(&mut frame, &mut play, 3, 12.75, &[(0, 3), (1, 3)]), [Verdict::None; 2]);
+        assert_eq!(pass(&mut frame, &mut play, 4, 13.0, &[(0, 6), (1, 3)]), [Verdict::None; 2]);
+        assert_eq!(pass(&mut frame, &mut play, 5, 13.25, &[(0, 3), (1, 3)]), [Verdict::Wrong, Verdict::None]);
+        assert_eq!(pass(&mut frame, &mut play, 6, 14.0, &[(0, 3), (1, 3)]), [Verdict::None, Verdict::Wrong]);
+        assert_eq!(pass(&mut frame, &mut play, 7, 17.0, &[(0, 0), (1, 0)]), [Verdict::None; 2]);
+        assert_eq!(play.summary().wrong, 4);
+    }
+
+    #[test]
+    fn rehit_requires_progress_through_complete_samples_and_a_live_motion() {
         let mut play = attempt(1);
-        play.observe_frame(10, true, &[ARTICLE]);
-        assert_eq!(play.contact(0, false, [wrong(ARTICLE)]), Verdict::Wrong);
-        assert_eq!(play.contact(0, false, [rehit(ARTICLE, 7)]), Verdict::None);
-        play.observe_frame(11, true, &[ARTICLE]);
-        assert_eq!(
-            play.contact(0, false, [rehit(ARTICLE, 7), rehit(ARTICLE, 7)]),
-            Verdict::Wrong
-        );
-        play.observe_frame(12, true, &[ARTICLE]);
-        assert_eq!(play.contact(0, false, [rehit(ARTICLE, 7)]), Verdict::None);
-        assert_eq!(play.contact(0, false, [rehit(ARTICLE, 8)]), Verdict::Wrong);
-        assert_eq!(play.summary().wrong, 3);
+        let mut frame = ScoringFrame::new(4);
+        let pass = |frame: &mut ScoringFrame, play: &mut Attempt, tick, serial, motion, stopped, complete, execution| {
+            frame.begin();
+            let slot = frame.track(BODY, issuer(execution, motion, stopped), 3);
+            frame.overlap(0, slot, BODY.object, 1.0, false);
+            frame.observe(play, tick, serial, complete);
+            frame.resolve(play, 0).1
+        };
+        assert_eq!(pass(&mut frame, &mut play, 1, 10, 1.0, false, true, 7), Verdict::Wrong);
+        assert_eq!(pass(&mut frame, &mut play, 2, 11, 2.0, false, true, 7), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 3, 12, 2.0, true, true, 7), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 4, 13, 4.0, true, true, 7), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 5, 14, 4.0, false, true, 7), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 6, 15, 6.0, false, false, 7), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 7, 16, 8.0, false, true, 7), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 8, 17, 11.0, false, true, 7), Verdict::Wrong);
+        assert_eq!(pass(&mut frame, &mut play, 9, 19, 20.0, false, true, 7), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 10, 20, 0.0, false, true, 8), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 11, 21, 0.0, false, true, 8), Verdict::None);
+        assert_eq!(pass(&mut frame, &mut play, 12, 22, 3.0, false, true, 8), Verdict::Wrong);
+        assert_eq!(pass(&mut frame, &mut play, 13, 23, 1.0, false, true, 8), Verdict::None);
     }
 
     #[test]
     fn flash_is_per_target_and_expires_across_tick_wrap() {
         let mut play = attempt(0b11);
         let start = u32::MAX - 1;
-        play.observe_frame(start, true, &[BODY]);
+        observe(&mut play, start, true, &[BODY]);
         assert_eq!(play.contact(0, false, [wrong(BODY)]), Verdict::Wrong);
         assert!(play.flashing(0));
         assert!(!play.flashing(1));
-        play.observe_frame(start.wrapping_add(1), true, &[BODY]);
+        observe(&mut play, start.wrapping_add(1), true, &[BODY]);
         assert_eq!(play.contact(1, false, [wrong(BODY)]), Verdict::Wrong);
-        play.observe_frame(start.wrapping_add(FLASH_TICKS), true, &[BODY]);
+        observe(&mut play, start.wrapping_add(FLASH_TICKS), true, &[BODY]);
         assert!(!play.flashing(0));
         assert!(play.flashing(1));
         play.retry();
@@ -527,7 +617,7 @@ mod tests {
     #[test]
     fn accuracy_ignores_whiffs_rounds_and_resets_for_retry() {
         let mut play = attempt(0b111);
-        play.observe_frame(1, true, &[BODY]);
+        observe(&mut play, 1, true, &[BODY]);
         assert_eq!(play.contact(0, false, []), Verdict::None);
         assert_eq!(play.summary().percent(), None);
         assert_eq!(play.contact(3, true, [wrong(BODY)]), Verdict::None);
@@ -539,7 +629,7 @@ mod tests {
         assert_eq!(play.summary().percent(), Some(75));
         play.retry();
         assert_eq!(play.summary().percent(), None);
-        play.observe_frame(2, true, &[BODY]);
+        observe(&mut play, 2, true, &[BODY]);
         assert_eq!(play.contact(0, false, [wrong(BODY)]), Verdict::Wrong);
     }
 
@@ -591,35 +681,40 @@ mod tests {
     fn track_capacity_can_replace_detached_parts_without_growing() {
         let mut play = Attempt::new(1);
         play.start(0, false, 1, 0, |_| unreachable!());
-        play.observe_frame(1, true, &[BODY]);
+        observe(&mut play, 1, true, &[BODY]);
         assert_eq!(play.contact(0, false, [wrong(BODY)]), Verdict::Wrong);
-        play.observe_frame(2, true, &[BODY, ARTICLE]);
+        observe(&mut play, 2, true, &[BODY, ARTICLE]);
         assert_eq!(play.contact(0, false, [wrong(ARTICLE)]), Verdict::None);
-        play.observe_frame(3, true, &[ARTICLE]);
+        observe(&mut play, 3, true, &[ARTICLE]);
         assert_eq!(play.contact(0, false, [wrong(ARTICLE)]), Verdict::Wrong);
         assert_eq!(play.parts.capacity(), 1);
     }
 
     #[test]
-    fn replayed_rehit_serial_is_rejected_and_wrap_advances() {
+    fn repeated_frame_and_same_tick_cannot_count_twice_even_when_serial_wraps() {
         let mut play = attempt(1);
-        play.observe_frame(1, true, &[BODY]);
-        assert_eq!(
-            play.contact(0, false, [rehit(BODY, u32::MAX - 1)]),
-            Verdict::Wrong
-        );
-        play.observe_frame(2, true, &[BODY]);
-        assert_eq!(
-            play.contact(0, false, [rehit(BODY, u32::MAX)]),
-            Verdict::Wrong
-        );
-        play.observe_frame(3, true, &[BODY]);
-        assert_eq!(play.contact(0, false, [rehit(BODY, 1)]), Verdict::Wrong);
-        play.observe_frame(4, true, &[BODY]);
-        assert_eq!(
-            play.contact(0, false, [rehit(BODY, u32::MAX)]),
-            Verdict::None
-        );
+        let mut frame = ScoringFrame::new(4);
+        frame.begin();
+        let slot = frame.track(BODY, issuer(1, 3.0, false), 1);
+        frame.overlap(0, slot, BODY.object, 1.0, false);
+        frame.observe(&mut play, u32::MAX, u32::MAX, true);
+        assert_eq!(frame.resolve(&mut play, 0).1, Verdict::Wrong);
+        assert_eq!(frame.resolve(&mut play, 0).1, Verdict::None);
+        frame.begin();
+        let slot = frame.track(BODY, issuer(1, 4.0, false), 1);
+        frame.overlap(0, slot, BODY.object, 1.0, false);
+        frame.observe(&mut play, 0, 0, true);
+        assert_eq!(frame.resolve(&mut play, 0).1, Verdict::Wrong);
+        assert_eq!(frame.resolve(&mut play, 0).1, Verdict::None);
+        frame.observe(&mut play, 1, 1, true);
+        assert_eq!(frame.resolve(&mut play, 0).1, Verdict::None);
+        frame.begin();
+        frame.observe(&mut play, 2, 1, true);
+        frame.begin();
+        let slot = frame.track(BODY, issuer(1, 4.0, false), 1);
+        frame.overlap(0, slot, BODY.object, 1.0, false);
+        frame.observe(&mut play, 3, 2, true);
+        assert_eq!(frame.resolve(&mut play, 0).1, Verdict::None);
     }
 
     #[test]
@@ -663,13 +758,13 @@ mod tests {
         let mut play = attempt(0b11);
         let mut frame = ScoringFrame::new(4);
         frame.begin();
-        let body = frame.track(BODY);
-        let article = frame.track(ARTICLE);
+        let body = frame.track(BODY, issuer(1, 0.0, false), 0);
+        let article = frame.track(ARTICLE, issuer(1, 0.0, false), 0);
         frame.overlap(0, body, BODY.object, 9.0, false);
         frame.overlap(0, article, ARTICLE.object, 2.0, true);
         frame.overlap(0, body, BODY.object, 4.0, true);
         frame.overlap(1, article, ARTICLE.object, 1.0, false);
-        frame.observe(&mut play, 1, true);
+        frame.observe(&mut play, 1, 1, true);
         assert_eq!(
             frame.resolve(&mut play, 0),
             (Some((BODY.object, 4.0)), Verdict::Valid)
@@ -684,29 +779,29 @@ mod tests {
         let mut play = attempt(0b11);
         let mut frame = ScoringFrame::new(1);
         frame.begin();
-        let body = frame.track(BODY);
+        let body = frame.track(BODY, issuer(1, 0.0, false), 0);
         frame.overlap(0, body, BODY.object, 1.0, false);
-        frame.observe(&mut play, 1, true);
+        frame.observe(&mut play, 1, 1, true);
         assert_eq!(frame.resolve(&mut play, 0), (None, Verdict::Wrong));
 
         frame.begin();
-        let article = frame.track(ARTICLE);
-        assert_eq!(frame.track(BODY), None);
+        let article = frame.track(ARTICLE, issuer(1, 0.0, false), 0);
+        assert_eq!(frame.track(BODY, issuer(1, 0.0, false), 0), None);
         frame.overlap(1, article, ARTICLE.object, 1.0, false);
-        frame.observe(&mut play, 2, true);
+        frame.observe(&mut play, 2, 2, true);
         assert_eq!(frame.resolve(&mut play, 1), (None, Verdict::None));
 
         frame.begin();
-        let article = frame.track(ARTICLE);
+        let article = frame.track(ARTICLE, issuer(1, 0.0, false), 0);
         frame.overlap(1, article, ARTICLE.object, 1.0, false);
-        frame.observe(&mut play, 3, false);
+        frame.observe(&mut play, 3, 3, false);
         assert_eq!(frame.resolve(&mut play, 1), (None, Verdict::None));
 
         frame.begin();
-        let body = frame.track(BODY);
+        let body = frame.track(BODY, issuer(1, 0.0, false), 0);
         frame.overlap(0, body, BODY.object, 1.0, false);
         frame.overlap(1, body, BODY.object, 1.0, true);
-        frame.observe(&mut play, 4, true);
+        frame.observe(&mut play, 4, 4, true);
         assert_eq!(frame.resolve(&mut play, 0), (None, Verdict::None));
         assert_eq!(
             frame.resolve(&mut play, 1),

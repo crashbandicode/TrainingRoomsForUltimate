@@ -15,7 +15,7 @@ pub(super) use crate::model::btt::CourseStart;
 pub use crate::model::btt::LOOKS;
 use crate::model::btt::{self, Ask, AttemptChange, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
     Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
-use crate::model::btt_precision::{Attempt, NumberedRule, Part, ScoringFrame, Summary, Verdict};
+use crate::model::btt_precision::{Attempt, IssuerClock, NumberedRule, Part, ScoringFrame, Summary, Verdict};
 use crate::model::chords::{field, Sample};
 use crate::model::cpu::rng::Rng;
 use crate::model::eggs::{self, View};
@@ -153,7 +153,8 @@ pub fn trace_keys_needed() -> bool {
     reading() && ACTIVE_RULES.load(Ordering::Acquire) != RuleHandle::ANY.0
 }
 
-const PRECISION_PARTS: usize = 128;
+// Each candidate contributes at most one part and one interval bucket.
+const PRECISION_PARTS: usize = POST_SIM_HITS + crate::model::hitbox::SLOTS as usize;
 
 #[cfg(feature = "diag")]
 struct AssignmentNumbers<'a>(&'a Attempt, usize);
@@ -235,25 +236,34 @@ impl PrecisionRun {
         self.tick = self.tick.wrapping_add(1);
         self.frame.begin();
         let mut observe = |candidate: TraceHit| {
-            let part = self.frame.track(Part { object: candidate.object, part: candidate.key.part });
+            let part = Part { object: candidate.object, part: candidate.key.part };
+            let clock = IssuerClock {
+                execution: candidate.execution,
+                frame: candidate.motion_frame,
+                stopped: candidate.stopped,
+            };
+            let slot = self.frame.track(part, clock, candidate.rehit);
             if !eggs::counts(rule, aerial, candidate.pill.3) { return; }
             let approved_on_any = definition.selections.iter().any(|selected| selected.key.matches(candidate.key));
             for (i, &spot) in mode.layout().iter().enumerate() {
                 if !mode.precision_target(i) { continue; }
                 let Some(depth) = eggs::depth(&candidate.pill, spot) else { continue; };
                 let approved = self.attempt.accepts(i, candidate.key, |_| approved_on_any);
-                self.frame.overlap(i, part, candidate.object, depth, approved);
+                self.frame.overlap(i, slot, candidate.object, depth, approved);
                 #[cfg(feature = "diag")]
                 if approved {
                     crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact accepted target={i} key={:?} depth={depth}", candidate.key));
                 } else {
-                    crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact rejected target={i} key={:?} depth={depth}", candidate.key));
+                    crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+                        "[BttTrace] contact rejected target={i} key={:?} depth={depth} object={:#x} execution={} motion_frame={:.3} rehit={} stopped={}",
+                        candidate.key, candidate.object, candidate.execution, candidate.motion_frame, candidate.rehit, candidate.stopped,
+                    ));
                 }
             }
         };
         let body_complete = super::hitbox::visit_btt_body_hits(at, &mut observe);
         projectiles.0.iter().copied().for_each(observe);
-        self.frame.observe(&mut self.attempt, self.tick, body_complete && projectiles.1);
+        self.frame.observe(&mut self.attempt, self.tick, super::hitbox::trace_tick(), body_complete && projectiles.1);
     }
 }
 
