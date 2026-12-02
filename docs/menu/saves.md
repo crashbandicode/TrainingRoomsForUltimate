@@ -87,7 +87,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | R.O.B. | Fuel, Laser | **Natural**, 0–100% each | |
 | Inkling | Ink, Opponent ink | **Natural**, 0–100% each | |
 | King K. Rool | Belly armor | **Natural**, 1–100% | [Watch](../media/buff-king-k-rool.mp4) |
-| Piranha Plant | Poison Breath | **Natural**, 0–100% | |
+| Piranha Plant | Poison Breath | **Natural**, 0–100% | [Watch](../media/buff-piranha-plant.mp4) |
 
 ### Hero's MP
 
