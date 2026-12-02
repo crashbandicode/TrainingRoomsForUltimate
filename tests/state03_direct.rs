@@ -531,7 +531,7 @@ fn interrupted_buff_state_is_bound_to_its_actor() {
     assert!(at(drop, "BUFF_ACC[slot].swap(0, Ordering::AcqRel) != 0") < at(drop, ".take().filter(|_| buffing)"),
         "only the actor still buffing, by its own object ID, owes the unwind");
     assert!(body(STATES, "fn retire_replaced_buff_actor(", "\n}\n").contains("actor != raw.object_id"));
-    assert!(at(apply, "state.buff_actor[slot] = Some(raw.object_id);") < at(apply, ".step(kind,"));
+    assert!(at(apply, "state.buff_actor[slot].replace(raw.object_id)") < at(apply, ".step(kind,"));
 }
 
 #[test]

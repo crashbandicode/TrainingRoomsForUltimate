@@ -1340,14 +1340,17 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
         wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
     };
-    let Some(out) = with(|state| {
+    let Some((out, first)) = with(|state| {
         let slot = role.index();
-        state.buff_actor[slot] = Some(raw.object_id);
+        let first = state.buff_actor[slot].replace(raw.object_id).is_none();
         let out = state.buff[slot].step(kind, state.settings.buffs, &facts, &mut state.rng);
         BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
         BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
-        out
+        (out, first)
     }) else { return };
+    if first {
+        state_diag!("[TrainingRooms] state buff_begin entry={} kind={:?}", raw.entry, kind);
+    }
     state_effects::run_buff(accessor, raw.entry, &ids, &out);
     if out.done {
         with(|state| {
