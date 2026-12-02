@@ -684,12 +684,12 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
                 // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
                 // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
                 let article = ids.get(C::ArticleOlimarPikmin);
-                let ring = n::article_is_exist(accessor, article).then(|| (0..8).map(|no| n::article_get_from_no(accessor, article, no)));
+                let ring = (ids.resolved(C::ArticleOlimarPikmin) && n::article_is_exist(accessor, article)).then(|| (0..8).map(|no| n::article_get_from_no(accessor, article, no)));
                 for (no, child) in ring.into_iter().flatten().take_while(|child| *child != 0).enumerate() {
                     let object = n::article_object_id(child);
                     let active = object >> 28 == 1 && n::object_is_active(object);
                     let body = if active { n::object_accessor(object) } else { 0 };
-                    let read = |c| if body != 0 { natives::get_int(body, ids.get(c)) } else { -1 };
+                    let read = |c| if body != 0 && ids.resolved(c) { natives::get_int(body, ids.get(c)) } else { -1 };
                     diagnostic(format_args!(
                         "[TrainingRooms] state pikmin entry={} no={no} id={object:#x} active={active} colour={} count={} bloom={} dmg={} status={}",
                         raw.entry, read(C::PikminVariation), read(C::PikminBloomCount), read(C::PikminBloomState),
