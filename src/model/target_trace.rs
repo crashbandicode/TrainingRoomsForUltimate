@@ -128,30 +128,81 @@ impl PreviewBounds {
         self.projected([0.0; 3], project)
     }
 
-    /// Approximate a translation of the native Fixed camera using its current
-    /// projection. Keep the original depth if panning alone fits the image.
-    /// Test both depth directions: either may be away from the stage.
+    /// Frame the whole envelope with the live Fixed projection. Keep its depth
+    /// once well sized. For a small pose, use half the usable width or height
+    /// so the fighter and nearby volumes can be read without filling the HUD.
     pub(crate) fn camera_shift(
         &self,
+        [current_z, fixed_z]: [f32; 2],
         project: impl Fn([f32; 3]) -> Option<[f32; 2]>,
     ) -> Option<([f32; 3], bool)> {
-        let mut best = None;
-        for depth in [0.0, 8.0, -8.0, 24.0, -24.0, 48.0, -48.0, 96.0, -96.0, 192.0, -192.0, MAX_CAMERA_SHIFT, -MAX_CAMERA_SHIFT] {
-            let Some((shift, overflow)) = self.pan(depth, &project) else { continue };
-            if overflow <= 0.0 { return Some((shift, true)); }
-            // Ignore changes smaller than a canvas unit when only a partial fit exists.
-            if best.is_none_or(|(_, previous)| overflow < previous - 1.0) {
-                best = Some((shift, overflow));
+        const USEFUL_FILL: f32 = 0.40;
+        const TARGET_FILL: f32 = 0.52;
+        let base = self.pan(0.0, &project);
+        let fits = base.is_some_and(|(_, overflow, _)| overflow <= 0.0);
+        let fill = base.map_or(0.0, |(_, _, fill)| fill);
+        let answer = |(shift, overflow, _): ([f32; 3], f32, f32)| (shift, overflow <= 0.0);
+        if fits && fill >= USEFUL_FILL { return base.map(answer); }
+
+        // Native Training Fixed can start thousands of units from the stage.
+        // Derive the search interval from its depth, keeping the near endpoint
+        // on the camera side of every projected corner.
+        let side = (fixed_z - self.low[2].midpoint(self.high[2])).signum();
+        let edge = if side > 0.0 { self.high[2] } else { self.low[2] };
+        let distance = (fixed_z - edge) * side;
+        if !current_z.is_finite() || !distance.is_finite() || distance <= 0.0 {
+            return base.map(answer);
+        }
+        let endpoint = if fits {
+            edge + side * (distance * 0.04).max(4.0).min(distance)
+        } else {
+            fixed_z + side * distance.max(MAX_CAMERA_SHIFT)
+        };
+        let depth_limit = endpoint - current_z;
+        if depth_limit * side * (if fits { -1.0 } else { 1.0 }) <= 0.0 {
+            return base.map(answer);
+        }
+
+        let mut best = base;
+        let (mut lower, mut upper) = (0.0, 1.0);
+        for probe in 0..9 {
+            let fraction = if probe == 0 { upper } else { f32::midpoint(lower, upper) };
+            let Some(candidate) = self.pan(fraction * depth_limit, &project) else {
+                upper = fraction;
+                continue;
+            };
+            let (_, overflow, extent) = candidate;
+            if fits {
+                // Keep a real magnification, preferring the closest fit to
+                // the target fill. Reject clipping even at the near limit.
+                if overflow <= 0.0 && extent > fill + 0.02
+                    && best.is_none_or(|(_, _, size)| (extent - TARGET_FILL).abs() < (size - TARGET_FILL).abs())
+                {
+                    best = Some(candidate);
+                }
+                if overflow > 0.0 || extent >= TARGET_FILL {
+                    upper = fraction;
+                } else {
+                    lower = fraction;
+                }
+            } else if overflow <= 0.0 {
+                best = Some(candidate);
+                upper = fraction;
+            } else {
+                if best.is_none_or(|(_, previous, _)| overflow < previous - 1.0) {
+                    best = Some(candidate);
+                }
+                lower = fraction;
             }
         }
-        best.map(|(shift, _)| (shift, false))
+        best.map(answer)
     }
 
     fn pan(
         &self,
         depth: f32,
         project: &impl Fn([f32; 3]) -> Option<[f32; 2]>,
-    ) -> Option<([f32; 3], f32)> {
+    ) -> Option<([f32; 3], f32, f32)> {
         let mut shift = [0.0, 0.0, depth];
         for _ in 0..2 {
             let [low, high] = self.projected(shift, project)?;
@@ -164,14 +215,19 @@ impl PreviewBounds {
             let determinant = ax * by - ay * bx;
             // Retain only samples in camera space with positive screen axes.
             if !determinant.is_finite() || determinant <= 0.0001 || ax <= 0.0 || by <= 0.0 { return None; }
-            if tx.abs().max(ty.abs()) < 1.0 { break; }
+            if tx.abs().max(ty.abs()) < 16.0
+                && low[0] >= -PREVIEW_SIDE && high[0] <= PREVIEW_SIDE
+                && low[1] >= PREVIEW_BOTTOM && high[1] <= PREVIEW_TOP
+            { break; }
             shift[0] = (shift[0] + (tx * by - ty * bx) / determinant).clamp(-MAX_CAMERA_SHIFT, MAX_CAMERA_SHIFT);
             shift[1] = (shift[1] + (ax * ty - ay * tx) / determinant).clamp(-MAX_CAMERA_SHIFT, MAX_CAMERA_SHIFT);
         }
         let [low, high] = self.projected(shift, project)?;
         let overflow = (-PREVIEW_SIDE - low[0]).max(high[0] - PREVIEW_SIDE)
             .max(PREVIEW_BOTTOM - low[1]).max(high[1] - PREVIEW_TOP);
-        Some((shift, overflow))
+        let fill = ((high[0] - low[0]) / (2.0 * PREVIEW_SIDE))
+            .max((high[1] - low[1]) / (PREVIEW_TOP - PREVIEW_BOTTOM));
+        Some((shift, overflow, fill))
     }
 }
 

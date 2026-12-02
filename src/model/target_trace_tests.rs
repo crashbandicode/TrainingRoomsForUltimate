@@ -82,7 +82,7 @@ fn framing_accounts_for_pose_feet_and_both_ends_of_a_capsule() {
     bounds.include_capsule([-8.0, -13.0, 0.0], [8.0, 20.0, 0.0], 2.0);
     bounds.include_capsule([0.0, 12.0, 0.0], [12.0, 28.0, 0.0], 3.0);
     let project = |[x, y, _]: [f32; 3]| Some([x * 10.0, y * 10.0 - 240.0]);
-    let (shift, fits) = bounds.camera_shift(project).unwrap();
+    let (shift, fits) = bounds.camera_shift([40.0, 40.0], project).unwrap();
     assert!(fits && shift[1] < 0.0 && shift[2] == 0.0, "{shift:?}");
     let [low, high] = bounds.projected(shift, &project).unwrap();
     assert!(low[1] >= PREVIEW_BOTTOM && high[1] <= PREVIEW_TOP);
@@ -97,7 +97,7 @@ fn framing_fits_a_remote_tall_capsule_with_depth_when_projection_supports_it() {
         let depth = 40.0 - z;
         (depth > 1.0).then(|| [x * 720.0 / depth, y * 720.0 / depth])
     };
-    let (shift, fits) = bounds.camera_shift(project).unwrap();
+    let (shift, fits) = bounds.camera_shift([40.0, 40.0], project).unwrap();
     assert!(fits && shift[2] > 0.0, "{shift:?}");
     let [low, high] = bounds.projected(shift, &project).unwrap();
     assert!(low[0] >= -PREVIEW_SIDE && high[0] <= PREVIEW_SIDE);
@@ -105,12 +105,54 @@ fn framing_fits_a_remote_tall_capsule_with_depth_when_projection_supports_it() {
 }
 
 #[test]
+fn framing_magnifies_a_compact_pose_at_training_fixed_depth() {
+    let mut bounds = PreviewBounds::new([-35.0, 0.0, 0.0]);
+    bounds.include_capsule([-36.0, 0.0, 0.0], [-26.0, 13.0, 0.0], 2.0);
+    bounds.include_capsule([-27.0, 7.0, 0.0], [-18.0, 7.0, 0.0], 2.0);
+    let project = |[x, y, z]: [f32; 3]| {
+        let depth = 6000.0 - z;
+        (depth > 1.0).then(|| [x * 12_400.0 / depth, (y - 130.0) * 12_400.0 / depth])
+    };
+    let (shift, fits) = bounds.camera_shift([6000.0, 6000.0], project).unwrap();
+    assert!(fits && shift[2] < -4500.0, "{shift:?}");
+    let [low, high] = bounds.projected(shift, &project).unwrap();
+    assert!(high[1] - low[1] >= 300.0 && low[1] >= PREVIEW_BOTTOM && high[1] <= PREVIEW_TOP);
+}
+
+#[test]
+fn framing_unzooms_from_a_nearby_pose_to_keep_a_remote_thunder_capsule() {
+    let mut bounds = PreviewBounds::new([-24.0, 0.0, 0.0]);
+    bounds.include_capsule([-24.0, 0.0, 0.0], [-22.0, 18.0, 0.0], 3.0);
+    bounds.include_capsule([68.0, 55.0, 6.0], [72.0, 167.0, 6.0], 7.0);
+    let project = |[x, y, z]: [f32; 3]| {
+        let depth = 600.0 - z;
+        (depth > 1.0).then(|| [x * 12_400.0 / depth, y * 12_400.0 / depth])
+    };
+    let (shift, fits) = bounds.camera_shift([600.0, 6000.0], project).unwrap();
+    assert!(fits && shift[2] > 1000.0, "{shift:?}");
+    let [low, high] = bounds.projected(shift, &project).unwrap();
+    assert!(low[0] >= -PREVIEW_SIDE && high[0] <= PREVIEW_SIDE);
+    assert!(low[1] >= PREVIEW_BOTTOM && high[1] <= PREVIEW_TOP);
+}
+
+#[test]
+fn framing_preserves_an_already_useful_review_pose() {
+    let mut bounds = PreviewBounds::new([0.0, 0.0, 0.0]);
+    bounds.include_capsule([-6.0, 0.0, 0.0], [6.0, 14.0, 0.0], 1.5);
+    let project = |[x, y, z]: [f32; 3]| {
+        let depth = 600.0 - z;
+        (depth > 1.0).then(|| [x * 12_400.0 / depth + 8.0, (y - 7.0) * 12_400.0 / depth + 153.0])
+    };
+    assert_eq!(bounds.camera_shift([600.0, 6000.0], project), Some(([0.0; 3], true)));
+}
+
+#[test]
 fn framing_does_not_invent_zoom_from_a_depth_invariant_projection() {
     let mut bounds = PreviewBounds::new([0.0, 0.0, 0.0]);
     bounds.include_capsule([0.0, 0.0, 0.0], [0.0, 100.0, 0.0], 2.0);
-    let (shift, fits) = bounds.camera_shift(|[x, y, _]| Some([x * 10.0, y * 10.0])).unwrap();
+    let (shift, fits) = bounds.camera_shift([40.0, 40.0], |[x, y, _]| Some([x * 10.0, y * 10.0])).unwrap();
     assert!(!fits && shift[2] == 0.0, "{shift:?}");
-    assert!(bounds.camera_shift(|_| None).is_none());
+    assert!(bounds.camera_shift([40.0, 40.0], |_| None).is_none());
 }
 
 fn pose(x: f32, frame: u32) -> TracePose {

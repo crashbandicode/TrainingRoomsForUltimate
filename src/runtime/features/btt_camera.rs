@@ -31,6 +31,7 @@ struct ReviewCamera {
     manager: usize,
     stage: i32,
     saved: [f32; 3],
+    fixed_depth: Option<f32>,
     settle: u8,
     request: u32,
     adjustments: u8,
@@ -57,7 +58,7 @@ unsafe fn review_camera(
         (true, None) if manager != 0 => stage.and_then(|(scene, stage)| {
             let saved = ((manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *const [f32; 3]).read_volatile();
             saved.into_iter().all(f32::is_finite).then_some(ReviewCamera {
-                scene, manager, stage, saved, settle: 3, request: u32::MAX, adjustments: 0,
+                scene, manager, stage, saved, fixed_depth: None, settle: 3, request: u32::MAX, adjustments: 0,
             })
         }),
         _ => None,
@@ -77,25 +78,29 @@ unsafe fn frame_review(mut review: ReviewCamera) {
         review.request = frame.request;
         review.adjustments = 0;
     }
+    let field = (review.manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3];
+    let centre = field.read_volatile();
+    if !centre.into_iter().all(f32::is_finite) { return; }
+    let fixed_depth = *review.fixed_depth.get_or_insert(centre[2]);
+    let depth = [centre[2], fixed_depth];
     if review.adjustments >= 2 {
         #[cfg(feature = "diag")]
         if review.adjustments == 2 {
-            let _ = super::hitbox::trace_preview_shift(frame);
+            let _ = super::hitbox::trace_preview_shift(frame, depth);
             review.adjustments = 3; // report the final rendered bounds once
             REVIEW.0.set(Some(review));
         }
         return;
     }
-    let Some((shift, fits)) = super::hitbox::trace_preview_shift(frame) else { return; };
+    let Some((shift, fits)) = super::hitbox::trace_preview_shift(frame, depth) else { return; };
     if !super::target_trace::camera_frame_current(&frame) { return; }
     review.adjustments += 1;
     review.settle = 3; // projection reads the rendered camera, which lags a native centre write
-    let field = (review.manager + sites_pkg2::CAMERA_CENTRE_FIELD) as *mut [f32; 3];
-    let centre = field.read_volatile();
-    let next: [f32; 3] = core::array::from_fn(|axis| {
+    let mut next = core::array::from_fn(|axis| centre[axis] + shift[axis]);
+    for (axis, value) in next[..2].iter_mut().enumerate() {
         let base = review.saved[axis];
-        (centre[axis] + shift[axis]).clamp(base - MAX_CAMERA_SHIFT, base + MAX_CAMERA_SHIFT)
-    });
+        *value = value.clamp(base - MAX_CAMERA_SHIFT, base + MAX_CAMERA_SHIFT);
+    }
     if next.iter().all(|v| v.is_finite()) && next.iter().zip(centre).any(|(a, b)| (a - b).abs() >= 0.25) {
         field.write_volatile(next);
     } else {

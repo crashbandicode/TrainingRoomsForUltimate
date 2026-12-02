@@ -1187,7 +1187,7 @@ pub(crate) unsafe fn trace_point(world: [f32; 3]) -> Option<[f32; 2]> {
 
 /// Fit the held native P1 pose and all recorded collision shapes, including
 /// articles that are nowhere near the fighter. This runs on P1's game pass.
-pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame) -> Option<([f32; 3], bool)> {
+pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame, depth: [f32; 2]) -> Option<([f32; 3], bool)> {
     if !INSTALLED.load(Ordering::Acquire) { return None; }
     if !super::target_trace::camera_frame_current(&frame) { return None; }
     if scene::current()? != frame.scene || natives::stage_id() != frame.stage { return None; }
@@ -1216,7 +1216,7 @@ pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame
     crate::runtime::diag_log::enqueue_diagnostic(format_args!(
         "[TargetTrace] frame-camera-observed cursor={} bounds={:?}", frame.cursor, bounds.projected_now(&project),
     ));
-    bounds.camera_shift(project)
+    bounds.camera_shift(depth, project)
 }
 
 /// The current pose's fighter origin and its position on the HUD.
