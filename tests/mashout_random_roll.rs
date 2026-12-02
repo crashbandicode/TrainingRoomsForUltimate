@@ -78,7 +78,7 @@ struct Game {
     generation: u64, step: Step, requested: Option<Scenario>, roll: Option<Scenario>, p1: usize, cpu: usize, saw_catch: bool,
     followed: bool, trolley: Option<()>, hero: Option<()>, original: Option<u32>, config: Option<Config>,
     clock: Option<()>, restore_requested: bool, failed: Option<&'static str>, trail_magic: Option<()>,
-    prep_damage: Option<()>, buffed: Option<u32>,
+    prep_damage: Option<()>, buffed: Option<(usize, u32)>,
 }
 impl Game {
     fn new(config: Config) -> Self {
@@ -89,7 +89,10 @@ impl Game {
     // STEP
     fn fail(&mut self, text: &'static str) { self.failed = Some(text); }
 }
+const START_FRESH: u8 = 2;
+
 unsafe fn actual_restart(game: &mut Game, config: Option<Config>, linked: bool) {
+    let start = 1;
     let restart = true;
     // RESTART
 }

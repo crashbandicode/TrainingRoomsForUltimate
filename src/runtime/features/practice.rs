@@ -44,15 +44,18 @@ pub fn start(game: Game, how: How) {
     }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
     super::btt::COURSE.cancel();
+    super::states::cancel_buffs();
     super::hitbox::practice_started();
     if game != Game::Parry {
         super::parry::stopped();
     }
-    // Tech and Eggs-ercise start at once: Player 1's buffs are asked for before the Start is published (their CPU is hidden,
-    // waiting in hitlag). The other games ask on their own start paths.
-    if matches!(game, Game::Tech | Game::Eggs) {
-        super::states::request_buffs(super::states::PLAYER);
-    }
+    // Direct Tech and Eggs-ercise starts ask before their Start is published. Tech's editors ask when accepted.
+    let roles = match game {
+        Game::Eggs => super::hitbox::target_buff_roles(Game::Eggs),
+        Game::Tech if !how.tech_point && !how.tech_wizard => super::states::PLAYER,
+        _ => 0,
+    };
+    super::states::request_buffs(roles);
     let next = (ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
     ACTIVE.store(next | STARTING | u64::from(game.code()), Ordering::Release);
     match game {
@@ -61,12 +64,7 @@ pub fn start(game: Game, how: How) {
         Game::Mashout => super::mashout::start(),
         Game::Parry => super::parry::start(how.resume_parry),
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
-        Game::Tech => {
-            super::tech::start(how.tech_point);
-            if how.tech_wizard {
-                super::tech::open_wizard();
-            }
-        }
+        Game::Tech => super::tech::start(how.tech_point, how.tech_wizard),
     }
     ACTIVE.fetch_and(!STARTING, Ordering::Release);
     diagnostic(format_args!("[Practice] start game={game:?} how={how:?}"));

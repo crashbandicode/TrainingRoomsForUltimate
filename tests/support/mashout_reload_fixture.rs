@@ -66,6 +66,9 @@ mod natives {
         let a = super::ACCESSOR.load(super::Ordering::Relaxed);
         (a != 0).then_some(a)
     }
+    pub fn battle_object_id(accessor: usize) -> u32 {
+        accessor as u32
+    }
     pub fn fighter_entry(entry: usize) -> usize {
         entry
     }
@@ -126,14 +129,18 @@ struct Game {
     hero: Option<()>,
     trail_magic: Option<()>,
     prep_damage: Option<()>,
-    buffed: Option<u32>,
+    buffed: Option<(usize, u32)>,
 }
 /// The drill-start buffs (runtime `states`): asked for once per start at Reload's confirmed attacker.
 mod states {
     pub const BOTH: u8 = 3;
     pub const CPU: u8 = 2;
     pub static ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-    pub fn request_buffs(roles: u8) {
+    pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
+        if roles == BOTH {
+            assert_eq!(p1, 111);
+        }
+        assert!(cpu == 222 || cpu == 333);
         ASKED.fetch_or(roles, std::sync::atomic::Ordering::Relaxed);
     }
 }
@@ -259,6 +266,7 @@ unsafe fn actual_stop_frame(game: &mut Game, config: Option<()>, covered: bool, 
     ids[15] = 127;
     let linked = LINKED.load(Ordering::Relaxed);
     let released = released && CPU_STATUS.load(Ordering::Relaxed) == 0;
+    let start = 0;
     let restart = game.config != config;
     // RESTART
     // OWNERSHIP

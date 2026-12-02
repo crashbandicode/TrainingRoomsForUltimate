@@ -106,7 +106,7 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 static P1_BUTTONS: AtomicU32 = AtomicU32::new(0);
 static START: AtomicU8 = AtomicU8::new(0);
 static ENGINE_ACTIVE: AtomicBool = AtomicBool::new(false);
-static RESTART: AtomicBool = AtomicBool::new(false);
+static RESTART: AtomicU8 = AtomicU8::new(0);
 static OPEN: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicBool = AtomicBool::new(false);
 static TRAP_REACH: AtomicI8 = AtomicI8::new(0);
@@ -307,7 +307,7 @@ pub fn start(edit: bool) {
     }
     super::cpu_level::drill_started();
     P1_BUTTONS.store(0, Ordering::Release);
-    RESTART.store(false, Ordering::Release);
+    RESTART.store(0, Ordering::Release);
     START.store(if edit { 2 } else { 1 }, Ordering::Release);
 }
 
@@ -327,9 +327,17 @@ pub fn menu_closed() {
     OPEN.store(false, Ordering::Release);
 }
 
-pub fn restart() {
+// Coalesced causes are ordered so an accepted restore covers a concurrent restart.
+#[repr(u8)]
+pub(super) enum Restart {
+    Destroyed = 1,
+    Passed,
+    Loaded,
+}
+
+pub(super) fn restart(cause: Restart) {
     if practice::active().and_then(Drill::from_game).is_some() {
-        RESTART.store(true, Ordering::Release);
+        RESTART.fetch_max(cause as u8, Ordering::AcqRel);
     }
 }
 
@@ -2160,7 +2168,7 @@ pub unsafe fn frame(fighter: usize) {
     if body.is_none()
         && drill == Some(Drill::GuardEdge)
         && START.load(Ordering::Acquire) == 0
-        && !RESTART.load(Ordering::Acquire)
+        && RESTART.load(Ordering::Acquire) == 0
     {
         if let Some(run) = engine.run.as_mut().filter(|run| {
             run.rounds.phase == Phase::Live
@@ -2354,7 +2362,8 @@ pub unsafe fn frame(fighter: usize) {
             published::WIZARDS.set_up(Kind::DrillStart, false);
         }
     }
-    if RESTART.swap(false, Ordering::AcqRel) {
+    let restart = RESTART.swap(0, Ordering::AcqRel);
+    if restart != 0 {
         clear_trap_publication();
         engine.wake_cpu(Some(body));
         if let Some(run) = &mut engine.run {
@@ -2362,8 +2371,12 @@ pub unsafe fn frame(fighter: usize) {
             run.placement = Placement::ResetResources;
             run.reach_frames = 0;
             run.placement_point = None;
-            // The reset that restarts the set applies the buffs itself: the hub asks, the lobby's quick reset loads.
-            run.buffs = 0;
+            // A quick restore applied both roles. A passed native reset binds a fresh playable pair here.
+            if restart == Restart::Loaded as u8 {
+                run.buffs = 0;
+            } else if restart == Restart::Passed as u8 && run.wizard.is_none() {
+                run.buffs |= states::BOTH;
+            }
         }
     }
     let Engine {
@@ -2407,7 +2420,9 @@ pub unsafe fn frame(fighter: usize) {
     } else if run.body != body {
         clear_trap_publication();
         run.body = body;
-        run.buffs |= states::CPU;
+        if restart != Restart::Loaded as u8 {
+            run.buffs |= states::CPU;
+        }
         run.route_history = recovery::RouteHistory::default();
         run.oil_stall = OilStall::default();
         *held_cpu = None;
@@ -2423,7 +2438,7 @@ pub unsafe fn frame(fighter: usize) {
     let key = (drill, kind, bucket, run.opponent.mode);
     // A confirmed pair's buffs, once before placement; the wizard, placement, countdown, sleep and AI input wait for them.
     if run.wizard.is_none() && run.buffs != 0 {
-        states::request_buffs(std::mem::take(&mut run.buffs));
+        states::request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu);
     }
     if states::buff_hold() {
         clear_trap_publication();
