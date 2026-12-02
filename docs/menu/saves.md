@@ -86,7 +86,7 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 | Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, 0–8, 0–20, 0–6, 0–10, 0–3 uses respectively (0 starts recharge) | |
 | R.O.B. | Fuel, Laser | **Natural**, 0–100% each | |
 | Inkling | Ink, Opponent ink | **Natural**, 0–100% each | |
-| King K. Rool | Belly armor | **Natural**, 1–100% | |
+| King K. Rool | Belly armor | **Natural**, 1–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8273ce4489ddcefd903db4ecc0b8cd349b563cdb" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-king-k-rool.mp4) |
 | Piranha Plant | Poison Breath | **Natural**, 0–100% | |
 
 ### Hero's MP
