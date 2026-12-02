@@ -89,6 +89,24 @@ impl Sim {
     }
 }
 
+/// Placing in a held game draws immediately; the first P1 pass removes the enclosed target.
+fn placement_rejects_a_target_enclosed_by_the_stage() {
+    use crate::model::stage_geometry::{classify, Copied, Met, Place};
+    let blast = [-240.0, 240.0, 190.0, -140.0];
+    let lines = [
+        Met { ends: [[-68.0, 0.0], [68.0, 0.0]], stand: true, through: false },
+        Met { ends: [[-36.0, 24.0], [-20.0, 24.0]], stand: true, through: true },
+    ];
+    let mut s = Sim::placing();
+    s.btt.sense(Some(blast), 0.0);
+    s.btt.cursor = [0.0, -8.0];
+    assert_eq!(classify(&mut Copied(&lines), blast, s.btt.cursor), Ok(Place::Solid));
+    s.tap(&[A]);
+    assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
+    pass(&mut s.btt, &[]);
+    assert!(s.btt.layout().is_empty(), "the first fighter pass kept a target inside solid stage");
+}
+
 fn hit_at(at: [f32; 2]) -> Hit {
     Hit([at[0], at[1], 0.0], [at[0], at[1], 0.0], 3.0, 0.0)
 }
@@ -1220,6 +1238,7 @@ fn case_table() {
         ("btt_best_pool_retains_sixteen_fifo_layouts", btt_best_pool_retains_sixteen_fifo_layouts as fn()),
         ("btt_compact_hud_geometry", btt_compact_hud_geometry as fn()),
         ("btt_compact_hud_text", btt_compact_hud_text as fn()),
+        ("placement_rejects_a_target_enclosed_by_the_stage", placement_rejects_a_target_enclosed_by_the_stage as fn()),
         ("btt_placing_motion_matches_original_bytes", btt_placing_motion_matches_original_bytes as fn()),
         ("btt_projectiles_use_owned_native_hits", btt_projectiles_use_owned_native_hits as fn()),
         ("projectile_grade_needs_owner", projectile_grade_needs_owner as fn()),
