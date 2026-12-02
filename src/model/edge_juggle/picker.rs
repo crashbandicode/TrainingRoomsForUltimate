@@ -376,6 +376,33 @@ mod tests {
     }
 
     #[test]
+    fn practice_cpu_waits_for_the_selected_form_and_reinstalls_the_exact_original() {
+        use crate::model::swap::trio::TrioFighter;
+
+        for (kind, original_colour, alternate_colour) in [(0x2b, 2, 6), (0x56, 4, 5)] {
+            let selected = TrioFighter::at_costume(kind, alternate_colour).unwrap().encoded();
+            let exact = |colour| TrioFighter::saved_costume(kind, colour).unwrap().encoded();
+            let original = exact(original_colour);
+            let alternate = exact(alternate_colour);
+            let observe = |settled, selected, live| {
+                tick(settled, selected, Some(original), true, || false, || Some(live))
+            };
+
+            let (waiting, outbound) = observe(Settled::default(), Some(selected), original);
+            assert_eq!(outbound, Tick::Serve { target: selected, observed: Some(original), step: Service { switching: false, request: true } });
+            assert!(!waiting.is(selected));
+            let (settled, done) = observe(waiting, Some(selected), alternate);
+            assert_eq!(done, Tick::Serve { target: selected, observed: Some(alternate), step: Service { switching: false, request: false } });
+            assert!(settled.is(selected));
+
+            let (_, returning) = observe(settled, None, alternate);
+            assert_eq!(returning, Tick::Serve { target: original, observed: Some(alternate), step: Service { switching: true, request: true } });
+            let (_, restored) = observe(settled, None, original);
+            assert_eq!(restored, Tick::Serve { target: original, observed: Some(original), step: Service { switching: false, request: false } });
+        }
+    }
+
+    #[test]
     fn the_original_is_not_asked_for_while_a_picker_holds_the_cpu() {
         const DONKEY: u32 = 0x01;
         const ZERO_SUIT: u32 = 0x20;

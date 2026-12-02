@@ -138,6 +138,31 @@ fn mashout_popup_opens_over_the_chip() {
     assert_eq!(popup_lines(&m), ["Grab  <  Standing  >"]);
 }
 
+#[test]
+fn mashout_picker_restores_the_committed_form_after_reboot() {
+    for (kind, stock_costume) in [(0x2b, 4), (0x56, 1)] {
+        let mut m = menu();
+        open(&mut m);
+        let cell = home(kind);
+        let mut editor = RosterEditor::new(RosterUse::Mashout);
+        editor.apply(&mut m, cell, Button::X);
+        editor.apply(&mut m, cell, Button::A);
+        assert_eq!(m.mashout_pop().unwrap().cell, cell);
+        m.press(Button::A);
+        assert_eq!(picker::chip_of(m.mashout_config().unwrap()), Some(Chip::Fighter(kind)));
+
+        let saved = crate::model::settings::parse(&m.settings().to_json()).settings;
+        let mut rebooted = Menu::new(saved, Env::default());
+        rebooted.open_editor(Editor::MashoutPicker);
+        let (seek, button) = rebooted.take_roster_press().unwrap();
+        let mut editor = RosterEditor::new(RosterUse::Mashout);
+        editor.apply(&mut rebooted, usize::from(seek), button);
+        let mut rendered = Frame::new();
+        editor.decorate_mashout(&mut rendered, &rebooted);
+        assert_eq!(rendered.tile_n[cell], kind as u16 | (stock_costume << 8), "kind {kind:#x}");
+    }
+}
+
 /// Operator review of the preview (primary 15:49Z): the popup is sized to its content, its widest line plus the padding.
 #[test]
 fn mashout_popup_box_fits_its_widest_line() {

@@ -10,6 +10,9 @@ static ACCEPT: AtomicBool = AtomicBool::new(false);
 static REQUESTED: AtomicU32 = AtomicU32::new(u32::MAX);
 static CANCELLED: AtomicUsize = AtomicUsize::new(0);
 static CPU_STATUS: AtomicU32 = AtomicU32::new(0);
+static CPU_COSTUME: AtomicU32 = AtomicU32::new(u32::MAX);
+static EDGE_SELECTION: AtomicU32 = AtomicU32::new(u32::MAX);
+static EDGE_VISIBLE_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 static P1_AIR: AtomicBool = AtomicBool::new(false);
 static CPU_AIR: AtomicBool = AtomicBool::new(false);
 static P1_STOP: AtomicBool = AtomicBool::new(false);
@@ -77,6 +80,32 @@ mod natives {
     }
 }
 mod runtime {
+    pub mod scene {
+        pub fn practice_scene() -> Option<()> { Some(()) }
+    }
+    pub mod features {
+        pub mod practice {
+            pub fn active() -> Option<()> { None }
+        }
+        pub mod edge_juggle {
+            use crate::{EDGE_SELECTION, Ordering};
+            fn cpu_selection() -> Option<u32> {
+                let selected = EDGE_SELECTION.load(Ordering::Relaxed);
+                (selected != u32::MAX).then_some(selected)
+            }
+            fn running() -> bool { cpu_selection().is_some() }
+            fn leaving_picker() -> bool { false }
+            mod practice_cpu {
+                // EDGE_CPU_SERVICE
+            }
+            pub fn step() {
+                practice_cpu::service_practice_cpu_selection();
+            }
+            pub fn restoring() -> bool {
+                practice_cpu::restoring()
+            }
+        }
+    }
     pub mod ui {
         pub mod menu_app {
             pub fn active() -> bool {
@@ -86,6 +115,11 @@ mod runtime {
     }
     pub mod roster {
         pub mod character_roster {
+            pub fn busy() -> bool { false }
+            pub fn cpu_kind() -> Option<u32> {
+                let kind = crate::EDGE_VISIBLE_KIND.load(crate::Ordering::Relaxed);
+                (kind != u32::MAX).then_some(kind)
+            }
             pub fn cpu_reload_ready() -> bool {
                 crate::READY.load(crate::Ordering::Relaxed)
             }
@@ -94,6 +128,13 @@ mod runtime {
                 crate::REQUEST_COUNT.fetch_add(1, crate::Ordering::Relaxed);
                 crate::ACCEPT.load(crate::Ordering::Relaxed)
             }
+        }
+    }
+}
+mod model {
+    pub mod edge_juggle {
+        pub mod picker {
+            // EDGE_CPU_MODEL
         }
     }
 }
@@ -130,6 +171,7 @@ struct Game {
     trail_magic: Option<()>,
     prep_damage: Option<()>,
     buffed: Option<(usize, u32)>,
+    attacker_form: u32,
 }
 /// The drill-start buffs (runtime `states`): asked for once per start at Reload's confirmed attacker.
 mod states {
@@ -166,6 +208,7 @@ impl Game {
             trail_magic: None,
             prep_damage: None,
             buffed: None,
+            attacker_form: 0,
         }
     }
     fn fail(&mut self, text: &'static str) {
@@ -289,6 +332,7 @@ fn reset() {
     REQUESTED.store(u32::MAX, Ordering::Relaxed);
     CANCELLED.store(0, Ordering::Relaxed);
     CPU_STATUS.store(0, Ordering::Relaxed);
+    CPU_COSTUME.store(u32::MAX, Ordering::Relaxed);
     for value in [&P1_AIR, &CPU_AIR, &P1_STOP, &CPU_STOP, &LINKED] {
         value.store(false, Ordering::Relaxed);
     }
@@ -678,6 +722,73 @@ fn completed_reload_with_wrong_real_body_fails_without_ownership_grant() {
         assert_eq!(OWN_CPU.load(Ordering::Relaxed), 0);
         assert_eq!(CPU_ENTRY.load(Ordering::Relaxed), 99);
     }
+}
+
+#[test]
+fn same_kind_attacker_pick_loads_the_requested_form_and_returns_to_the_original_colour() {
+    const KIND: u32 = 0x2b;
+    const FIRST_COLOUR: u32 = 2;
+    const SECOND_COLOUR: u32 = 6;
+    let original = KIND | 0x2900;
+    reset();
+    let body = [0u32, 0, 0, KIND];
+    BODY.store(body.as_ptr() as usize, Ordering::Relaxed);
+    CPU_COSTUME.store(FIRST_COLOUR, Ordering::Relaxed);
+    READY.store(true, Ordering::Relaxed);
+    ACCEPT.store(true, Ordering::Relaxed);
+
+    let mut g = Game::at(Step::Reload);
+    let request = Request { attacker_kind: KIND };
+    g.requested = Some(request);
+    g.attacker_form = 2;
+    g.original = Some(original);
+    actual_choose_request(&mut g, KIND, request);
+    assert_eq!(REQUESTED.load(Ordering::Relaxed), KIND | g.attacker_form << 8);
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 1);
+
+    CPU_COSTUME.store(SECOND_COLOUR, Ordering::Relaxed);
+    unsafe { actual_reload(&mut g, 111, 222, 1); }
+    assert_eq!(g.step, Step::Place);
+    g.step = Step::Restore;
+    unsafe { actual_restore(&mut g, true, 1); }
+    assert_eq!(REQUESTED.load(Ordering::Relaxed), original);
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 2);
+    assert_eq!(g.step, Step::Restore);
+
+    CPU_COSTUME.store(FIRST_COLOUR, Ordering::Relaxed);
+    unsafe { actual_restore(&mut g, true, 1); }
+    assert_eq!(g.step, Step::Off);
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn edge_service_returns_the_exact_colour_after_the_same_kind_opponent() {
+    use runtime::features::edge_juggle as edge;
+
+    const KIND: u32 = 0x56;
+    const ORIGINAL: u32 = KIND | 0x3100;
+    let alternate = KIND | 2 << 8;
+    reset();
+    EDGE_VISIBLE_KIND.store(KIND, Ordering::Relaxed);
+    EDGE_SELECTION.store(alternate, Ordering::Relaxed);
+    CPU_COSTUME.store(4, Ordering::Relaxed);
+    READY.store(true, Ordering::Relaxed);
+    ACCEPT.store(true, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUESTED.load(Ordering::Relaxed), alternate);
+    assert!(edge::restoring());
+
+    CPU_COSTUME.store(5, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 1, "the selected form settled");
+    EDGE_SELECTION.store(u32::MAX, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUESTED.load(Ordering::Relaxed), ORIGINAL);
+    assert!(edge::restoring());
+    CPU_COSTUME.store(4, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 2);
+    assert!(!edge::restoring());
 }
 
 #[test]

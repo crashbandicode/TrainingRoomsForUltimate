@@ -127,6 +127,32 @@ fn picker_settings_round_trip_and_migrate() {
 }
 
 #[test]
+fn practice_cpu_picker_restores_the_committed_form_after_reboot() {
+    use crate::engine::swap::roster_grid::{Role, RosterGrid, CELLS};
+    let grid = RosterGrid::new(Role::Cpu);
+    for (game, kind, stock_costume) in [
+        (Drill::GuardEdge, 0x2b, 4),
+        (Drill::Juggler, 0x56, 1),
+        (Drill::LedgeTrap, 0x2b, 4),
+    ] {
+        let editor_kind = Editor::PracticeCpu(game);
+        let use_ = RosterUse::PracticeCpu(game);
+        let cell = (0..CELLS).find(|&i| grid.info(i).and_then(|c| c.kind()) == Some(kind)).unwrap();
+        let mut menu = Menu::new(Settings::factory(), Env::default());
+        let mut editor = open(&mut menu, editor_kind, use_);
+        editor.apply(&mut menu, cell, Button::X);
+        editor.apply(&mut menu, cell, Button::A);
+        assert_eq!(menu.practice_cpu_popup(), Some(cell));
+
+        let mut rebooted = Menu::new(parse(&menu.settings().to_json()).settings, Env::default());
+        let editor = open(&mut rebooted, editor_kind, use_);
+        let mut frame = crate::model::frame::Frame::new();
+        editor.decorate_mashout(&mut frame, &rebooted);
+        assert_eq!(frame.tile_n[cell], kind as u16 | (stock_costume << 8), "{game:?}");
+    }
+}
+
+#[test]
 fn the_two_start_options_default_to_todays_behaviour() {
     use crate::model::edge_juggle::StartOptions;
     assert_eq!(StartOptions::read(&Settings::factory().menu), StartOptions::default());
