@@ -29,10 +29,119 @@ fn frame(m: &Menu) -> Frame {
 
 /// The Buffs grid as the Saves row opens it, and the worker's roster editor for it.
 fn open() -> (Menu, RosterEditor) {
-    let mut m = Menu::new(Settings::factory(), Env::default());
+    open_with(Env::default())
+}
+
+fn open_with(env: Env) -> (Menu, RosterEditor) {
+    let mut m = Menu::new(Settings::factory(), env);
+    let mut editor = RosterEditor::new(RosterUse::Buffs);
     m.open_editor(Editor::Buffs);
-    assert_eq!(m.take_roster_press(), None, "nothing to seek: no fighter is saved");
-    (m, RosterEditor::new(RosterUse::Buffs))
+    apply_roster_press(&mut m, &mut editor);
+    (m, editor)
+}
+
+fn roster_focus(m: &Menu) -> usize {
+    let Some(Screen::Grid { cell, .. }) = m.screen() else { panic!("a roster grid") };
+    *cell
+}
+
+fn apply_roster_press(m: &mut Menu, editor: &mut RosterEditor) {
+    if let Some((tile, button)) = m.take_roster_press() {
+        editor.apply(m, usize::from(tile), button);
+    }
+}
+
+#[test]
+fn buffs_open_on_the_first_selectable_fighter_without_a_live_kind() {
+    let mut m = Menu::new(Settings::factory(), Env::default());
+    let mut editor = RosterEditor::new(RosterUse::Buffs);
+    m.open_editor(Editor::Buffs);
+    apply_roster_press(&mut m, &mut editor);
+    assert_eq!(roster_focus(&m), cell_of(0x4b), "Ice Climbers are first in reading order");
+}
+
+#[test]
+fn buffs_open_on_the_editing_roles_live_fighter() {
+    let (mut m, mut editor) = open_with(Env { fighter_kinds: [Some(HERO), Some(JOKER)], ..Env::default() });
+    assert_eq!(roster_focus(&m), cell_of(HERO));
+    m.press(Button::ZR);
+    assert!(m.buffs_cpu());
+    assert_eq!(roster_focus(&m), cell_of(HERO), "Hero can be edited for either role");
+    m.press(Button::B);
+    m.open_editor(Editor::Buffs);
+    apply_roster_press(&mut m, &mut editor);
+    assert!(m.buffs_cpu());
+    assert_eq!(roster_focus(&m), cell_of(JOKER));
+
+    let (m, _) = open_with(Env { fighter_kinds: [Some(0), Some(JOKER)], ..Env::default() });
+    assert_eq!(roster_focus(&m), cell_of(0x4b), "Mario has no Buffs, so use the first selectable fighter");
+}
+
+#[test]
+fn buffs_left_and_right_reach_every_selectable_fighter_and_wrap_for_both_roles() {
+    let (mut m, mut editor) = open();
+    let mut f = frame(&m);
+    editor.decorate_mashout(&mut f, &m);
+    let selectable: Vec<_> = (0..CELLS).filter(|&cell| f.tile_state[cell] != TILE_GREYED).collect();
+    for cpu in [false, true] {
+        if cpu {
+            m.press(Button::ZR);
+            apply_roster_press(&mut m, &mut editor);
+        }
+        assert_eq!(m.buffs_cpu(), cpu);
+        for (dir, start, rest) in [
+            (Button::Right, selectable[0], selectable[1..].iter().copied().chain([selectable[0]]).collect::<Vec<_>>()),
+            (Button::Left, selectable[0], selectable[1..].iter().rev().copied().chain([selectable[0]]).collect()),
+        ] {
+            m.picker_focus(start);
+            for want in rest {
+                m.press(dir);
+                apply_roster_press(&mut m, &mut editor);
+                assert_eq!(roster_focus(&m), want, "{dir:?} as CPU={cpu}");
+            }
+        }
+    }
+}
+
+#[test]
+fn buffs_up_and_down_use_nearest_selectable_row_and_physical_column() {
+    let (mut m, mut editor) = open();
+    for (kind, dir, want) in [
+        (0x4b, Button::Down, 0x1c), // Ice Climbers to Game & Watch, same column
+        (0x21, Button::Up, 0x4b),   // Wario to Ice Climbers, the only fighter in that row
+        (0x2d, Button::Up, 0x1c),   // R.O.B. to Game & Watch, the closer of two fighters
+        (0x39, Button::Down, 0x45), // Shulk to K. Rool, tied with Incineroar
+        (0x5c, Button::Up, 0x47),   // Kazuya to Incineroar across the centred last row
+        (0x4b, Button::Up, 0x59),   // Ice Climbers wraps past the empty top row to Sephiroth
+        (0x5d, Button::Down, 0x4b), // Sora wraps past the empty top row to Ice Climbers
+    ] {
+        m.picker_focus(cell_of(kind));
+        m.press(dir);
+        apply_roster_press(&mut m, &mut editor);
+        assert_eq!(roster_focus(&m), cell_of(want), "{dir:?} from kind {kind:#x}");
+    }
+}
+
+#[test]
+fn character_cycles_move_focus_when_the_new_role_cannot_choose_the_mii() {
+    use crate::editors::roster::MiiTiles;
+    let mut m = Menu::new(Settings::factory(), Env::default());
+    let mut editor = RosterEditor::new(RosterUse::Cycles);
+    editor.set_mii(MiiTiles { player_cycle: [true, false, false], ..MiiTiles::default() });
+    m.open_editor(Editor::CharacterCycles);
+    apply_roster_press(&mut m, &mut editor);
+    m.picker_focus(cell_of(0x5d)); // Sora, immediately before the Mii classes.
+    m.press(Button::Right);
+    apply_roster_press(&mut m, &mut editor);
+    let brawler = cell_of(0x48);
+    assert_eq!(roster_focus(&m), brawler, "Player can focus Mii Brawler");
+    m.press(Button::ZR);
+    apply_roster_press(&mut m, &mut editor);
+    let mut f = frame(&m);
+    editor.decorate(&mut f, &editor.values(m.kept(editor.key())));
+    assert!(f.tile_cpu);
+    assert_eq!(f.tile_state[brawler], TILE_GREYED);
+    assert_ne!(f.tile_state[roster_focus(&m)], TILE_GREYED, "CPU focus moved to a selectable tile");
 }
 
 fn stored(m: &Menu, cpu: bool) -> Cells {

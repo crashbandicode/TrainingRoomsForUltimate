@@ -19,15 +19,6 @@ pub enum Role {
     Cpu,
 }
 
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Direction {
-    Left,
-    Right,
-    Up,
-    Down,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellContent {
     /// Catalog kind currently displayed by the cell.
@@ -179,15 +170,6 @@ const GRID: [Slot; CELLS] = [
     Slot::All,
 ];
 
-#[cfg(test)]
-const fn row_len(row: usize) -> usize {
-    if row < FULL_ROWS {
-        COLUMNS
-    } else {
-        LAST_ROW_CELLS
-    }
-}
-
 const fn row_start(row: usize) -> usize {
     if row < FULL_ROWS {
         0
@@ -201,11 +183,6 @@ const fn row_start(row: usize) -> usize {
 const fn position(cell: usize) -> (usize, usize) {
     let row = cell / COLUMNS;
     (row, row_start(row) + cell % COLUMNS)
-}
-
-#[cfg(test)]
-const fn cell_at(row: usize, column: usize) -> usize {
-    row * COLUMNS + column - row_start(row)
 }
 
 /// Editor state: cursor cell, active role, and the previewed form of each group.
@@ -229,11 +206,6 @@ impl RosterGrid {
         self.role
     }
 
-    #[cfg(test)]
-    pub const fn cursor(&self) -> usize {
-        self.cursor
-    }
-
     pub fn toggle_role(&mut self) {
         self.role = match self.role {
             Role::Player => Role::Cpu,
@@ -251,33 +223,6 @@ impl RosterGrid {
         if let Some(cell) = (0..CELLS).find(|cell| self.describe(*cell).kind() == Some(kind)) {
             self.cursor = cell;
         }
-    }
-
-    /// Left/Right wrap within the physical row. Up/Down wrap through the rows and
-    /// land on the nearest physical column, so the centered last row clamps.
-    #[cfg(test)]
-    pub fn step(&mut self, direction: Direction) {
-        let (row, column) = position(self.cursor);
-        let (row, column) = match direction {
-            Direction::Left | Direction::Right => {
-                let len = row_len(row);
-                let offset = column - row_start(row);
-                let next = match direction {
-                    Direction::Right => (offset + 1) % len,
-                    _ => (offset + len - 1) % len,
-                };
-                (row, row_start(row) + next)
-            }
-            Direction::Up | Direction::Down => {
-                let next = match direction {
-                    Direction::Down => (row + 1) % ROWS,
-                    _ => (row + ROWS - 1) % ROWS,
-                };
-                let first = row_start(next);
-                (next, column.clamp(first, first + row_len(next) - 1))
-            }
-        };
-        self.cursor = cell_at(row, column);
     }
 
     /// X: advance the previewed form of a shared slot. Returns whether the cursor

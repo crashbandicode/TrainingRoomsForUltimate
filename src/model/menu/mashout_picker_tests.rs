@@ -97,14 +97,9 @@ fn mashout_row_opens_the_portrait_grid() {
     open(&mut m);
     let Some(Screen::Grid { layout, page, .. }) = m.screen().copied() else { panic!("a grid") };
     assert_eq!((layout.kind, page), (GridKind::Roster(RosterUse::Mashout), 0));
-    // The character select grid of the Player / CPU Character picks: the same layout, cells and stepping.
+    // The character select grid of the Player / CPU Character picks: the same layout and cells.
     let pick = GridLayout::new(GridKind::Roster(RosterUse::PlayerPick), m.env().console);
     assert_eq!((layout.cols, layout.rows, layout.tiles()), (pick.cols, pick.rows, pick.tiles()));
-    for cell in 0..layout.tiles() {
-        for dir in [Move::Up, Move::Down, Move::Left, Move::Right] {
-            assert_eq!(layout.step(0, cell, dir), pick.step(0, cell, dir));
-        }
-    }
     m.press(Button::B);
     assert!(matches!(m.screen(), Some(Screen::Rows { .. }) | None));
 }

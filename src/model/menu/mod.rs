@@ -46,6 +46,8 @@ pub struct Env {
     pub developer_page: bool,
     /// The standalone CPU pilot plugin is on the card (Q11).
     pub pilot_present: bool,
+    /// Current Player and CPU fighters when the menu opens.
+    pub fighter_kinds: [Option<u32>; 2],
     /// The operation mode now (read again each time a grid opens).
     pub console: ConsoleMode,
     /// `button_config.ini`'s two menu shortcuts (N7).
@@ -73,6 +75,7 @@ impl Default for Env {
         Env {
             developer_page: false,
             pilot_present: false,
+            fighter_kinds: [None; 2],
             console: ConsoleMode::Docked,
             shortcuts: [Chord::DEFAULT_SHORTCUT_1, Chord::NONE],
             // The file of record is the INI, which defaults to off when absent (lead ruling 2026-11-02);
@@ -1590,6 +1593,7 @@ impl Menu {
             }
             Editor::Buffs => {
                 self.buffs_pop = None;
+                self.outbox.roster_press = Some((MASHOUT_SEEK, Button::A));
                 self.roster_screen(RosterUse::Buffs)
             }
             // Place targets is an action: it starts Break the Targets (so any other game stops), the menu closes and the
@@ -2264,6 +2268,16 @@ impl Menu {
         }
         let screen = |page: usize, cell: usize| Screen::Grid { layout, page, cell };
         match button {
+            // Buffs: the editing role is the menu's (its pop-up writes that role's key).
+            Button::Y if buffs => self.ignored = true,
+            Button::ZR if buffs => self.buffs_cpu = !self.buffs_cpu,
+            // The roster editor owns focus, pick/rank, form preview, Solo Popo, removal and role switching.
+            Button::Up | Button::Down | Button::Left | Button::Right |
+            Button::A | Button::X | Button::Y | Button::R | Button::ZR if matches!(layout.kind, GridKind::Roster(_)) => {
+                if let Some(tile) = layout.tile(page, cell) {
+                    self.outbox.roster_press = u16::try_from(tile).ok().map(|tile| (tile, button));
+                }
+            }
             Button::Up => self.top(screen(page, layout.step(page, cell, Move::Up))),
             Button::Down => self.top(screen(page, layout.step(page, cell, Move::Down))),
             Button::Left => self.top(screen(page, layout.step(page, cell, Move::Left))),
@@ -2278,15 +2292,6 @@ impl Menu {
             Button::A | Button::X | Button::Y if matches!(layout.kind, GridKind::Stages | GridKind::StageChange) => {
                 if let Some(tile) = layout.tile(page, cell) {
                     self.outbox.stage_press = u16::try_from(tile).ok().map(|tile| (tile, button));
-                }
-            }
-            // Buffs: the editing role is the menu's (its pop-up writes that role's key).
-            Button::Y if buffs => self.ignored = true,
-            Button::ZR if buffs => self.buffs_cpu = !self.buffs_cpu,
-            // The roster editor owns pick/rank, form preview, Solo Popo, removal and role switching.
-            Button::A | Button::X | Button::Y | Button::R | Button::ZR if matches!(layout.kind, GridKind::Roster(_)) => {
-                if let Some(tile) = layout.tile(page, cell) {
-                    self.outbox.roster_press = u16::try_from(tile).ok().map(|tile| (tile, button));
                 }
             }
             // A on the Give item grid: give the item now (every press, the already-chosen item included).
@@ -2359,11 +2364,10 @@ impl Menu {
         self.mashout_pop
     }
 
-    /// The roster editor puts Mash out's grid cursor on `cell` (the saved choice's chip, when the grid opens).
+    /// The roster editor resolved the opening choice or a move to this selectable cell.
     pub fn picker_focus(&mut self, cell: usize) {
         if let Some(Screen::Grid { layout, page, .. }) = self.screen().copied() {
-            if matches!(layout.kind, GridKind::Roster(RosterUse::Mashout | RosterUse::PracticeCpu(_)))
-                && cell < layout.tiles()
+            if matches!(layout.kind, GridKind::Roster(_)) && cell < layout.tiles()
             {
                 self.top(Screen::Grid { layout, page, cell });
             }
