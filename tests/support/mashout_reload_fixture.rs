@@ -606,6 +606,27 @@ fn only_a_fresh_reset_rearms_p1_after_a_confirmed_attacker() {
 }
 
 #[test]
+fn an_entry_install_rebuffs_the_cpu_even_when_the_cache_returns_the_same_body() {
+    // brt-probe-44b6131e-xps-1: the fighter cache handed Joker back with the same accessor and object ID, and the install's
+    // entry init had dropped Arsene.
+    reset();
+    READY.store(true, Ordering::Relaxed);
+    let body = [0u32, 0, 0, 6];
+    let mut game = Game::at(Step::Reload);
+    BODY.store(body.as_ptr() as usize, Ordering::Relaxed);
+    ACCESSOR.store(222, Ordering::Relaxed);
+    unsafe { actual_reload(&mut game, 111, 222, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH);
+
+    actual_restart_after_entry_change(&mut game, START_REBIND);
+    for (expected, reason) in [(states::CPU, "the reinstalled CPU only"), (0, "once")] {
+        game.step = Step::Reload;
+        unsafe { actual_reload(&mut game, 111, 222, 1); }
+        assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), expected, "{reason}");
+    }
+}
+
+#[test]
 fn refused_request_is_an_explicit_failure_not_an_infinite_reload() {
     for target in [6, 31, 0xbeef] {
         reset();
