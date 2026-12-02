@@ -24,6 +24,16 @@ pub enum Outcome {
     Unavailable,
 }
 
+impl Outcome {
+    /// Pick the single load write. Default keeps the live damage unless the preset changes it.
+    pub fn load_damage(self, ordinary: Option<f32>) -> Option<f32> {
+        match self {
+            Self::Changed { to, .. } => Some(to),
+            Self::Unchanged | Self::Unavailable => ordinary,
+        }
+    }
+}
+
 /// Adjust the established damage with the live threshold or aura point. `None` as a preset is Natural.
 pub fn adjust(preset: Option<Preset>, before: f32, boundary: Option<f32>) -> Outcome {
     let Some(preset) = preset else {
@@ -38,14 +48,8 @@ pub fn adjust(preset: Option<Preset>, before: f32, boundary: Option<f32>) -> Out
 
     let to = match preset {
         Preset::TerryOff | Preset::TerryActive if boundary == 0.0 => return Outcome::Unavailable,
-        Preset::TerryOff if before >= boundary => {
-            // Use a full percentage point below the threshold so the HUD also reads below it.
-            let below = (boundary - 1.0).max(0.0);
-            if below >= boundary {
-                return Outcome::Unavailable;
-            }
-            below
-        }
+        // Use a full percentage point below the threshold so the HUD also reads below it.
+        Preset::TerryOff if before >= boundary => (boundary - 1.0).max(0.0),
         Preset::TerryOff => before,
         Preset::TerryActive => before.max(boundary),
         Preset::AuraMinimum | Preset::AuraNormal | Preset::AuraMaximum => boundary,
