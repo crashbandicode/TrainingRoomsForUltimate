@@ -1641,7 +1641,7 @@
    "dest": "src/model/swap/roster_grid.rs",
    "crate": "tui",
    "src_sha256": "90f7eaf48933ccfb39e4696cb8dd38782dfd194630bfd031ed4bbf2442cc5d20",
-   "dest_sha256": "0f374833aeccda0b491a80f5e164ad6e6589c4c500d130048d42bc9e914dbc8a",
+   "dest_sha256": "f285004dfb91c971cf39687d9aa600f35bd8d3f5e1ecd57bb594e05a9340daf8",
    "edits": [
     {
      "old": "pub fn css_order(kinds: &[u32], values: &[u8], excluded: Option<u32>) -> Vec<u32> {\n    GRID.iter()\n        .filter_map(|slot| match slot {\n            Slot::Fighter(kind, _) => Some(*kind),\n            Slot::Shared(group) => {\n                let default = group.forms()[0].0;\n                Some(\n                    selected_group_index(kinds, values, default)\n                        .map(|i| kinds[i])\n                        .unwrap_or(default),\n                )\n            }\n            _ => None,\n        })\n        .filter(|kind| kinds.contains(kind) && excluded.map(group_kind) != Some(group_kind(*kind)))\n        .collect()\n}",
@@ -1900,6 +1900,11 @@
      "old": "//! arrays are `[all, ranks...]` in catalog order, the layout the ordered roster\n//! serializes. This module edits them for the caller but never owns them.\n\npub const COLUMNS: usize = 13;\n",
      "new": "//! arrays are `[all, ranks...]` in catalog order, the layout the ordered roster\n//! serializes. This module edits them for the caller but never owns them.\n\nuse super::trio::{cycle_form, set_cycle_form, CostumeForm, TrioFighter, ALL_ROSTER};\n\npub const COLUMNS: usize = 13;\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "//! serializes. This module edits them for the caller but never owns them.\n\nuse super::trio::{cycle_form, set_cycle_form, CostumeForm, TrioFighter, ALL_ROSTER};\n\npub const COLUMNS: usize = 13;\n",
+     "new": "//! serializes. This module edits them for the caller but never owns them.\n\nuse super::ordered_roster::{cycle_form, set_cycle_form, ALL_ROSTER};\nuse super::trio::{CostumeForm, TrioFighter};\n\npub const COLUMNS: usize = 13;\n",
+     "reason": "Keep cycle header encoding with the ordered roster and share the core fighter choice."
     }
    ]
   },
@@ -9029,7 +9034,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "8b7d3650702bcaf117de1cb03b6ae7730c89cdaaef71e1b81defd0361f4f1276",
+   "dest_sha256": "b784906834cc0e3e4e3eaab47c70ceed92dfd3e601fa8923418290f03407dd84",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9206,6 +9211,16 @@
      "old": "\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.0 & 0x2000 != 0 {\n            self == live\n        } else {\n",
      "new": "\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.is_saved_costume() {\n            self == live\n        } else {\n",
      "reason": "Reuse the exact-palette discriminator for temporary practice choices."
+    },
+    {
+     "old": "\nuse crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};\n\npub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {\n    COSTUME_PAIRS.iter().map(|pair| pair.0)\n}\n\n/// Bit 0 is All. Each costume pair owns two more bits in the cycle header.\npub(crate) const ALL_ROSTER: u8 = 1;\n\npub(crate) const fn set_cycle_form(header: u8, fighter: TrioFighter) -> u8 {\n    match pair_index(fighter.kind()) {\n        Some(i) => {\n            let shift = 1 + 2 * i;\n            (header & !(3 << shift)) | (((fighter.encoded() >> 8) & 3) as u8) << shift\n        }\n        None => header,\n    }\n}\n\npub(crate) const fn cycle_form(kind: u32, header: u8) -> Option<CostumeForm> {\n    match pair_index(kind) {\n        Some(i) => CostumeForm::decode((header >> (1 + 2 * i)) & 3),\n        None => None,\n    }\n}\n\npub(crate) fn valid_cycle_header(header: u8) -> bool {\n    header >> (1 + 2 * COSTUME_PAIRS.len()) == 0\n        && (0..COSTUME_PAIRS.len()).all(|i| (header >> (1 + 2 * i)) & 3 != 3)\n}\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "new": "\nuse crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "reason": "Keep cycle header encoding with the ordered roster and share the core fighter choice."
+    },
+    {
+     "old": "\nimpl CostumeForm {\n    const fn decode(value: u8) -> Option<Self> {\n        match value {\n            1 => Some(Self::First),\n",
+     "new": "\nimpl CostumeForm {\n    pub(crate) const fn decode(value: u8) -> Option<Self> {\n        match value {\n            1 => Some(Self::First),\n",
+     "reason": "Keep cycle header encoding with the ordered roster and share the core fighter choice."
     }
    ]
   },
@@ -9304,7 +9319,7 @@
    "dest": "src/model/swap/ordered_roster.rs",
    "crate": "consts",
    "src_sha256": "d51c3fa83b6288383d654a6e9fb4721d194317c6e9cbc1b11cfde1d2230b103f",
-   "dest_sha256": "ff881ded0988e4d0c4670a4b22a29f02a488bbd3f3b3b06c53ab7755911deffe",
+   "dest_sha256": "6f024e29fa36702cb14f94c05e1a492ea0c25dd1ec8552cf2d9fa72ccddf3511",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9507,6 +9522,11 @@
      "old": "            },\n            {\n                values[0] = self.header;\n                values.clone()\n            },\n",
      "new": "            },\n            {\n                values[0] = 1;\n                values.clone()\n            },\n",
      "reason": "Retain the malformed mixed All/ranks sample in the roster host test."
+    },
+    {
+     "old": "use serde::{Deserialize, Deserializer, Serialize, Serializer};\n\nuse {crate::engine::swap::trio::{\n        CHOICES, LEGACY_CHOICE_COUNT, MII_ALPHA_CHOICE_COUNT, MII_CLASSES_CHOICE_COUNT, PRE_IC_CHOICE_COUNT,\n        PRE_MII_CHOICE_COUNT, ALL_ROSTER, cycle_form, set_cycle_form, valid_cycle_header,\n    }, crate::engine::swap::trio::TrioFighter};\n\n/// Allocation-free roster and hat lists (R5, F10): the catalog bounds their length.\n",
+     "new": "use serde::{Deserialize, Deserializer, Serialize, Serializer};\n\nuse crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};\nuse crate::model::trio::{\n    CostumeForm, TrioFighter, CHOICES, LEGACY_CHOICE_COUNT, MII_ALPHA_CHOICE_COUNT, MII_CLASSES_CHOICE_COUNT,\n    PRE_IC_CHOICE_COUNT, PRE_MII_CHOICE_COUNT,\n};\n\npub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {\n    COSTUME_PAIRS.iter().map(|pair| pair.0)\n}\n\n/// Bit 0 is All. Each costume pair owns two more bits in the cycle header.\npub(crate) const ALL_ROSTER: u8 = 1;\n\npub(crate) const fn set_cycle_form(header: u8, fighter: TrioFighter) -> u8 {\n    match pair_index(fighter.kind()) {\n        Some(i) => {\n            let shift = 1 + 2 * i;\n            (header & !(3 << shift)) | (((fighter.encoded() >> 8) & 3) as u8) << shift\n        }\n        None => header,\n    }\n}\n\npub(crate) const fn cycle_form(kind: u32, header: u8) -> Option<CostumeForm> {\n    match pair_index(kind) {\n        Some(i) => CostumeForm::decode((header >> (1 + 2 * i)) & 3),\n        None => None,\n    }\n}\n\npub(crate) fn valid_cycle_header(header: u8) -> bool {\n    header >> (1 + 2 * COSTUME_PAIRS.len()) == 0\n        && (0..COSTUME_PAIRS.len()).all(|i| (header >> (1 + 2 * i)) & 3 != 3)\n}\n\n/// Allocation-free roster and hat lists (R5, F10): the catalog bounds their length.\n",
+     "reason": "Keep cycle header encoding with the ordered roster and share the core fighter choice."
     }
    ]
   },

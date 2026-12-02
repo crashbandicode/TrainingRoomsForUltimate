@@ -5,7 +5,8 @@
 //! arrays are `[all, ranks...]` in catalog order, the layout the ordered roster
 //! serializes. This module edits them for the caller but never owns them.
 
-use super::trio::{cycle_form, set_cycle_form, CostumeForm, TrioFighter, ALL_ROSTER};
+use super::ordered_roster::{cycle_form, set_cycle_form, ALL_ROSTER};
+use super::trio::{CostumeForm, TrioFighter};
 
 pub const COLUMNS: usize = 13;
 pub const ROWS: usize = 7;

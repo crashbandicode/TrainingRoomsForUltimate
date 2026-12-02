@@ -25,6 +25,7 @@ mod model {
     pub mod mashout {
         pub mod moves {
             type CostumeForm = u8;
+            #[derive(Clone, Copy)]
             pub struct TrioFighter;
             impl TrioFighter {
                 fn from_kind(_: u32) -> Option<Self> { Some(Self) }
