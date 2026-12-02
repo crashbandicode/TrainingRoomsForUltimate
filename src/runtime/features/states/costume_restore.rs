@@ -3,6 +3,7 @@ use crate::model::state::costume_restore::{Fighter, Restore, Step};
 use crate::model::state::settings::Mirroring;
 use crate::runtime::roster::character_roster as roster;
 use hos_lock::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Load {
@@ -21,8 +22,9 @@ struct Pending {
 }
 
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
+static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn pending() -> bool { PENDING.lock().is_some() }
+pub(super) fn pending() -> bool { IN_PROGRESS.load(Ordering::Acquire) }
 
 pub(super) fn numbered() -> Option<Load> {
     PENDING.lock().as_ref().map(|pending| pending.load).filter(|load| matches!(load, Load::Numbered { .. }))
@@ -32,6 +34,7 @@ pub(super) fn cancel(load: Load) {
     let mut pending = PENDING.lock();
     if pending.as_ref().is_some_and(|pending| pending.load == load) {
         *pending = None;
+        IN_PROGRESS.store(false, Ordering::Release);
     }
 }
 
@@ -42,6 +45,7 @@ pub(super) fn on_clear(saved: Option<(usize, u32, u8)>) -> bool {
         return true;
     }
     *pending = None;
+    IN_PROGRESS.store(false, Ordering::Release);
     false
 }
 
@@ -90,7 +94,11 @@ fn advance(mut pending: Pending, live: [Fighter; 2]) -> Progress {
             if super::recorder::recording_or_playback() {
                 super::recorder::on_load_request();
             }
-            *PENDING.lock() = Some(pending);
+            {
+                let mut current = PENDING.lock();
+                *current = Some(pending);
+                IN_PROGRESS.store(true, Ordering::Release);
+            }
             if roster::request_saved_costume(role == Role::Player.index(), kind, costume) {
                 Progress::Waiting
             } else {
@@ -98,10 +106,8 @@ fn advance(mut pending: Pending, live: [Fighter; 2]) -> Progress {
                 Progress::Refused
             }
         }
-        Step::Ready => {
-            cancel(pending.load);
-            Progress::Ready
-        }
+        // The caller releases the hold after it publishes the normal load.
+        Step::Ready => Progress::Ready,
         Step::Refused => {
             cancel(pending.load);
             Progress::Refused

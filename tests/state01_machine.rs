@@ -1359,3 +1359,29 @@ fn costume_restore_preserves_kind_only_numbered_loads_and_does_not_guess_a_palet
     assert_eq!(Restore::new(live, [(0x2b, Some(6)), (0x56, None)]).step(live), Step::Ready);
     assert_eq!(Restore::new(live, [(0x07, None), (0x56, Some(0))]).step(live), Step::Refused);
 }
+
+#[test]
+fn costume_restore_holds_other_loads_and_rejects_a_replaced_course_ticket() {
+    use model::btt::CourseStart;
+
+    let course = CourseStart::new();
+    let old = course.queue();
+    assert!(course.advance(old));
+    assert!(course.advance(old + 1));
+    assert!(course.advance(old + 2));
+    let awaiting_costume = old + 3;
+    assert_eq!(course.state(), awaiting_costume);
+
+    let next = course.queue();
+    assert_ne!(course.state(), awaiting_costume);
+    course.finish(awaiting_costume);
+    assert_eq!(course.state(), next);
+
+    let states = include_str!("../src/runtime/features/states.rs");
+    assert!(states.contains("if save_state_step && !costume_pending"));
+    assert!(states.contains("|| !costume_pending() && !nana"));
+    assert!(states.contains("course == 0 || super::btt::COURSE.state() == course"));
+    assert!(states.contains("begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { 0 });"));
+    let loading = states.split("pub fn is_loading()").nth(1).unwrap().split("\n}").next().unwrap();
+    assert!(loading.contains("costume_pending() || is_placing()"));
+}

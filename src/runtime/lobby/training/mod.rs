@@ -82,6 +82,8 @@ pub(crate) use crate::runtime::features::recorder::recording_or_playback;
 
 /// The fork's `save_states` module, as far as the lobby reads it.
 pub(crate) mod save_states {
+    pub(crate) fn costume_pending() -> bool { crate::runtime::features::states::costume_pending() }
+
     /// The stage id the game holds now (the guarded native, `game::natives::stage_id`; -1 when there is none).
     pub fn stage_id() -> i32 {
         // SAFETY: a guarded called function with no arguments.
@@ -90,7 +92,7 @@ pub(crate) mod save_states {
 
     /// A save state is loading (package 3's fact, `features::states::is_loading`).
     pub fn is_loading() -> bool {
-        crate::runtime::features::states::is_loading()
+        crate::runtime::features::states::is_placing()
     }
 }
 

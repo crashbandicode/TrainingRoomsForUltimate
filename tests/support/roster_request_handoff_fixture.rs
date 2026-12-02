@@ -48,6 +48,7 @@ impl Role {
 struct Fighter(u32);
 impl Fighter {
     fn encoded(self) -> u32 { self.0 }
+    fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }
     fn kind(self) -> u32 {
         self.0
     }
@@ -272,6 +273,7 @@ mod runtime {
                 super::super::super::RECORDING.load(super::super::super::Ordering::Relaxed)
             }
             pub mod save_states {
+                pub fn costume_pending() -> bool { false }
                 pub fn is_loading() -> bool {
                     super::super::super::super::LOADING_SAVE
                         .load(super::super::super::super::Ordering::Relaxed)

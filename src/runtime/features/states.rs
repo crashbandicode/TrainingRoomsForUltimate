@@ -557,11 +557,19 @@ fn role_of_entry(entry: i32) -> Option<Role> {
     Role::for_scene(scene::current()?, entry)
 }
 
-/// A save-state load is in progress: the load machine's own flag, published each fighter frame. The one source
-/// of this fact (the CPU runtime's mash and the recorder's chords read it here). The hooks of this module read
-/// `LOADING` and `KILLING` directly.
+/// A save-state load owns the fighters, including its exact costume check.
 pub fn is_loading() -> bool {
+    costume_pending() || is_placing()
+}
+
+/// The ordinary placement machine is active. Roster requests for a saved
+/// palette run before this phase. The save-state parameter hooks use it too.
+pub(crate) fn is_placing() -> bool {
     LOADING.load(Ordering::Acquire)
+}
+
+pub(crate) fn costume_pending() -> bool {
+    costume_restore::pending()
 }
 
 /// What the hooks need of the settings: the three bits, as a `StateSettings`.
@@ -637,6 +645,7 @@ unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: co
         KILLING.store(true, Ordering::Release);
         true
     }).unwrap_or(false);
+    costume_restore::cancel(load);
     if !announce_load(accepted) {
         if course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
         crate::runtime::features::notices::refuse(crate::model::state::setup_transaction::Refusal::Ownership.message());
@@ -746,7 +755,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         // that boundary, and only actual scene departure clears the cache here.
         if entry == 0 && !scene_facts.native_training && !scene_facts.lobby_active
             && SESSION_ACTIVE.swap(false, Ordering::AcqRel) {
-            clear_session();
+            clear_session(None);
         }
         return;
     }
@@ -779,8 +788,9 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     quick_reset::observe(&raw, nana);
     if role == Role::Player && !nana {
         setups::service();
-        if let Some(load) = costume_restore::numbered() {
-            let result = if ENABLE.load(Ordering::Acquire) {
+        if let Some(load @ costume_restore::Load::Numbered { course, .. }) = costume_restore::numbered() {
+            let current_course = course == 0 || super::btt::COURSE.state() == course;
+            let result = if ENABLE.load(Ordering::Acquire) && current_course {
                 costume_restore::service(load, true)
             } else {
                 costume_restore::cancel(load);
@@ -815,7 +825,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     }
     let save_state_step = crate::engine::rr_host::fighter_frame(live, crate::engine::rr_host::save_state_step(
         ENABLE.load(Ordering::Acquire), TEMPORARY.load(Ordering::Acquire),
-        || !nana && !reset_hub::cpu_operated(fighter) && (take_named_load() || preview::take_home()),
+        || !costume_pending() && !nana && !reset_hub::cpu_operated(fighter) && (take_named_load() || preview::take_home()),
     ));
     if !save_state_step {
         // rc.12: with Save States Off a Save or Load press is refused once, not kept for when it goes On.
@@ -1058,7 +1068,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     });
     if let Some((out, _)) = out {
         if let Some(slot) = out.costume_slot {
-            begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { ticket });
+            begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { 0 });
         }
         let finish = out.restored.is_some() || course_load && out.refused.is_some();
         apply(&raw, nana, out);

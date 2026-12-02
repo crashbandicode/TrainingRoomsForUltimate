@@ -327,6 +327,7 @@ pub(super) unsafe fn service() {
         }
         Ok(())
     })();
+    costume_restore::cancel(load);
     JOBS.finish_game(ticket, job, writing);
     if writing {
         super::DIRTY.store(true, Ordering::Release);
