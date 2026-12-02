@@ -37,6 +37,7 @@ static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 static RULES: Mutex<CourseRuleBank> = Mutex::new(CourseRuleBank::new());
 static ACTIVE_RULES: AtomicU32 = AtomicU32::new(RuleHandle::ANY.0);
 static COURSE_REVISION: AtomicU32 = AtomicU32::new(0);
+static COURSE_REFRESH: AtomicBool = AtomicBool::new(false);
 static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
 static COURSE_FENCE: CourseFence = CourseFence::new();
 
@@ -83,7 +84,7 @@ fn post_course(stage: i32, action: CourseAction) -> bool {
     let epoch = COURSE_EPOCH.load(Ordering::Acquire);
     if stage < 0 || !crate::runtime::ui::facts::fact_practice_enabled() || !COURSE_FENCE.begin() { return false; }
     if COURSE_REQUESTS.post(CourseRequest { stage, epoch, action }) { return true; }
-    COURSE_FENCE.complete();
+    complete_course_request();
     false
 }
 
@@ -124,6 +125,19 @@ pub fn course_revision() -> u32 {
 fn publish_course_rules(rules: RuleHandle) {
     if ACTIVE_RULES.swap(rules.0, Ordering::AcqRel) != rules.0 {
         COURSE_REVISION.fetch_add(1, Ordering::Release);
+        COURSE_REFRESH.store(true, Ordering::Release);
+        wake_course_menu();
+    }
+}
+
+fn complete_course_request() {
+    COURSE_FENCE.complete();
+    wake_course_menu();
+}
+
+fn wake_course_menu() {
+    if OPEN.load(Ordering::Acquire) && !COURSE_FENCE.pending() && COURSE_REFRESH.swap(false, Ordering::AcqRel) {
+        crate::runtime::ui::worker::wake();
     }
 }
 
@@ -212,6 +226,7 @@ pub fn projectiles() -> bool {
 /// The menu opened (the menu worker; atomics only).
 pub fn menu_opened() {
     OPEN.store(true, Ordering::Release);
+    wake_course_menu();
 }
 
 /// The menu closed (the menu worker; atomics only). A close alone starts nothing (rc.15 practice menu, Q1).
@@ -359,7 +374,7 @@ fn apply_course_changes(mode: &mut Btt, stage: i32) {
             }
             publish_course_rules(mode.course_rules());
         }
-        COURSE_FENCE.complete();
+        complete_course_request();
     }
 }
 
@@ -516,12 +531,12 @@ fn service_course_requests(root: &Path) -> bool {
     let mut used = false;
     COURSE_REPLIES.lock().retain(|(request, _)| {
         let live = request.epoch == COURSE_EPOCH.load(Ordering::Acquire);
-        if !live { COURSE_FENCE.complete(); }
+        if !live { complete_course_request(); }
         live
     });
     COURSE_REQUESTS.drain(|request| {
         if request.stage != stage() || request.epoch != COURSE_EPOCH.load(Ordering::Acquire) {
-            COURSE_FENCE.complete();
+            complete_course_request();
             return;
         }
         let change = match request.action {
@@ -570,7 +585,7 @@ fn service_course_requests(root: &Path) -> bool {
         if let Some(change) = change.filter(|_| request.epoch == COURSE_EPOCH.load(Ordering::Acquire)) {
             ready.push_back((request, change));
         } else {
-            COURSE_FENCE.complete();
+            complete_course_request();
         }
     });
     used
