@@ -1476,7 +1476,17 @@ mod tests {
         let worker = read("/src/runtime/macros/replay_capture.rs");
         assert!(worker.contains("if matches!(action, ClipAction::TogglePlay | ClipAction::Restart) && hold_play(action, playback) { return; }"));
         let notices = worker.split_once("pub fn worker_preview_notices() {").map_or("", |(_, rest)| rest);
-        assert!(notices.trim_start().starts_with("scrub_service();\n    service_wanted_play();"), "the wanted play is looked at on every pass");
+        assert!(notices.trim_start().starts_with("if !target_trace::service() { scrub_service(); }\n    service_wanted_play();"),
+            "periodic trace service gets first use of the shared hold, before wanted play");
+        let held = worker.split_once("fn hold_play(").unwrap().1.split_once("\n}\n").unwrap().0;
+        assert!(!held.contains("scrub_service()") && !held.contains("target_trace::service()"));
+        let want = held.find("editor.want_play(action, playback)").unwrap();
+        let owned = held.find("!target_trace::scrub_priority()").unwrap();
+        let publish = held.find("scrub_existing(editor)").unwrap();
+        assert!(want < owned && owned < publish, "ordinary release is asked immediately after ownership is checked");
+        let existing = worker.split_once("fn scrub_existing(").unwrap().1.split_once("\n}\n").unwrap().0;
+        assert!(existing.contains("block.ask_at(shown, ask)") && !existing.contains("Block::new()"));
+        assert!(held.contains("SLOT.released()"), "a live hold must acknowledge release before playback");
         let service = worker.split_once("fn service_wanted_play() {").map_or("", |(_, rest)| rest);
         let released = service.find("SLOT.released()").expect("the release is read");
         assert!(released < service.find("block.await_settle()").unwrap() && released < service.find("editor.take_wanted_play()").unwrap());

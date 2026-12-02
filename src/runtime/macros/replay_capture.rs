@@ -984,9 +984,9 @@ pub fn clip_fighter_label(view: &ClipView) -> String {
 
 /// The worker: what the open editor's selected handle shows goes to the fighters (`scrub_track`), and what they did
 /// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.
+#[inline(never)]
 fn scrub_service() {
     use crate::engine::macro_ui::scrub_track::{Block, SLOT};
-    if target_trace::service() { return; }
     let mut editor = EDITOR.lock().unwrap();
     let Some(editor) = editor.as_mut() else {
         SLOT.close();
@@ -995,6 +995,13 @@ fn scrub_service() {
     if SLOT.empty() {
         let _ = SLOT.publish(Block::new());
     }
+    scrub_existing(editor);
+}
+
+// The synchronous held-play path needs only the block that already owns the hold.
+#[inline(never)]
+fn scrub_existing(editor: &mut Editor) {
+    use crate::engine::macro_ui::scrub_track::SLOT;
     let (shown, ask) = (editor.shown_frame(), editor.scrub().0);
     let observed = SLOT.with(|block| {
         super::scenario_scan::service(&mut editor.clip, block);
@@ -1029,7 +1036,11 @@ fn hold_play(action: ClipAction, playback: bool) -> bool {
         editor.want_play(action, playback);
     }
     crate::runtime::diag_log::diagnostic(format_args!("[Scrub] play wanted: the hold lets the fighters go first"));
-    scrub_service();
+    if !target_trace::scrub_priority() {
+        if let Some(editor) = EDITOR.lock().unwrap().as_mut() {
+            scrub_existing(editor);
+        }
+    }
     crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);
     true
 }
@@ -1116,7 +1127,7 @@ fn service_wanted_fighter() {
 }
 
 pub fn worker_preview_notices() {
-    scrub_service();
+    if !target_trace::service() { scrub_service(); }
     service_wanted_play();
     service_prompt_player();
     service_wanted_fighter();

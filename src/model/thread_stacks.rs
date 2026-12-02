@@ -87,8 +87,9 @@ pub const THREADS: [ThreadStack; 19] = [
     row(ThreadId::StateWriter, c"tr-state-writer", 40 * KIB, 15_184, 18_320, "Eden st-02..st-12, s6-13 save-state write, final-surface-acc-r2", "states::start_writer::{closure#0}"),
     // diag: request files, diag-settings.json parse, publish and apply
     row(ThreadId::StateDiag, c"tr-state-diag", 40 * KIB, 17_616, 8_960, "Eden st-02..st-12, final-surface-of-1261f56c", "states::start_diag_triggers::{closure#0}"),
-    // button_config.ini, replay_capture.ini and settings.json atomic writes
-    row(ThreadId::IniWriter, c"tr-ini-writer", 36 * KIB, 13_200, 9_344, "Eden st-02..st-12", "features::writer::run"),
+    // button_config.ini, replay_capture.ini and settings.json atomic writes, plus course loads.
+    // BTT course load through RecordingIndex::load: c975ebf39, 15,008 B release and 15,024 B diag.
+    row(ThreadId::IniWriter, c"tr-ini-writer", 36 * KIB, 15_024, 9_344, "Eden st-02..st-12", "features::writer::run"),
     // mii-editor-last.json (and the diag results observer trace): serialise from the boxed slot, atomic replace
     // Static depth on bac7a4d5 diag: operator ruling 2026-11-26 ~02:45Z (raising stack limit is fine).
     row(ThreadId::TraceWriter, c"tr-trace-writer", 28 * KIB, 2_896, 8_624, "Eden st-02..st-12, ui18-02 native Mii editor", "compat::filesystem::init::{closure#0}"),
