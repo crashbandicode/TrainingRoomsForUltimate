@@ -775,7 +775,7 @@ impl Frame {
         let mut slots = [None; TABS];
         let mut left = -840.0;
         for (i, slot) in slots.iter_mut().enumerate().take(usize::from(self.tab_count)) {
-            let width = text_width(self.tabs[i].units().len());
+            let width = text_width(self.tabs[i].units().iter().copied());
             *slot = Some(TabSlot { left, width, active: i == usize::from(self.tab_active) });
             left += width + if self.tab_boxes { 84.0 } else { 64.0 };
         }
@@ -1026,7 +1026,7 @@ fn paint_file(rec: &RecordingScreens, frame: &mut Frame) {
         }
         // Before the start save's name: the value is right-aligned, so the chip sits left of its text.
         if let Some(floppy) = row.floppy {
-            let x = super::panes::row_value_right(false) - super::panes::text_width(row.value.encode_utf16().count()) - 22.0;
+            let x = super::panes::row_value_right(false) - super::panes::text_width(row.value.encode_utf16()) - 22.0;
             place_icon(frame, 2, x, super::panes::row_y(slot), floppy);
         }
     }
@@ -1088,7 +1088,7 @@ fn paint_sections(rec: &RecordingScreens, frame: &mut Frame, face: Face, group: 
         if let Some(mark) = view.header_loop {
             // Left of the right-aligned count, as a start save's floppy sits left of its name (`paint_file`).
             let right = super::panes::row_value_right(face == super::recording_menu::Face::Popup);
-            let x = right - super::panes::text_width(mark.label().encode_utf16().count()) - 22.0;
+            let x = right - super::panes::text_width(mark.label().encode_utf16()) - 22.0;
             place_icon_color(frame, super::panes::FLOPPIES + usize::from(section), x, super::panes::row_y(base), [236, 238, 242, 255]);
             let _ = write!(frame.rows[base].value, "{}", mark.label());
         }
@@ -1262,7 +1262,7 @@ mod tests {
         assert!(chip.on, "the Start save row has its floppy");
         assert_eq!(chip.color, Floppy::On.color());
         assert_eq!(chip.y, super::super::panes::row_y(0));
-        let text_left = super::super::panes::row_value_right(false) - super::super::panes::text_width(value.encode_utf16().count());
+        let text_left = super::super::panes::row_value_right(false) - super::super::panes::text_width(value.encode_utf16());
         assert!(chip.x < text_left, "the chip sits before the name, not over it");
         assert!(frame.icons.iter().enumerate().all(|(i, icon)| i == 2 || !icon.on), "one chip on a file screen");
     }

@@ -148,8 +148,9 @@ pub const FONT_SMALL: (f32, f32) = (18.0, 28.0);
 
 /// An estimate of a text's width in layout units (the game's font is proportional; a pane is only
 /// positioned from it, never clipped by it).
-pub fn text_width(units: usize) -> f32 {
-    units as f32 * FONT.0 * 0.56
+pub fn text_width(units: impl IntoIterator<Item = u16>) -> f32 {
+    // No game font metrics are bundled. Estimate CJK ideographs at one full horizontal em.
+    units.into_iter().map(|u| if (0x4e00..=0x9fff).contains(&u) { FONT.0 } else { FONT.0 * 0.56 }).sum()
 }
 
 pub const fn row_y(row: usize) -> f32 {

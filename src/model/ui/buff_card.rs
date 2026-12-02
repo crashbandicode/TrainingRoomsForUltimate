@@ -77,6 +77,7 @@ pub enum Text {
     Caption(&'static str),
     Field(usize),
     CenteredField(usize),
+    Symbol(&'static str),
     Value(usize),
 }
 
@@ -93,6 +94,17 @@ const EDGE: f32 = 496.0;
 const WIDTH: f32 = 2.0 * EDGE;
 const ROW: f32 = 54.0;
 const GAP: f32 = 16.0;
+
+pub const SHOW_ART_SYMBOLS: bool = true;
+
+// Definition order also determines D-pad navigation and the saved cell for each Art.
+const ARTS: [([u8; 4], &str, &str); 5] = [
+    ([66, 172, 88, 255], "翔", "Activates Jump"),
+    ([66, 136, 223, 255], "疾", "Activates Speed"),
+    ([213, 173, 49, 255], "盾", "Activates Shield"),
+    ([159, 90, 199, 255], "斬", "Activates Buster"),
+    ([223, 68, 72, 255], "撃", "Activates Smash"),
+];
 
 const MATERIAL: [[u8; 4]; 7] = [
     [116, 77, 54, 255],   // Dirt
@@ -131,6 +143,7 @@ fn maturity_image(colour: u8, maturity: u8) -> Option<u8> {
 #[derive(Clone, Copy)]
 enum Layout {
     Rows,
+    ChipRows,
     Materials,
     Pikmin,
 }
@@ -144,7 +157,7 @@ fn sections(kind: BuffKind) -> &'static [(usize, &'static str, Layout)] {
         Olimar => &[(0, "Pikmin lineup · First to last", Pikmin), (8, "", Rows)],
         Robin => &[(0, "Sword", Rows), (1, "Tomes", Rows)],
         MinMin => &[(0, "Left ARM", Rows), (1, "Right ARM", Rows)],
-        Shulk => &[(0, "Monado Arts", Rows)],
+        Shulk => &[(0, "Monado Arts", ChipRows)],
         _ => &[(0, "", Rows)],
     }
 }
@@ -189,6 +202,7 @@ pub fn visit(kind: BuffKind, codes: &[u8], focus: usize, emit: impl FnMut(Item))
         let defs = &defs[start..end];
         match layout {
             Layout::Rows => card.rows(start, defs),
+            Layout::ChipRows => card.chip_rows(),
             Layout::Materials => card.materials(start, defs),
             Layout::Pikmin => card.pikmin(start),
         }
@@ -314,6 +328,38 @@ impl<F: FnMut(Item)> Card<'_, F> {
         }
         self.text(Rect::new(left + (width + 54.0) / 2.0, y, width - 54.0, 34.0), Text::Field(index));
         self.focus(index, Rect::new(left + width / 2.0, y, width, 48.0));
+    }
+
+    fn chip_rows(&mut self) {
+        let mut count = 0;
+        let mut single = "";
+        for (i, (fallback, symbol, summary)) in ARTS.into_iter().enumerate() {
+            let y = self.top - ROW / 2.0;
+            let chip = Rect::new(-EDGE + 26.0, y, 40.0, 40.0);
+            self.rect(chip, Fill::Swatch(Swatch { fallback, material: None }));
+            if SHOW_ART_SYMBOLS {
+                self.text(chip, Text::Symbol(symbol));
+            }
+            let selected = self.codes.get(i) == Some(&1);
+            self.tick(i, -EDGE + 58.0, y, WIDTH - 58.0, selected);
+            if selected {
+                count += 1;
+                single = summary;
+            }
+            self.top -= ROW;
+        }
+        let summary = match count {
+            0 => None,
+            1 => Some(single),
+            2 => Some("Randomly activates one of 2 selected Arts"),
+            3 => Some("Randomly activates one of 3 selected Arts"),
+            4 => Some("Randomly activates one of 4 selected Arts"),
+            _ => Some("Randomly activates one of 5 selected Arts"),
+        };
+        if let Some(s) = summary {
+            self.text(Rect::new(0.0, self.top - 20.0, WIDTH, 32.0), Text::Caption(s));
+        }
+        self.top -= 40.0;
     }
 
     fn bar(&mut self, x: f32, y: f32, width: f32, code: u8, max: u8) {

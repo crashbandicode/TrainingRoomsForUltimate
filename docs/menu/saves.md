@@ -68,7 +68,7 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 | Cloud | Limit | **Natural**, 0–100% | |
 | Little Mac | KO Meter | **Natural**, 0–100% | |
 | Sephiroth | Wing | **Natural**, Off, Active | |
-| Shulk | Monado Arts<br> Jump, Speed, Shield, Buster, Smash | **Natural**, ticked (randomly pick one ticked Art) | |
+| Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
 | Kazuya | Rage | **Natural**, Off (used for this stock), Active | |
