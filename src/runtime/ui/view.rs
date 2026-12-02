@@ -24,7 +24,7 @@ const TRACE_HITS: usize = crate::model::trace_hit::POST_SIM_HITS;
 #[cfg(target_os = "switch")]
 const TRACE_STEP_ICONS: usize = IDX_TILE_STRIPE + 32;
 #[cfg(target_os = "switch")]
-const _: () = assert!(3 * TRACE_HITS <= TILES);
+const _: () = assert!(3 * TRACE_HITS <= TILES && IDX_GREEN + TRACE_HITS < IDX_ROW);
 
 #[cfg(target_os = "switch")]
 fn trace_digit_panes(i: usize) -> [usize; 4] {
