@@ -64,7 +64,7 @@ impl Buffs {
     /// Whether `role`'s (0 Player, 1 CPU) fighter of native `kind` has a cell that is not Natural: what decides that a load
     /// or a drill start waits for its buffs.
     pub fn selected(&self, role: usize, kind: i32) -> bool {
-        buff::BuffKind::of(kind).is_some_and(|k| buff::defs(k).iter().any(|d| d.value(&self.cells[role & 1]) != 0))
+        buff::DEFS.iter().any(|d| d.fighter as i32 == kind && d.value(&self.cells[role & 1]) != 0)
     }
 }
 

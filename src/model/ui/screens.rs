@@ -411,7 +411,7 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
         GridKind::Roster(RosterUse::PracticeCpu(_)) => "D-pad move   A pick   X form   B back",
         GridKind::Roster(RosterUse::Buffs) => match menu.buffs_pop() {
             Some(pop) if pop.edit => "Up/Down change   A done   ZR role   B done",
-            Some(_) => "D-pad move   A change   X back   Y Natural   ZR role   B back",
+            Some(_) => "D-pad move   A change   X prev   Y Natural   ZR role   B back",
             None => "D-pad move   A open   X form   ZR role   B back",
         },
         GridKind::Roster(RosterUse::Cycles) => "D-pad move   A pick   R remove   Y Solo Popo   X form   ZR role   B back",
