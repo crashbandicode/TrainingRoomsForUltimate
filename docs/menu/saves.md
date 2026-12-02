@@ -62,7 +62,7 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
-| Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) | |
+| Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/850da5e87ca593d575faf3b2889ba37507e490a0" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-hero.mp4) |
 | Joker | Arsène<br> Rebel Gauge | **Natural**, Off, On<br> **Natural**, 0–99% with Arsène Off, 0–100% with Arsène On | |
 | Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active | |
 | Cloud | Limit | **Natural**, 0–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0ac1c10aa56b3b404b0c801dc568fcc7541c208d" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-cloud.mp4) |
