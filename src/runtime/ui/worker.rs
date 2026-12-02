@@ -249,7 +249,35 @@ fn console_mode() -> ConsoleMode {
 }
 
 /// What the menu needs to know about the install now (SPEC-core-02 `Env`).
+fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::storage::FixedPath<72>)> {
+    use core::fmt::Write;
+    let mut course_label = crate::model::storage::FixedPath::new();
+    crate::runtime::features::btt::with_course_rules(|course| {
+        let (rules, options) = course?;
+        match rules {
+            [] => { let _ = course_label.write_str("Any hit"); }
+            [first, rest @ ..] => {
+                let key = first.key;
+                let source = if key.kind < 0 { "Article" } else if key.kind >= 0x4000_0000 { "Item" } else { "Body" };
+                let _ = write!(course_label, "#{} · {source} · ", first.number);
+                if let Some(name) = crate::model::move_names::Normal::of(key.motion).name() {
+                    let _ = course_label.write_str(name);
+                } else {
+                    let _ = write!(course_label, "motion {:x}", key.motion);
+                }
+                let _ = write!(course_label, " · slot {}", key.slot);
+                if !rest.is_empty() { let _ = write!(course_label, " (+{})", rest.len()); }
+            }
+        }
+        Some((options, course_label))
+    })
+}
+
 fn env() -> Env {
+    let revision = crate::runtime::features::btt::course_revision();
+    let course = course_info();
+    let course_revision = course.map(|_| revision);
+    let (course_options, course_label) = course.unwrap_or_else(|| (Default::default(), crate::model::storage::FixedPath::new()));
     Env {
         developer_page: published::developer_page(),
         pilot_present: crate::runtime::ui::state::PILOT_PRESENT.load(Ordering::Acquire),
@@ -264,6 +292,9 @@ fn env() -> Env {
         combo_draft: crate::runtime::features::combo::labels().1,
         build_tag: crate::model::frame::BUILD_TAG,
         waiting_room: crate::runtime::scene::lobby_active(),
+        course_options,
+        course_label,
+        course_revision,
         btt_projectiles_ready: crate::runtime::features::btt_projectiles::ready(),
         // rc.14: the save's Stage Builder stages are tiles after the catalog on both stage grids.
         custom_stages: crate::runtime::lobby::custom_stages::published()
@@ -372,6 +403,7 @@ impl Session {
     fn watching(&self) -> bool {
         if PREVIEW_HIDES.load(Ordering::Acquire) { return true; }
         if self.setups.watching() { return true; }
+        if self.menu.as_ref().is_some_and(|menu| menu.env().course_revision != Some(crate::runtime::features::btt::course_revision())) { return true; }
         if self.pending_close.is_some() { return true; }
         self.phase != Phase::Menu || self.menu.as_ref().is_some_and(|m| matches!(m.screen(), Some(Screen::External(Editor::MiiList(_)))))
     }
@@ -393,6 +425,15 @@ fn run() {
         flush_egg_zone();
         // Drain the work behind a wake that came before this pass.
         sync_input_generation(&mut session);
+        if let Some(menu) = session.menu.as_mut() {
+            let revision = crate::runtime::features::btt::course_revision();
+            if menu.env().course_revision != Some(revision) {
+                if let Some((options, label)) = course_info() {
+                    menu.bind_course(revision, options, label);
+                    publish_frame(&session);
+                }
+            }
+        }
         while let Some((generation, event)) = INPUT.pop() {
             sync_input_generation(&mut session);
             if generation == session.input_generation { handle(event, &mut session); }
@@ -1715,7 +1756,11 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
     crate::runtime::features::btt::menu_closed();
     crate::runtime::features::tech::menu_closed();
     crate::runtime::features::edge_juggle::menu_closed();
-    if let Some(game) = outbox.start {
+    let options_applied = outbox.course_options.is_none_or(crate::runtime::features::btt::set_course_options);
+    if !options_applied {
+        notices::post("Break the Targets", "Course change pending. Try again.", 120, DEFAULT_COLOR);
+    }
+    if let Some(game) = outbox.start.filter(|game| *game != crate::model::practice_games::Game::Btt || options_applied) {
         use crate::runtime::features::practice;
         practice::start(game, practice::How { place_targets: outbox.place_targets, tech_point: outbox.tech_point, tech_wizard: outbox.tech_wizard, resume_parry: outbox.resume_parry, edge_juggle_setup: outbox.edge_juggle_setup });
     }

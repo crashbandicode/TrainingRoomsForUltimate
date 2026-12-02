@@ -1051,6 +1051,39 @@ impl Panes {
     }
 
     #[cfg(target_os = "switch")]
+    pub(crate) unsafe fn draw_precision(&self, numbers: &[Option<([f32; 2], u32)>; crate::model::btt::MAX],
+        summary: Option<crate::model::btt_precision::Summary>) {
+        use core::fmt::Write;
+        for (i, slot) in numbers.iter().enumerate() {
+            let point = slot.and_then(|([x, y], id)| {
+                crate::runtime::features::hitbox::trace_point([x, y, 0.0]).map(|point| (point, id))
+            });
+            if let Some(([x, y], id)) = point {
+                let mut label = Text::<16>::new();
+                let _ = write!(label, "#{id}");
+                self.rect_at(IDX_TILE_STRIPE + i, x, y + 48.0, 82.0, 40.0, p::PANEL);
+                self.label(IDX_TILE_LABEL + i, label.units(), x, y + 48.0, 82.0, TEXT);
+            } else {
+                self.hide(IDX_TILE_LABEL + i);
+                self.hide(IDX_TILE_STRIPE + i);
+            }
+        }
+        if let Some(stats) = summary {
+            let mut line = Text::<96>::new();
+            let _ = write!(line, "Valid {}   Wrong {}   Precision ", stats.valid, stats.wrong);
+            match stats.percent() {
+                Some(percent) => { let _ = write!(line, "{percent}%"); }
+                None => { let _ = line.write_str("—"); }
+            }
+            self.rect_at(IDX_CROP, -590.0, 373.0, 690.0, 54.0, p::PANEL);
+            self.label(IDX_CRUMB, line.units(), -580.0, 373.0, 665.0, TEXT);
+        } else {
+            self.hide(IDX_CRUMB);
+            self.hide(IDX_CROP);
+        }
+    }
+
+    #[cfg(target_os = "switch")]
     pub(crate) unsafe fn draw_capture(&self, frames: Option<usize>) {
         self.rect_at(IDX_CROP, -655.0, 455.0, 510.0, 74.0, p::PANEL);
         let mut text = Text::<80>::new();
@@ -1111,8 +1144,9 @@ impl Panes {
             let middle = core::array::from_fn(|i| shape.pill.0[i].midpoint(shape.pill.1[i]));
             let Some([x, y]) = hitbox::trace_point(middle) else { continue };
             if shown == TILES { break; }
-            let chosen = btt::trace_selected(shape.key);
-            text(IDX_TILE_LABEL + shown, x, y, 120.0, TEXT, format_args!("{}", shape.id));
+            let number = btt::selected_number(shape.key);
+            let chosen = number.is_some();
+            text(IDX_TILE_LABEL + shown, x, y, 120.0, TEXT, format_args!("{}", number.unwrap_or(u32::from(shape.id))));
             shown += 1;
             if shape.focused {
                 focus = true;
