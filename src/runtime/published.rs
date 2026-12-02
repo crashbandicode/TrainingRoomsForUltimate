@@ -93,6 +93,7 @@ pub fn publish(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2]) {
     if live.combo.move_names && crate::model::move_names::PUBLISHED.table().is_none() {
         crate::runtime::ui::worker::wake();
     }
+    crate::runtime::features::state_effects::refresh_aura_points(&live.states.buffs);
     crate::runtime::features::states::set_flags(&live.states);
     REROLLS.fetch_or(rerolls, Ordering::AcqRel);
     LIVE.publish(Some(live));
