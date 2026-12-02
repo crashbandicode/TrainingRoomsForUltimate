@@ -84,3 +84,37 @@ fn kirby_cleanup_never_uses_an_activity_predicate_as_an_object_pointer() {
     assert!(sources.contains("object.module_accessor as usize, object.battle_object_id"));
     assert!(sources.contains("clear(object.as_ptr(), 0)"));
 }
+
+// The descriptor, presentation and teardown live on Switch. These assertions
+// pin the audited seams in the same host suite as the other native wrappers.
+#[test]
+fn cold_form_install_names_only_the_native_costume_byte() {
+    let native = include_str!("../src/runtime/roster/native_fighter_install.rs");
+    assert!(native.contains("const COSTUME: usize = 0x41;"), "native descriptor colour is +0x41");
+    let setter = native.split("fn set_costume(").nth(1).expect("a staged native costume setter");
+    let setter = setter.split("\n    }").next().unwrap();
+    assert!(setter.contains("costume > 7"), "invalid colours must leave the descriptor untouched");
+    assert!(setter.contains("self.0[COSTUME] = costume;"), "change the local copied descriptor");
+    assert_eq!(setter.matches("self.0[").count(), 1, "write exactly one descriptor byte");
+}
+
+#[test]
+fn cold_form_presents_colour_at_the_native_role_row() {
+    let native = include_str!("../src/runtime/roster/presentation.rs");
+    let setter = native.split("fn publish_costume(").nth(1).expect("role-scoped presentation publication");
+    let setter = setter.split("\n}").next().unwrap();
+    assert!(setter.contains("PRESENTATION_ROWS_OFFSET") && setter.contains("PRESENTATION_ROW_STRIDE"));
+    assert!(setter.contains("PRESENTATION_ROW_COLOUR") && setter.contains("write_unchecked"));
+    assert!(setter.contains("owner as usize"), "only the triggering role's +0x19 changes");
+}
+
+#[test]
+fn cold_form_reload_releases_through_the_owner_before_native_configure() {
+    let native = include_str!("../src/runtime/roster/native_body_bank.rs");
+    assert!(native.contains("fn before_costume_reload("), "dedicated forced-colour teardown");
+    assert!(native.contains("fn resource_costume("), "read the actual resource owner, not just the descriptor");
+    let reload = native.split("fn reload_room(").nth(1).unwrap();
+    let reload = reload.split("\n}").next().unwrap();
+    assert!(reload.contains("costume_changed"), "memory admission must discriminate same-kind costume replacement");
+}
+

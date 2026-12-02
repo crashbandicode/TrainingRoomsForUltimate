@@ -742,6 +742,110 @@ mod tests {
         menu
     }
 
+
+    #[test]
+    fn costume_tiles_preview_stock_portraits_and_names() {
+        for (kind, portrait, initial_name, alternate_name) in [
+            (0x2b, 4, "Olimar", "Alph"),
+            (0x56, 1, "Byleth", "Byleth"),
+        ] {
+            let cell = cell_of(kind);
+            let mut editor = RosterEditor::new(RosterUse::PlayerPick);
+            let mut values = editor.values(None);
+            let mut before = Frame::new();
+            editor.decorate(&mut before, &values);
+            assert_eq!(before.tiles[cell].string_lossy(), initial_name);
+            assert_eq!(before.tile_n[cell], kind as u16);
+
+            assert_eq!(editor.press(cell, Button::X, &mut values), Effect::Shown);
+            let mut after = Frame::new();
+            editor.decorate(&mut after, &values);
+            assert_eq!(after.tiles[cell].string_lossy(), alternate_name);
+            assert_eq!(after.tile_n[cell], kind as u16 | portrait << 8);
+            assert_ne!(after.tile_sig, before.tile_sig);
+            assert_eq!(
+                before.tile_n.iter().zip(after.tile_n).filter(|(a, b)| **a != *b).count(),
+                1,
+            );
+
+            assert_eq!(editor.press(cell, Button::X, &mut values), Effect::Shown);
+            editor.decorate(&mut after, &values);
+            assert_eq!(after.tile_n, before.tile_n);
+            assert_eq!(after.tile_sig, before.tile_sig);
+        }
+    }
+
+    #[test]
+    fn costume_picker_dispatch_and_settings_preserve_both_roles() {
+        use crate::engine::compat::menu::TrainingModpackMenu;
+        use crate::model::{menu::Env, settings::{self, Settings}};
+
+        let mut menu = Menu::new(Settings::factory(), Env::default());
+        let mut player = RosterEditor::new(RosterUse::PlayerPick);
+        let mut cpu = RosterEditor::new(RosterUse::CpuPick);
+        player.apply(&mut menu, cell_of(0x2b), Button::A);
+        cpu.apply(&mut menu, cell_of(0x56), Button::A);
+        let first = menu.take_outbox().picks;
+
+        player.apply(&mut menu, cell_of(0x2b), Button::X);
+        assert_eq!(menu.take_outbox().picks, [None; 2]);
+        player.apply(&mut menu, cell_of(0x2b), Button::A);
+        cpu.apply(&mut menu, cell_of(0x56), Button::X);
+        cpu.apply(&mut menu, cell_of(0x56), Button::A);
+        let second = menu.take_outbox().picks;
+        for (role, kind) in [0x2b, 0x56].into_iter().enumerate() {
+            let first = first[role].expect("first form dispatch");
+            let second = second[role].expect("second form dispatch");
+            assert_eq!(first & 0xff, kind);
+            assert_eq!(second & 0xff, kind);
+            assert_ne!(first, second);
+        }
+
+        let loaded = settings::parse(&menu.settings().to_json());
+        let typed = TrainingModpackMenu::from_snapshot(&loaded.settings.menu);
+        assert_eq!(typed.player_character.kind(), 0x2b);
+        assert_eq!(typed.player_character.name(), "Alph");
+        assert_eq!(typed.cpu_character.kind(), 0x56);
+        assert_eq!(crate::engine::swap::cycle_members::role_views(&typed).map(|role| Some(role.selected)), second);
+    }
+
+    #[test]
+    fn costume_cycle_rank_and_all_survive_reboot_for_each_role() {
+        use crate::engine::compat::menu::TrainingModpackMenu;
+        use crate::engine::swap::trio::TrioFighter;
+        use crate::model::{menu::Env, settings::{self, Settings}};
+
+        let mut menu = Menu::new(Settings::factory(), Env::default());
+        let mut editor = RosterEditor::new(RosterUse::Cycles);
+        let all = (0..CELLS).find(|&cell| editor.grid.info(cell).is_some_and(|info| info.content == CellContent::All)).unwrap();
+
+        for (kind, preview) in [(0x2b, true), (0x56, false)] {
+            let cell = cell_of(kind);
+            editor.apply(&mut menu, cell_of(0x07), Button::A);
+            if preview {
+                editor.apply(&mut menu, cell, Button::X);
+            }
+            editor.apply(&mut menu, cell, Button::A);
+            let values = editor.values(menu.kept(editor.key()));
+            assert_eq!(group_rank(&kinds(), &values, 0x07), Some(1));
+            assert_eq!(group_rank(&kinds(), &values, kind), Some(2));
+            editor.apply(&mut menu, all, Button::A);
+            let values = editor.values(menu.kept(editor.key()));
+            assert_eq!(group_rank(&kinds(), &values, kind), None);
+            editor.apply(&mut menu, cell, Button::ZR);
+        }
+
+        let loaded = settings::parse(&menu.settings().to_json());
+        let typed = TrainingModpackMenu::from_snapshot(&loaded.settings.menu);
+        let player = typed.player_roster.fighters();
+        let cpu = typed.cpu_roster.fighters();
+        let alph = player.iter().find(|f| f.kind() == 0x2b).unwrap();
+        let cpu_byleth = cpu.iter().find(|f| f.kind() == 0x56).unwrap();
+        assert_eq!(alph.name(), "Alph");
+        assert_ne!(*cpu_byleth, TrioFighter::from_kind(0x56).unwrap(), "an explicit first costume is a choice too");
+        assert_eq!(cpu.iter().find(|f| f.kind() == 0x2b).copied(), TrioFighter::from_kind(0x2b));
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
