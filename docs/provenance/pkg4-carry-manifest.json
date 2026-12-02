@@ -6645,7 +6645,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "f21c53f97e2f4aa7717c20bb8f56c529527bcb8faad90574a4e2fad7b7a6c8f1",
+   "dest_sha256": "4f8141b80af6ab6d07309321c5bbf4a938c70019026958c57202be3912e6a4bd",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -8046,6 +8046,26 @@
      "reason": "0.4.0 course HUD yields to a replay editor or reload without waiting on the layout thread.",
      "old": "pub fn editor_open() -> bool {\n    let present = EDITOR.lock().unwrap().is_some();\n    present || RELOAD.lock().unwrap().is_some()\n}\n\npub fn panel_visible() -> bool {\n",
      "new": "pub fn editor_open() -> bool {\n    let present = EDITOR.lock().unwrap().is_some();\n    present || RELOAD.lock().unwrap().is_some()\n}\n\n/// The layout thread shows the course HUD only when both clip states are idle.\npub(crate) fn editor_idle_for_hud() -> bool {\n    EDITOR.try_lock().is_ok_and(|editor| editor.is_none())\n        && RELOAD.try_lock().is_ok_and(|reload| reload.is_none())\n}\n\npub fn panel_visible() -> bool {\n"
+    },
+    {
+     "reason": "The periodic worker services Target Trace once. A synchronous held Clip Editor play publishes the release to its existing block, preserving acknowledgement and trace ownership without putting a second block constructor on the Setup action stack.",
+     "old": "}\n\npub fn worker_preview_notices() {\n    scrub_service();\n    service_wanted_play();\n    service_prompt_player();\n    service_wanted_fighter();\n",
+     "new": "}\n\npub fn worker_preview_notices() {\n    if !target_trace::service() { scrub_service(); }\n    service_wanted_play();\n    service_prompt_player();\n    service_wanted_fighter();\n"
+    },
+    {
+     "reason": "The periodic worker services Target Trace once. A synchronous held Clip Editor play publishes the release to its existing block, preserving acknowledgement and trace ownership without putting a second block constructor on the Setup action stack.",
+     "old": "        editor.want_play(action, playback);\n    }\n    crate::runtime::diag_log::diagnostic(format_args!(\"[Scrub] play wanted: the hold lets the fighters go first\"));\n    scrub_service();\n    crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);\n    true\n}\n",
+     "new": "        editor.want_play(action, playback);\n    }\n    crate::runtime::diag_log::diagnostic(format_args!(\"[Scrub] play wanted: the hold lets the fighters go first\"));\n    if !target_trace::scrub_priority() {\n        if let Some(editor) = EDITOR.lock().unwrap().as_mut() {\n            scrub_existing(editor);\n        }\n    }\n    crate::runtime::macros::port::sync::assign(&crate::runtime::compat::common::menu::MENU_RECEIVED_INPUT, true);\n    true\n}\n"
+    },
+    {
+     "reason": "The periodic worker services Target Trace once. A synchronous held Clip Editor play publishes the release to its existing block, preserving acknowledgement and trace ownership without putting a second block constructor on the Setup action stack.",
+     "old": "    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n    let (shown, ask) = (editor.shown_frame(), editor.scrub().0);\n    let observed = SLOT.with(|block| {\n        super::scenario_scan::service(&mut editor.clip, block);\n",
+     "new": "    if SLOT.empty() {\n        let _ = SLOT.publish(Block::new());\n    }\n    scrub_existing(editor);\n}\n\n// The synchronous held-play path needs only the block that already owns the hold.\n#[inline(never)]\nfn scrub_existing(editor: &mut Editor) {\n    use crate::engine::macro_ui::scrub_track::SLOT;\n    let (shown, ask) = (editor.shown_frame(), editor.scrub().0);\n    let observed = SLOT.with(|block| {\n        super::scenario_scan::service(&mut editor.clip, block);\n"
+    },
+    {
+     "reason": "The periodic worker services Target Trace once. A synchronous held Clip Editor play publishes the release to its existing block, preserving acknowledgement and trace ownership without putting a second block constructor on the Setup action stack.",
+     "old": "\n/// The worker: what the open editor's selected handle shows goes to the fighters (`scrub_track`), and what they did\n/// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.\nfn scrub_service() {\n    use crate::engine::macro_ui::scrub_track::{Block, SLOT};\n    if target_trace::service() { return; }\n    let mut editor = EDITOR.lock().unwrap();\n    let Some(editor) = editor.as_mut() else {\n        SLOT.close();\n",
+     "new": "\n/// The worker: what the open editor's selected handle shows goes to the fighters (`scrub_track`), and what they did\n/// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.\n#[inline(never)]\nfn scrub_service() {\n    use crate::engine::macro_ui::scrub_track::{Block, SLOT};\n    let mut editor = EDITOR.lock().unwrap();\n    let Some(editor) = editor.as_mut() else {\n        SLOT.close();\n"
     }
    ]
   },

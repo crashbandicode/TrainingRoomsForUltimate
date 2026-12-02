@@ -245,7 +245,13 @@ pub(crate) fn review() -> bool {
     open_review(worker_session(&mut stored, current), current)
 }
 
-/// Share the regular Clip Editor's position and pose hold.
+/// A trace entering or using Review has first use of the shared scrub hold.
+pub(crate) fn scrub_priority() -> bool {
+    matches!(phase(), FINISH | REVIEW) && facts::fact_practice_enabled()
+}
+
+/// Share the regular Clip Editor's position and pose hold from the periodic worker.
+#[inline(never)]
 pub(crate) fn service() -> bool {
     let current = status();
     if current & PHASE == IDLE {
