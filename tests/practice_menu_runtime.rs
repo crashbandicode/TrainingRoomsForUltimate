@@ -1259,3 +1259,16 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     assert!(item(&trace, "fn input(").contains("!visible()"));
     assert!(item(&trace, "fn visible()").contains("facts::fact_practice_enabled()"));
 }
+
+#[test]
+fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
+    let tick = src("src/runtime/ui/tick.rs");
+    let pass = item(&tick, "pub unsafe fn tick(");
+    assert!(pass.contains("foreground && !visible && !editing && !trace && !capture"));
+    assert!(pass.contains("!crate::runtime::macros::replay_capture::editor_open()"));
+    assert!(pass.contains("crop.resolved(Some(panes))"));
+    let view = src("src/runtime/ui/view.rs");
+    let draw = item(&view, "fn draw_precision(");
+    assert!(draw.contains("IDX_TILE_LABEL + i"));
+    assert!(draw.contains("self.hide(IDX_TILE_LABEL + i)"));
+}
