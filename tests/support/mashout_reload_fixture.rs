@@ -606,11 +606,12 @@ fn only_a_fresh_reset_rearms_p1_after_a_confirmed_attacker() {
 }
 
 #[test]
-fn an_entry_install_rebuffs_the_cpu_even_when_the_cache_returns_the_same_body() {
-    // brt-probe-44b6131e-xps-1: the fighter cache handed Joker back with the same accessor and object ID, and the install's
-    // entry init had dropped Arsene.
+fn choose_reinstalling_the_attacker_rebuffs_the_cpu_even_on_the_same_cached_body() {
+    // brt-probe-44b6131e-xps-1, brt-d2350d13-xps-1: after a Mario load, Choose put the latched Joker back from the fighter
+    // cache with the same accessor and object ID (no entry was destroyed); the install had dropped Arsene.
     reset();
     READY.store(true, Ordering::Relaxed);
+    ACCEPT.store(true, Ordering::Relaxed);
     let body = [0u32, 0, 0, 6];
     let mut game = Game::at(Step::Reload);
     BODY.store(body.as_ptr() as usize, Ordering::Relaxed);
@@ -618,7 +619,7 @@ fn an_entry_install_rebuffs_the_cpu_even_when_the_cache_returns_the_same_body() 
     unsafe { actual_reload(&mut game, 111, 222, 1); }
     assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH);
 
-    actual_restart_after_entry_change(&mut game, START_REBIND);
+    actual_choose_request(&mut game, 0, Request { attacker_kind: 6 });
     for (expected, reason) in [(states::CPU, "the reinstalled CPU only"), (0, "once")] {
         game.step = Step::Reload;
         unsafe { actual_reload(&mut game, 111, 222, 1); }
