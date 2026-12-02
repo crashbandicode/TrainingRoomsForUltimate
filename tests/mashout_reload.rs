@@ -65,7 +65,13 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
     let end = block(source, "fn end_practice(&mut self) {");
     assert!(source.find(missing).unwrap() < source.find(identity).unwrap());
     assert!(source.find(identity).unwrap() < source.find("SEEDS.drain(").unwrap());
+    let edge_service = include_str!("../src/runtime/features/edge_juggle/practice_cpu.rs");
+    let edge_picker = include_str!("../src/model/edge_juggle/picker.rs");
+    let edge_model = &edge_picker[edge_picker.find("const FORM_GROUPS").unwrap()
+        ..edge_picker.find("pub const HERO").unwrap()];
     let fixture = FIXTURE
+        .replace("// EDGE_CPU_SERVICE", edge_service)
+        .replace("// EDGE_CPU_MODEL", edge_model)
         .replace("// MISSING", &format!("{missing};"))
         .replace("// IDENTITY", identity)
         .replace("// RELOAD", reload)
