@@ -1,8 +1,8 @@
 # Current release
 
-Current release: v0.3.0
+Current release: v0.4.0
 
-## TrainingRooms 0.3.0
+## TrainingRooms 0.4.0 candidate
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
 
@@ -10,10 +10,11 @@ Current release: v0.3.0
 
 | Part of the build | Status |
 | --- | --- |
-| [Character buffs](menu/saves.md#character-buffs) | Select Player and CPU settings on fighter cards over the roster. |
-| Changes | [v0.3.0 release notes](RELEASE-NOTES.md#release-notes-v030) |
+| Candidate status | In development on the integration branch. |
+| [Chosen hitboxes](guide/break-the-targets.md) | Choose the exact hits that break a target. |
+| Changes | [v0.4.0 release notes](RELEASE-NOTES.md#release-notes-v040) |
 | Public downloads | [Published releases](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) |
-| Switch verification | Pending for v0.3.0. |
+| Switch verification | Pending for this candidate. |
 
 ### What you need
 
@@ -24,7 +25,7 @@ See the [dependencies and upstream links](RELEASE-NOTES.md#v0-2-0-what-you-need)
 | Step | What to do |
 | --- | --- |
 | 1. Open | Close Smash, then open `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`. |
-| 2. Copy | Put `libtraining_rooms.nro` from the verified v0.3.0 build there, replacing the previous copy. |
+| 2. Copy | Put `libtraining_rooms.nro` from the verified published build there, replacing the previous copy. |
 | 3. Verify | Match the NRO's SHA-256 to the build receipt before copying. |
 | 4. Remove | Delete `libtraining_modpack.nro`, the old Training Modpack; never install both. |
 | 5. Optional | Delete `libnro_hook.nro` and `libparam_hook.nro` unless another mod of yours needs them. |
@@ -34,7 +35,7 @@ See the [dependencies and upstream links](RELEASE-NOTES.md#v0-2-0-what-you-need)
 
 ### Which build is mine?
 
-The TrainingRooms menu footer shows the release and build: `0.3.0 · release` and the commit.
+The TrainingRooms menu footer shows the release and build: `0.4.0 · release` and the commit.
 
 ### Earlier releases
 
