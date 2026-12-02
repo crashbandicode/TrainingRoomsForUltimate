@@ -72,7 +72,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | [Watch](../media/buff-wario.mp4) |
 | Kazuya | Rage | **Natural**, Off (used for this stock), Active | [Watch](../media/buff-kazuya.mp4) |
-| Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
+| Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | [Watch](../media/buff-incineroar.mp4) |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | [Watch](../media/buff-mr-game-and-watch.mp4) |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
 | Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) | [Watch](../media/buff-terry.mp4) |
