@@ -1,8 +1,18 @@
 # Release notes
 
-## v0.4.0 · In development
+<a id="release-notes-v040"></a>
 
-In [Break the Targets](guide/break-the-targets.md), record Player 1’s attack and step through it to choose the hitboxes that count. Early and late hits can have separate numbers. Save a course with several allowed hits, or assign one to each red target. Enable wrong-hit flashes and accuracy tracking to see how often you hit your mark.
+## v0.4.0 · Candidate
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/703a9092edfa9ab9fe550774daef5a1bd1eca254" autoplay muted loop playsinline controls></video>
+
+*Battlefield rejects a target inside solid stage.* [Open the clip](media/battlefield-target-placement.mp4)
+
+| Change | What you can do |
+| --- | --- |
+| [Chosen hitboxes](guide/break-the-targets.md) | Record Player 1, step through a move and save its chosen hits with the course. |
+| Per-target practice | Assign hits by number, flash wrong hits and track precision. |
+| [Eggs-ercise](guide/eggs-ercise.md) | The lock-on helper stays inside the pictured disc as it crosses a platform. |
 
 <a id="release-notes-v030"></a>
 

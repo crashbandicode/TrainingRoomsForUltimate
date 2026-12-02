@@ -2,14 +2,19 @@
 
 ## Choose which hitbox breaks a target
 
-1. Open **Break the Targets → Record Trace**. Use your Record chord, perform the move as Player 1, then press the chord again.
-2. Step left or right to a frame where the move connects. Use Up or Down to highlight a numbered hitbox. A selects it. Press A again to remove it.
-3. Select additional hitboxes if the course should accept several. B returns to the menu. **Review Trace** reopens the recording until you record another or leave the session.
-4. Place your targets and start. **Any selected** accepts any of your choices. **Random per target** puts the required number beside each red target. Retry keeps those assignments.
-
-Pikachu’s Thunder has two choices on the same bolt. Choose the first hit near the cloud for the downward spike. The later bolt can pass through that target. With no selection and **Projectiles break targets** on, either can break it.
-
-**Wrong hit flash** shows where an unselected hit connected. **Accuracy tracking** counts valid and wrong hits. A lingering wrong hit counts once. Save the layout to keep its choices and options. Loading it restores the rule immediately. Record another trace to inspect the move frame by frame in a later session.
+| Step | What to do |
+| --- | --- |
+| 1. Record | Open **Record Trace**. Press Record, perform the move as Player 1, then press Record again. |
+| 2. Find a hit | Step left or right to an active frame. Up or Down highlights a numbered hitbox. |
+| 3. Select | A toggles the highlighted hitbox. Choose several if needed. B returns to the menu. |
+| 4. Start | Place targets and start. **Any selected** accepts every chosen hitbox. |
+| Random per target | Each red target shows its required number. Retry keeps the numbers. |
+| Pikachu’s Thunder | Choose the first hit near the cloud. The later bolt passes through. |
+| Unrestricted Thunder | With projectiles enabled and no selection, either hit can break the target. |
+| Wrong hit flash | The target flashes where the wrong hit connected. |
+| Accuracy tracking | Counts valid and wrong hits. Lingering attacks count again only when they can rehit. |
+| Review Trace | Reopen the recording until you replace it or leave the session. |
+| Save the layout | Load restores choices and options. Record again to inspect the move next session. |
 
 ## Place targets and race the clock
 
