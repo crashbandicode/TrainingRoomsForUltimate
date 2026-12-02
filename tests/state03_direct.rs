@@ -287,7 +287,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // loads; a purple break or Done does not; Ready input and scoring wait.
     let btt = include_str!("../src/runtime/features/btt.rs");
     assert_eq!(btt.matches("request_buffs(").count(), 1);
-    assert!(body(btt, "fn dispatch(", "\n}\n").contains("else if init"));
+    assert!(body(btt, "fn dispatch(", "\n}\n").contains("} else if reload && init {"));
     let pass = body(btt, "unsafe fn pass(", "\n}\n");
     assert!(at(pass, "dispatch(&mut mode, true)") < at(pass, "if on &&") && pass.contains("dispatch(&mut mode, false)"));
     assert!(body(btt, "pub unsafe fn poll(", "\n}\n").contains("buff_hold()"));

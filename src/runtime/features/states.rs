@@ -352,13 +352,12 @@ fn drop_buffs(state: &mut State) {
 pub fn request_buffs(roles: u8) {
     let ready = ACTIVE.load(Ordering::Acquire) && CONSTS_READY.load(Ordering::Acquire);
     let Some(live) = crate::runtime::published::live().filter(|_| ready) else { return };
-    let selected = |role: Role| {
+    for role in [Role::Player, Role::Cpu].into_iter().filter(|role| roles & 1 << role.index() != 0) {
         let kind = crate::engine::rr_host::live_pose(role.index()).fighter_kind;
-        state_effects::BUFF_KINDS.iter().find(|(c, _)| kind >= 0 && konst(*c) == kind)
-            .is_some_and(|(_, buff)| buffs_selected(&live.states.buffs, role, *buff))
-    };
-    let asked = [Role::Player, Role::Cpu].into_iter().filter(|role| roles & 1 << role.index() != 0 && selected(*role));
-    BUFF_REQUEST.fetch_or(asked.fold(0, |bits, role| bits | 1 << role.index()), Ordering::AcqRel);
+        if state_effects::BUFF_KINDS.iter().any(|(c, buff)| kind >= 0 && konst(*c) == kind && buffs_selected(&live.states.buffs, role, *buff)) {
+            BUFF_REQUEST.fetch_or(1 << role.index(), Ordering::AcqRel);
+        }
+    }
 }
 
 /// Stop: the direct buffs asked for and still applying end, and the drills' hold with them.
@@ -1576,9 +1575,9 @@ pub unsafe fn state_joker_summon_hook(accessor: usize, a: bool, b: bool) -> u32 
 #[skyline::hook(offset = s::STATE_MAC_METER_OFFSET)]
 pub unsafe fn state_mac_meter_hook(entry: usize, value: i32) -> u64 {
     let _scope = HookScope::enter();
-    let busy = |role: Role| LOADING.load(Ordering::Acquire) || BUFF_ACC[role.index()].load(Ordering::Acquire) != 0;
-    let role = (entry != 0 && (LOADING.load(Ordering::Acquire) || any_buffing())).then(|| role_of_entry((entry as *const i32).read()));
-    if role.flatten().is_some_and(|role| MAC_KO[role.index()].load(Ordering::Acquire) && busy(role)) && scene::is_training() {
+    let loading = LOADING.load(Ordering::Acquire);
+    let role = (entry != 0 && (loading || any_buffing())).then(|| role_of_entry((entry as *const i32).read())).flatten();
+    if role.is_some_and(|r| MAC_KO[r.index()].load(Ordering::Acquire) && (loading || BUFF_ACC[r.index()].load(Ordering::Acquire) != 0)) && scene::is_training() {
         return call_original!(entry, 100);
     }
     call_original!(entry, value)

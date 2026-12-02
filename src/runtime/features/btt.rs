@@ -193,16 +193,15 @@ fn dispatch(mode: &mut Btt, init: bool) {
     if let Some(ask) = mode.take_ask().filter(|ask| !ASKS.post(*ask)) {
         diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
     }
-    if mode.take_reload() && on() {
-        if START_SAVE.load(Ordering::Acquire) {
-            let ticket = COURSE.queue();
-            if !ASKS.post(Ask::Race(ticket)) {
-                COURSE.finish(ticket);
-                notices::post(HEADER, "Could not start the save-state load", 120, DEFAULT_COLOR);
-            }
-        } else if init {
-            super::states::request_buffs(super::states::PLAYER);
+    let reload = mode.take_reload() && on();
+    if reload && START_SAVE.load(Ordering::Acquire) {
+        let ticket = COURSE.queue();
+        if !ASKS.post(Ask::Race(ticket)) {
+            COURSE.finish(ticket);
+            notices::post(HEADER, "Could not start the save-state load", 120, DEFAULT_COLOR);
         }
+    } else if reload && init {
+        super::states::request_buffs(super::states::PLAYER);
     }
 }
 

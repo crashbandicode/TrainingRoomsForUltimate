@@ -55,6 +55,12 @@ mod mashout {
     pub fn start() {}
 }
 
+mod states {
+    pub const PLAYER: u8 = 1;
+    pub fn request_buffs(_roles: u8) {}
+    pub fn cancel_buffs() {}
+}
+
 mod tech {
     pub fn start(_point: bool) {}
     pub fn open_wizard() {}
