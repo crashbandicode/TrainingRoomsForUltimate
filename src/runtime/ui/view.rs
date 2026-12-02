@@ -23,6 +23,14 @@ const _: () = assert!(CROP_RECTS <= 2 * TILES);
 const TRACE_HITS: usize = crate::model::trace_hit::POST_SIM_HITS;
 #[cfg(target_os = "switch")]
 const TRACE_STEP_ICONS: usize = IDX_TILE_STRIPE + 32;
+#[cfg(target_os = "switch")]
+const _: () = assert!(3 * TRACE_HITS <= TILES);
+
+#[cfg(target_os = "switch")]
+fn trace_digit_panes(i: usize) -> [usize; 4] {
+    [IDX_TILE_LABEL + i, IDX_TILE_LABEL + TRACE_HITS + i,
+        IDX_TILE_LABEL + 2 * TRACE_HITS + i, IDX_TILE_BADGE + i]
+}
 
 /// The resolved panes of the menu in the layout now showing.
 pub struct Panes {
@@ -1101,7 +1109,7 @@ impl Panes {
 
     #[cfg(target_os = "switch")]
     pub(crate) unsafe fn trace_leave(&self) {
-        for label in (0..TRACE_HITS).flat_map(|i| [IDX_TILE_LABEL + i, IDX_TILE_BADGE + i])
+        for label in (0..TRACE_HITS).flat_map(trace_digit_panes)
             .chain([2, 3, 6].map(|slot| p::IDX_BUFF_OVERLAY_LABEL + slot)) {
             let pane = self.all[label];
             if !pane.is_null() { pane::set_scale(pane, 1.0, 1.0); }
@@ -1195,9 +1203,16 @@ impl Panes {
             let mut digits = Text::<16>::new();
             let _ = write!(digits, "{number}");
             // Borrow flat chrome behind the two centered text panes for contrast against the bright stage.
-            self.rect_at(IDX_GREEN + shown, x, y, 22.0 + 19.0 * digits.units().len() as f32, 39.0, ink_back);
-            for (index, offset) in [(IDX_TILE_LABEL + shown, -0.9), (IDX_TILE_BADGE + shown, 0.9)] {
-                self.trace_text(index, digits.units(), [x + offset, y, 130.0], [1.95, 1.78], TEXT);
+            self.rect_at(IDX_GREEN + shown, x, y, 16.0 + 21.0 * digits.units().len() as f32, 48.0, ink_back);
+            let [left_edge, right_edge, face, weight] = trace_digit_panes(shown);
+            for (index, offset) in [(left_edge, -2.8), (right_edge, 2.8)] {
+                self.trace_text(index, digits.units(), [x + offset, y, 135.0], [2.30, 2.16], [6, 8, 12, 255]);
+            }
+            self.trace_text(face, digits.units(), [x - 0.9, y, 135.0], [2.20, 1.98], TEXT);
+            if digits.units().len() < 4 {
+                self.trace_text(weight, digits.units(), [x + 0.9, y, 135.0], [2.20, 1.98], TEXT);
+            } else {
+                self.hide(weight);
             }
             shown += 1;
             if shape.focused {
@@ -1232,7 +1247,7 @@ impl Panes {
             }
         }
         for i in shown..TRACE_HITS {
-            for index in [IDX_TILE_LABEL + i, IDX_TILE_BADGE + i, IDX_GREEN + i] {
+            for index in trace_digit_panes(i).into_iter().chain([IDX_GREEN + i]) {
                 self.hide(index);
             }
         }
