@@ -3439,4 +3439,4 @@ basis = "rustfmt-sloc4"
 ceiling = 218169
 date = "2026-12-02"
 reason = "Selectable roster navigation measures +88 on 1bbd6778f. The roster editor shares eligibility between drawing and focus, seeks the current fighter on opening Buffs, and repairs focus after a role or form change."
-approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
+approved_by = "operator 2026-12-02 via tr-primary-4 (\"size increase is approved, carry on\", 13:16:50Z); this step's +88 reported to the operator 16:08Z"
