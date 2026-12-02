@@ -33,7 +33,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
 
-*Loading with Arsene on fills Joker's gauge.* [Open the clip](../media/rc11-buffs-on-load.mp4)
+*Earlier build · Load summons Arsene for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
 **Natural** is the default and leaves the mechanic alone, while **Off** clears it wherever offered.
 
@@ -91,6 +91,10 @@ Choose damage separately for each fighter; a range is editable only with Random 
 ### Hero's MP
 
 Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, regain or refill MP without landing a hit.
+
+### Olimar's Pikmin
+
+Each slot shows a colour box beside the separate colour and maturity values, with a neutral box for **Natural** and **None**.
 
 ## Setup library
 
