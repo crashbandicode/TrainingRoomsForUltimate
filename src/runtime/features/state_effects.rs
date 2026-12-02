@@ -9,20 +9,22 @@ use crate::runtime::features::state_restore;
 use crate::runtime::game::natives;
 use crate::runtime::state_natives as n;
 
-/// Read the live damage point while the game thread owns the current fighter.
-pub unsafe fn damage_preset(accessor: usize, preset: crate::model::state::buff_damage::Preset) -> Option<f32> {
-    use crate::model::state::buff_damage::Preset::*;
+// Each role uses one of the three process-wide parameter values. Workers publish numbers, never guest pointers.
+static AURA_POINTS: [std::sync::atomic::AtomicU32; 3] =
+    [const { std::sync::atomic::AtomicU32::new(f32::NAN.to_bits()) }; 3];
+
+pub(crate) fn refresh_aura_points(buffs: &crate::model::state::settings::Buffs) {
+    if buffs.cells.iter().any(|role| role[22] != 0) {
+        let points = unsafe { read_aura_points() }.unwrap_or([f32::NAN; 3]);
+        for (slot, value) in AURA_POINTS.iter().zip(points) {
+            slot.store(value.to_bits(), std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+unsafe fn read_aura_points() -> Option<[f32; 3]> {
     use crate::runtime::game;
     use super::tech_surfaces::{pointer, readable};
-    let word = match preset {
-        TerryOff | TerryActive => {
-            return game::granted(crate::model::sites_pkg2::WORK_GET_PARAM_FLOAT_OFFSET)
-                .then(|| natives::get_param_float(accessor, hash40("param_private"), 0x14240a5def));
-        }
-        AuraMinimum => 2,
-        AuraNormal => 3,
-        AuraMaximum => 4,
-    };
     if !game::granted(crate::model::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET) {
         return None;
     }
@@ -30,8 +32,22 @@ pub unsafe fn damage_preset(accessor: usize, preset: crate::model::state::buff_d
     let singleton = pointer(game::text_base() + 0x52bc3b0)?;
     let profile = pointer(singleton.checked_add(0xa10)?)?;
     let table = pointer(profile.checked_add(0xe0)?)?;
-    let point = table.checked_add(4 * word)?;
-    readable(point, 4).then(|| (point as *const f32).read())
+    let first = table.checked_add(8)?;
+    readable(first, 12).then(|| (first as *const [f32; 3]).read())
+}
+
+pub unsafe fn damage_preset(accessor: usize, preset: crate::model::state::buff_damage::Preset) -> Option<f32> {
+    use crate::model::state::buff_damage::Preset::*;
+    let index = match preset {
+        TerryOff | TerryActive => {
+            return crate::runtime::game::granted(crate::model::sites_pkg2::WORK_GET_PARAM_FLOAT_OFFSET)
+                .then(|| natives::get_param_float(accessor, hash40("param_private"), 0x14240a5def));
+        }
+        AuraMinimum => 0,
+        AuraNormal => 1,
+        AuraMaximum => 2,
+    };
+    Some(f32::from_bits(AURA_POINTS[index].load(std::sync::atomic::Ordering::Acquire)))
 }
 
 /// A game constant, `None` when it did not resolve.
