@@ -119,7 +119,7 @@ fn pose(x: f32, frame: u32) -> TracePose {
 
 fn pill(object: u32, slot: u8, line: u64) -> TraceHit {
     TraceHit {
-        key: TraceKey { kind: 8, motion: 33, slot, part: 0, line: (1 << 48) | line },
+        key: TraceKey { kind: 8, motion: 33, slot, part: 0, ordinal: 1, line: (1 << 48) | line },
         object,
         execution: 1,
         pill: Hit([5.0, 8.0, 9.0], [7.0, 10.0, 11.0], 3.0, 12.0),
@@ -183,7 +183,7 @@ fn display_numbers_keep_native_slots_and_split_rewrites() {
 }
 
 #[test]
-fn identical_literals_use_the_write_frame_only_when_repeated_in_one_motion_run() {
+fn numbering_uses_the_occurrence_and_ignores_fractional_frame_and_execution() {
     let early = pill(1, 0, 99);
     let mut late = with_write_frame(early, 2);
     late.execution = 2;
@@ -191,17 +191,18 @@ fn identical_literals_use_the_write_frame_only_when_repeated_in_one_motion_run()
     assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[early]));
     assert!(take.push(Some(pose(0.0, 2)), 1, 0.0, &[late]));
     assert!(take.finish());
-    assert_eq!(take.frame_hits(0)[0].selection(), early.key.without_write_frame());
-    assert_eq!(take.frame_hits(1)[0].selection(), late.key.without_write_frame());
+    assert_eq!(take.frame_hits(0)[0].raw.selection(), early.key.without_write_frame());
+    assert_eq!(take.frame_hits(1)[0].raw.selection(), late.key.without_write_frame());
     assert_eq!(take.hitboxes(0).next().unwrap().0, take.hitboxes(1).next().unwrap().0);
 
     late.execution = 1;
+    late.key.ordinal = 2;
     let mut take = TraceTake::new(3, 8).unwrap();
     assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[early]));
     assert!(take.push(Some(pose(0.0, 2)), 1, 0.0, &[late]));
     assert!(take.finish());
-    assert_eq!(take.frame_hits(0)[0].selection(), early.key);
-    assert_eq!(take.frame_hits(1)[0].selection(), late.key);
+    assert_eq!(take.frame_hits(0)[0].raw.selection(), early.key.selection());
+    assert_eq!(take.frame_hits(1)[0].raw.selection(), late.key.selection());
     assert_ne!(take.hitboxes(0).next().unwrap().0, take.hitboxes(1).next().unwrap().0);
 }
 
@@ -243,7 +244,8 @@ fn seeking_skips_no_frames_and_focus_changes_only_between_present_ids() {
 #[test]
 fn qualification_uses_each_source_run_and_preserves_same_write_across_objects() {
     let early = pill(2, 0, 99);
-    let late = with_write_frame(early, 2);
+    let mut late = with_write_frame(early, 2);
+    late.key.ordinal = 2;
     let another = TraceHit { object: 3, ..early };
     let another_late = TraceHit { object: 3, execution: 2, ..late };
     let mut take = TraceTake::new(1, 8).unwrap();
@@ -253,7 +255,7 @@ fn qualification_uses_each_source_run_and_preserves_same_write_across_objects() 
     assert_eq!(hits[0].id, hits[3].id);
     assert_eq!(hits[1].id, hits[2].id);
     assert_ne!(hits[0].id, hits[1].id);
-    assert_eq!((hits[0].selection(), hits[1].selection()), (late.key, early.key));
+    assert_eq!((hits[0].raw.selection(), hits[1].raw.selection()), (late.key.selection(), early.key.selection()));
 }
 
 #[test]

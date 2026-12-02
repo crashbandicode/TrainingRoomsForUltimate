@@ -2,16 +2,32 @@
 use super::eggs;
 #[cfg(any(test, target_os = "switch"))]
 use super::hitbox::{self, Cell};
+use core::hash::{Hash, Hasher};
 use serde::{Deserialize, Serialize};
 
 /// A script line and its issuing object kind and motion, portable across object lifetimes.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct TraceKey {
     pub kind: i32,
     pub motion: u64,
     pub slot: u8,
     pub part: u8,
     pub line: u64,
+    #[serde(default, skip_serializing_if = "ordinal_is_legacy")]
+    pub ordinal: u32,
+}
+
+fn ordinal_is_legacy(ordinal: &u32) -> bool { *ordinal == 0 }
+
+impl Hash for TraceKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.kind.hash(state);
+        self.motion.hash(state);
+        self.slot.hash(state);
+        self.part.hash(state);
+        self.selection().line.hash(state);
+        if self.ordinal != 0 { self.ordinal.hash(state); }
+    }
 }
 
 /// Geometry at one simulation pass. Object ID is transient and groups contacts by part.
@@ -29,7 +45,7 @@ pub struct TraceHit {
 
 // Forty-eight fingerprint bits, scoped to a kind/motion/slot/part. The remaining
 // sixteen store an observed write frame in sixteenth-frame units plus one.
-// Zero in the upper field means the selected line has no frame qualification.
+// The upper field is kept on live keys for old stamp-qualified course rules.
 const LITERAL_BITS: u32 = 48;
 const LITERAL_MASK: u64 = (1 << LITERAL_BITS) - 1;
 
@@ -43,9 +59,18 @@ impl TraceKey {
         Self { line: self.line & LITERAL_MASK, ..self }
     }
 
-    /// The selected line requires an exact frame only for otherwise identical writes.
+    /// Store the occurrence without its runtime write frame. Keep the original
+    /// frame or wildcard of a previously saved rule.
+    pub fn selection(self) -> Self {
+        if self.ordinal == 0 { self } else { self.without_write_frame() }
+    }
+
     pub fn matches(self, live: Self) -> bool {
-        self.same_literals(live) && (self.line >> LITERAL_BITS == 0 || self.line == live.line)
+        self.same_literals(live) && if self.ordinal == 0 {
+            self.line >> LITERAL_BITS == 0 || self.line == live.line
+        } else {
+            self.ordinal == live.ordinal
+        }
     }
 }
 
@@ -71,7 +96,7 @@ impl TraceKey {
             });
         let write = (frame.max(0.0) * 16.0).round() as u16;
         let line = (fingerprint & LITERAL_MASK) | (u64::from(write.saturating_add(1)) << LITERAL_BITS);
-        Some(Self { kind, motion, slot, part, line })
+        Some(Self { kind, motion, slot, part, line, ordinal: 0 })
     }
 }
 
@@ -121,7 +146,7 @@ pub(crate) const POST_SIM_HITS: usize = 24;
 #[cfg(any(test, target_os = "switch"))]
 impl TraceHit {
     pub(crate) const EMPTY: Self = Self {
-        key: TraceKey { kind: 0, motion: 0, slot: 0, part: 0, line: 0 },
+        key: TraceKey { kind: 0, motion: 0, slot: 0, part: 0, line: 0, ordinal: 0 },
         object: 0,
         execution: 0,
         motion_frame: 0.0,
@@ -172,65 +197,140 @@ impl PostSimFrame {
     }
 }
 
-/// Recent command writes and their current motion executions. Both buffers
-/// reserve their full capacity before any game hook runs.
+#[cfg(any(test, target_os = "switch"))]
+const MOTION_LIMIT: usize = 64;
+
+#[cfg(any(test, target_os = "switch"))]
+struct Motion {
+    source: Source,
+    kind: u64,
+    frame: f32,
+    execution: u32,
+    missed_fingerprint: bool,
+    projectile: bool,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+struct Write {
+    source: Source,
+    key: TraceKey,
+    execution: u32,
+    current: bool,
+}
+
+/// Retain each fingerprint for the issuing motion execution. Only the last
+/// successful write to a slot can supply live geometry.
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) struct Writes {
-    keys: Vec<(Source, TraceKey, u32)>,
-    motions: Vec<(Source, u64, f32, u32)>,
+    keys: Vec<Write>,
+    motions: Vec<Motion>,
     serial: u32,
+    pressured_epoch: Option<u32>,
 }
 
 #[cfg(any(test, target_os = "switch"))]
 impl Writes {
     pub(crate) fn new() -> Self {
-        Self { keys: Vec::with_capacity(WRITE_LIMIT), motions: Vec::with_capacity(64), serial: 0 }
+        Self { keys: Vec::with_capacity(WRITE_LIMIT), motions: Vec::with_capacity(MOTION_LIMIT),
+            serial: 0, pressured_epoch: None }
     }
 
     pub(crate) fn observe(&mut self, source: Source, motion: u64, frame: f32) -> u32 {
-        // A repeated use of the same move changes the motion or rewinds it
-        // between the two writes. Compare consecutive simulation observations.
-        if let Some(entry) = self.motions.iter_mut().find(|entry| entry.0 == source) {
-            if entry.1 == motion && frame >= entry.2 {
-                entry.2 = frame;
-                return entry.3;
+        let index = self.motions.iter().position(|entry| entry.source == source);
+        if let Some(index) = index {
+            let entry = &mut self.motions[index];
+            if entry.kind == motion && frame >= entry.frame {
+                entry.frame = frame;
+                return entry.execution;
             }
-            self.serial = self.serial.wrapping_add(1).max(1);
-            *entry = (source, motion, frame, self.serial);
+            self.keys.retain(|write| write.source != source);
+        } else if self.motions.len() == MOTION_LIMIT {
+            self.pressured_epoch = Some(source.epoch);
+            return 0;
+        } else if self.pressured_epoch == Some(source.epoch) {
+            // This source may have written while no slot was available. Observe
+            // its current execution, then resume on its next motion boundary.
+            self.motions.push(Motion { source, kind: motion, frame, execution: 0, missed_fingerprint: false, projectile: false });
+            return 0;
+        }
+        self.serial = self.serial.wrapping_add(1).max(1);
+        let projectile = index.is_some_and(|index| self.motions[index].projectile);
+        let entry = Motion { source, kind: motion, frame, execution: self.serial, missed_fingerprint: false, projectile };
+        if let Some(index) = index {
+            self.motions[index] = entry;
         } else {
-            self.serial = self.serial.wrapping_add(1).max(1);
-            if self.motions.len() == self.motions.capacity() { self.motions.remove(0); }
-            self.motions.push((source, motion, frame, self.serial));
+            self.motions.push(entry);
         }
         self.serial
     }
 
-    pub(crate) fn put(&mut self, source: Source, key: TraceKey, execution: u32) {
-        if let Some(index) = self.keys.iter().position(|(from, old, _)| *from == source && old.slot == key.slot) {
-            self.keys.remove(index);
-        } else if self.keys.len() == self.keys.capacity() {
-            self.keys.remove(0);
+    /// Discard retired sources at the capacity boundary, never a live count.
+    pub(crate) fn prune_at_limit(&mut self, mut active: impl FnMut(Source) -> bool) {
+        if self.keys.len() < WRITE_LIMIT && self.motions.len() < MOTION_LIMIT { return; }
+        let previous = self.motions.len();
+        self.motions.retain(|entry| active(entry.source));
+        if self.motions.len() != previous {
+            self.keys.retain(|write| self.motions.iter().any(|entry| entry.source == write.source));
         }
-        self.keys.push((source, key, execution));
+    }
+
+    pub(crate) fn invalidate_slot(&mut self, source: Source, slot: u8) {
+        for write in &mut self.keys {
+            if write.source == source && write.key.slot == slot {
+                write.current = false;
+            }
+        }
+    }
+
+    pub(crate) fn put(&mut self, source: Source, mut key: TraceKey, execution: u32) -> Option<TraceKey> {
+        if execution == 0 { return None; }
+        self.invalidate_slot(source, key.slot);
+        let motion = self.motions.iter_mut().find(|entry| {
+            entry.source == source && entry.kind == key.motion && entry.execution == execution
+        })?;
+        if let Some(index) = self.keys.iter().position(|write| {
+            write.source == source && write.execution == execution && write.key.same_literals(key)
+        }) {
+            key.ordinal = self.keys[index].key.ordinal.checked_add(1)?;
+            self.keys.remove(index);
+        } else {
+            if motion.missed_fingerprint || self.keys.len() == WRITE_LIMIT {
+                // Future unseen fingerprints in this execution may be repeats.
+                motion.missed_fingerprint = true;
+                return None;
+            }
+            key.ordinal = 1;
+        }
+        self.keys.push(Write { source, key, execution, current: true });
+        Some(key)
     }
 
     pub(crate) fn get(&self, source: Source, slot: u8, part: u8, motion: u64, execution: u32) -> Option<TraceKey> {
-        self.keys.iter().rev().find_map(|&(from, key, run)| {
-            (from == source && key.slot == slot && key.part == part && key.motion == motion && run == execution).then_some(key)
+        self.keys.iter().rev().find_map(|write| {
+            let key = write.key;
+            (write.current && write.source == source && write.execution == execution
+                && key.slot == slot && key.part == part && key.motion == motion).then_some(key)
         })
     }
 
     /// The command hook discovers sources outside ArticleModule's visible ring.
+    /// Keep discovery through a motion change, independent of keyed geometry.
+    pub(crate) fn remember_projectile(&mut self, source: Source) {
+        if matches!(source.object >> 28, 1 | 4) {
+            if let Some(index) = self.motions.iter().position(|entry| entry.source == source) {
+                let mut entry = self.motions.remove(index);
+                entry.projectile = true;
+                self.motions.push(entry);
+            }
+        }
+    }
+
     /// A snapshot contains only addresses to revalidate once the cache unlocks.
     pub(crate) fn projectiles(&self, epoch: u32, out: &mut [Source]) -> Option<usize> {
         let mut n = 0;
-        for &(source, _, _) in self.keys.iter().rev() {
-            if source.epoch == epoch && matches!(source.object >> 28, 1 | 4)
-                && !out[..n].contains(&source)
-            {
-                *out.get_mut(n)? = source;
-                n += 1;
-            }
+        for entry in self.motions.iter().rev().filter(|entry| entry.projectile && entry.source.epoch == epoch) {
+            *out.get_mut(n)? = entry.source;
+            n += 1;
         }
         Some(n)
     }
@@ -238,6 +338,7 @@ impl Writes {
     pub(crate) fn clear(&mut self) {
         self.keys.clear();
         self.motions.clear();
+        self.pressured_epoch = None;
     }
 }
 
@@ -334,6 +435,74 @@ mod tests {
     }
 
     #[test]
+    fn ordinal_does_not_rebase_after_history_pressure() {
+        let mut writes = Writes::new();
+        let source = Source { object: 9, accessor: 0x1234000, epoch: 12 };
+        let temporary = Source { object: 10, ..source };
+        let template = issue(&segment(true), 0.0);
+        let key = |index: usize| TraceKey { line: (template.line & !LITERAL_MASK) | index as u64, ..template };
+        let run = writes.observe(source, template.motion, 1.0);
+        for index in 0..WRITE_LIMIT - 1 {
+            assert_eq!(writes.put(source, key(index), run).unwrap().ordinal, 1);
+        }
+        assert_eq!(publish(&mut writes, temporary, key(WRITE_LIMIT - 1), 1.0).ordinal, 1);
+        assert!(writes.put(source, key(WRITE_LIMIT), run).is_none());
+        assert!(writes.get(source, template.slot, template.part, template.motion, run).is_none());
+        writes.prune_at_limit(|live| live != temporary);
+        assert!(writes.put(source, key(WRITE_LIMIT), run).is_none());
+        assert_eq!(writes.put(source, key(0), run).unwrap().ordinal, 2);
+        let new_run = writes.observe(source, template.motion, 0.0);
+        assert_ne!(new_run, run);
+        assert_eq!(writes.put(source, key(WRITE_LIMIT), new_run).unwrap().ordinal, 1);
+    }
+
+    #[test]
+    fn source_capacity_recovers_on_its_own_motion_boundary() {
+        let mut writes = Writes::new();
+        let start = Source { object: 9, accessor: 0x1234000, epoch: 12 };
+        let source = |offset: usize| Source { object: start.object + offset as u32, ..start };
+        let first = issue(&segment(true), 15.0);
+        assert_eq!(publish(&mut writes, start, first, 15.0).ordinal, 1);
+        for index in 1..MOTION_LIMIT {
+            assert_ne!(writes.observe(source(index), first.motion, 15.0), 0);
+        }
+        let refused = source(MOTION_LIMIT);
+        assert_eq!(writes.observe(refused, first.motion, 15.0), 0);
+        writes.prune_at_limit(|live| live != source(1));
+        assert_eq!(writes.observe(refused, first.motion, 18.0), 0);
+        assert_eq!(writes.observe(refused, first.motion, 19.0), 0);
+        assert_eq!(publish(&mut writes, start, first, 19.0).ordinal, 2);
+        assert_eq!(publish(&mut writes, refused, first, 15.0).ordinal, 1);
+    }
+
+    #[test]
+    fn an_unreadable_shape_never_rebases_observed_writes() {
+        let mut writes = Writes::new();
+        let source = Source { object: 9, accessor: 0x1234000, epoch: 12 };
+        let first = issue(&segment(true), 15.0);
+        let run = writes.observe(source, first.motion, 15.0);
+        assert_eq!(writes.put(source, first, run).unwrap().ordinal, 1);
+        writes.invalidate_slot(source, first.slot);
+        assert!(writes.get(source, first.slot, first.part, first.motion, run).is_none());
+        let repeated = publish(&mut writes, source, issue(&segment(true), 19.0), 19.0);
+        assert_eq!(repeated.ordinal, 2);
+    }
+
+    #[test]
+    fn legacy_keys_read_without_ordinal_and_preserve_frame_qualification() {
+        let raw = issue(&segment(true), 15.0);
+        let stamped: TraceKey = serde_json::from_value(serde_json::to_value(raw).unwrap()).unwrap();
+        assert_eq!(stamped.ordinal, 0);
+        assert_eq!(stamped.selection(), stamped);
+        assert!(serde_json::to_value(stamped).unwrap().get("ordinal").is_none());
+        assert!(stamped.matches(TraceKey { ordinal: 1, ..raw }));
+        let drift = TraceKey { ordinal: 1, ..issue(&segment(true), 15.3125) };
+        assert!(!stamped.matches(drift));
+        assert!(stamped.without_write_frame().matches(drift));
+        assert!(!drift.selection().matches(stamped));
+    }
+
+    #[test]
     fn damage_size_and_signed_zero_do_not_change_the_key() {
         let original = issue(&segment(true), 0.0);
         let mut charge = segment(true);
@@ -360,10 +529,10 @@ mod tests {
         let bolt = issue(&segment(false), 3.0);
         let execution = writes.observe(source, spike.motion, 0.0);
         writes.put(source, spike, execution);
-        assert_eq!(writes.get(source, 0, spike.part, spike.motion, execution), Some(spike));
+        assert_eq!(writes.get(source, 0, spike.part, spike.motion, execution), Some(TraceKey { ordinal: 1, ..spike }));
         assert_eq!(writes.observe(source, bolt.motion, 3.0), execution);
         writes.put(source, bolt, execution);
-        assert_eq!(writes.get(source, 0, spike.part, spike.motion, execution), Some(bolt));
+        assert_eq!(writes.get(source, 0, spike.part, spike.motion, execution), Some(TraceKey { ordinal: 1, ..bolt }));
         assert_eq!(writes.get(Source { epoch: 13, ..source }, 0, spike.part, spike.motion, execution), None);
         assert_eq!(writes.get(Source { accessor: 0x2345000, ..source }, 0, spike.part, spike.motion, execution), None);
         assert_eq!(writes.get(source, 0, spike.part + 1, spike.motion, execution), None);
@@ -410,7 +579,7 @@ mod tests {
 
     #[test]
     fn post_simulation_geometry_is_delivered_once_to_the_next_pass() {
-        assert!(std::mem::size_of::<TraceHit>() <= 72);
+        assert!(std::mem::size_of::<TraceHit>() <= 80);
         let source = Source { object: 8, accessor: 0x1234000, epoch: 12 };
         let hit = TraceHit {
             key: issue(&segment(true), 0.0), object: 0x1008_0000, execution: 9, motion_frame: 2.0,
@@ -469,6 +638,7 @@ mod tests {
         for source in [body, old, first, second] {
             let run = writes.observe(source, spike.motion, 0.0);
             writes.put(source, spike, run);
+            writes.remember_projectile(source);
         }
         let mut out = [Source::EMPTY; 2];
         assert_eq!(writes.projectiles(12, &mut out), Some(2));
@@ -478,9 +648,15 @@ mod tests {
         let run = writes.observe(first, late.motion, 3.0);
         writes.put(first, late, run);
         writes.put(first, TraceKey { slot: 1, ..late }, run);
+        writes.remember_projectile(first);
         assert_eq!(writes.projectiles(12, &mut out), Some(2));
         assert!(out == [first, second]);
-        assert_eq!(writes.get(first, 0, late.part, late.motion, run), Some(late));
+        assert_eq!(writes.get(first, 0, late.part, late.motion, run), Some(TraceKey { ordinal: 1, ..late }));
+        let next_motion = late.motion + 1;
+        let next_run = writes.observe(first, next_motion, 0.0);
+        assert_eq!(writes.get(first, 0, late.part, next_motion, next_run), None);
+        assert_eq!(writes.projectiles(12, &mut out), Some(2));
+        assert!(out == [first, second]);
         assert_eq!(writes.projectiles(13, &mut out), Some(0));
     }
 

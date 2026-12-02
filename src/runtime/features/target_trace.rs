@@ -107,7 +107,10 @@ pub(super) fn record_chord() {
     let current = status();
     if !practice::enabled() || !practice::owned() { return; }
     match current & PHASE {
-        ARMED if transition(current, RECORDING) => worker::wake(),
+        ARMED if transition(current, RECORDING) => {
+            super::hitbox::expire_trace_receipts();
+            worker::wake();
+        }
         RECORDING if transition(current, FINISH) => worker::wake(),
         _ => {}
     }
@@ -410,16 +413,16 @@ pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bo
             None
         }
     };
-    if let Some((_frame, _raw, key, number)) = key.filter(|_| visible()) {
-        let queued = super::btt::toggle_trace(key, u32::from(number));
+    if let Some((_frame, raw, _key, number)) = key.filter(|_| visible()) {
+        let queued = super::btt::toggle_trace(raw, u32::from(number));
         if !queued {
             super::notices::post(crate::model::btt::HEADER, "Selection did not change", 120,
                 crate::model::notify::DEFAULT_COLOR);
         }
         #[cfg(feature = "diag")]
         crate::runtime::diag_log::diagnostic(format_args!(
-            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={}",
-            _raw.slot, _raw.line, key.line,
+            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={} ordinal={}",
+            raw.slot, raw.line, _key.line, _key.ordinal,
         ));
     }
     service();

@@ -701,6 +701,19 @@ pub(super) unsafe fn guarded_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOT
     (hits, n)
 }
 
+unsafe fn prune_trace_writes(writes: &mut Writes) {
+    use crate::model::sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET;
+
+    let epoch = trace_receipt_epoch();
+    writes.prune_at_limit(|source| {
+        if source.epoch != epoch { return false; }
+        if !game::granted(STATE_OBJECT_IS_ACTIVE_OFFSET) { return true; }
+        if !state_natives::object_is_active(source.object) { return false; }
+        let at = state_natives::object_accessor(source.object);
+        at == 0 || at == source.accessor
+    });
+}
+
 unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
     let Some(source) = trace_source(at) else { return false; };
     let Some(table) = trace_table(at) else { return !body; };
@@ -708,7 +721,11 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
     let frame = natives::motion_frame(at);
     if !frame.is_finite() { return false; }
     let Some(execution) = TRACE_WRITES.get().and_then(Mutex::try_lock)
-        .map(|mut writes| writes.observe(source, motion, frame)) else { return false; };
+        .map(|mut writes| {
+            prune_trace_writes(&mut writes);
+            writes.observe(source, motion, frame)
+        }) else { return false; };
+    if execution == 0 { return false; }
     let mut complete = true;
     let mut stopped = None;
     for slot in 0..table.1 {
@@ -809,22 +826,30 @@ unsafe fn record_trace_write(source: TraceSource, key: TraceKey, frame: f32) {
     let slot = trace_table(source.accessor)
         .and_then(|table| trace_slot(source.accessor, table, i32::from(key.slot)));
     let active = slot.is_some_and(|(_, part)| part == key.part);
-    #[cfg(feature = "diag")]
-    trace_log("write", source.object, key, active, frame);
-    if active {
-        if let Some(mut writes) = TRACE_WRITES.get().and_then(Mutex::try_lock) {
-            let execution = writes.observe(source, key.motion, frame);
-            writes.put(source, key, execution);
+    let published = TRACE_WRITES.get().and_then(Mutex::try_lock).and_then(|mut writes| {
+        prune_trace_writes(&mut writes);
+        let execution = writes.observe(source, key.motion, frame);
+        // The issued ATTACK counts even if its live shape could not be verified.
+        let saved = writes.put(source, key, execution);
+        if active {
+            writes.remember_projectile(source);
+        } else {
+            writes.invalidate_slot(source, key.slot);
         }
-    }
+        saved
+    });
+    #[cfg(feature = "diag")]
+    trace_log("write", source.object, published.unwrap_or(key), active && published.is_some(), frame);
+    #[cfg(not(feature = "diag"))]
+    let _ = published;
 }
 
 #[cfg(feature = "diag")]
 fn trace_log(phase: &str, object: u32, key: TraceKey, active: bool, motion_frame: f32) {
     let tick = trace_tick();
-    let TraceKey { kind, motion, slot, part, line } = key;
+    let TraceKey { kind, motion, slot, part, line, ordinal } = key;
     crate::runtime::diag_log::enqueue_diagnostic(format_args!(
-        "[BttTrace] phase={phase} tick={tick} object={object:#x} kind={kind} motion={motion:#x} slot={slot} part={part} active={active} motion_frame={motion_frame:.3} line={line:#x}"
+        "[BttTrace] phase={phase} tick={tick} object={object:#x} kind={kind} motion={motion:#x} slot={slot} part={part} active={active} motion_frame={motion_frame:.3} line={line:#x} ordinal={ordinal}"
     ));
 }
 

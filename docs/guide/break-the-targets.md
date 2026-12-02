@@ -20,6 +20,8 @@
 | Review Trace | Reopen the recording until you replace it or leave the session. |
 | Save the layout | Load restores choices and options. Record again to inspect the move next session. |
 
+Start tracing before the move. When a move writes the same hitbox more than once, the target accepts the occurrence you chose. A trace started mid-move counts only the writes it sees.
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8b938bb62353f6caed258882214f983d77f685c2" autoplay muted loop playsinline controls></video>
 
 *Thunder leaves the target up. The selected jab breaks it.* [Open the clip](../media/break-the-targets-selected-hitbox.mp4)
