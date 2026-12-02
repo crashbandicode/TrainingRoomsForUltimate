@@ -45,20 +45,23 @@ mod hitbox {
 
     static HIDE: AtomicBool = AtomicBool::new(true);
     static CPU_TARGET: AtomicBool = AtomicBool::new(false);
+    static GLOBAL_HIDE: AtomicBool = AtomicBool::new(false);
 
     pub fn practice_started() {}
     pub fn eggs_start() {}
     pub fn eggs_running() -> bool { false }
 
-    pub fn set_visibility(hide: bool, cpu_target: bool) {
+    pub fn set_visibility(hide: bool, cpu_target: bool, global_hide: bool) {
         HIDE.store(hide, Ordering::Relaxed);
         CPU_TARGET.store(cpu_target, Ordering::Relaxed);
+        GLOBAL_HIDE.store(global_hide, Ordering::Relaxed);
     }
 
     pub fn target_buff_roles(game: Game) -> u8 {
         let hide = HIDE.load(Ordering::Relaxed);
         let cpu_target = CPU_TARGET.load(Ordering::Relaxed);
-        if eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) { PLAYER } else { BOTH }
+        let global_hide = GLOBAL_HIDE.load(Ordering::Relaxed);
+        if global_hide || eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) { PLAYER } else { BOTH }
     }
 }
 
@@ -164,13 +167,16 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
         practice::stop();
         roles
     }));
-    let egg_asks = [(true, false), (true, true), (false, false), (false, true)].map(|(hide, cpu_target)| {
-        hitbox::set_visibility(hide, cpu_target);
-        practice::start(Game::Eggs, practice::How::default());
-        let roles = states::take_buffs();
-        practice::stop();
-        roles
+    let egg_asks = [false, true].map(|global_hide| {
+        [(true, false), (true, true), (false, false), (false, true)].map(|(hide, cpu_target)| {
+            hitbox::set_visibility(hide, cpu_target, global_hide);
+            practice::start(Game::Eggs, practice::How::default());
+            let roles = states::take_buffs();
+            practice::stop();
+            roles
+        })
     });
+    hitbox::set_visibility(true, false, false);
     tech::set_custom_surface(true);
     practice::start(Game::Tech, practice::How::default());
     let custom_ask = states::take_buffs();
@@ -178,7 +184,11 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     tech::set_custom_surface(false);
     assert_eq!(
         (asks, egg_asks, custom_ask),
-        ([[states::PLAYER, 0, 0, states::PLAYER, 0]; 2], [states::PLAYER, states::BOTH, states::BOTH, states::BOTH], 0),
+        (
+            [[states::PLAYER, 0, 0, states::PLAYER, 0]; 2],
+            [[states::PLAYER, states::BOTH, states::BOTH, states::BOTH], [states::PLAYER; 4]],
+            0,
+        ),
         "direct starts use eligible roles, replacements drop old requests, and custom Tech points wait for the fighter frame"
     );
 

@@ -451,6 +451,7 @@ fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
     let hitbox = include_str!("../src/runtime/features/hitbox.rs");
     let roles = body(hitbox, "fn target_buff_roles(", "\n}\n");
     assert!(roles.contains("PRACTICE_HIDE_RUN") && roles.contains("EGG_LIVE"));
+    assert!(roles.contains("cpu.hide_cpu"), "the global Hide CPU row still hides the fighter in both target games");
     assert!(roles.contains("eggs::hides_cpu(") && roles.contains("Game::Eggs") && roles.contains("Game::Btt"),
         "Buffs and the on-screen fighter use the same latched hide and target settings");
     assert!(roles.contains("states::PLAYER") && roles.contains("states::BOTH"));
