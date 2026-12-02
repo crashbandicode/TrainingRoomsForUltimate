@@ -362,6 +362,7 @@ fn joker_gauge_start() {
                         let life = (15.0 * f32::from(gauge.checked_sub(1).unwrap_or(100))).max(1.0);
                         for out in [ready, &transition[2]] {
                             assert_eq!((out.doyle_life, out.add_rebel, out.done), (Some(life), false, true));
+                            assert_eq!(steps(out), [Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.checked_sub(1).unwrap_or(100)))]);
                         }
                     }
                     _ => {
@@ -375,13 +376,33 @@ fn joker_gauge_start() {
                         assert!(!leaving[0].done && leaving[0].doyle_life.is_none());
                         assert_eq!(leaving[1].doyle_life, Some(1.0), "start the native departure once");
                         assert!(leaving[2..4].iter().all(|out| out.doyle_life.is_none()));
-                        assert!(leaving[..4].iter().all(|out| !out.done && out.plan.is_empty() && !out.add_rebel));
+                        assert_eq!(steps(&leaving[1]), [Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.saturating_sub(1).min(99)))]);
+                        assert!(leaving[..4].iter().all(|out| !out.done && !out.add_rebel));
+                        assert!([0, 2, 3].iter().all(|&i| leaving[i].plan.is_empty()));
                         assert_eq!(leaving[4], outs[0], "only the absent fighter gets the gauge");
                     }
                 }
             }
         }
     }
+}
+
+fn joker_on_zero_writes_life_and_gauge_together() {
+    let live = BuffFacts { doyle_exists: true, doyle_max_life: Some(1620.0), ..BuffFacts::default() };
+    let out = &run(BuffKind::Joker, cells(BuffKind::Joker, &[1, 1]), &[live])[0];
+    assert_eq!((out.doyle_life, steps(out)), (Some(1.0), vec![Step::SetFloat(C::JokerRebelGauge, 0.0)]));
+}
+
+fn joker_live_off_caps_gauge_with_life_then_restores_after_departure() {
+    let live = BuffFacts { doyle_exists: true, doyle_max_life: Some(1620.0), ..BuffFacts::default() };
+    let outs = run(BuffKind::Joker, cells(BuffKind::Joker, &[2, 101]), &[live, live, BuffFacts::default()]);
+    assert_eq!((outs[0].doyle_life, steps(&outs[0])), (Some(1.0), vec![Step::SetFloat(C::JokerRebelGauge, 99.0)]));
+    assert!(!outs[0].done && !outs[1].done && outs[1].doyle_life.is_none() && outs[1].plan.is_empty());
+    assert!(outs[2].done && outs[2].doyle_life.is_none());
+    assert_eq!(steps(&outs[2]), [
+        Step::SetFlag(C::JokerSummon, false), Step::SetFlag(C::JokerReserve, false),
+        Step::SetInt(C::JokerDispatchWait, 0), Step::SetFloat(C::JokerRebelGauge, 99.0),
+    ]);
 }
 
 fn buffs_wiifit_off_leaves_inactive_breathing_alone() {
@@ -1092,6 +1113,8 @@ fn case_table() {
         ("buffs_percent_cells_write_the_value", buffs_percent_cells_write_the_value as fn()),
         ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
         ("joker_gauge_start", joker_gauge_start as fn()),
+        ("joker_on_zero_writes_life_and_gauge_together", joker_on_zero_writes_life_and_gauge_together as fn()),
+        ("joker_live_off_caps_gauge_with_life_then_restores_after_departure", joker_live_off_caps_gauge_with_life_then_restores_after_departure as fn()),
         ("buffs_wiifit_off_leaves_inactive_breathing_alone", buffs_wiifit_off_leaves_inactive_breathing_alone as fn()),
         ("buffs_wiifit_off_waits_for_native_expiry", buffs_wiifit_off_waits_for_native_expiry as fn()),
         ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
