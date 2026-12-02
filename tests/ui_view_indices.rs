@@ -445,3 +445,67 @@ fn olimar_maturity_selects_all_five_atlas_images_on_three_live_panes() {
     unsafe { panes.draw(&roster) };
     check([None; 3]);
 }
+
+/// Boot ee475bb49 (stills 05, 15, 68): the names of covered tiles showed their descenders under the plate's lower edge,
+/// and a covered cursor its rim. A tile under the plate draws nothing; every other tile and the grid after B are whole.
+#[test]
+fn tiles_under_the_open_buff_card_draw_no_name_and_no_cursor() {
+    use model::menu::{input::Button, table::ROWS, Entry, Env, Menu};
+    use model::state::buff::BuffKind;
+    let row = ROWS.iter().position(|r| r.title == "Buffs").unwrap();
+    let mut menu = Menu::new(model::settings::Settings::factory(), Env::default());
+    for _ in 0..6 {
+        if menu.page() == ROWS[row].page() { break; }
+        menu.press(Button::R);
+    }
+    for _ in 0..menu.entry_count(menu.page()) {
+        if menu.focus() == Some(Entry::Row(row)) { break; }
+        menu.press(Button::Down);
+    }
+    menu.press(Button::A);
+    let mut panes = absent();
+    let mut plate: Box<nn::ui2d::Picture> = Box::new(unsafe { core::mem::zeroed() });
+    let mut cursor: Box<nn::ui2d::Picture> = Box::new(unsafe { core::mem::zeroed() });
+    let mut names: Vec<Box<nn::ui2d::TextBox>> = (0..p::TILES).map(|_| Box::new(unsafe { core::mem::zeroed() })).collect();
+    panes.all[p::IDX_BUFF_OVERLAY_PANEL] = &mut plate.pane;
+    panes.all[p::IDX_TILE_HI] = &mut cursor.pane;
+    for (i, name) in names.iter_mut().enumerate() {
+        panes.all[p::IDX_TILE_LABEL + i] = &mut name.pane;
+    }
+    let draw = |menu: &Menu| {
+        let mut frame = Frame::new();
+        model::screens::frame_of(menu, &mut frame, |_| "");
+        unsafe { panes.draw(&frame) };
+        frame
+    };
+    let shown = |pane: &nn::ui2d::Pane| pane.flags & 1 != 0;
+    let (mut hidden_cursor, mut shown_cursor) = (false, false);
+    for step in [Button::Down, Button::Right, Button::Down, Button::Right, Button::Down, Button::Right] {
+        menu.press(step);
+        draw(&menu);
+        let grid: Vec<bool> = names.iter().map(|name| shown(&name.pane)).collect();
+        assert!(shown(&cursor.pane) && grid.iter().any(|on| *on), "the grid draws its cursor and names");
+        for kind in [BuffKind::Cloud, BuffKind::Olimar, BuffKind::Steve] {
+            menu.buffs_open(kind);
+            let frame = draw(&menu);
+            let b = &plate.pane;
+            let under = |i: usize| {
+                let (x, y) = frame.tile_centre(i);
+                (x - b.pos_x).abs() < b.size_x / 2.0 && (y - b.pos_y).abs() < b.size_y / 2.0
+            };
+            let count = usize::from(frame.tile_count);
+            assert!((0..count).any(under) && !(0..count).all(under), "{kind:?}: the plate covers part of the grid");
+            for (i, name) in names.iter().enumerate().take(count) {
+                assert_eq!(shown(&name.pane), grid[i] && !under(i), "{kind:?}: name of tile {i}");
+            }
+            let focus = usize::from(frame.tile_focus);
+            assert_eq!(shown(&cursor.pane), !under(focus), "{kind:?}: cursor on tile {focus}");
+            if under(focus) { hidden_cursor = true } else { shown_cursor = true }
+            menu.press(Button::B);
+            draw(&menu);
+            let after: Vec<bool> = names.iter().map(|name| shown(&name.pane)).collect();
+            assert!(after == grid && shown(&cursor.pane), "{kind:?}: the grid returns whole");
+        }
+    }
+    assert!(hidden_cursor && shown_cursor, "the walk puts the cursor both under a plate and beside one");
+}
