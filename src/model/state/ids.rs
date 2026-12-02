@@ -242,6 +242,15 @@ crate::model::cpu::ids::game_constants! {
     JokerStatusSummon = "FIGHTER_JACK_STATUS_KIND_SUMMON",
     SoraMagicKind = "FIGHTER_TRAIL_INSTANCE_WORK_ID_INT_SPECIAL_N_MAGIC_KIND",
     SoraChangeMagicFlag = "FIGHTER_TRAIL_STATUS_SPECIAL_N1_FLAG_CHANGE_MAGIC",
+    // Resource buffs: Robin's tome recharge counts and HUD weapon, King K. Rool's belly, Inkling's tank, Min Min's right arm.
+    RobinYellowRevival = "FIGHTER_REFLET_INSTANCE_WORK_ID_INT_SPECIAL_N_REVIVAL_COUNT",
+    RobinRedRevival = "FIGHTER_REFLET_INSTANCE_WORK_ID_INT_SPECIAL_S_REVIVAL_COUNT",
+    RobinGreenRevival = "FIGHTER_REFLET_INSTANCE_WORK_ID_INT_SPECIAL_HI_REVIVAL_COUNT",
+    RobinPurpleRevival = "FIGHTER_REFLET_INSTANCE_WORK_ID_INT_SPECIAL_LW_REVIVAL_COUNT",
+    RobinHudMagicKind = "FIGHTER_REFLET_INSTANCE_WORK_ID_INT_HUD_MAGIC_KIND",
+    KroolWaistLife = "FIGHTER_KROOL_INSTANCE_WORK_ID_FLOAT_WAIST_LIFE",
+    InklingInk = "FIGHTER_INKLING_INSTANCE_WORK_ID_FLOAT_INK",
+    MinMinPunchKindR = "FIGHTER_TANTAN_INSTANCE_WORK_ID_INT_PUNCH_KIND_R",
 }
 
 /// The articles a respawn cleanup keeps, as `(kind, article)` pairs (SPEC-state-05 §4.1).

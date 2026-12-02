@@ -79,6 +79,9 @@ CALLED_M2 = [
     ("StateBuff", "state_effect_kill", "_ZN3app8lua_bind23EffectModule__kill_implEPNS_26BattleObjectModuleAccessorEjbb", "EffectModule::kill: Min Min's old arm effect."),
     ("StateBuff", "state_effect_set_scale", "_ZN3app8lua_bind28EffectModule__set_scale_implEPNS_26BattleObjectModuleAccessorEjRKN3phx8Vector3fE", "EffectModule::set_scale: Min Min's arm effect."),
     ("StateBuff", "state_motion_add_partial", "_ZN3app8lua_bind37MotionModule__add_motion_partial_implEPNS_26BattleObjectModuleAccessorEiN3phx6Hash40Effbbfbbb", "MotionModule::add_motion_partial: Min Min's dragon arm motion."),
+    ("StateBuff", "state_inkling_change_ink", "_ZN3app26FighterSpecializer_Inkling10change_inkERNS_7FighterEf", "FighterSpecializer_Inkling::change_ink: Inkling's ink tank and its HUD tank (Buffs)."),
+    ("StateBuff", "state_reflet_change_hud_kind", "_ZN3app25FighterSpecializer_Reflet15change_hud_kindERNS_7FighterEi", "FighterSpecializer_Reflet::change_hud_kind: redraws Robin's weapon HUD after his uses are set (Buffs)."),
+    ("StateBuff", "state_tantan_set_punch_kind", "_ZN3app25FighterSpecializer_Tantan14set_punch_kindERNS_7FighterEi", "FighterSpecializer_Tantan::set_punch_kind: Min Min's right ARM and its meshes (Buffs)."),
 ]
 OFFSETS_M2 = [
     ("StateBuff", "state_cloud_add_limit", 0x8DC160, "SeamKind::Called", "The game's add-limit routine (f32 limit, module accessor, int; it reads the work module at accessor + 0x50): called to give Cloud his Limit; never hooked here."),

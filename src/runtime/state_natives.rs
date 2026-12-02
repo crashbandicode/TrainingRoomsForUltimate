@@ -214,6 +214,19 @@ pub unsafe fn motion_add_partial_dragon(accessor: usize, part: i32, motion: u64)
     at::<Partial>(s::STATE_MOTION_ADD_PARTIAL_OFFSET).map_or_else(Default::default, |f| f(accessor, part, motion, 0.0, 1.0, false, false, 0.0, true, true, false))
 }
 
+/// The fighter specializers the resource buffs call; each takes the `Fighter` (the frame's `raw.fighter`).
+pub unsafe fn inkling_change_ink(fighter: usize, ink: f32) {
+    at::<extern "C" fn(usize, f32)>(s::STATE_INKLING_CHANGE_INK_OFFSET).map_or_else(Default::default, |f| f(fighter, ink))
+}
+
+pub unsafe fn reflet_change_hud_kind(fighter: usize, kind: i32) {
+    at::<extern "C" fn(usize, i32)>(s::STATE_REFLET_CHANGE_HUD_KIND_OFFSET).map_or_else(Default::default, |f| f(fighter, kind))
+}
+
+pub unsafe fn tantan_set_punch_kind(fighter: usize, kind: i32) {
+    at::<extern "C" fn(usize, i32)>(s::STATE_TANTAN_SET_PUNCH_KIND_OFFSET).map_or_else(Default::default, |f| f(fighter, kind))
+}
+
 /// `WorkModule::get_param_int(accessor, kind, name)` through the save states' hook (a pass-through for
 /// anything but a death parameter).
 pub unsafe fn get_param_int(accessor: usize, kind: u64, name: u64) -> i32 {

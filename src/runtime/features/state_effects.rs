@@ -69,11 +69,28 @@ pub unsafe fn run_charge(accessor: usize, fighter: usize, ids: &Table, plan: &Pl
                     n::article_set_visibility(accessor, article, hash40("set_main"), hash40(charge::sheik_group(count)));
                 }
             }
+            Step::Visual(Op::Kill(c)) => {
+                if let Some(slot) = id(ids, c) {
+                    let handle = natives::get_int(accessor, slot);
+                    if handle != 0 {
+                        natives::effect_kill(accessor, handle as u32);
+                    }
+                    natives::set_int(accessor, 0, slot);
+                }
+            }
             Step::OlimarLine(line) => state_restore::olimar_respawn(accessor, ids, &line),
             Step::SoraSpell(saved) => state_restore::sora_spell(accessor, fighter, ids, saved),
             Step::RevengeAura(joint) => {
                 follow(accessor, ids, "gaogaen_revenge_aura", joint, [0.0; 3], [0.0; 3], 32768, -1, None);
             }
+            Step::Ink(ink) => n::inkling_change_ink(fighter, ink),
+            Step::PunchKind(kind) => n::tantan_set_punch_kind(fighter, kind),
+            Step::RobinHud => {
+                if let Some(slot) = id(ids, C::RobinHudMagicKind) {
+                    n::reflet_change_hud_kind(fighter, natives::get_int(accessor, slot));
+                }
+            }
+            Step::Steve(cells) => state_restore::steve_patch(accessor, ids, &cells),
         }
     }
 }

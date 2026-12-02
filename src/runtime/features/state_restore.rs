@@ -61,11 +61,24 @@ pub unsafe fn steve_write(accessor: usize, ids: &Table, steve: &Steve) {
                 let at = buffer + steve_layout::tool_offset(i);
                 ((at + steve_layout::TOOL_MATERIAL_OFFSET) as *mut u8).write(*material);
                 ((at + steve_layout::TOOL_DURABILITY_OFFSET) as *mut f32).write(*durability);
+                ((at + steve_layout::TOOL_BROKEN_OFFSET) as *mut u8).write(steve_layout::broken(*durability));
             }
         }
     }
     for material in 0..7 {
         n::sub_material_num(accessor, material);
+    }
+}
+
+/// Steve's buff cells over his live materials and tools (`steve::patch`), written back with the HUD refresh.
+///
+/// # Safety
+/// As `steve_read`.
+pub unsafe fn steve_patch(accessor: usize, ids: &Table, cells: &[u8; 11]) {
+    if let Some(live) = steve_read(accessor, ids) {
+        let mut parts = steve_layout::parts(&live);
+        steve_layout::patch(&mut parts, cells);
+        steve_write(accessor, ids, &steve_layout::from_parts(&parts));
     }
 }
 

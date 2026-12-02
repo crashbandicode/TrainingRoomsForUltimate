@@ -80,12 +80,15 @@ pub enum Op {
     FollowRaw { effect: u64, joint: u64, lifetime: i32, handle: Option<C> },
     /// Donkey Kong's `set_face_motion_by_priority(FIGHTER_FACIAL_SPECIAL, "special_n_max_face")`.
     FaceMotion,
+    /// `EffectModule::kill` of the effect whose handle the work int holds, then the int cleared.
+    Kill(C),
 }
 
 /// When a rule's visuals apply.
 #[derive(Clone, Copy, Debug)]
 pub enum When {
     IntIs(Slot, i32),
+    IntIsNot(Slot, i32),
     FloatIs(Slot, f32),
     FloatIsNot(Slot, f32),
 }
@@ -247,10 +250,18 @@ static ENTRIES: [Entry; 21] = [
     Entry {
         kinds: &[C::KindPiranha],
         fields: &[int(Slot::IntX, C::PiranhaCount)],
-        rules: &[Rule {
-            when: When::IntIs(Slot::IntX, 75),
-            ops: &[Op::ChargeMax, follow("packun_poison_max_smoke", "hip", ZERO, ZERO, ATTR_32768, -1, Some(C::PiranhaEffectHandle))],
-        }],
+        // An older smoke goes first; below 75 the flash and smoke go, as the game's own charge reset does.
+        rules: &[
+            Rule {
+                when: When::IntIs(Slot::IntX, 75),
+                ops: &[
+                    Op::Kill(C::PiranhaEffectHandle),
+                    Op::ChargeMax,
+                    follow("packun_poison_max_smoke", "hip", ZERO, ZERO, ATTR_32768, -1, Some(C::PiranhaEffectHandle)),
+                ],
+            },
+            Rule { when: When::IntIsNot(Slot::IntX, 75), ops: &[Op::RemoveChargeMax, Op::Kill(C::PiranhaEffectHandle)] },
+        ],
         special: Special::None,
     },
     Entry { kinds: &[C::KindHero], fields: &[int(Slot::IntX, C::HeroHoldFrame)], rules: &[], special: Special::Hero },
@@ -486,10 +497,18 @@ pub enum Step {
     /// Sora: make this the current spell (writes `(saved + 1) mod 3`, raises the change flag, calls the
     /// game's spell-change routine, which advances one spell and lands on the saved one).
     SoraSpell(i32),
+    /// Buffs: Inkling's tank through `FighterSpecializer_Inkling::change_ink` (it refreshes the HUD tank).
+    Ink(f32),
+    /// Buffs: Min Min's right ARM through `FighterSpecializer_Tantan::set_punch_kind` (it shows that arm).
+    PunchKind(i32),
+    /// Buffs: Robin's HUD redrawn for the weapon it shows (`FighterSpecializer_Reflet::change_hud_kind`).
+    RobinHud,
+    /// Buffs: Steve's cells patched over his live materials and tools (`steve::patch`), the HUD refreshed.
+    Steve([u8; 11]),
 }
 
 /// A plan: at most `CAPACITY` steps, no allocation.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Plan {
     steps: [Option<Step>; Plan::CAPACITY],
     len: usize,
@@ -498,7 +517,7 @@ pub struct Plan {
 impl Plan {
     pub const CAPACITY: usize = 24;
 
-    fn push(&mut self, step: Step) {
+    pub fn push(&mut self, step: Step) {
         if self.len < Self::CAPACITY {
             self.steps[self.len] = Some(step);
             self.len += 1;
@@ -517,6 +536,7 @@ impl Plan {
 fn when_holds(when: When, charge: &Charge) -> bool {
     match when {
         When::IntIs(slot, value) => int_of(charge, slot) == Some(value),
+        When::IntIsNot(slot, value) => int_of(charge, slot).is_some_and(|v| v != value),
         When::FloatIs(slot, value) => float_of(charge, slot).is_some_and(|v| v == value),
         When::FloatIsNot(slot, value) => float_of(charge, slot).is_some_and(|v| v != value),
     }
@@ -548,6 +568,11 @@ pub fn plan_write(ids: &Table, kind: i32, charge: &Charge) -> Plan {
         Some(entry) => plan_entry(entry, charge),
         None => Plan::default(),
     }
+}
+
+/// The writes of `charge` for the fighter named `kind` (a buff's values, which name their own fighter).
+pub fn plan_of(kind: C, charge: &Charge) -> Plan {
+    ENTRIES.iter().find(|e| e.kinds.contains(&kind)).map_or_else(Plan::default, |entry| plan_entry(entry, charge))
 }
 
 /// The copied charge a Kirby gets when his copy starts (SPEC-state-05 §5.2 step 4): the record's `int_z`
