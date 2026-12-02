@@ -391,20 +391,26 @@ fn every_olimar_slot_draws_its_original_colour_or_neutral_without_pictures() {
 }
 
 #[test]
-fn each_olimar_swatch_has_one_empty_matching_plate_beside_it() {
-    let items = layout(BuffKind::Olimar, &[4, 5, 0, 1, 2, 3], 0);
-    let swatches = with_fill(&items, |fill| matches!(fill, Fill::Swatch(_)));
-    assert_eq!(swatches.len(), 3);
-    for swatch in swatches {
-        let plates: Vec<_> = tile_rects(&items).filter_map(|(bounds, fill, _)| {
-            (*fill == Fill::Border && bounds.x - bounds.w / 2.0 > swatch.x + swatch.w / 2.0
-                && bounds.y == swatch.y && bounds.w == swatch.w && bounds.h == swatch.h).then_some(bounds)
-        }).collect();
-        let plate = plates.first().expect("maturity plate beside the swatch");
-        assert!(plate.x - swatch.x <= swatch.w + 16.0);
-        assert_eq!(plates.iter().filter(|other| other.x - swatch.x <= swatch.w + 16.0).count(), 1);
-        assert_eq!(tile_rects(&items).filter(|(bounds, _, _)| contains(plate, bounds)).count(), 2,
-            "the plate contains only its border and flat surface until a shape is selected");
+fn each_olimar_swatch_has_one_matching_plate_with_room_for_its_maturity_shape() {
+    for (codes, expected) in [
+        ([4, 5, 1, 0, 0, 0], [2, 2, 2]), // Natural maturity
+        ([0, 6, 1, 1, 2, 255], [2, 2, 2]), // No explicit colour or invalid maturity
+        ([4, 5, 1, 1, 2, 3], [3, 3, 3]),
+    ] {
+        let items = layout(BuffKind::Olimar, &codes, 0);
+        let swatches = with_fill(&items, |fill| matches!(fill, Fill::Swatch(_)));
+        assert_eq!(swatches.len(), 3);
+        for (swatch, count) in swatches.into_iter().zip(expected) {
+            let plates: Vec<_> = tile_rects(&items).filter_map(|(bounds, fill, _)| {
+                (*fill == Fill::Border && bounds.x - bounds.w / 2.0 > swatch.x + swatch.w / 2.0
+                    && bounds.y == swatch.y && bounds.w == swatch.w && bounds.h == swatch.h).then_some(bounds)
+            }).collect();
+            let plate = plates.first().expect("maturity plate beside the swatch");
+            assert!(plate.x - swatch.x <= swatch.w + 16.0);
+            assert_eq!(plates.iter().filter(|other| other.x - swatch.x <= swatch.w + 16.0).count(), 1);
+            assert_eq!(tile_rects(&items).filter(|(bounds, _, _)| contains(plate, bounds)).count(), count,
+                "each plate has a border and flat surface, plus one shape when colour and maturity are known");
+        }
     }
 }
 
