@@ -443,18 +443,19 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
     }
     // Buffs: the editing role, and the fighter's pop-up of cells with the focused one spelled out on the help line.
     if layout.kind == GridKind::Roster(RosterUse::Buffs) {
-        let _ = write!(frame.help[1], "Editing the {} buffs.", if menu.buffs_cpu() { "CPU" } else { "Player" });
+        let role = ["Player", "CPU"][usize::from(menu.buffs_cpu())];
+        let _ = write!(frame.help[1], "Editing the {role} buffs.");
         if let Some(pop) = menu.buffs_pop() {
             use crate::model::state::buff;
             let (defs, cells) = (buff::defs(pop.kind), menu.buffs_cells());
-            frame.pop.anchor = u8::try_from(pop.cell).ok();
-            frame.pop.focus = defs[pop.focus].line;
+            let def = defs[pop.focus];
+            (frame.pop.anchor, frame.pop.focus) = (u8::try_from(pop.cell).ok(), def.line);
             frame.pop.count = buff::lines(defs).min(frame.pop.lines.len() as u8);
-            for (line, out) in frame.pop.lines.iter_mut().enumerate().take(usize::from(frame.pop.count)) {
-                let _ = buff::write_line(defs, &cells, line as u8, pop.focus, pop.edit, out);
+            for line in 0..frame.pop.count {
+                let _ = pop.line(defs, &cells, line, &mut frame.pop.lines[usize::from(line)]);
             }
             frame.help[0].clear();
-            let _ = defs[pop.focus].write(defs[pop.focus].value(&cells), true, &mut frame.help[0]);
+            let _ = def.write(def.value(&cells), true, &mut frame.help[0]);
         }
     }
 }

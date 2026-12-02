@@ -5,7 +5,7 @@
 use crate::model;
 
 use model::cpu::rng::Rng;
-use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Spell, Waft, CELLS, DEFS, NONE};
+use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Pop, Spell, Waft, CELLS, DEFS, NONE};
 use model::state::hooks::{summon_reply, SUMMON_UNCHECKED_STATUSES};
 use model::state::ids::UNRESOLVED;
 use model::state::settings::{Buffs, StateSettings, BUFF_KEYS};
@@ -233,7 +233,7 @@ fn buffs_table_fits_the_popup_for_every_focus() {
                 pop.count = lines;
                 for line in 0..lines {
                     let mut s = String::new();
-                    buff::write_line(defs, &longest, line, focus, edit, &mut s).unwrap();
+                    pop(kind, focus, edit).line(defs, &longest, line, &mut s).unwrap();
                     assert!(s.encode_utf16().count() <= 48, "{kind:?} focus {focus}: {s:?}");
                     let mut t = Text::<48>::new();
                     core::fmt::Write::write_str(&mut t, &s).unwrap();
@@ -253,7 +253,7 @@ fn buffs_table_fits_the_popup_for_every_focus() {
 fn buffs_table_values_are_todays_behaviours() {
     let text = |kind: BuffKind, values: &[u8]| {
         let mut s = String::new();
-        buff::write_line(buff::defs(kind), &cells(kind, values), 0, usize::MAX, false, &mut s).unwrap();
+        pop(kind, usize::MAX, false).line(buff::defs(kind), &cells(kind, values), 0, &mut s).unwrap();
         s
     };
     assert_eq!(text(BuffKind::Hero, &[1, 0]), "x Acceleratle  - Oomph");
@@ -292,64 +292,67 @@ fn buffs_swap_action_exchanges_whole_slots() {
     let mut cells = [0; CELLS];
     cells[0] = 1; // slot 1 Red, Natural maturity
     cells[3] = 2; // slot 2 Natural colour, Flower
-    let (mut focus, mut edit) = (0, false);
+    let mut p = pop(BuffKind::Hero, 0, false);
     for button in [Button::Down, Button::Down] {
-        assert!(buff::press(&defs, &mut cells, &mut focus, &mut edit, button));
+        assert!(p.press(&defs, &mut cells, button));
     }
-    assert_eq!(focus, 4, "the swap is its own focus target");
+    assert_eq!(p.focus, 4, "the swap is its own focus target");
     let mut line = String::new();
-    buff::write_line(&defs, &cells, 2, focus, edit, &mut line).unwrap();
+    p.line(&defs, &cells, 2, &mut line).unwrap();
     assert_eq!(line, "[Swap 1-2]");
-    assert!(buff::press(&defs, &mut cells, &mut focus, &mut edit, Button::A));
+    assert!(p.press(&defs, &mut cells, Button::A));
     assert_eq!(&cells[..4], &[0, 1, 2, 0], "colour and maturity move together, Natural included");
-    assert!(!buff::press(&defs, &mut cells, &mut focus, &mut edit, Button::X), "an action has no previous choice");
-    assert!(buff::press(&defs, &mut cells, &mut focus, &mut edit, Button::Y));
+    assert!(!p.press(&defs, &mut cells, Button::X), "an action has no previous choice");
+    assert!(p.press(&defs, &mut cells, Button::Y));
     assert_eq!(cells, [0; CELLS], "Y: every cell Natural; the action stores nothing");
+}
+
+fn pop(kind: BuffKind, focus: usize, edit: bool) -> Pop {
+    Pop { cell: 0, kind, focus, edit }
 }
 
 /// The key model on one role's cells: moves by column and line (clamped to a shorter line), A/X cycle, numeric edit.
 fn buffs_key_model() {
     use model::menu::input::Button;
-    let press = |defs: &[Def], cells: &mut Cells, focus: &mut usize, edit: &mut bool, b: Button| buff::press(defs, cells, focus, edit, b);
     // Shulk: Jump Speed / Shield Buster / Smash.
     let shulk = buff::defs(BuffKind::Shulk);
-    let (mut cells, mut focus, mut edit) = ([0; CELLS], 0, false);
+    let (mut row, mut p) = ([0; CELLS], pop(BuffKind::Shulk, 0, false));
     for (button, want) in [(Button::Right, 1), (Button::Right, 1), (Button::Down, 3), (Button::Down, 4), (Button::Down, 4),
         (Button::Up, 2), (Button::Left, 2), (Button::Up, 0)] {
-        assert!(press(shulk, &mut cells, &mut focus, &mut edit, button));
-        assert_eq!(focus, want, "{button:?}");
+        assert!(p.press(shulk, &mut row, button));
+        assert_eq!(p.focus, want, "{button:?}");
     }
-    press(shulk, &mut cells, &mut focus, &mut edit, Button::A);
-    assert_eq!(cells[9], 1, "A ticks Jump");
-    press(shulk, &mut cells, &mut focus, &mut edit, Button::X);
-    assert_eq!(cells[9], 0, "X unticks");
+    p.press(shulk, &mut row, Button::A);
+    assert_eq!(row[9], 1, "A ticks Jump");
+    p.press(shulk, &mut row, Button::X);
+    assert_eq!(row[9], 0, "X unticks");
     // Cloud: A enters the numeric edit, Up / Down step it, A or Up past the top stays, X steps one down.
     let cloud = buff::defs(BuffKind::Cloud);
-    let (mut cells, mut focus, mut edit) = ([0; CELLS], 0, false);
-    press(cloud, &mut cells, &mut focus, &mut edit, Button::A);
-    assert!(edit);
-    press(cloud, &mut cells, &mut focus, &mut edit, Button::Up);
-    assert_eq!(cells[6], 101);
-    press(cloud, &mut cells, &mut focus, &mut edit, Button::Up);
-    assert_eq!(cells[6], 101, "a number stops at its top");
-    assert!(!press(cloud, &mut cells, &mut focus, &mut edit, Button::Left), "no column move while editing");
-    press(cloud, &mut cells, &mut focus, &mut edit, Button::Down);
-    assert_eq!(cells[6], 0, "below the bottom is Natural");
-    press(cloud, &mut cells, &mut focus, &mut edit, Button::Up);
-    press(cloud, &mut cells, &mut focus, &mut edit, Button::A);
-    assert!(!edit, "A finishes the edit");
-    press(cloud, &mut cells, &mut focus, &mut edit, Button::X);
-    assert_eq!(cells[6], 0, "X takes a number down by one");
+    let (mut row, mut p) = ([0; CELLS], pop(BuffKind::Cloud, 0, false));
+    p.press(cloud, &mut row, Button::A);
+    assert!(p.edit);
+    p.press(cloud, &mut row, Button::Up);
+    assert_eq!(row[6], 101);
+    p.press(cloud, &mut row, Button::Up);
+    assert_eq!(row[6], 101, "a number stops at its top");
+    assert!(!p.press(cloud, &mut row, Button::Left), "no column move while editing");
+    p.press(cloud, &mut row, Button::Down);
+    assert_eq!(row[6], 0, "below the bottom is Natural");
+    p.press(cloud, &mut row, Button::Up);
+    p.press(cloud, &mut row, Button::A);
+    assert!(!p.edit, "A finishes the edit");
+    p.press(cloud, &mut row, Button::X);
+    assert_eq!(row[6], 0, "X takes a number down by one");
     let mut line = String::new();
-    edit = true;
-    buff::write_line(cloud, &cells, 0, focus, edit, &mut line).unwrap();
+    p.edit = true;
+    p.line(cloud, &row, 0, &mut line).unwrap();
     assert_eq!(line, "<Limit Nat>", "the edited cell is marked");
     // Y restores this fighter's cells only.
     let mut both = cells_with(&[(BuffKind::Hero, &[1, 1, 1, 1]), (BuffKind::Joker, &[1])]);
-    let (mut focus, mut edit) = (0, false);
-    press(buff::defs(BuffKind::Hero), &mut both, &mut focus, &mut edit, Button::Y);
+    let mut p = pop(BuffKind::Hero, 0, false);
+    p.press(buff::defs(BuffKind::Hero), &mut both, Button::Y);
     assert_eq!(both, cells(BuffKind::Joker, &[1]));
-    assert!(!press(buff::defs(BuffKind::Hero), &mut both, &mut focus, &mut edit, Button::ZR), "ZR belongs to the menu");
+    assert!(!p.press(buff::defs(BuffKind::Hero), &mut both, Button::ZR), "ZR belongs to the menu");
 }
 
 fn cells_with(sets: &[(BuffKind, &[u8])]) -> Cells {

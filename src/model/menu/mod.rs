@@ -465,7 +465,7 @@ pub struct Menu {
     practice_cpu_pop: Option<usize>,
     /// The Buffs grid's editing role (CPU when set) and its pop-up, while open.
     buffs_cpu: bool,
-    buffs_pop: Option<BuffsPop>,
+    buffs_pop: Option<buff::Pop>,
     /// The last press reached an arm that does nothing (`press` returns false).
     ignored: bool,
     /// Repeat bits for this poll: bit 0 Up, bit 1 Down.
@@ -484,16 +484,6 @@ pub struct MashoutPop {
     pub cell: usize,
     pub cursor: usize,
     pub grab: usize,
-}
-
-/// The Buffs pop-up: the chip it is drawn over, its fighter, the focused cell (in `buff::defs`) and whether that cell's
-/// number is being edited.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BuffsPop {
-    pub cell: usize,
-    pub kind: BuffKind,
-    pub focus: usize,
-    pub edit: bool,
 }
 
 /// Steps per hold: presses 1–2: 1, 3–6: 2, 7–12: 4, 13–22: 10, then 20.
@@ -1758,9 +1748,7 @@ impl Menu {
             changed |= self.reset_row("cpu_kirby_hats");
         }
         if matches!(row.control, Control::Editor(Editor::Buffs)) {
-            for key in BUFF_KEYS {
-                changed |= self.reset_row(key);
-            }
+            changed |= self.reset_row(BUFF_KEYS[1]);
         }
         // rc.14: the order with custom stages is the Lobby Stages row's second kept key.
         if matches!(row.control, Control::Editor(Editor::StageGrid)) {
@@ -2270,13 +2258,9 @@ impl Menu {
                 return;
             }
         }
-        if layout.kind == GridKind::Roster(RosterUse::Buffs) {
-            if let Some(pop) = self.buffs_pop {
-                return self.press_buffs_pop(button, pop);
-            }
-            if button == Button::ZR {
-                return self.buffs_cpu = !self.buffs_cpu;
-            }
+        let buffs = layout.kind == GridKind::Roster(RosterUse::Buffs);
+        if let Some(pop) = self.buffs_pop.filter(|_| buffs) {
+            return self.press_buffs_pop(button, pop);
         }
         let screen = |page: usize, cell: usize| Screen::Grid { layout, page, cell };
         match button {
@@ -2296,6 +2280,8 @@ impl Menu {
                     self.outbox.stage_press = u16::try_from(tile).ok().map(|tile| (tile, button));
                 }
             }
+            // Buffs: the editing role is the menu's (its pop-up writes that role's key).
+            Button::ZR if buffs => self.buffs_cpu = !self.buffs_cpu,
             // The roster editor owns pick/rank, form preview, Solo Popo, removal and role switching.
             Button::A | Button::X | Button::Y | Button::R | Button::ZR if matches!(layout.kind, GridKind::Roster(_)) => {
                 if let Some(tile) = layout.tile(page, cell) {
@@ -2429,7 +2415,7 @@ impl Menu {
         self.buffs_cpu
     }
 
-    pub fn buffs_pop(&self) -> Option<BuffsPop> {
+    pub fn buffs_pop(&self) -> Option<buff::Pop> {
         self.buffs_pop
     }
 
@@ -2440,12 +2426,12 @@ impl Menu {
 
     /// A on a fighter of the Buffs grid (`cell`) that has cells: its pop-up opens on the first.
     pub fn buffs_open(&mut self, kind: BuffKind, cell: usize) {
-        self.buffs_pop = Some(BuffsPop { cell, kind, focus: 0, edit: false });
+        self.buffs_pop = Some(buff::Pop { cell, kind, focus: 0, edit: false });
     }
 
-    /// The pop-up's keys: the cells' own (`buff::press`) for the editing role's key; ZR switches the role on this fighter
+    /// The pop-up's keys: its cells' own (`Pop::press`) on the editing role's key; ZR switches the role on this fighter
     /// and ends an edit; B ends an edit, else closes the pop-up; L / R do nothing here.
-    fn press_buffs_pop(&mut self, button: Button, mut pop: BuffsPop) {
+    fn press_buffs_pop(&mut self, button: Button, mut pop: buff::Pop) {
         let (key, before) = (BUFF_KEYS[usize::from(self.buffs_cpu)], self.buffs_cells());
         let mut cells = before;
         match button {
@@ -2453,7 +2439,7 @@ impl Menu {
             Button::B if !pop.edit => return self.buffs_pop = None,
             Button::B => pop.edit = false,
             Button::L | Button::R => {}
-            _ => self.ignored = !buff::press(buff::defs(pop.kind), &mut cells, &mut pop.focus, &mut pop.edit, button),
+            _ => self.ignored = !pop.press(buff::defs(pop.kind), &mut cells, button),
         }
         if cells != before {
             self.set_kept(key, Buffs::encode(&cells));
