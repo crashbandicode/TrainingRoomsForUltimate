@@ -271,6 +271,30 @@ pub unsafe fn bind(pane: *mut Pane, texture: &Texture) -> bool {
     true
 }
 
+/// Replace the existing first UV quad of an authored shape Picture (13.0.5).
+/// The live Picture and its TexCoordArray have the layout verified in mii_hud_portrait::waiting_uv.
+/// The native quad setter at 0x445d0 copies the same eight floats into this storage.
+///
+/// # Safety
+/// On the UI job thread, with the resolved shape pane from the current layout.
+pub unsafe fn set_picture_uv(pane: *mut Pane, uv: &[[f32; 2]; 4]) -> bool {
+    let raw = pane.cast::<u8>();
+    if raw.is_null() || raw.cast::<usize>().read() != at(0x5240748) {
+        return false;
+    }
+    let capacity = raw.add(0xf0).read();
+    let count = raw.add(0xf1).read();
+    if capacity > 3 || count == 0 || count > capacity {
+        return false;
+    }
+    let quad = raw.add(0xf8).cast::<*mut [[f32; 2]; 4]>().read();
+    if quad.is_null() {
+        return false;
+    }
+    quad.write(*uv);
+    true
+}
+
 /// Restore the pane's own texture (the game's override reset: both indices, and its cached shared texture).
 ///
 /// # Safety

@@ -784,18 +784,27 @@ impl Panes {
         }
         let Some((kind, codes, focus)) = frame.buff_card() else { return };
         let defs = defs(kind);
-        let mut rects = 0..p::BUFF_OVERLAY_PICTURES;
+        const _: () = assert!(crate::model::maturity_atlas::FIRST_PICTURE + crate::model::maturity_atlas::PICTURE_COUNT == p::BUFF_OVERLAY_PICTURES);
+        let mut rects = 0..crate::model::maturity_atlas::FIRST_PICTURE;
         let mut labels = p::IDX_BUFF_OVERLAY_LABEL..p::IDX_BUFF_OVERLAY_LABEL + p::BUFF_OVERLAY_LABELS;
         let mut lines = IDX_CONN..IDX_CONN + CONN_LINES;
         buff_card::over_grid(frame, kind, codes, focus, |item| match item {
             Item::Backdrop(Rect { x, y, w, h }) => self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, x, y, w, h, [21, 25, 33, 255]),
+            Item::Rect { bounds, fill: Fill::Maturity { slot, image }, .. } => {
+                let index = p::IDX_BUFF_OVERLAY_PICTURE + crate::model::maturity_atlas::FIRST_PICTURE + usize::from(slot);
+                let uv = crate::model::maturity_atlas::uv(usize::from(image));
+                if crate::runtime::ui::texture::set_picture_uv(self.all[index], &uv) {
+                    self.rect_at(index, bounds.x, bounds.y, bounds.w, bounds.h, [255; 4]);
+                }
+            }
             Item::Rect { bounds, fill: Fill::Divider, .. } => *divider = DivWrite::Rect([bounds.x, bounds.y, bounds.w, bounds.h], RULE),
             Item::Rect { bounds, fill, rotation } => {
                 if let Some(slot) = rects.next() {
                     let index = p::IDX_BUFF_OVERLAY_PICTURE + slot;
                     let (Rect { x, y, w, h }, color) = match fill {
                         Fill::Swatch(swatch) => swatch.draw(bounds, crate::runtime::ui::thumbs::material_bound(slot)),
-                        Fill::Border | Fill::Divider => (bounds, RULE),
+                        Fill::Border => (bounds, RULE),
+                        Fill::Divider | Fill::Maturity { .. } => return,
                         Fill::Surface => (bounds, HIGHLIGHT),
                         Fill::Track => (bounds, [70, 78, 92, 255]),
                         Fill::Progress => (bounds, [79, 148, 204, 255]),

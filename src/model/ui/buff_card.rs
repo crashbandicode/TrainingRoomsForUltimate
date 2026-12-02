@@ -40,6 +40,8 @@ pub enum Fill {
     Check,
     Divider,
     Swatch(Swatch),
+    /// One of the approved maturity atlas entries on its dedicated slot pane.
+    Maturity { slot: u8, image: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +108,21 @@ const PIKMIN: [[u8; 4]; 6] = [
     [240, 238, 229, 255],
     [173, 101, 213, 255],
 ];
+
+/// Atlas cells in order: Leaf, white Bud, pink Bud, white Flower, pink Flower.
+fn maturity_image(colour: u8, maturity: u8) -> Option<u8> {
+    let pink = match colour {
+        1..=3 => 0,
+        4..=5 => 1,
+        _ => return None, // The colour is Natural, absent or unknown.
+    };
+    match maturity {
+        1 => Some(0),
+        2 => Some(1 + pink),
+        3 => Some(3 + pink),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Layout {
@@ -329,8 +346,12 @@ impl<F: FnMut(Item)> Card<'_, F> {
             let fallback = PIKMIN.get(usize::from(code)).copied().unwrap_or(PIKMIN[0]);
             let y = self.top - 96.0;
             self.rect(Rect::new(x - offset, y, SQUARE, SQUARE), Fill::Swatch(Swatch { fallback, material: None }));
-            // Leave room for the maturity shape on its own plate.
-            self.outline(Rect::new(x + offset, y, SQUARE, SQUARE));
+            let plate = Rect::new(x + offset, y, SQUARE, SQUARE);
+            self.outline(plate);
+            let maturity = self.codes.get(index + 3).copied().unwrap_or(0);
+            if let Some(image) = maturity_image(code, maturity) {
+                self.rect(plate.inset(4.0), Fill::Maturity { slot: col as u8, image });
+            }
             self.pill(index, x, self.top - 173.0, 220.0, Text::Value(index));
             self.pill(index + 3, x, self.top - 222.0, 220.0, Text::Value(index + 3));
         }

@@ -64,8 +64,8 @@ fn buff_overlay_has_its_own_hidden_panes_above_marks_and_below_connections() {
 fn both_layout_recipes_include_the_buff_card_pane_families() {
     use crate::model::archive_recipe;
     for (layout, recipe, output_fingerprint) in [
-        ("info_training", &include_bytes!("../assets/info_training.tra1")[..], 5_220_951_906_437_677_762),
-        ("info_waiting", &include_bytes!("../assets/info_waiting.tra1")[..], 3_420_054_022_150_792_173),
+        ("info_training", &include_bytes!("../assets/info_training.tra1")[..], 6_779_440_634_406_395_778),
+        ("info_waiting", &include_bytes!("../assets/info_waiting.tra1")[..], 1_497_979_700_318_043_405),
     ] {
         // The game checks this fingerprint after applying the recipe. Pin the outputs so names split
         // across copy and literal ops are covered too, without storing either game's stock archive.

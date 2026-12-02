@@ -94,8 +94,17 @@ fn check_layout(kind: BuffKind, codes: &[u8], focus: usize, items: &[Item]) {
             _ => {}
         }
     }
-    let pictures = tile_rects(items).filter(|(_, fill, _)| **fill != Fill::Divider).count();
-    assert!(pictures <= p::BUFF_OVERLAY_PICTURES - 3, "{kind:?}: {pictures} pictures before adding maturity");
+    let mut pictures = 0;
+    let mut maturity = 0;
+    for (_, fill, _) in tile_rects(items) {
+        match fill {
+            Fill::Divider => {}
+            Fill::Maturity { .. } => maturity += 1,
+            _ => pictures += 1,
+        }
+    }
+    assert!(pictures <= p::BUFF_OVERLAY_PICTURES - 3, "{kind:?}: {pictures} content pictures");
+    assert!(maturity <= 3, "{kind:?}: {maturity} maturity pictures");
     assert!(tile_labels <= p::BUFF_OVERLAY_LABELS, "{kind:?}: {tile_labels} centred labels");
     assert!(conn_lines <= p::CONN_LINES, "{kind:?}: {conn_lines} left labels");
 
