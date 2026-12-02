@@ -855,6 +855,7 @@ unsafe fn update(game: &mut Game, p1: usize, status: i32, cpu: usize, fighter: u
         _ => (),
     }
 }
+const START_REBIND: u8 = 1;
 const START_FRESH: u8 = 2;
 
 fn cancel(game: &mut Game, status: i32) {
