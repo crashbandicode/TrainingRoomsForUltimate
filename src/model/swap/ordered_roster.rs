@@ -2,7 +2,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use {crate::engine::swap::trio::{
         CHOICES, LEGACY_CHOICE_COUNT, MII_ALPHA_CHOICE_COUNT, MII_CLASSES_CHOICE_COUNT, PRE_IC_CHOICE_COUNT,
-        PRE_MII_CHOICE_COUNT,
+        PRE_MII_CHOICE_COUNT, ALL_ROSTER, cycle_form, set_cycle_form, valid_cycle_header,
     }, crate::engine::swap::trio::TrioFighter};
 
 /// Allocation-free roster and hat lists (R5, F10): the catalog bounds their length.
@@ -12,14 +12,14 @@ pub type KindList = crate::engine::compat::fixed::FixedList<u32, { CHOICES.len()
 /// Catalog positions stay fixed; nonzero ranks represent the user's cycle order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderedFighterRoster {
-    all: bool,
+    header: u8,
     ranks: [u8; CHOICES.len()],
 }
 
 impl OrderedFighterRoster {
     pub const fn all() -> Self {
         Self {
-            all: true,
+            header: ALL_ROSTER,
             ranks: [0; CHOICES.len()],
         }
     }
@@ -27,7 +27,7 @@ impl OrderedFighterRoster {
     /// Retains the first occurrence of each supported fighter. Empty input is invalid.
     pub const fn from_fighters(fighters: &[TrioFighter]) -> Option<Self> {
         let mut roster = Self {
-            all: false,
+            header: 0,
             ranks: [0; CHOICES.len()],
         };
         let mut rank = 0;
@@ -49,6 +49,7 @@ impl OrderedFighterRoster {
                 if fighters[input].kind() == CHOICES[catalog].0 && !seen_group {
                     rank += 1;
                     roster.ranks[catalog] = rank;
+                    roster.header = set_cycle_form(roster.header, fighters[input]);
                 }
                 catalog += 1;
             }
@@ -59,6 +60,19 @@ impl OrderedFighterRoster {
         } else {
             Some(roster)
         }
+    }
+
+    pub fn choice(self, kind: u32) -> Option<TrioFighter> {
+        if self.header & ALL_ROSTER == 0
+            && !CHOICES.iter().zip(self.ranks).any(|((k, _), rank)| *k == kind && rank != 0)
+        {
+            return None;
+        }
+        self.with_cycle_form(TrioFighter::from_kind(kind)?)
+    }
+
+    fn with_cycle_form(self, fighter: TrioFighter) -> Option<TrioFighter> {
+        cycle_form(fighter.kind(), self.header).map_or(Some(fighter), |form| fighter.with_form(form))
     }
 
     pub fn fighters(self) -> Vec<TrioFighter> {
@@ -84,16 +98,16 @@ impl OrderedFighterRoster {
     /// fighters in rank order, the original's native group left out.
     pub fn fighters_excluding_fixed(self, original: Option<u32>) -> FighterList {
         let mut out = FighterList::new(TrioFighter::MARIO);
-        if self.all {
+        if self.header & ALL_ROSTER != 0 {
             let mut kinds = [0u32; CHOICES.len()];
             for (slot, (kind, _)) in kinds.iter_mut().zip(CHOICES) {
                 *slot = *kind;
             }
             let mut values = [0u8; CHOICES.len() + 1];
-            values[0] = 1;
+            values[0] = self.header;
             values[1..].copy_from_slice(&self.ranks);
             crate::engine::swap::roster_grid::css_order_each(&kinds, &values, original, |kind| {
-                if let Some(fighter) = TrioFighter::from_kind(kind) {
+                if let Some(fighter) = self.choice(kind) {
                     out.push(fighter);
                 }
             });
@@ -102,7 +116,7 @@ impl OrderedFighterRoster {
         let excluded = original.map(crate::engine::swap::roster_grid::group_kind);
         for rank in 1..=CHOICES.len() {
             let Some(index) = self.ranks.iter().position(|r| usize::from(*r) == rank) else { break };
-            let Some(fighter) = TrioFighter::from_kind(CHOICES[index].0) else { continue };
+            let Some(fighter) = TrioFighter::from_kind(CHOICES[index].0).and_then(|fighter| self.with_cycle_form(fighter)) else { continue };
             if excluded != Some(crate::engine::swap::roster_grid::group_kind(fighter.kind())) {
                 out.push(fighter);
             }
@@ -115,7 +129,7 @@ impl OrderedFighterRoster {
 
 impl Serialize for OrderedFighterRoster {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        std::iter::once(u8::from(self.all))
+        std::iter::once(self.header)
             .chain(self.ranks.iter().copied())
             .collect::<Vec<_>>()
             .serialize(serializer)
@@ -133,14 +147,16 @@ impl<'de> Deserialize<'de> for OrderedFighterRoster {
             MII_CLASSES_CHOICE_COUNT + 1,
         ]
         .contains(&values.len())
-            || values[0] > 1
+            || !valid_cycle_header(values[0])
+            || (values[0] > ALL_ROSTER && values.len() != CHOICES.len() + 1)
         {
             return Err(serde::de::Error::custom("invalid ordered character roster"));
         }
         let mut ranks = [0; CHOICES.len()];
         let supported = (values.len() - 1).min(CHOICES.len());
         ranks[..supported].copy_from_slice(&values[1..=supported]);
-        let all = values[0] == 1;
+        let header = values[0];
+        let all = header & ALL_ROSTER != 0;
         // Validate the complete persisted order before dropping the known
         // unsupported alpha choices. A bad tail must not hide a gap or duplicate.
         let mut sorted: Vec<_> = values[1..]
@@ -176,7 +192,7 @@ impl<'de> Deserialize<'de> for OrderedFighterRoster {
             ));
         }
         if all {
-            return Ok(Self { all, ranks });
+            return Ok(Self { header, ranks });
         }
         // Validate the legacy rank sequence before migrating duplicate groups.
         let mut entries: Vec<_> = CHOICES
@@ -194,8 +210,10 @@ impl<'de> Deserialize<'de> for OrderedFighterRoster {
         if fighters.is_empty() && [MII_ALPHA_CHOICE_COUNT + 1, MII_CLASSES_CHOICE_COUNT + 1].contains(&values.len()) {
             return Ok(Self::from_fighters(&[TrioFighter::MARIO]).unwrap());
         }
-        Self::from_fighters(&fighters)
-            .ok_or_else(|| serde::de::Error::custom("empty character order"))
+        let mut roster = Self::from_fighters(&fighters)
+            .ok_or_else(|| serde::de::Error::custom("empty character order"))?;
+        roster.header = header;
+        Ok(roster)
     }
 }
 
@@ -248,7 +266,7 @@ mod tests {
                 values.clone()
             },
             {
-                values[0] = 1;
+                values[0] = self.header;
                 values.clone()
             },
         ] {

@@ -1383,11 +1383,21 @@ fn reload_kinds(descriptor: &[u8; 0x70]) -> ([u32; 3], usize) {
     ([word(0x18), word(0x1c), word(0x20)], (word(0x14) as usize).min(3))
 }
 
+/// Decide whether the requested palette needs a new resource owner configuration.
+pub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {
+    use super::native_fighter_install::COSTUME;
+    let costume = incoming[COSTUME];
+    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());
+    costume != outgoing[COSTUME]
+        || (crate::engine::swap::trio::TrioFighter::supports_form(kind) && resource_costume(owner).is_some_and(|current| current != costume))
+}
+
 /// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.
-pub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {
+pub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {
     let (wanted, wanted_count) = reload_kinds(incoming);
     let (current, current_count) = reload_kinds(outgoing);
-    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);
+    let costume_changed = costume_reload(owner, incoming, outgoing);
+    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count], costume_changed);
     let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());
     let decision = super::process_memory::admit_reload(cost, returned);
     if decision.admission == Admission::Admit {
@@ -1844,7 +1854,7 @@ unsafe fn plan_in(entry: *const u8, owner: u32, descriptor: [u8; 0x70], upcoming
         if members.count() > forms.count as usize {
             let outgoing = super::native_fighter_install::Descriptor::copy_from(entry);
             let (current, count) = reload_kinds(outgoing.bytes());
-            let (cost, returned) = memory::reload_cost(&members.kinds()[..members.count()], &current[..count]);
+            let (cost, returned) = memory::reload_cost(&members.kinds()[..members.count()], &current[..count], false);
             if super::process_memory::admit_reload(cost, returned).admission != Admission::Admit { return result; }
         }
         // Cell map (CellRule::PinCell0): `Members::laid_out` put a pinned member (Kirby, Solo Popo) at cell 0
@@ -3420,7 +3430,7 @@ pub(super) unsafe fn service(entry: *mut u8, owner: u32) {
         sample_pool();
         // A Reload begins at loader state 0 right after this pre-dispatch (§4.2):
         // every detached group must already be gone.
-        if observed.loader == 0 { retire_groups(entry, owner, "reload"); }
+        if observed.loader == 0 { retire_groups(entry, owner, "reload", true); }
     }
     // rc.13 (a′) proper: the kept groups' module pins go once the new bank is Ready (R has their nodes again), or with
     // the bank gone; rc.14 (Eden a1-be759456-y2 #4348): never on a tick that isn't the bank's (`body_bank::pin_step`).
@@ -3707,6 +3717,16 @@ unsafe fn resource(base: usize, owner: u32) -> Option<usize> {
     if fields::read::<u8>(table, 0x128 + owner as usize)? != 0 { return None; }
     let r = fields::child(table, 0xe8 + owner as usize * 8)?;
     (fields::read::<usize>(r, 0) == Some(base + RESOURCE_VTABLE)).then_some(r)
+}
+
+/// Read the current practice owner's configured costume. The construction tail can
+/// clear the request bit once the keys are returned while retaining the owner and costume.
+pub(super) unsafe fn resource_costume(owner: u32) -> Option<u8> {
+    role(owner)?;
+    let r = resource(BASE.load(Ordering::Acquire), owner)?;
+    if fields::read::<u32>(r, 0x54)? != owner { return None; }
+    let costume = fields::read::<u32>(r, 0x64)?;
+    (costume <= 7).then_some(costume as u8)
 }
 
 /// R vtable `+0x30` (`0x17e4750`): no task, NRO tree loaded, every map handle loaded.
@@ -7025,8 +7045,8 @@ fn fail_group(role: usize, group: usize, _reason: &str) {
 /// rc.12 (a′): at a target-first Reload from an ordinary window, the Built groups it does not displace stay detached as
 /// they are (`body_bank::kept_across_reload`; `build` moves them into the new bank): their index bits and members. rc.13:
 /// only those whose modules are `pinned` (`None`: the groups that would be kept once pinned).
-fn kept_groups(bank: &Bank, role: usize, pinned: Option<&[Members]>) -> (u32, FixedList<Members, MAX_EXTRA_GROUPS>) {
-    let target = Some(KEEPING[role].load(Ordering::Acquire)).filter(|t| *t != u32::MAX && bank.identity.is_none());
+fn kept_groups(bank: &Bank, target: u32, pinned: Option<&[Members]>) -> (u32, FixedList<Members, MAX_EXTRA_GROUPS>) {
+    let target = Some(target).filter(|t| *t != u32::MAX && bank.identity.is_none());
     let mut kept = (0, FixedList::new(Members::pair_group()));
     for (index, g) in bank.groups.iter().enumerate() {
         if g.saved.is_some() && bank.object_fetch.is_none_or(|f| f.0 != index)
@@ -7041,7 +7061,7 @@ fn kept_groups(bank: &Bank, role: usize, pinned: Option<&[Members]>) -> (u32, Fi
     kept
 }
 
-unsafe fn retire_groups(entry: *const u8, owner: u32, reason: &str) {
+unsafe fn retire_groups(entry: *const u8, owner: u32, reason: &str, keep_groups: bool) {
     let Some(role) = role(owner) else { return; };
     let base = BASE.load(Ordering::Acquire);
     // Phase B′: a construction in flight settles into the window first, so native's destroyer finds its bodies.
@@ -7054,8 +7074,9 @@ unsafe fn retire_groups(entry: *const u8, owner: u32, reason: &str) {
     finish_preparation(base, role, owner, reason);
     // D-KIRBY1: the kind a live Kirby copies keeps its key (read before the lock). rc.13 (a′) proper: the groups the
     // Reload may keep first pin their fighter modules, outside the bank lock (`module_pins`).
+    let target = if keep_groups { KEEPING[role].load(Ordering::Acquire) } else { u32::MAX };
     let (window, mut pinned) = match BANKS[role].lock().as_ref() {
-        Some(b) if b.entry == entry as usize && b.owner == owner => (Some(*b.members), kept_groups(b, role, None).1.to_vec()),
+        Some(b) if b.entry == entry as usize && b.owner == owner => (Some(*b.members), kept_groups(b, target, None).1.to_vec()),
         _ => (None, Vec::new()),
     };
     let copy = window.and_then(|members| live_kirby_copy_kind(entry, owner, members));
@@ -7065,10 +7086,10 @@ unsafe fn retire_groups(entry: *const u8, owner: u32, reason: &str) {
     let (mut bundles, identities, token, alias, groups, mii_sets, kept, copy_sets) = {
         let mut state = BANKS[role].lock();
         let Some(bank) = state.as_mut().filter(|bank| bank.entry == entry as usize && bank.owner == owner) else { return; };
-        let (kept, kept_sets) = kept_groups(bank, role, Some(&pinned[..]));
+        let (kept, kept_sets) = kept_groups(bank, target, Some(&pinned[..]));
         if kept != 0 {
             trace!("[GroupSwap] kept across reload owner={} reason={} target={:#x} groups={:x?}", owner, reason,
-                KEEPING[role].load(Ordering::Acquire), MemberSets(&kept_sets));
+                target, MemberSets(&kept_sets));
         }
         let only_kept = kept != 0
             && bank.groups.iter().enumerate().all(|(i, g)| kept & (1 << i) != 0 || g.state == GroupState::Released);
@@ -7504,18 +7525,50 @@ unsafe fn leave_group(entry: *const u8, owner: u32, role: usize, group: usize) {
 /// window contexts and only activation re-points the route, which a refused
 /// prequeue never reaches), then every detached group — groups on or off.
 pub(super) unsafe fn before_reload(entry: *const u8) {
+    before_reload_with_groups(entry, "mod reload", true);
+}
+
+unsafe fn before_reload_with_groups(entry: *const u8, reason: &str, keep_groups: bool) {
     if !aligned(entry) { return; }
     let owner = read::<u32>(entry, 0xe0);
-    if PAIR_ENABLED.load(Ordering::Acquire) { pair_teardown(entry, "mod reload"); }
-    retire_window(entry, owner, "mod reload", true);
+    if PAIR_ENABLED.load(Ordering::Acquire) { pair_teardown(entry, reason); }
+    retire_window(entry, owner, reason, true);
     if !GROUPS_ENABLED.load(Ordering::Acquire) { return; }
-    retire_groups(entry, owner, "mod reload");
+    retire_groups(entry, owner, reason, keep_groups);
     // WP4: state 6 of the Reload needs `R+0x18 == 0` (`0x17e4700`); after the teardown the ledger
     // must hold nothing. A key left here names the quirk the recipes miss (diagnostic, no cleanup;
     // it replaces WP2's `before reload` observation, U13).
     if let Some(role) = role(owner) {
-        r_handle::expect_free(ledger_role(role), owner, "mod reload");
+        r_handle::expect_free(ledger_role(role), owner, reason);
     }
+}
+
+/// A native resource owner has one costume for every kind. Release the outgoing
+/// bank's detached groups through their acquisition owner, then retire the bank
+/// even if its native kind and shape match the new descriptor. Native destroys
+/// the attached body and selects and configures a free owner in the normal Reload.
+pub(super) unsafe fn before_costume_reload(entry: *const u8) {
+    if !aligned(entry) { return; }
+    let owner = read::<u32>(entry, 0xe0);
+    let Some(role) = role(owner) else { return; };
+    before_reload_with_groups(entry, "costume reload", false);
+    {
+        let mut state = BANKS[role].lock();
+        let Some(bank) = state.as_mut().filter(|bank| bank.entry == entry as usize && bank.owner == owner) else { return; };
+        bank.phase = Phase::Retired;
+        bank.observed = None;
+        bank.exchange = None;
+        EXTRAS[role].store(0, Ordering::Release);
+        GROUP_BODIES[role].store(0, Ordering::Release);
+    }
+    module_pins::settle(role, None);
+    // The outgoing map, not its Rust ledger, is authoritative. Preserve any
+    // unexpected retained obligations while native checks for a free owner.
+    let r = resource(BASE.load(Ordering::Acquire), owner).filter(|r| fields::read::<u32>(*r, 0x54) == Some(owner));
+    if r.and_then(|r| fields::read::<u64>(r, 0x18)) == Some(0) {
+        r_handle::reset(ledger_role(role), "costume reload after owner release");
+    }
+    trace!("[BodyBank] costume reload owner={}: outgoing bank retired", owner);
 }
 
 /// rc.6.1 target-first: called by `reload_at_pose` after [`before_reload`], with the descriptor native is about to load.
@@ -7893,7 +7946,7 @@ unsafe fn finalize_entry(entry: *mut u8) -> u64 {
         let owner = read::<u32>(entry, 0xe0);
         if PAIR_ENABLED.load(Ordering::Acquire) { pair_teardown(entry, "finalize"); }
         retire_window(entry, owner, "finalize", true);
-        if GROUPS_ENABLED.load(Ordering::Acquire) { retire_groups(entry, owner, "finalize"); }
+        if GROUPS_ENABLED.load(Ordering::Acquire) { retire_groups(entry, owner, "finalize", true); }
     }
     original!()(entry)
 }

@@ -5,6 +5,8 @@
 //! arrays are `[all, ranks...]` in catalog order, the layout the ordered roster
 //! serializes. This module edits them for the caller but never owns them.
 
+use super::trio::{cycle_form, set_cycle_form, CostumeForm, TrioFighter, ALL_ROSTER};
+
 pub const COLUMNS: usize = 13;
 pub const ROWS: usize = 7;
 const FULL_ROWS: usize = ROWS - 1;
@@ -35,9 +37,24 @@ pub struct CellInfo {
     pub column: usize,
     pub label: &'static str,
     pub content: CellContent,
+    costume_choice: Option<TrioFighter>,
 }
 
 impl CellInfo {
+    pub fn choice(self) -> Option<TrioFighter> {
+        self.costume_choice.or_else(|| TrioFighter::from_kind(self.kind()?))
+    }
+
+    pub fn stock_tile(self) -> u16 {
+        let Some(kind) = self.kind() else { return u16::MAX };
+        let costume = self.costume_choice.and_then(|choice| choice.requested_costume(0)).unwrap_or(0);
+        kind as u16 | u16::from(costume) << 8
+    }
+
+    pub fn form(self) -> Option<CostumeForm> {
+        self.costume_choice.and_then(TrioFighter::form)
+    }
+
     pub fn kind(self) -> Option<u32> {
         match self.content {
             CellContent::Fighter(kind) => Some(kind),
@@ -191,6 +208,7 @@ pub struct RosterGrid {
     cursor: usize,
     role: Role,
     forms: [u8; 2],
+    costume_previews: u8,
 }
 
 impl RosterGrid {
@@ -199,6 +217,7 @@ impl RosterGrid {
             cursor: 0,
             role,
             forms: [0; 2],
+            costume_previews: 0,
         }
     }
 
@@ -225,14 +244,27 @@ impl RosterGrid {
         }
     }
 
+    pub fn set_costume_preview(&mut self, choice: TrioFighter) {
+        self.costume_previews = set_cycle_form(self.costume_previews, choice);
+    }
+
+    pub fn restore_cycle_previews(&mut self, header: u8) {
+        self.costume_previews = header & !ALL_ROSTER;
+    }
+
     /// X: advance the previewed form of a shared slot. Returns whether the cursor
     /// was on one. Never touches a roster.
     pub fn cycle_form(&mut self) -> bool {
-        let Slot::Shared(group) = GRID[self.cursor] else {
+        if let Slot::Shared(group) = GRID[self.cursor] {
+            let form = &mut self.forms[group as usize];
+            *form = (*form + 1) % group.forms().len() as u8;
+            return true;
+        }
+        let Some(fighter) = self.cursor_info().costume_choice else {
             return false;
         };
-        let form = &mut self.forms[group as usize];
-        *form = (*form + 1) % group.forms().len() as u8;
+        let next = if fighter.form() == Some(CostumeForm::Second) { CostumeForm::First } else { CostumeForm::Second };
+        self.set_costume_preview(fighter.with_form(next).unwrap());
         true
     }
 
@@ -247,8 +279,16 @@ impl RosterGrid {
 
     fn describe(&self, cell: usize) -> CellInfo {
         let (row, column) = position(cell);
+        let mut costume_choice = None;
         let (label, content) = match GRID[cell] {
-            Slot::Fighter(kind, name) => (name, CellContent::Fighter(kind)),
+            Slot::Fighter(kind, name) => {
+                if TrioFighter::supports_form(kind) {
+                    let form = cycle_form(kind, self.costume_previews).unwrap_or(CostumeForm::First);
+                    costume_choice = TrioFighter::from_kind(kind).and_then(|fighter| fighter.with_form(form));
+                }
+                let label = costume_choice.map_or(name, TrioFighter::name);
+                (label, CellContent::Fighter(kind))
+            }
             Slot::Shared(group) => {
                 let (kind, name) = group.forms()[usize::from(self.forms[group as usize])];
                 (name, CellContent::Fighter(kind))
@@ -260,6 +300,7 @@ impl RosterGrid {
             column,
             label,
             content,
+            costume_choice,
         }
     }
 
@@ -320,8 +361,12 @@ pub fn selected_group_index(kinds: &[u32], values: &[u8], kind: u32) -> Option<u
         .map(|(i, _)| i)
 }
 
+pub fn is_all(values: &[u8]) -> bool {
+    values.first().is_some_and(|header| header & ALL_ROSTER != 0)
+}
+
 pub fn group_rank(kinds: &[u32], values: &[u8], kind: u32) -> Option<u8> {
-    if values.first() == Some(&1) {
+    if is_all(values) {
         return None;
     }
     selected_group_index(kinds, values, kind).and_then(|i| rank(values, i))
@@ -334,7 +379,7 @@ fn select_group(kinds: &[u32], values: &mut [u8], kind: u32) -> bool {
     if values.len() != kinds.len() + 1 {
         return false;
     }
-    if values[0] == 0 {
+    if !is_all(values) {
         if let Some(previous) = selected_group_index(kinds, values, kind) {
             if previous == index {
                 return false;
@@ -355,9 +400,10 @@ pub fn select_all(kinds: &[u32], values: &mut [u8]) {
         .filter_map(|kind| selected_group_index(kinds, values, *kind))
         .filter(|i| kinds[*i] != group_kind(kinds[*i]))
         .collect();
+    let header = values.first().copied().unwrap_or(0);
     values.fill(0);
     if let Some(all) = values.first_mut() {
-        *all = 1;
+        *all = header | ALL_ROSTER;
     }
     for i in starts {
         values[i + 1] = 1;
@@ -411,7 +457,11 @@ pub fn rank(values: &[u8], catalog_index: usize) -> Option<u8> {
 /// Append a catalog entry to the cycle. A selected entry keeps its rank, and
 /// choosing from All leaves exactly that one explicit member.
 pub fn select_kind(values: &mut [u8], catalog_index: usize) -> bool {
-    crate::model::numbered_picker::give_next_number(values, catalog_index)
+    let Some(&header) = values.first() else { return false };
+    values[0] &= ALL_ROSTER;
+    let changed = crate::model::numbered_picker::give_next_number(values, catalog_index);
+    values[0] |= header & !ALL_ROSTER;
+    changed
 }
 
 /// Remove a catalog entry and compact later ranks. The final explicit member
@@ -423,7 +473,7 @@ pub fn deselect_kind(values: &mut [u8], catalog_index: usize) -> bool {
     let Some(&removed) = ranks.get(catalog_index) else {
         return false;
     };
-    if *all != 0 || removed == 0 || ranks.iter().filter(|rank| **rank != 0).count() == 1 {
+    if *all & ALL_ROSTER != 0 || removed == 0 || ranks.iter().filter(|rank| **rank != 0).count() == 1 {
         return false;
     }
     ranks[catalog_index] = 0;

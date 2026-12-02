@@ -40,7 +40,7 @@
 
 use super::ledger::{
     AcqToken, BatchId, GroupId, Holder, Ledger, LedgerRefusal, NativeCall, NoConsumers, RFlags, ReleaseRecipe,
-    Role, AEGIS_OBJECT_KIND, BYLETH, KIRBY, NANA, NO_KIND, POPO, PT_OBJECT_KIND,
+    Role, AEGIS_OBJECT_KIND, JOKER, KIRBY, NANA, NO_KIND, POPO, PT_OBJECT_KIND,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,7 +103,7 @@ pub fn keys_registered_by_17e64d0(kind: u32, r48: u8, r7d: u8, r7f: u8, table: &
         if table.bit1(kind) { keys.push(base | 1); }
         if r7f == 0 { keys.push(base + 6); }
     }
-    if kind == BYLETH && r7d == 0 { keys.push(0xd7b); }
+    if kind == JOKER && r7d == 0 { keys.push(0xd7b); }
     keys
 }
 
