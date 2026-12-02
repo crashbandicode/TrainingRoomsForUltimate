@@ -53,7 +53,7 @@ pub fn start(game: Game, how: How) {
     if matches!(game, Game::Tech | Game::Eggs) {
         super::states::request_buffs(super::states::PLAYER);
     }
-    let next =(ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
+    let next = (ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
     ACTIVE.store(next | STARTING | u64::from(game.code()), Ordering::Release);
     match game {
         Game::Eggs => super::hitbox::eggs_start(),
