@@ -126,6 +126,16 @@ struct Game {
     hero: Option<()>,
     trail_magic: Option<()>,
     prep_damage: Option<()>,
+    buffed: Option<u32>,
+}
+/// The drill-start buffs (runtime `states`): asked for once per start at Reload's confirmed attacker.
+mod states {
+    pub const BOTH: u8 = 3;
+    pub const CPU: u8 = 2;
+    pub static ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    pub fn request_buffs(roles: u8) {
+        ASKED.fetch_or(roles, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 impl Game {
     fn new() -> Self {
@@ -148,6 +158,7 @@ impl Game {
             hero: None,
             trail_magic: None,
             prep_damage: None,
+            buffed: None,
         }
     }
     fn fail(&mut self, text: &'static str) {

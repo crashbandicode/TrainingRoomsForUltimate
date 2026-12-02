@@ -758,6 +758,7 @@ struct Game {
     hero: Option<entry::HeroEntry>,
     trail_magic: Option<entry::TrailMagicEntry>,
     prep_damage: Option<u32>,
+    buffed: Option<u32>,
 }
 impl Game {
     fn new(plan: Plan, state: State) -> Self {
@@ -795,6 +796,7 @@ impl Game {
             hero: None,
             trail_magic: None,
             prep_damage: None,
+            buffed: None,
         }
     }
     fn fail(&mut self, s: &'static str) {
