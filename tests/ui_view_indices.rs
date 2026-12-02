@@ -336,3 +336,56 @@ mod ui_pane_boundary;
 
 // The byte meter needs the System allocator for unrelated test allocations.
 mod hook_heap_meter;
+
+/// The actual draw must put the plate on roster cell boundaries without touching the underlying tile.
+#[test]
+fn buff_overlay_snaps_to_the_roster_and_releases_its_own_panes_on_back() {
+    use model::menu::{input::Button, table::ROWS, Entry, Env, Menu};
+    use model::state::buff::BuffKind;
+    let row = ROWS.iter().position(|r| r.title == "Buffs").unwrap();
+    for waiting_room in [false, true] {
+        let mut menu = Menu::new(model::settings::Settings::factory(), Env { waiting_room, ..Env::default() });
+        for _ in 0..6 {
+            if menu.page() == ROWS[row].page() { break; }
+            menu.press(Button::R);
+        }
+        for _ in 0..menu.entry_count(menu.page()) {
+            if menu.focus() == Some(Entry::Row(row)) { break; }
+            menu.press(Button::Down);
+        }
+        assert_eq!(menu.focus(), Some(Entry::Row(row)));
+        menu.press(Button::A);
+        let mut panes = absent();
+        let mut plate: Box<nn::ui2d::Picture> = Box::new(unsafe { core::mem::zeroed() });
+        let mut tile: Box<nn::ui2d::Picture> = Box::new(unsafe { core::mem::zeroed() });
+        panes.all[p::IDX_BUFF_OVERLAY_PANEL] = &mut plate.pane;
+        panes.all[p::IDX_TILE] = &mut tile.pane;
+        let draw = |menu: &Menu| {
+            let mut frame = Frame::new();
+            model::screens::frame_of(menu, &mut frame, |_| "");
+            unsafe { panes.draw(&frame) };
+            frame
+        };
+        let grid = draw(&menu);
+        let original = (tile.pane.pos_x, tile.pane.pos_y, tile.pane.size_x, tile.pane.size_y, tile.vertex_colors);
+        let (cw, ch) = grid.tile_cell();
+        for kind in [BuffKind::Cloud, BuffKind::Olimar, BuffKind::Steve] {
+            menu.buffs_open(kind);
+            draw(&menu);
+            assert_ne!(plate.pane.flags & 1, 0, "{kind:?}: absent overlay");
+            assert_ne!(tile.pane.flags & 1, 0);
+            assert_eq!(original, (tile.pane.pos_x, tile.pane.pos_y, tile.pane.size_x, tile.pane.size_y, tile.vertex_colors));
+            assert_eq!(plate.vertex_colors, [p::linear([21, 25, 33, 255]); 4]);
+            let b = &plate.pane;
+            for x in [b.pos_x - b.size_x / 2.0, b.pos_x + b.size_x / 2.0] {
+                assert!((0..=grid.tile_cols).any(|col| x.round() == (p::ROW_LEFT + f32::from(col) * cw).round()));
+            }
+            for y in [b.pos_y - b.size_y / 2.0, b.pos_y + b.size_y / 2.0] {
+                assert!((0..=grid.tile_rows).any(|row| y.round() == (320.0 - f32::from(row) * ch).round()));
+            }
+            menu.press(Button::B);
+            draw(&menu);
+            assert_eq!(plate.pane.flags & 1, 0, "plate left on the grid");
+        }
+    }
+}
