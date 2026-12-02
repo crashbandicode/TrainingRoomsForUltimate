@@ -1,5 +1,48 @@
 # buffs-rt Eden proof (2026-12-02): drill starts apply the selected buffs once
 
+## Verdicts on the final code (`2c3bf96c`): (a) PASS, (b) PASS, (c) PASS after a fix, (d) PASS
+
+### `brt-3610e863-xps-1` (round 2 head): (a) PASS under the strict check, (c) FAILED
+
+- (a) Hero 4365→4384, Ready/0 at 4373 and 4383, first counted clock frame 4399.
+- (a), CPU shown: Hero and Joker 5358, Joker 5360, Hero 5377, Ready/0 at 5358, 5366 and 5375, first counted 5388.
+- (c) Joker was reinstalled at 7981 with the same accessor as at 7174, and no Joker buff followed through 9717.
+
+### `brt-probe-44b6131e-xps-1`: what the reinstall does
+
+- Probe build: a diag-only dump on the local branch `p23/buffs-rt-probe`, never merged. Diag NRO `3347bb1f…`.
+- Rows: 6 of 6. Path: CPU Mario, Save, Mash out with the attacker, CPU Mario mid-run, Mario load, reinstall.
+- **Joker: defect.**
+  - Before the switch: obj `0xb0000`, `REBEL_GAUGE` 100, `DOYLE_EXIST` true (still: Arsène out).
+  - After the reinstall at 5164: the same obj and accessor, `REBEL_GAUGE` 1.53 then 2.50, `DOYLE_EXIST` false
+    (still: Arsène gone).
+  - No Joker buff was asked.
+- **Cloud: PASS.** The obj went `0xc0000` → `0xc0001`, so the identity differed. CPU-only rebuff 8308→8310: Limit 100,
+  Break true, timer fresh.
+
+### `brt-d2350d13-xps-1`: first fix FAILED
+
+- The REBIND-restart rebuff never ran: the cached reinstall destroys no entry. Joker came back at 5142 with the same
+  accessor, unbuffed.
+
+### `brt-2c3bf96c-xps-1`: (c) PASS
+
+- Fix: Choose's own install request makes Reload ask CPU only. Red receipt `gate-red-9ddc14bd`; gate `gate-2c3bf96c`.
+- Sequence (frames):
+  - Joker installed at 18275; Hero and Joker began at 18276; done 18278 / 18295.
+  - "Fighter changed" 18955; CPU Mario 18956.
+  - Mario load 19048; the load's own Hero 19055→19074; one landing 19074.
+  - **Joker back at 19115 with the same accessor `0x11f506c1c0`; Joker `buff_begin` 19116 → done 19118.** No Hero
+    recast.
+  - Still: Arsène out.
+- The row's first try could not open the TR menu during a Mash out hold ("tr-menu-open remains unconfirmed"). The row
+  now retries the menu open and stops any running game first, then passed on the same boot.
+
+### These boots
+
+- Down clean; console 0 matches.
+- Receipts: `run/brt-{3610e863,probe-44b6131e,d2350d13,2c3bf96c}-xps-1/`.
+
 ## Merged head `611716b6`: (a) PASS, (b) PASS, (c) not exercised, (d) PASS
 
 - **Build:** `p23/buffs-rt` `611716b6` (buffs-astra round 1 merged, plus the author's counter-fix and the `state buff_begin`

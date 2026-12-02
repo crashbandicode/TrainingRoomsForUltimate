@@ -24,12 +24,15 @@ if packet.exists():
     shutil.rmtree(packet)
 shutil.copytree(SOURCE, packet, ignore=shutil.ignore_patterns("__pycache__", "rows.json"))
 shutil.copy2(HERE / "buffs_rt_steps.py", packet / "buffs_rt_steps.py")
+if (HERE / "buffs_rt_probe.py").exists():  # the (c) cached-body probe (diag NRO from p23/buffs-rt-probe)
+    shutil.copy2(HERE / "buffs_rt_probe.py", packet / "buffs_rt_probe.py")
 
 src = json.loads((SOURCE / "rows.json").read_text())
 # The go base pins its own shared settings file, so the buffs are set through the bridge in Training (run 1 of
 # brt-76d22682-xps-1 showed buff_state all zero with an edited packet fixture).
 # Hero's four spells, Arsene; Lobby on; Mash out's attacker Joker (index 70 of the 123-label row: fighter_choices order).
-VALUES = {"buff_state": [1, 1, 1, 1, 1] + [0] * 13, "lobby_practice": [1, 0],
+# Cloud's Limit (bit 6) too, for the cached-body probe.
+VALUES = {"buff_state": [1, 1, 1, 1, 1, 0, 1] + [0] * 11, "lobby_practice": [1, 0],
           "mashout_attacker": [1 if i == 70 else 0 for i in range(123)]}
 
 rows = {row["id"]: row for row in src["rows"]}
@@ -55,7 +58,7 @@ recover = [{"run": "buffs_rt_steps.py:idle", "check": True,
 
 
 def row(id, run, reason, budget, args=None, start="training", gate="training"):
-    step = {"run": f"buffs_rt_steps.py:{run}", "check": True, "effect": True, "reason": reason}
+    step = {"run": run if ".py:" in run else f"buffs_rt_steps.py:{run}", "check": True, "effect": True, "reason": reason}
     if args:
         step["args"] = args
     return {"id": id, "start": start, "end": start, "role": "test", "outcome": "pass-fail", "on_failure": "continue",
@@ -87,6 +90,10 @@ tests = [
         {"show_cpu": True}),
     row("rt-mid-cast", "mid_cast_load", "(b) A real load during a running direct cast: one landing, buffs once each.", 6),
     row("rt-mash-replace", "mash_replace", "(c) Mash out, same fighter on a new CPU body: Joker once more, no Hero.", 6),
+    row("rt-probe-joker", "buffs_rt_probe.py:probe_replace", "(c) probe: Joker reinstalled from the cache; gauge reads.",
+        6, {"attacker": "joker", "index": 70}),
+    row("rt-probe-cloud", "buffs_rt_probe.py:probe_replace", "(c) probe: Cloud reinstalled from the cache; Limit reads.",
+        6, {"attacker": "cloud", "index": 59}),
 ]
 room = {"id": "room", "start": "training", "end": "lobby", "role": "setup", "on_failure": "stop", "on": "offline",
         "reads": reads, "budget_min": 8, "recover": copy.deepcopy(recover),
