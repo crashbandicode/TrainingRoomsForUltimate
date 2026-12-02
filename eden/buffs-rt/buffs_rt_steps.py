@@ -82,16 +82,22 @@ def _start(ctx, code, title, cap=40, row=None):
         raise RuntimeError(f"{title} did not start")
 
 
+def _retry(call, *errors, tries=3, wait=2.0):
+    """`call()` again after an error that names one of `errors`: the menu-open chord can land inside a Mash out hold
+    (brt-2c3bf96c-xps-1: "native input 'tr-menu-open' remains unconfirmed")."""
+    for left in range(tries - 1, -1, -1):
+        try:
+            return call()
+        except RuntimeError as error:
+            if not left or not any(text in str(error) for text in errors):
+                raise
+            time.sleep(wait)
+
+
 def _stop(ctx, code, title, cap=40):
-    """A on the running game's Start row is Stop (the menu stays open); then close the menu. One retry after a lost
-    bridge reply (rt-btt in brt-76d22682-xps-1 lost one while opening the menu); a stop already done just closes."""
-    try:
-        _stop_once(ctx, code, title, cap)
-    except RuntimeError as error:
-        if "no fenced bridge reply" not in str(error):
-            raise
-        time.sleep(1.0)
-        _stop_once(ctx, code, title, cap)
+    """A on the running game's Start row is Stop (the menu stays open); then close the menu. Retried after a lost
+    bridge reply or an unconfirmed menu open; a stop already done just closes."""
+    _retry(lambda: _stop_once(ctx, code, title, cap), "no fenced bridge reply", "remains unconfirmed")
 
 
 def _stop_once(ctx, code, title, cap):
@@ -438,7 +444,7 @@ def _one_hot(length, index):
 
 def mash_replace(ctx):
     """(c) A Mario save rewinds a failed attempt to Choose. The latched Joker pick installs a new Joker."""
-    routes.tr_idle(ctx)
+    idle(ctx)
     routes.set_cpu(ctx, "Mario")
     routes.tr_close(ctx)
     routes.chord(ctx, "tr-save", expect=SAVED, source="bridge_log")
@@ -448,7 +454,7 @@ def mash_replace(ctx):
     try:
         first, lines = _gather(ctx, cursor, 2, 60, settle=5.0)
         _expect("mash start", first, [HERO, JOKER], lines)
-        routes.set_cpu(ctx, "Mario")
+        _retry(lambda: routes.set_cpu(ctx, "Mario"), "remains unconfirmed")
         routes.tr_close(ctx)
         ctx.runner._state_block(ctx.on, "tr.practice", 10,
                                 lambda b: (b["values"].get("phase") == "failed", "fighter change failed the attempt"))
