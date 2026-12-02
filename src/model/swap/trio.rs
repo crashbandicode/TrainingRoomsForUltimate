@@ -55,7 +55,7 @@ pub(crate) const fn set_cycle_form(header: u8, fighter: TrioFighter) -> u8 {
     match pair_index(fighter.kind()) {
         Some(i) => {
             let shift = 1 + 2 * i;
-            (header & !(3 << shift)) | ((fighter.encoded() >> 8) as u8) << shift
+            (header & !(3 << shift)) | (((fighter.encoded() >> 8) & 3) as u8) << shift
         }
         None => header,
     }
@@ -101,6 +101,10 @@ impl TrioFighter {
     pub fn from_encoded(value: u32) -> Option<Self> {
         let kind = value & 0xff;
         match value >> 8 {
+            code if code & 0x20 != 0 => {
+                let pick = Self::saved_costume(kind, ((code >> 2) & 7) as u8)?;
+                (pick.encoded() == value).then_some(pick)
+            }
             0 => Self::from_kind(kind),
             1 | 2 if Self::supports_form(kind) => Some(Self(value)),
             _ => None,
@@ -112,7 +116,7 @@ impl TrioFighter {
     }
 
     pub const fn form(self) -> Option<CostumeForm> {
-        CostumeForm::decode((self.0 >> 8) as u8)
+        CostumeForm::decode(((self.0 >> 8) & 3) as u8)
     }
 
     pub const fn with_form(self, form: CostumeForm) -> Option<Self> {
@@ -132,15 +136,20 @@ impl TrioFighter {
         fighter.with_form(if costume & COSTUME_PAIRS[i].1 == 0 { CostumeForm::First } else { CostumeForm::Second })
     }
 
+    /// An exact saved or temporary body's palette, transported only on an internal direct request.
+    pub fn saved_costume(kind: u32, costume: u8) -> Option<Self> {
+        let form = Self::at_costume(kind, costume)?;
+        form.form()?;
+        Some(Self(form.0 | 0x2000 | (u32::from(costume) << 10)))
+    }
+
+    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }
+
     pub fn requested_costume(self, inherited: u8) -> Option<u8> {
+        if self.is_saved_costume() { return Some(((self.0 >> 10) & 7) as u8); }
         let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];
         let form = self.form()?;
         (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })
-    }
-
-    pub fn counterpart_costume(self, current: u8) -> Option<u8> {
-        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];
-        (current < 8).then_some(current ^ stride)
     }
 
     pub(crate) fn pick_value(self) -> u8 {

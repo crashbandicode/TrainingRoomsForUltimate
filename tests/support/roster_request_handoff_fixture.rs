@@ -47,6 +47,7 @@ impl Role {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fighter(u32);
 impl Fighter {
+    fn encoded(self) -> u32 { self.0 }
     fn kind(self) -> u32 {
         self.0
     }

@@ -46,6 +46,7 @@ use crate::runtime::features::{chords, recorder, reset_hub, state_effects, state
 use crate::runtime::game::{self, natives};
 use crate::runtime::{state_natives as n, hub, scene};
 
+mod costume_restore;
 mod quick_reset;
 mod preview;
 pub(crate) mod setups;
@@ -483,7 +484,7 @@ pub fn post_bound(pair: Option<[SavedState; 2]>) {
 /// The player's frame step: the posted bound save goes into the active slot, unless a save or a load holds the slot
 /// now (then it waits for a later frame).
 fn apply_bound_post() {
-    if !BOUND_POST.pending() {
+    if !BOUND_POST.pending() || costume_restore::pending() {
         return;
     }
     with(|state| {
@@ -505,7 +506,6 @@ fn apply_bound_post() {
 
 /// Cancel every pending load (scene departure, hot swap: SPEC-state-01 §6.11).
 pub fn cancel_pending() {
-    super::btt::COURSE.cancel();
     with(|state| {
         BUFF_REQUEST.store(0, Ordering::Release);
         state.machine.cancel_all();
@@ -531,8 +531,12 @@ pub fn cancel_pending() {
     }
 }
 
-pub(crate) fn clear_session() {
+pub(crate) fn clear_session(saved: Option<(usize, u32, u8)>) {
     with(|_| setups::clear_facts());
+    if !costume_restore::on_clear(saved) {
+        setups::cancel_held_restore();
+        super::btt::COURSE.cancel();
+    }
     cancel_pending();
     quick_reset::clear();
     preview::clear();
@@ -573,6 +577,7 @@ fn hook_settings() -> StateSettings {
 /// A temporary restore of `pair` (a named save, the quick reset, the preview checkpoint): when the machine takes it, the
 /// load, kill and temporary flags go up. Whether it was taken.
 fn begin_temporary(pair: [SavedState; 2]) -> bool {
+    if costume_restore::pending() { return false; }
     with(|state| {
         let accepted = state.machine.begin_temporary(pair);
         if accepted {
@@ -605,6 +610,38 @@ unsafe fn take_named_load() -> bool {
 /// Player 1's frame on the game thread, as `take_named_load`.
 pub(super) unsafe fn begin_placed(pair: [SavedState; 2]) -> bool {
     announce_load(begin_temporary(pair))
+}
+
+unsafe fn begin_numbered_costume_load(slot: usize, course: u32) {
+    let Some((saved, mirroring)) = with(|state| {
+        let saved = [Role::Player, Role::Cpu].map(|role| {
+            let record = state.machine.record(role, slot);
+            (record.fighter_kind, record.costume)
+        });
+        (saved, state.settings.mirroring)
+    }) else { return; };
+    let load = costume_restore::Load::Numbered { slot, mirroring, course };
+    let progress = costume_restore::begin(load, saved);
+    finish_numbered_costume_load(load, progress);
+}
+
+unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: costume_restore::Progress) -> bool {
+    use costume_restore::{Load, Progress};
+    let Load::Numbered { slot, mirroring, course } = load else { return false; };
+    if progress == Progress::Waiting { return false; }
+    let accepted = progress == Progress::Ready && with(|state| {
+        let settings = StateSettings { mirroring, ..state.settings };
+        if !settings.enable || !state.machine.start_checked_load(slot, &settings, &mut state.rng) { return false; }
+        cover_buff_requests(state);
+        LOADING.store(true, Ordering::Release);
+        KILLING.store(true, Ordering::Release);
+        true
+    }).unwrap_or(false);
+    if !announce_load(accepted) {
+        if course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
+        crate::runtime::features::notices::refuse(crate::model::state::setup_transaction::Refusal::Ownership.message());
+    }
+    accepted
 }
 
 /// A temporary load that was taken is told to the recorder and the HUD.
@@ -740,7 +777,18 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         unwind_buff_actor(&raw);
     }
     quick_reset::observe(&raw, nana);
-    if role == Role::Player && !nana { setups::service(); }
+    if role == Role::Player && !nana {
+        setups::service();
+        if let Some(load) = costume_restore::numbered() {
+            let result = if ENABLE.load(Ordering::Acquire) {
+                costume_restore::service(load, true)
+            } else {
+                costume_restore::cancel(load);
+                costume_restore::Progress::Refused
+            };
+            if finish_numbered_costume_load(load, result) { return; }
+        }
+    }
     // The role's live pose is published before the Save States gate: the recording worker reads it whatever Save
     // States says (combined run rc15-ib-1f7e0174: with Off it kept the previous CPU).
     let live = if nana {
@@ -918,7 +966,8 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
                 trainer != 0 && natives::status_kind(trainer) == konst(C::PtStatusRestartChange)
             },
         );
-    let (save_chord, load_chord, ticket, course_load) = if save_state_step {
+    let costume_pending = costume_restore::pending();
+    let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {
         // The chord engine is pull-based (SPEC-input-04 §2): this per-fighter step consumes the Save and Load chords
         // and latches them for the first eligible fighter (a Load only on a non-CPU-operated, non-Nana body).
         if chords::consume(crate::model::chords::Request::SaveState) {
@@ -945,7 +994,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         (false, false, 0, false)
     };
     let stage_id = natives::stage_id();
-    let suspend_autoload = super::edge_juggle::running();
+    let suspend_autoload = costume_pending || super::edge_juggle::running();
     let out = with(|state| {
         if !nana {
             retire_replaced_buff_actor(state, &raw);
@@ -1008,6 +1057,9 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         (out, input.situation.classify(raw.situation))
     });
     if let Some((out, _)) = out {
+        if let Some(slot) = out.costume_slot {
+            begin_numbered_costume_load(slot, if course_load { ticket + 1 } else { ticket });
+        }
         let finish = out.restored.is_some() || course_load && out.refused.is_some();
         apply(&raw, nana, out);
         let course = if course_load { ticket + 1 } else { ticket };
@@ -1510,6 +1562,16 @@ pub fn fighter_accessor(slot: usize) -> usize {
     FIGHTER_ACC.get(slot).map_or(0, |cell| cell.load(Ordering::Acquire))
 }
 
+/// Read the stock colour from the currently active fighter's checked accessor.
+pub(crate) unsafe fn body_costume(kind: u32, accessor: usize) -> Option<u8> {
+    use crate::model::cpu::ids::{C as Cpu, UNRESOLVED};
+    use crate::model::swap::trio::TrioFighter;
+    if !TrioFighter::supports_form(kind) || accessor == 0 { return None; }
+    let field = super::cpu::konst(Cpu::WorkIntColor);
+    if field == UNRESOLVED { return None; }
+    u8::try_from(natives::get_int(accessor, field)).ok().filter(|costume| *costume < 8)
+}
+
 /// Read value-only fighter state without changing a numbered slot, requesting
 /// persistence or emitting the Save effect. All native calls stay outside locks.
 unsafe fn read_record(raw: &Raw) -> SavedState {
@@ -1539,6 +1601,7 @@ unsafe fn read_record(raw: &Raw) -> SavedState {
         start_state: crate::model::state::record::StartState::Standard,
         marker: Marker::NoAction,
         fighter_kind: raw.kind,
+        costume: body_costume(raw.kind as u32, accessor),
         charge,
         copy_charge,
         steve: ids.as_ref().filter(|ids| ids.is(C::KindSteve, raw.kind)).and_then(|ids| state_restore::steve_read(accessor, ids)),

@@ -5544,7 +5544,7 @@
    "dest": "src/model/swap/body_bank/memory.rs",
    "crate": "consts",
    "src_sha256": "bfbc9c80a215184a125634c4b90fbf97c63007608db892a95df466d784869915",
-   "dest_sha256": "2f73a7237cc8a94d09cabc0d828080be8da48bca9549f3c5608418bfec55c4c0",
+   "dest_sha256": "b33288206dbddb812da769e03a2feb41bcc2414d420accc083f92210be60892e",
    "edits": [
     {
      "old": "        GroupState::Prefetching => with_margin(cost.total()),\n        GroupState::Prefetched => with_margin(cost.build),\n        GroupState::Planned | GroupState::Built | GroupState::Failed => 0,\n    }\n}\n",
@@ -5736,6 +5736,11 @@
      "old": "}\n\n/// The cost a Reload is admitted on and the build its outgoing window returns: kinds the outgoing window already\n/// holds bring no new files, so a form made only of them is charged its build alone.\npub fn reload_cost(incoming: &[u32], outgoing: &[u32]) -> (GroupCost, u64) {\n    let mut cost = group_cost(incoming);\n    if incoming.iter().all(|k| outgoing.contains(k)) { cost.prefetch = 0; }\n    (cost, group_cost(outgoing).build)\n}\n",
      "new": "}\n\n/// Charge incoming costume files in full on a palette change. Otherwise resident kinds only\n/// need a new build. The outgoing window returns its build in both cases.\npub fn reload_cost(incoming: &[u32], outgoing: &[u32], costume_changed: bool) -> (GroupCost, u64) {\n    let mut cost = group_cost(incoming);\n    if !costume_changed && incoming.iter().all(|k| outgoing.contains(k)) { cost.prefetch = 0; }\n    (cost, group_cost(outgoing).build)\n}\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "    fn reload_watch_and_purge_are_checked_before_the_refusal() {\n        let source = include_str!(\"../../../runtime/roster/native_body_bank.rs\");\n        let body = source.split(\"pub(super) fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let admission = body.find(\"admit_reload(\").unwrap();\n",
+     "new": "    fn reload_watch_and_purge_are_checked_before_the_refusal() {\n        let source = include_str!(\"../../../runtime/roster/native_body_bank.rs\");\n        let body = source.split(\"fn reload_room(\").nth(1).unwrap().split(\"\\n}\\n\").next().unwrap();\n        let watch = body.find(\"RELEASE_WATCH.lock()\").unwrap();\n        let admission = body.find(\"admit_reload(\").unwrap();\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
     }
    ]
   },
@@ -9014,7 +9019,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "038c38de8c143b10836f142fdf1cf39432be1ee4a9ec671972220a2a01df36b7",
+   "dest_sha256": "bfdd4a84f72f18a0dbb02116670e2b6b2e0077d32f7aca9694ba98ea89e4b112",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9156,6 +9161,26 @@
      "old": "\npub(crate) use crate::model::fighter_choices::CHOICES;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
      "new": "\npub(crate) use crate::model::fighter_choices::CHOICES;\n\n/// Explicit costume group on a shared tile. A kind-only value retains native inheritance.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n#[repr(u8)]\npub enum CostumeForm {\n    First = 1,\n    Second = 2,\n}\n\nimpl CostumeForm {\n    const fn decode(value: u8) -> Option<Self> {\n        match value {\n            1 => Some(Self::First),\n            2 => Some(Self::Second),\n            _ => None,\n        }\n    }\n}\n\nconst COSTUME_PAIRS: [(u32, u8, [&str; 2]); 2] = [\n    (0x2b, 4, [\"Olimar\", \"Alph\"]),\n    (0x56, 1, [\"Byleth\", \"Byleth\"]),\n];\n\nconst fn pair_index(kind: u32) -> Option<usize> {\n    let mut i = 0;\n    while i < COSTUME_PAIRS.len() {\n        if COSTUME_PAIRS[i].0 == kind {\n            return Some(i);\n        }\n        i += 1;\n    }\n    None\n}\n\npub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {\n    COSTUME_PAIRS.iter().map(|pair| pair.0)\n}\n\n/// Bit 0 is All. Each costume pair owns two more bits in the cycle header.\npub(crate) const ALL_ROSTER: u8 = 1;\n\npub(crate) const fn set_cycle_form(header: u8, fighter: TrioFighter) -> u8 {\n    match pair_index(fighter.kind()) {\n        Some(i) => {\n            let shift = 1 + 2 * i;\n            (header & !(3 << shift)) | ((fighter.encoded() >> 8) as u8) << shift\n        }\n        None => header,\n    }\n}\n\npub(crate) const fn cycle_form(kind: u32, header: u8) -> Option<CostumeForm> {\n    match pair_index(kind) {\n        Some(i) => CostumeForm::decode((header >> (1 + 2 * i)) & 3),\n        None => None,\n    }\n}\n\npub(crate) fn valid_cycle_header(header: u8) -> bool {\n    header >> (1 + 2 * COSTUME_PAIRS.len()) == 0\n        && (0..COSTUME_PAIRS.len()).all(|i| (header >> (1 + 2 * i)) & 3 != 3)\n}\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "    }\n\n    pub fn requested_costume(self, inherited: u8) -> Option<u8> {\n        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];\n        let form = self.form()?;\n        (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })\n    }\n\n    pub fn counterpart_costume(self, current: u8) -> Option<u8> {\n        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];\n        (current < 8).then_some(current ^ stride)\n    }\n\n",
+     "new": "    }\n\n    /// An exact saved or temporary body's palette, transported only on an internal direct request.\n    pub fn saved_costume(kind: u32, costume: u8) -> Option<Self> {\n        let form = Self::at_costume(kind, costume)?;\n        form.form()?;\n        Some(Self(form.0 | 0x2000 | (u32::from(costume) << 10)))\n    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n    pub fn requested_costume(self, inherited: u8) -> Option<u8> {\n        if self.is_saved_costume() { return Some(((self.0 >> 10) & 7) as u8); }\n        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];\n        let form = self.form()?;\n        (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })\n    }\n\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "\n    pub const fn form(self) -> Option<CostumeForm> {\n        CostumeForm::decode((self.0 >> 8) as u8)\n    }\n\n",
+     "new": "\n    pub const fn form(self) -> Option<CostumeForm> {\n        CostumeForm::decode(((self.0 >> 8) & 3) as u8)\n    }\n\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "        let kind = value & 0xff;\n        match value >> 8 {\n            0 => Self::from_kind(kind),\n            1 | 2 if Self::supports_form(kind) => Some(Self(value)),\n",
+     "new": "        let kind = value & 0xff;\n        match value >> 8 {\n            code if code & 0x20 != 0 => {\n                let pick = Self::saved_costume(kind, ((code >> 2) & 7) as u8)?;\n                (pick.encoded() == value).then_some(pick)\n            }\n            0 => Self::from_kind(kind),\n            1 | 2 if Self::supports_form(kind) => Some(Self(value)),\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "        Some(i) => {\n            let shift = 1 + 2 * i;\n            (header & !(3 << shift)) | ((fighter.encoded() >> 8) as u8) << shift\n        }\n        None => header,\n",
+     "new": "        Some(i) => {\n            let shift = 1 + 2 * i;\n            (header & !(3 << shift)) | (((fighter.encoded() >> 8) & 3) as u8) << shift\n        }\n        None => header,\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
     }
    ]
   },
@@ -13445,7 +13470,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "2506c162c9271c528f1ad1c1cf4052eb76eae0862d017d463b5c60fa88f4f45b",
+   "dest_sha256": "528f4a91568ccf84f6625cfbbdd07c4062698bbc0e1570a949ab399dd73db6d5",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15203,6 +15228,26 @@
      "old": "    NotMii,\n}\nfn remember_owned(role:Role,generation:u64,kind:u32,forms:Forms,\n    configuration:Option<crate::engine::mii::lifetime::Configuration>,cursor:Option<usize>,original:bool) {\n    let mut memory=WAITING_MEMORY.lock();\n    if !mii_backend::current().is_some_and(|l|l.waiting())\n        || mii_saved_alpha::current_generation(role as u32)!=generation {return;}\n    if let Some(fighter)=TrioFighter::from_kind(kind) {\n        memory.commit(role as usize,\n            WaitingValue {fighter,forms,cursor,configuration,owned:true,original});\n        drop(memory);\n        crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n    }\n}\nfn restore_owned(role:Role,value:WaitingValue)->bool {\n",
      "new": "    NotMii,\n}\nfn commit_owned_pick(role: Role, generation: u64, kind: u32, costume: u8, forms: Forms,\n    configuration: Option<crate::engine::mii::lifetime::Configuration>, cursor: Option<usize>,\n    original: bool, requester: Requester) {\n    let Some(fighter) = TrioFighter::at_costume(kind, costume) else { return };\n    role.sync_selection(fighter, requester);\n    let mut memory = WAITING_MEMORY.lock();\n    if !mii_backend::current().is_some_and(|l| l.waiting())\n        || mii_saved_alpha::current_generation(role as u32) != generation { return; }\n    memory.commit(role as usize, WaitingValue { fighter, forms, cursor, configuration, owned: true, original });\n    drop(memory);\n    crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n}\nfn restore_owned(role:Role,value:WaitingValue)->bool {\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "    for fighter in TrioFighter::available() {\n        let costume = model::waiting_icon_costume(fighter.kind(), cpu_costume);\n        for colour in std::iter::once(costume).chain(fighter.counterpart_costume(costume as u8).map(u32::from)) {\n            let hash = fighter_picture_hash(base, fighter.kind(), colour, 0);\n            if hash & 0xffffffffff != 0 {\n",
+     "new": "    for fighter in TrioFighter::available() {\n        let costume = model::waiting_icon_costume(fighter.kind(), cpu_costume);\n        let colours = if TrioFighter::supports_form(fighter.kind()) { 0..=7 } else { costume..=costume };\n        for colour in colours {\n            let hash = fighter_picture_hash(base, fighter.kind(), colour, 0);\n            if hash & 0xffffffffff != 0 {\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "    let request: unsafe extern \"C\" fn(*const u8, *const u64, i64, u32) =\n        std::mem::transmute(base + 0x323c4e0);\n    // The native barrier loads the role colour and the paired form's stock icon.\n    use crate::engine::swap::swap_model::presentation as model;\n    let cpu_costume = row_colour(base, model::WAITING_CPU_OWNER);\n",
+     "new": "    let request: unsafe extern \"C\" fn(*const u8, *const u64, i64, u32) =\n        std::mem::transmute(base + 0x323c4e0);\n    // Saved forms can restore any stock palette on the two paired tiles.\n    use crate::engine::swap::swap_model::presentation as model;\n    let cpu_costume = row_colour(base, model::WAITING_CPU_OWNER);\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "    state.active = Some(active);\n    drop(state);\n    training::clear_session_state(super::roster_requests::owns_install(role == Role::Player, target.kind()));\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n",
+     "new": "    state.active = Some(active);\n    drop(state);\n    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), target.is_saved_costume());\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "}\n\n/// Player 1's fighter kind as the loader last observed it (None before a practice entry).\npub fn player_kind() -> Option<u32> {\n",
+     "new": "}\n\n/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = TrioFighter::saved_costume(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\npub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {\n    let role = if player { Role::Player } else { Role::Cpu };\n    let pending = { let state = state_for(role).lock(); state.active.is_some() || state.pending.is_some() };\n    pending || if player { mii_ordinary_player::preload_pending() } else { mii_ordinary_cpu::preload_pending() }\n}\n\nfn clear_roster_session(player: bool, kind: u32, colour: u8, saved: bool) {\n    training::clear_session_state_for(super::roster_requests::owns_install(player, kind),\n        saved.then_some((usize::from(!player), kind, colour)));\n}\n\n/// Player 1's fighter kind as the loader last observed it (None before a practice entry).\npub fn player_kind() -> Option<u32> {\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
     }
    ]
   },
@@ -25139,7 +25184,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "fff8c783bb4c7af55b93212dbe66240710669afa5933b80f37330d0f06335c68",
+   "dest_sha256": "10c5dfb5a97dfd2d59bf0ccc12c7d3036f6076ce19cb7e10ceb417d18d9d6eaa",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -26287,6 +26332,11 @@
      "old": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.kind()),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    }.map(|r|r.owned(requester));\n",
      "new": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.encoded()),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    }.map(|r|r.owned(requester));\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "    };\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    training::clear_session_state(crate::runtime::roster::roster_requests::owns_install(false,track.reload_target().kind));\n    trace!(\"[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,\n",
+     "new": "    };\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));\n    trace!(\"[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
     }
    ]
   },
@@ -27205,7 +27255,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "9315195445d980f3ca488bd973b6d1ee123788e419f3e98ebad565d32384ff45",
+   "dest_sha256": "c34e77574bc35f11ca0103f07b3ba872dfe06a5118066cb4b6dab55127a238fb",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -28253,6 +28303,11 @@
      "old": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.kind()),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    };\n",
      "new": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.encoded()),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    };\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    training::clear_session_state(crate::runtime::roster::roster_requests::owns_install(true,track.reload_target().kind));\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
+     "new": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
+     "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
     }
    ]
   },

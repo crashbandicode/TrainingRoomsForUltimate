@@ -415,7 +415,7 @@ mod tests {
 
     fn reload_watch_and_purge_are_checked_before_the_refusal() {
         let source = include_str!("../../../runtime/roster/native_body_bank.rs");
-        let body = source.split("pub(super) fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let body = source.split("fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
         let watch = body.find("RELEASE_WATCH.lock()").unwrap();
         let admission = body.find("admit_reload(").unwrap();
         let purge = body.find("wait.step(").unwrap();

@@ -920,6 +920,24 @@ pub fn request_practice_cpu_kind(kind: u32) -> bool {
     matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)
 }
 
+/// Restore the checked palette from a state; either role can request a one-off load.
+pub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {
+    let Some(pick) = TrioFighter::saved_costume(kind, costume) else { return false; };
+    let role = if player { Role::Player } else { Role::Cpu };
+    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::Practice), Admission::Accepted | Admission::Superseded)
+}
+
+pub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {
+    let role = if player { Role::Player } else { Role::Cpu };
+    let pending = { let state = state_for(role).lock(); state.active.is_some() || state.pending.is_some() };
+    pending || if player { mii_ordinary_player::preload_pending() } else { mii_ordinary_cpu::preload_pending() }
+}
+
+fn clear_roster_session(player: bool, kind: u32, colour: u8, saved: bool) {
+    training::clear_session_state_for(super::roster_requests::owns_install(player, kind),
+        saved.then_some((usize::from(!player), kind, colour)));
+}
+
 /// Player 1's fighter kind as the loader last observed it (None before a practice entry).
 pub fn player_kind() -> Option<u32> {
     state_for(Role::Player).lock().observed.map(|(_, kind)| kind)
@@ -1643,7 +1661,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     REBUILT[role as usize].store(false, Ordering::Release);
     state.active = Some(active);
     drop(state);
-    training::clear_session_state(super::roster_requests::owns_install(role == Role::Player, target.kind()));
+    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), target.is_saved_costume());
     trace!("[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}",
         owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);
     if owner == 0 {
@@ -2397,13 +2415,14 @@ unsafe fn preload_waiting_icons(context: *const u8) {
     let base = BASE.load(Ordering::Acquire);
     let request: unsafe extern "C" fn(*const u8, *const u64, i64, u32) =
         std::mem::transmute(base + 0x323c4e0);
-    // The native barrier loads the role colour and the paired form's stock icon.
+    // Saved forms can restore any stock palette on the two paired tiles.
     use crate::engine::swap::swap_model::presentation as model;
     let cpu_costume = row_colour(base, model::WAITING_CPU_OWNER);
     let mut count = 0;
     for fighter in TrioFighter::available() {
         let costume = model::waiting_icon_costume(fighter.kind(), cpu_costume);
-        for colour in std::iter::once(costume).chain(fighter.counterpart_costume(costume as u8).map(u32::from)) {
+        let colours = if TrioFighter::supports_form(fighter.kind()) { 0..=7 } else { costume..=costume };
+        for colour in colours {
             let hash = fighter_picture_hash(base, fighter.kind(), colour, 0);
             if hash & 0xffffffffff != 0 {
                 request(loader, &hash, i64::from(read::<i32>(loader, 0x70)), read(loader, 0x68));

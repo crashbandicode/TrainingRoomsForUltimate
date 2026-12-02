@@ -58,6 +58,7 @@ fn robin() -> Charge {
 fn player() -> FighterSetup {
     FighterSetup {
         fighter_kind: 0x07,
+        costume: None,
         x: -12.5,
         y: 0.0,
         percent: 42.5,
@@ -73,6 +74,7 @@ fn player() -> FighterSetup {
 fn cpu() -> FighterSetup {
     FighterSetup {
         fighter_kind: 0x48,
+        costume: None,
         x: 30.0,
         y: 12.0,
         percent: 0.0,
