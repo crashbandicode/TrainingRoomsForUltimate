@@ -5,9 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::AcqRel, Ordering::Acqui
 use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
 use crate::engine::macros::{MAX_FRAMES, PackedPose};
 use crate::model::eggs::Hit;
-use crate::model::target_trace::{translate, TraceCursor, TracePose, TraceTake};
+use crate::model::scene::Scene;
+use crate::model::target_trace::{translate, PreviewBounds, TraceCursor, TracePose, TraceTake};
 use crate::model::trace_hit::{TraceHit, TraceKey};
-use crate::runtime::{game::natives, lobby::training::practice, macros::replay_capture, ui::{facts, worker}};
+use crate::runtime::{game::natives, lobby::training::practice, macros::replay_capture, scene, ui::{facts, worker}};
 
 const IDLE: u32 = 0;
 const ARMED: u32 = 1;
@@ -38,6 +39,35 @@ static GAPS: AtomicU32 = AtomicU32::new(0);
 static FULL: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicU32 = AtomicU32::new(NONE);
 static SCRUB_EPOCH: AtomicU32 = AtomicU32::new(NONE);
+
+// The worker advances the request on every Review open or cursor move.
+// Only the P1 scrub acknowledgement writes this value; only the camera pass reads it.
+static CAMERA_REQUEST: AtomicU32 = AtomicU32::new(0);
+static CAMERA_FRAME: hos_lock::TripleBuffer<Option<CameraFrame>> = hos_lock::TripleBuffer::new(None);
+
+#[derive(Clone, Copy)]
+pub(super) struct CameraFrame {
+    status: u32,
+    pub request: u32,
+    pub cursor: usize,
+    pub scene: Scene,
+    pub stage: i32,
+    pub accessor: usize,
+    pub body: u32,
+    pub root: [f32; 3],
+    pub bounds: PreviewBounds,
+}
+
+pub(super) fn camera_frame_current(frame: &CameraFrame) -> bool {
+    status() == frame.status && visible() && CAMERA_REQUEST.load(Acquire) == frame.request
+}
+
+pub(super) fn camera_frame() -> Option<CameraFrame> {
+    if !visible() { return None; }
+    let (frame, _) = hos_lock::TripleBuffer::read(&CAMERA_FRAME);
+    frame.filter(camera_frame_current)
+}
+
 
 fn status() -> u32 { STATUS.load(Acquire) }
 fn phase() -> u32 { status() & PHASE }
@@ -190,6 +220,7 @@ pub(super) fn may_hold() -> bool {
 
 fn open_review(session: &mut Session, current: u32) -> bool {
     let Some(take) = session.take.as_ref() else { return false };
+    CAMERA_REQUEST.fetch_add(1, AcqRel);
     if !transition(current, REVIEW) { return false; }
     session.cursor = TraceCursor::default();
     session.cursor.seek(take, 0);
@@ -264,12 +295,16 @@ pub(crate) fn service() -> bool {
 /// Called from the regular scrub hold after it reports what the game accepted.
 pub(super) unsafe fn hold_result(block: &Block, generation: u32, accessor: usize) {
     use scrub_track::{POSE_SHOWN, SEEN_HELD};
-    if !visible() || !practice::owned() || generation != block.generation() { return; }
+    if !visible() { return; }
+    // Retire an earlier acknowledgement even when this hold cannot be read now.
+    hos_lock::TripleBuffer::write(&CAMERA_FRAME, None);
+    if !practice::owned() || generation != block.generation() { return; }
     let Some(frame) = block.shown() else { return };
     let Some(mut stored) = SESSION.try_lock() else { return };
     if generation != block.generation() { return; }
-    let Some(session) = stored.as_mut().filter(|s| s.epoch == status() & !PHASE
-        && s.cursor.frame == frame as usize && phase() == REVIEW) else { return };
+    let current = status();
+    let Some(session) = stored.as_mut().filter(|s| s.epoch == current & !PHASE
+        && s.cursor.frame == frame as usize && current & PHASE == REVIEW) else { return };
     let held = block.seen(0) == SEEN_HELD && block.pose(0).0 == POSE_SHOWN
         && !matches!(block.ask(), Ask::None);
     #[cfg(feature = "diag")]
@@ -278,6 +313,23 @@ pub(super) unsafe fn hold_result(block: &Block, generation: u32, accessor: usize
         .map(|z| (frame as usize, [natives::pos_x(accessor), natives::pos_y(accessor), z]))
         .filter(|(_, root)| root.iter().all(|point| point.is_finite()));
     session.refused = !matches!(block.ask(), Ask::None) && session.held.is_none();
+    if let (Some((cursor, root)), Some(take), Some(scene)) =
+        (session.held, session.take.as_ref(), scene::current())
+    {
+        let mut bounds = PreviewBounds::new(root);
+        for (_, _, pill) in take.hitboxes(cursor) {
+            let Hit(a, b, radius, _) = translate(pill, root);
+            bounds.include_capsule(a, b, radius);
+        }
+        let snapshot = CameraFrame {
+            status: current, request: CAMERA_REQUEST.load(Acquire), cursor, scene, accessor,
+            stage: natives::stage_id(), body: natives::battle_object_id(accessor), root, bounds,
+        };
+        if camera_frame_current(&snapshot) {
+            hos_lock::TripleBuffer::write(&CAMERA_FRAME, Some(snapshot));
+        }
+    }
+
     #[cfg(feature = "diag")]
     if first && session.held.is_some() {
         let active = session.take.as_ref().and_then(|take| take.activity(frame as usize)).unwrap_or(false);
@@ -292,6 +344,7 @@ fn move_cursor(session: &mut Session, delta: i32) {
         let before = session.cursor.frame;
         session.cursor.seek(take, delta);
         if session.cursor.frame != before {
+            CAMERA_REQUEST.fetch_add(1, AcqRel);
             session.held = None;
             session.refused = false;
         }
@@ -407,8 +460,6 @@ impl Iterator for TraceShapes<'_> {
 }
 
 impl TraceView {
-    pub(super) fn review_root(&self) -> Option<[f32; 3]> { self.root }
-
     pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
 
     pub(crate) fn slot_collision(&self, slot: u8) -> bool { self.take.slot_collision(slot) }

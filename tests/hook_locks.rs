@@ -465,6 +465,13 @@ fn btt_camera_callbacks_take_no_lock_and_camera_lock_seeds_fail() {
     let refs: Vec<(&str, &str)> = locks.iter().map(|(file, name)| (file.as_str(), name.as_str())).collect();
     let result = scan_graph(&graph, &entries, &refs, &[]);
     assert!(result.violations.is_empty(), "camera callbacks reach locks: {:?}", result.violations);
+    let camera_frame = graph.find("target_trace::camera_frame")[0];
+    let saved = graph.funcs[camera_frame].body.clone();
+    graph.funcs[camera_frame].body.extend(callgraph::lex("SESSION.try_lock();"));
+    let seeded = scan_graph(&graph, &["btt_camera::frame"], &refs, &[]);
+    assert!(seeded.violations.iter().any(|v| v.contains("target_trace::camera_frame takes features/target_trace.rs::SESSION")),
+            "the published camera reader's session-lock seed escaped: {:?}", seeded.violations);
+    graph.funcs[camera_frame].body = saved;
     for entry in entries {
         let found = graph.find(entry);
         assert_eq!(found.len(), 1, "camera callback {entry}");
