@@ -35,14 +35,45 @@ pub mod nn { pub mod ui2d {
 mod pane;
 #[path = "../src/runtime/ui/view.rs"]
 mod view;
+#[path = "../src/runtime/ui/thumbs.rs"]
+mod thumbs;
+mod ui_thumb_lifecycle;
+
+mod engine {
+    pub mod stages {
+        pub mod catalog {
+            pub const STAGES: &[(u32, &str)] = &[];
+            pub fn grid_stage_index(_: usize) -> Option<usize> { None }
+        }
+        pub mod lobby_stages {
+            pub const STAGES: &[u32] = &[];
+        }
+    }
+}
+
 mod runtime { pub mod ui {
-    pub(crate) use crate::{pane, view};
+    pub(crate) use crate::{pane, thumbs, view};
+    pub(crate) use crate::ui_thumb_lifecycle::{effect_texture, texture};
     pub mod chips {
         pub const NEUTRAL: usize = 8;
         pub fn layer(_: usize) -> Option<crate::model::effect_chips::LayerWord> { None }
     }
-    pub mod thumbs { pub fn is_bound(_: usize) -> bool { false } }
-} }
+}
+pub mod alloc {
+    pub enum HookId { MenuThumbs }
+    pub struct HookScope;
+    impl HookScope { pub fn enter_hook(_: HookId) -> Self { Self } }
+    pub fn hook_allocations() -> usize { 0 }
+}
+pub mod diag_log {
+    pub fn diagnostic(_: core::fmt::Arguments<'_>) {}
+}
+pub mod roster {
+    pub mod character_roster {
+        pub fn menu_stock_icon_hash(kind: u32) -> Option<u64> { Some(u64::from(kind)) }
+    }
+}
+}
 
 use model::frame::{Frame, View};
 use model::panes as p;
