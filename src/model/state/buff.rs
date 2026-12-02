@@ -131,24 +131,17 @@ impl Def {
         cells.get(usize::from(self.index)).copied().unwrap_or(0)
     }
 
-    /// The cell as a pop-up line shows it, or (`full`) as the help line spells it out.
-    pub fn write(&self, code: u8, full: bool, out: &mut impl Write) -> fmt::Result {
-        let (label, sep) = (self.label, [" ", ": "][usize::from(full)]);
-        let tick = ["-", "x"][usize::from(code != 0)];
-        let text = match self.domain {
-            Domain::Swap(_) => return out.write_str(label),
-            Domain::Tick if !full => return write!(out, "{tick} {label}"),
-            _ if code == 0 => ["Nat", "Natural"][usize::from(full)],
-            Domain::Tick => "ticked",
-            Domain::Pick(values) => values.iter().find(|v| v.0 == code).map_or("-", |v| v.1),
-            Domain::Count(_) => return write!(out, "{label}{sep}{}", code - 1),
-            Domain::Number(_, hi, unit) => {
-                let fill = usize::from(code - 1) * 5 / usize::from(hi.max(1));
-                let bar = &"#####....."[5 - fill..10 - fill];
-                return write!(out, "{label}{sep}{bar} {}{unit}", code - 1);
-            }
-        };
-        write!(out, "{label}{sep}{text}")
+    /// Display value shared by the outlined pill and the focused control's help.
+    pub fn write_value(&self, code: u8, out: &mut impl Write) -> fmt::Result {
+        match self.domain {
+            Domain::Swap(_) => out.write_str(self.label),
+            _ if code == 0 => out.write_str("Natural"),
+            Domain::Tick => out.write_str("ticked"),
+            Domain::Pick(values) => out.write_str(values.iter().find(|v| v.0 == code).map_or("Natural", |v| v.1)),
+            Domain::Number(_, hi, "") => write!(out, "{} / {hi}", code - 1),
+            Domain::Number(_, _, unit) => write!(out, "{}{unit}", code - 1),
+            Domain::Count(_) => write!(out, "{}", code - 1),
+        }
     }
 }
 
@@ -311,11 +304,6 @@ pub fn defs(kind: BuffKind) -> &'static [Def] {
     &DEFS[start..start + DEFS.iter().filter(|d| d.fighter == kind).count()]
 }
 
-/// The lines of a fighter's pop-up.
-pub fn lines(defs: &[Def]) -> u8 {
-    defs.iter().map(|d| d.line + 1).max().unwrap_or(0)
-}
-
 /// The old checklist has fixed meanings independent of the current pop-up order.
 pub fn migrate(row: &[u8]) -> Cells {
     let mut cells = [0; CELLS];
@@ -329,33 +317,15 @@ pub fn migrate(row: &[u8]) -> Cells {
     cells
 }
 
-/// The focus marks of a pop-up cell: none, focused, focused while its number is edited.
-const MARKS: [(&str, &str); 3] = [("", ""), ("[", "]"), ("<", ">")];
-
-/// A fighter's pop-up over its chip of the grid: the chip, the fighter, the focused cell (in `defs`) and whether that
-/// cell's number is being edited.
+/// The open fighter card and its focused control in definition order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pop {
-    pub cell: usize,
     pub kind: BuffKind,
     pub focus: usize,
     pub edit: bool,
 }
 
 impl Pop {
-    /// Line `line`: its cells two spaces apart, the focused one marked.
-    pub fn line(&self, defs: &[Def], cells: &Cells, line: u8, out: &mut impl Write) -> fmt::Result {
-        let (mut gap, mark) = ("", 1 + usize::from(self.edit));
-        for (i, d) in defs.iter().enumerate().filter(|(_, d)| d.line == line) {
-            let (open, close) = MARKS[usize::from(i == self.focus) * mark];
-            write!(out, "{gap}{open}")?;
-            d.write(d.value(cells), false, out)?;
-            out.write_str(close)?;
-            gap = "  ";
-        }
-        Ok(())
-    }
-
     /// The D-pad: along the line, or to the same column of the line above or below, clamped to a shorter line.
     fn walk(&mut self, defs: &[Def], button: Button) {
         let row = |line: u8| (0..defs.len()).filter(move |i| defs[*i].line == line);

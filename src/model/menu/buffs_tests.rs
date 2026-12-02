@@ -76,7 +76,7 @@ fn only_fighters_with_buffs_open() {
     }
     editor.apply(&mut m, cell_of(JOKER), Button::A);
     let pop = m.buffs_pop().expect("Joker's pop-up");
-    assert_eq!((pop.kind, pop.cell, pop.focus, pop.edit), (BuffKind::Joker, cell_of(JOKER), 0, false));
+    assert_eq!((pop.kind, pop.focus, pop.edit), (BuffKind::Joker, 0, false));
     assert!(m.take_roster_press().is_none());
 }
 

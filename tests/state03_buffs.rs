@@ -590,7 +590,7 @@ fn buffs_swap_action_exchanges_whole_slots() {
 }
 
 fn pop(kind: BuffKind, focus: usize, edit: bool) -> Pop {
-    Pop { cell: 0, kind, focus, edit }
+    Pop { kind, focus, edit }
 }
 
 /// The key model on one role's cells: moves by column and line (clamped to a shorter line), A/X cycle, numeric edit.
