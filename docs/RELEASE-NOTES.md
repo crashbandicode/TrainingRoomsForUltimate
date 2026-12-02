@@ -6,14 +6,16 @@
 
 *Joker summons Arsene after a load in an earlier build.* [Open the clip](media/rc11-buffs-on-load.mp4)
 
-Pick buffs separately for Player and CPU in [Saves → Buffs](menu/saves.md#character-buffs).
+In [Saves → Buffs](menu/saves.md#character-buffs), open a fighter’s pop-up over the character grid.
 
 | Change | What you can do |
 | --- | --- |
+| Player and CPU | Set each side’s buffs separately. |
 | Drill starts | Apply selected buffs when supported drills start or when you reset Training with L+R+A. |
 | Wario’s Waft | Each side uses one level. Previously, loads picked at random among ticked levels. |
 | Existing Waft settings | Each side keeps the highest ticked level. |
-| Olimar’s lineup | See each slot’s colour in a box and choose its maturity separately. |
+| Olimar’s lineup | See each slot’s colour and its leaf, bud or flower. |
+| Steve’s materials | See the game’s seven material icons while Steve is in the match. |
 | New fighter settings | Kazuya, Incineroar, Mr. Game & Watch, Sora, Olimar, Rosalina & Luma, Ice Climbers |
 | | Banjo & Kazooie, Steve, Robin, R.O.B., Inkling, King K. Rool, Piranha Plant |
 
