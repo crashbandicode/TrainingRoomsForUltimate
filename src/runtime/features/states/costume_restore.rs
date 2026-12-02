@@ -66,7 +66,8 @@ pub(super) unsafe fn begin(load: Load, saved: [(i32, Option<u8>); 2]) -> Progres
 }
 
 pub(super) unsafe fn service(load: Load, eligible: bool) -> Progress {
-    let Some(pending) = *PENDING.lock() else { return Progress::Refused; };
+    let snapshot = { let held = PENDING.lock(); *held };
+    let Some(pending) = snapshot else { return Progress::Refused; };
     if pending.load != load { return Progress::Refused; }
     if pending.restore.reloading().is_some_and(|(role, _, _)| roster::saved_costume_pending(role == Role::Player.index())) {
         return Progress::Waiting;
