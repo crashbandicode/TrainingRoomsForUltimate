@@ -109,10 +109,23 @@ fn unavailable_projectiles_leave_melee_and_placement_usable() {
     assert!(m.take_outbox().place_targets);
 }
 
+fn trace_actions_close_to_practice_without_starting_the_course() {
+    for (id, action) in [("btt_record_trace", Editor::RecordTrace), ("btt_review_trace", Editor::ReviewTrace)] {
+        let mut m = menu();
+        m.activate(row(id));
+        assert!(m.is_closed());
+        let out = m.take_outbox();
+        assert_eq!(out.target_trace, Some(action));
+        assert!(out.start.is_none());
+        assert!(m.take_outbox().target_trace.is_none());
+    }
+}
+
 /// The cases of this module in one table.
 #[test]
 fn case_table() {
     crate::test_table::run(&[
+        ("trace_actions_close_to_practice_without_starting_the_course", trace_actions_close_to_practice_without_starting_the_course as fn()),
         ("btt_and_eggsercise_exclude_each_other", btt_and_eggsercise_exclude_each_other as fn()),
         ("a_file_with_both_practice_games_on_keeps_eggsercise", a_file_with_both_practice_games_on_keeps_eggsercise as fn()),
         ("place_targets_closes_the_menu_with_a_request", place_targets_closes_the_menu_with_a_request as fn()),
