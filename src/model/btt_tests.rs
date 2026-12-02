@@ -1298,7 +1298,7 @@ fn layout_at_file_limit() -> Layout {
             options: CourseOptions { flash: true, counters: true, random: false },
         },
     };
-    let size = |layout| serde_json::to_vec(layout).unwrap().len();
+    let size = |layout: &Layout| serde_json::to_vec(layout).unwrap().len();
     let max = Layout::MAX_FILE_BYTES as usize;
     for number in 0.. {
         layout.precision.selections.push(CourseSelection {
