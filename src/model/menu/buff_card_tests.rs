@@ -266,7 +266,7 @@ fn hero_ticks_are_a_two_by_two_checklist_above_the_mp_track() {
     assert!(labels[2].y == labels[3].y && labels[0].y > labels[2].y);
     let checks: Vec<_> = tile_rects(&items).filter(|(_, fill, _)| matches!(fill, Fill::Check)).collect();
     assert_eq!(checks.len(), 4);
-    assert!(checks.chunks_exact(2).all(|pair| pair[0].2 * pair[1].2 < 0.0));
+    assert!(checks.as_chunks::<2>().0.iter().all(|[a, b]| a.2 * b.2 < 0.0));
     let track = with_fill(&items, |fill| matches!(fill, Fill::Track))[0];
     assert!(track.y < labels[2].y);
 }
