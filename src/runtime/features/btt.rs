@@ -110,7 +110,7 @@ pub(super) fn with_course_definition<R>(read: impl FnOnce(Option<(&CoursePrecisi
     }
     let rules = RULES.try_lock();
     read(rules.as_ref().filter(|_| !COURSE_FENCE.pending()).and_then(|bank| {
-        bank.view(RuleHandle(ACTIVE_RULES.load(Ordering::Acquire)))
+        CourseRuleBank::view(bank, RuleHandle(ACTIVE_RULES.load(Ordering::Acquire)))
     }))
 }
 
@@ -250,7 +250,7 @@ impl PrecisionRun {
             for (i, &spot) in mode.layout().iter().enumerate() {
                 if !mode.precision_target(i) { continue; }
                 let Some(depth) = eggs::depth(&candidate.pill, spot) else { continue; };
-                let approved = self.attempt.accepts(i, candidate.key, |_| approved_on_any);
+                let approved = Attempt::accepts(&self.attempt, i, candidate.key, |_| approved_on_any);
                 self.frame.overlap(i, slot, candidate.object, depth, approved);
                 #[cfg(feature = "diag")]
                 if approved {

@@ -1097,8 +1097,16 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     let camera = a.graph.find("btt_camera::frame")[0];
     let callers: Vec<_> = (0..a.graph.funcs.len()).filter(|&i| a.graph.callees(i).contains(&camera)).map(|i| a.graph.funcs[i].key()).collect();
     assert_eq!(callers, ["cpu::on_frame"], "only the game callback accesses camera state");
-    let start = a.graph.find("btt_projectiles::hit")[0];
-    assert!(a.reach(start).0.contains(&row.offset));
+    let hit = a.graph.find("btt_projectiles::hit")[0];
+    let walker = "btt_projectiles::visit_articles";
+    let (hit_offsets, hit_boundaries) = a.reach(hit);
+    assert!(!hit_offsets.contains(&row.offset), "the accessor belongs behind the article walker");
+    assert!(hit_boundaries.contains(walker), "the hit path must reach the guarded walker");
+    let boundary = BOUNDARIES.iter().find(|boundary| boundary.function == walker).unwrap();
+    assert_eq!(boundary.owner, Some(Feature::BttProjectiles));
+    assert_eq!(boundary.gate, Gate::Flag("READY"));
+    let walk = a.graph.find(walker)[0];
+    assert!(a.reach(walk).0.contains(&row.offset), "the guarded walker depends on the poisoned accessor");
     let worker = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/ui/worker.rs")).unwrap();
     assert!(worker.contains("btt_projectiles_ready: crate::runtime::features::btt_projectiles::ready()"));
 }

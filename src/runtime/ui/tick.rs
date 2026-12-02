@@ -177,7 +177,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && crate::runtime::features::egg_zone::wizard_active();
     let course_hud = foreground && !visible && !editing && !trace && !capture
         && crate::runtime::features::btt::running()
-        && !crate::runtime::macros::replay_capture::editor_open();
+        && crate::runtime::macros::replay_capture::editor_idle_for_hud();
     let numbers = course_hud.then(crate::runtime::features::btt::target_numbers);
     let summary = course_hud.then(crate::runtime::features::btt::precision_summary).flatten();
     let precision = summary.is_some() || numbers.as_ref().is_some_and(|slots| slots.iter().any(Option::is_some));
