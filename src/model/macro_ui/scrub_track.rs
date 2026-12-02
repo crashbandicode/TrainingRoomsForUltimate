@@ -1326,7 +1326,7 @@ mod tests {
         // A fighter frame reads the nine values only for a take or a generated track.
         let states = std::fs::read_to_string(format!("{root}/src/runtime/features/states.rs")).unwrap();
         let gate = states.split_once("let capture = crate::engine::rr_host::capture_role() != 0;").unwrap().1
-            .split_once("if !crate::engine::rr_host::fighter_frame(").unwrap().0;
+            .split_once("crate::engine::rr_host::fighter_frame(").unwrap().0;
         assert!(gate.contains("let play = crate::engine::rr_host::play_sampling();"));
         assert!(gate.contains("if capture || play {"));
         assert!(gate.contains("if capture { crate::engine::macro_ui::scrub_track::TAKE.live(role.index(), &frame); }"));

@@ -3,7 +3,7 @@ use super::{Raw, Role, ACTIVE, LOADING};
 use crate::engine::lobby::practice_policy::Context;
 use crate::model::input_delay::MappedInputs;
 use crate::model::state::quick_reset::{Pose, QuickReset};
-use crate::runtime::features::{input_delay, notices, recorder};
+use crate::runtime::features::{edge_juggle::{self, Restart}, input_delay, notices, recorder};
 use crate::runtime::game::natives;
 use crate::runtime::lobby::training::practice;
 use crate::runtime::macros::named_macros;
@@ -65,7 +65,7 @@ pub(crate) unsafe fn request() -> Result<(), &'static str> {
         return Err("A restore is already in progress");
     }
     // The waiting room's L + R + A restarts a drill's set as Training's reset hub does.
-    crate::runtime::features::edge_juggle::restart();
+    edge_juggle::restart(Restart::Loaded);
     recorder::on_load_request();
     super::hud_load(Role::Player.index(), true);
     super::hud_load(Role::Cpu.index(), true);

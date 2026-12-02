@@ -201,7 +201,7 @@ fn dispatch(mode: &mut Btt, init: bool) {
             notices::post(HEADER, "Could not start the save-state load", 120, DEFAULT_COLOR);
         }
     } else if reload && init {
-        super::states::request_buffs(super::states::PLAYER);
+        super::states::request_buffs(super::hitbox::target_buff_roles(Game::Btt));
     }
 }
 
