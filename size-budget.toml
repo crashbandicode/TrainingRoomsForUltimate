@@ -3444,7 +3444,7 @@ approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 216485
+ceiling = 216458
 date = "2026-12-02"
-reason = "Buffs-f2 review: guard owned Pikmin, Nana and Luma identity and status, preserve live Pikmin during single-field edits, and release the Luma standby timer once. The measured total is +68 over the lane entry, +283 over buffs-ui."
+reason = "Buffs-f2 review (buffs-astra 6e0d029f, author counter-fix aee45a59): guard owned Pikmin, Nana and Luma identity and status, preserve live Pikmin during single-field edits (the last pluck and maturity edited in place), release the Luma standby timer once, and match the troops against the Pikmin ring read to its first null. Measured 216458: +41 over the lane entry, +256 over buffs-ui (the review head measured 216485; the counter-fix is -27)."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
