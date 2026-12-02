@@ -251,6 +251,42 @@ impl Default for Machine {
     }
 }
 
+/// The second role mask in the runtime's drill request word belongs to the next damage-writing placement.
+pub const DEFERRED_DAMAGE_SHIFT: u32 = 4;
+pub const DEFERRED_DAMAGE: u8 = 0b11 << DEFERRED_DAMAGE_SHIFT;
+
+/// The two damage-derived fighters each own one frozen Buffs cell.
+pub fn damage_preset_cells(kind: i32) -> Option<usize> {
+    use super::buff::BuffKind;
+    match BuffKind::of(kind)? {
+        BuffKind::Terry => Some(21),
+        BuffKind::Lucario => Some(22),
+        _ => None,
+    }
+}
+
+/// Replace the roles this start owns without disturbing a peer role, Stop or the active hold.
+pub fn queue_buff_request(
+    word: u8, roles: u8, after_damage: u8, buffs: &super::settings::Buffs, kind: impl Fn(usize) -> i32,
+) -> u8 {
+    let (mut immediate, mut deferred) = (0, 0);
+    for slot in 0..2 {
+        let bit = 1 << slot;
+        if roles & bit == 0 {
+            continue;
+        }
+        let kind = kind(slot);
+        if buffs.selected(slot, kind) {
+            if after_damage & bit != 0 && damage_preset_cells(kind).is_some() {
+                deferred |= bit;
+            } else {
+                immediate |= bit;
+            }
+        }
+    }
+    (word & !(roles | roles << DEFERRED_DAMAGE_SHIFT)) | immediate | deferred << DEFERRED_DAMAGE_SHIFT
+}
+
 impl Machine {
     pub fn new(file: SaveFile) -> Self {
         Self {

@@ -1820,13 +1820,14 @@ struct PlacementOptions {
     start: StartOptions,
     wizard: bool,
     facing: Option<[f32; 2]>,
+    body_id: u32,
 }
 
 unsafe fn try_place(
     bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: Stage, setup: Setup, place: PlacementOptions,
 ) -> Option<[f32; 2]> {
     use crate::model::sites_pkg3 as s;
-    let PlacementOptions { start: options, wizard, facing: stored } = place;
+    let PlacementOptions { start: options, wizard, facing: stored, body_id } = place;
     let [cx, _] = setup.cpu;
     let (at, round) = if wizard {
         if drill != Drill::LedgeTrap
@@ -1884,8 +1885,12 @@ unsafe fn try_place(
     if let Some((jump_count, damage)) = round {
         let jump_max = if options.jumps_used { state::get_param_int(bodies.cpu, crate::model::hash40::hash40("jump_count_max"), 0) } else { 0 };
         natives::set_int(bodies.cpu, drill.placed_jump_count(options.jumps_used, jump_max), jump_count);
-        state::heal(bodies.cpu, -damage);
-        state::add_damage(bodies.cpu, f32::from(setup.percent));
+        if !states::take_restored_cpu_preset(body_id) {
+            state::heal(bodies.cpu, -damage);
+            state::add_damage(bodies.cpu, f32::from(setup.percent));
+            use super::states::{CPU, finish_drill_damage};
+            finish_drill_damage(CPU, bodies.cpu);
+        }
     }
     placement::fall(bodies.cpu);
     Some([x, y])
@@ -2073,7 +2078,7 @@ pub unsafe fn frame(fighter: usize) {
                     && game::granted(sites::POS_X_OFFSET) && game::granted(sites::POS_Y_OFFSET);
                 let setup = Setup { cpu: point, ..run.setup };
                 if let Some(at) = try_place(&Bodies { p1, cpu }, drill, run.stage_key, run.stage, setup,
-                    PlacementOptions { start: run.options, wizard, facing: run.facing }) {
+                    PlacementOptions { start: run.options, wizard, facing: run.facing, body_id: body.object_id }) {
                     if !wizard {
                         run.settle = watch.then_some(at);
                     }
@@ -2436,9 +2441,13 @@ pub unsafe fn frame(fighter: usize) {
     }
     let bucket = if drill != Drill::Juggler { run.stage.bucket(run.setup.cpu) } else { 0 };
     let key = (drill, kind, bucket, run.opponent.mode);
-    // A confirmed pair's buffs, once before placement; the wizard, placement, countdown, sleep and AI input wait for them.
+    // A confirmed pair's buffs, once per Start or replacement. The CPU's damage preset waits for its placement writer.
     if run.wizard.is_none() && run.buffs != 0 {
-        states::request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu);
+        let mut roles = std::mem::take(&mut run.buffs);
+        if states::restored_cpu_preset_for(body.object_id) {
+            roles &= !states::CPU;
+        }
+        states::request_pair_buffs_before_placement(roles, states::CPU, p1, cpu);
     }
     if states::buff_hold() {
         clear_trap_publication();

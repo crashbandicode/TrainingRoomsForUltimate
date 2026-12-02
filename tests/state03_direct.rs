@@ -356,14 +356,14 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // Eggs-ercise and direct Tech starts arm eligible roles before publication.
     let practice = include_str!("../src/runtime/features/practice.rs");
     let start = body(practice, "pub fn start(", "\n}\n");
-    assert_eq!(practice.matches("request_buffs(").count(), 1);
-    assert!(at(start, "request_buffs(") < at(start, "ACTIVE.store("));
+    assert_eq!(practice.matches("request_buffs_before_placement(").count(), 1);
+    assert!(at(start, "request_buffs_before_placement(") < at(start, "ACTIVE.store("));
     assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs()"));
     // Training's reset hub: only the passed L+R+A cause asks, once, before the drills' resets.
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     let owed = body(hub, "RESET_OWED.take_cause(", "\n    result");
-    assert_eq!(hub.matches("request_buffs(").count(), 1);
-    assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "eggs_reset()"));
+    assert_eq!(hub.matches("request_buffs_before_placement(").count(), 1);
+    assert!(owed.contains("if passed") && at(owed, "request_buffs_before_placement(") < at(owed, "eggs_reset()"));
     assert!(owed.contains("Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting()"),
         "a passed native reset only buffs an already-running BTT attempt outside Placing");
     assert!(owed.contains("Some(Game::Tech) if !super::tech::placing() && !super::tech::wizard_active() && !super::tech::editor_pending()"),
@@ -372,7 +372,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // A destroyed entry does not cancel an owed fresh binding. An accepted lobby quick restore covers the replacement too.
     let edge = include_str!("../src/runtime/features/edge_juggle.rs");
     let frame = body(edge, "pub unsafe fn frame(", "\npub fn look(");
-    assert_eq!(edge.matches("request_pair_buffs(").count(), 1);
+    assert_eq!(edge.matches("request_pair_buffs_before_placement(").count(), 1);
     assert_eq!(frame.matches("buffs: states::BOTH").count(), 1);
     let restart = body(frame, "let restart = RESTART.swap(", "let Engine");
     assert!(restart.contains("Restart::Loaded") && restart.contains("run.buffs = 0"));
@@ -385,8 +385,9 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
         && owed.contains("Restart::Passed") && owed.contains("Restart::Destroyed"),
         "a passed native reset goes through the confirmed edge binding");
     assert_eq!(frame.matches("run.buffs |= states::CPU").count(), 1);
-    assert!(frame.contains("request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu)"), "sample the current confirmed pair");
-    assert!(at(frame, "request_pair_buffs(") < at(frame, "states::buff_hold()"));
+    assert!(at(frame, "std::mem::take(&mut run.buffs)") < at(frame, "request_pair_buffs_before_placement(roles, states::CPU, p1, cpu)"),
+        "sample the current confirmed pair and defer only the CPU preset");
+    assert!(at(frame, "request_pair_buffs_before_placement(") < at(frame, "states::buff_hold()"));
     assert!(at(frame, "states::buff_hold()") < at(frame, "if let Some(wizard) = &mut run.wizard"));
     assert!(body(edge, "fn ai_correction(", "\n}\n").contains("states::buff_hold()"));
     assert!(body(edge, "fn player_height_request(", "\n}\n").contains("states::buff_hold()"));
@@ -433,15 +434,15 @@ fn tech_custom_surface_waits_for_a_confirmed_point() {
     assert!(at(confirm, "if !view.start") < at(confirm, "request_confirmed_buffs(at)"),
         "an unresolved point only arms the request after the picker accepts Start");
     let request = body(tech, "fn request_confirmed_buffs(", "\n}\n");
-    assert!(at(request, "EDITOR_PENDING.swap(") < at(request, "request_pair_buffs("),
+    assert!(at(request, "EDITOR_PENDING.swap(") < at(request, "request_pair_buffs_before_placement("),
         "both paths consume the same owed startup request exactly once");
 }
 
 fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
     let hitbox = include_str!("../src/runtime/features/hitbox.rs");
     let roles = body(hitbox, "fn target_buff_roles(", "\n}\n");
-    assert!(roles.contains("PRACTICE_HIDE_RUN") && roles.contains("EGG_LIVE")
-        && roles.contains(".to_le_bytes()[3] == eggs::CPU"));
+    assert!(roles.contains("PRACTICE_HIDE_RUN") && roles.contains("egg_cpu_target()"));
+    assert!(body(hitbox, "fn egg_cpu_target(", "\n}\n").contains("EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU"));
     assert!(roles.contains("cpu.hide_cpu"), "the global Hide CPU row still hides the fighter in both target games");
     assert!(roles.contains("eggs::hides_cpu(") && roles.contains("Game::Eggs") && roles.contains("Game::Btt"),
         "Buffs and the on-screen fighter use the same latched hide and target settings");
@@ -541,7 +542,7 @@ fn damage_presets_have_one_writer_and_one_notice_producer() {
     assert_eq!(STATES.matches("notices::damage_preset(").count(), 1);
     let write = body(STATES, "unsafe fn apply_damage_preset(", "\n}\n");
     assert!(at(write, "state_effects::set_damage(") < at(write, "notices::damage_preset("));
-    assert!(write.contains("Outcome::Changed") && write.contains("role == Role::Cpu"));
+    assert!(write.contains("outcome.load_damage(base)") && write.contains("role == Role::Cpu"));
     let direct = body(STATES, "unsafe fn apply_buff(", "\n}\n");
     assert!(direct.contains("apply_damage_preset(raw.accessor, raw.kind, role, None)"),
         "direct paths without a later percent writer compare live damage");
@@ -554,7 +555,8 @@ fn only_a_placement_that_owns_damage_consumes_the_pending_preset() {
 
     let tech = include_str!("../src/runtime/features/tech_launch_native.rs");
     let launch = body(tech, "pub(super) unsafe fn launch(", "\n}\n");
-    assert!(at(launch, "state_natives::add_damage(accessor, plan.percent)") < at(launch, "finish_drill_damage(PLAYER, accessor)"));
+    assert!(at(launch, "state_natives::add_damage(accessor, plan.percent)") < at(launch, "tech_native::damage_velocity("));
+    assert!(at(launch, "tech_native::damage_velocity(") < at(launch, "finish_drill_damage(PLAYER, accessor)"));
 
     let eggs = include_str!("../src/runtime/features/hitbox.rs");
     let target = body(eggs, "unsafe fn eggs_cpu(", "\n}\n");
@@ -571,6 +573,47 @@ fn placement_presets_are_claimed_once_and_cancelled_by_a_real_restore() {
     assert!(cover.contains("fetch_and(!DEFERRED_DAMAGE"), "a real restore becomes the only producer");
     let stop = body(STATES, "pub fn cancel_buffs(", "\n}\n");
     assert!(stop.contains("word & BUFF_HELD"), "Stop leaves neither immediate nor placement work pending");
+}
+
+fn starting_one_role_replaces_its_old_preset_and_keeps_the_peer() {
+    use model::state::buff::BuffKind;
+    use model::state::machine::{DEFERRED_DAMAGE, DEFERRED_DAMAGE_SHIFT, queue_buff_request};
+
+    let mut buffs = Buffs::default();
+    buffs.cells[0][21] = 2;
+    buffs.cells[1][22] = 3;
+    let terry = BuffKind::Terry as i32;
+    let lucario = BuffKind::Lucario as i32;
+    let pair = |slot| [terry, lucario][slot];
+    let player = 0b01;
+    let cpu = 0b10;
+    let both = player | cpu;
+    let held = 0b1000;
+    let pending = queue_buff_request(held, both, cpu, &buffs, pair);
+    assert_eq!(pending, held | player | (cpu << DEFERRED_DAMAGE_SHIFT));
+
+    // A confirmed replacement clears this CPU's old Aura request. Its current Terry cell is Natural.
+    let replaced = queue_buff_request(pending, cpu, cpu, &buffs, |_| terry);
+    assert_eq!(replaced, held | player);
+    assert_eq!(queue_buff_request(replaced, player, player, &buffs, |_| lucario), held);
+
+    // A drill-owned writer can belong to either role. A normal direct request moves that role back into the hold.
+    let deferred = queue_buff_request(0, both, both, &buffs, pair);
+    assert_eq!(deferred, DEFERRED_DAMAGE);
+    let cpu_immediate = queue_buff_request(deferred, cpu, 0, &buffs, pair);
+    assert_eq!(cpu_immediate, cpu | (player << DEFERRED_DAMAGE_SHIFT));
+    assert_eq!(queue_buff_request(cpu_immediate, both, 0, &Buffs::default(), pair), 0);
+}
+
+fn follow_on_placement_does_not_erase_a_restored_cpu_preset() {
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let place = body(edge, "unsafe fn try_place(", "\n}\n");
+    assert!(at(place, "if !states::take_restored_cpu_preset(body_id)") < at(place, "state::heal(bodies.cpu"));
+    let eggs = include_str!("../src/runtime/features/hitbox.rs");
+    let target = body(eggs, "unsafe fn eggs_cpu(", "\n}\n");
+    assert!(at(target, "take_restored_cpu_preset(") < at(target, "run.cpu_pass_in("));
+    let claim = body(STATES, "pub(super) fn take_restored_cpu_preset(", "\n}\n");
+    assert!(claim.contains("compare_exchange(u64::from(object) + 1, 0"), "the new body cannot claim the old body's preset");
 }
 
 #[test]
@@ -603,5 +646,7 @@ fn case_table() {
         ("damage_presets_have_one_writer_and_one_notice_producer", damage_presets_have_one_writer_and_one_notice_producer as fn()),
         ("only_a_placement_that_owns_damage_consumes_the_pending_preset", only_a_placement_that_owns_damage_consumes_the_pending_preset as fn()),
         ("placement_presets_are_claimed_once_and_cancelled_by_a_real_restore", placement_presets_are_claimed_once_and_cancelled_by_a_real_restore as fn()),
+        ("starting_one_role_replaces_its_old_preset_and_keeps_the_peer", starting_one_role_replaces_its_old_preset_and_keeps_the_peer as fn()),
+        ("follow_on_placement_does_not_erase_a_restored_cpu_preset", follow_on_placement_does_not_erase_a_restored_cpu_preset as fn()),
     ]);
 }

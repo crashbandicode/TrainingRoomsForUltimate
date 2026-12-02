@@ -56,7 +56,7 @@ pub fn start(game: Game, how: How) {
         Game::Tech if direct_tech => super::states::PLAYER,
         _ => 0,
     };
-    super::states::request_buffs(roles);
+    super::states::request_buffs_before_placement(roles, damage_placement_roles(Some(game)));
     let next = (ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
     ACTIVE.store(next | STARTING | u64::from(game.code()), Ordering::Release);
     match game {
@@ -69,6 +69,24 @@ pub fn start(game: Game, how: How) {
     }
     ACTIVE.fetch_and(!STARTING, Ordering::Release);
     diagnostic(format_args!("[Practice] start game={game:?} how={how:?}"));
+}
+
+/// Which roles get an explicit percent from the drill after its start request.
+pub(super) fn damage_placement_roles(game: Option<Game>) -> u8 {
+    match game {
+        Some(Game::Eggs) if super::hitbox::egg_cpu_target() => super::states::CPU,
+        Some(Game::Tech) => super::states::PLAYER,
+        _ => 0,
+    }
+}
+
+/// These running drills can place the CPU again once the save-state restore hands it back.
+pub(super) fn cpu_places_after_load() -> bool {
+    match active() {
+        Some(Game::GuardEdge | Game::Juggler | Game::LedgeTrap) => true,
+        Some(Game::Eggs) => super::hitbox::egg_cpu_target(),
+        _ => false,
+    }
 }
 
 /// Stop the running game (the menu worker, Stop with the menu open).

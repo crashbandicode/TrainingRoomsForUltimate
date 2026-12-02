@@ -64,7 +64,8 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
         // A passed L+R+A asks here unless the drill binds its own pair or already applies through a restore.
         if passed {
             use crate::model::practice_games::Game;
-            super::states::request_buffs(match super::practice::active() {
+            let active = super::practice::active();
+            let roles = match active {
                 Some(Game::Mashout | Game::Parry | Game::GuardEdge | Game::Juggler | Game::LedgeTrap) => 0,
                 Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting() =>
                     super::hitbox::target_buff_roles(Game::Btt),
@@ -73,7 +74,8 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
                 Some(Game::Tech | Game::Btt) => 0,
                 Some(Game::Eggs) => super::hitbox::target_buff_roles(Game::Eggs),
                 _ => super::states::BOTH,
-            });
+            };
+            super::states::request_buffs_before_placement(roles, super::practice::damage_placement_roles(active));
         }
         super::btt_camera::interrupt_placement();
         hub::run(Clear::TrainingReset);
