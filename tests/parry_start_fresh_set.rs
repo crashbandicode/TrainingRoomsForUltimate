@@ -86,6 +86,13 @@ mod states {
 }
 
 mod tech {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static CUSTOM: AtomicBool = AtomicBool::new(false);
+
+    pub fn set_custom_surface(custom: bool) { CUSTOM.store(custom, Ordering::Relaxed); }
+    #[allow(dead_code)]
+    pub fn custom_surface() -> bool { CUSTOM.load(Ordering::Relaxed) }
     pub fn start(_point: bool, _wizard: bool) {}
     pub fn running() -> bool { false }
     pub fn starting() -> bool { false }
@@ -164,10 +171,15 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
         practice::stop();
         roles
     });
+    tech::set_custom_surface(true);
+    practice::start(Game::Tech, practice::How::default());
+    let custom_ask = states::take_buffs();
+    practice::stop();
+    tech::set_custom_surface(false);
     assert_eq!(
-        (asks, egg_asks),
-        ([[states::PLAYER, 0, 0, states::PLAYER, 0]; 2], [states::PLAYER, states::BOTH, states::BOTH, states::BOTH]),
-        "each actual direct start asks only for its participating roles and drops any replaced request"
+        (asks, egg_asks, custom_ask),
+        ([[states::PLAYER, 0, 0, states::PLAYER, 0]; 2], [states::PLAYER, states::BOTH, states::BOTH, states::BOTH], 0),
+        "direct starts use eligible roles, replacements drop old requests, and custom Tech points wait for the fighter frame"
     );
 
     let mut clock = 0;

@@ -433,6 +433,20 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(!quick.contains("request_buffs(") && quick.contains("Restart::Loaded"));
 }
 
+fn tech_custom_surface_waits_for_a_confirmed_point() {
+    let tech = include_str!("../src/runtime/features/tech.rs");
+    let prepare = body(tech, "if run.restart_pending || run.controller.session.phase == Phase::Off {", "if placing() {");
+    assert!(prepare.contains("config.surface == 4 && view.picker.selected.is_none()"));
+    assert!(at(prepare, "if !placing && request_confirmed_buffs(at)") < at(prepare, "run.controller.start("),
+        "an already-valid point arms the request before the Tech session starts");
+    let confirm = body(tech, "        if placing() {", "let Ok(attempt)");
+    assert!(at(confirm, "if !view.start") < at(confirm, "request_confirmed_buffs(at)"),
+        "an unresolved point only arms the request after the picker accepts Start");
+    let request = body(tech, "fn request_confirmed_buffs(", "\n}\n");
+    assert!(at(request, "EDITOR_PENDING.swap(") < at(request, "request_pair_buffs("),
+        "both paths consume the same owed startup request exactly once");
+}
+
 fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
     let hitbox = include_str!("../src/runtime/features/hitbox.rs");
     let roles = body(hitbox, "fn target_buff_roles(", "\n}\n");
@@ -542,6 +556,7 @@ fn case_table() {
         ("only_a_passed_reset_asks_for_buffs", only_a_passed_reset_asks_for_buffs as fn()),
         ("the_mac_meter_reads_its_entry_from_the_routines_own_first_load", the_mac_meter_reads_its_entry_from_the_routines_own_first_load as fn()),
         ("one_producer_per_start_and_a_hold_before_each_drill_acts", one_producer_per_start_and_a_hold_before_each_drill_acts as fn()),
+        ("tech_custom_surface_waits_for_a_confirmed_point", tech_custom_surface_waits_for_a_confirmed_point as fn()),
         ("targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible", targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible as fn()),
         ("real_load_acceptance_and_cancellation_clear_the_step_and_its_publications", real_load_acceptance_and_cancellation_clear_the_step_and_its_publications as fn()),
     ]);
