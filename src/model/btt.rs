@@ -54,6 +54,19 @@ pub fn trace_contact(selected: &[super::trace_hit::TraceKey], hit: &super::trace
 const APART: f32 = 2.0 * RADIUS;
 /// Stages whose layout the session remembers, and the bests it keeps.
 const KEPT: usize = 8;
+
+#[derive(Clone, Copy)]
+struct KeptLayout {
+    stage: i32,
+    at: [[f32; 2]; MAX],
+    n: usize,
+    purple: u64,
+    rules: RuleHandle,
+}
+
+impl KeptLayout {
+    const EMPTY: Self = Self { stage: i32::MIN, at: [[0.0; 2]; MAX], n: 0, purple: 0, rules: RuleHandle::ANY };
+}
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) const COURSE_MODE_RULE_ROOTS: usize = 2 + KEPT + HOT;
 const BESTS: usize = 16;
@@ -101,7 +114,7 @@ pub type Five = [Option<Hot>; HOT];
 /// use of a file (Load), Delete.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
-    Save(i32, u8, [[f32; 2]; MAX], u64, RuleHandle),
+    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle),
     Use(FixedPath<48>),
     Delete(FixedPath<48>),
     Race(u32),
@@ -610,7 +623,7 @@ pub struct Btt {
     /// The placing box the last layout tick's view gave, and for how many ticks running it has stayed the same (`see`).
     seen: [[f32; 2]; 2],
     calm: u8,
-    kept: [(i32, [[f32; 2]; MAX], usize, u64, RuleHandle); KEPT],
+    kept: [KeptLayout; KEPT],
     /// The session's best per layout (its key, frames), and the one of the run just done.
     best: [Option<(u64, u32)>; BESTS],
     course_signature: u64,
@@ -655,7 +668,7 @@ impl Btt {
         ground: 0.0,
         seen: [[0.0; 2]; 2],
         calm: 0,
-        kept: [(i32::MIN, [[0.0; 2]; MAX], 0, 0, RuleHandle::ANY); KEPT],
+        kept: [KeptLayout::EMPTY; KEPT],
         best: [None; BESTS],
         course_signature: 0,
         assignment_signature: 0,
@@ -701,7 +714,7 @@ impl Btt {
             roots[1] = rules;
         }
         for (out, entry) in roots[2..2 + KEPT].iter_mut().zip(&self.kept) {
-            *out = entry.4;
+            *out = entry.rules;
         }
         for (out, saved) in roots[2 + KEPT..].iter_mut().zip(&self.five) {
             if let Some(saved) = saved { *out = saved.rules; }
@@ -905,15 +918,15 @@ impl Btt {
         if stage == self.stage {
             return false;
         }
-        let old = self.kept.iter().position(|k| k.0 == self.stage);
+        let old = self.kept.iter().position(|k| k.stage == self.stage);
         let i = old.unwrap_or_else(|| {
             self.kept.rotate_left(1);
             KEPT - 1
         });
         self.unchecked = 0;
-        self.kept[i] = (self.stage, self.at, self.n, self.purple, self.rules);
-        let kept = self.kept.iter().find(|k| k.0 == stage).copied();
-        let (_, at, n, purple, rules) = kept.unwrap_or((stage, [[0.0; 2]; MAX], 0, 0, RuleHandle::ANY));
+        self.kept[i] = KeptLayout { stage: self.stage, at: self.at, n: self.n, purple: self.purple, rules: self.rules };
+        let KeptLayout { at, n, purple, rules, .. } = self.kept.iter().find(|k| k.stage == stage)
+            .copied().unwrap_or(KeptLayout::EMPTY);
         (self.stage, self.at, self.n, self.purple, self.five, self.pick) = (stage, at, n, purple, [None; HOT], None);
         self.replace_course_rules(rules);
         match self.phase {
@@ -1078,7 +1091,7 @@ impl Btt {
             for (d, t) in at.iter_mut().zip(self.layout()) {
                 *d = t.map(|v| (v * 10.0).round() / 10.0);
             }
-            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple, self.rules));
+            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple as u32, self.rules));
         }
     }
 
