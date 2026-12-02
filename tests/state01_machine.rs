@@ -1309,9 +1309,53 @@ fn a_random_numbered_costume_load_waits_before_either_fighter_is_killed() {
     let mut rng = rng();
 
     let asked = request(&mut machine, &settings, &mut rng);
+    assert_eq!(asked.costume_slot, Some(3));
     assert_eq!(machine.random_slot, 3);
     assert!(!asked.stop_playback && !machine.is_loading());
     for role in [Role::Player, Role::Cpu] {
         assert_eq!(machine.marker(role, 3), Marker::NoAction);
     }
+
+    let changed = StateSettings { randomize: Weights([0, 1, 0, 0, 0]), ..settings };
+    assert!(machine.start_checked_load(asked.costume_slot.unwrap(), &changed, &mut rng));
+    assert_eq!(machine.random_slot, 3);
+    for role in [Role::Player, Role::Cpu] {
+        assert_eq!(machine.marker(role, 3), Marker::KillPlayer);
+        assert_eq!(machine.marker(role, 1), Marker::NoAction);
+    }
+}
+
+#[test]
+fn costume_restore_qualifies_both_replaced_bodies_before_placement() {
+    use model::state::costume_restore::{Fighter, Restore, Step};
+
+    let stock = [
+        Fighter { entry: 17, body: 0x7001, kind: 0x2b, costume: Some(2) },
+        Fighter { entry: 19, body: 0x7101, kind: 0x56, costume: Some(0) },
+    ];
+    let saved = [(0x2b, Some(6)), (0x56, Some(7))];
+    let changed_player = Fighter { body: 0x7002, costume: Some(6), ..stock[0] };
+    let changed_cpu = Fighter { body: 0x7102, costume: Some(7), ..stock[1] };
+
+    let mut restore = Restore::new(stock, saved);
+    assert_eq!(restore.step(stock), Step::Reload { role: 0, kind: 0x2b, costume: 6 });
+    assert_eq!(restore.step([changed_player, stock[1]]), Step::Reload { role: 1, kind: 0x56, costume: 7 });
+    let mut refused = restore;
+    assert_eq!(refused.step([changed_player, stock[1]]), Step::Refused, "CPU never loaded the exact colour");
+    let mut replaced = restore;
+    let stale_player = Fighter { body: 0x7003, ..changed_player };
+    assert_eq!(replaced.step([stale_player, changed_cpu]), Step::Refused, "P1 changed again while CPU loaded");
+    assert_eq!(restore.step([changed_player, changed_cpu]), Step::Ready);
+}
+
+#[test]
+fn costume_restore_preserves_kind_only_numbered_loads_and_does_not_guess_a_palette() {
+    use model::state::costume_restore::{Fighter, Restore, Step};
+
+    let live = [
+        Fighter { entry: 17, body: 1, kind: 0x07, costume: None },
+        Fighter { entry: 19, body: 2, kind: 0x56, costume: None },
+    ];
+    assert_eq!(Restore::new(live, [(0x2b, Some(6)), (0x56, None)]).step(live), Step::Ready);
+    assert_eq!(Restore::new(live, [(0x07, None), (0x56, Some(0))]).step(live), Step::Refused);
 }

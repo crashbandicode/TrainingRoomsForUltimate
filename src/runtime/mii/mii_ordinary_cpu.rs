@@ -1259,7 +1259,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         {*bank=Some((plan,pose));return false;}
     };
     let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);
-    training::clear_session_state(crate::runtime::roster::roster_requests::owns_install(false,track.reload_target().kind));
+    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));
     trace!("[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false",
         track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,
         track.destination.cursor,&current.record[88..104]);

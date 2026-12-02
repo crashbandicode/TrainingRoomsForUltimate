@@ -259,6 +259,10 @@ impl<I: Copy + Eq> Prepared<I> {
         Ok(())
     }
 
+    pub fn saved_costumes(&self) -> [(i32, Option<u8>); 2] {
+        self.pair.each_ref().map(|saved| (saved.fighter_kind, saved.costume))
+    }
+
     pub fn pair(&self) -> [SavedState; 2] {
         self.pair.clone()
     }

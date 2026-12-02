@@ -192,6 +192,8 @@ pub enum Cut {
 pub struct Out {
     /// A load was accepted this frame: stop any input-recording playback.
     pub stop_playback: bool,
+    /// The actual numbered slot to qualify before starting an exact costume restore.
+    pub costume_slot: Option<usize>,
     /// The Pokémon Trainer pre-death rule (SPEC-state-05 §5.1) applies to this fighter this frame.
     pub pokemon_predeath: bool,
     /// Force this fighter's status to DEAD.
@@ -479,10 +481,10 @@ impl Machine {
         self.cancel_buffs();
     }
 
-    /// Accept a load request if none is in progress (OQ 5): pick the slot (a weighted random one when
-    /// Randomize Slots has any, remembered), set both records to `KillPlayer`, choose the mirror sign.
-    /// `Err` says why the request was not accepted.
-    pub fn begin_load(&mut self, settings: &StateSettings, rng: &mut Rng) -> Result<(), Refused> {
+    /// Accept a load request and pick its numbered slot once, by weight if enabled.
+    /// `Ok(Some(slot))` waits for exact costume qualification before placement;
+    /// `Ok(None)` starts immediately. `Err` explains a refusal.
+    pub fn begin_load(&mut self, settings: &StateSettings, rng: &mut Rng) -> Result<Option<usize>, Refused> {
         if self.temporary.is_some() {
             return Err(Refused::Temporary);
         }
@@ -501,8 +503,19 @@ impl Machine {
         if !self.record(Role::Player, slot).is_saved() && !self.record(Role::Cpu, slot).is_saved() {
             return Err(Refused::Empty);
         }
+        if [Role::Player, Role::Cpu].into_iter().any(|role| self.record(role, slot).costume.is_some()) {
+            return Ok(Some(slot));
+        }
         self.start_load(slot, settings, rng);
-        Ok(())
+        Ok(None)
+    }
+
+    /// Start the already selected numbered slot once both live fighters have
+    /// been checked. The pending restore owns the slot until this callback.
+    pub fn start_checked_load(&mut self, slot: usize, settings: &StateSettings, rng: &mut Rng) -> bool {
+        if slot >= SLOTS || self.setup_busy() { return false; }
+        self.start_load(slot, settings, rng);
+        true
     }
 
     fn start_load(&mut self, slot: usize, settings: &StateSettings, rng: &mut Rng) {
@@ -574,7 +587,8 @@ impl Machine {
             && !self.spared[role.index()];
         if (auto || input.load_chord) && !input.nana && !self.temporary_active() {
             match self.begin_load(settings, rng) {
-                Ok(()) => out.stop_playback = true,
+                Ok(Some(slot)) => out.costume_slot = Some(slot),
+                Ok(None) => out.stop_playback = true,
                 // rc.12: a refused Load chord says why; Auto Save States on a death is not a press.
                 Err(why) if input.load_chord => out.refused = Some((Action::Load, why)),
                 Err(_) => {}

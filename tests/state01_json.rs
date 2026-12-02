@@ -217,6 +217,7 @@ fn captured(saved_stage: Option<i32>) -> SavedState {
         start_state: model::state::record::StartState::Standard,
         marker: Marker::NoAction,
         fighter_kind: 8,
+        costume: None,
         charge: robin(),
         steve: Some(Steve::START),
         held_item: Some(HeldItem::Item { choice: 25, variation: 7, lifetime: 500, lifetime_max: 1400, fuse: -1, fuse_max: 0 }),

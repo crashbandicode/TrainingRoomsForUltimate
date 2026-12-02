@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 
 use super::held_item::HeldItem;
 use super::json::Writer;
-use super::record::{charge_from_json, steve_from_json, write_charge, write_steve, Charge, Marker, SavedState, Steve};
+use super::record::{charge_from_json, read_costume, steve_from_json, valid_costume, write_charge, write_steve, Charge, Marker, SavedState, Steve};
 use crate::model::store::{Record, Store, StoreError};
 #[cfg(test)]
 use crate::model::store::Listing;
@@ -59,6 +59,7 @@ impl fmt::Display for Role {
 pub struct FighterSetup {
     /// Raw game fighter kind, `0..=MAX_FIGHTER_KIND`.
     pub fighter_kind: i32,
+    pub costume: Option<u8>,
     pub x: f32,
     pub y: f32,
     pub percent: f32,
@@ -83,6 +84,7 @@ impl FighterSetup {
     pub fn of_saved(saved: &SavedState) -> Self {
         Self {
             fighter_kind: saved.fighter_kind,
+            costume: saved.costume,
             x: saved.x,
             y: saved.y,
             percent: saved.percent,
@@ -107,6 +109,7 @@ impl FighterSetup {
             start_state: super::record::StartState::Standard,
             marker: Marker::NoAction,
             fighter_kind: self.fighter_kind,
+            costume: self.costume,
             charge: self.charge,
             steve: self.steve_state,
             held_item: self.held_item,
@@ -120,6 +123,9 @@ impl FighterSetup {
     pub fn validate(&self, role: Role) -> Result<(), SetupError> {
         if !(0..=MAX_FIGHTER_KIND).contains(&self.fighter_kind) {
             return Err(invalid(role, "fighter kind is outside the roster range"));
+        }
+        if self.costume.is_some_and(|costume| !valid_costume(self.fighter_kind, costume)) {
+            return Err(invalid(role, "invalid saved costume"));
         }
         for (value, why) in [
             (self.x, "x position is not finite"),
@@ -153,6 +159,9 @@ impl FighterSetup {
     fn write(&self, out: &mut Writer) {
         out.begin_object();
         out.field_int("fighter_kind", i64::from(self.fighter_kind));
+        if let Some(costume) = self.costume {
+            out.field_int("costume", i64::from(costume));
+        }
         out.field_f32("x", self.x);
         out.field_f32("y", self.y);
         out.field_f32("percent", self.percent);
@@ -187,8 +196,11 @@ impl FighterSetup {
                 .and_then(|v| i32::try_from(v).ok())
                 .ok_or("a fighter field is missing or not an integer")
         };
+        let fighter_kind = int("fighter_kind")?;
+        let costume = object.get("costume").map(|value| read_costume(fighter_kind, value).ok_or("invalid saved costume")).transpose()?;
         Ok(Self {
-            fighter_kind: int("fighter_kind")?,
+            fighter_kind,
+            costume,
             x: float("x")?,
             y: float("y")?,
             percent: float("percent")?,
