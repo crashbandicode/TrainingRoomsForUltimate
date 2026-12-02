@@ -2267,11 +2267,17 @@ impl Menu {
             return self.press_buffs_pop(button, pop);
         }
         let screen = |page: usize, cell: usize| Screen::Grid { layout, page, cell };
-        if matches!(layout.kind, GridKind::Roster(_)) && matches!(button, Button::Up | Button::Down | Button::Left | Button::Right) {
-            self.outbox.roster_press = Some((cell as u16, button));
-            return;
-        }
         match button {
+            // Buffs: the editing role is the menu's (its pop-up writes that role's key).
+            Button::Y if buffs => self.ignored = true,
+            Button::ZR if buffs => self.buffs_cpu = !self.buffs_cpu,
+            // The roster editor owns focus, pick/rank, form preview, Solo Popo, removal and role switching.
+            Button::Up | Button::Down | Button::Left | Button::Right |
+            Button::A | Button::X | Button::Y | Button::R | Button::ZR if matches!(layout.kind, GridKind::Roster(_)) => {
+                if let Some(tile) = layout.tile(page, cell) {
+                    self.outbox.roster_press = u16::try_from(tile).ok().map(|tile| (tile, button));
+                }
+            }
             Button::Up => self.top(screen(page, layout.step(page, cell, Move::Up))),
             Button::Down => self.top(screen(page, layout.step(page, cell, Move::Down))),
             Button::Left => self.top(screen(page, layout.step(page, cell, Move::Left))),
@@ -2286,15 +2292,6 @@ impl Menu {
             Button::A | Button::X | Button::Y if matches!(layout.kind, GridKind::Stages | GridKind::StageChange) => {
                 if let Some(tile) = layout.tile(page, cell) {
                     self.outbox.stage_press = u16::try_from(tile).ok().map(|tile| (tile, button));
-                }
-            }
-            // Buffs: the editing role is the menu's (its pop-up writes that role's key).
-            Button::Y if buffs => self.ignored = true,
-            Button::ZR if buffs => self.buffs_cpu = !self.buffs_cpu,
-            // The roster editor owns pick/rank, form preview, Solo Popo, removal and role switching.
-            Button::A | Button::X | Button::Y | Button::R | Button::ZR if matches!(layout.kind, GridKind::Roster(_)) => {
-                if let Some(tile) = layout.tile(page, cell) {
-                    self.outbox.roster_press = u16::try_from(tile).ok().map(|tile| (tile, button));
                 }
             }
             // A on the Give item grid: give the item now (every press, the already-chosen item included).
@@ -2367,7 +2364,7 @@ impl Menu {
         self.mashout_pop
     }
 
-    /// The roster editor puts Mash out's grid cursor on `cell` (the saved choice's chip, when the grid opens).
+    /// The roster editor resolved the opening choice or a move to this selectable cell.
     pub fn picker_focus(&mut self, cell: usize) {
         if let Some(Screen::Grid { layout, page, .. }) = self.screen().copied() {
             if matches!(layout.kind, GridKind::Roster(_)) && cell < layout.tiles()

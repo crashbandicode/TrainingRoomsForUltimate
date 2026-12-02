@@ -109,7 +109,7 @@ fn buffs_up_and_down_use_nearest_selectable_row_and_physical_column() {
     for (kind, dir, want) in [
         (0x4b, Button::Down, 0x1c), // Ice Climbers to Game & Watch, same column
         (0x21, Button::Up, 0x4b),   // Wario to Ice Climbers, the only fighter in that row
-        (0x39, Button::Up, 0x2b),   // Shulk to Olimar, tied with R.O.B.
+        (0x2d, Button::Up, 0x1c),   // R.O.B. to Game & Watch, the closer of two fighters
         (0x39, Button::Down, 0x45), // Shulk to K. Rool, tied with Incineroar
         (0x5c, Button::Up, 0x47),   // Kazuya to Incineroar across the centred last row
         (0x4b, Button::Up, 0x59),   // Ice Climbers wraps past the empty top row to Sephiroth
