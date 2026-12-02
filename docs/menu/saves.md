@@ -94,7 +94,7 @@ Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, r
 
 ### Joker's Rebel Gauge
 
-With **Arsène On**, the gauge sets his remaining time. A Natural gauge starts him at full time, and 0% starts him on his final tick. With **Arsène Off**, the gauge starts at the chosen percentage, up to 99% to stay below the summon threshold. A Natural gauge starts empty. If Arsène is already out when you press L+R+A or start a drill without a restore, he stays out for his remaining time. **Arsène Natural** leaves both Arsène and the gauge alone.
+With **Arsène On**, the gauge sets his remaining time. A Natural gauge starts him at full time. At 0%, he has one tick left and leaves on the next native countdown. With **Arsène Off**, the gauge starts at the chosen percentage, up to 99% to stay below the summon threshold. A Natural gauge starts empty. Normal gauge gain resumes immediately and can summon him later. If he survives a native L+R+A reset or direct drill placement, Off leaves him out for his remaining time. **Arsène Natural** leaves both Arsène and the gauge alone.
 
 ### Olimar's Pikmin
 

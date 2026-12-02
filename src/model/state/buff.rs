@@ -644,7 +644,7 @@ impl BuffState {
                         } else if !self.delay_started || !self.still_delaying(2) {
                             if let Some(max) = facts.doyle_max_life {
                                 // The game's expiry event fires when a positive LIFE counts down to zero.
-                                out.doyle_life = Some(max * f32::from(gauge.unwrap_or(100)) / 100.0);
+                                out.doyle_life = Some((max * f32::from(gauge.unwrap_or(100)) / 100.0).max(1.0));
                                 out.done = true;
                             }
                         }
