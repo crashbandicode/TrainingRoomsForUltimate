@@ -797,6 +797,14 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             raw.situation
         ));
         if let Some(ids) = with(|s| s.ids.clone()) {
+            if BuffKind::of(raw.kind) == Some(BuffKind::Joker) && ids.resolved(C::JokerRebelGauge) && ids.resolved(C::JokerDispatchWait) {
+                let doyle = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
+                let life = (doyle != 0 && ids.resolved(C::DoyleLife)).then(|| natives::get_float(doyle, ids.get(C::DoyleLife)));
+                let flag = |c| ids.resolved(c) && natives::is_flag(accessor, ids.get(c));
+                diagnostic(format_args!("[TrainingRooms] state joker entry={} exists={} life={life:?} gauge={} summon={} reserve={} wait={}",
+                    raw.entry, flag(C::JokerDoyleExists), natives::get_float(accessor, ids.get(C::JokerRebelGauge)),
+                    flag(C::JokerSummon), flag(C::JokerReserve), natives::get_int(accessor, ids.get(C::JokerDispatchWait))));
+            }
             if ids.is(C::KindSteve, raw.kind) {
                 if let Some(steve) = state_restore::steve_read(accessor, &ids) {
                     diagnostic(format_args!("[TrainingRooms] state steve entry={} {steve:?}", raw.entry));
@@ -1370,7 +1378,9 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     };
     // Olimar's line; the partner body the step writes to: Luma (and where it is) or Nana.
     let (mut pikmin, mut body, mut luma) = (charge::Line::default(), 0, Luma::Gone);
+    let doyle_exists = kind == BuffKind::Joker && ids.resolved(C::JokerDoyleExists) && natives::is_flag(accessor, ids.get(C::JokerDoyleExists));
     match kind {
+        BuffKind::Joker if doyle_exists => body = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle),
         BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids),
         BuffKind::Rosalina => (body, luma) = state_effects::luma(accessor, &ids),
         BuffKind::IceClimbers => body = state_effects::nana(accessor, &ids),
@@ -1378,6 +1388,11 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     }
     let is = |c: C, status: i32| ids.is(c, status);
     let facts = BuffFacts {
+        doyle_exists,
+        doyle_max_life: (kind == BuffKind::Joker && body != 0 && ids.resolved(C::DoyleLife)).then(|| {
+            let private = hash40("param_private");
+            crate::model::state::buff::doyle_max_life(n::get_param_int(accessor, private, 0xb27aed961), natives::get_param_float(accessor, private, 0x16b1b2ebcd))
+        }),
         hero_cast_now: is(C::HeroStatusSpecialLwStart, raw.status),
         hero_cast_before: is(C::HeroStatusSpecialLwStart, raw.prev_status),
         shulk_action_now: is(C::ShulkStatusAction, raw.status),

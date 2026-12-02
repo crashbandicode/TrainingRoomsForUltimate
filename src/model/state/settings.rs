@@ -67,10 +67,15 @@ impl Buffs {
         Self { cells: BUFF_KEYS.map(|key| Self::decode(snapshot.extra().get(key))) }
     }
 
-    /// Whether `role`'s (0 Player, 1 CPU) fighter of native `kind` has a cell that is not Natural: what decides that a load
-    /// or a drill start waits for its buffs. Nana's body answers for the Ice Climbers (her placement starts their wait).
+    /// Whether the fighter has an override to apply on a load or drill start, for Player (0) or CPU (1).
+    /// Nana answers for the Ice Climbers because her placement starts their wait.
     pub fn selected(&self, role: usize, kind: i32) -> bool {
-        buff::BuffKind::of(kind).is_some_and(|f| buff::defs(f).iter().any(|d| d.value(&self.cells[role & 1]) != 0))
+        let cells = &self.cells[role & 1];
+        match buff::BuffKind::of(kind) {
+            Some(buff::BuffKind::Joker) => cells[4] != 0,
+            Some(fighter) => buff::defs(fighter).iter().any(|d| d.value(cells) != 0),
+            None => false,
+        }
     }
 }
 

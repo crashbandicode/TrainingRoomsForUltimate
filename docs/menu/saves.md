@@ -33,9 +33,9 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
 
-*Earlier build · Load summons Arsene for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
+*Earlier build · Load summons Arsène for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
-**Natural** is the default and leaves the mechanic alone, while **Off** clears it wherever offered.
+**Natural** is the default and leaves the mechanic alone. See the fighter's settings for how its overrides apply.
 
 | In Buffs | What to do |
 | --- | --- |
@@ -64,7 +64,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
 | Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) | |
-| Joker | Arsene | **Natural**, Active | |
+| Joker | Arsène<br> Rebel Gauge | **Natural**, Off, On<br> **Natural**, 0–99% with Arsène Off, 0–100% with Arsène On | |
 | Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active | |
 | Cloud | Limit | **Natural**, 0–100% | |
 | Little Mac | KO Meter | **Natural**, 0–100% | |
@@ -91,6 +91,10 @@ Choose damage separately for each fighter; a range is editable only with Random 
 ### Hero's MP
 
 Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, regain or refill MP without landing a hit.
+
+### Joker's Rebel Gauge
+
+With **Arsène On**, the gauge sets his remaining time. A Natural gauge starts him at full time, and 0% starts him on his final tick. With **Arsène Off**, the gauge starts at the chosen percentage, up to 99% to stay below the summon threshold. A Natural gauge starts empty. If Arsène is already out when you press L+R+A or start a drill without a restore, he stays out for his remaining time. **Arsène Natural** leaves both Arsène and the gauge alone.
 
 ### Olimar's Pikmin
 
