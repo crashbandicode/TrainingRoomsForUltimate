@@ -1350,15 +1350,17 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
         };
         if trace {
             super::target_trace::with_view(|v| {
-                for shape in v.shapes().filter(|s| s.focused).chain(v.shapes().filter(|s| !s.focused)) {
+                let steps = orbs::trace_outline_steps(v.shapes().count());
+                for shape in v.shapes() {
                     let selected = btt::trace_selected(shape.key);
-                    let color = if selected { [29, 216, 98, 85] } else { [247, 61, 65, 75] };
+                    // The cap texture itself has 30% opacity at its centre.
+                    let (color, edge) = if selected { ([0, 219, 39, 255], [0, 111, 20, 255]) }
+                        else { ([250, 27, 41, 255], [148, 6, 22, 255]) };
                     let orb = Orb { centre: shape.pill.0, tail: shape.pill.1, radius: shape.pill.2, color, key: 0 };
                     if let Some(pill) = plan(&orb, color) {
                         write_pill(pill, &mut used, &mut over, &cache.panes);
-                        if used.bands + 18 > p::BANDS { continue; }
-                        let [r, g, b, _] = color;
-                        let mut points = pill.outline();
+                        let width = (pill.size * 0.15).clamp(4.0, 9.0);
+                        let mut points = pill.outline(steps);
                         let Some(first) = points.next() else { continue };
                         let mut prev = first;
                         for point in points.chain(core::iter::once(first)) {
@@ -1367,7 +1369,7 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
                             if len > 0.01 {
                                 if let Some(band) = used.take_band() {
                                     let mid = [prev[0].midpoint(point[0]), prev[1].midpoint(point[1])];
-                                    write_pane(cache.panes[p::CAPS + band], mid, [len + 1.0, 3.0], dy.atan2(dx).to_degrees(), [r,g,b,255]);
+                                    write_pane(cache.panes[p::CAPS + band], mid, [len + width * 0.5, width], dy.atan2(dx).to_degrees(), edge);
                                 }
                             }
                             prev = point;

@@ -486,7 +486,13 @@ fn projected_orbs_map_onto_the_layout_canvas() {
     let x = orbs::plan_pill([[960.0, 540.0], [1060.0, 540.0]], [r20([960.0, 540.0]), r20([1060.0, 540.0])], half, color).unwrap();
     assert_eq!((x.size, x.length, x.rot, x.band), (40.0, 100.0, 0.0, [50.0, 0.0]));
     assert_eq!(x.caps, [[-10.0, 0.0], [110.0, 0.0]]);
-    let outline: Vec<_> = x.outline().collect();
+    let detail = orbs::trace_outline_steps(3);
+    assert_eq!(detail, 8);
+    for n in 1..=24 {
+        let steps = orbs::trace_outline_steps(n);
+        assert!(steps >= 2 && n * (2 * (steps + 1) + 1) <= model::panes::BANDS);
+    }
+    let outline: Vec<_> = x.outline(detail).collect();
     assert_eq!(outline.len(), 18);
     assert!(outline.iter().any(|p| (p[0] + 20.0).abs() < 0.001));
     assert!(outline.iter().any(|p| (p[0] - 120.0).abs() < 0.001));
