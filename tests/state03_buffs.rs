@@ -450,7 +450,7 @@ fn state03_bookkeeping_by_record_and_clear() {
 // ---- the Buffs cell schema -----------------------------------------------------------------------------------------
 
 /// The storage indices are frozen: 0-14 are the legacy `buff_state` bits, 15 is Waft, 16-20 are lane f1's (Hero's MP,
-/// Kazuya, Incineroar, Game & Watch, Sora), 32-44 companion settings, 48-70 resource settings.
+/// Kazuya, Incineroar, Game & Watch, Sora), 21-22 the damage presets, 32-44 companion settings, 48-70 resource settings.
 fn buffs_table_indices_are_frozen_and_grouped() {
     let frozen: [(BuffKind, &[u8]); 23] = [
         (BuffKind::Hero, &[0, 1, 2, 3, 16]),
@@ -482,6 +482,12 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         assert_eq!(stored, indices, "{kind:?}");
         assert_eq!(BuffKind::of(kind as i32), Some(kind), "{kind:?} is its native kind");
     }
+    for (native, label, index) in [(0x55, "GO", 21), (0x2c, "Aura", 22)] {
+        let kind = BuffKind::of(native).expect(label);
+        assert_eq!(kind as i32, native, "{label}: original roster kind");
+        let [def] = buff::defs(kind) else { panic!("{label}: expected one cell") };
+        assert_eq!((def.label, def.index, def.line), (label, index, 0));
+    }
     // Native kinds of the roster catalog (`fighter_choices::CHOICES`), which the grid and the game use.
     for def in DEFS.iter() {
         assert!(model::fighter_choices::CHOICES.iter().any(|(k, _)| *k == def.fighter as u32), "{:?} is a catalog kind", def.fighter);
@@ -498,7 +504,7 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
     let unused: Vec<usize> = (0..CELLS).filter(|i| !seen[*i]).collect();
-    assert_eq!(unused, (21..32).chain([42]).chain(45..48).collect::<Vec<_>>(), "21 and 22 are held (Terry, Lucario), 23-31 free; 42 is held (Nana's availability)");
+    assert_eq!(unused, (23..32).chain([42]).chain(45..48).collect::<Vec<_>>(), "23–31 free; 42 stays unused");
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
     assert_eq!(BuffKind::of(0x4c), Some(BuffKind::IceClimbers), "Nana's body shares the Ice Climbers' cells");
@@ -726,6 +732,52 @@ fn buffs_decoder_pads_and_drops_invalid() {
     assert_eq!(Buffs::decode(None), NATURAL);
     let all = cells_with(&[(BuffKind::Hero, &[1, 0, 1]), (BuffKind::Wario, &[3]), (BuffKind::Cloud, &[101])]);
     assert_eq!(Buffs::decode(Some(&Buffs::encode(&all))), all, "encode and decode round-trip");
+}
+
+fn damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_natural() {
+    let legacy = model::settings::parse(&file(&[4], &[5], ""));
+    for snapshot in [&legacy.settings.menu, &legacy.settings.defaults] {
+        for cells in Buffs::from_snapshot(snapshot).cells {
+            assert_eq!(&cells[21..23], &[0, 0]);
+        }
+    }
+    let short = serde_json::json!([1]);
+    assert_eq!(&Buffs::decode(Some(&short))[21..23], &[0, 0]);
+
+    let cells = |terry, aura, nana| {
+        let mut cells = NATURAL;
+        cells[4] = 1;
+        cells[21] = terry;
+        cells[22] = aura;
+        cells[42] = 1; // Retired availability cell stays unused.
+        cells[43] = nana;
+        cells[70] = 3;
+        cells
+    };
+    let menu = [cells(2, 3, 151), cells(0, 1, 0)];
+    let defaults = [cells(1, 0, 1), cells(3, 4, 0)]; // The last pair is invalid.
+    let mut settings = model::settings::Settings::factory();
+    for (snapshot, values) in [(&mut settings.menu, menu), (&mut settings.defaults, defaults)] {
+        for (key, cells) in BUFF_KEYS.into_iter().zip(values) {
+            snapshot.set_kept(key, Buffs::encode(&cells)).unwrap();
+        }
+    }
+    let loaded = model::settings::parse(&settings.to_json());
+    assert!(!loaded.corrupt(), "{:?}", loaded.issues);
+    let from_menu = Buffs::from_snapshot(&loaded.settings.menu);
+    let from_defaults = Buffs::from_snapshot(&loaded.settings.defaults);
+    for (buffs, want) in [(from_menu, menu), (from_defaults, defaults)] {
+        for (got, mut want) in buffs.cells.into_iter().zip(want) {
+            want[42] = 0;
+            if want[21] > 2 { want[21] = 0; }
+            if want[22] > 3 { want[22] = 0; }
+            assert_eq!(got, want);
+        }
+    }
+    assert!(from_menu.selected(0, 0x55) && !from_menu.selected(1, 0x55));
+    assert!(from_menu.selected(0, 0x2c) && from_menu.selected(1, 0x2c));
+    assert!(from_defaults.selected(0, 0x55) && !from_defaults.selected(0, 0x2c));
+    assert!(!from_defaults.selected(1, 0x55) && !from_defaults.selected(1, 0x2c));
 }
 
 /// The seam the drill initialization asks: does this role's fighter have a non-Natural cell.
@@ -1042,6 +1094,7 @@ fn case_table() {
         ("buffs_migrate_all_eight_waft_masks", buffs_migrate_all_eight_waft_masks as fn()),
         ("buffs_present_key_is_authoritative", buffs_present_key_is_authoritative as fn()),
         ("buffs_decoder_pads_and_drops_invalid", buffs_decoder_pads_and_drops_invalid as fn()),
+        ("damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_natural", damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_natural as fn()),
         ("buffs_selected_by_role_and_fighter", buffs_selected_by_role_and_fighter as fn()),
         ("buffs_foe_ink_uses_a_live_opponent", buffs_foe_ink_uses_a_live_opponent as fn()),
         ("buffs_f3_meters", buffs_f3_meters as fn()),
