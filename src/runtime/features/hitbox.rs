@@ -166,6 +166,18 @@ pub fn practice_started() {
     EGG_LIVE.store(EGG_ROWS.load(Ordering::Acquire), Ordering::Release);
 }
 
+/// The fighters participating in an Eggs-ercise or Break the Targets run, using its latched settings.
+pub(super) fn target_buff_roles(game: Game) -> u8 {
+    let hide = PRACTICE_HIDE_RUN.load(Ordering::Acquire);
+    let cpu_target = EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU;
+    let globally_hidden = crate::runtime::published::live().is_some_and(|live| live.cpu.hide_cpu);
+    if globally_hidden || eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) {
+        super::states::PLAYER
+    } else {
+        super::states::BOTH
+    }
+}
+
 /// An Eggs-ercise run is armed, or a Start is on its way to the next pass (the menu worker; atomics only).
 pub fn eggs_running() -> bool {
     EGG_ARMED.load(Ordering::Acquire) || EGG_START.load(Ordering::Acquire)
