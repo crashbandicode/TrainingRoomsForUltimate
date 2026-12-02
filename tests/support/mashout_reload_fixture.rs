@@ -279,6 +279,7 @@ fn reset() {
     DRIVEN.store(0, Ordering::Relaxed);
     GENERATION.store(5, Ordering::Relaxed);
     MENU_OPEN.store(false, Ordering::Relaxed);
+    states::ASKED.store(0, Ordering::Relaxed);
 }
 #[test]
 fn stop_during_a_hold_under_the_menu_gives_up_the_cpu_and_releases_after_the_close() {
@@ -529,6 +530,32 @@ fn missing_wrong_busy_then_ready_continuation() {
     assert_eq!((g.p1, g.cpu), (111, 222));
     assert_eq!(OWN_CPU.load(Ordering::Relaxed), 222);
     assert_eq!(CPU_ENTRY.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn reload_buffs_a_same_kind_replacement_once_without_rebuffing_p1() {
+    reset();
+    READY.store(true, Ordering::Relaxed);
+    let first = [0u32, 0, 0, 6];
+    let replacement = [0u32, 0, 0, 6];
+    let first_body = first.as_ptr() as usize;
+    let replacement_body = replacement.as_ptr() as usize;
+    assert_ne!(first_body, replacement_body);
+
+    let mut game = Game::at(Step::Reload);
+    for (body, cpu, expected, reason) in [
+        (first_body, 222, states::BOTH, "fresh drill"),
+        (first_body, 222, 0, "same body on a later attempt"),
+        (replacement_body, 333, states::CPU, "same kind on a replacement body"),
+        (replacement_body, 333, 0, "same replacement on a later attempt"),
+    ] {
+        BODY.store(body, Ordering::Relaxed);
+        ACCESSOR.store(cpu, Ordering::Relaxed);
+        game.step = Step::Reload;
+        unsafe { actual_reload(&mut game, 111, cpu, 1); }
+        assert_eq!(game.step, Step::Place, "{reason}");
+        assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), expected, "{reason}");
+    }
 }
 
 #[test]

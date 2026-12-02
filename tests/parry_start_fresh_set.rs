@@ -56,9 +56,14 @@ mod mashout {
 }
 
 mod states {
+    use std::sync::atomic::{AtomicU8, Ordering};
+
     pub const PLAYER: u8 = 1;
-    pub fn request_buffs(_roles: u8) {}
-    pub fn cancel_buffs() {}
+    static BUFFS: AtomicU8 = AtomicU8::new(0);
+
+    pub fn request_buffs(roles: u8) { BUFFS.fetch_or(roles, Ordering::Relaxed); }
+    pub fn cancel_buffs() { BUFFS.store(0, Ordering::Relaxed); }
+    pub fn take_buffs() -> u8 { BUFFS.swap(0, Ordering::Relaxed) }
 }
 
 mod tech {
@@ -117,6 +122,26 @@ fn assert_readout(set: &str, summary: &str) {
 
 #[test]
 fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
+    let starts = [
+        (Game::Tech, practice::How::default()),
+        (Game::Tech, practice::How { tech_point: true, ..Default::default() }),
+        (Game::Tech, practice::How { tech_wizard: true, ..Default::default() }),
+        (Game::Eggs, practice::How::default()),
+        (Game::Btt, practice::How { place_targets: true, ..Default::default() }),
+    ];
+    let asks = [false, true].map(|replace| starts.map(|(game, how)| {
+        if replace {
+            practice::start(Game::Eggs, practice::How::default());
+            states::request_buffs(2);
+        }
+        practice::start(game, how);
+        let roles = states::take_buffs();
+        practice::stop();
+        roles
+    }));
+    assert_eq!(asks, [[states::PLAYER, 0, 0, states::PLAYER, 0]; 2],
+        "only actual direct starts ask for buffs, and a replacement drops the old request");
+
     let mut clock = 0;
     practice::start(Game::Parry, practice::How::default());
     step(Frame::default(), &mut clock);
