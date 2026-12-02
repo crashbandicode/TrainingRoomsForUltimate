@@ -68,6 +68,7 @@ const COVERED: &[(&str, &str)] = &[
     ("ArticleModule::get_article", "state_article_get_article"),
     ("EffectModule::set_whole", "lockon_effects"),
     ("JostleModule::set_status", "lockon_jostle"),
+    ("GroundModule::set_correct", "lockon_ground_correct"),
     ("PostureModule::set_scale", "lockon_scale"),
     ("ShadowModule::set_draw_status", "lockon_shadow"),
     ("TeamModule::set_hit_team", "lockon_hit_team"),

@@ -194,6 +194,7 @@ impl ItemHost for NativeItems {
                 TeamModule::set_hit_team(accessor, team);
             }
             JostleModule::set_status(accessor, false);
+            GroundModule::set_correct(accessor, app::GroundCorrectKind(*GROUND_CORRECT_KIND_NONE));
             PostureModule::set_pos(accessor, &position(at));
             KineticModule::clear_speed_all(accessor);
             VisibilityModule::set_whole(accessor, false);

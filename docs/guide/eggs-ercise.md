@@ -10,6 +10,7 @@
 |---|---|
 | 1. Pick a goal | Open [Practice games](../menu/practice-games.md) → **Eggs-ercise**. Choose one minute, 10 targets, 20 targets or free practice. |
 | 2. Play | Choose Start and break targets with attacks allowed by **Breaks on**. |
+| Lock-on moves in Training | Aim at the visible disc, including beneath a platform. |
 | 3. Compare your best | One minute: most targets broken. Target count: fastest finish. |
 | Aim off stage | Check **Off stage** under **Spawn area**, then open **Off-stage zone…**. |
 | Set the zone | Move each edge with the stick; A advances, B backs up, X previews defaults. |
