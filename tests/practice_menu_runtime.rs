@@ -1076,7 +1076,7 @@ fn btt_poll_publishes_input_owned_changes() {
 fn a_pending_start_never_publishes_the_previous_run() {
     let mashout = src("src/runtime/features/mashout.rs");
     let frame = item(&mashout, "pub unsafe fn frame(");
-    let guard = frame.find("if !START.load(Ordering::Acquire) {").expect("Mash out waits for Start");
+    let guard = frame.find("if START.load(Ordering::Acquire) == 0 {").expect("Mash out waits for Start");
     assert!(guard < frame.find("capture.submit(|| game.practice_fields());").unwrap());
 
     let tech = src("src/runtime/features/tech.rs");
