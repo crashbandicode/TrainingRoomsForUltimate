@@ -120,7 +120,7 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // Lane f3 keeps EffectModule::kill (Piranha Plant's max-charge effect) and adds three called specializers (Inkling's
 // change_ink, Robin's change_hud_kind, Min Min's set_punch_kind) and InkPaintModule's ink_max and set_ink: 294 rows.
 const SITE_ROWS: usize = 294;
-const SITE_DIGEST: &str = "33d2ba596a4c982195f205a40b2df0857a2ab890f8502629071f37814d681f16";
+const SITE_DIGEST: &str = "1301275e78b2e3b524c5b3a9d47cabc89acf8ddbade07da533b1fb27adc52efc";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;
