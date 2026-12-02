@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use crate::model::frame::{Frame, View};
 use crate::model::panes as p;
 use crate::model::state::buff::{defs, BuffKind};
-use crate::model::ui_texture::{RetireQueue, RETIRE_DELAY_FRAMES, RETIRE_SLOTS, SPIRIT_SLOTS};
+use crate::model::ui_texture::{RetireQueue, RETIRE_DELAY_FRAMES, RETIRE_SLOTS};
 use crate::nn::ui2d::Picture;
 use crate::runtime::ui::{thumbs, view::Panes};
 
@@ -25,7 +25,7 @@ type Identity = (usize, usize);
 struct Native {
     requests: Vec<u64>,
     released: Vec<texture::Texture>,
-    retired: RetireQueue<texture::Texture, RETIRE_SLOTS, SPIRIT_SLOTS>,
+    retired: RetireQueue<texture::Texture, RETIRE_SLOTS>,
     now: u64,
     panes: BTreeMap<usize, texture::Texture>,
     pickel: Option<Identity>,
@@ -83,16 +83,6 @@ pub mod texture {
         let mut native = NATIVE.lock().unwrap();
         let now = native.now;
         native.retired.push(texture, now)
-    }
-
-    pub fn retire_spirit(color: usize, texture: Texture) -> bool {
-        let mut native = NATIVE.lock().unwrap();
-        let now = native.now;
-        native.retired.park(color, texture, now)
-    }
-
-    pub fn reclaim_spirit(color: usize) -> Option<Texture> {
-        NATIVE.lock().unwrap().retired.reclaim(color)
     }
 
     pub fn retired_waiting() -> usize { NATIVE.lock().unwrap().retired.len() }
@@ -164,57 +154,15 @@ fn olimar_card_uses_no_native_file_requests_or_texture_bindings() {
     frame.tile_state[..3].copy_from_slice(&[1, 3, 0]);
     thumbs::note_frame(&frame);
     unsafe { thumbs::run(&panes) };
-    let native = NATIVE.lock().unwrap();
+    let activity = {
+        let native = NATIVE.lock().unwrap();
+        (native.requests.len(), native.panes.len())
+    };
     assert_eq!(
-        (native.requests.len(), native.panes.len()),
+        activity,
         (0, 0),
         "Olimar swatches require neither native file requests nor texture bindings",
     );
-}
-
-#[test]
-fn olimar_preloads_once_shares_and_reclaims_spirits_on_immediate_reopen() {
-    let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    reset();
-    let (tiles, panes) = fixtures();
-    // Card tile order: two outline rectangles, then the swatch in each column.
-    const SWATCHES: [usize; 3] = [2, 9, 16];
-    const RED: u64 = 0x36636992d9;
-    let mut frame = card(BuffKind::Olimar);
-    frame.tile_state[..3].copy_from_slice(&[1, 1, 0]);
-    thumbs::note_frame(&frame);
-    unsafe { thumbs::run(&panes) };
-    let requests = NATIVE.lock().unwrap().requests.clone();
-    assert_eq!(
-        requests,
-        [RED, 0x39a0d57098, 0x37c9eb24b1, 0x382c246941, 0x39208f39dc],
-        "one file request per colour regardless of visible slot colours",
-    );
-    let red = texture::binding(&tiles[SWATCHES[0]]).expect("red spirit bound");
-    assert_eq!(texture::binding(&tiles[SWATCHES[1]]), Some(red));
-    assert_eq!(texture::binding(&tiles[SWATCHES[2]]), None);
-    frame.tile_state[0] = 2;
-    thumbs::note_frame(&frame);
-    unsafe { thumbs::run(&panes) };
-    assert_ne!(texture::binding(&tiles[SWATCHES[0]]), Some(red));
-    assert_eq!(texture::binding(&tiles[SWATCHES[1]]), Some(red));
-
-    thumbs::hide();
-    unsafe { thumbs::run(&panes) };
-    assert!(NATIVE.lock().unwrap().panes.is_empty());
-    assert!(NATIVE.lock().unwrap().released.is_empty());
-    texture::advance_frames(RETIRE_DELAY_FRAMES - 1);
-    thumbs::note_frame(&frame);
-    unsafe { thumbs::run(&panes) };
-    assert_eq!(NATIVE.lock().unwrap().requests.len(), 5);
-    assert_eq!(texture::binding(&tiles[SWATCHES[1]]), Some(red));
-
-    thumbs::hide();
-    unsafe { thumbs::run(&panes) };
-    texture::advance_frames(RETIRE_DELAY_FRAMES - 1);
-    assert!(NATIVE.lock().unwrap().released.is_empty(), "renewed GPU grace after the last close");
-    texture::advance_frames(1);
-    assert_eq!(NATIVE.lock().unwrap().released.len(), 5);
 }
 
 #[test]

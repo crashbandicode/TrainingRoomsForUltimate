@@ -39,8 +39,6 @@ pub const MAX_RETIRED_PER_FRAME: usize = super::panes::TILES + 1 + 5;
 pub const RETIRE_DELAY_FRAMES: u64 = 8;
 /// Include the generation being retired before the next clock advance.
 pub const RETIRE_SLOTS: usize = MAX_RETIRED_PER_FRAME * (RETIRE_DELAY_FRAMES as usize + 1);
-/// One reclaimable retirement slot per Pikmin spirit file.
-pub const SPIRIT_SLOTS: usize = 5;
 pub const TEXTURE_STATE: usize = 0x60;
 /// `[[tex+0x60]+0x18]`, the state value that means the texture finished.
 pub const STATE_FIELD: usize = 0x18;
@@ -89,40 +87,25 @@ pub fn carry(held: Option<u64>, want: Option<u64>) -> Carry {
 
 /// Releases a texture only after `delay` frames: the GPU may still read the last frame's descriptor for a frame or two after
 /// the pane stopped using it. A fixed array: the helper pushes and pops in the UI tick and never allocates.
-pub struct RetireQueue<T: Copy, const N: usize, const RESERVED: usize = 0> {
+pub struct RetireQueue<T: Copy, const N: usize> {
     slots: [Option<(T, u64)>; N],
     delay: u64,
 }
 
-impl<T: Copy, const N: usize, const RESERVED: usize> RetireQueue<T, N, RESERVED> {
+impl<T: Copy, const N: usize> RetireQueue<T, N> {
     pub const fn new(delay: u64) -> Self {
         RetireQueue { slots: [None; N], delay }
     }
 
     /// Queue `item` at frame `now`; false when the queue is full (the caller keeps the item).
     pub fn push(&mut self, item: T, now: u64) -> bool {
-        match self.slots[RESERVED..].iter_mut().find(|s| s.is_none()) {
+        match self.slots.iter_mut().find(|s| s.is_none()) {
             Some(slot) => {
                 *slot = Some((item, now.saturating_add(self.delay)));
                 true
             }
             None => false,
         }
-    }
-
-    /// Park an item in its owner's reserved slot, so it can be reclaimed before release.
-    pub fn park(&mut self, index: usize, item: T, now: u64) -> bool {
-        let slot = &mut self.slots[..RESERVED][index];
-        if slot.is_some() {
-            return false;
-        }
-        *slot = Some((item, now.saturating_add(self.delay)));
-        true
-    }
-
-    /// Recover an owner's unbound item while it still has a reference in this queue.
-    pub fn reclaim(&mut self, index: usize) -> Option<T> {
-        self.slots[..RESERVED][index].take().map(|(item, _)| item)
     }
 
     /// The next item whose delay has passed at frame `now`, removed from the queue.
