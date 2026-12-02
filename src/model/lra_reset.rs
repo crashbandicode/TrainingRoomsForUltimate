@@ -201,10 +201,17 @@ impl ResetOwed {
     pub fn entry_destroyed(&self, entry: u32) { if entry < 8 { self.0.fetch_or(1 << entry, Ordering::AcqRel); } }
 
     /// One atomic transition: a passed check or this entry's destruction owes the hub; consuming it clears all causes.
-    pub fn take(&self, cpu_role: bool, native_training: bool, hot_swap_in_progress: bool, entry: i32) -> bool {
-        if !hub_should_run(cpu_role, native_training, hot_swap_in_progress) || !(0..8).contains(&entry) { return false; }
+    /// `Some(passed)`: it was owed, and whether a passed reset check was among the causes (the buffs' one L+R+A cause).
+    pub fn take_cause(&self, cpu_role: bool, native_training: bool, hot_swap_in_progress: bool, entry: i32) -> Option<bool> {
+        if !hub_should_run(cpu_role, native_training, hot_swap_in_progress) || !(0..8).contains(&entry) { return None; }
         let mask = RESET_PASSED | (1 << entry);
-        self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & mask != 0).then_some(0)).is_ok()
+        let word = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & mask != 0).then_some(0)).ok()?;
+        Some(word & RESET_PASSED != 0)
+    }
+
+    #[cfg(test)]
+    pub fn take(&self, cpu_role: bool, native_training: bool, hot_swap_in_progress: bool, entry: i32) -> bool {
+        self.take_cause(cpu_role, native_training, hot_swap_in_progress, entry).is_some()
     }
 }
 

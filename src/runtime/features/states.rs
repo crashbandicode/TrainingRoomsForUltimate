@@ -18,7 +18,7 @@
 
 use std::path::Path;
 use crate::engine::mii::lifetime::Configuration;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 
 use hos_lock::Mutex;
 use skyline::hooks::InlineCtx;
@@ -64,6 +64,8 @@ struct State {
     last_kinds: [i32; 2],
     /// One buff bookkeeping per record (SPEC-state-03 OQ 5): player, CPU.
     buff: [BuffState; 2],
+    /// The body (battle object ID) each record's buff step runs on.
+    buff_actor: [Option<u32>; 2],
     /// One trainer-switch wait per record (SPEC-state-05 open question 2): player, CPU.
     pt_wait: [PtWait; 2],
 }
@@ -106,9 +108,17 @@ static CONST_ATTEMPTS: AtomicU32 = AtomicU32::new(0);
 /// the effect, sound, heal and wing hooks read these without the lock.
 static BUFF_ACC: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 static BUFF_WIIFIT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
-/// A Little Mac is in the match, and KO Punch is selected (the meter hook).
-static MAC_PRESENT: AtomicBool = AtomicBool::new(false);
-static KO_SELECTED: AtomicBool = AtomicBool::new(false);
+/// Each role's Little Mac KO meter cell (`0` Natural or another fighter, else the percent + 1): what the meter hook shows.
+static MAC_KO: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
+/// The drill request, Stop and the game-owned hold in one atomic publication.
+static BUFF_REQUEST: AtomicU8 = AtomicU8::new(0);
+const CANCEL_BUFFS: u8 = 4;
+const BUFF_HELD: u8 = 8;
+pub const PLAYER: u8 = 1;
+pub const CPU: u8 = 2;
+pub const BOTH: u8 = 3;
+/// The interrupted Sephiroth's full object ID plus one (zero when none).
+static UNWIND: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// `phx::Hash40` of the names the hooks compare (set once at `init`).
 static HASHES: [AtomicU64; 15] = [const { AtomicU64::new(0) }; 15];
 const H_FLYING_PLATE: usize = 10;
@@ -266,6 +276,7 @@ pub fn init(settings: StateSettings, file: SaveFile, seed: u64) {
         ids: Table::unresolved(),
         last_kinds: [-1, -1],
         buff: [BuffState::new(); 2],
+        buff_actor: [None; 2],
         pt_wait: [PtWait::new(); 2],
     });
     set_flags(&settings);
@@ -303,7 +314,6 @@ pub(crate) fn set_flags(settings: &StateSettings) {
     ENABLE.store(settings.enable, Ordering::Release);
     AUTOLOAD.store(settings.autoload, Ordering::Release);
     RESPAWN_INVINCIBILITY.store(settings.respawn_invincibility, Ordering::Release);
-    KO_SELECTED.store((0..2).any(|role| settings.buffs.selected(role, BuffKind::LittleMac as i32)), Ordering::Release);
 }
 
 fn any_buffing() -> bool {
@@ -320,9 +330,92 @@ fn fighter_buffing(accessor: usize) -> bool {
 /// flags were set by the publishing thread (`set_flags`).
 fn adopt(state: &mut State, settings: StateSettings) {
     if CANCEL.swap(false, Ordering::AcqRel) || (state.settings.enable && !settings.enable) {
-        state.machine.cancel_all();
+        if state.machine.is_loading() {
+            drop_buffs(state);
+        }
+        state.machine.cancel_save_states();
+        publish_buff_hold(state.machine.buff_hold());
     }
     state.settings = settings;
+}
+
+/// Retire this actor and its hook publications. Only an actor still buffing may have raised the wing rule: its own next
+/// frame lowers it (`unwind_buff_actor`, Sephiroth only).
+fn drop_buff_actor(state: &mut State, slot: usize) {
+    state.buff[slot].clear();
+    let buffing = BUFF_ACC[slot].swap(0, Ordering::AcqRel) != 0;
+    if let Some(id) = state.buff_actor[slot].take().filter(|_| buffing) {
+        UNWIND[slot].store(u64::from(id) + 1, Ordering::Release);
+    }
+    BUFF_WIIFIT[slot].store(false, Ordering::Release);
+}
+
+fn drop_buffs(state: &mut State) {
+    (0..2).for_each(|slot| drop_buff_actor(state, slot));
+}
+
+/// A drill start asks for its roles' buffs (any thread, lock-free). Only roles whose live fighter has a non-Natural selection
+/// count, and none while the step cannot run, so nothing holds for them.
+pub fn request_buffs(roles: u8) {
+    request_roles(roles, |role| crate::engine::rr_host::live_pose(role).fighter_kind);
+}
+
+/// Request buffs for a newly confirmed pair before the recorder samples the new bodies.
+///
+/// # Safety
+/// Each requested role must have a live fighter module accessor on this game frame.
+pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
+    request_roles(roles, |role| natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED));
+}
+
+fn request_roles(roles: u8, kind: impl Fn(usize) -> i32) {
+    if roles == 0 || !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(live) = crate::runtime::published::live() else { return };
+    let asked = |role: usize| roles & 1 << role != 0 && live.states.buffs.selected(role, kind(role));
+    let selected = (0..2).filter(|role| asked(*role)).fold(0u8, |bits, role| bits | 1 << role);
+    // A newly confirmed Natural fighter replaces the outgoing role's pending request.
+    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & !roles) | selected));
+}
+
+/// Stop clears earlier requests and asks the fighter frame to retire the running actors.
+pub fn cancel_buffs() {
+    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & BUFF_HELD) | CANCEL_BUFFS));
+}
+
+/// Claim `roles` and a Stop in one atomic update that moves claimed roles into the held bit: a later same-role Start
+/// survives it, and no reader sees neither.
+fn admit_buff_requests(state: &mut State, roles: u8) {
+    let mask = CANCEL_BUFFS | roles;
+    let held = |taken: u8| if taken & BOTH != 0 { BUFF_HELD } else { 0 };
+    let asked = BUFF_REQUEST
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & mask != 0).then_some((word & !mask) | held(word & mask)))
+        .map_or(0, |word| word & mask);
+    if asked & CANCEL_BUFFS != 0 && state.machine.cancel_buffs() {
+        drop_buffs(state);
+    }
+    state.machine.begin_buffs(asked & BOTH);
+}
+
+/// A newly accepted restore covers all pending drill roles and retires the outgoing casts.
+fn cover_buff_requests(state: &mut State) {
+    drop_buffs(state);
+    admit_buff_requests(state, BOTH);
+    publish_buff_hold(state.machine.buff_hold());
+}
+
+fn publish_buff_hold(held: bool) {
+    if held {
+        BUFF_REQUEST.fetch_or(BUFF_HELD, Ordering::Release);
+    } else {
+        BUFF_REQUEST.fetch_and(!BUFF_HELD, Ordering::Release);
+    }
+}
+
+/// The drills' hold, from a request until the last selected role's buffs applied (or the real load that took them over landed).
+pub fn buff_hold() -> bool {
+    BUFF_REQUEST.load(Ordering::Acquire) & (BOTH | BUFF_HELD) != 0
 }
 
 /// A publish turned the feature off: the running save or load is cancelled at the next `with`.
@@ -413,8 +506,9 @@ fn apply_bound_post() {
 pub fn cancel_pending() {
     super::btt::COURSE.cancel();
     with(|state| {
+        BUFF_REQUEST.store(0, Ordering::Release);
         state.machine.cancel_all();
-        state.buff.iter_mut().for_each(BuffState::clear);
+        drop_buffs(state);
         state.pt_wait.iter_mut().for_each(PtWait::clear);
     });
     for slot in FIGHTER_ACC.iter() {
@@ -429,10 +523,7 @@ pub fn cancel_pending() {
     } else {
         crate::engine::rr_host::warp_landed();
     }
-    MAC_PRESENT.store(false, Ordering::Release);
-    for slot in &BUFF_ACC {
-        slot.store(0, Ordering::Release);
-    }
+    MAC_KO.iter().for_each(|mac| mac.store(0, Ordering::Release));
     // A hat restore the hat engine queued for the load that was cancelled does not apply later (SPEC-state-05 §5.2 step 6).
     if crate::runtime::roster::running() {
         crate::runtime::roster::kirby_hats::cancel_pending();
@@ -484,6 +575,7 @@ fn begin_temporary(pair: [SavedState; 2]) -> bool {
     with(|state| {
         let accepted = state.machine.begin_temporary(pair);
         if accepted {
+            cover_buff_requests(state);
             LOADING.store(true, Ordering::Release);
             KILLING.store(true, Ordering::Release);
             TEMPORARY.store(true, Ordering::Release);
@@ -562,10 +654,32 @@ struct Raw {
     role: Role,
     kind: i32,
     accessor: usize,
+    object_id: u32,
     status: i32,
     prev_status: i32,
     situation: i32,
     fighter: usize,
+}
+
+fn retire_replaced_buff_actor(state: &mut State, raw: &Raw) {
+    let slot = raw.role.index();
+    if state.buff_actor[slot].is_some_and(|actor| actor != raw.object_id) {
+        drop_buff_actor(state, slot);
+        state.machine.cancel_direct_role(raw.role);
+    }
+}
+
+unsafe fn unwind_buff_actor(raw: &Raw) {
+    let pending = &UNWIND[raw.role.index()];
+    if pending.load(Ordering::Acquire) == 0
+        || pending.swap(0, Ordering::AcqRel) != u64::from(raw.object_id) + 1
+        || raw.kind != konst(C::KindSephiroth)
+    {
+        return;
+    }
+    for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath].map(konst).into_iter().filter(|f| *f != UNRESOLVED) {
+        natives::set_flag(raw.accessor, false, flag);
+    }
 }
 
 /// Run the save-state step for one fighter (the object the game just ran a frame of). Called by the
@@ -611,6 +725,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         role,
         kind,
         accessor,
+        object_id: natives::battle_object_id(accessor),
         status: natives::status_kind(accessor),
         prev_status: natives::prev_status_kind(accessor, 0),
         situation: natives::situation_kind(accessor),
@@ -619,6 +734,10 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     use crate::model::state_export::{FRAME_NANA, FRAME_PLAYER};
     let flags = if nana { FRAME_NANA } else { 0 } | if role == Role::Player { FRAME_PLAYER } else { 0 };
     crate::runtime::export::fighter_frame(entry, kind, raw.status, raw.situation, flags, accessor, fighter);
+    // An interrupted Sephiroth step lowers the wing rule it raised, on the same body only.
+    if !nana {
+        unwind_buff_actor(&raw);
+    }
     quick_reset::observe(&raw, nana);
     if role == Role::Player && !nana { setups::service(); }
     // The role's live pose is published before the Save States gate: the recording worker reads it whatever Save
@@ -645,16 +764,20 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             if play { crate::engine::rr_host::play_live(role.index(), &frame); }
         }
     }
-    if !crate::engine::rr_host::fighter_frame(live, crate::engine::rr_host::save_state_step(
+    let save_state_step = crate::engine::rr_host::fighter_frame(live, crate::engine::rr_host::save_state_step(
         ENABLE.load(Ordering::Acquire), TEMPORARY.load(Ordering::Acquire),
         || !nana && !reset_hub::cpu_operated(fighter) && (take_named_load() || preview::take_home()),
-    )) {
+    ));
+    if !save_state_step {
         // rc.12: with Save States Off a Save or Load press is refused once, not kept for when it goes On.
         refuse_pending(!nana && !reset_hub::cpu_operated(fighter), Refused::Off);
-        return;
+        // A drill start's direct buffs apply whatever Save States says (the machine then services nothing else).
+        if !buff_hold() {
+            return;
+        }
     }
     // rc.12: a CPU drives Player 1 (the CPU's body is the CPU's own), so no body takes the Load: say so.
-    if role == Role::Player && !nana && reset_hub::cpu_operated(fighter)
+    if save_state_step && role == Role::Player && !nana && reset_hub::cpu_operated(fighter)
         && chords::consume(crate::model::chords::Request::LoadState)
     {
         crate::runtime::features::notices::save_state_refused(Action::Load, Refused::PlayerIsCpu);
@@ -772,36 +895,53 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
                 trainer != 0 && natives::status_kind(trainer) == konst(C::PtStatusRestartChange)
             },
         );
-    // The chord engine is pull-based (SPEC-input-04 §2): this per-fighter step consumes the Save and Load chords
-    // and latches them for the first eligible fighter (a Load only on a non-CPU-operated, non-Nana body).
-    if chords::consume(crate::model::chords::Request::SaveState) {
-        request_save();
-    }
-    if !nana && !reset_hub::cpu_operated(fighter) && chords::consume(crate::model::chords::Request::LoadState) {
-        request_load();
-    }
-    if SAVE_REQUEST.load(Ordering::Relaxed) {
-        SAVE_IN_FLIGHT.store(true, Ordering::Release);
-    }
-    let save_chord = SAVE_REQUEST.swap(false, Ordering::AcqRel);
-    // The Load chord is read only on a non-CPU-operated, non-Nana fighter's callback.
-    let can_load = !nana && !reset_hub::cpu_operated(fighter);
-    let load_chord = can_load && LOAD_REQUEST.swap(false, Ordering::AcqRel);
-    let ticket = super::btt::COURSE.state();
-    if can_load {
-        apply_bound_post();
-    }
-    let course_load = can_load && ticket & CourseStart::MASK == CourseStart::SYNCED && !BOUND_POST.pending()
-        && super::btt::COURSE.advance(ticket);
+    let (save_chord, load_chord, ticket, course_load) = if save_state_step {
+        // The chord engine is pull-based (SPEC-input-04 §2): this per-fighter step consumes the Save and Load chords
+        // and latches them for the first eligible fighter (a Load only on a non-CPU-operated, non-Nana body).
+        if chords::consume(crate::model::chords::Request::SaveState) {
+            request_save();
+        }
+        if !nana && !reset_hub::cpu_operated(fighter) && chords::consume(crate::model::chords::Request::LoadState) {
+            request_load();
+        }
+        if SAVE_REQUEST.load(Ordering::Relaxed) {
+            SAVE_IN_FLIGHT.store(true, Ordering::Release);
+        }
+        let save_chord = SAVE_REQUEST.swap(false, Ordering::AcqRel);
+        // The Load chord is read only on a non-CPU-operated, non-Nana fighter's callback.
+        let can_load = !nana && !reset_hub::cpu_operated(fighter);
+        let load_chord = can_load && LOAD_REQUEST.swap(false, Ordering::AcqRel);
+        let ticket = super::btt::COURSE.state();
+        if can_load {
+            apply_bound_post();
+        }
+        let course_load = can_load && ticket & CourseStart::MASK == CourseStart::SYNCED && !BOUND_POST.pending()
+            && super::btt::COURSE.advance(ticket);
+        (save_chord, load_chord, ticket, course_load)
+    } else {
+        (false, false, 0, false)
+    };
     let stage_id = natives::stage_id();
     let suspend_autoload = super::edge_juggle::running();
     let out = with(|state| {
+        if !nana {
+            retire_replaced_buff_actor(state, &raw);
+        }
+        let pending = BUFF_REQUEST.load(Ordering::Acquire);
+        if pending & (BOTH | CANCEL_BUFFS) != 0 {
+            let roles = if !nana && pending & BOTH != 0 {
+                state.machine.buff_request_mask(role, save_chord)
+            } else {
+                0
+            };
+            admit_buff_requests(state, roles);
+        }
         let ids = &state.ids;
         if !nana {
             state.last_kinds[raw.role.index()] = raw.kind;
-        }
-        if ids.is(C::KindLittleMac, raw.kind) {
-            MAC_PRESENT.store(true, Ordering::Release);
+            // Cell 7 is the KO Meter (`buff::DEFS`).
+            let mac = if ids.is(C::KindLittleMac, raw.kind) { state.settings.buffs.cells[raw.role.index()][7] } else { 0 };
+            MAC_KO[raw.role.index()].store(mac, Ordering::Release);
         }
         let dead = ids.is(C::StatusDead, raw.status) || ids.is(C::StatusStandby, raw.status) || switching;
         let input = FrameIn {
@@ -831,11 +971,17 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             buffable: state.settings.buffs.selected(raw.role.index(), raw.kind),
         };
         let mut settings = state.settings;
+        // The enable flag is published before the settings snapshot.
+        settings.enable &= save_state_step;
         if course_load { settings.randomize = Default::default(); }
         let out = state.machine.frame(&input, &settings, &mut state.rng);
+        if out.stop_playback {
+            cover_buff_requests(state);
+        }
         LOADING.store(state.machine.is_loading(), Ordering::Release);
         KILLING.store(state.machine.is_killing(), Ordering::Release);
         TEMPORARY.store(state.machine.temporary_active(), Ordering::Release);
+        publish_buff_hold(state.machine.buff_hold());
         (out, input.situation.classify(raw.situation))
     });
     if let Some((out, _)) = out {
@@ -855,10 +1001,10 @@ fn refuse_pending(load_here: bool, why: Refused) {
         super::btt::COURSE.finish(ticket);
         crate::runtime::features::notices::save_state_refused(Action::Load, why);
     }
-    if chords::consume(crate::model::chords::Request::SaveState) {
+    if SAVE_REQUEST.swap(false, Ordering::AcqRel) | chords::consume(crate::model::chords::Request::SaveState) {
         crate::runtime::features::notices::save_state_refused(Action::Save, why);
     }
-    if load_here && chords::consume(crate::model::chords::Request::LoadState) {
+    if load_here && (LOAD_REQUEST.swap(false, Ordering::AcqRel) | chords::consume(crate::model::chords::Request::LoadState)) {
         crate::runtime::features::notices::save_state_refused(Action::Load, why);
     }
 }
@@ -888,6 +1034,9 @@ unsafe fn hud_load(role: usize, started: bool) {
 
 /// Do what the frame asked, with no lock held.
 unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
+    if !nana {
+        unwind_buff_actor(raw);
+    }
     let accessor = raw.accessor;
     if let Some(cut) = out.cut {
         // The peer may already have submitted the first of two required start targets.
@@ -899,8 +1048,6 @@ unsafe fn apply(raw: &Raw, nana: bool, out: Out) {
         ));
     }
     if out.stop_playback {
-        // A new load: no buff carries over.
-        with(|state| state.buff.iter_mut().for_each(BuffState::clear));
         recorder::on_load_request();
         // The Mii HUD portrait's state-load check (SPEC-state-01 section 9: the per-role "load started" notification): both records load.
         hud_load(0, true);
@@ -1223,26 +1370,43 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         shulk_action_before: is(C::ShulkStatusAction, raw.prev_status),
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
-        wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
+        wii_effective_frames: if kind == BuffKind::WiiFit && ids.resolved(C::WiiFitEffectiveFrame) {
+            natives::get_int(accessor, ids.get(C::WiiFitEffectiveFrame))
+        } else {
+            0
+        },
+        mac_meter_max: if kind == BuffKind::LittleMac && ids.resolved(C::LittleMacMax) { natives::get_float(accessor, ids.get(C::LittleMacMax)) } else { 0.0 },
+        wing_activated: kind == BuffKind::Sephiroth && ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
         pikmin,
         luma,
     };
-    let out = with(|s| {
-        let cells = s.settings.buffs.cells[role.index()];
-        s.buff[role.index()].step(kind, &cells, &facts, &mut s.rng)
-    });
-    let Some(out) = out else { return };
-    let slot = role.index();
-    BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
-    BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
-    state_effects::run_buff(accessor, body, raw.entry, &ids, &out);
+    let Some((out, first)) = with(|state| {
+        let slot = role.index();
+        let first = state.buff_actor[slot].replace(raw.object_id).is_none();
+        let cells = state.settings.buffs.cells[slot];
+        let out = state.buff[slot].step(kind, &cells, &facts, &mut state.rng);
+        BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
+        BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
+        (out, first)
+    }) else { return };
+    if first {
+        state_diag!("[TrainingRooms] state buff_begin entry={} kind={:?}", raw.entry, kind);
+    }
+    state_effects::run_buff(accessor, raw.fighter, body, raw.entry, &ids, &out);
     #[cfg(feature = "diag")]
-    if out.luma_wait.is_some() || out.luma_away || out.pikmin.is_some() {
-        state_diag!("[TrainingRooms] state buff_write entry={} luma={luma:?} wait={:?} away={} pikmin={:?}", raw.entry,
-            out.luma_wait, out.luma_away, out.pikmin);
+    {
+        let rebuild = out.plan.iter().any(|step| matches!(step, charge::Step::OlimarLine(_)));
+        if out.luma_wait.is_some() || out.luma_away || out.pikmin.is_some() || rebuild {
+            state_diag!("[TrainingRooms] state buff_write entry={} luma={luma:?} wait={:?} away={} pikmin={:?} rebuild={rebuild}",
+                raw.entry, out.luma_wait, out.luma_away, out.pikmin);
+        }
     }
     if out.done {
-        with(|s| s.machine.finish_wait(role));
+        with(|state| {
+            state.buff_actor[role.index()] = None;
+            state.machine.finish_wait(role);
+            publish_buff_hold(state.machine.buff_hold());
+        });
         state_diag!("[TrainingRooms] state buff_done entry={} kind={:?}", raw.entry, kind);
     }
 }
@@ -1543,13 +1707,18 @@ pub unsafe fn state_joker_summon_hook(accessor: usize, a: bool, b: bool) -> u32 
     result
 }
 
-/// The shared UI-update routine (entry data, value): Little Mac's KO meter reads 100 while a load with
-/// KO Punch runs (whichever Little Mac is in the match).
+/// The shared UI-update routine (entry data, value): a role's Little Mac KO meter reads its chosen value while that role loads or
+/// buffs. The routine's own first words read the fighter entry id at `+0` and bound it below 8 (`ldr w8,[x0]; cmp w8,#8`,
+/// guarded), so another role, a Natural one or a mirror's other Mac keeps the native value, and progression after is native.
 #[skyline::hook(offset = s::STATE_MAC_METER_OFFSET)]
 pub unsafe fn state_mac_meter_hook(entry: usize, value: i32) -> u64 {
     let _scope = HookScope::enter();
-    if LOADING.load(Ordering::Acquire) && KO_SELECTED.load(Ordering::Acquire) && MAC_PRESENT.load(Ordering::Acquire) && scene::is_training() {
-        return call_original!(entry, 100);
+    let loading = LOADING.load(Ordering::Acquire);
+    let role = (entry != 0 && (loading || any_buffing())).then(|| role_of_entry((entry as *const i32).read())).flatten();
+    let role = role.filter(|r| loading || BUFF_ACC[r.index()].load(Ordering::Acquire) != 0);
+    let code = role.filter(|_| scene::is_training()).map_or(0, |r| MAC_KO[r.index()].load(Ordering::Acquire));
+    if code != 0 {
+        return call_original!(entry, i32::from(code) - 1);
     }
     call_original!(entry, value)
 }
@@ -1771,7 +1940,9 @@ fn adopt_reload() {
     let Some(reload) = pending.as_mut() else { return };
     let swapped = with(|s| {
         reload.machine.set_start_states(super::record_place::installed());
+        drop_buffs(s);
         core::mem::swap(&mut s.machine, &mut reload.machine);
+        publish_buff_hold(false);
         core::mem::swap(&mut s.saved_miis, &mut reload.saved_miis);
     });
     if swapped.is_some() {

@@ -137,6 +137,7 @@ pub(super) unsafe fn observe() -> Result<(Identity, [Raw; 2]), &'static str> {
             role,
             kind,
             accessor,
+            object_id: natives::battle_object_id(accessor),
             fighter,
             status: natives::status_kind(accessor),
             prev_status: natives::prev_status_kind(accessor, 0),

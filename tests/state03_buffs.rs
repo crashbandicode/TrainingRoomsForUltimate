@@ -5,10 +5,10 @@
 use crate::model;
 
 use model::cpu::rng::Rng;
-use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Luma, PikminChange, Pop, Spell, Waft, CELLS, DEFS, NONE};
-use model::state::charge::Line;
+use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Luma, Pop, Spell, Waft, CELLS, DEFS, NONE};
+use model::state::charge::{Line, Op, Plan, Step};
 use model::state::hooks::{summon_reply, SUMMON_UNCHECKED_STATUSES};
-use model::state::ids::UNRESOLVED;
+use model::state::ids::{C, UNRESOLVED};
 use model::state::settings::{Buffs, StateSettings, BUFF_KEYS};
 
 /// One role's cells with `kind`'s stored cells, in table order, set to `values`.
@@ -29,7 +29,7 @@ fn run(kind: BuffKind, cells: Cells, frames: &[BuffFacts]) -> Vec<BuffOut> {
 }
 
 fn idle(n: usize) -> Vec<BuffFacts> {
-    vec![BuffFacts::default(); n]
+    vec![BuffFacts { mac_meter_max: 100.0, ..BuffFacts::default() }; n]
 }
 
 fn state03_hero_spell_sequence() {
@@ -58,38 +58,49 @@ fn state03_hero_spell_sequence() {
 }
 
 fn state03_unselected_done_immediately() {
-    for kind in [BuffKind::Cloud, BuffKind::Joker, BuffKind::LittleMac, BuffKind::Sephiroth, BuffKind::WiiFit, BuffKind::MinMin, BuffKind::Shulk, BuffKind::Wario,
-        BuffKind::Olimar, BuffKind::Rosalina, BuffKind::IceClimbers, BuffKind::Banjo]
-    {
+    for kind in [BuffKind::Cloud, BuffKind::Joker, BuffKind::LittleMac, BuffKind::Sephiroth, BuffKind::WiiFit, BuffKind::MinMin, BuffKind::Shulk,
+        BuffKind::Wario, BuffKind::Kazuya, BuffKind::Incineroar, BuffKind::GameWatch, BuffKind::Sora] {
+        let outs = run(kind, NATURAL, &idle(1));
+        assert!(outs[0].done && !outs[0].buffing && outs[0].plan.is_empty(), "{kind:?}");
+    }
+    for kind in [BuffKind::Olimar, BuffKind::Rosalina, BuffKind::IceClimbers, BuffKind::Banjo] {
         let outs = run(kind, NATURAL, &[BuffFacts { luma: Luma::Busy, ..BuffFacts::default() }]);
-        assert!(outs[0].done && !outs[0].buffing, "{kind:?}");
         assert_eq!(outs[0], BuffOut { done: true, ..BuffOut::default() }, "{kind:?}: Natural writes nothing");
     }
+}
+
+fn steps(out: &BuffOut) -> Vec<Step> {
+    out.plan.iter().collect()
 }
 
 /// Olimar's cells over his live line: a Natural colour or maturity keeps that slot's, a None empties it (and the slots
 /// after it), a maturity is its bloom count, the next pluck is written as the last one before it. One frame.
 fn state03_olimar_line_from_cells() {
     let live = Line { colour: [Some(0), Some(1), Some(2)], bloom: [Some(30), Some(1500), Some(2400)], pre: Some(2) };
-    assert_eq!(buff::olimar_change(&NATURAL, &live), None, "all Natural: the line is left alone");
+    // The plan steps and the in-place maturities of one set of cells.
+    let change = |set: &Cells| {
+        let mut plan = Plan::default();
+        let bloom = buff::olimar_change(set, &live, &mut plan);
+        (plan.iter().collect::<Vec<_>>(), bloom)
+    };
+    assert_eq!(change(&NATURAL), (vec![], None), "all Natural: the line is left alone");
     // Slot 2 Purple, slot 3 None, slot 1 Flower, the next pluck Red.
     let set = cells(BuffKind::Olimar, &[0, 5, 6, 3, 0, 0, 1]);
     let want = Line { colour: [Some(0), Some(4), None], bloom: [Some(2400), Some(1500), Some(2400)], pre: Some(4) };
     let outs = run(BuffKind::Olimar, set, &[BuffFacts { pikmin: live, ..BuffFacts::default() }]);
-    assert_eq!((outs[0].pikmin, outs[0].done, outs[0].buffing), (Some(PikminChange::Rebuild(want)), true, false));
+    assert_eq!((steps(&outs[0]), outs[0].pikmin, outs[0].done, outs[0].buffing), (vec![Step::OlimarLine(want)], None, true, false));
     let colour_only = cells(BuffKind::Olimar, &[0, 5]);
-    assert_eq!(buff::olimar_change(&colour_only, &live), Some(PikminChange::Rebuild(Line {
-        colour: [Some(0), Some(4), Some(2)], ..live
-    })), "a rebuild keeps all Natural maturity and rotation values");
+    assert_eq!(change(&colour_only), (vec![Step::OlimarLine(Line { colour: [Some(0), Some(4), Some(2)], ..live })], None),
+               "a rebuild keeps all Natural maturity and rotation values");
     // Every colour plucks next as named; Leaf, Bud and Flower are the bloom counts the game turns a leaf into each at.
     for code in 1..=5u8 {
-        let change = buff::olimar_change(&cells(BuffKind::Olimar, &[0, 0, 0, 0, 0, 0, code]), &live);
         let pre = (i32::from(code) + 3) % 5;
-        assert_eq!(change, Some(PikminChange::Patch { bloom: [None; 3], pre: Some(pre) }), "next pluck {code}");
+        let want = (vec![Step::SetInt(C::OlimarPreVariation, pre)], None);
+        assert_eq!(change(&cells(BuffKind::Olimar, &[0, 0, 0, 0, 0, 0, code])), want, "next pluck {code}");
     }
     for (code, count) in [(1, 0), (2, 1200), (3, 2400)] {
-        let change = buff::olimar_change(&cells(BuffKind::Olimar, &[0, 0, 0, code]), &live);
-        assert_eq!(change, Some(PikminChange::Patch { bloom: [Some(count), None, None], pre: None }), "maturity {code}");
+        let want = (vec![], Some([Some(count), None, None]));
+        assert_eq!(change(&cells(BuffKind::Olimar, &[0, 0, 0, code])), want, "maturity {code}");
     }
     // The pop-up: the fit witness's four lines; a swap moves a whole slot, Natural included.
     let olimar = buff::defs(BuffKind::Olimar);
@@ -108,12 +119,12 @@ fn state03_olimar_non_colour_edits_leave_the_line_in_place() {
         pikmin: Line { colour: [Some(0), Some(1), None], bloom: [Some(400), Some(1500), None], pre: Some(1) },
         ..BuffFacts::default()
     };
-    for (values, bloom, pre) in [
-        ([0, 0, 0, 0, 0, 0, 5], [None; 3], Some(3)),
-        ([0, 0, 0, 0, 1, 0, 0], [None, Some(0), None], None),
+    for (values, bloom, plan) in [
+        ([0, 0, 0, 0, 0, 0, 5], None, vec![Step::SetInt(C::OlimarPreVariation, 3)]),
+        ([0, 0, 0, 0, 1, 0, 0], Some([None, Some(0), None]), vec![]),
     ] {
-        let out = run(BuffKind::Olimar, cells(BuffKind::Olimar, &values), &[facts])[0];
-        assert_eq!(out.pikmin, Some(PikminChange::Patch { bloom, pre }));
+        let out = &run(BuffKind::Olimar, cells(BuffKind::Olimar, &values), &[facts])[0];
+        assert_eq!((out.pikmin, steps(out)), (bloom, plan), "no respawn: the next pluck alone, or the maturities in place");
         assert!(out.done && !out.buffing, "an in-place edit completes on its first frame");
     }
 }
@@ -153,7 +164,7 @@ fn state03_luma_steps() {
     assert_eq!((outs[2].luma_wait, outs[2].done), (Some(180), true));
     let outs = run(BuffKind::Rosalina, absent, &[at(Luma::Live), at(Luma::Live)]);
     assert!(outs[1].done && !outs[1].luma_away, "a KO that did not take ends the step");
-    let out = run(BuffKind::Rosalina, absent, &[at(Luma::Away)])[0];
+    let out = &run(BuffKind::Rosalina, absent, &[at(Luma::Away)])[0];
     assert_eq!((out.luma_wait, out.done, out.luma_away), (Some(180), true, false), "already away: the timer only");
     // Present: an away Luma comes back now, then 40 HP is no damage.
     let present = cells(BuffKind::Rosalina, &[1, 41]);
@@ -164,7 +175,7 @@ fn state03_luma_steps() {
     assert_eq!((outs[3].body_damage, outs[3].done), (Some(0.0), true));
     // Natural leaves an away Luma alone; no Luma ends the step; the timer alone (without Absent) writes nothing.
     for (set, luma) in [(health, Luma::Away), (absent, Luma::Gone), (cells(BuffKind::Rosalina, &[0, 0, 4]), Luma::Live)] {
-        let out = run(BuffKind::Rosalina, set, &[at(luma)])[0];
+        let out = run(BuffKind::Rosalina, set, &[at(luma)]).remove(0);
         assert_eq!(out, BuffOut { done: true, ..BuffOut::default() }, "{luma:?}");
     }
 }
@@ -197,7 +208,7 @@ fn state03_luma_diag_reads_only_standby_work() {
 /// Nana's damage (from Popo's step, one frame) and Banjo's Wonderwings (buffing through a 2-frame tail, so his counter is
 /// drawn at full size).
 fn state03_nana_damage_and_wonderwings() {
-    let out = run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[151]), &idle(1))[0];
+    let out = &run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[151]), &idle(1))[0];
     assert_eq!((out.body_damage, out.done, out.buffing), (Some(150.0), true, false));
     assert_eq!(run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[1]), &idle(1))[0].body_damage, Some(0.0), "0% is a value");
     for (code, feathers) in [(1, 0), (4, 3), (6, 5)] {
@@ -216,16 +227,143 @@ fn state03_nana_damage_and_wonderwings() {
     assert_eq!(text(BuffKind::Rosalina, &[2]), "Luma Absent");
 }
 
-/// Joker, Cloud and Little Mac: one write on the first frame, then a two-frame tail.
+/// Joker, Cloud, Little Mac and Kazuya: one write on the first frame, then a two-frame tail (the voice, KO or Rage sound).
 fn state03_single_writes_fire_once() {
-    for (kind, value) in [(BuffKind::Joker, 1), (BuffKind::Cloud, 101), (BuffKind::LittleMac, 101)] {
+    for (kind, value) in [(BuffKind::Joker, 1), (BuffKind::Cloud, 101), (BuffKind::LittleMac, 101), (BuffKind::Kazuya, 1)] {
         let outs = run(kind, cells(kind, &[value]), &idle(3));
-        assert_eq!((outs[0].add_rebel, outs[0].add_limit, outs[0].ko_gauge),
-            (kind == BuffKind::Joker, kind == BuffKind::Cloud, kind == BuffKind::LittleMac), "{kind:?}");
-        assert!(!outs[1].add_rebel && !outs[1].add_limit && !outs[1].ko_gauge, "{kind:?} once");
+        assert_eq!((outs[0].add_rebel, outs[0].limit, outs[0].rage), (kind == BuffKind::Joker, (kind == BuffKind::Cloud).then_some(100.0),
+            (kind == BuffKind::Kazuya).then_some(true)), "{kind:?}");
+        let mac = [Step::SetFloat(C::LittleMacKoGauge, 100.0), Step::SetInt(C::LittleMacKeepFrame, 0), Step::SetFlag(C::LittleMacMaxEffect, true)];
+        assert_eq!(steps(&outs[0]), if kind == BuffKind::LittleMac { mac.to_vec() } else { vec![] }, "{kind:?}");
+        assert!(!outs[1].add_rebel && outs[1].limit.is_none() && outs[1].rage.is_none() && outs[1].plan.is_empty(), "{kind:?} once");
         assert!(outs[0].buffing && !outs[0].done, "{kind:?}");
         assert_eq!(outs.iter().position(|o| o.done), Some(2), "{kind:?} tail");
     }
+}
+
+/// Cloud's Limit and Little Mac's KO meter take any whole percentage: the cell stores it plus one.
+fn buffs_percent_cells_write_the_value() {
+    for (code, percent) in [(1, 0.0), (51, 50.0), (100, 99.0), (101, 100.0)] {
+        assert_eq!(run(BuffKind::Cloud, cells(BuffKind::Cloud, &[code]), &idle(1))[0].limit, Some(percent), "Limit {code}");
+        let mac = run(BuffKind::LittleMac, cells(BuffKind::LittleMac, &[code]), &[BuffFacts { mac_meter_max: 200.0, ..BuffFacts::default() }]);
+        assert_eq!(steps(&mac[0]), [Step::SetFloat(C::LittleMacKoGauge, percent * 2.0), Step::SetInt(C::LittleMacKeepFrame, 0), Step::SetFlag(C::LittleMacMaxEffect, percent == 100.0)]);
+    }
+}
+
+/// Off removes Kazuya's Rage (used for this stock), a raised wing, or Min Min's dragon arm.
+fn buffs_off_values_remove_the_state() {
+    let kazuya = run(BuffKind::Kazuya, cells(BuffKind::Kazuya, &[2]), &idle(1));
+    assert_eq!((kazuya[0].rage, steps(&kazuya[0])), (Some(false), vec![Step::SetFlag(C::KazuyaRageDone, true)]));
+    let settled = BuffFacts::default();
+    let winged = BuffFacts { wing_activated: true, ..BuffFacts::default() };
+    let off = cells(BuffKind::Sephiroth, &[2]);
+    let natural = run(BuffKind::Sephiroth, off, &[settled]);
+    assert!(natural[0].done && natural[0].plan.is_empty(), "an absent wing needs no write");
+    let wing = run(BuffKind::Sephiroth, off, &[winged, winged, settled]);
+    assert_eq!(steps(&wing[0]), [Step::SetFloat(C::SephirothDeactivatePoint, buff::WING_OFF)]);
+    assert!(!wing[0].done && !wing[1].done, "the game still reports an active wing");
+    assert!(wing[1].plan.is_empty() && wing[2].done && wing[2].plan.is_empty());
+    assert!(wing.iter().all(|out| !out.wing_flags_on && !out.wing_flags_off && !out.buffing));
+    let minmin = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[2]), &idle(1));
+    assert_eq!((minmin[0].minmin, minmin[0].done), (Some(false), true));
+    assert_eq!(run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1]), &idle(1))[0].minmin, Some(true));
+}
+
+/// Hero's MP is set once, on the frame the ticked spells are done (they spend MP); Natural leaves it.
+fn buffs_hero_mp_after_the_spells() {
+    let oomph_mp = cells(BuffKind::Hero, &[0, 1, 0, 0, 31]);
+    let casting = BuffFacts { hero_cast_now: true, ..BuffFacts::default() };
+    let after = BuffFacts { hero_cast_before: true, ..BuffFacts::default() };
+    let frames = [BuffFacts::default(), casting, after, BuffFacts::default(), BuffFacts::default(), BuffFacts::default()];
+    let outs = run(BuffKind::Hero, oomph_mp, &frames);
+    let done = outs.iter().position(|o| o.done).expect("done");
+    assert_eq!(outs[0].hero_cast, Some(Spell::Oomph));
+    assert!(outs[..done].iter().all(|o| o.hero_mp.is_none()), "not before the cast's tail ends");
+    assert_eq!(outs[done].hero_mp, Some(30.0));
+    let only_mp = run(BuffKind::Hero, cells(BuffKind::Hero, &[0, 0, 0, 0, 101]), &idle(4));
+    assert_eq!(only_mp.iter().find(|o| o.done).and_then(|o| o.hero_mp), Some(100.0));
+    let natural = run(BuffKind::Hero, cells(BuffKind::Hero, &[1]), &[BuffFacts::default(), after, BuffFacts::default(), BuffFacts::default(),
+        BuffFacts::default()]);
+    assert!(natural.iter().all(|o| o.hero_mp.is_none()));
+}
+
+/// Incineroar's Revenge and Sora's spell use charge restoration steps.
+fn buffs_charge_plans_for_revenge_and_magic() {
+    let one = run(BuffKind::Incineroar, cells(BuffKind::Incineroar, &[1]), &idle(1));
+    assert!(one[0].revenge_off && one[0].plan.is_empty() && one[0].done, "1x: the game's own Revenge off");
+    for (code, rate) in [(2, 1.5), (5, 3.0)] {
+        let out = &run(BuffKind::Incineroar, cells(BuffKind::Incineroar, &[code]), &idle(1))[0];
+        let plan = steps(out);
+        assert!(!out.revenge_off && out.done);
+        for step in [Step::SetFloat(C::IncineroarRevengeRate, rate), Step::SetFlag(C::IncineroarIsRevenge, true),
+            Step::SetFloat(C::IncineroarRevengeTotal, 0.0), Step::SetInt(C::IncineroarRevengeNo, -1)] {
+            assert!(plan.contains(&step), "{code}: {step:?} in {plan:?}");
+        }
+        assert_eq!(plan.iter().filter(|s| matches!(s, Step::RevengeAura(_))).count(), 5);
+    }
+    // Sora's codes are the game's MAGIC_KIND plus one: Fire 0, Blizzard 1, Thunder 2 (the restore's step writes the kind).
+    for (code, kind) in [(1, 0), (2, 1), (3, 2)] {
+        let out = &run(BuffKind::Sora, cells(BuffKind::Sora, &[code]), &idle(1))[0];
+        assert_eq!(steps(out), [Step::SoraSpell(kind)]);
+    }
+}
+
+fn buffs_revenge_uses_the_game_duration() {
+    let natural = &run(BuffKind::Incineroar, NATURAL, &idle(1))[0];
+    assert!(!natural.revenge_off && natural.plan.is_empty());
+    let active = &run(BuffKind::Incineroar, cells(BuffKind::Incineroar, &[2]), &idle(1))[0];
+    assert!(active.plan.iter().any(|step| step == Step::RevengeTimerFromParam));
+    assert!(!active.plan.iter().any(|step| matches!(step, Step::SetInt(C::IncineroarRevengeTimer, _))));
+    let ids = model::state::ids::Table::with(&[(C::KindIncineroar, 1)]);
+    let saved = model::state::record::Charge { has_charge: Some(true), ..Default::default() };
+    assert!(model::state::charge::plan_write(&ids, 1, &saved).iter().any(
+        |step| step == Step::SetInt(C::IncineroarRevengeTimer, 3500),
+    ));
+}
+
+fn buffs_oil_panic_tracks_the_native_full_flag() {
+    let natural = &run(BuffKind::GameWatch, NATURAL, &idle(1))[0];
+    assert!(natural.plan.is_empty());
+    for (code, gauge, full, flash) in [
+        (1, 0.0, false, Op::RemoveChargeMax), (2, 1.0, false, Op::RemoveChargeMax),
+        (3, 2.0, false, Op::RemoveChargeMax), (4, 3.0, true, Op::ChargeMax),
+    ] {
+        let out = &run(BuffKind::GameWatch, cells(BuffKind::GameWatch, &[code]), &idle(1))[0];
+        assert_eq!(steps(out), [
+            Step::SetFloat(C::GameWatchGauge, gauge), Step::SetFloat(C::GameWatchAttack, 0.0),
+            Step::SetFlag(C::GameWatchChargeMax, full), Step::Visual(flash),
+        ]);
+        assert!(out.done);
+    }
+}
+
+fn buffs_held_joker_off_is_natural() {
+    let old = cells(BuffKind::Joker, &[2]);
+    let encoded = serde_json::json!(old);
+    assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "decode old Off as Natural");
+    let out = &run(BuffKind::Joker, old, &idle(1))[0];
+    assert!(out.done && !out.buffing && !out.add_rebel && out.plan.is_empty(), "old Off has no effect");
+}
+
+fn buffs_wiifit_off_leaves_inactive_breathing_alone() {
+    let off = cells(BuffKind::WiiFit, &[2]);
+    let settled = &run(BuffKind::WiiFit, off, &idle(1))[0];
+    assert!(settled.done && settled.plan.is_empty(), "zero remaining frames needs no write");
+}
+
+fn buffs_wiifit_off_waits_for_native_expiry() {
+    let off = cells(BuffKind::WiiFit, &[2]);
+    let live = BuffFacts { wii_effective_frames: 180, ..BuffFacts::default() };
+    let final_frame = BuffFacts { wii_effective_frames: 1, ..BuffFacts::default() };
+    let settled = BuffFacts::default();
+    let shortened = run(BuffKind::WiiFit, off, &[live, live, final_frame, settled]);
+    assert_eq!(steps(&shortened[0]), [Step::SetInt(C::WiiFitEffectiveFrame, 1)]);
+    assert!(shortened[..3].iter().all(|out| !out.done && !out.buffing && !out.wii_force));
+    assert!(shortened[1..].iter().all(|out| out.plan.is_empty()), "request expiry once");
+    assert!(shortened[3].done, "native expiry cleared the timer");
+    let finishing = run(BuffKind::WiiFit, off, &[final_frame, settled]);
+    assert!(!finishing[0].done && finishing[0].plan.is_empty(), "the last effective frame is already expiring");
+    assert!(finishing[1].done && finishing[1].plan.is_empty());
 }
 
 fn state03_sephiroth_flag_lifecycle() {
@@ -243,8 +381,8 @@ fn state03_sephiroth_flag_lifecycle() {
 }
 
 fn state03_wario_waft_level() {
-    // The Waft cell names its level: Mini 1, Half 2, Full 3; no draw.
-    for (code, level) in [(1, Waft::Mini), (2, Waft::Half), (3, Waft::Full)] {
+    // The Waft cell names its level: Mini 1, Half 2, Full 3, Empty 4 (the game's own reset); no draw.
+    for (code, level) in [(1, Waft::Mini), (2, Waft::Half), (3, Waft::Full), (4, Waft::Empty)] {
         for seed in 0..5 {
             let mut state = BuffState::new();
             let out = state.step(BuffKind::Wario, &cells(BuffKind::Wario, &[code]), &BuffFacts::default(), &mut Rng::new(seed));
@@ -290,7 +428,7 @@ fn state03_wiifit_breathing_no_heal() {
 
 fn state03_minmin_sequence() {
     let outs = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1]), &idle(2));
-    assert!(outs[0].minmin && outs[0].done);
+    assert!(outs[0].minmin == Some(true) && outs[0].done);
     assert!(!outs[0].buffing, "upstream never sets the flag for Min Min");
 }
 
@@ -315,10 +453,11 @@ fn state03_bookkeeping_by_record_and_clear() {
 
 // ---- the Buffs cell schema -----------------------------------------------------------------------------------------
 
-/// The storage indices of the existing nine fighters are frozen: 0-14 are the legacy `buff_state` bits, 15 is Waft.
+/// The storage indices are frozen: 0-14 are the legacy `buff_state` bits, 15 is Waft, 16-20 are lane f1's (Hero's MP,
+/// Kazuya, Incineroar, Game & Watch, Sora), 32-44 lane f2's (Olimar, Rosalina, the Ice Climbers, Banjo).
 fn buffs_table_indices_are_frozen_and_grouped() {
-    let frozen: [(BuffKind, &[u8]); 13] = [
-        (BuffKind::Hero, &[0, 1, 2, 3]),
+    let frozen: [(BuffKind, &[u8]); 17] = [
+        (BuffKind::Hero, &[0, 1, 2, 3, 16]),
         (BuffKind::Joker, &[4]),
         (BuffKind::WiiFit, &[5]),
         (BuffKind::Cloud, &[6]),
@@ -327,6 +466,10 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         (BuffKind::Shulk, &[9, 10, 11, 12, 13]),
         (BuffKind::MinMin, &[14]),
         (BuffKind::Wario, &[15]),
+        (BuffKind::Kazuya, &[17]),
+        (BuffKind::Incineroar, &[18]),
+        (BuffKind::GameWatch, &[19]),
+        (BuffKind::Sora, &[20]),
         (BuffKind::Olimar, &[32, 33, 34, 35, 36, 37, 38]),
         (BuffKind::Rosalina, &[39, 40, 41]),
         (BuffKind::IceClimbers, &[43]),
@@ -353,7 +496,7 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
     let unused: Vec<usize> = (0..CELLS).filter(|i| !seen[*i]).collect();
-    assert_eq!(unused, (16..32).chain([42]).collect::<Vec<_>>(), "16-31 are lane buffs-f1's; 42 is held (Nana's availability)");
+    assert_eq!(unused, (21..32).chain([42]).collect::<Vec<_>>(), "21 and 22 are held (Terry, Lucario), 23-31 free; 42 is held (Nana's availability)");
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
     assert_eq!(BuffKind::of(0x4c), Some(BuffKind::IceClimbers), "Nana's body shares the Ice Climbers' cells");
@@ -408,31 +551,48 @@ fn buffs_table_fits_the_popup_for_every_focus() {
     }
 }
 
-/// The existing behaviours as values: Hero's and Shulk's ticks, Natural/Active, Cloud and Little Mac 100%, Wario's levels.
-fn buffs_table_values_are_todays_behaviours() {
-    let text = |kind: BuffKind, values: &[u8]| {
+/// The values each cell offers, in the spec's order: Natural first, Off before Active, 0-100%, Waft Empty to Full, Revenge
+/// 1x to 3x, Oil Panic Empty to Full, the spells in the game's own cycle; the legacy codes keep their meaning.
+fn buffs_table_values_and_cycles() {
+    let text = |kind: BuffKind, values: &[u8], line: u8| {
         let mut s = String::new();
-        pop(kind, usize::MAX, false).line(buff::defs(kind), &cells(kind, values), 0, &mut s).unwrap();
+        pop(kind, usize::MAX, false).line(buff::defs(kind), &cells(kind, values), line, &mut s).unwrap();
         s
     };
-    assert_eq!(text(BuffKind::Hero, &[1, 0]), "x Acceleratle  - Oomph");
-    assert_eq!(text(BuffKind::Joker, &[0]), "Arsene Nat");
-    assert_eq!(text(BuffKind::Joker, &[1]), "Arsene Active");
-    assert_eq!(text(BuffKind::Cloud, &[101]), "Limit ##### 100%");
-    assert_eq!(text(BuffKind::LittleMac, &[101]), "KO Meter ##### 100%");
-    assert_eq!(text(BuffKind::Wario, &[2]), "Waft Half");
-    for kind in [BuffKind::Joker, BuffKind::WiiFit, BuffKind::Sephiroth, BuffKind::MinMin] {
-        let def = buff::defs(kind)[0];
-        assert_eq!((def.domain.next(0, true), def.domain.next(1, true)), (1, 0), "{kind:?}: Natural / Active");
+    assert_eq!(text(BuffKind::Hero, &[1, 0], 0), "x Acceleratle  - Oomph");
+    assert_eq!(text(BuffKind::Hero, &[0, 0, 0, 0, 101], 2), "MP ##### 100");
+    assert_eq!(text(BuffKind::Joker, &[0], 0), "Arsene Nat");
+    assert_eq!(text(BuffKind::Joker, &[1], 0), "Arsene Active");
+    assert_eq!(text(BuffKind::Cloud, &[101], 0), "Limit ##### 100%");
+    assert_eq!(text(BuffKind::LittleMac, &[51], 0), "KO Meter ##... 50%");
+    assert_eq!(text(BuffKind::Wario, &[2], 0), "Waft Half");
+    assert_eq!(text(BuffKind::Incineroar, &[5], 0), "Revenge 3x");
+    assert_eq!(text(BuffKind::GameWatch, &[4], 0), "Oil Panic Full");
+    assert_eq!(text(BuffKind::Sora, &[3], 0), "Magic Thunder");
+    let cycle = |kind: BuffKind, at: usize| {
+        let domain = buff::defs(kind)[at].domain;
+        let mut seen = vec![0];
+        while let Some(code) = Some(domain.next(*seen.last().unwrap(), true)).filter(|c| *c != 0 && seen.len() < 200) {
+            seen.push(code);
+        }
+        seen
+    };
+    assert_eq!(cycle(BuffKind::Joker, 0), [0, 1], "Natural, Active");
+    assert_eq!(text(BuffKind::WiiFit, &[2], 0), "Deep Breathing Off");
+    for kind in [BuffKind::WiiFit, BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
+        assert_eq!(cycle(kind, 0), [0, 2, 1], "{kind:?}: Natural, Off, Active");
     }
-    for kind in [BuffKind::Cloud, BuffKind::LittleMac] {
-        let def = buff::defs(kind)[0];
-        assert_eq!((def.domain.next(0, true), def.domain.next(101, true), def.domain.next(101, false)), (101, 101, 0), "{kind:?}: Natural / 100%");
+    assert_eq!(cycle(BuffKind::Wario, 0), [0, 4, 1, 2, 3], "Natural, Empty, Mini, Half, Full");
+    assert_eq!(cycle(BuffKind::Incineroar, 0), [0, 1, 2, 3, 4, 5], "Natural, 1x, 1.5x, 2x, 2.5x, 3x");
+    assert_eq!(cycle(BuffKind::GameWatch, 0), [0, 1, 2, 3, 4], "Natural, Empty, 1, 2, Full");
+    assert_eq!(cycle(BuffKind::Sora, 0), [0, 1, 3, 2], "Natural, Fire, Thunder, Blizzard");
+    for (kind, at) in [(BuffKind::Cloud, 0), (BuffKind::LittleMac, 0), (BuffKind::Hero, 4)] {
+        let domain = buff::defs(kind)[at].domain;
+        assert_eq!((domain.next(0, true), domain.next(101, true), domain.next(1, false)), (1, 101, 0), "{kind:?}: Natural, 0..=100");
     }
     let waft = buff::defs(BuffKind::Wario)[0].domain;
-    assert_eq!([0, 1, 2, 3].map(|c| waft.next(c, true)), [1, 2, 3, 0], "Natural, Mini, Half, Full, wrapping");
-    assert_eq!([0, 1, 2, 3].map(|c| waft.next(c, false)), [3, 0, 1, 2]);
-    assert!(buff::defs(BuffKind::Shulk).iter().chain(buff::defs(BuffKind::Hero)).all(|d| d.domain == Domain::Tick));
+    assert_eq!([0, 4, 1, 2, 3].map(|c| waft.next(c, false)), [3, 0, 4, 1, 2], "X goes back, wrapping");
+    assert!(buff::defs(BuffKind::Shulk).iter().chain(&buff::defs(BuffKind::Hero)[..4]).all(|d| d.domain == Domain::Tick));
 }
 
 /// An ordered-slot fighter (Olimar, later): two colour cells, two maturity cells and a swap that exchanges both, Natural
@@ -485,16 +645,20 @@ fn buffs_key_model() {
     assert_eq!(row[9], 1, "A ticks Jump");
     p.press(shulk, &mut row, Button::X);
     assert_eq!(row[9], 0, "X unticks");
-    // Cloud: A enters the numeric edit, Up / Down step it, A or Up past the top stays, X steps one down.
+    // Cloud: A enters the numeric edit, Up / Down step it one percent, Up past the top stays, X steps one down.
     let cloud = buff::defs(BuffKind::Cloud);
     let (mut row, mut p) = ([0; CELLS], pop(BuffKind::Cloud, 0, false));
     p.press(cloud, &mut row, Button::A);
     assert!(p.edit);
     p.press(cloud, &mut row, Button::Up);
-    assert_eq!(row[6], 101);
+    assert_eq!(row[6], 1, "0%");
+    p.press(cloud, &mut row, Button::Up);
+    assert_eq!(row[6], 2, "1%");
+    row[6] = 101;
     p.press(cloud, &mut row, Button::Up);
     assert_eq!(row[6], 101, "a number stops at its top");
     assert!(!p.press(cloud, &mut row, Button::Left), "no column move while editing");
+    row[6] = 1;
     p.press(cloud, &mut row, Button::Down);
     assert_eq!(row[6], 0, "below the bottom is Natural");
     p.press(cloud, &mut row, Button::Up);
@@ -591,9 +755,9 @@ fn buffs_present_key_is_authoritative() {
 fn buffs_decoder_pads_and_drops_invalid() {
     let decode = |text: &str| Buffs::decode(serde_json::from_str::<serde_json::Value>(text).ok().as_ref());
     assert_eq!(decode("[1]"), cells(BuffKind::Hero, &[1]));
-    // Oomph 5 (a tick), Cloud 50 (below its 100%), Wario 4 and 300: Natural.
+    // Oomph 5 (a tick), Cloud 102 (above its 100%), Wario 5 and 300: Natural.
     let mut text = vec![0u16; CELLS + 3];
-    (text[1], text[6], text[7], text[15]) = (5, 50, 101, 4);
+    (text[1], text[6], text[7], text[15]) = (5, 102, 101, 5);
     text[CELLS + 1] = 1;
     let got = decode(&format!("{text:?}"));
     assert_eq!(got, cells(BuffKind::LittleMac, &[101]));
@@ -684,7 +848,16 @@ fn case_table() {
         ("state03_nana_damage_and_wonderwings", state03_nana_damage_and_wonderwings as fn()),
         ("buffs_table_indices_are_frozen_and_grouped", buffs_table_indices_are_frozen_and_grouped as fn()),
         ("buffs_table_fits_the_popup_for_every_focus", buffs_table_fits_the_popup_for_every_focus as fn()),
-        ("buffs_table_values_are_todays_behaviours", buffs_table_values_are_todays_behaviours as fn()),
+        ("buffs_table_values_and_cycles", buffs_table_values_and_cycles as fn()),
+        ("buffs_percent_cells_write_the_value", buffs_percent_cells_write_the_value as fn()),
+        ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
+        ("buffs_held_joker_off_is_natural", buffs_held_joker_off_is_natural as fn()),
+        ("buffs_wiifit_off_leaves_inactive_breathing_alone", buffs_wiifit_off_leaves_inactive_breathing_alone as fn()),
+        ("buffs_wiifit_off_waits_for_native_expiry", buffs_wiifit_off_waits_for_native_expiry as fn()),
+        ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
+        ("buffs_charge_plans_for_revenge_and_magic", buffs_charge_plans_for_revenge_and_magic as fn()),
+        ("buffs_revenge_uses_the_game_duration", buffs_revenge_uses_the_game_duration as fn()),
+        ("buffs_oil_panic_tracks_the_native_full_flag", buffs_oil_panic_tracks_the_native_full_flag as fn()),
         ("buffs_swap_action_exchanges_whole_slots", buffs_swap_action_exchanges_whole_slots as fn()),
         ("buffs_key_model", buffs_key_model as fn()),
         ("buffs_migrate_both_snapshots_and_roles", buffs_migrate_both_snapshots_and_roles as fn()),

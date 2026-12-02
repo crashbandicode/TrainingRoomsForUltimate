@@ -3428,23 +3428,7 @@ approved_by = "granted by tr-primary-4, 20:41Z, patch-release fix (2026-12-01 in
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 216202
+ceiling = 216911
 date = "2026-12-02"
-reason = "Buffs refactor, lane buffs-ui (p23/buffs-ui): one table of per-role buff cells (buff::DEFS, the nine existing fighters as today), the [Player, CPU] cells type with one decoder and the migration from the legacy buff_state, and Saves > Buffs on the shared portrait grid (RosterUse::Buffs) with its table-driven pop-up (buff::Pop: the design's key map, numeric edit, the swap action, Y reset). Measured 216202 on d8ba189b (after review): +209 on the 215993 of the entry above, net of the removed Buffs checklist options (-20), the nine-kind admission list and its constants (-20) and the runtime kind mapping (-16); tests are not counted."
-approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
-
-[[budget]]
-scope = "total"
-basis = "rustfmt-sloc4"
-ceiling = 216417
-date = "2026-12-02"
-reason = "Buffs refactor, lane buffs-f2 (p23/buffs-f2): Olimar's line (three colours with None, three maturities, the next pluck, Swap 1-2 and Swap 2-3) through the one Pikmin respawn, which now also keeps maturity and the pluck rotation on every load (bloom counts and the last pluck in the record); Rosalina's Luma (present or absent, health, the respawn timer) on the buff step's wait; Nana's damage, her body sharing the Ice Climbers' cells; Banjo's Wonderwings with the counter redrawn. 13 cells, slots 32-44 (42 held). Measured 216417 on f192b013: +215 on the 216202 of the entry above; tests and diag-only code are not counted."
-approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
-
-[[budget]]
-scope = "total"
-basis = "rustfmt-sloc4"
-ceiling = 216458
-date = "2026-12-02"
-reason = "Buffs-f2 review (buffs-astra 6e0d029f, author counter-fix aee45a59): guard owned Pikmin, Nana and Luma identity and status, preserve live Pikmin during single-field edits (the last pluck and maturity edited in place), release the Luma standby timer once, and match the troops against the Pikmin ring read to its first null. Measured 216458: +41 over the lane entry, +256 over buffs-ui (the review head measured 216485; the counter-fix is -27)."
+reason = "Buffs refactor (p23/buffs-integration), DRAFT until the combined gate measures it. Lane buffs-ui: one table of per-role buff cells (buff::DEFS), the [Player, CPU] cells type with one decoder and the migration from the legacy buff_state, and Saves > Buffs on the shared portrait grid (RosterUse::Buffs) with its table-driven pop-up: +209 measured alone on d8ba189b. Lane buffs-rt: buffs applied at drill initialization (the machine's direct-buff role mask, hold, per-role admission, retirement on an accepted real load and cancel; the lock-free request and hold; one producer per drill start; the role-correct Mac meter hook): +341 measured alone on 2c3bf96c. Lane buffs-f2 ported onto 1cddba94 (p23/buffs-f2-integ): Olimar, Rosalina, the Ice Climbers and Banjo, +264 on the 216647 measured there (+256 measured alone, +8 for the effect-kill and leaf-mesh wrappers that f1 had dropped and f2 still calls). Tests are not counted."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
