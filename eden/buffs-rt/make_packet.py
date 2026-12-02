@@ -28,7 +28,9 @@ shutil.copy2(HERE / "buffs_rt_steps.py", packet / "buffs_rt_steps.py")
 src = json.loads((SOURCE / "rows.json").read_text())
 # The go base pins its own shared settings file, so the buffs are set through the bridge in Training (run 1 of
 # brt-76d22682-xps-1 showed buff_state all zero with an edited packet fixture).
-VALUES = {"buff_state": [1, 1, 1, 1, 1] + [0] * 13, "lobby_practice": [1, 0]}  # Hero's four spells, Arsene; Lobby on
+# Hero's four spells, Arsene; Lobby on; Mash out's attacker Joker (index 70 of the 123-label row: fighter_choices order).
+VALUES = {"buff_state": [1, 1, 1, 1, 1] + [0] * 13, "lobby_practice": [1, 0],
+          "mashout_attacker": [1 if i == 70 else 0 for i in range(123)]}
 
 rows = {row["id"]: row for row in src["rows"]}
 plan = {key: copy.deepcopy(src[key]) for key in ("optional_reads", "start", "recover", "game_id", "gates", "segments",
@@ -80,9 +82,14 @@ tests = [
     row("rt-gte", "gte", "Guard the Edge via its wizard: both roles' buffs once before placement.", 5),
     row("rt-real-load", "real_load", "L+R+A and a Load chord 6 frames later: the load wins, buffs once each.", 3),
     row("rt-mash", "mash", "Mash out Start: Player 1's buffs once at Reload's confirmed attacker.", 4),
+    row("rt-btt-ready", "btt_ready", "(a) BTT direct Ready: Player 1's buffs once; presses cannot start the clock first.", 4),
+    row("rt-btt-ready-cpu", "btt_ready", "(a) BTT with the CPU shown: both roles once; the clock waits for them.", 4,
+        {"show_cpu": True}),
+    row("rt-mid-cast", "mid_cast_load", "(b) A real load during a running direct cast: one landing, buffs once each.", 6),
+    row("rt-mash-replace", "mash_replace", "(c) Mash out, same fighter on a new CPU body: Joker once more, no Hero.", 6),
 ]
 room = {"id": "room", "start": "training", "end": "lobby", "role": "setup", "on_failure": "stop", "on": "offline",
-        "reads": reads, "budget_min": 8,
+        "reads": reads, "budget_min": 8, "recover": copy.deepcopy(recover),
         "steps": [{"run": "routes:back_to_main", "check": True, "reason": "Leave Training for the room."},
                   {"run": "routes:frontend_room", "args": {"role": "host"}, "check": True, "reason": "Host a room."},
                   {"run": "routes:to_main", "check": True, "reason": "Main Menu witnessed."},
@@ -92,6 +99,8 @@ room = {"id": "room", "start": "training", "end": "lobby", "role": "setup", "on_
                   {"gate": "lp-lobby-live"}]}
 tests.append(room)
 tests.append(row("rt-lobby", "lobby", "Waiting room: a Natural P1's Tech start asks nothing; the quick reset loads once.",
+                 6, start="lobby", gate="lp-lobby-live"))
+tests.append(row("rt-lobby-buffed", "lobby_buffed", "(d) Waiting room, Mash out puts Joker in: the partner's buffs once.",
                  6, start="lobby", gate="lp-lobby-live"))
 only = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None  # test rows to keep (boot 2 carries boot 1's passes)
 plan["rows"] = [boot, bridge, training, *(t for t in tests if only is None or t["id"] in only)]
