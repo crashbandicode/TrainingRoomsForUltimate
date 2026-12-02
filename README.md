@@ -35,7 +35,7 @@ Record a dash-back or a string of short hops, then [try to match your timing](do
 
 *The results screen confirms that the replay was saved* [Open the clip](docs/media/rc13-replay-capture.mp4)
 
-With Replay capture on, save the replay and [choose a fighter's recorded inputs](docs/menu/recording.md#recordings) to practise against.
+With Replay capture on, save the replay and [choose a fighter's recorded inputs](docs/menu/recording.md#recordings) to practise against; see [Recording in depth](docs/guide/recording-in-depth.md) for the steps from one match to drills.
 
 ### Fighter swaps and cycles
 
