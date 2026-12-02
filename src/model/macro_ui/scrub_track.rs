@@ -1466,7 +1466,11 @@ mod tests {
         let read = |path: &str| std::fs::read_to_string(format!("{}{path}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_default();
         let hold = read("/src/runtime/features/scrub_hold.rs");
         let generation = hold.find("let generation = block.generation();").expect("the generation is read");
-        assert!(generation < hold.find("let ask = block.frame_ask(generation);").unwrap(), "the generation is read before the ask");
+        let ask = hold.find("block.frame_ask(generation)").expect("the live hold reads its own generation");
+        assert!(generation < ask, "the generation is read before the ask");
+        let trace = read("/src/runtime/features/target_trace.rs");
+        assert!(trace.contains("owner == NONE || status() == (owner | REVIEW)"),
+            "ordinary scrubbing is unchanged and a retired trace immediately releases the hold");
         assert!(hold.contains("block.set_seen(slot, seen);\n        block.ack(slot, generation);"));
         // The worker: X is kept while a body is held, and started only on a pass that finds the bodies released.
         let worker = read("/src/runtime/macros/replay_capture.rs");

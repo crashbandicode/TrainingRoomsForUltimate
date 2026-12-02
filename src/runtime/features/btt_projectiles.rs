@@ -3,7 +3,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::model::btt::{self, Search};
-#[cfg(feature = "diag")]
 use crate::model::eggs;
 use crate::model::hit_streak::{Motion, Streak};
 use crate::model::trace_hit;
@@ -50,17 +49,28 @@ pub unsafe fn sample(streak: &mut Streak, owner: usize, damaging: bool, nested: 
     Some((id, body))
 }
 
-/// The guarded ring is the root fighter's or an article's own (R1 Q3). The type check
-/// precedes dispatch, since an accessor can have a null or different ArticleModule.
-unsafe fn ring(owner: usize) -> impl Iterator<Item = usize> {
-    let has_articles = fields::child(owner, 0x98).is_some_and(|module| {
-        fields::read::<usize>(module, 0) == Some(game::text_base() + 0x4f6a230)
-            && fields::read::<i32>(module, 0x20).is_some_and(|count| count > 0)
-    });
-    crate::model::hitbox::article_instances(has_articles, move |kind, ordinal| {
-        state_natives::article_get_from_no(owner, kind, ordinal)
-    })
+/// Enumerate live article records until the visitor accepts one. The guarded
+/// path checks the nullable ArticleModule before using it on a weapon.
+#[inline(never)]
+unsafe fn visit_ring(owner: usize, guarded: bool, visit: &mut dyn FnMut(usize) -> bool) -> bool {
+    if guarded {
+        let Some(module) = fields::child(owner, 0x98) else { return false; };
+        if fields::read::<usize>(module, 0) != Some(game::text_base() + 0x4f6a230)
+            || !fields::read::<i32>(module, 0x20).is_some_and(|count| count > 0)
+        {
+            return false;
+        }
+    }
+    for kind in 0..crate::model::state::ids::ARTICLE_COUNT {
+        for ordinal in 0.. {
+            let article = state_natives::article_get_from_no(owner, kind, ordinal);
+            if article == 0 { break; }
+            if visit(article) { return true; }
+        }
+    }
+    false
 }
+
 
 unsafe fn owned_article(article: usize, parent: u32, root: u32) -> Option<(u32, usize)> {
     if !btt::pointer_ok(article) || !fields::object(article) {
@@ -97,64 +107,66 @@ pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Opt
     (hitbox::trace_combat_owner(parent)? == root).then_some(())
 }
 
-/// A single P1-owned level plus each top-level article's live children. The root's
-/// pool supplements its ring for fired articles. The nested walk stops at the child.
-pub(super) unsafe fn owned_articles(owner: usize) -> impl Iterator<Item = (u32, usize)> {
-    let owner = if !READY.load(Ordering::Acquire) { None } else { Some(owner) };
-    owner.into_iter().flat_map(|owner| {
-        let root = natives::battle_object_id(owner);
-        let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
-        let current = ring(owner);
-        let root_articles = pool.into_iter().flatten().chain(current.filter(move |p| !pool.contains(&Some(*p))));
-        root_articles
-            .filter_map(move |article| owned_article(article, root, root))
-            .flat_map(move |(parent, accessor)| {
-                let children = ring(accessor).filter_map(move |child| owned_article(child, parent, root));
-                std::iter::once((parent, accessor)).chain(children)
-            })
+/// The root pool supplements the fighter's ring. With ownership checking on,
+/// visit each root article and its children, stopping at one nested level.
+#[inline(never)]
+pub(super) unsafe fn visit_articles(owner: usize, nested: bool, visit: &mut dyn FnMut(u32, usize) -> bool) -> bool {
+    if !READY.load(Ordering::Acquire) { return false; }
+    let root = natives::battle_object_id(owner);
+    let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
+    let mut visit_root = |article| {
+        let active = if nested { owned_article(article, root, root) } else { active_article(article) };
+        let Some((id, at)) = active else { return false; };
+        visit(id, at) || (nested && visit_ring(at, true, &mut |child| {
+            owned_article(child, id, root).is_some_and(|(id, at)| visit(id, at))
+        }))
+    };
+    for &article in pool.iter().flatten() {
+        if visit_root(article) { return true; }
+    }
+    visit_ring(owner, nested, &mut |article| {
+        (!nested || !pool.contains(&Some(article))) && visit_root(article)
     })
+}
+
+unsafe fn hits(at: usize, nested: bool) -> ([eggs::Hit; crate::model::hitbox::SLOTS as usize], usize) {
+    if nested { hitbox::guarded_object_hits(at) } else { hitbox::object_hits(at) }
 }
 
 /// This part of the observation runs only when the existing article-accessor guards passed.
 unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, nested: bool) {
     if !READY.load(Ordering::Acquire) { return; }
-    let mut observe = |(id, at)| {
+    visit_articles(owner, nested, &mut |id, at| {
         streak.projectile(body, id, || {
-            let (hits, n) = if nested { hitbox::guarded_object_hits(at) } else { hitbox::object_hits(at) };
+            let (hits, n) = hits(at, nested);
             hits[..n].iter().any(|h| h.3 > 0.0)
         });
-    };
-    if nested {
-        owned_articles(owner).for_each(observe);
-    } else {
-        let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
-        let current = crate::model::hitbox::article_instances(true, |kind, ordinal| state_natives::article_get_from_no(owner, kind, ordinal));
-        for (id, at) in pool.into_iter().flatten().chain(current).filter_map(|article| active_article(article)) {
-            observe((id, at));
-        }
-    }
+        false
+    });
 }
 
 /// The damaging object and depth of a qualifying hit among the owner's live articles.
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
 pub unsafe fn hit(owner: usize, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
-    if !READY.load(Ordering::Acquire) || !enabled { return None; }
-    let read = |at| {
-        let (hits, n) = if nested { hitbox::guarded_object_hits(at) } else { hitbox::object_hits(at) };
+    if !READY.load(Ordering::Acquire) || !enabled || search == Search::Off { return None; }
+    let mut best = None;
+    visit_articles(owner, nested, &mut |id, at| {
+        let (hits, n) = hits(at, nested);
         #[cfg(feature = "diag")]
         if hits[..n].iter().any(|h| h.3 > 0.0 && eggs::breaks(eggs::ANY, false, h, spot)) {
-            let id = natives::battle_object_id(at);
             crate::runtime::diag_log::diagnostic(format_args!("[Btt] projectile id={id:#x} owner={owner:#x} at={at:#x} hits={n} target={spot:?} rule={rule}"));
         }
-        Some((hits, n))
-    };
-    if nested {
-        return btt::projectile_contact(search, rule, aerial, spot, owned_articles(owner).map(|(_, at)| at),
-            |_, _| 0, read).map(|(at, depth)| (natives::battle_object_id(at), depth));
-    }
-    let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
-    btt::projectile_contact(search, rule, aerial, spot, pool.into_iter().flatten(),
-        |kind, ordinal| state_natives::article_get_from_no(owner, kind, ordinal),
-        |article| read(active_article(article)?.1)).map(|(article, depth)| (state_natives::article_object_id(article), depth))
+        for hit in &hits[..n] {
+            if hit.3 <= 0.0 || !eggs::counts(rule, aerial, hit.3) { continue; }
+            if let Some(depth) = eggs::depth(hit, spot) {
+                if best.is_none_or(|(_, previous)| depth > previous) {
+                    best = Some((id, depth));
+                }
+                if search == Search::First { return true; }
+            }
+        }
+        false
+    });
+    best
 }

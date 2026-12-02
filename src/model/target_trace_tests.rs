@@ -27,6 +27,7 @@ fn no_attack_and_unavailable_tick_have_distinct_frames() {
     assert!(take.push(Some(pose(2.0, 3)), 1, 4.0, &[]));
     let hit = pill(1, 0, 99);
     assert!(take.push(Some(pose(2.0, 4)), 1, 4.0, &[hit]));
+    assert!(take.finish());
     assert_eq!(take.activity(0), None);
     assert_eq!(take.activity(1), Some(false));
     assert_eq!(take.activity(2), Some(true));
@@ -41,6 +42,7 @@ fn no_attack_and_unavailable_tick_have_distinct_frames() {
 fn geometry_tracks_the_held_root_in_three_dimensions() {
     let mut take = TraceTake::new(1, 8).unwrap();
     assert!(take.push(Some(pose(2.0, 3)), 1, 4.0, &[pill(1, 2, 99)]));
+    assert!(take.finish());
     let (id, _, relative) = take.hitboxes(0).next().unwrap();
     assert_eq!(id, 2);
     assert_eq!(translate(relative, [10.0, 20.0, 30.0]),
@@ -56,6 +58,7 @@ fn display_numbers_keep_native_slots_and_split_rewrites() {
     let another = TraceHit { object: 3, ..article };
     assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[early, article, another]));
     assert!(take.push(Some(pose(0.0, 2)), 1, 0.0, &[late, pill(1, 1, 101)]));
+    assert!(take.finish());
     let ids = |at| take.hitboxes(at).map(|(id, _, _)| id).collect::<Vec<_>>();
     assert_eq!(ids(0)[0], 0);
     assert_eq!(ids(0)[1], ids(0)[2]);
@@ -74,8 +77,8 @@ fn identical_literals_use_the_write_frame_only_when_repeated_in_one_motion_run()
     assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[early]));
     assert!(take.push(Some(pose(0.0, 2)), 1, 0.0, &[late]));
     assert!(take.finish());
-    assert_eq!(take.selection_key(early.key), early.key.without_write_frame());
-    assert_eq!(take.selection_key(late.key), late.key.without_write_frame());
+    assert_eq!(take.frame_hits(0)[0].selection(), early.key.without_write_frame());
+    assert_eq!(take.frame_hits(1)[0].selection(), late.key.without_write_frame());
     assert_eq!(take.hitboxes(0).next().unwrap().0, take.hitboxes(1).next().unwrap().0);
 
     late.execution = 1;
@@ -83,8 +86,8 @@ fn identical_literals_use_the_write_frame_only_when_repeated_in_one_motion_run()
     assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[early]));
     assert!(take.push(Some(pose(0.0, 2)), 1, 0.0, &[late]));
     assert!(take.finish());
-    assert_eq!(take.selection_key(early.key), early.key);
-    assert_eq!(take.selection_key(late.key), late.key);
+    assert_eq!(take.frame_hits(0)[0].selection(), early.key);
+    assert_eq!(take.frame_hits(1)[0].selection(), late.key);
     assert_ne!(take.hitboxes(0).next().unwrap().0, take.hitboxes(1).next().unwrap().0);
 }
 
@@ -94,6 +97,7 @@ fn capacity_retains_complete_prefix() {
     let hit = pill(1, 2, 99);
     assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[hit]));
     assert!(!take.push(Some(pose(0.0, 2)), 1, 0.0, &[hit]));
+    assert!(take.finish());
     assert_eq!(take.len(), 1);
     assert_eq!(take.hitboxes(0).next().unwrap().1, hit.key);
 }
@@ -105,12 +109,13 @@ fn seeking_skips_no_frames_and_focus_changes_only_between_present_ids() {
     assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &hits));
     assert!(take.push(None, 0, 0.0, &[]));
     assert!(take.push(Some(pose(0.0, 3)), 1, 0.0, &hits[1..]));
+    assert!(take.finish());
     let mut editor = TraceCursor::default();
     editor.seek(&take, 0);
     assert_eq!(editor.focus, Some(0));
     editor.browse(&take, 1);
     assert_eq!(editor.focus, Some(1));
-    assert_eq!(editor.focused_key(&take), Some(hits[1].key));
+    assert_eq!(editor.focused_keys(&take), Some((hits[1].key, hits[1].key.without_write_frame())));
     editor.browse(&take, 1);
     assert_eq!(editor.focus, Some(0));
     editor.seek(&take, 1);
@@ -119,5 +124,36 @@ fn seeking_skips_no_frames_and_focus_changes_only_between_present_ids() {
     assert_eq!((editor.frame, editor.focus), (2, Some(1)));
     editor.seek(&take, -100);
     assert_eq!((editor.frame, editor.focus), (0, Some(1)));
+}
+
+#[test]
+fn qualification_uses_each_source_run_and_preserves_same_write_across_objects() {
+    let early = pill(2, 0, 99);
+    let late = with_write_frame(early, 2);
+    let another = TraceHit { object: 3, ..early };
+    let another_late = TraceHit { object: 3, execution: 2, ..late };
+    let mut take = TraceTake::new(1, 8).unwrap();
+    assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[another_late, early, another, late]));
+    assert!(take.finish());
+    let hits = take.frame_hits(0);
+    assert_eq!(hits[0].id, hits[3].id);
+    assert_eq!(hits[1].id, hits[2].id);
+    assert_ne!(hits[0].id, hits[1].id);
+    assert_eq!((hits[0].selection(), hits[1].selection()), (late.key, early.key));
+}
+
+#[test]
+fn resolves_a_full_hit_budget_and_reserves_original_body_slots() {
+    let mut take = TraceTake::new(8192, 8192).unwrap();
+    for line in (0..8192).rev() {
+        assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[pill(if line == 0 { 1 } else { 2 }, 3, line)]));
+    }
+    assert!(take.finish());
+    for frame in 0..8191 {
+        let (id, key, _) = take.hitboxes(frame).next().unwrap();
+        assert_eq!(usize::from(id), frame + 8);
+        assert_eq!(key.without_write_frame().line, 8191 - frame as u64);
+    }
+    assert_eq!(take.hitboxes(8191).next().unwrap().0, 3);
 }
 }

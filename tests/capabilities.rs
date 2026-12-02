@@ -151,9 +151,11 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "mashout::tech_confirm", owner: Some(Feature::Mashout), gate: Gate::Flag("READY") },
     Boundary { function: "btt_camera::frame", owner: Some(Feature::CpuCamera), gate: Gate::Flag("USABLE") },
     Boundary { function: "btt::frame", owner: Some(Feature::Hitbox), gate: Gate::Flag("USABLE") },
+    Boundary { function: "hitbox::trace_point", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
+    Boundary { function: "target_trace::root_z", owner: None, gate: Gate::Flag("depth_granted") },
     Boundary { function: "hitbox::trace_combat_owner", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "btt_projectiles::owns_trace_issuer", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
-    Boundary { function: "btt_projectiles::owned_articles", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
+    Boundary { function: "btt_projectiles::visit_articles", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::hit", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::observe_articles", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
 ];
@@ -766,6 +768,29 @@ fn a_missing_motion_frame_read_declines_startup_forecast_and_preserves_both_dril
     assert!(capabilities::unit_usable(Feature::EdgeJuggle, &usable));
     assert!(!Granted::from_usable(&usable).allows(row.offset));
 }
+
+#[test]
+fn absent_trace_depth_preserves_hitbox_and_record_placement() {
+    let a = Analysis::new();
+    let row = capabilities::find("pos_z").unwrap();
+    let boundary = BOUNDARIES.iter().find(|b| b.function == "target_trace::root_z").unwrap();
+    assert_eq!(boundary.owner, None);
+    let reader = a.graph.find(boundary.function)[0];
+    let guard = &a.graph.funcs[a.graph.find("target_trace::depth_granted")[0]];
+    assert_eq!(a.own_offsets(guard), BTreeSet::from([row.offset]));
+    let check = callgraph::lex("game::granted(");
+    assert!(guard.body.windows(check.len()).any(|tokens| tokens == check));
+    for entry in ["target_trace::sample", "target_trace::hold_result"] {
+        assert!(a.graph.callees(a.graph.find(entry)[0]).contains(&reader), "{entry}");
+    }
+    let rejected: Vec<_> = capabilities::equivalent_rows(row).map(|same| same.name).collect();
+    let usable = |site: &model::sites::Site| !rejected.contains(&site.name);
+    for unit in [Feature::Hitbox, Feature::RecordPlace] {
+        assert!(capabilities::unit_usable(unit, &usable), "{}", unit.name());
+    }
+    assert!(!Granted::from_usable(&usable).allows(row.offset));
+}
+
 
 #[test]
 fn a_refused_animation_read_stores_no_pose_and_keeps_its_units_installed() {

@@ -232,10 +232,10 @@ fn layout_row_counts_match_the_rc_freeze() {
     // Change placement: Recording gained the Advanced row Shared start save (operator 2026-11-25, PC5; 18 → 19).
     // Guard the Edge's two start options, Under the stage and CPU midair jumps (91 → 93).
     // Ledge Trap adds one game row and nine sub-screen rows.
-    assert_eq!(counts(false), [34, 11, 19, 110, 14, 3]);
-    assert_eq!(counts(true), [33, 11, 19, 110, 14, 3]);
-    assert_eq!(counts(false)[..5].iter().sum::<usize>(), 188);
-    assert_eq!(counts(true)[..5].iter().sum::<usize>(), 187);
+    assert_eq!(counts(false), [34, 11, 19, 112, 14, 3]);
+    assert_eq!(counts(true), [33, 11, 19, 112, 14, 3]);
+    assert_eq!(counts(false)[..5].iter().sum::<usize>(), 190);
+    assert_eq!(counts(true)[..5].iter().sum::<usize>(), 189);
     // Controls (MENU-DRAFT §2): 4 direction grids, 7 delay rows, 13 multi-selects (the 12 checklists,\n    // 3 of them slot sets, and Swap groups).
     let n = |f: &dyn Fn(&Control) -> bool| ROWS.iter().filter(|r| r.vis != model::menu::table::Vis::PilotPresent && f(&r.control)).count();
     assert_eq!(n(&|c| matches!(c, Control::DirectionGrid { .. })), 5);

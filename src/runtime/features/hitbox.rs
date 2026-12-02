@@ -723,10 +723,11 @@ pub(super) unsafe fn visit_trace_hits(owner: usize, include_projectiles: bool, m
 unsafe fn visit_trace_slots(owner: usize, include_projectiles: bool, mut visit: impl FnMut(TraceHit, f32)) -> bool {
     if !trace_needed() || natives::module_accessor(0) != Some(owner) { return false; }
     let mut complete = trace_object(owner, true, &mut visit);
-    if include_projectiles && super::btt_projectiles::ready() {
-        for (_, at) in super::btt_projectiles::owned_articles(owner) {
+    if include_projectiles {
+        super::btt_projectiles::visit_articles(owner, true, &mut |_, at| {
             complete &= trace_object(at, false, &mut visit);
-        }
+            false
+        });
     }
     complete
 }
@@ -1077,6 +1078,7 @@ unsafe fn project_to_canvas(at: [f32; 3], half: [f32; 2]) -> Option<[f32; 2]> {
 
 /// Project a stored trace volume using the live practice HUD camera.
 pub(crate) unsafe fn trace_point(world: [f32; 3]) -> Option<[f32; 2]> {
+    if !INSTALLED.load(Ordering::Acquire) { return None; }
     scene::current()?;
     project_to_canvas(world, hud_half()?)
 }
