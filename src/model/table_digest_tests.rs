@@ -120,7 +120,7 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // Buffs lane f2 adds the battle-object lookup and the leaf visibility refresh (Olimar), and keeps the leaf mesh setter and
 // the effect kill f1 no longer needed (in-place maturity, Banjo's counter): 292 rows.
 const SITE_ROWS: usize = 292;
-const SITE_DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+const SITE_DIGEST: &str = "99941d890f41cd9eb8d756fe7ce3469e7dc705908f8271f179a061f66b23cdb8";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;
