@@ -547,6 +547,13 @@ pub(crate) fn clear_session(saved: Option<(usize, u32, u8)>) {
     NAMED_LOAD.discard();
 }
 
+/// Native roster callback, after it releases its role lock.
+pub(crate) fn refuse_setup_costume_reload(role: usize, entry: usize, kind: u32, costume: u8) {
+    if let Some(ticket) = costume_restore::refuse_setup_reload(role, entry, kind, costume) {
+        setups::answer_failed_costume_reload(ticket);
+    }
+}
+
 /// The roster's existing waiting-room lifetime decision, rather than a practice
 /// active edge, retires Setup drafts. Serialize this epoch with game commits.
 pub(crate) fn retire_setup_session() {

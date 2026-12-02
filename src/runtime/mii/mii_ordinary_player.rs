@@ -55,6 +55,7 @@ struct Prepared {
     destination:mii_cycle::Step,
     same_class:Option<SameClass>,
     requester:Requester,
+    restores_costume:bool,
     /// Physical same-entry bank build (laid out by the planner; the target at its
     /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a
     /// terminal refusal releases INSTALL and retires authority.
@@ -557,6 +558,11 @@ pub(super) unsafe fn service(entry:*mut u8,owner:u32)->bool {
     if let Some(t)=tracked {
         if t.ticket.entry!=entry as usize {return false;}
         if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {
+            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {
+                crate::runtime::features::states::refuse_setup_costume_reload(
+                    Role::Player as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],
+                );
+            }
             // A refused bank build still finished its native Reload; once native is
             // settled release INSTALL instead of retaining it for this cache. A track whose
             // refusal continued natively (row 7 / D-PTA1b) settles the same way.
@@ -1028,7 +1034,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         } else {
             let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,
                 data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,
-                    descriptor:physical,publish,destination,same_class,requester,bank:bank_build})};
+                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };

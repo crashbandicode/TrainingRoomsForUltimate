@@ -39,6 +39,25 @@ pub(super) fn cancel(load: Load) {
     }
 }
 
+pub(super) fn holds(load: Load) -> bool {
+    PENDING.lock().as_ref().is_some_and(|pending| pending.load == load)
+}
+
+/// A native install can remain owned after a terminal refusal. End only the
+/// named Setup that asked for this exact entry and palette, and leave INSTALL alone.
+pub(super) fn refuse_setup_reload(role: usize, entry: usize, kind: u32, costume: u8) -> Option<setups::Ticket> {
+    if !pending() { return None; }
+    let mut pending = PENDING.lock();
+    let current = pending.as_ref()?;
+    let Load::Setup(ticket) = current.load else { return None; };
+    if !current.restore.matches_reload(role, entry, kind, costume) {
+        return None;
+    }
+    *pending = None;
+    IN_PROGRESS.store(false, Ordering::Release);
+    Some(ticket)
+}
+
 /// Preserve the restore only for the roster install it requested.
 pub(super) fn on_clear(saved: Option<(usize, u32, u8)>) -> bool {
     let mut pending = PENDING.lock();
