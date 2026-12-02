@@ -524,6 +524,55 @@ fn interrupted_buff_state_is_bound_to_its_actor() {
     assert!(at(apply, "state.buff_actor[slot].replace(raw.object_id)") < at(apply, ".step(kind,"));
 }
 
+fn a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step() {
+    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    assert!(frame.contains("damage_preset_cells(raw.kind).is_none()"),
+        "the load's final damage writer owns Terry or Lucario, even if both roles have a preset");
+    let finish = body(STATES, "unsafe fn finish(", "\n}\n");
+    assert!(finish.contains("apply_damage_preset(raw.accessor, raw.kind, raw.role, done.damage)"),
+        "Default, saved percent and randomized percent all use the same adjustment");
+    assert!(!finish.contains("state_effects::set_damage("), "saved/random damage must not be written twice");
+    let placement = include_str!("../src/runtime/features/record_place.rs");
+    assert!(body(placement, "pub(super) fn load_target(", "\n}\n").contains("percent: None"),
+        "the recording start hand-off must preserve the already-restored damage");
+}
+
+fn damage_presets_have_one_writer_and_one_notice_producer() {
+    assert_eq!(STATES.matches("notices::damage_preset(").count(), 1);
+    let write = body(STATES, "unsafe fn apply_damage_preset(", "\n}\n");
+    assert!(at(write, "state_effects::set_damage(") < at(write, "notices::damage_preset("));
+    assert!(write.contains("Outcome::Changed") && write.contains("role == Role::Cpu"));
+    let direct = body(STATES, "unsafe fn apply_buff(", "\n}\n");
+    assert!(direct.contains("apply_damage_preset(raw.accessor, raw.kind, role, None)"),
+        "direct paths without a later percent writer compare live damage");
+}
+
+fn only_a_placement_that_owns_damage_consumes_the_pending_preset() {
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let place = body(edge, "unsafe fn try_place(", "\n}\n");
+    assert!(at(place, "state::add_damage(bodies.cpu,") < at(place, "finish_drill_damage(CPU, bodies.cpu)"));
+
+    let tech = include_str!("../src/runtime/features/tech_launch_native.rs");
+    let launch = body(tech, "pub(super) unsafe fn launch(", "\n}\n");
+    assert!(at(launch, "state_natives::add_damage(accessor, plan.percent)") < at(launch, "finish_drill_damage(PLAYER, accessor)"));
+
+    let eggs = include_str!("../src/runtime/features/hitbox.rs");
+    let target = body(eggs, "unsafe fn eggs_cpu(", "\n}\n");
+    let fresh = body(target, "eggs::Put::Fresh(air) => {", "eggs::Put::Land");
+    assert!(at(fresh, "state_natives::heal(") < at(fresh, "finish_drill_damage("));
+    assert!(fresh.contains("run.cpu_damage_baseline("), "an initial preset is the baseline, never an Egg hit");
+}
+
+fn placement_presets_are_claimed_once_and_cancelled_by_a_real_restore() {
+    let consume = body(STATES, "fn finish_drill_damage(", "\n}\n");
+    assert!(at(consume, "fetch_and(!deferred") < at(consume, "apply_damage_preset("),
+        "a subsequent autonomous attempt must not reapply the preset");
+    let cover = body(STATES, "fn cover_buff_requests(", "\n}\n");
+    assert!(cover.contains("fetch_and(!DEFERRED_DAMAGE"), "a real restore becomes the only producer");
+    let stop = body(STATES, "pub fn cancel_buffs(", "\n}\n");
+    assert!(stop.contains("word & BUFF_HELD"), "Stop leaves neither immediate nor placement work pending");
+}
+
 #[test]
 fn case_table() {
     crate::test_table::run(&[
@@ -550,5 +599,9 @@ fn case_table() {
         ("tech_custom_surface_waits_for_a_confirmed_point", tech_custom_surface_waits_for_a_confirmed_point as fn()),
         ("targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible", targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible as fn()),
         ("real_load_acceptance_and_cancellation_clear_the_step_and_its_publications", real_load_acceptance_and_cancellation_clear_the_step_and_its_publications as fn()),
+        ("a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step", a_damage_preset_substitutes_at_the_load_write_without_a_second_buff_step as fn()),
+        ("damage_presets_have_one_writer_and_one_notice_producer", damage_presets_have_one_writer_and_one_notice_producer as fn()),
+        ("only_a_placement_that_owns_damage_consumes_the_pending_preset", only_a_placement_that_owns_damage_consumes_the_pending_preset as fn()),
+        ("placement_presets_are_claimed_once_and_cancelled_by_a_real_restore", placement_presets_are_claimed_once_and_cancelled_by_a_real_restore as fn()),
     ]);
 }
