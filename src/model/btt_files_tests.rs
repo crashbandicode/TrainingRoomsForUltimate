@@ -240,15 +240,15 @@ fn course_save_link_schema_and_duplicate() {
 
 fn numbered(number: u32, line: u64) -> CourseSelection {
     CourseSelection {
-        key: crate::model::trace_hit::TraceKey { kind: -42, motion: 0x123456789a, slot: 0, part: 1, line },
+        key: crate::model::trace_hit::TraceKey { kind: -42, motion: 0x123456789a, slot: 0, part: 1, line, ordinal: 0 },
         number,
     }
 }
 
 fn numbered_phase(number: u32, line: u64, ordinal: u32) -> CourseSelection {
-    let mut value = serde_json::to_value(numbered(number, line)).unwrap();
-    value["key"]["ordinal"] = ordinal.into();
-    serde_json::from_value(value).unwrap()
+    let mut value = serde_json::to_value(numbered(number, line).key).unwrap();
+    value["ordinal"] = ordinal.into();
+    CourseSelection { number, key: serde_json::from_value(value).unwrap() }
 }
 
 #[test]
@@ -299,9 +299,28 @@ fn precision_file_keeps_legacy_signature_and_round_trips_phase_ordinals() {
     assert_eq!(json["precision"]["selections"][0]["key"]["ordinal"], 1);
     assert_eq!(json["precision"]["selections"][1]["key"]["ordinal"], 2);
 
-    let mut duplicate = saved;
-    duplicate.precision.selections[1] = numbered_phase(9, (5 << 48) | line, 1);
+    let mut drifted = json;
+    drifted["precision"]["selections"][1]["key"]["line"] = ((5_u64 << 48) | line).into();
+    let decoded: Layout = serde_json::from_value(drifted.clone()).unwrap();
+    decoded.validate().unwrap();
+    assert_eq!(decoded.precision, course);
+    drifted["precision"]["selections"][1]["key"]["ordinal"] = 1.into();
+    let duplicate: Layout = serde_json::from_value(drifted).unwrap();
     assert!(duplicate.validate().is_err(), "a saved phase cannot be selected twice under different write frames");
+}
+
+#[test]
+fn precision_course_toggle_can_remove_legacy_wildcard_and_stamped_selections() {
+    let line = 0x1234_5678;
+    let stamp = (3 << 48) | line;
+    for old in [line, stamp] {
+        let mut course = CoursePrecision { selections: vec![numbered(7, old)], ..Default::default() };
+        course.toggle(numbered_phase(9, stamp, 2));
+        assert!(course.selections.is_empty());
+    }
+    let mut course = CoursePrecision { selections: vec![numbered(7, stamp)], ..Default::default() };
+    course.toggle(numbered_phase(9, (8 << 48) | line, 2));
+    assert_eq!(course.selections, [numbered(7, stamp), numbered_phase(9, line, 2)]);
 }
 
 #[test]

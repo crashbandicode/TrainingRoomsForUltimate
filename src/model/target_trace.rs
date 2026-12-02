@@ -17,20 +17,8 @@ struct Frame {
 struct Observation {
     raw: TraceKey,
     pill: Hit,
-    object: u32,
-    execution: u32,
     id: u16,
-    uses_frame: bool,
     body: bool,
-}
-
-impl Observation {
-    fn selection(&self) -> TraceKey {
-        if self.uses_frame { self.raw } else { self.raw.without_write_frame() }
-    }
-    fn source(&self) -> (u32, u32) {
-        (self.object, self.execution)
-    }
 }
 
 pub(crate) struct TraceTake {
@@ -223,42 +211,22 @@ impl TraceTake {
         Hitboxes(self.frame_hits(at).iter())
     }
 
-    /// On the worker, test whether identical literals appeared at separate
-    /// write frames within one execution, then number the resulting rules.
+    /// Group sampled shapes by the write they select, keeping their recorded geometry in order.
     pub(crate) fn finish(&mut self) -> bool {
         let mut order = Vec::new();
         if order.try_reserve_exact(self.hits.len()).is_err() { return false; }
         order.extend(0..self.hits.len() as u16);
-        self.order(&mut order, false);
-        let mut rest = order.as_mut_slice();
-        while let Some(&first) = rest.first() {
-            let literals = self.hits[usize::from(first)].raw.without_write_frame();
-            let mut n = 1;
-            let mut qualified = false;
-            while n < rest.len() {
-                let hit = &self.hits[usize::from(rest[n])];
-                if hit.raw.without_write_frame() != literals { break; }
-                let prior = &self.hits[usize::from(rest[n - 1])];
-                qualified |= hit.source() == prior.source() && hit.raw.line != prior.raw.line;
-                n += 1;
+        order.sort_unstable_by_key(|&i| (self.hits[usize::from(i)].raw.selection(), i));
+        let mut previous = None;
+        let mut first = 0;
+        for index in order {
+            let hit = &mut self.hits[usize::from(index)];
+            let key = hit.raw.selection();
+            if previous != Some(key) {
+                previous = Some(key);
+                first = index;
             }
-            let (family, after) = rest.split_at_mut(n);
-            rest = after;
-            if qualified { self.order(family, true); }
-            let mut begin = 0;
-            while begin < family.len() {
-                let line = self.hits[usize::from(family[begin])].raw.line;
-                let end = if qualified {
-                    begin + family[begin..].iter().take_while(|&&index| self.hits[usize::from(index)].raw.line == line).count()
-                } else { family.len() };
-                let first = family[begin..end].iter().copied().min().unwrap();
-                for &index in &family[begin..end] {
-                    let hit = &mut self.hits[usize::from(index)];
-                    hit.id = first;
-                    hit.uses_frame = qualified;
-                }
-                begin = end;
-            }
+            hit.id = first;
         }
 
         // First occurrence owns the display ID. Body slots have eight reserved
@@ -289,21 +257,6 @@ impl TraceTake {
         true
     }
 
-    /// Sort only the indices, keeping the geometry in recorded order.
-    #[inline(never)]
-    fn order(&self, indices: &mut [u16], by_stamp: bool) {
-        indices.sort_unstable_by(|&a, &b| {
-            let left = &self.hits[usize::from(a)];
-            let right = &self.hits[usize::from(b)];
-            if by_stamp { return left.raw.line.cmp(&right.raw.line); }
-            let key = |hit: &Observation| {
-                let raw = hit.raw;
-                (raw.kind, raw.motion, raw.slot, raw.part, raw.without_write_frame().line, hit.source(), raw.line)
-            };
-            key(left).cmp(&key(right))
-        });
-    }
-
     /// Full storage ends the take on the last complete frame.
     pub(crate) fn push(&mut self, pose: Option<TracePose>, body: u32, z: f32, hits: &[TraceHit]) -> bool {
         if self.frames.len() == self.frames.capacity() { return false; }
@@ -311,8 +264,7 @@ impl TraceTake {
             if hits.len() > self.hits.capacity() - self.hits.len() { return false; }
             let offset = [-frame.at[0], -frame.at[1], -z];
             for hit in hits {
-                self.hits.push(Observation { raw: hit.key, pill: translate(hit.pill, offset), object: hit.object,
-                    execution: hit.execution, id: 0, uses_frame: false, body: hit.object == body });
+                self.hits.push(Observation { raw: hit.key, pill: translate(hit.pill, offset), id: 0, body: hit.object == body });
             }
             self.anchor.get_or_insert(frame);
         }
@@ -357,7 +309,7 @@ impl TraceCursor {
     pub(crate) fn focused_keys(&self, take: &TraceTake) -> Option<(TraceKey, TraceKey)> {
         let focus = self.focus?;
         let hit = take.frame_hits(self.frame).iter().find(|hit| hit.id == focus)?;
-        Some((hit.raw, hit.selection()))
+        Some((hit.raw, hit.raw.selection()))
     }
 }
 

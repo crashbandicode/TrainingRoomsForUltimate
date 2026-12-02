@@ -12,7 +12,7 @@ use std::path::Path;
 #[cfg(any(test, target_os = "switch"))]
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, PLUS, X, Y, ZL};
 use super::eggs::{self, Bursts, View, END_FRAMES, RADIUS};
@@ -122,8 +122,13 @@ pub enum Ask {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub struct CourseSelection {
+    #[serde(deserialize_with = "read_course_key")]
     pub key: TraceKey,
     pub number: u32,
+}
+
+fn read_course_key<'de, D: Deserializer<'de>>(input: D) -> Result<TraceKey, D::Error> {
+    TraceKey::deserialize(input).map(TraceKey::selection)
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -154,15 +159,17 @@ impl CoursePrecision {
     fn valid(&self) -> bool {
         self.selections.iter().enumerate().all(|(i, selection)| {
             selection.key.motion != 0 && i32::from(selection.key.slot) < super::hitbox::SLOTS
+                && selection.key == selection.key.selection()
                 && !self.selections[..i].iter().any(|prior| prior.key == selection.key || prior.number == selection.number)
         })
     }
 
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn toggle(&mut self, mut selection: CourseSelection) {
-        if let Some(index) = self.selections.iter().position(|prior| prior.key == selection.key) {
+        if let Some(index) = self.selections.iter().position(|prior| prior.key.matches(selection.key)) {
             self.selections.remove(index);
         } else {
+            selection.key = selection.key.selection();
             if self.is_default() {
                 self.options.flash = true;
                 self.options.counters = true;

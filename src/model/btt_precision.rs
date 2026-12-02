@@ -426,7 +426,7 @@ fn add_rule(signature: u64, target: usize, rule: NumberedRule) -> u64 {
     } else {
         signature
     };
-    let key = rule.key;
+    let key = rule.key.selection();
     let values = [
         target as u64,
         u64::from(rule.number),
@@ -436,7 +436,9 @@ fn add_rule(signature: u64, target: usize, rule: NumberedRule) -> u64 {
         u64::from(key.part),
         key.line,
     ];
-    for byte in values.into_iter().flat_map(u64::to_le_bytes) {
+    // The original stream stays byte-identical for old files and their saved bests.
+    let ordinal = (key.ordinal != 0).then_some(u64::from(key.ordinal));
+    for byte in values.into_iter().chain(ordinal).flat_map(u64::to_le_bytes) {
         signature = (signature ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
     }
     signature.max(1)

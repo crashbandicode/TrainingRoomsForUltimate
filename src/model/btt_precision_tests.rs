@@ -31,6 +31,7 @@ fn rules() -> [NumberedRule; 3] {
             slot: 0,
             part: 0,
             line: u64::from(number),
+            ordinal: 0,
         },
         number,
     })
