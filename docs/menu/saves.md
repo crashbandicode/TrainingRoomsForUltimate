@@ -35,16 +35,16 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 *Earlier build · Load summons Arsène for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
-For all 25 fighters, **Natural** leaves the mechanic alone.
+**Natural** leaves each fighter’s mechanic alone.
 
 | Control | In Buffs |
 | --- | --- |
-| <a id="buffs"></a>D-pad | Move between portraits or card controls. Grey portraits are skipped. |
-| Role marks | Red `+` marks Player settings, blue `+` marks CPU settings. |
+| <a id="buffs"></a>D-pad | Move between portraits or card controls. The cursor skips grey portraits. |
+| Role marks | Red `+` marks Player settings, blue `+` CPU settings. |
 | ZR | Switch between Player and CPU on either screen. |
 | A | Open the fighter's pop-up. Tick, cycle forward or swap two Pikmin slots, including their maturities. |
 | X | Preview the next shared portrait form. On the card, cycle backward or decrement. |
-| Numbers | A to edit, Up or Down to adjust, A or B to finish. |
+| Numbers | A edits, Up/Down adjusts, A/B finishes. |
 | Y | Reset this fighter and role to Natural, including during numeric editing. |
 | B | Close the card outside numeric editing. |
 | Hats and items | **Fighters & Stages → Extras** has [Kirby Hats](fighters-and-stages.md#kirby-hats) and [Give item](fighters-and-stages.md#give-item). |
@@ -62,31 +62,31 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
-| Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/850da5e87ca593d575faf3b2889ba37507e490a0" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-hero.mp4) |
+| Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/850da5e87ca593d575faf3b2889ba37507e490a0" autoplay muted loop playsinline controls></video> [Watch](../media/buff-hero.mp4) |
 | Joker | Arsène<br> Rebel Gauge | **Natural**, Off, On<br> **Natural**, 0–99% with Arsène Off, 0–100% with Arsène On | |
-| Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0533d8afd15236bc19437565865d4705cb208784" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-wii-fit-trainer.mp4) |
-| Cloud | Limit | **Natural**, 0–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0ac1c10aa56b3b404b0c801dc568fcc7541c208d" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-cloud.mp4) |
+| Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0533d8afd15236bc19437565865d4705cb208784" autoplay muted loop playsinline controls></video> [Watch](../media/buff-wii-fit-trainer.mp4) |
+| Cloud | Limit | **Natural**, 0–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0ac1c10aa56b3b404b0c801dc568fcc7541c208d" autoplay muted loop playsinline controls></video> [Watch](../media/buff-cloud.mp4) |
 | Little Mac | KO Meter | **Natural**, 0–100% | |
 | Sephiroth | Wing | **Natural**, Off, Active | |
 | Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
-| Kazuya | Rage | **Natural**, Off (used for this stock), Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd4a90589e4f76da2e8525303983169a79d28e00" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-kazuya.mp4) |
+| Kazuya | Rage | **Natural**, Off (used for this stock), Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd4a90589e4f76da2e8525303983169a79d28e00" autoplay muted loop playsinline controls></video> [Watch](../media/buff-kazuya.mp4) |
 | Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
-| Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/97ff04a266a60355477cd3a5e461a988629d4c0c" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-terry.mp4) |
+| Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/97ff04a266a60355477cd3a5e461a988629d4c0c" autoplay muted loop playsinline controls></video> [Watch](../media/buff-terry.mp4) |
 | Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) | |
 | Olimar | Colour and maturity, slots 1–3 (1 attacks next)<br> Swap 1-2, Swap 2-3<br> Next to pluck | **Natural**<br> Red, Yellow, Blue, White, Purple, None (slots only)<br> Leaf, Bud, Flower (maturity) | |
 | Rosalina & Luma | Luma<br> Luma health<br> Luma respawn (when Absent) | **Natural**, Present, Absent<br> **Natural**, 1–40 HP<br> **Natural**, 1–10 s | |
 | Ice Climbers | Nana damage | **Natural**, 0–150%. To play as Popo alone, see [Solo Popo](fighters-and-stages.md#solo-popo-original-ice-climbers). | |
-| Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/701f31e7fb0866a162e559219a84758eafa95ff0" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-banjo.mp4) |
+| Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/701f31e7fb0866a162e559219a84758eafa95ff0" autoplay muted loop playsinline controls></video> [Watch](../media/buff-banjo.mp4) |
 | Steve (materials) | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, Dirt/Wood/Stone/Iron 0–100 (100 combined)<br> Gold 0–12, Diamond 0–5, Redstone 0–15 | |
 | Steve (tools) | Sword, Pickaxe, Axe<br> Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond<br> **Natural**, Full, Half, Broken | |
 | Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, 0–8, 0–20, 0–6, 0–10, 0–3 uses respectively (0 starts recharge) | |
 | R.O.B. | Fuel, Laser | **Natural**, 0–100% each | |
 | Inkling | Ink, Opponent ink | **Natural**, 0–100% each | |
-| King K. Rool | Belly armor | **Natural**, 1–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8273ce4489ddcefd903db4ecc0b8cd349b563cdb" autoplay muted loop playsinline controls></video> [Open the clip](../media/buff-king-k-rool.mp4) |
+| King K. Rool | Belly armor | **Natural**, 1–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8273ce4489ddcefd903db4ecc0b8cd349b563cdb" autoplay muted loop playsinline controls></video> [Watch](../media/buff-king-k-rool.mp4) |
 | Piranha Plant | Poison Breath | **Natural**, 0–100% | |
 
 ### Hero's MP
