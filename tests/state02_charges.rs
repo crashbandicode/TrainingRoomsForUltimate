@@ -148,6 +148,19 @@ fn state02_olimar_line_keeps_bloom_and_pluck() {
     assert_eq!(steps(C::KindOlimar, &older), vec![Step::OlimarLine(colours_only)]);
 }
 
+/// Olimar's live troops: the Pikmin article's ordinals are its matching-kind ring, read until the first null (docs/TECHNICAL.md
+/// "Indexed article seam"; the active count has another predicate, so a removed or dead Pikmin at a low ordinal must not
+/// hide a live one past it). A line whose troops cannot be read still reports the last pluck.
+fn state02_olimar_troops_walk_the_ring_to_null() {
+    let restore = include_str!("../src/runtime/features/state_restore.rs");
+    let body = |name: &str| restore.split_once(&format!("unsafe fn {name}(")).unwrap().1.split_once("\n}").unwrap().0;
+    let troops = body("olimar_troops");
+    assert!(!troops.contains("article_active_num"), "the active count is not the ring's length");
+    assert!(troops.contains(".take_while(|child| *child != 0)"), "the ring ends at its first null");
+    let line = body("olimar_line");
+    assert!(line.contains("C::OlimarPreVariation") && !line.contains("return"), "every path reads the last pluck");
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
@@ -157,5 +170,6 @@ fn case_table() {
         ("state02_robin_tomes", state02_robin_tomes as fn()),
         ("state02_incineroar_revenge", state02_incineroar_revenge as fn()),
         ("state02_olimar_line_keeps_bloom_and_pluck", state02_olimar_line_keeps_bloom_and_pluck as fn()),
+        ("state02_olimar_troops_walk_the_ring_to_null", state02_olimar_troops_walk_the_ring_to_null as fn()),
     ]);
 }
