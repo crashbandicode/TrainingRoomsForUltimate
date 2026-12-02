@@ -388,3 +388,54 @@ fn named_setup_rejects_an_invalid_explicit_costume() {
     candidate["player"]["costume"] = serde_json::json!(4);
     assert!(SetupRecord::from_value(&candidate).is_err());
 }
+
+
+#[test]
+fn terminal_costume_failure_answers_only_the_waiting_setup_with_the_exact_reload() {
+    use crate::model::state::costume_restore::{Fighter, Restore, Step};
+    use crate::model::state::setup_transaction::Exchange;
+
+    let player = Fighter { entry: 17, body: 0x7001, kind: 0x56, costume: Some(0) };
+    let cpu = Fighter { entry: 19, body: 0x7101, kind: 0x2b, costume: Some(2) };
+    let mut restore = Restore::new([player, cpu], [(0x56, Some(4)), (0x2b, Some(6))]);
+    assert_eq!(restore.step([player, cpu]), Step::Reload { role: 0, kind: 0x56, costume: 4 });
+    let applied = Fighter { body: 0x7002, costume: Some(4), ..player };
+    assert_eq!(restore.step([applied, cpu]), Step::Reload { role: 1, kind: 0x2b, costume: 6 });
+
+    let exchange = Exchange::new();
+    let ticket = exchange.submit(Box::new(Ok(()))).unwrap();
+    let (claimed, mut job) = exchange.take_game().unwrap();
+    assert_eq!(claimed, ticket);
+    assert!(exchange.poll(ticket).is_none());
+    assert!(!restore.matches_reload(0, player.entry, 0x56, 4));
+    assert!(!restore.matches_reload(1, player.entry, 0x2b, 6));
+    assert!(!restore.matches_reload(1, cpu.entry, 0x2b, 2));
+    assert!(!restore.matches_reload(1, cpu.entry, 0x56, 6));
+    assert!(restore.matches_reload(1, cpu.entry, 0x2b, 6));
+    *job = Err("Setup costume reload failed");
+    exchange.finish_game(ticket, job, false);
+    assert_eq!(*exchange.poll(ticket).unwrap(), Err("Setup costume reload failed"));
+    assert!(exchange.submit(Box::new(Ok(()))).is_ok());
+}
+
+
+#[test]
+fn native_roster_failure_can_answer_setup_without_the_suspended_fighter_callback() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    assert!(roster.contains("INSTALL.owns(active.install)"));
+    assert!(roster.contains("states::refuse_setup_costume_reload("));
+    for ordinary in [
+        include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
+        include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
+    ] {
+        assert!(ordinary.contains("t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token)"));
+        assert!(ordinary.contains("states::refuse_setup_costume_reload("));
+    }
+    let states = include_str!("../src/runtime/features/states.rs");
+    assert!(states.contains("setups::answer_failed_costume_reload(ticket)"));
+    let restore = include_str!("../src/runtime/features/states/costume_restore.rs");
+    assert!(restore.contains("let Load::Setup(ticket) = current.load else { return None; };"));
+    let setups = include_str!("../src/runtime/features/states/setups.rs");
+    assert!(setups.contains("finish_restore_refusal(ticket, job, COSTUME_FAILED)"));
+    assert!(setups.contains("JOBS.finish_game(ticket, job, false)"));
+}

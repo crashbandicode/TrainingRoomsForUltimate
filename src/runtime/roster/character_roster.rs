@@ -1420,6 +1420,13 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             }
             if active.ticks == 600 {
                 trace!("[CharacterRoster] reload stalled owner={} phase=0x{:x} departed={}; no forced native advance", owner, phase, active.departed);
+                if let Some(costume) = active.costume.filter(|_| active.restores_costume && !active.departed)
+                    .filter(|_| INSTALL.owns(active.install))
+                {
+                    crate::runtime::features::states::refuse_setup_costume_reload(
+                        role as usize, active.entry, active.target.kind(), costume,
+                    );
+                }
             }
             let mut state = state_for(role).lock();
             if let Some(current) = state.active.as_mut() {

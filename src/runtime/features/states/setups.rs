@@ -32,6 +32,7 @@ static JOBS: Exchange<Job> = Exchange::new();
 /// original exchange continues to own its reply/persistence lifetime.
 static HELD_RESTORE: hos_lock::Mutex<Option<(Ticket, Box<Job>)>> = hos_lock::Mutex::new(None);
 const BUSY: &str = "A setup is already being saved or restored";
+const COSTUME_FAILED: &str = "Setup costume reload failed";
 
 enum Action {
     /// `here`: both fighters where they stand now (Save setup here); otherwise the bound save's slot.
@@ -203,6 +204,27 @@ pub(super) fn cancel_held_restore() {
     }
 }
 
+/// Native service runs while a visible install suspends the P1 callback.
+pub(super) fn answer_failed_costume_reload(ticket: Ticket) {
+    let job = {
+        let mut held = HELD_RESTORE.lock();
+        if held.as_ref().is_some_and(|(owner, _)| *owner == ticket) {
+            held.take().map(|(_, job)| job)
+        } else {
+            None
+        }
+    };
+    if let Some(job) = job {
+        finish_restore_refusal(ticket, job, COSTUME_FAILED);
+    }
+}
+
+fn finish_restore_refusal(ticket: Ticket, mut job: Box<Job>, reason: &'static str) {
+    job.result = Err(reason);
+    JOBS.finish_game(ticket, job, false);
+    crate::runtime::ui::worker::wake();
+}
+
 /// P1 game callback, before the ordinary enable gate (Y also works when disabled).
 pub(super) unsafe fn service() {
     let session = SESSION.load(Ordering::Acquire);
@@ -239,13 +261,17 @@ pub(super) unsafe fn service() {
             };
             match progress {
                 Progress::Waiting => {
-                    *HELD_RESTORE.lock() = Some((ticket, job));
+                    let mut held = HELD_RESTORE.lock();
+                    if costume_restore::holds(load) {
+                        *held = Some((ticket, job));
+                    } else {
+                        drop(held);
+                        finish_restore_refusal(ticket, job, COSTUME_FAILED);
+                    }
                     return;
                 }
                 Progress::Refused => {
-                    job.result = Err(Refusal::Ownership.message());
-                    JOBS.finish_game(ticket, job, false);
-                    crate::runtime::ui::worker::wake();
+                    finish_restore_refusal(ticket, job, Refusal::Ownership.message());
                     return;
                 }
                 Progress::Ready => {}

@@ -64,6 +64,7 @@ struct Prepared {
     bank:bool,
     /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).
     requester:Requester,
+    restores_costume:bool,
 }
 impl Prepared {
     /// The cell native activates at Ready and the logical target this transaction settles on.
@@ -684,6 +685,11 @@ pub(super) unsafe fn service(entry:*mut u8,owner:u32)->bool {
     if let Some(t)=tracked {
         if t.ticket.entry!=entry as usize {return false;}
         if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {
+            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {
+                crate::runtime::features::states::refuse_setup_costume_reload(
+                    Role::Cpu as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],
+                );
+            }
             // A refused bank build still finished its native Reload; once native is
             // settled release INSTALL instead of retaining it for this cache. A plain-kind
             // track whose refusal continued natively (D-PTA1b) settles the same way.
@@ -1251,7 +1257,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                     origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)
                         .then_some(origin.current_record),
                     descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,
-                    requester:request.owner()})};
+                    requester:request.owner(),restores_costume:request.direct_choice().is_some_and(|pick| pick.is_saved_costume())})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };
