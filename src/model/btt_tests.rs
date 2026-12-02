@@ -1442,19 +1442,28 @@ fn reclaiming_course_rules_keeps_all_durable_roots_and_drops_old_edits() {
 }
 
 #[test]
-fn course_rule_sweep_copies_roots_under_the_input_guard_and_reclaims_off_it() {
+fn course_rule_sweep_never_acquires_the_game_owned_lock_on_the_writer() {
     let runtime = include_str!("../runtime/features/btt.rs");
-    let sweep = runtime.split_once("fn reclaim_course_rules(").unwrap().1.split_once("pub fn service()").unwrap().0;
-    let acquire = sweep.find("BTT.try_lock()").unwrap();
-    let pending = sweep.find("ASKS.has_pending()").unwrap();
-    let roots = sweep.find("mode.course_rule_roots()").unwrap();
-    let drop = sweep.find("drop(mode)").unwrap();
-    let retain = sweep.find("retain_live(").unwrap();
-    assert!(acquire < pending && pending < roots && roots < drop && drop < retain);
-    assert!(sweep.contains("RESULT.read()"));
-    assert!(sweep.contains("COURSE_REPLIES.lock()"));
-    let service = runtime.split_once("pub fn service()").unwrap().1;
-    assert!(service.find("ASKS.drain(").unwrap() < service.find("reclaim_course_rules()").unwrap());
+    let game = runtime.split_once("fn publish_course_roots(").unwrap().1.split_once("fn request_course_roots(").unwrap().0;
+    let pending = game.find("ASKS.has_pending()").unwrap();
+    let claim = game.find("COURSE_ROOT_REQUEST.compare_exchange(").unwrap();
+    let snapshot = game.find("mode.course_rule_roots()").unwrap();
+    let post = game.find("COURSE_ROOT_READY.post(").unwrap();
+    assert!(pending < claim && claim < snapshot && snapshot < post);
+    let dispatch = runtime.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
+    assert!(dispatch.find("ASKS.post(").unwrap() < dispatch.find("publish_course_roots(mode)").unwrap());
+
+    let writer = runtime.split_once("fn request_course_roots(").unwrap().1.split_once("enum Contact").unwrap().0;
+    assert!(!writer.contains("BTT.lock(") && !writer.contains("BTT.try_lock("));
+    let request = writer.split_once("fn reclaim_course_rules(").unwrap().0;
+    assert!(request.find("COURSE_REPLIES.lock()").unwrap() < request.find("COURSE_ROOT_REQUEST.store(").unwrap());
+    let reclaim = writer.split_once("fn reclaim_course_rules(").unwrap().1.split_once("pub(super) fn service(").unwrap().0;
+    assert!(reclaim.find("COURSE_ROOT_REQUEST.store(0,").unwrap() < reclaim.find("COURSE_ROOT_READY.drain(").unwrap());
+    assert!(reclaim.contains("generation == sweep.generation"));
+    assert!(reclaim.contains("RESULT.read()"));
+    let service = writer.split_once("pub(super) fn service(").unwrap().1;
+    assert!(service.find("ASKS.drain(").unwrap() < service.find("reclaim_course_rules(sweep)").unwrap());
+    assert!(service.find("reclaim_course_rules(sweep)").unwrap() < service.find("service_course_requests(root)").unwrap());
 }
 
 #[test]
