@@ -175,18 +175,27 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     MENU_SHOWN.store(visible, Ordering::Release);
     // The zone editor's crop window (design 3) is drawn on the menu's own rectangles while the menu is closed.
     let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && crate::runtime::features::egg_zone::wizard_active();
-    let mode = if trace { 2 } else { u8::from(capture) };
+    let course_hud = foreground && !visible && !editing && !trace && !capture
+        && crate::runtime::features::btt::running()
+        && !crate::runtime::macros::replay_capture::editor_open();
+    let numbers = course_hud.then(crate::runtime::features::btt::target_numbers);
+    let summary = course_hud.then(crate::runtime::features::btt::precision_summary).flatten();
+    let precision = summary.is_some() || numbers.as_ref().is_some_and(|slots| slots.iter().any(Option::is_some));
+    let mode = if precision { 3 } else if trace { 2 } else { u8::from(capture) };
     if *trace_mode != mode {
         crop.resolved(Some(panes));
         *trace_mode = mode;
     }
-    crop.pass(panes, editing || trace || capture, if mode == 0 { rects.as_ref() } else { None });
+    crop.pass(panes, editing || mode != 0, if mode == 0 { rects.as_ref() } else { None });
+    if precision {
+        if let Some(numbers) = &numbers { panes.draw_precision(numbers, summary); }
+    }
     if capture { panes.draw_capture(frames); }
     if trace {
         crate::runtime::features::target_trace::with_view(|view| panes.draw_trace(view));
     }
-    pane::set_visible(panes.container, visible || editing || trace || capture);
-    if visible || editing || trace || capture {
+    pane::set_visible(panes.container, visible || editing || mode != 0);
+    if visible || editing || mode != 0 {
         pane::set_alpha(panes.container, if visible { alpha } else { 255 });
     }
     if !status_r.is_null() && visible != *shown {

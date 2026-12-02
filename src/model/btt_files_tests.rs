@@ -124,7 +124,8 @@ fn layout_rename_keeps_the_file_duplicate_makes_a_copy_delete_removes() {
     library(&root).delete(&id).unwrap();
     assert_eq!(names(&root, 0).0, ["Layout 1 · Battlefield", "Layout 2 · Battlefield"]);
     assert!(use_file(&root, &copy, Some("")).is_err() && use_file(&root, &copy, Some(&"x".repeat(49))).is_err());
-    assert!(library(&root).save_new(&Layout { schema_version: 1, name: "Many".into(), stage: 0, used: 1, targets: vec![[0.0, 0.0]; 31], purple: vec![], start_save: None }).is_err());
+    assert!(library(&root).save_new(&Layout { schema_version: 1, name: "Many".into(), stage: 0, used: 1,
+        targets: vec![[0.0, 0.0]; 31], purple: vec![], start_save: None, precision: CoursePrecision::default() }).is_err());
     assert_eq!(library(&root).load(&copy).unwrap().name, "Layout 1 · Battlefield", "a refused rename wrote nothing");
     let _ = std::fs::remove_dir_all(root);
 }
@@ -142,7 +143,8 @@ fn layouts_hot_order_is_recordings() {
             let used = at as u64 + 1;
             match layouts.iter_mut().find(|l| l.0 == ids[*i]) {
                 Some(l) => l.1.used = used,
-                None => layouts.push((ids[*i].into(), Layout { schema_version: 1, name: ids[*i].into(), stage: 0, used, targets: vec![[0.0, 0.0]], purple: vec![], start_save: None })),
+                None => layouts.push((ids[*i].into(), Layout { schema_version: 1, name: ids[*i].into(), stage: 0, used,
+                    targets: vec![[0.0, 0.0]], purple: vec![], start_save: None, precision: CoursePrecision::default() })),
             }
         }
         let saves: Vec<SaveFile> = layouts.iter().map(|l| SaveFile { id: l.0.clone(), name: l.0.clone(), fighters: String::new() }).collect();
@@ -177,7 +179,8 @@ fn layouts_list_paints_the_outline_and_hairline() {
 
 /// The list's footer: the layout under the cursor and the keys; the files skipped, if any; with none saved, how to save one.
 fn layouts_list_footer() {
-    let layout = |name: &str, n: usize| (name.to_owned(), Layout { schema_version: 1, name: name.into(), stage: 0, used: 1, targets: vec![[0.0, 0.0]; n], purple: vec![], start_save: None });
+    let layout = |name: &str, n: usize| (name.to_owned(), Layout { schema_version: 1, name: name.into(), stage: 0, used: 1,
+        targets: vec![[0.0, 0.0]; n], purple: vec![], start_save: None, precision: CoursePrecision::default() });
     let rows = [layout("Ledge trap", 1), layout("Layout 1 · Battlefield", 6)];
     assert_eq!(list_footer(&rows, 1, 0), "Layout 1 · Battlefield · 6 targets\nA open   B back");
     assert_eq!(list_footer(&rows, 0, 2), "Ledge trap · 1 target\nA open   B back   2 files skipped");
@@ -233,6 +236,98 @@ fn course_save_link_schema_and_duplicate() {
     let old: Layout = serde_json::from_str(legacy).unwrap();
     assert_eq!(old.start_save, None);
     old.validate().unwrap();
+}
+
+fn numbered(number: u32, line: u64) -> CourseSelection {
+    CourseSelection {
+        key: crate::model::trace_hit::TraceKey { kind: -42, motion: 0x123456789a, slot: 0, part: 1, line },
+        number,
+    }
+}
+
+#[test]
+fn precision_course_round_trips_through_save_use_rename_duplicate_and_hot_five() {
+    let scratch = dir("precision-course");
+    let root = scratch.join("root");
+    let precision = CoursePrecision {
+        selections: vec![numbered(0, 0x1234567890), numbered(7, 0x1001234567890)],
+        options: CourseOptions { flash: true, counters: true, random: true },
+    };
+    let id = save_new_with_precision(&root, 10, "Battlefield", &[[0.0, 15.0], [20.0, 15.0]], 2,
+        Some("0000000000000001".into()), &precision).unwrap();
+    let path = root.join(DIR).join(format!("{id}.json"));
+    let bytes = std::fs::read(path).unwrap();
+    assert!(bytes.len() <= Layout::MAX_FILE_BYTES as usize);
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(json["schema_version"], 3);
+    assert_eq!(json["precision"]["selections"][1]["number"], 7);
+    assert_eq!(json["precision"]["selections"][1]["key"]["line"], 0x1001234567890_u64);
+    assert_eq!(json["precision"]["options"]["random"], true);
+    assert!(json.get("trace").is_none());
+
+    use_file(&root, &id, None).unwrap();
+    use_file(&root, &id, Some("Thunder test")).unwrap();
+    let copy = duplicate(&root, &id, "Battlefield").unwrap();
+    let (rows, hot) = listed(&all(&root).0, 10);
+    assert_eq!(rows[0].0, copy);
+    assert_eq!(rows[1].1.name, "Thunder test");
+    let mut bank = CourseRuleBank::new();
+    let five = five_with_rules(&rows, hot, |rules| bank.intern(rules));
+    let first = five[0].unwrap();
+    let second = five[1].unwrap();
+    assert_eq!(first.rules, second.rules, "equal rules share one handle across files");
+    assert_eq!(first.purple, 2);
+    assert_eq!(bank.get(first.rules), Some(&precision));
+    assert_eq!(rows[0].1.start_save.as_deref(), Some("0000000000000001"));
+}
+
+#[test]
+fn precision_course_validation_preserves_legacy_any_and_file_byte_limit() {
+    for version in [1, 2] {
+        let old: Layout = serde_json::from_value(serde_json::json!({
+            "schema_version": version, "name": "Legacy", "stage": 10, "targets": [[0.0, 15.0]]
+        })).unwrap();
+        old.validate().unwrap();
+        assert_eq!(old.precision, CoursePrecision::default());
+        let rules = five_with_rules(&[("legacy".into(), old)], 1, |course| CourseRuleBank::new().intern(course));
+        assert_eq!(rules[0].unwrap().rules, RuleHandle::ANY);
+    }
+    let scratch = dir("precision-invalid");
+    let root = scratch.join("root");
+    let id = save_new(&root, 10, "Battlefield", &[[0.0, 15.0]], 0, None).unwrap();
+    let store = library(&root);
+    let mut layout = store.load(&id).unwrap();
+    layout.schema_version = 3;
+    let first = numbered(0, 1);
+    layout.precision.selections = vec![first, CourseSelection { number: 1, ..first }];
+    assert!(store.overwrite(&id, &layout).is_err(), "a stable key can be selected just once");
+    layout.precision.selections[1] = numbered(0, 2);
+    assert!(store.overwrite(&id, &layout).is_err(), "numbers must distinguish every saved selection");
+    layout.precision.selections = (0..100).map(|i| numbered(i, u64::from(i) + 1)).collect();
+    assert!(serde_json::to_vec(&layout).unwrap().len() as u64 > Layout::MAX_FILE_BYTES);
+    assert!(matches!(store.overwrite(&id, &layout), Err(StoreError::FileTooLarge { .. })));
+    assert_eq!(store.load(&id).unwrap().precision, CoursePrecision::default());
+}
+
+#[test]
+fn precision_course_toggle_keeps_saved_numbers_and_interned_rules_immutable() {
+    let mut rules = CoursePrecision::default();
+    let first = numbered(1, 10);
+    let second = numbered(1, 20);
+    let third = numbered(6, 30);
+    rules.toggle(first);
+    assert_eq!(rules.options, CourseOptions { flash: true, counters: true, random: false });
+    let mut bank = CourseRuleBank::new();
+    let original = bank.intern(&rules);
+    rules.toggle(second);
+    rules.toggle(third);
+    assert_eq!(rules.selections, [first, CourseSelection { number: 0, ..second }, third]);
+    rules.toggle(numbered(99, 10));
+    assert_eq!(rules.selections, [CourseSelection { number: 0, ..second }, third]);
+    assert_eq!(bank.get(original).unwrap().selections, [first]);
+    let before_reorder = rules.signature();
+    rules.selections.reverse();
+    assert_eq!(rules.signature(), before_reorder);
 }
 
 /// The cases of this module in one table.

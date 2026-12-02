@@ -89,6 +89,47 @@ impl Sim {
     }
 }
 
+#[test]
+fn precision_lifecycle_distinguishes_fresh_start_and_retry() {
+    let mut s = Sim::placing();
+    assert_eq!(s.btt.attempt_change(), None);
+    s.btt.at[0] = [10.0, 20.0];
+    s.btt.n = 1;
+    s.tap(&[PLUS]);
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Fresh));
+    s.btt.reset();
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Fresh));
+    s.btt.attempt_ready();
+    s.btt.reset();
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Retry));
+    s.btt.attempt_ready();
+    s.btt.close_menu(true, false);
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Fresh));
+    s.btt.close_menu(false, false);
+    assert_eq!(s.btt.attempt_change(), None);
+}
+
+#[test]
+fn wrong_hit_feedback_only_tints_a_live_red_target() {
+    let mut s = Sim::placing();
+    s.btt.at[..3].copy_from_slice(&[[0.0, 10.0], [10.0, 10.0], [20.0, 10.0]]);
+    s.btt.n = 3;
+    s.btt.purple = 0b010;
+    s.tap(&[PLUS]);
+    s.btt.attempt_ready();
+    s.tap(&[A]);
+    s.btt.pass_indexed(true, |i, _| i == 0);
+    s.btt.wrong_feedback(0b111, true);
+    let looks = s.btt.look();
+    let count = looks.iter().flatten().filter(|(_, look)| look.wrong).count();
+    assert_eq!(count, 1);
+    assert!(looks.iter().flatten().any(|(at, look)| *at == [20.0, 10.0] && look.wrong));
+    assert_eq!(s.text(), "Wrong hit");
+    s.btt.reset();
+    assert!(!s.btt.look().iter().flatten().any(|(_, look)| look.wrong));
+}
+
+
 /// Placing in a held game draws immediately; the first P1 pass removes the enclosed target.
 fn placement_rejects_a_target_enclosed_by_the_stage() {
     use crate::model::stage_geometry::{classify, Copied, Met, Place};
@@ -115,7 +156,7 @@ fn placement_rejects_a_target_enclosed_by_the_stage() {
         s.tap(&[A]);
     }
     s.chord(true);
-    assert!(matches!(s.btt.take_ask(), Some(Ask::Save(_, 4, _, _))));
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Save(_, 4, _, _, _))));
     s.tap(&[B]);
     s.tap(&[PLUS]);
     s.tap(&[A]); // Start and the first gameplay input both precede the next simulation frame.
@@ -583,7 +624,8 @@ fn btt_layout_per_stage() {
 
 /// A saved layout as the writer publishes it: file `id`, `name`, its targets.
 fn hot(id: &str, name: &str, at: &[[f32; 2]]) -> Hot {
-    let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec(), purple: vec![], start_save: None };
+    let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec(),
+        purple: vec![], start_save: None, precision: CoursePrecision::default() };
     five(&[(id.into(), layout)], 1)[0].expect("one")
 }
 
@@ -617,7 +659,7 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     for _ in 0..2 {
         s.chord(true);
         match s.btt.take_ask() {
-            Some(Ask::Save(10, 3, at, 0)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
+            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
             other => panic!("a new file each time: {other:?}"),
         }
     }
@@ -834,7 +876,7 @@ fn btt_best_pool_retains_sixteen_fifo_layouts() {
     fn finish(b: &mut Btt, x: f32, frames: u32) {
         let mut at = [[0.0; 2]; MAX];
         at[0] = [x, 15.0];
-        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, at, purple: 0 });
+        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, at, purple: 0, rules: RuleHandle::ANY });
         b.close_menu(true, false);
         b.feed(Pad { pressed: bit(A), ..Pad::default() });
         for _ in 0..frames { b.pass(true, |_| false); }
@@ -1236,13 +1278,102 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     let bind = source.split_once("pub fn bind_course_save(").unwrap().1.split_once("pub fn service()").unwrap().0;
     assert!(bind.contains("btt::library(root).load(id)"));
     assert!(bind.contains("rr_host::bind_named(root, &save)"));
+    let menu_load = bind.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
+    assert!(menu_load.find("btt::use_file(root, file, None)").unwrap() < menu_load.find("bind_course_save(root, file)").unwrap());
+    assert!(menu_load.find("bind_course_save(root, file)").unwrap() < menu_load.find("CourseChange::Load(").unwrap());
 
     let layouts = include_str!("../runtime/ui/layouts.rs");
     let own = layouts.split_once("impl SavedList for BttLayouts").unwrap().1.split_once("impl Ui").unwrap().0;
-    let use_action = own.split_once("fn saved_use(").unwrap().1;
-    assert!(use_action.find("btt::use_file(root, id, None)").unwrap() < use_action.find("bind_course_save(root, id)").unwrap());
-    assert!(use_action.find("bind_course_save(root, id)").unwrap() < use_action.find("CMDS.post(hot)").unwrap());
-    assert!(!own.split_once("fn saved_use(").unwrap().0.contains("bind_course_save"));
+    let (other_actions, use_action) = own.split_once("fn saved_use(").unwrap();
+    assert!(use_action.contains("use_course("));
+    assert!(!other_actions.contains("use_course("));
+}
+
+#[test]
+fn precision_course_handles_follow_load_save_retry_and_stage_return() {
+    let mut sim = Sim::placing();
+    let mut first = hot("precision", "Precision", &[[0.0, 15.0]]);
+    let mut bank = CourseRuleBank::new();
+    let precision = CoursePrecision {
+        selections: vec![CourseSelection {
+            key: crate::model::trace_hit::TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x5678 },
+            number: 1,
+        }],
+        options: CourseOptions { flash: true, counters: false, random: false },
+    };
+    first.rules = bank.intern(&precision);
+    sim.btt.adopt(five_of(&[first]), false);
+    assert_eq!(sim.btt.course_rules(), RuleHandle::ANY, "adopting hot files is no load");
+    sim.chord(false);
+    assert_eq!(sim.btt.course_rules(), first.rules);
+    sim.chord(true);
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules)) if rules == first.rules));
+    sim.tap(&[PLUS]);
+    sim.btt.reset();
+    assert_eq!(sim.btt.course_rules(), first.rules);
+    sim.btt.enter(20);
+    assert_eq!(sim.btt.course_rules(), RuleHandle::ANY);
+    sim.btt.enter(10);
+    assert_eq!(sim.btt.course_rules(), first.rules);
+
+    sim.btt.apply(hot("legacy", "Any", &[[1.0, 15.0]]));
+    assert_eq!(sim.btt.course_rules(), RuleHandle::ANY);
+}
+
+#[test]
+fn precision_course_best_uses_rules_options_and_attempt_assignments() {
+    let mut sim = Sim::placing();
+    sim.place_at(0.0, 15.0);
+    sim.tap(&[PLUS]);
+    let rules = CoursePrecision {
+        selections: vec![CourseSelection {
+            key: crate::model::trace_hit::TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x5678 },
+            number: 1,
+        }],
+        options: CourseOptions { flash: true, counters: true, random: true },
+    };
+    let mut changed = rules.clone();
+    changed.options.flash = false;
+    assert_ne!(rules.signature(), changed.signature());
+    changed = rules.clone();
+    changed.selections[0].key.line += 1;
+    assert_ne!(rules.signature(), changed.signature());
+
+    sim.btt.set_attempt_signatures(rules.signature(), 0x1111);
+    sim.tap(&[A]);
+    for _ in 0..7 { sim.btt.pass(true, |_| false); }
+    assert_eq!(sim.btt.pass(true, |_| true), 1);
+    assert_eq!(sim.btt.practice_fields().best, Some(8));
+    sim.btt.reset();
+    assert_eq!(sim.btt.practice_fields().best, Some(8), "Retry retains its assignment identity");
+    sim.btt.set_attempt_signatures(rules.signature(), 0x2222);
+    assert_eq!(sim.btt.practice_fields().best, None, "a fresh assignment has a distinct record");
+    sim.btt.set_attempt_signatures(changed.signature(), 0x1111);
+    assert_eq!(sim.btt.practice_fields().best, None);
+    sim.btt.set_attempt_signatures(rules.signature(), 0x1111);
+    assert_eq!(sim.btt.practice_fields().best, Some(8));
+}
+
+#[test]
+fn precision_course_queue_holds_through_each_accepted_edit() {
+    let fence = CourseFence::new();
+    assert!(!fence.pending());
+    for _ in 0..CourseFence::CAPACITY { assert!(fence.begin()); }
+    assert!(!fence.begin(), "a full queue leaves its accepted transitions in place");
+    for _ in 1..CourseFence::CAPACITY {
+        fence.complete();
+        assert!(fence.pending(), "each outstanding edit holds scoring closed");
+    }
+    fence.complete();
+    assert!(!fence.pending());
+    assert!(fence.begin(), "the next edit can use the released capacity");
+    fence.complete();
+
+    let runtime = include_str!("../runtime/features/btt.rs");
+    let publisher = runtime.split_once("fn publish_course_rules(").unwrap().1.split_once("pub fn selected_number(").unwrap().0;
+    assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);\n        wake_course_menu();"));
+    assert!(publisher.contains("COURSE_FENCE.complete();\n    wake_course_menu();"));
+    assert!(publisher.contains("OPEN.load(Ordering::Acquire) && !COURSE_FENCE.pending()"));
 }
 
 /// The cases of this module in one table.

@@ -172,6 +172,8 @@ pub mod egg_paths;
 pub mod spacing;
 #[path = "model/btt.rs"]
 pub mod btt;
+#[path = "model/btt_precision.rs"]
+pub mod btt_precision;
 #[path = "model/crosshair.rs"]
 pub mod crosshair;
 #[path = "model/floor_hop.rs"]

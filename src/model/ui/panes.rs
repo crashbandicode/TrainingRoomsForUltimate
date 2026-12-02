@@ -496,9 +496,11 @@ pub struct EggLook {
     pub alpha: u8,
     pub picture: EggPicture,
     pub purple: bool,
+    pub wrong: bool,
 }
 
-pub const EGG_WHOLE: EggLook = EggLook { scale: 1.0, alpha: 255, picture: EggPicture::Whole, purple: false };
+pub const EGG_WHOLE: EggLook = EggLook { scale: 1.0, alpha: 255, picture: EggPicture::Whole, purple: false, wrong: false };
+pub const EGG_WRONG: [u8; 4] = [255, 76, 76, 255];
 pub const EGG_PURPLE: [u8; 4] = [150, 60, 220, 255];
 
 /// The combo bar's pane indices and geometry (canvas units; the bar's centre is the origin of its panes).
