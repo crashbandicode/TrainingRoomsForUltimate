@@ -270,6 +270,102 @@ fn olimar_columns_and_both_swap_controls_keep_their_positions_and_actions() {
 }
 
 #[test]
+fn shulk_arts_form_one_column_with_ordered_coloured_chips() {
+    let (menu, editor) = open(BuffKind::Shulk);
+    let frame = card_frame(&menu, &editor);
+    let (kind, codes, focus) = frame.buff_card().unwrap();
+    let mut items = Vec::new();
+    over_grid(&frame, kind, codes, focus, |item| items.push(item));
+    let rows: Vec<_> = buff::defs(kind).iter().enumerate().map(|(i, def)| {
+        let label = text_box(&items, |text| matches!(text, Text::Field(n) if *n == i));
+        (field_label(def), label)
+    }).collect();
+    assert_eq!(rows.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Jump", "Speed", "Shield", "Buster", "Smash"]);
+    assert!(rows.windows(2).all(|pair| pair[0].1.x == pair[1].1.x && pair[0].1.y > pair[1].1.y),
+        "Arts must form one vertical column: {rows:?}");
+
+    let chips: Vec<_> = tile_rects(&items).filter_map(|(bounds, fill, _)| match fill {
+        Fill::Swatch(swatch) => Some((bounds, swatch)),
+        _ => None,
+    }).collect();
+    let colours = [
+        [66, 172, 88, 255],
+        [66, 136, 223, 255],
+        [213, 173, 49, 255],
+        [159, 90, 199, 255],
+        [223, 68, 72, 255],
+    ];
+    assert_eq!(chips.len(), colours.len());
+    for (((_, label), (chip, swatch)), colour) in rows.into_iter().zip(chips).zip(colours) {
+        assert_eq!(swatch.draw(*chip, false), (*chip, colour));
+        assert_eq!(swatch.material, None);
+        assert_eq!(chip.w, chip.h);
+        assert_eq!(chip.y, label.y);
+        assert!(tile_rects(&items).any(|(bounds, fill, _)| matches!(fill, Fill::Border)
+            && (bounds.y - chip.y).abs() <= chip.h / 2.0
+            && chip.x + chip.w / 2.0 < bounds.x - bounds.w / 2.0
+            && bounds.x + bounds.w / 2.0 < label.x - label.w / 2.0),
+            "the checkbox goes between the chip and name");
+    }
+}
+
+#[test]
+fn shulk_summary_tracks_the_selected_arts_for_each_role() {
+    let (mut menu, editor) = open(BuffKind::Shulk);
+    let check = |menu: &Menu, selected: &[u8], expected: &[&str]| {
+        let frame = card_frame(menu, &editor);
+        let (kind, codes, focus) = frame.buff_card().unwrap();
+        assert_eq!(codes, selected);
+        let mut items = Vec::new();
+        over_grid(&frame, kind, codes, focus, |item| items.push(item));
+        let last_row = text_box(&items, |text| matches!(text, Text::Field(4)));
+        let lines: Vec<_> = items.iter().filter_map(|item| match item {
+            Item::Text { bounds, text: Text::Caption(s) }
+                if s.starts_with("Activates ") || s.starts_with("Randomly activates ") => {
+                    assert!(bounds.y + bounds.h / 2.0 < last_row.y - last_row.h / 2.0);
+                    Some(*s)
+                }
+            _ => None,
+        }).collect();
+        assert_eq!(lines.as_slice(), expected, "role {}", menu.buffs_cpu());
+    };
+
+    let natural = [0; 5];
+    let all = [1; 5];
+    check(&menu, &natural, &[]);
+    menu.press(Button::A);
+    check(&menu, &[1, 0, 0, 0, 0], &["Activates Jump"]);
+    menu.press(Button::Down);
+    menu.press(Button::A);
+    check(&menu, &[1, 1, 0, 0, 0], &["Randomly activates one of 2 selected Arts"]);
+    for _ in 0..3 {
+        menu.press(Button::Down);
+        menu.press(Button::A);
+    }
+    check(&menu, &all, &["Randomly activates one of 5 selected Arts"]);
+
+    menu.press(Button::ZR);
+    check(&menu, &natural, &[]);
+    for _ in 0..4 {
+        menu.press(Button::Down);
+    }
+    menu.press(Button::A);
+    check(&menu, &[0, 0, 0, 0, 1], &["Activates Smash"]);
+    menu.press(Button::Up);
+    menu.press(Button::A);
+    check(&menu, &[0, 0, 0, 1, 1], &["Randomly activates one of 2 selected Arts"]);
+    for _ in 0..3 {
+        menu.press(Button::Up);
+        menu.press(Button::A);
+    }
+    check(&menu, &all, &["Randomly activates one of 5 selected Arts"]);
+    menu.press(Button::Y);
+    check(&menu, &natural, &[]);
+    menu.press(Button::ZR);
+    check(&menu, &all, &["Randomly activates one of 5 selected Arts"]);
+}
+
+#[test]
 fn hero_ticks_are_a_two_by_two_checklist_above_the_mp_track() {
     let items = layout(BuffKind::Hero, &[1, 1, 0, 0, 101], 4);
     let labels: Vec<_> = (0..4).map(|i| text_box(&items, |text| matches!(text, Text::Field(n) if *n == i))).collect();
@@ -485,10 +581,9 @@ fn robin_has_five_simultaneous_bars_and_min_min_has_two_arm_sections() {
     assert!(left.y > first.y && first.y > right.y && right.y > second.y);
 }
 
-/// The header (title, role plate, reset cue) ends at y = 414. The first content starts right under it on every card, and
-/// a card that is only ticks says what they are.
+/// The header (title, role plate, reset cue) ends at y = 414. The first content starts right under it on every card.
 #[test]
-fn content_starts_just_under_the_header_and_shulks_ticks_are_captioned() {
+fn content_starts_just_under_the_header() {
     for kind in buff::DEFS.iter().map(|d| d.fighter) {
         let items = layout(kind, &[], 0);
         let edges = items.iter().filter_map(|item| match item {
@@ -499,8 +594,6 @@ fn content_starts_just_under_the_header_and_shulks_ticks_are_captioned() {
         let top = edges.map(|r| r.y + r.h / 2.0).fold(f32::MIN, f32::max);
         assert!((384.0..=400.0).contains(&top), "{kind:?}: content starts at {top}");
     }
-    let shulk = layout(BuffKind::Shulk, &[], 0);
-    text_box(&shulk, |text| matches!(text, Text::Caption("Monado Arts")));
 }
 
 /// The opened card is layered over the same published roster in both console layouts and game modes.
