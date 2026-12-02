@@ -709,8 +709,7 @@ unsafe fn prune_trace_writes(writes: &mut Writes) {
         if source.epoch != epoch { return false; }
         if !game::granted(STATE_OBJECT_IS_ACTIVE_OFFSET) { return true; }
         if !state_natives::object_is_active(source.object) { return false; }
-        let at = state_natives::object_accessor(source.object);
-        at == 0 || at == source.accessor
+        super::btt_projectiles::retains_trace_source(source)
     });
 }
 
