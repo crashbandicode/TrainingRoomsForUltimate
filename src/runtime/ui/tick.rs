@@ -189,7 +189,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     }
     crop.pass(panes, editing || mode != 0, if mode == 0 { rects.as_ref() } else { None });
     if precision {
-        if let Some(numbers) = &numbers { panes.draw_precision(numbers, summary); }
+        if let Some(numbers) = &numbers { panes.draw_precision(numbers, summary, waiting); }
     }
     if capture { panes.draw_capture(frames); }
     if trace {

@@ -62,6 +62,11 @@ mod runtime { pub mod ui {
         pub fn layer(_: usize) -> Option<crate::model::effect_chips::LayerWord> { None }
     }
 }
+pub mod features {
+    pub mod hitbox {
+        pub(crate) fn trace_point([x, y, _]: [f32; 3]) -> Option<[f32; 2]> { Some([x, y]) }
+    }
+}
 pub mod alloc {
     pub enum HookId { MenuThumbs }
     pub struct HookScope;
@@ -509,4 +514,61 @@ fn tiles_under_the_open_buff_card_draw_no_name_and_no_cursor() {
         }
     }
     assert!(hidden_cursor && shown_cursor, "the walk puts the cursor both under a plate and beside one");
+}
+
+#[test]
+fn precision_hud_layers_numbers_and_counters_and_releases_every_pane() {
+    use model::{btt::MAX, btt_precision::Summary};
+    use nn::ui2d::{Picture, TextBox};
+    let mut panes = absent();
+    let mut plates: [Picture; MAX] = core::array::from_fn(|_| unsafe { core::mem::zeroed() });
+    let mut labels: [TextBox; MAX] = core::array::from_fn(|_| unsafe { core::mem::zeroed() });
+    let mut counter = Box::<Picture>::new(unsafe { core::mem::zeroed() });
+    let mut counts: [TextBox; 3] = core::array::from_fn(|_| unsafe { core::mem::zeroed() });
+    for i in 0..MAX {
+        let (back, text) = (p::IDX_TILE + i, p::IDX_TILE_LABEL + i);
+        assert!(back < text);
+        assert_eq!(p::spec(back).parent, p::spec(text).parent);
+        panes.all[back] = &mut plates[i].pane;
+        panes.all[text] = &mut labels[i].pane;
+    }
+    panes.all[p::IDX_BUFF_OVERLAY_PANEL] = &mut counter.pane;
+    for (i, count) in counts.iter_mut().enumerate() {
+        let text = p::IDX_BUFF_OVERLAY_LABEL + i;
+        assert!(p::IDX_BUFF_OVERLAY_PANEL < text);
+        assert_eq!(p::spec(p::IDX_BUFF_OVERLAY_PANEL).parent, p::spec(text).parent);
+        panes.all[text] = &mut count.pane;
+    }
+    let mut numbers = core::array::from_fn(|i| Some(([i as f32 * 20.0, -100.0], i as u32)));
+    numbers[MAX - 1] = Some(([900.0, -100.0], u32::MAX));
+
+    let mut crop = view::Crop::new();
+    unsafe {
+        crop.pass(&panes, true, None);
+        panes.draw_precision(&numbers, Some(Summary { valid: 1, wrong: 2 }), false);
+    }
+    for (plate, text) in plates.iter().zip(&labels) {
+        assert!(plate.pane.flags & 1 != 0 && text.pane.flags & 1 != 0);
+        assert_eq!((plate.pane.pos_x, plate.pane.pos_y), (text.pane.pos_x, text.pane.pos_y));
+        assert!(plate.pane.pos_x + plate.pane.size_x / 2.0 <= 960.0);
+    }
+    assert!(plates[0].pane.size_x < 72.0 && plates[MAX - 1].pane.size_x > plates[0].pane.size_x);
+    assert!(counter.pane.flags & 1 != 0 && counts.iter().all(|count| count.pane.flags & 1 != 0));
+    assert!(counter.pane.pos_x + counter.pane.size_x / 2.0 < -648.0, "left of the frame-data strip");
+    assert!(counter.pane.pos_y + counter.pane.size_y / 2.0 < 480.0, "below the timer");
+
+    let offline_counter_y = counter.pane.pos_y;
+    unsafe { panes.draw_precision(&numbers, Some(Summary::default()), true) };
+    assert_eq!(counter.pane.pos_y, offline_counter_y - p::LOBBY_DROP);
+    assert!(counts.iter().all(|count| count.pane.flags & 1 != 0));
+
+    numbers[0] = None;
+    unsafe { panes.draw_precision(&numbers, None, false) };
+    assert_eq!(plates[0].pane.flags & 1, 0);
+    assert_eq!(labels[0].pane.flags & 1, 0);
+    assert_eq!(counter.pane.flags & 1, 0);
+    assert!(counts.iter().all(|count| count.pane.flags & 1 == 0));
+    unsafe { crop.pass(&panes, false, None) };
+    assert!(plates.iter().all(|plate| plate.pane.flags & 1 == 0));
+    assert!(labels.iter().all(|label| label.pane.flags & 1 == 0));
 }
