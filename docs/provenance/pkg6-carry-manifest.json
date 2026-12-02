@@ -13520,7 +13520,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "0b1455452fcd23cee7f95a5702e2e8b1787b8ee67fbf41f11215b0366b0cc96e",
+   "dest_sha256": "fc0c63607769bf3686ba1bd2224c3061819e6636aa748c8c11010a4743b2bce3",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15393,6 +15393,11 @@
      "old": "}\n\n#[derive(Clone, Copy, Debug, PartialEq)]\nstruct Request {\n",
      "new": "}\n\nfn restores_costume(selection: Selection) -> bool {\n    matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())\n}\n\n/// Placement excludes all swaps. The preceding palette phase admits only its own request.\nfn state_blocks_roster(restores_costume: bool) -> bool {\n    training::save_states::is_loading() || (training::save_states::costume_pending() && !restores_costume)\n}\n\n#[derive(Clone, Copy, Debug, PartialEq)]\nstruct Request {\n",
      "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "            if active.ticks == 600 {\n                trace!(\"[CharacterRoster] reload stalled owner={} phase=0x{:x} departed={}; no forced native advance\", owner, phase, active.departed);\n                if let Some(costume) = active.costume.filter(|_| active.restores_costume && !active.departed)\n                    .filter(|_| INSTALL.owns(active.install))\n                {\n                    crate::runtime::features::states::refuse_setup_costume_reload(\n                        role as usize, active.entry, active.target.kind(), costume,\n                    );\n                }\n            }\n            let mut state = state_for(role).lock();\n",
+     "new": "            if active.ticks == 600 {\n                trace!(\"[CharacterRoster] reload stalled owner={} phase=0x{:x} departed={}; no forced native advance\", owner, phase, active.departed);\n            }\n            let mut state = state_for(role).lock();\n",
+     "reason": "A generic roster stall remains diagnostic; only an ordinary terminal refusal answers the named Setup."
     }
    ]
   },
