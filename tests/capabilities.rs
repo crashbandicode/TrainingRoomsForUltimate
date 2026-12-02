@@ -156,6 +156,7 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "target_trace::root_z", owner: None, gate: Gate::Flag("depth_granted") },
     Boundary { function: "hitbox::trace_combat_owner", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "btt_projectiles::owns_trace_issuer", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
+    Boundary { function: "btt_projectiles::retains_trace_source", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::visit_articles", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::hit", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::observe_articles", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
@@ -1098,6 +1099,11 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     let camera = a.graph.find("btt_camera::frame")[0];
     let callers: Vec<_> = (0..a.graph.funcs.len()).filter(|&i| a.graph.callees(i).contains(&camera)).map(|i| a.graph.funcs[i].key()).collect();
     assert_eq!(callers, ["cpu::on_frame"], "only the game callback accesses camera state");
+    let (prune_offsets, prune_boundaries) = a.reach(a.graph.find("hitbox::prune_trace_writes")[0]);
+    let source_guard = "btt_projectiles::retains_trace_source";
+    assert!(!prune_offsets.contains(&row.offset));
+    assert!(prune_boundaries.contains(source_guard), "pruning must leave identity checks to the optional owner");
+    assert!(a.reach(a.graph.find(source_guard)[0]).0.contains(&row.offset));
     let hit = a.graph.find("btt_projectiles::hit")[0];
     let walker = "btt_projectiles::visit_articles";
     let (hit_offsets, hit_boundaries) = a.reach(hit);

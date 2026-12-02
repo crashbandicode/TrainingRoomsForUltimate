@@ -91,6 +91,13 @@ unsafe fn owned_article(article: usize, parent: u32, root: u32) -> Option<(u32, 
     trace_hit::owned_by(root, parent, hitbox::trace_combat_owner(at)?).then_some((id, at))
 }
 
+/// Keep an active source unless the optional accessor proves it was replaced.
+pub(super) unsafe fn retains_trace_source(source: trace_hit::Source) -> bool {
+    if !READY.load(Ordering::Acquire) { return true; }
+    let at = state_natives::object_accessor(source.object);
+    at == 0 || at == source.accessor
+}
+
 /// Ownership of a live command issuer. The one permitted intermediate object
 /// must be a live article that itself belongs to Player 1.
 pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Option<()> {
