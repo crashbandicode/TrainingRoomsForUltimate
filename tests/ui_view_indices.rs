@@ -14,6 +14,9 @@ mod test_scratch;
 #[path = "../src/model.rs"]
 #[allow(dead_code)]
 pub mod model;
+#[path = "../src/model/swap/trio.rs"]
+#[allow(dead_code)]
+pub(crate) mod roster_trio;
 pub mod nn { pub mod ui2d {
     #[repr(C)] pub struct PaneNode { pub prev: *mut PaneNode, pub next: *mut PaneNode }
     #[repr(C)] pub struct Pane {
@@ -42,6 +45,9 @@ mod thumbs;
 mod ui_thumb_lifecycle;
 
 mod engine {
+    pub mod swap {
+        pub(crate) use crate::roster_trio as trio;
+    }
     pub mod stages {
         pub mod catalog {
             pub const STAGES: &[(u32, &str)] = &[];

@@ -9,6 +9,9 @@ mod test_scratch;
 #[path = "../src/model.rs"]
 #[allow(dead_code)]
 mod model;
+#[path = "../src/model/swap/trio.rs"]
+#[allow(dead_code)]
+pub(crate) mod roster_trio;
 #[path = "../src/runtime/features/parry.rs"]
 #[allow(dead_code)]
 mod parry;
@@ -17,6 +20,9 @@ mod parry;
 mod practice;
 
 mod engine {
+    pub mod swap {
+        pub(crate) use crate::roster_trio as trio;
+    }
     pub mod rr_host {
         pub fn set_parry(_on: bool) {}
         pub fn set_parry_open(_open: bool) {}
