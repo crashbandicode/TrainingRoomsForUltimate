@@ -88,6 +88,10 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | King K. Rool | Belly armor | **Natural**, 1–100% | |
 | Piranha Plant | Poison Breath | **Natural**, 0–100% | |
 
+### Hero's MP
+
+Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, regain or refill MP without landing a hit.
+
 ## Setup library
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/62b6ca8fd32422444644ea39c81aed38a224a6bb" autoplay muted loop playsinline controls></video>
