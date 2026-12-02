@@ -344,8 +344,8 @@ fn joker_gauge_start() {
                 buffs.cells[role][4] = mode;
                 buffs.cells[role][42] = gauge;
                 let outs = run(BuffKind::Joker, buffs.cells[role], &idle(5));
-                let live = BuffFacts { doyle_exists: true, doyle_max_life: Some(buff::doyle_max_life(2000, 25.0)), ..BuffFacts::default() };
-                let arriving = BuffFacts { doyle_max_life: None, ..live };
+                let live = BuffFacts { doyle_exists: true, doyle_life: Some((900.0, buff::doyle_max_life(2000, 25.0))), ..BuffFacts::default() };
+                let arriving = BuffFacts { doyle_life: None, ..live };
                 let set = buffs.cells[role];
                 let ready = &run(BuffKind::Joker, set, &[live])[0];
                 match mode {
@@ -372,6 +372,9 @@ fn joker_gauge_start() {
                             Step::SetInt(C::JokerDispatchWait, 0),
                             Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.saturating_sub(1).min(99))),
                         ]);
+                        let expired = BuffFacts { doyle_life: Some((0.0, 1500.0)), ..live };
+                        let pending = &run(BuffKind::Joker, set, &[expired])[0];
+                        assert_eq!(*pending, BuffOut::default(), "never rearm a zero-life departure");
                         let leaving = run(BuffKind::Joker, set, &[arriving, live, live, arriving, BuffFacts::default()]);
                         assert!(!leaving[0].done && leaving[0].doyle_life.is_none());
                         assert_eq!(leaving[1].doyle_life, Some(1.0), "start the native departure once");
@@ -388,13 +391,13 @@ fn joker_gauge_start() {
 }
 
 fn joker_on_zero_writes_life_and_gauge_together() {
-    let live = BuffFacts { doyle_exists: true, doyle_max_life: Some(1620.0), ..BuffFacts::default() };
+    let live = BuffFacts { doyle_exists: true, doyle_life: Some((1620.0, 1620.0)), ..BuffFacts::default() };
     let out = &run(BuffKind::Joker, cells(BuffKind::Joker, &[1, 1]), &[live])[0];
     assert_eq!((out.doyle_life, steps(out)), (Some(1.0), vec![Step::SetFloat(C::JokerRebelGauge, 0.0)]));
 }
 
 fn joker_live_off_caps_gauge_with_life_then_restores_after_departure() {
-    let live = BuffFacts { doyle_exists: true, doyle_max_life: Some(1620.0), ..BuffFacts::default() };
+    let live = BuffFacts { doyle_exists: true, doyle_life: Some((1620.0, 1620.0)), ..BuffFacts::default() };
     let outs = run(BuffKind::Joker, cells(BuffKind::Joker, &[2, 101]), &[live, live, BuffFacts::default()]);
     assert_eq!((outs[0].doyle_life, steps(&outs[0])), (Some(1.0), vec![Step::SetFloat(C::JokerRebelGauge, 99.0)]));
     assert!(!outs[0].done && !outs[1].done && outs[1].doyle_life.is_none() && outs[1].plan.is_empty());

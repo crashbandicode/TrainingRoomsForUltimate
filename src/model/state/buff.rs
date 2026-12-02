@@ -401,8 +401,8 @@ pub struct BuffFacts {
     pub wing_activated: bool,
     pub mac_meter_max: f32,
     pub doyle_exists: bool,
-    /// Full timer for a live Arsène whose article can be written this frame.
-    pub doyle_max_life: Option<f32>,
+    /// Current and full timer for a live Arsène whose article can be written this frame.
+    pub doyle_life: Option<(f32, f32)>,
     /// Steve has a drawn tool or Min Min has an extended right ARM.
     pub weapon_in_use: bool,
     /// Olimar: his Pikmin line now.
@@ -634,6 +634,7 @@ impl BuffState {
             }
             BuffKind::Joker => {
                 let gauge = cells[42].checked_sub(1);
+                let percent = f32::from(if cells[4] == 1 { gauge.unwrap_or(100) } else { gauge.unwrap_or(0).min(JOKER_OFF_GAUGE_MAX) });
                 match cells[4] {
                     1 => {
                         if first && !facts.doyle_exists {
@@ -642,22 +643,31 @@ impl BuffState {
                             out.add_rebel = true;
                             self.still_delaying(2);
                         } else if !self.delay_started || !self.still_delaying(2) {
-                            if let Some(max) = facts.doyle_max_life {
+                            if let Some((_, max)) = facts.doyle_life {
                                 // The game's expiry event fires when a positive LIFE counts down to zero.
-                                out.doyle_life = Some((max * f32::from(gauge.unwrap_or(100)) / 100.0).max(1.0));
+                                out.doyle_life = Some((max * percent / 100.0).max(1.0));
                                 out.done = true;
                             }
                         }
                     }
-                    _ => {
-                        if cells[4] == 2 && !facts.doyle_exists {
-                            out.plan.push(Step::SetFlag(C::JokerSummon, false));
-                            out.plan.push(Step::SetFlag(C::JokerReserve, false));
-                            out.plan.push(Step::SetInt(C::JokerDispatchWait, 0));
-                            out.plan.push(Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.unwrap_or(0).min(JOKER_OFF_GAUGE_MAX))));
+                    2 if facts.doyle_exists => {
+                        // At zero the stock departure is already underway. Wait for DOYLE_EXIST to clear.
+                        if first && facts.doyle_life.is_some_and(|(life, _)| life > 0.0) {
+                            out.doyle_life = Some(1.0);
+                            self.started = true;
                         }
+                    }
+                    2 => {
+                        out.plan.push(Step::SetFlag(C::JokerSummon, false));
+                        out.plan.push(Step::SetFlag(C::JokerReserve, false));
+                        out.plan.push(Step::SetInt(C::JokerDispatchWait, 0));
                         out.done = true;
                     }
+                    _ => out.done = true,
+                }
+                // Native departure retains the stored gauge. Set it with LIFE, and again once Off has cleared.
+                if out.doyle_life.is_some() || (cells[4] == 2 && out.done) {
+                    out.plan.push(Step::SetFloat(C::JokerRebelGauge, percent));
                 }
             }
             BuffKind::Cloud | BuffKind::LittleMac | BuffKind::Kazuya | BuffKind::Banjo => {

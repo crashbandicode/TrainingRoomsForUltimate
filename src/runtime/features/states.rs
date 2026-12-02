@@ -797,17 +797,8 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             raw.situation
         ));
         if let Some(ids) = with(|s| s.ids.clone()) {
-            let probe = DOYLE_PROBE[role.index()].swap(-1, Ordering::AcqRel);
             if BuffKind::of(raw.kind) == Some(BuffKind::Joker) && ids.resolved(C::JokerRebelGauge) && ids.resolved(C::JokerDispatchWait) {
                 let doyle = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
-                if probe >= 0 {
-                    let live = doyle != 0 && ids.resolved(C::DoyleLife) && ids.resolved(C::JokerDoyleExists)
-                        && natives::is_flag(accessor, ids.get(C::JokerDoyleExists));
-                    if live {
-                        natives::set_float(doyle, probe as f32, ids.get(C::DoyleLife));
-                    }
-                    state_diag!("[TrainingRooms] state doyle_probe entry={} target={probe} written={live}", raw.entry);
-                }
                 let life = (doyle != 0 && ids.resolved(C::DoyleLife)).then(|| natives::get_float(doyle, ids.get(C::DoyleLife)));
                 let flag = |c| ids.resolved(c) && natives::is_flag(accessor, ids.get(c));
                 diagnostic(format_args!("[TrainingRooms] state joker entry={} exists={} life={life:?} gauge={} summon={} reserve={} wait={}",
@@ -1398,9 +1389,10 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     let is = |c: C, status: i32| ids.is(c, status);
     let facts = BuffFacts {
         doyle_exists,
-        doyle_max_life: (kind == BuffKind::Joker && body != 0 && ids.resolved(C::DoyleLife)).then(|| {
+        doyle_life: (kind == BuffKind::Joker && body != 0 && ids.resolved(C::DoyleLife)).then(|| {
             let private = hash40("param_private");
-            crate::model::state::buff::doyle_max_life(n::get_param_int(accessor, private, 0xb27aed961), natives::get_param_float(accessor, private, 0x16b1b2ebcd))
+            let full = crate::model::state::buff::doyle_max_life(n::get_param_int(accessor, private, 0xb27aed961), natives::get_param_float(accessor, private, 0x16b1b2ebcd));
+            (natives::get_float(body, ids.get(C::DoyleLife)), full)
         }),
         hero_cast_now: is(C::HeroStatusSpecialLwStart, raw.status),
         hero_cast_before: is(C::HeroStatusSpecialLwStart, raw.prev_status),
@@ -2142,10 +2134,6 @@ pub fn start_writer() {
     }
 }
 
-/// Explicit probe for the stock Doyle expiry event. Negative means this role has no pending write.
-#[cfg(feature = "diag")]
-static DOYLE_PROBE: [AtomicI32; 2] = [const { AtomicI32::new(-1) }; 2];
-
 /// Diag build: dump both fighters' positions at their next frames.
 #[cfg(feature = "diag")]
 static DUMP: AtomicBool = AtomicBool::new(false);
@@ -2205,18 +2193,6 @@ pub fn start_diag_triggers() {
                 let headroom = crate::engine::preload::preload_metrics::MemorySample::capture().headroom();
                 diagnostic(format_args!("[TrainingRooms] state diag_memory_leave leave={} held={} result={:#x} before={:?} headroom={:?}",
                     leave, held, result, before, headroom));
-            }
-        }
-        if let Some(path) = FixedPath::<128>::in_root("diag-doyle.req") {
-            if let Ok(text) = std::fs::read_to_string(path.as_str()) {
-                let _ = std::fs::remove_file(path.as_str());
-                if let Some((role, life)) = match text.trim() {
-                    "player 0" => Some((0, 0)), "player 1" => Some((0, 1)),
-                    "cpu 0" => Some((1, 0)), "cpu 1" => Some((1, 1)), _ => None,
-                } {
-                    DOYLE_PROBE[role].store(life, Ordering::Release);
-                    request_dump();
-                }
             }
         }
         for (name, action) in [
