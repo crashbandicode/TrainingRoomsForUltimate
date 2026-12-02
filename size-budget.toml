@@ -3424,3 +3424,11 @@ ceiling = 215993
 date = "2026-12-01"
 reason = "Patch-release fix of the frame-strip scrollback label (p23/strip-scroll-fix): a scroll counts from its own now, not from the live strip. Measured 215993 on adf0de39b: +37 on the 215956 of the entry above, all the fix's own code (the cursor word's pack/unpack and lag CAS, Back::reference, the now-frame lookup in Back::rewind); tests are not counted. The ceiling is the measured value."
 approved_by = "granted by tr-primary-4, 20:41Z, patch-release fix (2026-12-01 inbox: the measured +37, the fix's own code; no unrelated code to be cut)."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 216161
+date = "2026-12-02"
+reason = "Buffs refactor, lane buffs-rt (p23/buffs-rt): buffs applied at drill initialization (DESIGN Initialization and application). Measured 216161 on 78ffd3e1: +168 on the 215993 of the entry above, all the lane's own code: the machine's direct-buff role mask, hold, retirement on an accepted real load and cancel; the lock-free request, the published hold, Save States Off servicing and the step/publication cleanup with the Sephiroth wing unwind; one producer per drill start and each drill's hold; the passed L+R+A cause; the role-correct Mac meter hook; the selection seam. MAC_PRESENT and KO_SELECTED were removed; tests are not counted. The ceiling is the measured value."
+approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
