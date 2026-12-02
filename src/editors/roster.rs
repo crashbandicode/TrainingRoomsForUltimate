@@ -21,6 +21,8 @@ use crate::model::screens::TILE_GREYED;
 use crate::model::menu::grid::RosterUse;
 use crate::model::menu::input::Button;
 use crate::model::menu::Menu;
+use crate::model::state::buff::BuffKind;
+use crate::model::state::settings::Buffs;
 
 /// What a cycle grid numbers for one role (P-CYCLE, the rows' evidence): which catalog kinds carry a number (a mask over
 /// `trio::CHOICES` indices), the highest number, and the slot-0 kind the 0 names.
@@ -84,15 +86,15 @@ fn mii_class(kind: u32) -> Option<usize> {
 impl MiiTiles {
     /// Whether a Mii class tile may be chosen for this use and role; `None` for every other tile.
     pub fn admitted(&self, use_: RosterUse, role: Role, kind: u32) -> Option<bool> {
-        let k = mii_class(kind).filter(|_| use_ != RosterUse::Mashout)?;
+        let k = mii_class(kind).filter(|_| !matches!(use_, RosterUse::Mashout | RosterUse::Buffs))?;
         Some(match (use_, role) {
             (RosterUse::Hats, _) => self.hat[k],
             (RosterUse::PlayerPick, _) => self.player[k],
             (RosterUse::Cycles, Role::Player) => self.player_cycle[k],
             (RosterUse::CpuPick | RosterUse::PracticeCpu(_), _) => self.cpu[k],
             (RosterUse::Cycles, Role::Cpu) => self.cpu_cycle[k],
-            // Mash out admits every fighter the move table lists (the filter above returns first).
-            (RosterUse::Mashout, _) => true,
+            // Mash out and Buffs admit what their tables list (the filter above returns first).
+            (RosterUse::Mashout | RosterUse::Buffs, _) => true,
         })
     }
 
@@ -165,7 +167,7 @@ impl RosterEditor {
 
     /// Apply one editor input to the menu snapshot, preserving the other role's settings.
     pub fn apply(&mut self, menu: &mut crate::model::menu::Menu, cell: usize, button: Button) {
-        if matches!(self.use_, RosterUse::Mashout | RosterUse::PracticeCpu(_)) {
+        if matches!(self.use_, RosterUse::Mashout | RosterUse::PracticeCpu(_) | RosterUse::Buffs) {
             return self.apply_practice_picker(menu, cell, button);
         }
         let mut values = self.values(menu.kept(self.key()));
@@ -195,8 +197,8 @@ impl RosterEditor {
             (RosterUse::Cycles, Role::Cpu) => "cpu_roster",
             (RosterUse::Hats, Role::Player) => "player_kirby_hats",
             (RosterUse::Hats, Role::Cpu) => "cpu_kirby_hats",
-            // Mash out keeps no roster key: its popup writes the three Mash out rows.
-            (RosterUse::Mashout | RosterUse::PracticeCpu(_), _) => "",
+            // The pickers keep no roster key: their popups write their own rows and keys.
+            (RosterUse::Mashout | RosterUse::PracticeCpu(_) | RosterUse::Buffs, _) => "",
         }
     }
 
@@ -222,12 +224,18 @@ impl RosterEditor {
             }
             (Button::A, CellContent::Fighter(_) | CellContent::All) => {
                 let fighter = info.kind();
-                if let RosterUse::PracticeCpu(game) = self.use_ {
-                    if !fighter.is_some_and(|kind| self.mii_blocked(kind)) {
-                        menu.open_practice_cpu(game, fighter, cell);
+                match self.use_ {
+                    RosterUse::Buffs => {
+                        if let Some(kind) = fighter.and_then(|kind| BuffKind::of(kind as i32)) {
+                            menu.buffs_open(kind, cell);
+                        }
                     }
-                } else {
-                    menu.mashout_open(fighter.map_or(Chip::Random, Chip::Fighter), cell);
+                    RosterUse::PracticeCpu(game) => {
+                        if !fighter.is_some_and(|kind| self.mii_blocked(kind)) {
+                            menu.open_practice_cpu(game, fighter, cell);
+                        }
+                    }
+                    _ => menu.mashout_open(fighter.map_or(Chip::Random, Chip::Fighter), cell),
                 }
             }
             _ => {}
@@ -236,19 +244,21 @@ impl RosterEditor {
 
     fn practice_chip(&self, menu: &Menu) -> Option<crate::model::mashout::picker::Chip> {
         use crate::model::mashout::picker::{self, Chip};
-        if let RosterUse::PracticeCpu(game) = self.use_ {
-            Some(menu.practice_cpu_pick(game).fighter.map_or(Chip::Random, Chip::Fighter))
-        } else {
-            menu.mashout_config().and_then(picker::chip_of)
+        match self.use_ {
+            RosterUse::PracticeCpu(game) => Some(menu.practice_cpu_pick(game).fighter.map_or(Chip::Random, Chip::Fighter)),
+            RosterUse::Mashout => menu.mashout_config().and_then(picker::chip_of),
+            _ => None,
         }
     }
 
-    /// Mash out's tiles: the fighter's name ("> " on the saved choice's chip), "Random" on the All cell, and every chip
-    /// with no valid option greyed (`picker::pickable`).
+    /// The pickers' tiles: the fighter's name ("> " on the saved choice's chip), "Random" ("Current CPU", "All") on the All
+    /// cell, and every chip with nothing to pick greyed. Buffs marks each role's configured fighters in that role's badge,
+    /// and tints the cursor with the editing role.
     pub fn decorate_mashout(&self, frame: &mut Frame, menu: &Menu) {
         use crate::model::mashout::picker::{self, Chip};
+        let buffs = (self.use_ == RosterUse::Buffs).then(|| Buffs::from_snapshot(&menu.settings().menu));
         frame.tile_roster_grid = true;
-        frame.tile_cpu = true;
+        frame.tile_cpu = buffs.is_none() || menu.buffs_cpu();
         frame.tile_sig = 0x8000_0002;
         let saved = self.practice_chip(menu);
         let practice_cpu = matches!(self.use_, RosterUse::PracticeCpu(_));
@@ -261,18 +271,27 @@ impl RosterEditor {
                 CellContent::All => Some(Chip::Random),
                 CellContent::Unsupported => None,
             };
-            let name = if chip == Some(Chip::Random) {
-                if practice_cpu { "Current CPU" } else { "Random" }
-            } else {
-                info.label
+            let name = match (chip == Some(Chip::Random), self.use_) {
+                (false, _) => info.label,
+                (true, RosterUse::PracticeCpu(_)) => "Current CPU",
+                (true, RosterUse::Buffs) => "All",
+                (true, _) => "Random",
             };
             let mut label = Text::<28>::new();
             let _ = write!(label, "{}{}", if chip.is_some() && chip == saved { "> " } else { "" }, name);
             frame.tiles[cell] = label;
-            let pickable = if practice_cpu {
-                chip.is_some() && !info.kind().is_some_and(|kind| self.mii_blocked(kind))
-            } else {
-                chip.is_some_and(picker::pickable)
+            let kind = info.kind().map(|kind| kind as i32);
+            let pickable = match &buffs {
+                Some(buffs) => {
+                    for (role, badges) in frame.tile_badges.iter_mut().enumerate() {
+                        if kind.is_some_and(|kind| buffs.selected(role, kind)) {
+                            let _ = badges[cell].write_str("+");
+                        }
+                    }
+                    kind.and_then(BuffKind::of).is_some()
+                }
+                None if practice_cpu => chip.is_some() && !info.kind().is_some_and(|kind| self.mii_blocked(kind)),
+                None => chip.is_some_and(picker::pickable),
             };
             if !pickable && frame.tile_state[cell] == 0 {
                 frame.tile_state[cell] = TILE_GREYED;

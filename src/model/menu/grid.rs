@@ -38,6 +38,8 @@ pub enum RosterUse {
     Mashout,
     /// A practice opponent and its CPU, Perfect or fighter-specific mode.
     PracticeCpu(crate::model::edge_juggle::Drill),
+    /// Buffs: A opens the fighter's pop-up of buff cells for the role ZR chose (`player_buffs`, `cpu_buffs`).
+    Buffs,
 }
 
 /// The give-item grid's tiles (`ITEM_NAMES`: 39 items, turnip faces included).

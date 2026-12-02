@@ -34,10 +34,6 @@ pub static TRIM: [&str; 4] = ["Start", "End", "Both", "Off"];
 pub static PLAYBACK_DELAY: [&str; 8] = ["None", "10 frames", "20 frames", "30 frames", "45 frames", "60 frames", "90 frames", "120 frames"];
 /// The loop counts X cycles, and the Options row shows. The factory row stays length 2.
 pub static LOOP_COUNTS: [&str; 6] = ["∞", "1", "2", "3", "5", "10"];
-pub static BUFFS: [&str; 18] = [
-    "Accelerate", "Oomph", "Psyche Up", "Bounce", "Arsene", "Deep Breathing", "Limit", "KO Punch", "1-Winged Angel",
-    "Jump", "Speed", "Shield", "Buster", "Smash", "Power Dragon", "Mini Waft", "Half Waft", "Full Waft",
-];
 pub static INPUT_DISPLAY: [&str; 2] = ["Off", "Frame strip"];
 /// Visible checklist items; `legend::option_slot` skips the retired stored colour-mode slot.
 pub static HITBOX_ITEMS: [&str; 6] = ["Hitboxes", "Grab boxes", "Hurtboxes", "Launch angles", "Windboxes", "Article hurtboxes"];

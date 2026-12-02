@@ -3,6 +3,9 @@
 //! every menu commit; the runtime replaces the published copy as a whole (the same contract as
 //! `model::cpu::settings::CpuSettings`).
 
+use serde_json::Value;
+
+use super::buff::{self, Cells};
 use crate::model::cpu::settings::Weights;
 use crate::model::settings::Snapshot;
 
@@ -27,39 +30,42 @@ pub enum DamageMode {
     Random,
 }
 
-/// A set of buffs: bit `i` is option `i` of the menu's 18-entry list (SPEC-state-03 §2).
+/// The Buffs editor's kept keys, `[Player, CPU]`: each a flat array of a role's cells.
+pub const BUFF_KEYS: [&str; 2] = ["player_buffs", "cpu_buffs"];
+
+/// Each role's buff cells, `[Player, CPU]` (`buff::DEFS` names the indices; `0` is Natural).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Buffs(pub u32);
+pub struct Buffs {
+    pub cells: [Cells; 2],
+}
 
 impl Buffs {
-    pub const ACCELERATE: u32 = 0;
-    pub const OOMPH: u32 = 1;
-    pub const PSYCHE: u32 = 2;
-    pub const BOUNCE: u32 = 3;
-    pub const ARSENE: u32 = 4;
-    pub const BREATHING: u32 = 5;
-    pub const LIMIT: u32 = 6;
-    pub const KO: u32 = 7;
-    pub const WING: u32 = 8;
-    pub const MONAD_JUMP: u32 = 9;
-    pub const MONAD_SPEED: u32 = 10;
-    pub const MONAD_SHIELD: u32 = 11;
-    pub const MONAD_BUSTER: u32 = 12;
-    pub const MONAD_SMASH: u32 = 13;
-    pub const POWER_DRAGON: u32 = 14;
-    pub const WAFT_MINI: u32 = 15;
-    pub const WAFT_HALF: u32 = 16;
-    pub const WAFT_FULL: u32 = 17;
-    pub const COUNT: usize = 18;
-
-    pub fn from_row(row: &[u8]) -> Self {
-        Self(row.iter().take(Self::COUNT).enumerate().fold(0, |bits, (i, v)| if *v != 0 { bits | 1 << i } else { bits }))
+    /// One role's kept array: a short one pads Natural, and a value its cell does not take reads Natural. The decoder of the
+    /// published settings, the editor and the defaults alike.
+    pub fn decode(value: Option<&Value>) -> Cells {
+        let items = value.and_then(Value::as_array);
+        let mut cells = [0; buff::CELLS];
+        for d in buff::DEFS.iter().filter(|d| d.index != buff::NONE) {
+            let at = usize::from(d.index);
+            let v = items.and_then(|a| a.get(at)).and_then(Value::as_u64).map_or(0, |v| v.min(255) as u8);
+            cells[at] = d.domain.normal(v);
+        }
+        cells
     }
 
-    pub fn has(&self, option: u32) -> bool {
-        option < 32 && self.0 & (1 << option) != 0
+    pub fn encode(cells: &Cells) -> Value {
+        Value::Array(cells.iter().map(|v| Value::from(*v)).collect())
     }
 
+    pub fn from_snapshot(snapshot: &Snapshot) -> Self {
+        Self { cells: BUFF_KEYS.map(|key| Self::decode(snapshot.extra().get(key))) }
+    }
+
+    /// Whether `role`'s (0 Player, 1 CPU) fighter of native `kind` has a cell that is not Natural: what decides that a load
+    /// or a drill start waits for its buffs.
+    pub fn selected(&self, role: usize, kind: i32) -> bool {
+        buff::BuffKind::of(kind).is_some_and(|k| buff::defs(k).iter().any(|d| d.value(&self.cells[role & 1]) != 0))
+    }
 }
 
 /// The state rows, as a hook reads them.
@@ -94,7 +100,7 @@ impl Default for StateSettings {
             limits_player: (0, 300),
             damage_cpu: DamageMode::Default,
             limits_cpu: (0, 300),
-            buffs: Buffs(0),
+            buffs: Buffs::default(),
         }
     }
 }
@@ -145,7 +151,7 @@ impl StateSettings {
             limits_player: limits(row("save_damage_limits_player")),
             damage_cpu: damage(row("save_damage_cpu")),
             limits_cpu: limits(row("save_damage_limits_cpu")),
-            buffs: Buffs::from_row(row("buff_state").unwrap_or(&[])),
+            buffs: Buffs::from_snapshot(snapshot),
         }
     }
 }

@@ -208,6 +208,8 @@ pub enum Editor {
     /// Mash out: the portrait grid of fighters, a popup of each fighter's moves over its chip.
     MashoutPicker,
     PracticeCpu(super::super::edge_juggle::Drill),
+    /// Saves > Buffs: the portrait grid, a pop-up of each fighter's buff cells over its chip.
+    Buffs,
     /// The saved set-ups for one drill, or a new set-up's name.
     DrillSaved(super::super::edge_juggle::Drill),
     DrillSave(super::super::edge_juggle::Drill),
@@ -378,8 +380,8 @@ pub static ROWS: [Row; 192] = [
       "The CPU's damage after a load: the default, the saved\nvalue, or a random value in the range below."),
     r(STATES, "CPU damage range", "save_damage_limits_cpu", Control::Slider,
       "The range a random value for the CPU is drawn from.\nUsed only when damage on load is Random Value."),
-    r(STATES, "Buffs on load", "buff_state", Control::MultiSelect(&o::BUFFS),
-      "Character buffs applied after a load.\nShulk's arts and Wario's wafts: one ticked is picked at random."),
+    r(STATES, "Buffs", "buff_state", Control::Editor(Editor::Buffs),
+      "Buffs for each fighter, Player and CPU, after a load.\nNatural leaves a buff as the game has it."),
     // Saves > Setup library (operator 2026-11-05: it ships again; rc.14 SL4: Save setup here, the old row renamed)
     r(SETUPS, "Save setup here...", "", Control::Editor(Editor::SetupSaveHere),
       "Keeps where both fighters are now as a named setup.\nYour bound save is not touched."),

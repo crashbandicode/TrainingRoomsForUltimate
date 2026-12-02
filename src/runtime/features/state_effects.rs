@@ -2,7 +2,7 @@
 //! the pure model's answers into game calls. No allocation, no lock held. NOT YET SWITCH-RUN.
 
 use crate::model::cpu::hash::hash40;
-use crate::model::state::buff::{Art, BuffKind, BuffOut, Spell, Waft};
+use crate::model::state::buff::{Art, BuffOut, Spell, Waft};
 use crate::model::state::charge::{self, Joint, Op, Plan, Step};
 use crate::model::state::ids::{Table, C};
 use crate::runtime::features::state_restore;
@@ -88,24 +88,6 @@ unsafe fn silence(accessor: usize, ids: &Table) {
             n::camera_stop_quake(accessor, kind);
         }
     }
-}
-
-/// The game's own status ids for a buff's activation.
-pub fn buff_kind(ids: &Table, kind: i32) -> Option<BuffKind> {
-    [
-        (C::KindHero, BuffKind::Hero),
-        (C::KindCloud, BuffKind::Cloud),
-        (C::KindJoker, BuffKind::Joker),
-        (C::KindLittleMac, BuffKind::LittleMac),
-        (C::KindSephiroth, BuffKind::Sephiroth),
-        (C::KindWiiFit, BuffKind::WiiFit),
-        (C::KindShulk, BuffKind::Shulk),
-        (C::KindMinMin, BuffKind::MinMin),
-        (C::KindWario, BuffKind::Wario),
-    ]
-    .into_iter()
-    .find(|(c, _)| ids.is(*c, kind))
-    .map(|(_, k)| k)
 }
 
 /// Execute one `ApplyBuff` frame's answer.

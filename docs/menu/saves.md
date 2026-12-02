@@ -33,20 +33,23 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
 
-*Loading with Arsene ticked fills Joker's gauge.* [Open the clip](../media/rc11-buffs-on-load.mp4)
+*Loading with Arsene on fills Joker's gauge.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
 | Setting | Choices; default in bold | What it does |
 | --- | --- | --- |
-| <a id="buffs-on-load"></a>Buffs on load | 18 buffs; **none ticked** | Applies selected buffs to either matching fighter after loading. |
+| <a id="buffs"></a>Buffs | Per fighter, Player and CPU; **Natural** | A opens a fighter's settings, ZR switches role; applied after a load. |
 
-| Fighter | Buffs |
-| --- | --- |
-| Hero | Accelerate, Oomph, Psyche Up, Bounce; casts each ticked spell. |
-| Joker / Wii Fit Trainer | Arsene / Deep Breathing. |
-| Cloud / Little Mac | Limit / KO Punch. |
-| Sephiroth / Min Min | 1-Winged Angel / Power Dragon. |
-| Shulk | Jump, Speed, Shield, Buster, Smash; picks one ticked Art. |
-| Wario | Mini, Half or Full Waft; picks one ticked charge. |
+| Fighter | Setting | Values | Clip |
+| --- | --- | --- | --- |
+| Hero | Acceleratle, Oomph, Psyche Up, Bounce | **Natural**, ticked: casts each ticked spell | |
+| Joker | Arsene | **Natural**, Active | [Arsene](../media/rc11-buffs-on-load.mp4) |
+| Wii Fit Trainer | Deep Breathing | **Natural**, Active | |
+| Cloud | Limit | **Natural**, 100% | |
+| Little Mac | KO Meter | **Natural**, 100% | |
+| Sephiroth | Wing | **Natural**, Active | |
+| Shulk | Jump, Speed, Shield, Buster, Smash | **Natural**, ticked: one ticked Art per load | |
+| Min Min | Power Dragon | **Natural**, Active | |
+| Wario | Waft | **Natural**, Mini, Half, Full | |
 
 ## Setup library
 

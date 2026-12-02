@@ -30,6 +30,8 @@ use super::practice_games::retired;
 use super::settings::{self, Settings};
 use super::mashout::moves;
 use super::edge_juggle::{Drill, picker::{self as cpu_picker, Picker}};
+use super::state::buff::{self, BuffKind, Cells};
+use super::state::settings::{Buffs, BUFF_KEYS};
 use super::recording_menu::Face;
 pub use focus_list::FocusList;
 
@@ -461,6 +463,9 @@ pub struct Menu {
     /// Mash out's popup over a chip of its grid, while open.
     mashout_pop: Option<MashoutPop>,
     practice_cpu_pop: Option<usize>,
+    /// The Buffs grid's editing role (CPU when set) and its pop-up, while open.
+    buffs_cpu: bool,
+    buffs_pop: Option<BuffsPop>,
     /// The last press reached an arm that does nothing (`press` returns false).
     ignored: bool,
     /// Repeat bits for this poll: bit 0 Up, bit 1 Down.
@@ -479,6 +484,16 @@ pub struct MashoutPop {
     pub cell: usize,
     pub cursor: usize,
     pub grab: usize,
+}
+
+/// The Buffs pop-up: the chip it is drawn over, its fighter, the focused cell (in `buff::defs`) and whether that cell's
+/// number is being edited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuffsPop {
+    pub cell: usize,
+    pub kind: BuffKind,
+    pub focus: usize,
+    pub edit: bool,
 }
 
 /// Steps per hold: presses 1–2: 1, 3–6: 2, 7–12: 4, 13–22: 10, then 20.
@@ -544,6 +559,8 @@ impl Menu {
             place_first: None,
             mashout_pop: None,
             practice_cpu_pop: None,
+            buffs_cpu: false,
+            buffs_pop: None,
             ignored: false,
             repeats: 0,
             slider_run: (false, 0),
@@ -567,6 +584,7 @@ impl Menu {
         self.place_first = None;
         self.mashout_pop = None;
         self.practice_cpu_pop = None;
+        self.buffs_pop = None;
         self.repeats = 0;
         self.slider_run = (false, 0);
         self.sync();
@@ -1311,6 +1329,7 @@ impl Menu {
             self.stack.clear();
             self.mashout_pop = None;
             self.practice_cpu_pop = None;
+            self.buffs_pop = None;
             self.change_page(button == Button::R);
             return;
         }
@@ -1376,6 +1395,7 @@ impl Menu {
                 GridKind::Roster(RosterUse::PlayerPick | RosterUse::CpuPick) => true,
                 GridKind::Roster(RosterUse::Mashout) => self.mashout_pop.is_none(),
                 GridKind::Roster(RosterUse::PracticeCpu(_)) => self.practice_cpu_pop.is_none(),
+                GridKind::Roster(RosterUse::Buffs) => self.buffs_pop.is_none(),
                 _ => false,
             },
             _ => false,
@@ -1578,6 +1598,10 @@ impl Menu {
                 self.outbox.roster_press = Some((MASHOUT_SEEK, Button::A));
                 self.roster_screen(RosterUse::PracticeCpu(game))
             }
+            Editor::Buffs => {
+                self.buffs_pop = None;
+                self.roster_screen(RosterUse::Buffs)
+            }
             // Place targets is an action: it starts Break the Targets (so any other game stops), the menu closes and the
             // runtime opens the placing view.
             Editor::PlaceTargets => {
@@ -1733,6 +1757,11 @@ impl Menu {
         if matches!(row.control, Control::Editor(Editor::KirbyHats)) {
             changed |= self.reset_row("cpu_kirby_hats");
         }
+        if matches!(row.control, Control::Editor(Editor::Buffs)) {
+            for key in BUFF_KEYS {
+                changed |= self.reset_row(key);
+            }
+        }
         // rc.14: the order with custom stages is the Lobby Stages row's second kept key.
         if matches!(row.control, Control::Editor(Editor::StageGrid)) {
             changed |= self.reset_row("lobby_stage_order");
@@ -1778,6 +1807,7 @@ impl Menu {
             "player_kirby_hats" | "cpu_kirby_hats" => Self::bytes(Self::CYCLE_CHOICES + 1, &[(1, 1)]),
             "player_character" | "cpu_character" => Self::bytes(Self::CYCLE_CHOICES, &[(0, 1)]),
             "lobby_stages" => Self::bytes(Self::LOBBY_STAGES + 1, &[(1, 1)]),
+            "player_buffs" | "cpu_buffs" => Self::bytes(buff::CELLS, &[]),
             _ => return None,
         };
         Some(serde_json::Value::Array(values))
@@ -2240,6 +2270,14 @@ impl Menu {
                 return;
             }
         }
+        if layout.kind == GridKind::Roster(RosterUse::Buffs) {
+            if let Some(pop) = self.buffs_pop {
+                return self.press_buffs_pop(button, pop);
+            }
+            if button == Button::ZR {
+                return self.buffs_cpu = !self.buffs_cpu;
+            }
+        }
         let screen = |page: usize, cell: usize| Screen::Grid { layout, page, cell };
         match button {
             Button::Up => self.top(screen(page, layout.step(page, cell, Move::Up))),
@@ -2384,6 +2422,43 @@ impl Menu {
             _ => return,
         }
         self.mashout_pop = Some(pop);
+    }
+
+    /// The Buffs grid's editing role: the CPU when true.
+    pub fn buffs_cpu(&self) -> bool {
+        self.buffs_cpu
+    }
+
+    pub fn buffs_pop(&self) -> Option<BuffsPop> {
+        self.buffs_pop
+    }
+
+    /// The editing role's buff cells.
+    pub fn buffs_cells(&self) -> Cells {
+        Buffs::decode(self.kept(BUFF_KEYS[usize::from(self.buffs_cpu)]))
+    }
+
+    /// A on a fighter of the Buffs grid (`cell`) that has cells: its pop-up opens on the first.
+    pub fn buffs_open(&mut self, kind: BuffKind, cell: usize) {
+        self.buffs_pop = Some(BuffsPop { cell, kind, focus: 0, edit: false });
+    }
+
+    /// The pop-up's keys: the cells' own (`buff::press`) for the editing role's key; ZR switches the role on this fighter
+    /// and ends an edit; B ends an edit, else closes the pop-up; L / R do nothing here.
+    fn press_buffs_pop(&mut self, button: Button, mut pop: BuffsPop) {
+        let (key, before) = (BUFF_KEYS[usize::from(self.buffs_cpu)], self.buffs_cells());
+        let mut cells = before;
+        match button {
+            Button::ZR => (self.buffs_cpu, pop.edit) = (!self.buffs_cpu, false),
+            Button::B if !pop.edit => return self.buffs_pop = None,
+            Button::B => pop.edit = false,
+            Button::L | Button::R => {}
+            _ => self.ignored = !buff::press(buff::defs(pop.kind), &mut cells, &mut pop.focus, &mut pop.edit, button),
+        }
+        if cells != before {
+            self.set_kept(key, Buffs::encode(&cells));
+        }
+        self.buffs_pop = Some(pop);
     }
 
     /// The roster editor: an A on a Player (`cpu` false) or CPU Character tile asked for `kind` (`Outbox::picks`; the last
