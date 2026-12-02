@@ -947,7 +947,8 @@ fn every_wizard_is_lowered_by_the_menu_and_by_its_own_frame() {
     let functions: Vec<_> = btt.lines().filter(|line| (line.starts_with("fn ") || line.starts_with("pub") || line.starts_with("unsafe fn ")) && line.contains("fn ")).filter_map(|line| {
         let (prefix, tail) = line.split_once("fn ")?;
         let name: String = tail.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-        let head = format!("{prefix}fn {name}(");
+        let delimiter = tail.as_bytes().get(name.len()).copied()?;
+        let head = format!("{prefix}fn {name}{}", char::from(delimiter));
         Some((name, head))
     }).collect();
     let setter = functions.iter().find_map(|(name, head)| {
@@ -1069,7 +1070,7 @@ fn btt_poll_publishes_input_owned_changes() {
     assert!(poll.contains("if !START.load(Ordering::Acquire) {"));
     assert!(poll.contains("capture.submit(|| mode.practice_fields());"));
     let pass = item(&runtime, "unsafe fn pass(");
-    assert!(pass.find("BTT.lock()").unwrap() < pass.find("START.swap(false, Ordering::AcqRel)").unwrap());
+    assert!(pass.find("BTT.try_lock()").unwrap() < pass.find("START.swap(false, Ordering::AcqRel)").unwrap());
 }
 
 #[test]

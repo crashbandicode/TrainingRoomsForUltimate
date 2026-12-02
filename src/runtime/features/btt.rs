@@ -850,7 +850,7 @@ pub fn service() {
             Ask::Save(stage, n, at, purple, handle) => {
                 let precision = RULES.lock().get(handle).cloned();
                 precision.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|precision| {
-                    btt::save_new_with_precision(root, stage, &stage_label(stage), &at[..usize::from(n)], purple,
+                    btt::save_new_with_precision(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
                         START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),
                         &precision).map(|_| saved = true)
                 })

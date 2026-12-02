@@ -1075,11 +1075,11 @@ impl Panes {
                 Some(percent) => { let _ = write!(line, "{percent}%"); }
                 None => { let _ = line.write_str("—"); }
             }
-            self.rect_at(IDX_CROP, -590.0, 373.0, 690.0, 54.0, p::PANEL);
+            self.rect_at(IDX_TILE_STRIPE + crate::model::btt::MAX, -590.0, 373.0, 690.0, 54.0, p::PANEL);
             self.label(IDX_CRUMB, line.units(), -580.0, 373.0, 665.0, TEXT);
         } else {
             self.hide(IDX_CRUMB);
-            self.hide(IDX_CROP);
+            self.hide(IDX_TILE_STRIPE + crate::model::btt::MAX);
         }
     }
 
@@ -1143,9 +1143,10 @@ impl Panes {
         for shape in view.shapes() {
             let middle = core::array::from_fn(|i| shape.pill.0[i].midpoint(shape.pill.1[i]));
             let Some([x, y]) = hitbox::trace_point(middle) else { continue };
-            if shown == TILES { break; }
+            if shown == crate::model::trace_hit::POST_SIM_HITS { break; }
             let number = btt::selected_number(shape.key);
             let chosen = number.is_some();
+            self.rect_at(IDX_TILE_STRIPE + 32 + shown, x, y, 38.0, 32.0, p::PANEL);
             text(IDX_TILE_LABEL + shown, x, y, 120.0, TEXT, format_args!("{}", number.unwrap_or(u32::from(shape.id))));
             shown += 1;
             if shape.focused {
@@ -1159,7 +1160,10 @@ impl Panes {
                 }
             }
         }
-        for i in shown..TILES { self.hide(IDX_TILE_LABEL + i); }
+        for i in shown..crate::model::trace_hit::POST_SIM_HITS {
+            self.hide(IDX_TILE_LABEL + i);
+            self.hide(IDX_TILE_STRIPE + 32 + i);
+        }
         if !focus {
             self.hide(p::IDX_BUFF_OVERLAY_LABEL + 2);
             for i in 24..28 { self.hide(IDX_TILE_STRIPE + i); }

@@ -1422,7 +1422,9 @@ fn purple_uses_same_picture_pool_and_hurtbox_disc() {
     assert_eq!(orbs::target_hurt_orbs(&looks, &mut out), 2);
     assert_eq!(out[1].centre, [3.0, 4.0, 0.0]);
     let source = include_str!("../src/runtime/features/hitbox.rs");
-    assert!(source.contains("if look.purple { p::linear(p::EGG_PURPLE) } else { [255; 4] }"));
+    let colors = source.split_once("if look.purple { p::linear(p::EGG_PURPLE) }").unwrap().1.trim_start();
+    assert!(colors.starts_with("else if look.wrong { p::linear(p::EGG_WRONG) }"));
+    assert!(colors.split_once("p::EGG_WRONG) }").unwrap().1.trim_start().starts_with("else { [255; 4] }"));
 }
 
 const RESET_ACCESSOR: usize = 0x1000;
