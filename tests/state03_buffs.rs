@@ -223,11 +223,11 @@ fn state03_nana_damage_and_wonderwings() {
     assert_eq!(pill(BuffKind::Rosalina, 0, 2), "Absent");
 }
 
-/// Joker, Cloud, Little Mac and Kazuya: one write on the first frame, then a two-frame tail (the voice, KO or Rage sound).
+/// Cloud, Little Mac and Kazuya: one write on the first frame, then a two-frame tail (the voice, KO or Rage sound).
 fn state03_single_writes_fire_once() {
-    for (kind, value) in [(BuffKind::Joker, 1), (BuffKind::Cloud, 101), (BuffKind::LittleMac, 101), (BuffKind::Kazuya, 1)] {
+    for (kind, value) in [(BuffKind::Cloud, 101), (BuffKind::LittleMac, 101), (BuffKind::Kazuya, 1)] {
         let outs = run(kind, cells(kind, &[value]), &idle(3));
-        assert_eq!((outs[0].add_rebel, outs[0].limit, outs[0].rage), (kind == BuffKind::Joker, (kind == BuffKind::Cloud).then_some(100.0),
+        assert_eq!((outs[0].add_rebel, outs[0].limit, outs[0].rage), (false, (kind == BuffKind::Cloud).then_some(100.0),
             (kind == BuffKind::Kazuya).then_some(true)), "{kind:?}");
         let mac = [Step::SetFloat(C::LittleMacKoGauge, 100.0), Step::SetInt(C::LittleMacKeepFrame, 0), Step::SetFlag(C::LittleMacMaxEffect, true)];
         assert_eq!(steps(&outs[0]), if kind == BuffKind::LittleMac { mac.to_vec() } else { vec![] }, "{kind:?}");
@@ -341,16 +341,34 @@ fn joker_gauge_start() {
                 buffs.cells[role][4] = mode;
                 buffs.cells[role][42] = gauge;
                 let outs = run(BuffKind::Joker, buffs.cells[role], &idle(5));
+                let live = BuffFacts { doyle_exists: true, doyle_max_life: Some(buff::doyle_max_life(2000, 25.0)), ..BuffFacts::default() };
+                let arriving = BuffFacts { doyle_max_life: None, ..live };
+                let set = buffs.cells[role];
+                let ready = &run(BuffKind::Joker, set, &[live])[0];
                 match mode {
-                    0 => assert_eq!(outs[0], BuffOut { done: true, ..BuffOut::default() }),
+                    0 => {
+                        let untouched = BuffOut { done: true, ..BuffOut::default() };
+                        assert_eq!(outs[0], untouched);
+                        assert_eq!(*ready, untouched);
+                    }
                     1 => {
                         assert!(outs[0].add_rebel && outs[1..].iter().all(|out| !out.add_rebel));
                         assert!(outs.iter().all(|out| !out.done), "wait for the live article");
+                        let transition = run(BuffKind::Joker, set, &[BuffFacts::default(), arriving, live]);
+                        assert!(!transition[1].done && !transition[1].add_rebel && transition[1].doyle_life.is_none());
+                        let life = (15.0 * f32::from(gauge.checked_sub(1).unwrap_or(100))).max(1.0);
+                        for out in [ready, &transition[2]] {
+                            assert_eq!((out.doyle_life, out.add_rebel, out.done), (Some(life), false, true));
+                        }
                     }
                     _ => {
                         assert!(outs[0].done && !outs[0].add_rebel);
-                        assert!(steps(&outs[0]).iter().any(|step| matches!(step, Step::SetFloat(_, v)
-                            if *v == f32::from(gauge.saturating_sub(1).min(99)))));
+                        assert_eq!(steps(&outs[0]), [
+                            Step::SetFlag(C::JokerSummon, false), Step::SetFlag(C::JokerReserve, false),
+                            Step::SetInt(C::JokerDispatchWait, 0),
+                            Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.saturating_sub(1).min(99))),
+                        ]);
+                        assert_eq!(*ready, BuffOut { done: true, ..BuffOut::default() }, "live Off awaits Eden proof");
                     }
                 }
             }
