@@ -2501,6 +2501,9 @@ mod practice_picker_tests;
 #[cfg(test)]
 #[path = "picker_divider_tests.rs"]
 mod picker_divider_tests;
+#[cfg(test)]
+#[path = "buffs_tests.rs"]
+mod buffs_tests;
 
 #[cfg(test)]
 #[path = "navigation_tests.rs"]
