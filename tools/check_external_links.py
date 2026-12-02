@@ -19,8 +19,10 @@ Report lines, one per URL, then a summary:
 Each line is followed by where the URL is used (`path:line`, the first three).
 
 The STALE check asks the forge's release list (`--api`, default: this repository's Forgejo API) and fails when it holds a
-release `v0.2.0-rc.N` with N above the release named by docs/CURRENT-RELEASE.md: the page was not updated for it. It
-needs no login. `--no-api` skips it. The release the page names is not yet on the forge before its release is published,
+release newer than the one docs/CURRENT-RELEASE.md names: the page was not updated for it. For a candidate `rc.N` that is
+a `v0.2.0-rc.N` tag with a higher N; for a release `vX.Y.Z` (no rc suffix) a tag of a higher version, a candidate of a
+later version included (`v0.2.1`, `v0.3.0-rc.1`; a version's candidates come before it). It needs no login.
+`--no-api` skips it. The release the page names is not yet on the forge before its release is published,
 so that link fails until then; that is the order the checklist gives (docs/BUILD.md, "Release checklist").
 
 Exit: 0 every link answered (and nothing stale); 1 a failure, a stale release page, or a moved link with --strict;
@@ -42,6 +44,7 @@ import docs_check  # noqa: E402
 DEFAULT_API = "https://git.syntaxbyexample.com/api/v1/repos/intpa/TrainingRoomsForUltimate/releases?limit=50"
 USER_AGENT = "TrainingRooms-docs-link-check"
 RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+-rc\.(\d+)$")
+VERSION_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$")
 
 
 def distinct(links):
@@ -78,10 +81,26 @@ def check_url(url, timeout):
     return "FAIL", last[0], last[1]
 
 
+def version_key(tag):
+    """(X, Y, Z, 0, N) for `vX.Y.Z-rc.N` and (X, Y, Z, 1, 0) for `vX.Y.Z`, so a version's candidates sort before it;
+    None for any other tag."""
+    m = VERSION_TAG.match(tag)
+    if not m:
+        return None
+    x, y, z, rc = m.groups()
+    return (int(x), int(y), int(z), 0, int(rc)) if rc else (int(x), int(y), int(z), 1, 0)
+
+
 def newer_releases(tags, current):
-    """The release numbers on the forge above the current one (`rc.14` -> 14), sorted."""
-    number = int(current.split(".")[1])
-    return sorted({int(m.group(1)) for t in tags if (m := RELEASE_TAG.match(t)) and int(m.group(1)) > number})
+    """The names of the releases on the forge above the current one, oldest first: for a candidate (`rc.14`) the
+    candidates with a higher number (`rc.15`); for a release (`v0.2.0`) every tag of a higher version (`v0.2.1`,
+    `v0.3.0-rc.1`)."""
+    if current.startswith("rc."):
+        number = int(current[3:])
+        newer = sorted({int(m.group(1)) for t in tags if (m := RELEASE_TAG.match(t)) and int(m.group(1)) > number})
+        return [f"rc.{n}" for n in newer]
+    floor = version_key(current)
+    return sorted({t for t in tags if (key := version_key(t)) and key > floor}, key=version_key)
 
 
 def forge_tags(api, timeout):
@@ -99,7 +118,7 @@ def run(root, timeout=15, workers=8, strict=False, skip=(), api=DEFAULT_API, out
     tree = docs_check.Tree(root)
     release = docs_check.current_release(tree, problems)
     if release is None:
-        print("no `Current release: rc.N` line in docs/CURRENT-RELEASE.md", file=out)
+        print("no `Current release: rc.N` or `vX.Y.Z` line in docs/CURRENT-RELEASE.md", file=out)
         return 2
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         results = list(pool.map(lambda item: check_url(item[0], timeout), urls))
@@ -121,8 +140,8 @@ def run(root, timeout=15, workers=8, strict=False, skip=(), api=DEFAULT_API, out
                 error.close()
             counts["FAIL"] += 1
             print(f"FAIL     0 {api}  (the release list could not be read: {getattr(error, 'reason', error)})", file=out)
-    for number in stale:
-        print(f"STALE  docs/CURRENT-RELEASE.md says {release} but the forge has a release rc.{number}", file=out)
+    for name in stale:
+        print(f"STALE  docs/CURRENT-RELEASE.md says {release} but the forge has a release {name}", file=out)
     print(f"check_external_links: {len(urls)} URLs: {counts['OK']} ok, {counts['MOVED']} moved, {counts['FAIL']} failed, "
           f"{len(stale)} stale (current release {release})", file=out)
     failed = counts["FAIL"] or stale or (strict and counts["MOVED"])

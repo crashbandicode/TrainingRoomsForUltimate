@@ -22,16 +22,20 @@ Rules (a problem's rule name is the first word of its line):
   video-src        a `<video>` must use the forge's media blob URL with the git blob id of an .mp4 in docs/media/.
   orphan           a .md page under docs/ that no chain of links from README.md or docs/README.md reaches. A link to a
                    folder does not reach the pages in it; the folders of project records are listed in `ORPHAN_OK`.
-  version-line     docs/CURRENT-RELEASE.md has no `Current release: rc.N` line, or more than one.
+  version-line     docs/CURRENT-RELEASE.md has no `Current release: rc.N` (a candidate) or `Current release: vX.Y.Z`
+                   (a release, no rc suffix) line, or more than one.
   version-name     an entry point (`MUST_NAME`: the README's top, CURRENT-RELEASE.md, the Getting started guide and the
                    Status section of TECHNICAL.md) does not name the current release, or the README's top does not link
                    to docs/CURRENT-RELEASE.md.
   version-stale    a sentence that says "newest", "latest", "currently", "current release/build/version", "this
-                   release/build/version" or "up to date" and names another release (rc.N or rcN, also 0.2.0-rc.N).
-  version-cargo    the crate version in Cargo.toml (`0.2.0-rc.N`) does not name the current release: the menu footer
-                   starts with it (`0.2.0-rc.14 · rc14 <commit>`), and the release tag is `v0.2.0-rc.14`. Decided
-                   2026-11-15: the footer and the tag agree. The bump (Cargo.toml, Cargo.lock's own entry) goes in the
-                   release's name commit with build.rs's BUILD_NAME, never before the release is the current one.
+                   release/build/version" or "up to date" and names another release (rc.N or rcN, also 0.2.0-rc.N;
+                   vX.Y.Z). A bare X.Y.Z names a release only when it is the current one: other software has such
+                   numbers too (Smash 13.0.5).
+  version-cargo    the crate version in Cargo.toml does not name the current release: `0.2.0-rc.N` for `rc.N`, `X.Y.Z`
+                   for `vX.Y.Z`. The menu footer starts with it (`0.2.0-rc.14 · rc14 <commit>`, `0.2.0 · release
+                   <commit>`), and the release tag is `v0.2.0-rc.14` or `v0.2.0`. Decided 2026-11-15: the footer and the
+                   tag agree. The bump (Cargo.toml, Cargo.lock's own entry) goes in the release's name commit with
+                   build.rs's BUILD_NAME, never before the release is the current one.
   notice-text      a "double-quoted" text that must be a notice, refusal or greyed-row reason of the plugin, but is not a
                    string literal of the code the release build compiles in src/ (or crates/): test code (a `tests/`
                    folder, `*_tests.rs`, `#[cfg(test)]`, by tools/sloc.py's evaluator, the size gate's rule), host-only
@@ -91,7 +95,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I lea
 import sloc  # noqa: E402
 
 CURRENT_PAGE = "docs/CURRENT-RELEASE.md"
-CURRENT_LINE = re.compile(r"^Current release: (rc\.\d+)\s*$", re.M)
+# A release is named `rc.N` (a candidate: crate version 0.2.0-rc.N, tag v0.2.0-rc.N) or `vX.Y.Z` (a release with no rc
+# suffix: crate version X.Y.Z, tag vX.Y.Z; ordered 2026-12-01 for v0.2.0).
+CURRENT_LINE = re.compile(r"^Current release: (rc\.\d+|v\d+\.\d+\.\d+)\s*$", re.M)
 INDEXES = ("README.md", "docs/README.md")
 
 # Pages that are history, not a statement about today's build: they keep the name of the build they describe, so the
@@ -148,6 +154,9 @@ CLAIM_WORDS = re.compile(
     re.I,
 )
 RELEASE_TOKEN = re.compile(r"(?<![A-Za-z0-9])rc\.?(\d+)(?:\.\d+)*(?![A-Za-z0-9])", re.I)
+# A release number X.Y.Z, with or without its `v`; not part of a longer number (13.0.5.1) and not a candidate's
+# (0.2.0-rc.17, whose rc.17 RELEASE_TOKEN reads).
+VERSION_TOKEN = re.compile(r"(?<![A-Za-z0-9.])(v?)(\d+\.\d+\.\d+)(?![A-Za-z0-9]|\.\d|-[A-Za-z0-9])")
 
 
 # Test notes (`test-status`): what was tested, on which build and how is a record, and its home is
@@ -684,21 +693,40 @@ def lock_version(root):
 
 
 def current_release(tree, problems):
-    """The release named by the one `Current release: rc.N` line of docs/CURRENT-RELEASE.md, or None."""
+    """The release named by the one `Current release: rc.N` or `Current release: vX.Y.Z` line of
+    docs/CURRENT-RELEASE.md (`rc.17`, `v0.2.0`), or None."""
     if CURRENT_PAGE not in tree.files:
-        problems.append(Problem("version-line", CURRENT_PAGE, 1, "the page does not exist: it holds the one `Current release: rc.N` line"))
+        problems.append(Problem("version-line", CURRENT_PAGE, 1, "the page does not exist: it holds the one `Current release: rc.N` or `vX.Y.Z` line"))
         return None
     text = mask_blocks(tree.text(CURRENT_PAGE))
     found = CURRENT_LINE.findall(text)
     if len(found) != 1:
-        problems.append(Problem("version-line", CURRENT_PAGE, 1, f"expected exactly one `Current release: rc.N` line, found {len(found)}"))
+        problems.append(Problem("version-line", CURRENT_PAGE, 1, f"expected exactly one `Current release: rc.N` or `vX.Y.Z` line, found {len(found)}"))
         return None
     return found[0]
 
 
+def release_names(text, current):
+    """The releases a text names, as `rc.N` and `vX.Y.Z`: a candidate in any of its forms (rc.N, rcN, 0.2.0-rc.N); a
+    release as vX.Y.Z, or as a bare X.Y.Z only when that is the current release (`current`): a bare number is often
+    another program's version (Smash 13.0.5, FX Control 0.3.1)."""
+    names = {f"rc.{m.group(1)}" for m in RELEASE_TOKEN.finditer(text)}
+    for m in VERSION_TOKEN.finditer(text):
+        name = "v" + m.group(2)
+        if m.group(1) or name == current:
+            names.add(name)
+    return names
+
+
+def release_order(name):
+    """A sort key for the names `release_names` gives: candidates by number, then releases by version."""
+    if name.startswith("rc."):
+        return (0, int(name[3:]))
+    return (1, *map(int, name[1:].split(".")))
+
+
 def names_release(text, release):
-    number = release.split(".")[1]
-    return any(m.group(1) == number for m in RELEASE_TOKEN.finditer(text))
+    return release in release_names(text, release)
 
 
 def section(text, heading):
@@ -759,13 +787,18 @@ def check_versions(tree, config, problems, used):
     release = current_release(tree, problems)
     if release is None:
         return
-    number = release.split(".")[1]
     crate = crate_version(tree.root)
-    if crate and not re.fullmatch(rf"\d+\.\d+\.\d+-rc\.{number}", crate):
+    if release.startswith("rc."):
+        crate_ok = re.fullmatch(rf"\d+\.\d+\.\d+-rc\.{release[3:]}", crate or "")
+        wanted = f"0.2.0-{release}"
+    else:
+        crate_ok = crate == release[1:]
+        wanted = release[1:]
+    if crate and not crate_ok:
         problems.append(Problem(
             "version-cargo", "Cargo.toml", 1,
             f"the crate version is {crate}, but the current release is {release}: the menu footer starts with the crate version, "
-            f"so it must read 0.2.0-{release} (Cargo.lock's own entry too)",
+            f"so it must read {wanted} (Cargo.lock's own entry too)",
         ))
     locked = lock_version(tree.root)
     if crate and locked and locked != crate:
@@ -779,8 +812,7 @@ def check_versions(tree, config, problems, used):
                 text = claim_text(sentence)
                 if not CLAIM_WORDS.search(text):
                     continue
-                named = {m.group(1) for m in RELEASE_TOKEN.finditer(text)}
-                other = sorted(named - {number}, key=int)
+                other = sorted(release_names(text, release) - {release}, key=release_order)
                 if not other:
                     continue
                 excused = [(p, t, why) for p, t, why in config.claim_ok if p == rel and t in sentence]
@@ -789,7 +821,7 @@ def check_versions(tree, config, problems, used):
                     continue
                 problems.append(Problem(
                     "version-stale", rel, line,
-                    f"says {CLAIM_WORDS.search(text).group(0)!r} and names rc.{other[0]}, but the current release is {release}: {sentence[:110]}",
+                    f"says {CLAIM_WORDS.search(text).group(0)!r} and names {other[0]}, but the current release is {release}: {sentence[:110]}",
                 ))
     for rel, where in config.must_name:
         if rel not in tree.files:

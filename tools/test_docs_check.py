@@ -367,6 +367,69 @@ class Versions(unittest.TestCase):
         self.assertEqual(problems({}, config=allowed, **{"docs/TECHNICAL.md": text}), [])
         self.assertEqual([r for r, _, _ in problems({}, config=allowed)], ["allowlist-stale"])
 
+    def test_a_bare_version_of_another_program_is_not_a_release(self):
+        text = CLEAN["docs/TECHNICAL.md"] + "\nThe latest Smash is 13.0.5, and the newest FX Control is 0.3.1.\n"
+        self.assertEqual(problems({}, **{"docs/TECHNICAL.md": text}), [])
+        tagged = CLEAN["docs/TECHNICAL.md"] + "\nThe latest release is v0.1.0.\n"
+        self.assertEqual(rules(**{"docs/TECHNICAL.md": tagged}), ["version-stale"])
+
+
+# The same tree as CLEAN, released as v0.2.0: no rc suffix in the line, the crate version, the footer or the tag.
+FINAL = dict(CLEAN, **{
+    "Cargo.toml": CLEAN["Cargo.toml"].replace("0.2.0-rc.14", "0.2.0"),
+    "Cargo.lock": CLEAN["Cargo.lock"].replace("0.2.0-rc.14", "0.2.0"),
+    "README.md": CLEAN["README.md"].replace("[rc.14]", "[v0.2.0]"),
+    "docs/CURRENT-RELEASE.md": "# Current release\n\nCurrent release: v0.2.0\n",
+    "docs/guide/getting-started.md": CLEAN["docs/guide/getting-started.md"].replace(
+        "`0.2.0-rc.14 · rc14 1a2b3c4d`: that is rc.14", "`0.2.0 · release 1a2b3c4d`: that is 0.2.0"),
+    "docs/TECHNICAL.md": CLEAN["docs/TECHNICAL.md"].replace("is rc.14", "is v0.2.0"),
+})
+
+
+def final_rules(**changes):
+    return sorted({rule for rule, _, _ in problems(dict(FINAL, **changes))})
+
+
+class FinalRelease(unittest.TestCase):
+    """A release with no rc suffix: `Current release: vX.Y.Z`, crate version X.Y.Z (ordered 2026-12-01 for v0.2.0)."""
+
+    def test_the_released_tree_is_clean(self):
+        self.assertEqual(problems(FINAL), [])
+        self.assertEqual(d.release_names("Current release: v0.2.0, the footer 0.2.0 ·, not 0.2.0-rc.17", "v0.2.0"),
+                         {"v0.2.0", "rc.17"})
+
+    def test_the_line_names_v_and_three_numbers(self):
+        for line in ("Current release: 0.2.0", "Current release: v0.2.0-rc.17", "Current release: v0.2"):
+            with self.subTest(line):
+                self.assertEqual(final_rules(**{d.CURRENT_PAGE: f"# Current release\n\n{line}\n"}), ["version-line"])
+
+    def test_the_crate_version_must_be_the_release_without_a_suffix(self):
+        for crate in ("0.2.0-rc.17", "0.2.1"):
+            with self.subTest(crate):
+                got = problems(dict(FINAL, **{"Cargo.toml": FINAL["Cargo.toml"].replace('"0.2.0"', f'"{crate}"'),
+                                              "Cargo.lock": FINAL["Cargo.lock"].replace('"0.2.0"', f'"{crate}"')}))
+                self.assertEqual([(r, p) for r, p, _ in got], [("version-cargo", "Cargo.toml")])
+                self.assertIn("must read 0.2.0 ", got[0][2])
+
+    def test_a_candidate_of_the_same_version_does_not_name_the_release(self):
+        top = FINAL["README.md"].replace("[v0.2.0]", "[0.2.0-rc.17]")
+        self.assertEqual(final_rules(**{"README.md": top}), ["version-name", "version-stale"])
+        quiet = FINAL["README.md"].replace("**Current release: [v0.2.0]", "**[rc.17]")
+        self.assertEqual(final_rules(**{"README.md": quiet}), ["version-name"])
+
+    def test_a_claim_that_names_a_candidate_or_another_release_is_stale(self):
+        for sentence in ("The newest build is rc.17.", "The latest release is 0.2.0-rc.17.", "It is currently v0.1.0."):
+            with self.subTest(sentence):
+                text = FINAL["docs/guide/getting-started.md"] + f"\n{sentence}\n"
+                self.assertEqual(final_rules(**{"docs/guide/getting-started.md": text}), ["version-stale"])
+
+    def test_the_release_in_a_claim_passes_with_or_without_its_v(self):
+        for sentence in ("The newest build is v0.2.0.", "The current version is 0.2.0, the footer's first word.",
+                         "The latest Smash is 13.0.5."):
+            with self.subTest(sentence):
+                text = FINAL["docs/TECHNICAL.md"] + f"\n{sentence}\n"
+                self.assertEqual(problems(dict(FINAL, **{"docs/TECHNICAL.md": text})), [])
+
 
 SRC = '''
 // "Gone in a comment"
