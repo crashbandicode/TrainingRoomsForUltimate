@@ -95,3 +95,19 @@ pub(crate) const CHOICES: &[(u32, &str)] = &[
     (0x48, "Mii Brawler"),
     (0x4a, "Mii Gunner"),
 ];
+
+pub(crate) const COSTUME_PAIRS: [(u32, u8, [&str; 2]); 2] = [
+    (0x2b, 4, ["Olimar", "Alph"]),
+    (0x56, 1, ["Byleth", "Byleth"]),
+];
+
+pub(crate) const fn pair_index(kind: u32) -> Option<usize> {
+    let mut i = 0;
+    while i < COSTUME_PAIRS.len() {
+        if COSTUME_PAIRS[i].0 == kind {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}

@@ -28,21 +28,7 @@ impl CostumeForm {
     }
 }
 
-const COSTUME_PAIRS: [(u32, u8, [&str; 2]); 2] = [
-    (0x2b, 4, ["Olimar", "Alph"]),
-    (0x56, 1, ["Byleth", "Byleth"]),
-];
-
-const fn pair_index(kind: u32) -> Option<usize> {
-    let mut i = 0;
-    while i < COSTUME_PAIRS.len() {
-        if COSTUME_PAIRS[i].0 == kind {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
+use crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};
 
 pub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {
     COSTUME_PAIRS.iter().map(|pair| pair.0)
