@@ -24,10 +24,40 @@ fn the_committed_recipes_were_built_from_this_pane_table() {
     assert_eq!(pane_table::digest(&panes::specs()), committed(), "{REBUILD}");
 }
 
-/// The crop window adds no panes. A count change needs a boot that reaches Training.
+/// The Buffs overlay adds 65 menu panes. A count change needs a boot that reaches Training.
 #[test]
 fn the_pane_table_keeps_the_count_the_game_loaded() {
-    assert_eq!(panes::specs().len(), 1666, "pane count changed: boot the build to Training");
+    assert_eq!(panes::specs().len(), 1731, "pane count changed: boot the build to Training");
+}
+
+#[test]
+fn buff_overlay_has_its_own_hidden_panes_above_marks_and_below_connections() {
+    let specs = panes::specs();
+    let family: Vec<_> = specs.iter().enumerate()
+        .filter(|(_, spec)| spec.name.as_str().starts_with("tr_bf_"))
+        .collect();
+    assert_eq!(family.len(), 65);
+    let first = family[0].0;
+    assert!(first > panes::IDX_TILE_SOLO + 1);
+    assert!(first + family.len() <= panes::IDX_CONN_DIV);
+    assert!(first + family.len() <= panes::MENU_COUNT);
+
+    for (offset, (index, spec)) in family.into_iter().enumerate() {
+        let name = match offset {
+            0 => String::from("tr_bf_panel"),
+            1..=46 => format!("tr_bf_pic_{:02}", offset - 1),
+            _ => format!("tr_bf_txt_{:02}", offset - 47),
+        };
+        assert_eq!(index, first + offset, "{name} is outside the overlay's contiguous z-order");
+        assert_eq!(spec.name.as_str(), name);
+        assert_eq!(spec.parent, panes::ROOT, "{name} must be a menu pane");
+        assert!(!spec.visible, "{name} must start hidden in all builds");
+        if offset < 47 {
+            assert!(matches!(spec.kind, panes::Kind::Rect { .. }), "{name} must be a picture-capable rectangle");
+        } else {
+            assert!(matches!(spec.kind, panes::Kind::Text { .. }), "{name} must be a text pane");
+        }
+    }
 }
 
 #[test]
@@ -65,6 +95,10 @@ fn both_layout_recipes_include_the_buff_card_pane_families() {
             let name = panes::name_of(pane);
             assert!(literals.iter().any(|bytes| bytes.windows(name.as_bytes().len()).any(|w| w == name.as_bytes())),
                 "{layout}: missing pane family witness {}", name.as_str());
+        }
+        for name in ["tr_bf_panel", "tr_bf_pic_17", "tr_bf_pic_45", "tr_bf_txt_07", "tr_bf_txt_17"] {
+            assert!(literals.iter().any(|bytes| bytes.windows(name.len()).any(|w| w == name.as_bytes())),
+                "{layout}: missing overlay family witness {name}");
         }
     }
 }
