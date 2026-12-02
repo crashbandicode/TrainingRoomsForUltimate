@@ -97,8 +97,12 @@ Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, r
 | Arsène | Gauge set to Natural | Gauge set to a percentage | After the start |
 | --- | --- | --- | --- |
 | Natural | Keep current state | Keep current state | The game controls both Arsène and his gauge. |
-| Off | Start empty | Set up to 99% | Normal gain resumes. An Arsène surviving reset or drill placement keeps his remaining time. |
+| Off | Start empty | Set up to 99% | A live Arsène leaves after about a second, then the gauge starts refilling. |
 | On | Full remaining time | Set remaining time | At 0%, Arsène leaves on his next timer tick. |
+
+| Drill damage | Gauge afterward |
+| --- | --- |
+| A drill sets Joker's damage, as for the Guard the Edge CPU | Damage changes the gauge as in a match. The setting applies once per start. |
 
 ### Olimar's Pikmin
 

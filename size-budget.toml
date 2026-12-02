@@ -3436,7 +3436,7 @@ approved_by = "operator 2026-12-02 via tr-primary-4 (\"size increase is approved
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 218167
+ceiling = 218176
 date = "2026-12-02"
-reason = "Joker J1 adds the per-role Rebel Gauge, its Off cap, guarded live Doyle timer and summon wait. Measured 218167 (+86 from 1bbd6778f); tests are excluded."
+reason = "Joker J1 adds the per-role Rebel Gauge, its Off cap, guarded live Doyle timer, paired stored gauge writes and native departure wait. Measured 218176 (+95 from 1bbd6778f); tests are excluded."
 approved_by = "operator 2026-12-02 via tr-primary-4 (Buffs feature increase approved, 13:16:50Z); J1 increment reported before push per BRIEF-joker.md"
