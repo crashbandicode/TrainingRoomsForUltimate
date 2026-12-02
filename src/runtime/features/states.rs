@@ -665,10 +665,9 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
     let flags = if nana { FRAME_NANA } else { 0 } | if role == Role::Player { FRAME_PLAYER } else { 0 };
     crate::runtime::export::fighter_frame(entry, kind, raw.status, raw.situation, flags, accessor, fighter);
     // An interrupted Sephiroth step lowers the wing rule it raised, on the same body only.
-    if !nana && UNWIND[role.index()].swap(0, Ordering::AcqRel) == accessor && kind == konst(C::KindSephiroth) {
-        for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath].map(konst).into_iter().filter(|f| *f != UNRESOLVED) {
-            natives::set_flag(accessor, false, flag);
-        }
+    let unwind = !nana && UNWIND[role.index()].swap(0, Ordering::AcqRel) == accessor && kind == konst(C::KindSephiroth);
+    for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath].map(konst).into_iter().filter(|f| unwind && *f != UNRESOLVED) {
+        natives::set_flag(accessor, false, flag);
     }
     quick_reset::observe(&raw, nana);
     if role == Role::Player && !nana { setups::service(); }
