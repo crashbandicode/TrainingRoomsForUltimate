@@ -3440,7 +3440,7 @@
    "dest": "src/model/mii/role_owner.rs",
    "crate": "mii",
    "src_sha256": "827c41e73a22759abc5030859250e699425bf568795b56dd83338c23774e2adb",
-   "dest_sha256": "2c1017fa264ff8684d03eefa388dbdd3fb7915af8efcf51a741f804cf574e072",
+   "dest_sha256": "36395239fb96ff6f2fedc250b0fb72a649b284d5bd0cdd4b7bbf2405574e864c",
    "edits": [
     {
      "table_tests": true,
@@ -3489,6 +3489,21 @@
       ]
      ],
      "reason": "rc.10 S3b (docs/CODE-REDUCTION-rc10.md; the primary 2026-11-12 05:25Z): the rest of the dead code: types no Switch build uses and what touches them are removed, or moved behind #[cfg(test)] where only tests use them"
+    },
+    {
+     "old": "            (\"origin_catalog_resolution_uses_unmasked_bytes_and_tokens\", origin_catalog_resolution_uses_unmasked_bytes_and_tokens as fn()),\n            (\"changed_foreign_mii_requires_exact_current_committed_owner\", changed_foreign_mii_requires_exact_current_committed_owner as fn()),\n        ]);\n    }\n",
+     "new": "            (\"origin_catalog_resolution_uses_unmasked_bytes_and_tokens\", origin_catalog_resolution_uses_unmasked_bytes_and_tokens as fn()),\n            (\"changed_foreign_mii_requires_exact_current_committed_owner\", changed_foreign_mii_requires_exact_current_committed_owner as fn()),\n            (\"a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof\", a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof as fn()),\n        ]);\n    }\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    }\n\n    /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.\n    #[test]\n",
+     "new": "    }\n\n    fn a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof() {\n        for (mut before, previous, costume) in [\n            ([10, 11, 12, 13, 0, 15, 16], 0, 4), // Player Olimar to Alph.\n            ([20, 21, 22, 23, 0, 25, 26], 0, 1), // CPU Byleth.\n            ([30, 31, 32, 33, 0, 35, 36], 7, 3), // Return to another palette.\n        ] {\n            let palette = CONTROL_OFFSETS.iter().position(|&offset| offset == 0x19).unwrap();\n            before[palette] = previous;\n            let mut observed = before;\n            observed[palette] = costume;\n            let expected = expected_control(before, Some(costume));\n            assert_eq!(observed, expected);\n            assert_ne!(before, expected);\n            assert_eq!(before, expected_control(before, None));\n            assert_ne!(observed, expected_control(before, None));\n            for byte in 0..observed.len() {\n                let mut changed = observed;\n                changed[byte] ^= 1;\n                assert_ne!(changed, expected, \"unexpected change at E+{:#x}\", CONTROL_OFFSETS[byte]);\n            }\n        }\n    }\n\n    /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.\n    #[test]\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\n/// Native Mii rows use their selector. Ordinary indices are placeholders; neither\n",
+     "new": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\nconst CONTROL_COSTUME: usize = 4;\npub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];\n\n/// A cold Reload can publish its own row's costume before native phase 6.\n/// Keep the prior expectation for every other control byte.\npub fn expected_control(mut before: [u8; 7], published_costume: Option<u8>) -> [u8; 7] {\n    if let Some(costume) = published_costume {\n        before[CONTROL_COSTUME] = costume;\n    }\n    before\n}\n\n/// Native Mii rows use their selector. Ordinary indices are placeholders; neither\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },
@@ -13520,7 +13535,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "fc0c63607769bf3686ba1bd2224c3061819e6636aa748c8c11010a4743b2bce3",
+   "dest_sha256": "f4c4d656c69de806db5b73b086efc40a462b4149c2407339525fe62981e261ee",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15398,6 +15413,31 @@
      "old": "            if active.ticks == 600 {\n                trace!(\"[CharacterRoster] reload stalled owner={} phase=0x{:x} departed={}; no forced native advance\", owner, phase, active.departed);\n                if let Some(costume) = active.costume.filter(|_| active.restores_costume && !active.departed)\n                    .filter(|_| INSTALL.owns(active.install))\n                {\n                    crate::runtime::features::states::refuse_setup_costume_reload(\n                        role as usize, active.entry, active.target.kind(), costume,\n                    );\n                }\n            }\n            let mut state = state_for(role).lock();\n",
      "new": "            if active.ticks == 600 {\n                trace!(\"[CharacterRoster] reload stalled owner={} phase=0x{:x} departed={}; no forced native advance\", owner, phase, active.departed);\n            }\n            let mut state = state_for(role).lock();\n",
      "reason": "A generic roster stall remains diagnostic; only an ordinary terminal refusal answers the named Setup."
+    },
+    {
+     "old": "    }\n    let base = BASE.load(Ordering::Acquire);\n    reload_at_pose(base, entry, &descriptor, pose);\n}\n\n",
+     "new": "    }\n    let base = BASE.load(Ordering::Acquire);\n    let published_costume = reload_at_pose(base, entry, &descriptor, pose);\n    if published_costume.is_some() {\n        let mut state = state_for(role).lock();\n        if let Some(current) = state.active.as_mut().filter(|current| current.install == install_token) {\n            current.published_costume = published_costume;\n        }\n    }\n}\n\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        slot,\n        costume,\n        restores_costume: restores_costume(request.selection),\n        ticks: 0,\n",
+     "new": "        slot,\n        costume,\n        published_costume: None,\n        restores_costume: restores_costume(request.selection),\n        ticks: 0,\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "            refresh_hud(entry, owner, active.target.kind());\n            if owner == 0 {\n                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind());\n            }\n            if role == Role::Cpu {\n                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot);\n            }\n            crate::runtime::roster::cycle_preload::foreground_settled();\n",
+     "new": "            refresh_hud(entry, owner, active.target.kind());\n            if owner == 0 {\n                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind(), active.published_costume);\n            }\n            if role == Role::Cpu {\n                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot, active.published_costume);\n            }\n            crate::runtime::roster::cycle_preload::foreground_settled();\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    descriptor: &native_fighter_install::Descriptor,\n    pose: native_reload_pose::ReloadPose,\n) {\n    // A Reload destroys only the native window: detached bank groups go first.\n    {\n        if body_bank::costume_reload(read(entry, 0xe0), descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes()) {\n            body_bank::before_costume_reload(entry);\n            crate::runtime::roster::presentation::publish_costume(base, read(entry, 0xe0), descriptor.costume());\n        } else {\n            body_bank::before_reload(entry);\n        }\n        body_bank::retire_for_canonical(entry, descriptor.bytes());\n    }\n    pose.stage();\n    native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);\n}\n\n",
+     "new": "    descriptor: &native_fighter_install::Descriptor,\n    pose: native_reload_pose::ReloadPose,\n) -> Option<u8> {\n    // A Reload destroys only the native window: detached bank groups go first.\n    let owner = read(entry, 0xe0);\n    let published_costume = if body_bank::costume_reload(\n        owner, descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes(),\n    ) {\n        body_bank::before_costume_reload(entry);\n        crate::runtime::roster::presentation::publish_costume(base, owner, descriptor.costume());\n        Some(descriptor.costume())\n    } else {\n        body_bank::before_reload(entry);\n        None\n    };\n    body_bank::retire_for_canonical(entry, descriptor.bytes());\n    pose.stage();\n    native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);\n    published_costume\n}\n\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    slot: Option<usize>,\n    costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n",
+     "new": "    slot: Option<usize>,\n    costume: Option<u8>,\n    published_costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },
@@ -25090,7 +25130,7 @@
    "dest": "src/runtime/mii/mii_managed_helper.rs",
    "crate": "root",
    "src_sha256": "74e3d167129750c664730eff4934668ebced97ef8a374e430c63fb1d46b8a9ed",
-   "dest_sha256": "9fe31553418ef1d1183fb9207e60933f6677c8b9867d7ff61094d3b8ccde4e6e",
+   "dest_sha256": "3e1ea6e299015170d391f4b76236e00bbb348faecd774f30457cac31f58ebab5",
    "edits": [
     {
      "old": "use std::sync::{Arc, Mutex};",
@@ -25326,6 +25366,11 @@
      "old": "                    view,\n",
      "new": "                    &view,\n",
      "reason": "rc.8 section 7 (TASK-rc8 sections 4 and 7, primary 2026-11-11 03:30Z): stack waste in the native service's poll, behaviour unchanged. helpers::View (4,520 B) methods take &self and its by-value parameters (check_helpers, check_helpers_for, final_registry, final_registry_for, helper_kind, note_refused_proof, created_kind) take &View; bank_service, bank_settle and bank_refused take &BankTrack (9.5 KB) and read STATE's bank through as_ref; exit_settled reads the kept MiiExit (18.5 KB) itself, once, and borrows it; bank_settled and exit_settled are #[inline(never)] so their snapshots leave bank_service's frame"
+    },
+    {
+     "old": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n    }\n}\n",
+     "new": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n        published_costume: None,\n    }\n}\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },
@@ -25334,7 +25379,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "21946a54cfa29dbdb1889034a8d821ea32d9cce844a3063fab499d3256287f0a",
+   "dest_sha256": "d54d87505756fc7118c257e5051722c4cadd868743b6794e1905dc4d6f5cbb6d",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -26512,6 +26557,36 @@
      "old": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n}\nimpl Prepared {\n",
      "new": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n    restores_costume:bool,\n}\nimpl Prepared {\n",
      "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind,cursor) {\n        Ok(now)=>trace!(\"[MiiOrdinaryCpu] generic CPU owner committed kind={:#x} index={} cursor={:?}\",\n            kind,now.index,cursor),\n",
+     "new": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind,cursor,published_costume) {\n        Ok(now)=>trace!(\"[MiiOrdinaryCpu] generic CPU owner committed kind={:#x} index={} cursor={:?}\",\n            kind,now.index,cursor),\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,cursor:Option<usize>) {\n    if !enabled() {return;}\n    let generic={\n",
+     "new": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,cursor:Option<usize>,published_costume:Option<u8>) {\n    if !enabled() {return;}\n    let generic={\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.installing=false;\n    }\n",
+     "new": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.published_costume = published_costume;\n        current.installing=false;\n    }\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        track.destination.cursor,&current.record[88..104]);\n    trace!(\"[MiiOrdinaryCpu] staged ticket={:?} bank_build={} descriptor={:02x?}\",track.ticket,track.bank,track.descriptor);\n    let submitted=match plan {\n        Some(p) if track.bank => super::body_bank::submit(entry,current.binding.owner,p,pose),\n        _ => {reload_at_pose(base(),entry,&staged,pose);true}\n    };\n    if !submitted {\n",
+     "new": "        track.destination.cursor,&current.record[88..104]);\n    trace!(\"[MiiOrdinaryCpu] staged ticket={:?} bank_build={} descriptor={:02x?}\",track.ticket,track.bank,track.descriptor);\n    let (submitted, published_costume) = match plan {\n        Some(p) if track.bank => (super::body_bank::submit(entry,current.binding.owner,p,pose), None),\n        _ => (true, reload_at_pose(base(),entry,&staged,pose)),\n    };\n    if !submitted {\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,hat_change,\n                    origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)\n",
+     "new": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,published_costume:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,hat_change,\n                    origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "new": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },
@@ -26520,7 +26595,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu_native.rs",
    "crate": "root",
    "src_sha256": "74f7f1c6dc08e35587866089d39528392008767e3ab20b6842c2e924e9d3a3dd",
-   "dest_sha256": "cc0931c77d1a62339fc286df3327ed5f1caea6eae8d779d7025b2f238bbca829",
+   "dest_sha256": "6fd032f1227e9bce4c6b7f0edf52622b071fe82105a47091864b31ec3b16b843",
    "edits": [
     {
      "old": "super::note(&format!(\"[MiiOrdinaryCpu] bank settle diverged",
@@ -26851,6 +26926,26 @@
      "old": "    if state.departed || state.busy() || state.request.is_some() {return Err(PublishRefusal::Busy);}\n",
      "new": "    if state.departed || !state.publication_idle() {return Err(PublishRefusal::Busy);}\n",
      "reason": "rc.14 cycle fix 6: a press waiting for its own demand group lets that Mii group's CharInfo publish (mii_publish::publication_idle; Eden cf-p2-x2 #2418-#2468)"
+    },
+    {
+     "old": "    let completion=shared::completed(shared::PublicationTarget {\n        before:&g.before,descriptor:&g.descriptor,payload:None,scalars:g.before.scalars,source:None,\n        hat_change:false,original_index:0,\n    })?;\n    let now=completion.now;\n",
+     "new": "    let completion=shared::completed(shared::PublicationTarget {\n        before:&g.before,descriptor:&g.descriptor,payload:None,scalars:g.before.scalars,source:None,\n        hat_change:false,original_index:0,published_costume,\n    })?;\n    let now=completion.now;\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "\n/// Reuse the native before/after proof while the generic roster still holds INSTALL.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,cursor:Option<usize>)\n    ->Result<Snapshot,&'static str> {\n    // No origin is loaded here. shared::completed discards original_index;\n",
+     "new": "\n/// Reuse the native before/after proof while the generic roster still holds INSTALL.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,cursor:Option<usize>,published_costume:Option<u8>)\n    ->Result<Snapshot,&'static str> {\n    // No origin is loaded here. shared::completed discards original_index;\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    shared::PublicationTarget {before:&bank.before,descriptor:&bank.descriptor,\n        payload:Some(c).filter(|_|policy::saved_payload_routes_to_destination(published,bank.before.binding.record_index)),\n        scalars:Scalars::saved(c),source:None,hat_change:bank.hat_change,original_index:bank.origin_index}\n}\nunsafe fn retained_origin_bank(bank:&super::BankTrack)->Result<(),&'static str> {\n",
+     "new": "    shared::PublicationTarget {before:&bank.before,descriptor:&bank.descriptor,\n        payload:Some(c).filter(|_|policy::saved_payload_routes_to_destination(published,bank.before.binding.record_index)),\n        scalars:Scalars::saved(c),source:None,hat_change:bank.hat_change,original_index:bank.origin_index,published_costume:None}\n}\nunsafe fn retained_origin_bank(bank:&super::BankTrack)->Result<(),&'static str> {\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "            published,track.before.binding.record_index)),\n        scalars:track.publish.map_or(track.origin_scalars,Scalars::saved),source:None,\n        hat_change:track.hat_change,original_index:track.origin_index}\n}\n/// `allowed`: the gate writer's receipt (`ExpectedMutation::ConfigureSkipped`) when it installed the\n",
+     "new": "            published,track.before.binding.record_index)),\n        scalars:track.publish.map_or(track.origin_scalars,Scalars::saved),source:None,\n        hat_change:track.hat_change,original_index:track.origin_index,published_costume:track.published_costume}\n}\n/// `allowed`: the gate writer's receipt (`ExpectedMutation::ConfigureSkipped`) when it installed the\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },
@@ -26908,7 +27003,7 @@
    "dest": "src/runtime/mii/mii_ordinary_native.rs",
    "crate": "root",
    "src_sha256": "f359be35b161aa256850d33edc2f12d042927bbfb7e1fac4192e14876a8238d2",
-   "dest_sha256": "6651e7635a270a5eeceeca4173bc791e982d6412e813fffbc7ef5495eed0b1e2",
+   "dest_sha256": "0aa403e8f0b68cd7c49d4d16494e63d3f8bb92ea2dcfb2f52f2864feb991aeed",
    "edits": [
     {
      "old": "super::note(&format!(\"[MiiOrdinaryPlayer] bank settle diverged",
@@ -27422,6 +27517,31 @@
      "old": "    if state.busy() || state.request.is_some() {return Err(PublishRefusal::Busy);}\n",
      "new": "    if !state.publication_idle() {return Err(PublishRefusal::Busy);}\n",
      "reason": "rc.14 cycle fix 6: a press waiting for its own demand group lets that Mii group's CharInfo publish (mii_publish::publication_idle; Eden cf-p2-x2 #2418-#2468)"
+    },
+    {
+     "old": "        && now.symbol==before.symbol && now.manager==before.manager\n        && now.internal==before.internal && now.entries==before.entries\n        && now.control==before.control\n        && now.protected==before.protected,\"generic ready authority/protected state changed\")?;\n    check(now.descriptor==g.descriptor,\"generic ready descriptor differs\")?;\n",
+     "new": "        && now.symbol==before.symbol && now.manager==before.manager\n        && now.internal==before.internal && now.entries==before.entries\n        && now.control == role_owner::expected_control(before.control, published_costume)\n        && now.protected==before.protected,\"generic ready authority/protected state changed\")?;\n    check(now.descriptor==g.descriptor,\"generic ready descriptor differs\")?;\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "/// current state is never adopted. Native may replace the O object, so O identity is not compared.\n/// Lock order G -> adapter STATE -> COMMITTED; the registry is only fenced, never written.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32) -> Result<Snapshot,&'static str> {\n    let before=&g.before;\n    let base=super::base();\n",
+     "new": "/// current state is never adopted. Native may replace the O object, so O identity is not compared.\n/// Lock order G -> adapter STATE -> COMMITTED; the registry is only fenced, never written.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,published_costume:Option<u8>) -> Result<Snapshot,&'static str> {\n    let before=&g.before;\n    let base=super::base();\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    check(now.scalars==wanted,\"ready E/D configuration mismatch\")?;\n    let owner=now.owners[0].ok_or(\"ready Player0 absent\")?;\n    let at=values::record_address(b,b).map_err(|_|\"ready record bounds\")?;\n    let bytes:[u8;values::RECORD_LEN]=rd(at,0);\n",
+     "new": "    check(now.scalars==wanted,\"ready E/D configuration mismatch\")?;\n    let owner=now.owners[0].ok_or(\"ready Player0 absent\")?;\n    if let Some(costume) = track.published_costume {\n        check(rd::<u32>(owner.object, 0x64) == u32::from(costume), \"ready resource owner costume mismatch\")?;\n    }\n    let at=values::record_address(b,b).map_err(|_|\"ready record bounds\")?;\n    let bytes:[u8;values::RECORD_LEN]=rd(at,0);\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        && now.symbol==track.before.symbol && now.manager==track.before.manager\n        && now.internal==track.before.internal && now.entries==track.before.entries\n        && now.control==track.before.control\n        && now.protected==track.before.protected,\"ready authority/protected state changed\")?;\n    check(now.descriptor==track.descriptor,\"ready descriptor changed\")?;\n",
+     "new": "        && now.symbol==track.before.symbol && now.manager==track.before.manager\n        && now.internal==track.before.internal && now.entries==track.before.entries\n        && now.control == role_owner::expected_control(track.before.control, track.published_costume)\n        && now.protected==track.before.protected,\"ready authority/protected state changed\")?;\n    check(now.descriptor==track.descriptor,\"ready descriptor changed\")?;\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "}\npub(crate) unsafe fn control(row:usize)->[u8;7] {\n    [0xa,0x6b,0x79,0x78,0x19,0x1a,0xa7].map(|offset|rd(row,offset))\n}\npub(crate) unsafe fn helper_kind(view:&helpers::View,id:usize,owner:Owner,kind:u32)->bool {\n",
+     "new": "}\npub(crate) unsafe fn control(row:usize)->[u8;7] {\n    role_owner::CONTROL_OFFSETS.map(|offset|rd(row,offset))\n}\npub(crate) unsafe fn helper_kind(view:&helpers::View,id:usize,owner:Owner,kind:u32)->bool {\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },
@@ -27430,7 +27550,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "13c0443ec57c6ff834e7163acb4ac56635b0e1d5ac13ae00317354060a4bfbd4",
+   "dest_sha256": "750e30a7c473a1621514f4ddb33864031d6700ce88c353d08aefab8c7fee11f1",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -28558,6 +28678,41 @@
      "old": "    destination:mii_cycle::Step,\n    same_class:Option<SameClass>,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
      "new": "    destination:mii_cycle::Step,\n    same_class:Option<SameClass>,\n    requester:Requester,\n    restores_costume:bool,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
      "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind) {\n        Ok(now)=>trace!(\"[MiiOrdinaryPlayer] generic Player0 owner committed kind={:#x} published={:#x}\",\n            kind,descriptor_kind(&now.descriptor)),\n",
+     "new": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind,published_costume) {\n        Ok(now)=>trace!(\"[MiiOrdinaryPlayer] generic Player0 owner committed kind={:#x} published={:#x}\",\n            kind,descriptor_kind(&now.descriptor)),\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32) {\n    if !enabled() {return;}\n    let generic={\n",
+     "new": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,published_costume:Option<u8>) {\n    if !enabled() {return;}\n    let generic={\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.installing=false;\n    }\n",
+     "new": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.published_costume = published_costume;\n        current.installing=false;\n    }\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n        track.bank,&current.record[88..104]);\n    let submitted=match plan {\n        Some(p) if track.bank => super::body_bank::submit(entry,0,p,pose),\n        _ => {reload_at_pose(base(),entry,&staged,pose);true}\n    };\n    if !submitted {\n",
+     "new": "        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n        track.bank,&current.record[88..104]);\n    let (submitted, published_costume) = match plan {\n        Some(p) if track.bank => (super::body_bank::submit(entry,0,p,pose), None),\n        _ => (true, reload_at_pose(base(),entry,&staged,pose)),\n    };\n    if !submitted {\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};\n",
+     "new": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,published_costume:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "                }\n                _ if t.bank => {drop(s);bank_build_refused(t,\"terminal bank ready comparison refusal\");}\n                _ => {\n                    let rec={let now_t=s.track.as_mut().unwrap();now_t.gate.refuse();\n                        note_recovering(now_t,\"terminal ready comparison refusal; INSTALL retained until exact destruction\",None)};\n                    drop(s);trace_recovering(rec);note(\"terminal ready comparison refusal; INSTALL retained\");\n                }\n            }\n",
+     "new": "                }\n                _ if t.bank => {drop(s);bank_build_refused(t,\"terminal bank ready comparison refusal\");}\n                other => {\n                    let rec={let now_t=s.track.as_mut().unwrap();now_t.gate.refuse();\n                        note_recovering(now_t,\"terminal ready comparison refusal; INSTALL retained until exact destruction\",None)};\n                    drop(s);trace_recovering(rec);\n                    let reason=other.err().unwrap_or(\"ticket epoch changed before completion\");\n                    trace!(\"[MiiOrdinaryPlayer] terminal ready comparison refusal; INSTALL retained ticket={:?} reason={}\", t.ticket, reason);\n                }\n            }\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "new": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },
@@ -28997,7 +29152,7 @@
    "dest": "src/runtime/mii/mii_selector_native.rs",
    "crate": "root",
    "src_sha256": "d2136f80078ff37c1d2fbb91ce1f217b1b63efa160e8a81f64861c2e3304103d",
-   "dest_sha256": "f04e85117172ddb92db9bca40d8a1ba383c3d260adbff52349f0634b4340c875",
+   "dest_sha256": "31556c7ed0f11a7cb998e3fc7f90dcc3122fb6bbe31a160a70e2ac323e7e6caf",
    "edits": [
     {
      "old": "}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) struct Snapshot {\n    pub layout: super::mii_backend::Layout,\n    pub helpers: helpers::View,\n    pub binding: Binding,\n    pub thread: usize,\n    pub original_kind: u32,\n    pub descriptor: [u8; 0x70],\n    /// Outgoing O header `R+0x54..0x68`, read under the same lock as `descriptor`.\n",
@@ -29138,6 +29293,41 @@
       ]
      ],
      "reason": "rc.10 S2 (docs/CODE-REDUCTION-rc10.md; docs/DECISIONS.md, D11 superseded): the always-on Cargo features are not switches; their cfg gates are removed and the code that compiled only with one off is deleted"
+    },
+    {
+     "old": "            && now.descriptor == *descriptor\n            && now.scalars == scalars\n            && now.control == before.control,\n        \"ready original/target configuration differs\",\n    )?;\n",
+     "new": "            && now.descriptor == *descriptor\n            && now.scalars == scalars\n            && now.control == role_owner::expected_control(before.control, published_costume),\n        \"ready original/target configuration differs\",\n    )?;\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        // selector record. Hat restore uses publication(), which keeps this field.\n        original_index: _,\n    } = target;\n    let owner = before.binding.owner as usize;\n",
+     "new": "        // selector record. Hat restore uses publication(), which keeps this field.\n        original_index: _,\n        published_costume,\n    } = target;\n    let owner = before.binding.owner as usize;\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "            && now.scalars == before.scalars\n            && now.record == before.record\n            && now.control == before.control,\n        \"selector old scalars/control/destination changed\",\n    )?;\n",
+     "new": "            && now.scalars == before.scalars\n            && now.record == before.record\n            && now.control == role_owner::expected_control(before.control, published_costume),\n        \"selector old scalars/control/destination changed\",\n    )?;\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        hat_change,\n        original_index,\n    } = target;\n    if let Some(c) = payload {\n",
+     "new": "        hat_change,\n        original_index,\n        published_costume,\n    } = target;\n    if let Some(c) = payload {\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.\n    pub original_index: u16,\n}\n/// Which native phase a publication runs in. `Reload`: the canonical exact\n",
+     "new": "    /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.\n    pub original_index: u16,\n    pub published_costume: Option<u8>,\n}\n/// Which native phase a publication runs in. `Reload`: the canonical exact\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        self.extras.physical(&self.entries)\n    }\n}\n/// Native setup's row/control sources; retained independently of the adapter-owned scalars.\nunsafe fn control(row: usize) -> [u8; 7] {\n    [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7].map(|offset| rd(row, offset))\n}\npub(crate) unsafe fn map(entry: usize, owner: usize) -> Result<Map, &'static str> {\n",
+     "new": "        self.extras.physical(&self.entries)\n    }\n}\npub(crate) unsafe fn map(entry: usize, owner: usize) -> Result<Map, &'static str> {\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "//! Callers retain the exact INSTALL/source ticket and commit under their own state lock.\nuse super::mii_ordinary_player::native::{\n    authority, check, check_helpers_for, foreign_kind, helper_kind, helper_snapshot_for, helpers,\n    pointer, span, Scalars,\n};\n",
+     "new": "//! Callers retain the exact INSTALL/source ticket and commit under their own state lock.\nuse super::mii_ordinary_player::native::{\n    authority, check, check_helpers_for, control, foreign_kind, helper_kind, helper_snapshot_for, helpers,\n    pointer, span, Scalars,\n};\n",
+     "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
     }
    ]
   },

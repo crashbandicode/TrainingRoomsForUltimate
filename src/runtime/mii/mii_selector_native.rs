@@ -1,7 +1,7 @@
 //! Shared selector1/2/3 transaction reads. No slot allocation or lifetime owner.
 //! Callers retain the exact INSTALL/source ticket and commit under their own state lock.
 use super::mii_ordinary_player::native::{
-    authority, check, check_helpers_for, foreign_kind, helper_kind, helper_snapshot_for, helpers,
+    authority, check, check_helpers_for, control, foreign_kind, helper_kind, helper_snapshot_for, helpers,
     pointer, span, Scalars,
 };
 use crate::runtime::mii::mii_native_access::*;
@@ -100,10 +100,6 @@ impl Map {
     pub(crate) fn physical(&self) -> [usize; 8] {
         self.extras.physical(&self.entries)
     }
-}
-/// Native setup's row/control sources; retained independently of the adapter-owned scalars.
-unsafe fn control(row: usize) -> [u8; 7] {
-    [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7].map(|offset| rd(row, offset))
 }
 pub(crate) unsafe fn map(entry: usize, owner: usize) -> Result<Map, &'static str> {
     map_in(entry,owner,false)
@@ -532,6 +528,7 @@ pub(crate) struct PublicationTarget<'a> {
     pub hat_change: bool,
     /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.
     pub original_index: u16,
+    pub published_costume: Option<u8>,
 }
 /// Which native phase a publication runs in. `Reload`: the canonical exact
 /// path at loader state 6 of an active Reload (the FE already holds the staged
@@ -573,6 +570,7 @@ pub(crate) unsafe fn publication_in(
         source,
         hat_change,
         original_index,
+        published_costume,
     } = target;
     if let Some(c) = payload {
         target_rows(c)?;
@@ -608,7 +606,7 @@ pub(crate) unsafe fn publication_in(
         now.index == before.index
             && now.scalars == before.scalars
             && now.record == before.record
-            && now.control == before.control,
+            && now.control == role_owner::expected_control(before.control, published_costume),
         "selector old scalars/control/destination changed",
     )?;
     let own = now.owners[owner].ok_or("selected owner absent")?;
@@ -761,6 +759,7 @@ pub(crate) unsafe fn completed(
         // Ignored. Ready completion compares the published descriptor and the
         // selector record. Hat restore uses publication(), which keeps this field.
         original_index: _,
+        published_costume,
     } = target;
     let owner = before.binding.owner as usize;
     let m = map_in(before.binding.entry, owner,before.created.is_some())?;
@@ -784,7 +783,7 @@ pub(crate) unsafe fn completed(
         now.index == index
             && now.descriptor == *descriptor
             && now.scalars == scalars
-            && now.control == before.control,
+            && now.control == role_owner::expected_control(before.control, published_costume),
         "ready original/target configuration differs",
     )?;
     let expected = payload

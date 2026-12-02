@@ -1,6 +1,18 @@
 //! Shared role claims and committed foreign-kind evidence. Values only.
 use {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};
 
+const CONTROL_COSTUME: usize = 4;
+pub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];
+
+/// A cold Reload can publish its own row's costume before native phase 6.
+/// Keep the prior expectation for every other control byte.
+pub fn expected_control(mut before: [u8; 7], published_costume: Option<u8>) -> [u8; 7] {
+    if let Some(costume) = published_costume {
+        before[CONTROL_COSTUME] = costume;
+    }
+    before
+}
+
 /// Native Mii rows use their selector. Ordinary indices are placeholders; neither
 /// builder nor companion accesses G for their kinds. Pointer/row identity stays exact.
 pub fn current_record_claim(kind:u32,index:u16)->bool {
@@ -272,12 +284,36 @@ mod tests {
         assert!(!foreign_kind(stale, 9, 9, 0x4a, Some(committed)));
     }
 
+    fn a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof() {
+        for (mut before, previous, costume) in [
+            ([10, 11, 12, 13, 0, 15, 16], 0, 4), // Player Olimar to Alph.
+            ([20, 21, 22, 23, 0, 25, 26], 0, 1), // CPU Byleth.
+            ([30, 31, 32, 33, 0, 35, 36], 7, 3), // Return to another palette.
+        ] {
+            let palette = CONTROL_OFFSETS.iter().position(|&offset| offset == 0x19).unwrap();
+            before[palette] = previous;
+            let mut observed = before;
+            observed[palette] = costume;
+            let expected = expected_control(before, Some(costume));
+            assert_eq!(observed, expected);
+            assert_ne!(before, expected);
+            assert_eq!(before, expected_control(before, None));
+            assert_ne!(observed, expected_control(before, None));
+            for byte in 0..observed.len() {
+                let mut changed = observed;
+                changed[byte] ^= 1;
+                assert_ne!(changed, expected, "unexpected change at E+{:#x}", CONTROL_OFFSETS[byte]);
+            }
+        }
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
         crate::test_table::run(&[
             ("origin_catalog_resolution_uses_unmasked_bytes_and_tokens", origin_catalog_resolution_uses_unmasked_bytes_and_tokens as fn()),
             ("changed_foreign_mii_requires_exact_current_committed_owner", changed_foreign_mii_requires_exact_current_committed_owner as fn()),
+            ("a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof", a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof as fn()),
         ]);
     }
     }
