@@ -59,6 +59,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Mash out, Guard the Edge, Juggler, and Ledge Trap | Both fighters once the drill's pair is ready. |
 | Drill starts without a restore | Buffs apply before play, even with Save States Off. |
 | Parry macro restore or Break the Targets with **Start from save state** | The restore applies the buffs once. |
+| Terry and Lucario damage presets | Presets adjust damage on restore, drill start and Training reset. A notice marks changes. |
 | After buffs apply | Play as usual. Buffs can wear off and resources can be spent. |
 
 | Fighter | Setting | Values | Clip |
@@ -76,9 +77,11 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
+| Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) | |
+| Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) | |
 | Olimar | Colour and maturity, slots 1–3 (1 attacks next)<br> Swap 1-2, Swap 2-3<br> Next to pluck | **Natural**<br> Red, Yellow, Blue, White, Purple, None (slots only)<br> Leaf, Bud, Flower (maturity) | |
 | Rosalina & Luma | Luma<br> Luma health<br> Luma respawn (when Absent) | **Natural**, Present, Absent<br> **Natural**, 1–40 HP<br> **Natural**, 1–10 s | |
-| Ice Climbers | Nana damage | **Natural**, 0–150% | |
+| Ice Climbers | Nana damage | **Natural**, 0–150%<br>Use [Solo Popo](fighters-and-stages.md#solo-popo-original-ice-climbers) for Popo alone. | |
 | Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers | |
 | Steve (materials) | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, Dirt/Wood/Stone/Iron 0–100 (100 combined)<br> Gold 0–12, Diamond 0–5, Redstone 0–15 | |
 | Steve (tools) | Sword, Pickaxe, Axe<br> Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond<br> **Natural**, Full, Half, Broken | |

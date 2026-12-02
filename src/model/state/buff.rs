@@ -23,6 +23,7 @@ pub enum BuffKind {
     GameWatch = 0x1c,
     Wario = 0x21,
     Olimar = 0x2b,
+    Lucario = 0x2c,
     WiiFit = 0x32,
     Rosalina = 0x33,
     LittleMac = 0x34,
@@ -34,6 +35,7 @@ pub enum BuffKind {
     Joker = 0x52,
     Hero = 0x53,
     Banjo = 0x54,
+    Terry = 0x55,
     MinMin = 0x57,
     Sephiroth = 0x59,
     Kazuya = 0x5c,
@@ -147,7 +149,7 @@ impl Def {
 
 /// The storage index of an action.
 pub const NONE: u8 = u8::MAX;
-/// Cells per role. A new cell takes the next index, also for a fighter already in the table.
+/// Cells per role. A new cell takes its reserved index or the next free index at the end.
 pub const CELLS: usize = 71;
 /// One role's choices, by storage index.
 pub type Cells = [u8; CELLS];
@@ -181,8 +183,8 @@ const PLUCK: Domain = Domain::Pick(COLOURS.split_at(5).0);
 const BLOOM: Domain = Domain::Pick(&[(1, "Leaf"), (2, "Bud"), (3, "Flower")]);
 const LUMA: Domain = Domain::Pick(&[(1, "Present"), (2, "Absent")]);
 
-/// Each fighter occupies one run. Stored indices are frozen; slots 21, 22 and 42 are held.
-pub static DEFS: [Def; 58] = {
+/// Each fighter occupies one run. Stored indices are frozen. Slot 42 stays unused. Solo Popo covers availability.
+pub static DEFS: [Def; 60] = {
     use BuffKind::*;
     use Domain::{Number, Swap, Tick};
     [
@@ -208,6 +210,8 @@ pub static DEFS: [Def; 58] = {
         def(Incineroar, "Revenge", REVENGE, 0, 18),
         def(GameWatch, "Oil Panic", OIL, 0, 19),
         def(Sora, "Magic", MAGIC, 0, 20),
+        def(Terry, "GO", Domain::Pick(&[(1, "Off"), (2, "Active")]), 0, 21),
+        def(Lucario, "Aura", Domain::Pick(&[(1, "Minimum"), (2, "Normal"), (3, "Maximum")]), 0, 22),
         def(Olimar, "1", COLOUR, 0, 32),
         def(Olimar, "2", COLOUR, 0, 33),
         def(Olimar, "3", COLOUR, 0, 34),
@@ -790,6 +794,8 @@ impl BuffState {
                     }
                 };
             }
+            // The damage step applies these presets.
+            BuffKind::Terry | BuffKind::Lucario => out.done = true,
             // The resource fighters: one frame.
             BuffKind::Steve | BuffKind::Robin | BuffKind::Rob | BuffKind::Inkling | BuffKind::Krool | BuffKind::Piranha => {
                 out.plan = resources(kind, cells);
