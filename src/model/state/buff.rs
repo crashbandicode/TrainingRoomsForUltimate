@@ -1,7 +1,8 @@
-//! Buffs applied after a state is placed (SPEC-state-03): Hero's spells, Joker's Arsene, Wii Fit's Deep
+//! Buffs applied after a state is placed (SPEC-state-03): Hero's spells and MP, Joker's Arsene, Wii Fit's Deep
 //! Breathing, Cloud's Limit, Little Mac's KO Punch, Sephiroth's Winged form, a Shulk Monado Art, Min Min's
-//! Power Dragon arm and a Wario waft level, and the resource fighters' meters (Steve, Robin, R.O.B., Inkling, King K. Rool,
-//! Piranha Plant, Min Min's right ARM) as one plan of writes. Pure: one `BuffState` per save-state record (player, CPU)
+//! Power Dragon arm, a Wario waft level, Kazuya's Rage, Incineroar's Revenge, Game & Watch's bucket and Sora's spell,
+//! and the resource fighters' meters (Steve, Robin, R.O.B., Inkling, King K. Rool, Piranha Plant, Min Min's right ARM)
+//! as one plan of writes. Pure: one `BuffState` per save-state record (player, CPU)
 //! steps on every `ApplyBuff` frame, reads facts the runtime took from the game and answers what to write.
 //!
 //! What each role chose is a row of one-byte cells (`Cells`), named by one table (`DEFS`): the Buffs pop-up draws and
@@ -14,8 +15,9 @@
 
 use core::fmt::{self, Write};
 
-use super::charge::{self, Plan, Step};
+use super::charge::{self, Op, Plan, Step};
 use super::ids::C;
+use super::record::Charge;
 use crate::model::cpu::rng::Rng;
 use crate::model::menu::input::Button;
 
@@ -23,15 +25,19 @@ use crate::model::menu::input::Button;
 /// the portrait grid shows and the game's fighter carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuffKind {
+    GameWatch = 0x1c,
     Wario = 0x21,
     WiiFit = 0x32,
     LittleMac = 0x34,
     Shulk = 0x39,
     Cloud = 0x3e,
+    Incineroar = 0x47,
     Joker = 0x52,
     Hero = 0x53,
     MinMin = 0x57,
     Sephiroth = 0x59,
+    Kazuya = 0x5c,
+    Sora = 0x5d,
     Rob = 0x2d,
     Robin = 0x38,
     Inkling = 0x41,
@@ -154,10 +160,17 @@ const fn def(fighter: BuffKind, label: &'static str, domain: Domain, line: u8, i
     Def { fighter, label, domain, line, index }
 }
 
-const ACTIVE: Domain = Domain::Pick(&[(1, "Active")]);
-const FULL: Domain = Domain::Number(100, 100, "%");
-const WAFT: Domain = Domain::Pick(&[(1, "Mini"), (2, "Half"), (3, "Full")]);
+const ACTIVE_ONLY: Domain = Domain::Pick(&[(1, "Active")]);
+/// Off is `2`, Active `1` (the legacy code).
+const ACTIVE: Domain = Domain::Pick(&[(2, "Off"), (1, "Active")]);
 const PERCENT: Domain = Domain::Number(0, 100, "%");
+const WAFT: Domain = Domain::Pick(&[(4, "Empty"), (1, "Mini"), (2, "Half"), (3, "Full")]);
+/// Revenge's rate: the game caps it at 3 (`param_special_lw` 0x1b3f8ea8af).
+const REVENGE: Domain = Domain::Pick(&[(1, "1x"), (2, "1.5x"), (3, "2x"), (4, "2.5x"), (5, "3x")]);
+/// Sora's spells in the game's cycle; a code is the game's `MAGIC_KIND` plus one.
+const MAGIC: Domain = Domain::Pick(&[(1, "Fire"), (3, "Thunder"), (2, "Blizzard")]);
+/// Game & Watch's bucket: a code is the oil drops plus one.
+const OIL: Domain = Domain::Pick(&[(1, "Empty"), (2, "1"), (3, "2"), (4, "Full")]);
 const COUNT: Domain = Domain::Number(0, 100, "");
 /// Steve's craftable tool tiers, coded by the game's material values.
 const MATERIAL: Domain = Domain::Pick(&[(1, "Wood"), (2, "Stone"), (3, "Iron"), (4, "Gold"), (6, "Diamond")]);
@@ -166,8 +179,9 @@ const DURABILITY: Domain = Domain::Pick(&[(1, "Full"), (2, "Half"), (3, "Broken"
 const ARM: Domain = Domain::Pick(&[(3, "Ramram"), (2, "Megawatt"), (1, "Dragon")]);
 
 /// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
-/// `buff_state` bits of the same number; 15 is Wario's level; 48-70 are the resource fighters'.
-pub static DEFS: [Def; 39] = {
+/// `buff_state` bits of the same number; 15 is Wario's level; 16-20 are lane f1's. 21 and 22 stay reserved for Terry's
+/// GO and Lucario's Aura (held for the operator); 48-70 are the resource fighters'.
+pub static DEFS: [Def; 44] = {
     use BuffKind::*;
     use Domain::Tick;
     [
@@ -175,10 +189,11 @@ pub static DEFS: [Def; 39] = {
         def(Hero, "Oomph", Tick, 0, 1),
         def(Hero, "Psyche Up", Tick, 1, 2),
         def(Hero, "Bounce", Tick, 1, 3),
-        def(Joker, "Arsene", ACTIVE, 0, 4),
+        def(Hero, "MP", Domain::Number(0, 100, ""), 2, 16),
+        def(Joker, "Arsene", ACTIVE_ONLY, 0, 4),
         def(WiiFit, "Deep Breathing", ACTIVE, 0, 5),
-        def(Cloud, "Limit", FULL, 0, 6),
-        def(LittleMac, "KO Meter", FULL, 0, 7),
+        def(Cloud, "Limit", PERCENT, 0, 6),
+        def(LittleMac, "KO Meter", PERCENT, 0, 7),
         def(Sephiroth, "Wing", ACTIVE, 0, 8),
         def(Shulk, "Jump", Tick, 0, 9),
         def(Shulk, "Speed", Tick, 0, 10),
@@ -188,6 +203,10 @@ pub static DEFS: [Def; 39] = {
         def(MinMin, "Power Dragon", ACTIVE, 0, 14),
         def(MinMin, "Right ARM", ARM, 1, 70),
         def(Wario, "Waft", WAFT, 0, 15),
+        def(Kazuya, "Rage", ACTIVE, 0, 17),
+        def(Incineroar, "Revenge", REVENGE, 0, 18),
+        def(GameWatch, "Oil Panic", OIL, 0, 19),
+        def(Sora, "Magic", MAGIC, 0, 20),
         def(Steve, "Dirt", COUNT, 0, 48),
         def(Steve, "Wood", COUNT, 0, 49),
         def(Steve, "Stone", COUNT, 0, 50),
@@ -244,7 +263,10 @@ fn resources(kind: BuffKind, c: &Cells) -> Plan {
         }
         BuffKind::MinMin => plan.extend(value(70).map(|v| Step::PunchKind(v as i32))),
         BuffKind::Steve if steve != [0; 11] => plan.push(Step::Steve(steve)),
-        BuffKind::Piranha => return charge::plan_of(C::KindPiranha, |p| p.int_x = share(69, 75.0).map(|v| v.round() as i32)),
+        BuffKind::Piranha => {
+            let charge = Charge { int_x: share(69, 75.0).map(|v| v.round() as i32), ..Charge::default() };
+            return charge::plan_for(C::KindPiranha, &charge);
+        }
         BuffKind::Robin => {
             for (i, (at, revival, time)) in ROBIN.into_iter().enumerate() {
                 if let Some(uses) = value(59 + i) {
@@ -367,8 +389,11 @@ pub struct BuffFacts {
     /// Wii Fit: the current / previous status is `SPECIAL_LW_SUCCESS`.
     pub wii_success_now: bool,
     pub wii_success_before: bool,
+    /// Wii Fit: the remaining Deep Breathing effect duration.
+    pub wii_effective_frames: i32,
     /// Sephiroth: the `ONE_WINGED_ACTIVATED` flag is set.
     pub wing_activated: bool,
+    pub mac_meter_max: f32,
     /// Steve has a drawn tool or Min Min has an extended right ARM.
     pub weapon_in_use: bool,
 }
@@ -392,16 +417,21 @@ pub enum Art {
     Smash,
 }
 
-/// The Wario waft levels.
+/// The Wario waft levels, and Empty (the game's own gas reset).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Waft {
     Mini,
     Half,
     Full,
+    Empty,
 }
 
+/// What a raised wing's deactivate point is set to for Off: above its threshold, so the game's own deactivation runs
+/// (it zeroes the point again).
+pub const WING_OFF: f32 = 99_999.0;
+
 /// What one `ApplyBuff` frame does.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuffOut {
     /// The record's buffing flag after this frame (the effect, sound, wing and heal hooks read it).
     pub buffing: bool,
@@ -410,10 +440,9 @@ pub struct BuffOut {
     pub hero_cast: Option<Spell>,
     /// Hero or Shulk or Wii Fit: set the motion rate (50 / 40 / 40) while in the buff's status.
     pub motion_rate: Option<f32>,
-    /// Cloud: add 100 limit. Joker: add 120 rebel gauge. Little Mac: KO gauge 100.
-    pub add_limit: bool,
+    /// Cloud: clear the gauge (the game's own Limit clear), then add this many percent. Joker: add 120 rebel gauge.
+    pub limit: Option<f32>,
     pub add_rebel: bool,
-    pub ko_gauge: bool,
     /// Sephiroth: raise / clear the two rule flags.
     pub wing_flags_on: bool,
     pub wing_flags_off: bool,
@@ -423,9 +452,13 @@ pub struct BuffOut {
     pub shulk_write: Option<Art>,
     /// Wii Fit: force `SPECIAL_LW_SUCCESS` (not blocking shield).
     pub wii_force: bool,
-    /// Min Min: the whole Power Dragon sequence.
-    pub minmin: bool,
-    /// The resource fighters' writes (`resources`), run as a charge plan.
+    /// Min Min: the whole Power Dragon sequence, or the game's own dragon-arm off.
+    pub minmin: Option<bool>,
+    /// Kazuya: the game's Rage on or off. Incineroar: the game's Revenge off. Hero: MP through the game's setter.
+    pub rage: Option<bool>,
+    pub revenge_off: bool,
+    pub hero_mp: Option<f32>,
+    /// Work fields and visuals (the resource fighters' writes too), executed as a charge plan after everything above.
     pub plan: Plan,
     /// The step is complete: clear the flag, the marker goes to `NoAction`.
     pub done: bool,
@@ -513,8 +546,9 @@ impl BuffState {
                     self.remaining = self.remaining.saturating_sub(1);
                 }
                 if self.remaining == 0 {
-                    // The spell's sound is late: a 3-frame tail, still silenced.
+                    // The spell's sound is late: a 3-frame tail, still silenced. The spells spent MP: it is set last.
                     out.done = !self.still_delaying(3);
+                    out.hero_mp = (out.done && cells[16] != 0).then_some(f32::from(cells[16]) - 1.0);
                 } else if let Some(spell) = spells.clone().nth(usize::from(self.remaining - 1)) {
                     if facts.hero_cast_now {
                         out.motion_rate = Some(50.0);
@@ -526,32 +560,55 @@ impl BuffState {
                     self.remaining = spells.clone().count() as u8;
                 }
             }
-            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac => {
-                let limit = kind == BuffKind::Cloud && cells[6] != 0;
-                let rebel = kind == BuffKind::Joker && cells[4] != 0;
-                let ko = kind == BuffKind::LittleMac && cells[7] != 0;
-                if !(limit || rebel || ko) {
+            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac | BuffKind::Kazuya => {
+                let code = match kind {
+                    BuffKind::Cloud => cells[6],
+                    BuffKind::Joker => u8::from(cells[4] == 1),
+                    BuffKind::LittleMac => cells[7],
+                    _ => cells[17],
+                };
+                if code == 0 {
                     out.done = true;
                 } else {
                     if first {
                         self.started = true;
                         self.buffing = true;
-                        out.add_limit = limit;
-                        out.add_rebel = rebel;
-                        out.ko_gauge = ko;
+                        let percent = f32::from(code - 1);
+                        match kind {
+                            BuffKind::Cloud => out.limit = Some(percent),
+                            BuffKind::LittleMac => {
+                                out.plan.push(Step::SetFloat(C::LittleMacKoGauge, facts.mac_meter_max * percent / 100.0));
+                                out.plan.push(Step::SetInt(C::LittleMacKeepFrame, 0));
+                                out.plan.push(Step::SetFlag(C::LittleMacMaxEffect, code == 101));
+                            }
+                            BuffKind::Joker => out.add_rebel = true,
+                            _ => {
+                                // Off: Rage ends and counts as used for this stock, so damage does not start it again.
+                                out.rage = Some(code == 1);
+                                if code == 2 {
+                                    out.plan.push(Step::SetFlag(C::KazuyaRageDone, true));
+                                }
+                            }
+                        }
                     }
-                    // The voice or KO sound is late: a 2-frame tail.
+                    // The voice, KO or Rage sound is late: a 2-frame tail.
                     out.done = !self.still_delaying(2);
                 }
             }
             BuffKind::Sephiroth => {
-                if cells[8] == 0 {
+                if cells[8] != 1 {
                     out.wing_flags_off = self.wing_raised;
                     self.wing_raised = false;
-                    out.done = true;
-                } else {
-                    if first {
+                    self.buffing = false;
+                    out.done = cells[8] != 2 || !facts.wing_activated;
+                    // The game clears the wing on a later frame. Keep waiting without raising the rule flags.
+                    if !out.done && first {
+                        out.plan.push(Step::SetFloat(C::SephirothDeactivatePoint, WING_OFF));
                         self.started = true;
+                    }
+                } else {
+                    self.started = false;
+                    if !self.buffing {
                         self.wing_raised = true;
                         out.wing_flags_on = true;
                     }
@@ -568,7 +625,7 @@ impl BuffState {
                 if first {
                     self.started = true;
                     let level = usize::from(cells[15]).wrapping_sub(1);
-                    out.waft = [Waft::Mini, Waft::Half, Waft::Full].get(level).copied();
+                    out.waft = [Waft::Mini, Waft::Half, Waft::Full, Waft::Empty].get(level).copied();
                 }
                 out.done = true;
             }
@@ -593,10 +650,16 @@ impl BuffState {
                 }
             }
             BuffKind::WiiFit => {
-                if cells[5] == 0 {
-                    out.done = true;
+                if cells[5] != 1 {
+                    self.buffing = false;
+                    out.done = cells[5] != 2 || facts.wii_effective_frames <= 0;
+                    // The game restores the multipliers and removes the effects when the timer reaches zero.
+                    if !out.done && first && facts.wii_effective_frames > 1 {
+                        out.plan.push(Step::SetInt(C::WiiFitEffectiveFrame, 1));
+                        self.started = true;
+                    }
                 } else {
-                    self.started = true;
+                    self.started = false;
                     self.buffing = true;
                     if facts.wii_success_before && !facts.wii_success_now {
                         out.done = true;
@@ -607,12 +670,41 @@ impl BuffState {
                     }
                 }
             }
-            // Steve's drawn tool needs to return before changing tool data.
+            // An extended right ARM, or Steve's drawn tool, has to return before its data changes.
             BuffKind::MinMin if facts.weapon_in_use && cells[70] != 0 => {}
             BuffKind::Steve if facts.weapon_in_use && cells[55..59] != [0; 4] => {}
-            // Min Min and the resource fighters: one frame.
+            BuffKind::MinMin => {
+                out.minmin = [None, Some(true), Some(false)][usize::from(cells[14].min(2))];
+                out.plan = resources(kind, cells);
+                out.done = true;
+            }
+            BuffKind::Incineroar => {
+                // 1x: the game's own Revenge off; more: the charge restore's Revenge, with a fresh timer and its aura.
+                out.revenge_off = cells[18] == 1;
+                if cells[18] > 1 {
+                    let rate = Some(0.5 + 0.5 * f32::from(cells[18]));
+                    let revenge = Charge { int_x: Some(-1), float_x: Some(0.0), float_y: rate, has_charge: Some(true), ..Charge::default() };
+                    out.plan = charge::plan_for(C::KindIncineroar, &revenge);
+                }
+                out.done = true;
+            }
+            BuffKind::GameWatch | BuffKind::Sora => {
+                // The charge restore's steps: the bucket and its flash (an empty absorbed total: the weakest Oil Panic), the spell
+                // (a Sora code is the game's MAGIC_KIND plus one).
+                if kind == BuffKind::Sora && cells[20] != 0 {
+                    out.plan.push(Step::SoraSpell(i32::from(cells[20]) - 1));
+                } else if kind == BuffKind::GameWatch && cells[19] != 0 {
+                    let gauge = f32::from(cells[19] - 1);
+                    let full = cells[19] == 4;
+                    out.plan.push(Step::SetFloat(C::GameWatchGauge, gauge));
+                    out.plan.push(Step::SetFloat(C::GameWatchAttack, 0.0));
+                    out.plan.push(Step::SetFlag(C::GameWatchChargeMax, full));
+                    out.plan.push(Step::Visual([Op::RemoveChargeMax, Op::ChargeMax][usize::from(full)]));
+                }
+                out.done = true;
+            }
+            // The resource fighters: one frame.
             _ => {
-                out.minmin = kind == BuffKind::MinMin && cells[14] != 0;
                 out.plan = resources(kind, cells);
                 out.done = true;
             }

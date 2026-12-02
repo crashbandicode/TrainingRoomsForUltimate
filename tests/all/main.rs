@@ -264,6 +264,8 @@ mod state01_setup;
 mod state02_charges;
 #[path = "../state03_buffs.rs"]
 mod state03_buffs;
+#[path = "../state03_direct.rs"]
+mod state03_direct;
 #[path = "../state04_items.rs"]
 mod state04_items;
 #[path = "../state05_restore.rs"]

@@ -167,11 +167,6 @@ pub unsafe fn effect_req_common(accessor: usize, effect: u64) {
     at::<extern "C" fn(usize, u64, f32) -> u64>(s::STATE_EFFECT_REQ_COMMON_OFFSET).map_or_else(Default::default, |f| f(accessor, effect, 0.0));
 }
 
-pub unsafe fn effect_set_scale_one(accessor: usize, handle: u32) {
-    let one = Vector3f { x: 1.0, y: 1.0, z: 1.0 };
-    at::<extern "C" fn(usize, u32, *const Vector3f)>(s::STATE_EFFECT_SET_SCALE_OFFSET).map_or_else(Default::default, |f| f(accessor, handle, &one))
-}
-
 /// `FighterUtil::set_face_motion_by_priority(accessor, facial, motion)`.
 pub unsafe fn face_motion(accessor: usize, facial: i32, motion: u64) {
     at::<extern "C" fn(usize, i32, u64)>(s::STATE_FACE_MOTION_OFFSET).map_or_else(Default::default, |f| f(accessor, facial, motion))
@@ -200,18 +195,40 @@ pub unsafe fn cloud_add_limit(accessor: usize, limit: f32) {
     at::<extern "C" fn(f32, usize, i32)>(s::STATE_CLOUD_ADD_LIMIT_OFFSET).map_or_else(Default::default, |f| f(limit, accessor, 0))
 }
 
-pub unsafe fn visibility_set_status_default(accessor: usize, a: u64, b: u64) {
-    at::<extern "C" fn(usize, u64, u64)>(s::STATE_VISIBILITY_SET_STATUS_DEFAULT_OFFSET).map_or_else(Default::default, |f| f(accessor, a, b))
+/// The game's full Limit clear (a callback of `(unused, Fighter*)`): kills the gauge effects, then resets the gauge, Limit Break,
+/// the specials and the HUD.
+pub unsafe fn cloud_limit_clear(fighter: usize) {
+    at::<extern "C" fn(usize, usize)>(s::STATE_CLOUD_LIMIT_CLEAR_OFFSET).map_or_else(Default::default, |f| f(0, fighter))
 }
 
-pub unsafe fn visibility_set(accessor: usize, a: u64, b: u64) {
-    at::<extern "C" fn(usize, u64, u64)>(s::STATE_VISIBILITY_SET_OFFSET).map_or_else(Default::default, |f| f(accessor, a, b))
+/// Wario's gas reset (a callback of `(unused, accessor)`): count and level 0, attack power 1, the full-charge flag and flash off.
+pub unsafe fn wario_gass_reset(accessor: usize) {
+    at::<extern "C" fn(usize, usize)>(s::STATE_WARIO_GASS_RESET_OFFSET).map_or_else(Default::default, |f| f(0, accessor))
 }
 
-/// `MotionModule::add_motion_partial(DRAGON, motion, 0.0, 1.0, false, false, 0.0, true, true, false)`.
-pub unsafe fn motion_add_partial_dragon(accessor: usize, part: i32, motion: u64) {
-    type Partial = extern "C" fn(usize, i32, u64, f32, f32, bool, bool, f32, bool, bool, bool);
-    at::<Partial>(s::STATE_MOTION_ADD_PARTIAL_OFFSET).map_or_else(Default::default, |f| f(accessor, part, motion, 0.0, 1.0, false, false, 0.0, true, true, false))
+/// Kazuya's Rage on or off `(accessor, bool)`: the game's duration, power, visuals and HUD; a no-op when already so.
+pub unsafe fn kazuya_set_rage(accessor: usize, on: bool) {
+    at::<extern "C" fn(usize, bool)>(s::STATE_KAZUYA_SET_RAGE_OFFSET).map_or_else(Default::default, |f| f(accessor, on))
+}
+
+/// Start or extend Power Dragon for the native duration.
+pub unsafe fn min_min_dragon_on(accessor: usize, frames: i32) {
+    at::<extern "C" fn(usize, i32)>(s::STATE_MINMIN_DRAGON_ON_OFFSET).map_or_else(Default::default, |f| f(accessor, frames))
+}
+
+/// Min Min's dragon arm off `(Fighter*)`: arm and spiral visibility, the frames, the flag, the partials and the effect.
+pub unsafe fn min_min_dragon_off(fighter: usize) {
+    at::<extern "C" fn(usize)>(s::STATE_MINMIN_DRAGON_OFF_OFFSET).map_or_else(Default::default, |f| f(fighter))
+}
+
+/// `FighterSpecializer_Gaogaen::revenge_off(fighter, true)`.
+pub unsafe fn revenge_off(fighter: usize) {
+    at::<extern "C" fn(usize, bool)>(s::STATE_REVENGE_OFF_OFFSET).map_or_else(Default::default, |f| f(fighter, true))
+}
+
+/// `FighterSpecializer_Brave::set_sp(fighter, mp, false)`: clamped to the maximum, with the MP HUD event `add_sp` sends.
+pub unsafe fn hero_set_sp(fighter: usize, mp: f32) {
+    at::<extern "C" fn(usize, f32, bool)>(s::STATE_HERO_SET_SP_OFFSET).map_or_else(Default::default, |f| f(fighter, mp, false))
 }
 
 /// The fighter specializers the resource buffs call; each takes the `Fighter` (the frame's `raw.fighter`).

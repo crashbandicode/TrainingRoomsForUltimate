@@ -490,6 +490,8 @@ pub enum Step {
     Visual(Op),
     /// Sheik: enable the needle article and show the visibility group for this count.
     SheikNeedles(i32),
+    /// Set the native full duration for synthetic Revenge.
+    RevengeTimerFromParam,
     /// Incineroar's aura on one joint.
     RevengeAura(u64),
     /// Olimar: respawn the Pikmin in this colour order (each present colour spawns in turn).
@@ -520,7 +522,7 @@ pub struct Plan {
 impl Plan {
     pub const CAPACITY: usize = 24;
 
-    pub fn push(&mut self, step: Step) {
+    pub(super) fn push(&mut self, step: Step) {
         if self.len < Self::CAPACITY {
             self.steps[self.len] = Some(step);
             self.len += 1;
@@ -572,16 +574,14 @@ fn float_of(charge: &Charge, slot: Slot) -> Option<f32> {
 /// independently (an older save).
 pub fn plan_write(ids: &Table, kind: i32, charge: &Charge) -> Plan {
     match entry_for(ids, kind) {
-        Some(entry) => plan_entry(entry, charge),
+        Some(entry) => plan_entry(entry, charge, Step::SetInt(C::IncineroarRevengeTimer, REVENGE_TIMER)),
         None => Plan::default(),
     }
 }
 
-/// The writes of the charge `set` fills, for the fighter named `kind` (a buff's values, which name their own fighter).
-pub fn plan_of(kind: C, set: impl FnOnce(&mut Charge)) -> Plan {
-    let mut charge = Charge::default();
-    set(&mut charge);
-    ENTRIES.iter().find(|e| e.kinds.contains(&kind)).map_or_else(Plan::default, |entry| plan_entry(entry, &charge))
+/// The writes of a Load for `charge` on the fighter whose entry names `kind` (a buff's value: no saved kind to compare).
+pub fn plan_for(kind: C, charge: &Charge) -> Plan {
+    ENTRIES.iter().find(|e| e.kinds.contains(&kind)).map_or_else(Plan::default, |entry| plan_entry(entry, charge, Step::RevengeTimerFromParam))
 }
 
 /// The copied charge a Kirby gets when his copy starts (SPEC-state-05 §5.2 step 4): the record's `int_z`
@@ -592,13 +592,13 @@ pub fn plan_kirby(ids: &Table, charge: &Charge, copy_charge: Option<&Charge>) ->
     match kirby_entry_for(ids, copied) {
         Some(entry) => {
             let merged = Charge { has_charge: copy_charge.and_then(|c| c.has_charge), ..*charge };
-            plan_entry(entry, &merged)
+            plan_entry(entry, &merged, Step::SetInt(C::IncineroarRevengeTimer, REVENGE_TIMER))
         }
         None => Plan::default(),
     }
 }
 
-fn plan_entry(entry: &'static Entry, charge: &Charge) -> Plan {
+fn plan_entry(entry: &'static Entry, charge: &Charge, revenge_timer: Step) -> Plan {
     let mut plan = Plan::default();
     if entry.special == Special::Hero {
         // The game redraws its own effect from the hold frame: clear the old one first.
@@ -654,7 +654,7 @@ fn plan_entry(entry: &'static Entry, charge: &Charge) -> Plan {
         }
         Special::Incineroar => {
             if charge.has_charge == Some(true) {
-                plan.push(Step::SetInt(C::IncineroarRevengeTimer, REVENGE_TIMER));
+                plan.push(revenge_timer);
                 for joint in INCINEROAR_AURA_JOINTS {
                     plan.push(Step::RevengeAura(joint));
                 }

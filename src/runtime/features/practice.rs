@@ -44,10 +44,19 @@ pub fn start(game: Game, how: How) {
     }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
     super::btt::COURSE.cancel();
+    super::states::cancel_buffs();
     super::hitbox::practice_started();
     if game != Game::Parry {
         super::parry::stopped();
     }
+    // Eggs-ercise and direct Tech arm before Start. A custom Tech point is confirmed on the fighter's frame.
+    let direct_tech = game == Game::Tech && !how.tech_point && !how.tech_wizard && !super::tech::custom_surface();
+    let roles = match game {
+        Game::Eggs => super::hitbox::target_buff_roles(Game::Eggs),
+        Game::Tech if direct_tech => super::states::PLAYER,
+        _ => 0,
+    };
+    super::states::request_buffs(roles);
     let next = (ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
     ACTIVE.store(next | STARTING | u64::from(game.code()), Ordering::Release);
     match game {
@@ -56,12 +65,7 @@ pub fn start(game: Game, how: How) {
         Game::Mashout => super::mashout::start(),
         Game::Parry => super::parry::start(how.resume_parry),
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
-        Game::Tech => {
-            super::tech::start(how.tech_point);
-            if how.tech_wizard {
-                super::tech::open_wizard();
-            }
-        }
+        Game::Tech => super::tech::start(how.tech_point, how.tech_wizard, !direct_tech),
     }
     ACTIVE.fetch_and(!STARTING, Ordering::Release);
     diagnostic(format_args!("[Practice] start game={game:?} how={how:?}"));
@@ -71,6 +75,7 @@ pub fn start(game: Game, how: How) {
 pub fn stop() {
     super::btt::COURSE.cancel();
     let was = Game::from_code(ACTIVE.fetch_and(!GAME_MASK, Ordering::AcqRel) as u8);
+    super::states::cancel_buffs();
     super::edge_juggle::stopped();
     super::parry::stopped();
     diagnostic(format_args!("[Practice] stop game={was:?}"));

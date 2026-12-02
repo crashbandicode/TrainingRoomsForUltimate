@@ -39,17 +39,23 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | --- | --- | --- |
 | <a id="buffs"></a>Buffs | Per fighter, Player and CPU; **Natural** | A opens a fighter's settings, ZR switches role; applied after a load. |
 
+Natural leaves a mechanic as the load left it; Off removes it.
+
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
-| Hero | Acceleratle, Oomph, Psyche Up, Bounce | **Natural**, ticked: casts each ticked spell | |
+| Hero | Acceleratle, Oomph, Psyche Up, Bounce; MP | **Natural**, ticked: casts each ticked spell; MP 0-100, set after the spells | |
 | Joker | Arsene | **Natural**, Active | [Arsene](../media/rc11-buffs-on-load.mp4) |
-| Wii Fit Trainer | Deep Breathing | **Natural**, Active | |
-| Cloud | Limit | **Natural**, 100% | |
-| Little Mac | KO Meter | **Natural**, 100% | |
-| Sephiroth | Wing | **Natural**, Active | |
+| Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active | |
+| Cloud | Limit | **Natural**, 0-100% | |
+| Little Mac | KO Meter | **Natural**, 0-100% | |
+| Sephiroth | Wing | **Natural**, Off, Active | |
 | Shulk | Jump, Speed, Shield, Buster, Smash | **Natural**, ticked: one ticked Art per load | |
-| Min Min | Power Dragon; Right ARM | **Natural**, Active; Ramram, Megawatt, Dragon | |
-| Wario | Waft | **Natural**, Mini, Half, Full | |
+| Min Min | Power Dragon; Right ARM | **Natural**, Off, Active; Ramram, Megawatt, Dragon | |
+| Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
+| Kazuya | Rage | **Natural**, Off (used for this stock), Active | |
+| Incineroar | Revenge | **Natural**, 1x, 1.5x, 2x, 2.5x, 3x | |
+| Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
+| Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
 | Steve | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, a count. Caps: Dirt to Iron 100 together; Gold 12, Diamond 5, Redstone 15 | |
 | Steve | Sword, Pickaxe, Axe; Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond; Full, Half, Broken (not the shovel) | |
 | Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, uses (max 8, 20, 6, 10, 3); 0 recharges as after a last use | |
