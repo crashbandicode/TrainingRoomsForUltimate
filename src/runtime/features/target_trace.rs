@@ -154,6 +154,7 @@ pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
 /// Retirement is also called on the game thread. Only the worker frees the take.
 pub(super) fn session_clear() {
     let _ = STATUS.fetch_update(AcqRel, Acquire, |current| Some((current & !PHASE).wrapping_add(PHASE + 1)));
+    super::btt::retire_course_requests();
     worker::wake();
 }
 
@@ -349,18 +350,22 @@ pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bo
         } else if let Some(take) = session.take.as_ref() {
             if browse != 0 { session.cursor.browse(take, browse); }
             if accept && session.held.is_some() {
-                session.cursor.focused_keys(take).map(|(raw, key)| (session.cursor.frame, raw, key))
+                session.cursor.focus.zip(session.cursor.focused_keys(take))
+                    .map(|(number, (raw, key))| (session.cursor.frame, raw, key, number))
             } else { None }
         } else {
             None
         }
     };
-    if let Some((_frame, _raw, key)) = key.filter(|_| visible()) {
-        super::btt::choose_trace(key);
+    if let Some((_frame, _raw, key, number)) = key.filter(|_| visible()) {
+        let queued = super::btt::toggle_trace(key, u32::from(number));
+        if !queued {
+            super::notices::post(crate::model::btt::HEADER, "Selection did not change", 120,
+                crate::model::notify::DEFAULT_COLOR);
+        }
         #[cfg(feature = "diag")]
         crate::runtime::diag_log::diagnostic(format_args!(
-            "[TargetTrace] choose cursor={_frame} selected={} slot={} line={}",
-            u8::from(super::btt::trace_selected(_raw)), _raw.slot, _raw.line,
+            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={}", _raw.slot, _raw.line,
         ));
     }
     service();
