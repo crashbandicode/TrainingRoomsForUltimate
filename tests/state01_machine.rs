@@ -1298,3 +1298,20 @@ fn f8_placement_limit_case_table() {
         ("a_temporary_load_that_never_completes_ends_at_the_limit", a_temporary_load_that_never_completes_ends_at_the_limit as fn()),
     ]);
 }
+
+#[test]
+fn a_random_numbered_costume_load_waits_before_either_fighter_is_killed() {
+    let player = SavedState::from_json(&serde_json::json!({"fighter_kind": 0x2b, "costume": 6}));
+    let cpu = SavedState::from_json(&serde_json::json!({"fighter_kind": 0x56, "costume": 1}));
+    let mut machine = machine_with(player, cpu, 3);
+    machine.file.player[1] = saved(0.0, 0.0, 1.0, GROUND, 7);
+    let settings = StateSettings { randomize: Weights([0, 0, 0, 1, 0]), slot: 1, ..settings() };
+    let mut rng = rng();
+
+    let asked = request(&mut machine, &settings, &mut rng);
+    assert_eq!(machine.random_slot, 3);
+    assert!(!asked.stop_playback && !machine.is_loading());
+    for role in [Role::Player, Role::Cpu] {
+        assert_eq!(machine.marker(role, 3), Marker::NoAction);
+    }
+}

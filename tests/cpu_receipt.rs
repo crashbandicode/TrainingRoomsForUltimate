@@ -128,3 +128,23 @@ fn ordinary_loaders_keep_the_requested_form_and_expose_only_native_kind() {
         assert_ne!(cpu, Request::direct(1, kind).unwrap());
     }
 }
+
+#[test]
+fn both_role_requests_can_carry_an_exact_saved_costume_across_palettes() {
+    use crate::engine::mii::ordinary_player::Request as PlayerRequest;
+    use crate::engine::swap::trio::TrioFighter;
+    for kind in [0x2b, 0x56] {
+        for costume in 0..8u8 {
+            let form = TrioFighter::at_costume(kind, costume).unwrap();
+            let pick = form.encoded() | 0x2000 | (u32::from(costume) << 10);
+            let player = PlayerRequest::direct(1, pick).unwrap();
+            let cpu = Request::direct(1, pick).unwrap();
+            for selected in [player.direct_choice(), cpu.direct_choice()] {
+                let selected = selected.expect("saved exact palette must reach the roster");
+                assert_eq!(selected.kind(), kind);
+                assert_eq!(selected.form(), form.form());
+                assert_eq!(selected.requested_costume(costume ^ 7), Some(costume));
+            }
+        }
+    }
+}

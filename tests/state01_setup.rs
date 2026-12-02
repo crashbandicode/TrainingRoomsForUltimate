@@ -324,3 +324,65 @@ fn a_setup_binds_to_a_slot_as_values_only() {
     let cpu_saved = record.cpu.to_saved(record.stage_id);
     assert_eq!(cpu_saved.mii, Some(exact_mii()));
 }
+
+#[test]
+fn numbered_saves_round_trip_exact_costumes_only_for_supported_kinds() {
+    use crate::model::state::file::SaveFile;
+
+    let input = serde_json::json!({
+        "player": [{"fighter_kind": 0x2b, "costume": 7},
+                   {"fighter_kind": 0x56},
+                   {"fighter_kind": 0x00, "costume": 5}],
+        "cpu": [{"fighter_kind": 0x56, "costume": 0},
+                {"fighter_kind": 0x2b, "costume": 8},
+                {"fighter_kind": 0x56, "costume": "1"}],
+    });
+    let file = SaveFile::parse(input.to_string().as_bytes()).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&file.to_pretty()).unwrap();
+    assert_eq!(saved["player"][0]["costume"], 7);
+    assert_eq!(saved["cpu"][0]["costume"], 0);
+    for (role, slot) in [("player", 1), ("player", 2), ("cpu", 1), ("cpu", 2)] {
+        assert!(saved[role][slot].get("costume").is_none(), "{role} slot {slot}");
+    }
+    assert_eq!(SaveFile::parse(file.to_pretty().as_bytes()).unwrap(), file);
+}
+
+fn named_costume_setup() -> crate::model::state::setup::SetupRecord {
+    use crate::model::state::{record::SavedState, setup_transaction::export};
+
+    let player = SavedState::from_json(&serde_json::json!({"fighter_kind": 0x2b, "saved_stage": 17, "costume": 6}));
+    let cpu = SavedState::from_json(&serde_json::json!({"fighter_kind": 0x56, "saved_stage": 17, "costume": 3}));
+    export("Exact colours", &[player, cpu]).unwrap()
+}
+
+#[test]
+fn named_setup_exports_and_binds_both_exact_costumes() {
+    use crate::model::state::{file::SaveFile, setup::SetupRecord};
+
+    let exported = named_costume_setup().to_value();
+    assert_eq!(exported["player"]["costume"], 6);
+    assert_eq!(exported["cpu"]["costume"], 3);
+    let reloaded = SetupRecord::from_value(&exported).unwrap();
+    let mut file = SaveFile::default();
+    file.player[3] = reloaded.player.to_saved(reloaded.stage_id);
+    file.cpu[3] = reloaded.cpu.to_saved(reloaded.stage_id);
+    let saved: serde_json::Value = serde_json::from_str(&file.to_pretty()).unwrap();
+    assert_eq!(saved["player"][3]["costume"], 6);
+    assert_eq!(saved["cpu"][3]["costume"], 3);
+}
+
+#[test]
+fn named_setup_rejects_an_invalid_explicit_costume() {
+    use crate::model::state::setup::SetupRecord;
+
+    let base = named_costume_setup().to_value();
+    for invalid in [serde_json::json!(-1), serde_json::json!(8), serde_json::json!("1")] {
+        let mut candidate = base.clone();
+        candidate["cpu"]["costume"] = invalid;
+        assert!(SetupRecord::from_value(&candidate).is_err());
+    }
+    let mut candidate = base;
+    candidate["player"]["fighter_kind"] = serde_json::json!(0);
+    candidate["player"]["costume"] = serde_json::json!(4);
+    assert!(SetupRecord::from_value(&candidate).is_err());
+}
