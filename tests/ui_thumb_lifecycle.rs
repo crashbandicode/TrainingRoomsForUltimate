@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use crate::model::frame::{Frame, View};
 use crate::model::panes as p;
 use crate::model::state::buff::{defs, BuffKind};
+use crate::model::ui_texture::{RetireQueue, RETIRE_DELAY_FRAMES, RETIRE_SLOTS, SPIRIT_SLOTS};
 use crate::nn::ui2d::Picture;
 use crate::runtime::ui::{thumbs, view::Panes};
 
@@ -13,7 +14,8 @@ static TEST: Mutex<()> = Mutex::new(());
 static NATIVE: Mutex<Native> = Mutex::new(Native {
     requests: Vec::new(),
     released: Vec::new(),
-    retired: Vec::new(),
+    retired: RetireQueue::new(RETIRE_DELAY_FRAMES),
+    now: 0,
     panes: BTreeMap::new(),
     pickel: None,
 });
@@ -23,7 +25,8 @@ type Identity = (usize, usize);
 struct Native {
     requests: Vec<u64>,
     released: Vec<texture::Texture>,
-    retired: Vec<texture::Texture>,
+    retired: RetireQueue<texture::Texture, RETIRE_SLOTS, SPIRIT_SLOTS>,
+    now: u64,
     panes: BTreeMap<usize, texture::Texture>,
     pickel: Option<Identity>,
 }
@@ -55,6 +58,10 @@ pub mod texture {
         Some(Texture(native.requests.len() as u64))
     }
 
+    pub fn load_resident(view: usize, _: u16, _: u16) -> Option<Texture> {
+        Some(Texture(view as u64))
+    }
+
     pub fn bind(pane: *mut crate::nn::ui2d::Pane, texture: &Texture) -> bool {
         let previous = NATIVE.lock().unwrap().panes.insert(pane as usize, *texture);
         assert_eq!(previous, None, "the old override must be unbound first");
@@ -73,15 +80,34 @@ pub mod texture {
     }
 
     pub fn retire(texture: Texture) -> bool {
-        NATIVE.lock().unwrap().retired.push(texture);
-        true
+        let mut native = NATIVE.lock().unwrap();
+        let now = native.now;
+        native.retired.push(texture, now)
+    }
+
+    pub fn retire_spirit(color: usize, texture: Texture) -> bool {
+        let mut native = NATIVE.lock().unwrap();
+        let now = native.now;
+        native.retired.park(color, texture, now)
+    }
+
+    pub fn reclaim_spirit(color: usize) -> Option<Texture> {
+        NATIVE.lock().unwrap().retired.reclaim(color)
     }
 
     pub fn retired_waiting() -> usize { NATIVE.lock().unwrap().retired.len() }
 
-    pub fn release_retired() {
-        let retired = core::mem::take(&mut NATIVE.lock().unwrap().retired);
-        for texture in retired { release(texture); }
+    pub fn advance_frames(frames: u64) {
+        NATIVE.lock().unwrap().now += frames;
+        loop {
+            let texture = {
+                let mut native = NATIVE.lock().unwrap();
+                let now = native.now;
+                native.retired.pop_due(now)
+            };
+            let Some(texture) = texture else { return };
+            release(texture);
+        }
     }
 
     pub fn binding(picture: &Picture) -> Option<Texture> {
@@ -89,13 +115,24 @@ pub mod texture {
     }
 }
 
-pub mod effect_texture {}
+pub mod effect_texture {
+    use super::{Identity, NATIVE};
+
+    pub fn pickel_resource() -> Option<Identity> { NATIVE.lock().unwrap().pickel }
+
+    pub fn material_view(identity: Identity, index: u8) -> Option<(usize, u16, u16)> {
+        assert_eq!(pickel_resource(), Some(identity));
+        let width = if index == 1 { 32 } else { 16 };
+        Some((identity.1 + usize::from(index), width, 16))
+    }
+}
 
 fn reset() {
     unsafe { thumbs::lose_layout() };
     let mut native = NATIVE.lock().unwrap();
     native.requests.clear();
-    native.retired.clear();
+    native.retired = RetireQueue::new(RETIRE_DELAY_FRAMES);
+    native.now = 0;
     native.released.clear();
     native.panes.clear();
     native.pickel = None;
@@ -149,6 +186,7 @@ fn olimar_preloads_once_shares_and_reclaims_spirits_on_immediate_reopen() {
     unsafe { thumbs::run(&panes) };
     assert!(NATIVE.lock().unwrap().panes.is_empty());
     assert!(NATIVE.lock().unwrap().released.is_empty());
+    texture::advance_frames(RETIRE_DELAY_FRAMES - 1);
     thumbs::note_frame(&frame);
     unsafe { thumbs::run(&panes) };
     assert_eq!(NATIVE.lock().unwrap().requests.len(), 5);
@@ -156,7 +194,9 @@ fn olimar_preloads_once_shares_and_reclaims_spirits_on_immediate_reopen() {
 
     thumbs::hide();
     unsafe { thumbs::run(&panes) };
-    texture::release_retired();
+    texture::advance_frames(RETIRE_DELAY_FRAMES - 1);
+    assert!(NATIVE.lock().unwrap().released.is_empty(), "renewed GPU grace after the last close");
+    texture::advance_frames(1);
     assert_eq!(NATIVE.lock().unwrap().released.len(), 5);
 }
 
@@ -186,12 +226,18 @@ fn missing_or_replaced_steve_effects_refresh_an_unchanged_frame() {
     // Even a replaced particle resource under the same file requires new bindings.
     NATIVE.lock().unwrap().pickel = Some((0x1000, 0x3000));
     assert!(unsafe { thumbs::run(&panes) });
-    assert_ne!(texture::binding(&tiles[WOOD]).expect("new wood bound"), original);
+    let second = texture::binding(&tiles[WOOD]).expect("new wood bound");
+    assert_ne!(second, original);
+    assert_eq!(NATIVE.lock().unwrap().panes.len(), 7);
+
+    NATIVE.lock().unwrap().pickel = Some((0x1000, 0x4000));
+    assert!(unsafe { thumbs::run(&panes) }, "a replacement without a missing tick refreshes the panes");
+    assert_ne!(texture::binding(&tiles[WOOD]).expect("replacement wood bound"), second);
     assert_eq!(NATIVE.lock().unwrap().panes.len(), 7);
     assert!(!unsafe { thumbs::run(&panes) }, "unchanged residency leaves the bindings alone");
     thumbs::hide();
     unsafe { thumbs::run(&panes) };
-    texture::release_retired();
-    assert_eq!(NATIVE.lock().unwrap().released.len(), 14);
+    texture::advance_frames(RETIRE_DELAY_FRAMES);
+    assert_eq!(NATIVE.lock().unwrap().released.len(), 21);
     assert!(NATIVE.lock().unwrap().requests.is_empty(), "material icons do not request files");
 }

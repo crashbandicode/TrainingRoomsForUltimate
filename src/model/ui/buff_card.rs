@@ -1,5 +1,6 @@
 //! Pure geometry for the Buffs editor. Code and text indices follow the fighter's definition order.
 
+use crate::model::frame::{Frame, View};
 use crate::model::state::buff::{self, BuffKind, Def, Domain};
 
 /// Pane centre and size in menu coordinates, with positive y up.
@@ -38,7 +39,35 @@ pub enum Fill {
     Handle,
     Check,
     Divider,
-    Swatch([u8; 4]),
+    Swatch(Swatch),
+}
+
+/// Zero-based position in the Pikmin colour or Steve material definitions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picture {
+    Pikmin(u8),
+    Material(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Swatch {
+    pub fallback: [u8; 4],
+    pub picture: Option<Picture>,
+}
+
+impl Swatch {
+    pub fn draw(self, mut bounds: Rect, bound: bool) -> (Rect, [u8; 4]) {
+        let color = match (bound, self.picture) {
+            (true, Some(Picture::Material(1))) => {
+                // Wood's texture contains the side and end of the log side by side.
+                bounds.w *= 2.0;
+                [255; 4]
+            }
+            (true, Some(_)) => [255; 4],
+            _ => self.fallback,
+        };
+        (bounds, color)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +131,24 @@ fn sections(kind: BuffKind) -> &'static [(usize, &'static str, Layout)] {
         MinMin => &[(0, "Left ARM", Rows), (1, "Right ARM", Rows)],
         _ => &[(0, "", Rows)],
     }
+}
+
+/// Visit the pictures requested by this frame in the renderer's tile pane order.
+pub fn pictures(frame: &Frame, mut emit: impl FnMut(usize, Picture)) {
+    if frame.view != View::BuffCard {
+        return;
+    }
+    let Some(kind @ (BuffKind::Steve | BuffKind::Olimar)) = BuffKind::of(i32::from(frame.tile_n[0])) else { return };
+    let count = usize::from(frame.tile_count).min(buff::defs(kind).len());
+    let mut tile = 0;
+    visit(kind, &frame.tile_state[..count], usize::from(frame.tile_focus), |item| {
+        // Rotated check strokes are drawn from the end of the pane family.
+        let Item::Rect { fill, rotation: 0.0, .. } = item else { return };
+        if let Fill::Swatch(Swatch { picture: Some(picture), .. }) = fill {
+            emit(tile, picture);
+        }
+        tile += 1;
+    });
 }
 
 /// Visit the existing panes needed to draw this card. The renderer places the backdrop
@@ -235,34 +282,38 @@ impl<F: FnMut(Item)> Card<'_, F> {
     }
 
     fn materials(&mut self, start: usize, defs: &[Def]) {
+        const HEIGHT: f32 = 160.0;
         let mut index = start;
         for row in defs.chunk_by(|a, b| a.line == b.line) {
             for col in 0..row.len() {
                 let (x, w) = column(4, col);
-                self.outline(Rect::new(x, self.top - 72.0, w, 144.0));
-                let fill = Fill::Swatch(MATERIAL[index - start]);
-                self.rect(Rect::new(x, self.top - 30.0, 36.0, 30.0), fill);
-                self.text(Rect::new(x, self.top - 66.0, w - 20.0, 32.0), Text::CenteredField(index));
-                self.pill(index, x, self.top - 111.0, w - 40.0, Text::Value(index));
+                self.outline(Rect::new(x, self.top - HEIGHT / 2.0, w, HEIGHT));
+                let material = index - start;
+                let swatch = Swatch { fallback: MATERIAL[material], picture: Some(Picture::Material(material as u8)) };
+                self.rect(Rect::new(x, self.top - 37.0, 52.0, 52.0), Fill::Swatch(swatch));
+                self.text(Rect::new(x, self.top - 83.0, w - 20.0, 32.0), Text::CenteredField(index));
+                self.pill(index, x, self.top - 128.0, w - 40.0, Text::Value(index));
                 index += 1;
             }
-            self.top -= 156.0;
+            self.top -= HEIGHT + 12.0;
         }
     }
 
     fn pikmin(&mut self, start: usize) {
+        const HEIGHT: f32 = 248.0;
         for col in 0..3 {
             let index = start + col;
             let (x, w) = column(3, col);
-            self.outline(Rect::new(x, self.top - 98.0, w, 196.0));
+            self.outline(Rect::new(x, self.top - HEIGHT / 2.0, w, HEIGHT));
             self.text(Rect::new(x, self.top - 24.0, w - 16.0, 32.0), Text::CenteredField(index));
             let code = self.codes.get(index).copied().unwrap_or(0);
-            let fill = Fill::Swatch(PIKMIN.get(usize::from(code)).copied().unwrap_or(PIKMIN[0]));
-            self.rect(Rect::new(x, self.top - 68.0, 48.0, 38.0), fill);
-            self.pill(index, x, self.top - 114.0, 220.0, Text::Value(index));
-            self.pill(index + 3, x, self.top - 163.0, 220.0, Text::Value(index + 3));
+            let picture = (1..=5).contains(&code).then(|| Picture::Pikmin(code - 1));
+            let fallback = PIKMIN.get(usize::from(code)).copied().unwrap_or(PIKMIN[0]);
+            self.rect(Rect::new(x, self.top - 96.0, 96.0, 96.0), Fill::Swatch(Swatch { fallback, picture }));
+            self.pill(index, x, self.top - 173.0, 220.0, Text::Value(index));
+            self.pill(index + 3, x, self.top - 222.0, 220.0, Text::Value(index + 3));
         }
-        self.top -= 208.0;
+        self.top -= HEIGHT + 12.0;
         for (col, x) in [-116.0, 116.0].into_iter().enumerate() {
             let index = start + 6 + col;
             self.pill(index, x, self.top - ROW / 2.0, 218.0, Text::CenteredField(index));
