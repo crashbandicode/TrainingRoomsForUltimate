@@ -107,6 +107,47 @@ fn state02_incineroar_revenge() {
     assert!(!off.iter().any(|s| matches!(s, Step::RevengeAura(_) | Step::SetInt(C::IncineroarRevengeTimer, _))));
 }
 
+/// Olimar's restore keeps each Pikmin's bloom count and his last pluck (buffs-f2): a Save reads them into the charge, the
+/// record's JSON keeps them (the last pluck only when present: another fighter's charge stays the fork's), a Load respawns
+/// the line with them. An older record restores the colours alone, as before.
+fn state02_olimar_line_keeps_bloom_and_pluck() {
+    struct Olimar(charge::Line);
+    impl Work for Olimar {
+        fn olimar_line(&self) -> charge::Line {
+            self.0
+        }
+        fn get_int(&self, _: i32) -> i32 {
+            0
+        }
+        fn get_float(&self, _: i32) -> f32 {
+            0.0
+        }
+        fn get_flag(&self, _: i32) -> bool {
+            false
+        }
+    }
+    let line = charge::Line { colour: [Some(4), Some(0), None], bloom: [Some(2400), Some(700), None], pre: Some(3) };
+    let saved = charge::read(&ids(), kind(C::KindOlimar), &Olimar(line));
+    assert_eq!((saved.int_x, saved.int_y, saved.int_z, saved.int_w), (Some(4), Some(0), None, Some(3)));
+    assert_eq!((saved.float_x, saved.float_y, saved.float_z), (Some(2400.0), Some(700.0), None));
+    let json = |charge: &Charge| {
+        let mut out = model::state::json::Writer::new();
+        model::state::record::write_charge(charge, &mut out);
+        out.finish()
+    };
+    let text = json(&saved);
+    assert_eq!(model::state::record::charge_from_json(&serde_json::from_str(&text).unwrap()), saved, "{text}");
+    assert!(!json(&Charge { int_x: Some(1), ..Charge::default() }).contains("int_w"), "no last pluck: the fork's charge");
+    assert_eq!(steps(C::KindOlimar, &saved), vec![Step::OlimarLine(line)]);
+    let older = Charge { int_x: Some(1), int_y: Some(2), ..Charge::default() };
+    let colours_only = charge::Line { colour: [Some(1), Some(2), None], ..charge::Line::default() };
+    assert_eq!(steps(C::KindOlimar, &older), vec![Step::OlimarLine(colours_only)]);
+    // The maturity a bloom count stands for (the game's 1200 / 2400 frames).
+    for (count, state) in [(0, 0), (1199, 0), (1200, 1), (2399, 1), (2400, 2), (9000, 2), (-1, 0)] {
+        assert_eq!(charge::bloom_state(count), state, "{count}");
+    }
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
@@ -115,5 +156,6 @@ fn case_table() {
         ("state02_sheik_needle_groups", state02_sheik_needle_groups as fn()),
         ("state02_robin_tomes", state02_robin_tomes as fn()),
         ("state02_incineroar_revenge", state02_incineroar_revenge as fn()),
+        ("state02_olimar_line_keeps_bloom_and_pluck", state02_olimar_line_keeps_bloom_and_pluck as fn()),
     ]);
 }
