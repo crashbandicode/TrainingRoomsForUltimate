@@ -220,7 +220,7 @@ fn run_three(s: &mut Sim, frames: u32) {
 fn selected_line_and_geometric_contact_are_both_required() {
     use crate::model::trace_hit::{TraceHit, TraceKey};
     let selected = TraceKey { kind: 1, motion: 3, slot: 0, part: 0, line: 8 };
-    let mut hit = TraceHit { key: selected, object: 42, execution: 1, pill: hit_at([0.0, 15.0]), rehit: 0 };
+    let mut hit = TraceHit { key: selected, object: 42, execution: 1, motion_frame: 0.0, pill: hit_at([0.0, 15.0]), rehit: 0, stopped: false };
     assert!(trace_contact(&[selected], &hit, eggs::ANY, false, [0.0, 15.0]).is_some());
     assert!(trace_contact(&[selected], &hit, eggs::ANY, false, [80.0, 15.0]).is_none());
     hit.key.line = 9;

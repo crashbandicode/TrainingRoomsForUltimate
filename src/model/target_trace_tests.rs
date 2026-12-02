@@ -12,6 +12,8 @@ fn pill(object: u32, slot: u8, line: u64) -> TraceHit {
         execution: 1,
         pill: Hit([5.0, 8.0, 9.0], [7.0, 10.0, 11.0], 3.0, 12.0),
         rehit: 0,
+        motion_frame: 0.0,
+        stopped: false,
     }
 }
 

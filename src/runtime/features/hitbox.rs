@@ -710,6 +710,7 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
     let Some(execution) = TRACE_WRITES.get().and_then(Mutex::try_lock)
         .map(|mut writes| writes.observe(source, motion, frame)) else { return false; };
     let mut complete = true;
+    let mut stopped = None;
     for slot in 0..table.1 {
         if !natives::attack_is_attack(at, slot) { continue; }
         let Some((data, part)) = trace_data(at, table, slot) else {
@@ -722,8 +723,12 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
         let result = (|| {
             let key = TRACE_WRITES.get().and_then(Mutex::try_lock)?.get(source, slot as u8, part, motion, execution)?;
             let pill = trace_pill(at, data)?;
-            let rehit = trace_fields::read::<u32>(data, 0x78)?;
-            Some(TraceHit { key, object: source.object, execution, pill, rehit: rehit.min(u32::from(u16::MAX)) as u16 })
+            let rehit = u16::try_from(trace_fields::read::<u32>(data, 0x78)?).unwrap_or(0);
+            let stopped = *stopped.get_or_insert_with(|| natives::is_stop(at));
+            Some(TraceHit {
+                key, object: source.object, execution, motion_frame: frame, pill,
+                rehit, stopped,
+            })
         })();
         if let Some(hit) = result {
             visit(hit, frame);

@@ -20,8 +20,11 @@ pub struct TraceHit {
     pub key: TraceKey,
     pub object: u32,
     pub execution: u32,
+    /// Issuer motion at observation, distinct from the authored write frame in the key.
+    pub motion_frame: f32,
     pub pill: eggs::Hit,
     pub rehit: u16,
+    pub stopped: bool,
 }
 
 // Forty-eight fingerprint bits, scoped to a kind/motion/slot/part. The remaining
@@ -121,8 +124,10 @@ impl TraceHit {
         key: TraceKey { kind: 0, motion: 0, slot: 0, part: 0, line: 0 },
         object: 0,
         execution: 0,
+        motion_frame: 0.0,
         pill: eggs::Hit([0.0; 3], [0.0; 3], 0.0, 0.0),
         rehit: 0,
+        stopped: false,
     };
 }
 
@@ -374,10 +379,11 @@ mod tests {
 
     #[test]
     fn post_simulation_geometry_is_delivered_once_to_the_next_pass() {
+        assert!(std::mem::size_of::<TraceHit>() <= 72);
         let source = Source { object: 8, accessor: 0x1234000, epoch: 12 };
         let hit = TraceHit {
-            key: issue(&segment(true), 0.0), object: 0x1008_0000, execution: 9,
-            pill: eggs::Hit([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 4.0, 5.0), rehit: 0,
+            key: issue(&segment(true), 0.0), object: 0x1008_0000, execution: 9, motion_frame: 2.0,
+            pill: eggs::Hit([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 4.0, 5.0), rehit: 3, stopped: true,
         };
         let mut frame = PostSimFrame::new();
         let mut out = [TraceHit::EMPTY; 2];
@@ -387,6 +393,7 @@ mod tests {
         assert_eq!(frame.take(next, &mut out), Some((1, true)));
         assert_eq!(out[0].object, hit.object);
         assert_eq!(out[0].key, hit.key);
+        assert_eq!((out[0].motion_frame, out[0].rehit, out[0].stopped), (2.0, 3, true));
         assert_eq!(frame.take(next, &mut out), None);
     }
 
