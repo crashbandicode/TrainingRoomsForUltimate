@@ -66,6 +66,9 @@ mod natives {
         let a = super::ACCESSOR.load(super::Ordering::Relaxed);
         (a != 0).then_some(a)
     }
+    pub fn battle_object_id(accessor: usize) -> u32 {
+        accessor as u32
+    }
     pub fn fighter_entry(entry: usize) -> usize {
         entry
     }
@@ -126,6 +129,20 @@ struct Game {
     hero: Option<()>,
     trail_magic: Option<()>,
     prep_damage: Option<()>,
+    buffed: Option<(usize, u32)>,
+}
+/// The drill-start buffs (runtime `states`): asked for once per start at Reload's confirmed attacker.
+mod states {
+    pub const BOTH: u8 = 3;
+    pub const CPU: u8 = 2;
+    pub static ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
+        if roles == BOTH {
+            assert_eq!(p1, 111);
+        }
+        assert!(cpu == 222 || cpu == 333);
+        ASKED.fetch_or(roles, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 impl Game {
     fn new() -> Self {
@@ -148,6 +165,7 @@ impl Game {
             hero: None,
             trail_magic: None,
             prep_damage: None,
+            buffed: None,
         }
     }
     fn fail(&mut self, text: &'static str) {
@@ -162,6 +180,15 @@ unsafe fn actual_discovery(game: &mut Game, p1: usize, cpu_entry: usize) {
     // MISSING
     // IDENTITY
     game.continued += 1;
+}
+const START_REBIND: u8 = 1;
+const START_FRESH: u8 = 2;
+
+fn actual_restart_after_entry_change(game: &mut Game, start: u8) {
+    let restart = true;
+    let config = game.config;
+    let linked = false;
+    // RESTART
 }
 unsafe fn actual_reload(game: &mut Game, p1: usize, cpu: usize, cpu_entry: usize) {
     match game.step {
@@ -239,6 +266,7 @@ unsafe fn actual_stop_frame(game: &mut Game, config: Option<()>, covered: bool, 
     ids[15] = 127;
     let linked = LINKED.load(Ordering::Relaxed);
     let released = released && CPU_STATUS.load(Ordering::Relaxed) == 0;
+    let start = 0;
     let restart = game.config != config;
     // RESTART
     // OWNERSHIP
@@ -268,6 +296,7 @@ fn reset() {
     DRIVEN.store(0, Ordering::Relaxed);
     GENERATION.store(5, Ordering::Relaxed);
     MENU_OPEN.store(false, Ordering::Relaxed);
+    states::ASKED.store(0, Ordering::Relaxed);
 }
 #[test]
 fn stop_during_a_hold_under_the_menu_gives_up_the_cpu_and_releases_after_the_close() {
@@ -518,6 +547,84 @@ fn missing_wrong_busy_then_ready_continuation() {
     assert_eq!((g.p1, g.cpu), (111, 222));
     assert_eq!(OWN_CPU.load(Ordering::Relaxed), 222);
     assert_eq!(CPU_ENTRY.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn reload_buffs_a_same_kind_replacement_once_without_rebuffing_p1() {
+    reset();
+    READY.store(true, Ordering::Relaxed);
+    let first = [0u32, 0, 0, 6];
+    let replacement = [0u32, 0, 0, 6];
+    let first_body = first.as_ptr() as usize;
+    let replacement_body = replacement.as_ptr() as usize;
+    assert_ne!(first_body, replacement_body);
+
+    let mut game = Game::at(Step::Reload);
+    for (body, cpu, expected, reason) in [
+        (first_body, 222, states::BOTH, "fresh drill"),
+        (first_body, 222, 0, "same body on a later attempt"),
+        (replacement_body, 333, states::CPU, "same kind on a replacement body"),
+        (replacement_body, 333, 0, "same replacement on a later attempt"),
+    ] {
+        BODY.store(body, Ordering::Relaxed);
+        ACCESSOR.store(cpu, Ordering::Relaxed);
+        game.step = Step::Reload;
+        unsafe { actual_reload(&mut game, 111, cpu, 1); }
+        assert_eq!(game.step, Step::Place, "{reason}");
+        assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), expected, "{reason}");
+    }
+}
+
+#[test]
+fn only_a_fresh_reset_rearms_p1_after_a_confirmed_attacker() {
+    reset();
+    READY.store(true, Ordering::Relaxed);
+    let first = [0u32, 0, 0, 6];
+    let replacement = [0u32, 0, 0, 6];
+    let mut game = Game::at(Step::Reload);
+
+    BODY.store(first.as_ptr() as usize, Ordering::Relaxed);
+    ACCESSOR.store(222, Ordering::Relaxed);
+    unsafe { actual_reload(&mut game, 111, 222, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH);
+
+    BODY.store(replacement.as_ptr() as usize, Ordering::Relaxed);
+    ACCESSOR.store(333, Ordering::Relaxed);
+    actual_restart_after_entry_change(&mut game, START_REBIND);
+    assert_eq!(game.step, Step::Choose);
+    game.step = Step::Reload;
+    unsafe { actual_reload(&mut game, 111, 333, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::CPU,
+        "an attacker install that owed entry init does not restart P1's buffs");
+
+    actual_restart_after_entry_change(&mut game, START_FRESH);
+    assert_eq!(game.step, Step::Choose);
+    game.step = Step::Reload;
+    unsafe { actual_reload(&mut game, 111, 333, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH,
+        "a passed native reset reinitializes both roles");
+}
+
+#[test]
+fn choose_reinstalling_the_attacker_rebuffs_the_cpu_even_on_the_same_cached_body() {
+    // brt-probe-44b6131e-xps-1, brt-d2350d13-xps-1: after a Mario load, Choose put the latched Joker back from the fighter
+    // cache with the same accessor and object ID (no entry was destroyed); the install had dropped Arsene.
+    reset();
+    READY.store(true, Ordering::Relaxed);
+    ACCEPT.store(true, Ordering::Relaxed);
+    let body = [0u32, 0, 0, 6];
+    let mut game = Game::at(Step::Reload);
+    BODY.store(body.as_ptr() as usize, Ordering::Relaxed);
+    ACCESSOR.store(222, Ordering::Relaxed);
+    unsafe { actual_reload(&mut game, 111, 222, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH);
+
+    actual_choose_request(&mut game, 0, Request { attacker_kind: 6 });
+    for (expected, reason) in [(states::CPU, "the reinstalled CPU only"), (0, "once")] {
+        game.step = Step::Reload;
+        unsafe { actual_reload(&mut game, 111, 222, 1); }
+        assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), expected, "{reason}");
+    }
 }
 
 #[test]
