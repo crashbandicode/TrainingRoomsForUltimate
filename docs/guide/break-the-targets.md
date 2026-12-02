@@ -10,6 +10,7 @@
 |---|---|
 | 1. Open placement | Open [Practice games](../menu/practice-games.md) → **Break the Targets** → **Place targets**. Start opens placement without targets. |
 | 2. Lay out the course | Stick or D-pad moves the crosshair; A places a target, up to 30. |
+| Solid stage | Targets appear immediately. The next frame removes new targets inside solid stage. |
 | Choose a kind | X switches red and purple. Purple has purple bands and dark rings. |
 | 3. Undo | B removes the last target; press Y twice to clear all. |
 | 4. Race | Press Plus; your first gameplay input starts the clock. |

@@ -363,6 +363,7 @@ pub struct Btt {
     broken: u64,
     purple: u64,
     kind: bool,
+    unchecked: u8,
     reload: bool,
     bursts: Bursts,
     layout_pending: bool,
@@ -410,6 +411,7 @@ impl Btt {
         broken: 0,
         purple: 0,
         kind: false,
+        unchecked: 0,
         reload: false,
         bursts: [None; 2],
         layout_pending: false,
@@ -624,6 +626,7 @@ impl Btt {
             self.kept.rotate_left(1);
             KEPT - 1
         });
+        self.unchecked = 0;
         self.kept[i] = (self.stage, self.at, self.n, self.purple);
         let kept = self.kept.iter().find(|k| k.0 == stage).copied();
         let (_, at, n, purple) = kept.unwrap_or((stage, [[0.0; 2]; MAX], 0, 0));
@@ -693,6 +696,7 @@ impl Btt {
             self.clean = p.pressed == bit(B);
         }
         if was & bit(B) != 0 && !held_b && self.clean {
+            self.unchecked = self.unchecked.saturating_sub(1);
             self.n = self.n.saturating_sub(1);
             self.purple &= !(1u64 << self.n);
         }
@@ -717,7 +721,7 @@ impl Btt {
         match chosen {
             Some(h) if pressed(Y) && zl && self.say(true, format_args!("ZL + Y again to delete {}", h.name.as_str())) => self.erase(h),
             None if pressed(Y) && zl => self.none(),
-            _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => (self.n, self.purple) = (0, 0),
+            _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => (self.n, self.purple, self.unchecked) = (0, 0, 0),
             _ => {}
         }
         for (k, d) in [(DPAD_RIGHT, 1), (DPAD_LEFT, count.saturating_sub(1))] {
@@ -750,7 +754,23 @@ impl Btt {
             self.say(false, format_args!("Too close to another target"));
         } else {
             self.purple = (self.purple & !(1u64 << self.n)) | (u64::from(self.kind) << self.n);
+            self.unchecked += 1;
             (self.at[self.n], self.n, self.msg.1) = (c, self.n + 1, 0);
+        }
+    }
+
+    /// A draws immediately under frame advance. Only the newly placed tail needs a live stage ray.
+    pub fn check_placements(&mut self, mut solid: impl FnMut([f32; 2]) -> bool) {
+        let count = core::mem::take(&mut self.unchecked) as usize;
+        for i in (self.n - count..self.n).rev() {
+            if solid(self.at[i]) {
+                self.at.copy_within(i + 1..self.n, i);
+                self.n -= 1;
+                let below = (1u64 << i) - 1;
+                self.purple = (self.purple & below) | ((self.purple >> 1) & !below);
+                if self.phase != Phase::Placing && self.red() == 0 { self.start(); }
+                self.say(false, format_args!("Inside solid stage")); // restriction: btt-solid-target
+            }
         }
     }
 
@@ -780,6 +800,7 @@ impl Btt {
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
     pub fn apply(&mut self, h: Hot) {
+        self.unchecked = 0;
         (self.at, self.n, self.purple) = (h.at, usize::from(h.n).min(MAX), h.purple);
         self.say(false, format_args!("Loaded: {}", h.name.as_str()));
     }
@@ -805,6 +826,7 @@ impl Btt {
     pub fn pass_indexed(&mut self, tick: bool, mut hit: impl FnMut(usize, [f32; 2]) -> bool) -> u8 {
         let was = self.broken;
         eggs::age(&mut self.bursts, tick);
+        if tick && matches!(self.phase, Phase::Ready | Phase::Running) { self.msg.1 = self.msg.1.saturating_sub(1); }
         match self.phase {
             Phase::Running => {
                 self.frames += u32::from(tick);
@@ -826,7 +848,6 @@ impl Btt {
                 }
             }
             Phase::Done if result_tick(&mut self.left, tick) => self.restart(),
-            Phase::Ready if tick => self.msg.1 = self.msg.1.saturating_sub(1),
             _ => {}
         }
         (self.broken & !was).count_ones() as u8
@@ -854,7 +875,7 @@ impl Btt {
         let ((m, s, c), n, got) = (clock(self.frames), self.red().count_ones(), self.broken.count_ones());
         match self.phase {
             Phase::Off => Ok(()),
-            Phase::Placing if self.msg.1 > 0 => out.write_str(self.msg.0.as_str()),
+            Phase::Placing | Phase::Ready | Phase::Running if self.msg.1 > 0 => out.write_str(self.msg.0.as_str()),
             Phase::Placing => {
                 write!(out, "{}/{MAX}   ", self.n)?;
                 match self.pick.and_then(|p| self.five[p].map(|h| (p + 1, h))) {
@@ -862,7 +883,6 @@ impl Btt {
                     Some((i, h)) => write!(out, "{i}/{} {}: {}", self.count(), h.name.as_str(), h.n),
                 }
             }
-            Phase::Ready if self.msg.1 > 0 => out.write_str(self.msg.0.as_str()),
             Phase::Ready | Phase::Running => {
                 write!(out, "{got}/{n} {m}:{s:02}.{c:02}")?;
                 self.streak.write(out)

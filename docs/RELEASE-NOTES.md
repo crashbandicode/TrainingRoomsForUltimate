@@ -12,6 +12,7 @@ In [Saves → Buffs](menu/saves.md#character-buffs), open a fighter’s pop-up o
 
 | Change | What you can do |
 | --- | --- |
+| Break the Targets | Placement removes targets enclosed by solid stage on the next game frame. |
 | Player and CPU | Set each side’s buffs separately. |
 | Drill starts | Apply selected buffs when supported drills start or when you reset Training with L+R+A. |
 | Wario’s Waft | Each side uses one level. Previously, loads picked at random among ticked levels. |

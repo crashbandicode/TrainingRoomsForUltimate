@@ -95,7 +95,7 @@ fn placement_rejects_a_target_enclosed_by_the_stage() {
     let blast = [-240.0, 240.0, 190.0, -140.0];
     let lines = [
         Met { ends: [[-68.0, 0.0], [68.0, 0.0]], stand: true, through: false },
-        Met { ends: [[-36.0, 24.0], [-20.0, 24.0]], stand: true, through: true },
+        Met { ends: [[20.0, 24.0], [50.0, 24.0]], stand: true, through: true },
     ];
     let mut s = Sim::placing();
     s.btt.sense(Some(blast), 0.0);
@@ -103,8 +103,31 @@ fn placement_rejects_a_target_enclosed_by_the_stage() {
     assert_eq!(classify(&mut Copied(&lines), blast, s.btt.cursor), Ok(Place::Solid));
     s.tap(&[A]);
     assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
+    s.btt.check_placements(|at| classify(&mut Copied(&lines), blast, at) == Ok(Place::Solid));
     pass(&mut s.btt, &[]);
     assert!(s.btt.layout().is_empty(), "the first fighter pass kept a target inside solid stage");
+    assert_eq!(s.text(), "Inside solid stage");
+
+    // Save sees the pending positions; Undo discards only the last. Start can precede validation.
+    for at in [[0.0, -8.0], [0.0, 8.0], [40.0, 24.0], [60.0, 15.0]] {
+        if at[0] == 40.0 { s.tap(&[X]); }
+        s.btt.cursor = at;
+        s.tap(&[A]);
+    }
+    s.chord(true);
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Save(_, 4, _, _))));
+    s.tap(&[B]);
+    s.tap(&[PLUS]);
+    s.tap(&[A]); // Start and the first gameplay input both precede the next simulation frame.
+    s.btt.check_placements(|point| classify(&mut Copied(&lines), blast, point) == Ok(Place::Solid));
+    assert_eq!(s.btt.layout(), &[[0.0, 8.0], [40.0, 24.0]]);
+    assert_eq!(s.btt.purple, 0b10);
+    assert_eq!(s.text(), "Inside solid stage");
+    s.btt.check_placements(|_| panic!("a settled course was checked twice"));
+
+    s.btt.apply(hot("saved", "Saved inside stage", &[[0.0, -8.0]]));
+    s.btt.check_placements(|_| panic!("loaded courses must keep their positions"));
+    assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
 }
 
 fn hit_at(at: [f32; 2]) -> Hit {
