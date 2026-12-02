@@ -43,6 +43,21 @@ fn cpu_prequeue_and_ready_check_the_own_published_costume() {
     }
 }
 
+#[test]
+fn generic_ready_adopts_the_control_of_its_own_cold_installer() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    assert!(roster.contains("current.install == install_token"));
+    assert!(roster.contains("current.published_costume = published_costume;"));
+    assert!(roster.contains("complete_generic(entry, active.install, active.target.kind(), active.published_costume)"));
+    assert!(roster.contains("complete_generic(entry, active.install, active.target.kind(), active.slot, active.published_costume)"));
+    let player = include_str!("../src/runtime/mii/mii_ordinary_native.rs");
+    let ready = block(player, "pub(super) unsafe fn generic_completed(");
+    assert!(ready.contains("now.control == role_owner::expected_control(before.control, published_costume)"));
+    let cpu = include_str!("../src/runtime/mii/mii_ordinary_cpu_native.rs");
+    let ready = block(cpu, "pub(super) unsafe fn generic_completed(");
+    assert!(ready.contains("hat_change:false,original_index:0,published_costume,"));
+}
+
 fn replace_once(template: String, marker: &str, replacement: &str) -> String {
     assert_eq!(
         template.matches(marker).count(),
