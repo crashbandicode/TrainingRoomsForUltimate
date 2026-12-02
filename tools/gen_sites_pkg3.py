@@ -82,6 +82,8 @@ CALLED_M2 = [
     ("StateBuff", "state_inkling_change_ink", "_ZN3app26FighterSpecializer_Inkling10change_inkERNS_7FighterEf", "FighterSpecializer_Inkling::change_ink: Inkling's ink tank and its HUD tank (Buffs)."),
     ("StateBuff", "state_reflet_change_hud_kind", "_ZN3app25FighterSpecializer_Reflet15change_hud_kindERNS_7FighterEi", "FighterSpecializer_Reflet::change_hud_kind: redraws Robin's weapon HUD after his uses are set (Buffs)."),
     ("StateBuff", "state_tantan_set_punch_kind", "_ZN3app25FighterSpecializer_Tantan14set_punch_kindERNS_7FighterEi", "FighterSpecializer_Tantan::set_punch_kind: Min Min's right ARM and its meshes (Buffs)."),
+    ("StateBuff", "state_ink_max", "_ZN3app8lua_bind28InkPaintModule__ink_max_implEPNS_26BattleObjectModuleAccessorE", "InkPaintModule::ink_max: the most ink a fighter can carry (Buffs: Inkling's ink on the opponent)."),
+    ("StateBuff", "state_ink_set", "_ZN3app8lua_bind28InkPaintModule__set_ink_implEPNS_26BattleObjectModuleAccessorEfj", "InkPaintModule::set_ink (amount, owner object id): Inkling's ink on the opponent (Buffs)."),
 ]
 OFFSETS_M2 = [
     ("StateBuff", "state_cloud_add_limit", 0x8DC160, "SeamKind::Called", "The game's add-limit routine (f32 limit, module accessor, int; it reads the work module at accessor + 0x50): called to give Cloud his Limit; never hooked here."),

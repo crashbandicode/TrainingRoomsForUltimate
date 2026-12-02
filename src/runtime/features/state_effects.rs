@@ -6,6 +6,7 @@ use crate::model::state::buff::{Art, BuffOut, Spell, Waft};
 use crate::model::state::charge::{self, Joint, Op, Plan, Step};
 use crate::model::state::ids::{Table, C};
 use crate::runtime::features::state_restore;
+use crate::runtime::features::states::fighter_accessor;
 use crate::runtime::game::natives;
 use crate::runtime::state_natives as n;
 
@@ -84,6 +85,13 @@ pub unsafe fn run_charge(accessor: usize, fighter: usize, ids: &Table, plan: &Pl
                 follow(accessor, ids, "gaogaen_revenge_aura", joint, [0.0; 3], [0.0; 3], 32768, -1, None);
             }
             Step::Ink(ink) => n::inkling_change_ink(fighter, ink),
+            // The opponent: the other role's body this frame step published (0 ink washes this Inkling's off).
+            Step::FoeInk(share) => {
+                let foe = fighter_accessor(usize::from(fighter_accessor(0) == accessor));
+                if foe != 0 {
+                    n::ink_share(foe, share, natives::battle_object_id(accessor));
+                }
+            }
             Step::PunchKind(kind) => n::tantan_set_punch_kind(fighter, kind),
             Step::RobinHud => {
                 if let Some(slot) = id(ids, C::RobinHudMagicKind) {
