@@ -156,6 +156,23 @@ fn card(kind: BuffKind) -> Frame {
 }
 
 #[test]
+fn olimar_card_uses_no_native_file_requests_or_texture_bindings() {
+    let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    reset();
+    let (_tiles, panes) = fixtures();
+    let mut frame = card(BuffKind::Olimar);
+    frame.tile_state[..3].copy_from_slice(&[1, 3, 0]);
+    thumbs::note_frame(&frame);
+    unsafe { thumbs::run(&panes) };
+    let native = NATIVE.lock().unwrap();
+    assert_eq!(
+        (native.requests.len(), native.panes.len()),
+        (0, 0),
+        "Olimar swatches require neither native file requests nor texture bindings",
+    );
+}
+
+#[test]
 fn olimar_preloads_once_shares_and_reclaims_spirits_on_immediate_reopen() {
     let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     reset();
