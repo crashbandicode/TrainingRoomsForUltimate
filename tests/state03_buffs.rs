@@ -6,7 +6,7 @@ use crate::model;
 
 use model::cpu::rng::Rng;
 use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Luma, Pop, Spell, Waft, CELLS, DEFS, NONE};
-use model::state::charge::{self, Line};
+use model::state::charge::Line;
 use model::state::hooks::{summon_reply, SUMMON_UNCHECKED_STATUSES};
 use model::state::ids::UNRESOLVED;
 use model::state::settings::{Buffs, StateSettings, BUFF_KEYS};
@@ -78,12 +78,14 @@ fn state03_olimar_line_from_cells() {
     assert_eq!(buff::olimar_line(&set, &live), Some(want));
     let outs = run(BuffKind::Olimar, set, &[BuffFacts { pikmin: live, ..BuffFacts::default() }]);
     assert_eq!((outs[0].pikmin, outs[0].done, outs[0].buffing), (Some(want), true, false));
-    // Every colour plucks next as named; each maturity is a bloom count of that maturity.
+    // Every colour plucks next as named; Leaf, Bud and Flower are the bloom counts the game turns a leaf into each at.
     for code in 1..=5u8 {
         let line = buff::olimar_line(&cells(BuffKind::Olimar, &[0, 0, 0, 0, 0, 0, code]), &Line::default()).unwrap();
         assert_eq!((line.pre.unwrap() + 1) % 5, i32::from(code) - 1, "next pluck {code}");
-        let bloom = buff::olimar_line(&cells(BuffKind::Olimar, &[0, 0, 0, code.min(3)]), &live).unwrap().bloom[0].unwrap();
-        assert_eq!(charge::bloom_state(bloom), i32::from(code.min(3)) - 1, "maturity {code}");
+    }
+    for (code, count) in [(1, 0), (2, 1200), (3, 2400)] {
+        let line = buff::olimar_line(&cells(BuffKind::Olimar, &[0, 0, 0, code]), &live).unwrap();
+        assert_eq!(line.bloom, [Some(count), Some(1500), Some(2400)], "maturity {code}");
     }
     // The pop-up: the fit witness's four lines; a swap moves a whole slot, Natural included.
     let olimar = buff::defs(BuffKind::Olimar);

@@ -9,22 +9,14 @@ use super::ids::{Table, C};
 use super::record::{Charge, Robin};
 
 /// Olimar's Pikmin line: each Pikmin's colour (`WEAPON_PIKMIN_PIKMIN_VARIATION_*`) and bloom count in attack order, held
-/// first, and the colour of the last pluck (`PRE_PIKMIN_VARIATION`; the next pluck is the one after it).
+/// first, and the colour of the last pluck (`PRE_PIKMIN_VARIATION`; the next pluck is the one after it). A bloom count is
+/// the Pikmin's maturity (`param_pikmin`: a bud from 1200 frames, a flower from 2400).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Line {
     pub colour: [Option<i32>; 3],
     pub bloom: [Option<i32>; 3],
     pub pre: Option<i32>,
 }
-
-/// A Pikmin's maturity from its bloom count (`param_pikmin`: bud at 1200 frames, flower at 2400): 0 leaf, 1 bud, 2 flower.
-pub fn bloom_state(count: i32) -> i32 {
-    i32::from(count >= 1200) + i32::from(count >= 2400)
-}
-
-/// The Pikmin's leaf visibility group and its leaf, bud and flower states (the game's growth routine sets them).
-pub const BLOOM_GROUP: u64 = 0x082aef2fed;
-pub const BLOOM_LOOKS: [u64; 3] = [0x0fe69f6e64, 0x0ec36ededb, 0x111d73660d];
 
 /// Reading and writing a fighter's work fields (the runtime's `WorkModule` calls; tests use a map).
 pub trait Work {

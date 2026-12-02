@@ -142,10 +142,6 @@ fn state02_olimar_line_keeps_bloom_and_pluck() {
     let older = Charge { int_x: Some(1), int_y: Some(2), ..Charge::default() };
     let colours_only = charge::Line { colour: [Some(1), Some(2), None], ..charge::Line::default() };
     assert_eq!(steps(C::KindOlimar, &older), vec![Step::OlimarLine(colours_only)]);
-    // The maturity a bloom count stands for (the game's 1200 / 2400 frames).
-    for (count, state) in [(0, 0), (1199, 0), (1200, 1), (2399, 1), (2400, 2), (9000, 2), (-1, 0)] {
-        assert_eq!(charge::bloom_state(count), state, "{count}");
-    }
 }
 
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
