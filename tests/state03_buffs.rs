@@ -186,10 +186,13 @@ fn state03_luma_native_guard_chain() {
     let luma = effects.split_once("pub unsafe fn luma(").unwrap().1.split_once("\n}").unwrap().0;
     let at = |text| luma.find(text).unwrap_or_else(|| panic!("Luma lookup must qualify {text}"));
     let read_status = at("natives::status_kind(");
-    let active = at("n::object_is_active(");
-    assert!(at(">> 28 == 1") < active, "a fighter object ID is not a Luma weapon ID");
-    assert!(active < at("n::object_accessor("));
-    assert!(at("n::object_kind(") < read_status, "an active weapon can still be the wrong kind");
+    let lookup = effects.split_once("unsafe fn live_article(").unwrap().1.split_once("\n}").unwrap().0;
+    let guard = |text| lookup.find(text).unwrap();
+    let active = guard("n::object_is_active(");
+    assert!(guard(">> 28 == 1") < active, "a fighter object ID is not a Luma weapon ID");
+    assert!(active < guard("n::object_accessor("));
+    assert!(guard("n::object_accessor(") < guard("n::object_kind("));
+    assert!(at("live_article(rosalina, ids, C::ArticleRosalinaTico, C::KindRosalinaTico)") < read_status, "an active weapon can still be the wrong kind");
     for id in ["C::TicoStandby", "C::TicoDead", "C::TicoStandbyFrame", "C::TicoDeadParent"] {
         assert!(at(id) < read_status, "the status/work table must be complete before classifying Luma");
     }

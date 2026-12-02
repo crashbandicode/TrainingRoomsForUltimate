@@ -131,6 +131,15 @@ impl Def {
         cells.get(usize::from(self.index)).copied().unwrap_or(0)
     }
 
+    pub fn menu_cap(&self, cells: &Cells) -> Option<u8> {
+        (self.index == 42 && cells[4] == 2).then_some(JOKER_OFF_GAUGE_MAX)
+    }
+
+    /// Preview the effective percentage without replacing a saved 100% on a mode switch.
+    pub fn menu_code(&self, cells: &Cells, code: u8) -> u8 {
+        code.min(self.menu_cap(cells).map_or(u8::MAX, |max| max + 1))
+    }
+
     /// Display value shared by the outlined pill and the focused control's help.
     pub fn write_value(&self, code: u8, out: &mut impl Write) -> fmt::Result {
         match self.domain {
@@ -147,7 +156,7 @@ impl Def {
 
 /// The storage index of an action.
 pub const NONE: u8 = u8::MAX;
-/// Cells per role. A new cell takes the next index, also for a fighter already in the table.
+/// Cells per role. New cells take an unused index, also for a fighter already in the table.
 pub const CELLS: usize = 71;
 /// One role's choices, by storage index.
 pub type Cells = [u8; CELLS];
@@ -156,7 +165,8 @@ const fn def(fighter: BuffKind, label: &'static str, domain: Domain, line: u8, i
     Def { fighter, label, domain, line, index }
 }
 
-const ACTIVE_ONLY: Domain = Domain::Pick(&[(1, "Active")]);
+/// The highest whole percentage below the game's summon threshold.
+pub const JOKER_OFF_GAUGE_MAX: u8 = 99;
 /// Off is `2`, Active `1` (the legacy code).
 const ACTIVE: Domain = Domain::Pick(&[(2, "Off"), (1, "Active")]);
 const PERCENT: Domain = Domain::Number(0, 100, "%");
@@ -181,8 +191,8 @@ const PLUCK: Domain = Domain::Pick(COLOURS.split_at(5).0);
 const BLOOM: Domain = Domain::Pick(&[(1, "Leaf"), (2, "Bud"), (3, "Flower")]);
 const LUMA: Domain = Domain::Pick(&[(1, "Present"), (2, "Absent")]);
 
-/// Each fighter occupies one run. Stored indices are frozen; slots 21, 22 and 42 are held.
-pub static DEFS: [Def; 58] = {
+/// Each fighter occupies one run. Stored indices are frozen; slots 21 and 22 are held.
+pub static DEFS: [Def; 59] = {
     use BuffKind::*;
     use Domain::{Number, Swap, Tick};
     [
@@ -191,7 +201,8 @@ pub static DEFS: [Def; 58] = {
         def(Hero, "Psyche Up", Tick, 1, 2),
         def(Hero, "Bounce", Tick, 1, 3),
         def(Hero, "MP", Domain::Number(0, 100, ""), 2, 16),
-        def(Joker, "Arsene", ACTIVE_ONLY, 0, 4),
+        def(Joker, "Arsène", Domain::Pick(&[(2, "Off"), (1, "On")]), 0, 4),
+        def(Joker, "Rebel Gauge", PERCENT, 1, 42),
         def(WiiFit, "Deep Breathing", ACTIVE, 0, 5),
         def(Cloud, "Limit", PERCENT, 0, 6),
         def(LittleMac, "KO Meter", PERCENT, 0, 7),
@@ -345,7 +356,10 @@ impl Pop {
     pub fn press(&mut self, defs: &[Def], cells: &mut Cells, button: Button) -> bool {
         let def = defs[self.focus];
         let (at, forward) = (usize::from(def.index), matches!(button, Button::A | Button::Up));
-        let next = def.domain.next(def.value(cells), forward);
+        let stored = def.value(cells);
+        let code = def.menu_code(cells, stored);
+        let next = def.menu_code(cells, def.domain.next(code, forward));
+        let next = if next == code { stored } else { next };
         match (button, def.domain) {
             (Button::Up | Button::Down, _) if self.edit => cells[at] = next,
             (Button::Left | Button::Right, _) if self.edit => return false,
@@ -386,12 +400,20 @@ pub struct BuffFacts {
     /// Sephiroth: the `ONE_WINGED_ACTIVATED` flag is set.
     pub wing_activated: bool,
     pub mac_meter_max: f32,
+    pub doyle_exists: bool,
+    /// Full timer for a live Arsène whose article can be written this frame.
+    pub doyle_max_life: Option<f32>,
     /// Steve has a drawn tool or Min Min has an extended right ARM.
     pub weapon_in_use: bool,
     /// Olimar: his Pikmin line now.
     pub pikmin: Line,
     /// Rosalina: where Luma is now.
     pub luma: Luma,
+}
+
+/// Denominator of Joker's native gauge calculation (13.0.5 main+0xb31570).
+pub fn doyle_max_life(frames: i32, reduction: f32) -> f32 {
+    (1.0 - reduction * 0.01) * frames as f32
 }
 
 /// Where Rosalina's Luma is, from its status.
@@ -478,6 +500,7 @@ pub struct BuffOut {
     /// Cloud: clear the gauge (the game's own Limit clear), then add this many percent. Joker: add 120 rebel gauge.
     pub limit: Option<f32>,
     pub add_rebel: bool,
+    pub doyle_life: Option<f32>,
     /// Sephiroth: raise / clear the two rule flags.
     pub wing_flags_on: bool,
     pub wing_flags_off: bool,
@@ -609,10 +632,37 @@ impl BuffState {
                     self.remaining = spells.clone().count() as u8;
                 }
             }
-            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac | BuffKind::Kazuya | BuffKind::Banjo => {
+            BuffKind::Joker => {
+                let gauge = cells[42].checked_sub(1);
+                match cells[4] {
+                    1 => {
+                        if first && !facts.doyle_exists {
+                            self.started = true;
+                            self.buffing = true;
+                            out.add_rebel = true;
+                            self.still_delaying(2);
+                        } else if !self.delay_started || !self.still_delaying(2) {
+                            if let Some(max) = facts.doyle_max_life {
+                                // The game's expiry event fires when a positive LIFE counts down to zero.
+                                out.doyle_life = Some(max * f32::from(gauge.unwrap_or(100)) / 100.0);
+                                out.done = true;
+                            }
+                        }
+                    }
+                    _ => {
+                        if cells[4] == 2 && !facts.doyle_exists {
+                            out.plan.push(Step::SetFlag(C::JokerSummon, false));
+                            out.plan.push(Step::SetFlag(C::JokerReserve, false));
+                            out.plan.push(Step::SetInt(C::JokerDispatchWait, 0));
+                            out.plan.push(Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.unwrap_or(0).min(JOKER_OFF_GAUGE_MAX))));
+                        }
+                        out.done = true;
+                    }
+                }
+            }
+            BuffKind::Cloud | BuffKind::LittleMac | BuffKind::Kazuya | BuffKind::Banjo => {
                 let code = match kind {
                     BuffKind::Cloud => cells[6],
-                    BuffKind::Joker => u8::from(cells[4] == 1),
                     BuffKind::LittleMac => cells[7],
                     BuffKind::Banjo => cells[44],
                     _ => cells[17],
@@ -632,7 +682,6 @@ impl BuffState {
                                 out.plan.push(Step::SetInt(C::LittleMacKeepFrame, 0));
                                 out.plan.push(Step::SetFlag(C::LittleMacMaxEffect, code == 101));
                             }
-                            BuffKind::Joker => out.add_rebel = true,
                             _ => {
                                 // Off: Rage ends and counts as used for this stock, so damage does not start it again.
                                 out.rage = Some(code == 1);
