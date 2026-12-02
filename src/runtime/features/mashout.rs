@@ -26,7 +26,7 @@ use crate::runtime::{
     game::{self, natives},
     published, scene, state_natives,
 };
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use hos_lock::{Mailbox, Mutex, Published};
 
 #[path = "mashout/clatter_set.rs"]
@@ -118,7 +118,9 @@ const PROVIDER_CLOSE_FRAMES: u8 = 60;
 static READY: AtomicBool = AtomicBool::new(false);
 static SLOTS_READY: AtomicBool = AtomicBool::new(false);
 static CONFIG: Published<Option<Config>> = Published::new(None);
-static START: AtomicBool = AtomicBool::new(false);
+const START_REBIND: u8 = 1;
+const START_FRESH: u8 = 2;
+static START: AtomicU8 = AtomicU8::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static RESULT_GENERATION: AtomicU64 = AtomicU64::new(0);
 static RESULT_ACTIVATION: AtomicU64 = AtomicU64::new(0);
@@ -242,13 +244,14 @@ pub fn publish(rows: &Snapshot) {
     CONFIG.publish(Config::from_snapshot(rows));
 }
 pub fn start() {
-    START.store(true, Ordering::Release);
+    START.store(START_FRESH, Ordering::Release);
 }
-pub fn reset() {
+pub fn reset(passed: bool) {
     clatter_set::release();
     ARMED.store(0, Ordering::Release);
     OWN_CPU.store(0, Ordering::Release);
-    start();
+    // The drill's own attacker reload can owe an entry init. It must preserve the current buff binding.
+    START.fetch_max(if passed { START_FRESH } else { START_REBIND }, Ordering::AcqRel);
 }
 pub fn service() {
     interposer::service();
@@ -494,6 +497,8 @@ struct Game {
     tech_wait: Option<entry::TechContactWait>,
     /// P1's damage bits when the first preparatory magic cast began (Sora116 setup backstop).
     prep_damage: Option<u32>,
+    /// The attacker body and object ID this start asked for (None until the first confirmed pair).
+    buffed: Option<(usize, u32)>,
 }
 impl Game {
     const fn new() -> Self {
@@ -529,6 +534,7 @@ impl Game {
             tech_attempt: None,
             tech_wait: None,
             prep_damage: None,
+            buffed: None,
         }
     }
     fn practice_fields(&self) -> crate::model::practice_state::Fields {
@@ -1058,7 +1064,7 @@ pub unsafe fn frame(fighter: usize) {
     };
     let capture = crate::runtime::bridge_state::PracticeCapture::of(PracticeGame::Mashout);
     frame_game(fighter, &mut game);
-    if !START.load(Ordering::Acquire) {
+    if START.load(Ordering::Acquire) == 0 {
         capture.submit(|| game.practice_fields());
     }
 }
@@ -1114,9 +1120,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
     // A running game's settings apply at its next Start: the run keeps the config its Start latched; Stop (no longer the
     // running game) ends it.
     let published = CONFIG.read().filter(|_| wanted);
-    let start = START.swap(false, Ordering::AcqRel);
-    let config = if start || published.is_none() || game.config.is_none() { published } else { game.config };
-    let restart = start || game.config != config;
+    let start = START.swap(0, Ordering::AcqRel);
+    let config = if start == START_FRESH || published.is_none() || game.config.is_none() { published } else { game.config };
+    let restart = start != 0 || game.config != config;
     let status = natives::status_kind(p1);
     let scored = holding(game.requested, status)
         || game.requested.is_some_and(|r| {
@@ -1133,6 +1139,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         own_result(game.generation);
         if game.config != config {
             game.roll = None;
+        }
+        if start == START_FRESH || game.config != config {
+            game.buffed = None;
         }
         game.config = config;
         game.clock = None;
@@ -1513,6 +1522,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             if kind != request.attacker_kind {
                 if crate::runtime::roster::character_roster::cpu_reload_ready() {
                     TEMP_KIND.store(request.attacker_kind, Ordering::Release);
+                    // The install re-inits the attacker even when the fighter cache hands back the same body and
+                    // object ID (brt-probe-44b6131e-xps-1: Joker lost Arsene): Reload asks for the CPU's buffs again.
+                    game.buffed = game.buffed.map(|_| (0, 0));
                     if !crate::runtime::roster::character_roster::request_practice_cpu_kind(
                         request.attacker_kind,
                     ) {
@@ -1537,9 +1549,18 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 game.cpu = cpu;
                 CPU_ENTRY.store(cpu_entry, Ordering::Release);
                 OWN_CPU.store(cpu, Ordering::Release);
+                // Sample the confirmed pair on the first start, then only a genuine replacement attacker.
+                let attacker = (body, natives::battle_object_id(cpu));
+                if game.buffed != Some(attacker) {
+                    let roles = if game.buffed.is_none() { states::BOTH } else { states::CPU };
+                    states::request_pair_buffs(roles, p1, cpu);
+                    game.buffed = Some(attacker);
+                }
                 game.step(Step::Place, "Mash out · Setting up move");
             }
         }
+        // The chosen move and bodies wait here while the buffs apply.
+        Step::Place if states::buff_hold() => (),
         Step::Place if !linked && natives::situation_kind(p1) == ids[7] => {
             let position = state_natives::Vector3f {
                 x: natives::pos_x(p1),

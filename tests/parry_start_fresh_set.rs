@@ -39,9 +39,30 @@ mod runtime {
 }
 
 mod hitbox {
+    use crate::model::{eggs, practice_games::Game};
+    use crate::states::{BOTH, PLAYER};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static HIDE: AtomicBool = AtomicBool::new(true);
+    static CPU_TARGET: AtomicBool = AtomicBool::new(false);
+    static GLOBAL_HIDE: AtomicBool = AtomicBool::new(false);
+
     pub fn practice_started() {}
     pub fn eggs_start() {}
     pub fn eggs_running() -> bool { false }
+
+    pub fn set_visibility(hide: bool, cpu_target: bool, global_hide: bool) {
+        HIDE.store(hide, Ordering::Relaxed);
+        CPU_TARGET.store(cpu_target, Ordering::Relaxed);
+        GLOBAL_HIDE.store(global_hide, Ordering::Relaxed);
+    }
+
+    pub fn target_buff_roles(game: Game) -> u8 {
+        let hide = HIDE.load(Ordering::Relaxed);
+        let cpu_target = CPU_TARGET.load(Ordering::Relaxed);
+        let global_hide = GLOBAL_HIDE.load(Ordering::Relaxed);
+        if global_hide || eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) { PLAYER } else { BOTH }
+    }
 }
 
 mod btt {
@@ -55,9 +76,26 @@ mod mashout {
     pub fn start() {}
 }
 
+mod states {
+    use std::sync::atomic::{AtomicU8, Ordering};
+
+    pub const PLAYER: u8 = 1;
+    pub const BOTH: u8 = 3;
+    static BUFFS: AtomicU8 = AtomicU8::new(0);
+
+    pub fn request_buffs(roles: u8) { BUFFS.fetch_or(roles, Ordering::Relaxed); }
+    pub fn cancel_buffs() { BUFFS.store(0, Ordering::Relaxed); }
+    pub fn take_buffs() -> u8 { BUFFS.swap(0, Ordering::Relaxed) }
+}
+
 mod tech {
-    pub fn start(_point: bool) {}
-    pub fn open_wizard() {}
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static CUSTOM: AtomicBool = AtomicBool::new(false);
+
+    pub fn set_custom_surface(custom: bool) { CUSTOM.store(custom, Ordering::Relaxed); }
+    pub fn custom_surface() -> bool { CUSTOM.load(Ordering::Relaxed) }
+    pub fn start(_point: bool, _wizard: bool, _confirm_point: bool) {}
     pub fn running() -> bool { false }
     pub fn starting() -> bool { false }
 }
@@ -111,6 +149,48 @@ fn assert_readout(set: &str, summary: &str) {
 
 #[test]
 fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
+    let starts = [
+        (Game::Tech, practice::How::default()),
+        (Game::Tech, practice::How { tech_point: true, ..Default::default() }),
+        (Game::Tech, practice::How { tech_wizard: true, ..Default::default() }),
+        (Game::Eggs, practice::How::default()),
+        (Game::Btt, practice::How { place_targets: true, ..Default::default() }),
+    ];
+    let asks = [false, true].map(|replace| starts.map(|(game, how)| {
+        if replace {
+            practice::start(Game::Eggs, practice::How::default());
+            states::request_buffs(2);
+        }
+        practice::start(game, how);
+        let roles = states::take_buffs();
+        practice::stop();
+        roles
+    }));
+    let egg_asks = [false, true].map(|global_hide| {
+        [(true, false), (true, true), (false, false), (false, true)].map(|(hide, cpu_target)| {
+            hitbox::set_visibility(hide, cpu_target, global_hide);
+            practice::start(Game::Eggs, practice::How::default());
+            let roles = states::take_buffs();
+            practice::stop();
+            roles
+        })
+    });
+    hitbox::set_visibility(true, false, false);
+    tech::set_custom_surface(true);
+    practice::start(Game::Tech, practice::How::default());
+    let custom_ask = states::take_buffs();
+    practice::stop();
+    tech::set_custom_surface(false);
+    assert_eq!(
+        (asks, egg_asks, custom_ask),
+        (
+            [[states::PLAYER, 0, 0, states::PLAYER, 0]; 2],
+            [[states::PLAYER, states::BOTH, states::BOTH, states::BOTH], [states::PLAYER; 4]],
+            0,
+        ),
+        "direct starts use eligible roles, replacements drop old requests, and custom Tech points wait for the fighter frame"
+    );
+
     let mut clock = 0;
     practice::start(Game::Parry, practice::How::default());
     step(Frame::default(), &mut clock);
