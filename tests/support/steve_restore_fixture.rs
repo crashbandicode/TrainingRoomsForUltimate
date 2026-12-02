@@ -64,4 +64,18 @@ fn main() {
     unsafe { steve_write(1, &Table, &saved) };
     COUNTS.with(|counts| assert_eq!(*counts.borrow(), [66, 34, 0, 0, 12, 15, 5]));
     EVENTS.with(|events| assert_eq!(*events.borrow(), ["count"; 7].into_iter().chain(["hud"; 7]).collect::<Vec<_>>()));
+
+    // Keep the native flag independent of durability: a whole-record rewrite would clear it.
+    TOOLS.with(|tools| tools.borrow_mut()[11] = 0x1234);
+    let before = TOOLS.with(|tools| *tools.borrow());
+    let mut cells = [0; 11];
+    cells[4] = 3; // Gold count only.
+    unsafe { steve_patch(1, &Table, &cells) };
+    TOOLS.with(|tools| assert_eq!(*tools.borrow(), before));
+    cells[4] = 0;
+    cells[7] = 6; // Sword material only.
+    unsafe { steve_patch(1, &Table, &cells) };
+    let mut expected = before;
+    expected[0] = (before[0] & !0xff) | 6;
+    TOOLS.with(|tools| assert_eq!(*tools.borrow(), expected));
 }
