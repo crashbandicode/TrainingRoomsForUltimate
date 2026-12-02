@@ -6,8 +6,8 @@ use crate::model;
 
 use model::cpu::rng::Rng;
 use model::lra_reset::ResetOwed;
-use model::state::buff::BuffKind;
-use model::state::machine::{buffs_selected, FrameIn, Machine, Out, Role, SituationIds, StatusNow};
+use model::fighter_choices::CHOICES;
+use model::state::machine::{FrameIn, Machine, Out, Role, SituationIds, StatusNow};
 use model::state::record::{Marker, SavedState};
 use model::state::refused::{Action, Refused};
 use model::state::settings::{Buffs, StateSettings};
@@ -183,27 +183,33 @@ fn cancellation_releases_the_hold() {
     assert!(!machine.buff_hold() && machine.is_loading());
 }
 
+/// buffs-ui's seam, `Buffs::selected(role, native kind)` (inbox 05:45:30Z), with today's bits behind it. The kinds are the
+/// roster catalog's, by name.
 fn the_selection_seam_reads_todays_bits() {
-    let kinds: [(BuffKind, &[u32]); 9] = [
-        (BuffKind::Hero, &[Buffs::ACCELERATE, Buffs::OOMPH, Buffs::PSYCHE, Buffs::BOUNCE]),
-        (BuffKind::Joker, &[Buffs::ARSENE]),
-        (BuffKind::WiiFit, &[Buffs::BREATHING]),
-        (BuffKind::Cloud, &[Buffs::LIMIT]),
-        (BuffKind::LittleMac, &[Buffs::KO]),
-        (BuffKind::Sephiroth, &[Buffs::WING]),
-        (BuffKind::Shulk, &[Buffs::MONAD_JUMP, Buffs::MONAD_SPEED, Buffs::MONAD_SHIELD, Buffs::MONAD_BUSTER, Buffs::MONAD_SMASH]),
-        (BuffKind::MinMin, &[Buffs::POWER_DRAGON]),
-        (BuffKind::Wario, &[Buffs::WAFT_MINI, Buffs::WAFT_HALF, Buffs::WAFT_FULL]),
+    let native = |name: &str| CHOICES.iter().find(|c| c.1 == name).map(|c| c.0 as i32).unwrap();
+    let kinds: [(&str, &[u32]); 9] = [
+        ("Hero", &[Buffs::ACCELERATE, Buffs::OOMPH, Buffs::PSYCHE, Buffs::BOUNCE]),
+        ("Joker", &[Buffs::ARSENE]),
+        ("Wii Fit Trainer", &[Buffs::BREATHING]),
+        ("Cloud", &[Buffs::LIMIT]),
+        ("Little Mac", &[Buffs::KO]),
+        ("Sephiroth", &[Buffs::WING]),
+        ("Shulk", &[Buffs::MONAD_JUMP, Buffs::MONAD_SPEED, Buffs::MONAD_SHIELD, Buffs::MONAD_BUSTER, Buffs::MONAD_SMASH]),
+        ("Min Min", &[Buffs::POWER_DRAGON]),
+        ("Wario", &[Buffs::WAFT_MINI, Buffs::WAFT_HALF, Buffs::WAFT_FULL]),
     ];
-    for role in [Role::Player, Role::Cpu] {
-        for (kind, bits) in kinds {
-            assert!(!buffs_selected(&Buffs(0), role, kind), "{kind:?} Natural");
+    let all = Buffs((1 << Buffs::COUNT) - 1);
+    for role in 0..2 {
+        for (name, bits) in kinds {
+            let kind = native(name);
+            assert!(!Buffs(0).selected(role, kind), "{name} Natural");
             for bit in bits {
-                assert!(buffs_selected(&Buffs(1 << bit), role, kind), "{kind:?} bit {bit}");
+                assert!(Buffs(1 << bit).selected(role, kind), "{name} bit {bit}");
             }
-            let others = bits.iter().fold((1u32 << Buffs::COUNT) - 1, |all, bit| all & !(1 << bit));
-            assert!(!buffs_selected(&Buffs(others), role, kind), "{kind:?} reads only its own bits");
+            let others = bits.iter().fold(all.0, |all, bit| all & !(1 << bit));
+            assert!(!Buffs(others).selected(role, kind), "{name} reads only its own bits");
         }
+        assert!(!all.selected(role, native("Kirby")) && !all.selected(role, -1), "no buff applies to Kirby or to no fighter");
     }
 }
 
