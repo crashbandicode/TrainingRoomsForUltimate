@@ -1,6 +1,7 @@
 //! Buffs applied after a state is placed (SPEC-state-03): Hero's spells, Joker's Arsene, Wii Fit's Deep
 //! Breathing, Cloud's Limit, Little Mac's KO Punch, Sephiroth's Winged form, a Shulk Monado Art, Min Min's
-//! Power Dragon arm and a Wario waft level. Pure: one `BuffState` per save-state record (player, CPU)
+//! Power Dragon arm and a Wario waft level, and the resource fighters' meters (Steve, Robin, R.O.B., Inkling, King K. Rool,
+//! Piranha Plant, Min Min's right ARM) as one plan of writes. Pure: one `BuffState` per save-state record (player, CPU)
 //! steps on every `ApplyBuff` frame, reads facts the runtime took from the game and answers what to write.
 //!
 //! What each role chose is a row of one-byte cells (`Cells`), named by one table (`DEFS`): the Buffs pop-up draws and
@@ -13,6 +14,9 @@
 
 use core::fmt::{self, Write};
 
+use super::charge::{self, Plan, Step};
+use super::ids::C;
+use super::record::Charge;
 use crate::model::cpu::rng::Rng;
 use crate::model::menu::input::Button;
 
@@ -29,6 +33,12 @@ pub enum BuffKind {
     Hero = 0x53,
     MinMin = 0x57,
     Sephiroth = 0x59,
+    Rob = 0x2d,
+    Robin = 0x38,
+    Inkling = 0x41,
+    Krool = 0x45,
+    Piranha = 0x51,
+    Steve = 0x58,
 }
 
 impl BuffKind {
@@ -122,6 +132,8 @@ impl Def {
             _ if code == 0 => ["Nat", "Natural"][usize::from(full)],
             Domain::Tick => "ticked",
             Domain::Pick(values) => values.iter().find(|v| v.0 == code).map_or("-", |v| v.1),
+            // A number without a unit is a counter (Steve's materials): no bar.
+            Domain::Number(.., "") => return write!(out, "{label}{sep}{}", code - 1),
             Domain::Number(_, hi, unit) => {
                 let fill = usize::from(code - 1) * 5 / usize::from(hi.max(1));
                 let bar = &"#####....."[5 - fill..10 - fill];
@@ -135,7 +147,7 @@ impl Def {
 /// The storage index of an action.
 pub const NONE: u8 = u8::MAX;
 /// Cells per role. A new cell takes the next index, also for a fighter already in the table.
-pub const CELLS: usize = 16;
+pub const CELLS: usize = 71;
 /// One role's choices, by storage index.
 pub type Cells = [u8; CELLS];
 
@@ -146,10 +158,14 @@ const fn def(fighter: BuffKind, label: &'static str, domain: Domain, line: u8, i
 const ACTIVE: Domain = Domain::Pick(&[(1, "Active")]);
 const FULL: Domain = Domain::Number(100, 100, "%");
 const WAFT: Domain = Domain::Pick(&[(1, "Mini"), (2, "Half"), (3, "Full")]);
+const PERCENT: Domain = Domain::Number(0, 100, "%");
+const COUNT: Domain = Domain::Number(0, 100, "");
+/// Steve's craftable tool tiers, coded by the game's material values.
+const MATERIAL: Domain = Domain::Pick(&[(1, "Wood"), (2, "Stone"), (3, "Iron"), (4, "Gold"), (6, "Diamond")]);
 
 /// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
-/// `buff_state` bits of the same number; 15 is Wario's level.
-pub static DEFS: [Def; 16] = {
+/// `buff_state` bits of the same number; 15 is Wario's level; 48-70 are the resource fighters' (67 is reserved).
+pub static DEFS: [Def; 38] = {
     use BuffKind::*;
     use Domain::Tick;
     [
@@ -168,9 +184,71 @@ pub static DEFS: [Def; 16] = {
         def(Shulk, "Buster", Tick, 1, 12),
         def(Shulk, "Smash", Tick, 2, 13),
         def(MinMin, "Power Dragon", ACTIVE, 0, 14),
+        def(MinMin, "Right ARM", Domain::Pick(&[(3, "Ramram"), (2, "Megawatt"), (1, "Dragon")]), 1, 70),
         def(Wario, "Waft", WAFT, 0, 15),
+        def(Steve, "Dirt", COUNT, 0, 48),
+        def(Steve, "Wood", COUNT, 0, 49),
+        def(Steve, "Stone", COUNT, 0, 50),
+        def(Steve, "Iron", COUNT, 0, 51),
+        def(Steve, "Gold", Domain::Number(0, 12, ""), 1, 52),
+        def(Steve, "Diamond", Domain::Number(0, 5, ""), 1, 53),
+        def(Steve, "Redstone", Domain::Number(0, 15, ""), 1, 54),
+        def(Steve, "Sword", MATERIAL, 2, 55),
+        def(Steve, "Pickaxe", MATERIAL, 3, 56),
+        def(Steve, "Axe", MATERIAL, 4, 57),
+        def(Steve, "Tool durability", Domain::Pick(&[(1, "Full"), (2, "Half"), (3, "Broken")]), 5, 58),
+        def(Robin, "Levin Sword", Domain::Number(0, 8, "/8"), 0, 59),
+        def(Robin, "Thunder", Domain::Number(0, 20, "/20"), 1, 60),
+        def(Robin, "Arcfire", Domain::Number(0, 6, "/6"), 2, 61),
+        def(Robin, "Elwind", Domain::Number(0, 10, "/10"), 3, 62),
+        def(Robin, "Nosferatu", Domain::Number(0, 3, "/3"), 4, 63),
+        def(Rob, "Fuel", PERCENT, 0, 64),
+        def(Rob, "Laser", PERCENT, 1, 65),
+        def(Inkling, "Ink", PERCENT, 0, 66),
+        def(Krool, "Belly armor", Domain::Number(1, 100, "%"), 0, 68),
+        def(Piranha, "Poison Breath", PERCENT, 0, 69),
     ]
 };
+
+/// Robin's weapons in pop-up order: the uses, the recharge count and the game's recharge time (`param_private`). The count
+/// runs only while the weapon is empty; set to the full time, an empty weapon stays empty that long, as after its last use.
+const ROBIN: [(C, C, i32); 5] = [
+    (C::RobinLevinCharge, C::RobinLevinRecharge, 600),
+    (C::RobinYellow, C::RobinYellowRevival, 720),
+    (C::RobinRed, C::RobinRedRevival, 720),
+    (C::RobinGreen, C::RobinGreenRevival, 360),
+    (C::RobinPurple, C::RobinPurpleRevival, 1800),
+];
+
+/// The writes of a resource fighter's cells, all on one frame (no status, no wait); Natural writes nothing. Percentages are
+/// of the game's full values: R.O.B.'s fuel 160 and laser 860, Inkling's tank 150, King K. Rool's belly 18.01, Piranha
+/// Plant's charge 75.
+fn resources(kind: BuffKind, c: &Cells) -> Plan {
+    let value = |i: usize| c[i].checked_sub(1).map(f32::from);
+    let share = |i: usize, full: f32| value(i).map(|v| v * full / 100.0);
+    let mut plan = Plan::default();
+    match kind {
+        BuffKind::Rob => return charge::plan_of(C::KindRob, &Charge { float_x: share(65, 860.0), float_z: share(64, 160.0), ..Charge::default() }),
+        BuffKind::Piranha => return charge::plan_of(C::KindPiranha, &Charge { int_x: share(69, 75.0).map(|v| v.round() as i32), ..Charge::default() }),
+        BuffKind::Krool => share(68, 18.01).into_iter().for_each(|v| plan.push(Step::SetFloat(C::KroolWaistLife, v))),
+        BuffKind::Inkling => share(66, 150.0).into_iter().for_each(|v| plan.push(Step::Ink(v))),
+        BuffKind::MinMin => value(70).into_iter().for_each(|v| plan.push(Step::PunchKind(v as i32))),
+        BuffKind::Steve if c[48..59].iter().any(|v| *v != 0) => plan.push(Step::Steve(core::array::from_fn(|i| c[48 + i]))),
+        BuffKind::Robin => {
+            for (i, (point, revival, time)) in ROBIN.into_iter().enumerate() {
+                if let Some(uses) = value(59 + i) {
+                    plan.push(if point == C::RobinRed { Step::SetFloat(point, uses) } else { Step::SetInt(point, uses as i32) });
+                    plan.push(Step::SetInt(revival, time));
+                }
+            }
+            if !plan.is_empty() {
+                plan.push(Step::RobinHud);
+            }
+        }
+        _ => {}
+    }
+    plan
+}
 
 /// A fighter's run of `DEFS`.
 pub fn defs(kind: BuffKind) -> &'static [Def] {
@@ -334,6 +412,8 @@ pub struct BuffOut {
     pub wii_force: bool,
     /// Min Min: the whole Power Dragon sequence.
     pub minmin: bool,
+    /// The resource fighters' writes (`resources`), run as a charge plan.
+    pub plan: Plan,
     /// The step is complete: clear the flag, the marker goes to `NoAction`.
     pub done: bool,
 }
@@ -514,8 +594,9 @@ impl BuffState {
                     }
                 }
             }
-            BuffKind::MinMin => {
-                out.minmin = cells[14] != 0;
+            BuffKind::MinMin | BuffKind::Steve | BuffKind::Robin | BuffKind::Rob | BuffKind::Inkling | BuffKind::Krool | BuffKind::Piranha => {
+                out.minmin = kind == BuffKind::MinMin && cells[14] != 0;
+                out.plan = resources(kind, cells);
                 out.done = true;
             }
         }

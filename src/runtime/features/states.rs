@@ -690,6 +690,18 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
                 raw.entry,
                 charge::read(&ids, raw.kind, &Fields(accessor, &ids))
             ));
+            // The resource buffs' fields no charge entry reads (floats, then ints), for this fighter only.
+            let fields: (&[C], &[C]) = match BuffKind::of(raw.kind) {
+                Some(BuffKind::Krool) => (&[C::KroolWaistLife], &[]),
+                Some(BuffKind::Inkling) => (&[C::InklingInk], &[]),
+                Some(BuffKind::MinMin) => (&[], &[C::MinMinPunchKindR]),
+                Some(BuffKind::Robin) => (&[], &[C::RobinYellowRevival, C::RobinRedRevival, C::RobinGreenRevival, C::RobinPurpleRevival, C::RobinHudMagicKind]),
+                _ => (&[], &[]),
+            };
+            for c in fields.0.iter().chain(fields.1).filter(|c| ids.resolved(**c)) {
+                let value = if fields.0.contains(c) { natives::get_float(accessor, ids.get(*c)) } else { natives::get_int(accessor, ids.get(*c)) as f32 };
+                diagnostic(format_args!("[TrainingRooms] state meter entry={} {c:?}={value}", raw.entry));
+            }
             if ids.is(C::KindKirby, raw.kind) {
                 // The copy flag, the copy-chara int, and the copy module's kind (SPEC-state-05 open question 5).
                 let module = n::work_get_int64(accessor, 0x1000_0106) as usize;
@@ -1203,6 +1215,7 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
     BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
     state_effects::run_buff(accessor, raw.entry, &ids, &out);
+    state_effects::run_charge(accessor, raw.fighter, &ids, &out.plan);
     if out.done {
         with(|s| s.machine.finish_wait(role));
         state_diag!("[TrainingRooms] state buff_done entry={} kind={:?}", raw.entry, kind);
