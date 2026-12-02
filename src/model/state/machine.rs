@@ -11,12 +11,30 @@
 
 use crate::model::cpu::rng::Rng;
 
+use super::buff::BuffKind;
 use super::file::{SaveFile, SLOTS};
 use super::held_item::HeldItem;
 use super::place;
 use super::record::{Charge, Marker, SavedState, StartState, Steve};
 use super::refused::{Action, Refused};
-use super::settings::StateSettings;
+use super::settings::{Buffs, StateSettings};
+
+/// Whether `role`'s fighter of `kind` has a non-Natural buff selection: the one thing drill starts and the Mac meter ask of
+/// the buff settings (today's shared bits; the per-fighter cells replace only this function).
+pub fn buffs_selected(buffs: &Buffs, _role: Role, kind: BuffKind) -> bool {
+    let (first, last) = match kind {
+        BuffKind::Hero => (Buffs::ACCELERATE, Buffs::BOUNCE),
+        BuffKind::Joker => (Buffs::ARSENE, Buffs::ARSENE),
+        BuffKind::WiiFit => (Buffs::BREATHING, Buffs::BREATHING),
+        BuffKind::Cloud => (Buffs::LIMIT, Buffs::LIMIT),
+        BuffKind::LittleMac => (Buffs::KO, Buffs::KO),
+        BuffKind::Sephiroth => (Buffs::WING, Buffs::WING),
+        BuffKind::Shulk => (Buffs::MONAD_JUMP, Buffs::MONAD_SMASH),
+        BuffKind::MinMin => (Buffs::POWER_DRAGON, Buffs::POWER_DRAGON),
+        BuffKind::Wario => (Buffs::WAFT_MINI, Buffs::WAFT_FULL),
+    };
+    (first..=last).any(|bit| buffs.has(bit))
+}
 
 /// Frames a fighter may spend being placed: 2 s at 60 fps; the largest measured ordinary load was
 /// 10 frames (`f8-measure-0b467007-surface-1`).
@@ -239,6 +257,10 @@ pub struct Machine {
     start_states: bool,
     spared: [bool; 2],
     placing: [u16; 2],
+    /// Roles whose direct buffs (a drill start's: no save slot, no temporary pair) still apply, bit `Role::index`.
+    buffs: u8,
+    /// A real load took direct buffs over: the drills' hold lasts until it is done.
+    buffs_held: bool,
 }
 
 impl Default for Machine {
@@ -260,7 +282,38 @@ impl Machine {
             start_states: true,
             spared: [false; 2],
             placing: [0; 2],
+            buffs: 0,
+            buffs_held: false,
         }
+    }
+
+    /// A drill start's direct buffs for `roles` (bits of `Role::index`). A pending Save defers them (false: ask again); a
+    /// real load in progress covers them, and the drills wait for it.
+    pub fn begin_buffs(&mut self, roles: u8) -> bool {
+        if self.save_marked() {
+            return false;
+        }
+        if self.is_loading() {
+            self.buffs_held |= roles != 0;
+        } else {
+            self.buffs |= roles;
+        }
+        true
+    }
+
+    /// The drills' hold: direct buffs still apply, or the real load that took them over still runs.
+    pub fn buff_hold(&self) -> bool {
+        self.buffs != 0 || self.buffs_held && self.is_loading()
+    }
+
+    /// Stop, a session change or a body turnover: direct buffs end and the hold with them. Whether any still applied.
+    pub fn cancel_buffs(&mut self) -> bool {
+        self.buffs_held = false;
+        core::mem::take(&mut self.buffs) != 0
+    }
+
+    fn direct_wait(&self, role: Role, input: &FrameIn) -> Option<Marker> {
+        (!input.nana && self.buffs & 1 << role.index() != 0).then_some(Marker::ApplyBuff)
     }
 
     pub fn set_start_states(&mut self, on: bool) {
@@ -353,6 +406,8 @@ impl Machine {
         for record in &mut pair {
             record.marker = Marker::KillPlayer;
         }
+        // An accepted real load applies the buffs itself; a drill waiting on direct ones waits for it.
+        self.buffs_held |= core::mem::take(&mut self.buffs) != 0;
         self.temporary = Some(pair);
         self.start_targets = [None; 2];
         self.placing = [0; 2];
@@ -393,6 +448,7 @@ impl Machine {
 
     /// A feature's wait is over: the load's record moves to `NoAction` or `WaitStart`.
     pub fn finish_wait(&mut self, role: Role) {
+        self.buffs &= !(1 << role.index());
         if let Some(slot) = self.active {
             self.set_load_marker(role, slot, self.load_done_marker(slot));
         }
@@ -421,6 +477,7 @@ impl Machine {
         self.start_targets = [None; 2];
         self.spared = [false; 2];
         self.placing = [0; 2];
+        self.cancel_buffs();
     }
 
     /// Accept a load request if none is in progress (OQ 5): pick the slot (a weighted random one when
@@ -450,6 +507,7 @@ impl Machine {
     }
 
     fn start_load(&mut self, slot: usize, settings: &StateSettings, rng: &mut Rng) {
+        self.buffs_held |= core::mem::take(&mut self.buffs) != 0;
         self.active = Some(slot);
         self.start_targets = [None; 2];
         self.placing = [0; 2];
@@ -503,6 +561,7 @@ impl Machine {
             return out;
         };
         if !settings.enable && !self.temporary_active() {
+            out.wait = self.direct_wait(role, input);
             return out;
         }
         let slot = self.current_slot(settings);
@@ -521,6 +580,8 @@ impl Machine {
                 Err(why) if input.load_chord => out.refused = Some((Action::Load, why)),
                 Err(_) => {}
             }
+            // A refused load keeps direct buffs going (an accepted one retired them).
+            out.wait = self.direct_wait(role, input);
             return out;
         }
         if input.load_chord && !input.nana && self.temporary_active() {
@@ -575,6 +636,7 @@ impl Machine {
                 _ => {}
             }
         }
+        out.wait = out.wait.or(self.direct_wait(role, input));
         if !input.nana && self.load_marker(role, slot) == Marker::WaitStart {
             out.start = self.start_targets[role.index()];
         }
@@ -610,6 +672,7 @@ impl Machine {
         }
         if !self.is_loading() {
             self.active = None;
+            self.buffs_held = false;
         }
         out
     }

@@ -226,7 +226,7 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
     // Any menu over the game holds the clock: the plugin's, the game's own pause menu (the fighters' frames run on under
     // it: Eden wa-eggs-07bae4c1-1, E11) and the waiting room's busy native UI.
     let owners = crate::runtime::published::input_owners();
-    let held = owners.covers_strip() || super::egg_zone::wizard_active() || super::states::is_loading();
+    let held = owners.covers_strip() || super::egg_zone::wizard_active() || super::states::is_loading() || super::states::buff_hold();
     (plan == eggs::Plan::Read).then_some(())?;
     let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
     let tick = run.keeper(at) && !held;
@@ -488,7 +488,7 @@ unsafe fn eggs_cpu(
     #[cfg(feature = "diag")]
     let score = run.score;
     let moved = if crate::runtime::published::input_owners().covers_strip()
-        || super::egg_zone::wizard_active() || super::states::is_loading()
+        || super::egg_zone::wizard_active() || super::states::is_loading() || super::states::buff_hold()
     {
         return Some(());
     } else {
