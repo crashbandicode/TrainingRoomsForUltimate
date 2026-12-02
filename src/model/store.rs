@@ -182,10 +182,15 @@ pub struct ListCursor<R: Record> {
 impl<R: Record> ListCursor<R> {
     /// Read and decode the next file (none is read for a name that is not a record). `false` when none is left.
     pub fn step(&mut self) -> bool {
+        self.step_excluding(None)
+    }
+
+    fn step_excluding(&mut self, excluded: Option<&str>) -> bool {
         let Some(name) = self.names.next() else { return false };
         let Some(id) = name.strip_suffix(".json") else {
             return true;
         };
+        if excluded == Some(id) { return true; }
         let data = match read_listing_file(&self.store.dir, id, R::accepts_id(id), R::MAX_FILE_BYTES) {
             Ok(data) => data,
             Err(err) => {
@@ -265,12 +270,20 @@ impl<R: Record> Store<R> {
     /// Corrupt or invalid files are reported in `skipped` and left untouched.
     /// Files are decoded one at a time; only each summary is retained.
     pub fn list(&self) -> Result<Listing<R::Summary>, R::Error> {
+        self.list_excluding(None)
+    }
+
+    /// An already validated record can supply its own summary without another read.
+    pub(crate) fn list_excluding(&self, excluded: Option<&str>) -> Result<Listing<R::Summary>, R::Error> {
         #[cfg(test)]
         if let Some(action) = BEFORE_LIST.with(|next| next.borrow_mut().take()) {
             action();
         }
         let mut cursor = self.list_cursor()?;
-        while cursor.step() {}
+        match excluded {
+            Some(id) => while cursor.step_excluding(Some(id)) {},
+            None => while cursor.step() {},
+        }
         Ok(cursor.finish())
     }
 
