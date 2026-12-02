@@ -39,6 +39,7 @@ const PILOT_SITES: [usize; 23] = [
 #[test]
 fn state_sites_are_the_elfs_bytes_at_unique_names() {
     let Some(owned) = common::owned_main("state_sites_are_the_elfs_bytes_at_unique_names") else { return };
+    assert!(STATE_SITES.iter().any(|s| s.offset == 0x1224bd0 && s.feature == Feature::StateBuff && matches!(s.kind, SeamKind::Called)), "stock dragon-arm activation");
     let mut names: Vec<&str> = STATE_SITES.iter().map(|s| s.name).collect();
     names.sort_unstable();
     names.dedup();

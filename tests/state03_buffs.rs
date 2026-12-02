@@ -88,7 +88,7 @@ fn buffs_percent_cells_write_the_value() {
     for (code, percent) in [(1, 0.0), (51, 50.0), (100, 99.0), (101, 100.0)] {
         assert_eq!(run(BuffKind::Cloud, cells(BuffKind::Cloud, &[code]), &idle(1))[0].limit, Some(percent), "Limit {code}");
         let mac = run(BuffKind::LittleMac, cells(BuffKind::LittleMac, &[code]), &idle(1));
-        assert_eq!(steps(&mac[0]), [Step::SetFloat(C::LittleMacKoGauge, percent)], "KO meter {code}");
+        assert!(matches!(steps(&mac[0]).as_slice(), [Step::SetFloat(C::LittleMacKoGauge, gauge), Step::SetInt(_, 0), Step::SetFlag(_, full)] if *gauge == percent && *full == (percent == 100.0)), "KO meter, new retention interval and maximum effect for {code}");
     }
 }
 
@@ -104,13 +104,16 @@ fn buffs_off_values_remove_the_state() {
     let wii = run(BuffKind::WiiFit, cells(BuffKind::WiiFit, &[2]), &idle(1));
     assert!(wii[0].done && !wii[0].wii_force && !wii[0].buffing);
     assert_eq!(steps(&wii[0]), [Step::SetInt(C::WiiFitEffectiveFrame, 1)]);
+    let settled = BuffFacts::default();
     let winged = BuffFacts { wing_activated: true, ..BuffFacts::default() };
-    for (facts, write) in [(BuffFacts::default(), false), (winged, true)] {
-        let wing = run(BuffKind::Sephiroth, cells(BuffKind::Sephiroth, &[2]), &[facts]);
-        assert!(wing[0].done && !wing[0].wing_flags_on && !wing[0].wing_flags_off);
-        let want = [Step::SetFloat(C::SephirothDeactivatePoint, buff::WING_OFF)];
-        assert_eq!(steps(&wing[0]), if write { want.to_vec() } else { vec![] }, "only a raised wing is lowered");
-    }
+    let off = cells(BuffKind::Sephiroth, &[2]);
+    let natural = run(BuffKind::Sephiroth, off, &[settled]);
+    assert!(natural[0].done && natural[0].plan.is_empty(), "an absent wing needs no write");
+    let wing = run(BuffKind::Sephiroth, off, &[winged, winged, settled]);
+    assert_eq!(steps(&wing[0]), [Step::SetFloat(C::SephirothDeactivatePoint, buff::WING_OFF)]);
+    assert!(!wing[0].done && !wing[1].done, "the game still reports an active wing");
+    assert!(wing[1].plan.is_empty() && wing[2].done && wing[2].plan.is_empty());
+    assert!(wing.iter().all(|out| !out.wing_flags_on && !out.wing_flags_off && !out.buffing));
     let minmin = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[2]), &idle(1));
     assert_eq!((minmin[0].minmin, minmin[0].done), (Some(false), true));
     assert_eq!(run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1]), &idle(1))[0].minmin, Some(true));
@@ -157,6 +160,33 @@ fn buffs_charge_plans_for_revenge_oil_and_magic() {
     for (code, kind) in [(1, 0), (2, 1), (3, 2)] {
         let out = &run(BuffKind::Sora, cells(BuffKind::Sora, &[code]), &idle(1))[0];
         assert_eq!(steps(out), [Step::SoraSpell(kind)]);
+    }
+}
+
+fn buffs_revenge_uses_the_game_duration() {
+    let natural = &run(BuffKind::Incineroar, NATURAL, &idle(1))[0];
+    assert!(!natural.revenge_off && natural.plan.is_empty());
+    let active = &run(BuffKind::Incineroar, cells(BuffKind::Incineroar, &[2]), &idle(1))[0];
+    assert!(
+        !active.plan.iter().any(|step| matches!(step, Step::SetInt(C::IncineroarRevengeTimer, _))),
+        "synthetic Revenge must read the native duration instead of using the charge-save timer",
+    );
+    let ids = model::state::ids::Table::with(&[(C::KindIncineroar, 1)]);
+    let saved = model::state::record::Charge { has_charge: Some(true), ..Default::default() };
+    assert!(model::state::charge::plan_write(&ids, 1, &saved).iter().any(
+        |step| step == Step::SetInt(C::IncineroarRevengeTimer, 3500),
+    ));
+}
+
+fn buffs_oil_panic_clears_the_pending_full_flash() {
+    let natural = &run(BuffKind::GameWatch, NATURAL, &idle(1))[0];
+    assert!(natural.plan.is_empty());
+    for code in 1..=4 {
+        let out = &run(BuffKind::GameWatch, cells(BuffKind::GameWatch, &[code]), &idle(1))[0];
+        assert!(out.plan.iter().any(|step| {
+            matches!(step, Step::SetFlag(flag, false)
+                if model::state::ids::NAMES[flag as usize] == "FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLAG_CHARGE_MAX")
+        }), "Oil Panic code {code} must clear the pending full-bucket flash");
     }
 }
 
@@ -630,6 +660,8 @@ fn case_table() {
         ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
         ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
         ("buffs_charge_plans_for_revenge_oil_and_magic", buffs_charge_plans_for_revenge_oil_and_magic as fn()),
+        ("buffs_revenge_uses_the_game_duration", buffs_revenge_uses_the_game_duration as fn()),
+        ("buffs_oil_panic_clears_the_pending_full_flash", buffs_oil_panic_clears_the_pending_full_flash as fn()),
         ("buffs_swap_action_exchanges_whole_slots", buffs_swap_action_exchanges_whole_slots as fn()),
         ("buffs_key_model", buffs_key_model as fn()),
         ("buffs_migrate_both_snapshots_and_roles", buffs_migrate_both_snapshots_and_roles as fn()),
