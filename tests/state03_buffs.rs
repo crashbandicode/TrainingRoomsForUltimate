@@ -179,11 +179,11 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         (BuffKind::Shulk, &[9, 10, 11, 12, 13]),
         (BuffKind::MinMin, &[14, 70]),
         (BuffKind::Wario, &[15]),
-        // Lane buffs-f3 (slots 48-79): 67 stays reserved for Inkling's ink on the opponent (held for its probe).
+        // Lane buffs-f3 (slots 48-79).
         (BuffKind::Steve, &[48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]),
         (BuffKind::Robin, &[59, 60, 61, 62, 63]),
         (BuffKind::Rob, &[64, 65]),
-        (BuffKind::Inkling, &[66]),
+        (BuffKind::Inkling, &[66, 67]),
         (BuffKind::Krool, &[68]),
         (BuffKind::Piranha, &[69]),
     ];
@@ -207,8 +207,8 @@ fn buffs_table_indices_are_frozen_and_grouped() {
     for def in DEFS.iter().filter(|d| d.index != NONE) {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
-    // Unused: only the other fighter lanes' reserved slots (16-47, until integration) and the held 67.
-    let reserved = |i: usize| (16..48).contains(&i) || i == 67;
+    // Unused: only the other fighter lanes' reserved slots (16-47, until integration).
+    let reserved = |i: usize| (16..48).contains(&i);
     assert!(seen.iter().enumerate().all(|(i, s)| *s != reserved(i)), "no storage index is unused, none reserved is taken");
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
@@ -499,6 +499,12 @@ fn buffs_f3_meters() {
     assert_eq!(plan(BuffKind::Inkling, &[101]), [Step::Ink(150.0)]);
     assert_eq!(plan(BuffKind::Inkling, &[1]), [Step::Ink(0.0)]);
     assert_eq!(plan(BuffKind::Inkling, &[51]), [Step::Ink(75.0)]);
+    // Ink on the opponent: a share of the opponent's ink maximum, 0% washes it off; with the tank, both.
+    assert_eq!(plan(BuffKind::Inkling, &[0, 31]), [Step::FoeInk(0.3)]);
+    assert_eq!(plan(BuffKind::Inkling, &[0, 1]), [Step::FoeInk(0.0)]);
+    assert_eq!(plan(BuffKind::Inkling, &[101, 101]), [Step::Ink(150.0), Step::FoeInk(1.0)]);
+    let foe = buff::defs(BuffKind::Inkling)[1];
+    assert_eq!((foe.label, foe.domain, foe.line), ("Opponent ink", Domain::Number(0, 100, "%"), 1));
 }
 
 /// Piranha Plant: the count of 75 frames; at 75 the full-charge flash and a fresh smoke (an older smoke's handle killed
