@@ -1,6 +1,8 @@
 # Release notes
 
-## Next release · Character buffs
+<a id="release-notes-v030"></a>
+
+## v0.3.0 · December 2, 2026
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
 
@@ -13,6 +15,8 @@ In [Saves → Buffs](menu/saves.md#character-buffs), open a fighter’s pop-up o
 | Player and CPU | Set each side’s buffs separately. |
 | Drill starts | Apply selected buffs when supported drills start or when you reset Training with L+R+A. |
 | Wario’s Waft | Each side uses one level. Previously, loads picked at random among ticked levels. |
+| Terry and Lucario | Adjust damage for GO or Aura unless the drill sets that fighter's percent. |
+| Joker | Set Arsène and the Rebel Gauge separately for each side. |
 | Existing Waft settings | Each side keeps the highest ticked level. |
 | Olimar’s lineup | See each slot’s colour and its leaf, bud or flower. |
 | Steve’s materials | See the game’s seven material icons while Steve is in the match. |
