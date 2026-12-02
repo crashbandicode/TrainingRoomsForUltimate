@@ -5,7 +5,8 @@
 use crate::model;
 
 use model::cpu::rng::Rng;
-use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Pop, Spell, Waft, CELLS, DEFS, NONE};
+use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Luma, Pop, Spell, Waft, CELLS, DEFS, NONE};
+use model::state::charge::{self, Line};
 use model::state::hooks::{summon_reply, SUMMON_UNCHECKED_STATUSES};
 use model::state::ids::UNRESOLVED;
 use model::state::settings::{Buffs, StateSettings, BUFF_KEYS};
@@ -57,10 +58,96 @@ fn state03_hero_spell_sequence() {
 }
 
 fn state03_unselected_done_immediately() {
-    for kind in [BuffKind::Cloud, BuffKind::Joker, BuffKind::LittleMac, BuffKind::Sephiroth, BuffKind::WiiFit, BuffKind::MinMin, BuffKind::Shulk, BuffKind::Wario] {
-        let outs = run(kind, NATURAL, &idle(1));
+    for kind in [BuffKind::Cloud, BuffKind::Joker, BuffKind::LittleMac, BuffKind::Sephiroth, BuffKind::WiiFit, BuffKind::MinMin, BuffKind::Shulk, BuffKind::Wario,
+        BuffKind::Olimar, BuffKind::Rosalina, BuffKind::IceClimbers, BuffKind::Banjo]
+    {
+        let outs = run(kind, NATURAL, &[BuffFacts { luma: Luma::Busy, ..BuffFacts::default() }]);
         assert!(outs[0].done && !outs[0].buffing, "{kind:?}");
+        assert_eq!(outs[0], BuffOut { done: true, ..BuffOut::default() }, "{kind:?}: Natural writes nothing");
     }
+}
+
+/// Olimar's cells over his live line: a Natural colour or maturity keeps that slot's, a None empties it (and the slots
+/// after it), a maturity is its bloom count, the next pluck is written as the last one before it. One frame.
+fn state03_olimar_line_from_cells() {
+    let live = Line { colour: [Some(0), Some(1), Some(2)], bloom: [Some(30), Some(1500), Some(2400)], pre: Some(2) };
+    assert_eq!(buff::olimar_line(&NATURAL, &live), None, "all Natural: the line is left alone");
+    // Slot 2 Purple, slot 3 None, slot 1 Flower, the next pluck Red.
+    let set = cells(BuffKind::Olimar, &[0, 5, 6, 3, 0, 0, 1]);
+    let want = Line { colour: [Some(0), Some(4), None], bloom: [Some(2400), Some(1500), Some(2400)], pre: Some(4) };
+    assert_eq!(buff::olimar_line(&set, &live), Some(want));
+    let outs = run(BuffKind::Olimar, set, &[BuffFacts { pikmin: live, ..BuffFacts::default() }]);
+    assert_eq!((outs[0].pikmin, outs[0].done, outs[0].buffing), (Some(want), true, false));
+    // Every colour plucks next as named; each maturity is a bloom count of that maturity.
+    for code in 1..=5u8 {
+        let line = buff::olimar_line(&cells(BuffKind::Olimar, &[0, 0, 0, 0, 0, 0, code]), &Line::default()).unwrap();
+        assert_eq!((line.pre.unwrap() + 1) % 5, i32::from(code) - 1, "next pluck {code}");
+        let bloom = buff::olimar_line(&cells(BuffKind::Olimar, &[0, 0, 0, code.min(3)]), &live).unwrap().bloom[0].unwrap();
+        assert_eq!(charge::bloom_state(bloom), i32::from(code.min(3)) - 1, "maturity {code}");
+    }
+    // The pop-up: the fit witness's four lines; a swap moves a whole slot, Natural included.
+    let olimar = buff::defs(BuffKind::Olimar);
+    let mut set = cells(BuffKind::Olimar, &[5, 2, 6, 3, 0, 1, 4]);
+    let text = |set: &Cells, focus: usize| -> Vec<String> {
+        (0..buff::lines(olimar)).map(|l| { let mut s = String::new(); pop(BuffKind::Olimar, focus, false).line(olimar, set, l, &mut s).unwrap(); s }).collect()
+    };
+    assert_eq!(text(&set, 0), ["[1 Purple]  2 Yellow  3 None", "1 Flower  2 Nat  3 Leaf", "Swap 1-2  Swap 2-3", "Next to pluck White"]);
+    let mut p = pop(BuffKind::Olimar, 7, false);
+    assert!(p.press(olimar, &mut set, model::menu::input::Button::A));
+    assert_eq!(&set[32..39], &[5, 6, 2, 3, 1, 0, 4], "Swap 2-3: colour and maturity of slots 2 and 3");
+}
+
+/// Rosalina: the step waits while Luma is on its way (after a load it reappears with her), then writes its health, or
+/// sends it away (its KO status) and sets its respawn timer once it is away. It never waits on a request that did not take.
+fn state03_luma_steps() {
+    let at = |luma| BuffFacts { luma, ..BuffFacts::default() };
+    // 25 HP: damage 15, once Luma is live.
+    let health = cells(BuffKind::Rosalina, &[0, 26]);
+    let outs = run(BuffKind::Rosalina, health, &[at(Luma::Busy), at(Luma::Busy), at(Luma::Live)]);
+    assert!(!outs[0].done && !outs[1].done && outs[0].luma_damage.is_none());
+    assert_eq!((outs[2].luma_damage, outs[2].done), (Some(15.0), true));
+    // Absent with a 3 s respawn: sent away once live (its health moot), the timer once it is away.
+    let absent = cells(BuffKind::Rosalina, &[2, 26, 4]);
+    let outs = run(BuffKind::Rosalina, absent, &[at(Luma::Live), at(Luma::Busy), at(Luma::Away)]);
+    assert!(outs[0].luma_away && outs[0].luma_damage.is_none() && !outs[0].done);
+    assert!(!outs[1].luma_away && !outs[1].done);
+    assert_eq!((outs[2].luma_wait, outs[2].done), (Some(180), true));
+    let outs = run(BuffKind::Rosalina, absent, &[at(Luma::Live), at(Luma::Live)]);
+    assert!(outs[1].done && !outs[1].luma_away, "a KO that did not take ends the step");
+    let out = run(BuffKind::Rosalina, absent, &[at(Luma::Away)])[0];
+    assert_eq!((out.luma_wait, out.done, out.luma_away), (Some(180), true, false), "already away: the timer only");
+    // Present: an away Luma comes back now, then 40 HP is no damage.
+    let present = cells(BuffKind::Rosalina, &[1, 41]);
+    let outs = run(BuffKind::Rosalina, present, &[at(Luma::Away), at(Luma::Busy), at(Luma::Live)]);
+    assert_eq!((outs[0].luma_wait, outs[0].done), (Some(0), false));
+    assert_eq!((outs[2].luma_damage, outs[2].done), (Some(0.0), true));
+    // Natural leaves an away Luma alone; no Luma ends the step; the timer alone (without Absent) writes nothing.
+    for (set, luma) in [(health, Luma::Away), (absent, Luma::Gone), (cells(BuffKind::Rosalina, &[0, 0, 4]), Luma::Live)] {
+        let out = run(BuffKind::Rosalina, set, &[at(luma)])[0];
+        assert_eq!(out, BuffOut { done: true, ..BuffOut::default() }, "{luma:?}");
+    }
+}
+
+/// Nana's damage (from Popo's step, one frame) and Banjo's Wonderwings (buffing through a 2-frame tail, so his counter is
+/// drawn at full size).
+fn state03_nana_damage_and_wonderwings() {
+    let out = run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[151]), &idle(1))[0];
+    assert_eq!((out.nana_damage, out.done, out.buffing), (Some(150.0), true, false));
+    assert_eq!(run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[1]), &idle(1))[0].nana_damage, Some(0.0), "0% is a value");
+    for (code, feathers) in [(1, 0), (4, 3), (6, 5)] {
+        let outs = run(BuffKind::Banjo, cells(BuffKind::Banjo, &[code]), &idle(3));
+        assert_eq!(outs.iter().map(|o| o.feathers).collect::<Vec<_>>(), [Some(feathers), None, None]);
+        assert!(outs[0].buffing && outs[1].buffing && !outs[0].done);
+        assert_eq!(outs.iter().position(|o| o.done), Some(2));
+    }
+    let text = |kind: BuffKind, values: &[u8]| {
+        let mut s = String::new();
+        pop(kind, usize::MAX, false).line(buff::defs(kind), &cells(kind, values), 0, &mut s).unwrap();
+        s
+    };
+    assert_eq!(text(BuffKind::IceClimbers, &[151]), "Nana damage ##### 150%");
+    assert_eq!(text(BuffKind::Banjo, &[4]), "Wonderwings ###.. 3");
+    assert_eq!(text(BuffKind::Rosalina, &[2]), "Luma Absent");
 }
 
 /// Joker, Cloud and Little Mac: one write on the first frame, then a two-frame tail.
@@ -164,7 +251,7 @@ fn state03_bookkeeping_by_record_and_clear() {
 
 /// The storage indices of the existing nine fighters are frozen: 0-14 are the legacy `buff_state` bits, 15 is Waft.
 fn buffs_table_indices_are_frozen_and_grouped() {
-    let frozen: [(BuffKind, &[u8]); 9] = [
+    let frozen: [(BuffKind, &[u8]); 13] = [
         (BuffKind::Hero, &[0, 1, 2, 3]),
         (BuffKind::Joker, &[4]),
         (BuffKind::WiiFit, &[5]),
@@ -174,6 +261,10 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         (BuffKind::Shulk, &[9, 10, 11, 12, 13]),
         (BuffKind::MinMin, &[14]),
         (BuffKind::Wario, &[15]),
+        (BuffKind::Olimar, &[32, 33, 34, 35, 36, 37, 38]),
+        (BuffKind::Rosalina, &[39, 40, 41]),
+        (BuffKind::IceClimbers, &[43]),
+        (BuffKind::Banjo, &[44]),
     ];
     for (kind, indices) in frozen {
         let stored: Vec<u8> = buff::defs(kind).iter().map(|d| d.index).filter(|i| *i != NONE).collect();
@@ -195,9 +286,11 @@ fn buffs_table_indices_are_frozen_and_grouped() {
     for def in DEFS.iter().filter(|d| d.index != NONE) {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
-    assert!(seen.iter().all(|s| *s), "no storage index is unused");
+    let unused: Vec<usize> = (0..CELLS).filter(|i| !seen[*i]).collect();
+    assert_eq!(unused, (16..32).chain([42]).collect::<Vec<_>>(), "16-31 are lane buffs-f1's; 42 is held (Nana's availability)");
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
+    assert_eq!(BuffKind::of(0x4c), Some(BuffKind::IceClimbers), "Nana's body shares the Ice Climbers' cells");
 }
 
 /// Every fighter's pop-up fits the anchored box: at most six lines, each at most 48 UTF-16 units and inside the grid's
@@ -454,6 +547,9 @@ fn buffs_selected_by_role_and_fighter() {
     assert!(!buffs.selected(0, BuffKind::Hero as i32), "all Natural: no wait");
     assert!(!buffs.selected(1, 0x06), "Kirby, also wearing a hat");
     assert_eq!(StateSettings::default().buffs, Buffs::default());
+    // Nana's placement starts the Ice Climbers' wait (Popo hands the record to her).
+    let climbers = Buffs { cells: [NATURAL, cells(BuffKind::IceClimbers, &[1])] };
+    assert!(climbers.selected(1, 0x4b) && climbers.selected(1, 0x4c) && !climbers.selected(0, 0x4c));
 }
 
 fn state03_summon_reply_standing_joker_rerequests_wait() {
@@ -513,6 +609,9 @@ fn case_table() {
         ("state03_wiifit_breathing_no_heal", state03_wiifit_breathing_no_heal as fn()),
         ("state03_minmin_sequence", state03_minmin_sequence as fn()),
         ("state03_bookkeeping_by_record_and_clear", state03_bookkeeping_by_record_and_clear as fn()),
+        ("state03_olimar_line_from_cells", state03_olimar_line_from_cells as fn()),
+        ("state03_luma_steps", state03_luma_steps as fn()),
+        ("state03_nana_damage_and_wonderwings", state03_nana_damage_and_wonderwings as fn()),
         ("buffs_table_indices_are_frozen_and_grouped", buffs_table_indices_are_frozen_and_grouped as fn()),
         ("buffs_table_fits_the_popup_for_every_focus", buffs_table_fits_the_popup_for_every_focus as fn()),
         ("buffs_table_values_are_todays_behaviours", buffs_table_values_are_todays_behaviours as fn()),
