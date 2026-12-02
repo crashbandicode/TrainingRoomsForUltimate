@@ -498,7 +498,7 @@ pub struct Plan {
 impl Plan {
     pub const CAPACITY: usize = 24;
 
-    fn push(&mut self, step: Step) {
+    pub(super) fn push(&mut self, step: Step) {
         if self.len < Self::CAPACITY {
             self.steps[self.len] = Some(step);
             self.len += 1;
@@ -548,6 +548,11 @@ pub fn plan_write(ids: &Table, kind: i32, charge: &Charge) -> Plan {
         Some(entry) => plan_entry(entry, charge),
         None => Plan::default(),
     }
+}
+
+/// The writes of a Load for `charge` on the fighter whose entry names `kind` (a buff's value: no saved kind to compare).
+pub fn plan_for(kind: C, charge: &Charge) -> Plan {
+    ENTRIES.iter().find(|e| e.kinds.contains(&kind)).map_or_else(Plan::default, |entry| plan_entry(entry, charge))
 }
 
 /// The copied charge a Kirby gets when his copy starts (SPEC-state-05 §5.2 step 4): the record's `int_z`

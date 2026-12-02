@@ -1,6 +1,7 @@
-//! Buffs applied after a state is placed (SPEC-state-03): Hero's spells, Joker's Arsene, Wii Fit's Deep
+//! Buffs applied after a state is placed (SPEC-state-03): Hero's spells and MP, Joker's Arsene, Wii Fit's Deep
 //! Breathing, Cloud's Limit, Little Mac's KO Punch, Sephiroth's Winged form, a Shulk Monado Art, Min Min's
-//! Power Dragon arm and a Wario waft level. Pure: one `BuffState` per save-state record (player, CPU)
+//! Power Dragon arm, a Wario waft level, Kazuya's Rage, Incineroar's Revenge, Game & Watch's bucket and Sora's spell.
+//! Pure: one `BuffState` per save-state record (player, CPU)
 //! steps on every `ApplyBuff` frame, reads facts the runtime took from the game and answers what to write.
 //!
 //! What each role chose is a row of one-byte cells (`Cells`), named by one table (`DEFS`): the Buffs pop-up draws and
@@ -13,6 +14,9 @@
 
 use core::fmt::{self, Write};
 
+use super::charge::{self, Op, Plan, Step};
+use super::ids::C;
+use super::record::Charge;
 use crate::model::cpu::rng::Rng;
 use crate::model::menu::input::Button;
 
@@ -20,15 +24,19 @@ use crate::model::menu::input::Button;
 /// the portrait grid shows and the game's fighter carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuffKind {
+    GameWatch = 0x1c,
     Wario = 0x21,
     WiiFit = 0x32,
     LittleMac = 0x34,
     Shulk = 0x39,
     Cloud = 0x3e,
+    Incineroar = 0x47,
     Joker = 0x52,
     Hero = 0x53,
     MinMin = 0x57,
     Sephiroth = 0x59,
+    Kazuya = 0x5c,
+    Sora = 0x5d,
 }
 
 impl BuffKind {
@@ -135,7 +143,7 @@ impl Def {
 /// The storage index of an action.
 pub const NONE: u8 = u8::MAX;
 /// Cells per role. A new cell takes the next index, also for a fighter already in the table.
-pub const CELLS: usize = 16;
+pub const CELLS: usize = 21;
 /// One role's choices, by storage index.
 pub type Cells = [u8; CELLS];
 
@@ -143,13 +151,21 @@ const fn def(fighter: BuffKind, label: &'static str, domain: Domain, line: u8, i
     Def { fighter, label, domain, line, index }
 }
 
-const ACTIVE: Domain = Domain::Pick(&[(1, "Active")]);
-const FULL: Domain = Domain::Number(100, 100, "%");
-const WAFT: Domain = Domain::Pick(&[(1, "Mini"), (2, "Half"), (3, "Full")]);
+/// Off is `2`, Active `1` (the legacy code).
+const ACTIVE: Domain = Domain::Pick(&[(2, "Off"), (1, "Active")]);
+const PERCENT: Domain = Domain::Number(0, 100, "%");
+const WAFT: Domain = Domain::Pick(&[(4, "Empty"), (1, "Mini"), (2, "Half"), (3, "Full")]);
+/// Revenge's rate: the game caps it at 3 (`param_special_lw` 0x1b3f8ea8af).
+const REVENGE: Domain = Domain::Pick(&[(1, "1x"), (2, "1.5x"), (3, "2x"), (4, "2.5x"), (5, "3x")]);
+/// Sora's spells in the game's cycle; a code is the game's `MAGIC_KIND` plus one.
+const MAGIC: Domain = Domain::Pick(&[(1, "Fire"), (3, "Thunder"), (2, "Blizzard")]);
+/// Game & Watch's bucket: a code is the oil drops plus one.
+const OIL: Domain = Domain::Pick(&[(1, "Empty"), (2, "1"), (3, "2"), (4, "Full")]);
 
 /// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
-/// `buff_state` bits of the same number; 15 is Wario's level.
-pub static DEFS: [Def; 16] = {
+/// `buff_state` bits of the same number; 15 is Wario's level; 16-20 are lane f1's. 21 and 22 stay reserved for Terry's
+/// GO and Lucario's Aura (held for the operator).
+pub static DEFS: [Def; 21] = {
     use BuffKind::*;
     use Domain::Tick;
     [
@@ -157,10 +173,11 @@ pub static DEFS: [Def; 16] = {
         def(Hero, "Oomph", Tick, 0, 1),
         def(Hero, "Psyche Up", Tick, 1, 2),
         def(Hero, "Bounce", Tick, 1, 3),
+        def(Hero, "MP", Domain::Number(0, 100, ""), 2, 16),
         def(Joker, "Arsene", ACTIVE, 0, 4),
         def(WiiFit, "Deep Breathing", ACTIVE, 0, 5),
-        def(Cloud, "Limit", FULL, 0, 6),
-        def(LittleMac, "KO Meter", FULL, 0, 7),
+        def(Cloud, "Limit", PERCENT, 0, 6),
+        def(LittleMac, "KO Meter", PERCENT, 0, 7),
         def(Sephiroth, "Wing", ACTIVE, 0, 8),
         def(Shulk, "Jump", Tick, 0, 9),
         def(Shulk, "Speed", Tick, 0, 10),
@@ -169,6 +186,10 @@ pub static DEFS: [Def; 16] = {
         def(Shulk, "Smash", Tick, 2, 13),
         def(MinMin, "Power Dragon", ACTIVE, 0, 14),
         def(Wario, "Waft", WAFT, 0, 15),
+        def(Kazuya, "Rage", ACTIVE, 0, 17),
+        def(Incineroar, "Revenge", REVENGE, 0, 18),
+        def(GameWatch, "Oil Panic", OIL, 0, 19),
+        def(Sora, "Magic", MAGIC, 0, 20),
     ]
 };
 
@@ -301,16 +322,21 @@ pub enum Art {
     Smash,
 }
 
-/// The Wario waft levels.
+/// The Wario waft levels, and Empty (the game's own gas reset).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Waft {
     Mini,
     Half,
     Full,
+    Empty,
 }
 
+/// What a raised wing's deactivate point is set to for Off: above its threshold, so the game's own deactivation runs
+/// (it zeroes the point again).
+pub const WING_OFF: f32 = 99_999.0;
+
 /// What one `ApplyBuff` frame does.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuffOut {
     /// The record's buffing flag after this frame (the effect, sound, wing and heal hooks read it).
     pub buffing: bool,
@@ -319,10 +345,9 @@ pub struct BuffOut {
     pub hero_cast: Option<Spell>,
     /// Hero or Shulk or Wii Fit: set the motion rate (50 / 40 / 40) while in the buff's status.
     pub motion_rate: Option<f32>,
-    /// Cloud: add 100 limit. Joker: add 120 rebel gauge. Little Mac: KO gauge 100.
-    pub add_limit: bool,
+    /// Cloud: clear the gauge (the game's own Limit clear), then add this many percent. Joker: add 120 rebel gauge.
+    pub limit: Option<f32>,
     pub add_rebel: bool,
-    pub ko_gauge: bool,
     /// Sephiroth: raise / clear the two rule flags.
     pub wing_flags_on: bool,
     pub wing_flags_off: bool,
@@ -332,8 +357,14 @@ pub struct BuffOut {
     pub shulk_write: Option<Art>,
     /// Wii Fit: force `SPECIAL_LW_SUCCESS` (not blocking shield).
     pub wii_force: bool,
-    /// Min Min: the whole Power Dragon sequence.
-    pub minmin: bool,
+    /// Min Min: the whole Power Dragon sequence, or the game's own dragon-arm off.
+    pub minmin: Option<bool>,
+    /// Kazuya: the game's Rage on or off. Incineroar: the game's Revenge off. Hero: MP through the game's setter.
+    pub rage: Option<bool>,
+    pub revenge_off: bool,
+    pub hero_mp: Option<f32>,
+    /// Work fields and visuals, executed as a charge plan after everything above.
+    pub plan: Plan,
     /// The step is complete: clear the flag, the marker goes to `NoAction`.
     pub done: bool,
 }
@@ -420,8 +451,9 @@ impl BuffState {
                     self.remaining = self.remaining.saturating_sub(1);
                 }
                 if self.remaining == 0 {
-                    // The spell's sound is late: a 3-frame tail, still silenced.
+                    // The spell's sound is late: a 3-frame tail, still silenced. The spells spent MP: it is set last.
                     out.done = !self.still_delaying(3);
+                    out.hero_mp = (out.done && cells[16] != 0).then_some(f32::from(cells[16]) - 1.0);
                 } else if let Some(spell) = spells.clone().nth(usize::from(self.remaining - 1)) {
                     if facts.hero_cast_now {
                         out.motion_rate = Some(50.0);
@@ -433,28 +465,43 @@ impl BuffState {
                     self.remaining = spells.clone().count() as u8;
                 }
             }
-            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac => {
-                let limit = kind == BuffKind::Cloud && cells[6] != 0;
-                let rebel = kind == BuffKind::Joker && cells[4] != 0;
-                let ko = kind == BuffKind::LittleMac && cells[7] != 0;
-                if !(limit || rebel || ko) {
+            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac | BuffKind::Kazuya => {
+                let code = cells[match kind { BuffKind::Cloud => 6, BuffKind::Joker => 4, BuffKind::LittleMac => 7, _ => 17 }];
+                if code == 0 {
                     out.done = true;
                 } else {
                     if first {
                         self.started = true;
                         self.buffing = true;
-                        out.add_limit = limit;
-                        out.add_rebel = rebel;
-                        out.ko_gauge = ko;
+                        let percent = f32::from(code - 1);
+                        match (kind, code) {
+                            (BuffKind::Cloud, _) => out.limit = Some(percent),
+                            (BuffKind::LittleMac, _) => out.plan.push(Step::SetFloat(C::LittleMacKoGauge, percent)),
+                            (BuffKind::Joker, 1) => out.add_rebel = true,
+                            (BuffKind::Joker, _) => {
+                                out.plan.push(Step::SetFloat(C::JokerRebelGauge, 0.0));
+                                out.plan.push(Step::SetFlag(C::JokerDoyleSummon, false));
+                            }
+                            _ => {
+                                // Off: Rage ends and counts as used for this stock, so damage does not start it again.
+                                out.rage = Some(code == 1);
+                                if code == 2 {
+                                    out.plan.push(Step::SetFlag(C::KazuyaRageDone, true));
+                                }
+                            }
+                        }
                     }
-                    // The voice or KO sound is late: a 2-frame tail.
+                    // The voice, KO or Rage sound is late: a 2-frame tail.
                     out.done = !self.still_delaying(2);
                 }
             }
             BuffKind::Sephiroth => {
-                if cells[8] == 0 {
+                if cells[8] != 1 {
                     out.wing_flags_off = self.wing_raised;
                     self.wing_raised = false;
+                    if cells[8] == 2 && facts.wing_activated {
+                        out.plan.push(Step::SetFloat(C::SephirothDeactivatePoint, WING_OFF));
+                    }
                     out.done = true;
                 } else {
                     if first {
@@ -475,7 +522,7 @@ impl BuffState {
                 if first {
                     self.started = true;
                     let level = usize::from(cells[15]).wrapping_sub(1);
-                    out.waft = [Waft::Mini, Waft::Half, Waft::Full].get(level).copied();
+                    out.waft = [Waft::Mini, Waft::Half, Waft::Full, Waft::Empty].get(level).copied();
                 }
                 out.done = true;
             }
@@ -500,7 +547,11 @@ impl BuffState {
                 }
             }
             BuffKind::WiiFit => {
-                if cells[5] == 0 {
+                if cells[5] != 1 {
+                    // Off: one frame of Deep Breathing left, so the game's own expiry ends it.
+                    if cells[5] == 2 {
+                        out.plan.push(Step::SetInt(C::WiiFitEffectiveFrame, 1));
+                    }
                     out.done = true;
                 } else {
                     self.started = true;
@@ -515,7 +566,30 @@ impl BuffState {
                 }
             }
             BuffKind::MinMin => {
-                out.minmin = cells[14] != 0;
+                out.minmin = [None, Some(true), Some(false)][usize::from(cells[14].min(2))];
+                out.done = true;
+            }
+            BuffKind::Incineroar => {
+                // 1x: the game's own Revenge off; more: the charge restore's Revenge, with a fresh timer and its aura.
+                out.revenge_off = cells[18] == 1;
+                if cells[18] > 1 {
+                    let rate = Some(0.5 + 0.5 * f32::from(cells[18]));
+                    let revenge = Charge { int_x: Some(-1), float_x: Some(0.0), float_y: rate, has_charge: Some(true), ..Charge::default() };
+                    out.plan = charge::plan_for(C::KindIncineroar, &revenge);
+                }
+                out.done = true;
+            }
+            BuffKind::GameWatch | BuffKind::Sora => {
+                // The charge restore's steps: the bucket and its flash (an empty absorbed total: the weakest Oil Panic), the spell
+                // (a Sora code is the game's MAGIC_KIND plus one).
+                if kind == BuffKind::Sora && cells[20] != 0 {
+                    out.plan.push(Step::SoraSpell(i32::from(cells[20]) - 1));
+                } else if kind == BuffKind::GameWatch && cells[19] != 0 {
+                    let gauge = f32::from(cells[19] - 1);
+                    out.plan.push(Step::SetFloat(C::GameWatchGauge, gauge));
+                    out.plan.push(Step::SetFloat(C::GameWatchAttack, 0.0));
+                    out.plan.push(Step::Visual([Op::RemoveChargeMax, Op::ChargeMax][usize::from(cells[19] == 4)]));
+                }
                 out.done = true;
             }
         }

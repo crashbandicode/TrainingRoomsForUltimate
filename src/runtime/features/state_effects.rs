@@ -93,9 +93,9 @@ unsafe fn silence(accessor: usize, ids: &Table) {
 /// Execute one `ApplyBuff` frame's answer.
 ///
 /// # Safety
-/// The buff sites passed their guards; `accessor` is a live fighter's module accessor (every buff native takes it, Cloud's limit
-/// gauge too since 1076ddc).
-pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) {
+/// The buff sites passed their guards; `accessor` is a live fighter's module accessor (Cloud's limit gauge takes it too since
+/// 1076ddc) and `fighter` that fighter's object (the natives of the Limit clear, the dragon arm, Revenge and MP take it).
+pub unsafe fn run_buff(accessor: usize, fighter: usize, entry: i32, ids: &Table, out: &BuffOut) {
     silence(accessor, ids);
     if let Some(spell) = out.hero_cast {
         let command = match spell {
@@ -110,16 +110,12 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
             natives::change_status_force(accessor, status, true);
         }
     }
-    if out.add_limit {
-        n::cloud_add_limit(accessor, 100.0);
+    if let Some(limit) = out.limit {
+        n::cloud_limit_clear(fighter);
+        n::cloud_add_limit(accessor, limit);
     }
     if out.add_rebel {
         n::jack_add_rebel(accessor, entry, 120.0);
-    }
-    if out.ko_gauge {
-        if let Some(slot) = id(ids, C::LittleMacKoGauge) {
-            natives::set_float(accessor, 100.0, slot);
-        }
     }
     for (wanted, on) in [(out.wing_flags_on, true), (out.wing_flags_off, false)] {
         if wanted {
@@ -130,11 +126,13 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
             }
         }
     }
-    if let Some(level) = out.waft {
+    if out.waft == Some(Waft::Empty) {
+        n::wario_gass_reset(accessor);
+    } else if let Some(level) = out.waft {
         let (param, level_c) = match level {
             Waft::Mini => ("gass_middle_time", C::WarioGassLevelM),
             Waft::Half => ("gass_large_time", C::WarioGassLevelL),
-            Waft::Full => ("gass_max_time", C::WarioGassLevelFly),
+            _ => ("gass_max_time", C::WarioGassLevelFly),
         };
         let seconds = natives::get_param_float(accessor, hash40("param_special_lw"), hash40(param));
         if let (Some(count_id), Some(level_id), Some(level_value)) = (id(ids, C::WarioGassCount), id(ids, C::WarioGassLevel), id(ids, level_c)) {
@@ -171,9 +169,21 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
     if let Some(rate) = out.motion_rate {
         n::motion_set_rate(accessor, rate);
     }
-    if out.minmin {
-        min_min_dragon(accessor, ids);
+    match out.minmin {
+        Some(true) => min_min_dragon(accessor, ids),
+        Some(false) => n::min_min_dragon_off(fighter),
+        None => {}
     }
+    if let Some(on) = out.rage {
+        n::kazuya_set_rage(accessor, on);
+    }
+    if out.revenge_off {
+        n::revenge_off(fighter);
+    }
+    if let Some(mp) = out.hero_mp {
+        n::hero_set_sp(fighter, mp);
+    }
+    run_charge(accessor, fighter, ids, &out.plan);
 }
 
 /// Min Min's Power Dragon arm: the sequence of the game's own routine, with its raw hash40 values as
