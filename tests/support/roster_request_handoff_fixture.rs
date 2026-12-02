@@ -1,4 +1,11 @@
-fn clip_commits(_: Role, _: Selection, _: bool) -> bool { true }
+// CLIP_COMMITS
+mod roster_requests {
+    pub fn commit_direct(_: bool, _: u32) -> bool {
+        super::CLIP_COMMITS.fetch_add(1, super::Ordering::Relaxed);
+        true
+    }
+}
+static CLIP_COMMITS: AtomicUsize = AtomicUsize::new(0);
 use runtime::lobby::training::{self, lobby};
 type Request = GenericRequest;
 use engine::swap::cycle_members::{admitted, over_pending, Admission};
@@ -153,6 +160,7 @@ static BASE: AtomicUsize = AtomicUsize::new(1);
 static GLOBAL_BUSY: AtomicBool = AtomicBool::new(false);
 static RECORDING: AtomicBool = AtomicBool::new(false);
 static LOADING_SAVE: AtomicBool = AtomicBool::new(false);
+static COSTUME_PENDING: AtomicBool = AtomicBool::new(false);
 static NATIVE_MENU_BUSY: AtomicBool = AtomicBool::new(false);
 static SHORTCUT_PENDING: AtomicBool = AtomicBool::new(false);
 static MENU_CAPTURED: AtomicBool = AtomicBool::new(false);
@@ -273,7 +281,10 @@ mod runtime {
                 super::super::super::RECORDING.load(super::super::super::Ordering::Relaxed)
             }
             pub mod save_states {
-                pub fn costume_pending() -> bool { false }
+                pub fn costume_pending() -> bool {
+                    super::super::super::super::COSTUME_PENDING
+                        .load(super::super::super::super::Ordering::Relaxed)
+                }
                 pub fn is_loading() -> bool {
                     super::super::super::super::LOADING_SAVE
                         .load(super::super::super::super::Ordering::Relaxed)
@@ -507,6 +518,7 @@ fn reset_fixture() {
     GLOBAL_BUSY.store(false, Ordering::Relaxed);
     RECORDING.store(false, Ordering::Relaxed);
     LOADING_SAVE.store(false, Ordering::Relaxed);
+    COSTUME_PENDING.store(false, Ordering::Relaxed);
     NATIVE_MENU_BUSY.store(false, Ordering::Relaxed);
     SHORTCUT_PENDING.store(false, Ordering::Relaxed);
     MENU_CAPTURED.store(false, Ordering::Relaxed);
@@ -738,4 +750,33 @@ fn user_refresh_and_user_pick_keep_the_user_owner() {
     assert_eq!(owner, Requester::User);
     Role::Cpu.sync_selection(Fighter(0x48), owner);
     assert_eq!(setting(&MENU).cpu_character, Fighter(0x48));
+}
+
+
+#[test]
+fn state_owned_palette_reload_admits_its_own_request_only_before_placement() {
+    for role in [Role::Player, Role::Cpu] {
+        reset_fixture();
+        COSTUME_PENDING.store(true, Ordering::Relaxed);
+        let saved = Selection::Direct(Fighter(0x2000));
+        let normal = Selection::Direct(Fighter(0x54));
+        assert_eq!(queue_owned(role, normal, false, true, Requester::User), Admission::Busy);
+        assert_eq!(queue_owned(role, saved, false, true, Requester::User), Admission::Busy);
+        LOADING_SAVE.store(true, Ordering::Relaxed);
+        assert_eq!(queue_owned(role, saved, false, true, Requester::Practice), Admission::Busy);
+        LOADING_SAVE.store(false, Ordering::Relaxed);
+        assert_eq!(queue_owned(role, saved, false, true, Requester::Practice), Admission::Accepted);
+        assert!(generic_pending(role));
+        assert_eq!(state_for(role).lock().pending.unwrap().selection, saved);
+    }
+}
+
+
+#[test]
+fn an_internal_palette_request_cannot_commit_a_same_kind_clip_switch() {
+    CLIP_COMMITS.store(0, Ordering::Relaxed);
+    assert!(clip_commits(Role::Player, Selection::Direct(Fighter(0x2000)), true));
+    assert_eq!(CLIP_COMMITS.load(Ordering::Relaxed), 0);
+    assert!(clip_commits(Role::Player, Selection::Direct(Fighter(0)), true));
+    assert_eq!(CLIP_COMMITS.load(Ordering::Relaxed), 1);
 }

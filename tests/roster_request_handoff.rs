@@ -220,7 +220,15 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
     let sync_selection = block(roster, "fn sync_selection(self, fighter: TrioFighter, owner: Requester)");
     let persists = block(model_player, "pub fn persists_selection(owner:Requester)->bool");
     let mut fixture = FIXTURE.to_owned();
-    fixture = replace_once(fixture, "// QUEUE_OWNED", owned);
+    let clip_commits = block(roster, "fn clip_commits(role: Role, selection: Selection, user: bool)");
+    fixture = replace_once(fixture, "// CLIP_COMMITS", &clip_commits.replace("super::roster_requests::", "roster_requests::"));
+    let restores_costume = block(roster, "fn restores_costume(selection: Selection)");
+    let state_blocks_roster = block(roster, "fn state_blocks_roster(restores_costume: bool)");
+    fixture = replace_once(
+        fixture,
+        "// QUEUE_OWNED",
+        &format!("{restores_costume}\n{state_blocks_roster}\n{owned}"),
+    );
     fixture = replace_once(fixture, "// LIVE_OWNER", live_owner);
     fixture = replace_once(fixture, "// SYNC_SELECTION", sync_selection);
     fixture = replace_once(fixture, "// PERSISTS_SELECTION", persists);

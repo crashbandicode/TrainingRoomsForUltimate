@@ -90,7 +90,7 @@ pub(crate) mod save_states {
         unsafe { crate::runtime::game::natives::stage_id() }
     }
 
-    /// A save state is loading (package 3's fact, `features::states::is_loading`).
+    /// A save state is placing fighters. Its earlier costume phase has a separate gate.
     pub fn is_loading() -> bool {
         crate::runtime::features::states::is_placing()
     }
