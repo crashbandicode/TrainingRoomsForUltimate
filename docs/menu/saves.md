@@ -54,7 +54,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Steve | Sword, Pickaxe, Axe; Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond; Full, Half, Broken (not the shovel) | |
 | Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, uses (max 8, 20, 6, 10, 3); 0 recharges as after a last use | |
 | R.O.B. | Fuel; Laser | **Natural**, 0-100% | |
-| Inkling | Ink | **Natural**, 0-100% of the tank | |
+| Inkling | Ink; Opponent ink | **Natural**, 0-100% of the tank; 0-100% of the opponent's, which dries | |
 | King K. Rool | Belly armor | **Natural**, 1-100% | |
 | Piranha Plant | Poison Breath | **Natural**, 0-100%; full shows its smoke | |
 

@@ -227,6 +227,13 @@ pub unsafe fn tantan_set_punch_kind(fighter: usize, kind: i32) {
     at::<extern "C" fn(usize, i32)>(s::STATE_TANTAN_SET_PUNCH_KIND_OFFSET).map_or_else(Default::default, |f| f(fighter, kind))
 }
 
+/// `InkPaintModule::set_ink` on a fighter's accessor: `share` of its `ink_max`, as the ink of the fighter whose object id is
+/// `owner` (the module keys its ink by the owning fighter, a bounds-checked lookup, and clamps the amount to the maximum).
+pub unsafe fn ink_share(accessor: usize, share: f32, owner: u32) {
+    let amount = share * at::<extern "C" fn(usize) -> f32>(s::STATE_INK_MAX_OFFSET).map_or_else(Default::default, |f| f(accessor));
+    at::<extern "C" fn(usize, f32, u32)>(s::STATE_INK_SET_OFFSET).map_or_else(Default::default, |f| f(accessor, amount, owner))
+}
+
 /// `WorkModule::get_param_int(accessor, kind, name)` through the save states' hook (a pass-through for
 /// anything but a death parameter).
 pub unsafe fn get_param_int(accessor: usize, kind: u64, name: u64) -> i32 {

@@ -499,6 +499,9 @@ pub enum Step {
     SoraSpell(i32),
     /// Buffs: Inkling's tank through `FighterSpecializer_Inkling::change_ink` (it refreshes the HUD tank).
     Ink(f32),
+    /// Buffs: Inkling's ink on the opponent, this share of its ink maximum (`InkPaintModule::set_ink` keyed by the
+    /// Inkling's object id); 0 leaves none of it.
+    FoeInk(f32),
     /// Buffs: Min Min's right ARM through `FighterSpecializer_Tantan::set_punch_kind` (it shows that arm).
     PunchKind(i32),
     /// Buffs: Robin's HUD redrawn for the weapon it shows (`FighterSpecializer_Reflet::change_hud_kind`).

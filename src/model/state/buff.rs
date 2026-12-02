@@ -166,8 +166,8 @@ const DURABILITY: Domain = Domain::Pick(&[(1, "Full"), (2, "Half"), (3, "Broken"
 const ARM: Domain = Domain::Pick(&[(3, "Ramram"), (2, "Megawatt"), (1, "Dragon")]);
 
 /// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
-/// `buff_state` bits of the same number; 15 is Wario's level; 48-70 are the resource fighters' (67 is reserved).
-pub static DEFS: [Def; 38] = {
+/// `buff_state` bits of the same number; 15 is Wario's level; 48-70 are the resource fighters'.
+pub static DEFS: [Def; 39] = {
     use BuffKind::*;
     use Domain::Tick;
     [
@@ -207,6 +207,7 @@ pub static DEFS: [Def; 38] = {
         def(Rob, "Fuel", PERCENT, 0, 64),
         def(Rob, "Laser", PERCENT, 1, 65),
         def(Inkling, "Ink", PERCENT, 0, 66),
+        def(Inkling, "Opponent ink", PERCENT, 1, 67),
         def(Krool, "Belly armor", Domain::Number(1, 100, "%"), 0, 68),
         def(Piranha, "Poison Breath", PERCENT, 0, 69),
     ]
@@ -238,7 +239,10 @@ fn resources(kind: BuffKind, c: &Cells) -> Plan {
             plan.extend(float(64, C::RobBurner, 160.0));
         }
         BuffKind::Krool => plan.extend(float(68, C::KroolWaistLife, 18.01)),
-        BuffKind::Inkling => plan.extend(share(66, 150.0).map(Step::Ink)),
+        BuffKind::Inkling => {
+            plan.extend(share(66, 150.0).map(Step::Ink));
+            plan.extend(share(67, 1.0).map(Step::FoeInk));
+        }
         BuffKind::MinMin => plan.extend(value(70).map(|v| Step::PunchKind(v as i32))),
         BuffKind::Steve if steve != [0; 11] => plan.push(Step::Steve(steve)),
         BuffKind::Piranha => return charge::plan_of(C::KindPiranha, |p| p.int_x = count),
