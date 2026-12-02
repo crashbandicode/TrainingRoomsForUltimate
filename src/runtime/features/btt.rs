@@ -286,6 +286,11 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
                 mode.close_menu(true, false);
             }
         });
+        mode.check_placements(|point| {
+            use crate::model::stage_geometry::{classify, Place};
+            native && super::tech_surfaces::blast_bounds().zip(super::stage_geometry::RayProbe::new(at))
+                .is_some_and(|(blast, mut ray)| classify(&mut ray, blast, point) == Ok(Place::Solid))
+        });
         dispatch(&mut mode, true);
         if on && !super::states::buff_hold() {
             let tick = mode.keeper(at) && !owners.covers_strip();
