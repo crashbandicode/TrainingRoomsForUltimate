@@ -2,7 +2,7 @@
 (as rel-v020's and rb-tr's smoke packets reuse them) with P1 Hero and CPU Joker, a settings fixture with Hero's four
 spells and Arsene ticked and Lobby Practice on, and the buffs-rt rows (buffs_rt_steps.py).
 
-usage: make_packet.py <commit> <release NRO>
+usage: make_packet.py <commit> <NRO> [comma-separated rows]; select rt-probe-* explicitly with the probe NRO
 """
 import copy
 import hashlib
@@ -109,7 +109,11 @@ tests.append(row("rt-lobby", "lobby", "Waiting room: a Natural P1's Tech start a
                  6, start="lobby", gate="lp-lobby-live"))
 tests.append(row("rt-lobby-buffed", "lobby_buffed", "(d) Waiting room, Mash out puts Joker in: the partner's buffs once.",
                  6, start="lobby", gate="lp-lobby-live"))
-only = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None  # test rows to keep (boot 2 carries boot 1's passes)
-plan["rows"] = [boot, bridge, training, *(t for t in tests if only is None or t["id"] in only)]
+if len(sys.argv) > 3:
+    only = set(sys.argv[3].split(","))
+    tests = [t for t in tests if t["id"] in only]
+else:
+    tests = [t for t in tests if not t["id"].startswith("rt-probe-")]
+plan["rows"] = [boot, bridge, training, *tests]
 (packet / "rows.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 print(packet, len(plan["rows"]), "rows; nro", NRO_SHA)
