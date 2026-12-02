@@ -100,6 +100,30 @@ fn direct_buffs_apply_with_save_states_off() {
     assert!(!machine.is_loading() && !machine.save_marked());
 }
 
+fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
+    let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
+    let requests = body(frame, "let (save_chord, load_chord, ticket, course_load) = if save_state_step {", "} else {");
+    for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.swap(", "apply_bound_post();", "COURSE.advance(ticket)"] {
+        assert!(requests.contains(admission), "{admission} belongs to the save-state gate");
+    }
+    let refusal = body(STATES, "fn refuse_pending(", "\n}\n");
+    assert!(refusal.contains("SAVE_REQUEST.swap(false"));
+    assert!(refusal.contains("LOAD_REQUEST.swap(false"));
+}
+
+fn a_temporary_restore_takes_over_direct_buffs_with_save_states_off() {
+    let (mut machine, mut rng) = (loaded(), Rng::new(7));
+    let off = StateSettings { enable: false, ..StateSettings::default() };
+    assert!(machine.begin_buffs(0b11));
+    assert_eq!(wait(&mut machine, 0, &off, &mut rng), Some(Marker::ApplyBuff));
+    assert!(machine.begin_temporary([saved(), saved()]));
+    assert!(machine.is_loading() && machine.buff_hold());
+    let outs = land(&mut machine, &off, &mut rng);
+    assert!(outs.iter().all(|out| out.wait.is_none()));
+    assert_eq!(outs.iter().filter(|out| out.restored.is_some()).count(), 1);
+    assert!(!machine.is_loading() && !machine.buff_hold());
+}
+
 fn a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures() {
     let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
     let save = machine.frame(&FrameIn { save_chord: true, ..input(0) }, &s, &mut rng);
@@ -310,13 +334,22 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
         "a passed native reset may buff a BTT run, but leaves the Placing phase alone");
     assert!(owed.contains("Some(Game::Tech) if !super::tech::placing() && !super::tech::wizard_active()"),
         "a passed native reset may buff a Tech run, but leaves Tech's editors alone");
-    // The edge drills: at binding (both roles, after any wizard), a genuine new CPU body (the CPU), and no request for a
-    // restart (the hub or the lobby's load already applies them); the hold keeps placement, the wizard and AI input out.
+    // The edge drills: at binding, at a passed native restart outside the wizard, or for a genuine new CPU body.
+    // A destroyed entry does not cancel an owed fresh binding. An accepted lobby quick restore covers the replacement too.
     let edge = include_str!("../src/runtime/features/edge_juggle.rs");
     let frame = body(edge, "pub unsafe fn frame(", "\npub fn look(");
     assert_eq!(edge.matches("request_pair_buffs(").count(), 1);
     assert_eq!(frame.matches("buffs: states::BOTH").count(), 1);
-    assert!(body(frame, "if RESTART.swap(false", "\n    }\n").contains("run.buffs = 0"));
+    let restart = body(frame, "let restart = RESTART.swap(", "let Engine");
+    assert!(restart.contains("Restart::Loaded") && restart.contains("run.buffs = 0"));
+    assert!(restart.contains("Restart::Passed") && restart.contains("run.wizard.is_none()")
+        && restart.contains("run.buffs |= states::BOTH"));
+    assert!(!restart.contains("Restart::Destroyed"), "an entry-destroyed cause preserves already owed work");
+    assert!(body(frame, "else if run.body != body", "let bucket")
+        .contains("restart != Restart::Loaded as u8"), "a quick restore also covers a replacement at the restart");
+    assert!(owed.contains("Game::GuardEdge | Game::Juggler | Game::LedgeTrap")
+        && owed.contains("Restart::Passed") && owed.contains("Restart::Destroyed"),
+        "a passed native reset goes through the confirmed edge binding");
     assert_eq!(frame.matches("run.buffs |= states::CPU").count(), 1);
     assert!(frame.contains("request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu)"), "sample the current confirmed pair");
     assert!(at(frame, "request_pair_buffs(") < at(frame, "states::buff_hold()"));
@@ -331,9 +364,12 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(body(mash, "if restart {", "\n    }\n").contains("game.buffed = None"));
     // Tech: placement, launch and ticking wait; the stop of an attempt in flight comes first.
     let tech = include_str!("../src/runtime/features/tech.rs");
-    assert_eq!(tech.matches("buff_hold()").count(), 1);
+    assert_eq!(tech.matches("buff_hold()").count(), 2);
     assert!(at(tech, "run.controller.stop(&mut run.adapter);\n            run.epoch") < at(tech, "buff_hold()"));
     assert!(at(tech, "buff_hold()") < at(tech, "run.controller.start("));
+    let editor_start = body(tech, "if placing() {\n            if !view.start", "let Ok(attempt)");
+    assert!(at(editor_start, "request_pair_buffs(") < at(editor_start, "buff_hold()"),
+        "accepting Start in a Tech editor requests buffs before the attempt advances");
     // Eggs-ercise: the clock, hit scoring and the CPU target's writes.
     let eggs = include_str!("../src/runtime/features/hitbox.rs");
     assert_eq!(eggs.matches("buff_hold()").count(), 2);
@@ -349,7 +385,8 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(body(btt, "pub unsafe fn poll(", "\n}\n").contains("buff_hold()"));
     assert!(pass.contains("if on && !super::states::buff_hold()"));
     // The lobby's quick reset is a load: it asks for nothing.
-    assert!(!include_str!("../src/runtime/features/states/quick_reset.rs").contains("request_buffs("));
+    let quick = include_str!("../src/runtime/features/states/quick_reset.rs");
+    assert!(!quick.contains("request_buffs(") && quick.contains("Restart::Loaded"));
 }
 
 fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
@@ -386,6 +423,8 @@ fn case_table() {
     crate::test_table::run(&[
         ("direct_buffs_take_no_slot_and_finish_per_role", direct_buffs_take_no_slot_and_finish_per_role as fn()),
         ("direct_buffs_apply_with_save_states_off", direct_buffs_apply_with_save_states_off as fn()),
+        ("disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff", disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff as fn()),
+        ("a_temporary_restore_takes_over_direct_buffs_with_save_states_off", a_temporary_restore_takes_over_direct_buffs_with_save_states_off as fn()),
         ("a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures", a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures as fn()),
         ("a_same_frame_save_captures_both_roles_before_a_fresh_buff_steps", a_same_frame_save_captures_both_roles_before_a_fresh_buff_steps as fn()),
         ("the_course_binding_preserves_direct_work_until_course_load_acceptance", the_course_binding_preserves_direct_work_until_course_load_acceptance as fn()),
