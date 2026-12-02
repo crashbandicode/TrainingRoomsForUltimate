@@ -165,8 +165,10 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     // An input drill's preview hides the menu and the pop-up while it plays (F10); its strip is drawn in their place.
     let hidden = state::PREVIEW_HIDES.load(Ordering::Acquire) && !state::PREVIEW_STRIP.load(Ordering::Acquire);
     use crate::runtime::features::target_trace;
-    let foreground = !open && !ext && !popup && !PAUSE_ACTIVE.load(Ordering::Acquire);
-    let trace = foreground && target_trace::visible();
+    let paused = PAUSE_ACTIVE.load(Ordering::Acquire);
+    let foreground = !open && !ext && !popup && !paused;
+    // Review owns the shared clip transport, which also raises EXT_SHOWN.
+    let trace = !open && !popup && !paused && target_trace::visible();
     let frames = foreground.then(target_trace::captured_frames).flatten();
     let capture = foreground && (frames.is_some() || target_trace::armed());
     let visible = showing && !trace && !capture && !PAUSE_ACTIVE.load(Ordering::Acquire) && !hidden;
