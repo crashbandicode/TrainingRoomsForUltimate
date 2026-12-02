@@ -23,7 +23,14 @@ mod model {
     pub mod input_delay { // MAPPED
     }
     pub mod mashout {
-        pub mod moves { // MOVE_TYPES
+        pub mod moves {
+            type CostumeForm = u8;
+            pub struct TrioFighter;
+            impl TrioFighter {
+                fn from_kind(_: u32) -> Option<Self> { Some(Self) }
+                fn with_form(self, _: CostumeForm) -> Option<Self> { Some(self) }
+            }
+            // MOVE_TYPES
         }
         pub mod grade {
             #[derive(Clone, Copy, Debug, PartialEq, Eq)]
