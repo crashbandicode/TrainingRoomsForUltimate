@@ -671,11 +671,11 @@ fn pop(kind: BuffKind, focus: usize, edit: bool) -> Pop {
 /// The key model on one role's cells: moves by column and line (clamped to a shorter line), A/X cycle, numeric edit.
 fn buffs_key_model() {
     use model::menu::input::Button;
-    // Shulk: Jump Speed / Shield Buster / Smash.
+    // Shulk: Jump, Speed, Shield, Buster, Smash in one column.
     let shulk = buff::defs(BuffKind::Shulk);
     let (mut row, mut p) = ([0; CELLS], pop(BuffKind::Shulk, 0, false));
-    for (button, want) in [(Button::Right, 1), (Button::Right, 1), (Button::Down, 3), (Button::Down, 4), (Button::Down, 4),
-        (Button::Up, 2), (Button::Left, 2), (Button::Up, 0)] {
+    for (button, want) in [(Button::Right, 0), (Button::Down, 1), (Button::Down, 2), (Button::Down, 3), (Button::Down, 4),
+        (Button::Down, 4), (Button::Up, 3), (Button::Up, 2), (Button::Left, 2), (Button::Up, 1), (Button::Up, 0)] {
         assert!(p.press(shulk, &mut row, button));
         assert_eq!(p.focus, want, "{button:?}");
     }
