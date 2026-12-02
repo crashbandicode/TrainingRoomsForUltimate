@@ -2,6 +2,10 @@
 
 ## Choose which hitbox breaks a target
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9950e24eb57ea894bb7318dc0a40a7c4559a169b" autoplay muted loop playsinline controls></video>
+
+*Step back one frame, return and select the jab.* [Open the clip](../media/break-the-targets-trace-selector.mp4)
+
 | Step | What to do |
 | --- | --- |
 | 1. Record | Open **Record Trace**. Press Record, perform the move as Player 1, then press Record again. |
@@ -15,6 +19,10 @@
 | Accuracy tracking | Counts valid and wrong hits. Lingering attacks count again only when they can rehit. |
 | Review Trace | Reopen the recording until you replace it or leave the session. |
 | Save the layout | Load restores choices and options. Record again to inspect the move next session. |
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8b938bb62353f6caed258882214f983d77f685c2" autoplay muted loop playsinline controls></video>
+
+*Thunder leaves the target up. The selected jab breaks it.* [Open the clip](../media/break-the-targets-selected-hitbox.mp4)
 
 ## Place targets and race the clock
 
