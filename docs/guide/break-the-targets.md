@@ -9,7 +9,7 @@
 | Step | What to do |
 | --- | --- |
 | 1. Record | Open **Record Trace**. Press Record, perform the move as Player 1, then press Record again. |
-| Repeated hitboxes | Start tracing before the move to count each repeat. The target accepts the occurrence you select. |
+| Repeated hitboxes | Trace before the move starts. Only the selected occurrence breaks the target. |
 | 2. Find a hit | Step left or right to an active frame. Up or Down highlights a numbered hitbox. |
 | 3. Select | A toggles the highlighted hitbox. Choose several if needed. B returns to the menu. |
 | 4. Start | Place targets and start. **Any selected** accepts every chosen hitbox. |
