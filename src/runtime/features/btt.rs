@@ -6,16 +6,18 @@
 //! they leave a request in an atomic or a mailbox and take this stage's hot five from a published copy (`hos_lock::Published`,
 //! read without waiting). The Saved layouts screen also posts Load here so applying positions and rules stays ordered.
 
-use std::{collections::VecDeque, fmt::Write, path::Path};
+use std::{collections::VecDeque, fmt::Write, path::Path, sync::OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, Ordering};
 
 use hos_lock::{Mailbox, Mutex, Published};
 
 pub(super) use crate::model::btt::CourseStart;
 pub use crate::model::btt::LOOKS;
-use crate::model::btt::{self, Ask, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
+use crate::model::btt::{self, Ask, AttemptChange, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
     Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
+use crate::model::btt_precision::{Attempt, NumberedRule, Part, ScoringFrame, Summary, Verdict};
 use crate::model::chords::{field, Sample};
+use crate::model::cpu::rng::Rng;
 use crate::model::eggs::{self, View};
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::Game;
@@ -155,6 +157,108 @@ pub fn trace_keys_needed() -> bool {
     reading() && ACTIVE_RULES.load(Ordering::Acquire) != RuleHandle::ANY.0
 }
 
+const PRECISION_PARTS: usize = 128;
+
+struct PrecisionRun {
+    attempt: Attempt,
+    frame: ScoringFrame,
+    rng: Rng,
+    tick: u32,
+    signature: u64,
+    options: CourseOptions,
+}
+
+impl PrecisionRun {
+    fn new() -> Self {
+        let seed = Rng::seed_from(crate::runtime::clock::uptime_ms(), 0xcfb5_a63c_9d42_86d0);
+        Self {
+            attempt: Attempt::new(PRECISION_PARTS),
+            frame: ScoringFrame::new(PRECISION_PARTS),
+            rng: Rng::new(seed),
+            tick: 0,
+            signature: 0,
+            options: CourseOptions::default(),
+        }
+    }
+
+    fn prepare_attempt(&mut self, mode: &mut Btt, definition: &CoursePrecision, signature: u64) {
+        let Some(change) = mode.attempt_change() else { return; };
+        let rules = &definition.selections;
+        let signature = if rules.is_empty() { 0 } else { signature };
+        if change == AttemptChange::Fresh || self.signature != signature {
+            self.attempt.start(self.rng.next_u64(), definition.options.random, mode.red_mask(), rules.len(), |i| {
+                NumberedRule { key: rules[i].key, number: rules[i].number }
+            });
+            self.signature = signature;
+            self.options = if rules.is_empty() { CourseOptions::default() } else { definition.options };
+        } else {
+            self.attempt.retry();
+        }
+        mode.set_attempt_signatures(signature, self.attempt.assignment_signature());
+        mode.attempt_ready();
+    }
+
+    /// The caller is P1's guarded, uncovered keeper pass. Record active parts
+    /// even if they miss every target, so separation never rearms a strike.
+    unsafe fn gather_precision(&mut self, mode: &Btt, at: usize, rule: u8, aerial: bool, definition: &CoursePrecision) {
+        self.tick = self.tick.wrapping_add(1);
+        self.frame.begin();
+        let complete = super::hitbox::visit_trace_hits(at, projectiles(), |candidate| {
+            let part = self.frame.track(Part { object: candidate.object, part: candidate.key.part });
+            if !eggs::counts(rule, aerial, candidate.pill.3) { return; }
+            let approved_on_any = definition.selections.iter().any(|selected| selected.key.matches(candidate.key));
+            for (i, &spot) in mode.layout().iter().enumerate() {
+                if !mode.precision_target(i) { continue; }
+                let Some(depth) = eggs::depth(&candidate.pill, spot) else { continue; };
+                let approved = self.attempt.accepts(i, candidate.key, |_| approved_on_any);
+                self.frame.overlap(i, part, candidate.object, depth, approved);
+                #[cfg(feature = "diag")]
+                if approved {
+                    crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact accepted target={i} key={:?} depth={depth}", candidate.key));
+                } else {
+                    crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact rejected target={i} key={:?} depth={depth}", candidate.key));
+                }
+            }
+        });
+        self.frame.observe(&mut self.attempt, self.tick, complete);
+    }
+}
+
+/// Allocated by the existing Start menu action. Hold after BTT; workers only
+/// initialize the workspace, and game/layout callbacks take both without waiting.
+static PRECISION: OnceLock<Mutex<Box<PrecisionRun>>> = OnceLock::new();
+
+fn precision_visible() -> bool {
+    on() && running() && !starting() && !COURSE_FENCE.pending()
+        && crate::runtime::ui::facts::fact_practice_enabled()
+}
+
+// The M3 HUD consumes this snapshot after both detached changes land.
+#[allow(dead_code)]
+pub fn precision_summary() -> Option<Summary> {
+    if !precision_visible() { return None; }
+    let mode = BTT.try_lock()?;
+    if mode.attempt_change().is_some() || !matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
+        return None;
+    }
+    let live = PRECISION.get()?.try_lock()?;
+    live.options.counters.then_some(live.attempt.summary())
+}
+
+#[allow(dead_code)]
+pub fn target_numbers() -> [Option<([f32; 2], u32)>; btt::MAX] {
+    if !precision_visible() { return [None; btt::MAX]; }
+    let Some(mode) = BTT.try_lock() else { return [None; btt::MAX]; };
+    let Some(live) = PRECISION.get().and_then(Mutex::try_lock) else { return [None; btt::MAX]; };
+    if mode.attempt_change().is_some() || !matches!(mode.phase(), Phase::Ready | Phase::Running) {
+        return [None; btt::MAX];
+    }
+    core::array::from_fn(|i| {
+        if !mode.precision_target(i) { return None; }
+        Some((mode.layout()[i], live.attempt.requirement(i)?.number))
+    })
+}
+
 static PROJECTILES: AtomicBool = AtomicBool::new(true);
 static STREAK_SETTING: AtomicBool = AtomicBool::new(false);
 static START_SAVE: AtomicBool = AtomicBool::new(false);
@@ -234,9 +338,10 @@ pub fn menu_closed() {
     OPEN.store(false, Ordering::Release);
 }
 
-/// Start (the menu worker, `practice::start`; atomics only): `place`, it was Place targets. With no targets placed the
+/// Start (the menu worker, `practice::start`): `place`, it was Place targets. With no targets placed the
 /// placing view opens, else Ready with every target back.
 pub fn start(place: bool) {
+    PRECISION.get_or_init(|| Mutex::new(Box::new(PrecisionRun::new())));
     STREAK_RUN.store(STREAK_SETTING.load(Ordering::Acquire), Ordering::Release);
     PROJECTILES_RUN.store(PROJECTILES.load(Ordering::Acquire), Ordering::Release);
     PLACE.store(place, Ordering::Release);
@@ -378,6 +483,56 @@ fn apply_course_changes(mode: &mut Btt, stage: i32) {
     }
 }
 
+/// Score selected contacts once per clock tick, after seeing every overlap.
+unsafe fn score_attempt(
+    mode: &mut Btt,
+    at: usize,
+    tick: bool,
+    rule: u8,
+    aerial: bool,
+    mut hit: impl FnMut(usize, [f32; 2], Contact) -> Option<u32>,
+) -> u8 {
+    if !matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
+        return mode.pass_indexed(tick, |i, spot| hit(i, spot, Contact::Ordinary).is_some());
+    }
+
+    let mut precision = PRECISION.get().and_then(Mutex::try_lock);
+    let live = mode.phase() == Phase::Running;
+    let restricted = with_course_definition(|course| {
+        let (definition, signature) = course?;
+        let restricted = !definition.selections.is_empty();
+        if let Some(run) = precision.as_deref_mut() {
+            run.prepare_attempt(mode, definition, signature);
+            if live && tick && restricted {
+                run.gather_precision(mode, at, rule, aerial, definition);
+            }
+        }
+        mode.attempt_change().is_none().then_some(restricted)
+    }).filter(|_| !COURSE_FENCE.pending());
+
+    let red = mode.red_mask();
+    let mut wrong = false;
+    let broken = mode.pass_indexed(tick && restricted.is_some(), |i, spot| {
+        if red >> i & 1 == 0 {
+            return hit(i, spot, Contact::Ordinary).is_some();
+        }
+        match restricted {
+            Some(false) => hit(i, spot, Contact::Ordinary).is_some(),
+            Some(true) if tick => {
+                let Some(run) = precision.as_deref_mut() else { return false; };
+                let (selected, decision) = run.frame.resolve(&mut run.attempt, i);
+                wrong |= decision == Verdict::Wrong;
+                selected.is_some_and(|(source, depth)| hit(i, spot, Contact::Selected(source, depth)).is_some())
+            }
+            _ => false,
+        }
+    });
+    if let Some(run) = precision.filter(|run| run.options.flash) {
+        mode.wrong_feedback(run.attempt.flash_mask(), wrong);
+    }
+    broken
+}
+
 /// P1's pass (`at`: the fighter's accessor, `top` its top joint; entry 0, Ice Climbers' Nana too; the game thread), after the fighter
 /// pass's reads: the stage, the layout file, the menu close, the run, the notice and the camera. `hit(spot)` says whether a live hit
 /// of P1's breaks a target there (the caller's pills and rule); the number of breaks is returned (the hitlag).
@@ -399,7 +554,8 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
     let stage = if live { natives::stage_id() } else { -1 };
     let on = on();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
-    let (mut broken, mut mode) = (0, BTT.lock());
+    let Some(mut mode) = BTT.try_lock() else { return 0; };
+    let mut broken = 0;
     mode.sense(range, top[1]);
     if !live {
         START.store(false, Ordering::Release);
@@ -442,45 +598,13 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
             } else {
                 None
             };
-            let mut contacts = [Contact::Ordinary; btt::MAX];
-            if mode.phase() == Phase::Running {
-                with_course_definition(|definition| {
-                    if let Some((course, signature)) = definition {
-                        mode.set_attempt_signatures(signature, 0);
-                        if course.selections.is_empty() { return; }
-                    }
-                    for (i, contact) in contacts.iter_mut().enumerate().take(mode.layout().len()) {
-                        if mode.precision_target(i) { *contact = Contact::Rejected; }
-                    }
-                    let Some((course, _)) = definition else { return; };
-                    super::hitbox::visit_trace_hits(at, projectiles(), |candidate| {
-                        let key = course.selections.iter().find(|entry| entry.key.matches(candidate.key)).map(|entry| entry.key);
-                        for (_i, (&spot, contact)) in mode.layout().iter().zip(&mut contacts).enumerate() {
-                            if matches!(contact, Contact::Ordinary) { continue; }
-                            let depth = key.and_then(|key| btt::trace_contact(std::slice::from_ref(&key), &candidate, rule, aerial, spot));
-                            if let Some(depth) = depth {
-                                if !matches!(contact, Contact::Selected(_, previous) if *previous >= depth) {
-                                    *contact = Contact::Selected(candidate.object, depth);
-                                }
-                                #[cfg(feature = "diag")]
-                                diagnostic(format_args!("[BttTrace] contact accepted target={_i} key={:?} depth={depth}", candidate.key));
-                            } else {
-                                #[cfg(feature = "diag")]
-                                if let Some(depth) = eggs::depth(&candidate.pill, spot) {
-                                    diagnostic(format_args!("[BttTrace] contact rejected target={_i} key={:?} depth={depth}", candidate.key));
-                                }
-                            }
-                        }
-                    });
-                });
-            }
             let mut sources = [None; btt::MAX];
-            broken = mode.pass_indexed(tick, |slot, spot| {
-                let source = hit(slot, spot, contacts[slot]);
+            broken = score_attempt(&mut mode, at, tick, rule, aerial, |slot, spot, contact| {
+                let source = hit(slot, spot, contact);
                 if owner.is_some() {
                     sources[slot] = source;
                 }
-                source.is_some()
+                source
             });
             if let Some((owner, body)) = owner {
                 for source in sources.into_iter().flatten() {
@@ -639,7 +763,6 @@ pub fn service() {
 #[derive(Clone, Copy)]
 enum Contact {
     Ordinary,
-    Rejected,
     Selected(u32, f32),
 }
 
@@ -656,7 +779,8 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
     (entry == 0 && !idle()).then_some(())?;
     let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
-    let (top, hits, n, aerial, _) = reading().then(|| super::hitbox::p1_read(at)).unwrap_or_default();
+    let (top, hits, n, aerial, _) = (reading() && scene::current().is_some())
+        .then(|| super::hitbox::p1_read(at)).unwrap_or_default();
     let rule = super::hitbox::egg_rule();
     let mut melee = false;
     let grader = super::input_display::grader_live();
@@ -668,7 +792,6 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
                 super::input_display::target_grade(depth);
                 return Some(source);
             }
-            Contact::Rejected => return None,
             Contact::Ordinary => {}
         }
         if let Some(depth) = eggs::deepest(rule, aerial, &hits[..n], spot) {

@@ -89,6 +89,47 @@ impl Sim {
     }
 }
 
+#[test]
+fn precision_lifecycle_distinguishes_fresh_start_and_retry() {
+    let mut s = Sim::placing();
+    assert_eq!(s.btt.attempt_change(), None);
+    s.btt.at[0] = [10.0, 20.0];
+    s.btt.n = 1;
+    s.tap(&[PLUS]);
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Fresh));
+    s.btt.reset();
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Fresh));
+    s.btt.attempt_ready();
+    s.btt.reset();
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Retry));
+    s.btt.attempt_ready();
+    s.btt.close_menu(true, false);
+    assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Fresh));
+    s.btt.close_menu(false, false);
+    assert_eq!(s.btt.attempt_change(), None);
+}
+
+#[test]
+fn wrong_hit_feedback_only_tints_a_live_red_target() {
+    let mut s = Sim::placing();
+    s.btt.at[..3].copy_from_slice(&[[0.0, 10.0], [10.0, 10.0], [20.0, 10.0]]);
+    s.btt.n = 3;
+    s.btt.purple = 0b010;
+    s.tap(&[PLUS]);
+    s.btt.attempt_ready();
+    s.tap(&[A]);
+    s.btt.pass_indexed(true, |i, _| i == 0);
+    s.btt.wrong_feedback(0b111, true);
+    let looks = s.btt.look();
+    let count = looks.iter().flatten().filter(|(_, look)| look.wrong).count();
+    assert_eq!(count, 1);
+    assert!(looks.iter().flatten().any(|(at, look)| *at == [20.0, 10.0] && look.wrong));
+    assert_eq!(s.text(), "Wrong hit");
+    s.btt.reset();
+    assert!(!s.btt.look().iter().flatten().any(|(_, look)| look.wrong));
+}
+
+
 /// Placing in a held game draws immediately; the first P1 pass removes the enclosed target.
 fn placement_rejects_a_target_enclosed_by_the_stage() {
     use crate::model::stage_geometry::{classify, Copied, Met, Place};

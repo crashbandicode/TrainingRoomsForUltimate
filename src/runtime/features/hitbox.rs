@@ -1377,7 +1377,10 @@ unsafe fn write_eggs(cache: &mut OrbPanes, eggs: &[Option<(orbs::Pill, EggLook)>
         let slot = first + used[pool];
         if used[pool] < count && cache.egg.0[slot] != 0 {
             let (target, size) = (cache.egg.0[slot], [pill.size * look.scale; 2]);
-            write_pane(target, pill.band, size, 0.0, if look.purple { p::linear(p::EGG_PURPLE) } else { [255; 4] });
+            let color = if look.purple { p::linear(p::EGG_PURPLE) }
+                else if look.wrong { p::linear(p::EGG_WRONG) }
+                else { [255; 4] };
+            write_pane(target, pill.band, size, 0.0, color);
             pane::set_alpha(target as *mut _, look.alpha);
             used[pool] += 1;
         }
