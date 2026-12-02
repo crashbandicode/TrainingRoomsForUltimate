@@ -37,31 +37,28 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 For all 25 fighters, **Natural** leaves the mechanic alone.
 
-| In Buffs | What to do |
+| Control | In Buffs |
 | --- | --- |
-| <a id="buffs"></a>Open a fighter card | A opens the fighter’s pop-up over the grid. The cursor skips grey portraits. |
-| Read the grid | Grey means unsupported. Red `+` marks Player overrides, blue `+` CPU. Both can appear. |
-| Switch roles | ZR switches the editing role, Player or CPU, in the grid or on the card. |
-| Move or preview a form | Use the D-pad to move. On the grid, X previews a shared portrait's next form. |
-| Edit a tick box or choice | A ticks or cycles forward. X cycles backward. An empty tick box means Natural. |
-| Edit a number | A starts editing. Up or Down changes the value. A or B finishes. X decrements. |
-| Swap Pikmin slots | A swaps the two slots' colour and maturity settings. |
-| Reset this fighter | Y returns all settings for this fighter and role to Natural, even while editing. |
-| Go back | B closes the card when no number is being edited. |
-| Choose a hat or item | Open [Kirby Hats](fighters-and-stages.md#kirby-hats) or [Give item](fighters-and-stages.md#give-item) under **Fighters & Stages → Extras**. |
+| <a id="buffs"></a>D-pad | Move between portraits or card controls. Grey portraits are skipped. |
+| Role marks | Red `+` marks Player settings, blue `+` marks CPU settings. |
+| ZR | Switch between Player and CPU on either screen. |
+| A | Open the fighter's pop-up. Tick, cycle forward or swap two Pikmin slots, including their maturities. |
+| X | Preview the next shared portrait form. On the card, cycle backward or decrement. |
+| Numbers | A to edit, Up or Down to adjust, A or B to finish. |
+| Y | Reset this fighter and role to Natural, including during numeric editing. |
+| B | Close the card outside numeric editing. |
+| Hats and items | **Fighters & Stages → Extras** has [Kirby Hats](fighters-and-stages.md#kirby-hats) and [Give item](fighters-and-stages.md#give-item). |
 
-| When buffs apply | How it works |
+| When buffs apply | Who receives them |
 | --- | --- |
-| Save-state load or waiting-room quick reset | Both matching fighters receive their selected buffs after the restore. |
-| [L+R+A Reset](display-and-controls.md#l-r-a-reset) in Training | With no drill running, both matching fighters receive their selected buffs. |
-| Eggs-ercise and Break the Targets | Player 1 and the CPU when the CPU participates. |
-| Tech practice | Player 1, after confirming the point or wizard if used. |
-| Mash out, Guard the Edge, Juggler, and Ledge Trap | Both fighters once the drill's pair is ready. |
-| Drill starts without a restore | Buffs apply before play, even with Save States Off. |
-| Parry macro restore or Break the Targets with **Start from save state** | The restore applies the buffs once. |
-| Terry and Lucario damage presets | Presets adjust damage on restore, drill start and Training reset. A notice marks changes. |
-| CPU in Guard the Edge, Juggler, Ledge Trap; Eggs-ercise target CPU; Player 1 in Tech | The drill's own percent applies. Set it to get GO or the Aura. |
-| After buffs apply | Play as usual. Buffs can wear off and resources can be spent. |
+| Load, waiting-room quick reset, Training [L+R+A](display-and-controls.md#l-r-a-reset) | Both matching fighters. |
+| Eggs-ercise and Break the Targets | Player and participating CPU. |
+| Tech practice | Player, after point or wizard confirmation if used. |
+| Mash out, Guard the Edge, Juggler, Ledge Trap | Both fighters when the pair is ready. |
+| Direct drill starts | Apply before play, including with Save States Off. |
+| Parry macro restore or Break the Targets **Start from save state** | Apply once through the restore. |
+| Terry and Lucario | Damage presets show a notice when they change the starting percent. |
+| Guard the Edge, Juggler or Ledge Trap CPU; Eggs CPU target; Tech Player | For GO or Aura, set the drill's percent. |
 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
@@ -94,31 +91,29 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 
 ### Hero's MP
 
-Tick any combination of Hero's four spells and set any MP from 0 to 100, such as Oomph and Bounce at 0 MP.
+Any spell combination can coexist with 0–100 MP, including Oomph and Bounce at zero.
 
 ### Joker's Rebel Gauge
 
-| Arsène | Gauge set to Natural | Gauge set to a percentage | After the start |
-| --- | --- | --- | --- |
-| Natural | Keep current state | Keep current state | The game controls both Arsène and his gauge. |
-| Off | Start empty | Set up to 99% | A live Arsène leaves after about a second, then the gauge starts refilling. |
-| On | Full remaining time | Set remaining time | At 0%, Arsène leaves on his next timer tick. |
-
-| Drill damage | Gauge afterward |
+| Arsène | Rebel Gauge |
 | --- | --- |
-| A drill sets Joker's damage, as for the Guard the Edge CPU | Damage changes the gauge as in a match. The setting applies once per start. |
+| Natural | Keep both unchanged. |
+| Off | Natural starts empty. Otherwise set up to 99%. Arsène leaves, then the gauge refills. |
+| On | Percent sets remaining time. Natural gives full time; 0% expires next tick. |
+| Live Off | Departure takes about a second. |
+| Drill damage | The preset applies once. Drill damage then affects the gauge as in a match. |
 
 ### Olimar's Pikmin
 
-| Slot setting | What you see |
+| Slot | Appearance |
 | --- | --- |
-| Colour | A box in the chosen colour. Natural and None use a neutral box. |
-| Leaf, Bud or Flower | The matching shape beside a coloured box. White and Purple show pink buds and flowers. |
-| Natural maturity | The box alone. |
+| Colour | A matching box, neutral for Natural or None. |
+| Maturity | An adjacent shape for Leaf, Bud or Flower, empty for Natural. |
+| White and Purple | Pink buds and flowers. |
 
 ### Steve's materials
 
-Steve's card shows the game's seven material item icons while Steve is in the match and colour swatches otherwise.
+Steve's seven material icons appear while he's in the match and colour swatches appear otherwise.
 
 ## Setup library
 
