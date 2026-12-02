@@ -108,8 +108,8 @@ static CONST_ATTEMPTS: AtomicU32 = AtomicU32::new(0);
 /// the effect, sound, heal and wing hooks read these without the lock.
 static BUFF_ACC: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 static BUFF_WIIFIT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
-/// Each role's fighter is Little Mac with its KO meter chosen (the meter hook).
-static MAC_KO: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+/// Each role's Little Mac KO meter cell (`0` Natural or another fighter, else the percent + 1): what the meter hook shows.
+static MAC_KO: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 /// The drill request, Stop and the game-owned hold in one atomic publication.
 static BUFF_REQUEST: AtomicU8 = AtomicU8::new(0);
 const CANCEL_BUFFS: u8 = 4;
@@ -523,7 +523,7 @@ pub fn cancel_pending() {
     } else {
         crate::engine::rr_host::warp_landed();
     }
-    MAC_KO.iter().for_each(|mac| mac.store(false, Ordering::Release));
+    MAC_KO.iter().for_each(|mac| mac.store(0, Ordering::Release));
     // A hat restore the hat engine queued for the load that was cancelled does not apply later (SPEC-state-05 §5.2 step 6).
     if crate::runtime::roster::running() {
         crate::runtime::roster::kirby_hats::cancel_pending();
@@ -915,7 +915,8 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         let ids = &state.ids;
         if !nana {
             state.last_kinds[raw.role.index()] = raw.kind;
-            let mac = ids.is(C::KindLittleMac, raw.kind) && state.settings.buffs.selected(raw.role.index(), raw.kind);
+            // Cell 7 is the KO Meter (`buff::DEFS`).
+            let mac = if ids.is(C::KindLittleMac, raw.kind) { state.settings.buffs.cells[raw.role.index()][7] } else { 0 };
             MAC_KO[raw.role.index()].store(mac, Ordering::Release);
         }
         let dead = ids.is(C::StatusDead, raw.status) || ids.is(C::StatusStandby, raw.status) || switching;
@@ -1338,7 +1339,13 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         shulk_action_before: is(C::ShulkStatusAction, raw.prev_status),
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
-        wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
+        wii_effective_frames: if kind == BuffKind::WiiFit && ids.resolved(C::WiiFitEffectiveFrame) {
+            natives::get_int(accessor, ids.get(C::WiiFitEffectiveFrame))
+        } else {
+            0
+        },
+        mac_meter_max: if kind == BuffKind::LittleMac && ids.resolved(C::LittleMacMax) { natives::get_float(accessor, ids.get(C::LittleMacMax)) } else { 0.0 },
+        wing_activated: kind == BuffKind::Sephiroth && ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
     };
     let Some((out, first)) = with(|state| {
         let slot = role.index();
@@ -1352,7 +1359,7 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     if first {
         state_diag!("[TrainingRooms] state buff_begin entry={} kind={:?}", raw.entry, kind);
     }
-    state_effects::run_buff(accessor, raw.entry, &ids, &out);
+    state_effects::run_buff(accessor, raw.fighter, raw.entry, &ids, &out);
     if out.done {
         with(|state| {
             state.buff_actor[role.index()] = None;
@@ -1667,8 +1674,9 @@ pub unsafe fn state_mac_meter_hook(entry: usize, value: i32) -> u64 {
     let _scope = HookScope::enter();
     let loading = LOADING.load(Ordering::Acquire);
     let role = (entry != 0 && (loading || any_buffing())).then(|| role_of_entry((entry as *const i32).read())).flatten();
-    if role.is_some_and(|r| MAC_KO[r.index()].load(Ordering::Acquire) && (loading || BUFF_ACC[r.index()].load(Ordering::Acquire) != 0)) && scene::is_training() {
-        return call_original!(entry, 100);
+    let code = role.filter(|r| loading || BUFF_ACC[r.index()].load(Ordering::Acquire) != 0).map_or(0, |r| MAC_KO[r.index()].load(Ordering::Acquire));
+    if code != 0 && scene::is_training() {
+        return call_original!(entry, i32::from(code) - 1);
     }
     call_original!(entry, value)
 }
