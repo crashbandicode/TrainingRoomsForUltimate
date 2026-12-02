@@ -1241,11 +1241,15 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
         let native = body.find(access).unwrap_or_else(|| panic!("missing {access}"));
         assert!(guarded < native, "{guard} must precede {access}");
     };
-    assert!(item(&hitbox, "fn trace_needed()").contains("scene::current().is_some()"));
+    assert!(item(&hitbox, "fn trace_needed()").contains("&& trace_scene_live()"));
+    assert!(item(&hitbox, "fn projectile_receipts_needed()").contains("&& trace_scene_live()"));
+    let live = item(&hitbox, "fn trace_scene_live()");
+    assert!(live.contains("scene::current().is_some()") && live.contains("!super::states::is_loading()"));
     for (entry, guard, access) in [
-        ("fn trace_write(", "!trace_needed()", "natives::module_accessor"),
-        ("fn record_trace_write(", "!trace_needed()", "trace_source("),
-        ("fn visit_trace_slots(", "!trace_needed()", "natives::module_accessor"),
+        ("fn trace_write(", "if !keyed && !projectile_receipts_needed()", "natives::module_accessor"),
+        ("fn record_trace_write(", "if !(trace_needed() || projectile_receipts_needed())", "trace_source("),
+        ("fn visit_trace_slots(", "if !(trace_needed() || projectile_receipts_needed())", "natives::module_accessor"),
+        ("fn visit_btt_body_hits(", "!trace_needed()", "natives::module_accessor"),
         ("fn trace_point(", "scene::current()?", "project_to_canvas("),
     ] {
         before(item(&hitbox, entry), guard, access);
@@ -1268,4 +1272,20 @@ fn trace_review_draws_when_the_clip_transport_owns_the_external_panel() {
         "Review Trace also sets EXT_SHOWN via the shared clip transport");
     assert!(draw.contains("let visible = showing && !trace"));
     assert!(draw.contains("with_view(|view| panes.draw_trace(view))"));
+}
+
+
+#[test]
+fn btt_post_simulation_geometry_flows_through_the_existing_overlay() {
+    let btt = src("src/runtime/features/btt.rs");
+    let hitbox = src("src/runtime/features/hitbox.rs");
+    let overlay = item(&hitbox, "unsafe fn sample_target_trace(");
+    assert!(overlay.find("visit_trace_slots(").unwrap() < overlay.find("publish_btt_projectiles(").unwrap());
+    assert!(overlay.contains("super::btt::post_sim_attempt()"));
+    let take = item(&hitbox, "unsafe fn take_btt_projectiles(");
+    assert!(take.find("natives::module_accessor(0)").unwrap() < take.find(".take(").unwrap());
+    assert!(take.contains("trace_receipt_epoch()") || take.contains("trace_source(owner)"));
+    let pass = item(&btt, "unsafe fn pass(");
+    assert!(pass.find("post_sim_attempt()").unwrap() < pass.find("take_btt_projectiles(").unwrap());
+    assert!(pass.find("take_btt_projectiles(").unwrap() < pass.find("mode.pass_indexed(").unwrap());
 }

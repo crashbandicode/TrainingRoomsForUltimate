@@ -112,6 +112,61 @@ impl Source {
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) const WRITE_LIMIT: usize = 128;
 
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) const POST_SIM_HITS: usize = 24;
+
+#[cfg(any(test, target_os = "switch"))]
+impl TraceHit {
+    pub(crate) const EMPTY: Self = Self {
+        key: TraceKey { kind: 0, motion: 0, slot: 0, part: 0, line: 0 },
+        object: 0,
+        execution: 0,
+        pill: eggs::Hit([0.0; 3], [0.0; 3], 0.0, 0.0),
+        rehit: 0,
+    };
+}
+
+#[cfg(any(test, target_os = "switch"))]
+#[derive(Clone, Copy)]
+pub(crate) struct PostSimStamp {
+    pub source: Source,
+    pub attempt: u32,
+    pub tick: u32,
+}
+
+/// The game thread owns publication and consumption. Reserve once during install.
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) struct PostSimFrame {
+    stamp: Option<PostSimStamp>,
+    complete: bool,
+    hits: Vec<TraceHit>,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl PostSimFrame {
+    pub(crate) fn new() -> Self {
+        Self { stamp: None, complete: false, hits: Vec::with_capacity(POST_SIM_HITS) }
+    }
+
+    pub(crate) fn publish(&mut self, stamp: PostSimStamp, hits: &[TraceHit], complete: bool) {
+        let n = hits.len().min(POST_SIM_HITS);
+        self.hits.clear();
+        self.hits.extend_from_slice(&hits[..n]);
+        self.stamp = Some(stamp);
+        self.complete = complete && n == hits.len();
+    }
+
+    pub(crate) fn take(&mut self, now: PostSimStamp, out: &mut [TraceHit]) -> Option<(usize, bool)> {
+        let stamp = self.stamp.take()?;
+        if stamp.source != now.source || stamp.attempt != now.attempt || now.tick.wrapping_sub(stamp.tick) != 1 {
+            return None;
+        }
+        let n = out.len().min(self.hits.len());
+        out[..n].copy_from_slice(&self.hits[..n]);
+        Some((n, self.complete && n == self.hits.len()))
+    }
+}
+
 /// Recent command writes and their current motion executions. Both buffers
 /// reserve their full capacity before any game hook runs.
 #[cfg(any(test, target_os = "switch"))]
@@ -315,6 +370,53 @@ mod tests {
         assert_eq!(slot_limit(16), 8);
         assert_eq!(slot_limit(u32::MAX), 0);
         assert_eq!(slot_limit(17), 0);
+    }
+
+    #[test]
+    fn post_simulation_geometry_is_delivered_once_to_the_next_pass() {
+        let source = Source { object: 8, accessor: 0x1234000, epoch: 12 };
+        let hit = TraceHit {
+            key: issue(&segment(true), 0.0), object: 0x1008_0000, execution: 9,
+            pill: eggs::Hit([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 4.0, 5.0), rehit: 0,
+        };
+        let mut frame = PostSimFrame::new();
+        let mut out = [TraceHit::EMPTY; 2];
+        let stamp = PostSimStamp { source, attempt: 7, tick: u32::MAX };
+        let next = PostSimStamp { tick: 0, ..stamp };
+        frame.publish(stamp, &[hit], true);
+        assert_eq!(frame.take(next, &mut out), Some((1, true)));
+        assert_eq!(out[0].object, hit.object);
+        assert_eq!(out[0].key, hit.key);
+        assert_eq!(frame.take(next, &mut out), None);
+    }
+
+    #[test]
+    fn post_simulation_geometry_rejects_wrong_owner_epoch_attempt_and_late_pass() {
+        let source = Source { object: 8, accessor: 0x1234000, epoch: 12 };
+        let stamp = PostSimStamp { source, attempt: 7, tick: 20 };
+        let next = PostSimStamp { tick: 21, ..stamp };
+        let mut frame = PostSimFrame::new();
+        for wrong in [
+            PostSimStamp { source: Source { object: 9, ..source }, ..next },
+            PostSimStamp { source: Source { accessor: source.accessor + 16, ..source }, ..next },
+            PostSimStamp { source: Source { epoch: 13, ..source }, ..next },
+            PostSimStamp { attempt: 9, ..next },
+            PostSimStamp { tick: 22, ..next },
+            stamp,
+        ] {
+            frame.publish(stamp, &[], true);
+            assert_eq!(frame.take(wrong, &mut []), None);
+            assert_eq!(frame.take(next, &mut []), None);
+        }
+        frame.publish(stamp, &[], false);
+        assert_eq!(frame.take(next, &mut []), Some((0, false)));
+        frame.publish(stamp, &[], true);
+        assert_eq!(frame.take(next, &mut []), Some((0, true)));
+        frame.publish(stamp, &[TraceHit::EMPTY], true);
+        assert_eq!(frame.take(next, &mut []), Some((0, false)));
+        frame.publish(stamp, &[TraceHit::EMPTY; POST_SIM_HITS + 1], true);
+        let mut out = [TraceHit::EMPTY; POST_SIM_HITS];
+        assert_eq!(frame.take(next, &mut out), Some((POST_SIM_HITS, false)));
     }
 
     #[test]
