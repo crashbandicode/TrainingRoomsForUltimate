@@ -2,7 +2,7 @@
 
 <a id="release-notes-v020"></a>
 
-## v0.2.0 · December 2, 2026
+## v0.2.0 · December 1, 2026
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd44cc1f9e59240ccccd3154e38b8059f385d195" autoplay muted loop playsinline controls></video>
 
