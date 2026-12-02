@@ -747,7 +747,7 @@ unsafe fn trace_write(lua: usize) -> Option<(TraceSource, TraceKey, f32)> {
 }
 
 unsafe fn record_trace_write(source: TraceSource, key: TraceKey, frame: f32) {
-    if !state_natives::object_is_active(source.object) || trace_source(source.accessor) != Some(source) { return; }
+    if !trace_needed() || !state_natives::object_is_active(source.object) || trace_source(source.accessor) != Some(source) { return; }
     let slot = trace_table(source.accessor)
         .and_then(|table| trace_slot(source.accessor, table, i32::from(key.slot)));
     let active = slot.is_some_and(|(_, part)| part == key.part);

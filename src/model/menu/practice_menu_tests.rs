@@ -312,7 +312,7 @@ fn a_game_row_opens_its_sub_screen_on_start() {
 #[test]
 fn each_sub_screen_has_start_first_then_todays_rows() {
     let eggs = ["Start", "Eggs-ercise", "Breaks on", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"];
-    let btt = ["Start", "Projectiles break targets", "Place targets", "Saved layouts", "Start from save state", "Hit streak", "CPU during a game"];
+    let btt = ["Start", "Record Trace", "Review Trace", "Projectiles break targets", "Place targets", "Saved layouts", "Start from save state", "Hit streak", "CPU during a game"];
     let tech = [
         "Start", "Tech practice", "Tech wizard", "Surface", "Tech point", "Damage", "Damage range", "Launch speed",
         "Launch speed range", "Hit damage", "Hit damage range", "Angle", "Angle range", "Start position", "Start range",
