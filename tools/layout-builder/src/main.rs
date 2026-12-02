@@ -453,8 +453,8 @@ mod tests {
         }
         let dir = std::env::var("UI_STOCK_FIXTURE").unwrap_or_else(|_| "/home/intpa/smash-training-lobby/pkg5-scratch/stock".into());
         for (kind, waiting, expected) in [
-            ("training", false, (1909, 132, 89)),
-            ("waiting", true, (1795, 85, 137)),
+            ("training", false, (1909, 133, 90)),
+            ("waiting", true, (1795, 86, 138)),
         ] {
             let stock = std::path::Path::new(&dir).join(format!("info_{kind}.arc"));
             assert!(stock.is_file(), "{kind} stock fixture {} is missing: both archives are required (UI_STOCK_FIXTURE)", stock.display());
@@ -468,6 +468,84 @@ mod tests {
             let actual = (count(layout.root_pane.as_ref().unwrap()), layout.materials.len(), bntx.textures.len());
             std::fs::remove_dir_all(&out).unwrap();
             assert_eq!(actual, expected, "{kind} pane, material and texture counts changed: boot the build to Training");
+            check_maturity_atlas(&layout, &bntx);
+        }
+    }
+
+
+    fn check_maturity_atlas(layout: &BFLYT, bntx: &BntxFile) {
+        const NAME: &str = "tr_pikmin_maturity";
+        const ORIGINS: [(usize, usize); 5] = [(1, 1), (43, 1), (85, 1), (1, 43), (43, 43)];
+        const GREEN: [u8; 4] = [91, 147, 33, 255];
+        const DARK: [u8; 4] = [54, 105, 19, 255];
+        const WHITE: [u8; 4] = [228, 232, 234, 255];
+        const PINK: [u8; 4] = [241, 41, 143, 255];
+        const YELLOW: [u8; 4] = [232, 161, 26, 255];
+
+        let index = bntx.texture_index_by_name(NAME).expect("maturity atlas texture");
+        let texture = &bntx.textures[index];
+        assert_eq!((texture.width, texture.height, texture.mips_count), (128, 128, 1));
+        assert_eq!(texture.format, TextureFormat::R8G8B8A8UnormSrgb);
+        let image = decode_texture_image(bntx, index, 0, 0, true).unwrap();
+        let pixel = |x: usize, y: usize| -> [u8; 4] {
+            let offset = (y * 128 + x) * 4;
+            image.rgba[offset..offset + 4].try_into().unwrap()
+        };
+        let sample = |variant: usize, x: usize, y: usize| {
+            let (left, top) = ORIGINS[variant];
+            pixel(left + x, top + y)
+        };
+        for y in 0..128 {
+            for x in 0..128 {
+                if !ORIGINS.iter().any(|&(left, top)| (left..left + 40).contains(&x) && (top..top + 40).contains(&y)) {
+                    assert_eq!(pixel(x, y)[3], 0, "atlas gutter at ({x}, {y})");
+                }
+            }
+        }
+        assert_eq!(sample(0, 25, 13), GREEN);
+        let stem = sample(0, 6, 29);
+        assert_eq!(stem[..3], DARK[..3], "the tilted leaf's stalk");
+        assert!(stem[3] > 100);
+        for (variant, petal) in [(1, WHITE), (2, PINK)] {
+            assert_eq!(sample(variant, 20, 19), petal, "closed bud");
+            assert_eq!(sample(variant, 25, 27), GREEN, "bud cup");
+            assert_eq!(sample(variant, 20, 34), GREEN, "bud stem");
+        }
+        for (variant, petal) in [(3, WHITE), (4, PINK)] {
+            assert_eq!(sample(variant, 20, 20), YELLOW, "flower centre");
+            for (x, y) in [(20, 11), (27, 17), (24, 26), (15, 26), (12, 17)] {
+                assert_eq!(sample(variant, x, y), petal, "petal at ({x}, {y})");
+            }
+        }
+        for (first, second) in [(1, 2), (3, 4)] {
+            for y in 0..40 {
+                for x in 0..40 {
+                    assert_eq!(sample(first, x, y)[3], sample(second, x, y)[3]);
+                }
+            }
+        }
+
+        let material = layout.materials.iter().position(|material| material.name == NAME).expect("maturity atlas material");
+        let maps = &layout.materials[material].texture_maps;
+        assert_eq!(maps.len(), 1);
+        assert_eq!(layout.textures[maps[0].index as usize], NAME);
+        for i in 0..panes::BUFF_OVERLAY_PICTURES {
+            let name = panes::name_of(panes::IDX_BUFF_OVERLAY_PICTURE + i);
+            let pane = layout.find_pane(name.as_str()).unwrap();
+            let picture = pane.picture.as_ref().unwrap();
+            assert_eq!(usize::from(picture.material_index) == material, (43..46).contains(&i), "{name:?}");
+            if (43..46).contains(&i) {
+                assert!(!pane.visible());
+                assert!(picture.vertex_colors.iter().all(|c| [c.r, c.g, c.b, c.a] == [255; 4]));
+                assert_eq!(picture.tex_coords.len(), 1);
+                let uv = &picture.tex_coords[0];
+                let xy = |v: nx_layout_toolbox::bflyt::Vec2| [v.x, v.y];
+                assert_eq!(
+                    [xy(uv.top_left), xy(uv.top_right), xy(uv.bottom_left), xy(uv.bottom_right)],
+                    [[1.0 / 128.0, 1.0 / 128.0], [41.0 / 128.0, 1.0 / 128.0],
+                     [1.0 / 128.0, 41.0 / 128.0], [41.0 / 128.0, 41.0 / 128.0]],
+                );
+            }
         }
     }
 
