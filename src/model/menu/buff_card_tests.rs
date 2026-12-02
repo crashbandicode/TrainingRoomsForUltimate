@@ -2,7 +2,7 @@ lib_unit_tests! {
 use super::*;
 use crate::editors::roster::RosterEditor;
 use crate::engine::swap::roster_grid::{Role, RosterGrid};
-use crate::model::buff_card::{field_label, pictures, visit, Fill, Item, Picture, Rect, Text};
+use crate::model::buff_card::{field_label, pictures, visit, Fill, Item, Rect, Text};
 use crate::model::frame::{Frame, View};
 use crate::model::panes as p;
 use crate::model::state::buff::{self, BuffKind, Cells, Domain};
@@ -300,9 +300,9 @@ fn steve_materials_use_seven_distinct_swatches_and_count_pills_without_bars() {
 fn steve_picture_tiles_follow_all_seven_materials_regardless_of_counts() {
     let (mut menu, editor) = open(BuffKind::Steve);
     let expected = [
-        (2, Picture::Material(0)), (7, Picture::Material(1)), (12, Picture::Material(2)),
-        (17, Picture::Material(3)), (22, Picture::Material(4)), (27, Picture::Material(5)),
-        (32, Picture::Material(6)),
+        (2, 0), (7, 1), (12, 2),
+        (17, 3), (22, 4), (27, 5),
+        (32, 6),
     ];
     for codes in [[0; 7], [21, 13, 16, 9, 5, 3, 6]] {
         let mut cells = [0; buff::CELLS];
@@ -320,7 +320,7 @@ fn steve_picture_tiles_follow_all_seven_materials_regardless_of_counts() {
             let (&bounds, &Fill::Swatch(swatch), _) = tiles[tile] else {
                 panic!("swatch missing on tile {tile}")
             };
-            assert_eq!(swatch.picture, Some(picture));
+            assert_eq!(swatch.material, Some(picture));
             let (fallback, color) = swatch.draw(bounds, false);
             let (bound, tint) = swatch.draw(bounds, true);
             assert_eq!(color, swatch.fallback);
@@ -328,7 +328,7 @@ fn steve_picture_tiles_follow_all_seven_materials_regardless_of_counts() {
             assert_eq!((fallback.x, fallback.y), (bound.x, bound.y));
             assert_eq!(fallback.w, fallback.h);
             assert!(bound.h >= 48.0);
-            assert_eq!(bound.w, bound.h * if picture == Picture::Material(1) { 2.0 } else { 1.0 });
+            assert_eq!(bound.w, bound.h * if picture == 1 { 2.0 } else { 1.0 });
             let label = text_box(&items, |text| matches!(text, Text::CenteredField(n) if *n == i));
             assert!(bound.y - bound.h / 2.0 > label.y + label.h / 2.0);
             assert!(contains(tiles[tile - 1].0, &bound), "picture exceeds its material cell");
@@ -370,7 +370,7 @@ fn every_olimar_slot_draws_its_original_colour_or_neutral_without_pictures() {
         }).collect();
         assert_eq!(swatches.len(), 3);
         for (slot, ((bounds, swatch), (code, color))) in swatches.into_iter().zip(expected).enumerate() {
-            assert_eq!(swatch.picture, None, "slot {slot} code {code}");
+            assert_eq!(swatch.material, None, "slot {slot} code {code}");
             assert_eq!(swatch.draw(bounds, false), (bounds, color));
             assert_eq!(swatch.draw(bounds, true), (bounds, color));
             let label = text_box(&items, |text| matches!(text, Text::CenteredField(n) if *n == slot));
