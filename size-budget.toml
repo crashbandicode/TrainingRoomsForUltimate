@@ -3432,3 +3432,12 @@ ceiling = 218572
 date = "2026-12-02"
 reason = "Per-role fighter buffs are edited on the roster grid and applied on a save-state load, drill start or passed reset. Measured alone: UI +209 and drill initialization +341 on main; fighter lanes f1 +108, f2 +256 and f3 +278 on UI. The union measures 217189 rustfmt-sloc4, +1196 on main (215993), four above the sum of the lane increases (+1192). The centered fighter card editor adds 430, taking the total to 217619. Pikmin spirit pictures and resident Steve material icons add 373, bringing the measured total to 217992. The approved integration measured 217993; the dedicated overlay pane table adds 24, bringing the feasibility build to 218017. Removing the spirit-image route and drawing the card over live portraits brings the total to 217993. The shared atlas windows and maturity shapes add 88, for 218081. Terry and Lucario damage presets with per-role notices add 210, for 218291, and leave a role whose damage the running drill sets to the drill. Covered tile and cursor rendering adds 19, selectable roster navigation adds 69, and Joker's Rebel Gauge adds 95. Documentation adds zero. The first union measured 218474. Five Shulk Art chip rows and their selection summary add 64 for 218538. Break the Targets checks newly placed targets against solid stage on the next fighter frame (+33); the owned lock-on helper ignores ground correction (+1), bringing the patch to 218572. Tests are excluded."
 approved_by = "operator 2026-12-02 via tr-primary-4 (\"size increase is approved, carry on\", 13:16:50Z), for the Buffs feature as measured; tr-primary-4 approved the measured patch-030 increase on 2026-12-02"
+
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 219735
+date = "2026-12-02"
+reason = "The roster selects Olimar or Alph and either Byleth while retaining the palette in both role cycles, save states, setups and temporary drill picks. The branch adds 1163 normalized implementation lines to 218572."
+approved_by = "tr-primary-4 2026-12-02 22:11:16Z on the operator's approval of all three parts: measured source size; integrated release binary ceiling controls."
