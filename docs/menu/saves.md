@@ -94,11 +94,11 @@ Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, r
 
 ### Joker's Rebel Gauge
 
-| Arsène | Rebel Gauge at the start |
-| --- | --- |
-| Natural | Joker keeps his current state and the gauge follows the game. |
-| Off | A Natural gauge starts empty. A chosen value starts at up to 99%, then normal gain resumes. If Arsène survives a native reset or direct drill placement, he keeps his remaining time. |
-| On | A Natural gauge gives full remaining time. A chosen percentage sets the remaining timer. At 0%, Arsène has one tick left and leaves on the next native countdown. |
+| Arsène | Gauge set to Natural | Gauge set to a percentage | After the start |
+| --- | --- | --- | --- |
+| Natural | Keep current state | Keep current state | The game controls both Arsène and his gauge. |
+| Off | Start empty | Set up to 99% | Normal gain resumes. An Arsène surviving reset or drill placement keeps his remaining time. |
+| On | Full remaining time | Set remaining time | At 0%, Arsène leaves on his next timer tick. |
 
 ### Olimar's Pikmin
 
