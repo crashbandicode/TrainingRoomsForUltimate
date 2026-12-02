@@ -409,6 +409,8 @@ impl Iterator for TraceShapes<'_> {
 impl TraceView {
     pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
 
+    pub(crate) fn slot_collision(&self, slot: u8) -> bool { self.take.slot_collision(slot) }
+
     pub(crate) fn shapes(&self) -> TraceShapes<'_> {
         let index = if self.ready { self.cursor } else { self.total };
         TraceShapes { hits: self.take.hitboxes(index), root: self.root.unwrap_or_default(), focus: self.focus }

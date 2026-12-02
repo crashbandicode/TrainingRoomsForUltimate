@@ -159,6 +159,17 @@ pub unsafe fn set_height(pane: *mut Pane, height: f32) {
     }
 }
 
+/// Scale a pane from its centre.
+/// # Safety
+/// The caller has exclusive UI-thread access to the live pane's transform.
+pub unsafe fn set_scale(pane: *mut Pane, x: f32, y: f32) {
+    if (*pane).scale_x != x || (*pane).scale_y != y {
+        (*pane).scale_x = x;
+        (*pane).scale_y = y;
+        (*pane).flags |= 1 << PaneFlag::IsGlobalMatrixDirty as u8;
+    }
+}
+
 /// Turn a pane about its centre (degrees, counter-clockwise).
 /// # Safety
 /// `pane` must be a non-null, aligned live `Pane` of the pinned binding, with

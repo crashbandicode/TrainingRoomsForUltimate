@@ -19,6 +19,10 @@ use crate::model::frame::Text;
 /// The crop window's rectangles: the roster grid's stripes, flat rectangles that never take a texture.
 const IDX_CROP: usize = IDX_TILE_STRIPE;
 const _: () = assert!(CROP_RECTS <= 2 * TILES);
+#[cfg(target_os = "switch")]
+const TRACE_HITS: usize = crate::model::trace_hit::POST_SIM_HITS;
+#[cfg(target_os = "switch")]
+const TRACE_STEP_ICONS: usize = IDX_TILE_STRIPE + 32;
 
 /// The resolved panes of the menu in the layout now showing.
 pub struct Panes {
@@ -1096,8 +1100,45 @@ impl Panes {
     }
 
     #[cfg(target_os = "switch")]
+    pub(crate) unsafe fn trace_leave(&self) {
+        for label in (0..TRACE_HITS).flat_map(|i| [IDX_TILE_LABEL + i, IDX_TILE_BADGE + i])
+            .chain([2, 3, 6].map(|slot| p::IDX_BUFF_OVERLAY_LABEL + slot)) {
+            let pane = self.all[label];
+            if !pane.is_null() { pane::set_scale(pane, 1.0, 1.0); }
+        }
+        for index in TRACE_STEP_ICONS..TRACE_STEP_ICONS + 6 {
+            let pane = self.all[index];
+            if !pane.is_null() { pane::set_rot_z(pane, 0.0); }
+        }
+    }
+
+    #[cfg(target_os = "switch")]
+    unsafe fn trace_text(&self, index: usize, units: &[u16], [x, y, w]: [f32; 3], [sx, sy]: [f32; 2],
+        color: [u8; 4]) {
+        self.label(index, units, x, y, w, color);
+        let pane = self.all[index];
+        if !pane.is_null() { pane::set_scale(pane, sx, sy); }
+    }
+
+    #[cfg(target_os = "switch")]
+    unsafe fn draw_trace_step_icons(&self) {
+        for (side, direction) in [-1.0, 1.0].into_iter().enumerate() {
+            let first = TRACE_STEP_ICONS + 3 * side;
+            let x = 846.0 * direction;
+            self.rect_at(first, x + 29.0 * direction, -333.0, 4.0, 30.0, TEXT);
+            for (arm, dy) in [-7.0, 7.0].into_iter().enumerate() {
+                let index = first + 1 + arm;
+                self.rect_at(index, x + 7.0 * direction, -333.0 + dy, 23.0, 4.0, TEXT);
+                let pane = self.all[index];
+                if !pane.is_null() { pane::set_rot_z(pane, -36.0 * dy.signum() * direction); }
+            }
+        }
+    }
+
+    #[cfg(target_os = "switch")]
     pub(crate) unsafe fn draw_trace(&self, view: &crate::runtime::features::target_trace::TraceView) {
         use core::fmt::Write;
+        use crate::model::target_trace::{callout, PANEL_TOP, TRACE_CALLOUT_HEIGHT, TRACE_CALLOUT_WIDTH};
         use crate::runtime::features::{btt, hitbox};
         let text = |index, x, y, width, color, args: core::fmt::Arguments<'_>| {
             let mut line = Text::<160>::new();
@@ -1105,7 +1146,8 @@ impl Panes {
             self.label(index, line.units(), x, y, width, color);
         };
         let green = [37, 205, 100, 255];
-        self.rect_at(IDX_BG, 0.0, -390.0, 1920.0, 300.0, p::PANEL);
+        let ink_back = [16, 18, 25, 235];
+        self.rect_at(IDX_BG, 0.0, PANEL_TOP - 150.0, 1920.0, 300.0, p::PANEL);
         let first = view.cursor.saturating_sub(12).min(view.total.saturating_sub(24));
         for cell in 0..24 {
             let frame = first + cell;
@@ -1128,11 +1170,15 @@ impl Panes {
             (-30.5, 0.0, 2.0, 39.0), (30.5, 0.0, 2.0, 39.0)].into_iter().enumerate() {
             self.rect_at(IDX_TILE_STRIPE + 28 + i, x + dx, -333.0 + dy, w, h, TEXT);
         }
-        text(p::IDX_BUFF_OVERLAY_LABEL + 3, 0.0, -405.0, 780.0, TEXT, format_args!("Frame {} / {}", view.cursor + 1, view.total));
+        let mut frame_label = Text::<32>::new();
+        let _ = write!(frame_label, "Frame {} / {}", view.cursor + 1, view.total);
+        for (slot, offset) in [(3, -0.8), (6, 0.8)] {
+            self.trace_text(p::IDX_BUFF_OVERLAY_LABEL + slot, frame_label.units(), [offset, -405.0, 440.0],
+                [1.68, 1.52], TEXT);
+        }
         text(p::IDX_BUFF_OVERLAY_LABEL + 5, -745.0, -268.0, 390.0, TEXT, format_args!("Trace editor"));
         text(p::IDX_BUFF_OVERLAY_LABEL + 4, 657.0, -268.0, 440.0, TEXT, format_args!("Player 1 · {}", if view.playing { "Playing" } else { "Paused" }));
-        text(p::IDX_BUFF_OVERLAY_LABEL, -865.0, -333.0, 100.0, TEXT, format_args!("|<"));
-        text(p::IDX_BUFF_OVERLAY_LABEL + 1, 865.0, -333.0, 100.0, TEXT, format_args!(">|"));
+        self.draw_trace_step_icons();
         // restriction: trace-pose
         let hints = if view.pose_refused { "Pose unavailable here. B back" }
             else if view.truncated { "Trace memory full. Left/Right frame   Up/Down hitbox   A choose   B back" }
@@ -1143,29 +1189,57 @@ impl Panes {
         for shape in view.shapes() {
             let middle = core::array::from_fn(|i| shape.pill.0[i].midpoint(shape.pill.1[i]));
             let Some([x, y]) = hitbox::trace_point(middle) else { continue };
-            if shown == crate::model::trace_hit::POST_SIM_HITS { break; }
-            let number = btt::selected_number(shape.key);
-            let chosen = number.is_some();
-            self.rect_at(IDX_TILE_STRIPE + 32 + shown, x, y, 38.0, 32.0, p::PANEL);
-            text(IDX_TILE_LABEL + shown, x, y, 120.0, TEXT, format_args!("{}", number.unwrap_or(u32::from(shape.id))));
+            if shown == TRACE_HITS { break; }
+            let selected = btt::selected_number(shape.key);
+            let number = selected.unwrap_or(u32::from(shape.id));
+            let mut digits = Text::<16>::new();
+            let _ = write!(digits, "{number}");
+            // Borrow flat chrome behind the two centered text panes for contrast against the bright stage.
+            self.rect_at(IDX_GREEN + shown, x, y, 22.0 + 19.0 * digits.units().len() as f32, 39.0, ink_back);
+            for (index, offset) in [(IDX_TILE_LABEL + shown, -0.9), (IDX_TILE_BADGE + shown, 0.9)] {
+                self.trace_text(index, digits.units(), [x + offset, y, 130.0], [1.95, 1.78], TEXT);
+            }
             shown += 1;
             if shape.focused {
                 focus = true;
-                let color = if chosen { green } else { TEXT };
-                let caption = if chosen { "Selected hitbox" } else { "A choose hitbox" };
-                let direction = crate::model::target_trace::callout_direction(y);
-                text(p::IDX_BUFF_OVERLAY_LABEL + 2, x, y + direction * 130.0, 350.0, color, format_args!("{caption}"));
-                for dash in 0..4 {
-                    self.rect_at(IDX_TILE_STRIPE + 24 + dash, x, y + direction * (58.0 + dash as f32 * 12.0), 3.0, 7.0, color);
+                let color = if selected.is_some() { green } else { TEXT };
+                let caption = if selected.is_some() { "Selected hitbox" } else { "A choose hitbox" };
+                let extent = [shape.pill.0, shape.pill.1].into_iter()
+                    .flat_map(|end| [-shape.pill.2, shape.pill.2].map(|dy| [end[0], end[1] + dy, end[2]]))
+                    .filter_map(|point| hitbox::trace_point(point))
+                    .fold(0.0f32, |extent, [_, edge]| extent.max((edge - y).abs()));
+                let callout = callout([x, y], extent);
+                let [cx, cy] = callout.label;
+                let mut label = Text::<40>::new();
+                let _ = label.write_str(caption);
+                self.rect_at(IDX_GREEN + TRACE_HITS, cx, cy, 240.0, TRACE_CALLOUT_HEIGHT, ink_back);
+                self.trace_text(p::IDX_BUFF_OVERLAY_LABEL + 2, label.units(), [cx, cy, TRACE_CALLOUT_WIDTH],
+                    [1.18, 1.18], color);
+                for (dash, [x, y]) in callout.leader.into_iter().enumerate() {
+                    self.rect_at(IDX_TILE_STRIPE + 24 + dash, x, y, 4.0, 8.0, color);
                 }
+                let mut heading = Text::<64>::new();
+                let _ = write!(heading, "Hitbox #{number}");
+                if view.slot_collision(shape.key.slot) {
+                    let source = match shape.key.kind {
+                        ..0 => "Projectile",
+                        0x4000_0000.. => "Item",
+                        _ => "P1 body",
+                    };
+                    let _ = write!(heading, " · {source} slot {}", shape.key.slot);
+                }
+                self.label(p::IDX_BUFF_OVERLAY_LABEL + 7, heading.units(), -700.0, -405.0, 440.0, green);
             }
         }
-        for i in shown..crate::model::trace_hit::POST_SIM_HITS {
-            self.hide(IDX_TILE_LABEL + i);
-            self.hide(IDX_TILE_STRIPE + 32 + i);
+        for i in shown..TRACE_HITS {
+            for index in [IDX_TILE_LABEL + i, IDX_TILE_BADGE + i, IDX_GREEN + i] {
+                self.hide(index);
+            }
         }
         if !focus {
+            self.hide(IDX_GREEN + TRACE_HITS);
             self.hide(p::IDX_BUFF_OVERLAY_LABEL + 2);
+            self.hide(p::IDX_BUFF_OVERLAY_LABEL + 7);
             for i in 24..28 { self.hide(IDX_TILE_STRIPE + i); }
         }
     }

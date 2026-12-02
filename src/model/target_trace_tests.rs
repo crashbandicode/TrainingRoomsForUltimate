@@ -14,10 +14,10 @@ fn selected_hit_callout_clearance_uses_the_whole_orb_and_label() {
 
     for y in [-280.0, -240.0, -200.0, 0.0, 440.0] {
         let place = callout([-930.0, y], 75.0);
-        assert!(place.label[1] - TRACE_CALLOUT_HEIGHT / 2.0 >= TRACE_PANEL_TOP);
+        assert!(place.label[1] - TRACE_CALLOUT_HEIGHT / 2.0 >= PANEL_TOP);
         assert!(place.label[1] + TRACE_CALLOUT_HEIGHT / 2.0 <= 540.0);
         assert!(place.label[0] - TRACE_CALLOUT_WIDTH / 2.0 >= -960.0);
-        assert!(place.leader.iter().all(|point| point[1] - 4.0 > TRACE_PANEL_TOP));
+        assert!(place.leader.iter().all(|point| point[1] - 4.0 > PANEL_TOP));
     }
 }
 

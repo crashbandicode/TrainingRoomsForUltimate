@@ -37,6 +37,7 @@ pub(crate) struct TraceTake {
     frames: Vec<Frame>,
     hits: Vec<Observation>,
     anchor: Option<TracePose>,
+    slot_collisions: u8,
 }
 
 pub(crate) struct Hitboxes<'a>(core::slice::Iter<'a, Observation>);
@@ -56,16 +57,40 @@ pub(crate) fn translate(Hit(a, b, radius, damage): Hit, offset: [f32; 3]) -> Hit
     Hit([a[0] + x, a[1] + y, a[2] + z], [b[0] + x, b[1] + y, b[2] + z], radius, damage)
 }
 
-/// Keep a focused orb's caption above the panel, which begins at y = -240.
-pub(crate) fn callout_direction(y: f32) -> f32 {
-    if y - 150.0 < -240.0 { 1.0 } else { -1.0 }
+pub(crate) const PANEL_TOP: f32 = -240.0;
+pub(crate) const TRACE_CALLOUT_WIDTH: f32 = 350.0;
+pub(crate) const TRACE_CALLOUT_HEIGHT: f32 = 48.0;
+
+pub(crate) struct TraceCallout {
+    pub(crate) label: [f32; 2],
+    pub(crate) leader: [[f32; 2]; 4],
+}
+
+/// Prefer the space below the orb. Reverse the leader when that space would
+/// put its caption or any dash into the editor panel.
+pub(crate) fn callout([x, y]: [f32; 2], extent: f32) -> TraceCallout {
+    let half = TRACE_CALLOUT_HEIGHT / 2.0;
+    let min_y = PANEL_TOP + half + 10.0;
+    let max_y = 540.0 - half - 10.0;
+    let below = y - extent - 108.0;
+    let direction = if below >= min_y { -1.0 } else { 1.0 };
+    let end = (y + direction * (extent + 108.0)).clamp(min_y, max_y);
+    let x = x.clamp(-955.0, 955.0);
+    let label_x = x.clamp(-950.0 + TRACE_CALLOUT_WIDTH / 2.0, 950.0 - TRACE_CALLOUT_WIDTH / 2.0);
+    let start = (y + direction * (extent + 9.0)).clamp(PANEL_TOP + 9.0, 531.0);
+    let leader_end = end - direction * (half + 6.0);
+    let leader = core::array::from_fn(|i| {
+        let t = (i as f32 + 0.5) / 4.0;
+        [x + (label_x - x) * t, start + (leader_end - start) * t]
+    });
+    TraceCallout { label: [label_x, end], leader }
 }
 
 impl TraceTake {
     /// Reserve everything before the game takes ownership of the Record chord.
     pub(crate) fn new(frames: usize, hits: usize) -> Option<Self> {
         if hits > usize::from(u16::MAX) - 8 { return None; }
-        let mut take = Self { frames: Vec::new(), hits: Vec::new(), anchor: None };
+        let mut take = Self { frames: Vec::new(), hits: Vec::new(), anchor: None, slot_collisions: 0 };
         take.frames.try_reserve_exact(frames).ok()?;
         take.hits.try_reserve_exact(hits).ok()?;
         Some(take)
@@ -87,6 +112,10 @@ impl TraceTake {
     fn frame_hits(&self, at: usize) -> &[Observation] {
         let Some(frame) = self.frames.get(at) else { return &[] };
         &self.hits[self.first_hit(at)..usize::from(frame.end)]
+    }
+
+    pub(crate) fn slot_collision(&self, slot: u8) -> bool {
+        slot < 8 && self.slot_collisions & (1 << slot) != 0
     }
 
     pub(crate) fn hitboxes(&self, at: usize) -> Hitboxes<'_> {
@@ -134,12 +163,18 @@ impl TraceTake {
         // First occurrence owns the display ID. Body slots have eight reserved
         // IDs, so projectiles cannot take their numbers before the body uses them.
         let mut native_used = 0u8;
+        let mut slots_seen = 0u8;
         let mut next = 8;
         for index in 0..self.hits.len() {
             let first = usize::from(self.hits[index].id);
             let id = if index == first {
                 let hit = &self.hits[index];
                 let slot = hit.raw.slot;
+                if slot < 8 {
+                    let bit = 1 << slot;
+                    self.slot_collisions |= slots_seen & bit;
+                    slots_seen |= bit;
+                }
                 if hit.body && slot < 8 && native_used & (1 << slot) == 0 {
                     native_used |= 1 << slot;
                     u16::from(slot)
