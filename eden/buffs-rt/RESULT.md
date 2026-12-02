@@ -21,9 +21,7 @@
   - rt-mash: both once.
 - **(a) rt-btt-ready PASS** (CPU hidden: Player 1 only).
   - Place targets, then one macro: Plus at macro frame 1, and Up taunt every 8 frames from frame 12.
-  - Hero `buff_begin` 8816, `buff_done` 8835. Presses at about 8826 and 8834 landed inside that window, and
-    `tr.practice` stayed `ready` (read at 0.40 s).
-  - The first press after the buff started the clock (`live` at 0.60 s).
+  - Hero began at 8816 and finished at 8835. The guest reported Ready with zero clock frames at 8829, during the scheduled inputs, then Live at 8842 with six elapsed frames. A native taunt was first observed at 8837. The hidden-CPU run has no native taunt-status observation during the cast.
 - rt-btt-ready-cpu FAILED on the row design, not the product.
   - Variant 1 had saved a layout, so Start entered Ready at once.
   - The buffs still applied once each: Hero/Joker begin 9620/9621, done 9639/9623.
@@ -36,8 +34,7 @@
 
 - **(a) rt-btt-ready-cpu PASS** (CPU shown: both roles).
   - Hero and Joker began at 6290; Joker done 6292, Hero done 6309.
-  - Presses at about 6300 and 6308 landed in the cast. Eight `tr.practice` reads showed `ready`.
-  - The clock started (attempt frame 1) at about 2.0 s, after Hero's `buff_done` was read at 1.6 s.
+  - The guest recorded Hero's taunt status at 6306, Ready/0 at 6308 and 6313, then Live/1 at 6316.
 - **(b) rt-mid-cast PASS.**
   - Try 1 (Load 6 frames after L+R+A): the load came before any direct step began. That is not mid-cast, so the row
     tried again.
@@ -50,8 +47,7 @@
   - Changing the CPU to Mario mid-attempt failed the attempt ("Fighter changed · no grade", `mashout.rs:1170`).
     Mash out did not put Joker back in 90 s, so no new Joker body appeared and no buff was asked. That is correct for
     that path.
-  - Within a run, Mash out installs an attacker only when the kind differs (`mashout.rs:1522`). So a same-fighter body
-    replacement needs an entry rebuild that the UI does not produce mid-run.
+  - A real load can rewind this failed attempt to Choose (`mashout.rs:1180–1192`). Load a Mario save with Mario still installed: the latched Joker pick differs from Mario, so Choose installs a new Joker (`1522`). Reload compares it to the previous Joker body and asks CPU only (`1551`). Stable retries skip both roles. The revised row counts casts after the Mario save lands; this recovery sequence has host coverage and has not been flown in Eden.
   - Host tests `reload_buffs_a_same_kind_replacement_once_without_rebuffing_p1` and
     `only_a_fresh_reset_rearms_p1_after_a_confirmed_attacker` cover it.
 - room PASS. rt-lobby PASS: the Natural Simon P1 Tech start asked nothing, and the quick reset landed once.
