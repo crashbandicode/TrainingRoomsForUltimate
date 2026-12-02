@@ -1327,6 +1327,12 @@ fn precision_course_queue_holds_through_each_accepted_edit() {
     assert!(!fence.pending());
     assert!(fence.begin(), "the next edit can use the released capacity");
     fence.complete();
+
+    let runtime = include_str!("../runtime/features/btt.rs");
+    let publisher = runtime.split_once("fn publish_course_rules(").unwrap().1.split_once("pub fn selected_number(").unwrap().0;
+    assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);\n        wake_course_menu();"));
+    assert!(publisher.contains("COURSE_FENCE.complete();\n    wake_course_menu();"));
+    assert!(publisher.contains("OPEN.load(Ordering::Acquire) && !COURSE_FENCE.pending()"));
 }
 
 /// The cases of this module in one table.
