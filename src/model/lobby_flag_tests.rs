@@ -407,6 +407,10 @@ mod tests {
             }
         }
         assert!(hooks > 15, "the widened gates were classified as comments");
+        // Online audit F2 (2026-12-02): a gate that is deleted leaves the scan unnoticed, so each class is required by name.
+        for class in ["mac_meter", "kirby_copy", "save_state_frame", "joker", "wiifit", "wing", "fighter_se", "effect", "forced_off"] {
+            assert!(found.iter().any(|(_, _, _, site)| *site == class), "the {class} gate is gone");
+        }
     }
 
     fn replaces(site: &str, training: bool) -> bool {
