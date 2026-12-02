@@ -2,7 +2,7 @@ lib_unit_tests! {
 use super::*;
 use crate::editors::roster::RosterEditor;
 use crate::engine::swap::roster_grid::{Role, RosterGrid};
-use crate::model::buff_card::{field_label, over_grid, pictures, visit, Fill, Item, Rect, Text};
+use crate::model::buff_card::{field_label, over_grid, pictures, visit, Fill, Item, Rect, Text, SHOW_ART_SYMBOLS};
 use crate::model::frame::{Frame, View};
 use crate::model::panes as p;
 use crate::model::state::buff::{self, BuffKind, Cells, Domain};
@@ -63,7 +63,7 @@ fn assert_text_fits(text: &str, pane: usize, width: f32) {
     let p::Kind::Text { chars, font, .. } = p::spec(pane).kind else { panic!("text pane {pane}") };
     let units = text.encode_utf16().count();
     assert!(units > 0 && units <= usize::from(chars), "{text:?}: {units} UTF-16 units, capacity {chars}");
-    let estimated = p::text_width(units) * font.0 / p::FONT.0;
+    let estimated = p::text_width(text.encode_utf16()) * font.0 / p::FONT.0;
     assert!(estimated <= width, "{text:?}: does not fit {width} units");
 }
 
@@ -90,7 +90,7 @@ fn check_layout(kind: BuffKind, codes: &[u8], focus: usize, items: &[Item]) {
         assert!(bounds.w > 0.0 && bounds.h > 0.0 && contains(back, bounds), "{kind:?} control {focus}: item exceeds backdrop");
         match item {
             Item::Text { text: Text::Caption(_) | Text::Reset | Text::Field(_), .. } => conn_lines += 1,
-            Item::Text { text: Text::CenteredField(_) | Text::Value(_), .. } => tile_labels += 1,
+            Item::Text { text: Text::CenteredField(_) | Text::Value(_) | Text::Symbol(_), .. } => tile_labels += 1,
             _ => {}
         }
     }
@@ -136,6 +136,7 @@ fn check_focus(menu: &Menu, editor: &RosterEditor, kind: BuffKind, focus: usize,
             Text::Title => (f.conn_head.string_lossy(), p::IDX_CONN_HEAD),
             Text::Reset => ("Y Reset".into(), p::IDX_CONN),
             Text::Caption(s) => (s.into(), p::IDX_CONN),
+            Text::Symbol(s) => (s.into(), p::IDX_BUFF_OVERLAY_LABEL),
             Text::Field(i) => (field_label(&defs[i]).into(), p::IDX_CONN),
             Text::CenteredField(i) => (field_label(&defs[i]).into(), p::IDX_BUFF_OVERLAY_LABEL),
             Text::Value(i) => (f.conn[i].string_lossy(), p::IDX_BUFF_OVERLAY_LABEL),
@@ -280,6 +281,8 @@ fn shulk_arts_form_one_column_with_ordered_coloured_chips() {
         let label = text_box(&items, |text| matches!(text, Text::Field(n) if *n == i));
         (field_label(def), label)
     }).collect();
+    let caption = text_box(&items, |text| matches!(text, Text::Caption("Monado Arts")));
+    assert!(caption.y - caption.h / 2.0 > rows[0].1.y + rows[0].1.h / 2.0);
     assert_eq!(rows.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Jump", "Speed", "Shield", "Buster", "Smash"]);
     assert!(rows.windows(2).all(|pair| pair[0].1.x == pair[1].1.x && pair[0].1.y > pair[1].1.y),
         "Arts must form one vertical column: {rows:?}");
@@ -288,15 +291,27 @@ fn shulk_arts_form_one_column_with_ordered_coloured_chips() {
         Fill::Swatch(swatch) => Some((bounds, swatch)),
         _ => None,
     }).collect();
-    let colours = [
-        [66, 172, 88, 255],
-        [66, 136, 223, 255],
-        [213, 173, 49, 255],
-        [159, 90, 199, 255],
-        [223, 68, 72, 255],
+    let symbols: Vec<_> = items.iter().filter_map(|item| match item {
+        Item::Text { bounds, text: Text::Symbol(symbol) } => Some((*symbol, bounds)),
+        _ => None,
+    }).collect();
+    let expected = [
+        ("翔", [66, 172, 88, 255]),
+        ("疾", [66, 136, 223, 255]),
+        ("盾", [213, 173, 49, 255]),
+        ("斬", [159, 90, 199, 255]),
+        ("撃", [223, 68, 72, 255]),
     ];
-    assert_eq!(chips.len(), colours.len());
-    for (((_, label), (chip, swatch)), colour) in rows.into_iter().zip(chips).zip(colours) {
+    assert_eq!(chips.len(), expected.len());
+    assert_eq!(symbols.len(), expected.len() * usize::from(SHOW_ART_SYMBOLS));
+    for (i, (((_, label), (chip, swatch)), (kanji, colour))) in rows.into_iter().zip(chips).zip(expected).enumerate() {
+        if let Some(&(symbol, bounds)) = symbols.get(i) {
+            assert_eq!(symbol, kanji);
+            assert_eq!((bounds.x, bounds.y), (chip.x, chip.y));
+            assert!(contains(chip, bounds));
+            assert_text_fits(symbol, p::IDX_BUFF_OVERLAY_LABEL, bounds.w);
+        }
+        assert_eq!(p::text_width(kanji.encode_utf16()), p::FONT.0);
         assert_eq!(swatch.draw(*chip, false), (*chip, colour));
         assert_eq!(swatch.material, None);
         assert_eq!(chip.w, chip.h);
@@ -312,19 +327,28 @@ fn shulk_arts_form_one_column_with_ordered_coloured_chips() {
 #[test]
 fn shulk_summary_tracks_the_selected_arts_for_each_role() {
     let (mut menu, editor) = open(BuffKind::Shulk);
+    let natural = layout(BuffKind::Shulk, &[], 0);
+    let natural_plate = natural.iter().find_map(|item| match item {
+        Item::Backdrop(bounds) => Some(bounds),
+        _ => None,
+    }).unwrap();
     let check = |menu: &Menu, selected: &[u8], expected: &[&str]| {
         let frame = card_frame(menu, &editor);
         let (kind, codes, focus) = frame.buff_card().unwrap();
         assert_eq!(codes, selected);
+        let local = layout(kind, codes, focus);
+        check_layout(kind, codes, focus, &local);
+        assert!(local.iter().any(|item| matches!(item, Item::Backdrop(bounds) if bounds == natural_plate)));
         let mut items = Vec::new();
         over_grid(&frame, kind, codes, focus, |item| items.push(item));
+        let strokes = tile_rects(&items).filter(|(_, fill, _)| matches!(fill, Fill::Check)).count();
+        assert_eq!(strokes, 2 * selected.iter().filter(|&&code| code == 1).count());
         let last_row = text_box(&items, |text| matches!(text, Text::Field(4)));
         let lines: Vec<_> = items.iter().filter_map(|item| match item {
-            Item::Text { bounds, text: Text::Caption(s) }
-                if s.starts_with("Activates ") || s.starts_with("Randomly activates ") => {
-                    assert!(bounds.y + bounds.h / 2.0 < last_row.y - last_row.h / 2.0);
-                    Some(*s)
-                }
+            Item::Text { bounds, text: Text::Caption(s) } if *s != "Monado Arts" => {
+                assert!(bounds.y + bounds.h / 2.0 < last_row.y - last_row.h / 2.0);
+                Some(*s)
+            }
             _ => None,
         }).collect();
         assert_eq!(lines.as_slice(), expected, "role {}", menu.buffs_cpu());
