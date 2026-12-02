@@ -282,6 +282,9 @@ pub unsafe fn run_buff(accessor: usize, fighter: usize, body: usize, entry: i32,
         natives::set_int(accessor, shown, frame);
     }
     if body != 0 {
+        if let (Some(life), Some(slot)) = (out.doyle_life, id(ids, C::DoyleLife)) {
+            natives::set_float(body, life, slot);
+        }
         if let Some(damage) = out.body_damage {
             set_damage(body, damage);
         }
@@ -326,24 +329,30 @@ pub unsafe fn nana(popo: usize, ids: &Table) -> usize {
     nana
 }
 
+/// A live weapon accessor of the requested article and kind, or zero.
+pub(super) unsafe fn live_article(owner: usize, ids: &Table, article: C, kind: C) -> usize {
+    let body = id(ids, article)
+        .filter(|a| n::article_is_exist(owner, *a))
+        .map(|a| n::article_get(owner, a))
+        .filter(|article| *article != 0)
+        .map(|article| n::article_object_id(article))
+        .filter(|object| *object >> 28 == 1 && n::object_is_active(*object))
+        .map_or(0, |object| n::object_accessor(object));
+    if body != 0 && ids.is(kind, n::object_kind(body)) { body } else { 0 }
+}
+
 /// Rosalina's Luma: its accessor (0 when there is none) and where it is.
 ///
 /// # Safety
 /// `rosalina` is Rosalina's live module accessor.
 pub unsafe fn luma(rosalina: usize, ids: &Table) -> (usize, Luma) {
-    let [Some(kind), Some(standby), Some(dead), Some(_), Some(dead_parent)] =
-        [C::KindRosalinaTico, C::TicoStandby, C::TicoDead, C::TicoStandbyFrame, C::TicoDeadParent].map(|c| id(ids, c))
+    let [Some(standby), Some(dead), Some(_), Some(dead_parent)] =
+        [C::TicoStandby, C::TicoDead, C::TicoStandbyFrame, C::TicoDeadParent].map(|c| id(ids, c))
     else {
         return (0, Luma::Gone);
     };
-    let tico = id(ids, C::ArticleRosalinaTico)
-        .filter(|tico| n::article_is_exist(rosalina, *tico))
-        .map(|tico| n::article_get(rosalina, tico))
-        .filter(|article| *article != 0)
-        .map(|article| n::article_object_id(article))
-        .filter(|object| *object >> 28 == 1 && n::object_is_active(*object))
-        .map_or(0, |object| n::object_accessor(object));
-    if tico == 0 || n::object_kind(tico) != kind {
+    let tico = live_article(rosalina, ids, C::ArticleRosalinaTico, C::KindRosalinaTico);
+    if tico == 0 {
         return (0, Luma::Gone);
     }
     let status = natives::status_kind(tico);

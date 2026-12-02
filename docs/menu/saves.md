@@ -33,9 +33,9 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
 
-*Earlier build · Load summons Arsene for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
+*Earlier build · Load summons Arsène for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
-Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears it wherever offered.
+For all 25 fighters, **Natural** leaves the mechanic alone.
 
 | In Buffs | What to do |
 | --- | --- |
@@ -66,7 +66,7 @@ Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
 | Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) | |
-| Joker | Arsene | **Natural**, Active | |
+| Joker | Arsène<br> Rebel Gauge | **Natural**, Off, On<br> **Natural**, 0–99% with Arsène Off, 0–100% with Arsène On | |
 | Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active | |
 | Cloud | Limit | **Natural**, 0–100% | |
 | Little Mac | KO Meter | **Natural**, 0–100% | |
@@ -95,6 +95,18 @@ Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears
 ### Hero's MP
 
 Tick any combination of Hero's four spells and set any MP from 0 to 100, such as Oomph and Bounce at 0 MP.
+
+### Joker's Rebel Gauge
+
+| Arsène | Gauge set to Natural | Gauge set to a percentage | After the start |
+| --- | --- | --- | --- |
+| Natural | Keep current state | Keep current state | The game controls both Arsène and his gauge. |
+| Off | Start empty | Set up to 99% | A live Arsène leaves after about a second, then the gauge starts refilling. |
+| On | Full remaining time | Set remaining time | At 0%, Arsène leaves on his next timer tick. |
+
+| Drill damage | Gauge afterward |
+| --- | --- |
+| A drill sets Joker's damage, as for the Guard the Edge CPU | Damage changes the gauge as in a match. The setting applies once per start. |
 
 ### Olimar's Pikmin
 

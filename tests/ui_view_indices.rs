@@ -480,8 +480,8 @@ fn tiles_under_the_open_buff_card_draw_no_name_and_no_cursor() {
     };
     let shown = |pane: &nn::ui2d::Pane| pane.flags & 1 != 0;
     let (mut hidden_cursor, mut shown_cursor) = (false, false);
-    for step in [Button::Down, Button::Right, Button::Down, Button::Right, Button::Down, Button::Right] {
-        menu.press(step);
+    for cell in [13, 14, 27, 28, 41, 42] {
+        menu.picker_focus(cell);
         draw(&menu);
         let grid: Vec<bool> = names.iter().map(|name| shown(&name.pane)).collect();
         assert!(shown(&cursor.pane) && grid.iter().any(|on| *on), "the grid draws its cursor and names");

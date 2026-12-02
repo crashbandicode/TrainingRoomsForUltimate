@@ -186,10 +186,13 @@ fn state03_luma_native_guard_chain() {
     let luma = effects.split_once("pub unsafe fn luma(").unwrap().1.split_once("\n}").unwrap().0;
     let at = |text| luma.find(text).unwrap_or_else(|| panic!("Luma lookup must qualify {text}"));
     let read_status = at("natives::status_kind(");
-    let active = at("n::object_is_active(");
-    assert!(at(">> 28 == 1") < active, "a fighter object ID is not a Luma weapon ID");
-    assert!(active < at("n::object_accessor("));
-    assert!(at("n::object_kind(") < read_status, "an active weapon can still be the wrong kind");
+    let lookup = effects.split_once("unsafe fn live_article(").unwrap().1.split_once("\n}").unwrap().0;
+    let guard = |text| lookup.find(text).unwrap();
+    let active = guard("n::object_is_active(");
+    assert!(guard(">> 28 == 1") < active, "a fighter object ID is not a Luma weapon ID");
+    assert!(active < guard("n::object_accessor("));
+    assert!(guard("n::object_accessor(") < guard("n::object_kind("));
+    assert!(at("live_article(rosalina, ids, C::ArticleRosalinaTico, C::KindRosalinaTico)") < read_status, "an active weapon can still be the wrong kind");
     for id in ["C::TicoStandby", "C::TicoDead", "C::TicoStandbyFrame", "C::TicoDeadParent"] {
         assert!(at(id) < read_status, "the status/work table must be complete before classifying Luma");
     }
@@ -223,11 +226,11 @@ fn state03_nana_damage_and_wonderwings() {
     assert_eq!(pill(BuffKind::Rosalina, 0, 2), "Absent");
 }
 
-/// Joker, Cloud, Little Mac and Kazuya: one write on the first frame, then a two-frame tail (the voice, KO or Rage sound).
+/// Cloud, Little Mac and Kazuya: one write on the first frame, then a two-frame tail (the voice, KO or Rage sound).
 fn state03_single_writes_fire_once() {
-    for (kind, value) in [(BuffKind::Joker, 1), (BuffKind::Cloud, 101), (BuffKind::LittleMac, 101), (BuffKind::Kazuya, 1)] {
+    for (kind, value) in [(BuffKind::Cloud, 101), (BuffKind::LittleMac, 101), (BuffKind::Kazuya, 1)] {
         let outs = run(kind, cells(kind, &[value]), &idle(3));
-        assert_eq!((outs[0].add_rebel, outs[0].limit, outs[0].rage), (kind == BuffKind::Joker, (kind == BuffKind::Cloud).then_some(100.0),
+        assert_eq!((outs[0].add_rebel, outs[0].limit, outs[0].rage), (false, (kind == BuffKind::Cloud).then_some(100.0),
             (kind == BuffKind::Kazuya).then_some(true)), "{kind:?}");
         let mac = [Step::SetFloat(C::LittleMacKoGauge, 100.0), Step::SetInt(C::LittleMacKeepFrame, 0), Step::SetFlag(C::LittleMacMaxEffect, true)];
         assert_eq!(steps(&outs[0]), if kind == BuffKind::LittleMac { mac.to_vec() } else { vec![] }, "{kind:?}");
@@ -333,12 +336,76 @@ fn buffs_oil_panic_tracks_the_native_full_flag() {
     }
 }
 
-fn buffs_held_joker_off_is_natural() {
-    let old = cells(BuffKind::Joker, &[2]);
-    let encoded = Buffs::encode(&old);
-    assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "decode old Off as Natural");
-    let out = &run(BuffKind::Joker, old, &idle(1))[0];
-    assert!(out.done && !out.buffing && !out.add_rebel && out.plan.is_empty(), "old Off has no effect");
+fn joker_gauge_start() {
+    for role in 0..2 {
+        for gauge in [0u8, 1, 11, 51, 100, 101] {
+            for mode in [0, 1, 2] {
+                let mut buffs = Buffs::default();
+                buffs.cells[role][4] = mode;
+                buffs.cells[role][42] = gauge;
+                let outs = run(BuffKind::Joker, buffs.cells[role], &idle(5));
+                let live = BuffFacts { doyle_exists: true, doyle_life: Some((900.0, buff::doyle_max_life(2000, 25.0))), ..BuffFacts::default() };
+                let arriving = BuffFacts { doyle_life: None, ..live };
+                let set = buffs.cells[role];
+                let ready = &run(BuffKind::Joker, set, &[live])[0];
+                match mode {
+                    0 => {
+                        let untouched = BuffOut { done: true, ..BuffOut::default() };
+                        assert_eq!(outs[0], untouched);
+                        assert_eq!(*ready, untouched);
+                    }
+                    1 => {
+                        assert!(outs[0].add_rebel && outs[1..].iter().all(|out| !out.add_rebel));
+                        assert!(outs.iter().all(|out| !out.done), "wait for the live article");
+                        let transition = run(BuffKind::Joker, set, &[BuffFacts::default(), arriving, live]);
+                        assert!(!transition[1].done && !transition[1].add_rebel && transition[1].doyle_life.is_none());
+                        let life = (15.0 * f32::from(gauge.checked_sub(1).unwrap_or(100))).max(1.0);
+                        for out in [ready, &transition[2]] {
+                            assert_eq!((out.doyle_life, out.add_rebel, out.done), (Some(life), false, true));
+                            assert_eq!(steps(out), [Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.checked_sub(1).unwrap_or(100)))]);
+                        }
+                    }
+                    _ => {
+                        assert!(outs[0].done && !outs[0].add_rebel);
+                        assert_eq!(steps(&outs[0]), [
+                            Step::SetFlag(C::JokerSummon, false), Step::SetFlag(C::JokerReserve, false),
+                            Step::SetInt(C::JokerDispatchWait, 0),
+                            Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.saturating_sub(1).min(99))),
+                        ]);
+                        let expired = BuffFacts { doyle_life: Some((0.0, 1500.0)), ..live };
+                        let pending = &run(BuffKind::Joker, set, &[expired])[0];
+                        assert_eq!(*pending, BuffOut::default(), "never rearm a zero-life departure");
+                        let leaving = run(BuffKind::Joker, set, &[arriving, live, live, arriving, BuffFacts::default()]);
+                        assert!(!leaving[0].done && leaving[0].doyle_life.is_none());
+                        assert_eq!(leaving[1].doyle_life, Some(1.0), "start the native departure once");
+                        assert!(leaving[2..4].iter().all(|out| out.doyle_life.is_none()));
+                        assert_eq!(steps(&leaving[1]), [Step::SetFloat(C::JokerRebelGauge, f32::from(gauge.saturating_sub(1).min(99)))]);
+                        assert!(leaving[..4].iter().all(|out| !out.done && !out.add_rebel));
+                        assert!([0, 2, 3].iter().all(|&i| leaving[i].plan.is_empty()));
+                        assert_eq!(leaving[4], outs[0], "only the absent fighter gets the gauge");
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn joker_on_zero_writes_life_and_gauge_together() {
+    let live = BuffFacts { doyle_exists: true, doyle_life: Some((1620.0, 1620.0)), ..BuffFacts::default() };
+    let out = &run(BuffKind::Joker, cells(BuffKind::Joker, &[1, 1]), &[live])[0];
+    assert_eq!((out.doyle_life, steps(out)), (Some(1.0), vec![Step::SetFloat(C::JokerRebelGauge, 0.0)]));
+}
+
+fn joker_live_off_caps_gauge_with_life_then_restores_after_departure() {
+    let live = BuffFacts { doyle_exists: true, doyle_life: Some((1620.0, 1620.0)), ..BuffFacts::default() };
+    let outs = run(BuffKind::Joker, cells(BuffKind::Joker, &[2, 101]), &[live, live, BuffFacts::default()]);
+    assert_eq!((outs[0].doyle_life, steps(&outs[0])), (Some(1.0), vec![Step::SetFloat(C::JokerRebelGauge, 99.0)]));
+    assert!(!outs[0].done && !outs[1].done && outs[1].doyle_life.is_none() && outs[1].plan.is_empty());
+    assert!(outs[2].done && outs[2].doyle_life.is_none());
+    assert_eq!(steps(&outs[2]), [
+        Step::SetFlag(C::JokerSummon, false), Step::SetFlag(C::JokerReserve, false),
+        Step::SetInt(C::JokerDispatchWait, 0), Step::SetFloat(C::JokerRebelGauge, 99.0),
+    ]);
 }
 
 fn buffs_wiifit_off_leaves_inactive_breathing_alone() {
@@ -450,11 +517,11 @@ fn state03_bookkeeping_by_record_and_clear() {
 // ---- the Buffs cell schema -----------------------------------------------------------------------------------------
 
 /// The storage indices are frozen: 0-14 are the legacy `buff_state` bits, 15 is Waft, 16-20 are lane f1's (Hero's MP,
-/// Kazuya, Incineroar, Game & Watch, Sora), 21-22 the damage presets, 32-44 companion settings, 48-70 resource settings.
+/// Kazuya, Incineroar, Game & Watch, Sora), 21–22 damage presets, 32–44 companions and Joker gauge (42), 48–70 resources.
 fn buffs_table_indices_are_frozen_and_grouped() {
     let frozen: [(BuffKind, &[u8]); 23] = [
         (BuffKind::Hero, &[0, 1, 2, 3, 16]),
-        (BuffKind::Joker, &[4]),
+        (BuffKind::Joker, &[4, 42]),
         (BuffKind::WiiFit, &[5]),
         (BuffKind::Cloud, &[6]),
         (BuffKind::LittleMac, &[7]),
@@ -504,7 +571,7 @@ fn buffs_table_indices_are_frozen_and_grouped() {
         assert!(!std::mem::replace(&mut seen[usize::from(def.index)], true), "{} reuses {}", def.label, def.index);
     }
     let unused: Vec<usize> = (0..CELLS).filter(|i| !seen[*i]).collect();
-    assert_eq!(unused, (23..32).chain([42]).chain(45..48).collect::<Vec<_>>(), "23–31 free; 42 reserved for Joker");
+    assert_eq!(unused, (23..32).chain(45..48).collect::<Vec<_>>());
     assert_eq!(BuffKind::of(0x06), None, "Kirby has no buffs");
     assert_eq!(BuffKind::of(-1), None);
     assert_eq!(BuffKind::of(0x4c), Some(BuffKind::IceClimbers), "Nana's body shares the Ice Climbers' cells");
@@ -533,7 +600,9 @@ fn buffs_table_values_and_cycles() {
     assert_eq!(pill(BuffKind::Hero, 0, 1), "ticked");
     assert_eq!(pill(BuffKind::Hero, 4, 101), "100 / 100");
     assert_eq!(pill(BuffKind::Joker, 0, 0), "Natural");
-    assert_eq!(pill(BuffKind::Joker, 0, 1), "Active");
+    assert_eq!(pill(BuffKind::Joker, 0, 1), "On");
+    assert_eq!(pill(BuffKind::Joker, 0, 2), "Off");
+    assert_eq!(pill(BuffKind::Joker, 1, 101), "100%");
     assert_eq!(pill(BuffKind::Cloud, 0, 101), "100%");
     assert_eq!(pill(BuffKind::LittleMac, 0, 51), "50%");
     assert_eq!(pill(BuffKind::Wario, 0, 2), "Half");
@@ -548,7 +617,7 @@ fn buffs_table_values_and_cycles() {
         }
         seen
     };
-    assert_eq!(cycle(BuffKind::Joker, 0), [0, 1], "Natural, Active");
+    assert_eq!(cycle(BuffKind::Joker, 0), [0, 2, 1], "Natural, Off, On");
     assert_eq!(pill(BuffKind::WiiFit, 0, 2), "Off");
     for kind in [BuffKind::WiiFit, BuffKind::Sephiroth, BuffKind::MinMin, BuffKind::Kazuya] {
         assert_eq!(cycle(kind, 0), [0, 2, 1], "{kind:?}: Natural, Off, Active");
@@ -557,7 +626,7 @@ fn buffs_table_values_and_cycles() {
     assert_eq!(cycle(BuffKind::Incineroar, 0), [0, 1, 2, 3, 4, 5], "Natural, 1x, 1.5x, 2x, 2.5x, 3x");
     assert_eq!(cycle(BuffKind::GameWatch, 0), [0, 1, 2, 3, 4], "Natural, Empty, 1, 2, Full");
     assert_eq!(cycle(BuffKind::Sora, 0), [0, 1, 3, 2], "Natural, Fire, Thunder, Blizzard");
-    for (kind, at) in [(BuffKind::Cloud, 0), (BuffKind::LittleMac, 0), (BuffKind::Hero, 4)] {
+    for (kind, at) in [(BuffKind::Cloud, 0), (BuffKind::LittleMac, 0), (BuffKind::Hero, 4), (BuffKind::Joker, 1)] {
         let domain = buff::defs(kind)[at].domain;
         assert_eq!((domain.next(0, true), domain.next(101, true), domain.next(1, false)), (1, 101, 0), "{kind:?}: Natural, 0..=100");
     }
@@ -749,7 +818,7 @@ fn damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_nat
         cells[4] = 1;
         cells[21] = terry;
         cells[22] = aura;
-        cells[42] = 1; // Reserved for the separate Joker change.
+        cells[42] = 1; // Joker gauge.
         cells[43] = nana;
         cells[70] = 3;
         cells
@@ -768,7 +837,6 @@ fn damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_nat
     let from_defaults = Buffs::from_snapshot(&loaded.settings.defaults);
     for (buffs, want) in [(from_menu, menu), (from_defaults, defaults)] {
         for (got, mut want) in buffs.cells.into_iter().zip(want) {
-            want[42] = 0;
             if want[21] > 2 { want[21] = 0; }
             if want[22] > 3 { want[22] = 0; }
             assert_eq!(got, want);
@@ -778,6 +846,23 @@ fn damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_nat
     assert!(from_menu.selected(0, 0x2c) && from_menu.selected(1, 0x2c));
     assert!(from_defaults.selected(0, 0x55) && !from_defaults.selected(0, 0x2c));
     assert!(!from_defaults.selected(1, 0x55) && !from_defaults.selected(1, 0x2c));
+}
+
+fn joker_gauge_storage_keeps_frozen_codes_and_requires_a_mode() {
+    let mut saved = NATURAL;
+    for (mode, gauge, decoded, selected) in [(1, 0, 0, true), (0, 51, 51, false),
+        (2, 1, 1, true), (2, 101, 101, true), (1, 102, 0, true)] {
+        (saved[4], saved[42]) = (mode, gauge);
+        let read = Buffs::decode(Some(&Buffs::encode(&saved)));
+        assert_eq!((read[4], read[42]), (mode, decoded));
+        for role in 0..2 {
+            let mut buffs = Buffs { cells: [NATURAL; 2] };
+            buffs.cells[role] = read;
+            assert_eq!(buffs.selected(role, BuffKind::Joker as i32), selected);
+            assert!(!buffs.selected(1 - role, BuffKind::Joker as i32));
+        }
+    }
+    assert_eq!(Buffs::decode(Some(&serde_json::json!([0, 0, 0, 0, 1]))), cells(BuffKind::Joker, &[1]));
 }
 
 /// The seam the drill initialization asks: does this role's fighter have a non-Natural cell.
@@ -1081,7 +1166,9 @@ fn case_table() {
         ("buffs_table_values_and_cycles", buffs_table_values_and_cycles as fn()),
         ("buffs_percent_cells_write_the_value", buffs_percent_cells_write_the_value as fn()),
         ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
-        ("buffs_held_joker_off_is_natural", buffs_held_joker_off_is_natural as fn()),
+        ("joker_gauge_start", joker_gauge_start as fn()),
+        ("joker_on_zero_writes_life_and_gauge_together", joker_on_zero_writes_life_and_gauge_together as fn()),
+        ("joker_live_off_caps_gauge_with_life_then_restores_after_departure", joker_live_off_caps_gauge_with_life_then_restores_after_departure as fn()),
         ("buffs_wiifit_off_leaves_inactive_breathing_alone", buffs_wiifit_off_leaves_inactive_breathing_alone as fn()),
         ("buffs_wiifit_off_waits_for_native_expiry", buffs_wiifit_off_waits_for_native_expiry as fn()),
         ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
@@ -1095,6 +1182,7 @@ fn case_table() {
         ("buffs_present_key_is_authoritative", buffs_present_key_is_authoritative as fn()),
         ("buffs_decoder_pads_and_drops_invalid", buffs_decoder_pads_and_drops_invalid as fn()),
         ("damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_natural", damage_preset_cells_round_trip_both_roles_and_defaults_while_legacy_stays_natural as fn()),
+        ("joker_gauge_storage_keeps_frozen_codes_and_requires_a_mode", joker_gauge_storage_keeps_frozen_codes_and_requires_a_mode as fn()),
         ("buffs_selected_by_role_and_fighter", buffs_selected_by_role_and_fighter as fn()),
         ("buffs_foe_ink_uses_a_live_opponent", buffs_foe_ink_uses_a_live_opponent as fn()),
         ("buffs_f3_meters", buffs_f3_meters as fn()),
