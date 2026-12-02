@@ -246,6 +246,15 @@ enum Selection {
     RefreshPartners,
 }
 
+fn restores_costume(selection: Selection) -> bool {
+    matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())
+}
+
+/// Placement excludes all swaps. The preceding palette phase admits only its own request.
+fn state_blocks_roster(restores_costume: bool) -> bool {
+    training::save_states::is_loading() || (training::save_states::costume_pending() && !restores_costume)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Request {
     scope: Scope,
@@ -271,6 +280,7 @@ struct Active {
     forms: Forms,
     slot: Option<usize>,
     costume: Option<u8>,
+    restores_costume: bool,
     ticks: usize,
     phase: u32,
     departed: bool,
@@ -732,7 +742,8 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
     read_menu: impl Fn() -> TrainingModpackMenu, read_scope: impl FnOnce() -> Option<Scope>) -> Admission {
     // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.
     let refresh = matches!(selection, Selection::RefreshPartners);
-    let user = !restoring && !refresh;
+    let saved_costume = restores_costume(selection) && owner == Requester::Practice;
+    let user = !restoring && !refresh && !saved_costume;
     if !admitted(role.enabled_with(&read_menu), once, refresh) {
         if user {
             trace!("[CharacterRoster] request ignored role={:?} selection={:?}: this role's roster cycle is off", role, selection);
@@ -756,8 +767,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         Some(crate::engine::mii::ordinary_cpu::SWAP_BUSY_NOTICE)
     } else if training::recording_or_playback() {
         Some("Finish recording or playback before swapping")
-    } else if training::save_states::is_loading() || (training::save_states::costume_pending()
-        && !matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())) {
+    } else if state_blocks_roster(saved_costume) {
         Some("Wait for the save-state restore to finish")
     } else if lobby::native_ui_busy() {
         Some("Close the current game menu before swapping")
@@ -767,7 +777,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         None
     };
     if let Some(reason) = occupied {
-        if !restoring && !matches!(selection, Selection::RefreshPartners) {
+        if user {
             trace!("[CharacterRoster] request rejected: {}", reason);
             notify(role, reason.into());
         }
@@ -780,7 +790,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
             preload_targets(&read_menu(),role as usize)[0],_=>None};
         if let Some(target)=target {crate::runtime::roster::cycle_preload::request(role as usize,false,target);}
     }
-    let user_request=!restoring && !matches!(selection,Selection::RefreshPartners);
+    let user_request = user;
     // LEAD-1 review R3c: an ordinary Mii owner reports what it did (admitted, refused as busy with its own notice, unavailable
     // with its own notice, or a coalesced refresh); `None` leaves the request to the next owner.
     if let Some(admission)=mii_ordinary_player::intercept_with(role,selection,user_request,&read_menu){
@@ -842,7 +852,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         restoring,
         once,
     });
-    if scope.waiting() && !restoring && !matches!(selection, Selection::RefreshPartners) {
+    if scope.waiting() && user {
         WAITING_MEMORY.lock().manual_request(role as usize);
     }
     trace!(
@@ -942,7 +952,7 @@ pub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {
 }
 
 fn clear_roster_session(player: bool, kind: u32, colour: u8, saved: bool) {
-    training::clear_session_state_for(super::roster_requests::owns_install(player, kind),
+    training::clear_session_state_for(!saved && super::roster_requests::owns_install(player, kind),
         saved.then_some((usize::from(!player), kind, colour)));
 }
 
@@ -987,13 +997,15 @@ pub(crate) fn withdraw_direct(player: bool, kind: u32) -> bool {
 #[inline(never)]
 fn clip_dropped(role: Role, selection: Selection, restoring: bool) {
     if let (Selection::Direct(fighter), false) = (selection, restoring) {
-        super::roster_requests::note_drop(role == Role::Player, Some(fighter.kind()));
+        if !fighter.is_saved_costume() {
+            super::roster_requests::note_drop(role == Role::Player, Some(fighter.kind()));
+        }
     }
 }
 
 fn clip_commits(role: Role, selection: Selection, user: bool) -> bool {
     match (user, selection) {
-        (true, Selection::Direct(f)) => super::roster_requests::commit_direct(role == Role::Player, f.kind()),
+        (true, Selection::Direct(f)) if !f.is_saved_costume() => super::roster_requests::commit_direct(role == Role::Player, f.kind()),
         _ => true,
     }
 }
@@ -1370,7 +1382,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                 crate::runtime::roster::kirby_hats::fighter_committed(role as usize, active.target.kind());
             }
             publish_partners(role, active.forms);
-            role.sync_selection(active.target, live_owner(role, active.target.kind()));
+            let requester = if active.restores_costume { Requester::Practice } else { live_owner(role, active.target.kind()) };
+            role.sync_selection(active.target, requester);
             mii_hud_portrait::before_refresh(entry, owner, active.target.kind());
             refresh_hud(entry, owner, active.target.kind());
             if owner == 0 {
@@ -1385,7 +1398,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             trace!("[CharacterRoster] complete owner={} target={} kind=0x{:x} slot={:?} ticks={} body_id=0x{:x}",
                 owner, active.target.name(), active.target.kind(), active.slot.map(|i| i+1),
                 active.ticks, read::<u32>(read::<*const u8>(entry, 0x4160), 8));
-            if persists_selection(live_owner(role, active.target.kind())) {
+            if persists_selection(requester) {
                 notify_selection(role, active.target, active.slot);
             }
         } else {
@@ -1596,8 +1609,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         if request.scope.waiting() {
             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());
         }
-        role.sync_selection(target, live_owner(role, target.kind()));
-        if persists_selection(live_owner(role, target.kind())) {
+        let requester = if restores_costume(request.selection) { Requester::Practice } else { live_owner(role, target.kind()) };
+        role.sync_selection(target, requester);
+        if persists_selection(requester) {
             notify_selection(role, target, slot);
         }
         trace!(
@@ -1660,6 +1674,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         forms,
         slot,
         costume,
+        restores_costume: restores_costume(request.selection),
         ticks: 0,
         phase: u32::MAX,
         departed: false,
@@ -1804,6 +1819,7 @@ unsafe fn publish_mii_presentation(
     generation: u64,
     kind: u32,
     portrait: PortraitIntent,
+    requester: Requester,
 ) {
     let Some(logical)=mii_backend::current().and_then(|l|l.logical(owner)) else{return;};
     let role = if owner == 0 { Role::Player } else { Role::Cpu };
@@ -1832,7 +1848,7 @@ unsafe fn publish_mii_presentation(
     // This publication supersedes a reset deferred during its INSTALL.
     REBUILT[role as usize].store(false, Ordering::Release);
     drop(state);
-    role.sync_selection(fighter, live_owner(role, fighter.kind()));
+    role.sync_selection(fighter, requester);
     if mii_hud_portrait::should_defer_hud(owner, kind, portrait) {
         // The exact texture does not exist yet. Keep the previous portrait and let the
         // service callback refresh and bind after the render proof. A rejected hold

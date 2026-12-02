@@ -771,7 +771,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                             super::PortraitIntent::Exact(c)
                         } else {
                             super::PortraitIntent::NotMii
-                        });
+                        }, t.requester);
                     crate::runtime::roster::cycle_preload::foreground_settled();
                     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);
                     if t.replay.is_none() {state_for(Role::Cpu).lock().cursor=t.destination.cursor;}
@@ -1387,7 +1387,7 @@ unsafe fn bank_applied(entry:*mut u8,b:&BankTrack,settled:&native::Settled,publi
     // A Mii group switch whose exact proof was adopted publishes its configuration
     // (the exact HUD portrait); an ordinary switch publishes the live kind.
     publish_mii_presentation(entry,b.before.binding.owner,b.ticket.epoch,logical,
-        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact));
+        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact), b.requester);
     crate::runtime::roster::cycle_preload::foreground_settled();
     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);
     if b.replay.is_none() {state_for(Role::Cpu).lock().cursor=b.destination.cursor;}
