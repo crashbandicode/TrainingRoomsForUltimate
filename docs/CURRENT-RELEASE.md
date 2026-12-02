@@ -1,39 +1,39 @@
 # Current release
 
-Current release: rc.17
+Current release: v0.2.0
 
-## TrainingRooms 0.2.0-rc.17
+## TrainingRooms 0.2.0
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0efe3cf261fcd828bc112098bc06d90bc7a55da2" autoplay muted loop playsinline controls></video>
 
 *Ledge Trap: the CPU now hangs on the ledge you pick.* [Open the clip](media/tut-ledge-trap-hang.mp4)
 
-rc.17 follows rc.16 with fixes, saved set-ups and a 30 s frame strip; it has run in Eden only.
+v0.2.0 is rc.17 with a frame strip scrollback fix and new guides; it has run in Eden only.
 
-| Part of the rebuild | State |
+| Part of the release | State |
 | --- | --- |
-| Fixes F1 to F15, F17 and F18, the 30 s frame strip, Break the Targets | Merged |
-| The final file | Built, gated and run in Eden |
+| Everything in rc.17 | In, unchanged |
+| The scrollback fix: the time label no longer runs away while you move | Merged, gated and run in Eden |
 | Tested on a Switch | Nothing yet |
-| Clips of the new parts | In the README and the guides |
+| New guides and clips | In the README and the guides |
 
 | Read | Where |
 | --- | --- |
-| Download, released December 1, 2026 | [rc.17 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.17) |
-| What changed and what is new | [rc.17 release notes](RELEASE-NOTES.md#release-notes-rc17) |
-| What was tested | [Tested](RELEASE-NOTES.md#rc-17-tested) |
-| Known limits | [Known limits](RELEASE-NOTES.md#rc-17-known-limits) |
+| Download | [v0.2.0 release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0) |
+| What changed and what is new | [v0.2.0 release notes](RELEASE-NOTES.md#release-notes-v020) |
+| What was tested | [Tested](RELEASE-NOTES.md#v0-2-0-tested) |
+| Known limits | [Known limits](RELEASE-NOTES.md#v0-2-0-known-limits) |
 
 ### What you need
 
-See the [dependencies and upstream links](RELEASE-NOTES.md#rc-17-what-you-need).
+See the [dependencies and upstream links](RELEASE-NOTES.md#v0-2-0-what-you-need).
 
 ### Install
 
 | Step | What to do |
 | --- | --- |
 | 1. Open | Close Smash, then open `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`. |
-| 2. Copy | Put `libtraining_rooms.nro` from the rc.17 download there, replacing the previous copy. |
+| 2. Copy | Put `libtraining_rooms.nro` from the v0.2.0 download there, replacing the previous copy. |
 | 3. Verify | Check the download against `manifest.json` and `SHA256SUMS.txt`, kept on your computer. |
 | 4. Remove | Delete `libtraining_modpack.nro`, the old Training Modpack; never install both. |
 | 5. Optional | Delete `libnro_hook.nro` and `libparam_hook.nro` unless another mod of yours needs them. |
@@ -43,12 +43,13 @@ See the [dependencies and upstream links](RELEASE-NOTES.md#rc-17-what-you-need).
 
 ### Which build is mine?
 
-The TrainingRooms menu footer shows the release and build.
+The TrainingRooms menu footer shows the release and build: `0.2.0 · release` and the commit.
 
 ### Earlier releases
 
 | Release | Download | Notes |
 | --- | --- | --- |
+| rc.17 | [release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.17) | [notes](RELEASE-NOTES.md#release-notes-rc17) |
 | rc.16 | [release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.16) | [notes](RELEASE-NOTES.md#release-notes-rc16) |
 | rc.15 | [release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15) | [notes](RELEASE-NOTES.md#release-notes-rc15) |
 | rc.13 | [release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.13) | [notes](RELEASE-NOTES.md#release-notes-rc13) |

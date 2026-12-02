@@ -833,7 +833,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 
 | Release | Details |
 | --- | --- |
-| [Current release](CURRENT-RELEASE.md) | Installed build, rc.17 changes and known issues. |
+| [Current release](CURRENT-RELEASE.md) | Installed build, v0.2.0 changes and known issues. |
 
 ## Build
 
