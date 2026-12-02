@@ -229,17 +229,17 @@ fn buffs_table_fits_the_popup_for_every_focus() {
         }
         for focus in 0..defs.len() {
             for edit in [false, true] {
-                let mut pop = PopView::EMPTY;
-                pop.count = lines;
+                let mut view = PopView::EMPTY;
+                view.count = lines;
                 for line in 0..lines {
                     let mut s = String::new();
                     pop(kind, focus, edit).line(defs, &longest, line, &mut s).unwrap();
                     assert!(s.encode_utf16().count() <= 48, "{kind:?} focus {focus}: {s:?}");
                     let mut t = Text::<48>::new();
                     core::fmt::Write::write_str(&mut t, &s).unwrap();
-                    pop.lines[usize::from(line)] = t;
+                    view.lines[usize::from(line)] = t;
                 }
-                assert!(pop.width() <= model::panes::ROW_RIGHT - model::panes::ROW_LEFT, "{kind:?} focus {focus} box");
+                assert!(view.width() <= model::panes::ROW_RIGHT - model::panes::ROW_LEFT, "{kind:?} focus {focus} box");
             }
         }
         // The help line spells Natural out.
