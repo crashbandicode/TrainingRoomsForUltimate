@@ -72,3 +72,50 @@ fn unavailable_outcome_shows_one_notice_for_the_affected_role() {
     assert!(queue.tick(false, false).draw.is_none());
     assert!(!queue.tick(false, false).visible);
 }
+
+#[test]
+fn preset_adjustment_respects_each_roles_established_save_damage_mode() {
+    use crate::model::cpu::rng::Rng;
+    use crate::model::state::{place, settings::DamageMode};
+
+    for (cpu, preset, live, saved, limits, point, random) in [
+        (false, TerryActive, 18.5, 58.5, (20, 140), 100.0, 62.998_65),
+        (true, AuraMaximum, 132.5, 148.5, (360, 200), 191.0, 170.664_86),
+    ] {
+        for (mode, expected) in [
+            (DamageMode::Default, None),
+            (DamageMode::SaveState, Some(saved)),
+            (DamageMode::Random, Some(random)),
+        ] {
+            let mut rng = Rng::new(0);
+            let ordinary = place::load_damage(mode, saved, limits, &mut rng);
+            assert_eq!(ordinary, expected, "{cpu:?} {mode:?}");
+            let before = ordinary.unwrap_or(live);
+
+            let changed = adjust(Some(preset), before, Some(point));
+            assert_eq!(changed, Changed { from: before, to: point }, "{cpu:?} {mode:?}");
+            assert_eq!(changed.load_damage(ordinary), Some(point));
+
+            let natural = adjust(None, before, None);
+            assert_eq!(natural, Unchanged);
+            assert_eq!(natural.load_damage(ordinary), ordinary);
+            assert_eq!(notice(cpu, preset, natural), None);
+
+            let equal = adjust(Some(preset), before, Some(before));
+            assert_eq!(equal, Unchanged);
+            assert_eq!(equal.load_damage(ordinary), ordinary);
+            assert_eq!(notice(cpu, preset, equal), None);
+
+            let unavailable = adjust(Some(preset), before, None);
+            assert_eq!(unavailable, Unavailable);
+            assert_eq!(unavailable.load_damage(ordinary), ordinary);
+            assert!(notice(cpu, preset, unavailable).is_some());
+
+            let mut expected_rng = Rng::new(0);
+            if mode == DamageMode::Random {
+                expected_rng.next_u32();
+            }
+            assert_eq!(rng, expected_rng, "{cpu:?} {mode:?}");
+        }
+    }
+}
