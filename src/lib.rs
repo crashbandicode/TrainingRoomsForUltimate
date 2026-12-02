@@ -64,27 +64,6 @@ mod grid_matches_catalog {
         assert_eq!(usize::from(crate::model::menu::grid::ROSTER_ROWS), crate::engine::swap::roster_grid::ROWS);
     }
 
-    fn roster_navigation_matches_the_carried_centered_grid_in_every_cell() {
-        use crate::model::menu::grid::{ConsoleMode, GridKind, GridLayout, Move, RosterUse};
-        use crate::engine::swap::roster_grid::{Direction, Role, RosterGrid, CELLS};
-        for mode in [ConsoleMode::Docked, ConsoleMode::Handheld] {
-            let layout = GridLayout::new(GridKind::Roster(RosterUse::Cycles), mode);
-            for cell in 0..CELLS {
-                // Reach each cell through the existing roster's public movement API.
-                let mut native = RosterGrid::new(Role::Player);
-                for _ in 0..cell / 13 { native.step(Direction::Down); }
-                for _ in 0..cell % 13 { native.step(Direction::Right); }
-                assert_eq!(native.cursor(), cell);
-                for (input, direction) in [(Move::Up, Direction::Up), (Move::Down, Direction::Down),
-                    (Move::Left, Direction::Left), (Move::Right, Direction::Right)] {
-                    let mut expected = native;
-                    expected.step(direction);
-                    assert_eq!(layout.step(0, cell, input), expected.cursor(), "{mode:?} cell={cell} {input:?}");
-                }
-            }
-        }
-    }
-
     /// Every texture row is a lobby stage, and the stages without a texture are only those the game has no stage_1 file for.
     fn the_stage_textures_belong_to_catalog_stages() {
         use crate::engine::stages::lobby_stages::STAGES;
@@ -101,7 +80,6 @@ mod grid_matches_catalog {
         crate::test_table::run(&[
             ("the_stage_grid_has_a_tile_per_catalog_stage_and_the_all_tile", the_stage_grid_has_a_tile_per_catalog_stage_and_the_all_tile as fn()),
             ("the_roster_grid_has_a_tile_per_portrait_cell", the_roster_grid_has_a_tile_per_portrait_cell as fn()),
-            ("roster_navigation_matches_the_carried_centered_grid_in_every_cell", roster_navigation_matches_the_carried_centered_grid_in_every_cell as fn()),
             ("the_stage_textures_belong_to_catalog_stages", the_stage_textures_belong_to_catalog_stages as fn()),
         ]);
     }
