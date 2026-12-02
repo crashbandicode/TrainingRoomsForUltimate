@@ -666,7 +666,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                         note_recovering(now_t,"terminal ready comparison refusal; INSTALL retained until exact destruction",None)};
                     drop(s);trace_recovering(rec);
                     let reason=other.err().unwrap_or("ticket epoch changed before completion");
-                    trace!("[MiiOrdinaryPlayer] terminal ready comparison refusal; INSTALL retained ticket={:?} reason={}", t.ticket, reason);
+                    trace!("[MiiOrdinaryPlayer] Ready comparison failed; INSTALL retained ticket={:?} reason={}", t.ticket, reason);
                 }
             }
 }
