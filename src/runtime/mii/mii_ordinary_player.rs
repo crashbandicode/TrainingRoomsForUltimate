@@ -54,6 +54,7 @@ struct Prepared {
     descriptor:[u8;0x70], publish:Option<Configuration>,
     destination:mii_cycle::Step,
     same_class:Option<SameClass>,
+    requester:Requester,
     /// Physical same-entry bank build (laid out by the planner; the target at its
     /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a
     /// terminal refusal releases INSTALL and retires authority.
@@ -71,7 +72,7 @@ impl Prepared {
 #[derive(Clone,Copy)]
 struct BankTrack {
     ticket:Ticket, token:InstallToken, before:native::Snapshot, logical:u32,
-    destination:mii_cycle::Step, departed:bool,
+    destination:mii_cycle::Step, departed:bool, requester:Requester,
     /// A Mii one-member group switch (MII-GROUPS-DESIGN §5): the exact configuration
     /// published onto the owner's record before the switch and proven at settlement;
     /// `descriptor` is the request's staged exact-Mii bytes naming its identity.
@@ -334,7 +335,7 @@ fn clear_request(request:Request) {
 fn clear_request_with_notice(request:Request,show_notice:bool) {
     let mut s=STATE.lock();
     let restore_refused=s.request==Some(request) && s.restore.is_some();
-    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.direct_kind());}
+    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.clip_kind());}
     drop(s);
     if restore_refused {
         WAITING_MEMORY.lock().manual_request(Role::Player as usize);
@@ -633,7 +634,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                             super::PortraitIntent::Exact(c)
                         } else {
                             super::PortraitIntent::NotMii
-                        });
+                        }, t.requester);
                     crate::runtime::roster::cycle_preload::foreground_settled();
                     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);
                     crate::runtime::roster::cycle_preload::completed(0,false,target);
@@ -642,7 +643,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                         else {descriptor_forms(&t.descriptor)};
                     publish_partners(Role::Player,forms);
                     commit_owned_pick(Role::Player,t.ticket.epoch,target,t.descriptor[0x41],forms,
-                        t.publish,t.destination.cursor,t.destination.target==mii_cycle::Target::Original,Requester::User);
+                        t.publish,t.destination.cursor,t.destination.target==mii_cycle::Target::Original,t.requester);
                     trace!("[MiiOrdinaryPlayer] ready ticket={:?} target={:#x} index={} resource={:02x?} released={} saved_files_written=false",
                         t.ticket,target,now.binding.record_index,
                         &now.record[88..104],released);
@@ -666,7 +667,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
 fn bank_build_refused(t:&Track,reason:&'static str) {
     let mut s=STATE.lock();
     if !s.track.as_ref().is_some_and(|now|now.ticket==t.ticket) {return;}
-    request_dropped(s.request.and_then(|r|r.direct_kind()));load_dropped();
+    request_dropped(s.request.and_then(Request::clip_kind));load_dropped();
     s.track=None;s.owner=None;s.menu_valid=false;s.request=None;s.restore=None;
     drop(s);
     native::retire_authority(0,t.ticket.entry);
@@ -736,9 +737,11 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
              (o.origin,o.origin_saved,o.expected,o.active,o.cursor,s.catalog.as_ref().map(Arc::clone),request,s.restore,admitted))
     };
     let Some((origin,origin_saved,expected,active,cursor,Some(catalog),request,restore,admitted))=pending else{return false;};
+    let restores_costume = request.restores_costume();
+    let requester = if restores_costume { Requester::Practice } else { Requester::User };
     if !request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {
         clear_request(request);note("menu-close request expired before preparation");
-        if request.direct_kind().is_some() {notify(Role::Player,"Character choice expired; select it again".into());}
+        if request.clip_kind().is_some() {notify(Role::Player,"Character choice expired; select it again".into());}
         return false;
     }
     if !ready_descriptor(entry,&expected.descriptor) {return false;}
@@ -882,8 +885,8 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 state_for(Role::Player).lock().cursor=destination.cursor;
                 publish_partners(Role::Player,descriptor_forms(&descriptor));
                 commit_owned_pick(Role::Player,current.binding.epoch,descriptor_kind(&descriptor),descriptor[0x41],
-                    descriptor_forms(&descriptor),active,destination.cursor,destination.target==mii_cycle::Target::Original,Requester::User);
-                if !request.refresh_partners() {notify(Role::Player,"Player choice already active".into());}
+                    descriptor_forms(&descriptor),active,destination.cursor,destination.target==mii_cycle::Target::Original,requester);
+                if !request.refresh_partners() && persists_selection(requester) {notify(Role::Player,"Player choice already active".into());}
             }
         }
         return false;
@@ -1009,7 +1012,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         }
         let sequence=s.next;
         let Some(next)=sequence.checked_add(1) else {
-            s.request=None;drop(s);request_dropped(request.direct_kind());refused_before_submit(token,"ordinary ticket exhausted");return false;
+            s.request=None;drop(s);request_dropped(request.clip_kind());refused_before_submit(token,"ordinary ticket exhausted");return false;
         };
         let ticket=Ticket{epoch:epoch(),entry:entry as usize,sequence};
         let registry=match native::final_registry(&current.helpers,Some(token)) {
@@ -1020,12 +1023,12 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         if reuse {
             // Published before the native request; settled only by bank_service.
             {s.bank=Some(BankTrack {ticket,token,before:current,logical:descriptor_kind(&descriptor),
-                destination,departed:false,publish,descriptor,hat_change,published:None,exit:exit && reuse});}
+                destination,departed:false,requester,publish,descriptor,hat_change,published:None,exit:exit && reuse});}
             drop(registry);None
         } else {
             let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,
                 data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,
-                    descriptor:physical,publish,destination,same_class,bank:bank_build})};
+                    descriptor:physical,publish,destination,same_class,requester,bank:bank_build})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };
@@ -1034,7 +1037,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     };
     // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.
     let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);
-    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));
+    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],restores_costume);
     trace!("[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false",
         track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,
         track.bank,&current.record[88..104]);
@@ -1158,7 +1161,7 @@ unsafe fn bank_applied(entry:*mut u8,b:&BankTrack,settled:&native::Settled,publi
     // (the exact HUD portrait); an ordinary switch publishes the live kind. The intent
     // is the active configuration itself, never the publication attempt.
     publish_mii_presentation(entry,0,b.ticket.epoch,logical,
-        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact));
+        exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact), b.requester);
     crate::runtime::roster::cycle_preload::foreground_settled();
     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);
     crate::runtime::roster::cycle_preload::completed(0,false,logical);
@@ -1166,7 +1169,7 @@ unsafe fn bank_applied(entry:*mut u8,b:&BankTrack,settled:&native::Settled,publi
     let forms=bank_member_forms(&now.descriptor,logical);
     let original=b.destination.target==mii_cycle::Target::Original;
     publish_partners(Role::Player,forms);
-    commit_owned_pick(Role::Player,b.ticket.epoch,logical,b.descriptor[0x41],forms,exact,b.destination.cursor,original,Requester::User);
+    commit_owned_pick(Role::Player,b.ticket.epoch,logical,b.descriptor[0x41],forms,exact,b.destination.cursor,original,b.requester);
     trace!("[MiiOrdinaryPlayer] bank ready ticket={:?} target={:#x} physical={:#x} index={} original={} mii={} resource_pair={:?} released={}",
         b.ticket,logical,descriptor_kind(&now.descriptor),now.binding.record_index,original,exact.is_some(),settled.resource_pair,released);
     notify(Role::Player,crate::engine::mii::ordinary_player::bank_notice(true,exact.is_some(),original).into());
@@ -1202,7 +1205,7 @@ unsafe fn bank_refused(b:&BankTrack,reason:&'static str,diverged:bool) {
     let mut s=STATE.lock();
     if !s.bank.is_some_and(|now|now.ticket==b.ticket && now.token==b.token) {return;}
     if effects.drop_bank {s.bank=None;load_dropped();}
-    if effects.drop_request {request_dropped(s.request.and_then(|r|r.direct_kind()));s.request=None;s.restore=None;}
+    if effects.drop_request {request_dropped(s.request.and_then(Request::clip_kind));s.request=None;s.restore=None;}
     if !effects.keep_owner {s.owner=None;s.menu_valid=false;}
     // Native's own pair goes into the receipt only of the owner the restore compared against.
     if let (Some(Ok(r)),Some(o))=(&restored,s.owner.as_mut()) {
