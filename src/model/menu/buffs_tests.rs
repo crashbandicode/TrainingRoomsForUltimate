@@ -1,0 +1,205 @@
+lib_unit_tests! {
+use super::*;
+use crate::editors::roster::RosterEditor;
+use crate::engine::swap::roster_grid::{Role, RosterGrid, CELLS};
+use crate::model::frame::Frame;
+use crate::model::screens::TILE_GREYED;
+use crate::model::state::buff::{BuffKind, Cells};
+use crate::model::state::settings::{Buffs, StateSettings, BUFF_KEYS};
+
+const JOKER: u32 = 0x52;
+const CLOUD: u32 = 0x3e;
+const HERO: u32 = 0x53;
+
+fn cell_of(kind: u32) -> usize {
+    let grid = RosterGrid::new(Role::Player);
+    (0..CELLS).find(|&i| grid.info(i).and_then(|c| c.kind()) == Some(kind)).expect("kind on the grid")
+}
+
+fn all_cell() -> usize {
+    let grid = RosterGrid::new(Role::Player);
+    (0..CELLS).find(|&i| grid.info(i).is_some_and(|c| c.kind().is_none())).expect("the All cell")
+}
+
+fn frame(m: &Menu) -> Frame {
+    let mut f = Frame::new();
+    crate::model::screens::frame_of(m, &mut f, |_| "");
+    f
+}
+
+/// The Buffs grid as the Saves row opens it, and the worker's roster editor for it.
+fn open() -> (Menu, RosterEditor) {
+    let mut m = Menu::new(Settings::factory(), Env::default());
+    m.open_editor(Editor::Buffs);
+    assert_eq!(m.take_roster_press(), None, "nothing to seek: no fighter is saved");
+    (m, RosterEditor::new(RosterUse::Buffs))
+}
+
+fn stored(m: &Menu, cpu: bool) -> Cells {
+    Buffs::decode(m.kept(BUFF_KEYS[usize::from(cpu)]))
+}
+
+/// The Saves row is called Buffs, keeps the legacy `buff_state` slot, and opens the shared portrait grid.
+#[test]
+fn the_saves_row_is_buffs_on_the_portrait_grid() {
+    let row = ROWS.iter().position(|r| matches!(r.control, Control::Editor(Editor::Buffs))).expect("the Buffs row");
+    assert_eq!((ROWS[row].title, ROWS[row].id, ROWS[row].page()), ("Buffs", "buff_state", Page::Saves));
+    assert!(ROWS.iter().all(|r| r.title != "Buffs on load"));
+    let (m, _) = open();
+    let Some(Screen::Grid { layout, .. }) = m.screen() else { panic!("a grid") };
+    assert_eq!(layout.kind, GridKind::Roster(RosterUse::Buffs));
+    assert_eq!((layout.cols, layout.rows), (13, 7), "the Edge Guarding selector's grid");
+    let f = frame(&m);
+    assert!(f.crumb.string_lossy().contains("Buffs"));
+    assert_eq!(f.help[1].string_lossy(), "Editing the Player buffs.");
+}
+
+/// Fighters without definitions and the All cell are grey and open nothing; the nine fighters open their pop-up.
+#[test]
+fn only_fighters_with_buffs_open() {
+    let (mut m, mut editor) = open();
+    let mut f = frame(&m);
+    editor.decorate_mashout(&mut f, &m);
+    for kind in [0x21, 0x32, 0x34, 0x39, CLOUD, JOKER, HERO, 0x57, 0x59] {
+        assert_eq!(f.tile_state[cell_of(kind)], 0, "{kind:#x} selectable");
+    }
+    assert_eq!(f.tile_state[cell_of(0x00)], TILE_GREYED, "Mario has no buffs");
+    assert_eq!(f.tile_state[all_cell()], TILE_GREYED, "All is disabled");
+    assert_eq!(f.tiles[all_cell()].string_lossy(), "All");
+    for cell in [cell_of(0x00), all_cell()] {
+        editor.apply(&mut m, cell, Button::A);
+        assert_eq!(m.buffs_pop(), None);
+    }
+    editor.apply(&mut m, cell_of(JOKER), Button::A);
+    let pop = m.buffs_pop().expect("Joker's pop-up");
+    assert_eq!((pop.kind, pop.cell, pop.focus, pop.edit), (BuffKind::Joker, cell_of(JOKER), 0, false));
+    assert!(m.take_roster_press().is_none());
+}
+
+/// ZR on the grid switches the role (the cursor tint and the help line follow); each role's configured fighters carry a
+/// mark in that role's badge.
+#[test]
+fn zr_switches_role_and_badges_mark_both_roles() {
+    let (mut m, editor) = open();
+    m.set_kept(BUFF_KEYS[0], Buffs::encode(&{ let mut c = [0; crate::model::state::buff::CELLS]; c[6] = 101; c }));
+    m.set_kept(BUFF_KEYS[1], Buffs::encode(&{ let mut c = [0; crate::model::state::buff::CELLS]; c[4] = 1; c }));
+    let mut f = frame(&m);
+    editor.decorate_mashout(&mut f, &m);
+    assert!(!f.tile_cpu);
+    assert_eq!(f.tile_badges[0][cell_of(CLOUD)].string_lossy(), "+");
+    assert_eq!(f.tile_badges[1][cell_of(JOKER)].string_lossy(), "+");
+    assert!(f.tile_badges[1][cell_of(CLOUD)].is_empty() && f.tile_badges[0][cell_of(JOKER)].is_empty());
+    assert!(f.tile_badges[0][cell_of(HERO)].is_empty());
+    m.press(Button::ZR);
+    assert_eq!(m.take_roster_press(), None, "the role is the menu's");
+    assert!(m.buffs_cpu());
+    let mut f = frame(&m);
+    editor.decorate_mashout(&mut f, &m);
+    assert!(f.tile_cpu);
+    assert_eq!(f.help[1].string_lossy(), "Editing the CPU buffs.");
+}
+
+/// The pop-up's keys write the editing role's kept key only; ZR switches the role on the same fighter; Y restores this
+/// fighter's cells; L / R stay; B closes the pop-up, then the grid.
+#[test]
+fn the_popup_writes_the_editing_role() {
+    let (mut m, mut editor) = open();
+    m.press(Button::ZR);
+    editor.apply(&mut m, cell_of(JOKER), Button::A);
+    m.press(Button::A);
+    assert_eq!(stored(&m, true)[4], 1, "CPU Joker Active");
+    assert_eq!(m.kept(BUFF_KEYS[0]), None, "the Player key is untouched");
+    m.press(Button::ZR);
+    assert!(!m.buffs_cpu() && m.buffs_pop().is_some(), "the same fighter, the other role");
+    m.press(Button::X);
+    assert_eq!(stored(&m, false)[4], 1, "X: the previous choice, wrapping to Active");
+    m.press(Button::Y);
+    assert_eq!(stored(&m, false), [0; crate::model::state::buff::CELLS]);
+    assert_eq!(stored(&m, true)[4], 1, "Y: this role only");
+    let page = m.page();
+    for button in [Button::L, Button::R] {
+        m.press(button);
+        assert_eq!(m.page(), page);
+        assert!(m.buffs_pop().is_some(), "{button:?} stays in the pop-up");
+    }
+    m.press(Button::B);
+    assert_eq!(m.buffs_pop(), None);
+    assert!(matches!(m.screen(), Some(Screen::Grid { .. })));
+    m.press(Button::B);
+    assert!(m.screen().is_none());
+    // The close commits both edited keys.
+    let committed = m.commit_onto(&Settings::factory());
+    assert_eq!(StateSettings::from_snapshot(&committed.menu).buffs.cells[1][4], 1);
+}
+
+/// A number: A starts the edit, Up / Down step it, B ends the edit before it closes the pop-up.
+#[test]
+fn numeric_edit_in_the_popup() {
+    let (mut m, mut editor) = open();
+    editor.apply(&mut m, cell_of(CLOUD), Button::A);
+    m.press(Button::A);
+    assert!(m.buffs_pop().is_some_and(|p| p.edit));
+    assert!(frame(&m).hint.string_lossy().starts_with("Up/Down change"));
+    m.press(Button::Up);
+    assert_eq!(stored(&m, false)[6], 101, "Limit 100%");
+    m.press(Button::B);
+    assert!(m.buffs_pop().is_some_and(|p| !p.edit), "B ends the edit first");
+    m.press(Button::A);
+    m.press(Button::ZR);
+    assert!(m.buffs_pop().is_some_and(|p| !p.edit), "ZR ends the edit");
+    m.press(Button::B);
+    assert_eq!(m.buffs_pop(), None);
+}
+
+/// The pop-up over its chip: one line per table line, the focused cell marked, its value spelled out in the help.
+#[test]
+fn the_popup_draws_the_table_over_its_chip() {
+    let (mut m, mut editor) = open();
+    editor.apply(&mut m, cell_of(HERO), Button::A);
+    m.press(Button::Right);
+    m.press(Button::A);
+    let f = frame(&m);
+    assert_eq!(f.pop.anchor, u8::try_from(cell_of(HERO)).ok());
+    assert_eq!(f.pop.count, 2);
+    assert_eq!(f.pop.lines[0].string_lossy(), "- Acceleratle  [x Oomph]");
+    assert_eq!(f.pop.lines[1].string_lossy(), "- Psyche Up  - Bounce");
+    assert_eq!(f.pop.focus, 0);
+    assert_eq!(f.help[0].string_lossy(), "Oomph: ticked");
+    m.press(Button::Down);
+    let f = frame(&m);
+    assert_eq!((f.pop.focus, f.help[0].string_lossy().as_str()), (1, "Bounce: Natural"));
+    assert!(f.hint.string_lossy().contains("Y Natural"));
+}
+
+/// The row's Y and the page reset restore both kept keys from the saved defaults, else Natural; reopening the menu
+/// drops a pop-up.
+#[test]
+fn reset_restores_both_roles_and_reopen_drops_the_popup() {
+    let (mut m, mut editor) = open();
+    editor.apply(&mut m, cell_of(JOKER), Button::A);
+    m.press(Button::A);
+    m.press(Button::ZR);
+    m.press(Button::A);
+    assert!(stored(&m, false)[4] == 1 && stored(&m, true)[4] == 1);
+    let row = ROWS.iter().position(|r| matches!(r.control, Control::Editor(Editor::Buffs))).unwrap();
+    assert!(m.reset_setting(&ROWS[row]));
+    assert_eq!((stored(&m, false), stored(&m, true)), ([0; crate::model::state::buff::CELLS], [0; crate::model::state::buff::CELLS]));
+    // Saved defaults win over Natural.
+    let mut saved = Settings::factory();
+    let mut joker = [0; crate::model::state::buff::CELLS];
+    joker[4] = 1;
+    saved.defaults.set_kept(BUFF_KEYS[1], Buffs::encode(&joker)).unwrap();
+    let mut m = Menu::new(saved, Env::default());
+    while m.page() != Page::Saves {
+        m.change_page(true);
+    }
+    m.reset_page();
+    assert_eq!(stored(&m, true), joker);
+    m.open_editor(Editor::Buffs);
+    RosterEditor::new(RosterUse::Buffs).apply(&mut m, cell_of(JOKER), Button::A);
+    assert!(m.buffs_pop().is_some());
+    let settings = m.settings().clone();
+    m.reopen(settings, Env::default());
+    assert_eq!(m.buffs_pop(), None);
+}
+}

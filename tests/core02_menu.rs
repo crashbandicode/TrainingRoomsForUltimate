@@ -241,7 +241,8 @@ fn layout_row_counts_match_the_rc_freeze() {
     assert_eq!(n(&|c| matches!(c, Control::DirectionGrid { .. })), 5);
     assert_eq!(n(&|c| matches!(c, Control::MultiSelectRange { .. })), 8);
     // Randomize slots, Button slots and Save-state slots left the menu (revision 8.2).
-    assert_eq!(n(&|c| matches!(c, Control::MultiSelect(_) | Control::SwapGroups)), 15, "includes Spawn area and Moving paths");
+    // Buffs left the checklists for the portrait grid (Buffs refactor, 15 → 14).
+    assert_eq!(n(&|c| matches!(c, Control::MultiSelect(_) | Control::SwapGroups)), 14, "includes Spawn area and Moving paths");
     assert_eq!(n(&|c| matches!(c, Control::Slider)), 9);
     // Nothing is deferred any more (operator 2026-11-05): every editor has its row, and every group has rows.
     // (104: Lobby Items, Phase 2 N11; 105: Ready Hats, P-HOT; rc.6: CPU Level; rc.13: Aerial Drift, Taunts; rc.14: Hide CPU and the
