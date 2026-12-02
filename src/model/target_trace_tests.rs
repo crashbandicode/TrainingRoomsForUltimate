@@ -2,6 +2,31 @@ lib_unit_tests! {
 use super::*;
 
 #[test]
+fn a_partial_trace_preserves_the_selected_stock_attack_write() {
+    // Samus up smash clears slot 2 between writes. Palutena neutral air rewrites it in place.
+    for (kind, motion, literal, early, late) in [
+        (3, 0xa5598d745, 0xda9f7f6cd78b, 15, 19),
+        (0x36, 0xc3a4e2597, 0x868cf2f765f4, 5, 24),
+    ] {
+        let attack = |frame: u16| TraceHit {
+            key: TraceKey { kind, motion, slot: 2, part: 0,
+                line: literal | (u64::from(16 * frame + 1) << 48) },
+            ..pill(1, 2, literal)
+        };
+        for (selected, different) in [(early, late), (late, early)] {
+            let mut take = TraceTake::new(1, 1).unwrap();
+            assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[attack(selected)]));
+            assert!(take.finish());
+            let mut cursor = TraceCursor::default();
+            cursor.seek(&take, 0);
+            let (_, rule) = cursor.focused_keys(&take).unwrap();
+            assert!(rule.matches(attack(selected).key));
+            assert!(!rule.matches(attack(different).key), "kind {kind}, selected {selected}, other {different}");
+        }
+    }
+}
+
+#[test]
 fn selected_hit_callout_clearance_uses_the_whole_orb_and_label() {
     let low = callout([-205.0, -193.0], 84.0);
     assert!(low.label[1] > low.leader[3][1]);
