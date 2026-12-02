@@ -128,13 +128,17 @@ fn reset() {
     native.pickel = None;
 }
 
-fn fixtures() -> (Vec<Picture>, Panes) {
+fn fixtures() -> (Vec<Picture>, Vec<Picture>, Panes) {
     let mut tiles: Vec<Picture> = (0..p::TILES).map(|_| unsafe { core::mem::zeroed() }).collect();
+    let mut overlay: Vec<Picture> = (0..p::BUFF_OVERLAY_PICTURES).map(|_| unsafe { core::mem::zeroed() }).collect();
     let mut panes = super::absent();
     for (i, tile) in tiles.iter_mut().enumerate() {
         panes.all[p::IDX_TILE + i] = &mut tile.pane;
     }
-    (tiles, panes)
+    for (i, picture) in overlay.iter_mut().enumerate() {
+        panes.all[p::IDX_BUFF_OVERLAY_PICTURE + i] = &mut picture.pane;
+    }
+    (tiles, overlay, panes)
 }
 
 fn card(kind: BuffKind) -> Frame {
@@ -149,7 +153,7 @@ fn card(kind: BuffKind) -> Frame {
 fn olimar_card_uses_no_native_file_requests_or_texture_bindings() {
     let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     reset();
-    let (_tiles, panes) = fixtures();
+    let (_tiles, _overlay, panes) = fixtures();
     let mut frame = card(BuffKind::Olimar);
     frame.tile_state[..3].copy_from_slice(&[1, 3, 0]);
     thumbs::note_frame(&frame);
@@ -165,11 +169,89 @@ fn olimar_card_uses_no_native_file_requests_or_texture_bindings() {
     );
 }
 
+fn roster() -> Frame {
+    let mut frame = Frame::new();
+    frame.view = View::Tiles;
+    frame.tile_roster_grid = true;
+    frame.tile_count = 2;
+    frame.tile_n[..2].copy_from_slice(&[BuffKind::Steve as u16, 0]);
+    frame.tile_sig = 1;
+    frame
+}
+
+fn with_steve_card(mut frame: Frame) -> Frame {
+    // Use the old card marker while keeping the roster fixture underneath.
+    frame.view = View::BuffCard;
+    frame
+}
+
+#[test]
+fn opening_closing_and_reopening_a_buff_card_keeps_the_roster_bound() {
+    let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    reset();
+    let (tiles, overlay, panes) = fixtures();
+    let roster = roster();
+    let card = with_steve_card(roster);
+
+    thumbs::note_frame(&roster);
+    unsafe { thumbs::run(&panes) };
+    let roster_binding = [texture::binding(&tiles[0]), texture::binding(&tiles[1])];
+    assert!(roster_binding.iter().all(Option::is_some));
+
+    for frame in [&card, &roster, &card, &roster] {
+        thumbs::note_frame(frame);
+        unsafe { thumbs::run(&panes) };
+        assert_eq!(
+            [texture::binding(&tiles[0]), texture::binding(&tiles[1])],
+            roster_binding,
+            "the same roster textures stay bound throughout the card's lifetime",
+        );
+        assert!(overlay.iter().all(|pane| texture::binding(pane).is_none()));
+        assert_eq!(texture::retired_waiting(), 0);
+    }
+
+    let requests = NATIVE.lock().unwrap().requests.clone();
+    assert_eq!(requests, [BuffKind::Steve as u64, 0], "each roster file is requested once");
+}
+
+#[test]
+fn first_steve_card_frame_binds_roster_and_materials_to_their_own_panes() {
+    let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    reset();
+    let (tiles, overlay, panes) = fixtures();
+    let roster = roster();
+    let card = with_steve_card(roster);
+
+    NATIVE.lock().unwrap().pickel = Some((0x1000, 0x2000));
+    thumbs::note_frame(&card);
+    unsafe { thumbs::run(&panes) };
+
+    let requests = NATIVE.lock().unwrap().requests.len();
+    let roster_bindings = tiles[..2].iter().filter(|pane| texture::binding(pane).is_some()).count();
+    let overlay_bindings = overlay.iter().filter(|pane| texture::binding(pane).is_some()).count();
+    let other_grid_bindings = tiles[2..].iter().filter(|pane| texture::binding(pane).is_some()).count();
+    assert_eq!(
+        (requests, roster_bindings, overlay_bindings, other_grid_bindings),
+        (2, 2, 7, 0),
+        "the first card frame keeps both portrait requests and seven dedicated material panes",
+    );
+
+    thumbs::note_frame(&roster);
+    assert!(unsafe { thumbs::run(&panes) }, "closing removes the material bindings");
+    assert!(overlay.iter().all(|pane| texture::binding(pane).is_none()));
+    assert_eq!(texture::retired_waiting(), 7, "only the overlay materials retire");
+    NATIVE.lock().unwrap().pickel = Some((0x1000, 0x3000));
+    assert!(!unsafe { thumbs::run(&panes) }, "a replacement cannot redraw a closed card");
+    assert!(overlay.iter().all(|pane| texture::binding(pane).is_none()));
+    let requests = NATIVE.lock().unwrap().requests.clone();
+    assert_eq!(requests, [BuffKind::Steve as u64, 0]);
+}
+
 #[test]
 fn missing_or_replaced_steve_effects_refresh_an_unchanged_frame() {
     let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     reset();
-    let (tiles, panes) = fixtures();
+    let (tiles, _overlay, panes) = fixtures();
     const WOOD: usize = 7;
     let frame = card(BuffKind::Steve);
     thumbs::note_frame(&frame);
