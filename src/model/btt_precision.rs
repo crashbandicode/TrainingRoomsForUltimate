@@ -174,6 +174,15 @@ impl Attempt {
         self.summary
     }
 
+    pub fn flash_mask(&self) -> u32 {
+        self.targets
+            .iter()
+            .enumerate()
+            .fold(0, |mask, (i, target)| {
+                mask | (u32::from(target.flash.is_some()) << i)
+            })
+    }
+
     pub fn flashing(&self, target: usize) -> bool {
         self.targets
             .get(target)
@@ -268,6 +277,92 @@ impl Attempt {
     }
 }
 
+/// Preallocated per-pass contact evidence. A checked stamp represents all
+/// eligible active parts, including sources whose volumes miss every target.
+pub struct ScoringFrame {
+    parts: Vec<Part>,
+    wrong: Vec<u32>,
+    best: [Option<(u32, f32)>; MAX],
+    capacity: usize,
+    overflow: bool,
+}
+
+impl ScoringFrame {
+    pub fn new(max_parts: usize) -> Self {
+        Self {
+            parts: Vec::with_capacity(max_parts),
+            wrong: Vec::with_capacity(max_parts),
+            best: [None; MAX],
+            capacity: max_parts,
+            overflow: false,
+        }
+    }
+
+    pub fn begin(&mut self) {
+        self.parts.clear();
+        self.wrong.clear();
+        self.best.fill(None);
+        self.overflow = false;
+    }
+
+    pub fn track(&mut self, part: Part) -> Option<usize> {
+        if let Some(i) = self.parts.iter().position(|&active| active == part) {
+            return Some(i);
+        }
+        let i = self.parts.len();
+        if i == self.capacity {
+            self.overflow = true;
+            return None;
+        }
+        self.parts.push(part);
+        self.wrong.push(0);
+        Some(i)
+    }
+
+    pub fn overlap(
+        &mut self,
+        target: usize,
+        part: Option<usize>,
+        object: u32,
+        depth: f32,
+        approved: bool,
+    ) {
+        let Some(best) = self.best.get_mut(target) else {
+            return;
+        };
+        if approved {
+            if best.is_none_or(|(_, previous)| depth > previous) {
+                *best = Some((object, depth));
+            }
+        } else if let Some(mask) = part.and_then(|i| self.wrong.get_mut(i)) {
+            *mask |= 1 << target;
+        }
+    }
+
+    pub fn observe(&self, attempt: &mut Attempt, tick: u32, complete: bool) {
+        attempt.observe_frame(tick, complete && !self.overflow, &self.parts);
+    }
+
+    pub fn resolve(&self, attempt: &mut Attempt, target: usize) -> (Option<(u32, f32)>, Verdict) {
+        let Some(best) = self.best.get(target).copied() else {
+            return (None, Verdict::None);
+        };
+        // Native geometry does not prove that a victim's rehit timer elapsed.
+        let overlaps = self
+            .parts
+            .iter()
+            .zip(&self.wrong)
+            .filter_map(|(&part, &mask)| {
+                (mask >> target & 1 != 0).then_some(WrongContact {
+                    part,
+                    verified_rehit: None,
+                })
+            });
+        let verdict = attempt.contact(target, best.is_some(), overlaps);
+        (best.filter(|_| verdict == Verdict::Valid), verdict)
+    }
+}
+
 /// Stable across processes and independent of the seed when two deals match.
 fn add_rule(signature: u64, target: usize, rule: NumberedRule) -> u64 {
     let mut signature = if signature == 0 {
@@ -292,6 +387,7 @@ fn add_rule(signature: u64, target: usize, rule: NumberedRule) -> u64 {
 }
 
 #[cfg(test)]
+lib_unit_tests! {
 mod tests {
     use super::*;
 
@@ -561,4 +657,61 @@ mod tests {
         assert!(play.accepts(0, early, |_| false));
         assert!(!play.accepts(0, late, |_| true));
     }
+
+    #[test]
+    fn frame_keeps_deepest_correct_and_defers_wrong_until_all_contacts() {
+        let mut play = attempt(0b11);
+        let mut frame = ScoringFrame::new(4);
+        frame.begin();
+        let body = frame.track(BODY);
+        let article = frame.track(ARTICLE);
+        frame.overlap(0, body, BODY.object, 9.0, false);
+        frame.overlap(0, article, ARTICLE.object, 2.0, true);
+        frame.overlap(0, body, BODY.object, 4.0, true);
+        frame.overlap(1, article, ARTICLE.object, 1.0, false);
+        frame.observe(&mut play, 1, true);
+        assert_eq!(
+            frame.resolve(&mut play, 0),
+            (Some((BODY.object, 4.0)), Verdict::Valid)
+        );
+        assert_eq!(frame.resolve(&mut play, 1), (None, Verdict::Wrong));
+        assert_eq!(play.summary(), Summary { valid: 1, wrong: 1 });
+        assert_eq!(play.flash_mask(), 0b10);
+    }
+
+    #[test]
+    fn frame_gap_and_working_set_overflow_suppress_wrong_without_rearm() {
+        let mut play = attempt(0b11);
+        let mut frame = ScoringFrame::new(1);
+        frame.begin();
+        let body = frame.track(BODY);
+        frame.overlap(0, body, BODY.object, 1.0, false);
+        frame.observe(&mut play, 1, true);
+        assert_eq!(frame.resolve(&mut play, 0), (None, Verdict::Wrong));
+
+        frame.begin();
+        let article = frame.track(ARTICLE);
+        assert_eq!(frame.track(BODY), None);
+        frame.overlap(1, article, ARTICLE.object, 1.0, false);
+        frame.observe(&mut play, 2, true);
+        assert_eq!(frame.resolve(&mut play, 1), (None, Verdict::None));
+
+        frame.begin();
+        let article = frame.track(ARTICLE);
+        frame.overlap(1, article, ARTICLE.object, 1.0, false);
+        frame.observe(&mut play, 3, false);
+        assert_eq!(frame.resolve(&mut play, 1), (None, Verdict::None));
+
+        frame.begin();
+        let body = frame.track(BODY);
+        frame.overlap(0, body, BODY.object, 1.0, false);
+        frame.overlap(1, body, BODY.object, 1.0, true);
+        frame.observe(&mut play, 4, true);
+        assert_eq!(frame.resolve(&mut play, 0), (None, Verdict::None));
+        assert_eq!(
+            frame.resolve(&mut play, 1),
+            (Some((BODY.object, 1.0)), Verdict::Valid)
+        );
+    }
+}
 }

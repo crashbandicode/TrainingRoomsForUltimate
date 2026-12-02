@@ -529,6 +529,12 @@ fn key(at: &[[f32; 2]], purple: u64) -> u64 {
         ^ purple.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AttemptChange {
+    Fresh,
+    Retry,
+}
+
 /// The mode's state. Fixed storage, no allocation: a game thread owns it.
 pub struct Btt {
     phase: Phase,
@@ -536,6 +542,8 @@ pub struct Btt {
     at: [[f32; 2]; MAX],
     n: usize,
     broken: u64,
+    attempt_change: Option<AttemptChange>,
+    wrong_flash: u32,
     purple: u64,
     rules: RuleHandle,
     kind: bool,
@@ -587,6 +595,8 @@ impl Btt {
         at: [[0.0; 2]; MAX],
         n: 0,
         broken: 0,
+        attempt_change: None,
+        wrong_flash: 0,
         purple: 0,
         rules: RuleHandle::ANY,
         kind: false,
@@ -624,6 +634,20 @@ impl Btt {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    pub fn attempt_change(&self) -> Option<AttemptChange> { self.attempt_change }
+
+    pub fn attempt_ready(&mut self) { self.attempt_change = None; }
+
+    pub fn red_mask(&self) -> u32 { self.red() as u32 }
+
+    pub fn wrong_feedback(&mut self, flash: u32, wrong: bool) {
+        self.wrong_flash = if self.phase == Phase::Running { flash } else { 0 };
+        if wrong && self.phase == Phase::Running && self.msg.1 == 0 {
+            self.say(false, format_args!("Wrong hit"));
+            self.msg.1 = super::btt_precision::FLASH_TICKS as u16;
+        }
     }
 
     pub fn precision_target(&self, index: usize) -> bool {
@@ -701,7 +725,11 @@ impl Btt {
         pointer.picture = EggPicture::Cursor;
         pointer.purple = self.kind;
         let live = (0..self.n).filter(|i| self.broken >> i & 1 == 0);
-        let whole = live.map(|i| (self.at[i], EggLook { purple: self.purple >> i & 1 != 0, ..EGG_WHOLE }));
+        let whole = live.map(|i| {
+            let purple = self.purple >> i & 1 != 0;
+            let wrong = self.phase == Phase::Running && !purple && self.wrong_flash >> i & 1 != 0;
+            (self.at[i], EggLook { purple, wrong, ..EGG_WHOLE })
+        });
         let bursts = self.bursts.into_iter().flatten().map(eggs::burst);
         let cursor = self.cursor().map(|c| (c, pointer));
         let mut out = [None; LOOKS];
@@ -801,9 +829,15 @@ impl Btt {
         let [x, y] = bounds(self.range, self.view, self.ground);
         (self.phase, self.broken, self.bursts) = (Phase::Placing, 0, [None; 2]);
         self.cursor = [(x[0] + x[1]) / 2.0, (self.ground + 15.0).clamp(y[0], y[1])];
+        self.attempt_change = None;
+        self.wrong_flash = 0;
     }
 
-    fn ready(&mut self) {
+    fn ready(&mut self, change: AttemptChange) {
+        if self.attempt_change != Some(AttemptChange::Fresh) {
+            self.attempt_change = Some(change);
+        }
+        self.wrong_flash = 0;
         if self.streak.enabled() {
             self.streak.restart(true);
         }
@@ -811,8 +845,8 @@ impl Btt {
         (self.frames, self.left, self.still) = (0, 0, false);
     }
 
-    fn restart(&mut self) {
-        self.ready();
+    fn restart(&mut self, change: AttemptChange) {
+        self.ready(change);
         self.reload = true;
     }
 
@@ -835,7 +869,7 @@ impl Btt {
         self.replace_course_rules(rules);
         match self.phase {
             Phase::Off => {}
-            _ if self.red() != 0 => self.ready(),
+            _ if self.red() != 0 => self.ready(AttemptChange::Fresh),
             _ => self.start(),
         }
         true
@@ -845,9 +879,13 @@ impl Btt {
     pub fn close_menu(&mut self, on: bool, place: bool) {
         (self.was, self.rep, self.clean, self.msg) = (0, 0, false, (FixedPath::new(), 0));
         match (on, place || self.red() == 0) {
-            (false, _) => self.phase = Phase::Off,
+            (false, _) => {
+                self.phase = Phase::Off;
+                self.attempt_change = None;
+                self.wrong_flash = 0;
+            }
             (_, true) => self.start(),
-            _ => self.restart(),
+            _ => self.restart(AttemptChange::Fresh),
         }
     }
 
@@ -855,7 +893,7 @@ impl Btt {
     /// goes through `enter` instead.
     pub fn reset(&mut self) {
         if matches!(self.phase, Phase::Ready | Phase::Running | Phase::Done) {
-            self.ready();
+            self.ready(AttemptChange::Retry);
         }
     }
 
@@ -914,7 +952,7 @@ impl Btt {
                 self.say(false, format_args!("Place at least one red target"));
             } else {
                 self.msg.1 = 0;
-                self.restart();
+                self.restart(AttemptChange::Fresh);
             }
         }
         // The saved layouts: ZL + Y twice deletes the chosen one, ZL + Left / Right step through the hot five, and the Save and
@@ -970,7 +1008,13 @@ impl Btt {
                 self.n -= 1;
                 let below = (1u64 << i) - 1;
                 self.purple = (self.purple & below) | ((self.purple >> 1) & !below);
-                if self.phase != Phase::Placing && self.red() == 0 { self.start(); }
+                if self.phase != Phase::Placing {
+                    if self.red() == 0 {
+                        self.start();
+                    } else {
+                        self.attempt_change = Some(AttemptChange::Fresh);
+                    }
+                }
                 self.say(false, format_args!("Inside solid stage")); // restriction: btt-solid-target
             }
         }
@@ -1037,7 +1081,7 @@ impl Btt {
                     if self.broken >> i & 1 == 0 && hit(i, self.at[i]) {
                         if self.purple >> i & 1 != 0 {
                             let at = self.at[i];
-                            self.restart();
+                            self.restart(AttemptChange::Retry);
                             self.bursts[0] = Some((at, 0));
                             self.say(false, format_args!("Purple target broken: start over"));
                             return 1;
@@ -1050,7 +1094,7 @@ impl Btt {
                     self.done();
                 }
             }
-            Phase::Done if result_tick(&mut self.left, tick) => self.restart(),
+            Phase::Done if result_tick(&mut self.left, tick) => self.restart(AttemptChange::Retry),
             _ => {}
         }
         (self.broken & !was).count_ones() as u8
