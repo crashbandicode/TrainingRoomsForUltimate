@@ -25,15 +25,10 @@ pub const TOOL_DURABILITY_OFFSET: usize = 4;
 /// The tool's broken flag, a byte the game's durability setter keeps (R3: 1 at durability 0, else 0).
 pub const TOOL_BROKEN_OFFSET: usize = 8;
 
-/// The broken flag for a durability, as the game's setter writes it.
-pub fn broken(durability: f32) -> u8 {
-    u8::from(durability <= 0.0)
-}
-
 /// A new tool's durability (`get_init_weapon_durability_param`): the sword (tool 0) or the others, by material; the game
-/// reads any material but wood, stone, iron and gold as diamond.
+/// reads any material but wood (1), stone (2), iron (3) and gold (4) as diamond.
 pub fn full(tool: usize, material: u8) -> f32 {
-    let row = match material { 1 | 4 => 0, 2 => 1, _ => 2 };
+    let row = [2, 0, 1, 2, 0, 2, 2][usize::from(material).min(6)];
     [[25.0, 40.0, 50.0], [70.0, 85.0, 95.0]][usize::from(tool != 0)][row]
 }
 
@@ -42,17 +37,19 @@ pub fn full(tool: usize, material: u8) -> f32 {
 /// (above it the next pickup drives a count negative): set counts fill what the Natural ones leave, in record order.
 /// Durability Full / Half / Broken applies to the sword, pickaxe and axe at their (new or live) material; the shovel stays.
 pub fn patch(parts: &mut Parts, cells: &[u8; 11]) {
-    let mut room = 100 - (0..4).filter(|i| cells[*i] == 0).map(|i| parts.counts[i]).sum::<i32>();
+    let natural = (0..4).filter(|i| cells[*i] == 0).map(|i| parts.counts[i]);
+    let mut room = 100 - natural.sum::<i32>();
     for (cell, slot) in [0, 1, 2, 3, 4, 6, 5].into_iter().enumerate() {
         if let Some(value) = cells[cell].checked_sub(1).map(i32::from) {
-            parts.counts[slot] = if slot < 4 { value.min(room.max(0)) } else { value };
-            room -= parts.counts[slot]; // read by the first four only, which come first
+            // The room binds the first four only (the other three are capped by their cells).
+            parts.counts[slot] = value.min(if cell < 4 { room.max(0) } else { 99 });
+            room -= parts.counts[slot];
         }
     }
     let share = [1.0, 0.5, 0.0].get(usize::from(cells[10]).wrapping_sub(1));
     for (cell, slot) in [(7, 0), (8, 2), (9, 1)] {
         let tool = &mut parts.tools[slot];
-        tool.0 = if cells[cell] != 0 { cells[cell] } else { tool.0 };
+        tool.0 = Some(cells[cell]).filter(|m| *m != 0).unwrap_or(tool.0);
         tool.1 = share.map_or(tool.1, |share| full(slot, tool.0) * share);
     }
 }

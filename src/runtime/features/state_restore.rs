@@ -61,7 +61,7 @@ pub unsafe fn steve_write(accessor: usize, ids: &Table, steve: &Steve) {
                 let at = buffer + steve_layout::tool_offset(i);
                 ((at + steve_layout::TOOL_MATERIAL_OFFSET) as *mut u8).write(*material);
                 ((at + steve_layout::TOOL_DURABILITY_OFFSET) as *mut f32).write(*durability);
-                ((at + steve_layout::TOOL_BROKEN_OFFSET) as *mut u8).write(steve_layout::broken(*durability));
+                ((at + steve_layout::TOOL_BROKEN_OFFSET) as *mut u8).write(u8::from(*durability <= 0.0));
             }
         }
     }
