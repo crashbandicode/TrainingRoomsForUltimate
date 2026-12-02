@@ -83,7 +83,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers | [Watch](../media/buff-banjo.mp4) |
 | Steve (materials) | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, Dirt/Wood/Stone/Iron 0–100 (100 combined)<br> Gold 0–12, Diamond 0–5, Redstone 0–15 | |
 | Steve (tools) | Sword, Pickaxe, Axe<br> Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond<br> **Natural**, Full, Half, Broken | [Watch](../media/buff-steve-tools.mp4) |
-| Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, 0–8, 0–20, 0–6, 0–10, 0–3 uses respectively (0 starts recharge) | |
+| Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, 0–8, 0–20, 0–6, 0–10, 0–3 uses respectively (0 starts recharge) | [Watch](../media/buff-robin.mp4) |
 | R.O.B. | Fuel, Laser | **Natural**, 0–100% each | [Watch](../media/buff-rob.mp4) |
 | Inkling | Ink, Opponent ink | **Natural**, 0–100% each | |
 | King K. Rool | Belly armor | **Natural**, 1–100% | [Watch](../media/buff-king-k-rool.mp4) |
