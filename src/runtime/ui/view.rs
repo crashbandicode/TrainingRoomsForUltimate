@@ -1295,3 +1295,14 @@ fn trace_source_labels_distinguish_two_projectile_kinds_on_the_same_slot() {
     assert_eq!(label(25), " · P1 body slot 0");
     assert_eq!(label(0x4000_0007), " · Item 7 slot 0");
 }
+
+#[cfg(test)]
+#[test]
+fn centered_trace_digits_fit_their_circle_and_the_gap_to_adjacent_hits() {
+    let separate = [[0.0, 0.0], [17.0, 0.0], [34.0, 0.0]];
+    let jab = trace_digit_scale(&separate, 1, 18.0, 1);
+    assert!(jab * 24.0 <= 17.0 && jab * 34.0 <= 36.0);
+    let small = trace_digit_scale(&[[8.0, 0.0]], 0, 8.0, 2);
+    assert!(small * 48.0 <= 16.0);
+    assert_eq!(trace_digit_scale(&[[0.0, 0.0]], 0, 42.0, 1), 1.0);
+}
