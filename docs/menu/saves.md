@@ -35,7 +35,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 *Earlier build · Load summons Arsène for Joker.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
-**Natural** is the default and leaves the mechanic alone. See the fighter's settings for how its overrides apply.
+**Natural** is the default and leaves the mechanic alone.
 
 | In Buffs | What to do |
 | --- | --- |
@@ -94,7 +94,11 @@ Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, r
 
 ### Joker's Rebel Gauge
 
-With **Arsène On**, the gauge sets his remaining time. A Natural gauge starts him at full time. At 0%, he has one tick left and leaves on the next native countdown. With **Arsène Off**, the gauge starts at the chosen percentage, up to 99% to stay below the summon threshold. A Natural gauge starts empty. Normal gauge gain resumes immediately and can summon him later. If he survives a native L+R+A reset or direct drill placement, Off leaves him out for his remaining time. **Arsène Natural** leaves both Arsène and the gauge alone.
+| Arsène | Rebel Gauge at the start |
+| --- | --- |
+| Natural | Joker keeps his current state and the gauge follows the game. |
+| Off | A Natural gauge starts empty. A chosen value starts at up to 99%, then normal gain resumes. If Arsène survives a native reset or direct drill placement, he keeps his remaining time. |
+| On | A Natural gauge gives full remaining time. A chosen percentage sets the remaining timer. At 0%, Arsène has one tick left and leaves on the next native countdown. |
 
 ### Olimar's Pikmin
 

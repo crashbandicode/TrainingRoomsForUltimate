@@ -309,6 +309,10 @@ fn the_selection_seam_reads_each_cell_for_its_role_and_fighter() {
             assert!(!buffs.selected(role, kind), "{} Natural", d.label);
             // The first option after Natural.
             buffs.cells[role][usize::from(d.index)] = d.domain.next(0, true);
+            if d.index == 42 {
+                assert!(!buffs.selected(role, kind), "a gauge alone leaves Arsène Natural");
+                buffs.cells[role][4] = 1;
+            }
             assert!(buffs.selected(role, kind) && !buffs.selected(1 - role, kind), "{} asks for its own role", d.label);
             let others = DEFS.iter().filter(|o| o.fighter != d.fighter).all(|o| !buffs.selected(role, o.fighter as i32));
             assert!(others && !buffs.selected(role, kirby) && !buffs.selected(role, -1), "{} asks for its own fighter", d.label);
