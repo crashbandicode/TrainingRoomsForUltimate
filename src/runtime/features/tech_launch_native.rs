@@ -162,5 +162,8 @@ pub(super) unsafe fn launch(
     let speed = tech_native::damage_velocity(accessor).ok_or(Error::Value)?;
     #[cfg(feature = "diag")]
     observe(Moment::Speed(speed)).ok_or(Error::Observation)?;
+    // The native hitstop/reaction setup used the drill's sample. Only a confirmed launch consumes the Start preset.
+    use super::states::{PLAYER, finish_drill_damage};
+    finish_drill_damage(PLAYER, accessor);
     Ok(speed)
 }

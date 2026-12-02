@@ -169,13 +169,17 @@ pub fn practice_started() {
 /// The fighters participating in an Eggs-ercise or Break the Targets run, using its latched settings.
 pub(super) fn target_buff_roles(game: Game) -> u8 {
     let hide = PRACTICE_HIDE_RUN.load(Ordering::Acquire);
-    let cpu_target = EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU;
+    let cpu_target = egg_cpu_target();
     let globally_hidden = crate::runtime::published::live().is_some_and(|live| live.cpu.hide_cpu);
     if globally_hidden || eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) {
         super::states::PLAYER
     } else {
         super::states::BOTH
     }
+}
+
+pub(super) fn egg_cpu_target() -> bool {
+    EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[3] == eggs::CPU
 }
 
 /// An Eggs-ercise run is armed, or a Start is on its way to the next pass (the menu worker; atomics only).
@@ -499,15 +503,18 @@ unsafe fn eggs_cpu(
     let (damage, stopped) = (natives::damage(at, 0), natives::is_stop(at));
     #[cfg(feature = "diag")]
     let score = run.score;
-    let moved = if crate::runtime::published::input_owners().covers_strip()
+    if crate::runtime::published::input_owners().covers_strip()
         || super::egg_zone::wizard_active() || super::states::is_loading() || super::states::buff_hold()
     {
         return Some(());
-    } else {
-        run.cpu_pass_in(damage, stopped, &egg_clearance, || {
-            natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1))
-        })
-    };
+    }
+    let restored = super::states::take_restored_cpu_preset(natives::battle_object_id(at));
+    if restored {
+        run.cpu_damage_baseline(damage);
+    }
+    let moved = run.cpu_pass_in(damage, stopped, &egg_clearance, || {
+        natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1))
+    });
     let event = run.event();
     let before = streak.counts();
     let source = if streak.enabled() && matches!(event, TargetEvent::Hit | TargetEvent::Pending)
@@ -530,7 +537,14 @@ unsafe fn eggs_cpu(
     let air = match put {
         eggs::Put::Hold => return Some(()),
         eggs::Put::Fresh(air) => {
-            state_natives::heal(at, -natives::damage(at, 0));
+            let baseline = if restored {
+                damage
+            } else {
+                state_natives::heal(at, -natives::damage(at, 0));
+                use super::states::{CPU, finish_drill_damage};
+                if finish_drill_damage(CPU, at) { natives::damage(at, 0) } else { 0.0 }
+            };
+            run.cpu_damage_baseline(baseline);
             air
         }
         eggs::Put::Land => false,
