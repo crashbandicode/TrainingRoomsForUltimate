@@ -673,7 +673,7 @@ unsafe fn unwind_buff_actor(raw: &Raw) {
     let pending = &UNWIND[raw.role.index()];
     if pending.load(Ordering::Acquire) == 0
         || pending.swap(0, Ordering::AcqRel) != u64::from(raw.object_id) + 1
-        || raw.kind != konst(C::KindSephiroth)
+        || raw.kind != BuffKind::Sephiroth as i32
     {
         return;
     }
