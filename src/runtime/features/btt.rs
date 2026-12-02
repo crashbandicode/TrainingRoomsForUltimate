@@ -495,7 +495,7 @@ fn dispatch(mode: &mut Btt, init: bool) {
     if let Some(ask) = mode.take_ask() {
         // The hot-five chord has already changed the course on the game thread.
         // Pending edits from the course it replaced must not apply to this one.
-        if matches!(ask, Ask::Use(_)) { retire_course_requests(); }
+        if matches!(ask, Ask::Use(..)) { retire_course_requests(); }
         if !ASKS.post(ask) {
             diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
         }
@@ -735,12 +735,13 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
     broken
 }
 
-pub fn bind_course_save(root: &Path, id: &str) {
-    if let Ok(layout) = btt::library(root).load(id) {
-        if let Some(save) = layout.start_save {
-            crate::engine::rr_host::bind_named(root, &save);
-        }
+fn load_course_for_play(root: &Path, id: &str, stage: i32) -> Result<btt::Layout, StoreError> {
+    let (layout, recency) = btt::load_for_use(root, id, Some(stage))?;
+    if let Some(save) = layout.start_save.as_deref() {
+        crate::engine::rr_host::bind_named(root, save);
     }
+    note_load_order(recency);
+    Ok(layout)
 }
 
 fn note_load_order(result: btt::LayoutUse) {
@@ -772,14 +773,7 @@ fn service_course_requests(root: &Path) -> (bool, bool) {
         let change = match request.action {
             CourseAction::Load(id) => {
                 let file = id.as_str();
-                let result = btt::library(root).load(file).and_then(|layout| {
-                    if layout.stage != request.stage { return Err(StoreError::NotFound(file.to_owned())); }
-                    let recency = btt::use_file(root, file, None)?;
-                    bind_course_save(root, file);
-                    note_load_order(recency);
-                    Ok(layout)
-                });
-                match result {
+                match load_course_for_play(root, file, request.stage) {
                     Ok(layout) => {
                         used = true;
                         let rules = RULES.lock().intern(&layout.precision);
@@ -883,10 +877,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
                         &precision).map(|_| saved = true)
                 })
             }
-            Ask::Use(id) => btt::use_file(root, id.as_str(), None).map(|recency| {
-                bind_course_save(root, id.as_str());
-                note_load_order(recency);
-            }),
+            Ask::Use(stage, id) => load_course_for_play(root, id.as_str(), stage).map(|_| ()),
             Ask::Delete(id) => btt::library(root).delete(id.as_str()),
             Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }
         };

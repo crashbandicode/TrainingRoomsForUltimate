@@ -115,7 +115,7 @@ pub type Five = [Option<Hot>; HOT];
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
     Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle),
-    Use(FixedPath<48>),
+    Use(i32, FixedPath<48>),
     Delete(FixedPath<48>),
     Race(u32),
 }
@@ -430,8 +430,8 @@ fn cut(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-fn next_use(all: &[(String, Layout)]) -> u64 {
-    all.iter().map(|e| e.1.used).max().unwrap_or(0) + 1
+fn next_use(all: &[(String, Layout)], existing: u64) -> u64 {
+    all.iter().map(|e| e.1.used).fold(existing, u64::max).saturating_add(1)
 }
 
 /// Save: `targets` on `stage` as a new file (never over another), named `Layout N · <stage>` with the lowest N this stage's
@@ -445,7 +445,7 @@ pub(crate) fn save_new_with_precision(root: &Path, stage: i32, stage_name: &str,
     let purple: Vec<u8> = (0..targets.len().min(MAX)).filter(|i| purple >> i & 1 != 0).map(|i| i as u8).collect();
     let schema_version = if !precision.is_default() { 3 } else if purple.is_empty() && start_save.is_none() { 1 } else { 2 };
     library(root).save_new(&Layout {
-        schema_version, name, stage, used: next_use(&all), targets: targets.to_vec(), purple, start_save, precision: precision.clone(),
+        schema_version, name, stage, used: next_use(&all, 0), targets: targets.to_vec(), purple, start_save, precision: precision.clone(),
     })
 }
 
@@ -463,15 +463,39 @@ pub enum LayoutUse {
 /// A use of the file `id` makes it newest, except when a Load's new use stamp would put the file over its size limit.
 /// Loading still succeeds in that case. Decode failures and an oversized rename remain errors.
 pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<LayoutUse, StoreError> {
-    let (all, lib) = (all(root).0, library(root));
+    let Some(name) = name else {
+        return load_for_use(root, id, None).map(|(_, order)| order);
+    };
+    let lib = library(root);
     let mut layout = lib.load(id)?;
-    if let Some(name) = name {
-        layout.name = name.trim().to_owned();
+    layout.name = name.trim().to_owned();
+    update_use(&lib, id, &mut layout, false)
+}
+
+/// Play exactly the record that qualified. Check the requested stage before
+/// touching its file or scanning the other layouts to advance its use stamp.
+pub(crate) fn load_for_use(root: &Path, id: &str, stage: Option<i32>) -> Result<(Layout, LayoutUse), StoreError> {
+    let lib = library(root);
+    let mut layout = lib.load(id)?;
+    if stage.is_some_and(|stage| stage != layout.stage) {
+        return Err(StoreError::NotFound(id.to_owned()));
     }
-    layout.used = next_use(&all);
-    match lib.overwrite(id, &layout) {
+    let order = update_use(&lib, id, &mut layout, true)?;
+    Ok((layout, order))
+}
+
+fn update_use(lib: &Store<Layout>, id: &str, layout: &mut Layout, keep_on_limit: bool) -> Result<LayoutUse, StoreError> {
+    let previous = layout.used;
+    layout.used = lib.list_excluding(Some(id)).map_or_else(
+        |_| next_use(&[], previous),
+        |listing| next_use(&listing.entries, previous),
+    );
+    match lib.overwrite(id, layout) {
         Ok(()) => Ok(LayoutUse::Updated),
-        Err(StoreError::FileTooLarge { .. }) if name.is_none() => Ok(LayoutUse::OrderUnchanged),
+        Err(StoreError::FileTooLarge { .. }) if keep_on_limit => {
+            layout.used = previous;
+            Ok(LayoutUse::OrderUnchanged)
+        }
         Err(error) => Err(error),
     }
 }
@@ -1100,7 +1124,7 @@ impl Btt {
         match self.five[pick] {
             Some(h) => {
                 self.apply(h);
-                self.ask = Some(Ask::Use(h.id));
+                self.ask = Some(Ask::Use(self.stage, h.id));
             }
             None => self.none(),
         }
