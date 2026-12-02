@@ -616,6 +616,37 @@ fn follow_on_placement_does_not_erase_a_restored_cpu_preset() {
     assert!(claim.contains("compare_exchange(u64::from(object) + 1, 0"), "the new body cannot claim the old body's preset");
 }
 
+fn a_role_the_running_drill_places_takes_no_damage_preset() {
+    let preset = body(STATES, "fn selected_damage_preset(", "\n}\n");
+    assert!(at(preset, "damage_preset_cells(kind)") < at(preset, "super::practice::sets_damage(role == Role::Cpu)"),
+        "the one common decision leaves a role whose damage the running drill sets");
+    assert_eq!(STATES.matches("sets_damage(").count(), 1, "nothing else decides it");
+    let practice = include_str!("../src/runtime/features/practice.rs");
+    let rule = body(practice, "pub(super) fn sets_damage(", "\n}\n");
+    assert!(rule.contains("active()") && rule.contains("hitbox::egg_cpu_target()") && rule.contains(".sets_damage("),
+        "the model rule reads the running game and the Eggs target");
+}
+
+fn the_drills_own_damage_writers_make_no_preset_call() {
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let tech = include_str!("../src/runtime/features/tech_launch_native.rs");
+    let eggs = include_str!("../src/runtime/features/hitbox.rs");
+    let writers = [
+        ("Edge placement", body(edge, "unsafe fn try_place(", "\n}\n")),
+        ("Tech launch", body(tech, "pub(super) unsafe fn launch(", "\n}\n")),
+        ("Eggs CPU target", body(eggs, "unsafe fn eggs_cpu(", "\n}\n")),
+    ];
+    let mut named = Vec::new();
+    for (writer, code) in writers {
+        for name in ["preset", "drill_damage", "damage_baseline"] {
+            if code.contains(name) {
+                named.push(format!("{writer} names {name}"));
+            }
+        }
+    }
+    assert!(named.is_empty(), "the drill's own percent wins on every attempt: {named:?}");
+}
+
 #[test]
 fn case_table() {
     crate::test_table::run(&[
@@ -648,5 +679,7 @@ fn case_table() {
         ("placement_presets_are_claimed_once_and_cancelled_by_a_real_restore", placement_presets_are_claimed_once_and_cancelled_by_a_real_restore as fn()),
         ("starting_one_role_replaces_its_old_preset_and_keeps_the_peer", starting_one_role_replaces_its_old_preset_and_keeps_the_peer as fn()),
         ("follow_on_placement_does_not_erase_a_restored_cpu_preset", follow_on_placement_does_not_erase_a_restored_cpu_preset as fn()),
+        ("a_role_the_running_drill_places_takes_no_damage_preset", a_role_the_running_drill_places_takes_no_damage_preset as fn()),
+        ("the_drills_own_damage_writers_make_no_preset_call", the_drills_own_damage_writers_make_no_preset_call as fn()),
     ]);
 }
