@@ -348,7 +348,7 @@ fn only_the_own_install_clear_preserves_the_editor() {
         assert_eq!(clears.len(), sites);
         assert!(clears.iter().all(|l| l.contains("roster_requests::owns_install(") || l.contains("clear_roster_session(")));
         if production.contains("fn clear_roster_session(") {
-            assert!(block(production, "fn clear_roster_session(").contains("clear_session_state_for(super::roster_requests::owns_install(player, kind)"));
+            assert!(block(production, "fn clear_roster_session(").contains("clear_session_state_for(!saved && super::roster_requests::owns_install(player, kind)"));
         }
     }
     let named = include_str!("../src/runtime/macros/named_macros.rs");
