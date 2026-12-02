@@ -209,12 +209,12 @@ unsafe fn run_grid(s: &mut State, panes: &Panes) -> bool {
             log(format_args!("[Thumbs] page sig={:#x} tiles={} requested={loading} keyed={keyed}", s.sig, s.count));
         }
     }
-    for i in 0..s.count {
+    for (i, bound) in BOUND[..s.count].iter().enumerate() {
         let Some((t, hash)) = poll(&mut s.slots[i]) else { continue };
         let pane = panes.all[p::IDX_TILE + i];
         if !pane.is_null() && texture::bind(pane, &t) {
             s.slots[i] = Slot::Bound { texture: t, hash };
-            BOUND[i].store(true, Ordering::Release);
+            bound.store(true, Ordering::Release);
             changed = true;
         } else {
             texture::release(t);
@@ -251,7 +251,7 @@ unsafe fn request(s: &mut State) -> usize {
 /// hash whose previous texture is still being released stalls the game's loader. True when a picture was on screen.
 unsafe fn release_grid(s: &mut State, panes: Option<&Panes>, keep: bool) -> bool {
     let mut shown = false;
-    for i in 0..p::TILES {
+    for (i, bound) in BOUND.iter().enumerate() {
         let slot = core::mem::replace(&mut s.slots[i], Slot::Idle);
         let want = if keep && i < s.count { wanted(s, i) } else { None };
         match facts::carry(held(&slot), want) {
@@ -261,7 +261,7 @@ unsafe fn release_grid(s: &mut State, panes: Option<&Panes>, keep: bool) -> bool
             }
             facts::Carry::Request | facts::Carry::Idle => match slot {
                 Slot::Bound { texture: t, hash: _ } => {
-                    shown |= BOUND[i].swap(false, Ordering::AcqRel);
+                    shown |= bound.swap(false, Ordering::AcqRel);
                     if let Some(panes) = panes {
                         let pane = panes.all[p::IDX_TILE + i];
                         if !pane.is_null() {
