@@ -68,7 +68,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Cloud | Limit | **Natural**, 0–100% | [Watch](../media/buff-cloud.mp4) |
 | Little Mac | KO Meter | **Natural**, 0–100% | [Watch](../media/buff-little-mac.mp4) |
 | Sephiroth | Wing | **Natural**, Off, Active | [Watch](../media/buff-sephiroth.mp4) |
-| Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | |
+| Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | [Watch](../media/buff-shulk.mp4) |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
 | Kazuya | Rage | **Natural**, Off (used for this stock), Active | [Watch](../media/buff-kazuya.mp4) |
