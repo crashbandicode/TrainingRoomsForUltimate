@@ -48,7 +48,12 @@ pub fn start(game: Game, how: How) {
     if game != Game::Parry {
         super::parry::stopped();
     }
-    let next = (ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
+    // Tech and Eggs-ercise start at once: Player 1's buffs are asked for before the Start is published (their CPU is hidden,
+    // waiting in hitlag). The other games ask on their own start paths.
+    if matches!(game, Game::Tech | Game::Eggs) {
+        super::states::request_buffs(super::states::PLAYER);
+    }
+    let next =(ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
     ACTIVE.store(next | STARTING | u64::from(game.code()), Ordering::Release);
     match game {
         Game::Eggs => super::hitbox::eggs_start(),
@@ -71,6 +76,7 @@ pub fn start(game: Game, how: How) {
 pub fn stop() {
     super::btt::COURSE.cancel();
     let was = Game::from_code(ACTIVE.fetch_and(!GAME_MASK, Ordering::AcqRel) as u8);
+    super::states::cancel_buffs();
     super::edge_juggle::stopped();
     super::parry::stopped();
     diagnostic(format_args!("[Practice] stop game={was:?}"));

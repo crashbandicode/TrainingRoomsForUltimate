@@ -291,7 +291,7 @@ fn state06_hub_trigger_rules() {
 
 fn owed_reset_block(source: &str) -> &str {
     source
-        .split_once("RESET_OWED.take(")
+        .split_once("RESET_OWED.take_cause(")
         .expect("on-init must consume an owed reset")
         .1
         .split_once("\n    }\n    result")

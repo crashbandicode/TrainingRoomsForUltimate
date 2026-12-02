@@ -870,6 +870,10 @@ pub unsafe fn frame(fighter: usize) {
                 }
             }
         }
+        // Player 1's buffs from a Start or reset apply before the session places, launches or ticks.
+        if super::states::buff_hold() {
+            return;
+        }
         if run.restart_pending || run.controller.session.phase == Phase::Off {
             if run.controller.session.phase != Phase::Off {
                 run.controller.stop(&mut run.adapter);

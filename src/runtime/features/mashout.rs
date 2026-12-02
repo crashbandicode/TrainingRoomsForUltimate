@@ -494,6 +494,8 @@ struct Game {
     tech_wait: Option<entry::TechContactWait>,
     /// P1's damage bits when the first preparatory magic cast began (Sora116 setup backstop).
     prep_damage: Option<u32>,
+    /// The attacker kind whose buffs this start asked for (None: not yet; Choose/Reload revisits keep it).
+    buffed: Option<u32>,
 }
 impl Game {
     const fn new() -> Self {
@@ -529,6 +531,7 @@ impl Game {
             tech_attempt: None,
             tech_wait: None,
             prep_damage: None,
+            buffed: None,
         }
     }
     fn practice_fields(&self) -> crate::model::practice_state::Fields {
@@ -1140,6 +1143,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         game.trail_magic = None;
         game.prep_damage = None;
         game.restore_requested = false;
+        game.buffed = None;
         game.step(
             if linked {
                 Step::Release
@@ -1537,9 +1541,16 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 game.cpu = cpu;
                 CPU_ENTRY.store(cpu_entry, Ordering::Release);
                 OWN_CPU.store(cpu, Ordering::Release);
+                // The confirmed attacker's buffs: both roles once per start, then a replacement attacker's own.
+                if game.buffed != wanted {
+                    states::request_buffs(if game.buffed.is_none() { states::BOTH } else { states::CPU });
+                    game.buffed = wanted;
+                }
                 game.step(Step::Place, "Mash out · Setting up move");
             }
         }
+        // The chosen move and bodies wait here while the buffs apply.
+        Step::Place if states::buff_hold() => (),
         Step::Place if !linked && natives::situation_kind(p1) == ids[7] => {
             let position = state_natives::Vector3f {
                 x: natives::pos_x(p1),

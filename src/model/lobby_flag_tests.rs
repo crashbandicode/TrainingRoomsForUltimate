@@ -527,7 +527,7 @@ mod tests {
         if text.contains("score_aura_hidden") {
             return Some("score_aura");
         }
-        if text.contains("MAC_PRESENT") {
+        if text.contains("MAC_KO") {
             return Some("mac_meter");
         }
         if text.contains("wii_buffing") {

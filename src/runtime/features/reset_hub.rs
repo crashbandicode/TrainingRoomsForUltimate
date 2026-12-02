@@ -59,7 +59,17 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
         )
     };
     // The first eligible init with a passed reset or a newly destroyed entry consumes every cause.
-    if lra_reset::RESET_OWED.take(role_cpu, training, hot_swap, entry) {
+    if let Some(passed) = lra_reset::RESET_OWED.take_cause(role_cpu, training, hot_swap, entry) {
+        // A passed L+R+A applies buffs once, also outside a drill. A drill whose start path does it (Mash out at Reload) or
+        // whose pass is a load (Parry) asks for none here; a practice game that hides the CPU asks for Player 1 only.
+        if passed {
+            use crate::model::practice_games::Game;
+            super::states::request_buffs(match super::practice::active() {
+                Some(Game::Mashout | Game::Parry) => 0,
+                Some(Game::Tech | Game::Eggs | Game::Btt) => super::states::PLAYER,
+                _ => super::states::BOTH,
+            });
+        }
         super::btt_camera::interrupt_placement();
         hub::run(Clear::TrainingReset);
         // A passed reset check or newly destroyed entry restarts the run; a fighter swap alone does not.

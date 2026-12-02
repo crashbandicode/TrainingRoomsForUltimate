@@ -196,6 +196,8 @@ struct Run {
     /// The point a watched start write wrote for Player 1; None when the write found it idle.
     settle: Option<[f32; 2]>,
     notice: FixedPath<128>,
+    /// Roles whose buffs this run still asks for once its wizard is done (`states` role bits).
+    buffs: u8,
 }
 #[derive(Clone, Copy)]
 struct RecoveryGuide {
@@ -484,6 +486,7 @@ impl LivePerfect {
 pub(super) unsafe fn player_height_request(player: usize) -> Option<LivePerfect> {
     if !INSTALLED.load(Ordering::Acquire)
         || states::is_loading()
+        || states::buff_hold()
         || natives::module_accessor(0) != Some(player)
         || !natives::is_fighter(player)
     {
@@ -620,6 +623,7 @@ pub(super) unsafe fn ai_correction(ai: usize, accessor: usize, stock: StockPad) 
         || OPEN.load(Ordering::Acquire)
         || published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
         || states::is_loading()
+        || states::buff_hold()
         || START.load(Ordering::Acquire) != 0
     {
         return Correction::default();
@@ -2340,6 +2344,7 @@ pub unsafe fn frame(fighter: usize) {
             placement_point: None,
             settle: None,
             notice: FixedPath::new(),
+            buffs: states::BOTH,
         });
         let _ = START.compare_exchange(start, 0, Ordering::AcqRel, Ordering::Acquire);
         ENGINE_ACTIVE.store(true, Ordering::Release);
@@ -2357,6 +2362,8 @@ pub unsafe fn frame(fighter: usize) {
             run.placement = Placement::ResetResources;
             run.reach_frames = 0;
             run.placement_point = None;
+            // The reset that restarts the set applies the buffs itself: the hub asks, the lobby's quick reset loads.
+            run.buffs = 0;
         }
     }
     let Engine {
@@ -2400,6 +2407,7 @@ pub unsafe fn frame(fighter: usize) {
     } else if run.body != body {
         clear_trap_publication();
         run.body = body;
+        run.buffs |= states::CPU;
         run.route_history = recovery::RouteHistory::default();
         run.oil_stall = OilStall::default();
         *held_cpu = None;
@@ -2413,6 +2421,14 @@ pub unsafe fn frame(fighter: usize) {
     }
     let bucket = if drill != Drill::Juggler { run.stage.bucket(run.setup.cpu) } else { 0 };
     let key = (drill, kind, bucket, run.opponent.mode);
+    // A confirmed pair's buffs, once before placement; the wizard, placement, countdown, sleep and AI input wait for them.
+    if run.wizard.is_none() && run.buffs != 0 {
+        states::request_buffs(std::mem::take(&mut run.buffs));
+    }
+    if states::buff_hold() {
+        clear_trap_publication();
+        return;
+    }
     if let Some(wizard) = &mut run.wizard {
         if wizard.step == WizardStep::Player {
             let confirm = std::mem::take(&mut run.confirm_player);
