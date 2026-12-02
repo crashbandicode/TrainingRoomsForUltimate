@@ -60,6 +60,8 @@ fn the_saves_row_is_buffs_on_the_portrait_grid() {
 #[test]
 fn only_fighters_with_buffs_open() {
     let (mut m, mut editor) = open();
+    assert!(!m.press_outcome(Button::Y), "Y is unused on the Buffs grid");
+    assert!(m.take_roster_press().is_none());
     let mut f = frame(&m);
     editor.decorate_mashout(&mut f, &m);
     for kind in [0x21, 0x32, 0x34, 0x39, CLOUD, JOKER, HERO, 0x57, 0x59] {
