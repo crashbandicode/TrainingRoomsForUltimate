@@ -44,8 +44,8 @@ Natural leaves a mechanic as the load left it; Off removes it.
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
 | Hero | Acceleratle, Oomph, Psyche Up, Bounce; MP | **Natural**, ticked: casts each ticked spell; MP 0-100, set after the spells | |
-| Joker | Arsene | **Natural**, Off, Active | [Arsene](../media/rc11-buffs-on-load.mp4) |
-| Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active | |
+| Joker | Arsene | **Natural**, Active | [Arsene](../media/rc11-buffs-on-load.mp4) |
+| Wii Fit Trainer | Deep Breathing | **Natural**, Active | |
 | Cloud | Limit | **Natural**, 0-100% | |
 | Little Mac | KO Meter | **Natural**, 0-100% | |
 | Sephiroth | Wing | **Natural**, Off, Active | |

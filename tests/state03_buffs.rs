@@ -29,7 +29,7 @@ fn run(kind: BuffKind, cells: Cells, frames: &[BuffFacts]) -> Vec<BuffOut> {
 }
 
 fn idle(n: usize) -> Vec<BuffFacts> {
-    vec![BuffFacts::default(); n]
+    vec![BuffFacts { mac_meter_max: 100.0, ..BuffFacts::default() }; n]
 }
 
 fn state03_hero_spell_sequence() {
@@ -75,7 +75,7 @@ fn state03_single_writes_fire_once() {
         let outs = run(kind, cells(kind, &[value]), &idle(3));
         assert_eq!((outs[0].add_rebel, outs[0].limit, outs[0].rage), (kind == BuffKind::Joker, (kind == BuffKind::Cloud).then_some(100.0),
             (kind == BuffKind::Kazuya).then_some(true)), "{kind:?}");
-        let mac = [Step::SetFloat(C::LittleMacKoGauge, 100.0)];
+        let mac = [Step::SetFloat(C::LittleMacKoGauge, 100.0), Step::SetInt(C::LittleMacKeepFrame, 0), Step::SetFlag(C::LittleMacMaxEffect, true)];
         assert_eq!(steps(&outs[0]), if kind == BuffKind::LittleMac { mac.to_vec() } else { vec![] }, "{kind:?}");
         assert!(!outs[1].add_rebel && outs[1].limit.is_none() && outs[1].rage.is_none() && outs[1].plan.is_empty(), "{kind:?} once");
         assert!(outs[0].buffing && !outs[0].done, "{kind:?}");
@@ -87,8 +87,8 @@ fn state03_single_writes_fire_once() {
 fn buffs_percent_cells_write_the_value() {
     for (code, percent) in [(1, 0.0), (51, 50.0), (100, 99.0), (101, 100.0)] {
         assert_eq!(run(BuffKind::Cloud, cells(BuffKind::Cloud, &[code]), &idle(1))[0].limit, Some(percent), "Limit {code}");
-        let mac = run(BuffKind::LittleMac, cells(BuffKind::LittleMac, &[code]), &idle(1));
-        assert!(matches!(steps(&mac[0]).as_slice(), [Step::SetFloat(C::LittleMacKoGauge, gauge), Step::SetInt(_, 0), Step::SetFlag(_, full)] if *gauge == percent && *full == (percent == 100.0)), "KO meter, new retention interval and maximum effect for {code}");
+        let mac = run(BuffKind::LittleMac, cells(BuffKind::LittleMac, &[code]), &[BuffFacts { mac_meter_max: 200.0, ..BuffFacts::default() }]);
+        assert_eq!(steps(&mac[0]), [Step::SetFloat(C::LittleMacKoGauge, percent * 2.0), Step::SetInt(C::LittleMacKeepFrame, 0), Step::SetFlag(C::LittleMacMaxEffect, percent == 100.0)]);
     }
 }
 
@@ -129,8 +129,8 @@ fn buffs_hero_mp_after_the_spells() {
     assert!(natural.iter().all(|o| o.hero_mp.is_none()));
 }
 
-/// Incineroar's Revenge, Game & Watch's bucket and Sora's spell go through the charge restore's own plans (`charge.rs`).
-fn buffs_charge_plans_for_revenge_oil_and_magic() {
+/// Incineroar's Revenge and Sora's spell use charge restoration steps.
+fn buffs_charge_plans_for_revenge_and_magic() {
     let one = run(BuffKind::Incineroar, cells(BuffKind::Incineroar, &[1]), &idle(1));
     assert!(one[0].revenge_off && one[0].plan.is_empty() && one[0].done, "1x: the game's own Revenge off");
     for (code, rate) in [(2, 1.5), (5, 3.0)] {
@@ -141,12 +141,7 @@ fn buffs_charge_plans_for_revenge_oil_and_magic() {
             Step::SetFloat(C::IncineroarRevengeTotal, 0.0), Step::SetInt(C::IncineroarRevengeNo, -1)] {
             assert!(plan.contains(&step), "{code}: {step:?} in {plan:?}");
         }
-        assert!(plan.iter().any(|s| matches!(s, Step::SetInt(C::IncineroarRevengeTimer, _))) && plan.iter().any(|s| matches!(s, Step::RevengeAura(_))));
-    }
-    for (code, gauge, flash) in [(1, 0.0, Op::RemoveChargeMax), (2, 1.0, Op::RemoveChargeMax), (3, 2.0, Op::RemoveChargeMax), (4, 3.0, Op::ChargeMax)] {
-        let out = &run(BuffKind::GameWatch, cells(BuffKind::GameWatch, &[code]), &idle(1))[0];
-        assert_eq!(steps(out), [Step::SetFloat(C::GameWatchGauge, gauge), Step::SetFloat(C::GameWatchAttack, 0.0), Step::Visual(flash)]);
-        assert!(out.done);
+        assert_eq!(plan.iter().filter(|s| matches!(s, Step::RevengeAura(_))).count(), 5);
     }
     // Sora's codes are the game's MAGIC_KIND plus one: Fire 0, Blizzard 1, Thunder 2 (the restore's step writes the kind).
     for (code, kind) in [(1, 0), (2, 1), (3, 2)] {
@@ -159,10 +154,8 @@ fn buffs_revenge_uses_the_game_duration() {
     let natural = &run(BuffKind::Incineroar, NATURAL, &idle(1))[0];
     assert!(!natural.revenge_off && natural.plan.is_empty());
     let active = &run(BuffKind::Incineroar, cells(BuffKind::Incineroar, &[2]), &idle(1))[0];
-    assert!(
-        !active.plan.iter().any(|step| matches!(step, Step::SetInt(C::IncineroarRevengeTimer, _))),
-        "synthetic Revenge must read the native duration instead of using the charge-save timer",
-    );
+    assert!(active.plan.iter().any(|step| step == Step::RevengeTimerFromParam));
+    assert!(!active.plan.iter().any(|step| matches!(step, Step::SetInt(C::IncineroarRevengeTimer, _))));
     let ids = model::state::ids::Table::with(&[(C::KindIncineroar, 1)]);
     let saved = model::state::record::Charge { has_charge: Some(true), ..Default::default() };
     assert!(model::state::charge::plan_write(&ids, 1, &saved).iter().any(
@@ -173,14 +166,16 @@ fn buffs_revenge_uses_the_game_duration() {
 fn buffs_oil_panic_tracks_the_native_full_flag() {
     let natural = &run(BuffKind::GameWatch, NATURAL, &idle(1))[0];
     assert!(natural.plan.is_empty());
-    for code in 1..=4 {
+    for (code, gauge, full, flash) in [
+        (1, 0.0, false, Op::RemoveChargeMax), (2, 1.0, false, Op::RemoveChargeMax),
+        (3, 2.0, false, Op::RemoveChargeMax), (4, 3.0, true, Op::ChargeMax),
+    ] {
         let out = &run(BuffKind::GameWatch, cells(BuffKind::GameWatch, &[code]), &idle(1))[0];
-        let full = out.plan.iter().find_map(|step| match step {
-            Step::SetFlag(flag, value)
-                if model::state::ids::NAMES[flag as usize] == "FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLAG_CHARGE_MAX" => Some(value),
-            _ => None,
-        });
-        assert_eq!(full, Some(code == 4), "Oil Panic code {code} must match the native full flag");
+        assert_eq!(steps(out), [
+            Step::SetFloat(C::GameWatchGauge, gauge), Step::SetFloat(C::GameWatchAttack, 0.0),
+            Step::SetFlag(C::GameWatchChargeMax, full), Step::Visual(flash),
+        ]);
+        assert!(out.done);
     }
 }
 
@@ -666,7 +661,7 @@ fn case_table() {
         ("buffs_off_values_remove_the_state", buffs_off_values_remove_the_state as fn()),
         ("buffs_held_off_choices_are_natural", buffs_held_off_choices_are_natural as fn()),
         ("buffs_hero_mp_after_the_spells", buffs_hero_mp_after_the_spells as fn()),
-        ("buffs_charge_plans_for_revenge_oil_and_magic", buffs_charge_plans_for_revenge_oil_and_magic as fn()),
+        ("buffs_charge_plans_for_revenge_and_magic", buffs_charge_plans_for_revenge_and_magic as fn()),
         ("buffs_revenge_uses_the_game_duration", buffs_revenge_uses_the_game_duration as fn()),
         ("buffs_oil_panic_tracks_the_native_full_flag", buffs_oil_panic_tracks_the_native_full_flag as fn()),
         ("buffs_swap_action_exchanges_whole_slots", buffs_swap_action_exchanges_whole_slots as fn()),

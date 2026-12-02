@@ -167,11 +167,6 @@ pub unsafe fn effect_req_common(accessor: usize, effect: u64) {
     at::<extern "C" fn(usize, u64, f32) -> u64>(s::STATE_EFFECT_REQ_COMMON_OFFSET).map_or_else(Default::default, |f| f(accessor, effect, 0.0));
 }
 
-pub unsafe fn effect_set_scale_one(accessor: usize, handle: u32) {
-    let one = Vector3f { x: 1.0, y: 1.0, z: 1.0 };
-    at::<extern "C" fn(usize, u32, *const Vector3f)>(s::STATE_EFFECT_SET_SCALE_OFFSET).map_or_else(Default::default, |f| f(accessor, handle, &one))
-}
-
 /// `FighterUtil::set_face_motion_by_priority(accessor, facial, motion)`.
 pub unsafe fn face_motion(accessor: usize, facial: i32, motion: u64) {
     at::<extern "C" fn(usize, i32, u64)>(s::STATE_FACE_MOTION_OFFSET).map_or_else(Default::default, |f| f(accessor, facial, motion))
@@ -216,6 +211,11 @@ pub unsafe fn kazuya_set_rage(accessor: usize, on: bool) {
     at::<extern "C" fn(usize, bool)>(s::STATE_KAZUYA_SET_RAGE_OFFSET).map_or_else(Default::default, |f| f(accessor, on))
 }
 
+/// Start or extend Power Dragon for the native duration.
+pub unsafe fn min_min_dragon_on(accessor: usize, frames: i32) {
+    at::<extern "C" fn(usize, i32)>(s::STATE_MINMIN_DRAGON_ON_OFFSET).map_or_else(Default::default, |f| f(accessor, frames))
+}
+
 /// Min Min's dragon arm off `(Fighter*)`: arm and spiral visibility, the frames, the flag, the partials and the effect.
 pub unsafe fn min_min_dragon_off(fighter: usize) {
     at::<extern "C" fn(usize)>(s::STATE_MINMIN_DRAGON_OFF_OFFSET).map_or_else(Default::default, |f| f(fighter))
@@ -229,20 +229,6 @@ pub unsafe fn revenge_off(fighter: usize) {
 /// `FighterSpecializer_Brave::set_sp(fighter, mp, false)`: clamped to the maximum, with the MP HUD event `add_sp` sends.
 pub unsafe fn hero_set_sp(fighter: usize, mp: f32) {
     at::<extern "C" fn(usize, f32, bool)>(s::STATE_HERO_SET_SP_OFFSET).map_or_else(Default::default, |f| f(fighter, mp, false))
-}
-
-pub unsafe fn visibility_set_status_default(accessor: usize, a: u64, b: u64) {
-    at::<extern "C" fn(usize, u64, u64)>(s::STATE_VISIBILITY_SET_STATUS_DEFAULT_OFFSET).map_or_else(Default::default, |f| f(accessor, a, b))
-}
-
-pub unsafe fn visibility_set(accessor: usize, a: u64, b: u64) {
-    at::<extern "C" fn(usize, u64, u64)>(s::STATE_VISIBILITY_SET_OFFSET).map_or_else(Default::default, |f| f(accessor, a, b))
-}
-
-/// `MotionModule::add_motion_partial(DRAGON, motion, 0.0, 1.0, false, false, 0.0, true, true, false)`.
-pub unsafe fn motion_add_partial_dragon(accessor: usize, part: i32, motion: u64) {
-    type Partial = extern "C" fn(usize, i32, u64, f32, f32, bool, bool, f32, bool, bool, bool);
-    at::<Partial>(s::STATE_MOTION_ADD_PARTIAL_OFFSET).map_or_else(Default::default, |f| f(accessor, part, motion, 0.0, 1.0, false, false, 0.0, true, true, false))
 }
 
 /// `WorkModule::get_param_int(accessor, kind, name)` through the save states' hook (a pass-through for
