@@ -6,6 +6,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::model::sites_pkg3 as s;
+pub use crate::model::state::charge::Line;
 use crate::model::state::{charge, items, steve as steve_layout};
 use crate::model::state::ids::{Table, C, UNRESOLVED};
 use crate::model::state::record::Steve;
@@ -118,11 +119,11 @@ unsafe fn pikmin_colour(object_id: u32, ids: &Table) -> Option<(i32, Option<i32>
 ///
 /// # Safety
 /// As `steve_read`; `accessor` is Olimar's.
-pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> charge::Line {
+pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
     let pre = id(ids, C::OlimarPreVariation).map(|slot| natives::get_int(accessor, slot));
     let manager = n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize;
     if manager == 0 {
-        return charge::Line { pre, ..charge::Line::default() };
+        return Line { pre, ..Line::default() };
     }
     let mut held = [None; 3];
     let held_count = (((manager + TROOPS_HELD_COUNT) as *const u32).read() as usize).min(3);
@@ -144,7 +145,7 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> charge::Line {
         }
     }
     let line = charge::line_order(&held, &following);
-    charge::Line { colour: line.map(|p| p.map(|p| p.0)), bloom: line.map(|p| p.and_then(|p| p.1)), pre }
+    Line { colour: line.map(|p| p.map(|p| p.0)), bloom: line.map(|p| p.and_then(|p| p.1)), pre }
 }
 
 /// Remove Olimar's Pikmin, respawn the line in order, order the followers to follow at once and give each its bloom (its
@@ -152,7 +153,7 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> charge::Line {
 ///
 /// # Safety
 /// As `olimar_line`.
-pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &charge::Line) {
+pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &Line) {
     let (Some(article), Some(target), Some(pre), Some(before)) = (
         id(ids, C::ArticleOlimarPikmin),
         id(ids, C::ArticleAllTarget),
@@ -180,18 +181,19 @@ pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &charge::Line) 
     }
     let Some(follow) = id(ids, C::PikminStatusAirFollow) else { return };
     let follow_count = (((manager + TROOPS_FOLLOW_COUNT) as *const u32).read() as usize).min(3);
-    for i in 0..follow_count {
+    let (state, count) = (id(ids, C::PikminBloomState), id(ids, C::PikminBloomCount));
+    for (i, &bloom) in line.bloom.iter().enumerate().take(follow_count) {
         let object = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
         if object != 0 {
             let pikmin = n::object_accessor(((object + BATTLE_OBJECT_ID_FIELD) as *const u32).read());
             if pikmin != 0 {
                 n::status_request(pikmin, follow);
-                if let (Some(count), Some(state), Some(count_id)) = (line.bloom[i], id(ids, C::PikminBloomState), id(ids, C::PikminBloomCount)) {
-                    let bloom = charge::bloom_state(count);
-                    natives::set_int(pikmin, bloom, state);
-                    natives::set_int(pikmin, count, count_id);
-                    n::visibility_set_status_default(pikmin, charge::BLOOM_GROUP, charge::BLOOM_LOOKS[bloom as usize]);
-                    n::visibility_set(pikmin, charge::BLOOM_GROUP, charge::BLOOM_LOOKS[bloom as usize]);
+                if let (Some(frames), Some(state), Some(count)) = (bloom, state, count) {
+                    natives::set_int(pikmin, charge::bloom_state(frames), state);
+                    natives::set_int(pikmin, frames, count);
+                    let look = charge::BLOOM_LOOKS[charge::bloom_state(frames) as usize];
+                    n::visibility_set_status_default(pikmin, charge::BLOOM_GROUP, look);
+                    n::visibility_set(pikmin, charge::BLOOM_GROUP, look);
                 }
             }
         }

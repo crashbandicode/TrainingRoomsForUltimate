@@ -647,10 +647,10 @@ fn plan_entry(entry: &'static Entry, charge: &Charge) -> Plan {
             }
         }
         Special::Olimar => {
-            let colour = [charge.int_x, charge.int_y, charge.int_z];
+            let (colour, pre) = ([charge.int_x, charge.int_y, charge.int_z], charge.int_w);
             let bloom = [charge.float_x, charge.float_y, charge.float_z].map(|b| b.map(|b| b as i32));
             if colour.iter().any(Option::is_some) {
-                plan.push(Step::OlimarLine(Line { colour, bloom, pre: charge.int_w }));
+                plan.push(Step::OlimarLine(Line { colour, bloom, pre }));
             }
         }
         Special::Sora => {
