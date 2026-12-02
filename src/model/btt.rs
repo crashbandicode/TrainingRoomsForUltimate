@@ -54,6 +54,8 @@ pub fn trace_contact(selected: &[super::trace_hit::TraceKey], hit: &super::trace
 const APART: f32 = 2.0 * RADIUS;
 /// Stages whose layout the session remembers, and the bests it keeps.
 const KEPT: usize = 8;
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) const COURSE_MODE_RULE_ROOTS: usize = 2 + KEPT + HOT;
 const BESTS: usize = 16;
 const DPAD: u16 = 1 << DPAD_UP | 1 << DPAD_DOWN | 1 << DPAD_LEFT | 1 << DPAD_RIGHT;
 
@@ -179,8 +181,8 @@ impl CoursePrecision {
     }
 }
 
-/// A session-local index into the writer's immutable course rule bank.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// A session-local identity in the writer's immutable course rule bank.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct RuleHandle(pub(crate) u32);
 
 impl RuleHandle {
@@ -189,28 +191,48 @@ impl RuleHandle {
 
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) struct CourseRuleBank {
-    entries: Vec<(CoursePrecision, u64)>,
+    entries: Vec<(RuleHandle, CoursePrecision, u64)>,
+    last: u32,
 }
 
 #[cfg(any(test, target_os = "switch"))]
 impl CourseRuleBank {
-    pub(crate) const fn new() -> Self { Self { entries: Vec::new() } }
+    pub(crate) const fn new() -> Self {
+        Self { entries: Vec::new(), last: 0 }
+    }
 
     pub(crate) fn intern(&mut self, rules: &CoursePrecision) -> RuleHandle {
         if rules.is_default() { return RuleHandle::ANY; }
         let signature = rules.signature();
-        let index = self.entries.iter().position(|(existing, hash)| *hash == signature && existing == rules)
-            .unwrap_or_else(|| {
-                let index = self.entries.len();
-                self.entries.push((rules.clone(), signature));
-                index
-            });
-        RuleHandle(index as u32 + 1)
+        if let Some((id, _, _)) = self.entries.iter().find(|(_, existing, hash)| *hash == signature && existing == rules) {
+            return *id;
+        }
+        loop {
+            self.last = self.last.wrapping_add(1).max(1);
+            let id = RuleHandle(self.last);
+            if let Err(index) = self.index(id) {
+                self.entries.insert(index, (id, rules.clone(), signature));
+                return id;
+            }
+        }
+    }
+
+    fn index(&self, id: RuleHandle) -> Result<usize, usize> {
+        self.entries.binary_search_by_key(&id, |entry| entry.0)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn retain_live(&mut self, mut live: impl FnMut(RuleHandle) -> bool) {
+        self.entries.retain(|entry| live(entry.0));
     }
 
     pub(crate) fn view(&self, rules: RuleHandle) -> Option<(&CoursePrecision, u64)> {
         if rules == RuleHandle::ANY { return Some((&ANY_PRECISION, 0)); }
-        self.entries.get((rules.0 - 1) as usize).map(|(rules, signature)| (rules, *signature))
+        let (_, rules, signature) = &self.entries[self.index(rules).ok()?];
+        Some((rules, *signature))
     }
 
     pub(crate) fn get(&self, rules: RuleHandle) -> Option<&CoursePrecision> {
@@ -670,6 +692,22 @@ impl Btt {
     }
 
     pub fn course_rules(&self) -> RuleHandle { self.rules }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn course_rule_roots(&self) -> [RuleHandle; COURSE_MODE_RULE_ROOTS] {
+        let mut roots = [RuleHandle::ANY; COURSE_MODE_RULE_ROOTS];
+        roots[0] = self.rules;
+        if let Some(Ask::Save(_, _, _, _, rules)) = self.ask {
+            roots[1] = rules;
+        }
+        for (out, entry) in roots[2..2 + KEPT].iter_mut().zip(&self.kept) {
+            *out = entry.4;
+        }
+        for (out, saved) in roots[2 + KEPT..].iter_mut().zip(&self.five) {
+            if let Some(saved) = saved { *out = saved.rules; }
+        }
+        roots
+    }
 
     pub(crate) fn replace_course_rules(&mut self, rules: RuleHandle) {
         self.rules = rules;

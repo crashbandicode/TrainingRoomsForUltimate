@@ -31,8 +31,8 @@ use crate::runtime::features::{btt_camera, notices};
 use crate::runtime::game::natives;
 use crate::runtime::{published, scene};
 
-/// The mode's state: taken by P1's poll (the game's input thread), P1's pass (the game thread) and the layout tick. No plugin
-/// thread takes it; they use the atomics and the mailboxes below.
+/// The mode's state: taken by P1's poll, P1's pass and the layout tick. The writer uses a nonblocking acquisition only to
+/// copy the course-rule handles still in use.
 static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 /// Projectiles break targets (every settings publish), a Start since the last pass, and whether it was Place targets. Whether
 /// the mode is on is the running game (`practice::is`, rc.15 practice menu), no longer the `btt` row.
@@ -109,7 +109,9 @@ pub(super) fn with_course_definition<R>(read: impl FnOnce(Option<(&CoursePrecisi
         return read((!COURSE_FENCE.pending()).then_some((&btt::ANY_PRECISION, 0)));
     }
     let rules = RULES.try_lock();
-    read(rules.as_ref().filter(|_| !COURSE_FENCE.pending()).and_then(|bank| bank.view(handle)))
+    read(rules.as_ref().filter(|_| !COURSE_FENCE.pending()).and_then(|bank| {
+        bank.view(RuleHandle(ACTIVE_RULES.load(Ordering::Acquire)))
+    }))
 }
 
 pub fn with_course_rules<R>(read: impl FnOnce(Option<(&[CourseSelection], CourseOptions)>) -> R) -> R {
@@ -744,8 +746,8 @@ pub fn use_course(id: &str, stage: i32) -> Result<(), String> {
         .ok_or_else(|| "Could not queue the target layout".to_owned())
 }
 
-fn service_course_requests(root: &Path) -> bool {
-    let mut used = false;
+fn service_course_requests(root: &Path) -> (bool, bool) {
+    let (mut used, mut rules_changed) = (false, false);
     COURSE_REPLIES.lock().retain(|(request, _)| {
         let live = request.epoch == COURSE_EPOCH.load(Ordering::Acquire);
         if !live { complete_course_request(); }
@@ -799,6 +801,7 @@ fn service_course_requests(root: &Path) -> bool {
                 })
             }
         };
+        rules_changed |= change.is_some();
         let mut ready = COURSE_REPLIES.lock();
         if let Some(change) = change.filter(|_| request.epoch == COURSE_EPOCH.load(Ordering::Acquire)) {
             ready.push_back((request, change));
@@ -806,7 +809,35 @@ fn service_course_requests(root: &Path) -> bool {
             complete_course_request();
         }
     });
-    used
+    (used, rules_changed)
+}
+
+fn reclaim_course_rules() {
+    let max_roots = btt::COURSE_MODE_RULE_ROOTS + HOT + CourseFence::CAPACITY + 1;
+    if RULES.lock().len() <= 2 * max_roots { return; }
+
+    // Only this worker publishes these handles. The game can consume them
+    // before the BTT snapshot, so keep both the published and adopted handles.
+    let replies = {
+        let queue = COURSE_REPLIES.lock();
+        let mut handles = [RuleHandle::ANY; CourseFence::CAPACITY];
+        for (out, (_, change)) in handles.iter_mut().zip(queue.iter()) {
+            *out = change.rules();
+        }
+        handles
+    };
+    let (_, published, _) = RESULT.read();
+    let Some(mode) = BTT.try_lock() else { return };
+    // Any Save posted after the drain must be processed before we can sweep.
+    // All producers post under BTT, so later Saves can only use copied roots.
+    if ASKS.has_pending() { return; }
+    let game = mode.course_rule_roots();
+    let active = RuleHandle(ACTIVE_RULES.load(Ordering::Acquire));
+    drop(mode);
+    RULES.lock().retain_live(|handle| {
+        handle == active || game.contains(&handle) || replies.contains(&handle)
+            || published.iter().flatten().any(|saved| saved.rules == handle)
+    });
 }
 
 /// The writer thread, every poll: the game thread's asks (a Save makes a new file, a Load uses one, a Delete removes one), then,
@@ -841,9 +872,10 @@ pub fn service() {
             notices::post(HEADER, message, 120, DEFAULT_COLOR);
         }
     });
-    asked |= service_course_requests(root);
+    let (used, rules_changed) = service_course_requests(root);
     let stage = stage();
-    if (READ.swap(false, Ordering::AcqRel) || asked) && stage != NONE {
+    let rebuild = (READ.swap(false, Ordering::AcqRel) || asked || used) && stage != NONE;
+    if rebuild {
         let (all, skipped) = btt::all(root);
         let (rows, hot) = btt::listed(&all, stage);
         let five = {
@@ -860,6 +892,7 @@ pub fn service() {
         #[cfg(not(feature = "diag"))]
         let _ = skipped;
     }
+    if rebuild || rules_changed { reclaim_course_rules(); }
 }
 
 #[derive(Clone, Copy)]

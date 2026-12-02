@@ -111,6 +111,13 @@ impl<T: Copy, const N: usize> Mailbox<T, N> {
         self.next.store(next, Relaxed);
         delivered
     }
+
+    /// Whether a slot is reserved or still queued. A false result is an exact
+    /// empty check only while the caller excludes concurrent producers.
+    pub fn has_pending(&self) -> bool {
+        self.state.iter().any(|state| state.load(Acquire) != EMPTY)
+    }
+
     /// Drops since the last call (a full mailbox).
     pub fn take_dropped(&self) -> u32 {
         self.dropped.swap(0, Relaxed)
