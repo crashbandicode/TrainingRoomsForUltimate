@@ -1,0 +1,328 @@
+//! Buffs refactor (DESIGN "Initialization and application"): a drill start's direct buffs. The machine's role mask, the
+//! drills' hold, real-load priority and cancellation (REVIEW-astra-r2 §2), the selection seam, the passed L+R+A cause, the
+//! Mac meter's entry identity, and one producer and one hold per drill start.
+
+use crate::model;
+
+use model::cpu::rng::Rng;
+use model::lra_reset::ResetOwed;
+use model::state::buff::BuffKind;
+use model::state::machine::{buffs_selected, FrameIn, Machine, Out, Role, SituationIds, StatusNow};
+use model::state::record::{Marker, SavedState};
+use model::state::refused::{Action, Refused};
+use model::state::settings::{Buffs, StateSettings};
+
+fn input(entry: i32) -> FrameIn {
+    FrameIn {
+        entry,
+        nana: false,
+        popo: false,
+        kind: 7,
+        dead: false,
+        status: StatusNow::Other,
+        prev_rebirth: false,
+        standby: false,
+        stage_id: 0x40,
+        situation: SituationIds { ground: 0, air: 2, cliff: 1 },
+        save_chord: false,
+        load_chord: false,
+        suspend_autoload: false,
+        kirby: false,
+        pokemon: false,
+        buffable: false,
+    }
+}
+
+fn saved() -> SavedState {
+    SavedState { fighter_kind: 7, situation_kind: 0, lr: 1.0, ..SavedState::never_saved() }
+}
+
+/// Slot 0 holds a save (a never-saved slot loads nothing).
+fn loaded() -> Machine {
+    let mut machine = Machine::default();
+    machine.file.player[0] = saved();
+    machine.file.cpu[0] = saved();
+    machine
+}
+
+fn wait(machine: &mut Machine, entry: i32, s: &StateSettings, rng: &mut Rng) -> Option<Marker> {
+    machine.frame(&input(entry), s, rng).wait
+}
+
+/// A real load from its acceptance to its landing on the ground; every frame's answer, in order.
+fn land(machine: &mut Machine, s: &StateSettings, rng: &mut Rng) -> Vec<Out> {
+    let mut outs = Vec::new();
+    for _ in 0..2 {
+        for entry in [0, 1] {
+            outs.push(machine.frame(&input(entry), s, rng));
+        }
+    }
+    for entry in [0, 1] {
+        outs.push(machine.frame(&FrameIn { status: StatusNow::Wait, ..input(entry) }, s, rng));
+    }
+    outs
+}
+
+fn direct_buffs_take_no_slot_and_finish_per_role() {
+    let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
+    assert!(!machine.buff_hold());
+    assert!(machine.begin_buffs(0b11));
+    // The same start asked twice is one application.
+    assert!(machine.begin_buffs(0b01));
+    assert!(machine.buff_hold());
+    assert!(!machine.is_loading() && !machine.temporary_active());
+    assert_eq!(machine.frame(&input(0), &s, &mut rng), Out { wait: Some(Marker::ApplyBuff), ..Out::default() });
+    // Nana takes no part; each role is serviced on its own frame.
+    assert_eq!(machine.frame(&FrameIn { nana: true, ..input(0) }, &s, &mut rng), Out::default());
+    assert_eq!(wait(&mut machine, 1, &s, &mut rng), Some(Marker::ApplyBuff));
+    machine.finish_wait(Role::Player);
+    assert!(machine.buff_hold(), "the hold lasts until the last selected role finishes");
+    assert_eq!(machine.frame(&input(0), &s, &mut rng), Out::default());
+    assert_eq!(wait(&mut machine, 1, &s, &mut rng), Some(Marker::ApplyBuff));
+    machine.finish_wait(Role::Cpu);
+    assert!(!machine.buff_hold());
+    for entry in [0, 1] {
+        assert_eq!(machine.frame(&input(entry), &s, &mut rng), Out::default(), "no restored hand-off for a direct start");
+    }
+    assert_eq!((machine.marker(Role::Player, 0), machine.marker(Role::Cpu, 0)), (Marker::NoAction, Marker::NoAction));
+}
+
+fn direct_buffs_apply_with_save_states_off() {
+    let (mut machine, mut rng) = (loaded(), Rng::new(7));
+    let off = StateSettings { enable: false, ..StateSettings::default() };
+    assert!(machine.begin_buffs(0b01));
+    // Save and Load stay off (the runtime refuses them); the direct step is serviced.
+    let out = machine.frame(&FrameIn { save_chord: true, load_chord: true, ..input(0) }, &off, &mut rng);
+    assert_eq!(out, Out { wait: Some(Marker::ApplyBuff), ..Out::default() });
+    assert_eq!(machine.frame(&input(1), &off, &mut rng), Out::default(), "the CPU was not asked for");
+    machine.finish_wait(Role::Player);
+    assert!(!machine.buff_hold());
+    assert!(!machine.is_loading() && !machine.save_marked());
+}
+
+fn a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures() {
+    let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
+    let save = machine.frame(&FrameIn { save_chord: true, ..input(0) }, &s, &mut rng);
+    assert_eq!((save.saved_notice, save.capture), (Some(0), Some(0)));
+    assert!(machine.save_marked());
+    assert!(!machine.begin_buffs(0b11), "a fresh step waits for the Save");
+    assert!(!machine.buff_hold());
+    let cpu = machine.frame(&input(1), &s, &mut rng);
+    assert_eq!((cpu.capture, cpu.wait), (Some(0), None));
+    assert!(machine.begin_buffs(0b11));
+    assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff));
+}
+
+fn an_accepted_real_load_retires_direct_buffs_and_carries_the_hold_to_its_landing() {
+    for death in [false, true] {
+        let (mut machine, mut rng) = (loaded(), Rng::new(7));
+        let s = StateSettings { autoload: death, ..StateSettings::default() };
+        assert!(machine.begin_buffs(0b11));
+        assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff));
+        let request = if death { FrameIn { dead: true, ..input(1) } } else { FrameIn { load_chord: true, ..input(0) } };
+        assert_eq!(machine.frame(&request, &s, &mut rng), Out { stop_playback: true, ..Out::default() });
+        assert!(machine.buff_hold() && machine.is_loading());
+        // A request while the real load runs is covered by it.
+        assert!(machine.begin_buffs(0b11));
+        let outs = land(&mut machine, &s, &mut rng);
+        assert!(outs.iter().all(|out| out.wait.is_none()), "no direct step during the real load");
+        assert_eq!(outs.iter().filter(|out| out.restored.is_some()).count(), 1, "one restored event, the real load's");
+        assert!(!machine.is_loading());
+        assert!(!machine.buff_hold());
+        assert_eq!(wait(&mut machine, 0, &s, &mut rng), None);
+    }
+}
+
+fn a_refused_load_keeps_the_direct_buffs() {
+    let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
+    assert!(machine.begin_buffs(0b01));
+    let out = machine.frame(&FrameIn { load_chord: true, ..input(0) }, &s, &mut rng);
+    assert_eq!(out.refused, Some((Action::Load, Refused::Empty)));
+    assert_eq!(out.wait, Some(Marker::ApplyBuff));
+    assert!(machine.buff_hold());
+}
+
+fn temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not() {
+    let (s, mut rng) = (StateSettings::default(), Rng::new(7));
+    let mut machine = Machine::default();
+    assert!(machine.begin_buffs(0b11));
+    assert!(machine.begin_temporary([saved(), saved()]));
+    assert!(machine.buff_hold());
+    let outs = land(&mut machine, &s, &mut rng);
+    assert!(outs.iter().all(|out| out.wait.is_none()));
+    assert_eq!(outs.iter().filter(|out| out.restored.is_some()).count(), 1);
+    assert!(!machine.buff_hold() && !machine.temporary_active());
+
+    let mut machine = Machine::default();
+    assert!(machine.begin_buffs(0b01));
+    assert!(machine.bind_setup(1, [saved(), saved()], false, &s, &mut rng));
+    assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff), "bind-only keeps them");
+    assert!(machine.bind_setup(2, [saved(), saved()], true, &s, &mut rng));
+    let outs = land(&mut machine, &s, &mut rng);
+    assert!(outs.iter().all(|out| out.wait.is_none()));
+    assert_eq!(outs.iter().filter(|out| out.restored.is_some()).count(), 1);
+    assert!(!machine.buff_hold());
+}
+
+fn cancellation_releases_the_hold() {
+    let (s, mut rng) = (StateSettings::default(), Rng::new(7));
+    let mut machine = Machine::default();
+    assert!(machine.begin_buffs(0b11));
+    assert!(machine.cancel_buffs());
+    assert!(!machine.buff_hold() && !machine.cancel_buffs());
+    assert_eq!(wait(&mut machine, 0, &s, &mut rng), None);
+    assert!(machine.begin_buffs(0b10));
+    machine.cancel_all();
+    assert!(!machine.buff_hold());
+    // A Stop while the real load that took them over runs releases the drill; the load goes on.
+    let mut machine = loaded();
+    assert!(machine.begin_buffs(0b11));
+    machine.frame(&FrameIn { load_chord: true, ..input(0) }, &s, &mut rng);
+    assert!(machine.buff_hold());
+    machine.cancel_buffs();
+    assert!(!machine.buff_hold() && machine.is_loading());
+}
+
+fn the_selection_seam_reads_todays_bits() {
+    let kinds: [(BuffKind, &[u32]); 9] = [
+        (BuffKind::Hero, &[Buffs::ACCELERATE, Buffs::OOMPH, Buffs::PSYCHE, Buffs::BOUNCE]),
+        (BuffKind::Joker, &[Buffs::ARSENE]),
+        (BuffKind::WiiFit, &[Buffs::BREATHING]),
+        (BuffKind::Cloud, &[Buffs::LIMIT]),
+        (BuffKind::LittleMac, &[Buffs::KO]),
+        (BuffKind::Sephiroth, &[Buffs::WING]),
+        (BuffKind::Shulk, &[Buffs::MONAD_JUMP, Buffs::MONAD_SPEED, Buffs::MONAD_SHIELD, Buffs::MONAD_BUSTER, Buffs::MONAD_SMASH]),
+        (BuffKind::MinMin, &[Buffs::POWER_DRAGON]),
+        (BuffKind::Wario, &[Buffs::WAFT_MINI, Buffs::WAFT_HALF, Buffs::WAFT_FULL]),
+    ];
+    for role in [Role::Player, Role::Cpu] {
+        for (kind, bits) in kinds {
+            assert!(!buffs_selected(&Buffs(0), role, kind), "{kind:?} Natural");
+            for bit in bits {
+                assert!(buffs_selected(&Buffs(1 << bit), role, kind), "{kind:?} bit {bit}");
+            }
+            let others = bits.iter().fold((1u32 << Buffs::COUNT) - 1, |all, bit| all & !(1 << bit));
+            assert!(!buffs_selected(&Buffs(others), role, kind), "{kind:?} reads only its own bits");
+        }
+    }
+}
+
+fn only_a_passed_reset_asks_for_buffs() {
+    let owed = ResetOwed::new();
+    assert_eq!(owed.take_cause(true, true, false, 1), Some(false), "a new scene's first CPU init: no passed reset");
+    assert_eq!(owed.take_cause(true, true, false, 1), None);
+    owed.owe();
+    assert_eq!(owed.take_cause(false, true, false, 0), None);
+    assert_eq!(owed.take_cause(true, true, false, 1), Some(true));
+    owed.entry_destroyed(1);
+    assert_eq!(owed.take_cause(true, true, false, 1), Some(false));
+    owed.entry_destroyed(1);
+    owed.owe();
+    assert_eq!(owed.take_cause(true, true, false, 1), Some(true), "consumed once, with every cause");
+    assert_eq!(owed.take_cause(true, true, false, 1), None);
+}
+
+fn the_mac_meter_reads_its_entry_from_the_routines_own_first_load() {
+    let site = model::sites_pkg3::STATE_SITES.iter().find(|s| s.name == "state_mac_meter").unwrap();
+    assert_eq!(site.offset, 0x68cda0);
+    // `ldr w8, [x0]; cmp w8, #8; b.hs`: the guarded routine reads the fighter entry id at +0 and bounds it below 8.
+    assert_eq!(&site.guard[20..32], &[0x08, 0x00, 0x40, 0xb9, 0x1f, 0x21, 0x00, 0x71, 0x62, 0x06, 0x00, 0x54]);
+    let hook = body(STATES, "fn state_mac_meter_hook(", "\n}\n");
+    assert!(hook.contains("role_of_entry((entry as *const i32).read())"));
+    assert!(hook.contains("MAC_KO[") && !hook.contains("MAC_PRESENT") && !STATES.contains("KO_SELECTED"));
+}
+
+const STATES: &str = include_str!("../src/runtime/features/states.rs");
+
+fn body<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
+    let after = source.split_once(start).unwrap_or_else(|| panic!("{start}")).1;
+    after.split_once(end).unwrap_or_else(|| panic!("{start} .. {end}")).0
+}
+
+fn at(source: &str, needle: &str) -> usize {
+    source.find(needle).unwrap_or_else(|| panic!("{needle}"))
+}
+
+fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
+    // Tech and Eggs-ercise: the Start asks for Player 1's before it is published (a hidden CPU waits in hitlag).
+    let practice = include_str!("../src/runtime/features/practice.rs");
+    let start = body(practice, "pub fn start(", "\n}\n");
+    assert_eq!(practice.matches("request_buffs(").count(), 1);
+    assert!(start.contains("Game::Tech | Game::Eggs") && at(start, "request_buffs(") < at(start, "ACTIVE.store("));
+    assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs()"));
+    // Training's reset hub: only the passed L+R+A cause asks, once, before the drills' resets.
+    let hub = include_str!("../src/runtime/features/reset_hub.rs");
+    let owed = body(hub, "RESET_OWED.take_cause(", "\n    result");
+    assert_eq!(hub.matches("request_buffs(").count(), 1);
+    assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "eggs_reset()"));
+    // The edge drills: at binding (both roles, after any wizard), a genuine new CPU body (the CPU), and no request for a
+    // restart (the hub or the lobby's load already applies them); the hold keeps placement, the wizard and AI input out.
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let frame = body(edge, "pub unsafe fn frame(", "\npub fn look(");
+    assert_eq!(edge.matches("request_buffs(").count(), 1);
+    assert_eq!(frame.matches("buffs: states::BOTH").count(), 1);
+    assert!(body(frame, "if RESTART.swap(false", "\n    }\n").contains("run.buffs = 0"));
+    assert_eq!(frame.matches("run.buffs |= states::CPU").count(), 1);
+    assert!(at(frame, "request_buffs(") < at(frame, "states::buff_hold()"));
+    assert!(at(frame, "states::buff_hold()") < at(frame, "if let Some(wizard) = &mut run.wizard"));
+    assert!(body(edge, "fn ai_correction(", "\n}\n").contains("states::buff_hold()"));
+    assert!(body(edge, "fn player_height_request(", "\n}\n").contains("states::buff_hold()"));
+    // Mash out: at Reload's confirmed attacker, once per start and once per replacement attacker; Place waits.
+    let mash = include_str!("../src/runtime/features/mashout.rs");
+    assert_eq!(mash.matches("request_buffs(").count(), 1);
+    assert!(body(mash, "Step::Reload => {", "Step::Place").contains("request_buffs("));
+    assert!(at(mash, "Step::Place if states::buff_hold() => ()") < at(mash, "Step::Place if !linked"));
+    assert!(body(mash, "if restart {", "\n    }\n").contains("game.buffed = None"));
+    // Tech: placement, launch and ticking wait; the stop of an attempt in flight comes first.
+    let tech = include_str!("../src/runtime/features/tech.rs");
+    assert_eq!(tech.matches("buff_hold()").count(), 1);
+    assert!(at(tech, "run.controller.stop(&mut run.adapter);\n            run.epoch") < at(tech, "buff_hold()"));
+    assert!(at(tech, "buff_hold()") < at(tech, "run.controller.start("));
+    // Eggs-ercise: the clock, hit scoring and the CPU target's writes.
+    let eggs = include_str!("../src/runtime/features/hitbox.rs");
+    assert_eq!(eggs.matches("buff_hold()").count(), 2);
+    assert!(body(eggs, "let held =", ";").contains("buff_hold()"));
+    assert!(body(eggs, "fn eggs_cpu(", "\n}\n").contains("buff_hold()"));
+    // Break the Targets: a direct entry to Ready (a Start, Plus from Placing, a loaded layout) asks unless a course restore
+    // loads; a purple break or Done does not; Ready input and scoring wait.
+    let btt = include_str!("../src/runtime/features/btt.rs");
+    assert_eq!(btt.matches("request_buffs(").count(), 1);
+    assert!(body(btt, "fn dispatch(", "\n}\n").contains("else if init"));
+    let pass = body(btt, "unsafe fn pass(", "\n}\n");
+    assert!(at(pass, "dispatch(&mut mode, true)") < at(pass, "if on &&") && pass.contains("dispatch(&mut mode, false)"));
+    assert!(body(btt, "pub unsafe fn poll(", "\n}\n").contains("buff_hold()"));
+    assert!(pass.contains("if on && !super::states::buff_hold()"));
+    // The lobby's quick reset is a load: it asks for nothing.
+    assert!(!include_str!("../src/runtime/features/states/quick_reset.rs").contains("request_buffs("));
+}
+
+fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
+    assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("drop_buffs(state)"));
+    assert!(body(STATES, "if out.stop_playback {", "\n    }\n").contains("with(drop_buffs)"));
+    assert!(body(STATES, "pub fn cancel_pending()", "\n}\n").contains("drop_buffs(state)"));
+    assert!(body(STATES, "fn adopt(", "\n}\n").contains("drop_buffs(state)"));
+    let setups = include_str!("../src/runtime/features/states/setups.rs");
+    assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::drop_buffs(state)"));
+    // The hold is published before the request is cleared, and Save States Off still services direct buffs.
+    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    assert!(at(frame, "BUFF_HOLD.store(") < at(frame, "BUFF_REQUEST.fetch_and("));
+    assert!(body(STATES, "refuse_pending(!nana && !reset_hub::cpu_operated(fighter), Refused::Off);", "\n    }\n").contains("buff_hold()"));
+}
+
+#[test]
+fn case_table() {
+    crate::test_table::run(&[
+        ("direct_buffs_take_no_slot_and_finish_per_role", direct_buffs_take_no_slot_and_finish_per_role as fn()),
+        ("direct_buffs_apply_with_save_states_off", direct_buffs_apply_with_save_states_off as fn()),
+        ("a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures", a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures as fn()),
+        ("an_accepted_real_load_retires_direct_buffs_and_carries_the_hold_to_its_landing", an_accepted_real_load_retires_direct_buffs_and_carries_the_hold_to_its_landing as fn()),
+        ("a_refused_load_keeps_the_direct_buffs", a_refused_load_keeps_the_direct_buffs as fn()),
+        ("temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not", temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not as fn()),
+        ("cancellation_releases_the_hold", cancellation_releases_the_hold as fn()),
+        ("the_selection_seam_reads_todays_bits", the_selection_seam_reads_todays_bits as fn()),
+        ("only_a_passed_reset_asks_for_buffs", only_a_passed_reset_asks_for_buffs as fn()),
+        ("the_mac_meter_reads_its_entry_from_the_routines_own_first_load", the_mac_meter_reads_its_entry_from_the_routines_own_first_load as fn()),
+        ("one_producer_per_start_and_a_hold_before_each_drill_acts", one_producer_per_start_and_a_hold_before_each_drill_acts as fn()),
+        ("real_load_acceptance_and_cancellation_clear_the_step_and_its_publications", real_load_acceptance_and_cancellation_clear_the_step_and_its_publications as fn()),
+    ]);
+}
