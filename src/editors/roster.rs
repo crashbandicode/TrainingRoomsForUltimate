@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::engine::swap::cycle_members::{cycle_members, number_of, numbered, roster_of};
 use crate::engine::swap::roster_grid::{
-    catalog_index, css_order, cycle_exclusion, group_kind, group_rank, select_all, CellContent, Outcome, Role, RosterGrid, CELLS,
+    catalog_index, css_order, cycle_exclusion, group_kind, group_rank, select_all, CellContent, CellInfo, Outcome, Role, RosterGrid, CELLS, ROWS,
 };
 use crate::engine::swap::trio::CHOICES;
 use crate::model::frame::{Frame, Text};
@@ -149,6 +149,35 @@ impl RosterEditor {
         self.mii.admitted(self.use_, self.grid.role(), kind) == Some(false)
     }
 
+    fn selectable(&self, info: CellInfo) -> bool {
+        use crate::model::mashout::picker::{self, Chip};
+        match info.content {
+            CellContent::Fighter(kind) => match self.use_ {
+                RosterUse::Buffs => BuffKind::of(kind as i32).is_some(),
+                RosterUse::Mashout => picker::pickable(Chip::Fighter(kind)),
+                _ => !self.mii_blocked(kind),
+            },
+            CellContent::All => self.use_ != RosterUse::Buffs && !self.pick(),
+            CellContent::Unsupported => false,
+        }
+    }
+
+    fn step(&self, cell: usize, button: Button) -> Option<usize> {
+        let here = self.grid.info(cell)?;
+        let admitted = |&i: &usize| self.grid.info(i).is_some_and(|info| self.selectable(info));
+        if matches!(button, Button::Left | Button::Right) {
+            return (1..=CELLS).map(|n| {
+                (cell + if button == Button::Right { n } else { CELLS - n }) % CELLS
+            }).find(admitted);
+        }
+        (0..CELLS).filter_map(|i| Some((i, self.grid.info(i)?)))
+            .filter(|(_, tile)| self.selectable(*tile))
+            .min_by_key(|(_, tile)| {
+                let distance = if button == Button::Down { ROWS + tile.row - here.row } else { ROWS + here.row - tile.row };
+                ((distance - 1) % ROWS, tile.column.abs_diff(here.column), tile.column)
+            }).map(|(i, _)| i)
+    }
+
     pub fn use_(&self) -> RosterUse {
         self.use_
     }
@@ -167,9 +196,21 @@ impl RosterEditor {
 
     /// Apply one editor input to the menu snapshot, preserving the other role's settings.
     pub fn apply(&mut self, menu: &mut crate::model::menu::Menu, cell: usize, button: Button) {
-        if matches!(self.use_, RosterUse::Mashout | RosterUse::PracticeCpu(_) | RosterUse::Buffs) {
-            return self.apply_practice_picker(menu, cell, button);
+        if matches!(button, Button::Left | Button::Right | Button::Up | Button::Down) {
+            if let Some(next) = self.step(cell, button) { menu.picker_focus(next); }
+            return;
         }
+        if matches!(self.use_, RosterUse::Mashout | RosterUse::PracticeCpu(_) | RosterUse::Buffs) {
+            self.apply_practice_picker(menu, cell, button);
+        } else {
+            self.apply_roster(menu, cell, button);
+        }
+        if matches!(button, Button::X | Button::ZR) && self.grid.info(cell).is_some_and(|info| !self.selectable(info)) {
+            if let Some(next) = self.step(cell, Button::Right) { menu.picker_focus(next); }
+        }
+    }
+
+    fn apply_roster(&mut self, menu: &mut Menu, cell: usize, button: Button) {
         let mut values = self.values(menu.kept(self.key()));
         let effect = self.press(cell, button, &mut values);
         match effect {
@@ -207,14 +248,24 @@ impl RosterEditor {
     fn apply_practice_picker(&mut self, menu: &mut Menu, cell: usize, button: Button) {
         use crate::model::mashout::picker::Chip;
         if cell == usize::from(crate::model::menu::MASHOUT_SEEK) {
-            let home = match self.practice_chip(menu) {
+            let saved = if self.use_ == RosterUse::Buffs {
+                menu.env().fighter_kinds[usize::from(menu.buffs_cpu())].map(Chip::Fighter)
+            } else { self.practice_chip(menu) };
+            let home = match saved {
                 Some(Chip::Fighter(kind)) => {
                     self.grid.focus_kind(kind);
                     (0..CELLS).find(|c| self.grid.info(*c).and_then(|i| i.kind()) == Some(kind))
                 }
                 _ => None,
             };
-            return menu.picker_focus(home.unwrap_or(CELLS - 1));
+            let preferred = home.unwrap_or(CELLS - 1);
+            let next = if self.grid.info(preferred).is_some_and(|i| self.selectable(i)) {
+                Some(preferred)
+            } else {
+                (0..CELLS).find(|&i| self.grid.info(i).is_some_and(|i| self.selectable(i)))
+            };
+            if let Some(cell) = next { menu.picker_focus(cell); }
+            return;
         }
         let Some(info) = self.grid.info(cell) else { return };
         match (button, info.content) {
@@ -255,13 +306,12 @@ impl RosterEditor {
     /// cell, and every chip with nothing to pick greyed. Buffs marks each role's configured fighters in that role's badge,
     /// and tints the cursor with the editing role.
     pub fn decorate_mashout(&self, frame: &mut Frame, menu: &Menu) {
-        use crate::model::mashout::picker::{self, Chip};
+        use crate::model::mashout::picker::Chip;
         let buffs = (self.use_ == RosterUse::Buffs).then(|| Buffs::from_snapshot(&menu.settings().menu));
         frame.tile_roster_grid = true;
         frame.tile_cpu = buffs.is_none() || menu.buffs_cpu();
         frame.tile_sig = 0x8000_0002;
         let saved = self.practice_chip(menu);
-        let practice_cpu = matches!(self.use_, RosterUse::PracticeCpu(_));
         for cell in 0..CELLS.min(frame.tiles.len()) {
             let Some(info) = self.grid.info(cell) else { continue };
             frame.tile_n[cell] = info.kind().and_then(|kind| u16::try_from(kind).ok()).unwrap_or(u16::MAX);
@@ -281,19 +331,14 @@ impl RosterEditor {
             let _ = write!(label, "{}{}", if chip.is_some() && chip == saved { "> " } else { "" }, name);
             frame.tiles[cell] = label;
             let kind = info.kind().map(|kind| kind as i32);
-            let pickable = match &buffs {
-                Some(buffs) => {
-                    for (role, badges) in frame.tile_badges.iter_mut().enumerate() {
-                        if kind.is_some_and(|kind| buffs.selected(role, kind)) {
-                            let _ = badges[cell].write_str("+");
-                        }
+            if let Some(buffs) = &buffs {
+                for (role, badges) in frame.tile_badges.iter_mut().enumerate() {
+                    if kind.is_some_and(|kind| buffs.selected(role, kind)) {
+                        let _ = badges[cell].write_str("+");
                     }
-                    kind.and_then(BuffKind::of).is_some()
                 }
-                None if practice_cpu => chip.is_some() && !info.kind().is_some_and(|kind| self.mii_blocked(kind)),
-                None => chip.is_some_and(picker::pickable),
-            };
-            if !pickable && frame.tile_state[cell] == 0 {
+            }
+            if !self.selectable(info) && frame.tile_state[cell] == 0 {
                 frame.tile_state[cell] = TILE_GREYED;
             }
         }
@@ -391,7 +436,7 @@ impl RosterEditor {
                 CellContent::Fighter(_) => _ = label.write_str(info.label),
             }
             frame.tiles[cell] = label;
-            if info.kind().is_some_and(|kind| self.mii_blocked(kind)) && frame.tile_state[cell] == 0 {
+            if !self.selectable(info) && frame.tile_state[cell] == 0 {
                 frame.tile_state[cell] = TILE_GREYED;
             }
         }

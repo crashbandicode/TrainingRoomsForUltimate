@@ -39,7 +39,7 @@ Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears
 
 | In Buffs | What to do |
 | --- | --- |
-| <a id="buffs"></a>Open a fighter card | In **Saves → Buffs**, press A on a portrait. Its card opens over the grid. |
+| <a id="buffs"></a>Open a fighter card | A opens the fighter’s pop-up over the grid. The cursor skips grey portraits. |
 | Read the grid | Grey means unsupported. Red `+` marks Player overrides, blue `+` CPU. Both can appear. |
 | Switch roles | ZR switches the editing role, Player or CPU, in the grid or on the card. |
 | Move or preview a form | Use the D-pad to move. On the grid, X previews a shared portrait's next form. |
