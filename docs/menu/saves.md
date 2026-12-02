@@ -70,7 +70,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Sephiroth | Wing | **Natural**, Off, Active | [Watch](../media/buff-sephiroth.mp4) |
 | Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | [Watch](../media/buff-shulk.mp4) |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
-| Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
+| Wario | Waft | **Natural**, Empty, Mini, Half, Full | [Watch](../media/buff-wario.mp4) |
 | Kazuya | Rage | **Natural**, Off (used for this stock), Active | [Watch](../media/buff-kazuya.mp4) |
 | Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
