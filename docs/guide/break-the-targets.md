@@ -9,6 +9,7 @@
 | Step | What to do |
 | --- | --- |
 | 1. Record | Open **Record Trace**. Press Record, perform the move as Player 1, then press Record again. |
+| Repeated hitboxes | Start tracing before the move to count each repeat. The target accepts the occurrence you select. |
 | 2. Find a hit | Step left or right to an active frame. Up or Down highlights a numbered hitbox. |
 | 3. Select | A toggles the highlighted hitbox. Choose several if needed. B returns to the menu. |
 | 4. Start | Place targets and start. **Any selected** accepts every chosen hitbox. |
@@ -19,8 +20,6 @@
 | Accuracy tracking | Counts valid and wrong hits. Lingering attacks count again only when they can rehit. |
 | Review Trace | Reopen the recording until you replace it or leave the session. |
 | Save the layout | Load restores choices and options. Record again to inspect the move next session. |
-
-Start tracing before the move. When a move writes the same hitbox more than once, the target accepts the occurrence you chose. A trace started mid-move counts only the writes it sees.
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8b938bb62353f6caed258882214f983d77f685c2" autoplay muted loop playsinline controls></video>
 
