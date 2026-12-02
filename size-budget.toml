@@ -3432,3 +3432,11 @@ ceiling = 218081
 date = "2026-12-02"
 reason = "Per-role fighter buffs are edited on the roster grid and applied on a save-state load, drill start or passed reset. Measured alone: UI +209 and drill initialization +341 on main; fighter lanes f1 +108, f2 +256 and f3 +278 on UI. The union measures 217189 rustfmt-sloc4, +1196 on main (215993), four above the sum of the lane increases (+1192). The centered fighter card editor adds 430, taking the total to 217619. Pikmin spirit pictures and resident Steve material icons add 373, bringing the measured total to 217992. The approved integration measured 217993; the dedicated overlay pane table adds 24, bringing the feasibility build to 218017. Removing the spirit-image route and drawing the card over live portraits brings the total to 217993. The shared atlas windows and maturity shapes add 88, for 218081. Tests are excluded."
 approved_by = "operator 2026-12-02 via tr-primary-4 (\"size increase is approved, carry on\", 13:16:50Z), for the Buffs feature as measured"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 218167
+date = "2026-12-02"
+reason = "Joker J1 adds the per-role Rebel Gauge, its Off cap, guarded live Doyle timer and summon wait. Measured 218167 (+86 from 1bbd6778f); tests are excluded."
+approved_by = "operator 2026-12-02 via tr-primary-4 (Buffs feature increase approved, 13:16:50Z); J1 increment reported before push per BRIEF-joker.md"
