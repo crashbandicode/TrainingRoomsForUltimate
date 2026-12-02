@@ -1161,6 +1161,45 @@ pub(crate) unsafe fn trace_point(world: [f32; 3]) -> Option<[f32; 2]> {
     project_to_canvas(world, hud_half()?)
 }
 
+/// Fit the held native P1 pose and all recorded collision shapes, including
+/// articles that are nowhere near the fighter. This runs on P1's game pass.
+pub(super) unsafe fn trace_preview_shift(view: &super::target_trace::TraceView) -> Option<([f32; 3], bool)> {
+    if !INSTALLED.load(Ordering::Acquire) { return None; }
+    scene::current()?;
+    let root = view.review_root()?;
+    let player = natives::module_accessor(0)?;
+    let mut bounds = crate::model::target_trace::PreviewBounds::new(root);
+    // Root keeps the feet in the envelope even on a pose with no lower hurt
+    // capsule. Leave mesh clearance around the native body (which is not drawn
+    // from these capsules).
+    bounds.include_capsule(root, root, 4.0);
+    let mut reader = hitbox::GameHurt { accessor: player, load: mem_load };
+    let mut complete = true;
+    let parts = hitbox::hurt_parts(&mut reader, false, |_, shape, _| {
+        let a = natives::joint_position(player, shape.joint, &shape.a);
+        let b = shape.b.map_or(a, |offset| natives::joint_position(player, shape.joint, &offset));
+        if let (Some(a), Some(b)) = (a, b) {
+            if a.into_iter().chain(b).all(f32::is_finite) && shape.size.is_finite() {
+                bounds.include_capsule(a, b, shape.size + 4.0);
+                return;
+            }
+        }
+        complete = false;
+    });
+    if parts == 0 || !complete { return None; }
+    for shape in view.shapes() {
+        let eggs::Hit(a, b, radius, _) = shape.pill;
+        bounds.include_capsule(a, b, radius);
+    }
+    let half = hud_half()?;
+    let project = |world| project_to_canvas(world, half);
+    #[cfg(feature = "diag")]
+    crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+        "[TargetTrace] frame-camera-observed cursor={} bounds={:?}", view.cursor, bounds.projected_now(&project),
+    ));
+    bounds.camera_shift(project)
+}
+
 /// The current pose's fighter origin and its position on the HUD.
 #[derive(Clone, Copy)]
 pub struct FighterScreenAnchor {

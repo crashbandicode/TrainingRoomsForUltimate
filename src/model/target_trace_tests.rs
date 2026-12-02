@@ -41,6 +41,43 @@ fn repeated_visible_samples_only_flag_a_slot_when_distinct_hits_share_it() {
     assert!(!another.slot_collision(1));
 }
 
+#[test]
+fn framing_accounts_for_pose_feet_and_both_ends_of_a_capsule() {
+    let mut bounds = PreviewBounds::new([0.0, -12.0, 0.0]);
+    bounds.include_capsule([-8.0, -13.0, 0.0], [8.0, 20.0, 0.0], 2.0);
+    bounds.include_capsule([0.0, 12.0, 0.0], [12.0, 28.0, 0.0], 3.0);
+    let project = |[x, y, _]: [f32; 3]| Some([x * 10.0, y * 10.0 - 240.0]);
+    let (shift, fits) = bounds.camera_shift(project).unwrap();
+    assert!(fits && shift[1] < 0.0 && shift[2] == 0.0, "{shift:?}");
+    let [low, high] = bounds.projected(shift, &project).unwrap();
+    assert!(low[1] >= PREVIEW_BOTTOM && high[1] <= PREVIEW_TOP);
+}
+
+#[test]
+fn framing_fits_a_remote_tall_capsule_with_depth_when_projection_supports_it() {
+    let mut bounds = PreviewBounds::new([-25.0, 0.0, 0.0]);
+    bounds.include_capsule([-24.0, 0.0, 0.0], [-22.0, 18.0, 0.0], 3.0);
+    bounds.include_capsule([68.0, 55.0, 6.0], [72.0, 167.0, 6.0], 7.0);
+    let project = |[x, y, z]: [f32; 3]| {
+        let depth = 40.0 - z;
+        (depth > 1.0).then(|| [x * 720.0 / depth, y * 720.0 / depth])
+    };
+    let (shift, fits) = bounds.camera_shift(project).unwrap();
+    assert!(fits && shift[2] > 0.0, "{shift:?}");
+    let [low, high] = bounds.projected(shift, &project).unwrap();
+    assert!(low[0] >= -PREVIEW_SIDE && high[0] <= PREVIEW_SIDE);
+    assert!(low[1] >= PREVIEW_BOTTOM && high[1] <= PREVIEW_TOP);
+}
+
+#[test]
+fn framing_does_not_invent_zoom_from_a_depth_invariant_projection() {
+    let mut bounds = PreviewBounds::new([0.0, 0.0, 0.0]);
+    bounds.include_capsule([0.0, 0.0, 0.0], [0.0, 100.0, 0.0], 2.0);
+    let (shift, fits) = bounds.camera_shift(|[x, y, _]| Some([x * 10.0, y * 10.0])).unwrap();
+    assert!(!fits && shift[2] == 0.0, "{shift:?}");
+    assert!(bounds.camera_shift(|_| None).is_none());
+}
+
 fn pose(x: f32, frame: u32) -> TracePose {
     TracePose { at: [x, 2.0], kind: 8, facing: 1.0, motion: [33, frame] }
 }

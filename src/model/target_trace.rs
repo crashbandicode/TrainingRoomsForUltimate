@@ -86,6 +86,107 @@ pub(crate) fn callout([x, y]: [f32; 2], extent: f32) -> TraceCallout {
     TraceCallout { label: [label_x, end], leader }
 }
 
+const PREVIEW_BOTTOM: f32 = PANEL_TOP + 24.0;
+const PREVIEW_TOP: f32 = 504.0;
+const PREVIEW_SIDE: f32 = 912.0;
+pub(crate) const MAX_CAMERA_SHIFT: f32 = 384.0;
+const PREVIEW_CENTRE: [f32; 2] = [0.0, (PREVIEW_TOP + PREVIEW_BOTTOM) * 0.5];
+
+/// World envelope for the native fighter and both ends of every recorded pill.
+#[derive(Clone, Copy)]
+pub(crate) struct PreviewBounds {
+    low: [f32; 3],
+    high: [f32; 3],
+}
+
+impl PreviewBounds {
+    pub(crate) fn new(root: [f32; 3]) -> Self {
+        Self { low: root, high: root }
+    }
+
+    pub(crate) fn include_capsule(&mut self, a: [f32; 3], b: [f32; 3], radius: f32) {
+        for axis in 0..3 {
+            self.low[axis] = self.low[axis].min(a[axis].min(b[axis]) - radius);
+            self.high[axis] = self.high[axis].max(a[axis].max(b[axis]) + radius);
+        }
+    }
+
+    fn projected(
+        &self,
+        shift: [f32; 3],
+        project: &impl Fn([f32; 3]) -> Option<[f32; 2]>,
+    ) -> Option<[[f32; 2]; 2]> {
+        let mut low = [f32::INFINITY; 2];
+        let mut high = [f32::NEG_INFINITY; 2];
+        for corner in 0..8 {
+            let world = core::array::from_fn(|i| {
+                (if corner & (1 << i) == 0 { self.low[i] } else { self.high[i] }) - shift[i]
+            });
+            let point = project(world)?;
+            if !point.iter().all(|value| value.is_finite()) { return None; }
+            for axis in 0..2 {
+                low[axis] = low[axis].min(point[axis]);
+                high[axis] = high[axis].max(point[axis]);
+            }
+        }
+        Some([low, high])
+    }
+
+    #[cfg(all(target_os = "switch", feature = "diag"))]
+    pub(crate) fn projected_now(
+        &self,
+        project: &impl Fn([f32; 3]) -> Option<[f32; 2]>,
+    ) -> Option<[[f32; 2]; 2]> {
+        self.projected([0.0; 3], project)
+    }
+
+    /// Approximate a translation of the native Fixed camera using its current
+    /// projection. Keep the original depth if panning alone fits the image.
+    /// Test both depth directions: either may be away from the stage.
+    pub(crate) fn camera_shift(
+        &self,
+        project: impl Fn([f32; 3]) -> Option<[f32; 2]>,
+    ) -> Option<([f32; 3], bool)> {
+        let mut best = None;
+        for depth in [0.0, 8.0, -8.0, 24.0, -24.0, 48.0, -48.0, 96.0, -96.0, 192.0, -192.0, MAX_CAMERA_SHIFT, -MAX_CAMERA_SHIFT] {
+            let Some((shift, overflow)) = self.pan(depth, &project) else { continue };
+            if overflow <= 0.0 { return Some((shift, true)); }
+            // Ignore changes smaller than a canvas unit when only a partial fit exists.
+            if best.is_none_or(|(_, previous)| overflow < previous - 1.0) {
+                best = Some((shift, overflow));
+            }
+        }
+        best.map(|(shift, _)| (shift, false))
+    }
+
+    fn pan(
+        &self,
+        depth: f32,
+        project: &impl Fn([f32; 3]) -> Option<[f32; 2]>,
+    ) -> Option<([f32; 3], f32)> {
+        let mut shift = [0.0, 0.0, depth];
+        for _ in 0..2 {
+            let [low, high] = self.projected(shift, project)?;
+            let [tx, ty] = core::array::from_fn(|i| low[i].midpoint(high[i]) - PREVIEW_CENTRE[i]);
+            let [x, y, z] = core::array::from_fn(|i| self.low[i].midpoint(self.high[i]) - shift[i]);
+            let [ox, oy] = project([x, y, z])?;
+            let [px, py] = project([x + 1.0, y, z])?;
+            let [qx, qy] = project([x, y + 1.0, z])?;
+            let [ax, ay, bx, by] = [px - ox, py - oy, qx - ox, qy - oy];
+            let determinant = ax * by - ay * bx;
+            // Retain only samples in camera space with positive screen axes.
+            if !determinant.is_finite() || determinant <= 0.0001 || ax <= 0.0 || by <= 0.0 { return None; }
+            if tx.abs().max(ty.abs()) < 1.0 { break; }
+            shift[0] = (shift[0] + (tx * by - ty * bx) / determinant).clamp(-MAX_CAMERA_SHIFT, MAX_CAMERA_SHIFT);
+            shift[1] = (shift[1] + (ax * ty - ay * tx) / determinant).clamp(-MAX_CAMERA_SHIFT, MAX_CAMERA_SHIFT);
+        }
+        let [low, high] = self.projected(shift, project)?;
+        let overflow = (-PREVIEW_SIDE - low[0]).max(high[0] - PREVIEW_SIDE)
+            .max(PREVIEW_BOTTOM - low[1]).max(high[1] - PREVIEW_TOP);
+        Some((shift, overflow))
+    }
+}
+
 impl TraceTake {
     /// Reserve everything before the game takes ownership of the Record chord.
     pub(crate) fn new(frames: usize, hits: usize) -> Option<Self> {

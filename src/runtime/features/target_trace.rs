@@ -407,6 +407,8 @@ impl Iterator for TraceShapes<'_> {
 }
 
 impl TraceView {
+    pub(super) fn review_root(&self) -> Option<[f32; 3]> { self.root }
+
     pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
 
     pub(crate) fn slot_collision(&self, slot: u8) -> bool { self.take.slot_collision(slot) }
