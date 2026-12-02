@@ -20,6 +20,7 @@ pub mod nn { pub mod ui2d {
         pub link: PaneNode, pub children_list: PaneNode, pub name: [u8; 25],
         pub alpha: u8, pub flags: u8, pub pos_x: f32, pub pos_y: f32,
         pub size_x: f32, pub size_y: f32, pub rot_z: f32,
+        pub scale_x: f32, pub scale_y: f32,
     }
     impl Pane { pub fn set_visible(&mut self, on: bool) { self.flags = u8::from(on); } }
     pub enum PaneFlag { IsGlobalMatrixDirty = 1 }
