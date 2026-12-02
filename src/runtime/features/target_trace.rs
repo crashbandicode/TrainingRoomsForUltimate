@@ -365,7 +365,8 @@ pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bo
         }
         #[cfg(feature = "diag")]
         crate::runtime::diag_log::diagnostic(format_args!(
-            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={}", _raw.slot, _raw.line,
+            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={}",
+            _raw.slot, _raw.line, key.line,
         ));
     }
     service();
