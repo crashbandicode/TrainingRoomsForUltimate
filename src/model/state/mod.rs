@@ -4,6 +4,7 @@
 
 #[path = "buff.rs"]
 pub mod buff;
+pub mod buff_damage;
 #[path = "charge.rs"]
 pub mod charge;
 #[path = "convert.rs"]
