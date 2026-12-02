@@ -183,21 +183,21 @@ pub fn lines(defs: &[Def]) -> u8 {
     defs.iter().map(|d| d.line + 1).max().unwrap_or(0)
 }
 
-/// The positions, in `kind`'s run, of its cells that are set in one role's cells.
-fn ticked(cells: &Cells, kind: BuffKind) -> impl Iterator<Item = usize> + '_ {
-    let set = defs(kind).iter().map(move |d| d.value(cells) != 0);
-    set.enumerate().filter(|(_, on)| *on).map(|(i, _)| i)
+/// Indices of the selected spells or arts in their frozen storage range.
+fn ticked(cells: &[u8]) -> impl Iterator<Item = usize> + '_ {
+    cells.iter().enumerate().filter_map(|(i, &v)| (v != 0).then_some(i))
 }
 
-/// The legacy checklist's 18 bits as one role's cells: bits 0-14 set the cell of the same index to its last option
-/// (ticked, Active, 100%), bits 15-17 set Waft to the highest level ticked.
+/// The old checklist has fixed meanings independent of the current pop-up order.
 pub fn migrate(row: &[u8]) -> Cells {
-    let bit = |b: usize| row.get(b).is_some_and(|v| *v != 0);
     let mut cells = [0; CELLS];
-    for d in DEFS.iter().filter(|d| d.index < 15 && bit(d.index.into())) {
-        cells[usize::from(d.index)] = d.domain.code(d.domain.count());
+    for (i, _) in row.iter().take(18).enumerate().filter(|(_, v)| **v != 0) {
+        match i {
+            6 | 7 => cells[i] = 101, // 100% Limit or KO meter
+            15..=17 => cells[15] = (i - 14) as u8, // highest ticked Waft level wins
+            _ => cells[i] = 1,
+        }
     }
-    cells[15] = (15..18).rev().find(|b| bit(*b)).map_or(0, |b| b as u8 - 14);
     cells
 }
 
@@ -398,19 +398,19 @@ impl BuffState {
 
     /// The `k`-th ticked Hero spell in menu order.
     fn hero_spell(cells: &Cells, k: u8) -> Option<Spell> {
-        Self::SPELLS.get(ticked(cells, BuffKind::Hero).nth(usize::from(k))?).copied()
+        Self::SPELLS.get(ticked(&cells[..4]).nth(usize::from(k))?).copied()
     }
 
     fn hero_count(cells: &Cells) -> u8 {
-        ticked(cells, BuffKind::Hero).count() as u8
+        ticked(&cells[..4]).count() as u8
     }
 
     fn draw_art(cells: &Cells, rng: &mut Rng) -> Option<Art> {
-        let count = ticked(cells, BuffKind::Shulk).count() as u32;
+        let count = ticked(&cells[9..14]).count() as u32;
         if count == 0 {
             return None;
         }
-        Self::ARTS.get(ticked(cells, BuffKind::Shulk).nth(rng.below(count) as usize)?).copied()
+        Self::ARTS.get(ticked(&cells[9..14]).nth(rng.below(count) as usize)?).copied()
     }
 
     /// One `ApplyBuff` frame for a fighter of `kind`, with its role's cells.
@@ -442,22 +442,25 @@ impl BuffState {
                 }
             }
             BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac => {
-                if ticked(cells, kind).next().is_none() {
+                let limit = kind == BuffKind::Cloud && cells[6] != 0;
+                let rebel = kind == BuffKind::Joker && cells[4] != 0;
+                let ko = kind == BuffKind::LittleMac && cells[7] != 0;
+                if !(limit || rebel || ko) {
                     out.done = true;
                 } else {
                     if first {
                         self.started = true;
                         self.buffing = true;
-                        out.add_limit = kind == BuffKind::Cloud;
-                        out.add_rebel = kind == BuffKind::Joker;
-                        out.ko_gauge = kind == BuffKind::LittleMac;
+                        out.add_limit = limit;
+                        out.add_rebel = rebel;
+                        out.ko_gauge = ko;
                     }
                     // The voice or KO sound is late: a 2-frame tail.
                     out.done = !self.still_delaying(2);
                 }
             }
             BuffKind::Sephiroth => {
-                if ticked(cells, kind).next().is_none() {
+                if cells[8] == 0 {
                     out.wing_flags_off = self.wing_raised;
                     self.wing_raised = false;
                     out.done = true;
@@ -479,7 +482,7 @@ impl BuffState {
             BuffKind::Wario => {
                 if first {
                     self.started = true;
-                    let level = usize::from(defs(kind)[0].value(cells)).wrapping_sub(1);
+                    let level = usize::from(cells[15]).wrapping_sub(1);
                     out.waft = [Waft::Mini, Waft::Half, Waft::Full].get(level).copied();
                 }
                 out.done = true;
@@ -505,7 +508,7 @@ impl BuffState {
                 }
             }
             BuffKind::WiiFit => {
-                if ticked(cells, kind).next().is_none() {
+                if cells[5] == 0 {
                     out.done = true;
                 } else {
                     self.started = true;
@@ -520,14 +523,8 @@ impl BuffState {
                 }
             }
             BuffKind::MinMin => {
-                if ticked(cells, kind).next().is_none() {
-                    out.done = true;
-                } else {
-                    // Upstream never sets the buffing flag for Min Min.
-                    self.started = true;
-                    out.minmin = true;
-                    out.done = true;
-                }
+                out.minmin = cells[14] != 0;
+                out.done = true;
             }
         }
         out.buffing = self.buffing;

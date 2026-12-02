@@ -2281,6 +2281,7 @@ impl Menu {
                 }
             }
             // Buffs: the editing role is the menu's (its pop-up writes that role's key).
+            Button::Y if buffs => self.ignored = true,
             Button::ZR if buffs => self.buffs_cpu = !self.buffs_cpu,
             // The roster editor owns pick/rank, form preview, Solo Popo, removal and role switching.
             Button::A | Button::X | Button::Y | Button::R | Button::ZR if matches!(layout.kind, GridKind::Roster(_)) => {
