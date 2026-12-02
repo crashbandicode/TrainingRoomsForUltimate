@@ -147,6 +147,15 @@ fn framing_preserves_an_already_useful_review_pose() {
 }
 
 #[test]
+fn fixed_camera_uses_rendered_extent_when_world_z_does_not_predict_zoom() {
+    let mut bounds = PreviewBounds::new([0.0, 0.0, 0.0]);
+    bounds.include_capsule([0.0, 0.0, 0.0], [18.0, 13.0, 0.0], 2.0);
+    let project = |[x, y, _]: [f32; 3]| Some([2.0 * x, 2.0 * y + 140.0]);
+    let (shift, _) = bounds.camera_shift([6000.0, 6000.0], project).unwrap();
+    assert!((300.0..800.0).contains(&(6000.0 + shift[2])), "{shift:?}");
+}
+
+#[test]
 fn framing_does_not_invent_zoom_from_a_depth_invariant_projection() {
     let mut bounds = PreviewBounds::new([0.0, 0.0, 0.0]);
     bounds.include_capsule([0.0, 0.0, 0.0], [0.0, 100.0, 0.0], 2.0);
