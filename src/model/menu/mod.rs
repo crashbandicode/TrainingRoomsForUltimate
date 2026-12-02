@@ -147,6 +147,7 @@ pub struct Outbox {
     pub picks: [Option<u32>; 2],
     /// Place targets (Break the Targets): the menu closes into the placing view.
     pub place_targets: bool,
+    pub target_trace: Option<Editor>,
     /// Stage tech: close into the surface picker.
     pub tech_point: bool,
     /// Stage tech: close into the guided exercise draft.
@@ -1598,6 +1599,11 @@ impl Menu {
             }
             // Place targets is an action: it starts Break the Targets (so any other game stops), the menu closes and the
             // runtime opens the placing view.
+            Editor::RecordTrace | Editor::ReviewTrace => {
+                self.outbox.target_trace = Some(editor);
+                self.closed = true;
+                return;
+            }
             Editor::PlaceTargets => {
                 self.outbox.place_targets = true;
                 self.start(Game::Btt);

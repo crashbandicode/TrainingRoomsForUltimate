@@ -31,6 +31,22 @@ use crate::runtime::{published, scene};
 static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 /// Projectiles break targets (every settings publish), a Start since the last pass, and whether it was Place targets. Whether
 /// the mode is on is the running game (`practice::is`, rc.15 practice menu), no longer the `btt` row.
+static CHOSEN: Published<Option<crate::model::trace_hit::TraceKey>> = Published::new(None);
+
+pub fn choose_trace(key: crate::model::trace_hit::TraceKey) {
+    if crate::runtime::ui::facts::fact_practice_enabled() {
+        CHOSEN.publish(Some(key));
+    }
+}
+
+pub fn trace_selected(key: crate::model::trace_hit::TraceKey) -> bool {
+    CHOSEN.read().is_some_and(|chosen| chosen.matches(key))
+}
+
+pub fn trace_keys_needed() -> bool {
+    reading() && CHOSEN.read().is_some()
+}
+
 static PROJECTILES: AtomicBool = AtomicBool::new(true);
 static STREAK_SETTING: AtomicBool = AtomicBool::new(false);
 static START_SAVE: AtomicBool = AtomicBool::new(false);
@@ -236,7 +252,7 @@ pub fn reset() {
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut(usize, [f32; 2]) -> Option<u32>) -> u8 {
+unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], Contact) -> Option<u32>) -> u8 {
     let facts = scene::facts();
     if facts.busy {
         btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
@@ -295,13 +311,36 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], mut hit: impl FnMut
         if on && !super::states::buff_hold() {
             let tick = mode.keeper(at) && !owners.covers_strip();
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
-                super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0))
+                super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
             } else {
                 None
             };
+            let mut contacts = [Contact::Ordinary; btt::MAX];
+            if let Some(key) = CHOSEN.read().filter(|_| mode.phase() == Phase::Running) {
+                for (i, contact) in contacts.iter_mut().enumerate().take(mode.layout().len()) {
+                    if mode.precision_target(i) { *contact = Contact::Rejected; }
+                }
+                super::hitbox::visit_trace_hits(at, projectiles(), |candidate| {
+                    for (_i, (&spot, contact)) in mode.layout().iter().zip(&mut contacts).enumerate() {
+                        if matches!(contact, Contact::Ordinary) { continue; }
+                        if let Some(depth) = btt::trace_contact(std::slice::from_ref(&key), &candidate, rule, aerial, spot) {
+                            if !matches!(contact, Contact::Selected(_, previous) if *previous >= depth) {
+                                *contact = Contact::Selected(candidate.object, depth);
+                            }
+                            #[cfg(feature = "diag")]
+                            diagnostic(format_args!("[BttTrace] contact accepted target={_i} key={:?} depth={depth}", candidate.key));
+                        } else {
+                            #[cfg(feature = "diag")]
+                            if let Some(depth) = eggs::depth(&candidate.pill, spot) {
+                                diagnostic(format_args!("[BttTrace] contact rejected target={_i} key={:?} depth={depth}", candidate.key));
+                            }
+                        }
+                    }
+                });
+            }
             let mut sources = [None; btt::MAX];
             broken = mode.pass_indexed(tick, |slot, spot| {
-                let source = hit(slot, spot);
+                let source = hit(slot, spot, contacts[slot]);
                 if owner.is_some() {
                     sources[slot] = source;
                 }
@@ -378,6 +417,13 @@ pub fn service() {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Contact {
+    Ordinary,
+    Rejected,
+    Selected(u32, f32),
+}
+
 static USABLE: AtomicBool = AtomicBool::new(false);
 pub fn set_usable(on: bool) { USABLE.store(on, Ordering::Release); }
 
@@ -396,7 +442,16 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     let mut melee = false;
     let grader = super::input_display::grader_live();
     let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(at, top, &hits[..n], |slot, spot| {
+    let broke = pass(at, top, &hits[..n], rule, aerial, |slot, spot, contact| {
+        match contact {
+            Contact::Selected(source, depth) => {
+                melee |= source == fighter_id;
+                super::input_display::target_grade(depth);
+                return Some(source);
+            }
+            Contact::Rejected => return None,
+            Contact::Ordinary => {}
+        }
         if let Some(depth) = eggs::deepest(rule, aerial, &hits[..n], spot) {
             melee = true;
             super::input_display::target_grade(depth);
@@ -411,7 +466,7 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
                     rule,
                     aerial,
                     projectiles(),
-                    if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First },
+                    if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, true,
                 )?;
                 source = helper.or(Some(projectile));
                 Some(depth)

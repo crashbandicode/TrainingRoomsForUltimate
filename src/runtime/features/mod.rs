@@ -26,6 +26,7 @@ mod placement;
 #[cfg(feature = "diag")]
 mod placement_probe;
 mod scrub_hold;
+pub(crate) mod target_trace;
 mod scenario_copy;
 #[cfg(feature = "diag")]
 mod scrub_pose_probe;

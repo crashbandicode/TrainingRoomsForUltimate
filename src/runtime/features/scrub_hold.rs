@@ -68,6 +68,7 @@ pub(super) unsafe fn frame(slot: usize, accessor: usize) {
         }
         block.set_seen(slot, seen);
         block.ack(slot, generation);
+        if slot == 0 { super::target_trace::hold_result(block, generation, accessor); }
     });
 }
 

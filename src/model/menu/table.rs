@@ -193,6 +193,8 @@ pub enum Editor {
     ComboTarget,
     /// Break the Targets: close the menu into the placing view (SPEC V2.5).
     PlaceTargets,
+    RecordTrace,
+    ReviewTrace,
     /// Break the Targets: this stage's saved layouts (a file each, the hot five first).
     Layouts,
     /// Stage tech: close into the surface-snapping placing view.
@@ -564,6 +566,10 @@ pub static ROWS: [Row; 192] = [
     // Practice games > Break the Targets. Its Off / On row is Start / Stop now; the `btt` key stays in the file.
     r(BTT, "Start", "", Control::Start(Game::Btt),
       "Closes the menu and starts Break the Targets on this stage.\nWith no red targets placed here, the placing view opens first."),
+    r(BTT, "Record Trace", "btt_record_trace", Control::Editor(Editor::RecordTrace),
+      "Use your Record chord to start and stop a Player 1 attack trace."),
+    r(BTT, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
+      "Step through this session's trace and choose the hitbox that breaks targets."),
     r(BTT, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),
       "Break the Targets: your projectiles break targets while On.\nOff: only your fighter's attacks. Eggs-ercise uses Breaks on."),
     r(BTT, "Place targets", "btt_place", Control::Editor(Editor::PlaceTargets),

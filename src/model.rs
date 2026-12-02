@@ -151,8 +151,13 @@ pub mod sha256;
 pub mod hit_streak;
 #[path = "model/hitbox.rs"]
 pub mod hitbox;
+#[path = "model/trace_hit.rs"]
+pub mod trace_hit;
 #[path = "model/hitbox_orbs.rs"]
 pub mod hitbox_orbs;
+#[cfg(any(test, target_os = "switch"))]
+#[path = "model/target_trace.rs"]
+pub(crate) mod target_trace;
 /// rc.14 SP1 to SP5: sweet, sour and late spots by hitbox damage.
 #[path = "model/spots.rs"]
 pub mod spots;
