@@ -299,13 +299,13 @@ fn cancellation_releases_the_hold() {
 /// The seam, `Buffs::selected(role, native kind)`, on the cell table: every cell asks for its own role and its own fighter
 /// only, and each fighter's kind is the roster catalog's.
 fn the_selection_seam_reads_each_cell_for_its_role_and_fighter() {
-    use model::state::buff::{CELLS, DEFS, NONE};
+    use model::state::buff::{DEFS, NONE};
     let kirby = CHOICES.iter().find(|c| c.1 == "Kirby").map(|c| c.0 as i32).unwrap();
     for d in DEFS.iter().filter(|d| d.index != NONE) {
         let kind = d.fighter as i32;
         assert!(CHOICES.iter().any(|c| c.0 as i32 == kind), "{:?} is a roster fighter", d.fighter);
         for role in 0..2 {
-            let mut buffs = Buffs { cells: [[0; CELLS]; 2] };
+            let mut buffs = Buffs::default();
             assert!(!buffs.selected(role, kind), "{} Natural", d.label);
             // The first option after Natural.
             buffs.cells[role][usize::from(d.index)] = d.domain.next(0, true);
