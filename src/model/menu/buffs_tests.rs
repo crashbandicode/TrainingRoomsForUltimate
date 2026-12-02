@@ -187,6 +187,44 @@ fn the_popup_draws_the_table_over_its_chip() {
     assert!(f.buff_card().is_none() && f.conn_head.is_empty());
 }
 
+#[test]
+fn damage_preset_portraits_open_for_both_roles_with_a_and_x_choices() {
+    let cases: [(u32, usize, &str, &[&str]); 2] = [
+        (0x55, 21, "GO", &["Off", "Active"]),
+        (0x2c, 22, "Aura", &["Minimum", "Normal", "Maximum"]),
+    ];
+    for (native, index, label, choices) in cases {
+        let (mut menu, mut editor) = open();
+        let cell = cell_of(native);
+        let mut grid = frame(&menu);
+        editor.decorate_mashout(&mut grid, &menu);
+        assert_eq!(grid.tile_n[cell], native as u16);
+        assert_eq!(grid.tile_state[cell], 0, "{label}: selectable portrait");
+        editor.apply(&mut menu, cell, Button::A);
+        let card = frame(&menu);
+        let (kind, codes, focus) = card.buff_card().expect("damage preset card");
+        assert_eq!((kind as u32, codes, focus), (native, &[0][..], 0));
+        assert_eq!(card.help[0].string_lossy(), format!("{label}: Natural"));
+        for (i, value) in choices.iter().enumerate() {
+            menu.press(Button::A);
+            assert_eq!(frame(&menu).conn[0].string_lossy(), *value);
+            assert_eq!(stored(&menu, false)[index], i as u8 + 1);
+        }
+        menu.press(Button::ZR);
+        assert_eq!(frame(&menu).conn[0].string_lossy(), "Natural");
+        menu.press(Button::X);
+        assert_eq!(frame(&menu).conn[0].string_lossy(), choices[choices.len() - 1]);
+        assert_eq!(stored(&menu, true)[index], choices.len() as u8);
+        let mut card = frame(&menu);
+        editor.decorate_mashout(&mut card, &menu);
+        assert_eq!(card.tile_badges[0][cell].string_lossy(), "+");
+        assert_eq!(card.tile_badges[1][cell].string_lossy(), "+");
+        menu.press(Button::Y);
+        assert_eq!(stored(&menu, true)[index], 0);
+        assert_eq!(stored(&menu, false)[index], choices.len() as u8);
+    }
+}
+
 /// The row's Y and the page reset restore both kept keys from the saved defaults, else Natural; reopening the menu
 /// drops a pop-up.
 #[test]
