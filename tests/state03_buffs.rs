@@ -184,7 +184,7 @@ fn buffs_oil_panic_tracks_the_native_full_flag() {
 
 fn buffs_held_joker_off_is_natural() {
     let old = cells(BuffKind::Joker, &[2]);
-    let encoded = serde_json::json!(old);
+    let encoded = serde_json::json!(old.to_vec());
     assert_eq!(Buffs::decode(Some(&encoded)), NATURAL, "decode old Off as Natural");
     let out = &run(BuffKind::Joker, old, &idle(1))[0];
     assert!(out.done && !out.buffing && !out.add_rebel && out.plan.is_empty(), "old Off has no effect");
@@ -738,7 +738,7 @@ fn buffs_f3_steve_cells() {
     let mut line = String::new();
     pop(BuffKind::Steve, 0, false).line(steve, &cells(BuffKind::Steve, &codes), 0, &mut line).unwrap();
     assert_eq!(line, "[Dirt 20]  Wood 12  Stone 15  Iron 8", "counters show no bar");
-    let tops: Vec<_> = steve[..7].iter().map(|d| match d.domain { Domain::Number(0, hi, "") => hi, _ => 0 }).collect();
+    let tops: Vec<_> = steve[..7].iter().map(|d| match d.domain { Domain::Count(hi) => hi, _ => 0 }).collect();
     assert_eq!(tops, [100, 100, 100, 100, 12, 5, 15], "Dirt, Wood, Stone, Iron (the shared 100), Gold, Diamond, Redstone");
     let materials: Vec<_> = (1..=6).map(|c| steve[7].domain.normal(c)).collect();
     assert_eq!(materials, [1, 2, 3, 4, 0, 6], "the craftable tiers only: no dirt (0) or redstone (5) tool");
@@ -835,7 +835,7 @@ fn buffs_f3_steve_held_tool_defers_configured_tool_writes() {
     assert_eq!(outs[2].plan.iter().collect::<Vec<_>>(), [Step::Steve(settings)]);
 
     let materials = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    let out = run(BuffKind::Steve, cells(BuffKind::Steve, &materials), &[held])[0];
+    let out = &run(BuffKind::Steve, cells(BuffKind::Steve, &materials), &[held])[0];
     assert!(out.done, "a held tool does not defer material-count changes");
     assert_eq!(out.plan.iter().collect::<Vec<_>>(), [Step::Steve(materials)]);
 }

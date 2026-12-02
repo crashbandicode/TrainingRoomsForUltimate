@@ -62,6 +62,8 @@ pub enum Domain {
     Pick(&'static [(u8, &'static str)]),
     /// A whole number `lo..=hi` and its unit, stored plus one, shown with a five-step bar.
     Number(u8, u8, &'static str),
+    /// A counter `0..=hi` (Steve's materials), stored plus one, shown as the bare count.
+    Count(u8),
     /// An action with no storage: A exchanges the values of each pair of storage indices.
     Swap(&'static [(u8, u8)]),
 }
@@ -73,6 +75,7 @@ impl Domain {
             Domain::Tick => 1,
             Domain::Pick(values) => values.len(),
             Domain::Number(lo, hi, _) => usize::from(hi - lo) + 1,
+            Domain::Count(hi) => usize::from(hi) + 1,
             Domain::Swap(_) => 0,
         }
     }
@@ -102,8 +105,8 @@ impl Domain {
     pub fn next(self, code: u8, forward: bool) -> u8 {
         let (n, at) = (self.count(), self.at(code));
         self.code(match self {
-            Domain::Number(..) if forward => (at + 1).min(n),
-            Domain::Number(..) => at.saturating_sub(1),
+            Domain::Number(..) | Domain::Count(_) if forward => (at + 1).min(n),
+            Domain::Number(..) | Domain::Count(_) => at.saturating_sub(1),
             _ => (at + [n, 1][usize::from(forward)]) % (n + 1),
         })
     }
@@ -137,8 +140,7 @@ impl Def {
             _ if code == 0 => ["Nat", "Natural"][usize::from(full)],
             Domain::Tick => "ticked",
             Domain::Pick(values) => values.iter().find(|v| v.0 == code).map_or("-", |v| v.1),
-            // A number without a unit is a counter (Steve's materials): no bar.
-            Domain::Number(.., "") => return write!(out, "{label}{sep}{}", code - 1),
+            Domain::Count(_) => return write!(out, "{label}{sep}{}", code - 1),
             Domain::Number(_, hi, unit) => {
                 let fill = usize::from(code - 1) * 5 / usize::from(hi.max(1));
                 let bar = &"#####....."[5 - fill..10 - fill];
@@ -171,7 +173,7 @@ const REVENGE: Domain = Domain::Pick(&[(1, "1x"), (2, "1.5x"), (3, "2x"), (4, "2
 const MAGIC: Domain = Domain::Pick(&[(1, "Fire"), (3, "Thunder"), (2, "Blizzard")]);
 /// Game & Watch's bucket: a code is the oil drops plus one.
 const OIL: Domain = Domain::Pick(&[(1, "Empty"), (2, "1"), (3, "2"), (4, "Full")]);
-const COUNT: Domain = Domain::Number(0, 100, "");
+const COUNT: Domain = Domain::Count(100);
 /// Steve's craftable tool tiers, coded by the game's material values.
 const MATERIAL: Domain = Domain::Pick(&[(1, "Wood"), (2, "Stone"), (3, "Iron"), (4, "Gold"), (6, "Diamond")]);
 const DURABILITY: Domain = Domain::Pick(&[(1, "Full"), (2, "Half"), (3, "Broken")]);
@@ -211,9 +213,9 @@ pub static DEFS: [Def; 44] = {
         def(Steve, "Wood", COUNT, 0, 49),
         def(Steve, "Stone", COUNT, 0, 50),
         def(Steve, "Iron", COUNT, 0, 51),
-        def(Steve, "Gold", Domain::Number(0, 12, ""), 1, 52),
-        def(Steve, "Diamond", Domain::Number(0, 5, ""), 1, 53),
-        def(Steve, "Redstone", Domain::Number(0, 15, ""), 1, 54),
+        def(Steve, "Gold", Domain::Count(12), 1, 52),
+        def(Steve, "Diamond", Domain::Count(5), 1, 53),
+        def(Steve, "Redstone", Domain::Count(15), 1, 54),
         def(Steve, "Sword", MATERIAL, 2, 55),
         def(Steve, "Pickaxe", MATERIAL, 3, 56),
         def(Steve, "Axe", MATERIAL, 4, 57),
@@ -358,7 +360,7 @@ impl Pop {
             (Button::Up | Button::Down, _) if self.edit => cells[at] = next,
             (Button::Left | Button::Right, _) if self.edit => return false,
             (Button::Up | Button::Down | Button::Left | Button::Right, _) => self.walk(defs, button),
-            (Button::A, Domain::Number(..)) => self.edit = !self.edit,
+            (Button::A, Domain::Number(..) | Domain::Count(_)) => self.edit = !self.edit,
             (Button::A, Domain::Swap(pairs)) => {
                 for &(a, b) in pairs {
                     cells.swap(a.into(), b.into());
