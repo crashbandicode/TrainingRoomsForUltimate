@@ -174,18 +174,10 @@ pub unsafe fn run_buff(accessor: usize, body: usize, entry: i32, ids: &Table, ou
     if out.minmin {
         min_min_dragon(accessor, ids);
     }
-    if let Some(change) = &out.pikmin {
-        match change {
-            PikminChange::Rebuild(line) => state_restore::olimar_respawn(accessor, ids, line),
-            PikminChange::Patch { bloom, pre } => {
-                if bloom.iter().any(Option::is_some) {
-                    state_restore::olimar_bloom(accessor, ids, bloom);
-                }
-                if let (Some(last), Some(slot)) = (pre, id(ids, C::OlimarPreVariation)) {
-                    natives::set_int(accessor, *last, slot);
-                }
-            }
-        }
+    match &out.pikmin {
+        Some(PikminChange::Rebuild(line)) => state_restore::olimar_respawn(accessor, ids, line),
+        Some(PikminChange::Patch { bloom, pre }) => state_restore::olimar_patch(accessor, ids, *bloom, *pre),
+        None => {}
     }
     let hud = [C::BanjoFeathers, C::BanjoHudFrame, C::BanjoHudEffect].map(|c| id(ids, c));
     if let (Some(count), [Some(remain), Some(frame), Some(handle)]) = (out.feathers, hud) {

@@ -1,6 +1,7 @@
 //! Buffs applied after a state is placed (SPEC-state-03): Hero's spells, Joker's Arsene, Wii Fit's Deep
 //! Breathing, Cloud's Limit, Little Mac's KO Punch, Sephiroth's Winged form, a Shulk Monado Art, Min Min's
-//! Power Dragon arm and a Wario waft level. Pure: one `BuffState` per save-state record (player, CPU)
+//! Power Dragon arm, a Wario waft level, Olimar's Pikmin line, Rosalina's Luma, Nana's damage and Banjo's
+//! Wonderwings. Pure: one `BuffState` per save-state record (player, CPU)
 //! steps on every `ApplyBuff` frame, reads facts the runtime took from the game and answers what to write.
 //!
 //! What each role chose is a row of one-byte cells (`Cells`), named by one table (`DEFS`): the Buffs pop-up draws and

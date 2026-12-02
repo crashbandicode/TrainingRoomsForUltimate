@@ -77,6 +77,8 @@ const TROOPS_MANAGER_ID: i32 = 0x100000C0;
 const TROOPS_FOLLOW_COUNT: usize = 0x10;
 const TROOPS_FOLLOWERS: usize = 0x20;
 const TROOPS_HELD_COUNT: usize = 0x80;
+/// The held Pikmin ids, in attack order.
+const HOLDS: [C; 3] = [C::OlimarHold0, C::OlimarHold1, C::OlimarHold2];
 
 /// Count the live troops for recovery physics. The same guarded WorkModule
 /// getter and count fields are used when reading a save state's Pikmin line.
@@ -111,37 +113,36 @@ unsafe fn olimar_troops(accessor: usize, ids: &Table) -> Option<[Option<usize>; 
     if !n::article_is_exist(accessor, article) {
         return Some([None; 3]);
     }
-    let mut owned = [(0usize, 0u32, 0usize); 3];
-    for ordinal in 0..n::article_active_num(accessor, article).clamp(0, 3) {
-        let child = n::article_get_from_no(accessor, article, ordinal);
-        if child != 0 {
-            let object = n::article_object_id(child);
-            if object >> 28 == 1 && n::object_is_active(object) {
-                let body = n::object_by_id(object);
-                let module = n::object_accessor(object);
-                if body != 0 && module != 0 {
-                    owned[ordinal as usize] = (body, object, module);
-                }
-            }
-        }
-    }
+    // The live owned Pikmin `hit` names: the article's matching-kind ring is read until its first null (the active
+    // count has another predicate, docs/TECHNICAL.md "Indexed article seam").
+    let owned = |hit: &dyn Fn(usize, u32) -> bool| {
+        (0..)
+            .map(|no| n::article_get_from_no(accessor, article, no))
+            .take_while(|child| *child != 0)
+            .map(|child| n::article_object_id(child))
+            .filter(|object| *object >> 28 == 1 && n::object_is_active(*object))
+            .find_map(|object| {
+                let (body, module) = (n::object_by_id(object), n::object_accessor(object));
+                (body != 0 && module != 0 && hit(body, object)).then_some(module)
+            })
+    };
     let count = |at: usize| (((manager + at) as *const u32).read() as usize).min(3);
-    let held = count(TROOPS_HELD_COUNT);
+    let (held, follow) = (count(TROOPS_HELD_COUNT), count(TROOPS_FOLLOW_COUNT));
     let mut troops = [None; 3];
-    for (i, c) in [C::OlimarHold0, C::OlimarHold1, C::OlimarHold2].into_iter().enumerate().take(held) {
+    for (slot, c) in troops.iter_mut().zip(HOLDS).take(held) {
         let object = natives::get_int(accessor, id(ids, c)?) as u32;
-        troops[i] = Some(owned.iter().find(|(_, id, module)| *module != 0 && *id == object)?.2);
+        *slot = Some(owned(&|_, found| found == object)?);
     }
-    for (i, slot) in troops[held..].iter_mut().enumerate().take(count(TROOPS_FOLLOW_COUNT)) {
+    for (i, slot) in troops[held..].iter_mut().enumerate().take(follow) {
         let body = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
-        *slot = Some(owned.iter().find(|(object, _, _)| body != 0 && *object == body)?.2);
+        *slot = Some(owned(&|found, _| body != 0 && found == body)?);
     }
     Some(troops)
 }
 
-/// The live attack order is held first, followed by the remaining troops.
+/// The live attack order is held first, followed by the remaining troops; the last pluck even when they are unreadable.
 pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
-    let Some(troops) = olimar_troops(accessor, ids) else { return Line::default() };
+    let troops = olimar_troops(accessor, ids).unwrap_or_default();
     let read = |c| troops.map(|pikmin| pikmin.zip(id(ids, c)).map(|(body, slot)| natives::get_int(body, slot)));
     Line {
         colour: read(C::PikminVariation), bloom: read(C::PikminBloomCount),
@@ -149,11 +150,15 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
     }
 }
 
-/// Change only selected maturities on the live troops. The stock growth callback sets the default leaf
-/// mesh, writes BLOOM_STATE, then refreshes visibility. It cannot demote a flower by changing its count alone.
-pub unsafe fn olimar_bloom(accessor: usize, ids: &Table, blooms: &[Option<i32>; 3]) {
-    let (Some(troops), Some(count), Some(state)) = (olimar_troops(accessor, ids), id(ids, C::PikminBloomCount), id(ids, C::PikminBloomState)) else { return };
-    for (pikmin, bloom) in troops.into_iter().zip(*blooms) {
+/// An in-place edit: the last pluck, then only the selected maturities of the live troops, the stock growth callback's
+/// way (count, the leaf group's mesh, BLOOM_STATE, a visibility refresh): a count alone cannot demote a flower.
+pub unsafe fn olimar_patch(olimar: usize, ids: &Table, bloom: [Option<i32>; 3], pre: Option<i32>) {
+    if let (Some(last), Some(slot)) = (pre, id(ids, C::OlimarPreVariation)) {
+        natives::set_int(olimar, last, slot);
+    }
+    let (Some(count), Some(state)) = (id(ids, C::PikminBloomCount), id(ids, C::PikminBloomState)) else { return };
+    let troops = olimar_troops(olimar, ids).unwrap_or_default();
+    for (pikmin, bloom) in troops.into_iter().zip(bloom) {
         if let (Some(pikmin), Some(frames)) = (pikmin, bloom) {
             let maturity = (frames / 1200).clamp(0, 2);
             let mesh = [0x0fe69f6e64, 0x0ec36ededb, 0x111d73660d][maturity as usize];
