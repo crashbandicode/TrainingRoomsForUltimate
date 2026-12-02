@@ -1276,3 +1276,17 @@ impl Panes {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn trace_source_labels_distinguish_two_projectile_kinds_on_the_same_slot() {
+    let label = |kind| {
+        let mut text = Text::<64>::new();
+        write_trace_source(&mut text, kind, 0);
+        String::from_utf16(text.units()).unwrap()
+    };
+    assert_eq!(label(!78), " · Projectile 78 slot 0");
+    assert_eq!(label(!79), " · Projectile 79 slot 0");
+    assert_eq!(label(25), " · P1 body slot 0");
+    assert_eq!(label(0x4000_0007), " · Item 7 slot 0");
+}
