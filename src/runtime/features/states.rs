@@ -1207,7 +1207,7 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
         wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
-        steve_tool_held: kind == BuffKind::Steve && ids.resolved(C::SteveHeldTool)
+        weapon_in_use: kind == BuffKind::Steve && ids.resolved(C::SteveHeldTool)
             && natives::get_int(accessor, ids.get(C::SteveHeldTool)) != -1,
     };
     let out = with(|s| {

@@ -532,6 +532,12 @@ fn buffs_f3_right_arm() {
         pop(BuffKind::MinMin, usize::MAX, false).line(buff::defs(BuffKind::MinMin), &cells(BuffKind::MinMin, &[0, code]), 1, &mut line).unwrap();
         assert_eq!(line, format!("Right ARM {name}"));
     }
+    let extended = BuffFacts { weapon_in_use: true, ..BuffFacts::default() };
+    let delayed = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1, 3]), &[extended, BuffFacts::default()]);
+    assert!(!delayed[0].done && !delayed[0].minmin && delayed[0].plan.is_empty());
+    assert!(delayed[1].done && delayed[1].minmin && delayed[1].plan.iter().eq([Step::PunchKind(2)]));
+    let left_only = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1, 0]), &[extended]);
+    assert!(left_only[0].done && left_only[0].minmin);
     let both = run(BuffKind::MinMin, cells(BuffKind::MinMin, &[1, 3]), &idle(1));
     assert!(both[0].minmin && both[0].plan.iter().eq([Step::PunchKind(2)]));
     assert_eq!(buff::defs(BuffKind::MinMin)[1].domain.next(0, true), 3, "Ramram, the default arm, comes first");
@@ -666,7 +672,7 @@ fn buffs_f3_steve_restore_caps_before_native_writes() {
 }
 
 fn buffs_f3_steve_held_tool_defers_configured_tool_writes() {
-    let held = BuffFacts { steve_tool_held: true, ..BuffFacts::default() };
+    let held = BuffFacts { weapon_in_use: true, ..BuffFacts::default() };
     let settings = [3, 0, 0, 0, 0, 0, 0, 2, 0, 0, 3];
     let outs = run(BuffKind::Steve, cells(BuffKind::Steve, &settings), &[held, held, BuffFacts::default()]);
     assert!(outs[..2].iter().all(|out| !out.done && !out.buffing && out.plan.is_empty()));
