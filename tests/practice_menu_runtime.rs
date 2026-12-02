@@ -1296,7 +1296,11 @@ fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
     let tick = src("src/runtime/ui/tick.rs");
     let pass = item(&tick, "pub unsafe fn tick(");
     assert!(pass.contains("foreground && !visible && !editing && !trace && !capture"));
-    assert!(pass.contains("!crate::runtime::macros::replay_capture::editor_open()"));
+    assert!(pass.contains("crate::runtime::macros::replay_capture::editor_idle_for_hud()"));
+    let replay = src("src/runtime/macros/replay_capture.rs");
+    let idle = item(&replay, "pub(crate) fn editor_idle_for_hud()");
+    assert!(idle.contains("EDITOR.try_lock().is_ok_and(|editor| editor.is_none())"));
+    assert!(idle.contains("RELOAD.try_lock().is_ok_and(|reload| reload.is_none())"));
     assert!(pass.contains("crop.resolved(Some(panes))"));
     let view = src("src/runtime/ui/view.rs");
     let draw = item(&view, "fn draw_precision(");

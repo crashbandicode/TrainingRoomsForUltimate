@@ -706,6 +706,12 @@ pub fn editor_open() -> bool {
     present || RELOAD.lock().unwrap().is_some()
 }
 
+/// The layout thread shows the course HUD only when both clip states are idle.
+pub(crate) fn editor_idle_for_hud() -> bool {
+    EDITOR.try_lock().is_ok_and(|editor| editor.is_none())
+        && RELOAD.try_lock().is_ok_and(|reload| reload.is_none())
+}
+
 pub fn panel_visible() -> bool {
     !crate::runtime::macros::named_macros::suspended()
         && (target_trace::visible() || EDITOR.lock().unwrap().is_some())
