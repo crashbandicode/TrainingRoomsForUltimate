@@ -153,10 +153,10 @@ fn buffs_charge_plans_for_revenge_oil_and_magic() {
         assert_eq!(steps(out), [Step::SetFloat(C::GameWatchGauge, gauge), Step::SetFloat(C::GameWatchAttack, 0.0), Step::Visual(flash)]);
         assert!(out.done);
     }
-    // Sora's codes are the game's MAGIC_KIND plus one: Fire 0, Blizzard 1, Thunder 2.
+    // Sora's codes are the game's MAGIC_KIND plus one: Fire 0, Blizzard 1, Thunder 2 (the restore's step writes the kind).
     for (code, kind) in [(1, 0), (2, 1), (3, 2)] {
         let out = &run(BuffKind::Sora, cells(BuffKind::Sora, &[code]), &idle(1))[0];
-        assert_eq!(steps(out), [Step::SetInt(C::SoraMagicKind, kind), Step::SoraSpell(kind)]);
+        assert_eq!(steps(out), [Step::SoraSpell(kind)]);
     }
 }
 

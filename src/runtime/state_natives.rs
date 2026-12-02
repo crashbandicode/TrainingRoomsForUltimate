@@ -200,6 +200,37 @@ pub unsafe fn cloud_add_limit(accessor: usize, limit: f32) {
     at::<extern "C" fn(f32, usize, i32)>(s::STATE_CLOUD_ADD_LIMIT_OFFSET).map_or_else(Default::default, |f| f(limit, accessor, 0))
 }
 
+/// The game's full Limit clear (a callback of `(unused, Fighter*)`): kills the gauge effects, then resets the gauge, Limit Break,
+/// the specials and the HUD.
+pub unsafe fn cloud_limit_clear(fighter: usize) {
+    at::<extern "C" fn(usize, usize)>(s::STATE_CLOUD_LIMIT_CLEAR_OFFSET).map_or_else(Default::default, |f| f(0, fighter))
+}
+
+/// Wario's gas reset (a callback of `(unused, accessor)`): count and level 0, attack power 1, the full-charge flag and flash off.
+pub unsafe fn wario_gass_reset(accessor: usize) {
+    at::<extern "C" fn(usize, usize)>(s::STATE_WARIO_GASS_RESET_OFFSET).map_or_else(Default::default, |f| f(0, accessor))
+}
+
+/// Kazuya's Rage on or off `(accessor, bool)`: the game's duration, power, visuals and HUD; a no-op when already so.
+pub unsafe fn kazuya_set_rage(accessor: usize, on: bool) {
+    at::<extern "C" fn(usize, bool)>(s::STATE_KAZUYA_SET_RAGE_OFFSET).map_or_else(Default::default, |f| f(accessor, on))
+}
+
+/// Min Min's dragon arm off `(Fighter*)`: arm and spiral visibility, the frames, the flag, the partials and the effect.
+pub unsafe fn min_min_dragon_off(fighter: usize) {
+    at::<extern "C" fn(usize)>(s::STATE_MINMIN_DRAGON_OFF_OFFSET).map_or_else(Default::default, |f| f(fighter))
+}
+
+/// `FighterSpecializer_Gaogaen::revenge_off(fighter, true)`.
+pub unsafe fn revenge_off(fighter: usize) {
+    at::<extern "C" fn(usize, bool)>(s::STATE_REVENGE_OFF_OFFSET).map_or_else(Default::default, |f| f(fighter, true))
+}
+
+/// `FighterSpecializer_Brave::set_sp(fighter, mp, false)`: clamped to the maximum, with the MP HUD event `add_sp` sends.
+pub unsafe fn hero_set_sp(fighter: usize, mp: f32) {
+    at::<extern "C" fn(usize, f32, bool)>(s::STATE_HERO_SET_SP_OFFSET).map_or_else(Default::default, |f| f(fighter, mp, false))
+}
+
 pub unsafe fn visibility_set_status_default(accessor: usize, a: u64, b: u64) {
     at::<extern "C" fn(usize, u64, u64)>(s::STATE_VISIBILITY_SET_STATUS_DEFAULT_OFFSET).map_or_else(Default::default, |f| f(accessor, a, b))
 }
