@@ -33,7 +33,7 @@ use crate::model::btt::CourseStart;
 use crate::model::state::file::{SaveFile, SLOTS};
 use crate::model::state::hooks::{self, DeathParam};
 use crate::model::state::ids::{self, Table, C, UNRESOLVED};
-use crate::model::state::machine::{buffs_selected, Cut, Done, FrameIn, Machine, Out, Placing, Request, Role, StatusNow};
+use crate::model::state::machine::{Cut, Done, FrameIn, Machine, Out, Placing, Request, Role, StatusNow};
 use crate::model::state::pokemon::{self, Descriptor, Kinds, KirbyKinds, PtWait, Sound, SwitchEffect};
 use crate::model::state::record::{Marker, SavedState};
 use crate::model::state::refused::{Action, Refused};
@@ -352,10 +352,9 @@ fn drop_buffs(state: &mut State) {
 pub fn request_buffs(roles: u8) {
     let ready = ACTIVE.load(Ordering::Acquire) && CONSTS_READY.load(Ordering::Acquire);
     let Some(live) = crate::runtime::published::live().filter(|_| ready) else { return };
-    for role in [Role::Player, Role::Cpu].into_iter().filter(|role| roles & 1 << role.index() != 0) {
-        let kind = crate::engine::rr_host::live_pose(role.index()).fighter_kind;
-        if state_effects::BUFF_KINDS.iter().any(|(c, buff)| kind >= 0 && konst(*c) == kind && buffs_selected(&live.states.buffs, role, *buff)) {
-            BUFF_REQUEST.fetch_or(1 << role.index(), Ordering::AcqRel);
+    for role in (0..2).filter(|role| roles & 1 << role != 0) {
+        if live.states.buffs.selected(role, crate::engine::rr_host::live_pose(role).fighter_kind) {
+            BUFF_REQUEST.fetch_or(1 << role, Ordering::AcqRel);
         }
     }
 }
@@ -834,7 +833,7 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
         let ids = &state.ids;
         if !nana {
             state.last_kinds[raw.role.index()] = raw.kind;
-            let mac = ids.is(C::KindLittleMac, raw.kind) && buffs_selected(&state.settings.buffs, raw.role, BuffKind::LittleMac);
+            let mac = ids.is(C::KindLittleMac, raw.kind) && state.settings.buffs.selected(raw.role.index(), raw.kind);
             MAC_KO[raw.role.index()].store(mac, Ordering::Release);
         }
         let dead = ids.is(C::StatusDead, raw.status) || ids.is(C::StatusStandby, raw.status) || switching;

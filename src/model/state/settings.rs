@@ -60,6 +60,16 @@ impl Buffs {
         option < 32 && self.0 & (1 << option) != 0
     }
 
+    /// Whether `role`'s (0 Player, 1 CPU) fighter of native `kind` has a non-Natural selection: the one thing drill starts
+    /// and the Mac meter ask of the buff settings. Today's bits are shared by the roles; the per-role cells replace this body.
+    pub fn selected(&self, _role: usize, kind: i32) -> bool {
+        // The buffable fighters' native kinds (`fighter_choices::CHOICES`) in bit order, and where each one's bits start:
+        // Hero `ACCELERATE`, Joker `ARSENE`, Wii Fit Trainer `BREATHING`, Cloud `LIMIT`, Little Mac `KO`, Sephiroth `WING`,
+        // Shulk `MONAD_JUMP`, Min Min `POWER_DRAGON`, Wario `WAFT_MINI`, then `COUNT`.
+        const KINDS: [i32; 9] = [0x53, 0x52, 0x32, 0x3e, 0x34, 0x59, 0x39, 0x57, 0x21];
+        const FIRST: [u32; 10] = [0, 4, 5, 6, 7, 8, 9, 14, 15, 18];
+        KINDS.iter().position(|k| *k == kind).is_some_and(|i| (FIRST[i]..FIRST[i + 1]).any(|bit| self.has(bit)))
+    }
 }
 
 /// The state rows, as a hook reads them.
