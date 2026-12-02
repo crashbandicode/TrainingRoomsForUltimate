@@ -615,6 +615,24 @@ fn buffs_f3_steve_patch() {
     assert_eq!(steve::TOOL_BROKEN_OFFSET, 8);
 }
 
+fn buffs_f3_steve_legacy_counts_leave_no_overflow_room() {
+    use model::state::file::SaveFile;
+
+    let mut file = SaveFile::default();
+    file.player[0].steve = Some(Steve { mat_g1: i32::MAX, mat_wood: i32::MAX, ..Steve::START });
+    let reloaded = SaveFile::parse(file.to_pretty().as_bytes()).unwrap();
+    let mut live = steve::parts(&reloaded.player[0].steve.unwrap());
+    assert_eq!(live.counts[..2], [i32::MAX, i32::MAX], "the file accepts both individually nonnegative counts");
+    steve::patch(&mut live, &[0, 0, 101, 0, 13, 6, 16, 0, 0, 0, 0]);
+    assert_eq!(live.counts, [i32::MAX, i32::MAX, 0, 3, 12, 15, 5], "overflowed Natural stock leaves no room for a new common count");
+}
+
+fn buffs_f3_steve_runtime_preserves_natural_fields() {
+    let source = include_str!("../src/runtime/features/state_restore.rs");
+    let buff = source.split_once("pub unsafe fn steve_patch(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(!buff.contains("steve_write("), "the full saved-state writer also writes all Natural resources and the shovel's broken byte");
+}
+
 fn state03_summon_reply_standing_joker_rerequests_wait() {
     assert_eq!(summon_reply(481, 481, true, 0), 0);
 }
@@ -659,6 +677,19 @@ fn state03_summon_reply_mask_matches_the_game() {
     assert_eq!(set, [0, 14, 15]);
 }
 
+/// The native ink module belongs to the currently running fighter in the opposite entry.
+fn buffs_foe_ink_uses_a_live_opponent() {
+    let src = include_str!("../src/runtime/features/state_effects.rs");
+    let arm = src.split_once("Step::FoeInk(share) =>").unwrap().1.split_once("Step::PunchKind").unwrap().0;
+    assert!(!arm.contains("fighter_accessor("), "last-frame accessors can outlive their fighter");
+    let live = src.split_once("unsafe fn ink_opponent(").expect("live lookup").1.split_once("\n}").unwrap().0;
+    let at = |s: &str| live.find(s).unwrap_or_else(|| panic!("missing guard: {s}"));
+    assert!(at("ACTIVE_CELL_GUARDED") < at("module_accessor("));
+    assert!(at("module_accessor(") < at("battle_object_id(foe)"));
+    assert!(at("battle_object_id(foe)") < at("object_is_active("));
+    assert!(arm.find("ink_opponent(").unwrap() < arm.find("ink_share(").unwrap());
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
@@ -682,12 +713,15 @@ fn case_table() {
         ("buffs_present_key_is_authoritative", buffs_present_key_is_authoritative as fn()),
         ("buffs_decoder_pads_and_drops_invalid", buffs_decoder_pads_and_drops_invalid as fn()),
         ("buffs_selected_by_role_and_fighter", buffs_selected_by_role_and_fighter as fn()),
+        ("buffs_foe_ink_uses_a_live_opponent", buffs_foe_ink_uses_a_live_opponent as fn()),
         ("buffs_f3_meters", buffs_f3_meters as fn()),
         ("buffs_f3_poison_breath", buffs_f3_poison_breath as fn()),
         ("buffs_f3_right_arm", buffs_f3_right_arm as fn()),
         ("buffs_f3_robin_durability", buffs_f3_robin_durability as fn()),
         ("buffs_f3_steve_cells", buffs_f3_steve_cells as fn()),
         ("buffs_f3_steve_patch", buffs_f3_steve_patch as fn()),
+        ("buffs_f3_steve_legacy_counts_leave_no_overflow_room", buffs_f3_steve_legacy_counts_leave_no_overflow_room as fn()),
+        ("buffs_f3_steve_runtime_preserves_natural_fields", buffs_f3_steve_runtime_preserves_natural_fields as fn()),
         ("state03_summon_reply_standing_joker_rerequests_wait", state03_summon_reply_standing_joker_rerequests_wait as fn()),
         ("state03_summon_reply_falling_joker_rerequests_fall", state03_summon_reply_falling_joker_rerequests_fall as fn()),
         ("state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses", state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses as fn()),
