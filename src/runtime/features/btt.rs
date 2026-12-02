@@ -159,6 +159,24 @@ pub fn trace_keys_needed() -> bool {
 
 const PRECISION_PARTS: usize = 128;
 
+#[cfg(feature = "diag")]
+struct AssignmentNumbers<'a>(&'a Attempt, usize);
+
+#[cfg(feature = "diag")]
+impl core::fmt::Display for AssignmentNumbers<'_> {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let mut separator = "";
+        for target in 0..self.1 {
+            if let Some(rule) = self.0.requirement(target) {
+                write!(out, "{separator}{target}:{}", rule.number)?;
+                separator = ",";
+            }
+        }
+        if separator.is_empty() { out.write_str("-")?; }
+        Ok(())
+    }
+}
+
 struct PrecisionRun {
     attempt: Attempt,
     frame: ScoringFrame,
@@ -185,7 +203,8 @@ impl PrecisionRun {
         let Some(change) = mode.attempt_change() else { return; };
         let rules = &definition.selections;
         let signature = if rules.is_empty() { 0 } else { signature };
-        if change == AttemptChange::Fresh || self.signature != signature {
+        let fresh = change == AttemptChange::Fresh || self.signature != signature;
+        if fresh {
             self.attempt.start(self.rng.next_u64(), definition.options.random, mode.red_mask(), rules.len(), |i| {
                 NumberedRule { key: rules[i].key, number: rules[i].number }
             });
@@ -196,6 +215,22 @@ impl PrecisionRun {
         }
         mode.set_attempt_signatures(signature, self.attempt.assignment_signature());
         mode.attempt_ready();
+        #[cfg(feature = "diag")]
+        if !rules.is_empty() {
+            self.log_precision(if fresh { "fresh" } else { "retry" }, mode);
+        }
+    }
+
+    #[cfg(feature = "diag")]
+    fn log_precision(&self, event: &str, mode: &Btt) {
+        let tick = super::hitbox::trace_tick();
+        let summary = self.attempt.summary();
+        crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+            "[BttTrace] precision event={event} tick={tick} precision.assignments={} precision.hits={} precision.strikes={} precision.signature={:x} precision.flash={:x} options.random={} options.flash={} options.counters={}",
+            AssignmentNumbers(&self.attempt, mode.layout().len()), summary.valid, summary.wrong,
+            self.attempt.assignment_signature(), self.attempt.flash_mask(),
+            u8::from(self.options.random), u8::from(self.options.flash), u8::from(self.options.counters),
+        ));
     }
 
     /// The caller is P1's guarded, uncovered keeper pass. Record active parts
@@ -510,6 +545,8 @@ unsafe fn score_attempt(
         mode.attempt_change().is_none().then_some(restricted)
     }).filter(|_| !COURSE_FENCE.pending());
 
+    #[cfg(feature = "diag")]
+    let before = precision.as_deref().map(|run| run.attempt.summary());
     let red = mode.red_mask();
     let mut wrong = false;
     let broken = mode.pass_indexed(tick && restricted.is_some(), |i, spot| {
@@ -527,6 +564,12 @@ unsafe fn score_attempt(
             _ => false,
         }
     });
+    #[cfg(feature = "diag")]
+    if let Some(run) = precision.as_deref() {
+        if Some(run.attempt.summary()) != before {
+            run.log_precision("contact", mode);
+        }
+    }
     if let Some(run) = precision.filter(|run| run.options.flash) {
         mode.wrong_feedback(run.attempt.flash_mask(), wrong);
     }
