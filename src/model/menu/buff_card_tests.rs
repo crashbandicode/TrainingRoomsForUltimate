@@ -234,6 +234,40 @@ fn every_buff_card_control_is_reached_by_dpad_for_both_roles_and_all_value_state
 }
 
 #[test]
+fn joker_card_shows_and_enforces_the_off_limit_for_both_roles() {
+    let kind = BuffKind::Joker;
+    let (mut menu, editor) = open(kind);
+    let mut cells = [0; buff::CELLS];
+    cells[42] = 101;
+    for cpu in [false, true] {
+        if cpu { menu.press(Button::ZR); }
+        let key = BUFF_KEYS[usize::from(cpu)];
+        menu.set_kept(key, Buffs::encode(&cells));
+        assert_eq!(check_focus(&menu, &editor, kind, 0, false).conn[0].string_lossy(), "Natural");
+        menu.press(Button::A);
+        assert_eq!(check_focus(&menu, &editor, kind, 0, false).conn[0].string_lossy(), "Off");
+        menu.press(Button::Down);
+        let f = check_focus(&menu, &editor, kind, 1, false);
+        assert_eq!(f.conn[1].string_lossy(), "99%");
+        assert!(f.help[0].string_lossy().contains("max 99%"));
+        let items = layout(kind, f.buff_card().unwrap().1, 1);
+        let track = with_fill(&items, |fill| *fill == Fill::Track)[0];
+        let progress = with_fill(&items, |fill| *fill == Fill::Progress)[0];
+        assert!((progress.w / track.w - 0.99).abs() < 0.0001);
+        for button in [Button::A, Button::Up, Button::B] { menu.press(button); }
+        assert_eq!(Buffs::decode(menu.kept(key))[42], 101, "capped view preserves a saved 100%");
+        for button in [Button::Up, Button::A, Button::Down] { menu.press(button); }
+        let f = check_focus(&menu, &editor, kind, 1, false);
+        assert_eq!((f.conn[0].string_lossy().as_str(), f.conn[1].string_lossy().as_str()), ("On", "100%"));
+        menu.press(Button::X);
+        for button in [Button::Up, Button::X, Button::Down, Button::A, Button::Up] { menu.press(button); }
+        assert_eq!(Buffs::decode(menu.kept(key))[42], 100, "Off stays at 99%");
+        for button in [Button::Y, Button::B, Button::Up] { menu.press(button); }
+        assert_eq!(Buffs::decode(menu.kept(key)), [0; buff::CELLS]);
+    }
+}
+
+#[test]
 fn olimar_columns_and_both_swap_controls_keep_their_positions_and_actions() {
     let kind = BuffKind::Olimar;
     let (mut menu, editor) = open(kind);

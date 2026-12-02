@@ -371,7 +371,7 @@ fn buff_card_frame(menu: &Menu, pop: crate::model::state::buff::Pop, frame: &mut
     let _ = write!(frame.conn_head, "{name} — Buffs");
     let mut codes = [0; super::panes::CHIPS];
     for (i, def) in defs.iter().enumerate() {
-        let code = def.value(&cells);
+        let code = def.menu_code(&cells, def.value(&cells));
         codes[i] = code;
         let _ = def.write_value(code, &mut frame.conn[i]);
     }
@@ -386,6 +386,9 @@ fn buff_card_frame(menu: &Menu, pop: crate::model::state::buff::Pop, frame: &mut
     let _ = def.write_value(codes[pop.focus], help);
     if let Domain::Count(hi) = def.domain {
         let _ = write!(help, " (max {hi})");
+    }
+    if let Some(max) = def.menu_cap(&cells) {
+        let _ = write!(help, " (max {max}% with Arsène Off)");
     }
     let hint = if pop.edit { "Up/Down change   A or B done" } else {
         match def.domain {
