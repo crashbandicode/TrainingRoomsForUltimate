@@ -257,6 +257,11 @@ def _hits(pattern, lines):
     return [[int(m.group(1)), m.group(2)] for m in map(pattern.search, lines) if m]
 
 
+def _event_frame(line):
+    match = re.search(r"\bframe=(\d+)\b", line)
+    return int(match[1]) if match else None
+
+
 def _practice(ctx, cap=2.0):
     block, _ = ctx.runner._state_block(ctx.on, "tr.practice", cap, lambda b: (True, "any"))
     return block.get("values", {}), block.get("rev")
@@ -277,11 +282,66 @@ def _macro(ctx, name, presses, duration):
 PLUS, DUP = 1024, 8192
 
 
+def _btt_polls(lines):
+    import state_gate
+
+    polls, block = [], []
+    for line in lines:
+        if state_gate.BOUNDARY.search(line):
+            raise RuntimeError("btt: bridge reconnected inside the timing proof")
+        if start := state_gate.BEGIN.search(line):
+            block = [line] if start[1] == "tr.practice" else []
+        elif block:
+            block.append(line)
+            if state_gate.END.search(line):
+                snapshot = state_gate.latest("\n".join(block), "tr.practice")
+                if snapshot and snapshot["values"].get("game") == "btt":
+                    frame = _event_frame(block[0])
+                    values = snapshot["values"]
+                    polls.append({"frame": frame if frame == _event_frame(line) else None,
+                                  "phase": values.get("phase"), "attempt_frames": values.get("attempt.frames"),
+                                  "rev": snapshot["rev"]})
+                block = []
+    return polls
+
+
+def _btt_timing(lines, want):
+    def cast_frames(pattern, name):
+        events = [((int(m[1]), m[2]), _event_frame(line)) for line in lines if (m := pattern.search(line))]
+        if sorted(role for role, _ in events) != sorted(map(tuple, want)) or any(f is None for _, f in events):
+            raise RuntimeError(f"btt: expected one guest frame for each {name}: {events}")
+        return dict(events)
+
+    begins = cast_frames(BEGIN, "buff_begin")
+    dones = cast_frames(BUFF, "buff_done")
+    if any(begins[role] >= dones[role] for role in begins):
+        raise RuntimeError(f"btt: expected each cast to complete after it began: {begins}, {dones}")
+    last_done = max(dones.values())
+    polls = _btt_polls(lines)
+    live = next((p for p in polls if p["phase"] == "live"), None)
+    if live is None or live["frame"] is None:
+        raise RuntimeError("btt: no guest-frame-tagged first Live read after the presses")
+    age = live["attempt_frames"]
+    if age is None or not age.isdecimal():
+        raise RuntimeError("btt: first Live read has no valid attempt.frames")
+    # The first counted fighter tick shows age 1, so subtracting the age yields the preceding frame.
+    clock_boundary = live["frame"] - int(age)
+    if clock_boundary < last_done:
+        raise RuntimeError(f"btt: first counted frame {clock_boundary + 1} was at or before last buff_done {last_done}")
+    ready = [p for p in polls if p["phase"] == "ready" and p["attempt_frames"] == "0"
+             and p["frame"] is not None and any(begin <= p["frame"] < dones[role] for role, begin in begins.items())]
+    if not ready:
+        raise RuntimeError("btt: no guest-frame-tagged Ready read with attempt.frames=0 during a cast")
+    return {"polls": polls, "ready_during_cast": ready, "first_live": live, "first_counted_frame": clock_boundary + 1,
+            "buff_begin_frames": {f"{e}:{k}": frame for (e, k), frame in begins.items()},
+            "buff_done_frames": {f"{e}:{k}": frame for (e, k), frame in dones.items()}, "last_buff_done_frame": last_done}
+
+
 def btt_ready(ctx, show_cpu=False):
     """(a) Break the Targets, direct start: Placing, one target, then one macro: Plus enters Ready and Up taunt is
     pressed every 8 frames from frame 12 to 300 (any press starts the clock in Ready). The configured roles (Player 1;
-    the CPU too when "CPU during a game" shows it) get their buffs once, and the clock starts only after them: the first
-    `live` read of tr.practice, back-dated by its attempt frames, is not before the last buff_done was read."""
+    the CPU too when "CPU during a game" shows it) get their buffs once. Guest frames show Ready with zero attempt
+    frames during a cast, then the first counted clock frame after the final buff_done."""
     routes.tr_idle(ctx)
     title, want = "Break the Targets", [HERO] + ([JOKER] if show_cpu else [])
     if show_cpu:
@@ -305,41 +365,19 @@ def btt_ready(ctx, show_cpu=False):
         cursor = _mark(ctx)
         t0 = time.monotonic()
         ctx.call("macro.play", {"path": str(path)})
-        polls, lines, done_at = [], [], {}
+        lines = []
         while time.monotonic() - t0 < 7.0:
             ctx.check_stop()
-            for line in cursor.read():
-                lines.append(line)
-                match = BUFF.search(line)
-                if match:
-                    done_at.setdefault(f"{match.group(1)}:{match.group(2)}", round(time.monotonic() - t0, 3))
-            values, rev = _practice(ctx)
-            polls.append({"t": round(time.monotonic() - t0, 3), "game": values.get("game"), "phase": values.get("phase"),
-                          "attempt_frames": values.get("attempt.frames"), "rev": rev})
+            _practice(ctx)
+            lines.extend(cursor.read())
         ctx.runner.wait_macro(ctx.on, 12)
         ctx.call("input.reset", {})
+        lines.extend(cursor.read())
         found = _hits(BUFF, lines)
-        live = next((p for p in polls if p["phase"] in ("live", "done")), None)
-        try:
-            frames = int(live["attempt_frames"]) if live else None
-        except (TypeError, ValueError):
-            frames = None
-        clock_start = None if live is None else round(live["t"] - (frames or 0) / 60, 3)
-        last_done = max(done_at.values()) if len(done_at) >= len(want) else None
-        ready_while_pressing = [p for p in polls if p["phase"] == "ready" and p["t"] >= 0.35]
         still = str(ctx.shot(f"btt-ready-{int(show_cpu)}"))
-        evidence = _expect(title, found, want, lines,
-                           {"still": still, "show_cpu": show_cpu, "polls": polls, "buff_done_read_at": done_at,
-                            "first_live": live, "clock_start_estimate": clock_start, "last_buff_done_read": last_done,
-                            "ready_reads_while_pressing": len(ready_while_pressing)})
-        _save(ctx, f"btt-ready-{int(show_cpu)}", evidence)
-        if live is None:
-            raise RuntimeError("btt: the clock never started after the buffs (presses ran to frame 300)")
-        if last_done is None or clock_start < last_done - 0.3:
-            raise RuntimeError(f"btt: clock started at ~{clock_start}s, before the last buff_done read at {last_done}s")
-        if not ready_while_pressing:
-            raise RuntimeError("btt: no Ready read while the presses were landing")
-        return evidence
+        evidence = _expect(title, found, want, lines, {"still": still, "show_cpu": show_cpu})
+        evidence.update(_btt_timing(lines, want))
+        return _save(ctx, f"btt-ready-{int(show_cpu)}", evidence)
     finally:
         _stop(ctx, 2, title)
         if show_cpu:
@@ -349,8 +387,8 @@ def btt_ready(ctx, show_cpu=False):
 
 def mid_cast_load(ctx, offsets=(6, 10, 16, 24, 32)):
     """(b) A real load arriving while a direct cast runs: Save, then one macro per try (L+R+A, the Load chord `n`
-    frames later) until a direct `buff_begin` precedes the `load_request` with no `buff_done` of that role between
-    them. Then: one landing, and Hero's and Joker's buffs once each after the load request."""
+    frames later) until both direct steps begin one frame before the load. Each role then begins and completes a fresh
+    buff step before the one landing."""
     routes.tr_idle(ctx)
     routes.chord(ctx, "tr-save", expect=SAVED, source="bridge_log")
     time.sleep(1.0)
@@ -365,12 +403,22 @@ def mid_cast_load(ctx, offsets=(6, 10, 16, 24, 32)):
         at = next((i for i, line in enumerate(lines) if LOAD.search(line)), None)
         before, after = (lines[:at], lines[at:]) if at is not None else (lines, [])
         begun, done_before = _hits(BEGIN, before), _hits(BUFF, before)
-        running = [b for b in begun if b not in done_before]
+        load_frame = _event_frame(lines[at]) if at is not None else None
+        direct_frames = [_event_frame(line) for line in before if BEGIN.search(line)]
+        matched = (sorted(begun) == [HERO, JOKER] and not done_before and load_frame is not None
+                   and direct_frames == [load_frame - 1] * 2)
+        landed_at = next((i for i, line in enumerate(after) if LOADED.search(line)), len(after))
+        settled = after[:landed_at]
+        fresh = []
+        for i, line in enumerate(settled):
+            if BUFF.search(line) and _hits(BUFF, [line])[0] in _hits(BEGIN, settled[:i]):
+                fresh.extend(_hits(BUFF, [line]))
         tried = {"load_at": load_at, "load_request": at is not None, "begun_before": begun, "done_before": done_before,
-                 "running_at_load": running, "done_after": _hits(BUFF, after),
+                 "running_at_load": begun if matched else [], "load_frame": load_frame, "fresh_steps": fresh,
+                 "begun_after": _hits(BEGIN, after), "done_after": _hits(BUFF, after),
                  "landed": sum(1 for line in after if LOADED.search(line)), "lines": lines[-60:]}
         tries.append(tried)
-        if running:
+        if matched:
             break
         time.sleep(2.0)
     last = tries[-1]
@@ -378,7 +426,8 @@ def mid_cast_load(ctx, offsets=(6, 10, 16, 24, 32)):
     evidence = _save(ctx, "mid-cast-load", {"tries": tries, "still": still})
     if not last["running_at_load"]:
         raise RuntimeError(f"mid-cast: no try had a direct cast running at the load: {[t['load_at'] for t in tries]}")
-    if last["landed"] != 1 or sorted(last["done_after"]) != sorted([HERO, JOKER]):
+    if (last["landed"] != 1 or sorted(last["fresh_steps"]) != [HERO, JOKER] or sorted(last["begun_after"]) != [HERO, JOKER]
+            or sorted(last["done_after"]) != [HERO, JOKER]):
         raise RuntimeError(f"mid-cast: landed {last['landed']}, buff_done after the load {last['done_after']}")
     return evidence
 
@@ -388,32 +437,32 @@ def _one_hot(length, index):
 
 
 def mash_replace(ctx):
-    """(c) Mash out with Joker as the attacker (fixture) and CPU Joker: the start buffs both once. Then the CPU is
-    changed to Mario mid-run; Mash out puts a new Joker body back (same fighter, new body): Joker's buffs once more,
-    Hero's not again."""
+    """(c) A Mario save rewinds a failed attempt to Choose. The latched Joker pick installs a new Joker."""
     routes.tr_idle(ctx)
+    routes.set_cpu(ctx, "Mario")
+    routes.tr_close(ctx)
+    routes.chord(ctx, "tr-save", expect=SAVED, source="bridge_log")
     title = "Mash out"
     cursor = _mark(ctx)
     _start(ctx, 4, title)
     try:
         first, lines = _gather(ctx, cursor, 2, 60, settle=5.0)
         _expect("mash start", first, [HERO, JOKER], lines)
-        cursor = _mark(ctx)
-        swap_error = None
-        try:
-            routes.set_cpu(ctx, "Mario")
-        except Exception as error:  # Mash out puts Joker back at once: the route's own read-back can race it
-            swap_error = str(error)[:300]
+        routes.set_cpu(ctx, "Mario")
         routes.tr_close(ctx)
-        second, lines2 = _gather(ctx, cursor, 1, 90, settle=6.0)
-        begun = _hits(BEGIN, lines2)
-        still = str(ctx.shot("mash-replaced"))
-        evidence = _save(ctx, "mash-replace", {"start": first, "after_replacement": second, "begun": begun,
-                                               "set_cpu_error": swap_error, "still": still,
-                                               "lines": [l for l in lines2 if "[TrainingRooms]" in l][-60:]})
-        if second != [JOKER]:
-            raise RuntimeError(f"mash replace: expected Joker's buffs once and no Hero recast; saw {second}")
-        return evidence
+        ctx.runner._state_block(ctx.on, "tr.practice", 10,
+                                lambda b: (b["values"].get("phase") == "failed", "fighter change failed the attempt"))
+        cursor = _mark(ctx)
+        routes.chord(ctx, "tr-load", expect=LOADED.pattern, source="bridge_log")
+        lines = _read_for(cursor, 20, ctx)
+        landings = [i for i, line in enumerate(lines) if LOADED.search(line)]
+        if len(landings) != 1:
+            raise RuntimeError(f"mash replace: expected one Mario save landing; saw {len(landings)}")
+        after = lines[landings[0] + 1:]
+        evidence = _expect("replacement Joker", _hits(BUFF, after), [JOKER], after)
+        if _hits(BEGIN, after) != [JOKER]:
+            raise RuntimeError("mash replace: expected one fresh CPU Joker after the Mario save landed")
+        return _save(ctx, "mash-replace", dict(evidence, start=first, still=str(ctx.shot("mash-replaced"))))
     finally:
         _stop(ctx, 4, title)
 
@@ -431,7 +480,7 @@ def lobby_buffed(ctx):
     _save(ctx, "lobby-buffed", evidence)
     routes.tr_menu_in_room(ctx, page="fighters_stages", path=["game.4", "start.4"], then="press")
     routes.tr_menu_in_room(ctx, then="close")
-    if len(found) != 1 or found[0][1] != "Joker":
+    if found != [[4, "Joker"]] or _hits(BEGIN, lines) != found:
         raise RuntimeError(f"lobby: expected the partner Joker's buffs once; saw {found}")
     return evidence
 

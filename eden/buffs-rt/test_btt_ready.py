@@ -1,8 +1,7 @@
-"""Exercise the BTT row's timing proof without driving Eden."""
+"""Replay guest-frame evidence for the Break the Targets timing proof."""
 import os
 from pathlib import Path
 import sys
-from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from zlib import crc32
@@ -14,83 +13,50 @@ with patch.dict(sys.modules, {"routes": Mock()}):
     import buffs_rt_steps as steps
 
 
-def state_lines(frame, rev, values):
-    payload = [f"{key}={value}" for key, value in values.items()]
+def state_lines(frame, phase, age):
+    payload = ["schema=tr.practice/1", "game=btt", f"phase={phase}"]
+    if age is not None:
+        payload.append(f"attempt.frames={age}")
     crc = crc32("\n".join(payload).encode())
-    lines = [
-        f"[Bridge] state begin name=tr.practice schema=tr.practice/1 "
-        f"rev={rev} boot=test lines={len(payload)} filtered=0",
-        *(f"[Bridge] state.{n} {row}" for n, row in enumerate(payload)),
-        f"[Bridge] state end name=tr.practice rev={rev} crc={crc:08x}",
+    suffix = f"frame={frame} wall=0"
+    return [
+        f"[Bridge] state begin name=tr.practice schema=tr.practice/1 rev={frame} boot=test "
+        f"lines={len(payload)} filtered=0 {suffix}",
+        *(f"[Bridge] state.{n} {row} {suffix}" for n, row in enumerate(payload)),
+        f"[Bridge] state end name=tr.practice rev={frame} crc={crc:08x} {suffix}",
     ]
-    return [f"{line} frame={frame} wall=0.0" for line in lines]
+
+
+def cast_lines(entry, kind, begin, done):
+    return [
+        f"[TrainingRooms] state buff_{event} entry={entry} kind={kind} frame={frame}"
+        for event, frame in (("begin", begin), ("done", done))
+    ]
 
 
 class BttReadyTest(unittest.TestCase):
-    def run_row(self, *, show_cpu=False, age=6):
-        if show_cpu:
-            begin, ready, dones, live = 6290, 6308, [(1, "Joker", 6292), (0, "Hero", 6309)], 6316
-        else:
-            begin, ready, dones, live = 8816, 8829, [(0, "Hero", 8835)], 8842
-        lines = []
-        clock = SimpleNamespace(now=0.0, monotonic=lambda: clock.now, sleep=Mock())
-        cursor = Mock()
-
-        def read():
-            result = lines.copy()
-            lines.clear()
-            return result
-
-        cursor.read.side_effect = read
-
-        def macro_play(method, _params):
-            if method != "macro.play":
-                return
-            for entry, kind, _frame in dones:
-                lines.append(f"[TrainingRooms] state buff_begin entry={entry} kind={kind} frame={begin} wall=0.0")
-            for entry, kind, frame in dones:
-                if frame < ready:
-                    lines.append(f"[TrainingRooms] state buff_done entry={entry} kind={kind} frame={frame} wall=0.0")
-
-        snapshots = [(ready, "ready", 0), (live, "live", age)]
-        snapshots.extend((live + n, "live", None if age is None else age + n) for n in range(1, 8))
-        polls = iter(snapshots)
-
-        def read_state(*_args):
-            values = {"schema": "tr.practice/1", "game": "btt"}
-            if not ctx.call.called:
-                values.update({"phase": "placing", "target.count": "1"})
-                return {"values": values, "rev": 1}, "any"
-            frame, phase, frames = next(polls)
-            clock.now += 0.4 if phase == "ready" else 0.01 if frame == live else 1.0
-            values["phase"] = phase
-            if frames is not None:
-                values["attempt.frames"] = str(frames)
-            lines.extend(state_lines(frame, frame, values))
-            if phase == "ready":
-                for entry, kind, done in dones:
-                    if done >= ready:
-                        lines.append(f"[TrainingRooms] state buff_done entry={entry} kind={kind} frame={done} wall=0.0")
-            return {"values": values, "rev": frame}, "any"
-
-        ctx = Mock()
-        ctx.call.side_effect = macro_play
-        ctx.runner._state_block.side_effect = read_state
-        with patch.multiple(steps, _start=Mock(), _stop=Mock(), _macro=Mock(return_value="btt.macro"),
-                            _mark=Mock(return_value=cursor), _save=Mock(), time=clock):
-            return steps.btt_ready(ctx, show_cpu=show_cpu)
+    def hidden_cpu(self, age=6, ready=8829):
+        lines = cast_lines(0, "Hero", 8816, 8835) + state_lines(ready, "ready", 0) + state_lines(8842, "live", age)
+        return steps._btt_timing(sorted(lines, key=steps._event_frame), [steps.HERO])
 
     def test_missing_live_age_fails(self):
         with self.assertRaisesRegex(RuntimeError, r"attempt\.frames"):
-            self.run_row(age=None)
+            self.hidden_cpu(age=None)
 
     def test_live_clock_origin_before_done_fails(self):
         with self.assertRaisesRegex(RuntimeError, "before"):
-            self.run_row(age=9)
+            self.hidden_cpu(age=9)
+
+    def test_ready_after_cast_does_not_count(self):
+        with self.assertRaisesRegex(RuntimeError, "during a cast"):
+            self.hidden_cpu(ready=8836)
 
     def test_captured_ready_and_live_frames_pass(self):
-        self.assertEqual(self.run_row()["buff_done"], [steps.HERO])
-        self.assertCountEqual(self.run_row(show_cpu=True, age=1)["buff_done"], [steps.HERO, steps.JOKER])
+        self.assertEqual(self.hidden_cpu()["first_counted_frame"], 8837)
+        lines = (cast_lines(1, "Joker", 6290, 6292) + cast_lines(0, "Hero", 6290, 6309) +
+                 state_lines(6308, "ready", 0) + state_lines(6316, "live", 1))
+        shown = steps._btt_timing(sorted(lines, key=steps._event_frame), [steps.HERO, steps.JOKER])
+        self.assertEqual(shown["first_counted_frame"], 6316)
 
 
 if __name__ == "__main__":
