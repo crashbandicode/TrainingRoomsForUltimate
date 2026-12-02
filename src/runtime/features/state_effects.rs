@@ -2,7 +2,7 @@
 //! the pure model's answers into game calls. No allocation, no lock held. NOT YET SWITCH-RUN.
 
 use crate::model::cpu::hash::hash40;
-use crate::model::state::buff::{Art, BuffOut, Spell, Waft};
+use crate::model::state::buff::{Art, BuffOut, Luma, Spell, Waft};
 use crate::model::state::charge::{self, Joint, Op, Plan, Step};
 use crate::model::state::ids::{Table, C};
 use crate::runtime::features::state_restore;
@@ -174,6 +174,90 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
     if out.minmin {
         min_min_dragon(accessor, ids);
     }
+    if let Some(line) = &out.pikmin {
+        state_restore::olimar_respawn(accessor, ids, line);
+    }
+    if let (Some(count), Some(remain), Some(frame), Some(handle)) =
+        (out.feathers, id(ids, C::BanjoFeathers), id(ids, C::BanjoHudFrame), id(ids, C::BanjoHudEffect))
+    {
+        // The counter over Banjo's head re-reads the count each frame; a fresh one is drawn (at full size: he is buffing)
+        // while its frame count runs, as at his spawn.
+        natives::set_int(accessor, count, remain);
+        let old = natives::get_int(accessor, handle);
+        if old != 0 {
+            natives::effect_kill(accessor, old as u32);
+            natives::set_int(accessor, 0, handle);
+        }
+        natives::set_int(accessor, n::get_param_int(accessor, hash40("param_special_s"), 0x11f8ea9ff1), frame);
+    }
+    if let Some(damage) = out.nana_damage {
+        let body = nana(accessor, ids);
+        if body != 0 {
+            set_damage(body, damage);
+        }
+    }
+    let tico = if out.luma_away || out.luma_damage.is_some() || out.luma_wait.is_some() { luma(accessor, ids).0 } else { 0 };
+    if tico != 0 {
+        if let Some(damage) = out.luma_damage {
+            set_damage(tico, damage);
+        }
+        if let (true, Some(dead)) = (out.luma_away, id(ids, C::TicoDead)) {
+            natives::change_status_force(tico, dead, false);
+        }
+        if let (Some(frames), Some(slot)) = (out.luma_wait, id(ids, C::TicoStandbyFrame)) {
+            natives::set_int(tico, frames, slot);
+        }
+    }
+}
+
+/// Heal a body's damage, then add `target` percent (the load's damage rule).
+///
+/// # Safety
+/// `accessor` is a live fighter's or weapon's module accessor.
+pub unsafe fn set_damage(accessor: usize, target: f32) {
+    n::heal(accessor, -natives::damage(accessor, 0));
+    n::add_damage(accessor, target);
+}
+
+/// Nana's accessor from Popo's partner id, or 0 (Solo Popo, a KO'd or replaced body).
+///
+/// # Safety
+/// `popo` is Popo's live module accessor.
+pub unsafe fn nana(popo: usize, ids: &Table) -> usize {
+    let Some(partner) = id(ids, C::PopoPartner) else { return 0 };
+    let object = natives::get_int(popo, partner) as u32;
+    if object >> 28 != 0 || !n::object_is_active(object) {
+        return 0;
+    }
+    let nana = n::object_accessor(object);
+    if nana == popo || !ids.is(C::KindNana, n::object_kind(nana)) { 0 } else { nana }
+}
+
+/// Rosalina's Luma: its accessor (0 when there is none) and where it is.
+///
+/// # Safety
+/// `rosalina` is Rosalina's live module accessor.
+pub unsafe fn luma(rosalina: usize, ids: &Table) -> (usize, Luma) {
+    let Some(tico) = id(ids, C::ArticleRosalinaTico).filter(|tico| n::article_is_exist(rosalina, *tico)) else { return (0, Luma::Gone) };
+    let article = n::article_get(rosalina, tico);
+    let object = if article == 0 { 0 } else { n::article_object_id(article) };
+    if object == 0 || !n::object_is_active(object) {
+        return (0, Luma::Gone);
+    }
+    let tico = n::object_accessor(object);
+    if tico == 0 {
+        return (0, Luma::Gone);
+    }
+    let status = natives::status_kind(tico);
+    let held = ids.resolved(C::TicoDeadParent) && natives::is_flag(tico, ids.get(C::TicoDeadParent));
+    let state = if ids.is(C::TicoStandby, status) && !held {
+        Luma::Away
+    } else if [C::TicoEntry, C::TicoStandby, C::TicoRebirth, C::TicoDead].iter().any(|c| ids.is(*c, status)) {
+        Luma::Busy
+    } else {
+        Luma::Live
+    };
+    (tico, state)
 }
 
 /// Min Min's Power Dragon arm: the sequence of the game's own routine, with its raw hash40 values as

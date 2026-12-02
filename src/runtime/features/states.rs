@@ -682,6 +682,15 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             if ids.is(C::KindOlimar, raw.kind) {
                 diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids)));
             }
+            let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(accessor, &ids) } else { (0, Default::default()) };
+            if luma != 0 {
+                diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
+                    natives::status_kind(luma), natives::damage(luma, 0), natives::get_int(luma, ids.get(C::TicoStandbyFrame))));
+            }
+            let nana = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(accessor, &ids) } else { 0 };
+            if nana != 0 {
+                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(nana, 0)));
+            }
             if raw.entry == 0 && !nana {
                 diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor)));
             }
@@ -1017,8 +1026,7 @@ unsafe fn finish(raw: &Raw, done: &Done) {
         state_diag!("[TrainingRooms] state popo entry={} nana_removed={}", raw.entry, nana_removed(raw.entry));
     }
     if let Some(target) = done.damage {
-        n::heal(accessor, -natives::damage(accessor, 0));
-        n::add_damage(accessor, target);
+        state_effects::set_damage(accessor, target);
     }
     if done.reset_sound {
         n::play_se_no3d(accessor, hash40("se_system_position_reset"));
@@ -1068,7 +1076,7 @@ unsafe fn finish(raw: &Raw, done: &Done) {
 struct Fields<'a>(usize, &'a Table);
 
 impl charge::Work for Fields<'_> {
-    fn olimar_colours(&self) -> [Option<i32>; 3] {
+    fn olimar_line(&self) -> charge::Line {
         // SAFETY: only used from the frame step with a live fighter's accessor.
         unsafe { state_restore::olimar_line(self.0, self.1) }
     }
@@ -1193,6 +1201,8 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
         wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
+        pikmin: if kind == BuffKind::Olimar { state_restore::olimar_line(accessor, &ids) } else { Default::default() },
+        luma: if kind == BuffKind::Rosalina { state_effects::luma(accessor, &ids).1 } else { Default::default() },
     };
     let out = with(|s| {
         let cells = s.settings.buffs.cells[role.index()];

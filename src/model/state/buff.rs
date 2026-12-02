@@ -13,6 +13,7 @@
 
 use core::fmt::{self, Write};
 
+use super::charge::Line;
 use crate::model::cpu::rng::Rng;
 use crate::model::menu::input::Button;
 
@@ -21,12 +22,17 @@ use crate::model::menu::input::Button;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuffKind {
     Wario = 0x21,
+    Olimar = 0x2b,
     WiiFit = 0x32,
+    Rosalina = 0x33,
     LittleMac = 0x34,
     Shulk = 0x39,
     Cloud = 0x3e,
+    /// Popo, the leader; Nana's body (`FIGHTER_KIND_NANA`, 0x4c) shares these cells.
+    IceClimbers = 0x4b,
     Joker = 0x52,
     Hero = 0x53,
+    Banjo = 0x54,
     MinMin = 0x57,
     Sephiroth = 0x59,
 }
@@ -34,6 +40,7 @@ pub enum BuffKind {
 impl BuffKind {
     /// The fighter of native kind `kind`, when the table has cells for it.
     pub fn of(kind: i32) -> Option<BuffKind> {
+        let kind = if kind == 0x4c { BuffKind::IceClimbers as i32 } else { kind };
         DEFS.iter().map(|d| d.fighter).find(|f| *f as i32 == kind)
     }
 }
@@ -135,7 +142,7 @@ impl Def {
 /// The storage index of an action.
 pub const NONE: u8 = u8::MAX;
 /// Cells per role. A new cell takes the next index, also for a fighter already in the table.
-pub const CELLS: usize = 16;
+pub const CELLS: usize = 45;
 /// One role's choices, by storage index.
 pub type Cells = [u8; CELLS];
 
@@ -146,12 +153,17 @@ const fn def(fighter: BuffKind, label: &'static str, domain: Domain, line: u8, i
 const ACTIVE: Domain = Domain::Pick(&[(1, "Active")]);
 const FULL: Domain = Domain::Number(100, 100, "%");
 const WAFT: Domain = Domain::Pick(&[(1, "Mini"), (2, "Half"), (3, "Full")]);
+/// A Pikmin colour is its `WEAPON_PIKMIN_PIKMIN_VARIATION_*` plus one; None leaves that slot (and the ones after) empty.
+const COLOURS: &[(u8, &str)] = &[(1, "Red"), (2, "Yellow"), (3, "Blue"), (4, "White"), (5, "Purple"), (6, "None")];
+const COLOUR: Domain = Domain::Pick(COLOURS);
+const BLOOM: Domain = Domain::Pick(&[(1, "Leaf"), (2, "Bud"), (3, "Flower")]);
 
 /// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
-/// `buff_state` bits of the same number; 15 is Wario's level.
-pub static DEFS: [Def; 16] = {
+/// `buff_state` bits of the same number; 15 is Wario's level; 32-44 are Olimar, Rosalina, the Ice Climbers and Banjo
+/// (42 is held for Nana's availability).
+pub static DEFS: [Def; 30] = {
     use BuffKind::*;
-    use Domain::Tick;
+    use Domain::{Number, Swap, Tick};
     [
         def(Hero, "Acceleratle", Tick, 0, 0),
         def(Hero, "Oomph", Tick, 0, 1),
@@ -169,6 +181,20 @@ pub static DEFS: [Def; 16] = {
         def(Shulk, "Smash", Tick, 2, 13),
         def(MinMin, "Power Dragon", ACTIVE, 0, 14),
         def(Wario, "Waft", WAFT, 0, 15),
+        def(Olimar, "1", COLOUR, 0, 32),
+        def(Olimar, "2", COLOUR, 0, 33),
+        def(Olimar, "3", COLOUR, 0, 34),
+        def(Olimar, "1", BLOOM, 1, 35),
+        def(Olimar, "2", BLOOM, 1, 36),
+        def(Olimar, "3", BLOOM, 1, 37),
+        def(Olimar, "Swap 1-2", Swap(&[(32, 33), (35, 36)]), 2, NONE),
+        def(Olimar, "Swap 2-3", Swap(&[(33, 34), (36, 37)]), 2, NONE),
+        def(Olimar, "Next to pluck", Domain::Pick(COLOURS.split_at(5).0), 3, 38),
+        def(Rosalina, "Luma", Domain::Pick(&[(1, "Present"), (2, "Absent")]), 0, 39),
+        def(Rosalina, "Luma health", Number(1, 40, " HP"), 1, 40),
+        def(Rosalina, "Luma respawn", Number(1, 10, " s"), 2, 41),
+        def(IceClimbers, "Nana damage", Number(0, 150, "%"), 0, 43),
+        def(Banjo, "Wonderwings", Number(0, 5, ""), 0, 44),
     ]
 };
 
@@ -280,6 +306,47 @@ pub struct BuffFacts {
     pub wii_success_before: bool,
     /// Sephiroth: the `ONE_WINGED_ACTIVATED` flag is set.
     pub wing_activated: bool,
+    /// Olimar: his Pikmin line now.
+    pub pikmin: Line,
+    /// Rosalina: where Luma is now.
+    pub luma: Luma,
+}
+
+/// Where Rosalina's Luma is, from its status.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Luma {
+    /// No Luma object.
+    #[default]
+    Gone,
+    /// On the stage, in a status of its own.
+    Live,
+    /// Away after a KO, its respawn timer running (`STANDBY`, Rosalina alive).
+    Away,
+    /// On its way: entering, being KO'd, reappearing, or waiting for Rosalina to reappear.
+    Busy,
+}
+
+/// Olimar's line after his cells: a Natural colour or maturity keeps the live one of that slot, a Natural pluck the live
+/// rotation. `None` when every cell is Natural.
+pub fn olimar_line(cells: &Cells, live: &Line) -> Option<Line> {
+    let set = &cells[32..39];
+    if set.iter().all(|c| *c == 0) {
+        return None;
+    }
+    let mut line = *live;
+    for (slot, (&colour, &bloom)) in set[..3].iter().zip(&set[3..6]).enumerate() {
+        if colour != 0 {
+            line.colour[slot] = (colour != 6).then_some(i32::from(colour) - 1);
+        }
+        if let Some(maturity) = bloom.checked_sub(1) {
+            line.bloom[slot] = Some(1200 * i32::from(maturity));
+        }
+    }
+    if set[6] != 0 {
+        // The game plucks the colour after the last one: last = next - 1, Red after Purple.
+        line.pre = Some((i32::from(set[6]) + 3) % 5);
+    }
+    Some(line)
 }
 
 /// The Hero spells, in menu order.
@@ -334,6 +401,16 @@ pub struct BuffOut {
     pub wii_force: bool,
     /// Min Min: the whole Power Dragon sequence.
     pub minmin: bool,
+    /// Olimar: respawn this line.
+    pub pikmin: Option<Line>,
+    /// Banjo: this many Wonderwing feathers, the counter over his head drawn again.
+    pub feathers: Option<i32>,
+    /// Nana's / Luma's damage, in percent.
+    pub nana_damage: Option<f32>,
+    pub luma_damage: Option<f32>,
+    /// Luma: send it away (its KO status); set its respawn timer, in frames.
+    pub luma_away: bool,
+    pub luma_wait: Option<i32>,
     /// The step is complete: clear the flag, the marker goes to `NoAction`.
     pub done: bool,
 }
@@ -433,11 +510,12 @@ impl BuffState {
                     self.remaining = spells.clone().count() as u8;
                 }
             }
-            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac => {
+            BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac | BuffKind::Banjo => {
                 let limit = kind == BuffKind::Cloud && cells[6] != 0;
                 let rebel = kind == BuffKind::Joker && cells[4] != 0;
                 let ko = kind == BuffKind::LittleMac && cells[7] != 0;
-                if !(limit || rebel || ko) {
+                let feathers = cells[44].checked_sub(1).map(i32::from).filter(|_| kind == BuffKind::Banjo);
+                if !(limit || rebel || ko || feathers.is_some()) {
                     out.done = true;
                 } else {
                     if first {
@@ -446,8 +524,9 @@ impl BuffState {
                         out.add_limit = limit;
                         out.add_rebel = rebel;
                         out.ko_gauge = ko;
+                        out.feathers = feathers;
                     }
-                    // The voice or KO sound is late: a 2-frame tail.
+                    // The voice or KO sound is late, Banjo's counter is drawn on the next frame: a 2-frame tail.
                     out.done = !self.still_delaying(2);
                 }
             }
@@ -514,9 +593,38 @@ impl BuffState {
                     }
                 }
             }
-            BuffKind::MinMin => {
-                out.minmin = cells[14] != 0;
+            // One frame each.
+            BuffKind::MinMin | BuffKind::Olimar | BuffKind::IceClimbers => {
+                out.minmin = kind == BuffKind::MinMin && cells[14] != 0;
+                out.pikmin = olimar_line(cells, &facts.pikmin).filter(|_| kind == BuffKind::Olimar);
+                out.nana_damage = cells[43].checked_sub(1).map(f32::from).filter(|_| kind == BuffKind::IceClimbers);
                 out.done = true;
+            }
+            BuffKind::Rosalina => {
+                let (away, hp, wait) = (cells[39], cells[40], cells[41]);
+                let absent = away == 2;
+                out.done = match facts.luma {
+                    _ if away == 0 && hp == 0 => true,
+                    Luma::Gone => true,
+                    Luma::Busy => false,
+                    // Present: back now, then its health.
+                    Luma::Away if away == 1 => {
+                        out.luma_wait = Some(0);
+                        false
+                    }
+                    // Away already (sent, or KO'd before): its respawn timer; Natural leaves an absent Luma alone.
+                    Luma::Away => {
+                        out.luma_wait = (absent && wait != 0).then_some((i32::from(wait) - 1) * 60);
+                        true
+                    }
+                    // Sent away, still live: the KO did not take; the step ends rather than wait for it.
+                    Luma::Live if self.started => true,
+                    Luma::Live => {
+                        out.luma_damage = (hp != 0 && !absent).then_some(f32::from(41 - hp));
+                        (out.luma_away, self.started) = (absent, absent);
+                        !absent
+                    }
+                };
             }
         }
         out.buffing = self.buffing;
