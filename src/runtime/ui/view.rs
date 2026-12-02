@@ -674,8 +674,10 @@ impl Panes {
         let shown = frame.view == View::Tiles;
         let (cell_w, cell_h) = frame.tile_cell();
         let centre = |i: usize| frame.tile_centre(i);
+        let plate = crate::model::buff_card::plate(frame);
+        let covered = |i: usize| plate.is_some_and(|under| under.holds(centre(i)));
         for i in 0..TILES {
-            if !shown || i >= usize::from(frame.tile_count) || frame.tile_state[i] == TILE_HIDDEN {
+            if !shown || i >= usize::from(frame.tile_count) || frame.tile_state[i] == TILE_HIDDEN || covered(i) {
                 self.hide(IDX_TILE + i);
                 self.hide(IDX_TILE_LABEL + i);
                 continue;
@@ -724,7 +726,7 @@ impl Panes {
             self.rect_at(IDX_TILE + i, x, y, cell_w - 10.0, cell_h - 8.0, HIGHLIGHT);
             self.label(IDX_TILE_LABEL + i, frame.tiles[i].units(), x, y, cell_w - 18.0, if greyed { TEXT_OFF } else { TEXT });
         }
-        if shown && frame.tile_count > 0 {
+        if shown && frame.tile_count > 0 && !covered(usize::from(frame.tile_focus)) {
             let (x, y) = centre(usize::from(frame.tile_focus));
             // The fork's cursor tint (roster_grid.rs:279-291): the active cell's highlight takes the
             // editing role's colour at alpha 80, so the same-role order badge stays legible over it.
