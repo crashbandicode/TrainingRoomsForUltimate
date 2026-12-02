@@ -174,6 +174,15 @@ unsafe fn actual_discovery(game: &mut Game, p1: usize, cpu_entry: usize) {
     // IDENTITY
     game.continued += 1;
 }
+const START_REBIND: u8 = 1;
+const START_FRESH: u8 = 2;
+
+fn actual_restart_after_entry_change(game: &mut Game, start: u8) {
+    let restart = true;
+    let config = game.config;
+    let linked = false;
+    // RESTART
+}
 unsafe fn actual_reload(game: &mut Game, p1: usize, cpu: usize, cpu_entry: usize) {
     match game.step {
         // RELOAD
@@ -556,6 +565,36 @@ fn reload_buffs_a_same_kind_replacement_once_without_rebuffing_p1() {
         assert_eq!(game.step, Step::Place, "{reason}");
         assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), expected, "{reason}");
     }
+}
+
+#[test]
+fn only_a_fresh_reset_rearms_p1_after_a_confirmed_attacker() {
+    reset();
+    READY.store(true, Ordering::Relaxed);
+    let first = [0u32, 0, 0, 6];
+    let replacement = [0u32, 0, 0, 6];
+    let mut game = Game::at(Step::Reload);
+
+    BODY.store(first.as_ptr() as usize, Ordering::Relaxed);
+    ACCESSOR.store(222, Ordering::Relaxed);
+    unsafe { actual_reload(&mut game, 111, 222, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH);
+
+    BODY.store(replacement.as_ptr() as usize, Ordering::Relaxed);
+    ACCESSOR.store(333, Ordering::Relaxed);
+    actual_restart_after_entry_change(&mut game, START_REBIND);
+    assert_eq!(game.step, Step::Choose);
+    game.step = Step::Reload;
+    unsafe { actual_reload(&mut game, 111, 333, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::CPU,
+        "an attacker install that owed entry init does not restart P1's buffs");
+
+    actual_restart_after_entry_change(&mut game, START_FRESH);
+    assert_eq!(game.step, Step::Choose);
+    game.step = Step::Reload;
+    unsafe { actual_reload(&mut game, 111, 333, 1); }
+    assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH,
+        "a passed native reset reinitializes both roles");
 }
 
 #[test]
