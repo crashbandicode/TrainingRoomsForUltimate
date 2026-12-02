@@ -15,7 +15,7 @@
 //! The recording floppy and loop (`tr_icon_save`, `tr_icon_repeat`) are white glyphs appended the same way.
 //! rr-6 binds those material names and tints them with the pane's vertex colour.
 
-use nx_layout_toolbox::bflyt::{read_bflyt, write_bflyt, BlendMode, ClonePaneSpec, Color8, PaneEdit, BFLYT};
+use nx_layout_toolbox::bflyt::{read_bflyt, write_bflyt, BlendMode, ClonePaneSpec, Color8, PaneEdit, PaneTexCoord, Vec2, BFLYT};
 use nx_layout_toolbox::sarc::{read_arc, write_arc};
 use nx_layout_toolbox::bntx::{read_bntx, write_bntx, BntxFile, TextureFormat, pipeline::{import_dds, import_png_file, ImportOptions, ImportTextureFormat}};
 use nx_layout_toolbox::dds::Dds;
@@ -31,6 +31,9 @@ mod archive_recipe;
 #[path = "../../../src/model/ui/panes.rs"]
 #[allow(dead_code)]
 mod panes;
+#[path = "../../../src/model/ui/maturity_atlas.rs"]
+mod maturity_atlas;
+mod olimar_art;
 mod pane_table;
 
 use panes::{Align, Kind, Spec};
@@ -220,6 +223,42 @@ fn orb_texture(width: u32, dx: impl Fn(f32) -> f32) -> Vec<u8> {
     out
 }
 
+
+const MATURITY_ATLAS: &str = "tr_pikmin_maturity";
+
+fn add_maturity_atlas(layout: &mut BFLYT, bntx: &mut BntxFile, template: &str) -> Result<()> {
+    let size = maturity_atlas::SIZE as u32;
+    let dds = Dds {
+        format: TextureFormat::R8G8B8A8UnormSrgb,
+        width: size,
+        height: size,
+        depth: 1,
+        mip_count: 1,
+        array_count: 1,
+        is_cube: false,
+        data: olimar_art::rgba(),
+    };
+    import_dds(bntx, MATURITY_ATLAS, &dds, None).map_err(err("import Olimar maturity atlas"))?;
+    layout.add_texture_ref(MATURITY_ATLAS);
+    layout.add_material_from_template(template, MATURITY_ATLAS, Some(MATURITY_ATLAS))
+        .map_err(err("Olimar maturity material"))?;
+
+    // Each hidden slot starts with one valid Leaf quad. The runtime selects its window before showing it.
+    let [top_left, top_right, bottom_left, bottom_right] = maturity_atlas::uv(0).map(|[x, y]| Vec2 { x, y });
+    let quad = PaneTexCoord { top_left, top_right, bottom_left, bottom_right };
+    let first = panes::IDX_BUFF_OVERLAY_PICTURE + maturity_atlas::FIRST_PICTURE;
+    for index in first..first + maturity_atlas::PICTURE_COUNT {
+        let name = panes::name_of(index);
+        layout.set_pane(name.as_str(), &PaneEdit { bind_material: Some(MATURITY_ATLAS.into()), ..Default::default() })
+            .map_err(err("Olimar maturity picture material"))?;
+        let picture = layout.find_pane_mut(name.as_str())
+            .and_then(|pane| pane.picture.as_mut())
+            .ok_or("Olimar maturity pane is missing its picture")?;
+        picture.tex_coords = vec![quad];
+    }
+    Ok(())
+}
+
 fn add_waiting_text_material(layout: &mut BFLYT) -> Result<()> {
     if layout.materials.iter().any(|m| m.name == OWNED_TEXT_MATERIAL) {
         return Err("owned text material already exists".into());
@@ -404,6 +443,7 @@ fn build(stock_path: &str, out: &str, waiting: bool) -> Result<()> {
         layout.set_pane(name.as_str(), &PaneEdit { bind_material: Some(REPEAT_TEXTURE.into()), ..Default::default() })
             .map_err(err("loop material"))?;
     }
+    add_maturity_atlas(&mut layout, &mut bntx, &orb_template)?;
     arc.files[textures].data = write_bntx(&bntx).map_err(err("write item textures"))?;
     arc.files[index].data = write_bflyt(&layout).map_err(err("write bflyt"))?;
     let target = write_arc(&arc).map_err(err("write arc"))?;
@@ -432,6 +472,7 @@ fn build(stock_path: &str, out: &str, waiting: bool) -> Result<()> {
         "panes_added": specs.len() + usize::from(waiting),
         "item_icons": panes::ITEM_ICONS,
         "recording_icons": [SAVE_TEXTURE, REPEAT_TEXTURE],
+        "maturity_atlas": MATURITY_ATLAS,
         "egg_pictures": egg_pictures().map(|(texture, _)| texture),
     });
     std::fs::write(format!("{out}/report.json"), serde_json::to_string_pretty(&report).unwrap() + "\n")

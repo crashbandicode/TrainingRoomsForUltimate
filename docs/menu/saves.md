@@ -94,7 +94,7 @@ Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, r
 
 ### Olimar's Pikmin
 
-Each slot shows a colour box beside the separate colour and maturity values, with a neutral box for **Natural** and **None**.
+Each slot shows a neutral box for Natural or None, or its chosen colour beside the leaf, bud or flower you set.
 
 ## Setup library
 
