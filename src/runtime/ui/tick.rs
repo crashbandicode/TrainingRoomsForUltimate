@@ -100,6 +100,20 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         }
     }
     if (waiting && !lobby) || (!waiting && !game::is_training_mode()) {
+        // The waiting layout can be suspended with its pane tree still live.
+        // Clear any overrides before dropping ownership of those panes.
+        if let Some(mut r) = RESOLVED.try_lock() {
+            if r.layout == layout as usize && !INVALIDATE.load(Ordering::Acquire) {
+                if let Some(panes) = r.panes.as_ref() {
+                    thumbs::hide();
+                    thumbs::run(panes);
+                    chips::hide();
+                    chips::run(panes);
+                }
+                // Preserve the HUD visibility transition and redraw on resume.
+                r.drawn_seq = FRAME_SEQ.load(Ordering::Acquire).wrapping_sub(1);
+            }
+        }
         renderer_lost("practice layout inactive");
         return;
     }
@@ -111,7 +125,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         crate::runtime::ui::texture::tick();
     }
     let Some(mut r) = RESOLVED.try_lock() else { return };
-    if r.layout != layout as usize || INVALIDATE.swap(false, Ordering::AcqRel) {
+    if INVALIDATE.swap(false, Ordering::AcqRel) || r.layout != layout as usize {
         resolve(&mut r, layout, waiting);
         // What the crop window hid comes back through the panes just resolved.
         let Resolved { panes, crop, .. } = &mut *r;
@@ -162,33 +176,32 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     }
     let was_shown = *shown;
     *shown = visible;
-    let seq = FRAME_SEQ.load(Ordering::Acquire);
-    if visible && (seq != *drawn_seq || !was_shown) {
-        // Wait-free (stream/sync): the worker hands frames over through a triple buffer; the tick reads its own slot.
-        FRAME.with_latest(|frame, _| {
-            // SAFETY: as the draw this tick made before (the panes were resolved from the live layout this tick).
-            unsafe { panes.draw(frame) };
-            thumbs::note_frame(frame);
-            chips::note_frame(frame);
+    if visible {
+        let seq = FRAME_SEQ.load(Ordering::Acquire);
+        FRAME.with_latest(|frame, fresh| {
+            let redraw = fresh || seq != *drawn_seq || !was_shown;
+            if redraw {
+                thumbs::note_frame(frame);
+            }
+            // Reconcile the tile overrides with this frame before drawing. Steve's effect
+            // residency can change even while the worker keeps showing the same frame.
+            let pictures_changed = unsafe { thumbs::run(panes) };
+            if redraw || pictures_changed {
+                unsafe { panes.draw(frame) };
+                chips::note_frame(frame);
+                if DRAWS.fetch_add(1, Ordering::Relaxed) == 0 {
+                    log(format_args!("[Ui] first draw seq={seq}"));
+                }
+            }
         });
         *drawn_seq = seq;
-        if DRAWS.fetch_add(1, Ordering::Relaxed) == 0 {
-            log(format_args!("[Ui] first draw seq={seq}"));
-        }
-    }
-    // The clip editor's held scrub repeats once per drawn frame of the Training layout (the layer's fter_draw, a no-op unless the
-    // editor is in the foreground).
-    crate::runtime::macros::after_layout_draw();
-    // The stage grid's thumbnails (SPEC-core-07 section 4.5): requested when a stage page shows, released when it changes or
-    // the menu closes; `thumbs::run` also lets the helper retire released textures, once per UI frame.
-    if !visible {
+    } else {
         thumbs::hide();
+        thumbs::run(panes);
         chips::hide();
     }
-    // The texture helper's Eden proof (feature `texture-probe`): binds a few stage textures to menu tiles and photographs them.
-    if thumbs::run(panes) {
-        FRAME_SEQ.fetch_add(1, Ordering::Release);
-    }
+    // The clip editor's held scrub repeats once per tick while it is in the foreground.
+    crate::runtime::macros::after_layout_draw();
     // The DI / SDI chips (SPEC-core-07 section 4.6): the game's own effect texture on the chip pointers while that grid shows.
     if chips::run(panes) {
         FRAME_SEQ.fetch_add(1, Ordering::Release);
