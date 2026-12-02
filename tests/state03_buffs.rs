@@ -658,16 +658,14 @@ fn buffs_f3_steve_restore_caps_before_native_writes() {
         .replace("// MODEL", include_str!("../src/model/state/steve.rs"))
         .replace("// RESTORE", restore)
         .replace("// SAVED", &format!("let saved = {saved:?};"));
-    let dir = std::env::temp_dir().join(format!("training-rooms-steve-restore-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_scratch::Scratch::new("training-rooms-steve-restore");
     let input = dir.join("steve.rs");
-    let binary = dir.join("steve");
+    let binary = dir.join(format!("steve{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&input, source).unwrap();
     let compile = std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
         .args(["--edition=2021", "-Awarnings"]).arg(&input).arg("-o").arg(&binary).output().unwrap();
     assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
     let run = std::process::Command::new(binary).output().unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
 
