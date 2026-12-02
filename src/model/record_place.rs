@@ -970,7 +970,7 @@ mod tests {
         let returning = take.split("if ask == 3 {").nth(1).unwrap().split("} else").next().unwrap();
         assert!(returning.contains("CHECKPOINT.lock().clear()"));
         let states = include_str!("../runtime/features/states.rs");
-        let session = states.split("fn clear_session()").nth(1).unwrap().split("\n}").next().unwrap();
+        let session = states.split("fn clear_session(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(session.contains("preview::clear()"));
         let named = include_str!("../runtime/macros/named_macros.rs");
         let publish = named.split("pub fn publish_queries()").nth(1).unwrap().split("\n}").next().unwrap();

@@ -328,16 +328,20 @@ const FIXTURE: &str = include_str!("support/roster_request_handoff_fixture.rs");
 fn only_the_own_install_clear_preserves_the_editor() {
     let training = include_str!("../src/runtime/lobby/training/mod.rs");
     let recorder = include_str!("../src/runtime/features/recorder.rs");
-    assert!(block(training, "pub(crate) fn clear_session_state(keep_clip:").contains("recorder::session_clear(keep_clip)"));
+    assert!(block(training, "pub(crate) fn clear_session_state(keep_clip:").contains("clear_session_state_for(keep_clip, None)"));
+    assert!(block(training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip)"));
     assert!(block(recorder, "pub fn session_clear(").contains("named_macros::clear_session(keep_clip)"));
     for (production, sites) in [
         (include_str!("../src/runtime/roster/character_roster.rs"), 1),
         (include_str!("../src/runtime/mii/mii_ordinary_player.rs"), 2),
         (include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), 2),
     ] {
-        let clears: Vec<_> = production.lines().filter(|l| l.contains("training::clear_session_state(")).collect();
+        let clears: Vec<_> = production.lines().filter(|l| l.contains("training::clear_session_state(") || l.trim_start().starts_with("clear_roster_session(")).collect();
         assert_eq!(clears.len(), sites);
-        assert!(clears.iter().all(|l| l.contains("roster_requests::owns_install(")));
+        assert!(clears.iter().all(|l| l.contains("roster_requests::owns_install(") || l.contains("clear_roster_session(")));
+        if production.contains("fn clear_roster_session(") {
+            assert!(block(production, "fn clear_roster_session(").contains("clear_session_state_for(super::roster_requests::owns_install(player, kind)"));
+        }
     }
     let named = include_str!("../src/runtime/macros/named_macros.rs");
     let event = named.lines().find(|l| l.starts_with("enum Lifecycle ")).unwrap();
