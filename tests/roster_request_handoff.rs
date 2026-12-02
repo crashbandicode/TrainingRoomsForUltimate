@@ -1,6 +1,48 @@
 //! Execute the real CPU roster request routing and readiness functions in a host-only fixture.
 use std::{fs, process::Command};
 
+#[test]
+fn both_ordinary_reloads_keep_the_costume_written_by_the_cold_installer() {
+    let install = block(
+        include_str!("../src/runtime/roster/character_roster.rs"),
+        "unsafe fn reload_at_pose(",
+    );
+    assert!(
+        install.contains(") -> Option<u8>") && install.contains("Some(descriptor.costume())"),
+        "return a costume receipt only when the cold installer writes the presentation row"
+    );
+    for (role, source) in [
+        ("Player", include_str!("../src/runtime/mii/mii_ordinary_player.rs")),
+        ("CPU", include_str!("../src/runtime/mii/mii_ordinary_cpu.rs")),
+    ] {
+        assert!(
+            source.contains("current.published_costume = published_costume;\n        current.installing=false;"),
+            "{role}: carry the installed costume on the current ticket before admitting native callbacks"
+        );
+    }
+}
+
+#[test]
+fn player_ready_checks_the_own_published_costume() {
+    let player = include_str!("../src/runtime/mii/mii_ordinary_native.rs");
+    let ready = block(player, "pub(super) unsafe fn completed(");
+    assert!(ready.contains("now.control == role_owner::expected_control(track.before.control, track.published_costume)"));
+    assert!(ready.contains("now.protected==track.before.protected"));
+}
+
+#[test]
+fn cpu_prequeue_and_ready_check_the_own_published_costume() {
+    let selector = include_str!("../src/runtime/mii/mii_selector_native.rs");
+    for phase in ["pub(crate) unsafe fn publication_in(", "pub(crate) unsafe fn completed("] {
+        let guard = block(selector, phase);
+        assert!(
+            guard.contains("now.control == role_owner::expected_control(before.control, published_costume)"),
+            "{phase}: require the published colour and preserve the other control bytes"
+        );
+        assert!(guard.contains("now.protected == before.protected"));
+    }
+}
+
 fn replace_once(template: String, marker: &str, replacement: &str) -> String {
     assert_eq!(
         template.matches(marker).count(),
