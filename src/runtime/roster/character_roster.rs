@@ -911,14 +911,21 @@ fn request_cpu_kind_with(kind: u32, enqueue_fighter: impl FnOnce(TrioFighter) ->
 
 /// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied
 /// without the CPU Character receipt and never persisted as the user's choice.
-pub fn request_practice_cpu_kind(kind: u32) -> bool {
-    let Some(fighter) = TrioFighter::from_kind(kind) else {
-        return false;
-    };
+pub fn request_practice_cpu(fighter: TrioFighter) -> bool {
     if state_for(Role::Cpu).lock().pending.is_some() {
         return false;
     }
     matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)
+}
+
+/// The caller supplies the live CPU kind and its checked accessor on the game thread.
+pub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option<TrioFighter> {
+    if TrioFighter::supports_form(kind) {
+        let colour = crate::runtime::features::states::body_costume(kind, accessor)?;
+        TrioFighter::saved_costume(kind, colour)
+    } else {
+        TrioFighter::from_kind(kind)
+    }
 }
 
 /// Restore the checked palette from a state; either role can request a one-off load.

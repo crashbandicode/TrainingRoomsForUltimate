@@ -1197,7 +1197,7 @@ fn the_original_cpu_comes_back_after_the_picker_put_the_body_back() {
     let service = src("src/runtime/features/edge_juggle/practice_cpu.rs");
     let serve = item(&service, "pub(in crate::runtime) fn service_practice_cpu_selection(");
     assert!(serve.contains("|| picker::observable(selected, super::leaving_picker, || {"));
-    assert!(serve.contains("(!roster::busy() && roster::cpu_reload_ready()).then(roster::cpu_kind).flatten()"));
+    assert!(serve.contains("(!roster::busy() && roster::cpu_reload_ready()).then(super::observed_cpu).flatten()"));
     let runtime = src("src/runtime/features/edge_juggle.rs");
     // A busy engine reads as held: the service asks again on its next tick. B's menu request counts too: the menu
     // opens on Player 1's next poll, and a request the roster finds waiting under an open menu is dropped with a notice.

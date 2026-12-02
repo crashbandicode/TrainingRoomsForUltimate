@@ -138,6 +138,14 @@ impl TrioFighter {
         (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })
     }
 
+    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {
+        self.kind() == live.kind() && if self.0 & 0x2000 != 0 {
+            self == live
+        } else {
+            self.form().is_none_or(|form| live.form() == Some(form))
+        }
+    }
+
     pub(crate) fn pick_value(self) -> u8 {
         self.form().map_or(1, |form| form as u8 + 1)
     }

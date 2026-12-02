@@ -39,7 +39,7 @@ fn service_retries_explicit_loads_and_not_waiting_restores() {
     assert!(helper.contains("request_player_kind(target)"));
     assert!(helper.contains("EDITOR_RETURN.lock().accepted("));
     assert!(!helper.contains("queue_request("));
-    let cpu = between(ROSTER, "fn request_cpu_kind_with(", "pub fn request_practice_cpu_kind(");
+    let cpu = between(ROSTER, "fn request_cpu_kind_with(", "pub fn request_practice_cpu(");
     let player = between(ROSTER, "pub fn request_player_kind(", "pub(crate) fn withdraw_direct(");
     assert!(cpu.contains("state_for(Role::Cpu).lock().pending.is_some()"));
     assert!(player.contains("state_for(Role::Player).lock().pending.is_some()"));

@@ -276,6 +276,12 @@ impl RosterEditor {
     fn apply_practice_picker(&mut self, menu: &mut Menu, cell: usize, button: Button) {
         use crate::model::mashout::picker::Chip;
         if cell == usize::from(crate::model::menu::MASHOUT_SEEK) {
+            if self.use_ != RosterUse::Buffs {
+                self.grid.restore_cycle_previews(0);
+                if let Some(choice) = self.practice_choice(menu) {
+                    self.grid.set_costume_preview(choice);
+                }
+            }
             let saved = if self.use_ == RosterUse::Buffs {
                 menu.env().fighter_kinds[usize::from(menu.buffs_cpu())].map(Chip::Fighter)
             } else { self.practice_chip(menu) };
@@ -311,10 +317,10 @@ impl RosterEditor {
                     }
                     RosterUse::PracticeCpu(game) => {
                         if !fighter.is_some_and(|kind| self.mii_blocked(kind)) {
-                            menu.open_practice_cpu(game, fighter, cell);
+                            menu.open_practice_cpu(game, info.choice(), cell);
                         }
                     }
-                    _ => menu.mashout_open(fighter.map_or(Chip::Random, Chip::Fighter), cell),
+                    _ => menu.mashout_open(fighter.map_or(Chip::Random, Chip::Fighter), cell, info.form()),
                 }
             }
             _ => {}
@@ -324,8 +330,16 @@ impl RosterEditor {
     fn practice_chip(&self, menu: &Menu) -> Option<crate::model::mashout::picker::Chip> {
         use crate::model::mashout::picker::{self, Chip};
         match self.use_ {
-            RosterUse::PracticeCpu(game) => Some(menu.practice_cpu_pick(game).fighter.map_or(Chip::Random, Chip::Fighter)),
+            RosterUse::PracticeCpu(game) => Some(menu.practice_cpu_pick(game).fighter_choice().map_or(Chip::Random, |choice| Chip::Fighter(choice.kind()))),
             RosterUse::Mashout => menu.mashout_config().and_then(picker::chip_of),
+            _ => None,
+        }
+    }
+
+    fn practice_choice(&self, menu: &Menu) -> Option<TrioFighter> {
+        match self.use_ {
+            RosterUse::PracticeCpu(game) => menu.practice_cpu_pick(game).fighter_choice(),
+            RosterUse::Mashout => menu.mashout_config()?.attacker_choice(),
             _ => None,
         }
     }
@@ -340,6 +354,7 @@ impl RosterEditor {
         frame.tile_cpu = buffs.is_none() || menu.buffs_cpu();
         frame.tile_sig = 0x8000_0002;
         let saved = self.practice_chip(menu);
+        let saved_form = self.practice_choice(menu).and_then(TrioFighter::form);
         for cell in 0..CELLS.min(frame.tiles.len()) {
             let Some(info) = self.grid.info(cell) else { continue };
             frame.tile_n[cell] = info.stock_tile();
@@ -356,7 +371,8 @@ impl RosterEditor {
                 (true, _) => "Random",
             };
             let mut label = Text::<28>::new();
-            let _ = write!(label, "{}{}", if chip.is_some() && chip == saved { "> " } else { "" }, name);
+            let picked = chip.is_some() && chip == saved && saved_form.is_none_or(|form| info.form() == Some(form));
+            let _ = write!(label, "{}{}", if picked { "> " } else { "" }, name);
             frame.tiles[cell] = label;
             let kind = info.kind().map(|kind| kind as i32);
             if let Some(buffs) = &buffs {

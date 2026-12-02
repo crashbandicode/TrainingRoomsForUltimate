@@ -1,5 +1,6 @@
 //! Reviewed primary move catalog (MOVES.md, 2026-11-15). These are entry requests,
 //! not runtime support claims. Actual initialized native records supply all mechanics.
+use crate::engine::swap::trio::{CostumeForm, TrioFighter};
 use crate::model::{fighter_choices as choices, settings::Snapshot};
 
 pub const ATTACKERS: &[(u32, &str)] = choices::CHOICES;
@@ -82,6 +83,7 @@ pub struct Scenario {
     pub id: u16,
     pub state: State,
     pub attacker_kind: u32,
+    pub attacker_form: Option<CostumeForm>,
     pub attacker_name: &'static str,
     pub name: &'static str,
     pub plan: Plan,
@@ -91,6 +93,13 @@ pub struct Scenario {
     pub evidence: &'static str,
 }
 
+impl Scenario {
+    pub fn attacker(self) -> Option<TrioFighter> {
+        let fighter = TrioFighter::from_kind(self.attacker_kind)?;
+        self.attacker_form.map_or(Some(fighter), |form| fighter.with_form(form))
+    }
+}
+
 /// TR choices Olimar (0x2b). Its ordinary grab row is graded with one Pikmin (`entry::ONE_PIKMIN`).
 pub const OLIMAR: u32 = 0x2b;
 
@@ -98,7 +107,7 @@ const fn entry(id: u16, state: State, kind: u32, name: &'static str, plan: Plan,
     let mut i = 0;
     while i < ATTACKERS.len() {
         if ATTACKERS[i].0 == kind {
-            return Scenario { id, state, attacker_kind: kind, attacker_name: ATTACKERS[i].1, name, plan, grab: 0, evidence };
+            return Scenario { id, state, attacker_kind: kind, attacker_form: None, attacker_name: ATTACKERS[i].1, name, plan, grab: 0, evidence };
         }
         i += 1;
     }
@@ -261,11 +270,22 @@ pub struct Config {
     pub state: usize,
     pub attacker: usize,
     pub grab: usize,
+    pub attacker_form: Option<CostumeForm>,
 }
 impl Config {
+    pub fn attacker_choice(self) -> Option<TrioFighter> {
+        let mut move_ = scenario(self.attacker)?;
+        move_.attacker_form = self.attacker_form;
+        move_.attacker()
+    }
+
     pub fn from_snapshot(rows: &Snapshot) -> Option<Self> {
         let index = |id| rows.get(id).and_then(|row| row.iter().position(|v| *v != 0)).unwrap_or(0);
-        let value = Self { state: index(STATE_ROW), attacker: index(ATTACKER_ROW), grab: index(GRAB_ROW) };
+        let attacker = index(ATTACKER_ROW);
+        let attacker_form = rows.get(ATTACKER_ROW).and_then(|row| {
+            TrioFighter::from_pick_value(scenario(attacker)?.attacker_kind, *row.get(attacker)?)
+        }).and_then(TrioFighter::form);
+        let value = Self { state: index(STATE_ROW), attacker, grab: index(GRAB_ROW), attacker_form };
         value.resolve(0, 0).map(|_| value)
     }
 
@@ -279,7 +299,12 @@ impl Config {
             if count == 0 { return None; }
             *CATALOG.iter().filter(pool).nth((attacker_roll % count as u64) as usize)?
         } else {
-            scenario(self.attacker)?
+            let mut scenario = scenario(self.attacker)?;
+            scenario.attacker_form = self.attacker_form;
+            if scenario.attacker_form.is_some() {
+                scenario.attacker_name = scenario.attacker()?.name();
+            }
+            scenario
         };
         if value.plan == Plan::Grab {
             value.grab = if self.grab == 3 { (grab_roll % 3) as usize } else { self.grab };
@@ -362,7 +387,7 @@ mod tests {
         #[test]
         fn random_selection_covers_each_state_and_all_rows() {
             for state in 0..STATE_LABELS.len() {
-                let config = Config { state, attacker: 89, grab: 3 };
+                let config = Config { state, attacker: 89, grab: 3, ..Config::default() };
                 let expected: Vec<_> = CATALOG.iter().filter(|s| (state == 5 || s.state == State::ALL[state]) && selectable(**s)).map(|s| s.id).collect();
                 let seen: Vec<_> = (0..expected.len()).map(|roll| config.resolve(roll as u64, 0).unwrap().id).collect();
                 assert_eq!(seen, expected);
@@ -373,7 +398,7 @@ mod tests {
             assert_eq!(attacker_index(RANDOM_STATE, 0), Some(89));
             for index in 0..ATTACKER_LABELS.len() {
                 if index != 89 {
-                    assert_eq!(Config { state: 5, attacker: index, grab: 0 }.resolve(0, 0), None);
+                    assert_eq!(Config { state: 5, attacker: index, grab: 0, ..Config::default() }.resolve(0, 0), None);
                 }
             }
         }
@@ -389,7 +414,7 @@ mod tests {
                 for state in 0..STATE_LABELS.len() {
                     assert!(!attacker_valid(state, index));
                     assert_eq!(attacker_option(state, index), None);
-                    assert_eq!(Config { state, attacker: index, grab: 0 }.resolve(0, 0), None);
+                    assert_eq!(Config { state, attacker: index, grab: 0, ..Config::default() }.resolve(0, 0), None);
                 }
                 // A saved index pointing at a hidden row falls back through the existing invalid path.
                 let mut row = vec![0; ATTACKER_LABELS.len()];
@@ -401,7 +426,7 @@ mod tests {
             for state in [1usize, 2, 5] {
                 let pool: std::collections::BTreeSet<_> = CATALOG.iter()
                     .filter(|s| (state == 5 || s.state == State::ALL[state]) && selectable(**s)).map(|s| s.id).collect();
-                let config = Config { state, attacker: RANDOM_ATTACKER, grab: 0 };
+                let config = Config { state, attacker: RANDOM_ATTACKER, grab: 0, ..Config::default() };
                 let rolled: std::collections::BTreeSet<_> = (0..pool.len() as u64 * 4).map(|r| config.resolve(r, 0).unwrap().id).collect();
                 assert_eq!(rolled, pool, "state {state}");
                 assert!(!rolled.contains(&106) && !rolled.contains(&115));
@@ -426,12 +451,12 @@ mod tests {
                 assert_eq!(attacker_label(own, option), Some((s.attacker_name, s.name)));
                 for state in 0..STATE_LABELS.len() {
                     assert!(!attacker_valid(state, index));
-                    assert_eq!(Config { state, attacker: index, grab: 0 }.resolve(0, 0), None);
+                    assert_eq!(Config { state, attacker: index, grab: 0, ..Config::default() }.resolve(0, 0), None);
                     if state != own { assert_eq!(attacker_option(state, index), None); }
                 }
                 for roll in 0..512 {
                     for state in [own, RANDOM_STATE] {
-                        assert_ne!(Config { state, attacker: RANDOM_ATTACKER, grab: 0 }.resolve(roll, 0).map(|r| r.id), Some(id));
+                        assert_ne!(Config { state, attacker: RANDOM_ATTACKER, grab: 0, ..Config::default() }.resolve(roll, 0).map(|r| r.id), Some(id));
                     }
                 }
                 let mut row = vec![0; ATTACKER_LABELS.len()];
@@ -461,14 +486,14 @@ mod tests {
                 let index = if (id as usize) < RANDOM_ATTACKER { id as usize } else { id as usize + 1 };
                 for state in 0..STATE_LABELS.len() {
                     assert!(!attacker_valid(state, index), "id {id}");
-                    assert_eq!(Config { state, attacker: index, grab: 0 }.resolve(0, 0), None);
+                    assert_eq!(Config { state, attacker: index, grab: 0, ..Config::default() }.resolve(0, 0), None);
                 }
                 for roll in 0..512 {
-                    assert_ne!(Config { state: RANDOM_STATE, attacker: RANDOM_ATTACKER, grab: 0 }.resolve(roll, 0).unwrap().id, id);
+                    assert_ne!(Config { state: RANDOM_STATE, attacker: RANDOM_ATTACKER, grab: 0, ..Config::default() }.resolve(roll, 0).unwrap().id, id);
                 }
             }
             // Egg has one row; it is startable, so its pool is non-empty. An empty pool resolves None (not panics).
-            assert!(Config { state: 3, attacker: RANDOM_ATTACKER, grab: 0 }.resolve(0, 0).is_some());
+            assert!(Config { state: 3, attacker: RANDOM_ATTACKER, grab: 0, ..Config::default() }.resolve(0, 0).is_some());
         }
 
         #[test]
