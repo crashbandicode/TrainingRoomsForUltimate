@@ -176,7 +176,7 @@ pub static DEFS: [Def; 21] = {
         def(Hero, "Bounce", Tick, 1, 3),
         def(Hero, "MP", Domain::Number(0, 100, ""), 2, 16),
         def(Joker, "Arsene", ACTIVE_ONLY, 0, 4),
-        def(WiiFit, "Deep Breathing", ACTIVE_ONLY, 0, 5),
+        def(WiiFit, "Deep Breathing", ACTIVE, 0, 5),
         def(Cloud, "Limit", PERCENT, 0, 6),
         def(LittleMac, "KO Meter", PERCENT, 0, 7),
         def(Sephiroth, "Wing", ACTIVE, 0, 8),
@@ -560,9 +560,15 @@ impl BuffState {
             }
             BuffKind::WiiFit => {
                 if cells[5] != 1 {
-                    out.done = true;
+                    self.buffing = false;
+                    out.done = cells[5] != 2 || facts.wii_effective_frames <= 0;
+                    // The game restores the multipliers and removes the effects when the timer reaches zero.
+                    if !out.done && first && facts.wii_effective_frames > 1 {
+                        out.plan.push(Step::SetInt(C::WiiFitEffectiveFrame, 1));
+                        self.started = true;
+                    }
                 } else {
-                    self.started = true;
+                    self.started = false;
                     self.buffing = true;
                     if facts.wii_success_before && !facts.wii_success_now {
                         out.done = true;

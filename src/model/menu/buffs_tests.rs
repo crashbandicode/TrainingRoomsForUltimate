@@ -133,7 +133,7 @@ fn the_popup_writes_the_editing_role() {
     assert!(m.screen().is_none());
     // The close commits both edited keys.
     let committed = m.commit_onto(&Settings::factory());
-    assert_eq!(StateSettings::from_snapshot(&committed.menu).buffs.cells[1][4], 2);
+    assert_eq!(StateSettings::from_snapshot(&committed.menu).buffs.cells[1][4], 1);
 }
 
 /// A number: A starts the edit, Up / Down step it, B ends the edit before it closes the pop-up.
