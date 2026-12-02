@@ -1016,6 +1016,14 @@ fn the_input_display_degrades_apart_from_input_delay() {
 }
 
 #[test]
+fn unreadable_aura_table_preserves_ordinary_loads_and_the_notice_path() {
+    let offset = model::sites_pkg3::STATE_LUCARIO_DAMAGE_TABLE_OFFSET;
+    let usable = |site: &model::sites::Site| site.offset != offset;
+    assert!(capabilities::unit_usable(Feature::StateCore, &usable));
+    assert!(!Granted::from_usable(&usable).allows(offset));
+}
+
+#[test]
 fn optional_grader_rows_disable_only_grading() {
     let boot = include_str!("../src/runtime/boot.rs");
     assert!(boot.contains(
