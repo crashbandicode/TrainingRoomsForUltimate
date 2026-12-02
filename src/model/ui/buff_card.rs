@@ -129,6 +129,7 @@ fn sections(kind: BuffKind) -> &'static [(usize, &'static str, Layout)] {
         Olimar => &[(0, "Pikmin lineup · First to last", Pikmin), (8, "", Rows)],
         Robin => &[(0, "Sword", Rows), (1, "Tomes", Rows)],
         MinMin => &[(0, "Left ARM", Rows), (1, "Right ARM", Rows)],
+        Shulk => &[(0, "Monado Arts", Rows)],
         _ => &[(0, "", Rows)],
     }
 }
@@ -155,7 +156,8 @@ pub fn pictures(frame: &Frame, mut emit: impl FnMut(usize, Picture)) {
 /// below the content and supplies the role tabs and footer.
 pub fn visit(kind: BuffKind, codes: &[u8], focus: usize, emit: impl FnMut(Item)) {
     let defs = buff::defs(kind);
-    let mut card = Card { codes, focus, emit, top: 360.0 };
+    // The header's role plate ends at y = 414.
+    let mut card = Card { codes, focus, emit, top: 396.0 };
     card.text(Rect::new(-226.0, 440.0, 540.0, 44.0), Text::Title);
     card.text(Rect::new(425.0, 440.0, 142.0, 44.0), Text::Reset);
 

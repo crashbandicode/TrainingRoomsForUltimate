@@ -422,6 +422,24 @@ fn robin_has_five_simultaneous_bars_and_min_min_has_two_arm_sections() {
     assert!(left.y > first.y && first.y > right.y && right.y > second.y);
 }
 
+/// The header (title, role plate, reset cue) ends at y = 414. The first content starts right under it on every card, and
+/// a card that is only ticks says what they are.
+#[test]
+fn content_starts_just_under_the_header_and_shulks_ticks_are_captioned() {
+    for kind in buff::DEFS.iter().map(|d| d.fighter) {
+        let items = layout(kind, &[], 0);
+        let edges = items.iter().filter_map(|item| match item {
+            Item::Rect { bounds, .. } => Some(bounds),
+            Item::Text { bounds, text } if !matches!(text, Text::Title | Text::Reset) => Some(bounds),
+            _ => None,
+        });
+        let top = edges.map(|r| r.y + r.h / 2.0).fold(f32::MIN, f32::max);
+        assert!((384.0..=400.0).contains(&top), "{kind:?}: content starts at {top}");
+    }
+    let shulk = layout(BuffKind::Shulk, &[], 0);
+    text_box(&shulk, |text| matches!(text, Text::Caption("Monado Arts")));
+}
+
 #[test]
 fn the_buff_card_keeps_the_size_of_each_published_frame() {
     assert_eq!(core::mem::size_of::<Frame>(), 18_400);
