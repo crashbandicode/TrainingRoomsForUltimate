@@ -111,6 +111,7 @@ pub fn load_replay_capture() {
 }
 
 fn run() {
+    let mut course_sweep = super::btt::CourseSweep::default();
     loop {
         BUSY.store(false, Ordering::Release);
         std::thread::sleep(POLL);
@@ -118,7 +119,7 @@ fn run() {
         #[cfg(feature = "diag")]
         diag_requests();
         // rc.14 Break the Targets: the saved layouts' reads and writes (tt_files).
-        super::btt::service();
+        super::btt::service(&mut course_sweep);
         let shortcuts = SHORTCUTS.lock().take();
         if let Some(shortcuts) = shortcuts {
             write_shortcuts(shortcuts);
