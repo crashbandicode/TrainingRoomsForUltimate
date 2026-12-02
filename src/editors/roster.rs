@@ -541,7 +541,7 @@ impl RosterEditor {
                     numbers[r].count = numbers[r].count.max(n);
                 }
             }
-            let all = is_all(values);
+            let all = is_all(&values);
             for (cell, info) in (0..CELLS).filter_map(|c| Some((c, self.grid.info(c)?))) {
                 let badge = info.kind().and_then(|k| badges[catalog_index(&kinds, k)?]);
                 let text = &mut frame.tile_badges[r][cell];

@@ -266,7 +266,7 @@ mod tests {
                 values.clone()
             },
             {
-                values[0] = self.header;
+                values[0] = 1;
                 values.clone()
             },
         ] {
