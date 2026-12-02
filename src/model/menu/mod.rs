@@ -63,6 +63,9 @@ pub struct Env {
     pub waiting_room: bool,
     /// Optional native projectile boundary passed its guards.
     pub btt_projectiles_ready: bool,
+    pub course_options: super::btt::CourseOptions,
+    pub course_label: super::storage::FixedPath<72>,
+    pub course_revision: Option<u32>,
     /// rc.14: how many Stage Builder stages the save holds (extra tiles after the catalog on the stage grids).
     pub custom_stages: u16,
     /// The practice game the menu can stop.
@@ -86,6 +89,9 @@ impl Default for Env {
             build_tag: "",
             waiting_room: false,
             btt_projectiles_ready: true,
+            course_options: super::btt::CourseOptions::default(),
+            course_label: super::storage::FixedPath::new(),
+            course_revision: None,
             custom_stages: 0,
             running: None,
             eggs_finished: false,
@@ -148,6 +154,7 @@ pub struct Outbox {
     /// Place targets (Break the Targets): the menu closes into the placing view.
     pub place_targets: bool,
     pub target_trace: Option<Editor>,
+    pub course_options: Option<super::btt::CourseOptions>,
     /// Stage tech: close into the surface picker.
     pub tech_point: bool,
     /// Stage tech: close into the guided exercise draft.
@@ -701,6 +708,13 @@ impl Menu {
         self.focus().map(group_of).unwrap_or(usize::from(table::SAVES_MACROS)) as u8
     }
 
+    pub fn bind_course(&mut self, revision: u32, options: super::btt::CourseOptions, label: super::storage::FixedPath<72>) {
+        self.env.course_revision = Some(revision);
+        self.env.course_label = label;
+        self.env.course_options = options;
+        self.outbox.course_options = None;
+    }
+
     pub fn env(&self) -> &Env {
         &self.env
     }
@@ -831,7 +845,20 @@ impl Menu {
 
     // ---- reading values ----------------------------------------------------------------------
 
+    fn course_flag<'a>(options: &'a mut super::btt::CourseOptions, id: &str) -> Option<&'a mut bool> {
+        match id {
+            "btt_requirement" => Some(&mut options.random),
+            "btt_wrong_flash" => Some(&mut options.flash),
+            "btt_accuracy" => Some(&mut options.counters),
+            _ => None,
+        }
+    }
+
     fn get(&self, id: &str) -> &[u8] {
+        let mut options = self.env.course_options;
+        if let Some(flag) = Self::course_flag(&mut options, id) {
+            return if *flag { &[0, 1] } else { &[1, 0] };
+        }
         self.settings.menu.get(id).unwrap_or(&[])
     }
 
@@ -1103,6 +1130,13 @@ impl Menu {
     /// Replace a row; notes the change, and the re-rolls it causes (Q18 A, B11).
     fn put(&mut self, id: &str, elements: &[u8]) {
         let unchanged = self.get(id) == elements;
+        if let Some(flag) = Self::course_flag(&mut self.env.course_options, id) {
+            if !unchanged {
+                *flag = elements.get(1) == Some(&1);
+                self.outbox.course_options = Some(self.env.course_options);
+            }
+            return;
+        }
         if unchanged || self.settings.menu.set(id, elements).is_err() {
             return;
         }

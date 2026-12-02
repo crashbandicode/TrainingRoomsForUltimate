@@ -295,7 +295,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 194] = [
+pub static ROWS: [Row; 197] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -578,6 +578,12 @@ pub static ROWS: [Row; 194] = [
       "This stage's saved layouts, the five used last first.\nPlacing: ZL + Left/Right picks, ZL + Down saves, ZL + Up loads."),
     r(BTT, "Start from save state", "btt_start_save", Control::Dropdown(&o::BTT),
       "On: runs begin by loading your save state. A layout saved\nwhile On keeps that save and binds it again when loaded."),
+    r(BTT, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target"]),
+      "Allow any chosen hitbox, or assign one to each red target.\nWith no hitbox chosen, the course accepts any hit."),
+    r(BTT, "Wrong hit flash", "btt_wrong_flash", Control::Dropdown(&o::BTT),
+      "Flash the target red when an unapproved hitbox touches it."),
+    r(BTT, "Accuracy tracking", "btt_accuracy", Control::Dropdown(&o::BTT),
+      "Show valid hits, wrong hits and precision for this run."),
     r(BTT, "Hit streak", "btt_hit_streak", Control::Dropdown(&o::BTT),
       "Show your current hit streak and session best.\nA whiff resets the streak. Applies at the next Start."),
     // The same setting as in Eggs-ercise (Q3): one key, two rows.

@@ -185,6 +185,7 @@ fn saved_setups_order_as_saved_layouts_do() {
         let drills: Vec<_> = case.iter().map(|&(name, used)| (name.into(), sample(Drill::Juggler, name, 0, 0, used))).collect();
         let layouts: Vec<_> = case.iter().map(|&(name, used)| (name.into(), btt::Layout {
             schema_version: 1, name: name.into(), stage: 0, used, targets: vec![[0.0, 0.0]], purple: vec![], start_save: None,
+            precision: btt::CoursePrecision::default(),
         })).collect();
         let (drills, n) = listed(&drills, Drill::Juggler, (0, 0));
         let (layouts, m) = btt::listed(&layouts, 0);

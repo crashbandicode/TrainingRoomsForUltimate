@@ -1287,5 +1287,18 @@ fn btt_post_simulation_geometry_flows_through_the_existing_overlay() {
     assert!(take.contains("trace_receipt_epoch()") || take.contains("trace_source(owner)"));
     let pass = item(&btt, "unsafe fn pass(");
     assert!(pass.find("post_sim_attempt()").unwrap() < pass.find("take_btt_projectiles(").unwrap());
-    assert!(pass.find("take_btt_projectiles(").unwrap() < pass.find("mode.pass_indexed(").unwrap());
+    assert!(pass.find("take_btt_projectiles(").unwrap() < pass.find("score_attempt(").unwrap());
+}
+
+#[test]
+fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
+    let tick = src("src/runtime/ui/tick.rs");
+    let pass = item(&tick, "pub unsafe fn tick(");
+    assert!(pass.contains("foreground && !visible && !editing && !trace && !capture"));
+    assert!(pass.contains("!crate::runtime::macros::replay_capture::editor_open()"));
+    assert!(pass.contains("crop.resolved(Some(panes))"));
+    let view = src("src/runtime/ui/view.rs");
+    let draw = item(&view, "fn draw_precision(");
+    assert!(draw.contains("IDX_TILE_LABEL + i"));
+    assert!(draw.contains("self.hide(IDX_TILE_LABEL + i)"));
 }

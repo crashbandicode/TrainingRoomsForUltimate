@@ -201,7 +201,7 @@ impl TraceCursor {
     pub(crate) fn browse(&mut self, take: &TraceTake, direction: i32) {
         let Some(current) = self.focus else { return };
         // Reversing the order means both directions can pick a minimum.
-        let orient = |id| if direction < 0 { !id } else { id };
+        let orient = |id: u16| if direction < 0 { !id } else { id };
         let here = orient(current);
         let mut first = u16::MAX;
         let mut next = None;

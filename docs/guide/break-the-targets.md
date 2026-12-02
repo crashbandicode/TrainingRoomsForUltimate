@@ -1,5 +1,16 @@
 # Break the Targets
 
+## Choose which hitbox breaks a target
+
+1. Open **Break the Targets → Record Trace**. Use your Record chord, perform the move as Player 1, then press the chord again.
+2. Step left or right to a frame where the move connects. Use Up or Down to highlight a numbered hitbox. A selects it. Press A again to remove it.
+3. Select additional hitboxes if the course should accept several. B returns to the menu. **Review Trace** reopens the recording until you record another or leave the session.
+4. Place your targets and start. **Any selected** accepts any of your choices. **Random per target** puts the required number beside each red target. Retry keeps those assignments.
+
+Pikachu’s Thunder has two choices on the same bolt. Choose the first hit near the cloud for the downward spike. The later bolt can pass through that target. With no selection and **Projectiles break targets** on, either can break it.
+
+**Wrong hit flash** shows where an unselected hit connected. **Accuracy tracking** counts valid and wrong hits. A lingering wrong hit counts once. Save the layout to keep its choices and options. Loading it restores the rule immediately. Record another trace to inspect the move frame by frame in a later session.
+
 ## Place targets and race the clock
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/19abf9694f4aafea687f9e5c1f00076cfa015643" autoplay muted loop playsinline controls></video>

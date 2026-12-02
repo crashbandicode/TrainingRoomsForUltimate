@@ -109,6 +109,17 @@ fn unavailable_projectiles_leave_melee_and_placement_usable() {
     assert!(m.take_outbox().place_targets);
 }
 
+#[test]
+fn precision_options_follow_the_loaded_course() {
+    let options = crate::model::btt::CourseOptions { random: true, flash: false, counters: true };
+    let mut menu = Menu::new(Settings::factory(), Env { course_options: options, ..Env::default() });
+    assert_eq!(menu.value(row("btt_accuracy")), RowValue::Choice(Some(1)));
+    assert_eq!(menu.value(row("btt_requirement")), RowValue::Choice(Some(1)));
+    menu.cycle(row("btt_wrong_flash"), true);
+    assert_eq!(menu.take_outbox().course_options, Some(crate::model::btt::CourseOptions { flash: true, ..options }));
+    assert!(menu.settings().menu.get("btt_wrong_flash").is_none());
+}
+
 fn trace_actions_close_to_practice_without_starting_the_course() {
     for (id, action) in [("btt_record_trace", Editor::RecordTrace), ("btt_review_trace", Editor::ReviewTrace)] {
         let mut m = menu();

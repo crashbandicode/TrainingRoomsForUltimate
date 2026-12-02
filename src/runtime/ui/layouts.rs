@@ -16,7 +16,7 @@ use crate::model::menu::{input::Button, table::Editor, Menu};
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::screens::hot_list_frame;
 use crate::model::storage::ROOT;
-use crate::runtime::features::btt::{reread, stage, stage_label, CMDS};
+use crate::runtime::features::btt::{reread, stage, stage_label, use_course};
 use crate::runtime::features::notices;
 use crate::runtime::macros::named_macros;
 
@@ -108,16 +108,12 @@ impl SavedList for BttLayouts {
     }
 
     /// Load stages the layout for Start, or puts a running course back at Ready.
-    fn saved_use(&mut self, root: &Path, id: &str, menu: Option<&mut Menu>) -> Result<String, String> {
-        let layout = self.rows.iter().find(|r| r.0 == id).map(|r| r.1.clone()).ok_or_else(|| format!("No layout {id}"))?;
-        let hot = btt::five(&[(id.to_owned(), layout.clone())], 1)[0].ok_or_else(|| format!("No layout {id}"))?;
+    fn saved_use(&mut self, _root: &Path, id: &str, menu: Option<&mut Menu>) -> Result<String, String> {
+        let layout = self.rows.iter().find(|r| r.0 == id).map(|r| &r.1).ok_or_else(|| format!("No layout {id}"))?;
         let running = menu.is_some_and(|m| m.btt_running());
         let next = if running { "back to Ready with it" } else { "Start plays it" };
-        btt::use_file(root, id, None).map(|()| {
-            crate::runtime::features::btt::bind_course_save(root, id);
-            CMDS.post(hot);
-            format!("Loaded {}: {next}", layout.name)
-        }).map_err(|e| e.to_string())
+        use_course(id, layout.stage)?;
+        Ok(format!("Loading {}: {next}", layout.name))
     }
 }
 
