@@ -39,8 +39,8 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 | In Buffs | What to do |
 | --- | --- |
-| <a id="buffs"></a>Open a fighter card | Open **Saves → Buffs**, then press A on a portrait. Unsupported fighters are greyed out. |
-| Check which fighters have overrides | Red `+` marks Player overrides. Blue `+` marks CPU overrides. Both marks can appear together. |
+| <a id="buffs"></a>Open a fighter card | In **Saves → Buffs**, press A on a portrait. Its card opens over the grid. |
+| Read the grid | Grey means unsupported. Red `+` marks Player overrides, blue `+` CPU. Both can appear. |
 | Switch roles | ZR switches the editing role, Player or CPU, in the grid or on the card. |
 | Move or preview a form | Use the D-pad to move. On the grid, X previews a shared portrait's next form. |
 | Edit a tick box or choice | A ticks or cycles forward. X cycles backward. An empty tick box means Natural. |
