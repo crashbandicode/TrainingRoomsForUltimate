@@ -415,7 +415,7 @@ pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,rea
     }
     let request=match selection {
         Selection::Cycle=>Some(Request::CYCLE),
-        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.kind()),
+        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.encoded()),
         Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),
     };
     let manual_direct=user_request && matches!(selection,Selection::Direct(_));
@@ -641,11 +641,8 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                     let forms=if t.bank {bank_member_forms(&t.descriptor,target)}
                         else {descriptor_forms(&t.descriptor)};
                     publish_partners(Role::Player,forms);
-                    remember_owned(Role::Player,t.ticket.epoch,target,forms,
-                        t.publish,t.destination.cursor,t.destination.target==mii_cycle::Target::Original);
-                    if let Some(fighter)=TrioFighter::from_kind(target) {
-                        Role::Player.sync_selection(fighter,crate::engine::mii::ordinary_player::Requester::User);
-                    }
+                    commit_owned_pick(Role::Player,t.ticket.epoch,target,t.descriptor[0x41],forms,
+                        t.publish,t.destination.cursor,t.destination.target==mii_cycle::Target::Original,Requester::User);
                     trace!("[MiiOrdinaryPlayer] ready ticket={:?} target={:#x} index={} resource={:02x?} released={} saved_files_written=false",
                         t.ticket,target,now.binding.record_index,
                         &now.record[88..104],released);
@@ -774,6 +771,11 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             mii_cycle::Target::Fighter(kind)=>{
                 let forms=restore.map_or_else(||requested_forms_at(&menu,Role::Player,kind,step.cursor),|v|v.forms);
                 let mut descriptor=origin.descriptor;
+                let choice = restore.map(|v| v.fighter).or_else(|| request.direct_choice())
+                    .or_else(|| step.cursor.and_then(|_| menu.player_roster.choice(kind)));
+                if let Some(colour) = choice.and_then(|f| f.requested_costume(expected.descriptor[0x41])) {
+                    descriptor[0x41] = colour;
+                }
                 descriptor[0x14..0x18].copy_from_slice(&forms.count.to_le_bytes());
                 for (i,k) in forms.kinds.iter().enumerate() {
                     descriptor[0x18+i*4..0x1c+i*4].copy_from_slice(&k.to_le_bytes());
@@ -786,7 +788,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         }
     };
     let resolved=if let Some(value)=restore {
-        let original=TrioFighter::from_kind(origin.original_kind).is_some_and(|fighter|
+        let original=TrioFighter::at_costume(origin.original_kind,origin.descriptor[0x41]).is_some_and(|fighter|
             value.matches_original(fighter,descriptor_forms(&origin.descriptor),origin_saved));
         let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}
             else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {
@@ -836,9 +838,9 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             Live::Original
         } else {Live::Numbered{identity,cursor}};
         // P1-CYCLE: the cycle the menu numbers (`cycle_members` with this owner's admission), not the unfiltered roster.
-        mii_cycle::next_qualified_player_with_ice_climbers(&crate::engine::swap::cycle_members::cycle_members(menu.player_roster,admitted),&catalog,&menu::mii_preferences(),
+        mii_cycle::next_qualified_player_with_original_group(&crate::engine::swap::cycle_members::cycle_members(menu.player_roster,admitted),&catalog,&menu::mii_preferences(),
             origin_saved.map_or(Identity::Fighter(origin.original_kind),|c|Identity::Saved(c.canonical())),live,
-            menu.solo_popo_original!=menu.solo_popo_player_cycle,|step|match qualify(step) {
+            separate_original_group(&menu,0),|step|match qualify(step) {
                 Ok(value)=>Some(value),
                 Err(reason)=>{
                     if let mii_cycle::Target::Saved(choice)=step.target {
@@ -863,10 +865,11 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     };
     // A ready owned bank whose live member is already this ordinary target is the
     // same visible fighter: an order update only, never a switch or INSTALL.
+    let colour_change = super::body_bank::costume_reload(current.binding.owner,&descriptor,&current.descriptor);
     let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|
         live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));
     // Identical configuration/group needs only an order update, never INSTALL.
-    if (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))
+    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))
         && crate::engine::mii::role_owner::payload_already_active(active,publish,
             restore.is_some() || destination.target==mii_cycle::Target::Original) {
         let mut s=STATE.lock();
@@ -878,11 +881,8 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 o.cursor=destination.cursor;s.request=None;s.restore=None;drop(registry);drop(s);
                 state_for(Role::Player).lock().cursor=destination.cursor;
                 publish_partners(Role::Player,descriptor_forms(&descriptor));
-                remember_owned(Role::Player,current.binding.epoch,descriptor_kind(&descriptor),descriptor_forms(&descriptor),
-                    active,destination.cursor,destination.target==mii_cycle::Target::Original);
-                if let Some(fighter)=TrioFighter::from_kind(descriptor_kind(&descriptor)) {
-                    Role::Player.sync_selection(fighter,crate::engine::mii::ordinary_player::Requester::User);
-                }
+                commit_owned_pick(Role::Player,current.binding.epoch,descriptor_kind(&descriptor),descriptor[0x41],
+                    descriptor_forms(&descriptor),active,destination.cursor,destination.target==mii_cycle::Target::Original,Requester::User);
                 if !request.refresh_partners() {notify(Role::Player,"Player choice already active".into());}
             }
         }
@@ -918,7 +918,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         // rc.8 R5: borrowed, not a copy of the kept MiiExit (18.5 KB of `begin_prepare`'s frame).
         && STATE.lock().mii_exit.as_ref().is_some_and(|x|x.mii.ticket.epoch==current.binding.epoch
             && x.adopted==expected);
-    let plan={
+    let plan=if colour_change { None } else {
         let after=match destination.target {
             mii_cycle::Target::Fighter(kind) if publish.is_none() && same_class.is_none()
                 && descriptor_kind(&descriptor)==kind =>
@@ -961,7 +961,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     // (`body_bank::demand`), served like any group swap, instead of the Reload that tore down every resident fighter.
     // Phase 2a: a direct pick, a menu choice and a restore too.
     // Gap 3: a press out of the live Mii group (`exit`) too; it waits until its group is Built for the warm exit.
-    if !reuse && !request.refresh_partners() && same_class.is_none() && !hat_change {
+    if !colour_change && !reuse && !request.refresh_partners() && same_class.is_none() && !hat_change {
         let kind=descriptor_kind(&descriptor);
         let configuration=match destination.target {
             mii_cycle::Target::Fighter(_)=>Some(None),
@@ -1166,8 +1166,7 @@ unsafe fn bank_applied(entry:*mut u8,b:&BankTrack,settled:&native::Settled,publi
     let forms=bank_member_forms(&now.descriptor,logical);
     let original=b.destination.target==mii_cycle::Target::Original;
     publish_partners(Role::Player,forms);
-    remember_owned(Role::Player,b.ticket.epoch,logical,forms,exact,b.destination.cursor,original);
-    if let Some(fighter)=TrioFighter::from_kind(logical) {Role::Player.sync_selection(fighter,crate::engine::mii::ordinary_player::Requester::User);}
+    commit_owned_pick(Role::Player,b.ticket.epoch,logical,b.descriptor[0x41],forms,exact,b.destination.cursor,original,Requester::User);
     trace!("[MiiOrdinaryPlayer] bank ready ticket={:?} target={:#x} physical={:#x} index={} original={} mii={} resource_pair={:?} released={}",
         b.ticket,logical,descriptor_kind(&now.descriptor),now.binding.record_index,original,exact.is_some(),settled.resource_pair,released);
     notify(Role::Player,crate::engine::mii::ordinary_player::bank_notice(true,exact.is_some(),original).into());

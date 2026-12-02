@@ -406,17 +406,17 @@ pub(crate) fn mixed_targets(
     let mut targets = [None; MAX_TARGETS];
     for target in &mut targets {
         let next = if role == 0 {
-            mii_cycle::next_qualified_player_with_ice_climbers(
+            mii_cycle::next_qualified_player_with_original_group(
                 &roster,
                 catalog,
                 &preferences,
                 original,
                 live,
-                menu.solo_popo_original != menu.solo_popo_player_cycle,
+                super::character_roster::separate_original_group(menu,role),
                 qualify,
             )
         } else {
-            mii_cycle::next_qualified_cpu(&roster, catalog, &preferences, original, live, qualify)
+            mii_cycle::next_qualified_cpu(&roster, catalog, &preferences, original, live, super::character_roster::separate_original_group(menu,role), qualify)
         };
         let Some((step, value)) = next else {
             break;

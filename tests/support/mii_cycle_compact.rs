@@ -180,8 +180,8 @@ fn compact_ring_matches_reference_for_full_mixed_duplicate_and_rejected_rosters(
                         for (live_index, live) in lives.into_iter().enumerate() {
                             let first = start(&reference, live);
                             let expected = first.map(|i| reference[i]);
-                            assert_eq!(next_cycle_with_ice_climbers(ordered, catalog, &preferences,
-                                role, original, live, separate), expected);
+                            assert_eq!(next_cycle_with_original_group(ordered, catalog, &preferences,
+                                role, original, live, separate.then_some(0x4b)), expected);
                             // All positions check the one-step oracle; bounded representative
                             // positions additionally exercise every qualification policy.
                             if live_index >= 4 && live_index % 17 != 0 { continue; }
@@ -194,7 +194,7 @@ fn compact_ring_matches_reference_for_full_mixed_duplicate_and_rejected_rosters(
                                     None
                                 });
                                 let actual = next_qualified(Walk { ordered, catalog, preferences: &preferences,
-                                    role, original, separate_ice_climbers: separate }, live,
+                                    role, original, allowed_original_group: separate.then_some(0x4b) }, live,
                                     |step| qualifies(step, mode).then_some(mode));
                                 assert_eq!(actual, expected, "role={role:?} original={original:?} live={live:?} separate={separate} mode={mode}");
                                 compared += 1;

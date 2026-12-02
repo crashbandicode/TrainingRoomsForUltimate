@@ -146,17 +146,17 @@ pub(crate) enum PortraitIntent {
     Original { original_kind: u32 },
     NotMii,
 }
-fn remember_owned(role:Role,generation:u64,kind:u32,forms:Forms,
-    configuration:Option<crate::engine::mii::lifetime::Configuration>,cursor:Option<usize>,original:bool) {
-    let mut memory=WAITING_MEMORY.lock();
-    if !mii_backend::current().is_some_and(|l|l.waiting())
-        || mii_saved_alpha::current_generation(role as u32)!=generation {return;}
-    if let Some(fighter)=TrioFighter::from_kind(kind) {
-        memory.commit(role as usize,
-            WaitingValue {fighter,forms,cursor,configuration,owned:true,original});
-        drop(memory);
-        crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
-    }
+fn commit_owned_pick(role: Role, generation: u64, kind: u32, costume: u8, forms: Forms,
+    configuration: Option<crate::engine::mii::lifetime::Configuration>, cursor: Option<usize>,
+    original: bool, requester: Requester) {
+    let Some(fighter) = TrioFighter::at_costume(kind, costume) else { return };
+    role.sync_selection(fighter, requester);
+    let mut memory = WAITING_MEMORY.lock();
+    if !mii_backend::current().is_some_and(|l| l.waiting())
+        || mii_saved_alpha::current_generation(role as u32) != generation { return; }
+    memory.commit(role as usize, WaitingValue { fighter, forms, cursor, configuration, owned: true, original });
+    drop(memory);
+    crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
 }
 fn restore_owned(role:Role,value:WaitingValue)->bool {
     // Evaluate the role adapter even when the remembered value is already owned.
@@ -270,6 +270,7 @@ struct Active {
     target: TrioFighter,
     forms: Forms,
     slot: Option<usize>,
+    costume: Option<u8>,
     ticks: usize,
     phase: u32,
     departed: bool,
@@ -509,8 +510,13 @@ fn finish_install(token: InstallToken, reason: &str) -> bool {
 }
 
 fn original_kind(role: Role) -> Option<u32> {
-    let kind = ORIGINAL_KINDS[role as usize].load(Ordering::Acquire);
-    (kind != u32::MAX).then_some(kind)
+    let value = ORIGINAL_KINDS[role as usize].load(Ordering::Acquire);
+    (value != u32::MAX).then_some(value & 0xff)
+}
+fn original_pick(role: Role) -> Option<(TrioFighter, u8)> {
+    let value = ORIGINAL_KINDS[role as usize].load(Ordering::Acquire);
+    let costume = (value >> 8) as u8;
+    TrioFighter::at_costume(value & 0xff, costume).map(|fighter| (fighter, costume))
 }
 
 /// Published only from a ready native descriptor, not from an unapplied preference.
@@ -585,17 +591,15 @@ fn cycle_slot(role: Role) -> Option<(u32, Option<usize>)> {
 
 /// The fighter group slot 0 takes out of the numbered cycle (`roster_grid::cycle_exclusion`).
 fn cycle_excluded(m: &TrainingModpackMenu, role: Role) -> Option<u32> {
-    match role {
-        Role::Player => crate::engine::swap::roster_grid::cycle_exclusion(
-            original_kind(role),
-            m.solo_popo_original == OnOff::ON,
-            m.solo_popo_player_cycle == OnOff::ON,
-        ),
-        Role::Cpu => {
-            let solo = m.solo_popo_cpu == OnOff::ON;
-            crate::engine::swap::roster_grid::cycle_exclusion(cycle_original(role), solo, solo)
-        }
-    }
+    if separate_original_group(m, role as usize).is_some() { return None; }
+    cycle_original(role)
+}
+
+pub(super) fn separate_original_group(m: &TrainingModpackMenu, index: usize) -> Option<u32> {
+    let role = if index == 0 { Role::Player } else { Role::Cpu };
+    let roster = if index == 0 { m.player_roster } else { m.cpu_roster };
+    crate::engine::swap::cycle_members::allowed_original_group(original_pick(role).map(|p| p.0),
+        roster, index == 0 && m.solo_popo_original != m.solo_popo_player_cycle)
 }
 
 /// The CPU cycle's Mii admission as the CPU Mii owner last computed it (`cycle_members::cpu_admission`, published from
@@ -615,7 +619,7 @@ pub(crate) fn player_cycle_admission() -> crate::engine::swap::cycle_members::Mi
 /// (`[Player, CPU]`: the scene's original kind, the fighter the cycle returns to) while a practice scene has one.
 /// Atomics only: the menu worker reads them, never an owner.
 pub fn cycle_facts() -> (crate::engine::swap::cycle_members::MiiAdmission, crate::engine::swap::cycle_members::MiiAdmission, [Option<u32>; 2]) {
-    (player_cycle_admission(), cpu_cycle_admission(), [original_kind(Role::Player), original_kind(Role::Cpu)])
+    (player_cycle_admission(), cpu_cycle_admission(), [Role::Player, Role::Cpu].map(|r| original_pick(r).map(|(f, _)| f.encoded())))
 }
 
 /// Numbered slot of `kind`'s group in `role`'s current cycle.
@@ -651,7 +655,7 @@ pub fn settings_changed(previous: &TrainingModpackMenu) {
 pub fn menu_dispatch(due: [Option<crate::engine::swap::cycle_members::RoleDispatch>; 2]) {
     for role in [Role::Player, Role::Cpu] {
         let Some(cause) = due[role as usize] else { continue };
-        let Some(fighter) = TrioFighter::from_kind(cause.target) else {
+        let Some(fighter) = TrioFighter::from_encoded(cause.target) else {
             trace!("[CharacterRoster] menu dispatch role={:?} kind=0x{:x}: not a roster fighter", role, cause.target);
             continue;
         };
@@ -1138,7 +1142,12 @@ unsafe fn reload_at_pose(
 ) {
     // A Reload destroys only the native window: detached bank groups go first.
     {
-        body_bank::before_reload(entry);
+        if body_bank::costume_reload(read(entry, 0xe0), descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes()) {
+            body_bank::before_costume_reload(entry);
+            crate::runtime::roster::presentation::publish_costume(base, read(entry, 0xe0), descriptor.costume());
+        } else {
+            body_bank::before_reload(entry);
+        }
         body_bank::retire_for_canonical(entry, descriptor.bytes());
     }
     pose.stage();
@@ -1308,6 +1317,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         if !active.departed
             && scope(role) == Some(active.scope)
             && ready_forms(entry, owner) == Some((active.forms, active.target.kind()))
+            && active.costume.is_none_or(|colour| read::<u8>(entry, 0x41) == colour && body_bank::resource_costume(owner) == Some(colour))
             && read::<u32>(entry, 0x18) == active.target.kind()
             && read::<u8>(entry, 0x5918) == 0
         {
@@ -1396,7 +1406,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             let Some((forms, kind)) = ready_forms(entry, owner) else {
                 return;
             };
-            if let Some(fighter) = TrioFighter::from_kind(kind) {
+            if let Some(fighter) = TrioFighter::at_costume(kind, read(entry, 0x41)) {
                 let mut state = state_for(role).lock();
                 // A new same-owner preview can coexist with a departing entry
                 // before the mode changes. Keep the identity acquired for this
@@ -1411,7 +1421,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                 if newly_observed {
                     let _ = ORIGINAL_KINDS[role as usize].compare_exchange(
                         u32::MAX,
-                        kind,
+                        kind | u32::from(read::<u8>(entry, 0x41)) << 8,
                         Ordering::AcqRel,
                         Ordering::Acquire,
                     );
@@ -1473,7 +1483,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                     let target = WAITING_MEMORY.lock().restore_target(role as usize);
                     if let Some(target) = target {
                         if restore_owned(role,target) {return;}
-                        if target.fighter.kind() == kind && target.forms==forms {
+                        if target.fighter.kind() == kind && target.forms==forms
+                            && target.fighter.requested_costume(read(entry, 0x41)).is_none_or(|c| c == read::<u8>(entry, 0x41)) {
                             WAITING_MEMORY.lock().commit(role as usize, target);
                             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
                             state_for(role).lock().cursor=target.cursor;
@@ -1534,16 +1545,22 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                 notify(role, "Select a character for this cycle".into());
                 return;
             };
-            let Some(target) = TrioFighter::from_kind(kind) else {
-                return;
+            let target = match slot {
+                Some(_) => match role { Role::Player => m.player_roster, Role::Cpu => m.cpu_roster }.choice(kind),
+                None => original_pick(role).map(|(fighter, _)| fighter),
             };
+            let Some(target) = target else { return; };
             (target, slot)
         }
     };
     let remembered=if request.restoring {WAITING_MEMORY.lock().restore_target(role as usize)}else{None};
     let slot=remembered.map_or(slot,|v|v.cursor);
     let forms = remembered.map_or_else(||requested_forms_at(&m, role, target.kind(), slot),|v|v.forms);
-    if ready_forms(entry, owner) == Some((forms, target.kind())) {
+    let inherited: u8 = read(entry, 0x41);
+    let costume = if matches!(request.selection, Selection::Cycle) && slot.is_none() {
+        original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)
+    } else { target.requested_costume(inherited) };
+    if ready_forms(entry, owner) == Some((forms, target.kind())) && costume.is_none_or(|c| c == inherited && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {
         if !clip_commits(role, request.selection, !request.restoring) { return; }
         state.cursor = slot;
         if request.scope.waiting() {
@@ -1573,6 +1590,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     };
     let outgoing = native_fighter_install::Descriptor::copy_from(entry);
     let mut descriptor = outgoing;
+    if let Some(colour) = costume { descriptor.set_costume(colour); }
     descriptor.request_group(native_fighter_install::Group {
         count: forms.count, kinds: forms.kinds, actor_count: forms.actor_count,
     });
@@ -1615,6 +1633,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         target,
         forms,
         slot,
+        costume,
         ticks: 0,
         phase: u32::MAX,
         departed: false,
@@ -1762,7 +1781,7 @@ unsafe fn publish_mii_presentation(
 ) {
     let Some(logical)=mii_backend::current().and_then(|l|l.logical(owner)) else{return;};
     let role = if owner == 0 { Role::Player } else { Role::Cpu };
-    let Some(fighter) = TrioFighter::from_kind(kind) else { return; };
+    let Some(fighter) = TrioFighter::at_costume(kind, read(entry, 0x41)) else { return; };
     if scope(role).is_none_or(|s|s.owner!=owner)
         || mii_saved_alpha::current_generation(logical as u32) != generation
         || !presentation_ready(entry, owner, kind)
@@ -2378,23 +2397,18 @@ unsafe fn preload_waiting_icons(context: *const u8) {
     let base = BASE.load(Ordering::Acquire);
     let request: unsafe extern "C" fn(*const u8, *const u64, i64, u32) =
         std::mem::transmute(base + 0x323c4e0);
-    // F-HUD-c: the icons a swap will bind, at the CPU entry's costume. Its row is final here: the waiting entry
-    // allocation read it into the CPU's descriptor before this callback (`[TrioBoundary] allocation owner=4` precedes
-    // every `waiting icon preload` line), and a TM swap never changes it.
+    // The native barrier loads the role colour and the paired form's stock icon.
     use crate::engine::swap::swap_model::presentation as model;
     let cpu_costume = row_colour(base, model::WAITING_CPU_OWNER);
     let mut count = 0;
     for fighter in TrioFighter::available() {
         let costume = model::waiting_icon_costume(fighter.kind(), cpu_costume);
-        let hash = fighter_picture_hash(base, fighter.kind(), costume, 0);
-        if hash & 0xffffffffff != 0 {
-            request(
-                loader,
-                &hash,
-                i64::from(read::<i32>(loader, 0x70)),
-                read(loader, 0x68),
-            );
-            count += 1;
+        for colour in std::iter::once(costume).chain(fighter.counterpart_costume(costume as u8).map(u32::from)) {
+            let hash = fighter_picture_hash(base, fighter.kind(), colour, 0);
+            if hash & 0xffffffffff != 0 {
+                request(loader, &hash, i64::from(read::<i32>(loader, 0x70)), read(loader, 0x68));
+                count += 1;
+            }
         }
     }
     trace!("[CharacterRoster] waiting icon preload requested={} costume={} loader=0x{:x}; native load barrier retained", count, cpu_costume, loader as usize);
@@ -2414,7 +2428,7 @@ unsafe fn fighter_picture_hash(base: usize, kind: u32, costume: u32, picture: u3
 /// file-resource service instead of baked into the layout. `picture=0` is the game's 128×128
 /// `chara_0` portrait crop, not the stock icon.
 ///
-/// The costume is the fighter's default (0), never a presentation-row byte: the grid lists every
+/// Each tile supplies its preview costume (0 for ordinary tiles), independently of the presentation row: the grid lists every
 /// fighter, and the costume a live entry wears is not a property of the list. The first cut read
 /// the role's presentation row (`E[0]`/`E[1]`) here; that byte belongs to the match entries, so a
 /// grid followed whatever the entries wore (Eden glm-icons-03: the CPU list drew every fighter at
@@ -2422,13 +2436,13 @@ unsafe fn fighter_picture_hash(base: usize, kind: u32, costume: u32, picture: u3
 /// glm-mods-10: blank text tiles; the byte then held a value without a `chara_2_*` file). The
 /// tracepoints on the key builder `main+0x3238a70` (glm-icons-03 out/04-trace-grid) captured
 /// costume 0 for the Player page and costume 7 for the CPU page of the same grid.
-pub(crate) unsafe fn menu_stock_icon_hash(kind: u32) -> Option<u64> {
+pub(crate) unsafe fn menu_stock_icon_hash(kind: u32, costume: u32) -> Option<u64> {
     let base = BASE.load(Ordering::Acquire);
     // init publishes BASE only after the enforcing character_roster seam gate
     // accepts roster.kind_hash and roster.icon_hash (both 64-byte guards).
     // These carried seams are not members of game::Granted's core Site tables.
     if base == 0 { return None; }
-    let hash = fighter_picture_hash(base, kind, 0, 2);
+    let hash = fighter_picture_hash(base, kind, costume, 2);
     (hash & 0xffffffffff != 0).then_some(hash)
 }
 

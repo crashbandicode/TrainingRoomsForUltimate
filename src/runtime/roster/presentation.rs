@@ -1,10 +1,9 @@
 //! HUD readback facade (WP-P slice 1, WORKPLAN §2.12 "readback observations beside current
 //! behaviour (M2, shadow)"): after every presentation publication and lifecycle event the
 //! native card of the owner is read back, value-only, and compared with the expectation
-//! derived from the transition (`crate::engine::swap::swap_model::presentation`). Nothing is
-//! written; the publishers (`publish_mii_presentation`, `republish_after_rebuild`, the exact
-//! portrait job) stay the writers until the M4 facade. A mismatch is a logged `[Hud] mismatch`
-//! line, never silent (rule 5).
+//! derived from the transition (`crate::engine::swap::swap_model::presentation`). A mismatch
+//! is a logged `[Hud] mismatch` line. The same facade publishes the native role colour before
+//! a cold costume Reload; the existing publishers refresh the card after native Ready.
 //!
 //! FACTs: the owner's card slot is found through the HUD root `main+0x52c3420` → `+8` → `+0`,
 //! records of `0x1d8` bytes with the owner at `+0xd68` and the slot index at `+0xd60`; slots
@@ -15,10 +14,23 @@
 //! the screenshot remains the acceptance oracle; the readback proves bust/bind state.
 use crate::engine::seams::native_fields as fields;
 use std::sync::atomic::{AtomicU8, Ordering};
-use crate::engine::swap::swap_model::presentation::HudExpectation;
+use crate::engine::swap::swap_model::presentation::{
+    HudExpectation, PRESENTATION_ROWS_OFFSET, PRESENTATION_ROW_COLOUR, PRESENTATION_ROW_STRIDE,
+};
 
 macro_rules! trace {
     ($($arg:tt)*) => { crate::engine::compat::logging::diagnostic(format_args!($($arg)*)) };
+}
+
+/// Publish the same costume staged in the descriptor for this role's native Reload.
+///
+/// # Safety
+/// The caller owns the install gate and has validated the current practice owner, palette
+/// and 13.0.5 main base. Publish after the outgoing bank releases its resources.
+pub(super) unsafe fn publish_costume(base: usize, owner: u32, costume: u8) {
+    debug_assert!(matches!(owner, 0 | 1 | 4) && costume <= 7);
+    fields::write_unchecked(base + PRESENTATION_ROWS_OFFSET,
+        owner as usize * PRESENTATION_ROW_STRIDE + PRESENTATION_ROW_COLOUR, costume);
 }
 
 /// Value-only card observation.

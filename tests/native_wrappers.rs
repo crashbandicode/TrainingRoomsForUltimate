@@ -9,6 +9,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+// This wrapper only holds a staged value, so the native layout and byte
+// mutation tests can run on the host without invoking the install address.
+macro_rules! lib_unit_tests {
+    ($($body:tt)*) => { $($body)* };
+}
+
+#[path = "../src/runtime/roster/native_fighter_install.rs"]
+mod native_fighter_install;
+
 /// The modules that call game functions through an `at::<F>(offset)` grant check.
 const LAYERS: [&str; 2] = ["src/runtime/game.rs", "src/runtime/state_natives.rs"];
 

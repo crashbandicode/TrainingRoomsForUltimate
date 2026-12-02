@@ -72,7 +72,7 @@ pub mod diag_log {
 }
 pub mod roster {
     pub mod character_roster {
-        pub fn menu_stock_icon_hash(kind: u32) -> Option<u64> { Some(u64::from(kind)) }
+        pub fn menu_stock_icon_hash(kind: u32, costume: u32) -> Option<u64> { Some(u64::from(kind | (costume << 16))) }
     }
 }
 }

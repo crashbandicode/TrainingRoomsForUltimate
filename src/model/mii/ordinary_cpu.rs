@@ -450,7 +450,10 @@ impl Request {
     pub fn direct(epoch:u64,kind:u32)->Option<Self> {
         (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})
     }
-    pub fn direct_kind(self)->Option<u32> {self.direct.map(|(_,kind)|kind)}
+    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {
+        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))
+    }
+    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }
     pub fn from_replay(selection:crate::engine::mii::replay::Selection)->Option<Self> {
         if selection.target.configuration().is_none()
             && crate::engine::mii::inventory::MiiClass::from_kind(selection.target.kind()).is_some() {return None;}

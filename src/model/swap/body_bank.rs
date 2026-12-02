@@ -612,7 +612,7 @@ pub fn pair_resource_references(members: Members) -> Option<u32> {
 ///
 /// `0x17e64d0(R, k)` registers `k*42 + 0` and `k*42 + 6` for every non-Mii kind
 /// (`+1` as well when the `0x65dd70` table says so: it does for `0x75`, not for
-/// `0x72`; `+7` only for Byleth), each only when its file exists (`0x17e2df0`
+/// `0x72`; `+7` only for Joker), each only when its file exists (`0x17e2df0`
 /// inserts no node for the `0xffffff` handle). Native's own Aegis branch of
 /// `0x17e5bc0` registers only `0x1332/0x1333` (`0x75*42 + {0, 1}`), and the
 /// release `0x17e8610(R, 0x75)` mirrors exactly that pair (`0x17e8770-0x17e8780`,
