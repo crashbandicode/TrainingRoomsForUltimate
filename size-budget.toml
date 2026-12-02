@@ -3440,3 +3440,11 @@ ceiling = 216417
 date = "2026-12-02"
 reason = "Buffs refactor, lane buffs-f2 (p23/buffs-f2): Olimar's line (three colours with None, three maturities, the next pluck, Swap 1-2 and Swap 2-3) through the one Pikmin respawn, which now also keeps maturity and the pluck rotation on every load (bloom counts and the last pluck in the record); Rosalina's Luma (present or absent, health, the respawn timer) on the buff step's wait; Nana's damage, her body sharing the Ice Climbers' cells; Banjo's Wonderwings with the counter redrawn. 13 cells, slots 32-44 (42 held). Measured 216417 on f192b013: +215 on the 216202 of the entry above; tests and diag-only code are not counted."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 216485
+date = "2026-12-02"
+reason = "Buffs-f2 review: guard owned Pikmin, Nana and Luma identity and status, preserve live Pikmin during single-field edits, and release the Luma standby timer once. The measured total is +68 over the lane entry, +283 over buffs-ui."
+approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
