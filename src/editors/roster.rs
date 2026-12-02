@@ -15,7 +15,8 @@ use crate::engine::swap::cycle_members::{cycle_members, number_of, numbered, ros
 use crate::engine::swap::roster_grid::{
     catalog_index, css_order, group_kind, group_rank, is_all, select_all, CellContent, CellInfo, Outcome, Role, RosterGrid, CELLS, ROWS,
 };
-use crate::engine::swap::trio::{costume_kinds, set_cycle_form, CostumeForm, TrioFighter, CHOICES};
+use crate::engine::swap::ordered_roster::{costume_kinds, set_cycle_form};
+use crate::engine::swap::trio::{CostumeForm, TrioFighter, CHOICES};
 use crate::model::frame::{Frame, Text};
 use crate::model::screens::TILE_GREYED;
 use crate::model::menu::grid::RosterUse;

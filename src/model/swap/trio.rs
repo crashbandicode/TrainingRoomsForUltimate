@@ -19,7 +19,7 @@ pub enum CostumeForm {
 }
 
 impl CostumeForm {
-    const fn decode(value: u8) -> Option<Self> {
+    pub(crate) const fn decode(value: u8) -> Option<Self> {
         match value {
             1 => Some(Self::First),
             2 => Some(Self::Second),
@@ -29,35 +29,6 @@ impl CostumeForm {
 }
 
 use crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};
-
-pub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {
-    COSTUME_PAIRS.iter().map(|pair| pair.0)
-}
-
-/// Bit 0 is All. Each costume pair owns two more bits in the cycle header.
-pub(crate) const ALL_ROSTER: u8 = 1;
-
-pub(crate) const fn set_cycle_form(header: u8, fighter: TrioFighter) -> u8 {
-    match pair_index(fighter.kind()) {
-        Some(i) => {
-            let shift = 1 + 2 * i;
-            (header & !(3 << shift)) | (((fighter.encoded() >> 8) & 3) as u8) << shift
-        }
-        None => header,
-    }
-}
-
-pub(crate) const fn cycle_form(kind: u32, header: u8) -> Option<CostumeForm> {
-    match pair_index(kind) {
-        Some(i) => CostumeForm::decode((header >> (1 + 2 * i)) & 3),
-        None => None,
-    }
-}
-
-pub(crate) fn valid_cycle_header(header: u8) -> bool {
-    header >> (1 + 2 * COSTUME_PAIRS.len()) == 0
-        && (0..COSTUME_PAIRS.len()).all(|i| (header >> (1 + 2 * i)) & 3 != 3)
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrioFighter(u32);

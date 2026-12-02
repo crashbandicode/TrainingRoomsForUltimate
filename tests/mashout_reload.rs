@@ -73,6 +73,7 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
     let fixture = FIXTURE
         .replace("// EDGE_CPU_SERVICE", edge_service)
         .replace("// EDGE_CPU_MODEL", edge_model)
+        .replace("// SAVED_COSTUME", block(include_str!("../src/model/swap/trio.rs"), "pub fn is_saved_costume("))
         .replace("// COSTUME_MATCH", block(include_str!("../src/model/swap/trio.rs"), "pub(crate) fn matches_practice_cpu("))
         .replace("// MISSING", &format!("{missing};"))
         .replace("// IDENTITY", identity)

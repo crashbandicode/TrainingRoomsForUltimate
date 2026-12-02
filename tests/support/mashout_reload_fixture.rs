@@ -38,6 +38,7 @@ mod engine {
                     let form = self.0 >> 8 & 3;
                     (form != 0).then_some(form)
                 }
+                // SAVED_COSTUME
                 // COSTUME_MATCH
             }
         }
