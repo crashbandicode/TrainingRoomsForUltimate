@@ -1142,10 +1142,6 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         }
         if start == START_FRESH || game.config != config {
             game.buffed = None;
-        } else if start == START_REBIND {
-            // An entry install re-inits the CPU even when the fighter cache hands back the same body and object ID
-            // (brt-probe-44b6131e-xps-1: Joker lost Arsene): the next Reload asks for the CPU's buffs again.
-            game.buffed = game.buffed.map(|_| (0, 0));
         }
         game.config = config;
         game.clock = None;
@@ -1526,6 +1522,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             if kind != request.attacker_kind {
                 if crate::runtime::roster::character_roster::cpu_reload_ready() {
                     TEMP_KIND.store(request.attacker_kind, Ordering::Release);
+                    // The install re-inits the attacker even when the fighter cache hands back the same body and
+                    // object ID (brt-probe-44b6131e-xps-1: Joker lost Arsene): Reload asks for the CPU's buffs again.
+                    game.buffed = game.buffed.map(|_| (0, 0));
                     if !crate::runtime::roster::character_roster::request_practice_cpu_kind(
                         request.attacker_kind,
                     ) {
