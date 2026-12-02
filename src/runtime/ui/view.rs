@@ -32,6 +32,16 @@ fn trace_digit_panes(i: usize) -> [usize; 4] {
         IDX_TILE_LABEL + 2 * TRACE_HITS + i, IDX_TILE_BADGE + i]
 }
 
+#[cfg(any(test, target_os = "switch"))]
+fn write_trace_source(text: &mut Text<64>, kind: i32, slot: u8) {
+    use core::fmt::Write;
+    let _ = match kind {
+        ..0 => write!(text, " · Projectile {} slot {slot}", !kind),
+        0x4000_0000.. => write!(text, " · Item {} slot {slot}", kind & 0x3fff_ffff),
+        _ => write!(text, " · P1 body slot {slot}"),
+    };
+}
+
 /// The resolved panes of the menu in the layout now showing.
 pub struct Panes {
     pub container: *mut Pane,
@@ -1236,12 +1246,7 @@ impl Panes {
                 let mut heading = Text::<64>::new();
                 let _ = write!(heading, "Hitbox #{number}");
                 if view.slot_collision(shape.key.slot) {
-                    let source = match shape.key.kind {
-                        ..0 => "Projectile",
-                        0x4000_0000.. => "Item",
-                        _ => "P1 body",
-                    };
-                    let _ = write!(heading, " · {source} slot {}", shape.key.slot);
+                    write_trace_source(&mut heading, shape.key.kind, shape.key.slot);
                 }
                 self.label(p::IDX_BUFF_OVERLAY_LABEL + 7, heading.units(), -700.0, -405.0, 440.0, green);
             }
