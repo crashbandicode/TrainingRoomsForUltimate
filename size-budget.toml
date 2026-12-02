@@ -3428,7 +3428,7 @@ approved_by = "granted by tr-primary-4, 20:41Z, patch-release fix (2026-12-01 in
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 216543
+ceiling = 216646
 date = "2026-12-02"
 reason = "Buffs refactor (p23/buffs-integration), DRAFT until the combined gate measures it. Lane buffs-ui: one table of per-role buff cells (buff::DEFS), the [Player, CPU] cells type with one decoder and the migration from the legacy buff_state, and Saves > Buffs on the shared portrait grid (RosterUse::Buffs) with its table-driven pop-up: +209 measured alone on d8ba189b. Lane buffs-rt: buffs applied at drill initialization (the machine's direct-buff role mask, hold, per-role admission, retirement on an accepted real load and cancel; the lock-free request and hold; one producer per drill start; the role-correct Mac meter hook): +341 measured alone on 2c3bf96c. Tests are not counted."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"

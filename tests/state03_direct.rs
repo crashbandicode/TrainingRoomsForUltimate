@@ -296,33 +296,23 @@ fn cancellation_releases_the_hold() {
     assert!(!machine.buff_hold() && machine.is_loading());
 }
 
-/// buffs-ui's seam, `Buffs::selected(role, native kind)` (inbox 05:45:30Z), with today's bits behind it. The kinds are the
-/// roster catalog's, by name.
-fn the_selection_seam_reads_todays_bits() {
-    let native = |name: &str| CHOICES.iter().find(|c| c.1 == name).map(|c| c.0 as i32).unwrap();
-    let kinds: [(&str, &[u32]); 9] = [
-        ("Hero", &[Buffs::ACCELERATE, Buffs::OOMPH, Buffs::PSYCHE, Buffs::BOUNCE]),
-        ("Joker", &[Buffs::ARSENE]),
-        ("Wii Fit Trainer", &[Buffs::BREATHING]),
-        ("Cloud", &[Buffs::LIMIT]),
-        ("Little Mac", &[Buffs::KO]),
-        ("Sephiroth", &[Buffs::WING]),
-        ("Shulk", &[Buffs::MONAD_JUMP, Buffs::MONAD_SPEED, Buffs::MONAD_SHIELD, Buffs::MONAD_BUSTER, Buffs::MONAD_SMASH]),
-        ("Min Min", &[Buffs::POWER_DRAGON]),
-        ("Wario", &[Buffs::WAFT_MINI, Buffs::WAFT_HALF, Buffs::WAFT_FULL]),
-    ];
-    let all = Buffs((1 << Buffs::COUNT) - 1);
-    for role in 0..2 {
-        for (name, bits) in kinds {
-            let kind = native(name);
-            assert!(!Buffs(0).selected(role, kind), "{name} Natural");
-            for bit in bits {
-                assert!(Buffs(1 << bit).selected(role, kind), "{name} bit {bit}");
-            }
-            let others = bits.iter().fold(all.0, |all, bit| all & !(1 << bit));
-            assert!(!Buffs(others).selected(role, kind), "{name} reads only its own bits");
+/// The seam, `Buffs::selected(role, native kind)`, on the cell table: every cell asks for its own role and its own fighter
+/// only, and each fighter's kind is the roster catalog's.
+fn the_selection_seam_reads_each_cell_for_its_role_and_fighter() {
+    use model::state::buff::{DEFS, NONE};
+    let kirby = CHOICES.iter().find(|c| c.1 == "Kirby").map(|c| c.0 as i32).unwrap();
+    for d in DEFS.iter().filter(|d| d.index != NONE) {
+        let kind = d.fighter as i32;
+        assert!(CHOICES.iter().any(|c| c.0 as i32 == kind), "{:?} is a roster fighter", d.fighter);
+        for role in 0..2 {
+            let mut buffs = Buffs::default();
+            assert!(!buffs.selected(role, kind), "{} Natural", d.label);
+            // The first option after Natural.
+            buffs.cells[role][usize::from(d.index)] = d.domain.next(0, true);
+            assert!(buffs.selected(role, kind) && !buffs.selected(1 - role, kind), "{} asks for its own role", d.label);
+            let others = DEFS.iter().filter(|o| o.fighter != d.fighter).all(|o| !buffs.selected(role, o.fighter as i32));
+            assert!(others && !buffs.selected(role, kirby) && !buffs.selected(role, -1), "{} asks for its own fighter", d.label);
         }
-        assert!(!all.selected(role, native("Kirby")) && !all.selected(role, -1), "no buff applies to Kirby or to no fighter");
     }
 }
 
@@ -553,7 +543,7 @@ fn case_table() {
         ("a_refused_load_keeps_the_direct_buffs", a_refused_load_keeps_the_direct_buffs as fn()),
         ("temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not", temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not as fn()),
         ("cancellation_releases_the_hold", cancellation_releases_the_hold as fn()),
-        ("the_selection_seam_reads_todays_bits", the_selection_seam_reads_todays_bits as fn()),
+        ("the_selection_seam_reads_each_cell_for_its_role_and_fighter", the_selection_seam_reads_each_cell_for_its_role_and_fighter as fn()),
         ("only_a_passed_reset_asks_for_buffs", only_a_passed_reset_asks_for_buffs as fn()),
         ("the_mac_meter_reads_its_entry_from_the_routines_own_first_load", the_mac_meter_reads_its_entry_from_the_routines_own_first_load as fn()),
         ("one_producer_per_start_and_a_hold_before_each_drill_acts", one_producer_per_start_and_a_hold_before_each_drill_acts as fn()),
