@@ -155,25 +155,36 @@ fn numeric_edit_in_the_popup() {
     assert_eq!(m.buffs_pop(), None);
 }
 
-/// The pop-up over its chip: one line per table line, the focused cell marked, its value spelled out in the help.
+/// The worker publishes the card or its roster, including after role changes and returning to the grid.
 #[test]
 fn the_popup_draws_the_table_over_its_chip() {
     let (mut m, mut editor) = open();
     editor.apply(&mut m, cell_of(HERO), Button::A);
     m.press(Button::Right);
     m.press(Button::A);
-    let f = frame(&m);
-    assert_eq!(f.pop.anchor, u8::try_from(cell_of(HERO)).ok());
-    assert_eq!(f.pop.count, 3);
-    assert_eq!(f.pop.lines[0].string_lossy(), "- Acceleratle  [x Oomph]");
-    assert_eq!(f.pop.lines[1].string_lossy(), "- Psyche Up  - Bounce");
-    assert_eq!(f.pop.lines[2].string_lossy(), "MP Nat");
-    assert_eq!(f.pop.focus, 0);
-    assert_eq!(f.help[0].string_lossy(), "Oomph: ticked");
-    m.press(Button::Down);
-    let f = frame(&m);
-    assert_eq!((f.pop.focus, f.help[0].string_lossy().as_str()), (1, "Bounce: Natural"));
-    assert!(f.hint.string_lossy().contains("Y Natural"));
+    for cpu in [false, true] {
+        if cpu { m.press(Button::ZR); }
+        let mut f = frame(&m);
+        editor.decorate_mashout(&mut f, &m);
+        assert_eq!(format!("{:?}", f.view), "BuffCard");
+        assert_eq!(f.conn_head.string_lossy(), "Hero — Buffs");
+        assert_eq!(f.role_tab, Some(u8::from(cpu)));
+        assert_eq!(f.pop.anchor, None);
+        assert!(!f.tile_roster_grid);
+        assert_eq!(f.tile_n[0], HERO as u16);
+        assert_eq!(f.tile_count, 5);
+        assert_eq!(f.tile_focus, 1);
+        assert_eq!(f.tile_state[1], u8::from(!cpu));
+        assert_eq!(f.help[0].string_lossy(), if cpu { "Oomph: Natural" } else { "Oomph: ticked" });
+        assert!(f.hint.string_lossy().contains("Y Reset"));
+    }
+    m.press(Button::B);
+    let mut f = frame(&m);
+    editor.decorate_mashout(&mut f, &m);
+    assert_eq!(f.view, crate::model::frame::View::Tiles);
+    assert!(f.tile_roster_grid && f.tile_cpu);
+    assert_eq!(f.tile_badges[0][cell_of(HERO)].string_lossy(), "+");
+    assert!(f.conn_head.is_empty());
 }
 
 /// The row's Y and the page reset restore both kept keys from the saved defaults, else Natural; reopening the menu
