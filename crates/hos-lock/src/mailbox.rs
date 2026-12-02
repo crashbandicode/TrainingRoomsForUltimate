@@ -148,8 +148,10 @@ mod tests {
     fn pending_predecessor_keeps_successor_queued_until_publication() {
         let mailbox: Mailbox<u32, 2> = Mailbox::new();
         let mut scratch = vec![(0, 0); 2];
+        assert!(!mailbox.has_pending());
         // Pause a producer after reservation/sequence assignment, before FULL.
         mailbox.state[0].store(WRITING, Release);
+        assert!(mailbox.has_pending(), "a reserved slot is still a pending message");
         let predecessor = mailbox.seq.fetch_add(1, AcqRel);
         assert_eq!(predecessor, 0);
         assert!(mailbox.post(20));
@@ -160,6 +162,7 @@ mod tests {
         let mut got = Vec::new();
         assert_eq!(mailbox.drain_with_scratch(&mut scratch, |m| got.push(m)), 2);
         assert_eq!(got, vec![10, 20]);
+        assert!(!mailbox.has_pending());
         assert_eq!(mailbox.take_dropped(), 0);
     }
 

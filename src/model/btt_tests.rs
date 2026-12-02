@@ -1392,6 +1392,72 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
 }
 
 #[test]
+fn reclaiming_course_rules_keeps_all_durable_roots_and_drops_old_edits() {
+    let mut bank = CourseRuleBank::new();
+    let mut sim = Sim::placing();
+    let mut intern = |number| bank.intern(&CoursePrecision {
+        selections: vec![CourseSelection {
+            key: TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: u64::from(number) },
+            number,
+        }],
+        options: CourseOptions::default(),
+    });
+    let kept = intern(1);
+    let pending_save = intern(2);
+    let active = intern(3);
+    let adopted = intern(4);
+    let published = intern(5);
+    let reply = intern(6);
+    let obsolete = (7..200).map(intern).collect::<Vec<_>>();
+
+    sim.btt.replace_course_rules(kept);
+    sim.btt.enter(20);
+    sim.btt.replace_course_rules(pending_save);
+    sim.place_at(0.0, 15.0);
+    sim.chord(true);
+    sim.btt.replace_course_rules(active);
+    let mut saved = hot("saved", "Saved", &[[1.0, 15.0]]);
+    saved.rules = adopted;
+    sim.btt.adopt(five_of(&[saved]), false);
+
+    let game = sim.btt.course_rule_roots();
+    assert!(game.contains(&kept));
+    assert!(game.contains(&pending_save));
+    assert!(game.contains(&active));
+    assert!(game.contains(&adopted));
+    let retained = [kept, pending_save, active, adopted, published, reply];
+    let worker_only = [published, reply];
+    bank.retain_live(|handle| game.contains(&handle) || worker_only.contains(&handle));
+    for (number, handle) in (1..=6).zip(retained) {
+        assert_eq!(bank.get(handle).unwrap().selections[0].number, number);
+    }
+    assert!(obsolete.iter().all(|handle| bank.get(*handle).is_none()));
+    assert_eq!(bank.len(), retained.len());
+    let new = bank.intern(&CoursePrecision {
+        selections: vec![],
+        options: CourseOptions { random: true, ..CourseOptions::default() },
+    });
+    assert!(!obsolete.contains(&new));
+    assert_eq!(bank.get(RuleHandle::ANY), Some(&ANY_PRECISION));
+}
+
+#[test]
+fn course_rule_sweep_copies_roots_under_the_input_guard_and_reclaims_off_it() {
+    let runtime = include_str!("../runtime/features/btt.rs");
+    let sweep = runtime.split_once("fn reclaim_course_rules(").unwrap().1.split_once("pub fn service()").unwrap().0;
+    let acquire = sweep.find("BTT.try_lock()").unwrap();
+    let pending = sweep.find("ASKS.has_pending()").unwrap();
+    let roots = sweep.find("mode.course_rule_roots()").unwrap();
+    let drop = sweep.find("drop(mode)").unwrap();
+    let retain = sweep.find("retain_live(").unwrap();
+    assert!(acquire < pending && pending < roots && roots < drop && drop < retain);
+    assert!(sweep.contains("RESULT.read()"));
+    assert!(sweep.contains("COURSE_REPLIES.lock()"));
+    let service = runtime.split_once("pub fn service()").unwrap().1;
+    assert!(service.find("ASKS.drain(").unwrap() < service.find("reclaim_course_rules()").unwrap());
+}
+
+#[test]
 fn precision_course_best_uses_rules_options_and_attempt_assignments() {
     let mut sim = Sim::placing();
     sim.place_at(0.0, 15.0);
