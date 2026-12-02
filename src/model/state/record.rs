@@ -128,6 +128,8 @@ pub struct Charge {
     pub float_z: Option<f32>,
     pub has_charge: Option<bool>,
     pub robin: Option<Robin>,
+    /// Olimar's last pluck. Written only when present, as `copy_charge`: another fighter's charge is the fork's.
+    pub int_w: Option<i32>,
 }
 
 impl Charge {
@@ -375,6 +377,7 @@ pub fn charge_from_json(value: &Value) -> Charge {
         float_z: opt_float(object, "float_z"),
         has_charge: object.get("has_charge").and_then(Value::as_bool),
         robin: object.get("robin_charges").and_then(robin_from_json),
+        int_w: opt_int(object, "int_w"),
     }
 }
 
@@ -462,6 +465,9 @@ pub fn write_charge(charge: &Charge, out: &mut Writer) {
             out.end_object();
         }
         None => out.raw("null"),
+    }
+    if let Some(pre) = charge.int_w {
+        out.field_int("int_w", i64::from(pre));
     }
     out.end_object();
 }

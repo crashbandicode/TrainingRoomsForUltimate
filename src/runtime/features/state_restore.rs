@@ -101,7 +101,8 @@ pub(super) unsafe fn olimar_pikmin_count(accessor: usize) -> Option<u8> {
     u8::try_from(following.checked_add(held)?).ok().filter(|count| *count <= 3)
 }
 
-unsafe fn pikmin_colour(object_id: u32, ids: &Table) -> Option<i32> {
+/// A Pikmin's colour and its bloom count (absent when that constant did not resolve).
+unsafe fn pikmin_colour(object_id: u32, ids: &Table) -> Option<(i32, Option<i32>)> {
     if !n::object_is_active(object_id) {
         return None;
     }
@@ -109,17 +110,19 @@ unsafe fn pikmin_colour(object_id: u32, ids: &Table) -> Option<i32> {
     if accessor == 0 {
         return None;
     }
-    Some(natives::get_int(accessor, id(ids, C::PikminVariation)?))
+    let bloom = id(ids, C::PikminBloomCount).map(|slot| natives::get_int(accessor, slot));
+    Some((natives::get_int(accessor, id(ids, C::PikminVariation)?), bloom))
 }
 
-/// The colours of Olimar's Pikmin in line order, held first (SPEC-state-02 §5.1).
+/// Olimar's Pikmin line, held first, and his last pluck (SPEC-state-02 §5.1).
 ///
 /// # Safety
 /// As `steve_read`; `accessor` is Olimar's.
-pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> [Option<i32>; 3] {
+pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> charge::Line {
+    let pre = id(ids, C::OlimarPreVariation).map(|slot| natives::get_int(accessor, slot));
     let manager = n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize;
     if manager == 0 {
-        return [None; 3];
+        return charge::Line { pre, ..charge::Line::default() };
     }
     let mut held = [None; 3];
     let held_count = (((manager + TROOPS_HELD_COUNT) as *const u32).read() as usize).min(3);
@@ -140,14 +143,16 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> [Option<i32>; 3] {
             *slot = pikmin_colour(object_id, ids);
         }
     }
-    charge::line_order(&held, &following)
+    let line = charge::line_order(&held, &following);
+    charge::Line { colour: line.map(|p| p.map(|p| p.0)), bloom: line.map(|p| p.and_then(|p| p.1)), pre }
 }
 
-/// Remove Olimar's Pikmin, respawn the saved line in order and order the followers to follow at once.
+/// Remove Olimar's Pikmin, respawn the line in order, order the followers to follow at once and give each its bloom (its
+/// count, state and leaf), then write the last pluck the line names.
 ///
 /// # Safety
 /// As `olimar_line`.
-pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &[Option<i32>; 3]) {
+pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &charge::Line) {
     let (Some(article), Some(target), Some(pre), Some(before)) = (
         id(ids, C::ArticleOlimarPikmin),
         id(ids, C::ArticleAllTarget),
@@ -161,10 +166,13 @@ pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &[Option<i32>; 
     // order of the rest.
     for _ in 0..3 {
         let active = n::article_active_num(accessor, article);
-        let Some(colour) = charge::spawn_colour(active, line) else { break };
+        let Some(colour) = charge::spawn_colour(active, &line.colour) else { break };
         natives::set_int(accessor, charge::prev_colour(colour), pre);
         natives::set_int(accessor, charge::prev_colour(charge::prev_colour(colour)), before);
         n::article_generate(accessor, article, -1);
+    }
+    if let Some(last) = line.pre {
+        natives::set_int(accessor, last, pre);
     }
     let manager = n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize;
     if manager == 0 {
@@ -178,6 +186,13 @@ pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &[Option<i32>; 
             let pikmin = n::object_accessor(((object + BATTLE_OBJECT_ID_FIELD) as *const u32).read());
             if pikmin != 0 {
                 n::status_request(pikmin, follow);
+                if let (Some(count), Some(state), Some(count_id)) = (line.bloom[i], id(ids, C::PikminBloomState), id(ids, C::PikminBloomCount)) {
+                    let bloom = charge::bloom_state(count);
+                    natives::set_int(pikmin, bloom, state);
+                    natives::set_int(pikmin, count, count_id);
+                    n::visibility_set_status_default(pikmin, charge::BLOOM_GROUP, charge::BLOOM_LOOKS[bloom as usize]);
+                    n::visibility_set(pikmin, charge::BLOOM_GROUP, charge::BLOOM_LOOKS[bloom as usize]);
+                }
             }
         }
     }

@@ -50,6 +50,10 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Shulk | Jump, Speed, Shield, Buster, Smash | **Natural**, ticked: one ticked Art per load | |
 | Min Min | Power Dragon | **Natural**, Active | |
 | Wario | Waft | **Natural**, Mini, Half, Full | |
+| Olimar | Pikmin 1-3 (1 attacks first): colour, maturity; Swap 1-2, Swap 2-3; Next to pluck | **Natural**, Red, Yellow, Blue, White, Purple, None; Leaf, Bud, Flower | |
+| Rosalina & Luma | Luma; Luma health; Luma respawn (after Absent) | **Natural**, Present, Absent; 1-40 HP; 1-10 s | |
+| Ice Climbers | Nana damage | **Natural**, 0-150% | |
+| Banjo & Kazooie | Wonderwings | **Natural**, 0-5 feathers, shown over Banjo | |
 
 ## Setup library
 

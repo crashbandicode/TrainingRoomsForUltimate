@@ -946,10 +946,10 @@ unsafe fn olimar_pikmin(cpu: usize, line: Option<[Option<i32>; 3]>) -> Option<[O
         *slot = (c, game::lua_const(lua_bind_hash(STATE_NAMES[c as usize]))?);
     }
     let ids = Table::with(&values);
-    if let Some(line) = line {
-        state_restore::olimar_respawn(cpu, &ids, &line);
+    if let Some(colour) = line {
+        state_restore::olimar_respawn(cpu, &ids, &crate::model::state::charge::Line { colour, ..Default::default() });
     }
-    Some(state_restore::olimar_line(cpu, &ids))
+    Some(state_restore::olimar_line(cpu, &ids).colour)
 }
 
 unsafe fn arm(p1: usize, generation: u64) -> bool {

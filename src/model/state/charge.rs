@@ -8,12 +8,30 @@
 use super::ids::{Table, C};
 use super::record::{Charge, Robin};
 
+/// Olimar's Pikmin line: each Pikmin's colour (`WEAPON_PIKMIN_PIKMIN_VARIATION_*`) and bloom count in attack order, held
+/// first, and the colour of the last pluck (`PRE_PIKMIN_VARIATION`; the next pluck is the one after it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Line {
+    pub colour: [Option<i32>; 3],
+    pub bloom: [Option<i32>; 3],
+    pub pre: Option<i32>,
+}
+
+/// A Pikmin's maturity from its bloom count (`param_pikmin`: bud at 1200 frames, flower at 2400): 0 leaf, 1 bud, 2 flower.
+pub fn bloom_state(count: i32) -> i32 {
+    i32::from(count >= 1200) + i32::from(count >= 2400)
+}
+
+/// The Pikmin's leaf visibility group and its leaf, bud and flower states (the game's growth routine sets them).
+pub const BLOOM_GROUP: u64 = 0x082aef2fed;
+pub const BLOOM_LOOKS: [u64; 3] = [0x0fe69f6e64, 0x0ec36ededb, 0x111d73660d];
+
 /// Reading and writing a fighter's work fields (the runtime's `WorkModule` calls; tests use a map).
 pub trait Work {
-    /// Olimar: the colours of the Pikmin in line order, held first (SPEC-state-02 §5.1); the runtime
-    /// reads the troops manager. Any other implementation has none.
-    fn olimar_colours(&self) -> [Option<i32>; 3] {
-        [None; 3]
+    /// Olimar: his Pikmin line (SPEC-state-02 §5.1); the runtime reads the troops manager. Any other implementation has
+    /// none.
+    fn olimar_line(&self) -> Line {
+        Line::default()
     }
     fn get_int(&self, id: i32) -> i32;
     fn get_float(&self, id: i32) -> f32;
@@ -110,7 +128,8 @@ pub enum Special {
     Incineroar,
     /// Hero: the max effect is cleared before the hold frame is written.
     Hero,
-    /// Olimar: the Pikmin line (three colours in `int_x`, `int_y`, `int_z`).
+    /// Olimar: the Pikmin line (three colours in `int_x`, `int_y`, `int_z`, their bloom counts in the floats, the last
+    /// pluck in `int_w`).
     Olimar,
     /// Sora: the current spell (`int_x`), rotated back by the spell-change routine.
     Sora,
@@ -434,10 +453,10 @@ fn read_entry(ids: &Table, entry: &'static Entry, work: &dyn Work, skip_flags: b
         }
     }
     if entry.special == Special::Olimar {
-        let [first, second, third] = work.olimar_colours();
-        charge.int_x = first;
-        charge.int_y = second;
-        charge.int_z = third;
+        let line = work.olimar_line();
+        [charge.int_x, charge.int_y, charge.int_z] = line.colour;
+        [charge.float_x, charge.float_y, charge.float_z] = line.bloom.map(|b| b.map(|b| b as f32));
+        charge.int_w = line.pre;
     }
     if entry.special == Special::Robin {
         let g = |c: C| ids.get(c);
@@ -481,8 +500,9 @@ pub enum Step {
     SheikNeedles(i32),
     /// Incineroar's aura on one joint.
     RevengeAura(u64),
-    /// Olimar: respawn the Pikmin in this colour order (each present colour spawns in turn).
-    OlimarLine([Option<i32>; 3]),
+    /// Olimar: respawn the Pikmin in this colour order (each present colour spawns in turn), then their bloom and the
+    /// last pluck.
+    OlimarLine(Line),
     /// Sora: make this the current spell (writes `(saved + 1) mod 3`, raises the change flag, calls the
     /// game's spell-change routine, which advances one spell and lands on the saved one).
     SoraSpell(i32),
@@ -627,8 +647,10 @@ fn plan_entry(entry: &'static Entry, charge: &Charge) -> Plan {
             }
         }
         Special::Olimar => {
-            if charge.int_x.is_some() || charge.int_y.is_some() || charge.int_z.is_some() {
-                plan.push(Step::OlimarLine([charge.int_x, charge.int_y, charge.int_z]));
+            let colour = [charge.int_x, charge.int_y, charge.int_z];
+            let bloom = [charge.float_x, charge.float_y, charge.float_z].map(|b| b.map(|b| b as i32));
+            if colour.iter().any(Option::is_some) {
+                plan.push(Step::OlimarLine(Line { colour, bloom, pre: charge.int_w }));
             }
         }
         Special::Sora => {
@@ -680,7 +702,7 @@ pub fn prev_colour(v: i32) -> i32 {
 
 /// The three colours in line order: held Pikmin first, then the following ones, at most three; absent
 /// when fewer exist.
-pub fn line_order(held: &[Option<i32>], following: &[Option<i32>]) -> [Option<i32>; 3] {
+pub fn line_order<T: Copy>(held: &[Option<T>], following: &[Option<T>]) -> [Option<T>; 3] {
     let mut out = [None; 3];
     for (slot, colour) in out.iter_mut().zip(held.iter().chain(following.iter()).flatten()) {
         *slot = Some(*colour);
