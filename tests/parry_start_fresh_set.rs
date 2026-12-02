@@ -81,12 +81,10 @@ mod states {
     use std::sync::atomic::{AtomicU8, Ordering};
 
     pub const PLAYER: u8 = 1;
-    pub const CPU: u8 = 2;
     pub const BOTH: u8 = 3;
     static BUFFS: AtomicU8 = AtomicU8::new(0);
 
     pub fn request_buffs(roles: u8) { BUFFS.fetch_or(roles, Ordering::Relaxed); }
-    pub fn request_buffs_before_placement(roles: u8, _after_damage: u8) { request_buffs(roles); }
     pub fn cancel_buffs() { BUFFS.store(0, Ordering::Relaxed); }
     pub fn take_buffs() -> u8 { BUFFS.swap(0, Ordering::Relaxed) }
 }

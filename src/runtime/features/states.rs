@@ -28,16 +28,13 @@ use crate::model::cpu::rng::Rng;
 use crate::model::input_delay::Clear;
 use crate::model::{lra_reset, sites_pkg3 as s};
 use crate::model::state::buff::{BuffFacts, BuffKind, BuffState, Luma};
-use crate::model::state::buff_damage::{self, Outcome, Preset};
+use crate::model::state::buff_damage::{self, Preset};
 use crate::model::state::{charge, persist};
 use crate::model::btt::CourseStart;
 use crate::model::state::file::{SaveFile, SLOTS};
 use crate::model::state::hooks::{self, DeathParam};
 use crate::model::state::ids::{self, Table, C, UNRESOLVED};
-use crate::model::state::machine::{
-    Cut, DEFERRED_DAMAGE, DEFERRED_DAMAGE_SHIFT, Done, FrameIn, Machine, Out, Placing, Request, Role, StatusNow,
-    damage_preset_cells, queue_buff_request,
-};
+use crate::model::state::machine::{Cut, Done, FrameIn, Machine, Out, Placing, Request, Role, StatusNow, damage_preset_cells};
 use crate::model::state::pokemon::{self, Descriptor, Kinds, KirbyKinds, PtWait, Sound, SwitchEffect};
 use crate::model::state::record::{Marker, SavedState};
 use crate::model::state::refused::{Action, Refused};
@@ -116,8 +113,6 @@ static BUFF_WIIFIT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 static MAC_KO: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 /// The drill request, Stop and the game-owned hold in one atomic publication.
 static BUFF_REQUEST: AtomicU8 = AtomicU8::new(0);
-/// The current CPU's object ID plus one after a restore that set a preset, if its active drill still has to place it.
-static RESTORED_CPU_PRESET: AtomicU64 = AtomicU64::new(0);
 const CANCEL_BUFFS: u8 = 4;
 const BUFF_HELD: u8 = 8;
 pub const PLAYER: u8 = 1;
@@ -363,11 +358,7 @@ fn drop_buffs(state: &mut State) {
 /// A drill start asks for its roles' buffs (any thread, lock-free). Only roles whose live fighter has a non-Natural selection
 /// count, and none while the step cannot run, so nothing holds for them.
 pub fn request_buffs(roles: u8) {
-    request_buffs_before_placement(roles, 0);
-}
-
-pub(super) fn request_buffs_before_placement(roles: u8, after_damage: u8) {
-    request_roles(roles, after_damage, |role| crate::engine::rr_host::live_pose(role).fighter_kind);
+    request_roles(roles, |role| crate::engine::rr_host::live_pose(role).fighter_kind);
 }
 
 /// Request buffs for a newly confirmed pair before the recorder samples the new bodies.
@@ -375,55 +366,22 @@ pub(super) fn request_buffs_before_placement(roles: u8, after_damage: u8) {
 /// # Safety
 /// Each requested role must have a live fighter module accessor on this game frame.
 pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
-    request_pair_buffs_before_placement(roles, 0, p1, cpu);
+    request_roles(roles, |role| natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED));
 }
 
-pub(super) unsafe fn request_pair_buffs_before_placement(roles: u8, after_damage: u8, p1: usize, cpu: usize) {
-    request_roles(roles, after_damage, |role| natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED));
-}
-
-fn request_roles(roles: u8, after_damage: u8, kind: impl Fn(usize) -> i32) {
+fn request_roles(roles: u8, kind: impl Fn(usize) -> i32) {
     if roles == 0 || !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
         return;
     }
     let Some(live) = crate::runtime::published::live() else { return };
-    if roles & CPU != 0 {
-        RESTORED_CPU_PRESET.store(0, Ordering::Release);
-    }
-    // Resolve the requested bodies once before a possible atomic retry.
-    let kinds = [0, 1].map(|slot| if roles & 1 << slot != 0 { kind(slot) } else { UNRESOLVED });
+    let asked = |role: usize| roles & 1 << role != 0 && live.states.buffs.selected(role, kind(role));
+    let selected = (0..2).filter(|role| asked(*role)).fold(0u8, |bits, role| bits | 1 << role);
     // A newly confirmed Natural fighter replaces the outgoing role's pending request.
-    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-        Some(queue_buff_request(word, roles, after_damage, &live.states.buffs, |slot| kinds[slot]))
-    });
-}
-
-/// A drill finished writing its setup percent. A successful placement consumes its role's direct-start request once.
-pub(super) unsafe fn finish_drill_damage(bit: u8, accessor: usize) -> bool {
-    if !ACTIVE.load(Ordering::Acquire) {
-        return false;
-    }
-    let deferred = bit << DEFERRED_DAMAGE_SHIFT;
-    if BUFF_REQUEST.fetch_and(!deferred, Ordering::AcqRel) & deferred == 0 {
-        return false;
-    }
-    let Some(kind) = natives::fighter_kind(accessor) else { return false };
-    let role = if bit == PLAYER { Role::Player } else { Role::Cpu };
-    apply_damage_preset(accessor, kind, role, None)
-}
-
-/// Preserve the CPU's restored preset through the active drill's first follow-on placement.
-pub(super) fn take_restored_cpu_preset(object: u32) -> bool {
-    RESTORED_CPU_PRESET.compare_exchange(u64::from(object) + 1, 0, Ordering::AcqRel, Ordering::Acquire).is_ok()
-}
-
-pub(super) fn restored_cpu_preset_for(object: u32) -> bool {
-    RESTORED_CPU_PRESET.load(Ordering::Acquire) == u64::from(object) + 1
+    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & !roles) | selected));
 }
 
 /// Stop clears earlier requests and asks the fighter frame to retire the running actors.
 pub fn cancel_buffs() {
-    RESTORED_CPU_PRESET.store(0, Ordering::Release);
     let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & BUFF_HELD) | CANCEL_BUFFS));
 }
 
@@ -444,8 +402,6 @@ fn admit_buff_requests(state: &mut State, roles: u8) {
 /// A newly accepted restore covers all pending drill roles and retires the outgoing casts.
 fn cover_buff_requests(state: &mut State) {
     drop_buffs(state);
-    RESTORED_CPU_PRESET.store(0, Ordering::Release);
-    BUFF_REQUEST.fetch_and(!DEFERRED_DAMAGE, Ordering::AcqRel);
     admit_buff_requests(state, BOTH);
     publish_buff_hold(state.machine.buff_hold());
 }
@@ -552,7 +508,6 @@ pub fn cancel_pending() {
     super::btt::COURSE.cancel();
     with(|state| {
         BUFF_REQUEST.store(0, Ordering::Release);
-        RESTORED_CPU_PRESET.store(0, Ordering::Release);
         state.machine.cancel_all();
         drop_buffs(state);
         state.pt_wait.iter_mut().for_each(PtWait::clear);
@@ -1247,12 +1202,7 @@ unsafe fn finish(raw: &Raw, done: &Done) {
     if with(|s| s.ids.is(C::KindPopo, raw.kind)).unwrap_or(false) {
         state_diag!("[TrainingRooms] state popo entry={} nana_removed={}", raw.entry, nana_removed(raw.entry));
     }
-    if apply_damage_preset(raw.accessor, raw.kind, raw.role, done.damage)
-        && raw.role == Role::Cpu
-        && super::practice::cpu_places_after_load()
-    {
-        RESTORED_CPU_PRESET.store(u64::from(raw.object_id) + 1, Ordering::Release);
-    }
+    apply_damage_preset(raw.accessor, raw.kind, raw.role, done.damage);
     if done.reset_sound {
         n::play_se_no3d(accessor, hash40("se_system_position_reset"));
     }
@@ -1297,8 +1247,9 @@ unsafe fn finish(raw: &Raw, done: &Done) {
     );
 }
 
+/// The role's damage preset, unless the running drill sets that role's damage itself.
 fn selected_damage_preset(kind: i32, role: Role) -> Option<Preset> {
-    let slot = damage_preset_cells(kind)?;
+    let slot = damage_preset_cells(kind).filter(|_| !super::practice::sets_damage(role == Role::Cpu))?;
     let live = crate::runtime::published::live()?;
     let code = live.states.buffs.cells[role.index()][slot];
     match (slot, code) {
@@ -1312,7 +1263,7 @@ fn selected_damage_preset(kind: i32, role: Role) -> Option<Preset> {
 }
 
 /// Use the restore's planned percent, or compare against the live percent after a drill or native reset.
-unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Option<f32>) -> bool {
+unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Option<f32>) {
     let adjustment = selected_damage_preset(kind, role).map(|preset| {
         let before = base.unwrap_or_else(|| natives::damage(accessor, 0));
         let outcome = buff_damage::adjust(Some(preset), before, state_effects::damage_preset(accessor, preset));
@@ -1323,9 +1274,7 @@ unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Opti
     }
     if let Some((preset, outcome)) = adjustment {
         super::notices::damage_preset(role == Role::Cpu, preset, outcome);
-        return outcome != Outcome::Unavailable;
     }
-    false
 }
 
 /// `WorkModule` reads for the charge table.

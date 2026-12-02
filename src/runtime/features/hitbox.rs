@@ -503,18 +503,15 @@ unsafe fn eggs_cpu(
     let (damage, stopped) = (natives::damage(at, 0), natives::is_stop(at));
     #[cfg(feature = "diag")]
     let score = run.score;
-    if crate::runtime::published::input_owners().covers_strip()
+    let moved = if crate::runtime::published::input_owners().covers_strip()
         || super::egg_zone::wizard_active() || super::states::is_loading() || super::states::buff_hold()
     {
         return Some(());
-    }
-    let restored = super::states::take_restored_cpu_preset(natives::battle_object_id(at));
-    if restored {
-        run.cpu_damage_baseline(damage);
-    }
-    let moved = run.cpu_pass_in(damage, stopped, &egg_clearance, || {
-        natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1))
-    });
+    } else {
+        run.cpu_pass_in(damage, stopped, &egg_clearance, || {
+            natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1))
+        })
+    };
     let event = run.event();
     let before = streak.counts();
     let source = if streak.enabled() && matches!(event, TargetEvent::Hit | TargetEvent::Pending)
@@ -537,14 +534,7 @@ unsafe fn eggs_cpu(
     let air = match put {
         eggs::Put::Hold => return Some(()),
         eggs::Put::Fresh(air) => {
-            let baseline = if restored {
-                damage
-            } else {
-                state_natives::heal(at, -natives::damage(at, 0));
-                use super::states::{CPU, finish_drill_damage};
-                if finish_drill_damage(CPU, at) { natives::damage(at, 0) } else { 0.0 }
-            };
-            run.cpu_damage_baseline(baseline);
+            state_natives::heal(at, -natives::damage(at, 0));
             air
         }
         eggs::Put::Land => false,
