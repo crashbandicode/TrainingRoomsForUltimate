@@ -5,7 +5,7 @@
 use crate::model;
 
 use model::cpu::rng::Rng;
-use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Luma, Pop, Spell, Waft, CELLS, DEFS, NONE};
+use model::state::buff::{self, Art, BuffFacts, BuffKind, BuffOut, BuffState, Cells, Def, Domain, Luma, PikminChange, Pop, Spell, Waft, CELLS, DEFS, NONE};
 use model::state::charge::Line;
 use model::state::hooks::{summon_reply, SUMMON_UNCHECKED_STATUSES};
 use model::state::ids::UNRESOLVED;
@@ -71,21 +71,25 @@ fn state03_unselected_done_immediately() {
 /// after it), a maturity is its bloom count, the next pluck is written as the last one before it. One frame.
 fn state03_olimar_line_from_cells() {
     let live = Line { colour: [Some(0), Some(1), Some(2)], bloom: [Some(30), Some(1500), Some(2400)], pre: Some(2) };
-    assert_eq!(buff::olimar_line(&NATURAL, &live), None, "all Natural: the line is left alone");
+    assert_eq!(buff::olimar_change(&NATURAL, &live), None, "all Natural: the line is left alone");
     // Slot 2 Purple, slot 3 None, slot 1 Flower, the next pluck Red.
     let set = cells(BuffKind::Olimar, &[0, 5, 6, 3, 0, 0, 1]);
     let want = Line { colour: [Some(0), Some(4), None], bloom: [Some(2400), Some(1500), Some(2400)], pre: Some(4) };
-    assert_eq!(buff::olimar_line(&set, &live), Some(want));
     let outs = run(BuffKind::Olimar, set, &[BuffFacts { pikmin: live, ..BuffFacts::default() }]);
-    assert_eq!((outs[0].pikmin, outs[0].done, outs[0].buffing), (Some(want), true, false));
+    assert_eq!((outs[0].pikmin, outs[0].done, outs[0].buffing), (Some(PikminChange::Rebuild(want)), true, false));
+    let colour_only = cells(BuffKind::Olimar, &[0, 5]);
+    assert_eq!(buff::olimar_change(&colour_only, &live), Some(PikminChange::Rebuild(Line {
+        colour: [Some(0), Some(4), Some(2)], ..live
+    })), "a rebuild keeps all Natural maturity and rotation values");
     // Every colour plucks next as named; Leaf, Bud and Flower are the bloom counts the game turns a leaf into each at.
     for code in 1..=5u8 {
-        let line = buff::olimar_line(&cells(BuffKind::Olimar, &[0, 0, 0, 0, 0, 0, code]), &Line::default()).unwrap();
-        assert_eq!((line.pre.unwrap() + 1) % 5, i32::from(code) - 1, "next pluck {code}");
+        let change = buff::olimar_change(&cells(BuffKind::Olimar, &[0, 0, 0, 0, 0, 0, code]), &live);
+        let pre = (i32::from(code) + 3) % 5;
+        assert_eq!(change, Some(PikminChange::Patch { bloom: [None; 3], pre: Some(pre) }), "next pluck {code}");
     }
     for (code, count) in [(1, 0), (2, 1200), (3, 2400)] {
-        let line = buff::olimar_line(&cells(BuffKind::Olimar, &[0, 0, 0, code]), &live).unwrap();
-        assert_eq!(line.bloom, [Some(count), Some(1500), Some(2400)], "maturity {code}");
+        let change = buff::olimar_change(&cells(BuffKind::Olimar, &[0, 0, 0, code]), &live);
+        assert_eq!(change, Some(PikminChange::Patch { bloom: [Some(count), None, None], pre: None }), "maturity {code}");
     }
     // The pop-up: the fit witness's four lines; a swap moves a whole slot, Natural included.
     let olimar = buff::defs(BuffKind::Olimar);
@@ -104,9 +108,13 @@ fn state03_olimar_non_colour_edits_leave_the_line_in_place() {
         pikmin: Line { colour: [Some(0), Some(1), None], bloom: [Some(400), Some(1500), None], pre: Some(1) },
         ..BuffFacts::default()
     };
-    for values in [[0, 0, 0, 0, 0, 0, 3], [0, 0, 0, 0, 1, 0, 0]] {
+    for (values, bloom, pre) in [
+        ([0, 0, 0, 0, 0, 0, 5], [None; 3], Some(3)),
+        ([0, 0, 0, 0, 1, 0, 0], [None, Some(0), None], None),
+    ] {
         let out = run(BuffKind::Olimar, cells(BuffKind::Olimar, &values), &[facts])[0];
-        assert_eq!(out.pikmin, None, "an isolated rotation or maturity change must leave the current bodies in place");
+        assert_eq!(out.pikmin, Some(PikminChange::Patch { bloom, pre }));
+        assert!(out.done && !out.buffing, "an in-place edit completes on its first frame");
     }
 }
 

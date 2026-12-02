@@ -114,9 +114,9 @@ const SEAM_ROWS: usize = 704;
 const SEAM_DIGEST: &str = "cb2c75e34e6f3258900a157be9b79d08b7ed396c5500f98d132e7627858d6adc";
 const EDGE_JUGGLE_ROWS: usize = 24;
 const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c388174d947a5f6478fde";
-// The shared overlay sampler adds the guarded stock process_end entry.
-const SITE_ROWS: usize = 286;
-const SITE_DIGEST: &str = "433784a7c135bc1052671eda2c4d0f83c2b3aac15c98ac9aa8f674ca8e11ee65";
+// Olimar's restoration adds guarded battle-object lookup and Pikmin visibility refresh.
+const SITE_ROWS: usize = 288;
+const SITE_DIGEST: &str = "2efec40fc22c3e2e980a76f1ad0f614f51c84d8d5d7b5297efa710cac38c1dd5";
 const UI_ROWS: usize = 6;
 const UI_DIGEST: &str = "35ddb9f164a3ac26ba2e5c45c35066ee738e796589d58e2c697c82e486567b15";
 const COMMON_ROWS: usize = 4;

@@ -684,8 +684,9 @@ pub unsafe fn on_fighter_frame(fighter: usize) {
             }
             let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(accessor, &ids) } else { (0, Default::default()) };
             if luma != 0 {
+                let frame = if at == Luma::Away { natives::get_int(luma, ids.get(C::TicoStandbyFrame)) } else { 0 };
                 diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
-                    natives::status_kind(luma), natives::damage(luma, 0), natives::get_int(luma, ids.get(C::TicoStandbyFrame))));
+                    natives::status_kind(luma), natives::damage(luma, 0), frame));
             }
             let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(accessor, &ids) } else { 0 };
             if partner != 0 {
