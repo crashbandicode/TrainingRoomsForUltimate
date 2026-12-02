@@ -1100,6 +1100,7 @@ impl Panes {
         text(p::IDX_BUFF_OVERLAY_LABEL + 4, 657.0, -268.0, 440.0, TEXT, format_args!("Player 1 · {}", if view.playing { "Playing" } else { "Paused" }));
         text(p::IDX_BUFF_OVERLAY_LABEL, -865.0, -333.0, 100.0, TEXT, format_args!("|<"));
         text(p::IDX_BUFF_OVERLAY_LABEL + 1, 865.0, -333.0, 100.0, TEXT, format_args!(">|"));
+        // restriction: trace-pose
         let hints = if view.pose_refused { "Pose unavailable here. B back" }
             else if view.truncated { "Trace memory full. Left/Right frame   Up/Down hitbox   A choose   B back" }
             else { "Left/Right frame   Up/Down hitbox   A choose   X preview   B back" };
