@@ -720,6 +720,12 @@ pub fn bind_course_save(root: &Path, id: &str) {
     }
 }
 
+fn note_load_order(result: btt::LayoutUse) {
+    if result == btt::LayoutUse::OrderUnchanged {
+        notices::post(HEADER, "Loaded. The 4 KiB limit kept its saved order", 120, DEFAULT_COLOR);
+    }
+}
+
 /// Menu Load joins the writer's ordered course commands.
 pub fn use_course(id: &str, stage: i32) -> Result<(), String> {
     let mut fixed = FixedPath::new();
@@ -745,8 +751,9 @@ fn service_course_requests(root: &Path) -> bool {
                 let file = id.as_str();
                 let result = btt::library(root).load(file).and_then(|layout| {
                     if layout.stage != request.stage { return Err(StoreError::NotFound(file.to_owned())); }
-                    btt::use_file(root, file, None)?;
+                    let recency = btt::use_file(root, file, None)?;
                     bind_course_save(root, file);
+                    note_load_order(recency);
                     Ok(layout)
                 });
                 match result {
@@ -807,13 +814,21 @@ pub fn service() {
                         &precision).map(|_| saved = true)
                 })
             }
-            Ask::Use(id) => btt::use_file(root, id.as_str(), None).map(|()| bind_course_save(root, id.as_str())),
+            Ask::Use(id) => btt::use_file(root, id.as_str(), None).map(|recency| {
+                bind_course_save(root, id.as_str());
+                note_load_order(recency);
+            }),
             Ask::Delete(id) => btt::library(root).delete(id.as_str()),
             Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }
         };
         if let Err(why) = done {
             diagnostic(format_args!("[Btt] layout {ask:?} failed: {why}"));
-            notices::post(HEADER, "Could not save the target layouts", 120, DEFAULT_COLOR);
+            let message = if matches!((ask, why), (Ask::Save(..), StoreError::FileTooLarge { .. })) {
+                "Layout exceeds 4 KiB. Remove targets or hitboxes to save"
+            } else {
+                "Could not save the target layouts"
+            };
+            notices::post(HEADER, message, 120, DEFAULT_COLOR);
         }
     });
     asked |= service_course_requests(root);

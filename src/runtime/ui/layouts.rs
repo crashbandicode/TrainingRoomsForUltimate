@@ -95,7 +95,7 @@ impl SavedList for BttLayouts {
     }
 
     fn saved_rename(&mut self, root: &Path, id: &str, name: &str) -> Result<String, String> {
-        btt::use_file(root, id, Some(name)).map(|()| format!("Renamed to {}", name.trim())).map_err(|e| e.to_string())
+        btt::use_file(root, id, Some(name)).map(|_| format!("Renamed to {}", name.trim())).map_err(|e| e.to_string())
     }
 
     fn saved_copy(&mut self, root: &Path, id: &str) -> Result<String, String> {
