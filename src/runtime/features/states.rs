@@ -1041,7 +1041,7 @@ unsafe fn finish(raw: &Raw, done: &Done) {
     if let Some(saved) = &done.charge {
         if let Some(ids) = with(|s| s.ids.clone()) {
             let plan = charge::plan_write(&ids, raw.kind, saved);
-            state_effects::run_charge(accessor, raw.fighter, &ids, &plan);
+            state_effects::run_charge(accessor, raw.fighter, raw.entry, &ids, &plan);
         }
     }
     // Steve's materials and tools (SPEC-state-05 §5.4), only for Steve.
@@ -1207,6 +1207,8 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
         wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
+        steve_tool_held: kind == BuffKind::Steve && ids.resolved(C::SteveHeldTool)
+            && natives::get_int(accessor, ids.get(C::SteveHeldTool)) != -1,
     };
     let out = with(|s| {
         let cells = s.settings.buffs.cells[role.index()];
@@ -1217,7 +1219,7 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
     BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
     state_effects::run_buff(accessor, raw.entry, &ids, &out);
-    state_effects::run_charge(accessor, raw.fighter, &ids, &out.plan);
+    state_effects::run_charge(accessor, raw.fighter, raw.entry, &ids, &out.plan);
     // Diag: each field the resource plan wrote, read back from the game on the same frame.
     #[cfg(feature = "diag")]
     for step in out.plan.iter() {
@@ -1695,7 +1697,7 @@ unsafe fn kirby_copy_started(fighter: usize) {
     }) else {
         return;
     };
-    state_effects::run_charge(accessor, fighter, &ids, &plan);
+    state_effects::run_charge(accessor, fighter, entry, &ids, &plan);
     bump(counts_index::COPY_HOOK);
     with(|s| s.machine.finish_wait(role));
     state_diag!("[TrainingRooms] state kirby_copy_started entry={} steps={}", entry, plan.iter().count());

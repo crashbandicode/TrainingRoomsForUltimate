@@ -6,7 +6,6 @@ use crate::model::state::buff::{Art, BuffOut, Spell, Waft};
 use crate::model::state::charge::{self, Joint, Op, Plan, Step};
 use crate::model::state::ids::{Table, C};
 use crate::runtime::features::state_restore;
-use crate::runtime::features::states::fighter_accessor;
 use crate::runtime::game::natives;
 use crate::runtime::state_natives as n;
 
@@ -22,11 +21,23 @@ unsafe fn follow(accessor: usize, ids: &Table, effect: &str, joint: u64, pos: [f
     }
 }
 
+/// Resolve the other entry's current body on the game thread before accessing its ink module.
+unsafe fn ink_opponent(entry: i32, accessor: usize) -> Option<usize> {
+    if !natives::ACTIVE_CELL_GUARDED.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    let other = if entry == 0 { super::edge_juggle::cpu_entry() } else { 0 };
+    let foe = natives::module_accessor(other)?;
+    let object = natives::battle_object_id(foe);
+    (foe != accessor && object >> 28 == 0 && n::object_is_active(object)
+        && n::object_accessor(object) == foe).then_some(foe)
+}
+
 /// Execute a charge plan on one fighter (SPEC-state-02 §4).
 ///
 /// # Safety
 /// The charge sites passed their guards; `accessor` is a live fighter's module accessor.
-pub unsafe fn run_charge(accessor: usize, fighter: usize, ids: &Table, plan: &Plan) {
+pub unsafe fn run_charge(accessor: usize, fighter: usize, entry: i32, ids: &Table, plan: &Plan) {
     for step in plan.iter() {
         match step {
             Step::SetInt(c, value) => {
@@ -85,10 +96,8 @@ pub unsafe fn run_charge(accessor: usize, fighter: usize, ids: &Table, plan: &Pl
                 follow(accessor, ids, "gaogaen_revenge_aura", joint, [0.0; 3], [0.0; 3], 32768, -1, None);
             }
             Step::Ink(ink) => n::inkling_change_ink(fighter, ink),
-            // The opponent: the other role's body this frame step published (0 ink washes this Inkling's off).
             Step::FoeInk(share) => {
-                let foe = fighter_accessor(usize::from(fighter_accessor(0) == accessor));
-                if foe != 0 {
+                if let Some(foe) = ink_opponent(entry, accessor) {
                     n::ink_share(foe, share, natives::battle_object_id(accessor));
                 }
             }

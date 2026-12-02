@@ -19,15 +19,17 @@ fn id(ids: &Table, c: C) -> Option<i32> {
 
 // ---- Steve ------------------------------------------------------------------------------------------
 
+unsafe fn steve_buffer(accessor: usize, ids: &Table) -> Option<usize> {
+    let buffer = usize::try_from(n::work_get_int64(accessor, id(ids, C::SteveExtendBuffer)?)).ok()?;
+    (buffer != 0 && buffer.is_multiple_of(std::mem::align_of::<f32>())).then_some(buffer)
+}
+
 /// Read Steve's materials and tool records. The tool buffer's address is re-read on every use.
 ///
 /// # Safety
 /// The restore sites passed their guards; `accessor` is Steve's.
 pub unsafe fn steve_read(accessor: usize, ids: &Table) -> Option<Steve> {
-    let buffer = n::work_get_int64(accessor, id(ids, C::SteveExtendBuffer)?) as usize;
-    if buffer == 0 {
-        return None;
-    }
+    let buffer = steve_buffer(accessor, ids)?;
     let mut counts = [0i32; 7];
     for (slot, c) in counts.iter_mut().zip(steve_layout::COUNT_IDS) {
         *slot = natives::get_int(accessor, id(ids, c)?);
@@ -48,25 +50,44 @@ pub unsafe fn steve_read(accessor: usize, ids: &Table) -> Option<Steve> {
 /// # Safety
 /// As `steve_read`.
 pub unsafe fn steve_write(accessor: usize, ids: &Table, steve: &Steve) {
-    let parts = steve_layout::parts(steve);
-    for (value, c) in parts.counts.iter().zip(steve_layout::COUNT_IDS) {
-        if let Some(slot) = id(ids, c) {
-            natives::set_int(accessor, *value, slot);
-        }
-    }
-    if let Some(slot) = id(ids, C::SteveExtendBuffer) {
-        let buffer = n::work_get_int64(accessor, slot) as usize;
-        if buffer != 0 {
-            for (i, (material, durability)) in parts.tools.iter().enumerate() {
-                let at = buffer + steve_layout::tool_offset(i);
-                ((at + steve_layout::TOOL_MATERIAL_OFFSET) as *mut u8).write(*material);
-                ((at + steve_layout::TOOL_DURABILITY_OFFSET) as *mut f32).write(*durability);
-                ((at + steve_layout::TOOL_BROKEN_OFFSET) as *mut u8).write(u8::from(*durability <= 0.0));
+    let mut parts = steve_layout::parts(steve);
+    steve_layout::cap_counts(&mut parts.counts, [true; 7]);
+    steve_write_parts(accessor, ids, &parts, None);
+}
+
+/// `cells` limits a buff to the selected fields. A numbered restore writes the whole record.
+unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::Parts, cells: Option<&[u8; 11]>) {
+    let mut wrote = false;
+    for (i, (value, c)) in parts.counts.iter().zip(steve_layout::COUNT_IDS).enumerate() {
+        if cells.is_none_or(|cells| cells[steve_layout::COUNT_CELLS[i]] != 0) {
+            if let Some(slot) = id(ids, c) {
+                natives::set_int(accessor, *value, slot);
+                wrote = true;
             }
         }
     }
-    for material in 0..7 {
-        n::sub_material_num(accessor, material);
+
+    // A direct buff can run mid-attack, while the displayed article still uses the old tool data.
+    let tools_ready = cells.is_none_or(|cells| cells[7..] != [0; 4]
+        && id(ids, C::SteveHeldTool).is_some_and(|held| natives::get_int(accessor, held) == -1));
+    if let Some(buffer) = tools_ready.then(|| steve_buffer(accessor, ids)).flatten() {
+        for (i, (material, durability)) in parts.tools.iter().enumerate() {
+            let at = buffer + steve_layout::tool_offset(i);
+            if cells.is_none_or(|cells| steve_layout::TOOL_CELLS.get(i).is_some_and(|&cell| cells[cell] != 0)) {
+                ((at + steve_layout::TOOL_MATERIAL_OFFSET) as *mut u8).write(*material);
+                wrote = true;
+            }
+            if cells.is_none_or(|cells| i < steve_layout::TOOL_CELLS.len() && cells[steve_layout::DURABILITY_CELL] != 0) {
+                ((at + steve_layout::TOOL_DURABILITY_OFFSET) as *mut f32).write(*durability);
+                ((at + steve_layout::TOOL_BROKEN_OFFSET) as *mut u8).write(u8::from(*durability <= 0.0));
+                wrote = true;
+            }
+        }
+    }
+    if wrote {
+        for material in 0..7 {
+            n::sub_material_num(accessor, material);
+        }
     }
 }
 
@@ -78,7 +99,7 @@ pub unsafe fn steve_patch(accessor: usize, ids: &Table, cells: &[u8; 11]) {
     if let Some(live) = steve_read(accessor, ids) {
         let mut parts = steve_layout::parts(&live);
         steve_layout::patch(&mut parts, cells);
-        steve_write(accessor, ids, &steve_layout::from_parts(&parts));
+        steve_write_parts(accessor, ids, &parts, Some(cells));
     }
 }
 
