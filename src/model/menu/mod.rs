@@ -24,7 +24,7 @@ use delay::DelaySpec;
 use grid::{ConsoleMode, GridKind, GridLayout, Move, RosterUse};
 use input::Button;
 use options::{CHORD_ROWS, SITUATIONS, SWAP_GROUP_IDS};
-use crate::engine::swap::trio::{CostumeForm, TrioFighter};
+use crate::model::trio::{CostumeForm, TrioFighter};
 use table::{game_group, Control, Editor, Game, Page, Row, GROUPS, ROWS};
 
 use super::practice_games::retired;

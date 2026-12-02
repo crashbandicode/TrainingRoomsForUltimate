@@ -1,7 +1,7 @@
 //! Fighter, behavior and settings shared by the two practice games.
 use core::fmt::{self, Write};
 
-use crate::engine::swap::trio::TrioFighter;
+use crate::model::trio::TrioFighter;
 use crate::model::{fighter_choices::CHOICES, settings::Snapshot, tech_settings::selected};
 
 use super::Drill;
@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn practice_cpu_waits_for_the_selected_form_and_reinstalls_the_exact_original() {
-        use crate::engine::swap::trio::TrioFighter;
+        use crate::model::trio::TrioFighter;
 
         for (kind, original_colour, alternate_colour) in [(0x2b, 2, 6), (0x56, 4, 5)] {
             let selected = TrioFighter::at_costume(kind, alternate_colour).unwrap().encoded();

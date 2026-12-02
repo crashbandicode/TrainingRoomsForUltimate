@@ -663,7 +663,8 @@ fn edge_juggle_keeps_a_settled_selection_through_its_own_form_change() {
     assert!(!service.contains("cpu_loaded_kind"));
     let runtime = src("src/runtime/features/edge_juggle.rs");
     let frame = item(&runtime, "pub unsafe fn frame(");
-    assert!(frame.contains("practice_cpu::answers(wanted, kind as u32)"));
+    assert!(frame.contains("observed_practice_cpu(kind as u32, cpu)"));
+    assert!(frame.contains("practice_cpu::answers(wanted, live.encoded())"));
     assert!(!frame.contains("wanted != kind as u32"));
     assert!(!frame.contains("followed_swap"));
     assert!(!frame.contains("run.opponent.fighter = Some(kind as u32)"));

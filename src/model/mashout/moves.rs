@@ -1,6 +1,6 @@
 //! Reviewed primary move catalog (MOVES.md, 2026-11-15). These are entry requests,
 //! not runtime support claims. Actual initialized native records supply all mechanics.
-use crate::engine::swap::trio::{CostumeForm, TrioFighter};
+use crate::model::trio::{CostumeForm, TrioFighter};
 use crate::model::{fighter_choices as choices, settings::Snapshot};
 
 pub const ATTACKERS: &[(u32, &str)] = choices::CHOICES;

@@ -242,7 +242,7 @@ fn fighter_form_slot(id: &str, index: usize) -> bool {
     } else {
         super::edge_juggle::picker::fighter_kind_at(index)
     };
-    kind.is_some_and(crate::engine::swap::trio::TrioFighter::supports_form)
+    kind.is_some_and(crate::model::trio::TrioFighter::supports_form)
 }
 
 /// One of the two snapshots: the current settings, or the player's saved defaults.

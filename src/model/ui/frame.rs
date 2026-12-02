@@ -669,7 +669,7 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
                 }
                 Control::Editor(Editor::PracticeCpu(game)) => {
                     let pick = menu.practice_cpu_pick(game);
-                    let fighter = pick.fighter_choice().map_or("Current CPU", crate::engine::swap::trio::TrioFighter::name);
+                    let fighter = pick.fighter_choice().map_or("Current CPU", crate::model::trio::TrioFighter::name);
                     let _ = write!(out, "{fighter} · ");
                     let _ = pick.mode().write(out);
                     out.write_str("  >")
