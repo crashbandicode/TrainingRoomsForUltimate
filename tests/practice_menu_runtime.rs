@@ -269,7 +269,7 @@ fn the_drills_run_in_a_waiting_room_against_the_first_training_partner() {
 
     let reset = src("src/runtime/features/states/quick_reset.rs");
     let request = item(&reset, "fn request(");
-    assert!(request.find("begin_temporary(").unwrap() < request.find("edge_juggle::restart();").unwrap());
+    assert!(request.find("begin_temporary(").unwrap() < request.find("edge_juggle::restart(Restart::Loaded);").unwrap());
     let cpu = src("src/runtime/features/cpu.rs");
     assert!(item(&cpu, "pub fn entry_departed(").contains("owner == LOBBY_CPU_ENTRY as u32"));
 

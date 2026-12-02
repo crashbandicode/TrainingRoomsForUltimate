@@ -269,29 +269,39 @@ impl Machine {
         }
     }
 
-    /// A drill start's direct buffs for `roles` (bits of `Role::index`). A pending Save defers them (false: ask again); a
-    /// real load in progress covers them, and the drills wait for it.
-    pub fn begin_buffs(&mut self, roles: u8) -> bool {
-        if self.save_marked() {
-            return false;
+    /// Which queued roles this fighter can take before the numbered Save/Load step runs.
+    pub fn buff_request_mask(&self, role: Role, save_chord: bool) -> u8 {
+        if self.restore_pending {
+            0b11
+        } else if save_chord || self.save_marked() {
+            0
+        } else {
+            1 << role.index()
         }
-        if self.is_loading() {
+    }
+
+    /// Accept roles admitted by `buff_request_mask`. A real restore covers them through completion.
+    pub fn begin_buffs(&mut self, roles: u8) {
+        if self.restore_pending {
             self.buffs_held |= roles != 0;
         } else {
             self.buffs |= roles;
         }
-        true
     }
 
     /// The drills' hold: direct buffs still apply, or the real load that took them over still runs.
     pub fn buff_hold(&self) -> bool {
-        self.buffs != 0 || self.buffs_held && self.is_loading()
+        self.buffs != 0 || self.buffs_held && self.restore_pending
     }
 
     /// Stop, a session change or a body turnover: direct buffs end and the hold with them. Whether any still applied.
     pub fn cancel_buffs(&mut self) -> bool {
         self.buffs_held = false;
         core::mem::take(&mut self.buffs) != 0
+    }
+
+    pub fn cancel_direct_role(&mut self, role: Role) {
+        self.buffs &= !(1 << role.index());
     }
 
     fn direct_wait(&self, role: Role, input: &FrameIn) -> Option<Marker> {
@@ -374,15 +384,7 @@ impl Machine {
     /// Start an already-captured pair without borrowing a numbered slot, drawing
     /// a random slot or changing its mirror history. Ownership moves, no clone.
     pub fn begin_temporary(&mut self, mut pair: [SavedState; 2]) -> bool {
-        if self.is_loading()
-            || self.temporary.is_some()
-            || self
-                .file
-                .player
-                .iter()
-                .chain(self.file.cpu.iter())
-                .any(|r| r.marker == Marker::Save)
-        {
+        if self.is_loading() || self.temporary.is_some() || self.save_marked() {
             return false;
         }
         for record in &mut pair {
@@ -430,7 +432,7 @@ impl Machine {
 
     /// A feature's wait is over: the load's record moves to `NoAction` or `WaitStart`.
     pub fn finish_wait(&mut self, role: Role) {
-        self.buffs &= !(1 << role.index());
+        self.cancel_direct_role(role);
         if let Some(slot) = self.active {
             self.set_load_marker(role, slot, self.load_done_marker(slot));
         }
@@ -445,9 +447,8 @@ impl Machine {
         self.start_targets = [None; 2];
     }
 
-    /// Cancel every load in progress: all markers back to `NoAction` (Enable turned Off, scene
-    /// departure, hot swap: SPEC-state-01 §5.6, §6.11).
-    pub fn cancel_all(&mut self) {
+    /// Cancel numbered Save/Load work and any temporary restore when Enable turns Off (SPEC-state-01 §5.6).
+    pub fn cancel_save_states(&mut self) {
         for role in [Role::Player, Role::Cpu] {
             for record in self.records_mut(role).iter_mut() {
                 record.marker = Marker::NoAction;
@@ -459,6 +460,12 @@ impl Machine {
         self.start_targets = [None; 2];
         self.spared = [false; 2];
         self.placing = [0; 2];
+        self.buffs_held = false;
+    }
+
+    /// Clear save states and direct buffs on scene departure or hot swap.
+    pub fn cancel_all(&mut self) {
+        self.cancel_save_states();
         self.cancel_buffs();
     }
 

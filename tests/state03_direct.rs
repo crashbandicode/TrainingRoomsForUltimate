@@ -66,9 +66,9 @@ fn land(machine: &mut Machine, s: &StateSettings, rng: &mut Rng) -> Vec<Out> {
 fn direct_buffs_take_no_slot_and_finish_per_role() {
     let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
     assert!(!machine.buff_hold());
-    assert!(machine.begin_buffs(0b11));
+    machine.begin_buffs(0b11);
     // The same start asked twice is one application.
-    assert!(machine.begin_buffs(0b01));
+    machine.begin_buffs(0b01);
     assert!(machine.buff_hold());
     assert!(!machine.is_loading() && !machine.temporary_active());
     assert_eq!(machine.frame(&input(0), &s, &mut rng), Out { wait: Some(Marker::ApplyBuff), ..Out::default() });
@@ -90,7 +90,7 @@ fn direct_buffs_take_no_slot_and_finish_per_role() {
 fn direct_buffs_apply_with_save_states_off() {
     let (mut machine, mut rng) = (loaded(), Rng::new(7));
     let off = StateSettings { enable: false, ..StateSettings::default() };
-    assert!(machine.begin_buffs(0b01));
+    machine.begin_buffs(0b01);
     // Save and Load stay off (the runtime refuses them); the direct step is serviced.
     let out = machine.frame(&FrameIn { save_chord: true, load_chord: true, ..input(0) }, &off, &mut rng);
     assert_eq!(out, Out { wait: Some(Marker::ApplyBuff), ..Out::default() });
@@ -98,6 +98,21 @@ fn direct_buffs_apply_with_save_states_off() {
     machine.finish_wait(Role::Player);
     assert!(!machine.buff_hold());
     assert!(!machine.is_loading() && !machine.save_marked());
+}
+
+fn switching_save_states_off_keeps_the_active_direct_buff() {
+    let (mut machine, s, mut rng) = (loaded(), StateSettings::default(), Rng::new(7));
+    machine.begin_buffs(0b01);
+    let player = FrameIn { save_chord: true, ..input(0) };
+    let out = machine.frame(&player, &s, &mut rng);
+    assert_eq!((out.capture, out.wait), (Some(0), Some(Marker::ApplyBuff)));
+    assert!(machine.save_marked());
+    machine.cancel_save_states();
+    assert!(!machine.save_marked() && machine.buff_hold());
+    let off = StateSettings { enable: false, ..s };
+    assert_eq!(wait(&mut machine, 0, &off, &mut rng), Some(Marker::ApplyBuff));
+    machine.finish_wait(Role::Player);
+    assert!(!machine.buff_hold());
 }
 
 fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
@@ -114,7 +129,7 @@ fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
 fn a_temporary_restore_takes_over_direct_buffs_with_save_states_off() {
     let (mut machine, mut rng) = (loaded(), Rng::new(7));
     let off = StateSettings { enable: false, ..StateSettings::default() };
-    assert!(machine.begin_buffs(0b11));
+    machine.begin_buffs(0b11);
     assert_eq!(wait(&mut machine, 0, &off, &mut rng), Some(Marker::ApplyBuff));
     assert!(machine.begin_temporary([saved(), saved()]));
     assert!(machine.is_loading() && machine.buff_hold());
@@ -129,23 +144,28 @@ fn a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures() {
     let save = machine.frame(&FrameIn { save_chord: true, ..input(0) }, &s, &mut rng);
     assert_eq!((save.saved_notice, save.capture), (Some(0), Some(0)));
     assert!(machine.save_marked());
-    assert!(!machine.begin_buffs(0b11), "a fresh step waits for the Save");
+    assert_eq!(machine.buff_request_mask(Role::Cpu, false), 0, "a fresh step waits for the Save");
     assert!(!machine.buff_hold());
     let cpu = machine.frame(&input(1), &s, &mut rng);
     assert_eq!((cpu.capture, cpu.wait), (Some(0), None));
-    assert!(machine.begin_buffs(0b11));
+    machine.begin_buffs(0b11);
     assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff));
 }
 
 fn a_same_frame_save_captures_both_roles_before_a_fresh_buff_steps() {
     let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
-    assert!(machine.begin_buffs(0b11));
+    let pending = 0b11;
+    assert_eq!(pending & machine.buff_request_mask(Role::Player, true), 0);
     let player = machine.frame(&FrameIn { save_chord: true, ..input(0) }, &s, &mut rng);
     assert_eq!((player.capture, player.wait), (Some(0), None));
-    assert!(machine.buff_hold(), "the new drill waits for its buffs during the save");
+    assert_eq!(pending & machine.buff_request_mask(Role::Cpu, false), 0);
     let cpu = machine.frame(&input(1), &s, &mut rng);
     assert_eq!((cpu.capture, cpu.wait), (Some(0), None));
+    let player = pending & machine.buff_request_mask(Role::Player, false);
+    machine.begin_buffs(player);
     assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff));
+    let cpu = pending & machine.buff_request_mask(Role::Cpu, false);
+    machine.begin_buffs(cpu);
     assert_eq!(wait(&mut machine, 1, &s, &mut rng), Some(Marker::ApplyBuff));
 }
 
@@ -157,7 +177,7 @@ fn the_course_binding_preserves_direct_work_until_course_load_acceptance() {
     let course = CourseStart::new();
     let queued = course.queue();
     assert!(course.advance(queued) && course.advance(queued + 1));
-    assert!(machine.begin_buffs(0b11));
+    machine.begin_buffs(0b11);
 
     assert!(!machine.setup_busy(), "standalone buffs never make the bound post busy");
     let mut bound_cpu = saved();
@@ -186,13 +206,13 @@ fn an_accepted_real_load_retires_direct_buffs_and_carries_the_hold_to_its_landin
     for death in [false, true] {
         let (mut machine, mut rng) = (loaded(), Rng::new(7));
         let s = StateSettings { autoload: death, ..StateSettings::default() };
-        assert!(machine.begin_buffs(0b11));
+        machine.begin_buffs(0b11);
         assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff));
         let request = if death { FrameIn { dead: true, ..input(1) } } else { FrameIn { load_chord: true, ..input(0) } };
         assert_eq!(machine.frame(&request, &s, &mut rng), Out { stop_playback: true, ..Out::default() });
         assert!(machine.buff_hold() && machine.is_loading());
         // A request while the real load runs is covered by it.
-        assert!(machine.begin_buffs(0b11));
+        machine.begin_buffs(0b11);
         let outs = land(&mut machine, &s, &mut rng);
         assert!(outs.iter().all(|out| out.wait.is_none()), "no direct step during the real load");
         assert_eq!(outs.iter().filter(|out| out.restored.is_some()).count(), 1, "one restored event, the real load's");
@@ -202,9 +222,32 @@ fn an_accepted_real_load_retires_direct_buffs_and_carries_the_hold_to_its_landin
     }
 }
 
+fn an_accepted_load_releases_the_hold_when_its_final_buff_lands() {
+    let (mut machine, s, mut rng) = (loaded(), StateSettings::default(), Rng::new(7));
+    machine.begin_buffs(0b01);
+    assert!(machine.frame(&FrameIn { load_chord: true, ..input(0) }, &s, &mut rng).stop_playback);
+    for _ in 0..2 {
+        for entry in [0, 1] {
+            machine.frame(&input(entry), &s, &mut rng);
+        }
+    }
+    let player = FrameIn { status: StatusNow::Wait, buffable: true, ..input(0) };
+    let cpu = FrameIn { status: StatusNow::Wait, ..input(1) };
+    assert_eq!(machine.frame(&player, &s, &mut rng).done.unwrap().next, Marker::ApplyBuff);
+    assert!(machine.frame(&cpu, &s, &mut rng).restored.is_none());
+    machine.finish_wait(Role::Player);
+    assert!(!machine.is_loading() && machine.buff_hold());
+    let late = machine.buff_request_mask(Role::Player, false);
+    assert_eq!(late, 0b11, "the last callback can still cover a drill request");
+    machine.begin_buffs(late);
+    assert_eq!(machine.frame(&cpu, &s, &mut rng).restored, Some(false));
+    assert!(!machine.buff_hold());
+    assert_eq!(wait(&mut machine, 0, &s, &mut rng), None);
+}
+
 fn a_refused_load_keeps_the_direct_buffs() {
     let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
-    assert!(machine.begin_buffs(0b01));
+    machine.begin_buffs(0b01);
     let out = machine.frame(&FrameIn { load_chord: true, ..input(0) }, &s, &mut rng);
     assert_eq!(out.refused, Some((Action::Load, Refused::Empty)));
     assert_eq!(out.wait, Some(Marker::ApplyBuff));
@@ -214,7 +257,7 @@ fn a_refused_load_keeps_the_direct_buffs() {
 fn temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not() {
     let (s, mut rng) = (StateSettings::default(), Rng::new(7));
     let mut machine = Machine::default();
-    assert!(machine.begin_buffs(0b11));
+    machine.begin_buffs(0b11);
     assert!(machine.begin_temporary([saved(), saved()]));
     assert!(machine.buff_hold());
     let outs = land(&mut machine, &s, &mut rng);
@@ -223,7 +266,7 @@ fn temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not() {
     assert!(!machine.buff_hold() && !machine.temporary_active());
 
     let mut machine = Machine::default();
-    assert!(machine.begin_buffs(0b01));
+    machine.begin_buffs(0b01);
     assert!(machine.bind_setup(1, [saved(), saved()], false, &s, &mut rng));
     assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff), "bind-only keeps them");
     assert!(machine.bind_setup(2, [saved(), saved()], true, &s, &mut rng));
@@ -236,16 +279,16 @@ fn temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not() {
 fn cancellation_releases_the_hold() {
     let (s, mut rng) = (StateSettings::default(), Rng::new(7));
     let mut machine = Machine::default();
-    assert!(machine.begin_buffs(0b11));
+    machine.begin_buffs(0b11);
     assert!(machine.cancel_buffs());
     assert!(!machine.buff_hold() && !machine.cancel_buffs());
     assert_eq!(wait(&mut machine, 0, &s, &mut rng), None);
-    assert!(machine.begin_buffs(0b10));
+    machine.begin_buffs(0b10);
     machine.cancel_all();
     assert!(!machine.buff_hold());
     // A Stop while the real load that took them over runs releases the drill; the load goes on.
     let mut machine = loaded();
-    assert!(machine.begin_buffs(0b11));
+    machine.begin_buffs(0b11);
     machine.frame(&FrameIn { load_chord: true, ..input(0) }, &s, &mut rng);
     assert!(machine.buff_hold());
     machine.cancel_buffs();
@@ -330,10 +373,10 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     let owed = body(hub, "RESET_OWED.take_cause(", "\n    result");
     assert_eq!(hub.matches("request_buffs(").count(), 1);
     assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "eggs_reset()"));
-    assert!(owed.contains("Some(Game::Btt) if super::btt::running() && !super::btt::placing()"),
-        "a passed native reset may buff a BTT run, but leaves the Placing phase alone");
-    assert!(owed.contains("Some(Game::Tech) if !super::tech::placing() && !super::tech::wizard_active()"),
-        "a passed native reset may buff a Tech run, but leaves Tech's editors alone");
+    assert!(owed.contains("Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting()"),
+        "a passed native reset only buffs an already-running BTT attempt outside Placing");
+    assert!(owed.contains("Some(Game::Tech) if !super::tech::placing() && !super::tech::wizard_active() && !super::tech::editor_pending()"),
+        "a passed native reset skips Tech editors throughout discovery and placement");
     // The edge drills: at binding, at a passed native restart outside the wizard, or for a genuine new CPU body.
     // A destroyed entry does not cancel an owed fresh binding. An accepted lobby quick restore covers the replacement too.
     let edge = include_str!("../src/runtime/features/edge_juggle.rs");
@@ -410,32 +453,68 @@ fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
 }
 
 fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
-    assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("drop_buffs(state)"));
-    assert!(body(STATES, "if out.stop_playback {", "\n    }\n").contains("with(drop_buffs)"));
+    assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("cover_buff_requests(state)"));
     assert!(body(STATES, "pub fn cancel_pending()", "\n}\n").contains("drop_buffs(state)"));
-    assert!(body(STATES, "fn adopt(", "\n}\n").contains("drop_buffs(state)"));
+    let adopt = body(STATES, "fn adopt(", "\n}\n");
+    assert!(at(adopt, "if state.machine.is_loading()") < at(adopt, "drop_buffs(state);"));
+    assert!(at(adopt, "drop_buffs(state);") < at(adopt, "state.machine.cancel_save_states();"));
+    let reload = body(STATES, "fn adopt_reload(", "\n}\n");
+    assert!(at(reload, "drop_buffs(s)") < at(reload, "core::mem::swap(&mut s.machine"));
     let setups = include_str!("../src/runtime/features/states/setups.rs");
-    assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::drop_buffs(state)"));
-    // The hold is published before the request is cleared, and Save States Off still services direct buffs.
+    assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::cover_buff_requests(state)"));
     let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
-    assert!(at(frame, "BUFF_HOLD.store(") < at(frame, "BUFF_REQUEST.fetch_and("));
+    assert!(at(frame, "if out.stop_playback {") < at(frame, "cover_buff_requests(state);\n        }\n        LOADING.store("));
+    let cover = body(STATES, "fn cover_buff_requests(", "\n}\n");
+    assert!(at(cover, "drop_buffs(state);") < at(cover, "admit_buff_requests(state, BOTH);"));
+    assert!(at(cover, "admit_buff_requests(state, BOTH);") < at(cover, "publish_buff_hold("));
     assert!(body(STATES, "refuse_pending(!nana && !reset_hub::cpu_operated(fighter), Refused::Off);", "\n    }\n").contains("buff_hold()"));
 }
 
 fn the_request_claim_cannot_clear_a_later_drill_start() {
     let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
-    assert!(
-        !frame.contains("fetch_and(!asked,"),
-        "a Stop and new same-role request after the read cannot be erased by an older consumer"
-    );
+    assert!(at(frame, "admit_buff_requests(state, roles)") < at(frame, "state.machine.frame("));
+    let admission = body(STATES, "fn admit_buff_requests(", "\n}\n");
+    assert!(at(admission, "take_buff_requests(") < at(admission, "state.machine.begin_buffs("));
+    assert!(!frame.contains("fetch_and(!asked,"));
+    let claim = body(STATES, "fn take_buff_requests(", "\n}\n");
+    assert!(claim.contains("BUFF_REQUEST.fetch_update(") && claim.contains("(word & !mask) | held"),
+        "claim carries outstanding roles into the held bit in the same atomic update");
+    let publish = body(STATES, "fn publish_buff_hold(", "\n}\n");
+    assert!(publish.contains("fetch_and(!BUFF_HELD,"), "finishing cannot erase a later same-role request");
+    assert!(body(STATES, "pub fn buff_hold(", "\n}\n").contains("BOTH | BUFF_HELD"));
+}
+
+fn a_peer_frame_cannot_claim_a_replacement_actors_request() {
+    let (mut machine, s, mut rng) = (Machine::default(), StateSettings::default(), Rng::new(7));
+    machine.begin_buffs(0b10);
+    assert_eq!(wait(&mut machine, 1, &s, &mut rng), Some(Marker::ApplyBuff));
+
+    let mut pending = 0b11;
+    let player = pending & machine.buff_request_mask(Role::Player, false);
+    assert_eq!(player, 0b01);
+    pending &= !player;
+    machine.begin_buffs(player);
+    assert_eq!(wait(&mut machine, 0, &s, &mut rng), Some(Marker::ApplyBuff));
+
+    machine.cancel_direct_role(Role::Cpu);
+    let replacement = pending & machine.buff_request_mask(Role::Cpu, false);
+    assert_eq!(replacement, 0b10);
+    machine.begin_buffs(replacement);
+    assert_eq!(wait(&mut machine, 1, &s, &mut rng), Some(Marker::ApplyBuff));
 }
 
 fn interrupted_buff_state_is_bound_to_its_actor() {
     let apply = body(STATES, "unsafe fn apply_buff(", "\n}\n");
-    assert!(
-        at(apply, "bind_buff_actor(") < at(apply, ".step(kind,"),
-        "a role changing bodies must clear the outgoing actor before stepping the incoming one"
-    );
+    let frame = body(STATES, "let out = with(|state| {", "\n    });\n");
+    assert!(at(frame, "retire_replaced_buff_actor(") < at(frame, "admit_buff_requests(state, roles)"),
+        "retire the outgoing actor before claiming the incoming actor's request");
+    let unwind = body(STATES, "unsafe fn unwind_buff_actor(", "\n}\n");
+    assert!(unwind.contains("== u64::from(raw.object_id) + 1") && unwind.contains("C::KindSephiroth"));
+    let drop = body(STATES, "fn drop_buff_actor(", "\n}\n");
+    assert!(drop.contains("a.accessor == buffing") && drop.contains("C::KindSephiroth"));
+    let actor = body(STATES, "fn buff_actor(&self)", "\n    }\n");
+    assert!(actor.contains("accessor: self.accessor") && actor.contains("object_id: self.object_id"));
+    assert!(at(apply, "state.buff_actor[slot] = Some(raw.buff_actor());") < at(apply, ".step(kind,"));
 }
 
 #[test]
@@ -443,6 +522,7 @@ fn case_table() {
     crate::test_table::run(&[
         ("direct_buffs_take_no_slot_and_finish_per_role", direct_buffs_take_no_slot_and_finish_per_role as fn()),
         ("direct_buffs_apply_with_save_states_off", direct_buffs_apply_with_save_states_off as fn()),
+        ("switching_save_states_off_keeps_the_active_direct_buff", switching_save_states_off_keeps_the_active_direct_buff as fn()),
         ("disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff", disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff as fn()),
         ("a_temporary_restore_takes_over_direct_buffs_with_save_states_off", a_temporary_restore_takes_over_direct_buffs_with_save_states_off as fn()),
         ("a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures", a_pending_save_defers_a_fresh_direct_step_and_keeps_both_captures as fn()),
@@ -450,7 +530,9 @@ fn case_table() {
         ("the_course_binding_preserves_direct_work_until_course_load_acceptance", the_course_binding_preserves_direct_work_until_course_load_acceptance as fn()),
         ("the_request_claim_cannot_clear_a_later_drill_start", the_request_claim_cannot_clear_a_later_drill_start as fn()),
         ("interrupted_buff_state_is_bound_to_its_actor", interrupted_buff_state_is_bound_to_its_actor as fn()),
+        ("a_peer_frame_cannot_claim_a_replacement_actors_request", a_peer_frame_cannot_claim_a_replacement_actors_request as fn()),
         ("an_accepted_real_load_retires_direct_buffs_and_carries_the_hold_to_its_landing", an_accepted_real_load_retires_direct_buffs_and_carries_the_hold_to_its_landing as fn()),
+        ("an_accepted_load_releases_the_hold_when_its_final_buff_lands", an_accepted_load_releases_the_hold_when_its_final_buff_lands as fn()),
         ("a_refused_load_keeps_the_direct_buffs", a_refused_load_keeps_the_direct_buffs as fn()),
         ("temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not", temporary_and_setup_restores_retire_direct_buffs_and_a_bind_does_not as fn()),
         ("cancellation_releases_the_hold", cancellation_releases_the_hold as fn()),

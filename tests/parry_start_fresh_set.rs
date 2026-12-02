@@ -55,7 +55,6 @@ mod hitbox {
         CPU_TARGET.store(cpu_target, Ordering::Relaxed);
     }
 
-    #[allow(dead_code)]
     pub fn target_buff_roles(game: Game) -> u8 {
         let hide = HIDE.load(Ordering::Relaxed);
         let cpu_target = CPU_TARGET.load(Ordering::Relaxed);
@@ -87,8 +86,7 @@ mod states {
 }
 
 mod tech {
-    pub fn start(_point: bool) {}
-    pub fn open_wizard() {}
+    pub fn start(_point: bool, _wizard: bool) {}
     pub fn running() -> bool { false }
     pub fn starting() -> bool { false }
 }

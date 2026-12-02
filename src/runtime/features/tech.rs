@@ -41,7 +41,8 @@ const NO_LAUNCH: &str = "No launch fits these Tech practice values";
 static CONFIG: Published<Option<Config>> = Published::new(None);
 static OPEN: AtomicBool = AtomicBool::new(false);
 static START: AtomicBool = AtomicBool::new(false);
-static EDIT: AtomicBool = AtomicBool::new(false);
+// True from an explicit editor Start through surface discovery and the editor's accepted Start.
+static EDITOR_PENDING: AtomicBool = AtomicBool::new(false);
 /// Training resets not answered yet, as two bits of one byte: `RESET_RUN` for the running Tech session, and
 /// `RESET_OUTLINE` since the outline in `VIEW` was traced (the game may have rebuilt its collision).
 static RESET: AtomicU8 = AtomicU8::new(0);
@@ -127,13 +128,6 @@ pub fn publish(snapshot: &Snapshot) {
         Ordering::Release,
     );
 }
-pub fn open_wizard() {
-    WIZARD_REQUEST.store(true, Ordering::Release);
-    published::WIZARDS.set_up(Kind::TechWizard, true);
-    // Publish the complete request even if the game consumed menu_closed's
-    // earlier restart between the worker's two calls.
-    START.store(true, Ordering::Release);
-}
 pub fn wizard_active() -> bool {
     published::WIZARDS.is_up(Kind::TechWizard)
 }
@@ -156,9 +150,11 @@ pub fn menu_opened() {
 pub fn menu_closed() {
     OPEN.store(false, Ordering::Release);
 }
-/// Start (the menu worker, `practice::start`): `edit`, it was Tech point (the surface placing view).
-pub fn start(edit: bool) {
-    EDIT.store(edit, Ordering::Release);
+/// Start (the menu worker), either directly or from the point picker or wizard.
+pub fn start(edit: bool, wizard: bool) {
+    EDITOR_PENDING.store(edit || wizard, Ordering::Release);
+    WIZARD_REQUEST.store(wizard, Ordering::Release);
+    published::WIZARDS.set_up(Kind::TechWizard, wizard);
     START.store(true, Ordering::Release);
 }
 /// A Start is on its way to the next frame.
@@ -173,6 +169,9 @@ pub fn running() -> bool {
 }
 pub fn placing() -> bool {
     published::WIZARDS.is_up(Kind::TechPlacing)
+}
+pub(super) fn editor_pending() -> bool {
+    EDITOR_PENDING.load(Ordering::Acquire)
 }
 /// Native decision seam posts the exact attempt-tagged snapshot, before status
 /// mutation. ContactReceipt alone deliberately cannot synthesize this snapshot.
@@ -657,8 +656,12 @@ pub unsafe fn frame(fighter: usize) {
         return;
     };
     // rc.15 practice menu: the session while Tech practice is the running game, Off otherwise.
+    let (activation, active) = super::practice::activation();
+    if active == Some(Game::Tech) && activation & super::practice::STARTING != 0 {
+        return;
+    }
     let stored = u8::try_from(config.session).unwrap_or(u8::MAX);
-    config.session = usize::from(practice_games::effective(Game::Tech, stored, super::practice::active()));
+    config.session = usize::from(practice_games::effective(Game::Tech, stored, active));
     let stop = config.session == 0;
     let open = OPEN.load(Ordering::Acquire);
     // The running session's camera (latched at its Start, like every other setting), the published one before a run.
@@ -870,14 +873,14 @@ pub unsafe fn frame(fighter: usize) {
                 }
             }
         }
+        if run.restart_pending && run.controller.session.phase != Phase::Off {
+            run.controller.stop(&mut run.adapter);
+        }
         // Player 1's buffs from a Start or reset apply before the session places, launches or ticks.
         if super::states::buff_hold() {
             return;
         }
         if run.restart_pending || run.controller.session.phase == Phase::Off {
-            if run.controller.session.phase != Phase::Off {
-                run.controller.stop(&mut run.adapter);
-            }
             view.start = false;
             let Some(fighter_kind) = natives::fighter_kind(at) else {
                 return;
@@ -894,9 +897,7 @@ pub unsafe fn frame(fighter: usize) {
             run.sampled = None;
             run.planning_failed = false;
             run.search = planner::Search::default();
-            let placing = EDIT.swap(false, Ordering::AcqRel)
-                || wizard_active()
-                || config.surface == 4 && view.picker.selected.is_none();
+            let placing = editor_pending() || config.surface == 4 && view.picker.selected.is_none();
             published::WIZARDS.set_up(Kind::TechPlacing, placing);
         }
         if placing() {
@@ -939,7 +940,13 @@ pub unsafe fn frame(fighter: usize) {
             if let Some(draft) = view.wizard_config {
                 run.config = draft;
             }
+            if EDITOR_PENDING.swap(false, Ordering::AcqRel) {
+                super::states::request_pair_buffs(super::states::PLAYER, at, 0);
+            }
             published::WIZARDS.set_up(Kind::TechPlacing, false);
+            if super::states::buff_hold() {
+                return;
+            }
         }
         let Ok(attempt) = run.adapter.attempt() else {
             return;

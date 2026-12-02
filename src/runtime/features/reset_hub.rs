@@ -14,6 +14,7 @@ use crate::model::input_delay::Clear;
 use crate::model::{lra_reset, sites};
 use crate::runtime::alloc::{HookId, HookScope};
 use crate::runtime::{game, hub, published, scene};
+use super::edge_juggle::{self, Restart};
 
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
@@ -60,13 +61,17 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
     };
     // The first eligible init with a passed reset or a newly destroyed entry consumes every cause.
     if let Some(passed) = lra_reset::RESET_OWED.take_cause(role_cpu, training, hot_swap, entry) {
-        // A passed L+R+A applies buffs once, also outside a drill. A drill whose start path does it (Mash out at Reload) or
-        // whose pass is a load (Parry) asks for none here; a practice game that hides the CPU asks for Player 1 only.
+        // A passed L+R+A asks here unless the drill binds its own pair or already applies through a restore.
         if passed {
             use crate::model::practice_games::Game;
             super::states::request_buffs(match super::practice::active() {
-                Some(Game::Mashout | Game::Parry) => 0,
-                Some(Game::Tech | Game::Eggs | Game::Btt) => super::states::PLAYER,
+                Some(Game::Mashout | Game::Parry | Game::GuardEdge | Game::Juggler | Game::LedgeTrap) => 0,
+                Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting() =>
+                    super::hitbox::target_buff_roles(Game::Btt),
+                Some(Game::Tech) if !super::tech::placing() && !super::tech::wizard_active() && !super::tech::editor_pending() =>
+                    super::states::PLAYER,
+                Some(Game::Tech | Game::Btt) => 0,
+                Some(Game::Eggs) => super::hitbox::target_buff_roles(Game::Eggs),
                 _ => super::states::BOTH,
             });
         }
@@ -74,11 +79,11 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
         hub::run(Clear::TrainingReset);
         // A passed reset check or newly destroyed entry restarts the run; a fighter swap alone does not.
         crate::runtime::features::hitbox::eggs_reset();
-        crate::runtime::features::mashout::reset();
+        crate::runtime::features::mashout::reset(passed);
         crate::runtime::features::btt::reset();
         crate::runtime::features::tech::reset();
         crate::runtime::features::parry::reset();
-        crate::runtime::features::edge_juggle::restart();
+        edge_juggle::restart(if passed { Restart::Passed } else { Restart::Destroyed });
         crate::runtime::features::egg_zone::reset();
         #[cfg(feature = "diag")]
         super::stage_probe::rearm();
