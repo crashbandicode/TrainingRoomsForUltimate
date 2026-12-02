@@ -20,6 +20,7 @@ use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::Game;
 use crate::model::settings::Snapshot;
 use crate::model::storage::ROOT;
+use crate::model::trace_hit::{TraceHit, POST_SIM_HITS};
 use crate::model::wizard::Kind;
 use crate::runtime::diag_log::diagnostic;
 use crate::runtime::features::{btt_camera, notices};
@@ -61,6 +62,8 @@ static PLACE: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The mode's phase (`Phase as u8`, 0 Off), for the poll and the chords before they take the lock.
 static PHASE: AtomicU8 = AtomicU8::new(0);
+/// Odd generations are active attempts. Both phase publishers hold the mode lock.
+static POST_SIM_ATTEMPT: AtomicU32 = AtomicU32::new(0);
 /// A layout the Saved layouts screen loaded, for the game thread (the menu worker posts, the pass puts it in place).
 pub static CMDS: Mailbox<Hot, 2> = Mailbox::new();
 #[cfg(feature = "diag")]
@@ -163,8 +166,20 @@ pub fn placing() -> bool {
 
 /// Publish the phase and placing bit while the BTT lock is held.
 fn set_phase(phase: Phase) {
+    let attempt = POST_SIM_ATTEMPT.load(Ordering::Relaxed);
+    if (attempt & 1 != 0) != (phase == Phase::Running) {
+        POST_SIM_ATTEMPT.store(attempt.wrapping_add(1), Ordering::Release);
+    }
     PHASE.store(phase as u8, Ordering::Release);
     published::WIZARDS.set_up(Kind::BttPlacing, phase == Phase::Placing);
+}
+
+/// Eligible to hand a completed geometry sample to the current attempt.
+pub(super) fn post_sim_attempt() -> Option<u32> {
+    let attempt = POST_SIM_ATTEMPT.load(Ordering::Acquire);
+    (attempt & 1 != 0 && on() && projectiles() && !starting()
+        && !super::states::buff_hold() && !published::input_owners().covers_strip())
+        .then_some(attempt)
 }
 
 /// A practice game is running (Placing, Ready, Running or Done): Hide CPU's rule reads it beside `eggs_running()` (V2.6).
@@ -248,8 +263,10 @@ pub fn overlay_pictures() -> [crate::model::eggs::Look; LOOKS] {
 /// The reset hub ran (an L+R+A reset or a new Training scene; the game thread): a run starts over. A changed stage
 /// does not come through here: the pass sees the new stage id and calls the mode's `enter`.
 pub fn reset() {
+    let mut mode = BTT.lock();
+    mode.reset();
+    set_phase(mode.phase());
     super::hitbox::expire_trace_receipts();
-    BTT.lock().reset();
 }
 
 /// P1's pass (`at`: the fighter's accessor, `top` its top joint; entry 0, Ice Climbers' Nana too; the game thread), after the fighter
@@ -258,7 +275,7 @@ pub fn reset() {
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], Contact) -> Option<u32>) -> u8 {
+unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], Contact, &[TraceHit]) -> Option<u32>) -> u8 {
     let facts = scene::facts();
     if facts.busy {
         btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
@@ -323,12 +340,26 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
             } else {
                 None
             };
+            let mut post_sim = [TraceHit::EMPTY; POST_SIM_HITS];
+            let (projectile_n, _projectile_complete) = if mode.phase() == Phase::Running {
+                post_sim_attempt()
+                    .and_then(|attempt| super::hitbox::take_btt_projectiles(at, attempt, &mut post_sim))
+                    .unwrap_or((0, !projectiles() || !super::btt_projectiles::ready()))
+            } else {
+                (0, false)
+            };
+            let post_sim = &post_sim[..projectile_n];
+            if let Some((_, body)) = owner {
+                for hit in post_sim {
+                    mode.streak.projectile(body, hit.object, || true);
+                }
+            }
             let mut contacts = [Contact::Ordinary; btt::MAX];
             if let Some(key) = CHOSEN.read().filter(|_| mode.phase() == Phase::Running) {
                 for (i, contact) in contacts.iter_mut().enumerate().take(mode.layout().len()) {
                     if mode.precision_target(i) { *contact = Contact::Rejected; }
                 }
-                super::hitbox::visit_trace_hits(at, projectiles(), |candidate| {
+                let mut observe = |candidate: TraceHit| {
                     for (_i, (&spot, contact)) in mode.layout().iter().zip(&mut contacts).enumerate() {
                         if matches!(contact, Contact::Ordinary) { continue; }
                         if let Some(depth) = btt::trace_contact(std::slice::from_ref(&key), &candidate, rule, aerial, spot) {
@@ -344,11 +375,13 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
                             }
                         }
                     }
-                });
+                };
+                super::hitbox::visit_btt_body_hits(at, &mut observe);
+                post_sim.iter().copied().for_each(observe);
             }
             let mut sources = [None; btt::MAX];
             broken = mode.pass_indexed(tick, |slot, spot| {
-                let source = hit(slot, spot, contacts[slot]);
+                let source = hit(slot, spot, contacts[slot], post_sim);
                 if owner.is_some() {
                     sources[slot] = source;
                 }
@@ -432,6 +465,22 @@ enum Contact {
     Selected(u32, f32),
 }
 
+fn post_sim_projectile_hit(
+    hits: &[TraceHit], spot: [f32; 2], rule: u8, aerial: bool, deepest: bool,
+    mut best: Option<(u32, f32)>,
+) -> Option<(u32, f32)> {
+    for hit in hits {
+        if !eggs::counts(rule, aerial, hit.pill.3) { continue; }
+        if let Some(depth) = eggs::depth(&hit.pill, spot) {
+            if !deepest { return Some((hit.object, depth)); }
+            if best.is_none_or(|(_, previous)| depth > previous) {
+                best = Some((hit.object, depth));
+            }
+        }
+    }
+    best
+}
+
 static USABLE: AtomicBool = AtomicBool::new(false);
 pub fn set_usable(on: bool) { USABLE.store(on, Ordering::Release); }
 
@@ -450,7 +499,7 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     let mut melee = false;
     let grader = super::input_display::grader_live();
     let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(at, top, &hits[..n], rule, aerial, |slot, spot, contact| {
+    let broke = pass(at, top, &hits[..n], rule, aerial, |slot, spot, contact, post_sim| {
         match contact {
             Contact::Selected(source, depth) => {
                 melee |= source == fighter_id;
@@ -468,14 +517,19 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
             let helper = super::lockon::hit(at, slot + 1, lockon_key(spot), rule, aerial, projectiles());
             let mut source = helper;
             let depth = eggs::other_break(grader, helper.is_some(), |deepest| {
-                let (projectile, depth) = super::btt_projectiles::hit(
+                let stock = super::btt_projectiles::hit(
                     at,
                     spot,
                     rule,
                     aerial,
                     projectiles(),
                     if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First }, true,
-                )?;
+                );
+                let (projectile, depth) = if deepest || stock.is_none() {
+                    post_sim_projectile_hit(post_sim, spot, rule, aerial, deepest, stock)
+                } else {
+                    stock
+                }?;
                 source = helper.or(Some(projectile));
                 Some(depth)
             })?;

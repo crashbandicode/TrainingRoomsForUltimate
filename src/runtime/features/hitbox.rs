@@ -600,9 +600,10 @@ pub(crate) unsafe fn object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usi
 }
 
 use crate::engine::seams::native_fields as trace_fields;
-use crate::model::trace_hit::{self, Source as TraceSource, TraceHit, TraceKey, Writes};
+use crate::model::trace_hit::{self, PostSimFrame, PostSimStamp, Source as TraceSource, TraceHit, TraceKey, Writes};
 
 static TRACE_WRITES: std::sync::OnceLock<Mutex<Writes>> = std::sync::OnceLock::new();
+static BTT_PROJECTILES: std::sync::OnceLock<Mutex<PostSimFrame>> = std::sync::OnceLock::new();
 static TRACE_EPOCH: AtomicU32 = AtomicU32::new(0);
 
 pub(super) fn expire_trace_receipts() {
@@ -616,10 +617,8 @@ pub(super) fn trace_receipt_epoch() -> u32 {
 pub(super) fn trace_projectile_receipts(epoch: u32, out: &mut [TraceSource]) -> Option<usize> {
     TRACE_WRITES.get()?.try_lock()?.projectiles(epoch, out)
 }
-#[cfg(feature = "diag")]
 static TRACE_TICK: AtomicU32 = AtomicU32::new(0);
 
-#[cfg(feature = "diag")]
 pub(super) fn trace_tick() -> u32 { TRACE_TICK.load(Ordering::Relaxed) }
 
 fn trace_needed() -> bool {
@@ -702,18 +701,6 @@ pub(super) unsafe fn guarded_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOT
     (hits, n)
 }
 
-/// A command-discovered projectile scores only with geometry still tied to
-/// a current command receipt. The stock article path keeps its existing reads.
-pub(super) unsafe fn receipt_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
-    if !INSTALLED.load(Ordering::Acquire) { return ([eggs::Hit::default(); hitbox::SLOTS as usize], 0); }
-    let (mut hits, mut n) = ([eggs::Hit::default(); hitbox::SLOTS as usize], 0);
-    trace_object(at, false, &mut |hit, _| {
-        hits[n] = hit.pill;
-        n += 1;
-    });
-    (hits, n)
-}
-
 unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
     let Some(source) = trace_source(at) else { return false; };
     let Some(table) = trace_table(at) else { return !body; };
@@ -747,23 +734,49 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
     complete
 }
 
-/// After a practice gate, yield attributable live P1 body and owned article pills.
-/// The return reports whether all active slots had readable, attributable geometry.
-pub(super) unsafe fn visit_trace_hits(owner: usize, include_projectiles: bool, mut visit: impl FnMut(TraceHit)) -> bool {
-    visit_trace_slots(owner, include_projectiles, |hit, _| visit(hit))
+/// Current fighter geometry stays on the normal gameplay pass.
+pub(super) unsafe fn visit_btt_body_hits(owner: usize, mut visit: impl FnMut(TraceHit)) -> bool {
+    if !trace_needed() || natives::module_accessor(0) != Some(owner) { return false; }
+    trace_object(owner, true, &mut |hit, _| visit(hit))
 }
 
-unsafe fn visit_trace_slots(owner: usize, include_projectiles: bool, mut visit: impl FnMut(TraceHit, f32)) -> bool {
-    if !trace_needed() || natives::module_accessor(0) != Some(owner) { return false; }
-    let mut complete = trace_object(owner, true, &mut visit);
-    if include_projectiles {
-        let walk = super::btt_projectiles::visit_articles(owner, true, &mut |_, at, _| {
-            complete &= trace_object(at, false, &mut visit);
-            false
-        });
-        complete &= walk.is_some();
+unsafe fn visit_trace_slots(owner: usize, include_body: bool, mut visit: impl FnMut(TraceHit, f32)) -> (bool, bool) {
+    if !(trace_needed() || projectile_receipts_needed()) || natives::module_accessor(0) != Some(owner) {
+        return (false, false);
     }
-    complete
+    let body_complete = !include_body || trace_object(owner, true, &mut visit);
+    let mut projectile_complete = true;
+    let walk = super::btt_projectiles::visit_articles(owner, true, true, &mut |_, at| {
+        projectile_complete &= trace_object(at, false, &mut visit);
+        false
+    });
+    (body_complete, projectile_complete && walk.is_some())
+}
+
+/// Copy from the preceding overlay only after proving this is the live P1.
+pub(super) unsafe fn take_btt_projectiles(owner: usize, attempt: u32, out: &mut [TraceHit]) -> Option<(usize, bool)> {
+    if !trace_scene_live() || super::btt::post_sim_attempt() != Some(attempt)
+        || natives::module_accessor(0) != Some(owner)
+    {
+        return None;
+    }
+    let source = trace_source(owner)?;
+    let stamp = PostSimStamp { source, attempt, tick: trace_tick() };
+    let (n, complete) = BTT_PROJECTILES.get()?.try_lock()?.take(stamp, out)?;
+    #[cfg(feature = "diag")]
+    if n != 0 {
+        crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+            "[Btt] post-simulation projectiles sampled_tick={} fighter_tick={} owner={:#x} hits={n} complete={complete}",
+            stamp.tick.wrapping_sub(1), stamp.tick, source.object,
+        ));
+    }
+    Some((n, complete))
+}
+
+fn publish_btt_projectiles(stamp: PostSimStamp, hits: &[TraceHit], complete: bool) {
+    if let Some(mut frame) = BTT_PROJECTILES.get().and_then(Mutex::try_lock) {
+        frame.publish(stamp, hits, complete);
+    }
 }
 
 unsafe fn trace_write(lua: usize) -> Option<(TraceSource, TraceKey, f32)> {
@@ -823,42 +836,62 @@ fn trace_phase_end(phase: &str, complete: bool) {
 
 unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SETS]) {
     if scene::current().is_none() { return; }
-    if !trace_needed() {
-        if projectile_receipts_needed() { return; }
-        if let Some(mut writes) = TRACE_WRITES.get().and_then(Mutex::try_lock) {
-            writes.clear();
+    let keyed = trace_needed();
+    let attempt = super::btt::post_sim_attempt().filter(|_| projectile_receipts_needed());
+    if !keyed && attempt.is_none() {
+        if !projectile_receipts_needed() {
+            if let Some(mut writes) = TRACE_WRITES.get().and_then(Mutex::try_lock) {
+                writes.clear();
+            }
         }
         return;
     }
     let capture = super::target_trace::wants_sample();
+    #[cfg(not(feature = "diag"))]
+    if !capture && attempt.is_none() { return; }
     let Some(owner) = natives::module_accessor(0) else { return; };
     if !queued.iter().flatten().any(|&(_, at)| at == owner) { return; }
-    if trace_source(owner).is_none() {
+    let Some(source) = trace_source(owner) else {
+        if capture { super::target_trace::sample(0, &[]); }
+        return;
+    };
+    if !queued.contains(&Some((source.object, owner))) {
         if capture { super::target_trace::sample(0, &[]); }
         return;
     }
-    #[cfg(not(feature = "diag"))]
-    if !capture { return; }
     #[cfg(feature = "diag")]
     trace_phase_begin(owner, "overlay");
-    let mut hits = [core::mem::MaybeUninit::uninit(); 24];
+    // The walk visits the fighter before projectiles. Reserve room for both
+    // consumers while keeping the existing capture limit and projectile limit.
+    let mut hits = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS + hitbox::SLOTS as usize];
     let mut len = 0;
-    let complete = visit_trace_slots(owner, true, |hit, _frame| {
-        #[cfg(feature = "diag")]
-        trace_log("overlay", hit.object, hit.key, true, _frame);
-        if capture {
-            if let Some(slot) = hits.get_mut(len) { slot.write(hit); }
-            len += 1;
-        }
-    });
+    let mut body = 0;
+    let (body_complete, projectile_complete) = visit_trace_slots(
+        owner, capture || (cfg!(feature = "diag") && keyed), |hit, _frame| {
+            #[cfg(feature = "diag")]
+            trace_log("overlay", hit.object, hit.key, true, _frame);
+            let is_body = hit.object == source.object;
+            if capture || (attempt.is_some() && !is_body) {
+                if let Some(slot) = hits.get_mut(len) { *slot = hit; }
+                len += 1;
+                body += usize::from(is_body);
+            }
+        },
+    );
+    let complete = body_complete && projectile_complete;
     #[cfg(feature = "diag")]
     trace_phase_end("overlay", complete);
+    if let Some(attempt) = attempt {
+        let stamp = PostSimStamp { source, attempt, tick: trace_tick() };
+        let n = len - body;
+        let end = body + n.min(trace_hit::POST_SIM_HITS);
+        publish_btt_projectiles(stamp, &hits[body..end], projectile_complete && n <= trace_hit::POST_SIM_HITS);
+    }
     if capture {
-        if !complete || len > hits.len() {
+        if !complete || len > trace_hit::POST_SIM_HITS {
             super::target_trace::sample(0, &[]);
         } else {
-            // SAFETY: precisely len TraceHits were initialized above.
-            super::target_trace::sample(owner, core::slice::from_raw_parts(hits.as_ptr().cast::<TraceHit>(), len));
+            super::target_trace::sample(owner, &hits[..len]);
         }
     }
 }
@@ -1653,8 +1686,10 @@ pub unsafe fn frame(fighter: usize) {
     #[cfg(feature = "diag")]
     if trace_needed() && natives::module_accessor(0) == Some(accessor) && trace_source(accessor).is_some() {
         trace_phase_begin(accessor, "fighter");
-        let complete = visit_trace_slots(accessor, true, |hit, frame| trace_log("fighter", hit.object, hit.key, true, frame));
-        trace_phase_end("fighter", complete);
+        let (body_complete, projectile_complete) = visit_trace_slots(
+            accessor, true, |hit, frame| trace_log("fighter", hit.object, hit.key, true, frame),
+        );
+        trace_phase_end("fighter", body_complete && projectile_complete);
     }
     let id = (*(accessor as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
     if let Some(mut fighters) = FIGHTERS.try_lock() {
@@ -2033,7 +2068,6 @@ unsafe fn overlay_process_end_hook(context: usize) {
     call_original!(context);
     let _scope = HookScope::enter_hook(HookId::HitboxFrame);
     sample_overlay();
-    #[cfg(feature = "diag")]
     if scene::current().is_some() {
         TRACE_TICK.fetch_add(1, Ordering::Relaxed);
     }
@@ -2064,6 +2098,7 @@ pub fn install(closure: bool) -> bool {
         }).is_some();
     if closure {
         TRACE_WRITES.get_or_init(|| Mutex::new(Writes::new()));
+        BTT_PROJECTILES.get_or_init(|| Mutex::new(PostSimFrame::new()));
         skyline::install_hook!(hitbox_attack_hook);
         skyline::install_hook!(hitbox_catch_hook);
         skyline::install_hook!(hitbox_rebound_hook);

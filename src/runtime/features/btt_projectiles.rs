@@ -110,19 +110,19 @@ pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Opt
 /// The pool and ring keep their original order. The command receipts then
 /// supply sources which ArticleModule does not expose, such as Thunder segments.
 #[inline(never)]
-pub(super) unsafe fn visit_articles(owner: usize, nested: bool, visit: &mut dyn FnMut(u32, usize, bool) -> bool) -> Option<bool> {
+pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts: bool, visit: &mut dyn FnMut(u32, usize) -> bool) -> Option<bool> {
     if !READY.load(Ordering::Acquire) { return Some(false); }
     let root = natives::battle_object_id(owner);
     let epoch = hitbox::trace_receipt_epoch();
     let mut sources = [trace_hit::Source::EMPTY; trace_hit::WRITE_LIMIT];
-    let count = if nested { hitbox::trace_projectile_receipts(epoch, &mut sources) } else { Some(0) };
+    let count = if include_receipts { hitbox::trace_projectile_receipts(epoch, &mut sources) } else { Some(0) };
     let sources = &mut sources[..count.unwrap_or(0)];
     let pool = crate::engine::seams::article_pool::read(owner, game::text_base());
     let mut visit_native = |id, at| {
         if let Some(source) = sources.iter_mut().find(|source| source.object == id && source.accessor == at) {
             source.accessor = 0;
         }
-        visit(id, at, false)
+        visit(id, at)
     };
     let mut visit_root = |article| {
         let active = if nested { owned_article(article, root, root) } else { active_article(article) };
@@ -152,23 +152,22 @@ pub(super) unsafe fn visit_articles(owner: usize, nested: bool, visit: &mut dyn 
         {
             continue;
         }
-        if visit(source.object, at, true) { return Some(true); }
+        if visit(source.object, at) { return Some(true); }
     }
     count.map(|_| false)
 }
 
-unsafe fn hits(at: usize, nested: bool, receipt: bool) -> ([eggs::Hit; crate::model::hitbox::SLOTS as usize], usize) {
-    if receipt { hitbox::receipt_object_hits(at) }
-    else if nested { hitbox::guarded_object_hits(at) }
+unsafe fn hits(at: usize, nested: bool) -> ([eggs::Hit; crate::model::hitbox::SLOTS as usize], usize) {
+    if nested { hitbox::guarded_object_hits(at) }
     else { hitbox::object_hits(at) }
 }
 
 /// This part of the observation runs only when the existing article-accessor guards passed.
 unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, nested: bool) {
     if !READY.load(Ordering::Acquire) { return; }
-    let _ = visit_articles(owner, nested, &mut |id, at, receipt| {
+    let _ = visit_articles(owner, nested, false, &mut |id, at| {
         streak.projectile(body, id, || {
-            let (hits, n) = hits(at, nested, receipt);
+            let (hits, n) = hits(at, nested);
             hits[..n].iter().any(|h| h.3 > 0.0)
         });
         false
@@ -181,8 +180,8 @@ unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, neste
 pub unsafe fn hit(owner: usize, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
     if !READY.load(Ordering::Acquire) || !enabled || search == Search::Off { return None; }
     let mut best = None;
-    let _ = visit_articles(owner, nested, &mut |id, at, receipt| {
-        let (hits, n) = hits(at, nested, receipt);
+    let _ = visit_articles(owner, nested, false, &mut |id, at| {
+        let (hits, n) = hits(at, nested);
         #[cfg(feature = "diag")]
         if hits[..n].iter().any(|h| h.3 > 0.0 && eggs::breaks(eggs::ANY, false, h, spot)) {
             crate::runtime::diag_log::diagnostic(format_args!("[Btt] projectile id={id:#x} owner={owner:#x} at={at:#x} hits={n} target={spot:?} rule={rule}"));
