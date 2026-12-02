@@ -2,10 +2,43 @@ lib_unit_tests! {
 use super::*;
 
 #[test]
-fn the_selected_hit_label_clears_the_timeline_on_a_grounded_jab() {
-    // Pikachu's jab in the 86352d2ed Training take sat just above the panel.
-    assert_eq!(callout_direction(-200.0), 1.0);
-    assert_eq!(callout_direction(400.0), -1.0);
+fn selected_hit_callout_clearance_uses_the_whole_orb_and_label() {
+    let low = callout([-205.0, -193.0], 84.0);
+    assert!(low.label[1] > low.leader[3][1]);
+    assert!(low.leader[0][1] > -193.0 + 84.0);
+
+    let high = callout([820.0, 320.0], 78.0);
+    assert!(high.label[1] < high.leader[3][1]);
+    assert!(high.leader[0][1] < 320.0 - 78.0);
+    assert!(high.label[0] + TRACE_CALLOUT_WIDTH / 2.0 <= 960.0);
+
+    for y in [-280.0, -240.0, -200.0, 0.0, 440.0] {
+        let place = callout([-930.0, y], 75.0);
+        assert!(place.label[1] - TRACE_CALLOUT_HEIGHT / 2.0 >= TRACE_PANEL_TOP);
+        assert!(place.label[1] + TRACE_CALLOUT_HEIGHT / 2.0 <= 540.0);
+        assert!(place.label[0] - TRACE_CALLOUT_WIDTH / 2.0 >= -960.0);
+        assert!(place.leader.iter().all(|point| point[1] - 4.0 > TRACE_PANEL_TOP));
+    }
+}
+
+#[test]
+fn repeated_visible_samples_only_flag_a_slot_when_distinct_hits_share_it() {
+    let mut take = TraceTake::new(6, 6).unwrap();
+    let body = pill(1, 0, 99);
+    let other_slot = pill(1, 1, 100);
+    assert!(take.push(Some(pose(2.0, 4)), 1, 4.0, &[body, other_slot]));
+    assert!(take.push(Some(pose(2.0, 5)), 1, 4.0, &[body, other_slot]));
+    assert!(take.finish());
+    assert!(!take.slot_collision(0));
+    assert!(!take.slot_collision(1));
+
+    let mut another = TraceTake::new(6, 6).unwrap();
+    let projectile = TraceHit { key: TraceKey { kind: -79, ..body.key }, ..pill(2, 0, 17) };
+    assert!(another.push(Some(pose(2.0, 4)), 1, 4.0, &[body, other_slot]));
+    assert!(another.push(Some(pose(2.0, 5)), 1, 4.0, &[projectile]));
+    assert!(another.finish());
+    assert!(another.slot_collision(0));
+    assert!(!another.slot_collision(1));
 }
 
 fn pose(x: f32, frame: u32) -> TracePose {
