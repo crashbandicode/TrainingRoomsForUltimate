@@ -74,7 +74,6 @@ CALLED_M2 = [
     ("StateCharge", "state_article_set_visibility", "_ZN3app8lua_bind34ArticleModule__set_visibility_implEPNS_26BattleObjectModuleAccessorEiN3phx6Hash40ES4_NS_22ArticleOperationTargetE", "ArticleModule::set_visibility: Sheik's needle count."),
     ("StateBuff", "state_motion_set_rate", "_ZN3app8lua_bind27MotionModule__set_rate_implEPNS_26BattleObjectModuleAccessorEf", "MotionModule::set_rate: Hero, Shulk and Wii Fit play their activation fast."),
     ("StateBuff", "state_jack_add_rebel", "_ZN3app23FighterSpecializer_Jack15add_rebel_gaugeERNS_26BattleObjectModuleAccessorENS_14FighterEntryIDEf", "FighterSpecializer_Jack::add_rebel_gauge: Joker's Arsene."),
-    ("StateBuff", "state_effect_kill", "_ZN3app8lua_bind23EffectModule__kill_implEPNS_26BattleObjectModuleAccessorEjbb", "EffectModule::kill: Min Min's old arm effect."),
 ]
 OFFSETS_M2 = [
     ("StateBuff", "state_cloud_limit_clear", 0x8db970, "SeamKind::Called", "The game's full Limit clear (a callback of (unused, Fighter*)): Cloud's Limit cell clears the gauge before adding its percentage; called, never hooked."),
