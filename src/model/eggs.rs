@@ -383,7 +383,6 @@ pub struct Run {
     /// put in the air.
     air: bool,
     cpu: u8,
-    cpu_damage: f32,
     aloft: bool,
     /// The session's bests per fighter kind (`& 127`), and the last run's at 128, per mode (`TIMED` to `TWENTY`, from 0):
     /// the 1-minute score, and the fastest 10 and 20 as `!frames`, so the larger is the better in all three.
@@ -431,7 +430,6 @@ impl Run {
         still: SETTLE,
         air: false,
         cpu: 0,
-        cpu_damage: 0.0,
         aloft: false,
         best: [[0; 3]; 129],
         floors: [None; FLOORS],
@@ -589,7 +587,6 @@ impl Run {
         self.area = None;
         self.path = None;
         self.cpu = 0;
-        self.cpu_damage = 0.0;
         self.age = 0;
     }
 
@@ -1150,18 +1147,13 @@ impl Run {
     /// The CPU target's pass (V2.1; the CPU's own fighter pass): where to hold the CPU this tick, the target's moving spot
     /// (`egg_at`, at least `LIFT` above its ground while it flies), and what else to ask (`Put`); `None` leaves it to the
     /// game (no CPU target, a run that ended, the hitlag and knockback after a hit). `damage` is its damage, `stopped`
-    /// whether it is in hitlag. The first damage gained after a placement reads its starting percent is a hit; it
+    /// whether it is in hitlag. The first damage after a placement has read 0% is a hit, in the air or on the ground; it
     /// breaks the target when the rule lets it count, and then the next spot comes once the hitlag is over (a hit that does
-    /// not count puts the CPU back on its flight where it was hit). `cpu`: 0 place, 1 wait for start percent, 2 armed, 3 counted hit in
+    /// not count puts the CPU back on its flight where it was hit). `cpu`: 0 place, 1 wait for 0%, 2 armed, 3 counted hit in
     /// hitlag, 4 uncounted.
     pub fn cpu_pass(&mut self, damage: f32, stopped: bool) -> Option<(Point, Put)> {
         let recovery = self.recovery;
         self.cpu_pass_in(damage, stopped, NO_HULL, || recovery)
-    }
-
-    /// The percent set by the last fresh placement. An ordinary replacement uses zero.
-    pub fn cpu_damage_baseline(&mut self, damage: f32) {
-        self.cpu_damage = damage;
     }
 
     pub fn cpu_pass_in(
@@ -1173,10 +1165,9 @@ impl Run {
     ) -> Option<(Point, Put)> {
         self.event = TargetEvent::None;
         self.egg.filter(|_| self.cpu_target() && !self.ended())?;
-        let gained = damage - self.cpu_damage;
-        let fresh = match (self.cpu, gained > 0.0) {
+        let fresh = match (self.cpu, damage > 0.0) {
             (2, true) => {
-                let counts = counts(self.rows[1], self.air, gained);
+                let counts = counts(self.rows[1], self.air, damage);
                 self.cpu = 3 + u8::from(!counts);
                 if counts {
                     let recovery = if self.area == Some(OFF_STAGE) { recovery_at_contact() } else { Recovery::Unknown };
@@ -1363,23 +1354,6 @@ mod standing_notice_tests {
         run.write_notice(&mut text).unwrap();
         assert_eq!(text, format!("Eggs {score}"));
         run
-    }
-
-    #[test]
-    fn cpu_preset_is_a_starting_baseline_and_the_next_target_starts_at_zero() {
-        let mut run = scored_cpu(0);
-        assert!(matches!(run.cpu_pass(0.0, false), Some((_, Put::Fresh(_)))));
-        run.cpu_damage_baseline(100.0);
-        assert!(matches!(run.cpu_pass(100.0, false), Some((_, Put::Hold))));
-        assert!(matches!(run.cpu_pass(100.0, false), Some((_, Put::Hold))));
-        assert_eq!(run.score, 0);
-        assert_eq!(run.cpu_pass(105.0, false), None);
-        assert_eq!(run.score, 1);
-        assert!(matches!(run.cpu_pass(105.0, false), Some((_, Put::Fresh(_)))));
-        assert_eq!(run.cpu_damage, 0.0);
-        assert!(matches!(run.cpu_pass(0.0, false), Some((_, Put::Hold))));
-        assert_eq!(run.cpu_pass(5.0, false), None);
-        assert_eq!(run.score, 2);
     }
 
     fn published(run: &mut Run) -> Option<(u16, String)> {

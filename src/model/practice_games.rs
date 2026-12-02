@@ -54,6 +54,17 @@ impl Game {
             Game::Parry => Some("parry_practice"),
         }
     }
+
+    /// The game sets this role's damage itself on every attempt (the CPU, or else the player), so the role's damage preset
+    /// does not apply: the CPU in the edge drills and as the Eggs-ercise target, the player in Tech practice.
+    pub const fn sets_damage(self, cpu: bool, egg_cpu_target: bool) -> bool {
+        match self {
+            Game::GuardEdge | Game::Juggler | Game::LedgeTrap => cpu,
+            Game::Eggs => cpu && egg_cpu_target,
+            Game::Tech => !cpu,
+            Game::Btt | Game::Mashout | Game::Parry => false,
+        }
+    }
 }
 
 /// How many stored options of row `id` come before the ones the menu lists: 1 for a game's mode (its retired Off).
@@ -159,6 +170,29 @@ mod tests {
             assert_eq!(Game::from_code(game.code()), Some(game));
         }
         assert_eq!(Game::from_code(0), None);
+    }
+
+    #[test]
+    fn a_drill_that_places_a_role_sets_its_damage() {
+        // Per game: the player, the CPU, and the CPU when it is the Eggs-ercise target.
+        let table = [
+            (Game::Eggs, [false, false, true]),
+            (Game::Btt, [false, false, false]),
+            (Game::Tech, [true, false, false]),
+            (Game::Mashout, [false, false, false]),
+            (Game::Parry, [false, false, false]),
+            (Game::GuardEdge, [false, true, true]),
+            (Game::Juggler, [false, true, true]),
+            (Game::LedgeTrap, [false, true, true]),
+        ];
+        assert_eq!(table.map(|(game, _)| game), Game::ALL, "every game");
+        for (game, [player, cpu, egg_target]) in table {
+            for egg in [false, true] {
+                assert_eq!(game.sets_damage(false, egg), player, "{game:?} player, Eggs CPU target {egg}");
+            }
+            assert_eq!(game.sets_damage(true, false), cpu, "{game:?} CPU");
+            assert_eq!(game.sets_damage(true, true), egg_target, "{game:?} CPU, Eggs CPU target");
+        }
     }
 
     #[test]

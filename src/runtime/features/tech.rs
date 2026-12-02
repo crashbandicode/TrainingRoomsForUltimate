@@ -1174,8 +1174,7 @@ pub unsafe fn frame(fighter: usize) {
 /// Consume a deferred Start only after this frame confirms a point or the player accepts one in the editor.
 unsafe fn request_confirmed_buffs(at: usize) -> bool {
     if EDITOR_PENDING.swap(0, Ordering::AcqRel) != 0 {
-        use super::states::{PLAYER, request_pair_buffs_before_placement};
-        request_pair_buffs_before_placement(PLAYER, PLAYER, at, 0);
+        super::states::request_pair_buffs(super::states::PLAYER, at, 0);
     }
     super::states::buff_hold()
 }

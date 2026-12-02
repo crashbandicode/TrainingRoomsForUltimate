@@ -60,6 +60,7 @@ Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears
 | Drill starts without a restore | Buffs apply before play, even with Save States Off. |
 | Parry macro restore or Break the Targets with **Start from save state** | The restore applies the buffs once. |
 | Terry and Lucario damage presets | Presets adjust damage on restore, drill start and Training reset. A notice marks changes. |
+| CPU in Guard the Edge, Juggler, Ledge Trap; Eggs-ercise target CPU; Player 1 in Tech | The drill's own percent applies. Set it to get GO or the Aura. |
 | After buffs apply | Play as usual. Buffs can wear off and resources can be spent. |
 
 | Fighter | Setting | Values | Clip |
