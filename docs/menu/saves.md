@@ -62,31 +62,31 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
-| Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/850da5e87ca593d575faf3b2889ba37507e490a0" autoplay muted loop playsinline controls></video> [Watch](../media/buff-hero.mp4) |
-| Joker | Arsène<br> Rebel Gauge | **Natural**, Off, On<br> **Natural**, 0–99% with Arsène Off, 0–100% with Arsène On |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4a78b4d806689034228aadce666068d1a02f710d" autoplay muted loop playsinline controls></video> [Watch](../media/buff-joker.mp4) |
-| Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0533d8afd15236bc19437565865d4705cb208784" autoplay muted loop playsinline controls></video> [Watch](../media/buff-wii-fit-trainer.mp4) |
-| Cloud | Limit | **Natural**, 0–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0ac1c10aa56b3b404b0c801dc568fcc7541c208d" autoplay muted loop playsinline controls></video> [Watch](../media/buff-cloud.mp4) |
-| Little Mac | KO Meter | **Natural**, 0–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d8e61895655d72195826257f031350c1c105db61" autoplay muted loop playsinline controls></video> [Watch](../media/buff-little-mac.mp4) |
-| Sephiroth | Wing | **Natural**, Off, Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a2b7badaea9a211cb58a6f1cf4ee2923cae32ca2" autoplay muted loop playsinline controls></video> [Watch](../media/buff-sephiroth.mp4) |
+| Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) | [Watch](../media/buff-hero.mp4) |
+| Joker | Arsène<br> Rebel Gauge | **Natural**, Off, On<br> **Natural**, 0–99% with Arsène Off, 0–100% with Arsène On | [Watch](../media/buff-joker.mp4) |
+| Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active | [Watch](../media/buff-wii-fit-trainer.mp4) |
+| Cloud | Limit | **Natural**, 0–100% | [Watch](../media/buff-cloud.mp4) |
+| Little Mac | KO Meter | **Natural**, 0–100% | [Watch](../media/buff-little-mac.mp4) |
+| Sephiroth | Wing | **Natural**, Off, Active | [Watch](../media/buff-sephiroth.mp4) |
 | Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
-| Kazuya | Rage | **Natural**, Off (used for this stock), Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cd4a90589e4f76da2e8525303983169a79d28e00" autoplay muted loop playsinline controls></video> [Watch](../media/buff-kazuya.mp4) |
+| Kazuya | Rage | **Natural**, Off (used for this stock), Active | [Watch](../media/buff-kazuya.mp4) |
 | Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
-| Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/97ff04a266a60355477cd3a5e461a988629d4c0c" autoplay muted loop playsinline controls></video> [Watch](../media/buff-terry.mp4) |
-| Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d448d15c113ec7f769c0733c634a7b6231eaad8" autoplay muted loop playsinline controls></video> [Watch](../media/buff-lucario.mp4) |
+| Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) | [Watch](../media/buff-terry.mp4) |
+| Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) | [Watch](../media/buff-lucario.mp4) |
 | Olimar | Colour and maturity, slots 1–3 (1 attacks next)<br> Swap 1-2, Swap 2-3<br> Next to pluck | **Natural**<br> Red, Yellow, Blue, White, Purple, None (slots only)<br> Leaf, Bud, Flower (maturity) | |
 | Rosalina & Luma | Luma<br> Luma health<br> Luma respawn (when Absent) | **Natural**, Present, Absent<br> **Natural**, 1–40 HP<br> **Natural**, 1–10 s | |
 | Ice Climbers | Nana damage | **Natural**, 0–150%. To play as Popo alone, see [Solo Popo](fighters-and-stages.md#solo-popo-original-ice-climbers). | |
-| Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/701f31e7fb0866a162e559219a84758eafa95ff0" autoplay muted loop playsinline controls></video> [Watch](../media/buff-banjo.mp4) |
+| Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers | [Watch](../media/buff-banjo.mp4) |
 | Steve (materials) | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, Dirt/Wood/Stone/Iron 0–100 (100 combined)<br> Gold 0–12, Diamond 0–5, Redstone 0–15 | |
 | Steve (tools) | Sword, Pickaxe, Axe<br> Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond<br> **Natural**, Full, Half, Broken | |
 | Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, 0–8, 0–20, 0–6, 0–10, 0–3 uses respectively (0 starts recharge) | |
 | R.O.B. | Fuel, Laser | **Natural**, 0–100% each | |
 | Inkling | Ink, Opponent ink | **Natural**, 0–100% each | |
-| King K. Rool | Belly armor | **Natural**, 1–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8273ce4489ddcefd903db4ecc0b8cd349b563cdb" autoplay muted loop playsinline controls></video> [Watch](../media/buff-king-k-rool.mp4) |
+| King K. Rool | Belly armor | **Natural**, 1–100% | [Watch](../media/buff-king-k-rool.mp4) |
 | Piranha Plant | Poison Breath | **Natural**, 0–100% | |
 
 ### Hero's MP
