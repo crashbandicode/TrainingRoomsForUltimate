@@ -183,6 +183,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     let precision = summary.is_some() || numbers.as_ref().is_some_and(|slots| slots.iter().any(Option::is_some));
     let mode = if precision { 3 } else if trace { 2 } else { u8::from(capture) };
     if *trace_mode != mode {
+        if *trace_mode == 2 { panes.trace_leave(); }
         crop.resolved(Some(panes));
         *trace_mode = mode;
     }
