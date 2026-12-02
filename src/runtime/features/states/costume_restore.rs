@@ -27,6 +27,7 @@ static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 pub(super) fn pending() -> bool { IN_PROGRESS.load(Ordering::Acquire) }
 
 pub(super) fn numbered() -> Option<Load> {
+    if !pending() { return None; }
     PENDING.lock().as_ref().map(|pending| pending.load).filter(|load| matches!(load, Load::Numbered { .. }))
 }
 

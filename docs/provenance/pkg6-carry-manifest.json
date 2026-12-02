@@ -9019,7 +9019,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "c7a403cac634a11a7e25b3730685d558feecca621faa355a1d4a876a6c4c4ba8",
+   "dest_sha256": "41e40228bb05dd37d677cca985dc88612aa9eb10edd2446b71ab6ecdda031488",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9186,6 +9186,11 @@
      "old": "}\n\nconst COSTUME_PAIRS: [(u32, u8, [&str; 2]); 2] = [\n    (0x2b, 4, [\"Olimar\", \"Alph\"]),\n    (0x56, 1, [\"Byleth\", \"Byleth\"]),\n];\n\nconst fn pair_index(kind: u32) -> Option<usize> {\n    let mut i = 0;\n    while i < COSTUME_PAIRS.len() {\n        if COSTUME_PAIRS[i].0 == kind {\n            return Some(i);\n        }\n        i += 1;\n    }\n    None\n}\n\npub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {\n",
      "new": "}\n\nuse crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};\n\npub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {\n",
      "reason": "Share the verified costume pair table with state-file validation."
+    },
+    {
+     "old": "    }\n\n    pub(crate) fn pick_value(self) -> u8 {\n        self.form().map_or(1, |form| form as u8 + 1)\n",
+     "new": "    }\n\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.0 & 0x2000 != 0 {\n            self == live\n        } else {\n            self.form().is_none_or(|form| live.form() == Some(form))\n        }\n    }\n\n    pub(crate) fn pick_value(self) -> u8 {\n        self.form().map_or(1, |form| form as u8 + 1)\n",
+     "reason": "Preserve the selected practice opponent and original costume through a drill."
     }
    ]
   },
@@ -13475,7 +13480,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "27e0708c1ce28a12bc8dd5c11d2609af970c954a8cca43339b5a2504ecc58145",
+   "dest_sha256": "4d82f4f8cd4afd468dea50e2de83a9cc9ef828aff7200db5d092f09eb8119c78",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15258,6 +15263,11 @@
      "old": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")\n    } else if training::save_states::is_loading() {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
      "new": "    } else if training::recording_or_playback() {\n        Some(\"Finish recording or playback before swapping\")\n    } else if training::save_states::is_loading() || (training::save_states::costume_pending()\n        && !matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())) {\n        Some(\"Wait for the save-state restore to finish\")\n    } else if lobby::native_ui_busy() {\n",
      "reason": "Keep ordinary swaps and recorder starts outside a two-role saved costume restore."
+    },
+    {
+     "old": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu_kind(kind: u32) -> bool {\n    let Some(fighter) = TrioFighter::from_kind(kind) else {\n        return false;\n    };\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n",
+     "new": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu(fighter: TrioFighter) -> bool {\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n/// The caller supplies the live CPU kind and its checked accessor on the game thread.\npub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option<TrioFighter> {\n    if TrioFighter::supports_form(kind) {\n        let colour = crate::runtime::features::states::body_costume(kind, accessor)?;\n        TrioFighter::saved_costume(kind, colour)\n    } else {\n        TrioFighter::from_kind(kind)\n    }\n}\n\n",
+     "reason": "Preserve the selected practice opponent and original costume through a drill."
     }
    ]
   },

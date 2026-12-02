@@ -47,7 +47,8 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
         "if matches!(game.step, Step::Held | Step::Entering | Step::Result)",
     );
     let reload = block(source, "Step::Reload => {");
-    let choose = block(source, "if kind != request.attacker_kind {");
+    let choose = block(source, "if !wanted.matches_practice_cpu(live) {");
+    let choose_wanted = block(source, "let Some(wanted) = request.attacker() else {");
     let choose_gate = block(block(source, "Step::Choose => {"), "if !released");
     let release_start = source.find("let released =").unwrap();
     let release = &source[release_start..=release_start + source[release_start..].find(';').unwrap()];
@@ -72,10 +73,12 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
     let fixture = FIXTURE
         .replace("// EDGE_CPU_SERVICE", edge_service)
         .replace("// EDGE_CPU_MODEL", edge_model)
+        .replace("// COSTUME_MATCH", block(include_str!("../src/model/swap/trio.rs"), "pub(crate) fn matches_practice_cpu("))
         .replace("// MISSING", &format!("{missing};"))
         .replace("// IDENTITY", identity)
         .replace("// RELOAD", reload)
         .replace("// CHOOSE", choose)
+        .replace("// WANTED", &format!("{choose_wanted};"))
         .replace("// RELEASE_CHECK", release)
         .replace("// ADMISSION_GATE", choose_gate)
         .replace("// RESTART", restart)

@@ -294,7 +294,7 @@ fn mashout_greyed_fighters_cannot_be_picked() {
     assert_eq!(picker::choices(Chip::Fighter(0x7f)).count(), 0);
     let mut m = menu();
     let before = m.settings().menu.clone();
-    m.mashout_open(Chip::Fighter(0x7f), 0);
+    m.mashout_open(Chip::Fighter(0x7f), 0, None);
     assert!(m.mashout_pop().is_none());
     assert_eq!(m.settings().menu, before);
 }
@@ -373,8 +373,8 @@ fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
     for state in 0..moves::STATE_LABELS.len() {
         for option in (0..moves::attacker_count(state)).filter(|o| moves::attacker_offered(state, *o)) {
             let attacker = moves::attacker_index(state, option).unwrap();
-            let grabs = if moves::uses_grab(Config { state, attacker, grab: 0 }) { 0..moves::GRAB_LABELS.len() } else { 0..1 };
-            cases.extend(grabs.map(|grab| Config { state, attacker, grab }));
+            let grabs = if moves::uses_grab(Config { state, attacker, grab: 0, ..Config::default() }) { 0..moves::GRAB_LABELS.len() } else { 0..1 };
+            cases.extend(grabs.map(|grab| Config { state, attacker, grab, ..Config::default() }));
         }
     }
     let picker_total: usize = moves::ATTACKERS.iter().map(|(k, _)| Chip::Fighter(*k)).chain([Chip::Random])
@@ -428,7 +428,7 @@ fn mashout_old_setting_opens_on_its_chip_and_option() {
     // Every valid saved setting maps back to the chip and line that write it.
     for (kind, _) in moves::ATTACKERS {
         for (line, c) in picker::choices(Chip::Fighter(*kind)).enumerate() {
-            let config = Config { state: c.state, attacker: c.attacker, grab: 0 };
+            let config = Config { state: c.state, attacker: c.attacker, grab: 0, ..Config::default() };
             assert_eq!((picker::chip_of(config), picker::line_of(config)), (Some(Chip::Fighter(*kind)), Some(line)));
         }
     }

@@ -22,6 +22,28 @@ static REQUEST_COUNT: AtomicUsize = AtomicUsize::new(0);
 static DRIVEN: AtomicUsize = AtomicUsize::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(5);
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+use crate::engine::swap::trio::TrioFighter;
+
+mod engine {
+    pub mod swap {
+        pub mod trio {
+            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+            pub struct TrioFighter(pub u32);
+            impl TrioFighter {
+                pub fn kind(self) -> u32 { self.0 & 0xff }
+                pub fn encoded(self) -> u32 { self.0 }
+                pub fn from_encoded(value: u32) -> Option<Self> { ((value & 0xff) <= 0x5d).then_some(Self(value)) }
+                pub fn supports_form(kind: u32) -> bool { matches!(kind, 0x2b | 0x56) }
+                pub fn form(self) -> Option<u32> {
+                    let form = self.0 >> 8 & 3;
+                    (form != 0).then_some(form)
+                }
+                // COSTUME_MATCH
+            }
+        }
+    }
+}
+
 struct MappedInputs;
 impl MappedInputs {
     const NEUTRAL: Self = MappedInputs;
@@ -95,6 +117,10 @@ mod runtime {
             }
             fn running() -> bool { cpu_selection().is_some() }
             fn leaving_picker() -> bool { false }
+            fn observed_cpu() -> Option<u32> {
+                let kind = super::super::roster::character_roster::cpu_kind()?;
+                super::super::roster::character_roster::observed_practice_cpu(kind, 22).map(crate::TrioFighter::encoded)
+            }
             mod practice_cpu {
                 // EDGE_CPU_SERVICE
             }
@@ -115,6 +141,7 @@ mod runtime {
     }
     pub mod roster {
         pub mod character_roster {
+            use crate::{CPU_COSTUME, TrioFighter, Ordering};
             pub fn busy() -> bool { false }
             pub fn cpu_kind() -> Option<u32> {
                 let kind = crate::EDGE_VISIBLE_KIND.load(crate::Ordering::Relaxed);
@@ -123,8 +150,19 @@ mod runtime {
             pub fn cpu_reload_ready() -> bool {
                 crate::READY.load(crate::Ordering::Relaxed)
             }
-            pub fn request_practice_cpu_kind(kind: u32) -> bool {
-                crate::REQUESTED.store(kind, crate::Ordering::Relaxed);
+            pub fn observed_practice_cpu(kind: u32, _: usize) -> Option<TrioFighter> {
+                if TrioFighter::supports_form(kind) {
+                    let colour = CPU_COSTUME.load(Ordering::Relaxed);
+                    let stride = if kind == 0x2b { 4 } else { 1 };
+                    return (colour < 8).then(|| {
+                        let form = if colour & stride == 0 { 1 } else { 2 };
+                        TrioFighter(kind | (form << 8) | (colour << 10) | 0x2000)
+                    });
+                }
+                (kind <= 0x5d).then_some(TrioFighter(kind))
+            }
+            pub fn request_practice_cpu(fighter: TrioFighter) -> bool {
+                crate::REQUESTED.store(fighter.encoded(), crate::Ordering::Relaxed);
                 crate::REQUEST_COUNT.fetch_add(1, crate::Ordering::Relaxed);
                 crate::ACCEPT.load(crate::Ordering::Relaxed)
             }
@@ -134,6 +172,7 @@ mod runtime {
 mod model {
     pub mod edge_juggle {
         pub mod picker {
+            use crate::TrioFighter;
             // EDGE_CPU_MODEL
         }
     }
@@ -153,7 +192,17 @@ enum Step {
 #[derive(Clone, Copy)]
 struct Request {
     attacker_kind: u32,
+    form: u32,
 }
+impl Request {
+    fn new(attacker_kind: u32) -> Self {
+        Self { attacker_kind, form: 0 }
+    }
+    fn attacker(self) -> Option<TrioFighter> {
+        TrioFighter::from_encoded(self.attacker_kind | self.form << 8)
+    }
+}
+type Scenario = Request;
 struct Game {
     generation: u64,
     step: Step,
@@ -171,7 +220,6 @@ struct Game {
     trail_magic: Option<()>,
     prep_damage: Option<()>,
     buffed: Option<(usize, u32)>,
-    attacker_form: u32,
 }
 /// The drill-start buffs (runtime `states`): asked for once per start at Reload's confirmed attacker.
 mod states {
@@ -194,7 +242,7 @@ impl Game {
         Self {
             generation: 5,
             step,
-            requested: Some(Request { attacker_kind: 6 }),
+            requested: Some(Request::new(6)),
             p1: 11,
             cpu: 22,
             failed: None,
@@ -208,7 +256,6 @@ impl Game {
             trail_magic: None,
             prep_damage: None,
             buffed: None,
-            attacker_form: 0,
         }
     }
     fn fail(&mut self, text: &'static str) {
@@ -240,6 +287,8 @@ unsafe fn actual_reload(game: &mut Game, p1: usize, cpu: usize, cpu_entry: usize
     }
 }
 fn actual_choose_request(game: &mut Game, kind: u32, request: Request) {
+    // WANTED
+    let live = runtime::roster::character_roster::observed_practice_cpu(kind, 22).unwrap();
     // CHOOSE
 }
 fn actual_choose_gate(status: u32, admitted: &mut bool) {
@@ -663,7 +712,7 @@ fn choose_reinstalling_the_attacker_rebuffs_the_cpu_even_on_the_same_cached_body
     unsafe { actual_reload(&mut game, 111, 222, 1); }
     assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH);
 
-    actual_choose_request(&mut game, 0, Request { attacker_kind: 6 });
+    actual_choose_request(&mut game, 0, Request::new(6));
     for (expected, reason) in [(states::CPU, "the reinstalled CPU only"), (0, "once")] {
         game.step = Step::Reload;
         unsafe { actual_reload(&mut game, 111, 222, 1); }
@@ -680,11 +729,10 @@ fn refused_request_is_an_explicit_failure_not_an_infinite_reload() {
         actual_choose_request(
             &mut g,
             4,
-            Request {
-                attacker_kind: target,
-            },
+            Request::new(target),
         );
-        assert_eq!(REQUESTED.load(Ordering::Relaxed), target);
+        let asked = if target == 0xbeef { u32::MAX } else { target };
+        assert_eq!(REQUESTED.load(Ordering::Relaxed), asked);
         assert_eq!(g.failed, Some("Attacker unavailable"));
     }
 }
@@ -695,12 +743,12 @@ fn accepted_request_waits_and_busy_loader_does_not_receive_request() {
     READY.store(true, Ordering::Relaxed);
     ACCEPT.store(true, Ordering::Relaxed);
     let mut g = Game::at(Step::Reload);
-    actual_choose_request(&mut g, 4, Request { attacker_kind: 31 });
+    actual_choose_request(&mut g, 4, Request::new(31));
     assert_eq!(REQUESTED.load(Ordering::Relaxed), 31);
     assert_eq!(g.failed, None);
     assert_eq!(g.step, Step::Reload);
     reset();
-    actual_choose_request(&mut g, 4, Request { attacker_kind: 31 });
+    actual_choose_request(&mut g, 4, Request::new(31));
     assert_eq!(REQUESTED.load(Ordering::Relaxed), u32::MAX);
     assert_eq!(g.step, Step::Choose);
 }
@@ -738,12 +786,11 @@ fn same_kind_attacker_pick_loads_the_requested_form_and_returns_to_the_original_
     ACCEPT.store(true, Ordering::Relaxed);
 
     let mut g = Game::at(Step::Reload);
-    let request = Request { attacker_kind: KIND };
+    let request = Request { attacker_kind: KIND, form: 2 };
     g.requested = Some(request);
-    g.attacker_form = 2;
     g.original = Some(original);
     actual_choose_request(&mut g, KIND, request);
-    assert_eq!(REQUESTED.load(Ordering::Relaxed), KIND | g.attacker_form << 8);
+    assert_eq!(REQUESTED.load(Ordering::Relaxed), KIND | 2 << 8);
     assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 1);
 
     CPU_COSTUME.store(SECOND_COLOUR, Ordering::Relaxed);

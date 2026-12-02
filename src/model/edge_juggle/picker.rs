@@ -1,6 +1,7 @@
 //! Fighter, behavior and settings shared by the two practice games.
 use core::fmt::{self, Write};
 
+use crate::engine::swap::trio::TrioFighter;
 use crate::model::{fighter_choices::CHOICES, settings::Snapshot, tech_settings::selected};
 
 use super::Drill;
@@ -29,7 +30,7 @@ impl Settled {
     /// target settles when it is seen live and stays settled while it stays the target.
     pub fn see(self, target: Option<u32>, live: Option<u32>) -> Self {
         match target {
-            Some(target) if live == Some(target) || self.0 == Some(target) => Self(Some(target)),
+            Some(target) if live.is_some_and(|live| answers(target, live, false)) || self.0 == Some(target) => Self(Some(target)),
             _ => Self(None),
         }
     }
@@ -43,7 +44,14 @@ impl Settled {
 /// its forms does only once the selection has been in the slot (`settled`): then the change was the fighter's own
 /// (Pyra's swap to Mythra), not a pick of the other form.
 pub fn answers(selected: u32, live: u32, settled: bool) -> bool {
-    live == selected || settled && is_form_of(selected, live)
+    if live == selected || selected == (live & 0xff) {
+        return true;
+    }
+    if (selected & 0xff) == (live & 0xff) {
+        return TrioFighter::from_encoded(selected).zip(TrioFighter::from_encoded(live))
+            .is_some_and(|(selected, live)| selected.matches_practice_cpu(live));
+    }
+    settled && is_form_of(selected, live)
 }
 
 /// One roster tick of the selection service.
@@ -117,6 +125,10 @@ pub const HERO: u32 = 0x53;
 pub const FIGHTER_CHOICES: usize = CHOICES.len() + 1;
 pub const MODE_CHOICES: usize = 3;
 pub const DEFAULT_WINDOW: u8 = 10;
+
+pub(crate) fn fighter_kind_at(index: usize) -> Option<u32> {
+    CHOICES.get(index.checked_sub(1)?).map(|&(kind, _)| kind)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrillId {
@@ -195,10 +207,10 @@ impl Picker {
     pub fn read(snapshot: &Snapshot, game: Drill) -> Self {
         let rows = rows(game);
         let mut pick = Self {
-            fighter: selected(snapshot, rows.fighter)
-                .checked_sub(1)
-                .and_then(|index| CHOICES.get(index))
-                .map(|&(kind, _)| kind),
+            fighter: snapshot.get(rows.fighter)
+                .and_then(|row| row.iter().copied().enumerate().find(|&(_, value)| value != 0))
+                .and_then(|(index, value)| TrioFighter::from_pick_value(fighter_kind_at(index)?, value))
+                .map(TrioFighter::encoded),
             level: (selected(snapshot, rows.level).min(8) + 1) as u8,
             choice: selected(snapshot, game.difficulty_rows().difficulty),
             stock: game == Drill::LedgeTrap,
@@ -215,7 +227,12 @@ impl Picker {
     }
 
     pub fn fighter_index(self) -> usize {
-        CHOICES.iter().position(|&(kind, _)| Some(kind) == self.fighter).map_or(0, |i| i + 1)
+        let kind = self.fighter.map(|fighter| fighter & 0xff);
+        CHOICES.iter().position(|&(choice, _)| Some(choice) == kind).map_or(0, |i| i + 1)
+    }
+
+    pub fn fighter_choice(self) -> Option<TrioFighter> {
+        self.fighter.and_then(TrioFighter::from_encoded)
     }
 
     pub fn count(self) -> usize {

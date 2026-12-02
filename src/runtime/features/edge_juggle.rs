@@ -419,6 +419,14 @@ pub(super) fn cpu_selection() -> Option<u32> {
     OPPONENT.read().fighter
 }
 
+fn observed_cpu() -> Option<u32> {
+    use crate::runtime::roster::character_roster as roster;
+    let kind = roster::cpu_kind()?;
+    let body = unsafe { CpuBody::current()? };
+    (unsafe { natives::fighter_kind(body.accessor) } == Some(kind as i32)).then_some(())?;
+    Some(unsafe { roster::observed_practice_cpu(kind, body.accessor)? }.encoded())
+}
+
 /// A left picker has not let go of the CPU yet. Its menu request is still to be taken: the menu opens on Player 1's
 /// next poll, and the roster drops a request it finds waiting under an open menu, with a notice. Or the engine still
 /// holds the body at its picked start (`Engine::preview`); a busy engine reads as held.
@@ -2240,7 +2248,10 @@ pub unsafe fn frame(fighter: usize) {
     }
     let active_run = engine.run.as_ref().filter(|run| start == 0 && run.drill == drill);
     let opponent = active_run.map_or_else(|| OPPONENT.read(), |run| run.opponent);
-    if practice_cpu::switching() || opponent.fighter.is_some_and(|wanted| !practice_cpu::answers(wanted, kind as u32)) {
+    if practice_cpu::switching() || opponent.fighter.is_some_and(|wanted| {
+        crate::runtime::roster::character_roster::observed_practice_cpu(kind as u32, cpu)
+            .is_none_or(|live| !practice_cpu::answers(wanted, live.encoded()))
+    }) {
         clear_trap_publication();
         engine.wake_cpu(Some(body));
         return;

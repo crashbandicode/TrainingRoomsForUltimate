@@ -1,6 +1,7 @@
 //! Temporary practice CPU selection, serviced by the game frame's roster owner.
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use crate::engine::swap::trio::TrioFighter;
 use crate::model::edge_juggle::picker;
 use crate::runtime::{roster::character_roster as roster, scene};
 
@@ -53,7 +54,7 @@ pub(in crate::runtime) fn service_practice_cpu_selection() {
     let (next, tick) = picker::tick(settled(), selected, original, scene::practice_scene().is_some(),
         || super::super::practice::active().is_some() && !super::running(),
         || picker::observable(selected, super::leaving_picker, || {
-            (!roster::busy() && roster::cpu_reload_ready()).then(roster::cpu_kind).flatten()
+            (!roster::busy() && roster::cpu_reload_ready()).then(super::observed_cpu).flatten()
         }),
     );
     SETTLED.store(next.kind().unwrap_or(NONE), Ordering::Release);
@@ -68,9 +69,9 @@ pub(in crate::runtime) fn service_practice_cpu_selection() {
         picker::Tick::Serve { target, observed, step } => {
             SWITCHING.store(step.switching, Ordering::Release);
             if step.request {
-                if let Some(observed) = observed {
-                    let previous = TEMPORARY.swap(target, Ordering::AcqRel);
-                    if roster::request_practice_cpu_kind(target) {
+                if let Some((observed, target)) = observed.zip(TrioFighter::from_encoded(target)) {
+                    let previous = TEMPORARY.swap(target.kind(), Ordering::AcqRel);
+                    if roster::request_practice_cpu(target) {
                         if selected.is_some() && original.is_none() {
                             ORIGINAL.store(observed, Ordering::Relaxed);
                         }
