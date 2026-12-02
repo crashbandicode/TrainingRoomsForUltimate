@@ -71,7 +71,7 @@ Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears
 | Cloud | Limit | **Natural**, 0–100% | |
 | Little Mac | KO Meter | **Natural**, 0–100% | |
 | Sephiroth | Wing | **Natural**, Off, Active | |
-| Shulk | Jump, Speed, Shield, Buster, Smash | **Natural**, ticked (randomly pick one ticked Art) | |
+| Shulk | Monado Arts<br> Jump, Speed, Shield, Buster, Smash | **Natural**, ticked (randomly pick one ticked Art) | |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
 | Kazuya | Rage | **Natural**, Off (used for this stock), Active | |
@@ -82,7 +82,7 @@ Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears
 | Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) | |
 | Olimar | Colour and maturity, slots 1–3 (1 attacks next)<br> Swap 1-2, Swap 2-3<br> Next to pluck | **Natural**<br> Red, Yellow, Blue, White, Purple, None (slots only)<br> Leaf, Bud, Flower (maturity) | |
 | Rosalina & Luma | Luma<br> Luma health<br> Luma respawn (when Absent) | **Natural**, Present, Absent<br> **Natural**, 1–40 HP<br> **Natural**, 1–10 s | |
-| Ice Climbers | Nana damage | **Natural**, 0–150%<br>Use [Solo Popo](fighters-and-stages.md#solo-popo-original-ice-climbers) for Popo alone. | |
+| Ice Climbers | Nana damage | **Natural**, 0–150%. To play as Popo alone, see [Solo Popo](fighters-and-stages.md#solo-popo-original-ice-climbers). | |
 | Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers | |
 | Steve (materials) | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, Dirt/Wood/Stone/Iron 0–100 (100 combined)<br> Gold 0–12, Diamond 0–5, Redstone 0–15 | |
 | Steve (tools) | Sword, Pickaxe, Axe<br> Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond<br> **Natural**, Full, Half, Broken | |
@@ -94,11 +94,19 @@ Across all 25 fighters, **Natural** leaves the mechanic alone and **Off** clears
 
 ### Hero's MP
 
-Any mix of Hero's four buffs can coexist with 0–100 MP because he can spend, regain or refill MP without landing a hit.
+Tick any combination of Hero's four spells and set any MP from 0 to 100, such as Oomph and Bounce at 0 MP.
 
 ### Olimar's Pikmin
 
-Each slot shows a neutral box for Natural or None, or its chosen colour beside the leaf, bud or flower you set.
+| Slot setting | What you see |
+| --- | --- |
+| Colour | A box in the chosen colour. Natural and None use a neutral box. |
+| Leaf, Bud or Flower | The matching shape beside a coloured box. White and Purple show pink buds and flowers. |
+| Natural maturity | The box alone. |
+
+### Steve's materials
+
+Steve's card shows the game's seven material item icons while Steve is in the match and colour swatches otherwise.
 
 ## Setup library
 

@@ -12,7 +12,8 @@
 | Try again | Press Save State Load: both fighters return; no macro starts. |
 | Use another save | Open the Recording pop-up, highlight that save and press A to bind it. |
 | <a id='damage-on-load'></a>Practise at 90–110% | Choose Random Value for CPU damage; set Min to 90 and Max to 110. |
-| <a id='mirroring'></a><a id='buffs'></a>Adjust the restore | See [Saves](../menu/saves.md) for damage, mirroring, buffs and automatic loading. |
+| <a id='mirroring'></a>Adjust the restore | See [Saves](../menu/saves.md) for damage, mirroring and automatic loading. |
+| <a id='buffs'></a>Set character buffs | Pick a fighter in [Saves → Buffs](../menu/saves.md#character-buffs). Use ZR to switch between Player and CPU. |
 | <a id='auto-load-on-death'></a><a id='respawning'></a>Change a respawn | Check [Respawn on platform](../menu/fighters-and-stages.md#respawn-on-platform) if auto-load isn't taking over. |
 
 ## Keep a named setup
