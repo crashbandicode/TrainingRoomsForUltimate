@@ -9019,7 +9019,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "bfdd4a84f72f18a0dbb02116670e2b6b2e0077d32f7aca9694ba98ea89e4b112",
+   "dest_sha256": "c7a403cac634a11a7e25b3730685d558feecca621faa355a1d4a876a6c4c4ba8",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9181,6 +9181,11 @@
      "old": "        Some(i) => {\n            let shift = 1 + 2 * i;\n            (header & !(3 << shift)) | ((fighter.encoded() >> 8) as u8) << shift\n        }\n        None => header,\n",
      "new": "        Some(i) => {\n            let shift = 1 + 2 * i;\n            (header & !(3 << shift)) | (((fighter.encoded() >> 8) & 3) as u8) << shift\n        }\n        None => header,\n",
      "reason": "Carry exact saved palettes through the existing role-specific roster and load paths."
+    },
+    {
+     "old": "}\n\nconst COSTUME_PAIRS: [(u32, u8, [&str; 2]); 2] = [\n    (0x2b, 4, [\"Olimar\", \"Alph\"]),\n    (0x56, 1, [\"Byleth\", \"Byleth\"]),\n];\n\nconst fn pair_index(kind: u32) -> Option<usize> {\n    let mut i = 0;\n    while i < COSTUME_PAIRS.len() {\n        if COSTUME_PAIRS[i].0 == kind {\n            return Some(i);\n        }\n        i += 1;\n    }\n    None\n}\n\npub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {\n",
+     "new": "}\n\nuse crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};\n\npub(crate) fn costume_kinds() -> impl Iterator<Item = u32> {\n",
+     "reason": "Share the verified costume pair table with state-file validation."
     }
    ]
   },

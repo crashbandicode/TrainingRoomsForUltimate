@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn practice_cpu_waits_for_the_selected_form_and_reinstalls_the_exact_original() {
-        use crate::model::swap::trio::TrioFighter;
+        use crate::engine::swap::trio::TrioFighter;
 
         for (kind, original_colour, alternate_colour) in [(0x2b, 2, 6), (0x56, 4, 5)] {
             let selected = TrioFighter::at_costume(kind, alternate_colour).unwrap().encoded();

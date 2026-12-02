@@ -1565,7 +1565,7 @@ pub fn fighter_accessor(slot: usize) -> usize {
 /// Read the stock colour from the currently active fighter's checked accessor.
 pub(crate) unsafe fn body_costume(kind: u32, accessor: usize) -> Option<u8> {
     use crate::model::cpu::ids::{C as Cpu, UNRESOLVED};
-    use crate::model::swap::trio::TrioFighter;
+    use crate::engine::swap::trio::TrioFighter;
     if !TrioFighter::supports_form(kind) || accessor == 0 { return None; }
     let field = super::cpu::konst(Cpu::WorkIntColor);
     if field == UNRESOLVED { return None; }
