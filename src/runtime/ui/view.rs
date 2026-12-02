@@ -1152,9 +1152,10 @@ impl Panes {
                 focus = true;
                 let color = if chosen { green } else { TEXT };
                 let caption = if chosen { "Selected hitbox" } else { "A choose hitbox" };
-                text(p::IDX_BUFF_OVERLAY_LABEL + 2, x, y - 130.0, 350.0, color, format_args!("{caption}"));
+                let direction = crate::model::target_trace::callout_direction(y);
+                text(p::IDX_BUFF_OVERLAY_LABEL + 2, x, y + direction * 130.0, 350.0, color, format_args!("{caption}"));
                 for dash in 0..4 {
-                    self.rect_at(IDX_TILE_STRIPE + 24 + dash, x, y - 58.0 - dash as f32 * 12.0, 3.0, 7.0, color);
+                    self.rect_at(IDX_TILE_STRIPE + 24 + dash, x, y + direction * (58.0 + dash as f32 * 12.0), 3.0, 7.0, color);
                 }
             }
         }

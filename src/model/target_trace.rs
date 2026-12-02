@@ -56,6 +56,11 @@ pub(crate) fn translate(Hit(a, b, radius, damage): Hit, offset: [f32; 3]) -> Hit
     Hit([a[0] + x, a[1] + y, a[2] + z], [b[0] + x, b[1] + y, b[2] + z], radius, damage)
 }
 
+/// Keep a focused orb's caption above the panel, which begins at y = -240.
+pub(crate) fn callout_direction(y: f32) -> f32 {
+    if y - 150.0 < -240.0 { 1.0 } else { -1.0 }
+}
+
 impl TraceTake {
     /// Reserve everything before the game takes ownership of the Record chord.
     pub(crate) fn new(frames: usize, hits: usize) -> Option<Self> {
