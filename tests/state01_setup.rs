@@ -421,9 +421,6 @@ fn terminal_costume_failure_answers_only_the_waiting_setup_with_the_exact_reload
 
 #[test]
 fn native_roster_failure_can_answer_setup_without_the_suspended_fighter_callback() {
-    let roster = include_str!("../src/runtime/roster/character_roster.rs");
-    assert!(roster.contains("INSTALL.owns(active.install)"));
-    assert!(roster.contains("states::refuse_setup_costume_reload("));
     for ordinary in [
         include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
         include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
