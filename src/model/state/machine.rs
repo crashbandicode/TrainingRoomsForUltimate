@@ -11,22 +11,12 @@
 
 use crate::model::cpu::rng::Rng;
 
-use super::buff::BuffKind;
 use super::file::{SaveFile, SLOTS};
 use super::held_item::HeldItem;
 use super::place;
 use super::record::{Charge, Marker, SavedState, StartState, Steve};
 use super::refused::{Action, Refused};
-use super::settings::{Buffs, StateSettings};
-
-/// Whether `role`'s fighter of `kind` has a non-Natural buff selection: the one thing drill starts and the Mac meter ask of
-/// the buff settings (today's shared bits; the per-fighter cells replace only this function).
-pub fn buffs_selected(buffs: &Buffs, _role: Role, kind: BuffKind) -> bool {
-    // Each kind's first and last bit, in `BuffKind` order: Hero, Cloud, Joker, Little Mac, Sephiroth, Wii Fit, Shulk, Min
-    // Min, Wario (`Buffs::ACCELERATE..=BOUNCE`, `LIMIT`, `ARSENE`, `KO`, `WING`, `BREATHING`, `MONAD_*`, `POWER_DRAGON`, `WAFT_*`).
-    let (first, last) = [(0, 3), (6, 6), (4, 4), (7, 7), (8, 8), (5, 5), (9, 13), (14, 14), (15, 17)][kind as usize];
-    (first..=last).any(|bit| buffs.has(bit))
-}
+use super::settings::StateSettings;
 
 /// Frames a fighter may spend being placed: 2 s at 60 fps; the largest measured ordinary load was
 /// 10 frames (`f8-measure-0b467007-surface-1`).

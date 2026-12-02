@@ -90,21 +90,22 @@ unsafe fn silence(accessor: usize, ids: &Table) {
     }
 }
 
-/// The fighter kinds a buff applies to, by the game's own constant.
-pub const BUFF_KINDS: [(C, BuffKind); 9] = [
-    (C::KindHero, BuffKind::Hero),
-    (C::KindCloud, BuffKind::Cloud),
-    (C::KindJoker, BuffKind::Joker),
-    (C::KindLittleMac, BuffKind::LittleMac),
-    (C::KindSephiroth, BuffKind::Sephiroth),
-    (C::KindWiiFit, BuffKind::WiiFit),
-    (C::KindShulk, BuffKind::Shulk),
-    (C::KindMinMin, BuffKind::MinMin),
-    (C::KindWario, BuffKind::Wario),
-];
-
+/// The game's own status ids for a buff's activation.
 pub fn buff_kind(ids: &Table, kind: i32) -> Option<BuffKind> {
-    BUFF_KINDS.into_iter().find(|(c, _)| ids.is(*c, kind)).map(|(_, k)| k)
+    [
+        (C::KindHero, BuffKind::Hero),
+        (C::KindCloud, BuffKind::Cloud),
+        (C::KindJoker, BuffKind::Joker),
+        (C::KindLittleMac, BuffKind::LittleMac),
+        (C::KindSephiroth, BuffKind::Sephiroth),
+        (C::KindWiiFit, BuffKind::WiiFit),
+        (C::KindShulk, BuffKind::Shulk),
+        (C::KindMinMin, BuffKind::MinMin),
+        (C::KindWario, BuffKind::Wario),
+    ]
+    .into_iter()
+    .find(|(c, _)| ids.is(*c, kind))
+    .map(|(_, k)| k)
 }
 
 /// Execute one `ApplyBuff` frame's answer.
