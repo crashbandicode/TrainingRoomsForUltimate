@@ -380,7 +380,7 @@ pub static ROWS: [Row; 192] = [
       "The CPU's damage after a load: the default, the saved\nvalue, or a random value in the range below."),
     r(STATES, "CPU damage range", "save_damage_limits_cpu", Control::Slider,
       "The range a random value for the CPU is drawn from.\nUsed only when damage on load is Random Value."),
-    r(STATES, "Buffs", "buff_state", Control::Editor(Editor::Buffs),
+    r(STATES, "Buffs", "player_buffs", Control::Editor(Editor::Buffs),
       "Buffs for each fighter, Player and CPU, after a load.\nNatural leaves a buff as the game has it."),
     // Saves > Setup library (operator 2026-11-05: it ships again; rc.14 SL4: Save setup here, the old row renamed)
     r(SETUPS, "Save setup here...", "", Control::Editor(Editor::SetupSaveHere),

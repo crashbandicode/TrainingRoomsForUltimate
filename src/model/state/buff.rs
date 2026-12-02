@@ -45,8 +45,8 @@ pub enum Domain {
     Tick,
     /// Named values in the order shown, with their codes.
     Pick(&'static [(u8, &'static str)]),
-    /// A whole number `lo..=hi`, stored plus one, shown with a five-step bar.
-    Number { lo: u8, hi: u8, unit: &'static str },
+    /// A whole number `lo..=hi` and its unit, stored plus one, shown with a five-step bar.
+    Number(u8, u8, &'static str),
     /// An action with no storage: A exchanges the values of each pair of storage indices.
     Swap(&'static [(u8, u8)]),
 }
@@ -57,7 +57,7 @@ impl Domain {
         match self {
             Domain::Tick => 1,
             Domain::Pick(values) => values.len(),
-            Domain::Number { lo, hi, .. } => usize::from(hi - lo) + 1,
+            Domain::Number(lo, hi, _) => usize::from(hi - lo) + 1,
             Domain::Swap(_) => 0,
         }
     }
@@ -67,14 +67,15 @@ impl Domain {
         match self {
             _ if at == 0 => 0,
             Domain::Pick(values) => values[at - 1].0,
-            Domain::Number { lo, .. } => lo + at as u8,
+            Domain::Number(lo, ..) => lo + at as u8,
             _ => at as u8,
         }
     }
 
     /// Which option `code` is; a code this cell does not take is Natural.
     fn at(self, code: u8) -> usize {
-        (0..=self.count()).find(|at| self.code(*at) == code).unwrap_or(0)
+        let n = self.count();
+        (0..=n).find(|at| self.code(*at) == code).unwrap_or(0)
     }
 
     /// `code`, or Natural when this cell does not take it.
@@ -86,10 +87,9 @@ impl Domain {
     pub fn next(self, code: u8, forward: bool) -> u8 {
         let (n, at) = (self.count(), self.at(code));
         self.code(match self {
-            Domain::Number { .. } if forward => (at + 1).min(n),
-            Domain::Number { .. } => at.saturating_sub(1),
-            _ if forward => (at + 1) % (n + 1),
-            _ => (at + n) % (n + 1),
+            Domain::Number(..) if forward => (at + 1).min(n),
+            Domain::Number(..) => at.saturating_sub(1),
+            _ => (at + [n, 1][usize::from(forward)]) % (n + 1),
         })
     }
 }
@@ -114,18 +114,21 @@ impl Def {
 
     /// The cell as a pop-up line shows it, or (`full`) as the help line spells it out.
     pub fn write(&self, code: u8, full: bool, out: &mut impl Write) -> fmt::Result {
-        let (label, (sep, natural)) = (self.label, if full { (": ", "Natural") } else { (" ", "Nat") });
-        match self.domain {
-            Domain::Swap(_) => out.write_str(label),
-            Domain::Tick if !full => write!(out, "{} {label}", if code == 0 { '-' } else { 'x' }),
-            _ if code == 0 => write!(out, "{label}{sep}{natural}"),
-            Domain::Tick => write!(out, "{label}{sep}ticked"),
-            Domain::Pick(values) => write!(out, "{label}{sep}{}", values.iter().find(|v| v.0 == code).map_or("-", |v| v.1)),
-            Domain::Number { hi, unit, .. } => {
-                let fill = (usize::from(code - 1) * 5 / usize::from(hi.max(1))).min(5);
-                write!(out, "{label}{sep}{}{} {}{unit}", &"#####"[..fill], &"....."[fill..], code - 1)
+        let (label, sep) = (self.label, [" ", ": "][usize::from(full)]);
+        let tick = ["-", "x"][usize::from(code != 0)];
+        let text = match self.domain {
+            Domain::Swap(_) => return out.write_str(label),
+            Domain::Tick if !full => return write!(out, "{tick} {label}"),
+            _ if code == 0 => ["Nat", "Natural"][usize::from(full)],
+            Domain::Tick => "ticked",
+            Domain::Pick(values) => values.iter().find(|v| v.0 == code).map_or("-", |v| v.1),
+            Domain::Number(_, hi, unit) => {
+                let fill = usize::from(code - 1) * 5 / usize::from(hi.max(1));
+                let bar = &"#####....."[5 - fill..10 - fill];
+                return write!(out, "{label}{sep}{bar} {}{unit}", code - 1);
             }
-        }
+        };
+        write!(out, "{label}{sep}{text}")
     }
 }
 
@@ -141,7 +144,8 @@ const fn def(fighter: BuffKind, label: &'static str, domain: Domain, line: u8, i
 }
 
 const ACTIVE: Domain = Domain::Pick(&[(1, "Active")]);
-const FULL: Domain = Domain::Number { lo: 100, hi: 100, unit: "%" };
+const FULL: Domain = Domain::Number(100, 100, "%");
+const WAFT: Domain = Domain::Pick(&[(1, "Mini"), (2, "Half"), (3, "Full")]);
 
 /// Every fighter's cells, one run per fighter in the order its pop-up shows them. Indices 0-14 are the legacy
 /// `buff_state` bits of the same number; 15 is Wario's level.
@@ -164,14 +168,14 @@ pub static DEFS: [Def; 16] = {
         def(Shulk, "Buster", Tick, 1, 12),
         def(Shulk, "Smash", Tick, 2, 13),
         def(MinMin, "Power Dragon", ACTIVE, 0, 14),
-        def(Wario, "Waft", Domain::Pick(&[(1, "Mini"), (2, "Half"), (3, "Full")]), 0, 15),
+        def(Wario, "Waft", WAFT, 0, 15),
     ]
 };
 
 /// A fighter's run of `DEFS`.
 pub fn defs(kind: BuffKind) -> &'static [Def] {
-    let start = DEFS.iter().position(|d| d.fighter == kind).unwrap_or(DEFS.len());
-    &DEFS[start..start + DEFS[start..].iter().take_while(|d| d.fighter == kind).count()]
+    let start = DEFS.iter().position(|d| d.fighter == kind).unwrap_or(0);
+    &DEFS[start..start + DEFS.iter().filter(|d| d.fighter == kind).count()]
 }
 
 /// The lines of a fighter's pop-up.
@@ -179,90 +183,92 @@ pub fn lines(defs: &[Def]) -> u8 {
     defs.iter().map(|d| d.line + 1).max().unwrap_or(0)
 }
 
-/// `kind`'s stored codes in one role's cells, in table order.
-fn values(cells: &Cells, kind: BuffKind) -> impl Iterator<Item = u8> + '_ {
-    defs(kind).iter().filter(|d| d.index != NONE).map(|d| d.value(cells))
+/// The positions, in `kind`'s run, of its cells that are set in one role's cells.
+fn ticked(cells: &Cells, kind: BuffKind) -> impl Iterator<Item = usize> + '_ {
+    let set = defs(kind).iter().map(move |d| d.value(cells) != 0);
+    set.enumerate().filter(|(_, on)| *on).map(|(i, _)| i)
 }
 
-/// The entries of `of` whose cell, in table order, is not Natural.
-fn ticked<T: Copy>(cells: &Cells, kind: BuffKind, of: &'static [T]) -> impl Iterator<Item = T> + '_ {
-    values(cells, kind).zip(of).filter(|(v, _)| *v != 0).map(|(_, t)| *t)
-}
-
-/// The first cell of a one-cell fighter is set.
-fn on(cells: &Cells, kind: BuffKind) -> bool {
-    values(cells, kind).next().is_some_and(|v| v != 0)
-}
-
-/// The legacy checklist's 18 bits as one role's cells: bits 0-14 set the cell of the same index (Active, ticked or
-/// 100%), bits 15-17 set Waft to the highest level ticked.
+/// The legacy checklist's 18 bits as one role's cells: bits 0-14 set the cell of the same index to its last option
+/// (ticked, Active, 100%), bits 15-17 set Waft to the highest level ticked.
 pub fn migrate(row: &[u8]) -> Cells {
+    let bit = |b: usize| row.get(b).is_some_and(|v| *v != 0);
     let mut cells = [0; CELLS];
-    for d in DEFS.iter().filter(|d| d.index < 15 && row.get(usize::from(d.index)).is_some_and(|b| *b != 0)) {
-        cells[usize::from(d.index)] = if let Domain::Number { hi, .. } = d.domain { hi + 1 } else { 1 };
+    for d in DEFS.iter().filter(|d| d.index < 15 && bit(d.index.into())) {
+        cells[usize::from(d.index)] = d.domain.code(d.domain.count());
     }
-    cells[15] = (15..18).rev().find(|b| row.get(*b).is_some_and(|v| *v != 0)).map_or(0, |b| b as u8 - 14);
+    cells[15] = (15..18).rev().find(|b| bit(*b)).map_or(0, |b| b as u8 - 14);
     cells
 }
 
-/// Line `line` of a fighter's pop-up: its cells two spaces apart, the one at `focus` in brackets (`<` `>` while its
-/// number is edited).
-pub fn write_line(defs: &[Def], cells: &Cells, line: u8, focus: usize, edit: bool, out: &mut impl Write) -> fmt::Result {
-    let mut gap = "";
-    for (i, d) in defs.iter().enumerate().filter(|(_, d)| d.line == line) {
-        let (open, close) = match (i == focus, edit) {
-            (false, _) => ("", ""),
-            (true, false) => ("[", "]"),
-            (true, true) => ("<", ">"),
-        };
-        write!(out, "{gap}{open}")?;
-        d.write(d.value(cells), false, out)?;
-        out.write_str(close)?;
-        gap = "  ";
-    }
-    Ok(())
+/// The focus marks of a pop-up cell: none, focused, focused while its number is edited.
+const MARKS: [(&str, &str); 3] = [("", ""), ("[", "]"), ("<", ">")];
+
+/// A fighter's pop-up over its chip of the grid: the chip, the fighter, the focused cell (in `defs`) and whether that
+/// cell's number is being edited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pop {
+    pub cell: usize,
+    pub kind: BuffKind,
+    pub focus: usize,
+    pub edit: bool,
 }
 
-/// The focus after a D-pad move: along the line, or to the same column of the line above or below, clamped to a
-/// shorter line. The edges stay.
-pub fn moved(defs: &[Def], focus: usize, forward: bool, vertical: bool) -> usize {
-    let here = defs[focus].line;
-    if !vertical {
-        let next = if forward { focus + 1 } else { focus.wrapping_sub(1) };
-        return if defs.get(next).is_some_and(|d| d.line == here) { next } else { focus };
+impl Pop {
+    /// Line `line`: its cells two spaces apart, the focused one marked.
+    pub fn line(&self, defs: &[Def], cells: &Cells, line: u8, out: &mut impl Write) -> fmt::Result {
+        let (mut gap, mark) = ("", 1 + usize::from(self.edit));
+        for (i, d) in defs.iter().enumerate().filter(|(_, d)| d.line == line) {
+            let (open, close) = MARKS[usize::from(i == self.focus) * mark];
+            write!(out, "{gap}{open}")?;
+            d.write(d.value(cells), false, out)?;
+            out.write_str(close)?;
+            gap = "  ";
+        }
+        Ok(())
     }
-    let first = |line: u8| defs.iter().position(|d| d.line == line);
-    let line = if forward { here + 1 } else { here.wrapping_sub(1) };
-    let (Some(start), Some(from)) = (first(line), first(here)) else { return focus };
-    start + (focus - from).min(defs.iter().filter(|d| d.line == line).count() - 1)
-}
 
-/// One key of a fighter's pop-up over one role's cells (the design's key map): the D-pad moves the focus, or steps the
-/// number being edited; A ticks, cycles forward, swaps, or starts and ends a number's edit; X goes back one choice or
-/// one down; Y sets every cell of the fighter back to Natural. False for a key the pop-up does not take here.
-pub fn press(defs: &[Def], cells: &mut Cells, focus: &mut usize, edit: &mut bool, button: Button) -> bool {
-    let def = defs[*focus];
-    let at = usize::from(def.index);
-    match (button, def.domain) {
-        (Button::Up | Button::Down, _) if *edit => cells[at] = def.domain.next(cells[at], button == Button::Up),
-        (Button::Up | Button::Down | Button::Left | Button::Right, _) if !*edit => {
-            *focus = moved(defs, *focus, matches!(button, Button::Down | Button::Right), matches!(button, Button::Up | Button::Down));
-        }
-        (Button::A, Domain::Number { .. }) => *edit = !*edit,
-        (Button::A, Domain::Swap(pairs)) => pairs.iter().for_each(|&(a, b)| cells.swap(usize::from(a), usize::from(b))),
-        (Button::A | Button::X, Domain::Tick | Domain::Pick(_) | Domain::Number { .. }) => {
-            cells[at] = def.domain.next(cells[at], button == Button::A);
-        }
-        (Button::Y, _) => {
-            for d in defs {
-                if let Some(cell) = cells.get_mut(usize::from(d.index)) {
-                    *cell = 0;
+    /// The D-pad: along the line, or to the same column of the line above or below, clamped to a shorter line.
+    fn walk(&mut self, defs: &[Def], button: Button) {
+        let row = |line: u8| (0..defs.len()).filter(move |i| defs[*i].line == line);
+        let line = defs[self.focus].line;
+        let dx = isize::from(button == Button::Right) - isize::from(button == Button::Left);
+        let dy = i8::from(button == Button::Down) - i8::from(button == Button::Up);
+        let col = row(line).position(|i| i == self.focus).unwrap_or(0);
+        let col = col.saturating_add_signed(dx);
+        let to = line.wrapping_add_signed(dy);
+        let to = [line, to][usize::from(row(to).next().is_some())];
+        self.focus = row(to).take(col + 1).last().unwrap_or(self.focus);
+    }
+
+    /// One key over one role's cells (the design's key map): the D-pad moves the focus, or steps the number being
+    /// edited; A ticks, cycles forward, swaps, or starts and ends a number's edit; X goes back one choice or one down;
+    /// Y sets every cell of the fighter back to Natural. False for a key the pop-up does not take here.
+    pub fn press(&mut self, defs: &[Def], cells: &mut Cells, button: Button) -> bool {
+        let def = defs[self.focus];
+        let (at, forward) = (usize::from(def.index), matches!(button, Button::A | Button::Up));
+        let next = def.domain.next(def.value(cells), forward);
+        match (button, def.domain) {
+            (Button::Up | Button::Down, _) if self.edit => cells[at] = next,
+            (Button::Left | Button::Right, _) if self.edit => return false,
+            (Button::Up | Button::Down | Button::Left | Button::Right, _) => self.walk(defs, button),
+            (Button::A, Domain::Number(..)) => self.edit = !self.edit,
+            (Button::A, Domain::Swap(pairs)) => {
+                for &(a, b) in pairs {
+                    cells.swap(a.into(), b.into());
                 }
             }
+            (Button::X, Domain::Swap(_)) => return false,
+            (Button::A | Button::X, _) => cells[at] = next,
+            (Button::Y, _) => {
+                for d in defs.iter().filter(|d| d.index != NONE) {
+                    cells[usize::from(d.index)] = 0;
+                }
+            }
+            _ => return false,
         }
-        _ => return false,
+        true
     }
-    true
 }
 
 /// The facts one `ApplyBuff` frame reads.
@@ -392,19 +398,19 @@ impl BuffState {
 
     /// The `k`-th ticked Hero spell in menu order.
     fn hero_spell(cells: &Cells, k: u8) -> Option<Spell> {
-        ticked(cells, BuffKind::Hero, &Self::SPELLS).nth(usize::from(k))
+        Self::SPELLS.get(ticked(cells, BuffKind::Hero).nth(usize::from(k))?).copied()
     }
 
     fn hero_count(cells: &Cells) -> u8 {
-        ticked(cells, BuffKind::Hero, &Self::SPELLS).count() as u8
+        ticked(cells, BuffKind::Hero).count() as u8
     }
 
     fn draw_art(cells: &Cells, rng: &mut Rng) -> Option<Art> {
-        let count = ticked(cells, BuffKind::Shulk, &Self::ARTS).count() as u32;
+        let count = ticked(cells, BuffKind::Shulk).count() as u32;
         if count == 0 {
             return None;
         }
-        ticked(cells, BuffKind::Shulk, &Self::ARTS).nth(rng.below(count) as usize)
+        Self::ARTS.get(ticked(cells, BuffKind::Shulk).nth(rng.below(count) as usize)?).copied()
     }
 
     /// One `ApplyBuff` frame for a fighter of `kind`, with its role's cells.
@@ -436,7 +442,7 @@ impl BuffState {
                 }
             }
             BuffKind::Cloud | BuffKind::Joker | BuffKind::LittleMac => {
-                if !on(cells, kind) {
+                if ticked(cells, kind).next().is_none() {
                     out.done = true;
                 } else {
                     if first {
@@ -451,7 +457,7 @@ impl BuffState {
                 }
             }
             BuffKind::Sephiroth => {
-                if !on(cells, kind) {
+                if ticked(cells, kind).next().is_none() {
                     out.wing_flags_off = self.wing_raised;
                     self.wing_raised = false;
                     out.done = true;
@@ -473,8 +479,8 @@ impl BuffState {
             BuffKind::Wario => {
                 if first {
                     self.started = true;
-                    let level = values(cells, kind).next().and_then(|v| usize::from(v).checked_sub(1));
-                    out.waft = level.and_then(|i| [Waft::Mini, Waft::Half, Waft::Full].get(i).copied());
+                    let level = usize::from(defs(kind)[0].value(cells)).wrapping_sub(1);
+                    out.waft = [Waft::Mini, Waft::Half, Waft::Full].get(level).copied();
                 }
                 out.done = true;
             }
@@ -499,7 +505,7 @@ impl BuffState {
                 }
             }
             BuffKind::WiiFit => {
-                if !on(cells, kind) {
+                if ticked(cells, kind).next().is_none() {
                     out.done = true;
                 } else {
                     self.started = true;
@@ -514,7 +520,7 @@ impl BuffState {
                 }
             }
             BuffKind::MinMin => {
-                if !on(cells, kind) {
+                if ticked(cells, kind).next().is_none() {
                     out.done = true;
                 } else {
                     // Upstream never sets the buffing flag for Min Min.

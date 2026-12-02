@@ -39,12 +39,14 @@ fn stored(m: &Menu, cpu: bool) -> Cells {
     Buffs::decode(m.kept(BUFF_KEYS[usize::from(cpu)]))
 }
 
-/// The Saves row is called Buffs, keeps the legacy `buff_state` slot, and opens the shared portrait grid.
+/// The Saves row is called Buffs (the Player key, the CPU key its sibling, as Character Cycles), the legacy `buff_state`
+/// keeps its factory slot for the migration, and the row opens the shared portrait grid.
 #[test]
 fn the_saves_row_is_buffs_on_the_portrait_grid() {
     let row = ROWS.iter().position(|r| matches!(r.control, Control::Editor(Editor::Buffs))).expect("the Buffs row");
-    assert_eq!((ROWS[row].title, ROWS[row].id, ROWS[row].page()), ("Buffs", "buff_state", Page::Saves));
-    assert!(ROWS.iter().all(|r| r.title != "Buffs on load"));
+    assert_eq!((ROWS[row].title, ROWS[row].id, ROWS[row].page()), ("Buffs", BUFF_KEYS[0], Page::Saves));
+    assert!(ROWS.iter().all(|r| r.title != "Buffs on load" && r.id != "buff_state"));
+    assert!(crate::model::settings::def("buff_state").is_some());
     let (m, _) = open();
     let Some(Screen::Grid { layout, .. }) = m.screen() else { panic!("a grid") };
     assert_eq!(layout.kind, GridKind::Roster(RosterUse::Buffs));
