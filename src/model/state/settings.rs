@@ -34,7 +34,7 @@ pub enum DamageMode {
 pub const BUFF_KEYS: [&str; 2] = ["player_buffs", "cpu_buffs"];
 
 /// Each role's buff cells, `[Player, CPU]` (`buff::DEFS` names the indices; `0` is Natural).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Buffs {
     pub cells: [Cells; 2],
 }
@@ -100,7 +100,7 @@ impl Default for StateSettings {
             limits_player: (0, 300),
             damage_cpu: DamageMode::Default,
             limits_cpu: (0, 300),
-            buffs: Buffs::default(),
+            buffs: Buffs { cells: [[0; buff::CELLS]; 2] },
         }
     }
 }

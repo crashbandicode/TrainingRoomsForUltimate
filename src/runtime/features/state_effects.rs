@@ -90,12 +90,12 @@ unsafe fn silence(accessor: usize, ids: &Table) {
     }
 }
 
-/// Execute one `ApplyBuff` frame's answer.
+/// Execute one `ApplyBuff` frame's answer; `body` is the fighter's partner body the answer writes to (Nana, Luma), or 0.
 ///
 /// # Safety
 /// The buff sites passed their guards; `accessor` is a live fighter's module accessor (every buff native takes it, Cloud's limit
-/// gauge too since 1076ddc).
-pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) {
+/// gauge too since 1076ddc), `body` a live one or 0.
+pub unsafe fn run_buff(accessor: usize, body: usize, entry: i32, ids: &Table, out: &BuffOut) {
     silence(accessor, ids);
     if let Some(spell) = out.hero_cast {
         let command = match spell {
@@ -177,35 +177,28 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
     if let Some(line) = &out.pikmin {
         state_restore::olimar_respawn(accessor, ids, line);
     }
-    if let (Some(count), Some(remain), Some(frame), Some(handle)) =
-        (out.feathers, id(ids, C::BanjoFeathers), id(ids, C::BanjoHudFrame), id(ids, C::BanjoHudEffect))
-    {
+    let hud = [C::BanjoFeathers, C::BanjoHudFrame, C::BanjoHudEffect].map(|c| id(ids, c));
+    if let (Some(count), [Some(remain), Some(frame), Some(handle)]) = (out.feathers, hud) {
         // The counter over Banjo's head re-reads the count each frame; a fresh one is drawn (at full size: he is buffing)
-        // while its frame count runs, as at his spawn.
+        // while its frame count runs (`param_special_s`, 90), as at his spawn.
         natives::set_int(accessor, count, remain);
         let old = natives::get_int(accessor, handle);
         if old != 0 {
             natives::effect_kill(accessor, old as u32);
             natives::set_int(accessor, 0, handle);
         }
-        natives::set_int(accessor, n::get_param_int(accessor, hash40("param_special_s"), 0x11f8ea9ff1), frame);
+        let shown = n::get_param_int(accessor, hash40("param_special_s"), 0x11f8ea9ff1);
+        natives::set_int(accessor, shown, frame);
     }
-    if let Some(damage) = out.nana_damage {
-        let body = nana(accessor, ids);
-        if body != 0 {
+    if body != 0 {
+        if let Some(damage) = out.body_damage {
             set_damage(body, damage);
         }
-    }
-    let tico = if out.luma_away || out.luma_damage.is_some() || out.luma_wait.is_some() { luma(accessor, ids).0 } else { 0 };
-    if tico != 0 {
-        if let Some(damage) = out.luma_damage {
-            set_damage(tico, damage);
-        }
         if let (true, Some(dead)) = (out.luma_away, id(ids, C::TicoDead)) {
-            natives::change_status_force(tico, dead, false);
+            natives::change_status_force(body, dead, false);
         }
         if let (Some(frames), Some(slot)) = (out.luma_wait, id(ids, C::TicoStandbyFrame)) {
-            natives::set_int(tico, frames, slot);
+            natives::set_int(body, frames, slot);
         }
     }
 }
@@ -224,13 +217,13 @@ pub unsafe fn set_damage(accessor: usize, target: f32) {
 /// # Safety
 /// `popo` is Popo's live module accessor.
 pub unsafe fn nana(popo: usize, ids: &Table) -> usize {
-    let Some(partner) = id(ids, C::PopoPartner) else { return 0 };
-    let object = natives::get_int(popo, partner) as u32;
+    let object = id(ids, C::PopoPartner).map_or(u32::MAX, |partner| natives::get_int(popo, partner) as u32);
+    // A fighter's battle object (category 0, the top four bits), still active.
     if object >> 28 != 0 || !n::object_is_active(object) {
         return 0;
     }
     let nana = n::object_accessor(object);
-    if nana == popo || !ids.is(C::KindNana, n::object_kind(nana)) { 0 } else { nana }
+    Some(nana).filter(|nana| *nana != popo && ids.is(C::KindNana, n::object_kind(*nana))).unwrap_or(0)
 }
 
 /// Rosalina's Luma: its accessor (0 when there is none) and where it is.
@@ -238,24 +231,23 @@ pub unsafe fn nana(popo: usize, ids: &Table) -> usize {
 /// # Safety
 /// `rosalina` is Rosalina's live module accessor.
 pub unsafe fn luma(rosalina: usize, ids: &Table) -> (usize, Luma) {
-    let Some(tico) = id(ids, C::ArticleRosalinaTico).filter(|tico| n::article_is_exist(rosalina, *tico)) else { return (0, Luma::Gone) };
-    let article = n::article_get(rosalina, tico);
-    let object = if article == 0 { 0 } else { n::article_object_id(article) };
-    if object == 0 || !n::object_is_active(object) {
-        return (0, Luma::Gone);
-    }
-    let tico = n::object_accessor(object);
+    let tico = id(ids, C::ArticleRosalinaTico)
+        .filter(|tico| n::article_is_exist(rosalina, *tico))
+        .map(|tico| n::article_get(rosalina, tico))
+        .filter(|article| *article != 0)
+        .map(|article| n::article_object_id(article))
+        .filter(|object| n::object_is_active(*object))
+        .map_or(0, |object| n::object_accessor(object));
     if tico == 0 {
         return (0, Luma::Gone);
     }
     let status = natives::status_kind(tico);
     let held = ids.resolved(C::TicoDeadParent) && natives::is_flag(tico, ids.get(C::TicoDeadParent));
-    let state = if ids.is(C::TicoStandby, status) && !held {
-        Luma::Away
-    } else if [C::TicoEntry, C::TicoStandby, C::TicoRebirth, C::TicoDead].iter().any(|c| ids.is(*c, status)) {
-        Luma::Busy
-    } else {
-        Luma::Live
+    // ENTRY, STANDBY, REBIRTH and DEAD are its statuses 0 to 3, before those of a Luma on the stage.
+    let state = match status {
+        _ if ids.is(C::TicoStandby, status) && !held => Luma::Away,
+        _ if (0..=ids.get(C::TicoDead)).contains(&status) => Luma::Busy,
+        _ => Luma::Live,
     };
     (tico, state)
 }

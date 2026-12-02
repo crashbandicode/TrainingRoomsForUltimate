@@ -104,12 +104,12 @@ fn state03_luma_steps() {
     // 25 HP: damage 15, once Luma is live.
     let health = cells(BuffKind::Rosalina, &[0, 26]);
     let outs = run(BuffKind::Rosalina, health, &[at(Luma::Busy), at(Luma::Busy), at(Luma::Live)]);
-    assert!(!outs[0].done && !outs[1].done && outs[0].luma_damage.is_none());
-    assert_eq!((outs[2].luma_damage, outs[2].done), (Some(15.0), true));
+    assert!(!outs[0].done && !outs[1].done && outs[0].body_damage.is_none());
+    assert_eq!((outs[2].body_damage, outs[2].done), (Some(15.0), true));
     // Absent with a 3 s respawn: sent away once live (its health moot), the timer once it is away.
     let absent = cells(BuffKind::Rosalina, &[2, 26, 4]);
     let outs = run(BuffKind::Rosalina, absent, &[at(Luma::Live), at(Luma::Busy), at(Luma::Away)]);
-    assert!(outs[0].luma_away && outs[0].luma_damage.is_none() && !outs[0].done);
+    assert!(outs[0].luma_away && outs[0].body_damage.is_none() && !outs[0].done);
     assert!(!outs[1].luma_away && !outs[1].done);
     assert_eq!((outs[2].luma_wait, outs[2].done), (Some(180), true));
     let outs = run(BuffKind::Rosalina, absent, &[at(Luma::Live), at(Luma::Live)]);
@@ -120,7 +120,7 @@ fn state03_luma_steps() {
     let present = cells(BuffKind::Rosalina, &[1, 41]);
     let outs = run(BuffKind::Rosalina, present, &[at(Luma::Away), at(Luma::Busy), at(Luma::Live)]);
     assert_eq!((outs[0].luma_wait, outs[0].done), (Some(0), false));
-    assert_eq!((outs[2].luma_damage, outs[2].done), (Some(0.0), true));
+    assert_eq!((outs[2].body_damage, outs[2].done), (Some(0.0), true));
     // Natural leaves an away Luma alone; no Luma ends the step; the timer alone (without Absent) writes nothing.
     for (set, luma) in [(health, Luma::Away), (absent, Luma::Gone), (cells(BuffKind::Rosalina, &[0, 0, 4]), Luma::Live)] {
         let out = run(BuffKind::Rosalina, set, &[at(luma)])[0];
@@ -132,8 +132,8 @@ fn state03_luma_steps() {
 /// drawn at full size).
 fn state03_nana_damage_and_wonderwings() {
     let out = run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[151]), &idle(1))[0];
-    assert_eq!((out.nana_damage, out.done, out.buffing), (Some(150.0), true, false));
-    assert_eq!(run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[1]), &idle(1))[0].nana_damage, Some(0.0), "0% is a value");
+    assert_eq!((out.body_damage, out.done, out.buffing), (Some(150.0), true, false));
+    assert_eq!(run(BuffKind::IceClimbers, cells(BuffKind::IceClimbers, &[1]), &idle(1))[0].body_damage, Some(0.0), "0% is a value");
     for (code, feathers) in [(1, 0), (4, 3), (6, 5)] {
         let outs = run(BuffKind::Banjo, cells(BuffKind::Banjo, &[code]), &idle(3));
         assert_eq!(outs.iter().map(|o| o.feathers).collect::<Vec<_>>(), [Some(feathers), None, None]);
@@ -316,7 +316,7 @@ fn buffs_table_fits_the_popup_for_every_focus() {
             let valid = |code: u8| {
                 let mut row = [0u16; CELLS];
                 row[at] = u16::from(code);
-                Buffs::decode(Some(&serde_json::json!(row)))[at] == code
+                Buffs::decode(Some(&serde_json::json!(row.to_vec())))[at] == code
             };
             longest[at] = (0..=255u8).filter(|c| valid(*c)).max_by_key(|c| text(*c)).unwrap_or(0);
         }
@@ -546,7 +546,7 @@ fn buffs_selected_by_role_and_fighter() {
     assert!(buffs.selected(1, BuffKind::Joker as i32) && !buffs.selected(0, BuffKind::Joker as i32));
     assert!(!buffs.selected(0, BuffKind::Hero as i32), "all Natural: no wait");
     assert!(!buffs.selected(1, 0x06), "Kirby, also wearing a hat");
-    assert_eq!(StateSettings::default().buffs, Buffs::default());
+    assert_eq!(StateSettings::default().buffs, Buffs { cells: [NATURAL; 2] });
     // Nana's placement starts the Ice Climbers' wait (Popo hands the record to her).
     let climbers = Buffs { cells: [NATURAL, cells(BuffKind::IceClimbers, &[1])] };
     assert!(climbers.selected(1, 0x4b) && climbers.selected(1, 0x4c) && !climbers.selected(0, 0x4c));

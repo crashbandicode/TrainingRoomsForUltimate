@@ -27,7 +27,7 @@ use crate::model::cpu::hash::hash40;
 use crate::model::cpu::rng::Rng;
 use crate::model::input_delay::Clear;
 use crate::model::{lra_reset, sites_pkg3 as s};
-use crate::model::state::buff::{BuffFacts, BuffKind, BuffState};
+use crate::model::state::buff::{BuffFacts, BuffKind, BuffState, Luma};
 use crate::model::state::{charge, persist};
 use crate::model::btt::CourseStart;
 use crate::model::state::file::{SaveFile, SLOTS};
@@ -1192,6 +1192,14 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         with(|s| s.machine.finish_wait(role));
         return;
     };
+    // Olimar's line; the partner body the step writes to: Luma (and where it is) or Nana.
+    let (mut pikmin, mut body, mut luma) = (charge::Line::default(), 0, Luma::Gone);
+    match kind {
+        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids),
+        BuffKind::Rosalina => (body, luma) = state_effects::luma(accessor, &ids),
+        BuffKind::IceClimbers => body = state_effects::nana(accessor, &ids),
+        _ => {}
+    }
     let is = |c: C, status: i32| ids.is(c, status);
     let facts = BuffFacts {
         hero_cast_now: is(C::HeroStatusSpecialLwStart, raw.status),
@@ -1201,8 +1209,8 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
         wii_success_now: is(C::WiiFitStatusSuccess, raw.status),
         wii_success_before: is(C::WiiFitStatusSuccess, raw.prev_status),
         wing_activated: ids.resolved(C::SephirothOneWinged) && natives::is_flag(accessor, ids.get(C::SephirothOneWinged)),
-        pikmin: if kind == BuffKind::Olimar { state_restore::olimar_line(accessor, &ids) } else { Default::default() },
-        luma: if kind == BuffKind::Rosalina { state_effects::luma(accessor, &ids).1 } else { Default::default() },
+        pikmin,
+        luma,
     };
     let out = with(|s| {
         let cells = s.settings.buffs.cells[role.index()];
@@ -1212,7 +1220,7 @@ unsafe fn apply_buff(raw: &Raw, role: Role) {
     let slot = role.index();
     BUFF_ACC[slot].store(if out.buffing { accessor } else { 0 }, Ordering::Release);
     BUFF_WIIFIT[slot].store(out.buffing && kind == BuffKind::WiiFit, Ordering::Release);
-    state_effects::run_buff(accessor, raw.entry, &ids, &out);
+    state_effects::run_buff(accessor, body, raw.entry, &ids, &out);
     if out.done {
         with(|s| s.machine.finish_wait(role));
         state_diag!("[TrainingRooms] state buff_done entry={} kind={:?}", raw.entry, kind);
