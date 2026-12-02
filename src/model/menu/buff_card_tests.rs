@@ -94,7 +94,10 @@ fn check_layout(kind: BuffKind, codes: &[u8], focus: usize, items: &[Item]) {
             _ => {}
         }
     }
-    assert!(tile_rects(items).count() <= p::TILES && tile_labels <= p::TILES && conn_lines <= p::CONN_LINES);
+    let pictures = tile_rects(items).filter(|(_, fill, _)| **fill != Fill::Divider).count();
+    assert!(pictures <= p::BUFF_OVERLAY_PICTURES - 3, "{kind:?}: {pictures} pictures before adding maturity");
+    assert!(tile_labels <= p::BUFF_OVERLAY_LABELS, "{kind:?}: {tile_labels} centred labels");
+    assert!(conn_lines <= p::CONN_LINES, "{kind:?}: {conn_lines} left labels");
 
     let number_rows = buff::defs(kind).iter().filter(|d| matches!(d.domain, Domain::Number(..))).count();
     let configured_numbers = buff::defs(kind).iter().zip(codes)
@@ -481,38 +484,79 @@ fn content_starts_just_under_the_header_and_shulks_ticks_are_captioned() {
     text_box(&shulk, |text| matches!(text, Text::Caption("Monado Arts")));
 }
 
-/// The diagnostic draw uses the actual grid breadcrumb and is absent on the card and Saves page.
+/// The opened card is layered over the same published roster in both console layouts and game modes.
 #[test]
-fn the_buffs_grid_probe_crumb_is_exact_in_training_and_waiting() {
+fn every_buff_card_keeps_the_focused_roster_grid_and_chrome() {
+    let roster = RosterGrid::new(Role::Player);
+    let mut player = [0; buff::CELLS];
+    player[4] = 1; // Joker for Player
+    let mut cpu = [0; buff::CELLS];
+    cpu[6] = 31; // Cloud for CPU
+    let cell_of = |kind| {
+        (0..crate::engine::swap::roster_grid::CELLS)
+            .find(|&i| roster.info(i).and_then(|c| c.kind()) == Some(kind as u32))
+            .expect("buff fighter on the portrait grid")
+    };
+
     for waiting_room in [false, true] {
         for console in [ConsoleMode::Docked, ConsoleMode::Handheld] {
             let mut menu = Menu::new(Settings::factory(), Env { console, waiting_room, ..Env::default() });
             while menu.page() != Page::Saves {
                 menu.change_page(true);
             }
-            let mut editor = RosterEditor::new(RosterUse::Buffs);
-            let grid = RosterGrid::new(Role::Player);
-            let joker = (0..crate::engine::swap::roster_grid::CELLS)
-                .find(|&i| grid.info(i).and_then(|c| c.kind()) == Some(BuffKind::Joker as u32))
-                .expect("Joker on the portrait grid");
-
+            menu.set_kept(BUFF_KEYS[0], Buffs::encode(&player));
+            menu.set_kept(BUFF_KEYS[1], Buffs::encode(&cpu));
             menu.open_editor(Editor::Buffs);
-            let frame = card_frame(&menu, &editor);
-            assert_eq!((frame.view, frame.crumb.string_lossy().as_str()), (View::Tiles, "Saves  >  Buffs   page 1 of 1"));
-            menu.press(Button::ZR);
-            assert_eq!(card_frame(&menu, &editor).crumb, frame.crumb);
+            let Some(Screen::Grid { layout, page, .. }) = menu.screen().copied() else { panic!("Buffs roster") };
+            let mut editor = RosterEditor::new(RosterUse::Buffs);
+            for defs in buff::DEFS.chunk_by(|a, b| a.fighter == b.fighter) {
+                let kind = defs[0].fighter;
+                let cell = cell_of(kind);
+                menu.top(Screen::Grid { layout, page, cell });
+                let grid = card_frame(&menu, &editor);
+                assert_eq!((grid.view, grid.crumb.string_lossy().as_str()), (View::Tiles, "Saves  >  Buffs   page 1 of 1"));
+                assert_eq!(usize::from(grid.tile_focus), cell);
+                assert_eq!(grid.tile_n[cell], kind as u16);
+                assert!(!grid.tiles[cell].is_empty());
+                assert_eq!(grid.tile_badges[0][cell_of(BuffKind::Joker)].string_lossy(), "+");
+                assert_eq!(grid.tile_badges[1][cell_of(BuffKind::Cloud)].string_lossy(), "+");
 
-            editor.apply(&mut menu, joker, Button::A);
-            let card = card_frame(&menu, &editor);
-            assert_eq!(card.view, View::BuffCard);
-            assert!(card.crumb.is_empty());
+                menu.press(Button::A);
+                let (requested, button) = menu.take_roster_press().expect("opening roster press");
+                editor.apply(&mut menu, usize::from(requested), button);
+                for role in [false, true] {
+                    if role { menu.press(Button::ZR); }
+                    let card = card_frame(&menu, &editor);
+                    assert_eq!(card.view, View::Tiles, "{kind:?}: keep the grid while the card is open");
+                    assert!(card.tile_roster_grid);
+                    assert_eq!((card.tile_cols, card.tile_rows, card.tile_centre_last),
+                        (grid.tile_cols, grid.tile_rows, grid.tile_centre_last));
+                    assert_eq!((card.tile_count, card.tile_focus, card.tile_sig),
+                        (grid.tile_count, grid.tile_focus, grid.tile_sig));
+                    assert_eq!(card.tile_n, grid.tile_n);
+                    assert_eq!(card.tiles, grid.tiles);
+                    assert_eq!(card.tile_state, grid.tile_state);
+                    assert_eq!(card.tile_badges, grid.tile_badges);
+                    assert_eq!(card.tile_stripes, grid.tile_stripes);
+                    assert_eq!(card.tile_solo, grid.tile_solo);
+                    assert_eq!((card.crumb, card.title, card.tabs, card.tab_count, card.tab_active),
+                        (grid.crumb, grid.title, grid.tabs, grid.tab_count, grid.tab_active));
+                    assert_eq!(card.tile_cpu, role);
+                    assert_eq!((card.role_tab, card.role_keys), (Some(u8::from(role)), p::RoleKeys::ZR));
+                    assert_eq!(card.help[1].string_lossy(), if role { "Editing the CPU buffs." } else { "Editing the Player buffs." });
+                }
 
-            menu.press(Button::B);
-            assert_eq!(card_frame(&menu, &editor).crumb, frame.crumb);
+                menu.press(Button::B);
+                let closed = card_frame(&menu, &editor);
+                assert!(closed.conn_head.is_empty());
+                assert_eq!((closed.tile_focus, closed.tile_sig, closed.crumb), (grid.tile_focus, grid.tile_sig, grid.crumb));
+                assert!(closed.tile_cpu);
+                menu.press(Button::ZR);
+            }
             menu.press(Button::B);
             let saves = card_frame(&menu, &editor);
             assert_ne!(saves.view, View::Tiles);
-            assert_ne!(saves.crumb, frame.crumb);
+            assert!(saves.conn_head.is_empty());
         }
     }
 }

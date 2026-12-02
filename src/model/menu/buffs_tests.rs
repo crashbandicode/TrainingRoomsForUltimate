@@ -155,7 +155,7 @@ fn numeric_edit_in_the_popup() {
     assert_eq!(m.buffs_pop(), None);
 }
 
-/// The worker publishes the card or its roster, including after role changes and returning to the grid.
+/// The worker publishes values for the open fighter and role beside the live roster.
 #[test]
 fn the_popup_draws_the_table_over_its_chip() {
     let (mut m, mut editor) = open();
@@ -166,7 +166,7 @@ fn the_popup_draws_the_table_over_its_chip() {
         if cpu { m.press(Button::ZR); }
         let mut f = frame(&m);
         editor.decorate_mashout(&mut f, &m);
-        assert_eq!(format!("{:?}", f.view), "BuffCard");
+        assert_eq!(f.conn[1].string_lossy(), if cpu { "Natural" } else { "ticked" });
         assert_eq!(f.conn_head.string_lossy(), "Hero — Buffs");
         assert_eq!(f.role_tab, Some(u8::from(cpu)));
         assert_eq!(f.pop.anchor, None);
