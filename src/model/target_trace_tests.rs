@@ -1,6 +1,13 @@
 lib_unit_tests! {
 use super::*;
 
+#[test]
+fn the_selected_hit_label_clears_the_timeline_on_a_grounded_jab() {
+    // Pikachu's jab in the 86352d2ed Training take sat just above the panel.
+    assert_eq!(callout_direction(-200.0), 1.0);
+    assert_eq!(callout_direction(400.0), -1.0);
+}
+
 fn pose(x: f32, frame: u32) -> TracePose {
     TracePose { at: [x, 2.0], kind: 8, facing: 1.0, motion: [33, frame] }
 }

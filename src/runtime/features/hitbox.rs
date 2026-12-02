@@ -724,7 +724,9 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
             let key = TRACE_WRITES.get().and_then(Mutex::try_lock)?.get(source, slot as u8, part, motion, execution)?;
             let pill = trace_pill(at, data)?;
             let rehit = u16::try_from(trace_fields::read::<u32>(data, 0x78)?).unwrap_or(0);
-            let stopped = *stopped.get_or_insert_with(|| natives::is_stop(at));
+            let stopped = *stopped.get_or_insert_with(|| {
+                !game::granted(crate::model::sites_pkg4::STOP_IS_STOP_OFFSET) || natives::is_stop(at)
+            });
             Some(TraceHit {
                 key, object: source.object, execution, motion_frame: frame, pill,
                 rehit, stopped,
