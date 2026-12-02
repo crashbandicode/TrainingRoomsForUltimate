@@ -104,6 +104,14 @@ pub(crate) struct Source {
     pub epoch: u32,
 }
 
+#[cfg(any(test, target_os = "switch"))]
+impl Source {
+    pub(crate) const EMPTY: Self = Self { object: 0, accessor: 0, epoch: 0 };
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) const WRITE_LIMIT: usize = 128;
+
 /// Recent command writes and their current motion executions. Both buffers
 /// reserve their full capacity before any game hook runs.
 #[cfg(any(test, target_os = "switch"))]
@@ -116,7 +124,7 @@ pub(crate) struct Writes {
 #[cfg(any(test, target_os = "switch"))]
 impl Writes {
     pub(crate) fn new() -> Self {
-        Self { keys: Vec::with_capacity(128), motions: Vec::with_capacity(64), serial: 0 }
+        Self { keys: Vec::with_capacity(WRITE_LIMIT), motions: Vec::with_capacity(64), serial: 0 }
     }
 
     pub(crate) fn observe(&mut self, source: Source, motion: u64, frame: f32) -> u32 {
@@ -150,6 +158,21 @@ impl Writes {
         self.keys.iter().rev().find_map(|&(from, key, run)| {
             (from == source && key.slot == slot && key.part == part && key.motion == motion && run == execution).then_some(key)
         })
+    }
+
+    /// The command hook discovers sources outside ArticleModule's visible ring.
+    /// A snapshot contains only addresses to revalidate once the cache unlocks.
+    pub(crate) fn projectiles(&self, epoch: u32, out: &mut [Source]) -> Option<usize> {
+        let mut n = 0;
+        for &(source, _, _) in self.keys.iter().rev() {
+            if source.epoch == epoch && matches!(source.object >> 28, 1 | 4)
+                && !out[..n].contains(&source)
+            {
+                *out.get_mut(n)? = source;
+                n += 1;
+            }
+        }
+        Some(n)
     }
 
     pub(crate) fn clear(&mut self) {
@@ -293,4 +316,32 @@ mod tests {
         assert_eq!(slot_limit(u32::MAX), 0);
         assert_eq!(slot_limit(17), 0);
     }
+
+    #[test]
+    fn projectile_receipt_discovery_keeps_early_then_late_on_one_source() {
+        let mut writes = Writes::new();
+        let body = Source { object: 8, accessor: 0x1234000, epoch: 12 };
+        let old = Source { object: 0x1007_0000, accessor: 0x2345000, epoch: 11 };
+        let first = Source { object: 0x1008_0000, accessor: 0x3456000, epoch: 12 };
+        let second = Source { object: 0x1009_0000, accessor: 0x4567000, epoch: 12 };
+        let spike = issue(&segment(true), 0.0);
+        let late = issue(&segment(false), 3.0);
+        for source in [body, old, first, second] {
+            let run = writes.observe(source, spike.motion, 0.0);
+            writes.put(source, spike, run);
+        }
+        let mut out = [Source::EMPTY; 2];
+        assert_eq!(writes.projectiles(12, &mut out), Some(2));
+        assert!(out == [second, first]);
+        assert_eq!(writes.projectiles(12, &mut out[..1]), None);
+
+        let run = writes.observe(first, late.motion, 3.0);
+        writes.put(first, late, run);
+        writes.put(first, TraceKey { slot: 1, ..late }, run);
+        assert_eq!(writes.projectiles(12, &mut out), Some(2));
+        assert!(out == [first, second]);
+        assert_eq!(writes.get(first, 0, late.part, late.motion, run), Some(late));
+        assert_eq!(writes.projectiles(13, &mut out), Some(0));
+    }
+
 }

@@ -117,6 +117,11 @@ pub fn projectiles() -> bool {
     PROJECTILES_RUN.load(Ordering::Acquire)
 }
 
+/// The ATTACK hook tracks otherwise undiscoverable projectiles for ordinary courses as well.
+pub(super) fn projectile_receipts_needed() -> bool {
+    on() && projectiles()
+}
+
 /// The menu opened (the menu worker; atomics only).
 pub fn menu_opened() {
     OPEN.store(true, Ordering::Release);
@@ -243,6 +248,7 @@ pub fn overlay_pictures() -> [crate::model::eggs::Look; LOOKS] {
 /// The reset hub ran (an L+R+A reset or a new Training scene; the game thread): a run starts over. A changed stage
 /// does not come through here: the pass sees the new stage id and calls the mode's `enter`.
 pub fn reset() {
+    super::hitbox::expire_trace_receipts();
     BTT.lock().reset();
 }
 
@@ -275,6 +281,7 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
         mode.streak.restart(STREAK_RUN.load(Ordering::Acquire));
     }
     if !live {
+        if mode.phase() != Phase::Off { super::hitbox::expire_trace_receipts(); }
         if mode.streak.enabled() {
             mode.streak.restart(false);
         }
@@ -282,6 +289,7 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
     } else {
         let was_placing = mode.phase() == Phase::Placing;
         if stage >= 0 && mode.enter(stage) {
+            super::hitbox::expire_trace_receipts();
             COURSE.cancel();
             if was_placing { btt_camera::interrupt_placement(); }
             STAGE.store(stage, Ordering::Release);
