@@ -15,6 +15,7 @@ const RECORDING: u32 = 2;
 const FINISH: u32 = 3;
 const REVIEW: u32 = 4;
 const PHASE: u32 = 7;
+const NONE: u32 = u32::MAX;
 const MAX_HITS: usize = 8192;
 
 #[derive(Default)]
@@ -35,7 +36,8 @@ static STATUS: AtomicU32 = AtomicU32::new(IDLE);
 static CAPTURED: AtomicU32 = AtomicU32::new(0);
 static GAPS: AtomicU32 = AtomicU32::new(0);
 static FULL: AtomicBool = AtomicBool::new(false);
-static BACK: AtomicBool = AtomicBool::new(false);
+static BACK: AtomicU32 = AtomicU32::new(NONE);
+static SCRUB_EPOCH: AtomicU32 = AtomicU32::new(NONE);
 
 fn status() -> u32 { STATUS.load(Acquire) }
 fn phase() -> u32 { status() & PHASE }
@@ -67,6 +69,7 @@ pub(crate) fn arm() -> bool {
 }
 
 pub(crate) fn armed() -> bool { phase() == ARMED && facts::fact_practice_enabled() }
+pub(crate) fn busy() -> bool { phase() != IDLE }
 pub(crate) fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
 pub(super) fn wants_sample() -> bool { phase() == RECORDING }
 
@@ -137,7 +140,6 @@ pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
 /// Retirement is also called on the game thread. Only the worker frees the take.
 pub(super) fn session_clear() {
     let _ = STATUS.fetch_update(AcqRel, Acquire, |current| Some((current & !PHASE).wrapping_add(PHASE + 1)));
-    BACK.store(false, Release);
     worker::wake();
 }
 
@@ -159,7 +161,16 @@ pub(crate) fn visible() -> bool {
 }
 
 pub(crate) fn take_menu_request() -> bool {
-    BACK.swap(false, AcqRel) && facts::fact_practice_enabled()
+    BACK.swap(NONE, AcqRel) == (status() & !PHASE) && facts::fact_practice_enabled()
+}
+
+/// Normal Crop has no Trace epoch. A Trace request loses ownership as soon
+/// as its session or editor ends, including before the worker next runs.
+pub(crate) fn normal_hold() { SCRUB_EPOCH.store(NONE, Release); }
+
+pub(super) fn may_hold() -> bool {
+    let owner = SCRUB_EPOCH.load(Acquire);
+    owner == NONE || status() == (owner | REVIEW)
 }
 
 fn open_review(session: &mut Session, current: u32) -> bool {
@@ -201,6 +212,7 @@ pub(crate) fn service() -> bool {
         return false;
     }
     let mut stored = SESSION.lock();
+    if status() != current { return false; }
     let session = worker_session(&mut stored, current);
     if current & PHASE == FINISH {
         let valid = if let Some(mut take) = session.pending.take() {
@@ -212,10 +224,13 @@ pub(crate) fn service() -> bool {
             } else { false }
         } else { false };
         if !(valid && open_review(session, current)) {
-            if transition(current, IDLE) { BACK.store(true, Release); }
+            if transition(current, IDLE) { BACK.store(current & !PHASE, Release); }
             return false;
         }
     }
+    let epoch = current & !PHASE;
+    if status() != (epoch | REVIEW) { return false; }
+    SCRUB_EPOCH.store(epoch, Release);
     if SLOT.empty() {
         let _ = SLOT.publish(Block::new());
     }
@@ -306,7 +321,7 @@ pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bo
                 session.held = None;
                 SLOT.close();
                 replay_capture::trace_session_changed(true);
-                BACK.store(true, Release);
+                BACK.store(current & !PHASE, Release);
             }
             None
         } else if play {

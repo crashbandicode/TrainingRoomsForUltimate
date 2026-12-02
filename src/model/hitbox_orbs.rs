@@ -745,6 +745,21 @@ pub struct Pill {
     pub color: [u8; 4],
 }
 
+impl Pill {
+    /// Points around the two semicircles. Joining the two ends traces the straight sides.
+    pub fn outline(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
+        let angle = self.rot.to_radians();
+        let (sin, cos) = angle.sin_cos();
+        (0..18).map(move |i| {
+            let side = if i < 9 { -1.0 } else { 1.0 };
+            let theta = angle + core::f32::consts::FRAC_PI_2 * -side + (i % 9) as f32 * core::f32::consts::PI / 8.0;
+            let (dy, dx) = theta.sin_cos();
+            [self.band[0] + (side * self.length * cos + self.size * dx) * 0.5,
+             self.band[1] + (side * self.length * sin + self.size * dy) * 0.5]
+        })
+    }
+}
+
 /// Plan an orb's pill from the screen projections of its two ends and, for each end, of two points one radius from it
 /// (`edge_points`): each end's radius is its longer projected one and the pill's is their mean. `None` when a projection
 /// is not finite, the pill is under a canvas unit across, or it lies wholly off the canvas.

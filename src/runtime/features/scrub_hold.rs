@@ -41,7 +41,7 @@ pub(super) unsafe fn frame(slot: usize, accessor: usize) {
         // Nobody is asked any more: the other role's body is put back here too, on this callback, so the game never
         // tests the two fighters against each other with one home and one still held. It stays asleep and keeps its
         // hold: its own frame wakes it and lets it go (`put_back`).
-        let ask = block.frame_ask(generation);
+        let ask = if super::target_trace::may_hold() { block.frame_ask(generation) } else { Ask::None };
         if let (Ask::None, Some(hold)) = (ask, holds[slot ^ 1].as_mut()) {
             if let Some(partner) = other_body(slot).filter(|&body| hold.body() == natives::battle_object_id(body)) {
                 put_back(block, slot ^ 1, hold, partner);

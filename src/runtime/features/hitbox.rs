@@ -618,10 +618,18 @@ fn trace_needed() -> bool {
 unsafe fn trace_source(at: usize) -> Option<TraceSource> {
     if !crate::model::btt::pointer_ok(at) || !trace_fields::object(at) { return None; }
     let object = natives::battle_object_id(at);
-    if !state_natives::object_is_active(object) || state_natives::object_accessor(object) != at {
+    if !state_natives::object_is_active(object) {
         return None;
     }
     Some(TraceSource { object, accessor: at, epoch: RESTORE_EPOCH.load(Ordering::Acquire) })
+}
+
+/// The existing Hitbox closure owns TeamModule dispatch. The getter follows
+/// accessor +0xd8 without checking for a missing module.
+pub(super) unsafe fn trace_combat_owner(at: usize) -> Option<u32> {
+    if !INSTALLED.load(Ordering::Acquire) { return None; }
+    trace_fields::child(at, 0xd8)?;
+    natives::team_owner_id(at)
 }
 
 /// The normal AttackModule table from R1 Q1. Both the class and slot pointer
@@ -673,7 +681,7 @@ pub(super) unsafe fn guarded_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOT
     (hits, n)
 }
 
-unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit)) -> bool {
+unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
     let Some(source) = trace_source(at) else { return false; };
     let Some(table) = trace_table(at) else { return !body; };
     let motion = natives::motion_kind(at);
@@ -684,14 +692,21 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit)) -
     let mut complete = true;
     for slot in 0..table.1 {
         if !natives::attack_is_attack(at, slot) { continue; }
-        let result = trace_data(at, table, slot).and_then(|(data, part)| {
+        let Some((data, part)) = trace_data(at, table, slot) else {
+            complete = false;
+            continue;
+        };
+        if trace_fields::read::<f32>(data, layout::POWER).is_some_and(|damage| damage <= 0.0) {
+            continue;
+        }
+        let result = (|| {
             let key = TRACE_WRITES.get().and_then(Mutex::try_lock)?.get(source, slot as u8, part, motion, execution)?;
             let pill = trace_pill(at, data)?;
             let rehit = trace_fields::read::<u32>(data, 0x78)?;
             Some(TraceHit { key, object: source.object, execution, pill, rehit: rehit.min(u32::from(u16::MAX)) as u16 })
-        });
+        })();
         if let Some(hit) = result {
-            visit(hit);
+            visit(hit, frame);
         } else {
             complete = false;
         }
@@ -702,6 +717,10 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit)) -
 /// After a practice gate, yield attributable live P1 body and owned article pills.
 /// The return reports whether all active slots had readable, attributable geometry.
 pub(super) unsafe fn visit_trace_hits(owner: usize, include_projectiles: bool, mut visit: impl FnMut(TraceHit)) -> bool {
+    visit_trace_slots(owner, include_projectiles, |hit, _| visit(hit))
+}
+
+unsafe fn visit_trace_slots(owner: usize, include_projectiles: bool, mut visit: impl FnMut(TraceHit, f32)) -> bool {
     if !trace_needed() || natives::module_accessor(0) != Some(owner) { return false; }
     let mut complete = trace_object(owner, true, &mut visit);
     if include_projectiles && super::btt_projectiles::ready() {
@@ -718,14 +737,7 @@ unsafe fn trace_write(lua: usize) -> Option<(TraceSource, TraceKey, f32)> {
     let issuer = trace_source(natives::lua_accessor(lua))?;
     if issuer != owner {
         if !matches!(issuer.object >> 28, 1 | 4) { return None; }
-        let root = super::btt_projectiles::combat_owner(issuer.accessor)?;
-        if root != owner.object {
-            if !matches!(root >> 28, 1 | 4) || root == issuer.object || !state_natives::object_is_active(root) {
-                return None;
-            }
-            let parent = trace_source(state_natives::object_accessor(root))?;
-            (super::btt_projectiles::combat_owner(parent.accessor)? == owner.object).then_some(())?;
-        }
+        super::btt_projectiles::owns_trace_issuer(owner.object, issuer.object, issuer.accessor)?;
     }
     let at = issuer.accessor;
     let kind = trace_hit::source_kind(issuer.object >> 28, natives::fighter_kind(at)?)?;
@@ -735,7 +747,7 @@ unsafe fn trace_write(lua: usize) -> Option<(TraceSource, TraceKey, f32)> {
 }
 
 unsafe fn record_trace_write(source: TraceSource, key: TraceKey, frame: f32) {
-    if trace_source(source.accessor) != Some(source) { return; }
+    if !state_natives::object_is_active(source.object) || trace_source(source.accessor) != Some(source) { return; }
     let slot = trace_table(source.accessor)
         .and_then(|table| trace_slot(source.accessor, table, i32::from(key.slot)));
     let active = slot.is_some_and(|(_, part)| part == key.part);
@@ -753,7 +765,7 @@ unsafe fn record_trace_write(source: TraceSource, key: TraceKey, frame: f32) {
 fn trace_log(phase: &str, object: u32, key: TraceKey, active: bool, motion_frame: f32) {
     let tick = trace_tick();
     let TraceKey { kind, motion, slot, part, line } = key;
-    crate::runtime::diag_log::diagnostic(format_args!(
+    crate::runtime::diag_log::enqueue_diagnostic(format_args!(
         "[BttTrace] phase={phase} tick={tick} object={object:#x} kind={kind} motion={motion:#x} slot={slot} part={part} active={active} motion_frame={motion_frame:.3} line={line:#x}"
     ));
 }
@@ -762,21 +774,13 @@ fn trace_log(phase: &str, object: u32, key: TraceKey, active: bool, motion_frame
 unsafe fn trace_phase_begin(owner: usize, phase: &str) {
     let tick = trace_tick();
     let root = natives::battle_object_id(owner);
-    crate::runtime::diag_log::diagnostic(format_args!("[BttTrace] phase={phase} tick={tick} owner={root:#x} sample=begin"));
+    crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] phase={phase} tick={tick} owner={root:#x} sample=begin"));
 }
 
 #[cfg(feature = "diag")]
 fn trace_phase_end(phase: &str, complete: bool) {
     let tick = trace_tick();
-    crate::runtime::diag_log::diagnostic(format_args!("[BttTrace] phase={phase} tick={tick} sample=end complete={complete}"));
-}
-
-#[cfg(feature = "diag")]
-unsafe fn trace_phase_hit(phase: &str, hit: TraceHit) {
-    let at = state_natives::object_accessor(hit.object);
-    if trace_source(at).is_some() {
-        trace_log(phase, hit.object, hit.key, true, natives::motion_frame(at));
-    }
+    crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] phase={phase} tick={tick} sample=end complete={complete}"));
 }
 
 unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SETS]) {
@@ -800,9 +804,9 @@ unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SE
     trace_phase_begin(owner, "overlay");
     let mut hits = [core::mem::MaybeUninit::uninit(); 24];
     let mut len = 0;
-    let complete = visit_trace_hits(owner, true, |hit| {
+    let complete = visit_trace_slots(owner, true, |hit, _frame| {
         #[cfg(feature = "diag")]
-        trace_phase_hit("overlay", hit);
+        trace_log("overlay", hit.object, hit.key, true, _frame);
         if capture {
             if let Some(slot) = hits.get_mut(len) { slot.write(hit); }
             len += 1;
@@ -1266,12 +1270,28 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
         };
         if trace {
             super::target_trace::with_view(|v| {
-                for shape in v.shapes() {
+                for shape in v.shapes().filter(|s| s.focused).chain(v.shapes().filter(|s| !s.focused)) {
                     let selected = btt::trace_selected(shape.key);
-                    let color = if selected { [29, 216, 98, 165] } else { [247, 61, 65, 155] };
+                    let color = if selected { [29, 216, 98, 85] } else { [247, 61, 65, 75] };
                     let orb = Orb { centre: shape.pill.0, tail: shape.pill.1, radius: shape.pill.2, color, key: 0 };
                     if let Some(pill) = plan(&orb, color) {
                         write_pill(pill, &mut used, &mut over, &cache.panes);
+                        if used.bands + 18 > p::BANDS { continue; }
+                        let [r, g, b, _] = color;
+                        let mut points = pill.outline();
+                        let Some(first) = points.next() else { continue };
+                        let mut prev = first;
+                        for point in points.chain(core::iter::once(first)) {
+                            let (dx, dy) = (point[0] - prev[0], point[1] - prev[1]);
+                            let len = dx.hypot(dy);
+                            if len > 0.01 {
+                                if let Some(band) = used.take_band() {
+                                    let mid = [prev[0].midpoint(point[0]), prev[1].midpoint(point[1])];
+                                    write_pane(cache.panes[p::CAPS + band], mid, [len + 1.0, 3.0], dy.atan2(dx).to_degrees(), [r,g,b,255]);
+                                }
+                            }
+                            prev = point;
+                        }
                     }
                 }
             });
@@ -1592,7 +1612,7 @@ pub unsafe fn frame(fighter: usize) {
     #[cfg(feature = "diag")]
     if trace_needed() && natives::module_accessor(0) == Some(accessor) && trace_source(accessor).is_some() {
         trace_phase_begin(accessor, "fighter");
-        let complete = visit_trace_hits(accessor, true, |hit| trace_phase_hit("fighter", hit));
+        let complete = visit_trace_slots(accessor, true, |hit, frame| trace_log("fighter", hit.object, hit.key, true, frame));
         trace_phase_end("fighter", complete);
     }
     let id = (*(accessor as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
