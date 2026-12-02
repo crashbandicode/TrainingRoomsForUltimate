@@ -1674,8 +1674,9 @@ pub unsafe fn state_mac_meter_hook(entry: usize, value: i32) -> u64 {
     let _scope = HookScope::enter();
     let loading = LOADING.load(Ordering::Acquire);
     let role = (entry != 0 && (loading || any_buffing())).then(|| role_of_entry((entry as *const i32).read())).flatten();
-    let code = role.filter(|r| loading || BUFF_ACC[r.index()].load(Ordering::Acquire) != 0).map_or(0, |r| MAC_KO[r.index()].load(Ordering::Acquire));
-    if code != 0 && scene::is_training() {
+    let role = role.filter(|r| loading || BUFF_ACC[r.index()].load(Ordering::Acquire) != 0);
+    let code = role.filter(|_| scene::is_training()).map_or(0, |r| MAC_KO[r.index()].load(Ordering::Acquire));
+    if code != 0 {
         return call_original!(entry, i32::from(code) - 1);
     }
     call_original!(entry, value)
