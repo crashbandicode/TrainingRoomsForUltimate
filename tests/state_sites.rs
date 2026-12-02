@@ -39,6 +39,7 @@ const PILOT_SITES: [usize; 23] = [
 #[test]
 fn state_sites_are_the_elfs_bytes_at_unique_names() {
     let Some(owned) = common::owned_main("state_sites_are_the_elfs_bytes_at_unique_names") else { return };
+    assert!(STATE_SITES.iter().any(|s| s.offset == 0x1224bd0 && s.feature == Feature::StateBuff && matches!(s.kind, SeamKind::Called)), "stock dragon-arm activation");
     let mut names: Vec<&str> = STATE_SITES.iter().map(|s| s.name).collect();
     names.sort_unstable();
     names.dedup();
@@ -61,6 +62,8 @@ fn state_sites_the_symbols_they_name() {
         ("state_stage_id", "_ZN3app14sv_information8stage_idEv"),
         ("state_status_request", "_ZN3app8lua_bind40StatusModule__change_status_request_implEPNS_26BattleObjectModuleAccessorEib"),
         ("state_init_pos", "_ZN3app8lua_bind28PostureModule__init_pos_implEPNS_26BattleObjectModuleAccessorERKN3phx8Vector3fEbb"),
+        ("state_hero_set_sp", "_ZN3app24FighterSpecializer_Brave6set_spERNS_7FighterEfb"),
+        ("state_revenge_off", "_ZN3app26FighterSpecializer_Gaogaen11revenge_offERNS_7FighterEb"),
     ] {
         let site = STATE_SITES.iter().find(|s| s.name == row).unwrap();
         assert_eq!(owned.symbol(symbol), Some(site.offset), "{row}");

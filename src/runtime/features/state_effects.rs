@@ -92,6 +92,12 @@ pub unsafe fn run_charge(accessor: usize, fighter: usize, entry: i32, ids: &Tabl
             }
             Step::OlimarLine(line) => state_restore::olimar_respawn(accessor, ids, &line),
             Step::SoraSpell(saved) => state_restore::sora_spell(accessor, fighter, ids, saved),
+            Step::RevengeTimerFromParam => {
+                if let Some(slot) = id(ids, C::IncineroarRevengeTimer) {
+                    let seconds = natives::get_param_float(accessor, hash40("param_special_lw"), 0x17_1f99_8cf9);
+                    natives::set_int(accessor, (seconds * 60.0) as i32, slot);
+                }
+            }
             Step::RevengeAura(joint) => {
                 follow(accessor, ids, "gaogaen_revenge_aura", joint, [0.0; 3], [0.0; 3], 32768, -1, None);
             }
@@ -127,9 +133,9 @@ unsafe fn silence(accessor: usize, ids: &Table) {
 /// Execute one `ApplyBuff` frame's answer.
 ///
 /// # Safety
-/// The buff sites passed their guards; `accessor` is a live fighter's module accessor (every buff native takes it, Cloud's limit
-/// gauge too since 1076ddc).
-pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) {
+/// The buff sites passed their guards; `accessor` is a live fighter's module accessor (Cloud's limit gauge takes it too since
+/// 1076ddc) and `fighter` that fighter's object (the natives of the Limit clear, the dragon arm, Revenge and MP take it).
+pub unsafe fn run_buff(accessor: usize, fighter: usize, entry: i32, ids: &Table, out: &BuffOut) {
     silence(accessor, ids);
     if let Some(spell) = out.hero_cast {
         let command = match spell {
@@ -144,16 +150,12 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
             natives::change_status_force(accessor, status, true);
         }
     }
-    if out.add_limit {
-        n::cloud_add_limit(accessor, 100.0);
+    if let Some(limit) = out.limit {
+        n::cloud_limit_clear(fighter);
+        n::cloud_add_limit(accessor, limit);
     }
     if out.add_rebel {
         n::jack_add_rebel(accessor, entry, 120.0);
-    }
-    if out.ko_gauge {
-        if let Some(slot) = id(ids, C::LittleMacKoGauge) {
-            natives::set_float(accessor, 100.0, slot);
-        }
     }
     for (wanted, on) in [(out.wing_flags_on, true), (out.wing_flags_off, false)] {
         if wanted {
@@ -164,11 +166,13 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
             }
         }
     }
-    if let Some(level) = out.waft {
+    if out.waft == Some(Waft::Empty) {
+        n::wario_gass_reset(accessor);
+    } else if let Some(level) = out.waft {
         let (param, level_c) = match level {
             Waft::Mini => ("gass_middle_time", C::WarioGassLevelM),
             Waft::Half => ("gass_large_time", C::WarioGassLevelL),
-            Waft::Full => ("gass_max_time", C::WarioGassLevelFly),
+            _ => ("gass_max_time", C::WarioGassLevelFly),
         };
         let seconds = natives::get_param_float(accessor, hash40("param_special_lw"), hash40(param));
         if let (Some(count_id), Some(level_id), Some(level_value)) = (id(ids, C::WarioGassCount), id(ids, C::WarioGassLevel), id(ids, level_c)) {
@@ -205,35 +209,19 @@ pub unsafe fn run_buff(accessor: usize, entry: i32, ids: &Table, out: &BuffOut) 
     if let Some(rate) = out.motion_rate {
         n::motion_set_rate(accessor, rate);
     }
-    if out.minmin {
-        min_min_dragon(accessor, ids);
+    match out.minmin {
+        Some(true) => n::min_min_dragon_on(accessor, n::get_param_int(accessor, 0xdf05c072b, 0xf4fd45d48)),
+        Some(false) => n::min_min_dragon_off(fighter),
+        None => {}
     }
-}
-
-/// Min Min's Power Dragon arm: the sequence of the game's own routine, with its raw hash40 values as
-/// opaque constants (SPEC-state-03 open question 6).
-unsafe fn min_min_dragon(accessor: usize, ids: &Table) {
-    n::visibility_set_status_default(accessor, 0x59a6ef56c, 0x9b7cb3e40);
-    n::visibility_set_status_default(accessor, 0xa9ffaf181, 0xef190b4e8);
-    if let Some(spiral) = id(ids, C::MinMinSpiralLeft) {
-        if n::article_get(accessor, spiral) != 0 {
-            n::visibility_set_status_default(accessor, 0x6ec1f4d21, 0xa9aba8db6);
-            n::visibility_set(accessor, 0x59a6ef56c, 0xadd214353);
-        }
+    if let Some(on) = out.rage {
+        n::kazuya_set_rage(accessor, on);
     }
-    let big = n::get_param_int(accessor, 0xdf05c072b, 0xf4fd45d48);
-    if let (Some(slot), Some(flag), Some(handle_slot), Some(part)) =
-        (id(ids, C::MinMinArmBigFrame), id(ids, C::MinMinDragonizeL), id(ids, C::MinMinReinforceHandle), id(ids, C::MinMinPartDragon))
-    {
-        natives::set_int(accessor, big, slot);
-        n::work_on_flag(accessor, flag);
-        let old = natives::get_int(accessor, handle_slot);
-        if old != 0 {
-            natives::effect_kill(accessor, old as u32);
-        }
-        let handle = natives::effect_req(accessor, 0x12600df9d4, &[0.0; 3], &[0.0; 3], 1.0, (0, -1, false, 0));
-        n::effect_set_scale_one(accessor, handle as u32);
-        natives::set_int(accessor, handle as i32, handle_slot);
-        n::motion_add_partial_dragon(accessor, part, 0xc86296416);
+    if out.revenge_off {
+        n::revenge_off(fighter);
     }
+    if let Some(mp) = out.hero_mp {
+        n::hero_set_sp(fighter, mp);
+    }
+    run_charge(accessor, fighter, entry, ids, &out.plan);
 }

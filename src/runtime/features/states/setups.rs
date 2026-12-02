@@ -263,6 +263,7 @@ pub(super) unsafe fn service() {
                     writing = true;
                     loading = *restore;
                     if loading {
+                        super::cover_buff_requests(state);
                         super::LOADING.store(true, Ordering::Release);
                         super::KILLING.store(true, Ordering::Release);
                     }

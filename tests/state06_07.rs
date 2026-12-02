@@ -291,7 +291,7 @@ fn state06_hub_trigger_rules() {
 
 fn owed_reset_block(source: &str) -> &str {
     source
-        .split_once("RESET_OWED.take(")
+        .split_once("RESET_OWED.take_cause(")
         .expect("on-init must consume an owed reset")
         .1
         .split_once("\n    }\n    result")
@@ -307,11 +307,11 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
         "btt_camera::interrupt_placement()",
         "hub::run(Clear::TrainingReset)",
         "hitbox::eggs_reset()",
-        "mashout::reset()",
+        "mashout::reset(passed)",
         "btt::reset()",
         "tech::reset()",
         "parry::reset()",
-        "edge_juggle::restart()",
+        "edge_juggle::restart(",
         "egg_zone::reset()",
     ] {
         assert_eq!(hub.matches(call).count(), 1, "{call}");
@@ -354,10 +354,10 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
 #[test]
 fn mashout_attempt_survives_a_cpu_transform_init() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    assert!(owed_reset_block(hub).contains("mashout::reset()"));
+    assert!(owed_reset_block(hub).contains("mashout::reset(passed)"));
     let mashout = include_str!("../src/runtime/features/mashout.rs");
-    let reset = mashout.split_once("pub fn reset()").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(reset.contains("clatter_set::release()") && reset.contains("start()"));
+    let reset = mashout.split_once("pub fn reset(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(reset.contains("clatter_set::release()") && reset.contains("START.fetch_max("));
     assert!(mashout.contains("game.p1 != p1 || game.cpu != cpu"));
     assert!(mashout.contains("game.fail(\"Fighter changed · no grade\")"));
 }
@@ -511,8 +511,8 @@ fn gte_restart_request_follows_the_owed_reset() {
     assert!(owed.take(true, true, false, 1));
     assert!(!owed.take(true, true, false, 1));
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    assert_eq!(hub.matches("edge_juggle::restart()").count(), 1);
-    assert!(owed_reset_block(hub).contains("edge_juggle::restart()"));
+    assert_eq!(hub.matches("edge_juggle::restart(").count(), 1);
+    assert!(owed_reset_block(hub).contains("edge_juggle::restart("));
 }
 
 #[test]
