@@ -31,8 +31,7 @@ use crate::runtime::features::{btt_camera, notices};
 use crate::runtime::game::natives;
 use crate::runtime::{published, scene};
 
-/// The mode's state: taken by P1's poll, P1's pass and the layout tick. The writer uses a nonblocking acquisition only to
-/// copy the course-rule handles still in use.
+/// The mode's state is game-owned. The writer exchanges fixed snapshots and requests through the mailboxes below.
 static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 /// Projectiles break targets (every settings publish), a Start since the last pass, and whether it was Place targets. Whether
 /// the mode is on is the running game (`practice::is`, rc.15 practice menu), no longer the `btt` row.
@@ -81,6 +80,17 @@ impl CourseChange {
 // allocates reply storage; the game uses a nonblocking read.
 static COURSE_REQUESTS: Mailbox<CourseRequest, { CourseFence::CAPACITY }> = Mailbox::new();
 static COURSE_REPLIES: Mutex<VecDeque<(CourseRequest, CourseChange)>> = Mutex::new(VecDeque::new());
+
+#[derive(Default)]
+pub(super) struct CourseSweep {
+    generation: u32,
+    replies: Option<[RuleHandle; CourseFence::CAPACITY]>,
+}
+
+type GameRuleRoots = [RuleHandle; btt::COURSE_MODE_RULE_ROOTS];
+static COURSE_ROOT_REQUEST: AtomicU32 = AtomicU32::new(0);
+// A canceled game post may still be in flight when the next generation is requested.
+static COURSE_ROOT_READY: Mailbox<(u32, GameRuleRoots, RuleHandle), 2> = Mailbox::new();
 
 fn post_course(stage: i32, action: CourseAction) -> bool {
     let epoch = COURSE_EPOCH.load(Ordering::Acquire);
@@ -500,6 +510,7 @@ fn dispatch(mode: &mut Btt, init: bool) {
     } else if reload && init {
         super::states::request_buffs(super::hitbox::target_buff_roles(Game::Btt));
     }
+    publish_course_roots(mode);
 }
 
 /// The layout tick supplies the camera and reads the input-driven editor in one pass.
@@ -812,28 +823,45 @@ fn service_course_requests(root: &Path) -> (bool, bool) {
     (used, rules_changed)
 }
 
-fn reclaim_course_rules() {
+// Called under the existing game guard after posting its layout requests.
+fn publish_course_roots(mode: &Btt) {
+    let generation = COURSE_ROOT_REQUEST.load(Ordering::Acquire);
+    if generation == 0 || ASKS.has_pending() { return; }
+    if COURSE_ROOT_REQUEST.compare_exchange(generation, 0, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+        return;
+    }
+    let game = mode.course_rule_roots();
+    let active = RuleHandle(ACTIVE_RULES.load(Ordering::Acquire));
+    COURSE_ROOT_READY.post((generation, game, active));
+}
+
+fn request_course_roots(sweep: &mut CourseSweep) {
     let max_roots = btt::COURSE_MODE_RULE_ROOTS + HOT + CourseFence::CAPACITY + 1;
     if RULES.lock().len() <= 2 * max_roots { return; }
 
-    // Only this worker publishes these handles. The game can consume them
-    // before the BTT snapshot, so keep both the published and adopted handles.
-    let replies = {
-        let queue = COURSE_REPLIES.lock();
-        let mut handles = [RuleHandle::ANY; CourseFence::CAPACITY];
-        for (out, (_, change)) in handles.iter_mut().zip(queue.iter()) {
-            *out = change.rules();
-        }
-        handles
-    };
+    // The game can adopt these replies after publishing its own roots. Pin
+    // them before requesting the snapshot. The published hot five stays fixed
+    // until this writer finishes or cancels the sweep on its next poll.
+    let mut replies = [RuleHandle::ANY; CourseFence::CAPACITY];
+    for (out, (_, change)) in replies.iter_mut().zip(COURSE_REPLIES.lock().iter()) {
+        *out = change.rules();
+    }
+    sweep.replies = Some(replies);
+    sweep.generation = sweep.generation.wrapping_add(1).max(1);
+    COURSE_ROOT_REQUEST.store(sweep.generation, Ordering::Release);
+}
+
+fn reclaim_course_rules(sweep: &mut CourseSweep) {
+    let Some(replies) = sweep.replies.take() else { return };
+    // Let the ordinary edit/load work resume this poll even if the game
+    // changed scenes or could not acknowledge in time.
+    COURSE_ROOT_REQUEST.store(0, Ordering::Release);
+    let mut roots = None;
+    COURSE_ROOT_READY.drain(|(generation, game, active)| {
+        if generation == sweep.generation { roots = Some((game, active)); }
+    });
+    let Some((game, active)) = roots else { return };
     let (_, published, _) = RESULT.read();
-    let Some(mode) = BTT.try_lock() else { return };
-    // Any Save posted after the drain must be processed before we can sweep.
-    // All producers post under BTT, so later Saves can only use copied roots.
-    if ASKS.has_pending() { return; }
-    let game = mode.course_rule_roots();
-    let active = RuleHandle(ACTIVE_RULES.load(Ordering::Acquire));
-    drop(mode);
     RULES.lock().retain_live(|handle| {
         handle == active || game.contains(&handle) || replies.contains(&handle)
             || published.iter().flatten().any(|saved| saved.rules == handle)
@@ -842,7 +870,7 @@ fn reclaim_course_rules() {
 
 /// The writer thread, every poll: the game thread's asks (a Save makes a new file, a Load uses one, a Delete removes one), then,
 /// when anything changed or was asked for, this stage's hot five for the game thread.
-pub fn service() {
+pub(super) fn service(sweep: &mut CourseSweep) {
     let (root, mut asked, mut saved) = (Path::new(ROOT), false, false);
     ASKS.drain(|ask| {
         asked = true;
@@ -872,6 +900,7 @@ pub fn service() {
             notices::post(HEADER, message, 120, DEFAULT_COLOR);
         }
     });
+    reclaim_course_rules(sweep);
     let (used, rules_changed) = service_course_requests(root);
     let stage = stage();
     let rebuild = (READ.swap(false, Ordering::AcqRel) || asked || used) && stage != NONE;
@@ -892,7 +921,7 @@ pub fn service() {
         #[cfg(not(feature = "diag"))]
         let _ = skipped;
     }
-    if rebuild || rules_changed { reclaim_course_rules(); }
+    if rebuild || rules_changed { request_course_roots(sweep); }
 }
 
 #[derive(Clone, Copy)]

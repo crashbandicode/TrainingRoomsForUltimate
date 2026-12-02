@@ -1269,13 +1269,13 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
 #[test]
 fn course_save_wiring_records_and_rebinds_after_use() {
     let source = include_str!("../runtime/features/btt.rs");
-    let service = source.split_once("pub fn service()").unwrap().1;
+    let service = source.split_once("pub(super) fn service(").unwrap().1;
     let save = service.split_once("Ask::Save(").unwrap().1.split_once("Ask::Use(").unwrap().0;
     assert!(save.find("START_SAVE.load(Ordering::Acquire)").unwrap() < save.find("rr_host::bound_id(root)").unwrap());
     assert!(save.contains(".then(||"));
     let use_arm = service.split_once("Ask::Use(").unwrap().1.split_once("Ask::Delete(").unwrap().0;
     assert!(use_arm.find("btt::use_file(").unwrap() < use_arm.find("bind_course_save(").unwrap());
-    let bind = source.split_once("pub fn bind_course_save(").unwrap().1.split_once("pub fn service()").unwrap().0;
+    let bind = source.split_once("pub fn bind_course_save(").unwrap().1.split_once("pub(super) fn service(").unwrap().0;
     assert!(bind.contains("btt::library(root).load(id)"));
     assert!(bind.contains("rr_host::bind_named(root, &save)"));
     let menu_load = bind.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
