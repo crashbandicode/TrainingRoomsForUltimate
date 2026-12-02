@@ -66,7 +66,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Joker | Arsène<br> Rebel Gauge | **Natural**, Off, On<br> **Natural**, 0–99% with Arsène Off, 0–100% with Arsène On |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4a78b4d806689034228aadce666068d1a02f710d" autoplay muted loop playsinline controls></video> [Watch](../media/buff-joker.mp4) |
 | Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0533d8afd15236bc19437565865d4705cb208784" autoplay muted loop playsinline controls></video> [Watch](../media/buff-wii-fit-trainer.mp4) |
 | Cloud | Limit | **Natural**, 0–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0ac1c10aa56b3b404b0c801dc568fcc7541c208d" autoplay muted loop playsinline controls></video> [Watch](../media/buff-cloud.mp4) |
-| Little Mac | KO Meter | **Natural**, 0–100% | |
+| Little Mac | KO Meter | **Natural**, 0–100% |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d8e61895655d72195826257f031350c1c105db61" autoplay muted loop playsinline controls></video> [Watch](../media/buff-little-mac.mp4) |
 | Sephiroth | Wing | **Natural**, Off, Active |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a2b7badaea9a211cb58a6f1cf4ee2923cae32ca2" autoplay muted loop playsinline controls></video> [Watch](../media/buff-sephiroth.mp4) |
 | Shulk | Monado Arts | Tick coloured Arts to activate one at random, or leave all unticked for **Natural**. | |
 | Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
