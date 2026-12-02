@@ -3444,7 +3444,7 @@ approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 216477
+ceiling = 216480
 date = "2026-12-02"
-reason = "Buffs-f3 review: resolve the live opposing fighter before calling InkPaintModule, preserve untouched tool fields and shovel, wait for a held tool, and clamp accepted legacy material counts in the shared Steve writer. Measured +69 over the lane, +275 over buffs-ui."
+reason = "Buffs-f3 review: resolve the live opposing fighter before calling InkPaintModule, preserve untouched tool fields and shovel, wait for a held tool or an extended right ARM, and clamp accepted legacy material counts in the shared Steve writer. Measured +72 over the lane, +278 over buffs-ui."
 approved_by = "pending: operator (asked by tr-primary-4 2026-12-02)"
