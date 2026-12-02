@@ -181,19 +181,17 @@ pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &Line) {
     }
     let Some(follow) = id(ids, C::PikminStatusAirFollow) else { return };
     let follow_count = (((manager + TROOPS_FOLLOW_COUNT) as *const u32).read() as usize).min(3);
-    let (state, count) = (id(ids, C::PikminBloomState), id(ids, C::PikminBloomCount));
+    let count = id(ids, C::PikminBloomCount);
     for (i, &bloom) in line.bloom.iter().enumerate().take(follow_count) {
         let object = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
         if object != 0 {
             let pikmin = n::object_accessor(((object + BATTLE_OBJECT_ID_FIELD) as *const u32).read());
             if pikmin != 0 {
                 n::status_request(pikmin, follow);
-                if let (Some(frames), Some(state), Some(count)) = (bloom, state, count) {
-                    natives::set_int(pikmin, charge::bloom_state(frames), state);
+                // A fresh Pikmin is a leaf; its growth routine turns it into a bud and a flower, look included, once its
+                // count passes 1200 and 2400 frames.
+                if let (Some(frames), Some(count)) = (bloom, count) {
                     natives::set_int(pikmin, frames, count);
-                    let look = charge::BLOOM_LOOKS[charge::bloom_state(frames) as usize];
-                    n::visibility_set_status_default(pikmin, charge::BLOOM_GROUP, look);
-                    n::visibility_set(pikmin, charge::BLOOM_GROUP, look);
                 }
             }
         }
