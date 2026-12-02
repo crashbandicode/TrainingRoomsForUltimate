@@ -49,6 +49,7 @@ static CAMERA_FRAME: hos_lock::TripleBuffer<Option<CameraFrame>> = hos_lock::Tri
 pub(super) struct CameraFrame {
     status: u32,
     pub request: u32,
+    #[cfg(feature = "diag")]
     pub cursor: usize,
     pub scene: Scene,
     pub stage: i32,
@@ -325,7 +326,9 @@ pub(super) unsafe fn hold_result(block: &Block, generation: u32, accessor: usize
             bounds.include_capsule(a, b, radius);
         }
         let snapshot = CameraFrame {
-            status: current, request: CAMERA_REQUEST.load(Acquire), cursor, scene, accessor,
+            status: current, request: CAMERA_REQUEST.load(Acquire), scene, accessor,
+            #[cfg(feature = "diag")]
+            cursor,
             stage: natives::stage_id(), body: natives::battle_object_id(accessor), root, bounds,
         };
         if camera_frame_current(&snapshot) {
