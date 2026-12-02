@@ -35,38 +35,58 @@ Choose damage separately for each fighter; a range is editable only with Random 
 
 *Loading with Arsene on fills Joker's gauge.* [Open the clip](../media/rc11-buffs-on-load.mp4)
 
-| Setting | Choices; default in bold | What it does |
-| --- | --- | --- |
-| <a id="buffs"></a>Buffs | Per fighter, Player and CPU; **Natural** | A opens a fighter's settings, ZR switches role; applied after a load. |
+**Natural** is the default and leaves the mechanic alone, while **Off** clears it wherever offered.
 
-Natural leaves a mechanic as the load left it; Off removes it.
+| In Buffs | What to do |
+| --- | --- |
+| <a id="buffs"></a>Open a fighter card | Open **Saves → Buffs**, then press A on a portrait. Unsupported fighters are greyed out. |
+| Check which fighters have overrides | Red `+` marks Player overrides. Blue `+` marks CPU overrides. Both marks can appear together. |
+| Switch roles | ZR switches the editing role, Player or CPU, in the grid or on the card. |
+| Move or preview a form | Use the D-pad to move. On the grid, X previews a shared portrait's next form. |
+| Edit a tick box or choice | A ticks or cycles forward. X cycles backward. An empty tick box means Natural. |
+| Edit a number | A starts editing. Up or Down changes the value. A or B finishes. X decrements. |
+| Swap Pikmin slots | A swaps the two slots' colour and maturity settings. |
+| Reset this fighter | Y returns all settings for this fighter and role to Natural, even while editing. |
+| Go back | B closes the card when no number is being edited. |
+| Choose a hat or item | Open [Kirby Hats](fighters-and-stages.md#kirby-hats) or [Give item](fighters-and-stages.md#give-item) under **Fighters & Stages → Extras**. |
+
+| When buffs apply | How it works |
+| --- | --- |
+| Save-state load or waiting-room quick reset | Both matching fighters receive their selected buffs after the restore. |
+| [L+R+A Reset](display-and-controls.md#l-r-a-reset) in Training | With no drill running, both matching fighters receive their selected buffs. |
+| Eggs-ercise and Break the Targets | Player 1 and the CPU when the CPU participates. |
+| Tech practice | Player 1, after confirming the point or wizard if used. |
+| Mash out, Guard the Edge, Juggler, and Ledge Trap | Both fighters once the drill's pair is ready. |
+| Drill starts without a restore | Buffs apply before play, even with Save States Off. |
+| Parry macro restore or Break the Targets with **Start from save state** | The restore applies the buffs once. |
+| After buffs apply | Play as usual. Buffs can wear off and resources can be spent. |
 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
-| Hero | Acceleratle, Oomph, Psyche Up, Bounce; MP | **Natural**, ticked: casts each ticked spell; MP 0-100, set after the spells | |
-| Joker | Arsene | **Natural**, Active | [Arsene](../media/rc11-buffs-on-load.mp4) |
+| Hero | Acceleratle, Oomph, Psyche Up, Bounce<br> MP | **Natural**, ticked (cast each)<br> **Natural**, 0–100 MP (set after casting) | |
+| Joker | Arsene | **Natural**, Active | |
 | Wii Fit Trainer | Deep Breathing | **Natural**, Off, Active | |
-| Cloud | Limit | **Natural**, 0-100% | |
-| Little Mac | KO Meter | **Natural**, 0-100% | |
+| Cloud | Limit | **Natural**, 0–100% | |
+| Little Mac | KO Meter | **Natural**, 0–100% | |
 | Sephiroth | Wing | **Natural**, Off, Active | |
-| Shulk | Jump, Speed, Shield, Buster, Smash | **Natural**, ticked: one ticked Art per load | |
-| Min Min | Power Dragon; Right ARM | **Natural**, Off, Active; Ramram, Megawatt, Dragon | |
+| Shulk | Jump, Speed, Shield, Buster, Smash | **Natural**, ticked (randomly pick one ticked Art) | |
+| Min Min | Power Dragon<br> Right ARM | **Natural**, Off, Active<br> **Natural**, Ramram, Megawatt, Dragon | |
 | Wario | Waft | **Natural**, Empty, Mini, Half, Full | |
 | Kazuya | Rage | **Natural**, Off (used for this stock), Active | |
-| Incineroar | Revenge | **Natural**, 1x, 1.5x, 2x, 2.5x, 3x | |
+| Incineroar | Revenge | **Natural**, 1x (clears Revenge), 1.5x, 2x, 2.5x, 3x | |
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
-| Olimar | Pikmin 1-3 (1 attacks first): colour, maturity; Swap 1-2, Swap 2-3; Next to pluck | **Natural**, Red, Yellow, Blue, White, Purple, None; Leaf, Bud, Flower | |
-| Rosalina & Luma | Luma; Luma health; Luma respawn (after Absent) | **Natural**, Present, Absent; 1-40 HP; 1-10 s | |
-| Ice Climbers | Nana damage | **Natural**, 0-150% | |
-| Banjo & Kazooie | Wonderwings | **Natural**, 0-5 feathers, shown over Banjo | |
-| Steve | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, a count. Caps: Dirt to Iron 100 together; Gold 12, Diamond 5, Redstone 15 | |
-| Steve | Sword, Pickaxe, Axe; Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond; Full, Half, Broken (not the shovel) | |
-| Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, uses (max 8, 20, 6, 10, 3); 0 recharges as after a last use | |
-| R.O.B. | Fuel; Laser | **Natural**, 0-100% | |
-| Inkling | Ink; Opponent ink | **Natural**, 0-100% of the tank; 0-100% of the opponent's, which dries | |
-| King K. Rool | Belly armor | **Natural**, 1-100% | |
-| Piranha Plant | Poison Breath | **Natural**, 0-100%; full shows its smoke | |
+| Olimar | Colour and maturity, slots 1–3 (1 attacks next)<br> Swap 1-2, Swap 2-3<br> Next to pluck | **Natural**<br> Red, Yellow, Blue, White, Purple, None (slots only)<br> Leaf, Bud, Flower (maturity) | |
+| Rosalina & Luma | Luma<br> Luma health<br> Luma respawn (when Absent) | **Natural**, Present, Absent<br> **Natural**, 1–40 HP<br> **Natural**, 1–10 s | |
+| Ice Climbers | Nana damage | **Natural**, 0–150% | |
+| Banjo & Kazooie | Wonderwings | **Natural**, 0–5 feathers | |
+| Steve (materials) | Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone | **Natural**, Dirt/Wood/Stone/Iron 0–100 (100 combined)<br> Gold 0–12, Diamond 0–5, Redstone 0–15 | |
+| Steve (tools) | Sword, Pickaxe, Axe<br> Tool durability | **Natural**, Wood, Stone, Iron, Gold, Diamond<br> **Natural**, Full, Half, Broken | |
+| Robin | Levin Sword, Thunder, Arcfire, Elwind, Nosferatu | **Natural**, 0–8, 0–20, 0–6, 0–10, 0–3 uses respectively (0 starts recharge) | |
+| R.O.B. | Fuel, Laser | **Natural**, 0–100% each | |
+| Inkling | Ink, Opponent ink | **Natural**, 0–100% each | |
+| King K. Rool | Belly armor | **Natural**, 1–100% | |
+| Piranha Plant | Poison Breath | **Natural**, 0–100% | |
 
 ## Setup library
 
