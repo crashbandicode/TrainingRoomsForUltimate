@@ -153,6 +153,7 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "btt::frame", owner: Some(Feature::Hitbox), gate: Gate::Flag("USABLE") },
     Boundary { function: "hitbox::trace_point", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "target_trace::root_z", owner: None, gate: Gate::Flag("depth_granted") },
+    Boundary { function: "hitbox::receipt_object_hits", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "hitbox::trace_combat_owner", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "btt_projectiles::owns_trace_issuer", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::visit_articles", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },

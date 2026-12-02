@@ -603,6 +603,19 @@ use crate::engine::seams::native_fields as trace_fields;
 use crate::model::trace_hit::{self, Source as TraceSource, TraceHit, TraceKey, Writes};
 
 static TRACE_WRITES: std::sync::OnceLock<Mutex<Writes>> = std::sync::OnceLock::new();
+static TRACE_EPOCH: AtomicU32 = AtomicU32::new(0);
+
+pub(super) fn expire_trace_receipts() {
+    TRACE_EPOCH.fetch_add(1, Ordering::AcqRel);
+}
+
+pub(super) fn trace_receipt_epoch() -> u32 {
+    TRACE_EPOCH.load(Ordering::Acquire)
+}
+
+pub(super) fn trace_projectile_receipts(epoch: u32, out: &mut [TraceSource]) -> Option<usize> {
+    TRACE_WRITES.get()?.try_lock()?.projectiles(epoch, out)
+}
 #[cfg(feature = "diag")]
 static TRACE_TICK: AtomicU32 = AtomicU32::new(0);
 
@@ -611,7 +624,15 @@ pub(super) fn trace_tick() -> u32 { TRACE_TICK.load(Ordering::Relaxed) }
 
 fn trace_needed() -> bool {
     (super::target_trace::wants_sample() || super::btt::trace_keys_needed())
-        && scene::current().is_some() && !super::states::is_loading()
+        && trace_scene_live()
+}
+
+fn trace_scene_live() -> bool {
+    scene::current().is_some() && !super::states::is_loading()
+}
+
+fn projectile_receipts_needed() -> bool {
+    super::btt::projectile_receipts_needed() && super::btt_projectiles::ready() && trace_scene_live()
 }
 
 /// Bind every live reader to a validated native object and the current restore epoch.
@@ -621,7 +642,7 @@ unsafe fn trace_source(at: usize) -> Option<TraceSource> {
     if !state_natives::object_is_active(object) {
         return None;
     }
-    Some(TraceSource { object, accessor: at, epoch: RESTORE_EPOCH.load(Ordering::Acquire) })
+    Some(TraceSource { object, accessor: at, epoch: trace_receipt_epoch() })
 }
 
 /// The existing Hitbox closure owns TeamModule dispatch. The getter follows
@@ -681,6 +702,18 @@ pub(super) unsafe fn guarded_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOT
     (hits, n)
 }
 
+/// A command-discovered projectile scores only with geometry still tied to
+/// a current command receipt. The stock article path keeps its existing reads.
+pub(super) unsafe fn receipt_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
+    if !INSTALLED.load(Ordering::Acquire) { return ([eggs::Hit::default(); hitbox::SLOTS as usize], 0); }
+    let (mut hits, mut n) = ([eggs::Hit::default(); hitbox::SLOTS as usize], 0);
+    trace_object(at, false, &mut |hit, _| {
+        hits[n] = hit.pill;
+        n += 1;
+    });
+    (hits, n)
+}
+
 unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
     let Some(source) = trace_source(at) else { return false; };
     let Some(table) = trace_table(at) else { return !body; };
@@ -724,18 +757,22 @@ unsafe fn visit_trace_slots(owner: usize, include_projectiles: bool, mut visit: 
     if !trace_needed() || natives::module_accessor(0) != Some(owner) { return false; }
     let mut complete = trace_object(owner, true, &mut visit);
     if include_projectiles {
-        super::btt_projectiles::visit_articles(owner, true, &mut |_, at| {
+        let walk = super::btt_projectiles::visit_articles(owner, true, &mut |_, at, _| {
             complete &= trace_object(at, false, &mut visit);
             false
         });
+        complete &= walk.is_some();
     }
     complete
 }
 
 unsafe fn trace_write(lua: usize) -> Option<(TraceSource, TraceKey, f32)> {
-    if lua == 0 || !trace_needed() { return None; }
-    let owner = trace_source(natives::module_accessor(0)?)?;
+    if lua == 0 { return None; }
+    let keyed = trace_needed();
+    if !keyed && !projectile_receipts_needed() { return None; }
     let issuer = trace_source(natives::lua_accessor(lua))?;
+    if !keyed && !matches!(issuer.object >> 28, 1 | 4) { return None; }
+    let owner = trace_source(natives::module_accessor(0)?)?;
     if issuer != owner {
         if !matches!(issuer.object >> 28, 1 | 4) { return None; }
         super::btt_projectiles::owns_trace_issuer(owner.object, issuer.object, issuer.accessor)?;
@@ -748,7 +785,7 @@ unsafe fn trace_write(lua: usize) -> Option<(TraceSource, TraceKey, f32)> {
 }
 
 unsafe fn record_trace_write(source: TraceSource, key: TraceKey, frame: f32) {
-    if !trace_needed() || !state_natives::object_is_active(source.object) || trace_source(source.accessor) != Some(source) { return; }
+    if !(trace_needed() || projectile_receipts_needed()) || trace_source(source.accessor) != Some(source) { return; }
     let slot = trace_table(source.accessor)
         .and_then(|table| trace_slot(source.accessor, table, i32::from(key.slot)));
     let active = slot.is_some_and(|(_, part)| part == key.part);
@@ -787,6 +824,7 @@ fn trace_phase_end(phase: &str, complete: bool) {
 unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SETS]) {
     if scene::current().is_none() { return; }
     if !trace_needed() {
+        if projectile_receipts_needed() { return; }
         if let Some(mut writes) = TRACE_WRITES.get().and_then(Mutex::try_lock) {
             writes.clear();
         }
@@ -1420,6 +1458,7 @@ static RESTORE_EPOCH: AtomicU32 = AtomicU32::new(0);
 /// A save state finished loading (package 3's restore completion calls this; no game call here).
 pub fn on_state_restored() {
     RESTORE_EPOCH.fetch_add(1, Ordering::AcqRel);
+    expire_trace_receipts();
 }
 
 /// The game initialised this fighter object again (the reset hub's on-init wrapper calls this): its records are dropped without a
