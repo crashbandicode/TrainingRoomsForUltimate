@@ -76,7 +76,7 @@ Choose damage separately for each fighter; a range is editable only with Random 
 | Mr. Game & Watch | Oil Panic | **Natural**, Empty, 1, 2, Full | |
 | Sora | Magic | **Natural**, Fire, Thunder, Blizzard | |
 | Terry | GO | **Natural**, Off (below the GO threshold), Active (at or above the threshold) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/97ff04a266a60355477cd3a5e461a988629d4c0c" autoplay muted loop playsinline controls></video> [Watch](../media/buff-terry.mp4) |
-| Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) | |
+| Lucario | Aura | **Natural**, Minimum, Normal, Maximum (the game's three aura damage points) |<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1d448d15c113ec7f769c0733c634a7b6231eaad8" autoplay muted loop playsinline controls></video> [Watch](../media/buff-lucario.mp4) |
 | Olimar | Colour and maturity, slots 1–3 (1 attacks next)<br> Swap 1-2, Swap 2-3<br> Next to pluck | **Natural**<br> Red, Yellow, Blue, White, Purple, None (slots only)<br> Leaf, Bud, Flower (maturity) | |
 | Rosalina & Luma | Luma<br> Luma health<br> Luma respawn (when Absent) | **Natural**, Present, Absent<br> **Natural**, 1–40 HP<br> **Natural**, 1–10 s | |
 | Ice Climbers | Nana damage | **Natural**, 0–150%. To play as Popo alone, see [Solo Popo](fighters-and-stages.md#solo-popo-original-ice-climbers). | |
