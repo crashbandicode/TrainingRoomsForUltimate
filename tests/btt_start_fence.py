@@ -1,4 +1,4 @@
-"""Host regression: run the BTT placement/Ready decisions against a delayed course load."""
+"""Run the BTT placement and Ready decisions against a delayed course load."""
 import os
 from pathlib import Path
 import subprocess
@@ -21,93 +21,161 @@ def item(text, start):
 def main():
     btt = (ROOT / "src/model/btt.rs").read_text()
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
-    # Exercise the same calls the poll makes. The workers/fighter are deliberately
-    # not scheduled until after Plus and the following gameplay input.
     poll = item(runtime, "pub unsafe fn poll(")
-    select = poll[poll.index("let hide = "):poll.index("    set_phase(")]
+    select = poll[poll.index("let hide = "):poll.index("    publish_course_rules(")]
     dispatch = poll[poll.index("    dispatch("):poll.rindex("    hide")]
     functions = "\n".join(item(btt, name) for name in (
-        "fn red(", "fn ready(", "fn restart(", "pub fn take_reload(",
-        "pub fn feed(", "fn load(&mut self, pick:", "pub fn pass_indexed("))
+        "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
+        "pub fn take_reload(", "pub fn feed(", "fn load(&mut self, pick:", "pub fn apply(",
+        "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
+    ))
     probe = r"""
-use std::sync::atomic::{AtomicBool,Ordering};
-#[derive(Clone,Copy,Debug,PartialEq)] enum Phase {Off,Placing,Ready,Running,Done}
-#[derive(Default)] struct Pad { pressed:u16,held:u16,stick:[f32;2],save:bool,load:bool }
-const PLUS:u8=12; const DEAD:f32=0.3;
-fn bit(x:u8)->u16 {1<<x}
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+PHASE
+PAD
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ATTEMPT_CHANGE
+const MAX: usize = 30;
+const PLUS: u8 = 12;
+const DEAD: f32 = 0.3;
+fn bit(x: u8) -> u16 { 1 << x }
 struct Streak;
-impl Streak{fn enabled(&self)->bool{false}fn restart(&mut self,_:bool){}}
-mod eggs {pub fn age<T>(_:&mut T,_:bool){}}
-fn result_tick(_:&mut u16,_:bool)->bool{false}
-#[derive(Clone,Copy)] struct Hot {id:u8,at:[[f32;2];2]}
-#[derive(Debug,Copy,Clone,PartialEq)] enum Ask{Use(u8),Race(u32)}
-struct Btt {phase:Phase,n:usize,purple:u64,broken:u64,at:[[f32;2];2],bursts:[Option<([f32;2],u16)>;2],
-    frames:u32,left:u16,still:bool,reload:bool,was:u16,layout_pending:bool,msg:((),u16),streak:Streak,
-    five:[Option<Hot>;1],ask:Option<Ask>}
+impl Streak {
+    fn enabled(&self) -> bool { false }
+    fn restart(&mut self, _: bool) {}
+}
+mod eggs { pub fn age<T>(_: &mut T, _: bool) {} }
+fn result_tick(_: &mut u16, _: bool) -> bool { false }
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FixedPath<const N: usize>(&'static str);
+impl<const N: usize> FixedPath<N> {
+    fn as_str(&self) -> &str { self.0 }
+}
+#[derive(Clone, Copy, Debug)]
+struct RuleHandle(u32);
+#[derive(Clone, Copy, Debug)]
+HOT
+#[derive(Clone, Copy, Debug)]
+ASK
+struct Btt {
+    phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
+    bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, still: bool,
+    reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
+    attempt_change: Option<AttemptChange>, wrong_flash: u32, unchecked: u8, rules: RuleHandle,
+    course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
+}
 impl Btt {
-    fn take_ask(&mut self)->Option<Ask>{self.ask.take()}
-    fn phase(&self)->Phase{self.phase}
-    fn done(&mut self){self.phase=Phase::Done}
-    fn none(&mut self){} fn say(&mut self,_:bool,_:std::fmt::Arguments){}
-    fn apply(&mut self,h:Hot){self.at=h.at;}
-    fn placing(&mut self,p:Pad,_:u16){let pressed=|x:u8|p.pressed&bit(x)!=0;
+    fn done(&mut self) { self.phase = Phase::Done; }
+    fn none(&mut self) {}
+    fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
+    // The production Plus branch and hot-five Load call are the only placement
+    // controls this probe sends. Cursor, camera and other controls are absent.
+    fn placing(&mut self, p: Pad, _: u16) {
+        let pressed = |x: u8| p.pressed & bit(x) != 0;
         PLUS_BRANCH
-        if p.load{self.load(0)}
+        if p.load { self.load(0); }
     }
     FUNCTIONS
 }
-const HEADER:&str=""; const DEFAULT_COLOR:[u8;4]=[0;4];
-macro_rules! diagnostic{($($x:tt)*)=>{}}
-fn diagnostic(_:std::fmt::Arguments){}
-mod notices{pub fn post(_:&str,_:&str,_:u16,_:[u8;4]){}}
-fn on()->bool{true}
+const HEADER: &str = "";
+const DEFAULT_COLOR: [u8; 4] = [0; 4];
+fn diagnostic(_: std::fmt::Arguments) {}
+mod notices { pub fn post(_: &str, _: &str, _: u16, _: [u8; 4]) {} }
+fn on() -> bool { true }
 struct Queue(std::sync::Mutex<Vec<Ask>>);
-impl Queue{fn post(&self,a:Ask)->bool{self.0.lock().unwrap().push(a);true}}
-static ASKS:Queue=Queue(std::sync::Mutex::new(Vec::new()));
-struct CourseStart(std::sync::atomic::AtomicU32);
+impl Queue {
+    fn post(&self, ask: Ask) -> bool { self.0.lock().unwrap().push(ask); true }
+}
+static ASKS: Queue = Queue(std::sync::Mutex::new(Vec::new()));
+struct CourseStart(AtomicU32);
 COURSE_IMPL
-static COURSE:CourseStart=CourseStart::new();
+static COURSE: CourseStart = CourseStart::new();
+struct CourseFence(AtomicU32);
+COURSE_FENCE_IMPL
+static COURSE_FENCE: CourseFence = CourseFence::new();
+static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
+RETIRE_FN
+fn publish_course_roots(_: &Btt) {}
+static START_SAVE: AtomicBool = AtomicBool::new(true);
+enum Game { Btt }
+mod hitbox { pub fn target_buff_roles(_: super::Game) {} }
+mod states {
+    pub fn buff_hold() -> bool { false }
+    pub fn request_buffs(_: ()) { panic!("the course restore must take precedence over buffs"); }
+}
 DISPATCH_FN
-static START_SAVE:AtomicBool=AtomicBool::new(true);
-static LOAD_REQUEST:AtomicBool=AtomicBool::new(false);
-mod states{use super::*;pub fn request_load(){LOAD_REQUEST.store(true,Ordering::Release);}}
-struct Sample{held:u16,pressed:u16}
-fn poll(mut mode:&mut Btt,held:u16,pressed:u16,load:bool){
-    let sample=Sample{held,pressed};let stick=[0.,0.];let save=false;
+struct Sample { held: u16, pressed: u16 }
+fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) {
+    let sample = Sample { held, pressed };
+    let stick = [0.0; 2];
+    let save = false;
     SELECT
     DISPATCH
+    let _ = hide;
 }
-fn main(){
-    let mut b=Btt{phase:Phase::Placing,n:2,at:[[0.,0.],[20.,0.]],purple:0,broken:0,bursts:[None;2],
-        frames:0,left:0,still:false,reload:false,was:0,layout_pending:false,msg:((),0),streak:Streak,
-        five:[Some(Hot{id:42,at:[[70.,0.],[80.,0.]]})],ask:None};
-    poll(&mut b,0,0,true);
-    assert_eq!(b.at[0][0],70.);
-    poll(&mut b,bit(PLUS),bit(PLUS),false);
-    assert_eq!(b.phase,Phase::Ready);
-    let stale_request=LOAD_REQUEST.load(Ordering::Acquire);
-    poll(&mut b,1,1,false);
-    b.pass_indexed(true,|_,_|false);
-    assert_eq!((stale_request,b.phase,b.frames),(false,Phase::Ready,0),
-        "the new course's bind is still outstanding; do not load the old slot or run its clock");
-    let asks=ASKS.0.lock().unwrap();
-    let [Ask::Use(42),Ask::Race(ticket)] = asks.as_slice() else{panic!("not in input order: {asks:?}")};
-    for step in 0..3 {
-        assert!(COURSE.advance(*ticket+step));
-        poll(&mut b,1,1,false);
-        assert_eq!(b.phase,Phase::Ready);
+fn assert_clock_held(b: &mut Btt, state: u32) {
+    poll(b, 1, 1, false);
+    b.pass_indexed(true, |_, _| false);
+    assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (state, Phase::Ready, 0));
+}
+fn main() {
+    let id = FixedPath("new-course");
+    let mut saved = [[0.0; 2]; MAX];
+    saved[..2].copy_from_slice(&[[70.0, 0.0], [80.0, 0.0]]);
+    let mut b = Btt {
+        phase: Phase::Placing, stage: 10, n: 1, purple: 0, broken: 0, at: [[0.0; 2]; MAX],
+        bursts: [None; 2], frames: 0, left: 0, still: false, reload: false, was: 0,
+        layout_pending: false, msg: ((), 0), streak: Streak,
+        attempt_change: None, wrong_flash: 0, unchecked: 1, rules: RuleHandle(0),
+        course_signature: 1, assignment_signature: 2,
+        five: [Some(Hot { id, name: FixedPath("New course"), n: 2, at: saved, purple: 0, rules: RuleHandle(7) })],
+        ask: None,
+    };
+    poll(&mut b, 0, 0, true);
+    assert_eq!((&b.at[..b.n], b.unchecked, b.rules.0), (&saved[..2], 0, 7));
+    assert_eq!(COURSE_EPOCH.load(Ordering::Acquire), 1);
+    poll(&mut b, bit(PLUS), bit(PLUS), false);
+    assert_eq!(b.phase, Phase::Ready);
+    assert_eq!(b.attempt_change, Some(AttemptChange::Fresh));
+    let ticket = {
+        let asks = ASKS.0.lock().unwrap();
+        let [Ask::Use(10, actual_id), Ask::Race(ticket)] = asks.as_slice() else {
+            panic!("layout binding must precede the race: {asks:?}");
+        };
+        assert_eq!(*actual_id, id);
+        *ticket
+    };
+
+    // A worker is withheld at each step. The active run must not consume
+    // gameplay input or tick before the new layout's save-state is ready.
+    assert_clock_held(&mut b, 1);
+    for (step, state) in [CourseStart::REBOUND, CourseStart::SYNCED, CourseStart::RESTORING].into_iter().enumerate() {
+        assert!(COURSE.advance(ticket + step as u32));
+        assert_clock_held(&mut b, state);
     }
-    COURSE.finish(*ticket+3);
-    poll(&mut b,1,1,false); b.pass_indexed(true,|_,_|false);
-    assert_eq!((b.phase,b.frames),(Phase::Running,1));
+    COURSE.finish(ticket + 3);
+    poll(&mut b, 1, 1, false);
+    b.pass_indexed(true, |_, _| false);
+    assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (0, Phase::Running, 1));
 }
 """
-    for key, value in [("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
-                       ("FUNCTIONS", functions), ("SELECT", select),
-                       ("COURSE_IMPL", item(btt, "impl CourseStart {")),
-                       ("DISPATCH_FN", item(runtime, "fn dispatch(")),
-                       ("DISPATCH", dispatch.replace("super::states", "states"))]:
-        probe = probe.replace(key, value)
+    replacements = dict([
+        ("PHASE", item(btt, "pub enum Phase")),
+        ("PAD", item(btt, "pub struct Pad")),
+        ("ATTEMPT_CHANGE", item(btt, "pub enum AttemptChange")),
+        ("HOT", item(btt, "pub struct Hot")),
+        ("ASK", item(btt, "pub enum Ask")),
+        ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
+        ("FUNCTIONS", functions),
+        ("SELECT", select.replace("super::states", "states")),
+        ("COURSE_IMPL", item(btt, "impl CourseStart {")),
+        ("COURSE_FENCE_IMPL", item(btt, "impl CourseFence {")),
+        ("RETIRE_FN", item(runtime, "pub(super) fn retire_course_requests()").removeprefix("pub(super) ")),
+        ("DISPATCH_FN", item(runtime, "fn dispatch(").replace("super::states", "states").replace("super::hitbox", "hitbox")),
+        ("DISPATCH", dispatch),
+    ])
+    probe = "\n".join(replacements.get(line.strip(), line) for line in probe.splitlines())
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
         (d / "probe.rs").write_text(probe)
