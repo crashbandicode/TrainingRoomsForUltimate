@@ -1230,3 +1230,30 @@ fn make_combo_reads_the_strip_under_its_own_menu() {
     let host = src("src/model/rr_host.rs");
     assert!(item(&host, "pub fn menu_hides_strip(").contains("menu && MAKE_ROLE.load(Ordering::Acquire) == 0"));
 }
+
+#[test]
+fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
+    let hitbox = src("src/runtime/features/hitbox.rs");
+    let trace = src("src/runtime/features/target_trace.rs");
+    let scrub = src("src/runtime/features/scrub_hold.rs");
+    let before = |body: &str, guard: &str, access: &str| {
+        let guarded = body.find(guard).unwrap_or_else(|| panic!("missing {guard}"));
+        let native = body.find(access).unwrap_or_else(|| panic!("missing {access}"));
+        assert!(guarded < native, "{guard} must precede {access}");
+    };
+    assert!(item(&hitbox, "fn trace_needed()").contains("scene::current().is_some()"));
+    for (entry, guard, access) in [
+        ("fn trace_write(", "!trace_needed()", "natives::module_accessor"),
+        ("fn record_trace_write(", "!trace_needed()", "trace_source("),
+        ("fn visit_trace_slots(", "!trace_needed()", "natives::module_accessor"),
+        ("fn trace_point(", "scene::current()?", "project_to_canvas("),
+    ] {
+        before(item(&hitbox, entry), guard, access);
+    }
+    before(item(&trace, "unsafe fn sample("), "!practice::owned()", "natives::module_accessor(");
+    before(item(&trace, "fn hold_result("), "generation != block.generation()", "natives::pos_x(");
+    before(item(&scrub, "unsafe fn frame("), "!practice::enabled()", "SLOT.with");
+    before(item(&scrub, "unsafe fn frame("), "target_trace::may_hold()", "block.frame_ask(");
+    assert!(item(&trace, "fn input(").contains("!visible()"));
+    assert!(item(&trace, "fn visible()").contains("facts::fact_practice_enabled()"));
+}
