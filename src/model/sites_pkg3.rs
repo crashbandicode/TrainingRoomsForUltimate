@@ -4,7 +4,7 @@
 use super::guard::{HookForm, Placement, SeamKind};
 use super::sites::{Feature, Site};
 
-pub static STATE_SITES: [Site; 117] = include!(concat!(env!("OUT_DIR"), "/tables/sites_pkg3.STATE_SITES.rs"));
+pub static STATE_SITES: [Site; 116] = include!(concat!(env!("OUT_DIR"), "/tables/sites_pkg3.STATE_SITES.rs"));
 
 /// Offsets the runtime names (each is a row above; `tests/state_sites.rs` checks them against the ELF). The natives package 2 or 4
 /// already wraps (pos_y, lr, work get/set int, stage id) are called through `runtime::game::natives` only (one wrapper per native).
