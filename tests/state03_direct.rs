@@ -389,6 +389,26 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(!quick.contains("request_buffs(") && quick.contains("Restart::Loaded"));
 }
 
+fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
+    let hitbox = include_str!("../src/runtime/features/hitbox.rs");
+    let roles = body(hitbox, "fn target_buff_roles(", "\n}\n");
+    assert!(roles.contains("PRACTICE_HIDE_RUN") && roles.contains("EGG_LIVE"));
+    assert!(roles.contains("eggs::hides_cpu(") && roles.contains("Game::Eggs") && roles.contains("Game::Btt"),
+        "Buffs and the on-screen fighter use the same latched hide and target settings");
+    assert!(roles.contains("states::PLAYER") && roles.contains("states::BOTH"));
+
+    let btt = include_str!("../src/runtime/features/btt.rs");
+    let ready = body(btt, "} else if reload && init {", "\n    }\n");
+    assert!(ready.contains("request_buffs(") && ready.contains("hitbox::target_buff_roles(Game::Btt)"),
+        "a direct entry to Ready asks for the CPU when it is kept visible");
+
+    let hub = include_str!("../src/runtime/features/reset_hub.rs");
+    let reset = body(hub, "RESET_OWED.take_cause(", "\n    result");
+    assert!(reset.contains("hitbox::target_buff_roles(Game::Btt)")
+        && reset.contains("hitbox::target_buff_roles(Game::Eggs)"),
+        "passed native resets use the same role policy as a fresh Start");
+}
+
 fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
     assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("drop_buffs(state)"));
     assert!(body(STATES, "if out.stop_playback {", "\n    }\n").contains("with(drop_buffs)"));
@@ -438,6 +458,7 @@ fn case_table() {
         ("only_a_passed_reset_asks_for_buffs", only_a_passed_reset_asks_for_buffs as fn()),
         ("the_mac_meter_reads_its_entry_from_the_routines_own_first_load", the_mac_meter_reads_its_entry_from_the_routines_own_first_load as fn()),
         ("one_producer_per_start_and_a_hold_before_each_drill_acts", one_producer_per_start_and_a_hold_before_each_drill_acts as fn()),
+        ("targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible", targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible as fn()),
         ("real_load_acceptance_and_cancellation_clear_the_step_and_its_publications", real_load_acceptance_and_cancellation_clear_the_step_and_its_publications as fn()),
     ]);
 }

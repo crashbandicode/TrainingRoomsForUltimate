@@ -39,9 +39,28 @@ mod runtime {
 }
 
 mod hitbox {
+    use crate::model::{eggs, practice_games::Game};
+    use crate::states::{BOTH, PLAYER};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static HIDE: AtomicBool = AtomicBool::new(true);
+    static CPU_TARGET: AtomicBool = AtomicBool::new(false);
+
     pub fn practice_started() {}
     pub fn eggs_start() {}
     pub fn eggs_running() -> bool { false }
+
+    pub fn set_visibility(hide: bool, cpu_target: bool) {
+        HIDE.store(hide, Ordering::Relaxed);
+        CPU_TARGET.store(cpu_target, Ordering::Relaxed);
+    }
+
+    #[allow(dead_code)]
+    pub fn target_buff_roles(game: Game) -> u8 {
+        let hide = HIDE.load(Ordering::Relaxed);
+        let cpu_target = CPU_TARGET.load(Ordering::Relaxed);
+        if eggs::hides_cpu(hide, game == Game::Eggs, cpu_target, game == Game::Btt) { PLAYER } else { BOTH }
+    }
 }
 
 mod btt {
@@ -59,6 +78,7 @@ mod states {
     use std::sync::atomic::{AtomicU8, Ordering};
 
     pub const PLAYER: u8 = 1;
+    pub const BOTH: u8 = 3;
     static BUFFS: AtomicU8 = AtomicU8::new(0);
 
     pub fn request_buffs(roles: u8) { BUFFS.fetch_or(roles, Ordering::Relaxed); }
@@ -139,8 +159,18 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
         practice::stop();
         roles
     }));
-    assert_eq!(asks, [[states::PLAYER, 0, 0, states::PLAYER, 0]; 2],
-        "only actual direct starts ask for buffs, and a replacement drops the old request");
+    let egg_asks = [(true, false), (true, true), (false, false), (false, true)].map(|(hide, cpu_target)| {
+        hitbox::set_visibility(hide, cpu_target);
+        practice::start(Game::Eggs, practice::How::default());
+        let roles = states::take_buffs();
+        practice::stop();
+        roles
+    });
+    assert_eq!(
+        (asks, egg_asks),
+        ([[states::PLAYER, 0, 0, states::PLAYER, 0]; 2], [states::PLAYER, states::BOTH, states::BOTH, states::BOTH]),
+        "each actual direct start asks only for its participating roles and drops any replaced request"
+    );
 
     let mut clock = 0;
     practice::start(Game::Parry, practice::How::default());
