@@ -121,6 +121,8 @@ pub enum View {
     Chips,
     /// The item or stage grid's tiles.
     Tiles,
+    /// A fighter’s Buffs editor, drawn from its cell definitions.
+    BuffCard,
     /// The delay popup (N3, mockup 19): the checklist as a grid of boxes over the min-max range control.
     Delay,
     /// The situation overrides screen (mockup 06): the situation line over two columns of action boxes.

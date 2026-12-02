@@ -19,6 +19,8 @@ use crate::model::frame::Text;
 /// The crop window's rectangles: the roster grid's stripes, flat rectangles that never take a texture.
 const IDX_CROP: usize = IDX_TILE_STRIPE;
 const _: () = assert!(CROP_RECTS <= 2 * TILES);
+// Two strokes for each of Shulk's five checks, drawn above the other tile rectangles.
+const BUFF_CARD_STROKES: usize = 10;
 
 /// The resolved panes of the menu in the layout now showing.
 pub struct Panes {
@@ -183,6 +185,7 @@ impl Panes {
         self.text(IDX_TITLE, frame.title.units(), TEXT_DIM);
         self.show(IDX_TITLE, frame.role_tab.is_none());
         self.show(IDX_SEP, !frame.popup);
+        self.show(IDX_CRUMB, frame.view != View::BuffCard);
         self.text(IDX_CRUMB, frame.crumb.units(), TEXT);
         self.at(IDX_CRUMB, 0.0, if frame.popup { TAB_Y } else { CRUMB_Y });
         self.draw_role_tabs(frame);
@@ -277,7 +280,11 @@ impl Panes {
         self.text(IDX_HELP + 1, frame.help[1].units(), TEXT);
         self.text(IDX_HINT, frame.hint.units(), TEXT_DIM);
         self.draw_marks(frame);
-        self.draw_mashout_pop(frame);
+        if frame.view == View::BuffCard {
+            self.draw_buff_card(frame);
+        } else {
+            self.draw_mashout_pop(frame);
+        }
     }
 
     /// Green row plates, the hot outline, the hairline and the white cursor. Hidden until a recording screen asks.
@@ -358,16 +365,27 @@ impl Panes {
             }
             return;
         };
-        self.rect_at(IDX_ROLE_BG, ROLE_X, TAB_Y, 2.0 * ROLE_TAB_W + 8.0, ROLE_H + 8.0, HIGHLIGHT);
-        self.rect_at(IDX_ROLE_HI, p::role_tab_x(lit.min(1)), TAB_Y, ROLE_TAB_W, ROLE_H, ACCENT);
-        let caps = p::role_caps(frame.role_keys);
-        for tab in 0..2 {
-            let color = if tab == lit { TEXT } else { TEXT_DIM };
-            self.label(IDX_ROLE + tab, NAMES[tab], p::role_tab_x(tab), TAB_Y, ROLE_TAB_W, color);
-            match caps[tab] {
+        let card = frame.view == View::BuffCard;
+        let tab_x = |tab| if card { 175.0 } else { p::role_tab_x(tab) };
+        let tab_w = if card { 132.0 } else { ROLE_TAB_W };
+        if card {
+            self.hide(IDX_ROLE_BG);
+        } else {
+            self.rect_at(IDX_ROLE_BG, ROLE_X, TAB_Y, 2.0 * ROLE_TAB_W + 8.0, ROLE_H + 8.0, HIGHLIGHT);
+        }
+        self.rect_at(IDX_ROLE_HI, tab_x(lit.min(1)), TAB_Y, tab_w, ROLE_H, ACCENT);
+        for (tab, (name, cap)) in NAMES.into_iter().zip(p::role_caps(frame.role_keys)).enumerate() {
+            if card && tab != lit {
+                self.hide(IDX_ROLE + tab);
+            } else {
+                let color = if tab == lit { TEXT } else { TEXT_DIM };
+                self.label(IDX_ROLE + tab, name, tab_x(tab), TAB_Y, tab_w, color);
+            }
+            let cap_x = if card { 295.0 } else { ROLE_CAP_X[tab] };
+            match cap {
                 Some((key, w)) => {
-                    self.rect_at(IDX_ROLE_CAP + tab, ROLE_CAP_X[tab], TAB_Y, w, ROLE_CAP, RULE);
-                    self.label(IDX_ROLE_KEY + tab, key, ROLE_CAP_X[tab], TAB_Y, w, TEXT_DIM);
+                    self.rect_at(IDX_ROLE_CAP + tab, cap_x, TAB_Y, w, ROLE_CAP, RULE);
+                    self.label(IDX_ROLE_KEY + tab, key, cap_x, TAB_Y, w, TEXT_DIM);
                 }
                 None => {
                     self.hide(IDX_ROLE_CAP + tab);
@@ -506,21 +524,23 @@ impl Panes {
         }
         // Dialogs take only the space they need (2026-11-17): a box around their content, and no page chrome around it.
         let dialog = frame.dialog_box();
-        let chrome = dialog.is_none() || frame.popup;
+        let card = frame.view == View::BuffCard;
+        let chrome = !card && (dialog.is_none() || frame.popup);
         for index in (0..p::TABS).map(p::tab_index).chain((0..GROUPS).map(p::group_index)) {
             self.show(index, chrome);
         }
         // The page's fixed help rule (y −324, 1760 wide) would cross under a dialog's box: help follows the content.
-        self.show(p::IDX_SEP_HELP, dialog.is_none());
+        self.show(p::IDX_SEP_HELP, !card && dialog.is_none());
         if !chrome {
             for index in [IDX_TAB_HI, IDX_TITLE, IDX_SEP, IDX_DIVIDER, IDX_GROUP_HI].into_iter().chain(IDX_TAB_BOX..IDX_TAB_BOX + 4 * TAB_BOXES) {
                 self.hide(index);
             }
         }
         let ([x, y, w, h], help_y, hint_y) = dialog.unwrap_or(([0.0, 0.0, PANEL_W, PANEL_H], p::HELP_Y, p::HINT_Y));
-        self.at(IDX_HELP, p::HELP_X, help_y[0]);
-        self.at(IDX_HELP + 1, p::HELP_X, help_y[1]);
-        self.at(IDX_HINT, p::HELP_X, hint_y);
+        let help_w = if card { 992.0 } else { p::HELP_W };
+        self.place(IDX_HELP, p::HELP_X, help_y[0], help_w);
+        self.place(IDX_HELP + 1, p::HELP_X, help_y[1], help_w);
+        self.place(IDX_HINT, p::HELP_X, hint_y, help_w);
         self.rect_at(IDX_BG, x, y, w, h, p::PANEL);
     }
 }
@@ -656,6 +676,13 @@ impl Panes {
         for i in 0..ITEM_ICONS {
             self.hide(IDX_ITEM_ICON + i);
         }
+        if frame.view != View::BuffCard {
+            for &pane in &self.all[IDX_TILE + TILES - BUFF_CARD_STROKES..IDX_TILE + TILES] {
+                if !pane.is_null() {
+                    pane::set_rot_z(pane, 0.0);
+                }
+            }
+        }
         let shown = frame.view == View::Tiles;
         let (cell_w, cell_h) = frame.tile_cell();
         let centre = |i: usize| frame.tile_centre(i);
@@ -755,6 +782,83 @@ impl Panes {
             DivWrite::Hide => self.hide(IDX_CONN_DIV),
             DivWrite::Rect([x, y, w, h], color) => self.rect_at(IDX_CONN_DIV, x, y, w, h, color),
         }
+    }
+
+    /// The Buffs card borrows panes hidden by the regular passes above.
+    unsafe fn draw_buff_card(&self, frame: &Frame) {
+        use crate::model::buff_card::{self, Fill, Item, Rect, Text as CardText};
+        use crate::model::state::buff::{defs, BuffKind};
+        use core::fmt::Write;
+
+        let Some(kind) = BuffKind::of(i32::from(frame.tile_n[0])) else { return };
+        let defs = defs(kind);
+        let codes = &frame.tile_state[..usize::from(frame.tile_count).min(defs.len())];
+        let focus = usize::from(frame.tile_focus);
+        let mut rects = 0..TILES - BUFF_CARD_STROKES;
+        let mut strokes = TILES - BUFF_CARD_STROKES..TILES;
+        let mut labels = IDX_TILE_LABEL..IDX_TILE_LABEL + TILES;
+        let mut lines = IDX_CONN..IDX_CONN + CONN_LINES;
+        buff_card::visit(kind, codes, focus, |item| match item {
+            Item::Backdrop(Rect { x, y, w, h }) => self.rect_at(IDX_CHIP, x, y, w, h, [21, 25, 33, 255]),
+            Item::Rect { bounds: Rect { x, y, w, h }, fill, rotation } => {
+                let slots = if rotation == 0.0 { &mut rects } else { &mut strokes };
+                if let Some(slot) = slots.next() {
+                    // The first card frame can precede the tick's thumbnail unbind. That unbind schedules a redraw.
+                    let index = IDX_TILE + slot;
+                    let pane = self.all[index];
+                    if crate::runtime::ui::thumbs::is_bound(slot) || pane.is_null() {
+                        return;
+                    }
+                    let color = match fill {
+                        Fill::Border | Fill::Divider => RULE,
+                        Fill::Surface => HIGHLIGHT,
+                        Fill::Track => [70, 78, 92, 255],
+                        Fill::Progress => [79, 148, 204, 255],
+                        Fill::Handle | Fill::Check => TEXT,
+                        Fill::Swatch(color) => color,
+                    };
+                    self.rect_at(index, x, y, w, h, color);
+                    if rotation != 0.0 {
+                        pane::set_rot_z(pane, rotation);
+                    }
+                }
+            }
+            Item::Text { bounds: Rect { x, y, w, .. }, text } => {
+                let mut label = Text::<72>::new();
+                let mut encode = |s| {
+                    let _ = label.write_str(s);
+                };
+                let (index, color) = match text {
+                    CardText::Title => (Some(IDX_CONN_HEAD), TEXT),
+                    CardText::Value(_) => (labels.next(), TEXT),
+                    CardText::Reset => {
+                        encode("Y Reset");
+                        (lines.next(), TEXT_DIM)
+                    }
+                    CardText::Caption(s) => {
+                        encode(s);
+                        (lines.next(), TEXT_DIM)
+                    }
+                    CardText::Field(i) | CardText::CenteredField(i) => {
+                        encode(buff_card::field_label(&defs[i]));
+                        let panes = if matches!(text, CardText::Field(_)) { &mut lines } else { &mut labels };
+                        (panes.next(), TEXT)
+                    }
+                };
+                let units = match text {
+                    CardText::Title => frame.conn_head.units(),
+                    CardText::Value(i) => frame.tiles[i].units(),
+                    _ => label.units(),
+                };
+                if let Some(index) = index {
+                    self.label(index, units, x, y, w, color);
+                }
+            }
+            Item::Focus(Rect { x, y, w, h }) => {
+                let color = if frame.range.editing { ACCENT } else { ACCENT_RING };
+                self.box_at(IDX_CONN_BOX, x, y, w, h, color);
+            }
+        });
     }
 
     /// Mash out's popup: its box and lines over the chip (the recording pop-up's CONNECTIONS panes, unused on a grid).

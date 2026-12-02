@@ -2425,9 +2425,9 @@ impl Menu {
         Buffs::decode(self.kept(BUFF_KEYS[usize::from(self.buffs_cpu)]))
     }
 
-    /// A on a fighter of the Buffs grid (`cell`) that has cells: its pop-up opens on the first.
-    pub fn buffs_open(&mut self, kind: BuffKind, cell: usize) {
-        self.buffs_pop = Some(buff::Pop { cell, kind, focus: 0, edit: false });
+    /// Open the fighter card at its first control.
+    pub fn buffs_open(&mut self, kind: BuffKind) {
+        self.buffs_pop = Some(buff::Pop { kind, focus: 0, edit: false });
     }
 
     /// The pop-up's keys: its cells' own (`Pop::press`) on the editing role's key; ZR switches the role on this fighter

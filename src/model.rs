@@ -228,6 +228,8 @@ pub mod storage;
 pub mod hash40;
 #[path = "model/ui/flow.rs"]
 pub mod flow;
+#[path = "model/ui/buff_card.rs"]
+pub mod buff_card;
 #[path = "model/ui/frame.rs"]
 pub mod frame;
 #[path = "model/ui/screens.rs"]

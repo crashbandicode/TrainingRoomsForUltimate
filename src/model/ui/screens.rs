@@ -358,8 +358,58 @@ fn tile_label(kind: GridKind, n: usize, short: bool, stage: StageLabel, out: &mu
     }
 }
 
+/// The open Buffs card owns the roster's tile panes for this frame.
+fn buff_card_frame(menu: &Menu, pop: crate::model::state::buff::Pop, frame: &mut Frame) {
+    use crate::model::state::buff::{defs, BuffKind, Domain};
+    let (defs, cells) = (defs(pop.kind), menu.buffs_cells());
+    let name = crate::model::fighter_choices::CHOICES.iter().find(|c| c.0 == pop.kind as u32).map_or("", |c| c.1);
+    frame.view = View::BuffCard;
+    frame.tab_count = 0;
+    frame.crumb.clear();
+    frame.title.clear();
+    frame.help = [Text::new(); 2];
+    frame.tile_n[0] = pop.kind as u16;
+    frame.tile_count = defs.len() as u8;
+    frame.tile_focus = pop.focus as u8;
+    frame.range.editing = pop.edit;
+    frame.role_tab = Some(u8::from(menu.buffs_cpu()));
+    frame.role_keys = super::panes::RoleKeys::ZR;
+    let _ = write!(frame.conn_head, "{name} — Buffs");
+    for (i, def) in defs.iter().enumerate() {
+        let code = def.value(&cells);
+        frame.tile_state[i] = code;
+        let _ = def.write_value(code, &mut frame.tiles[i]);
+    }
+    let def = defs[pop.focus];
+    let help = &mut frame.help[0];
+    if def.fighter == BuffKind::Olimar && def.line <= 1 {
+        let _ = write!(help, "Pikmin {} {}: ", def.label, ["colour", "maturity"][usize::from(def.line)]);
+    } else if !matches!(def.domain, Domain::Swap(_)) {
+        let _ = write!(help, "{}: ", def.label);
+    }
+    let _ = def.write_value(def.value(&cells), help);
+    if let Domain::Count(hi) = def.domain {
+        let _ = write!(help, " (max {hi})");
+    }
+    let role = if menu.buffs_cpu() { "CPU" } else { "Player" };
+    let _ = write!(frame.help[1], "Editing the {role} buffs.");
+    let hint = if pop.edit { "Up/Down change   A or B done" } else {
+        match def.domain {
+            Domain::Tick => "D-pad move   A tick   X previous   B back",
+            Domain::Pick(_) => "D-pad move   A next   X previous   B back",
+            Domain::Number(..) | Domain::Count(_) => "D-pad move   A edit   X decrease   B back",
+            Domain::Swap(_) => "D-pad move   A swap   B back",
+        }
+    };
+    let _ = write!(frame.hint, "{hint}   Y Reset   ZR role");
+}
+
 fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cell: usize, stage: StageLabel, frame: &mut Frame) {
     base(menu, screen, frame);
+    if let Some(pop) = menu.buffs_pop().filter(|_| layout.kind == GridKind::Roster(RosterUse::Buffs)) {
+        buff_card_frame(menu, pop, frame);
+        return;
+    }
     frame.view = View::Tiles;
     frame.tile_cols = layout.cols;
     frame.tile_rows = layout.rows;
@@ -409,11 +459,7 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
             "A next mode   Up/Down choose   X CPU level   B back",
         GridKind::Roster(RosterUse::PlayerPick | RosterUse::CpuPick | RosterUse::Mashout) => "L/R page   D-pad move   A pick   X form   B back",
         GridKind::Roster(RosterUse::PracticeCpu(_)) => "D-pad move   A pick   X form   B back",
-        GridKind::Roster(RosterUse::Buffs) => match menu.buffs_pop() {
-            Some(pop) if pop.edit => "Up/Down change   A done   ZR role   B done",
-            Some(_) => "D-pad move   A change   X prev   Y Natural   ZR role   B back",
-            None => "D-pad move   A open   X form   ZR role   B back",
-        },
+        GridKind::Roster(RosterUse::Buffs) => "D-pad move   A open   X form   ZR role   B back",
         GridKind::Roster(RosterUse::Cycles) => "D-pad move   A pick   R remove   Y Solo Popo   X form   ZR role   B back",
         GridKind::Roster(RosterUse::Hats) => "D-pad move   A pick   R remove   X form   ZR role   B back",
         _ => "D-pad move   L/R page   B back",
@@ -441,22 +487,10 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
             frame.pop.count = i as u8 + 1;
         }
     }
-    // Buffs: the editing role, and the fighter's pop-up of cells with the focused one spelled out on the help line.
+    // The role whose portrait grid is open.
     if layout.kind == GridKind::Roster(RosterUse::Buffs) {
         let role = ["Player", "CPU"][usize::from(menu.buffs_cpu())];
         let _ = write!(frame.help[1], "Editing the {role} buffs.");
-        if let Some(pop) = menu.buffs_pop() {
-            use crate::model::state::buff;
-            let (defs, cells) = (buff::defs(pop.kind), menu.buffs_cells());
-            let def = defs[pop.focus];
-            (frame.pop.anchor, frame.pop.focus) = (u8::try_from(pop.cell).ok(), def.line);
-            frame.pop.count = buff::lines(defs).min(frame.pop.lines.len() as u8);
-            for line in 0..frame.pop.count {
-                let _ = pop.line(defs, &cells, line, &mut frame.pop.lines[usize::from(line)]);
-            }
-            frame.help[0].clear();
-            let _ = def.write(def.value(&cells), true, &mut frame.help[0]);
-        }
     }
 }
 /// Cells of a panel of the named-macro / replay layer: 4 columns by 8 rows (the layer's own page, `NX_SUBMENU_*`).
