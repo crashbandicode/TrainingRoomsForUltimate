@@ -16,6 +16,11 @@ pub const COUNT_IDS: [C; 7] = [
     C::SteveMatDiamond,
 ];
 
+/// Buff cell indices in record order (redstone before diamond, axe before pickaxe).
+pub const COUNT_CELLS: [usize; 7] = [0, 1, 2, 3, 4, 6, 5];
+pub const TOOL_CELLS: [usize; 3] = [7, 9, 8];
+pub const DURABILITY_CELL: usize = 10;
+
 /// Tool records: sword, axe, pick, shovel, each `TOOL_STRIDE` bytes into the buffer, the material kind a
 /// byte at `+0`, the durability an `f32` at `+4`.
 pub const TOOLS: usize = 4;
@@ -32,22 +37,34 @@ pub fn full(tool: usize, material: u8) -> f32 {
     [[25.0, 40.0, 50.0], [70.0, 85.0, 95.0]][usize::from(tool != 0)][row]
 }
 
+/// Limit the counts being written. Existing Natural counts take their share of the common cap first.
+pub fn cap_counts(counts: &mut [i32; 7], selected: [bool; 7]) {
+    let mut room = counts[..4].iter().zip(selected).filter(|(_, write)| !*write)
+        .fold(100, |room, (&count, _)| (room - count.max(0)).max(0));
+    for (i, (count, write)) in counts.iter_mut().zip(selected).enumerate() {
+        if write {
+            let cap = if i < 4 { room } else { [12, 15, 5][i - 4] };
+            *count = (*count).clamp(0, cap);
+            if i < 4 {
+                room -= *count;
+            }
+        }
+    }
+}
+
 /// Steve's buff cells (pop-up order: Dirt, Wood, Stone, Iron, Gold, Diamond, Redstone, Sword, Pickaxe, Axe, Tool durability)
 /// over his live parts; Natural keeps the live value. Dirt, wood, stone and iron share the game's cap of 100 on their sum
 /// (above it the next pickup drives a count negative): set counts fill what the Natural ones leave, in record order.
 /// Durability Full / Half / Broken applies to the sword, pickaxe and axe at their (new or live) material; the shovel stays.
 pub fn patch(parts: &mut Parts, cells: &[u8; 11]) {
-    let natural = (0..4).filter(|i| cells[*i] == 0).map(|i| parts.counts[i]);
-    let mut room = 100 - natural.sum::<i32>();
-    for (cell, slot) in [0, 1, 2, 3, 4, 6, 5].into_iter().enumerate() {
-        if let Some(value) = cells[cell].checked_sub(1).map(i32::from) {
-            // The room binds the first four only (the other three are capped by their cells).
-            parts.counts[slot] = value.min(if cell < 4 { room.max(0) } else { 99 });
-            room -= parts.counts[slot];
+    for (slot, cell) in COUNT_CELLS.into_iter().enumerate() {
+        if let Some(value) = cells[cell].checked_sub(1) {
+            parts.counts[slot] = i32::from(value);
         }
     }
-    let share = [1.0, 0.5, 0.0].get(usize::from(cells[10]).wrapping_sub(1));
-    for (cell, slot) in [(7, 0), (8, 2), (9, 1)] {
+    cap_counts(&mut parts.counts, COUNT_CELLS.map(|cell| cells[cell] != 0));
+    let share = [1.0, 0.5, 0.0].get(usize::from(cells[DURABILITY_CELL]).wrapping_sub(1));
+    for (slot, cell) in TOOL_CELLS.into_iter().enumerate() {
         let tool = &mut parts.tools[slot];
         tool.0 = Some(cells[cell]).filter(|m| *m != 0).unwrap_or(tool.0);
         tool.1 = share.map_or(tool.1, |share| full(slot, tool.0) * share);

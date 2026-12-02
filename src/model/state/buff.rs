@@ -370,6 +370,8 @@ pub struct BuffFacts {
     pub wii_success_before: bool,
     /// Sephiroth: the `ONE_WINGED_ACTIVATED` flag is set.
     pub wing_activated: bool,
+    /// Steve: a drawn tool's article still uses the tool's previous material.
+    pub steve_tool_held: bool,
 }
 
 /// The Hero spells, in menu order.
@@ -606,6 +608,8 @@ impl BuffState {
                     }
                 }
             }
+            // Steve's drawn tool needs to return before changing tool data.
+            BuffKind::Steve if facts.steve_tool_held && cells[55..59] != [0; 4] => {}
             // Min Min and the resource fighters: one frame.
             _ => {
                 out.minmin = kind == BuffKind::MinMin && cells[14] != 0;
