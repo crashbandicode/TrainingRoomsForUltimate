@@ -1,4 +1,4 @@
-//! The game's own DI / SDI effect textures on picture panes (stream u4b; SPEC-core-07 section 4.6, question 17).
+//! Resident DI, SDI and Steve material effect textures for picture panes.
 //!
 //! The effect textures sit inside `effect/system/common/ef_common.eff`, which no UI path hash names, so the UI texture loader of
 //! `texture::load` cannot ask for them. They do not have to be loaded: the game already holds the file. Its effect manager loaded the
@@ -17,7 +17,7 @@
 use core::slice;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::model::effect_texture::{self as facts, Absent, Common, Memory, Visual};
+use crate::model::effect_texture::{self as facts, Absent, Memory, ResidentEffect, Visual};
 use crate::model::guard::{words, GuardOutcome};
 use crate::model::sites_u4b::{self, SITES};
 use crate::model::sites_ui::decode_adrp_ldr;
@@ -90,11 +90,30 @@ pub fn manager() -> Option<usize> {
 }
 
 /// The resident `ef_common.eff`: its manager entry, bytes and particle-system resource.
-pub fn locate() -> Result<Common, Absent> {
+pub fn locate() -> Result<ResidentEffect, Absent> {
     if !usable() {
         return Err(Absent::Manager);
     }
     facts::find_common(&Live, manager().ok_or(Absent::Manager)?)
+}
+
+/// This tick's file/resource identity for Steve's resident effect textures.
+pub fn pickel_resource() -> Option<(usize, usize)> {
+    if !usable() {
+        return None;
+    }
+    let found = facts::find_pickel(&Live, manager()?).ok()?;
+    Some((found.effn, found.resource))
+}
+
+/// The resident (view, width, height) for a material in Buffs card order.
+///
+/// # Safety
+/// On the UI job thread in the same layout tick as the supplied identity's
+/// successful `pickel_resource` call. The resource must still be resident.
+pub unsafe fn material_view(identity: (usize, usize), material_index: u8) -> Option<(usize, u16, u16)> {
+    let icon = facts::material_texture(&Live, identity, material_index).ok()?;
+    Some((icon.view, u16::try_from(icon.width).ok()?, u16::try_from(icon.height).ok()?))
 }
 
 pub use crate::model::effect_texture::{Picture, Pictures, MAX_PICTURES};

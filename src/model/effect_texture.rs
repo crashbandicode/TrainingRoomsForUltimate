@@ -1,5 +1,5 @@
 //! The pure half of the resident effect-texture helper (`runtime/ui/effect_texture.rs`, stream u4b; SPEC-core-07 section 4.6,
-//! question 17): where the game keeps the textures of its own DI and SDI effects, and what the plugin reads of them.
+//! question 17): where the game keeps the textures of its DI, SDI and Steve material effects.
 //!
 //! The game loads `effect/system/common/ef_common.eff` (arc hash40 `0x222d35b012`; its manager entry is named by the folder hash) through its `lib::EffectManager`, keeps the file's
 //! bytes resident and hands the `VFXB` block to its particle system (`nn::vfx` resource), which builds every texture of the file's
@@ -16,6 +16,8 @@
 /// u4b-01 survey: entry hash `0x1482d0fc5a`, which is that string's CRC-32 `0x82d0fc5a` with length 0x14; the file inside is
 /// `ef_common.eff`, arc hash40 `0x222d35b012`). The file is confirmed by its `EFFN` names, not by this hash alone.
 pub const EF_COMMON_HASH40: u64 = 0x14_82d0_fc5a;
+/// The folder of Steve's resident `ef_pickel.eff` (Buffs R5, section 3b′).
+const EF_PICKEL_HASH40: u64 = 0x15_ddc0_7fc2;
 pub const HASH_MASK: u64 = 0xff_ffff_ffff;
 
 /// `main`-relative slot that holds the address of `lib::Singleton<lib::EffectManager>::instance_` (the instance pointer is read
@@ -126,9 +128,9 @@ pub fn in_range(address: usize) -> bool {
     (0x1_0000..(1usize << 40)).contains(&address)
 }
 
-/// Where the resident `ef_common.eff` is.
+/// Where the manager keeps a resident effect file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Common {
+pub struct ResidentEffect {
     /// The file's bytes (the `EFFN` header).
     pub effn: usize,
     /// The particle-system resource made from the file.
@@ -195,7 +197,7 @@ pub struct Pictures {
 }
 
 /// The distinct textures of the emitters of `visual`, in emitter then sampler order.
-pub fn pictures<M: Memory>(mem: &M, common: Common, visual: Visual) -> Result<Pictures, Absent> {
+pub fn pictures<M: Memory>(mem: &M, common: ResidentEffect, visual: Visual) -> Result<Pictures, Absent> {
     let set = effect_set(mem, common.effn, visual.effect_name())?;
     let emitters = emitters(mem, common.resource, set)?;
     let mut out = Pictures { set, emitters: emitters.count, count: 0, pictures: [None; MAX_PICTURES] };
@@ -224,6 +226,32 @@ pub fn pictures<M: Memory>(mem: &M, common: Common, visual: Visual) -> Result<Pi
     Ok(out)
 }
 
+/// Effect names and widths in Buffs card order. Every icon is 16 pixels tall.
+const MATERIAL_ICONS: [(&[u8], u32); 7] = [
+    (b"PICKEL_ICON_SOIL", 16),
+    (b"PICKEL_ICON_WOOD", 32),
+    (b"PICKEL_ICON_STONE", 16),
+    (b"PICKEL_ICON_IRON", 16),
+    (b"PICKEL_ICON_GOLD", 16),
+    (b"PICKEL_ICON_DIAMOND", 16),
+    (b"PICKEL_ICON_REDSTONE", 16),
+];
+
+/// The icon sampled by emitter zero of a material's named set (Buffs R5, section 1.3).
+pub fn material_texture<M: Memory>(mem: &M, (effn, resource): (usize, usize), material_index: u8) -> Result<TextureInfo, Absent> {
+    let &(name, width) = MATERIAL_ICONS.get(usize::from(material_index)).ok_or(Absent::NoEffect)?;
+    let set = effect_set(mem, effn, name)?;
+    let (first, _) = emitter_array(mem, resource, set)?;
+    for slot in emitter_slots(mem, first)? {
+        match texture_of_slot(mem, resource, slot) {
+            Ok(texture) if texture.width == width && texture.height == 16 => return Ok(texture),
+            Ok(_) | Err(Absent::NoTexture) => continue,
+            Err(other) => return Err(other),
+        }
+    }
+    Err(Absent::NoTexture)
+}
+
 /// What the plugin keeps of an emitter: its binary's address, the textures its three samplers use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Emitter {
@@ -246,7 +274,7 @@ pub struct VisualEmitters {
 pub enum Absent {
     /// The manager, its entries or the particle system could not be read.
     Manager,
-    /// No entry holds `ef_common.eff` (the file is not loaded now).
+    /// No live entry holds the requested file.
     NotLoaded,
     /// The entry's bytes or the resource are not what the walk expects.
     Shape,
@@ -258,14 +286,23 @@ pub enum Absent {
     NoTexture,
 }
 
-/// Find the resident `ef_common.eff`: the manager entry that names it, the file's `EFFN` header and the particle-system resource.
-pub fn find_common<M: Memory>(mem: &M, manager: usize) -> Result<Common, Absent> {
+/// Find the resident `ef_common.eff`.
+pub fn find_common<M: Memory>(mem: &M, manager: usize) -> Result<ResidentEffect, Absent> {
+    find_resident(mem, manager, EF_COMMON_HASH40)
+}
+
+/// Find the resident `ef_pickel.eff`.
+pub fn find_pickel<M: Memory>(mem: &M, manager: usize) -> Result<ResidentEffect, Absent> {
+    find_resident(mem, manager, EF_PICKEL_HASH40)
+}
+
+fn find_resident<M: Memory>(mem: &M, manager: usize, folder_hash: u64) -> Result<ResidentEffect, Absent> {
     let system = mem.ptr(manager + MANAGER_SYSTEM).ok_or(Absent::Manager)?;
     let resources = mem.ptr(system + SYSTEM_RESOURCES).ok_or(Absent::Manager)?;
     for entry in 0..ENTRY_COUNT {
         let base = manager + ENTRY_BASE + entry * ENTRY_STRIDE;
         let (Some(key), Some(hash)) = (mem.i32(base + ENTRY_KEY), mem.u64(base + ENTRY_HASH)) else { return Err(Absent::Manager) };
-        if key == -1 || hash & HASH_MASK != EF_COMMON_HASH40 {
+        if key == -1 || hash & HASH_MASK != folder_hash {
             continue;
         }
         let effn = mem.ptr(base + ENTRY_DATA).ok_or(Absent::Shape)?;
@@ -278,7 +315,7 @@ pub fn find_common<M: Memory>(mem: &M, manager: usize) -> Result<Common, Absent>
         if mem.bytes(resource + RESOURCE_VALID, 1).is_none_or(|b| b[0] == 0) {
             return Err(Absent::Shape);
         }
-        return Ok(Common { effn, resource, entry });
+        return Ok(ResidentEffect { effn, resource, entry });
     }
     Err(Absent::NotLoaded)
 }
@@ -326,7 +363,7 @@ fn name_index(table: &[u8], name: &[u8], count: usize) -> Option<usize> {
 }
 
 /// The emitters of emitter set `set` of the resource.
-pub fn emitters<M: Memory>(mem: &M, resource: usize, set: usize) -> Result<VisualEmitters, Absent> {
+fn emitter_array<M: Memory>(mem: &M, resource: usize, set: usize) -> Result<(usize, usize), Absent> {
     let sets = mem.i32(resource + RESOURCE_SET_COUNT).filter(|n| (1..=4096).contains(n)).ok_or(Absent::Shape)? as usize;
     if set >= sets {
         return Err(Absent::NoEmitters);
@@ -335,13 +372,25 @@ pub fn emitters<M: Memory>(mem: &M, resource: usize, set: usize) -> Result<Visua
     let at = table + set * SET_STRIDE;
     let count = mem.i32(at + SET_EMITTER_COUNT).filter(|n| (1..=MAX_EMITTERS as i32).contains(n)).ok_or(Absent::NoEmitters)? as usize;
     let first = mem.ptr(at + SET_EMITTERS).ok_or(Absent::Shape)?;
+    Ok((first, count))
+}
+
+fn emitter_slots<M: Memory>(mem: &M, node: usize) -> Result<[Slot; 3], Absent> {
+    let mut slots = [SLOT_NONE; 3];
+    for (slot, offset) in slots.iter_mut().zip(EMITTER_SLOTS) {
+        *slot = mem.u64(node + offset).ok_or(Absent::Shape)?;
+    }
+    Ok(slots)
+}
+
+/// The emitters of emitter set `set` of the resource.
+pub fn emitters<M: Memory>(mem: &M, resource: usize, set: usize) -> Result<VisualEmitters, Absent> {
+    let (first, count) = emitter_array(mem, resource, set)?;
     let mut out = VisualEmitters { set, count, emitters: [Emitter { emtr: 0, slots: [SLOT_NONE; 3] }; MAX_EMITTERS] };
     for (i, slot) in out.emitters.iter_mut().take(count).enumerate() {
         let node = first + i * EMITTER_STRIDE;
         slot.emtr = mem.ptr(node + EMITTER_EMTR).ok_or(Absent::Shape)?;
-        for (k, offset) in EMITTER_SLOTS.iter().enumerate() {
-            slot.slots[k] = mem.u64(node + offset).ok_or(Absent::Shape)?;
-        }
+        slot.slots = emitter_slots(mem, node)?;
     }
     Ok(out)
 }
@@ -718,12 +767,72 @@ mod tests {
         assert!((c.alpha1_at(0.3) - 0.4).abs() < 1e-6, "the mean of the random keys");
     }
 
+    fn pickel_folder_resolves_only_its_live_entry() {
+        let mut m = game();
+        assert_eq!(find_pickel(&m, MGR), Err(Absent::NotLoaded));
+        let entry = MGR + ENTRY_BASE + 3 * ENTRY_STRIDE;
+        m.put_u64(entry + ENTRY_HASH, 0x15_ddc0_7fc2);
+        let found = find_pickel(&m, MGR).unwrap();
+        assert_eq!((found.entry, found.effn, found.resource), (3, EFFN, RES));
+        assert_eq!(find_common(&m, MGR), Err(Absent::NotLoaded));
+        m.put_u32(entry + ENTRY_KEY, u32::MAX);
+        assert_eq!(find_pickel(&m, MGR), Err(Absent::NotLoaded));
+    }
+
+    fn pickel_materials_use_the_named_set_and_size_from_emitter_zero() {
+        let mut m = game();
+        // Deliberately shuffle the names and set IDs independently of the card's material order.
+        let names = b"PICKEL_ICON_REDSTONE\0PICKEL_ICON_STONE\0PICKEL_ICON_GOLD\0PICKEL_ICON_SOIL\0PICKEL_ICON_DIAMOND\0PICKEL_ICON_WOOD\0PICKEL_ICON_IRON\0";
+        m.put(EFFN + EFFN_COUNT, &7u16.to_le_bytes());
+        m.put(EFFN + EFFN_ENTRIES + 7 * EFFN_ENTRY_SIZE, names);
+        for (i, set_id) in [5, 6, 2, 4, 1, 7, 3].into_iter().enumerate() {
+            m.put_u32(EFFN + EFFN_ENTRIES + i * EFFN_ENTRY_SIZE + 4, set_id);
+        }
+        m.put_u32(RES + RESOURCE_SET_COUNT, 7);
+        m.put_u32(RES + RESOURCE_TEXTURE_COUNT, 9);
+        // The first slot points to an existing 64x256 texture. The second emitter
+        // points to a correctly sized decoy and must never supply the material.
+        let primary_emitters = 0xb0_0000;
+        m.region(primary_emitters).resize(14 * EMITTER_STRIDE, 0);
+        for (i, set) in [3, 6, 5, 2, 1, 0, 4].into_iter().enumerate() {
+            let icon = BRTI1 + (i + 1) * 0x1000;
+            let slot = 0x100 + i as u64;
+            let emitter = primary_emitters + 2 * i * EMITTER_STRIDE;
+            m.region(icon).resize(0x100, 0);
+            m.put(icon, b"BRTI");
+            m.put_u32(icon + BRTI_WIDTH, if i == 1 { 32 } else { 16 });
+            m.put_u32(icon + BRTI_HEIGHT, 16);
+            m.put_u64(icon + BRTI_SLOT, slot);
+            m.put_u64(icon + BRTI_VIEW, (icon + 0x1_0000) as u64);
+            m.put_u64(BRTI_ARRAY + (i + 2) * 8, icon as u64);
+            m.put_u32(SETS + set * SET_STRIDE + SET_EMITTER_COUNT, 2);
+            m.put_u64(SETS + set * SET_STRIDE + SET_EMITTERS, emitter as u64);
+            m.put_u64(emitter + EMITTER_EMTR, EMTR0 as u64);
+            m.put_u64(emitter + EMITTER_SLOTS[0], 0x0000_0007_0000_0011);
+            m.put_u64(emitter + EMITTER_SLOTS[1], SLOT_NONE);
+            m.put_u64(emitter + EMITTER_SLOTS[2], slot);
+            m.put_u64(emitter + EMITTER_STRIDE + EMITTER_EMTR, EMTR0 as u64);
+            m.put_u64(emitter + EMITTER_STRIDE + EMITTER_SLOTS[0], 0x0000_0007_0000_0012);
+        }
+        m.put_u32(BRTI1 + BRTI_WIDTH, 32);
+        m.put_u32(BRTI1 + BRTI_HEIGHT, 16);
+        for (i, width) in [16, 32, 16, 16, 16, 16, 16].into_iter().enumerate() {
+            let texture = material_texture(&m, (EFFN, RES), i as u8).unwrap();
+            assert_eq!((texture.index, texture.width, texture.height), (i + 2, width, 16));
+        }
+        assert!(material_texture(&m, (EFFN, RES), 7).is_err());
+        m.put_u32(BRTI1 + 2 * 0x1000 + BRTI_WIDTH, 16);
+        assert_eq!(material_texture(&m, (EFFN, RES), 1), Err(Absent::NoTexture));
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
         crate::test_table::run(&[
             ("picture_metadata_keeps_the_tint_and_diagnostic_fields_without_key_arrays", picture_metadata_keeps_the_tint_and_diagnostic_fields_without_key_arrays as fn()),
             ("emitter_colours_follow_the_source_of_each_value", emitter_colours_follow_the_source_of_each_value as fn()),
+            ("pickel_folder_resolves_only_its_live_entry", pickel_folder_resolves_only_its_live_entry as fn()),
+            ("pickel_materials_use_the_named_set_and_size_from_emitter_zero", pickel_materials_use_the_named_set_and_size_from_emitter_zero as fn()),
         ]);
     }
     }

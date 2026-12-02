@@ -800,22 +800,23 @@ impl Panes {
         let mut lines = IDX_CONN..IDX_CONN + CONN_LINES;
         buff_card::visit(kind, codes, focus, |item| match item {
             Item::Backdrop(Rect { x, y, w, h }) => self.rect_at(IDX_CHIP, x, y, w, h, [21, 25, 33, 255]),
-            Item::Rect { bounds: Rect { x, y, w, h }, fill, rotation } => {
+            Item::Rect { bounds, fill, rotation } => {
                 let slots = if rotation == 0.0 { &mut rects } else { &mut strokes };
                 if let Some(slot) = slots.next() {
-                    // The first card frame can precede the tick's thumbnail unbind. That unbind schedules a redraw.
                     let index = IDX_TILE + slot;
                     let pane = self.all[index];
-                    if crate::runtime::ui::thumbs::is_bound(slot) || pane.is_null() {
+                    if pane.is_null() {
                         return;
                     }
-                    let color = match fill {
-                        Fill::Border | Fill::Divider => RULE,
-                        Fill::Surface => HIGHLIGHT,
-                        Fill::Track => [70, 78, 92, 255],
-                        Fill::Progress => [79, 148, 204, 255],
-                        Fill::Handle | Fill::Check => TEXT,
-                        Fill::Swatch(color) => color,
+                    let bound = crate::runtime::ui::thumbs::is_bound(slot);
+                    let (Rect { x, y, w, h }, color) = match fill {
+                        Fill::Swatch(swatch) => swatch.draw(bounds, bound),
+                        _ if bound => return,
+                        Fill::Border | Fill::Divider => (bounds, RULE),
+                        Fill::Surface => (bounds, HIGHLIGHT),
+                        Fill::Track => (bounds, [70, 78, 92, 255]),
+                        Fill::Progress => (bounds, [79, 148, 204, 255]),
+                        Fill::Handle | Fill::Check => (bounds, TEXT),
                     };
                     self.rect_at(index, x, y, w, h, color);
                     if rotation != 0.0 {
