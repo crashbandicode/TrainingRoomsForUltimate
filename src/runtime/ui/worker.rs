@@ -801,6 +801,9 @@ fn press(button: Button, s: &mut Session) {
         } else {
             handled = m.press_outcome(button);
             let _ = m.take_place_first();
+            if let Some((tile, button)) = m.take_roster_press() {
+                roster_press(m, &mut s.roster, tile, button, mii_tiles(&s.mii));
+            }
             // Eden reads where each press left the cursor (the section jump, the remembered place).
             if crate::runtime::export::wanted() {
                 diagnostic(format_args!("[Ui] press {button:?} page={} cursor={} depth={} screen={:?} row={:?} recording={}",
@@ -830,9 +833,6 @@ fn press(button: Button, s: &mut Session) {
                     if s.stage_close.is_none() || m.is_closed() { break; }
                     m.press(Button::B);
                 }
-            }
-            if let Some((tile, button)) = m.take_roster_press() {
-                roster_press(m, &mut s.roster, tile, button, mii_tiles(&s.mii));
             }
             crate::editors::roster::retain(&mut s.roster, m);
         }
