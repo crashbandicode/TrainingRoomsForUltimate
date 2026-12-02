@@ -183,7 +183,7 @@ const PLUCK: Domain = Domain::Pick(COLOURS.split_at(5).0);
 const BLOOM: Domain = Domain::Pick(&[(1, "Leaf"), (2, "Bud"), (3, "Flower")]);
 const LUMA: Domain = Domain::Pick(&[(1, "Present"), (2, "Absent")]);
 
-/// Each fighter occupies one run. Stored indices are frozen. Slot 42 stays unused. Solo Popo covers availability.
+/// Each fighter occupies one run. Stored indices are frozen. Slot 42 is reserved for Joker. Solo Popo covers Nana availability.
 pub static DEFS: [Def; 60] = {
     use BuffKind::*;
     use Domain::{Number, Swap, Tick};
