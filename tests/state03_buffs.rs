@@ -633,6 +633,52 @@ fn buffs_f3_steve_runtime_preserves_natural_fields() {
     assert!(!buff.contains("steve_write("), "the full saved-state writer also writes all Natural resources and the shovel's broken byte");
 }
 
+fn buffs_f3_steve_restore_caps_before_native_writes() {
+    use model::state::file::SaveFile;
+
+    let mut file = SaveFile::default();
+    file.player[0].steve = Some(Steve {
+        mat_g1: 66, mat_wood: i32::MAX, mat_stone: i32::MAX, mat_gold: 100, mat_redstone: 100, mat_diamond: 100,
+        ..Steve::START
+    });
+    let saved = SaveFile::parse(file.to_pretty().as_bytes()).unwrap().player[0].steve.unwrap();
+    let (_, record) = include_str!("../src/model/state/record.rs").split_once("pub struct Steve {").unwrap();
+    let (fields, _) = record.split_once("\n}").unwrap();
+    let restore = include_str!("../src/runtime/features/state_restore.rs");
+    let (_, restore) = restore.split_once("// ---- Steve").unwrap().1.split_once('\n').unwrap();
+    let (restore, _) = restore.split_once("// ---- Olimar").unwrap();
+    let source = include_str!("support/steve_restore_fixture.rs")
+        .replace("// RECORD", &format!("pub struct Steve {{{fields}\n}}"))
+        .replace("// MODEL", include_str!("../src/model/state/steve.rs"))
+        .replace("// RESTORE", restore)
+        .replace("// SAVED", &format!("let saved = {saved:?};"));
+    let dir = std::env::temp_dir().join(format!("training-rooms-steve-restore-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("steve.rs");
+    let binary = dir.join("steve");
+    std::fs::write(&input, source).unwrap();
+    let compile = std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .args(["--edition=2021", "-Awarnings"]).arg(&input).arg("-o").arg(&binary).output().unwrap();
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let run = std::process::Command::new(binary).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+}
+
+fn buffs_f3_steve_held_tool_defers_configured_tool_writes() {
+    let held = BuffFacts { steve_tool_held: true, ..BuffFacts::default() };
+    let settings = [3, 0, 0, 0, 0, 0, 0, 2, 0, 0, 3];
+    let outs = run(BuffKind::Steve, cells(BuffKind::Steve, &settings), &[held, held, BuffFacts::default()]);
+    assert!(outs[..2].iter().all(|out| !out.done && !out.buffing && out.plan.is_empty()));
+    assert!(outs[2].done);
+    assert_eq!(outs[2].plan.iter().collect::<Vec<_>>(), [Step::Steve(settings)]);
+
+    let materials = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let out = run(BuffKind::Steve, cells(BuffKind::Steve, &materials), &[held])[0];
+    assert!(out.done, "a held tool does not defer material-count changes");
+    assert_eq!(out.plan.iter().collect::<Vec<_>>(), [Step::Steve(materials)]);
+}
+
 fn state03_summon_reply_standing_joker_rerequests_wait() {
     assert_eq!(summon_reply(481, 481, true, 0), 0);
 }
@@ -722,6 +768,8 @@ fn case_table() {
         ("buffs_f3_steve_patch", buffs_f3_steve_patch as fn()),
         ("buffs_f3_steve_legacy_counts_leave_no_overflow_room", buffs_f3_steve_legacy_counts_leave_no_overflow_room as fn()),
         ("buffs_f3_steve_runtime_preserves_natural_fields", buffs_f3_steve_runtime_preserves_natural_fields as fn()),
+        ("buffs_f3_steve_restore_caps_before_native_writes", buffs_f3_steve_restore_caps_before_native_writes as fn()),
+        ("buffs_f3_steve_held_tool_defers_configured_tool_writes", buffs_f3_steve_held_tool_defers_configured_tool_writes as fn()),
         ("state03_summon_reply_standing_joker_rerequests_wait", state03_summon_reply_standing_joker_rerequests_wait as fn()),
         ("state03_summon_reply_falling_joker_rerequests_fall", state03_summon_reply_falling_joker_rerequests_fall as fn()),
         ("state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses", state03_summon_reply_never_hands_back_minus_one_in_unchecked_statuses as fn()),
