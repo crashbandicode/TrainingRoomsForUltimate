@@ -148,3 +148,17 @@ fn both_role_requests_can_carry_an_exact_saved_costume_across_palettes() {
         }
     }
 }
+
+#[test]
+fn packed_exact_costumes_are_not_fighter_choices() {
+    use crate::engine::swap::trio::TrioFighter;
+    for kind in [0x2b, 0x56] {
+        for costume in 0..8u8 {
+            let relative = TrioFighter::at_costume(kind, costume).unwrap();
+            assert_eq!(TrioFighter::from_encoded(relative.encoded()), Some(relative));
+            let old_request = relative.encoded() | 0x2000 | (u32::from(costume) << 10);
+            assert!(TrioFighter::from_encoded(old_request).is_none(),
+                "transient exact request is not a kind/form choice: {old_request:#x}");
+        }
+    }
+}

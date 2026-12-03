@@ -565,3 +565,22 @@ fn dropped_and_refused_clip_tickets_show_their_own_notices() {
     ));
     assert!(service.contains("Some(roster_requests::ClipOutcome::Refused | roster_requests::ClipOutcome::Dropped) => FighterOutcome::Refused"));
 }
+
+#[test]
+fn saved_costume_and_drill_borrow_use_owned_look_requests() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let save = block(roster, "fn request_saved_costume(");
+    let drill = block(roster, "fn request_practice_cpu(");
+    assert!(save.contains("FighterLook::exact(kind, costume)"));
+    assert!(save.contains("Requester::SavedCostume"));
+    assert!(drill.contains("Requester::Practice"));
+    assert!(block(roster, "enum Selection").contains("Direct(FighterLook)"));
+    for adapter in [
+        include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
+        include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
+    ] {
+        let prepare = block(adapter, "unsafe fn begin_prepare(");
+        assert!(prepare.contains("look.requested_costume(inherited)"));
+        assert!(!prepare.contains("is_saved_costume"));
+    }
+}
