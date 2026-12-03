@@ -37,6 +37,7 @@ These Eden recordings from 2026-12-03 show fighter previews and changes in Train
 | Bowser Jr. and the Koopalings followed by CPU Larry | fb082b06c | Yoga: `preview-cpu-koopajr`, then `cpu-koopajr-group-2` | [Open the clip](media/training-bowser-jr-forms.mp4) |
 | Player 1 Hero previews four forms and picks Eight | fb082b06c | XPS: `preview-player-brave`, 0–3.02 s, then `player-brave-group-4`, 0–6.2 s | [Open the clip](media/training-hero-forms.mp4) |
 | CPU Steve picks Alex | fb082b06c | Yoga: `cpu-pickel-group-2`, 0–5.5 s | [Open the clip](media/training-steve-forms.mp4) |
+| Player 1 Villager previews and picks Girl | 9616903e8 | Yoga: `villager-9616903e-yoga-diag/player-girl`, 0.25–8.75 s | [Open the clip](media/training-villager-forms.mp4) |
 | Player 1 previews Pyra and picks Mythra | 2a8eeffcd | XPS: `r040-forms-docs-xps/aegis`, 0.35–12.1 s | [Open the clip](media/training-aegis-forms.mp4) |
 | CPU cycles Squirtle and Ivysaur before picking Charizard | 2a8eeffcd | XPS: `r040-forms-docs-xps/pokemon-trainer`, 0.35–13.25 s | [Open the clip](media/training-pokemon-trainer-forms.mp4) |
 
