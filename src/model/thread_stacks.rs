@@ -280,7 +280,8 @@ pub const SERVICE_STACK: CallbackStack = CallbackStack {
     name: "native-service",
     bytes: 236 * KIB,
     count: 2,
-    static_bound: 178_256,
+    // Standalone 0.4.0 fb8811abf diagnostic ELF direct-call depth.
+    static_bound: 178_272,
     native_room: 63_728,
     native_bound: 1_936,
     measured_in: "Eden final-surface-acc-d8679593-r2 ([HookStack] site=native_service min_free=63728)",
