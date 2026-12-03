@@ -236,6 +236,17 @@ fn a_late_new_mii_retires_the_same_setup_session_as_an_ordinary_new_pick() {
 
 #[test]
 fn actual_owned_waiting_commit_restores_the_settled_costume() {
+    let bank = include_str!("../src/runtime/roster/native_body_bank.rs");
+    for adapter in [
+        include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
+        include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
+    ] {
+        let prepare = block(adapter, "unsafe fn begin_prepare(");
+        assert!(prepare.contains("restore.is_some_and(|value| value.fighter.is_saved_costume())"));
+        let already_active = block(prepare, "if colour_change != Some(true)");
+        assert!(already_active.find("if colour_change.is_none() { return false; }").unwrap()
+            < already_active.find("s.restore=None").unwrap());
+    }
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let trio = include_str!("../src/model/swap/trio.rs");
     let choices = include_str!("../src/model/swap/choices.rs");
@@ -254,6 +265,7 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         ("// QUICKPLAY_FAMILY", block(backend, "pub const fn quickplay_family(")),
         ("// COMMIT_OWNED_PICK", block(roster, "fn commit_owned_pick(")),
         ("// SETTLED_COSTUME", block(roster, "fn settled_costume(")),
+        ("// MANAGED_COSTUME_CHANGE", block(bank, "pub(super) unsafe fn costume_change(")),
     ] {
         fixture = replace_once(fixture, marker, actual);
     }

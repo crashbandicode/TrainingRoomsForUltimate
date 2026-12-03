@@ -18796,7 +18796,7 @@
    "dest": "src/runtime/roster/native_body_bank.rs",
    "crate": "root",
    "src_sha256": "ccf7ac678691fa0101a1eff5dbd9300a1b12fe64e9ebbde515697adfbb841c98",
-   "dest_sha256": "eb872dc47db6ad9e735ca8da70047f7c039d64767d17f1ef8971e7791d44dc99",
+   "dest_sha256": "0fd513734a9dd2d0aa18a01d8928712a2846cfc5b88923a51e524d15f567bbce",
    "edits": [
     {
      "old": "unsafe fn finalize_entry(entry: *mut u8) -> u64 {\n",
@@ -22210,6 +22210,11 @@
      "old": "}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\npub(super) fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {\n    let (wanted, wanted_count) = reload_kinds(incoming);\n    let (current, current_count) = reload_kinds(outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count]);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n",
      "new": "}\n\n/// Decide whether the requested palette needs a new resource owner configuration.\npub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {\n    use super::native_fighter_install::COSTUME;\n    let costume = incoming[COSTUME];\n    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());\n    costume != outgoing[COSTUME]\n        || (crate::engine::swap::trio::TrioFighter::supports_form(kind) && resource_costume(owner).is_some_and(|current| current != costume))\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\npub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {\n    let (wanted, wanted_count) = reload_kinds(incoming);\n    let (current, current_count) = reload_kinds(outgoing);\n    let costume_changed = costume_reload(owner, incoming, outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count], costume_changed);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
+     "old": "\n/// Decide whether the requested palette needs a new resource owner configuration.\npub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {\n    use super::native_fighter_install::COSTUME;\n    let costume = incoming[COSTUME];\n    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());\n    costume != outgoing[COSTUME]\n        || (crate::engine::swap::trio::TrioFighter::supports_form(kind) && resource_costume(owner).is_some_and(|current| current != costume))\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\n",
+     "new": "\n/// Decide whether the requested palette needs a new resource owner configuration.\npub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {\n    costume_change(owner, incoming, outgoing, false).unwrap_or(false)\n}\n\n/// None means an exact return may not use the already-active shortcut yet.\npub(super) unsafe fn costume_change(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], exact: bool) -> Option<bool> {\n    use super::native_fighter_install::COSTUME;\n    let costume = incoming[COSTUME];\n    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());\n    if !crate::engine::swap::trio::TrioFighter::supports_form(kind) {\n        return Some(costume != outgoing[COSTUME]);\n    }\n    super::settled_costume(Some(costume), outgoing[COSTUME], exact, || resource_costume(owner))\n        .map(|settled| !settled)\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\n"
     }
    ]
   },
@@ -25434,7 +25439,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "18c851c83944ab1037467fe64e0f37bce011c406281e0bed5ba498439651ab01",
+   "dest_sha256": "b700a62a0595a8014c20710543747821047b5df89ed1eaa408c8b562f9c83c42",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -26647,6 +26652,16 @@
      "old": "    };\n    let resolved=if let Some(value)=restore {\n        let original=TrioFighter::at_costume(origin.original_kind,origin.descriptor[0x41]).is_some_and(|fighter|\n            value.matches_original(fighter,descriptor_forms(&origin.descriptor),origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else {mii_cycle::Target::Fighter(value.fighter.kind())}};\n",
      "new": "    };\n    let resolved=if let Some(value)=restore {\n        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else {mii_cycle::Target::Fighter(value.fighter.kind())}};\n",
      "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
+     "old": "        }\n        return false;\n    }\n    // Receipt renewal cannot become a fighter change if user intent or native\n    // state changed since it was queued. Only the qualified no-INSTALL branch above applies.\n    if !request.can_install() {clear_request(request);return false;}\n",
+     "new": "        }\n        return false;\n    }\n    let colour_change = colour_change.unwrap_or(false);\n    // Receipt renewal cannot become a fighter change if user intent or native\n    // state changed since it was queued. Only the qualified no-INSTALL branch above applies.\n    if !request.can_install() {clear_request(request);return false;}\n"
+    },
+    {
+     "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
+     "old": "    // no INSTALL or record publication is needed.\n    // A ready owned bank whose live member is already this ordinary target needs\n    // only the same cursor/receipt update, never a member switch or INSTALL.\n    let colour_change = super::body_bank::costume_reload(current.binding.owner,&descriptor,&current.descriptor);\n    let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && if request.replay().is_some() || restore.is_some() {active==publish} else {\n            crate::engine::mii::role_owner::payload_already_active(active,publish,\n                destination.target==Target::ORIGINAL)\n        } {\n        let mut s=STATE.lock();\n        if !s.departed && !s.busy() && s.request==Some(request)\n            && request_current(request,active) {\n",
+     "new": "    // no INSTALL or record publication is needed.\n    // A ready owned bank whose live member is already this ordinary target needs\n    // only the same cursor/receipt update, never a member switch or INSTALL.\n    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,\n        restore.is_some_and(|value| value.fighter.is_saved_costume()));\n    let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    let same_payload = if request.replay().is_some() || restore.is_some() {active==publish} else {\n        crate::engine::mii::role_owner::payload_already_active(active,publish, destination.target==Target::ORIGINAL)\n    };\n    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && same_payload {\n        if colour_change.is_none() { return false; }\n        let mut s=STATE.lock();\n        if !s.departed && !s.busy() && s.request==Some(request)\n            && request_current(request,active) {\n"
     }
    ]
   },
@@ -27610,7 +27625,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "b6daa933b429125d06ee5fcac9d2da625726964c23ac59db0f88259062d1fd99",
+   "dest_sha256": "6d0ece58149d67c44f7b50a8dada07de186807cbcb61d82009f453cf128eef56",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -28783,6 +28798,16 @@
      "old": "    };\n    let resolved=if let Some(value)=restore {\n        let original=TrioFighter::at_costume(origin.original_kind,origin.descriptor[0x41]).is_some_and(|fighter|\n            value.matches_original(fighter,descriptor_forms(&origin.descriptor),origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {\n",
      "new": "    };\n    let resolved=if let Some(value)=restore {\n        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {\n",
      "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
+     "old": "        }\n        return false;\n    }\n    // A changed hat cannot reuse the retained O resource key. Skip same-class\n    // and let publish() take the fresh-O constructor. Equal hats keep the proof.\n    let hat_change=match (active,publish) {\n",
+     "new": "        }\n        return false;\n    }\n    let colour_change = colour_change.unwrap_or(false);\n    // A changed hat cannot reuse the retained O resource key. Skip same-class\n    // and let publish() take the fresh-O constructor. Equal hats keep the proof.\n    let hat_change=match (active,publish) {\n"
+    },
+    {
+     "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
+     "old": "    };\n    // A ready owned bank whose live member is already this ordinary target is the\n    // same visible fighter: an order update only, never a switch or INSTALL.\n    let colour_change = super::body_bank::costume_reload(current.binding.owner,&descriptor,&current.descriptor);\n    let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    // Identical configuration/group needs only an order update, never INSTALL.\n    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && crate::engine::mii::role_owner::payload_already_active(active,publish,\n            restore.is_some() || destination.target==mii_cycle::Target::Original) {\n        let mut s=STATE.lock();\n        if !s.busy() && s.request==Some(request)\n            && request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n",
+     "new": "    };\n    // A ready owned bank whose live member is already this ordinary target is the\n    // same visible fighter: an order update only, never a switch or INSTALL.\n    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,\n        restore.is_some_and(|value| value.fighter.is_saved_costume()));\n    let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    // Identical configuration/group needs only an order update, never INSTALL.\n    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && crate::engine::mii::role_owner::payload_already_active(active,publish,\n            restore.is_some() || destination.target==mii_cycle::Target::Original) {\n        if colour_change.is_none() { return false; }\n        let mut s=STATE.lock();\n        if !s.busy() && s.request==Some(request)\n            && request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n"
     }
    ]
   },

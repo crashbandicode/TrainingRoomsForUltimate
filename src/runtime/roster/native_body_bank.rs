@@ -1385,11 +1385,19 @@ fn reload_kinds(descriptor: &[u8; 0x70]) -> ([u32; 3], usize) {
 
 /// Decide whether the requested palette needs a new resource owner configuration.
 pub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {
+    costume_change(owner, incoming, outgoing, false).unwrap_or(false)
+}
+
+/// None means an exact return may not use the already-active shortcut yet.
+pub(super) unsafe fn costume_change(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], exact: bool) -> Option<bool> {
     use super::native_fighter_install::COSTUME;
     let costume = incoming[COSTUME];
     let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());
-    costume != outgoing[COSTUME]
-        || (crate::engine::swap::trio::TrioFighter::supports_form(kind) && resource_costume(owner).is_some_and(|current| current != costume))
+    if !crate::engine::swap::trio::TrioFighter::supports_form(kind) {
+        return Some(costume != outgoing[COSTUME]);
+    }
+    super::settled_costume(Some(costume), outgoing[COSTUME], exact, || resource_costume(owner))
+        .map(|settled| !settled)
 }
 
 /// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.
