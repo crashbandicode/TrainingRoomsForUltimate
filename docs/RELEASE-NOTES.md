@@ -12,26 +12,30 @@
 | --- | --- |
 | [Chosen hitboxes](guide/break-the-targets.md) | Record Player 1, step through a move and save its chosen hits with the course. |
 | Per-target practice | Assign hits by number, flash wrong hits and track precision. |
-| [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Pick from nine tiles in Training or waiting rooms. Cycles and saves keep your choices. |
+| [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Pick from ten tiles in Training or waiting rooms. Cycles and saves keep your choices. |
+| December 3 update | The file now includes Villager’s boy and girl forms. |
 | [Eggs-ercise](guide/eggs-ercise.md) | The lock-on helper stays inside the pictured disc as it crosses a platform. |
 
 ### v0.4.0: tested
 
-The developer played this build on a Nintendo Switch on December 3, 2026 and reported that the new features work.
+The developer played the original December 3 build (`2a8eeffc`) on a Nintendo Switch and reported that its new features work.
 
-| Check | Result | Evidence under `artifacts/phase23/btt-hitbox/form-variants/` |
+| Check | Result | Evidence under `artifacts/phase23/btt-hitbox/` |
 | --- | --- | --- |
-| Host tests | 3,869 passed, 0 failed, 4 ignored | `gate-2a8eeffcd/` |
-| Eden form checks | All 24 groups across the seven added fighters loaded on Player or CPU. | `ACCEPTANCE.md` |
-| Eden release smoke | Training loaded Erdrick and Alph. The waiting-room CPU loaded Alex. | `exact-release-smoke/RUN.md` |
+| Host tests | 3,869 passed, 0 failed, 4 ignored | `form-variants/gate-2a8eeffcd/` |
+| Eden form checks | All 24 groups across the seven added fighters loaded on Player or CPU. | `form-variants/ACCEPTANCE.md` |
+| Eden release smoke | Training loaded Erdrick and Alph. The waiting-room CPU loaded Alex. | `form-variants/exact-release-smoke/RUN.md` |
+| Updated file | 3,869 host tests passed, four ignored. | `villager-row/gate-3780adb02/` |
+| Villager in Eden | X wrapped, both forms loaded, and a numbered save restored Girl. | `villager-row/RUN.md` |
+| Updated release smoke | Training loaded Girl and Alph. Waiting-room practice loaded the CPU portrait. | `villager-row/RUN.md` |
 
 ### v0.4.0: file
 
 | Item | Value |
 | --- | --- |
 | [Download v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | `libtraining_rooms.nro` (5,726,208 bytes) |
-| Footer | `0.4.0 · release 2a8eeffc` |
-| SHA-256 | `2de4e6e4d6f7e54248461f4f2afd7762176d12d01e5e9bb873a7fd424cc64e43` |
+| Footer | `0.4.0 · release 3780adb0` |
+| SHA-256 | `23330b6b4a14342ecc13467e75a13cda00b2360ba4b234f64f87b82becd8ad0f` |
 
 ### v0.4.0: known limits
 
@@ -39,7 +43,7 @@ The developer played this build on a Nintendo Switch on December 3, 2026 and rep
 | --- | --- |
 | Online | Static audit and Eden only. No two-console online test. |
 | Alternate voices | Read back from the game, without a listening check. |
-| Waiting room, Lobby Practice On | Preloads 152 small fighter icons instead of 103 (about 1.0 MB more). |
+| Waiting room, Lobby Practice On | Preloads 159 small fighter icons instead of 103 (about 1.15 MB more). |
 | Icon memory | The console memory cost was not measured. |
 | Earlier releases | The [v0.2.0 limits](#v0-2-0-known-limits) still apply. |
 

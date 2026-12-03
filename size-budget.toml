@@ -3465,3 +3465,11 @@ ceiling = 224997
 date = "2026-12-03"
 reason = "Seven stock costume rows add 48 normalized lines to the existing form picker."
 approved_by = "tr-primary-4, 2026-12-03 round 3 form-variants brief, under the measured release NRO and BSS limits."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 225001
+date = "2026-12-03"
+reason = "Villager reuses the alternating stock costume groups in one table entry, adding four normalized implementation lines."
+approved_by = "tr-primary-4, 2026-12-03 Villager row brief, under the measured release NRO and BSS limits."
