@@ -100,6 +100,11 @@ impl TrioFighter {
         Some(Self(form.0 | 0x2000 | (u32::from(costume) << 10)))
     }
 
+    /// Keep the settled palette in runtime memory while legacy fighters still inherit.
+    pub fn with_exact_costume(self, costume: u8) -> Self {
+        Self::saved_costume(self.kind(), costume).unwrap_or(self)
+    }
+
     pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }
 
     pub fn requested_costume(self, inherited: u8) -> Option<u8> {
