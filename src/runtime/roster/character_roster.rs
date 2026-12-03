@@ -1913,9 +1913,8 @@ fn policy_rejected_hud(accepted: bool) -> bool {
         == mii_hud_portrait_policy::HudStep::RefreshFallback
 }
 
-/// Native reset already owns the HUD lookup. Admit our fresh, active ordinary fighter
-/// body into its existing presentation helper; never retain a HUD pane reference. A Mii
-/// publication keeps native's own rebuild and is republished on the service callback.
+/// Native reset owns the HUD pane. Admit eligible ordinary publications into its
+/// lookup and defer costume-group or Mii refresh to the entry service.
 /// Both native reset hooks arrive here: one short roster lock, no native calls.
 pub unsafe fn allow_portrait(ctx: &mut InlineCtx, entry_id: u64, entry: *const u8) {
     if entry_id > 1 {
@@ -1933,14 +1932,13 @@ pub unsafe fn allow_portrait(ctx: &mut InlineCtx, entry_id: u64, entry: *const u
         REBUILT[role as usize].store(true, Ordering::Release);
         return;
     }
-    if scope(role).is_none_or(|s| s.mode != 0x04040000) {
+    let owner = entry_id as u32;
+    if scope(role).is_none_or(|s| s.owner != owner || s.mode != 0x04040000) {
         return;
     }
     let rebuild = {
         let state = state_for(role).lock();
-        state
-            .presented
-            .rebuild(state.loaded, entry as usize, ctx.registers[0].x() as u32)
+        state.presented.rebuild(state.loaded, entry as usize, owner, ctx.registers[0].x() as u32)
     };
     match rebuild {
         Rebuild::Admit((_, owner, kind)) => {
@@ -1953,11 +1951,9 @@ pub unsafe fn allow_portrait(ctx: &mut InlineCtx, entry_id: u64, entry: *const u
     }
 }
 
-/// Native reset rebuilt the original CSS portrait over this role's live Mii publication.
-/// On the service callback, after `mii_hud_portrait::service`: revalidate the receipt and
-/// the live body, then republish the live kind once. The exact lifecycle restores its own
-/// texture. Global INSTALL activity can belong to another role or a helper: defer
-/// consumption while it is busy, rather than lose this role's reset notification.
+/// Native reset uses the cached CSS palette. After the reset, revalidate the
+/// publication on the live Training owner and refresh it once. Wait while any
+/// INSTALL is active so another operation cannot consume this notification.
 unsafe fn republish_after_rebuild(entry: *mut u8, owner: u32) {
     let role = match owner {
         0 => Role::Player,
@@ -1981,18 +1977,18 @@ unsafe fn republish_after_rebuild(entry: *mut u8, owner: u32) {
         {
             return;
         }
-        state.presented.rebuild(state.loaded, entry as usize, live)
+        state.presented.rebuild(state.loaded, entry as usize, owner, live)
     };
     REBUILT[role as usize].store(false, Ordering::Release);
-    let Rebuild::Republish((_, published, kind)) = rebuild else { return; };
-    if published != owner {
-        return;
-    }
-    {
+    let Rebuild::Republish((_, _, kind)) = rebuild else { return; };
+    if TrioFighter::supports_form(kind) {
+        // The native listener reads the live owner's E+0x19 for this slot.
+        refresh_hud(entry, owner, kind);
+    } else {
         mii_hud_portrait::represent(entry, owner, kind);
-        // WP-P shadow readback after the native reset republish (the L+R+A class).
-        crate::runtime::roster::presentation::shadow_readback(BASE.load(Ordering::Acquire), owner, kind, false, "native reset");
     }
+    // WP-P shadow readback after the native reset republish (the L+R+A class).
+    crate::runtime::roster::presentation::shadow_readback(BASE.load(Ordering::Acquire), owner, kind, false, "native reset");
 }
 
 #[repr(C)]
