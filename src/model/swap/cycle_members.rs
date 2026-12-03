@@ -28,10 +28,9 @@ pub fn mii_index(kind: u32) -> Option<usize> {
     (0x48..=0x4a).contains(&kind).then(|| (kind - 0x48) as usize)
 }
 
-/// The typed roster of a portrait grid's `[all, ranks...]` values, read as the menu's typed view reads them
-/// (`OrderedFighterRoster`'s own deserializer); values it refuses are All, the grid's own fallback (`RosterEditor::values`).
+/// The typed roster of a portrait grid's stored cycle values. Invalid data uses the same All fallback as the editor.
 pub fn roster_of(values: &[u8]) -> OrderedFighterRoster {
-    serde_json::from_value(serde_json::Value::from(values.to_vec())).unwrap_or(OrderedFighterRoster::all())
+    OrderedFighterRoster::from_values(values).unwrap_or_else(OrderedFighterRoster::all)
 }
 
 /// The ordered members of one role's cycle, before slot 0 is taken out: All in CSS order, otherwise the ranks in rank
