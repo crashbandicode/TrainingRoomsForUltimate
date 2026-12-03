@@ -246,7 +246,7 @@ fn fighter_form_value(id: &str, index: usize, value: u8) -> bool {
 
 fn kept_value(id: &str, value: Value) -> Value {
     if matches!(id, "player_roster" | "cpu_roster") {
-        use super::swap::ordered_roster::{OrderedFighterRoster, CYCLE_VALUES};
+        use super::ordered_roster::{OrderedFighterRoster, CYCLE_VALUES};
         if value.as_array().is_some_and(|values| values.len() == CYCLE_VALUES) {
             return value;
         }
@@ -911,7 +911,7 @@ mod tests {
     }
 
     fn cycle_settings_migrate_and_round_trip_both_roles_and_defaults() {
-        use crate::model::swap::ordered_roster::OrderedFighterRoster;
+        use crate::model::ordered_roster::OrderedFighterRoster;
         use crate::model::trio::{TrioFighter, CHOICES};
 
         let pos = |kind| CHOICES.iter().position(|(candidate, _)| *candidate == kind).unwrap();
