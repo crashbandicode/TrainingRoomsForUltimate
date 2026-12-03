@@ -144,6 +144,11 @@ fn core04_unknown_keys_kept_on_rewrite() {
             for (key, value) in before {
                 if settings::RETIRED.contains(&key.as_str()) {
                     assert!(!after.contains_key(key), "{key} should be dropped");
+                } else if matches!(key.as_str(), "player_roster" | "cpu_roster") {
+                    // The legacy fixture has only ranks. Its order survives with no explicit forms.
+                    let mut expected = value.as_array().unwrap().clone();
+                    expected.resize(model::ordered_roster::CYCLE_VALUES, json!(0));
+                    assert_eq!(after[key], Value::Array(expected), "{snapshot}.{key}");
                 } else if key == "hitbox_vis" {
                     // rc.14: the two-option row comes back as the checklist (`legend::migrate`, `legend_old_hitbox_vis_migrates`).
                     assert_eq!(after.get(key).and_then(Value::as_array).map(Vec::len), Some(7), "{snapshot}.{key}");
