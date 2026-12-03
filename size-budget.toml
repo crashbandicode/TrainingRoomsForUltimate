@@ -3473,3 +3473,11 @@ ceiling = 225001
 date = "2026-12-03"
 reason = "Villager reuses the alternating stock costume groups in one table entry, adding four normalized implementation lines."
 approved_by = "tr-primary-4, 2026-12-03 Villager row brief, under the measured release NRO and BSS limits."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 225015
+date = "2026-12-03"
+reason = "Two costume rows select the Ice Climbers’ lead and Pikachu’s gender, adding 14 normalized lines."
+approved_by = "tr-primary-4, 2026-12-03 Ice Climbers and Pikachu brief, under the measured NRO and BSS limits."

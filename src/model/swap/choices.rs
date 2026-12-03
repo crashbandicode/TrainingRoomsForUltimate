@@ -133,6 +133,12 @@ pub(crate) const COSTUME_ROWS: &[CostumeRow] = &[
         CostumeGroup(&[0, 2, 4], None), CostumeGroup(&[1, 3, 5], None), CostumeGroup(&[6], None), CostumeGroup(&[7], None),
     ] },
     CostumeRow { kind: 0x30, groups: ALTERNATING }, // Villager
+    CostumeRow { kind: 0x4b, groups: &[ // Ice Climbers
+        CostumeGroup(&[0, 1, 2, 3], Some("Popo leads")), CostumeGroup(&[4, 5, 6, 7], Some("Nana leads")),
+    ] },
+    CostumeRow { kind: 0x08, groups: &[ // Pikachu
+        CostumeGroup(&[0, 1, 2, 3, 4, 5], Some("Male")), CostumeGroup(&[6, 7], Some("Female")),
+    ] },
 ];
 
 pub(crate) const fn costume_row_index(kind: u32) -> Option<usize> {
