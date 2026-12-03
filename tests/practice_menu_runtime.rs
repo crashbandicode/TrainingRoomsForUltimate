@@ -1306,6 +1306,63 @@ fn btt_precision_requires_a_projectile_observation_when_enabled() {
 }
 
 #[test]
+fn trace_review_restores_only_the_camera_it_borrowed() {
+    let camera = src("src/runtime/features/btt_camera.rs");
+    let pass = item(&camera, "pub unsafe fn frame(");
+    let owner = "p.manager == manager && stage == Some((p.scene, p.stage))";
+    assert!(pass.contains("let stage = scene.filter(|_| manager != 0"));
+    assert!(pass.contains(owner));
+    assert!(pass.contains("review_camera(want_review, stage, manager, same_camera)"));
+    assert!(pass.contains("let mode = (manager != 0 && scene.is_some()).then("));
+    assert!(pass.contains("if let (Some(review), Some(model::FIXED)) = (review, mode)"));
+    let restore = item(&camera, "unsafe fn review_camera(");
+    assert!(restore.contains("(false, previous) => {"));
+    assert!(restore.contains("if let Some(p) = previous"));
+    assert!(restore.contains(".write_volatile(p.saved)"));
+    let (_, after_native) = pass.split_once("natives::change_active_camera(manager, to)").unwrap();
+    assert!(after_native.contains("if to == model::FIXED && review.is_none()"));
+    assert!(after_native.contains("if let Some(p) = same_camera"));
+    assert!(after_native.contains(".write_volatile(p.saved)"));
+
+    let fit = item(&camera, "unsafe fn frame_review(");
+    let (before_recheck, after_recheck) = fit.split_once("if !super::target_trace::camera_frame_current(&frame) { return; }").unwrap();
+    assert!(!before_recheck.contains(".write_volatile("));
+    assert!(after_recheck.contains("field.write_volatile(next)"));
+}
+
+#[test]
+fn native_scene_departure_retires_trace_and_fences_borrowed_hud() {
+    let lobby = src("src/runtime/lobby/training/lobby.rs");
+    let clock = item(&lobby, "pub fn update()");
+    let changed = clock.split_once("if decision.scene_changed").unwrap().1;
+    assert!(changed.contains("super::practice::scene_departed();"));
+    assert!(item(&lobby, "pub fn try_requested()").contains("&& is_waiting_scene()"));
+
+    let lease = src("src/runtime/lobby/training/practice.rs");
+    assert!(item(&lease, "pub fn scene_departed()").contains("depart_session();"));
+    assert!(item(&lease, "fn depart_session()").contains("|| super::clear_session_state(false)"));
+    let training = src("src/runtime/lobby/training/mod.rs");
+    assert!(item(&training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip);"));
+    let recorder = src("src/runtime/features/recorder.rs");
+    let end = item(&recorder, "pub fn session_clear(");
+    assert!(end.contains("target_trace::session_clear();"));
+    assert!(end.contains("ui::clear_session_state();"));
+    let trace = src("src/runtime/features/target_trace.rs");
+    assert!(item(&trace, "pub(super) fn session_clear()").contains("STATUS.fetch_update("));
+    let ui = src("src/runtime/ui/mod.rs");
+    assert!(item(&ui, "pub fn clear_session_state()").contains("facts::forget_frame_facts();"));
+
+    let tick = src("src/runtime/ui/tick.rs");
+    let pass = item(&tick, "pub unsafe fn tick(");
+    let restrict = pass.find("if (waiting && !lobby) || (!waiting && !game::is_training_mode())").unwrap();
+    let stop = pass.find("renderer_lost(\"practice layout inactive\");\n        return;").unwrap();
+    let paint = pass.find("panes.draw_precision(").unwrap().min(pass.find("panes.draw_trace(").unwrap())
+        .min(pass.find("panes.draw_capture(").unwrap());
+    assert!(restrict < stop && stop < paint);
+}
+
+
+#[test]
 fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
     let tick = src("src/runtime/ui/tick.rs");
     let pass = item(&tick, "pub unsafe fn tick(");
