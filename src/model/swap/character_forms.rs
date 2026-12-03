@@ -496,6 +496,21 @@ mod tests {
         assert_eq!(receipt.rebuild(None, CPU_ENTRY, GUNNER), Rebuild::Native);
     }
 
+    fn costume_group_publications_refresh_the_live_card_after_native_reset() {
+        for (owner, kind) in [(0, 0x2b), (1, 0x56)] {
+            let body = (CPU_ENTRY, owner, kind);
+            let mut presented = PresentedReceipt::NONE;
+            assert_eq!(presented.rebuild(None, CPU_ENTRY, kind), Rebuild::Native);
+            assert_eq!(presented.rebuild(Some(body), CPU_ENTRY, kind), Rebuild::Republish(body));
+
+            presented.publish(CPU_ENTRY, owner, kind);
+            assert_eq!(presented.rebuild(None, CPU_ENTRY, kind), Rebuild::Republish(body));
+            assert_eq!(presented.rebuild(None, OTHER_ENTRY, kind), Rebuild::Native);
+            presented.retire_entry(CPU_ENTRY);
+            assert_eq!(presented.rebuild(None, CPU_ENTRY, kind), Rebuild::Native);
+        }
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -504,6 +519,7 @@ mod tests {
             ("native_ice_climbers_keep_both_bodies_active", native_ice_climbers_keep_both_bodies_active as fn()),
             ("player_visits_original_zero_and_cpu_returns_when_original_is_known", player_visits_original_zero_and_cpu_returns_when_original_is_known as fn()),
             ("solo_preference_follows_the_slot_not_just_the_kind", solo_preference_follows_the_slot_not_just_the_kind as fn()),
+            ("costume_group_publications_refresh_the_live_card_after_native_reset", costume_group_publications_refresh_the_live_card_after_native_reset as fn()),
             ("css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired", css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired as fn()),
         ]);
     }
