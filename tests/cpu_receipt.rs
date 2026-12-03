@@ -77,7 +77,7 @@ fn a_user_cpu_choice_still_gets_its_receipt() {
 /// Parity: the receipt and the persisted choice (`sync_selection`) follow one owner rule, for every receipt case, and
 /// a user receipt is exactly the existing bank notice.
 fn receipt_and_persisted_choice_follow_the_same_owner() {
-    for owner in [Requester::User, Requester::Practice] {
+    for owner in [Requester::User, Requester::Practice, Requester::SavedCostume] {
         for original in [false, true] {
             for publish in [false, true] {
                 let receipt = cpu_receipt(original, publish, owner);
@@ -92,7 +92,8 @@ fn receipt_and_persisted_choice_follow_the_same_owner() {
 
 /// The owner travels with the request: a Direct request is the user's unless a practice game marks it its own.
 fn the_request_carries_its_owner() {
-    let direct = Request::direct(7, 0x42).unwrap();
+    let fighter = crate::model::trio::TrioFighter::from_kind(0x42).unwrap();
+    let direct = Request::direct(7, crate::model::trio::FighterLook::relative(fighter)).unwrap();
     assert_eq!(direct.owner(), Requester::User);
     assert_eq!(Request::CYCLE.owner(), Requester::User);
     let practice = direct.owned(Requester::Practice);
@@ -117,32 +118,37 @@ fn case_table() {
 #[test]
 fn ordinary_loaders_keep_the_requested_form_and_expose_only_native_kind() {
     use crate::engine::mii::ordinary_player::Request as PlayerRequest;
-    // The dispatch payload carries an explicit second form above the native kind byte.
+    use crate::model::trio::{FighterLook, TrioFighter};
     for kind in [0x2b, 0x56] {
-        let pick = kind | (2 << 8);
-        let player = PlayerRequest::direct(1, pick).unwrap();
+        let pick = FighterLook::relative(TrioFighter::from_encoded(kind | (2 << 8)).unwrap());
+        let inherited = FighterLook::relative(TrioFighter::from_kind(kind).unwrap());
+        let player = PlayerRequest::direct(1, pick, Requester::User).unwrap();
         let cpu = Request::direct(1, pick).unwrap();
         assert_eq!(player.direct_kind(), Some(kind));
         assert_eq!(cpu.direct_kind(), Some(kind));
-        assert_ne!(player, PlayerRequest::direct(1, kind).unwrap());
-        assert_ne!(cpu, Request::direct(1, kind).unwrap());
+        assert_ne!(player, PlayerRequest::direct(1, inherited, Requester::User).unwrap());
+        assert_ne!(cpu, Request::direct(1, inherited).unwrap());
     }
 }
 
 #[test]
 fn both_role_requests_can_carry_an_exact_saved_costume_across_palettes() {
     use crate::engine::mii::ordinary_player::Request as PlayerRequest;
-    use crate::engine::swap::trio::TrioFighter;
+    use crate::model::trio::{FighterLook, TrioFighter};
     for kind in [0x2b, 0x56] {
         for costume in 0..8u8 {
             let form = TrioFighter::at_costume(kind, costume).unwrap();
-            let pick = form.encoded() | 0x2000 | (u32::from(costume) << 10);
-            let player = PlayerRequest::direct(1, pick).unwrap();
-            let cpu = Request::direct(1, pick).unwrap();
+            let pick = FighterLook::exact(kind, costume).unwrap();
+            let player = PlayerRequest::direct(1, pick, Requester::SavedCostume).unwrap();
+            let cpu = Request::direct(1, pick).unwrap().owned(Requester::SavedCostume);
+            assert_eq!(player.owner(), Requester::SavedCostume);
+            assert_eq!(cpu.owner(), Requester::SavedCostume);
+            assert_eq!(player.clip_kind(), None);
+            assert_eq!(cpu.clip_kind(), None);
             for selected in [player.direct_choice(), cpu.direct_choice()] {
                 let selected = selected.expect("saved exact palette must reach the roster");
                 assert_eq!(selected.kind(), kind);
-                assert_eq!(selected.form(), form.form());
+                assert_eq!(selected.fighter, form);
                 assert_eq!(selected.requested_costume(costume ^ 7), Some(costume));
             }
         }

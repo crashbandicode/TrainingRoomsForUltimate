@@ -58,10 +58,6 @@ impl TrioFighter {
     pub fn from_encoded(value: u32) -> Option<Self> {
         let kind = value & 0xff;
         match value >> 8 {
-            code if code & 0x20 != 0 => {
-                let pick = Self::saved_costume(kind, ((code >> 2) & 7) as u8)?;
-                (pick.encoded() == value).then_some(pick)
-            }
             0 => Self::from_kind(kind),
             1 | 2 if Self::supports_form(kind) => Some(Self(value)),
             _ => None,
@@ -93,28 +89,10 @@ impl TrioFighter {
         fighter.with_form(if costume & COSTUME_PAIRS[i].1 == 0 { CostumeForm::First } else { CostumeForm::Second })
     }
 
-    /// An exact saved or temporary body's palette, transported only on an internal direct request.
-    pub fn saved_costume(kind: u32, costume: u8) -> Option<Self> {
-        let form = Self::at_costume(kind, costume)?;
-        form.form()?;
-        Some(Self(form.0 | 0x2000 | (u32::from(costume) << 10)))
-    }
-
-    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }
-
     pub fn requested_costume(self, inherited: u8) -> Option<u8> {
-        if self.is_saved_costume() { return Some(((self.0 >> 10) & 7) as u8); }
         let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];
         let form = self.form()?;
         (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })
-    }
-
-    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {
-        self.kind() == live.kind() && if self.is_saved_costume() {
-            self == live
-        } else {
-            self.form().is_none_or(|form| live.form() == Some(form))
-        }
     }
 
     pub(crate) fn pick_value(self) -> u8 {
@@ -147,6 +125,45 @@ impl TrioFighter {
     }
     pub fn from_kind(kind: u32) -> Option<Self> {
         Self::supported_kind(kind).then_some(Self(kind))
+    }
+}
+
+/// The runtime look of a fighter choice. Menu values only keep the relative form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FighterLook {
+    pub fighter: TrioFighter,
+    costume: Option<u8>,
+}
+
+impl FighterLook {
+    pub const fn relative(fighter: TrioFighter) -> Self {
+        Self { fighter, costume: None }
+    }
+
+    pub fn exact(kind: u32, costume: u8) -> Option<Self> {
+        let fighter = TrioFighter::at_costume(kind, costume)?;
+        fighter.form()?;
+        Some(Self { fighter, costume: Some(costume) })
+    }
+
+    pub const fn costume(self) -> Option<u8> {
+        self.costume
+    }
+
+    pub const fn kind(self) -> u32 {
+        self.fighter.kind()
+    }
+
+    pub fn requested_costume(self, inherited: u8) -> Option<u8> {
+        self.costume.or_else(|| self.fighter.requested_costume(inherited))
+    }
+
+    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {
+        self.kind() == live.kind() && if self.costume.is_some() {
+            self == live
+        } else {
+            self.fighter.form().is_none_or(|form| live.fighter.form() == Some(form))
+        }
     }
 }
 

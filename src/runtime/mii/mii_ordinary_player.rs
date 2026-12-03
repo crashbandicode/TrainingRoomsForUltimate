@@ -55,7 +55,6 @@ struct Prepared {
     destination:mii_cycle::Step,
     same_class:Option<SameClass>,
     requester:Requester,
-    restores_costume:bool,
     /// Physical same-entry bank build (laid out by the planner; the target at its
     /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a
     /// terminal refusal releases INSTALL and retires authority.
@@ -372,7 +371,7 @@ pub(super) fn request_restore(value:WaitingValue)->bool {
     true
 }
 /// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.
-pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission> {
+pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,requester:Requester,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission> {
     if role!=Role::Player || !ENABLED.load(Ordering::Acquire) {return None;}
     let mut s=STATE.lock();
     let Some(owner)=s.owner.as_ref() else {
@@ -421,7 +420,7 @@ pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,rea
     }
     let request=match selection {
         Selection::Cycle=>Some(Request::CYCLE),
-        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.encoded()),
+        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f,requester),
         Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),
     };
     let manual_direct=user_request && matches!(selection,Selection::Direct(_));
@@ -562,7 +561,7 @@ pub(super) unsafe fn service(entry:*mut u8,owner:u32)->bool {
     if let Some(t)=tracked {
         if t.ticket.entry!=entry as usize {return false;}
         if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {
-            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {
+            if t.requester == Requester::SavedCostume && t.recovering.is_some() && INSTALL.owns(t.token) {
                 crate::runtime::features::states::refuse_setup_costume_reload(
                     Role::Player as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],
                 );
@@ -749,8 +748,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
              (o.origin,o.origin_saved,o.expected,o.active,o.cursor,s.catalog.as_ref().map(Arc::clone),request,s.restore,admitted))
     };
     let Some((origin,origin_saved,expected,active,cursor,Some(catalog),request,restore,admitted))=pending else{return false;};
-    let restores_costume = request.restores_costume();
-    let requester = if restores_costume { Requester::Practice } else { Requester::User };
+    let requester = request.owner();
     if !request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {
         clear_request(request);note("menu-close request expired before preparation");
         if request.clip_kind().is_some() {notify(Role::Player,"Character choice expired; select it again".into());}
@@ -787,9 +785,14 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 let forms=restore.map_or_else(||requested_forms_at(&menu,Role::Player,kind,step.cursor),|v|v.forms);
                 let mut descriptor=origin.descriptor;
                 let inherited = expected.descriptor[0x41];
-                let colour = restore.map_or_else(|| request.direct_choice()
-                    .or_else(|| step.cursor.and_then(|_| menu.player_roster.choice(kind)))
-                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));
+                let colour = if let Some(value) = restore {
+                    value.requested_costume(inherited)
+                } else if let Some(look) = request.direct_choice() {
+                    look.requested_costume(inherited)
+                } else {
+                    step.cursor.and_then(|_| menu.player_roster.choice(kind))
+                        .and_then(|fighter| fighter.requested_costume(inherited))
+                };
                 if let Some(colour) = colour {
                     descriptor[0x41] = colour;
                 }
@@ -1044,7 +1047,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         } else {
             let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,
                 data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,
-                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};
+                    descriptor:physical,publish,destination,same_class,requester,bank:bank_build})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };
@@ -1053,7 +1056,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     };
     // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.
     let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);
-    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],restores_costume);
+    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],requester == Requester::SavedCostume);
     trace!("[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false",
         track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,
         track.bank,&current.record[88..104]);

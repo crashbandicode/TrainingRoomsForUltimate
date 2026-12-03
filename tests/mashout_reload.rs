@@ -47,7 +47,7 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
         "if matches!(game.step, Step::Held | Step::Entering | Step::Result)",
     );
     let reload = block(source, "Step::Reload => {");
-    let choose = block(source, "if !wanted.matches_practice_cpu(live) {");
+    let choose = block(source, "if !FighterLook::relative(wanted).matches_practice_cpu(live) {");
     let choose_wanted = block(source, "let Some(wanted) = request.attacker() else {");
     let choose_gate = block(block(source, "Step::Choose => {"), "if !released");
     let release_start = source.find("let released =").unwrap();
@@ -70,11 +70,14 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
     let edge_picker = include_str!("../src/model/edge_juggle/picker.rs");
     let edge_model = &edge_picker[edge_picker.find("const FORM_GROUPS").unwrap()
         ..edge_picker.find("pub const HERO").unwrap()];
+    let trio = include_str!("../src/model/swap/trio.rs").split("impl Serialize").next().unwrap()
+        .replace("use serde::{Deserialize, Deserializer, Serialize, Serializer};", "");
+    let choices = include_str!("../src/model/swap/choices.rs");
     let fixture = FIXTURE
         .replace("// EDGE_CPU_SERVICE", edge_service)
         .replace("// EDGE_CPU_MODEL", edge_model)
-        .replace("// SAVED_COSTUME", block(include_str!("../src/model/swap/trio.rs"), "pub fn is_saved_costume("))
-        .replace("// COSTUME_MATCH", block(include_str!("../src/model/swap/trio.rs"), "pub(crate) fn matches_practice_cpu("))
+        .replace("// FIGHTER_CHOICES", choices)
+        .replace("// TRIO", &trio)
         .replace("// MISSING", &format!("{missing};"))
         .replace("// IDENTITY", identity)
         .replace("// RELOAD", reload)

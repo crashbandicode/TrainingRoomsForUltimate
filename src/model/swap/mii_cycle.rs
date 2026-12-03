@@ -421,8 +421,11 @@ mod tests {
         let before = preferences;
         let original = Identity::Fighter(0);
         let ordered = roster(&[6, 0x48, 8]);
-        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, 0x48).unwrap();
-        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, 0x48).unwrap();
+        use crate::engine::mii::ordinary_player::Requester;
+        use crate::model::trio::{FighterLook, TrioFighter};
+        let look = FighterLook::relative(TrioFighter::from_kind(0x48).unwrap());
+        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, look, Requester::User).unwrap();
+        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, look).unwrap();
         assert!(player_request.current(7, None));
         assert!(cpu_request.current(7, None));
         assert!(!player_request.current(8, None));

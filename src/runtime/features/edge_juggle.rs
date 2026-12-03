@@ -419,12 +419,12 @@ pub(super) fn cpu_selection() -> Option<u32> {
     OPPONENT.read().fighter
 }
 
-fn observed_cpu() -> Option<u32> {
+fn observed_cpu() -> Option<crate::model::trio::FighterLook> {
     use crate::runtime::roster::character_roster as roster;
     let kind = roster::cpu_kind()?;
     let body = unsafe { CpuBody::current()? };
     (unsafe { natives::fighter_kind(body.accessor) } == Some(kind as i32)).then_some(())?;
-    Some(unsafe { roster::observed_practice_cpu(kind, body.accessor)? }.encoded())
+    unsafe { roster::observed_practice_cpu(kind, body.accessor) }
 }
 
 /// A left picker has not let go of the CPU yet. Its menu request is still to be taken: the menu opens on Player 1's
@@ -2250,7 +2250,7 @@ pub unsafe fn frame(fighter: usize) {
     let opponent = active_run.map_or_else(|| OPPONENT.read(), |run| run.opponent);
     if practice_cpu::switching() || opponent.fighter.is_some_and(|wanted| {
         crate::runtime::roster::character_roster::observed_practice_cpu(kind as u32, cpu)
-            .is_none_or(|live| !practice_cpu::answers(wanted, live.encoded()))
+            .is_none_or(|live| !practice_cpu::answers(wanted, live))
     }) {
         clear_trap_publication();
         engine.wake_cpu(Some(body));

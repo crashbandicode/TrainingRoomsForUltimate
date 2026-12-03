@@ -15,6 +15,7 @@ use crate::model::mashout::{
     native::Clock,
 };
 use crate::model::practice_games::Game as PracticeGame;
+use crate::model::trio::FighterLook;
 use crate::model::{
     input_delay::MappedInputs,
     notify::DEFAULT_COLOR,
@@ -469,7 +470,7 @@ struct Game {
     /// The next attempt's roll: kept through a restart before that attempt starts (its own attacker load runs the
     /// reset hub), consumed when the attempt starts, dropped when the settings change. One Random roll per attempt.
     roll: Option<Scenario>,
-    original: Option<u32>,
+    original: Option<FighterLook>,
     p1: usize,
     cpu: usize,
     clock: Option<Clock>,
@@ -1508,7 +1509,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 game.fail("Attacker unavailable");
                 return;
             };
-            game.original.get_or_insert(live.encoded());
+            game.original.get_or_insert(live);
             game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
             own_result(game.generation);
             game.p1 = p1;
@@ -1525,13 +1526,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 worker::Event::Setup(game.generation, "Mash out · Loading attacker"),
                 game.generation,
             );
-            if !wanted.matches_practice_cpu(live) {
+            if !FighterLook::relative(wanted).matches_practice_cpu(live) {
                 if crate::runtime::roster::character_roster::cpu_reload_ready() {
                     TEMP_KIND.store(wanted.kind(), Ordering::Release);
                     // The install re-inits the attacker even when the fighter cache hands back the same body and
                     // object ID (brt-probe-44b6131e-xps-1: Joker lost Arsene): Reload asks for the CPU's buffs again.
                     game.buffed = game.buffed.map(|_| (0, 0));
-                    if !crate::runtime::roster::character_roster::request_practice_cpu(wanted) {
+                    if !crate::runtime::roster::character_roster::request_practice_cpu(FighterLook::relative(wanted)) {
                         // restriction: MASH-M1-MISMATCH
                         game.fail("Attacker unavailable");
                     }
@@ -1548,7 +1549,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 if live.is_none() && crate::engine::swap::trio::TrioFighter::supports_form(kind) {
                     return;
                 }
-                if !game.requested.and_then(Scenario::attacker).zip(live).is_some_and(|(wanted, live)| wanted.matches_practice_cpu(live)) {
+                if !game.requested.and_then(Scenario::attacker).zip(live).is_some_and(|(wanted, live)| FighterLook::relative(wanted).matches_practice_cpu(live)) {
                     // restriction: MASH-M1-MISMATCH
                     game.fail("Attacker unavailable");
                     return;
@@ -2215,7 +2216,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             {
                 return;
             }
-            let Some(original) = game.original.and_then(crate::engine::swap::trio::TrioFighter::from_encoded) else {
+            let Some(original) = game.original else {
                 game.end_practice();
                 return;
             };
