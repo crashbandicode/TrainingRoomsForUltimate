@@ -20,9 +20,9 @@ Pick both fighters and the order the cycle chords step through ([Fighter cycles]
 
 ### Fighter forms
 
-Press X to preview the next form and A to confirm it in Training or waiting-room practice.
+In Training or waiting-room practice, press X to preview, then A to choose the form.
 
-*Swipe the table for the full form order on narrow screens.*
+*Swipe to see the full form order.*
 
 | Fighter tile | Clip | Forms in X order |
 | --- | --- | --- |
@@ -35,13 +35,15 @@ Press X to preview the next form and A to confirm it in Training or waiting-room
 | Bowser Jr. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/92c49e0ee65c27149080e0e1f2cfbc961a4ad313" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-bowser-jr-forms.mp4) | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
 | Hero | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/67e38b0300a4722e88d92159cded1273c4c429c5" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-hero-forms.mp4) | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
 | Steve | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc9a66c313c6bafcb66118907803c587af66af70" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-steve-forms.mp4) | Steve → Alex → Zombie → Enderman |
+| Pyra / Mythra | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e818ebf98da996626e88a2b62357adc7fbdb3fed" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-aegis-forms.mp4) | Pyra → Mythra |
+| Pokémon Trainer | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/087e0cc702bf2d97821c050560ccd34b1c5b258d" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-pokemon-trainer-forms.mp4) | Squirtle → Ivysaur → Charizard |
 
 | What to check | How the picker works |
 | --- | --- |
-| Tile preview | X wraps after the last form. Each preview uses the game’s portrait and name. |
-| Confirmed colour | The pick keeps your colour’s position in the group, up to its last colour. |
-| Other fighter grids | Character Cycles and practice-game picks also use X and A. |
-| Buffs and Kirby Hats | All forms of a fighter use the same buffs card and Kirby hat. |
+| Tile preview | X wraps to the first form. Previews use stock portraits and names. |
+| Costume colour | Your colour’s position carries over, capped at the group’s last colour. |
+| Other fighter grids | X and A also work in cycles and practice-game picks. |
+| Buffs and Kirby Hats | Costume forms share a buffs card and Kirby hat. |
 
 ## Extras
 
@@ -49,7 +51,7 @@ Press X to preview the next form and A to confirm it in Training or waiting-room
 
 *Kirby gets Mario's cap.* [Open the clip](../media/tut-kirby-hat.mp4)
 
-Kirby's hats, an item for Player 1, and the Mii of each class ([Mii fighters](../guide/mii.md)).
+Kirby hats, Player 1’s item and [Mii fighters](../guide/mii.md).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
