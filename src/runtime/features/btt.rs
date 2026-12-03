@@ -564,8 +564,8 @@ pub(super) fn retire_scene() {
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
 }
 
-fn retire_departed_mode(mode: &mut Btt) -> bool {
-    if !DEPARTED.load(Ordering::Acquire) { return false; }
+fn retire_departed_mode(mode: &mut Btt, outside_practice: bool) -> bool {
+    if !(DEPARTED.load(Ordering::Acquire) || outside_practice && mode.phase() != Phase::Off) { return false; }
     mode.close_menu(false, false);
     let _ = mode.take_ask();
     mode.take_reload();
@@ -581,7 +581,7 @@ fn retire_departed_mode(mode: &mut Btt) -> bool {
 /// does not come through here: the pass sees the new stage id and calls the mode's `enter`.
 pub fn reset() {
     let mut mode = BTT.lock();
-    if !retire_departed_mode(&mut mode) {
+    if !retire_departed_mode(&mut mode, false) {
         mode.reset();
         set_phase(mode.phase());
         super::hitbox::expire_trace_receipts();
@@ -670,33 +670,20 @@ unsafe fn score_attempt(
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], Contact, &[TraceHit]) -> Option<u32>) -> u8 {
-    let facts = scene::facts();
-    if facts.busy {
-        btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
-        return 0;
-    }
+unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], Contact, &[TraceHit]) -> Option<u32>) -> u8 {
     let owners = published::input_owners();
-    let live = crate::model::scene::scene(facts).is_some();
     // The mode's camera and the stage's range (the normal placing box) where `btt::own_camera` says; elsewhere the game's own
     // camera and the fallback box.
-    let native = live && btt::own_camera(facts);
+    let native = btt::own_camera(facts);
     let range = native.then(|| natives::camera_limit_range()).flatten();
-    let stage = if live { natives::stage_id() } else { -1 };
+    let stage = natives::stage_id();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let Some(mut mode) = BTT.try_lock() else { return 0; };
-    retire_departed_mode(&mut mode);
+    retire_departed_mode(&mut mode, false);
     let on = on();
     let mut broken = 0;
     mode.sense(range, top[1]);
-    if !live {
-        if mode.phase() != Phase::Off { super::hitbox::expire_trace_receipts(); }
-        let _ = take_start();
-        if mode.streak.enabled() {
-            mode.streak.restart(false);
-        }
-        mode.close_menu(false, false);
-    } else {
+    {
         let was_placing = mode.phase() == Phase::Placing;
         if stage >= 0 && mode.enter(stage) {
             super::hitbox::expire_trace_receipts();
@@ -993,18 +980,28 @@ pub fn set_usable(on: bool) { USABLE.store(on, Ordering::Release); }
 /// Break the Targets' pass (`runtime::features::btt`): Player 1's entry-0 fighters read the same pills Eggs-ercise does, while the mode
 /// needs them. Idle (the mode Off, no menu open) it does nothing; with a menu open and the row Off it only keeps the stage's layouts current.
 pub unsafe fn frame(fighter: usize) -> Option<()> {
-    if !USABLE.load(Ordering::Acquire) { return None; }
-    (fighter != 0).then_some(())?;
+    if !USABLE.load(Ordering::Acquire) || idle() || fighter == 0 { return None; }
+    let facts = scene::facts();
+    if crate::model::scene::scene(facts).is_none() {
+        btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
+        if !facts.busy {
+            if let Some(mut mode) = BTT.try_lock() {
+                retire_departed_mode(&mut mode, true);
+                let _ = take_start();
+            }
+        }
+        return None;
+    }
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
-    (entry == 0 && !idle()).then_some(())?;
+    (entry == 0).then_some(())?;
     let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
-    let (top, hits, n, aerial, _) = ((on() || running()) && scene::current().is_some())
+    let (top, hits, n, aerial, _) = (on() || running())
         .then(|| super::hitbox::p1_read(at)).unwrap_or_default();
     let rule = super::hitbox::egg_rule();
     let mut melee = false;
     let grader = super::input_display::grader_live();
     let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(at, top, &hits[..n], rule, aerial, |slot, spot, contact, post_sim| {
+    let broke = pass(facts, at, top, &hits[..n], rule, aerial, |slot, spot, contact, post_sim| {
         match contact {
             Contact::Selected(source, depth) => {
                 melee |= source == fighter_id;

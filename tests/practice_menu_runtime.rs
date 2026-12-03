@@ -937,7 +937,7 @@ fn every_wizard_is_lowered_by_the_menu_and_by_its_own_frame() {
     let poll = item(&btt, "pub unsafe fn poll(");
     let pass = item(&btt, "unsafe fn pass(");
     assert!(pass.contains("!on && mode.phase() != Phase::Off") && pass.contains("mode.close_menu(on, start.unwrap_or_default())"), "the stopped game leaves Placing");
-    assert!(pass.contains("mode.close_menu(false, false)"), "a pass outside the practice scenes leaves Placing");
+    assert!(item(&btt, "fn retire_departed_mode(").contains("mode.close_menu(false, false)"), "leaving practice stops Placing");
     assert!(item(&btt, "pub fn reading()").contains("running()") && item(&btt, "pub fn idle()").contains("!reading()"), "a published phase keeps the pass that lowers it");
     let paired = |body: &str| ["phase", "mode.phase()"].iter().any(|value| {
         body.contains(&format!("PHASE.store({value} as u8"))
