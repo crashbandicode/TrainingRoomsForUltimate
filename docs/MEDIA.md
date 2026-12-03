@@ -11,12 +11,14 @@ The [crop-editor GIF receipt](media/rc15-crop-editor.json) lists the source-fram
 
 ## Fighter forms
 
-These earlier Eden takes show the roster tile preview and the settled fighter. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
+These Eden recordings show fighter previews and changes in Training. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
 
 | Stock form demonstration | Build | Clip |
 | --- | --- | --- |
 | Player 1 Byleth picks the other form | e94df92ae | [Open the clip](media/training-p1-byleth-form-e94.mp4) |
 | CPU Olimar picks Alph | e94df92ae | [Open the clip](media/training-cpu-alph-form-e94.mp4) |
+| Bowser Jr. and the Koopalings followed by CPU Larry | fb082b06c | [Open the clip](media/training-bowser-jr-forms.mp4) |
+| Player 1 Hero previews four forms | fb082b06c | [Open the clip](media/training-hero-forms.mp4) |
 
 ## README menu tour
 
