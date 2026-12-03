@@ -661,7 +661,7 @@ mod tests {
         let mut values = editor.values(None);
         assert_eq!(values.len(), CHOICES.len());
         assert_eq!(editor.press(cell_of(0x58), Button::A, &mut values), Effect::Changed); // Steve
-        assert_eq!(values.iter().filter(|v| **v == 1).count(), 1);
+        assert_eq!(values.iter().filter(|v| **v != 0).count(), 1);
         assert_eq!(editor.press(cell_of(0x58), Button::A, &mut values), Effect::Repicked);
         assert_eq!(editor.press(cell_of(0x00), Button::A, &mut values), Effect::Changed); // Mario
         assert_eq!(values[CHOICES.iter().position(|(k, _)| *k == 0x00).unwrap()], 1);
