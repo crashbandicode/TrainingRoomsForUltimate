@@ -1,4 +1,4 @@
-"""Run the BTT placement and Ready decisions against a delayed course load."""
+"""Run BTT placement, Ready, and menu-close decisions against delayed course work."""
 import os
 from pathlib import Path
 import subprocess
@@ -158,6 +158,84 @@ fn main() {
     poll(&mut b, 1, 1, false);
     b.pass_indexed(true, |_, _| false);
     assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (0, Phase::Running, 1));
+    close_options::check();
+}
+
+mod runtime {
+    pub mod ui {
+        pub mod facts {
+            pub fn fact_practice_enabled() -> bool { true }
+        }
+    }
+}
+
+mod practice {
+    use super::{AtomicU32, Ordering};
+    pub static SCENE: AtomicU32 = AtomicU32::new(1);
+    pub fn btt_scene_generation() -> u32 { SCENE.load(Ordering::Acquire) }
+}
+
+mod close_options {
+    use super::{AtomicU32, CourseFence, Ordering};
+    use std::sync::Mutex;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    COURSE_OPTIONS
+    #[derive(Debug)]
+    enum CourseEdit { Options(CourseOptions) }
+    #[derive(Debug)]
+    enum CourseAction { Edit(CourseEdit) }
+    #[derive(Debug)]
+    struct CourseRequest { stage: i32, epoch: u32, action: CourseAction }
+    struct Requests(Mutex<Vec<CourseRequest>>);
+
+    static COURSE_REQUESTS: Requests = Requests(Mutex::new(Vec::new()));
+    static COURSE_FENCE: CourseFence = CourseFence::new();
+    static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
+    static MENU_GENERATION: AtomicU32 = AtomicU32::new(1);
+
+    impl Requests {
+        fn post(&self, request: CourseRequest) -> bool {
+            self.0.lock().unwrap().push(request);
+            true
+        }
+    }
+
+    fn stage() -> i32 { 10 }
+    fn complete_course_request() { COURSE_FENCE.complete(); }
+    MENU_GENERATION_FN
+    RETIRE_FN
+    POST_COURSE_FN
+    SET_COURSE_OPTIONS_FN
+
+    fn expect_post(options: CourseOptions, epoch: u32) {
+        assert!(set_course_options(options));
+        let mut posted = COURSE_REQUESTS.0.lock().unwrap();
+        let [CourseRequest { stage, epoch: actual, action: CourseAction::Edit(CourseEdit::Options(actual_options)) }] =
+            posted.as_slice() else { panic!("expected one course options request, got {posted:?}"); };
+        assert_eq!((*stage, *actual, *actual_options), (10, epoch, options));
+        assert!(COURSE_FENCE.pending());
+        posted.clear();
+        complete_course_request();
+    }
+
+    pub fn check() {
+        let options = CourseOptions { flash: true, counters: false, random: true };
+        expect_post(options, 0);
+
+        // A close retained the old opening while Training left and returned to the same stage.
+        super::practice::SCENE.store(2, Ordering::Release);
+        retire_course_requests();
+        assert!(set_course_options(options), "a retired opening needs no refusal");
+        let posted = COURSE_REQUESTS.0.lock().unwrap();
+        assert!(posted.is_empty(), "retired menu opening queued options in the new Training scene: {posted:?}");
+        drop(posted);
+        assert!(!COURSE_FENCE.pending(), "retired menu opening consumed a course request slot");
+
+        // The same action remains usable on a new opening of that stage.
+        MENU_GENERATION.store(2, Ordering::Release);
+        expect_post(options, 1);
+    }
 }
 """
     replacements = dict([
@@ -174,6 +252,10 @@ fn main() {
         ("RETIRE_FN", item(runtime, "pub(super) fn retire_course_requests()").removeprefix("pub(super) ")),
         ("DISPATCH_FN", item(runtime, "fn dispatch(").replace("super::states", "states").replace("super::hitbox", "hitbox")),
         ("DISPATCH", dispatch),
+        ("COURSE_OPTIONS", item(btt, "pub struct CourseOptions")),
+        ("MENU_GENERATION_FN", item(runtime, "pub(crate) fn menu_generation(")),
+        ("POST_COURSE_FN", item(runtime, "fn post_course(")),
+        ("SET_COURSE_OPTIONS_FN", item(runtime, "pub fn set_course_options(")),
     ])
     probe = "\n".join(replacements.get(line.strip(), line) for line in probe.splitlines())
     with tempfile.TemporaryDirectory() as tmp:
