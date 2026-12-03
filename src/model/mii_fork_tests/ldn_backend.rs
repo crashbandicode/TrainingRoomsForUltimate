@@ -39,7 +39,7 @@ fn backend20_same_kind_same_canonical_return_keeps_exact_configuration_and_curso
     let (original,accepted)=configurations();
     assert_eq!(original.canonical(),accepted.canonical());assert_ne!(original,accepted);
     let native=Value {fighter:0x49,forms:[0x49,u32::MAX,u32::MAX],cursor:None,
-        configuration:Some(original),owned:true,original:true};
+        configuration:Some(original),costume:None,owned:true,original:true};
     let wanted=Value {configuration:Some(accepted),cursor:Some(2),original:false,..native};
     let mut memory=character_memory::WaitingSession::empty();
     memory.scene_changed(true,13,0x02010000);
@@ -49,8 +49,8 @@ fn backend20_same_kind_same_canonical_return_keeps_exact_configuration_and_curso
     memory.scene_changed(true,13,0x02010000);memory.observe(1,native);
     assert_eq!(memory.restore_target(1),Some(wanted));
     assert!(!role_owner::payload_already_active(native.configuration,wanted.configuration,true));
-    assert!(!Value {original:true,..wanted}.matches_original(native.fighter,native.forms,native.configuration));
-    assert!(native.matches_original(native.fighter,native.forms,native.configuration));
+    assert!(!Value {original:true,..wanted}.matches_original(native.fighter,native.forms,native.configuration,native.costume));
+    assert!(native.matches_original(native.fighter,native.forms,native.configuration,native.costume));
     memory.manual_request(1); // Interrupted replacement never overwrites the accepted value.
     memory.scene_changed(true,1,0x02010000);memory.scene_changed(true,13,0x02010000);
     assert_eq!(memory.restore_target(1),Some(wanted));

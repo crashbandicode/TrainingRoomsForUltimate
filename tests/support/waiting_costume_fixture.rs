@@ -153,7 +153,7 @@ fn exact_waiting_return_waits_for_the_live_resource_palette() {
     assert_eq!(settled_costume(Some(3), 3, false, read(None)), Some(true));
 }
 
-fn settled_after_excursion(role: Role, kind: u32, costume: u8) -> TrioFighter {
+fn settled_after_excursion(role: Role, kind: u32, costume: u8) -> WaitingValue {
     {
         let mut memory = WAITING_MEMORY.lock();
         *memory = WaitingSession::empty();
@@ -171,27 +171,36 @@ fn settled_after_excursion(role: Role, kind: u32, costume: u8) -> TrioFighter {
     assert!(saved.owned);
     assert_eq!(Some(saved.fighter), TrioFighter::at_costume(kind, costume), "remember the look beside the fighter choice");
     assert_eq!(MENU.lock()[role as usize], TrioFighter::at_costume(kind, costume), "menu persists only the selected form");
-    saved.fighter
+    saved
 }
 
 #[test]
 fn cpu_restores_byleth_c03_from_a_fresh_c06_entry() {
     let _serial = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
     let saved = settled_after_excursion(Role::Cpu, 0x56, 3);
+    assert_eq!(saved.costume, Some(3));
     assert_eq!(saved.requested_costume(6), Some(3));
+    let original = WaitingValue { original: true, ..saved };
+    assert!(original.matches_original(saved.fighter, saved.forms, None, Some(3)));
+    assert!(!original.matches_original(saved.fighter, saved.forms, None, Some(7)));
 }
 
 #[test]
 fn player_restores_alph_c05_from_a_fresh_c00_entry() {
     let _serial = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
     let saved = settled_after_excursion(Role::Player, 0x2b, 5);
+    assert_eq!(saved.costume, Some(5));
     assert_eq!(saved.requested_costume(0), Some(5));
+    let original = WaitingValue { original: true, ..saved };
+    assert!(original.matches_original(saved.fighter, saved.forms, None, Some(5)));
+    assert!(!original.matches_original(saved.fighter, saved.forms, None, Some(4)));
 }
 
 #[test]
 fn unchanged_legacy_kind_inherits_the_native_palette() {
     let _serial = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
     let saved = settled_after_excursion(Role::Cpu, 0x43, 3);
-    assert_eq!(saved, TrioFighter::from_kind(0x43).unwrap());
+    assert_eq!(saved.fighter, TrioFighter::from_kind(0x43).unwrap());
+    assert_eq!(saved.costume, None);
     assert_eq!(saved.requested_costume(6), None);
 }

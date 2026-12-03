@@ -980,9 +980,11 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             },
             mii_cycle::Target::Fighter(kind)=>{
                 let forms=restore.map_or_else(||requested_forms(&menu,Role::Cpu,kind),|v|v.forms);
-                let choice = restore.map(|v| v.fighter).or_else(|| request.direct_choice())
-                    .or_else(|| step.cursor.and_then(|_| menu.cpu_roster.choice(kind)));
-                if let Some(colour) = choice.and_then(|f| f.requested_costume(expected.descriptor[0x41])) {
+                let inherited = expected.descriptor[0x41];
+                let colour = restore.map_or_else(|| request.direct_choice()
+                    .or_else(|| step.cursor.and_then(|_| menu.cpu_roster.choice(kind)))
+                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));
+                if let Some(colour) = colour {
                     descriptor[0x41] = colour;
                 }
                 descriptor[0x14..0x18].copy_from_slice(&forms.count.to_le_bytes());
@@ -1003,7 +1005,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     let resolved=if let Some(value)=restore {
         let colour = origin.descriptor[0x41];
         let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|
-            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));
+            value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour)));
         let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}
             else {mii_cycle::Target::Fighter(value.fighter.kind())}};
         let result=if original {qualify(step)} else if let Some(c)=value.configuration {mii_target(c)}else{qualify(step)};
@@ -1087,7 +1089,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     // A ready owned bank whose live member is already this ordinary target needs
     // only the same cursor/receipt update, never a member switch or INSTALL.
     let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,
-        restore.is_some_and(|value| value.fighter.is_saved_costume()));
+        restore.is_some_and(|value| value.costume.is_some()));
     let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|
         live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));
     let same_payload = if request.replay().is_some() || restore.is_some() {active==publish} else {

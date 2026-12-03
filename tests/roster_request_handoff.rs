@@ -255,7 +255,9 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
     ] {
         let prepare = block(adapter, "unsafe fn begin_prepare(");
-        assert!(prepare.contains("restore.is_some_and(|value| value.fighter.is_saved_costume())"));
+        assert!(prepare.contains("value.requested_costume(inherited)"));
+        assert!(prepare.contains("value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour))"));
+        assert!(prepare.contains("restore.is_some_and(|value| value.costume.is_some())"));
         let already_active = block(prepare, "if colour_change != Some(true)");
         assert!(already_active.find("if colour_change.is_none() { return false; }").unwrap()
             < already_active.find("s.restore=None").unwrap());

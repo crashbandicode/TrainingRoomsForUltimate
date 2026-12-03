@@ -359,7 +359,11 @@ pub(super) fn request_restore(value:WaitingValue)->bool {
     let mixed=setting(&MENU).player_roster.fighters().iter()
         .any(|f|MiiClass::from_kind(f.kind()).is_some());
     let needed=value.owned || original_kind(Role::Player).is_some_and(|k|MiiClass::from_kind(k).is_some())
-        || s.owner.as_ref().is_some_and(|o|o.active.is_some() || o.cursor.is_some() || mixed);
+        || s.owner.as_ref().is_some_and(|o| {
+            o.active.is_some() || o.cursor.is_some() || mixed
+                || (value.costume.is_some() && s.menu_valid && !s.capture
+                    && s.catalog.is_some() && o.origin.binding.epoch==epoch())
+        });
     if !needed {return false;}
     if s.capture || s.busy() || s.request.is_some()
         || s.owner.as_ref().is_none_or(|o|o.origin.binding.epoch!=epoch()) {return true;}
@@ -782,9 +786,11 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             mii_cycle::Target::Fighter(kind)=>{
                 let forms=restore.map_or_else(||requested_forms_at(&menu,Role::Player,kind,step.cursor),|v|v.forms);
                 let mut descriptor=origin.descriptor;
-                let choice = restore.map(|v| v.fighter).or_else(|| request.direct_choice())
-                    .or_else(|| step.cursor.and_then(|_| menu.player_roster.choice(kind)));
-                if let Some(colour) = choice.and_then(|f| f.requested_costume(expected.descriptor[0x41])) {
+                let inherited = expected.descriptor[0x41];
+                let colour = restore.map_or_else(|| request.direct_choice()
+                    .or_else(|| step.cursor.and_then(|_| menu.player_roster.choice(kind)))
+                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));
+                if let Some(colour) = colour {
                     descriptor[0x41] = colour;
                 }
                 descriptor[0x14..0x18].copy_from_slice(&forms.count.to_le_bytes());
@@ -801,7 +807,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     let resolved=if let Some(value)=restore {
         let colour = origin.descriptor[0x41];
         let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|
-            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));
+            value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour)));
         let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}
             else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {
                 canonical:c.canonical(),slot_id:None,source:crate::engine::mii::selection::Source::Preference})}
@@ -878,7 +884,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     // A ready owned bank whose live member is already this ordinary target is the
     // same visible fighter: an order update only, never a switch or INSTALL.
     let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,
-        restore.is_some_and(|value| value.fighter.is_saved_costume()));
+        restore.is_some_and(|value| value.costume.is_some()));
     let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|
         live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));
     // Identical configuration/group needs only an order update, never INSTALL.
