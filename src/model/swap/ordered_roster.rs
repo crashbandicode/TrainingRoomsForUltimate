@@ -370,6 +370,34 @@ mod tests {
         }
     }
 
+    fn canonical_cycle_with_pyra_and_mythra_is_rejected() {
+        let values = rank_same_group(0x5a, 0x5b);
+        assert!(serde_json::from_value::<OrderedFighterRoster>(serde_json::json!(values)).is_err());
+    }
+
+    fn canonical_cycle_with_two_trainer_starts_is_rejected() {
+        let values = rank_same_group(0x26, 0x25);
+        assert!(serde_json::from_value::<OrderedFighterRoster>(serde_json::json!(values)).is_err());
+    }
+
+    fn legacy_cycle_same_group_retains_the_earliest_start() {
+        for (first, second) in [(0x5a, 0x5b), (0x26, 0x25)] {
+            let mut values = rank_same_group(first, second);
+            values.truncate(RANK_VALUES);
+            let roster = serde_json::from_value::<OrderedFighterRoster>(serde_json::json!(values)).unwrap();
+            assert_eq!(roster.fighters(), [TrioFighter::from_kind(first).unwrap()]);
+            assert_eq!(serde_json::from_value::<OrderedFighterRoster>(serde_json::to_value(roster).unwrap()).unwrap(), roster);
+        }
+    }
+
+    fn rank_same_group(first: u32, second: u32) -> Vec<u8> {
+        let index = |kind| 1 + CHOICES.iter().position(|(candidate, _)| *candidate == kind).unwrap();
+        let mut values = vec![0; CYCLE_VALUES];
+        values[index(first)] = 1;
+        values[index(second)] = 2;
+        values
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -377,6 +405,9 @@ mod tests {
             ("invalid_empty_duplicate_gapped_or_mixed_ranks_are_rejected", invalid_empty_duplicate_gapped_or_mixed_ranks_are_rejected as fn()),
             ("ordered_cycle_round_trips_member_forms_and_order", ordered_cycle_round_trips_member_forms_and_order as fn()),
             ("legacy_cycle_headers_decode_and_write_member_forms", legacy_cycle_headers_decode_and_write_member_forms as fn()),
+            ("canonical_cycle_with_pyra_and_mythra_is_rejected", canonical_cycle_with_pyra_and_mythra_is_rejected as fn()),
+            ("canonical_cycle_with_two_trainer_starts_is_rejected", canonical_cycle_with_two_trainer_starts_is_rejected as fn()),
+            ("legacy_cycle_same_group_retains_the_earliest_start", legacy_cycle_same_group_retains_the_earliest_start as fn()),
         ]);
     }
     }
