@@ -1311,6 +1311,19 @@ pub(crate) unsafe fn mii_cpu_probe_roster_idle() -> bool {
         })
 }
 
+/// An exact room return waits if its current resource palette is still unknown.
+fn settled_costume(requested: Option<u8>, descriptor: u8, exact: bool, read_live: impl FnOnce() -> Option<u8>) -> Option<bool> {
+    let Some(wanted) = requested else { return Some(true) };
+    if descriptor != wanted {
+        return Some(false);
+    }
+    match read_live() {
+        Some(live) => Some(live == wanted),
+        None if exact => None,
+        None => Some(true),
+    }
+}
+
 // This current native callback owns entry lifetime. Cached numeric identities
 // below are compared only; no saved fighter/entry/module pointer is dereferenced.
 // Pre-service dispatch only. Returning here never suppresses the native call.
@@ -1532,9 +1545,13 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                     if let Some(target) = target {
                         if restore_owned(role,target) {return;}
                         let colour = read(entry, 0x41);
-                        if target.fighter.kind() == kind && target.forms==forms
-                            && target.fighter.requested_costume(colour).is_none_or(|c| c == colour
-                                && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {
+                        let same_body = target.fighter.kind() == kind && target.forms == forms;
+                        let settled = if same_body {
+                            settled_costume(target.fighter.requested_costume(colour), colour,
+                                target.fighter.is_saved_costume(), || body_bank::resource_costume(owner))
+                        } else { Some(false) };
+                        let Some(settled) = settled else { return };
+                        if settled {
                             WAITING_MEMORY.lock().commit(role as usize, target);
                             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
                             state_for(role).lock().cursor=target.cursor;
@@ -1611,11 +1628,20 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)
     } else { target.requested_costume(inherited) };
     let temporary_costume = !request.restoring && restores_costume(request.selection);
+    let exact_return = request.restoring && target.is_saved_costume();
     // The automatic request carries the exact palette, and the menu still stores its form.
-    let target = if request.restoring && target.is_saved_costume() {
+    let target = if exact_return {
         TrioFighter::at_costume(target.kind(), costume.unwrap_or(inherited)).unwrap_or(target)
     } else { target };
-    if ready_forms(entry, owner) == Some((forms, target.kind())) && costume.is_none_or(|c| c == inherited && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {
+    let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));
+    let settled = if same_body {
+        settled_costume(costume, inherited, exact_return, || body_bank::resource_costume(owner))
+    } else { Some(false) };
+    let Some(settled) = settled else {
+        state.pending = Some(request);
+        return;
+    };
+    if settled {
         if !clip_commits(role, request.selection, !request.restoring) { return; }
         state.cursor = slot;
         if request.scope.waiting() {

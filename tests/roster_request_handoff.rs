@@ -253,6 +253,7 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         ("// CONTINUATION", block(backend, "pub const fn continuation(")),
         ("// QUICKPLAY_FAMILY", block(backend, "pub const fn quickplay_family(")),
         ("// COMMIT_OWNED_PICK", block(roster, "fn commit_owned_pick(")),
+        ("// SETTLED_COSTUME", block(roster, "fn settled_costume(")),
     ] {
         fixture = replace_once(fixture, marker, actual);
     }
