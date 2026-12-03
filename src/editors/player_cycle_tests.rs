@@ -422,7 +422,7 @@ fn the_page_reset_restores_both_character_cycles() {
     let view = TrainingModpackMenu::from_snapshot(&menu.settings().menu);
     assert_eq!(view.player_roster, OrderedFighterRoster::all());
     assert_eq!(view.cpu_roster, OrderedFighterRoster::all());
-    let hats = serde_json::json!(crate::engine::swap::ordered_roster::DEFAULT_KIRBY_HATS.rank_values().as_slice());
+    let hats = serde_json::json!(crate::model::ordered_roster::DEFAULT_KIRBY_HATS.rank_values().as_slice());
     let mario = serde_json::to_value(TrioFighter::MARIO).unwrap();
     let stages = serde_json::to_value(crate::engine::stages::lobby_stages::LobbyStageOrder::NATIVE).unwrap();
     assert_eq!(menu.kept("player_kirby_hats"), Some(&hats));

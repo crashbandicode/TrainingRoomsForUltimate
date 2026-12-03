@@ -15,6 +15,7 @@ pub mod character_forms;
 pub mod identity_view;
 pub use crate::model::trio;
 pub mod capacity_creation;
+#[path = "cycle_traversal.rs"]
 pub mod ordered_roster;
 pub mod mii_cycle;
 // P-CYCLE: one role's cycle as the menu numbers it and every walker walks it (own code, not carried).

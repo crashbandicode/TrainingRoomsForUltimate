@@ -7,7 +7,8 @@
 
 use crate::model::fighter_choices::{costume_row_index, COSTUME_ROWS};
 
-use super::ordered_roster::ALL_ROSTER;
+use crate::model::ordered_roster::ALL_ROSTER;
+pub use crate::model::fighter_choices::group_kind;
 use super::trio::{CostumeForm, TrioFighter};
 
 pub const COLUMNS: usize = 13;
@@ -335,16 +336,6 @@ impl RosterGrid {
             .kind()
             .and_then(|kind| selected_group_index(kinds, values, kind))
             .is_some_and(|i| deselect_kind(values, i))
-    }
-}
-
-/// Stable identity of a native CSS group. IC's 0x4b descriptor stays distinct
-/// from the Popo/Nana actor kinds; the runtime owns that boundary.
-pub const fn group_kind(kind: u32) -> u32 {
-    match kind {
-        0x24..=0x26 => 0x24,
-        0x5a | 0x5b => 0x5a,
-        _ => kind,
     }
 }
 

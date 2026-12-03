@@ -137,6 +137,8 @@ pub(crate) mod fighter_choices;
 pub(crate) mod stock_costume_names;
 #[path = "model/swap/trio.rs"]
 pub mod trio;
+#[path = "model/swap/ordered_roster.rs"]
+pub mod ordered_roster;
 #[path = "model/mashout.rs"]
 pub mod mashout;
 #[path = "model/edge_juggle.rs"]

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::model::fighter_choices::{costume_row_index, COSTUME_ROWS};
+use crate::model::fighter_choices::{costume_row_index, group_kind, COSTUME_ROWS};
 use crate::model::trio::{
     TrioFighter, CHOICES, LEGACY_CHOICE_COUNT, MII_ALPHA_CHOICE_COUNT, MII_CLASSES_CHOICE_COUNT,
     PRE_IC_CHOICE_COUNT, PRE_MII_CHOICE_COUNT,
@@ -9,10 +9,6 @@ use crate::model::trio::{
 pub(crate) const ALL_ROSTER: u8 = 1;
 const RANK_VALUES: usize = 1 + CHOICES.len();
 pub(crate) const CYCLE_VALUES: usize = RANK_VALUES + CHOICES.len();
-
-/// Allocation-free roster and hat lists (R5, F10): the catalog bounds their length.
-pub type FighterList = crate::engine::compat::fixed::FixedList<TrioFighter, { CHOICES.len() }>;
-pub type KindList = crate::engine::compat::fixed::FixedList<u32, { CHOICES.len() }>;
 
 /// Catalog positions stay fixed. A selected fighter has one cycle rank and an optional relative form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,11 +31,11 @@ impl OrderedFighterRoster {
         let mut input = 0;
         while input < fighters.len() {
             let fighter = fighters[input];
-            let group = super::roster_grid::group_kind(fighter.kind());
+            let group = group_kind(fighter.kind());
             let mut seen = false;
             let mut catalog = 0;
             while catalog < CHOICES.len() {
-                if roster.ranks[catalog] != 0 && super::roster_grid::group_kind(CHOICES[catalog].0) == group {
+                if roster.ranks[catalog] != 0 && group_kind(CHOICES[catalog].0) == group {
                     seen = true;
                     break;
                 }
@@ -66,16 +62,30 @@ impl OrderedFighterRoster {
 
     /// Rank-only view for the grid's reorder operations. The All bit remains in the first byte.
     pub fn rank_values(&self) -> [u8; RANK_VALUES] {
+        let (header, ranks) = self.header_and_ranks();
         let mut values = [0; RANK_VALUES];
-        values[0] = self.header;
-        values[1..].copy_from_slice(&self.ranks);
+        values[0] = header;
+        values[1..].copy_from_slice(ranks);
         values
+    }
+
+    pub(crate) fn header_and_ranks(&self) -> (u8, &[u8]) {
+        (self.header, &self.ranks)
     }
 
     /// Apply the grid's new rank order and retain forms on its surviving members, or all members in All.
     pub fn with_rank_values(mut self, values: &[u8]) -> Option<Self> {
         let (&header, ranks) = values.split_first()?;
         if ranks.len() != CHOICES.len() || !valid_ranks(header, ranks, true) {
+            return None;
+        }
+        if header == 0 && ranks.iter().enumerate().any(|(index, &rank)| {
+            let kind = CHOICES[index].0;
+            let group = group_kind(kind);
+            rank != 0 && group != kind && ranks.iter().enumerate().any(|(other, &rank)| {
+                other != index && rank != 0 && group_kind(CHOICES[other].0) == group
+            })
+        }) {
             return None;
         }
         self.header = header;
@@ -103,6 +113,11 @@ impl OrderedFighterRoster {
 
     pub fn choice(&self, kind: u32) -> Option<TrioFighter> {
         let index = CHOICES.iter().position(|(candidate, _)| *candidate == kind)?;
+        self.choice_at(index)
+    }
+
+    pub(crate) fn choice_at(&self, index: usize) -> Option<TrioFighter> {
+        let kind = CHOICES[index].0;
         if !self.contains(index) {
             return None;
         }
@@ -128,47 +143,6 @@ impl OrderedFighterRoster {
 
     fn contains(&self, index: usize) -> bool {
         self.header == ALL_ROSTER || self.ranks[index] != 0
-    }
-
-    pub fn fighters(&self) -> Vec<TrioFighter> {
-        self.fighters_excluding(None)
-    }
-
-    /// `hat_kinds` without heap (the preload planner's per-tick form).
-    pub fn hat_kinds_fixed(&self) -> KindList {
-        let mut out = KindList::new(0);
-        for fighter in self.fighters_excluding_fixed(None).iter() {
-            if fighter.kind() != TrioFighter::KIRBY.kind() {
-                out.push(fighter.kind());
-            }
-        }
-        out
-    }
-
-    pub fn fighters_excluding(&self, original: Option<u32>) -> Vec<TrioFighter> {
-        self.fighters_excluding_fixed(original).to_vec()
-    }
-
-    /// `fighters_excluding` without heap: All in CSS order, otherwise by rank, excluding the original's native group.
-    pub fn fighters_excluding_fixed(&self, original: Option<u32>) -> FighterList {
-        use super::roster_grid::{css_order_each, group_kind};
-        let mut out = FighterList::new(TrioFighter::MARIO);
-        if self.header == ALL_ROSTER {
-            let kinds: [u32; CHOICES.len()] = std::array::from_fn(|index| CHOICES[index].0);
-            css_order_each(&kinds, &self.rank_values(), original, |kind| {
-                if let Some(fighter) = self.choice(kind) { out.push(fighter); }
-            });
-            return out;
-        }
-        let excluded = original.map(group_kind);
-        for rank in 1..=CHOICES.len() as u8 {
-            let Some(index) = self.ranks.iter().position(|&candidate| candidate == rank) else { break };
-            let kind = CHOICES[index].0;
-            if excluded != Some(group_kind(kind)) {
-                if let Some(fighter) = member(kind, self.form_code(kind)) { out.push(fighter); }
-            }
-        }
-        out
     }
 
     pub(crate) fn from_values(values: &[u8]) -> Option<Self> {

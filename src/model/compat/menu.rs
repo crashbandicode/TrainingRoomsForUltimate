@@ -17,7 +17,7 @@ use super::choice::byteflags;
 
 use crate::engine::preload::{cycle_preload_config as preload, hat_slots as hats};
 use crate::engine::stages::lobby_stages::LobbyStageOrder;
-use crate::engine::swap::ordered_roster::{OrderedFighterRoster, DEFAULT_KIRBY_HATS};
+use crate::model::ordered_roster::{OrderedFighterRoster, DEFAULT_KIRBY_HATS};
 use crate::engine::swap::roster_grid::Role as RosterRole;
 use crate::engine::swap::trio::TrioFighter;
 use crate::model::settings::Snapshot;
@@ -340,7 +340,7 @@ pub use super::grid::NX_SUBMENU_COLUMNS;
 mod tests {
     lib_unit_tests! {
     use super::*;
-    use crate::engine::swap::ordered_roster::{DEFAULT_CPU_ROSTER, DEFAULT_PLAYER_ROSTER};
+    use crate::model::ordered_roster::{DEFAULT_CPU_ROSTER, DEFAULT_PLAYER_ROSTER};
 
     fn the_typed_view_reads_lobby_practice_on_unless_stored_off() {
         assert_eq!(TrainingModpackMenu::default().lobby_practice, OnOff::ON);
