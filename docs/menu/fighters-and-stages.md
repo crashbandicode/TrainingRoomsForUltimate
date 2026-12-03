@@ -24,14 +24,14 @@ Press X to preview the next form and A to confirm it in Training or waiting-room
 
 | Fighter tile | Forms in X order |
 | --- | --- |
-| Olimar | Olimar → Alph |
-| Byleth | Male → Female |
+| Olimar | Olimar → Alph. [Open the clip](../media/training-cpu-alph-form-e94.mp4) |
+| Byleth | Male → Female. [Open the clip](../media/training-p1-byleth-form-e94.mp4) |
 | Robin | Male → Female |
 | Corrin | Male → Female |
 | Wii Fit Trainer | Female → Male |
 | Inkling | Girl → Boy |
 | Bowser Jr. | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
-| Hero | Stock Colors 1/5 → 2/6 → 3/7 → 4/8, one portrait per pair |
+| Hero | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
 | Steve | Steve → Alex → Zombie → Enderman |
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/92c49e0ee65c27149080e0e1f2cfbc961a4ad313" autoplay muted loop playsinline controls></video>
