@@ -2345,7 +2345,7 @@
    "dest": "src/model/macro_ui/clip_panel.rs",
    "crate": "tui",
    "src_sha256": "0064feed6e12daaa07f3881e49c930bb335458b4216f104a12373fd935db5ea0",
-   "dest_sha256": "0327599da3200d342509ee20302451650619532c49e31e8bcccb69dd6f817d8d",
+   "dest_sha256": "826ec51138d8681c6e5efd58eccc20181f05496d855a3fc4d2824047cd165d61",
    "edits": [
     {
      "old": "            Pad::Extra => ClipAction::TogglePlay,\n        })",
@@ -3717,6 +3717,11 @@
      "reason": "Choose the empty move line by state so an unmarked capture shows the scenario status",
      "old": "        };\n        let move_text = (self.handle == Handle::Playhead)\n            .then(|| crate::engine::macro_ui::scenario::under(scenario_marks, self.window.cursor())).flatten()\n            .map(|(index, mark)| crate::engine::macro_ui::scenario::line(index, scenario_marks.len(), mark))\n            .unwrap_or_else(|| self.marks.text(at, out_handle));\n        let move_text = if self.handle == Handle::Playhead && move_text == \"No move here\" && !scenario_move.is_empty() {\n            scenario_move.to_owned()\n        } else {\n            move_text\n        };\n        ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),\n",
      "new": "        };\n        // Where no move is under the handle: the scenario status at the playhead, else why the line is empty.\n        let none = if self.handle == Handle::Playhead && !scenario_move.is_empty() {\n            scenario_move\n        } else if self.marks.list().is_empty() {\n            \"No move marks yet: X previews and marks them\"\n        } else {\n            \"No move here\"\n        };\n        let move_text = (self.handle == Handle::Playhead)\n            .then(|| crate::engine::macro_ui::scenario::under(scenario_marks, self.window.cursor())).flatten()\n            .map(|(index, mark)| crate::engine::macro_ui::scenario::line(index, scenario_marks.len(), mark))\n            .unwrap_or_else(|| self.marks.text(at, out_handle, none));\n        ClipView { context: self.context(), total: self.window.total(), start: self.window.start(), end: self.window.end(),\n"
+    },
+    {
+     "reason": "Follow the Clip Editor live-fighter source witness through the periodic scrub delegation.",
+     "old": "        assert!(e.note_fighters([Some(6), Some(18)], true), \"the game has the asked fighter and the roster is not busy\");\n        assert_eq!((e.fighter_load(), e.fighter_word(0)), (false, \"recorded\"));\n        let worker = include_str!(\"../../runtime/macros/replay_capture.rs\");\n        let service = worker.split(\"fn scrub_service(\").nth(1).unwrap().split(\"\\nfn \").next().unwrap();\n        assert!(service.contains(\"rr_host::live_pose(0)\") && !service.contains(\"roster_requests::player_kind()\"),\n            \"Player 1's kind is the game's, not the roster's observed pair\");\n    }\n\n",
+     "new": "        assert!(e.note_fighters([Some(6), Some(18)], true), \"the game has the asked fighter and the roster is not busy\");\n        assert_eq!((e.fighter_load(), e.fighter_word(0)), (false, \"recorded\"));\n        let worker = include_str!(\"../../runtime/macros/replay_capture.rs\");\n        let service = worker.split_once(\"fn scrub_service(\").unwrap().1.split_once(\"\\n}\").unwrap().0;\n        assert!(service.contains(\"scrub_existing(editor);\"));\n        assert!(!service.contains(\"roster_requests::player_kind()\"));\n        let update = worker.split_once(\"fn scrub_existing(\").unwrap().1.split_once(\"\\n}\").unwrap().0;\n        let fighters = update.split_once(\"editor.note_fighters(\").unwrap().1;\n        assert!(fighters.contains(\"Some(rr_host::live_pose(0).fighter_kind)\") && !update.contains(\"roster_requests::player_kind()\"),\n            \"Player 1's kind is the game's, not the roster's observed pair\");\n    }\n\n"
     }
    ]
   },

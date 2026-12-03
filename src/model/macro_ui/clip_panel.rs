@@ -1571,8 +1571,12 @@ mod tests {
         assert!(e.note_fighters([Some(6), Some(18)], true), "the game has the asked fighter and the roster is not busy");
         assert_eq!((e.fighter_load(), e.fighter_word(0)), (false, "recorded"));
         let worker = include_str!("../../runtime/macros/replay_capture.rs");
-        let service = worker.split("fn scrub_service(").nth(1).unwrap().split("\nfn ").next().unwrap();
-        assert!(service.contains("rr_host::live_pose(0)") && !service.contains("roster_requests::player_kind()"),
+        let service = worker.split_once("fn scrub_service(").unwrap().1.split_once("\n}").unwrap().0;
+        assert!(service.contains("scrub_existing(editor);"));
+        assert!(!service.contains("roster_requests::player_kind()"));
+        let update = worker.split_once("fn scrub_existing(").unwrap().1.split_once("\n}").unwrap().0;
+        let fighters = update.split_once("editor.note_fighters(").unwrap().1;
+        assert!(fighters.contains("Some(rr_host::live_pose(0).fighter_kind)") && !update.contains("roster_requests::player_kind()"),
             "Player 1's kind is the game's, not the roster's observed pair");
     }
 
