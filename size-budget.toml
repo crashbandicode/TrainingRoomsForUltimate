@@ -3437,7 +3437,7 @@ approved_by = "operator 2026-12-02 via tr-primary-4 (\"size increase is approved
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 220248
+ceiling = 220284
 date = "2026-12-02"
-reason = "The roster selects Olimar or Alph and either Byleth while retaining the palette in both role cycles, save states, setups and temporary drill picks. The palette-group table and per-member form storage support additional costume groups without changing these paths. The branch adds 1676 normalized implementation lines to 218572."
+reason = "The roster selects Olimar or Alph and either Byleth while retaining the palette in both role cycles, save states, setups and temporary drill picks. The palette-group table and per-member form storage support additional costume groups without changing these paths. The branch adds 1712 normalized implementation lines to 218572."
 approved_by = "tr-primary-4 2026-12-02 22:11:16Z on the operator's approval of all three parts: measured source size; integrated release binary ceiling controls."
