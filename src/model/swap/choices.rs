@@ -132,6 +132,7 @@ pub(crate) const COSTUME_ROWS: &[CostumeRow] = &[
     CostumeRow { kind: 0x58, groups: &[ // Steve
         CostumeGroup(&[0, 2, 4], None), CostumeGroup(&[1, 3, 5], None), CostumeGroup(&[6], None), CostumeGroup(&[7], None),
     ] },
+    CostumeRow { kind: 0x30, groups: ALTERNATING }, // Villager
 ];
 
 pub(crate) const fn costume_row_index(kind: u32) -> Option<usize> {

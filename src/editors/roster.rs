@@ -875,7 +875,7 @@ mod tests {
     fn character_picks_cycle_every_stock_variant_while_buffs_and_hats_keep_the_kind() {
         for (name, count) in [
             ("Robin", 2), ("Corrin", 2), ("Wii Fit Trainer", 2), ("Inkling", 2),
-            ("Bowser Jr.", 8), ("Hero", 4), ("Steve", 4),
+            ("Bowser Jr.", 8), ("Hero", 4), ("Steve", 4), ("Villager", 2),
         ] {
             let &(kind, _) = CHOICES.iter().find(|(_, label)| *label == name).unwrap();
             let cell = cell_of(kind);
