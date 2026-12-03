@@ -23,14 +23,19 @@ The [Start row](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) 
 
 ## Fighter forms
 
-These Eden recordings show fighter previews and changes in Training. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
+These Eden recordings from 2026-12-03 show fighter previews and changes in Training. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
 
-| Stock form demonstration | Build | Clip |
-| --- | --- | --- |
-| Player 1 Byleth picks the other form | e94df92ae | [Open the clip](media/training-p1-byleth-form-e94.mp4) |
-| CPU Olimar picks Alph | e94df92ae | [Open the clip](media/training-cpu-alph-form-e94.mp4) |
-| Bowser Jr. and the Koopalings followed by CPU Larry | fb082b06c | [Open the clip](media/training-bowser-jr-forms.mp4) |
-| Player 1 Hero previews four forms | fb082b06c | [Open the clip](media/training-hero-forms.mp4) |
+| Stock form demonstration | Build | Archived take | Clip |
+| --- | --- | --- | --- |
+| CPU Olimar picks Alph | e94df92ae | XPS: `tr-olimar-cpu-alph` | [Open the clip](media/training-cpu-alph-form-e94.mp4) |
+| Player 1 Byleth picks the other form | e94df92ae | XPS: `tr-byleth-player-alternate` | [Open the clip](media/training-p1-byleth-form-e94.mp4) |
+| Player 1 Robin picks Female | fb082b06c | XPS: `player-reflet-group-2`, 0–6.2 s | [Open the clip](media/training-robin-forms.mp4) |
+| Player 1 Corrin picks Female | fb082b06c | XPS: `player-kamui-group-2`, 0–6.5 s | [Open the clip](media/training-corrin-forms.mp4) |
+| Player 1 Wii Fit Trainer picks Male | fb082b06c | XPS: `player-wiifit-group-2`, 0–5.5 s | [Open the clip](media/training-wii-fit-trainer-forms.mp4) |
+| Player 1 Inkling picks Boy | fb082b06c | XPS: `player-inkling-group-2`, 0–6.5 s | [Open the clip](media/training-inkling-forms.mp4) |
+| Bowser Jr. and the Koopalings followed by CPU Larry | fb082b06c | Yoga: `preview-cpu-koopajr`, then `cpu-koopajr-group-2` | [Open the clip](media/training-bowser-jr-forms.mp4) |
+| Player 1 Hero previews four forms and picks Eight | fb082b06c | XPS: `preview-player-brave`, 0–3.02 s, then `player-brave-group-4`, 0–6.2 s | [Open the clip](media/training-hero-forms.mp4) |
+| CPU Steve picks Alex | fb082b06c | Yoga: `cpu-pickel-group-2`, 0–5.5 s | [Open the clip](media/training-steve-forms.mp4) |
 
 ## README menu tour
 

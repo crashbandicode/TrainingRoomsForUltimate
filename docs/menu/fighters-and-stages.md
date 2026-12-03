@@ -22,25 +22,19 @@ Pick both fighters and the order the cycle chords step through ([Fighter cycles]
 
 Press X to preview the next form and A to confirm it in Training or waiting-room practice.
 
-| Fighter tile | Forms in X order |
-| --- | --- |
-| Olimar | Olimar → Alph. [Open the clip](../media/training-cpu-alph-form-e94.mp4) |
-| Byleth | Male → Female. [Open the clip](../media/training-p1-byleth-form-e94.mp4) |
-| Robin | Male → Female |
-| Corrin | Male → Female |
-| Wii Fit Trainer | Female → Male |
-| Inkling | Girl → Boy |
-| Bowser Jr. | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
-| Hero | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
-| Steve | Steve → Alex → Zombie → Enderman |
+*Swipe the table for the full form order on narrow screens.*
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/92c49e0ee65c27149080e0e1f2cfbc961a4ad313" autoplay muted loop playsinline controls></video>
-
-*Koopalings → CPU Larry. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-bowser-jr-forms.mp4)
-
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f6f76b0ae51f41f1da02f8d42ac74d417d532e49" autoplay muted loop playsinline controls></video>
-
-*Hero’s four portraits. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-hero-forms.mp4)
+| Fighter tile | Clip | Forms in X order |
+| --- | --- | --- |
+| Olimar | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c809bc7c864aca7a41a6d64dd76709561d067812" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-cpu-alph-form-e94.mp4) | Olimar → Alph. |
+| Byleth | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cb34dfd4ec7168900c6b2165548e025cdc0862d2" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-p1-byleth-form-e94.mp4) | Male → Female. |
+| Robin | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a49c4c33d744d57fba7e53372ee10ddcab385ad8" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-robin-forms.mp4) | Male → Female |
+| Corrin | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c341a4bd7786e82790883023371bee8f8f92f7c3" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-corrin-forms.mp4) | Male → Female |
+| Wii Fit Trainer | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e65d99b9b9945185ba44670e3829c3938d1f11e0" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-wii-fit-trainer-forms.mp4) | Female → Male |
+| Inkling | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4c8cc6758ba2d9e9cba204f75d41f746e4dd7f99" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-inkling-forms.mp4) | Girl → Boy |
+| Bowser Jr. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/92c49e0ee65c27149080e0e1f2cfbc961a4ad313" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-bowser-jr-forms.mp4) | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
+| Hero | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/67e38b0300a4722e88d92159cded1273c4c429c5" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-hero-forms.mp4) | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
+| Steve | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc9a66c313c6bafcb66118907803c587af66af70" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-steve-forms.mp4) | Steve → Alex → Zombie → Enderman |
 
 | What to check | How the picker works |
 | --- | --- |
