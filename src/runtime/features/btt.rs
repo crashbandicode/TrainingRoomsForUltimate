@@ -94,6 +94,10 @@ static COURSE_ROOT_READY: Mailbox<(u32, GameRuleRoots, RuleHandle), 2> = Mailbox
 
 fn post_course(stage: i32, action: CourseAction) -> bool {
     let epoch = COURSE_EPOCH.load(Ordering::Acquire);
+    // A delayed menu close loses its options along with its Start on scene departure.
+    if matches!(action, CourseAction::Edit(CourseEdit::Options(_))) && menu_generation() != super::practice::btt_scene_generation() {
+        return true;
+    }
     if stage < 0 || !crate::runtime::ui::facts::fact_practice_enabled() || !COURSE_FENCE.begin() { return false; }
     if COURSE_REQUESTS.post(CourseRequest { stage, epoch, action }) { return true; }
     complete_course_request();
