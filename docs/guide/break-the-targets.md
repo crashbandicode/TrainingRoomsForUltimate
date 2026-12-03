@@ -67,7 +67,7 @@ This works with every fighter and every move, including body attacks, projectile
 |---|---| --- |
 | 1. Open placement | Open [Practice games](../menu/practice-games.md) → **Break the Targets** → **Place targets**. Start opens placement without targets. |  |
 | 2. Lay out the course | Stick or D-pad moves the crosshair; A places a target, up to 30. |  |
-| Solid stage | Targets appear immediately. The next frame removes new targets inside solid stage. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/703a9092edfa9ab9fe550774daef5a1bd1eca254" autoplay muted loop playsinline controls></video> [Open the clip](../media/battlefield-target-placement.mp4) |
+| Solid stage | Solid surfaces stop the cursor. Unmapped terrain lifts embedded targets next frame. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0f83dcea4d73d7f66a5b54baeef0567195905cfd" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-row-solid-stage-cursor.mp4) |
 | Choose a kind | X switches red and purple. Purple has purple bands and dark rings. |  |
 | 3. Undo | B removes the last target; press Y twice to clear all. |  |
 | 4. Race | Press Plus; your first gameplay input starts the clock. |  |
@@ -84,6 +84,6 @@ This works with every fighter and every move, including body attacks, projectile
 | Off | Fighters stay where they are on a restart. |  |
 | Remove a layout | While placing, press ZL + Y twice on the selected layout. |  |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/703a9092edfa9ab9fe550774daef5a1bd1eca254" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0f83dcea4d73d7f66a5b54baeef0567195905cfd" autoplay muted loop playsinline controls></video>
 
-*Solid stage rejected · 2026-12-02 · 0.3.0 606497f3.* [Open the clip](../media/battlefield-target-placement.mp4)
+*Side and underside, at normal speed and in One Frame.* [Open the clip](../media/btt-row-solid-stage-cursor.mp4)
