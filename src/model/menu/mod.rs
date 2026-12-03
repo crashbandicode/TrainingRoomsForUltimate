@@ -1801,7 +1801,7 @@ impl Menu {
             return Some(serde_json::json!({"all": false, "entries": [{"stage": 311}]}));
         }
         let values = match id {
-            "player_roster" | "cpu_roster" => Self::bytes(super::swap::ordered_roster::CYCLE_VALUES, &[(0, 1)]),
+            "player_roster" | "cpu_roster" => Self::bytes(super::ordered_roster::CYCLE_VALUES, &[(0, 1)]),
             "player_kirby_hats" | "cpu_kirby_hats" => Self::bytes(Self::CYCLE_CHOICES + 1, &[(1, 1)]),
             "player_character" | "cpu_character" => Self::bytes(Self::CYCLE_CHOICES, &[(0, 1)]),
             "lobby_stages" => Self::bytes(Self::LOBBY_STAGES + 1, &[(1, 1)]),
