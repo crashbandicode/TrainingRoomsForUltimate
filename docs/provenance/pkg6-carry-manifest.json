@@ -9054,7 +9054,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "b784906834cc0e3e4e3eaab47c70ceed92dfd3e601fa8923418290f03407dd84",
+   "dest_sha256": "81623fe1ff7d7fae54f37bce3cb1375893c4ac29281cd74db4243876160c4cc7",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9241,6 +9241,11 @@
      "old": "\nimpl CostumeForm {\n    const fn decode(value: u8) -> Option<Self> {\n        match value {\n            1 => Some(Self::First),\n",
      "new": "\nimpl CostumeForm {\n    pub(crate) const fn decode(value: u8) -> Option<Self> {\n        match value {\n            1 => Some(Self::First),\n",
      "reason": "Keep cycle header encoding with the ordered roster and share the core fighter choice."
+    },
+    {
+     "old": "    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
+     "new": "    }\n\n    /// Keep the settled palette in runtime memory while legacy fighters still inherit.\n    pub fn with_exact_costume(self, costume: u8) -> Self {\n        Self::saved_costume(self.kind(), costume).unwrap_or(self)\n    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
     }
    ]
   },
@@ -13535,7 +13540,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "f4c4d656c69de806db5b73b086efc40a462b4149c2407339525fe62981e261ee",
+   "dest_sha256": "942f07e07d39bd56d19773fa78d6b544b68d7d1544d533465d23c822e52d1296",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15438,6 +15443,41 @@
      "old": "    slot: Option<usize>,\n    costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n",
      "new": "    slot: Option<usize>,\n    costume: Option<u8>,\n    published_costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    state.active = Some(active);\n    drop(state);\n    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), target.is_saved_costume());\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n",
+     "new": "    state.active = Some(active);\n    drop(state);\n    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), temporary_costume);\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "old": "        costume,\n        published_costume: None,\n        restores_costume: restores_costume(request.selection),\n        ticks: 0,\n        phase: u32::MAX,\n",
+     "new": "        costume,\n        published_costume: None,\n        restores_costume: temporary_costume,\n        ticks: 0,\n        phase: u32::MAX,\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "old": "            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        let requester = if restores_costume(request.selection) { Requester::Practice } else { live_owner(role, target.kind()) };\n        role.sync_selection(target, requester);\n        if persists_selection(requester) {\n",
+     "new": "            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        let requester = if temporary_costume { Requester::Practice } else { live_owner(role, target.kind()) };\n        role.sync_selection(target, requester);\n        if persists_selection(requester) {\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "old": "        original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)\n    } else { target.requested_costume(inherited) };\n    if ready_forms(entry, owner) == Some((forms, target.kind())) && costume.is_none_or(|c| c == inherited && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {\n        if !clip_commits(role, request.selection, !request.restoring) { return; }\n        state.cursor = slot;\n        if request.scope.waiting() {\n            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(target,forms,slot));\n        }\n        drop(state);\n",
+     "new": "        original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)\n    } else { target.requested_costume(inherited) };\n    let temporary_costume = !request.restoring && restores_costume(request.selection);\n    // The automatic request carries the exact palette, and the menu still stores its form.\n    let target = if request.restoring && target.is_saved_costume() {\n        TrioFighter::at_costume(target.kind(), costume.unwrap_or(inherited)).unwrap_or(target)\n    } else { target };\n    if ready_forms(entry, owner) == Some((forms, target.kind())) && costume.is_none_or(|c| c == inherited && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {\n        if !clip_commits(role, request.selection, !request.restoring) { return; }\n        state.cursor = slot;\n        if request.scope.waiting() {\n            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(\n                target.with_exact_costume(inherited), forms, slot,\n            ));\n        }\n        drop(state);\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "old": "                    if let Some(target) = target {\n                        if restore_owned(role,target) {return;}\n                        if target.fighter.kind() == kind && target.forms==forms\n                            && target.fighter.requested_costume(read(entry, 0x41)).is_none_or(|c| c == read::<u8>(entry, 0x41)) {\n                            WAITING_MEMORY.lock().commit(role as usize, target);\n                            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n                            state_for(role).lock().cursor=target.cursor;\n                            role.sync_selection(target.fighter, live_owner(role, target.fighter.kind()));\n                        } else {\n                            queue_request(role, Selection::Direct(target.fighter), true);\n",
+     "new": "                    if let Some(target) = target {\n                        if restore_owned(role,target) {return;}\n                        let colour = read(entry, 0x41);\n                        if target.fighter.kind() == kind && target.forms==forms\n                            && target.fighter.requested_costume(colour).is_none_or(|c| c == colour\n                                && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {\n                            WAITING_MEMORY.lock().commit(role as usize, target);\n                            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n                            state_for(role).lock().cursor=target.cursor;\n                            role.sync_selection(fighter, live_owner(role, kind));\n                        } else {\n                            queue_request(role, Selection::Direct(target.fighter), true);\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "old": "                WAITING_MEMORY\n                    .lock()\n                    .commit(role as usize, WaitingValue::ordinary(active.target,active.forms,active.slot));\n            }\n            drop(state);\n",
+     "new": "                WAITING_MEMORY\n                    .lock()\n                    .commit(role as usize, WaitingValue::ordinary(\n                        active.target.with_exact_costume(read(entry, 0x41)), active.forms, active.slot,\n                    ));\n            }\n            drop(state);\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "old": "    if !mii_backend::current().is_some_and(|l| l.waiting())\n        || mii_saved_alpha::current_generation(role as u32) != generation { return; }\n    memory.commit(role as usize, WaitingValue { fighter, forms, cursor, configuration, owned: true, original });\n    drop(memory);\n    crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n",
+     "new": "    if !mii_backend::current().is_some_and(|l| l.waiting())\n        || mii_saved_alpha::current_generation(role as u32) != generation { return; }\n    memory.commit(role as usize, WaitingValue {\n        fighter: fighter.with_exact_costume(costume), forms, cursor, configuration, owned: true, original,\n    });\n    drop(memory);\n    crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
     }
    ]
   },
@@ -25379,7 +25419,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "d54d87505756fc7118c257e5051722c4cadd868743b6794e1905dc4d6f5cbb6d",
+   "dest_sha256": "18c851c83944ab1037467fe64e0f37bce011c406281e0bed5ba498439651ab01",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -26587,6 +26627,11 @@
      "old": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "new": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    };\n    let resolved=if let Some(value)=restore {\n        let original=TrioFighter::at_costume(origin.original_kind,origin.descriptor[0x41]).is_some_and(|fighter|\n            value.matches_original(fighter,descriptor_forms(&origin.descriptor),origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else {mii_cycle::Target::Fighter(value.fighter.kind())}};\n",
+     "new": "    };\n    let resolved=if let Some(value)=restore {\n        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else {mii_cycle::Target::Fighter(value.fighter.kind())}};\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
     }
    ]
   },
@@ -27550,7 +27595,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "1427155f5ed5337ad84c914ca0b1f10fdab03df58a13591e6094bca3d8e6c820",
+   "dest_sha256": "b6daa933b429125d06ee5fcac9d2da625726964c23ac59db0f88259062d1fd99",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -28718,6 +28763,11 @@
      "old": "                    drop(s);trace_recovering(rec);\n                    let reason=other.err().unwrap_or(\"ticket epoch changed before completion\");\n                    trace!(\"[MiiOrdinaryPlayer] terminal ready comparison refusal; INSTALL retained ticket={:?} reason={}\", t.ticket, reason);\n                }\n            }\n",
      "new": "                    drop(s);trace_recovering(rec);\n                    let reason=other.err().unwrap_or(\"ticket epoch changed before completion\");\n                    trace!(\"[MiiOrdinaryPlayer] Ready comparison failed; INSTALL retained ticket={:?} reason={}\", t.ticket, reason);\n                }\n            }\n",
      "reason": "Describe the native Ready comparison and its retained install in the diagnostic receipt."
+    },
+    {
+     "old": "    };\n    let resolved=if let Some(value)=restore {\n        let original=TrioFighter::at_costume(origin.original_kind,origin.descriptor[0x41]).is_some_and(|fighter|\n            value.matches_original(fighter,descriptor_forms(&origin.descriptor),origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {\n",
+     "new": "    };\n    let resolved=if let Some(value)=restore {\n        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {\n",
+     "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
     }
    ]
   },

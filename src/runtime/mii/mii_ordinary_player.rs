@@ -800,8 +800,9 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         }
     };
     let resolved=if let Some(value)=restore {
-        let original=TrioFighter::at_costume(origin.original_kind,origin.descriptor[0x41]).is_some_and(|fighter|
-            value.matches_original(fighter,descriptor_forms(&origin.descriptor),origin_saved));
+        let colour = origin.descriptor[0x41];
+        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|
+            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));
         let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}
             else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {
                 canonical:c.canonical(),slot_id:None,source:crate::engine::mii::selection::Source::Preference})}

@@ -154,7 +154,9 @@ fn commit_owned_pick(role: Role, generation: u64, kind: u32, costume: u8, forms:
     let mut memory = WAITING_MEMORY.lock();
     if !mii_backend::current().is_some_and(|l| l.waiting())
         || mii_saved_alpha::current_generation(role as u32) != generation { return; }
-    memory.commit(role as usize, WaitingValue { fighter, forms, cursor, configuration, owned: true, original });
+    memory.commit(role as usize, WaitingValue {
+        fighter: fighter.with_exact_costume(costume), forms, cursor, configuration, owned: true, original,
+    });
     drop(memory);
     crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
 }
@@ -1380,7 +1382,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             if active.scope.waiting() {
                 WAITING_MEMORY
                     .lock()
-                    .commit(role as usize, WaitingValue::ordinary(active.target,active.forms,active.slot));
+                    .commit(role as usize, WaitingValue::ordinary(
+                        active.target.with_exact_costume(read(entry, 0x41)), active.forms, active.slot,
+                    ));
             }
             drop(state);
             if active.scope.waiting() {
@@ -1527,12 +1531,14 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                     let target = WAITING_MEMORY.lock().restore_target(role as usize);
                     if let Some(target) = target {
                         if restore_owned(role,target) {return;}
+                        let colour = read(entry, 0x41);
                         if target.fighter.kind() == kind && target.forms==forms
-                            && target.fighter.requested_costume(read(entry, 0x41)).is_none_or(|c| c == read::<u8>(entry, 0x41)) {
+                            && target.fighter.requested_costume(colour).is_none_or(|c| c == colour
+                                && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {
                             WAITING_MEMORY.lock().commit(role as usize, target);
                             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
                             state_for(role).lock().cursor=target.cursor;
-                            role.sync_selection(target.fighter, live_owner(role, target.fighter.kind()));
+                            role.sync_selection(fighter, live_owner(role, kind));
                         } else {
                             queue_request(role, Selection::Direct(target.fighter), true);
                         }
@@ -1604,17 +1610,24 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     let costume = if matches!(request.selection, Selection::Cycle) && slot.is_none() {
         original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)
     } else { target.requested_costume(inherited) };
+    let temporary_costume = !request.restoring && restores_costume(request.selection);
+    // The automatic request carries the exact palette, and the menu still stores its form.
+    let target = if request.restoring && target.is_saved_costume() {
+        TrioFighter::at_costume(target.kind(), costume.unwrap_or(inherited)).unwrap_or(target)
+    } else { target };
     if ready_forms(entry, owner) == Some((forms, target.kind())) && costume.is_none_or(|c| c == inherited && body_bank::resource_costume(owner).is_none_or(|live| live == c)) {
         if !clip_commits(role, request.selection, !request.restoring) { return; }
         state.cursor = slot;
         if request.scope.waiting() {
-            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(target,forms,slot));
+            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(
+                target.with_exact_costume(inherited), forms, slot,
+            ));
         }
         drop(state);
         if request.scope.waiting() {
             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());
         }
-        let requester = if restores_costume(request.selection) { Requester::Practice } else { live_owner(role, target.kind()) };
+        let requester = if temporary_costume { Requester::Practice } else { live_owner(role, target.kind()) };
         role.sync_selection(target, requester);
         if persists_selection(requester) {
             notify_selection(role, target, slot);
@@ -1680,7 +1693,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         slot,
         costume,
         published_costume: None,
-        restores_costume: restores_costume(request.selection),
+        restores_costume: temporary_costume,
         ticks: 0,
         phase: u32::MAX,
         departed: false,
@@ -1690,7 +1703,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     REBUILT[role as usize].store(false, Ordering::Release);
     state.active = Some(active);
     drop(state);
-    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), target.is_saved_costume());
+    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), temporary_costume);
     trace!("[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}",
         owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);
     if owner == 0 {
