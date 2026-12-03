@@ -191,6 +191,8 @@ Operator decisions of 2026-11-05 (`origin/review/menu-proposal` `deccd62`); the 
 | Other orders | Change Stage and menu navigation |
 | Source | `docs/DECISIONS.md` on `origin/review/menu-proposal` at `5cb1a2a` |
 
+### rc.3 code locations
+
 | Change in rc.3 | Where in the code at the time |
 | --- | --- |
 | [Read the 60-frame input strip](#differences-from-the-fork-17) | `src/model/frame_strip.rs:276` (`Tracker`), `src/model/frame_strip.rs:216` (`Link`), `src/runtime/features/input_display.rs:142` (`sample_frame`), `src/model/menu/table.rs:421`, `src/model/settings.rs:463` |

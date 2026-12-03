@@ -5,9 +5,9 @@
 
 ## v0.4.0 · December 3, 2026
 
-<video src="media/battlefield-target-placement.mp4" autoplay muted loop playsinline controls></video>
+<video src="media/btt-row-solid-stage-cursor.mp4" autoplay muted loop playsinline controls></video>
 
-*Battlefield rejects a target inside solid stage.* [Open the clip](media/battlefield-target-placement.mp4)
+*The placement cursor stops at solid stage.* [Open the clip](media/btt-row-solid-stage-cursor.mp4)
 
 | Change | What you can do |
 | --- | --- |

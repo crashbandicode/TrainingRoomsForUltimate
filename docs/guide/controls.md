@@ -14,6 +14,8 @@
 | 3 | Press A to save or B to cancel. To unbind, press Y then A. |
 | 4 | Close the menu and try the chord. Check other bindings if two actions trigger. |
 
+### Chord differences
+
 | If you use | What changes |
 |---|---|
 | <a id='opening-the-menu'></a>GameCube pad | L maps to ZL, R to ZR, Z to R; use the [permanent opener](../menu/display-and-controls.md#permanent-shortcut). |

@@ -1,7 +1,7 @@
 {% raw %}
 # Saves
 
-Use [save states](../guide/save-states.md) to retry a position, or keep named setups without overwriting your bound save.
+Retry positions with [save states](../guide/save-states.md), or keep named setups without overwriting your bound save.
 
 ## Save states
 
@@ -50,6 +50,8 @@ Choose damage per fighter, with editable ranges for Random Value.
 | B | Close the card outside numeric editing. |
 | Hats and items | **Fighters & Stages → Extras** has [Kirby Hats](fighters-and-stages.md#kirby-hats) and [Give item](fighters-and-stages.md#give-item). |
 
+### When buffs apply
+
 | When buffs apply | Who receives them |
 | --- | --- |
 | Load, waiting-room quick reset, Training [L+R+A](display-and-controls.md#l-r-a-reset) | Both matching fighters. |
@@ -60,6 +62,8 @@ Choose damage per fighter, with editable ranges for Random Value.
 | Parry macro restore or Break the Targets **Start from save state** | Apply once through the restore. |
 | Terry and Lucario | Damage presets show a notice when they change the starting percent. |
 | Guard the Edge, Juggler or Ledge Trap CPU; Eggs CPU target; Tech Player | For GO or Aura, set the drill's percent. |
+
+### Fighter buffs
 
 | Fighter | Setting | Values | Clip |
 | --- | --- | --- | --- |
@@ -122,7 +126,7 @@ Steve’s seven materials show icons during his matches and colour swatches othe
 
 *Save setup here… adds Corner trap to the Setup library.* [Open the clip](../media/rc14-save-setup-here.mp4)
 
-Keep a [named setup](../guide/save-states.md#making-a-setup) from the fighters' current positions or the positions Load would restore.
+Keep a [named setup](../guide/save-states.md#making-a-setup) from current or Load-restored fighter positions.
 
 | Setting | Input | What it does |
 | --- | --- | --- |

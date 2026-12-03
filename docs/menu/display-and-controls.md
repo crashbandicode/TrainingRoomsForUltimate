@@ -70,6 +70,8 @@ Use the [chord editor](../guide/controls.md#changing-a-chord) to replace or disa
 | <a id="l-r-a-reset"></a>L+R+A Reset | **On**, Off | Resets Training; restores waiting-room starting spots unless AI controls Player 1. |
 | <a id="taunts"></a>Taunts | **On**, Off | Off blocks practice taunts; Kirby still drops his copy hat with Up. |
 
+### Default bindings
+
 | Binding | Factory chord | Action |
 | --- | --- | --- |
 | Save State Save | ZL + D-pad Down | Writes the bound save or creates one. |

@@ -56,6 +56,8 @@ Recordings made before rc.17 don't store their stage, so stages with the same ma
 | On a mark | A mark preselects its game; without one, pick a game. [Clip](../media/tut-ledge-trap-from-replay.mp4) *rc.17, 2026-12-01* |
 | Play it | It is saved first in that game's list; load it there. |
 
+### Replay marks and qualifying frames
+
 | Mark | Colour | Makes a set-up for | In short, a frame qualifies when |
 |---|---|---|---|
 | Off stage | Orange | Guard the Edge | The other fighter is airborne off stage or under it; you stand near that ledge. |
