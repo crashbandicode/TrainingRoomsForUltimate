@@ -10,13 +10,13 @@ Current release: v0.4.0
 
 | Part of the build | Status |
 | --- | --- |
-| Released | December 3, 2026 |
+| Released | December 3, 2026. Updated the same day to add Villager’s boy and girl forms. |
 | [Chosen hitboxes](guide/break-the-targets.md) | Choose the exact hits that break a target. |
 | Changes | [v0.4.0 release notes](RELEASE-NOTES.md#release-notes-v040) |
 | Download | [TrainingRooms v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) |
 | File | `libtraining_rooms.nro` (5,726,208 bytes) |
-| SHA-256 | `2de4e6e4d6f7e54248461f4f2afd7762176d12d01e5e9bb873a7fd424cc64e43` |
-| Switch verification | [Developer’s hardware report](RELEASE-NOTES.md#v0-4-0-tested) |
+| SHA-256 | `23330b6b4a14342ecc13467e75a13cda00b2360ba4b234f64f87b82becd8ad0f` |
+| Switch verification | [Developer’s hardware report for the original file](RELEASE-NOTES.md#v0-4-0-tested) |
 
 ### What you need
 
@@ -37,7 +37,7 @@ See the [dependencies and upstream links](RELEASE-NOTES.md#v0-2-0-what-you-need)
 
 ### Which build is mine?
 
-The TrainingRooms menu footer reads `0.4.0 · release 2a8eeffc`.
+The TrainingRooms menu footer reads `0.4.0 · release 3780adb0`.
 
 ### Earlier releases
 
