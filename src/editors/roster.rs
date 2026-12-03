@@ -800,7 +800,7 @@ mod tests {
         let mut cpu = RosterEditor::new(RosterUse::CpuPick);
         cpu.apply(&mut menu, cell_of(0x58), Button::A);
         cpu.apply(&mut menu, cell_of(0x58), Button::A);
-        assert_eq!(menu.take_outbox().picks, [None, Some(0x58)]);
+        assert_eq!(menu.take_outbox().picks, [None, Some(0x158)], "the shown Steve form");
         let mut cycles = RosterEditor::new(RosterUse::Cycles);
         cycles.apply(&mut menu, cell_of(0x07), Button::A);
         assert_eq!(menu.take_outbox().picks, [None, None], "a cycle order edit is not a pick");
