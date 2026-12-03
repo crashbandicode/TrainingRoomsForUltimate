@@ -12,7 +12,7 @@
 | --- | --- |
 | [Chosen hitboxes](guide/break-the-targets.md) | Record Player 1, step through a move and save its chosen hits with the course. |
 | Per-target practice | Assign hits by number, flash wrong hits and track precision. |
-| [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | The December 3 update adds Villager’s boy and girl forms to the X picker. |
+| [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Pick forms on ten fighter tiles in Training or waiting rooms. Cycles and saves keep your choices. The December 3 update added Villager. |
 | [Eggs-ercise](guide/eggs-ercise.md) | The lock-on helper stays inside the pictured disc as it crosses a platform. |
 
 ### v0.4.0: tested
@@ -42,7 +42,7 @@ The developer played the original December 3 build (`2a8eeffc`) on a Nintendo Sw
 | --- | --- |
 | Online | Static audit and Eden only. No two-console online test. |
 | Alternate voices | Read back from the game, without a listening check. |
-| Waiting room, Lobby Practice On | Eden requested 159 icons, up from 152. The seven extra files total 144,088 bytes. |
+| Waiting room, Lobby Practice On | Preloads 159 small fighter icons instead of 103 (about 1.15 MB more). |
 | Icon memory | The console memory cost was not measured. |
 | Earlier releases | The [v0.2.0 limits](#v0-2-0-known-limits) still apply. |
 
