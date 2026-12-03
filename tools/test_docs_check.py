@@ -583,6 +583,10 @@ class Budgets(unittest.TestCase):
         self.assertEqual(budget_problems(f"# T\n\n{visual}{table}", page="docs/menu/page.md"), [])
         self.assertEqual(d.counted_words("# T\n\n![a b c](x.gif)<br>\n*d e.* [Open the clip](x.gif)\n\nOne two.\n"), 4)
 
+    def test_inline_player_counts_only_its_visible_link(self):
+        cell = '| <video src="clip" autoplay muted loop playsinline controls></video> [Open the clip](clip.mp4) |'
+        self.assertEqual(d.counted_words(cell), d.counted_words("| [Open the clip](clip.mp4) |"))
+
     def test_every_section_of_a_menu_page_opens_with_a_visual(self):
         on = dict(budget_visuals=d.BUDGET_VISUALS)
         good = "# T\n\nOne.\n\n## A\n\n![a](../media/pic.gif)<br>\n*Caption.*\n\nTwo.\n\n## B\n\n<video src=\"x\"></video>\n\n*Caption.* [Open the clip](../media/pic.gif)\n"
