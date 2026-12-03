@@ -895,6 +895,39 @@ mod tests {
         assert_eq!(parse_row(def, &serde_json::json!([1, 0, "bad", null, 1, 0, 1])), Err(Reason::ElementNotAByte));
     }
 
+    fn cycle_settings_migrate_and_round_trip_both_roles_and_defaults() {
+        use crate::model::swap::ordered_roster::OrderedFighterRoster;
+        use crate::model::trio::{TrioFighter, CHOICES};
+
+        let pos = |kind| CHOICES.iter().position(|(candidate, _)| *candidate == kind).unwrap();
+        let mut player = vec![0u8; CHOICES.len() + 1];
+        player[0] = 4; // The previously recorded rank-one Alph cycle.
+        player[pos(0x2b) + 1] = 1;
+        let mut cpu = vec![0u8; CHOICES.len() * 2 + 1];
+        cpu[pos(0x56) + 1] = 1;
+        cpu[CHOICES.len() + 1 + pos(0x56)] = 2;
+        let raw = serde_json::json!({
+            "menu": {"player_roster": player, "cpu_roster": cpu, "unrelated": {"a": 42}},
+            "defaults_menu": {"player_roster": cpu, "cpu_roster": player}
+        });
+        let loaded = parse(&raw.to_string());
+        assert!(loaded.issues.is_empty(), "{:?}", loaded.issues);
+        let saved = serde_json::from_str::<Value>(&loaded.settings.to_json()).unwrap();
+        let read = |snapshot: &str, role: &str, kind, expected| {
+            let value = saved[snapshot][role].clone();
+            assert_eq!(value[0], 0);
+            let roster = serde_json::from_value::<OrderedFighterRoster>(value).unwrap();
+            assert_eq!(roster.fighters(), [TrioFighter::from_encoded(expected).unwrap()]);
+            assert_eq!(roster.choice(kind).unwrap().encoded(), expected);
+        };
+        read("menu", "player_roster", 0x2b, 0x22b);
+        read("menu", "cpu_roster", 0x56, 0x256);
+        read("defaults_menu", "player_roster", 0x56, 0x256);
+        read("defaults_menu", "cpu_roster", 0x2b, 0x22b);
+        assert_eq!(saved["menu"]["unrelated"], raw["menu"]["unrelated"]);
+        assert_eq!(parse(&saved.to_string()).settings.to_json(), loaded.settings.to_json());
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -902,6 +935,7 @@ mod tests {
             ("an_old_file_without_recording_roles_reads_player", an_old_file_without_recording_roles_reads_player as fn()),
             ("recording_roles_round_trip_and_ignore_bad_values", recording_roles_round_trip_and_ignore_bad_values as fn()),
             ("factory_round_trips", factory_round_trips as fn()),
+            ("cycle_settings_migrate_and_round_trip_both_roles_and_defaults", cycle_settings_migrate_and_round_trip_both_roles_and_defaults as fn()),
             ("retired_hitbox_colour_slot_is_ignored_in_both_snapshots_and_round_trips", retired_hitbox_colour_slot_is_ignored_in_both_snapshots_and_round_trips as fn()),
             ("a_bad_row_defaults_and_is_reported", a_bad_row_defaults_and_is_reported as fn()),
             ("hit_streak_defaults_to_off_in_new_and_old_settings", hit_streak_defaults_to_off_in_new_and_old_settings as fn()),

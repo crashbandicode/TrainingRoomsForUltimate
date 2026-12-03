@@ -307,11 +307,59 @@ mod tests {
         }
     }
 
+    fn ordered_cycle_round_trips_member_forms_and_order() {
+        let alph = TrioFighter::from_encoded(0x22b).unwrap();
+        let byleth = TrioFighter::from_encoded(0x156).unwrap();
+        let expected = [byleth, TrioFighter::MARIO, alph];
+        let roster = OrderedFighterRoster::from_fighters(&expected).unwrap();
+        let values = serde_json::to_value(roster).unwrap();
+        let values = values.as_array().unwrap();
+        assert_eq!(values.len(), 1 + 2 * CHOICES.len());
+        let position = |kind| CHOICES.iter().position(|(candidate, _)| *candidate == kind).unwrap();
+        let alph_index = position(0x2b);
+        let byleth_index = position(0x56);
+        assert_eq!(values[0], 0);
+        assert_eq!(values[1 + byleth_index], 1);
+        assert_eq!(values[1 + position(0)], 2);
+        assert_eq!(values[1 + alph_index], 3);
+        assert_eq!(values[1 + CHOICES.len() + byleth_index], 1);
+        assert_eq!(values[1 + CHOICES.len() + alph_index], 2);
+        let reopened = serde_json::from_value::<OrderedFighterRoster>(serde_json::json!(values)).unwrap();
+        assert_eq!(reopened.fighters(), expected);
+        assert_eq!(reopened.fighters_excluding(Some(0x56)), [TrioFighter::MARIO, alph]);
+    }
+
+    fn legacy_cycle_headers_decode_and_write_member_forms() {
+        let alph = TrioFighter::from_encoded(0x22b).unwrap();
+        let byleth = TrioFighter::from_encoded(0x256).unwrap();
+        let index = |kind| CHOICES.iter().position(|(candidate, _)| *candidate == kind).unwrap();
+        for header in [4, 5, 21] {
+            let mut legacy = vec![0u8; CHOICES.len() + 1];
+            legacy[0] = header;
+            if header == 4 {
+                legacy[1 + index(0x2b)] = 1;
+            }
+            let roster = serde_json::from_value::<OrderedFighterRoster>(serde_json::json!(legacy)).unwrap();
+            assert_eq!(roster.choice(0x2b), Some(alph));
+            if header == 4 {
+                assert_eq!(roster.fighters(), [alph]);
+            } else if header == 21 {
+                assert_eq!(roster.choice(0x56), Some(byleth));
+            }
+            let canonical = serde_json::to_value(roster).unwrap();
+            assert_eq!(canonical[0], header & 1);
+            assert_eq!(canonical[1 + CHOICES.len() + index(0x2b)], 2);
+            assert_eq!(serde_json::from_value::<OrderedFighterRoster>(canonical).unwrap(), roster);
+        }
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
         crate::test_table::run(&[
             ("invalid_empty_duplicate_gapped_or_mixed_ranks_are_rejected", invalid_empty_duplicate_gapped_or_mixed_ranks_are_rejected as fn()),
+            ("ordered_cycle_round_trips_member_forms_and_order", ordered_cycle_round_trips_member_forms_and_order as fn()),
+            ("legacy_cycle_headers_decode_and_write_member_forms", legacy_cycle_headers_decode_and_write_member_forms as fn()),
         ]);
     }
     }
