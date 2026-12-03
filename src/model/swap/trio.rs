@@ -214,6 +214,7 @@ impl<'de> Deserialize<'de> for TrioFighter {
 
 #[cfg(test)]
 mod costume_group_tests {
+    lib_unit_tests! {
     use crate::model::fighter_choices::{CostumeGroup, CostumeRow};
     #[test]
     fn three_unequal_named_groups_wrap_and_pair_by_position() {
@@ -232,5 +233,32 @@ mod costume_group_tests {
         assert_eq!(row.palette(0, 8), None);
         assert_eq!(row.label(1, "Native"), "Middle");
         assert_eq!(row.label(2, "Native"), "Native");
+        let native = CostumeRow { kind: 0x2b, groups: &[CostumeGroup(&[4], Some("Fallback"))] };
+        assert_eq!(native.label(0, "Olimar"), "Alph");
+    }
+
+    #[test]
+    fn all_declared_forms_round_trip_through_picks_and_keep_their_palette_position() {
+        use super::TrioFighter;
+        for row in crate::model::fighter_choices::COSTUME_ROWS {
+            let base = TrioFighter::from_kind(row.kind).unwrap();
+            let mut seen = [false; 8];
+            for (index, group) in row.groups.iter().enumerate() {
+                assert!(!group.0.is_empty());
+                for &costume in group.0 {
+                    assert!(!std::mem::replace(&mut seen[usize::from(costume)], true));
+                    let pick = TrioFighter::at_costume(row.kind, costume).unwrap();
+                    assert_eq!(pick.form().unwrap().index(), index);
+                    assert_eq!(pick.requested_costume(costume), Some(costume));
+                    assert_eq!(pick.preview_costume(), group.0.first().copied());
+                    assert_eq!(TrioFighter::from_encoded(pick.encoded()), Some(pick));
+                    assert_eq!(TrioFighter::from_pick_value(row.kind, pick.pick_value()), Some(pick));
+                    assert_eq!(pick.next_form().unwrap().form().unwrap().index(), row.next(index));
+                }
+            }
+            assert!(!row.groups.is_empty());
+            assert!(base.form().is_none());
+        }
+    }
     }
 }
