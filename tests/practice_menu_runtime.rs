@@ -1410,3 +1410,11 @@ fn retired_btt_cleans_up_without_reading_an_online_fighter() {
         assert!(admitted.contains(access) && !before_scene.contains(access) && !cleanup.contains(access));
     }
 }
+
+#[test]
+fn a_published_scrub_checks_practice_before_resolving_either_body() {
+    let source = src("src/runtime/features/record_place.rs");
+    let scrub = source.split("unsafe fn scrub(").nth(1).unwrap().split("pub unsafe fn frame(").next().unwrap();
+    let first_body = scrub.find("natives::fighter_accessor(").unwrap().min(scrub.find("natives::module_accessor(").unwrap());
+    assert!(scrub[..first_body].contains("!practice::enabled() || !practice::owned()"));
+}
