@@ -43,7 +43,7 @@ For all 25 fighters, **Natural** leaves the mechanic alone.
 | Role marks | Red `+` marks Player settings, blue `+` marks CPU settings. |
 | ZR | Switch between Player and CPU on either screen. |
 | A | Open the fighter's pop-up. Tick, cycle forward or swap two Pikmin slots, including their maturities. |
-| X | Preview the next shared portrait form. On the card, cycle backward or decrement. |
+| X | Preview shared forms, including Olimar/Alph and both Byleths. On the card, cycle backward or decrement. |
 | Numbers | A to edit, Up or Down to adjust, A or B to finish. |
 | Y | Reset this fighter and role to Natural, including during numeric editing. |
 | B | Close the card outside numeric editing. |

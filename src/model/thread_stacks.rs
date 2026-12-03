@@ -137,7 +137,7 @@ pub const THREADS: [ThreadStack; 19] = [
     // Mark variants (2026-11-25): a take keeps its marks' variants and its recorded fighter, and the save path holds
     // the larger take by value: 57,152 B on both the release and the diag ELF (gate e6e893f5). The allocation is
     // unchanged: the measured 57,648 B still decides what the stack needs.
-    row(ThreadId::Menu, c"tr-menu", 88 * KIB, 58_080, 57_648, "Eden st-02..st-12, f6-37/sh-01/ui18-02/p4c02, final-surface-cov-4e336da4 cov-crop", "ui::worker::run"),
+    row(ThreadId::Menu, c"tr-menu", 88 * KIB, 58_112, 57_648, "Eden st-02..st-12, f6-37/sh-01/ui18-02/p4c02, final-surface-cov-4e336da4 cov-crop", "ui::worker::run"),
     // returns parked layout archives to the pool after their grace
     row(ThreadId::Archive, c"tr-archive", 28 * KIB, 3_216, 7_840, "Eden st-02..st-12, f6-37/sh-01", "ui::archive::prepare::{closure#2}"),
     // ARCropolis read ABI includes a 131904-byte decoder frame. The qualified
@@ -280,8 +280,7 @@ pub const SERVICE_STACK: CallbackStack = CallbackStack {
     name: "native-service",
     bytes: 236 * KIB,
     count: 2,
-    // Standalone 0.4.0 fb8811abf diagnostic ELF direct-call depth.
-    static_bound: 178_272,
+    static_bound: 178_608,
     native_room: 63_728,
     native_bound: 1_936,
     measured_in: "Eden final-surface-acc-d8679593-r2 ([HookStack] site=native_service min_free=63728)",

@@ -10,6 +10,26 @@ pub(crate) const MII_CLASSES_CHOICE_COUNT: usize = 89;
 
 pub(crate) use crate::model::fighter_choices::CHOICES;
 
+/// Explicit costume group on a shared tile. A kind-only value retains native inheritance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CostumeForm {
+    First = 1,
+    Second = 2,
+}
+
+impl CostumeForm {
+    pub(crate) const fn decode(value: u8) -> Option<Self> {
+        match value {
+            1 => Some(Self::First),
+            2 => Some(Self::Second),
+            _ => None,
+        }
+    }
+}
+
+use crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrioFighter(u32);
 
@@ -28,12 +48,72 @@ impl TrioFighter {
     pub const BAYONETTA: Self = Self(0x40);
 
     pub const fn kind(self) -> u32 {
+        self.0 & 0xff
+    }
+
+    pub const fn encoded(self) -> u32 {
         self.0
     }
+
+    pub fn from_encoded(value: u32) -> Option<Self> {
+        let kind = value & 0xff;
+        match value >> 8 {
+            0 => Self::from_kind(kind),
+            1 | 2 if Self::supports_form(kind) => Some(Self(value)),
+            _ => None,
+        }
+    }
+
+    pub const fn supports_form(kind: u32) -> bool {
+        pair_index(kind).is_some()
+    }
+
+    pub const fn form(self) -> Option<CostumeForm> {
+        CostumeForm::decode(((self.0 >> 8) & 3) as u8)
+    }
+
+    pub const fn with_form(self, form: CostumeForm) -> Option<Self> {
+        if Self::supports_form(self.kind()) {
+            Some(Self(self.kind() | ((form as u32) << 8)))
+        } else {
+            None
+        }
+    }
+
+    pub fn at_costume(kind: u32, costume: u8) -> Option<Self> {
+        let fighter = Self::from_kind(kind)?;
+        let Some(i) = pair_index(kind) else { return Some(fighter) };
+        if costume >= 8 {
+            return None;
+        }
+        fighter.with_form(if costume & COSTUME_PAIRS[i].1 == 0 { CostumeForm::First } else { CostumeForm::Second })
+    }
+
+    pub fn requested_costume(self, inherited: u8) -> Option<u8> {
+        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];
+        let form = self.form()?;
+        (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })
+    }
+
+    pub(crate) fn pick_value(self) -> u8 {
+        self.form().map_or(1, |form| form as u8 + 1)
+    }
+
+    pub(crate) fn from_pick_value(kind: u32, value: u8) -> Option<Self> {
+        let fighter = Self::from_kind(kind)?;
+        if value == 1 {
+            return Some(fighter);
+        }
+        fighter.with_form(CostumeForm::decode(value.checked_sub(1)?)?)
+    }
+
     pub fn name(self) -> &'static str {
+        if let (Some(form), Some(i)) = (self.form(), pair_index(self.kind())) {
+            return COSTUME_PAIRS[i].2[form as usize - 1];
+        }
         CHOICES
             .iter()
-            .find(|(kind, _)| *kind == self.0)
+            .find(|(kind, _)| *kind == self.kind())
             .map(|(_, name)| *name)
             .unwrap_or("Unavailable")
     }
@@ -48,11 +128,50 @@ impl TrioFighter {
     }
 }
 
+/// The runtime look of a fighter choice. Menu values only keep the relative form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FighterLook {
+    pub fighter: TrioFighter,
+    costume: Option<u8>,
+}
+
+impl FighterLook {
+    pub const fn relative(fighter: TrioFighter) -> Self {
+        Self { fighter, costume: None }
+    }
+
+    pub fn exact(kind: u32, costume: u8) -> Option<Self> {
+        let fighter = TrioFighter::at_costume(kind, costume)?;
+        fighter.form()?;
+        Some(Self { fighter, costume: Some(costume) })
+    }
+
+    pub const fn costume(self) -> Option<u8> {
+        self.costume
+    }
+
+    pub const fn kind(self) -> u32 {
+        self.fighter.kind()
+    }
+
+    pub fn requested_costume(self, inherited: u8) -> Option<u8> {
+        self.costume.or_else(|| self.fighter.requested_costume(inherited))
+    }
+
+    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {
+        self.kind() == live.kind() && if self.costume.is_some() {
+            self == live
+        } else {
+            self.fighter.form().is_none_or(|form| live.fighter.form() == Some(form))
+        }
+    }
+}
+
 impl Serialize for TrioFighter {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         CHOICES
             .iter()
-            .map(|(kind, _)| u8::from(*kind == self.0))
+            .map(|(kind, _)| if *kind == self.kind() { self.pick_value() } else { 0 })
             .collect::<Vec<_>>()
             .serialize(serializer)
     }
@@ -68,19 +187,23 @@ impl<'de> Deserialize<'de> for TrioFighter {
             MII_CLASSES_CHOICE_COUNT,
         ]
         .contains(&values.len())
-            || values.iter().any(|v| *v > 1)
-            || values.iter().filter(|v| **v == 1).count() != 1
+            || values.iter().filter(|v| **v != 0).count() != 1
         {
             return Err(serde::de::Error::custom(
                 "select exactly one supported trio fighter",
             ));
         }
-        let selected = values.iter().position(|v| *v == 1).unwrap();
-        // Only the exact known alpha extension is accepted. On a base build,
-        // its unsupported sole Sword choice downgrades to Mario, never All.
-        Ok(CHOICES
-            .get(selected)
-            .map_or(Self::MARIO, |(kind, _)| Self(*kind)))
+        let selected = values.iter().position(|v| *v != 0).unwrap();
+        let Some(&(kind, _)) = CHOICES.get(selected) else {
+            // Existing alpha choices can be missing from a legacy catalog.
+            return (values[selected] == 1).then_some(Self::MARIO)
+                .ok_or_else(|| serde::de::Error::custom("invalid fighter costume form"));
+        };
+        if values.len() != CHOICES.len() && values[selected] != 1 {
+            return Err(serde::de::Error::custom("invalid legacy fighter choice"));
+        }
+        Self::from_pick_value(kind, values[selected])
+            .ok_or_else(|| serde::de::Error::custom("invalid fighter costume form"))
     }
 }
 

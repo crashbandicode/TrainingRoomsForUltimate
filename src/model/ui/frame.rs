@@ -657,7 +657,11 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
                     use super::mashout::picker;
                     match menu.mashout_config().and_then(|c| picker::choice_of(c).map(|line| (line, c))) {
                         Some((line, c)) => {
-                            let _ = picker::write_name(line, true, out);
+                            let attacker = c.attacker_choice().filter(|choice| choice.form().is_some());
+                            if let Some(attacker) = attacker {
+                                let _ = write!(out, "{} · ", attacker.name());
+                            }
+                            let _ = picker::write_name(line, attacker.is_none(), out);
                             if line.grab { let _ = write!(out, " ({})", picker::grab_label(c.grab)); }
                         }
                         None => _ = out.write_str("-"),
@@ -666,8 +670,7 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
                 }
                 Control::Editor(Editor::PracticeCpu(game)) => {
                     let pick = menu.practice_cpu_pick(game);
-                    let fighter = pick.fighter.and_then(|k| crate::model::fighter_choices::CHOICES.iter()
-                        .find(|&&(kind, _)| kind == k).map(|&(_, name)| name)).unwrap_or("Current CPU");
+                    let fighter = pick.fighter_choice().map_or("Current CPU", crate::model::trio::TrioFighter::name);
                     let _ = write!(out, "{fighter} · ");
                     let _ = pick.mode().write(out);
                     out.write_str("  >")

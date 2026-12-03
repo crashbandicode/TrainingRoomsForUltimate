@@ -19,14 +19,14 @@
 //!   :972; the table: `sub w8,w0,#5; cmp w8,#0x70; b.hi → 0`, index `kind-5` at `0x44be510`,
 //!   targets `0x65dd94` → 1 / `0x65dd98` → 0; dumped into `tests/fixtures/swap/keys-13.0.5.json`);
 //! - `n = 6` when `R+0x48 != 1` and `R+0x7f == 0` (17e64d0.c:886, :1016 `cVar5 = R+0x7f`, :1078);
-//! - `n = 7` only for Byleth `0x52` when `R+0x7d == 0` (17e64d0.c:1283, :1371 key `0xd7b`);
+//! - `n = 7` only for Joker `0x52` when `R+0x7d == 0` (17e64d0.c:1283, :1371 key `0xd7b`);
 //! - `n = 2, 3, 4` for the Mii kinds `0x48..=0x4a` (D-SG1 §2.3, 17e8610.asm `17e87c4–17e87f0`);
 //! - `n = 5` for `0x4e..=0x50` only when `R+0x48 == 2` (17e64d0.c:586; 17e8610.asm `17e87f8–17e8814`).
 //!
 //! `R+0x7d`/`R+0x7f` are written by loader state 6 from the entry descriptor
 //! (`native_entry_load_650010.c:542–548, :611–613`: `R+0x7f = FE+0x54`, `R+0x7d = FE+0x52 ? 1 :
 //! FE+0x53 ^ 1`); in Training every ordinary kind registers `+0`, `+6` and `+1` per the table
-//! (Fox 3 keys, Daisy 2, Byleth 4 — D-SG1 §1 calibration), so `R+0x48 != 1`, `R+0x7f == 0`,
+//! (Fox 3 keys, Daisy 2, Joker 4 — D-SG1 §1 calibration), so `R+0x48 != 1`, `R+0x7f == 0`,
 //! `R+0x7d == 0` there. Their QP/LDN values are an open fact (WORKPLAN §8.5): the fixtures carry
 //! them as inputs and the runtime reconciliation (`src/swap_native/observe.rs`) reports any drift.
 //!
@@ -61,7 +61,7 @@ pub const KEY_STRIDE: u32 = 42;
 pub const KIRBY: u32 = 0x06;
 pub const POPO: u32 = 0x4b;
 pub const NANA: u32 = 0x4c;
-pub const BYLETH: u32 = 0x52;
+pub const JOKER: u32 = 0x52;
 pub const PT_OBJECT_KIND: u32 = 0x72;
 pub const AEGIS_OBJECT_KIND: u32 = 0x75;
 /// `kind == -1` in a descriptor cell.
@@ -114,7 +114,7 @@ pub struct RFlags {
     pub r7f: u8,
 }
 impl RFlags {
-    /// Training (FACT by the D-SG1 §1 key-count calibration: `+0`, `+6`, table `+1`, Byleth `+7`).
+    /// Training (FACT by the D-SG1 §1 key-count calibration: `+0`, `+6`, table `+1`, Joker `+7`).
     pub const TRAINING: RFlags = RFlags { r48: 0, r7d: 0, r7f: 0 };
 }
 impl Default for RFlags {
@@ -178,11 +178,11 @@ const RULES_MII: &[KeyRule] = &[
     RULE_6,
 ];
 const RULES_4E_50: &[KeyRule] = &[RULE_0, KeyRule { n: 5, when: &[Cond::R48IsTwo] }, RULE_1, RULE_6];
-const RULES_BYLETH: &[KeyRule] = &[RULE_0, RULE_1, RULE_6, KeyRule { n: 7, when: &[Cond::R7dZero] }];
+const RULES_JOKER: &[KeyRule] = &[RULE_0, RULE_1, RULE_6, KeyRule { n: 7, when: &[Cond::R7dZero] }];
 
 /// What `0x17e64d0(R, kind)` registers for `kind` (module doc). `-1` registers nothing. Nana is an
 /// ordinary kind: `17e64d0.c` has no Nana branch (its kind conditions are `:84` Mii, `:586`
-/// `0x4e..=0x50`, `:894`/`:896` bounds/`0x72`, `:1124`/`:1283` Byleth). Native requests it for every
+/// `0x4e..=0x50`, `:894`/`:896` bounds/`0x72`, `:1124`/`:1283` Joker). Native requests it for every
 /// pair window through `R+0x5c` (`17e5bc0.c:230–235`), and the bank's pair-group prefetch requests it
 /// directly. Runtime FACT (Yoga `icp4d` #149–#153, #183): after prefetching `[4b, 4c]`, R held Nana's
 /// `0xc78`/`0xc7e` (`+0`, `+6`; `0x4c` has no table bit). Earlier this arm returned nothing, so
@@ -192,7 +192,7 @@ pub fn registration_rules(kind: u32) -> &'static [KeyRule] {
         NO_KIND => &[],
         0x48..=0x4a => RULES_MII,
         0x4e..=0x50 => RULES_4E_50,
-        BYLETH => RULES_BYLETH,
+        JOKER => RULES_JOKER,
         _ => RULES_ORDINARY,
     }
 }

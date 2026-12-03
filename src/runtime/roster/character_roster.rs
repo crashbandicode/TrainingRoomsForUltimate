@@ -13,6 +13,7 @@ use crate::engine::swap::character_memory::WaitingSession;
 use crate::engine::swap::body_bank::memory::{ReloadRoom, ReloadWait};
 use crate::engine::mii::ordinary_player::{persists_selection, Requester};
 use crate::engine::swap::cycle_members::{admitted, over_pending, Admission};
+use crate::engine::swap::trio::FighterLook;
 use crate::runtime::compat::common::{
     button_config, game_mode,
     input::{Buttons, MappedInputs},
@@ -146,17 +147,19 @@ pub(crate) enum PortraitIntent {
     Original { original_kind: u32 },
     NotMii,
 }
-fn remember_owned(role:Role,generation:u64,kind:u32,forms:Forms,
-    configuration:Option<crate::engine::mii::lifetime::Configuration>,cursor:Option<usize>,original:bool) {
-    let mut memory=WAITING_MEMORY.lock();
-    if !mii_backend::current().is_some_and(|l|l.waiting())
-        || mii_saved_alpha::current_generation(role as u32)!=generation {return;}
-    if let Some(fighter)=TrioFighter::from_kind(kind) {
-        memory.commit(role as usize,
-            WaitingValue {fighter,forms,cursor,configuration,owned:true,original});
-        drop(memory);
-        crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
-    }
+fn commit_owned_pick(role: Role, generation: u64, kind: u32, costume: u8, forms: Forms,
+    configuration: Option<crate::engine::mii::lifetime::Configuration>, cursor: Option<usize>,
+    original: bool, requester: Requester) {
+    let Some(fighter) = TrioFighter::at_costume(kind, costume) else { return };
+    role.sync_selection(fighter, requester);
+    let mut memory = WAITING_MEMORY.lock();
+    if !mii_backend::current().is_some_and(|l| l.waiting())
+        || mii_saved_alpha::current_generation(role as u32) != generation { return; }
+    memory.commit(role as usize, WaitingValue {
+        fighter, forms, cursor, configuration, costume: fighter.form().map(|_| costume), owned: true, original,
+    });
+    drop(memory);
+    crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
 }
 fn restore_owned(role:Role,value:WaitingValue)->bool {
     // Evaluate the role adapter even when the remembered value is already owned.
@@ -174,7 +177,7 @@ fn observe_mii_origin(role:Role,generation:u64,kind:u32,forms:Forms,
         || mii_saved_alpha::current_generation(role as u32)!=generation {return;}
     // observe preserves a same-lobby remembered choice; a fresh room clears both roles.
     let fresh = memory.observe(role as usize,WaitingValue {fighter,forms,cursor:None,
-        configuration:Some(configuration),owned:true,original:true});
+        configuration:Some(configuration),costume:None,owned:true,original:true});
     drop(memory);
     if fresh { retire_waiting_lobby(); }
 }
@@ -241,9 +244,20 @@ impl Scope {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Selection {
-    Direct(TrioFighter),
+    Direct(FighterLook),
     Cycle,
     RefreshPartners,
+}
+
+impl Selection {
+    fn direct(fighter: TrioFighter) -> Self {
+        Self::Direct(FighterLook::relative(fighter))
+    }
+}
+
+/// Placement excludes all swaps. The preceding palette phase admits only its own request.
+fn state_blocks_roster(restores_costume: bool) -> bool {
+    training::save_states::is_loading() || (training::save_states::costume_pending() && !restores_costume)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -255,6 +269,7 @@ struct Request {
     age: usize,
     reload_wait: ReloadWait,
     restoring: bool,
+    requester: Requester,
     /// One explicit Direct load the user chose outside the cycle (a combo's Switch,
     /// `request_player_kind`, or a portrait pick): admitted even while the role's cycle is off.
     once: bool,
@@ -270,6 +285,8 @@ struct Active {
     target: TrioFighter,
     forms: Forms,
     slot: Option<usize>,
+    costume: Option<u8>,
+    requester: Requester,
     ticks: usize,
     phase: u32,
     departed: bool,
@@ -509,8 +526,13 @@ fn finish_install(token: InstallToken, reason: &str) -> bool {
 }
 
 fn original_kind(role: Role) -> Option<u32> {
-    let kind = ORIGINAL_KINDS[role as usize].load(Ordering::Acquire);
-    (kind != u32::MAX).then_some(kind)
+    let value = ORIGINAL_KINDS[role as usize].load(Ordering::Acquire);
+    (value != u32::MAX).then_some(value & 0xff)
+}
+fn original_pick(role: Role) -> Option<(TrioFighter, u8)> {
+    let value = ORIGINAL_KINDS[role as usize].load(Ordering::Acquire);
+    let costume = (value >> 8) as u8;
+    TrioFighter::at_costume(value & 0xff, costume).map(|fighter| (fighter, costume))
 }
 
 /// Published only from a ready native descriptor, not from an unapplied preference.
@@ -585,17 +607,15 @@ fn cycle_slot(role: Role) -> Option<(u32, Option<usize>)> {
 
 /// The fighter group slot 0 takes out of the numbered cycle (`roster_grid::cycle_exclusion`).
 fn cycle_excluded(m: &TrainingModpackMenu, role: Role) -> Option<u32> {
-    match role {
-        Role::Player => crate::engine::swap::roster_grid::cycle_exclusion(
-            original_kind(role),
-            m.solo_popo_original == OnOff::ON,
-            m.solo_popo_player_cycle == OnOff::ON,
-        ),
-        Role::Cpu => {
-            let solo = m.solo_popo_cpu == OnOff::ON;
-            crate::engine::swap::roster_grid::cycle_exclusion(cycle_original(role), solo, solo)
-        }
-    }
+    if separate_original_group(m, role as usize).is_some() { return None; }
+    cycle_original(role)
+}
+
+pub(super) fn separate_original_group(m: &TrainingModpackMenu, index: usize) -> Option<u32> {
+    let role = if index == 0 { Role::Player } else { Role::Cpu };
+    let roster = if index == 0 { m.player_roster } else { m.cpu_roster };
+    crate::engine::swap::cycle_members::allowed_original_group(original_pick(role).map(|p| p.0),
+        roster, index == 0 && m.solo_popo_original != m.solo_popo_player_cycle)
 }
 
 /// The CPU cycle's Mii admission as the CPU Mii owner last computed it (`cycle_members::cpu_admission`, published from
@@ -615,7 +635,7 @@ pub(crate) fn player_cycle_admission() -> crate::engine::swap::cycle_members::Mi
 /// (`[Player, CPU]`: the scene's original kind, the fighter the cycle returns to) while a practice scene has one.
 /// Atomics only: the menu worker reads them, never an owner.
 pub fn cycle_facts() -> (crate::engine::swap::cycle_members::MiiAdmission, crate::engine::swap::cycle_members::MiiAdmission, [Option<u32>; 2]) {
-    (player_cycle_admission(), cpu_cycle_admission(), [original_kind(Role::Player), original_kind(Role::Cpu)])
+    (player_cycle_admission(), cpu_cycle_admission(), [Role::Player, Role::Cpu].map(|r| original_pick(r).map(|(f, _)| f.encoded())))
 }
 
 /// Numbered slot of `kind`'s group in `role`'s current cycle.
@@ -651,11 +671,11 @@ pub fn settings_changed(previous: &TrainingModpackMenu) {
 pub fn menu_dispatch(due: [Option<crate::engine::swap::cycle_members::RoleDispatch>; 2]) {
     for role in [Role::Player, Role::Cpu] {
         let Some(cause) = due[role as usize] else { continue };
-        let Some(fighter) = TrioFighter::from_kind(cause.target) else {
+        let Some(fighter) = TrioFighter::from_encoded(cause.target) else {
             trace!("[CharacterRoster] menu dispatch role={:?} kind=0x{:x}: not a roster fighter", role, cause.target);
             continue;
         };
-        let admission = queue_admitted(role, Selection::Direct(fighter), false, cause.once);
+        let admission = queue_admitted(role, Selection::direct(fighter), false, cause.once);
         trace!("[CharacterRoster] menu dispatch role={:?} kind=0x{:x} once={} cause={} admission={:?}",
             role, cause.target, cause.once, cause.cause, admission);
     }
@@ -728,7 +748,8 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
     read_menu: impl Fn() -> TrainingModpackMenu, read_scope: impl FnOnce() -> Option<Scope>) -> Admission {
     // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.
     let refresh = matches!(selection, Selection::RefreshPartners);
-    let user = !restoring && !refresh;
+    let saved_costume = owner == Requester::SavedCostume;
+    let user = !restoring && !refresh && owner == Requester::User;
     if !admitted(role.enabled_with(&read_menu), once, refresh) {
         if user {
             trace!("[CharacterRoster] request ignored role={:?} selection={:?}: this role's roster cycle is off", role, selection);
@@ -752,7 +773,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         Some(crate::engine::mii::ordinary_cpu::SWAP_BUSY_NOTICE)
     } else if training::recording_or_playback() {
         Some("Finish recording or playback before swapping")
-    } else if training::save_states::is_loading() {
+    } else if state_blocks_roster(saved_costume) {
         Some("Wait for the save-state restore to finish")
     } else if lobby::native_ui_busy() {
         Some("Close the current game menu before swapping")
@@ -762,7 +783,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         None
     };
     if let Some(reason) = occupied {
-        if !restoring && !matches!(selection, Selection::RefreshPartners) {
+        if user {
             trace!("[CharacterRoster] request rejected: {}", reason);
             notify(role, reason.into());
         }
@@ -775,10 +796,10 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
             preload_targets(&read_menu(),role as usize)[0],_=>None};
         if let Some(target)=target {crate::runtime::roster::cycle_preload::request(role as usize,false,target);}
     }
-    let user_request=!restoring && !matches!(selection,Selection::RefreshPartners);
+    let user_request = user;
     // LEAD-1 review R3c: an ordinary Mii owner reports what it did (admitted, refused as busy with its own notice, unavailable
     // with its own notice, or a coalesced refresh); `None` leaves the request to the next owner.
-    if let Some(admission)=mii_ordinary_player::intercept_with(role,selection,user_request,&read_menu){
+    if let Some(admission)=mii_ordinary_player::intercept_with(role,selection,user_request,owner,&read_menu){
         if user {trace!("[CharacterRoster] request handed to the ordinary Mii owner role={:?} selection={:?} admission={:?}",role,selection,admission);}
         return admission;
     }
@@ -795,7 +816,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         && (state.pending.is_some()
             || state.active.is_some()
             || !matches!(selection, Selection::Direct(target)
-                if WAITING_MEMORY.lock().restore_target(role as usize).is_some_and(|v|!v.owned && v.fighter==target)))
+                if WAITING_MEMORY.lock().restore_target(role as usize).is_some_and(|v|!v.owned && v.fighter==target.fighter)))
     {
         return Admission::Superseded;
     }
@@ -825,7 +846,7 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
     }
     // A newer request takes the place of one still waiting.
     if let Some(replaced) = state.pending {
-        clip_dropped(role, replaced.selection, replaced.restoring);
+        clip_dropped(role, replaced.selection, !replaced.restoring && replaced.requester == Requester::User);
     }
     state.pending = Some(Request {
         scope,
@@ -835,9 +856,10 @@ fn queue_admitted_with(role: Role, selection: Selection, restoring: bool, once: 
         age: 0,
         reload_wait: ReloadWait::NEW,
         restoring,
+        requester: owner,
         once,
     });
-    if scope.waiting() && !restoring && !matches!(selection, Selection::RefreshPartners) {
+    if scope.waiting() && user {
         WAITING_MEMORY.lock().manual_request(role as usize);
     }
     trace!(
@@ -886,11 +908,11 @@ pub fn cpu_reload_ready_in(context: &CpuRequestContext) -> bool {
 /// Ask the existing loader to change the CPU to `kind`. Values only.
 /// True when any loader accepted it. A kind outside the roster notifies once and does not queue.
 pub fn request_cpu_kind(kind: u32) -> bool {
-    request_cpu_kind_with(kind, |fighter| queue_admitted(Role::Cpu, Selection::Direct(fighter), false, false))
+    request_cpu_kind_with(kind, |fighter| queue_admitted(Role::Cpu, Selection::direct(fighter), false, false))
 }
 pub fn request_cpu_kind_in(context: &CpuRequestContext, kind: u32) -> bool {
     request_cpu_kind_with(kind, |fighter| {
-        queue_admitted_with(Role::Cpu, Selection::Direct(fighter), false, false, Requester::User, || context.menu, || context.scope)
+        queue_admitted_with(Role::Cpu, Selection::direct(fighter), false, false, Requester::User, || context.menu, || context.scope)
     })
 }
 fn request_cpu_kind_with(kind: u32, enqueue_fighter: impl FnOnce(TrioFighter) -> Admission) -> bool {
@@ -906,14 +928,39 @@ fn request_cpu_kind_with(kind: u32, enqueue_fighter: impl FnOnce(TrioFighter) ->
 
 /// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied
 /// without the CPU Character receipt and never persisted as the user's choice.
-pub fn request_practice_cpu_kind(kind: u32) -> bool {
-    let Some(fighter) = TrioFighter::from_kind(kind) else {
-        return false;
-    };
+pub fn request_practice_cpu(look: FighterLook) -> bool {
     if state_for(Role::Cpu).lock().pending.is_some() {
         return false;
     }
-    matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)
+    matches!(queue_owned(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)
+}
+
+/// The caller supplies the live CPU kind and its checked accessor on the game thread.
+pub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option<FighterLook> {
+    if TrioFighter::supports_form(kind) {
+        let colour = crate::runtime::features::states::body_costume(kind, accessor)?;
+        FighterLook::exact(kind, colour)
+    } else {
+        TrioFighter::from_kind(kind).map(FighterLook::relative)
+    }
+}
+
+/// Restore the checked palette from a state; either role can request a one-off load.
+pub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {
+    let Some(pick) = FighterLook::exact(kind, costume) else { return false; };
+    let role = if player { Role::Player } else { Role::Cpu };
+    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume), Admission::Accepted | Admission::Superseded)
+}
+
+pub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {
+    let role = if player { Role::Player } else { Role::Cpu };
+    let pending = { let state = state_for(role).lock(); state.active.is_some() || state.pending.is_some() };
+    pending || if player { mii_ordinary_player::preload_pending() } else { mii_ordinary_cpu::preload_pending() }
+}
+
+fn clear_roster_session(player: bool, kind: u32, colour: u8, saved: bool) {
+    training::clear_session_state_for(!saved && super::roster_requests::owns_install(player, kind),
+        saved.then_some((usize::from(!player), kind, colour)));
 }
 
 /// Player 1's fighter kind as the loader last observed it (None before a practice entry).
@@ -937,14 +984,14 @@ pub fn request_player_kind(kind: u32) -> bool {
     if state_for(Role::Player).lock().pending.is_some() {
         return false;
     }
-    matches!(queue_admitted(Role::Player, Selection::Direct(fighter), false, true), Admission::Accepted | Admission::Superseded)
+    matches!(queue_admitted(Role::Player, Selection::direct(fighter), false, true), Admission::Accepted | Admission::Superseded)
 }
 
 /// The clip editor's B (`roster_requests`): a user's direct request for `kind` that still waits, with no load begun for
 /// it, is removed. False when there is none: the roster has begun, dropped or never held it.
 pub(crate) fn withdraw_direct(player: bool, kind: u32) -> bool {
     let mut state = state_for(if player { Role::Player } else { Role::Cpu }).lock();
-    let waits = state.pending.is_some_and(|request| !request.restoring
+    let waits = state.pending.is_some_and(|request| !request.restoring && request.requester == Requester::User
         && matches!(request.selection, Selection::Direct(fighter) if fighter.kind() == kind));
     if waits {
         state.pending = None;
@@ -955,8 +1002,8 @@ pub(crate) fn withdraw_direct(player: bool, kind: u32) -> bool {
 /// The roster gives up a request after admission: the clip editor's switch is told (`roster_requests::note_drop`).
 /// The request's two facts by value: a reference would put the whole request on the caller's stack.
 #[inline(never)]
-fn clip_dropped(role: Role, selection: Selection, restoring: bool) {
-    if let (Selection::Direct(fighter), false) = (selection, restoring) {
+fn clip_dropped(role: Role, selection: Selection, user: bool) {
+    if let (Selection::Direct(fighter), true) = (selection, user) {
         super::roster_requests::note_drop(role == Role::Player, Some(fighter.kind()));
     }
 }
@@ -1135,12 +1182,19 @@ unsafe fn reload_at_pose(
     entry: *mut u8,
     descriptor: &native_fighter_install::Descriptor,
     pose: native_reload_pose::ReloadPose,
+    costume: Option<u8>,
 ) {
     // A Reload destroys only the native window: detached bank groups go first.
-    {
+    let owner = read(entry, 0xe0);
+    if costume.is_some() {
+        body_bank::before_costume_reload(entry);
+    } else {
         body_bank::before_reload(entry);
-        body_bank::retire_for_canonical(entry, descriptor.bytes());
     }
+    if let Some(costume) = costume {
+        crate::runtime::roster::presentation::publish_costume(base, owner, costume);
+    }
+    body_bank::retire_for_canonical(entry, descriptor.bytes());
     pose.stage();
     native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);
 }
@@ -1308,6 +1362,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         if !active.departed
             && scope(role) == Some(active.scope)
             && ready_forms(entry, owner) == Some((active.forms, active.target.kind()))
+            && active.costume.is_none_or(|colour| read::<u8>(entry, 0x41) == colour && body_bank::resource_costume(owner) == Some(colour))
             && read::<u32>(entry, 0x18) == active.target.kind()
             && read::<u8>(entry, 0x5918) == 0
         {
@@ -1327,14 +1382,16 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             if active.scope.waiting() {
                 WAITING_MEMORY
                     .lock()
-                    .commit(role as usize, WaitingValue::ordinary(active.target,active.forms,active.slot));
+                    .commit(role as usize, WaitingValue::ordinary(active.target, active.forms, active.slot)
+                        .with_costume(read(entry, 0x41)));
             }
             drop(state);
             if active.scope.waiting() {
                 crate::runtime::roster::kirby_hats::fighter_committed(role as usize, active.target.kind());
             }
             publish_partners(role, active.forms);
-            role.sync_selection(active.target, live_owner(role, active.target.kind()));
+            let requester = if active.requester == Requester::User { live_owner(role, active.target.kind()) } else { active.requester };
+            role.sync_selection(active.target, requester);
             mii_hud_portrait::before_refresh(entry, owner, active.target.kind());
             refresh_hud(entry, owner, active.target.kind());
             if owner == 0 {
@@ -1349,7 +1406,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             trace!("[CharacterRoster] complete owner={} target={} kind=0x{:x} slot={:?} ticks={} body_id=0x{:x}",
                 owner, active.target.name(), active.target.kind(), active.slot.map(|i| i+1),
                 active.ticks, read::<u32>(read::<*const u8>(entry, 0x4160), 8));
-            if persists_selection(live_owner(role, active.target.kind())) {
+            if persists_selection(requester) {
                 notify_selection(role, active.target, active.slot);
             }
         } else {
@@ -1396,7 +1453,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             let Some((forms, kind)) = ready_forms(entry, owner) else {
                 return;
             };
-            if let Some(fighter) = TrioFighter::from_kind(kind) {
+            if let Some(fighter) = TrioFighter::at_costume(kind, read(entry, 0x41)) {
                 let mut state = state_for(role).lock();
                 // A new same-owner preview can coexist with a departing entry
                 // before the mode changes. Keep the identity acquired for this
@@ -1411,7 +1468,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                 if newly_observed {
                     let _ = ORIGINAL_KINDS[role as usize].compare_exchange(
                         u32::MAX,
-                        kind,
+                        kind | u32::from(read::<u8>(entry, 0x41)) << 8,
                         Ordering::AcqRel,
                         Ordering::Acquire,
                     );
@@ -1473,13 +1530,15 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                     let target = WAITING_MEMORY.lock().restore_target(role as usize);
                     if let Some(target) = target {
                         if restore_owned(role,target) {return;}
-                        if target.fighter.kind() == kind && target.forms==forms {
+                        let colour = read(entry, 0x41);
+                        let same_body = target.fighter.kind() == kind && target.forms == forms;
+                        if same_body && target.requested_costume(colour).is_none_or(|wanted| wanted == colour) {
                             WAITING_MEMORY.lock().commit(role as usize, target);
                             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
                             state_for(role).lock().cursor=target.cursor;
-                            role.sync_selection(target.fighter, live_owner(role, target.fighter.kind()));
+                            role.sync_selection(fighter, live_owner(role, kind));
                         } else {
-                            queue_request(role, Selection::Direct(target.fighter), true);
+                            queue_request(role, Selection::direct(target.fighter), true);
                         }
                     }
                 }
@@ -1492,9 +1551,10 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     }
     let mut state = state_for(role).lock();
     let refresh = matches!(request.selection, Selection::RefreshPartners);
+    let user_request = !request.restoring && request.requester == Requester::User;
     if request.epoch != state.epoch || scope(role) != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {
         state.pending = None;
-        clip_dropped(role, request.selection, request.restoring);
+        clip_dropped(role, request.selection, user_request);
         trace!("[CharacterRoster] dropped stale request at native boundary");
         return;
     }
@@ -1520,13 +1580,13 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             );
             notify(role, "Character swap unavailable during this action".into());
         }
-        clip_dropped(role, request.selection, request.restoring);
+        clip_dropped(role, request.selection, user_request);
         return;
     }
     let current = current.unwrap();
     let m = setting(&MENU);
     let (target, slot) = match request.selection {
-        Selection::Direct(target) => (target, None),
+        Selection::Direct(look) => (look.fighter, None),
         Selection::RefreshPartners => (TrioFighter::from_kind(current).unwrap(), state.cursor),
         Selection::Cycle => {
             let Some((kind, slot)) = cycle_step(&m, role, current, state.cursor) else {
@@ -1534,27 +1594,50 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                 notify(role, "Select a character for this cycle".into());
                 return;
             };
-            let Some(target) = TrioFighter::from_kind(kind) else {
-                return;
+            let target = match slot {
+                Some(_) => match role { Role::Player => m.player_roster, Role::Cpu => m.cpu_roster }.choice(kind),
+                None => original_pick(role).map(|(fighter, _)| fighter),
             };
+            let Some(target) = target else { return; };
             (target, slot)
         }
     };
-    let remembered=if request.restoring {WAITING_MEMORY.lock().restore_target(role as usize)}else{None};
+    let remembered = if request.restoring {
+        let Some(value) = WAITING_MEMORY.lock().restore_target(role as usize)
+            .filter(|value| !value.owned && value.fighter == target) else { return; };
+        Some(value)
+    } else { None };
     let slot=remembered.map_or(slot,|v|v.cursor);
     let forms = remembered.map_or_else(||requested_forms_at(&m, role, target.kind(), slot),|v|v.forms);
-    if ready_forms(entry, owner) == Some((forms, target.kind())) {
-        if !clip_commits(role, request.selection, !request.restoring) { return; }
+    let inherited: u8 = read(entry, 0x41);
+    // As on the owned Mii routes, an ordinary replacement starts from this role's CSS palette.
+    let original_slot = matches!(request.selection, Selection::Cycle) && slot.is_none();
+    let ordinary_replacement = target.kind() != current && !TrioFighter::supports_form(target.kind());
+    let costume = if let Some(value) = remembered.filter(|v| v.costume.is_some()) {
+        value.costume
+    } else if original_slot || ordinary_replacement {
+        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)
+    } else if let Selection::Direct(look) = request.selection {
+        look.requested_costume(inherited)
+    } else {
+        target.requested_costume(inherited)
+    };
+    let saved_costume = request.requester == Requester::SavedCostume;
+    let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));
+    if same_body && costume.is_none_or(|wanted| wanted == inherited) {
+        if !clip_commits(role, request.selection, user_request) { return; }
         state.cursor = slot;
         if request.scope.waiting() {
-            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(target,forms,slot));
+            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(target, forms, slot)
+                .with_costume(inherited));
         }
         drop(state);
         if request.scope.waiting() {
             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());
         }
-        role.sync_selection(target, live_owner(role, target.kind()));
-        if persists_selection(live_owner(role, target.kind())) {
+        let requester = if request.requester == Requester::User { live_owner(role, target.kind()) } else { request.requester };
+        role.sync_selection(target, requester);
+        if persists_selection(requester) {
             notify_selection(role, target, slot);
         }
         trace!(
@@ -1568,11 +1651,12 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     let Some(pose) = capture_reload_pose(entry, owner) else {
         drop(state);
         notify(role, "Character swap unavailable: current position not ready".into());
-        clip_dropped(role, request.selection, request.restoring);
+        clip_dropped(role, request.selection, user_request);
         return;
     };
     let outgoing = native_fighter_install::Descriptor::copy_from(entry);
     let mut descriptor = outgoing;
+    if let Some(colour) = costume { descriptor.set_costume(colour); }
     descriptor.request_group(native_fighter_install::Group {
         count: forms.count, kinds: forms.kinds, actor_count: forms.actor_count,
     });
@@ -1584,24 +1668,32 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     let mut state = state_for(role).lock();
     if state.pending != Some(request) || state.epoch != request.epoch { return; }
     request.reload_wait = wait;
-    match room {
-        ReloadRoom::Fits => state.pending = None,
-        ReloadRoom::Freeing => { state.pending = Some(request); return; }
-        ReloadRoom::Short => {
+    let costume_write = match room {
+        Ok((ReloadRoom::Fits, write)) => { state.pending = None; write }
+        Ok((ReloadRoom::Freeing, _)) => { state.pending = Some(request); return; }
+        Ok((ReloadRoom::Short, _)) => {
             state.pending = None;
             if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }
             drop(state);
-            clip_dropped(role, request.selection, request.restoring);
+            clip_dropped(role, request.selection, user_request);
             // restriction: reload-short-memory
             notify(role, "Not enough memory to load this fighter".into());
             return;
         }
-    }
+        Err(reason) => {
+            state.pending = None;
+            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }
+            drop(state);
+            trace!("[CharacterRoster] reload admission owner={} reason={}", owner, reason);
+            clip_dropped(role, request.selection, user_request);
+            return;
+        }
+    };
     let Some(install_token) = INSTALL.try_begin(true) else {
         state.pending = Some(request);
         return;
     };
-    if !clip_commits(role, request.selection, !request.restoring) {
+    if !clip_commits(role, request.selection, user_request) {
         drop(state);
         finish_install(install_token, "clip switch withdrawn before reload");
         return;
@@ -1615,6 +1707,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         target,
         forms,
         slot,
+        costume,
+        requester: request.requester,
         ticks: 0,
         phase: u32::MAX,
         departed: false,
@@ -1624,7 +1718,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     REBUILT[role as usize].store(false, Ordering::Release);
     state.active = Some(active);
     drop(state);
-    training::clear_session_state(super::roster_requests::owns_install(role == Role::Player, target.kind()));
+    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), saved_costume);
     trace!("[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}",
         owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);
     if owner == 0 {
@@ -1634,7 +1728,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         mii_ordinary_cpu::begin_generic(entry, install_token, descriptor.bytes());
     }
     let base = BASE.load(Ordering::Acquire);
-    reload_at_pose(base, entry, &descriptor, pose);
+    reload_at_pose(base, entry, &descriptor, pose, costume_write);
 }
 
 /// Called before native entry destruction, while that argument is still owned.
@@ -1759,10 +1853,11 @@ unsafe fn publish_mii_presentation(
     generation: u64,
     kind: u32,
     portrait: PortraitIntent,
+    requester: Requester,
 ) {
     let Some(logical)=mii_backend::current().and_then(|l|l.logical(owner)) else{return;};
     let role = if owner == 0 { Role::Player } else { Role::Cpu };
-    let Some(fighter) = TrioFighter::from_kind(kind) else { return; };
+    let Some(fighter) = TrioFighter::at_costume(kind, read(entry, 0x41)) else { return; };
     if scope(role).is_none_or(|s|s.owner!=owner)
         || mii_saved_alpha::current_generation(logical as u32) != generation
         || !presentation_ready(entry, owner, kind)
@@ -1787,7 +1882,7 @@ unsafe fn publish_mii_presentation(
     // This publication supersedes a reset deferred during its INSTALL.
     REBUILT[role as usize].store(false, Ordering::Release);
     drop(state);
-    role.sync_selection(fighter, live_owner(role, fighter.kind()));
+    role.sync_selection(fighter, requester);
     if mii_hud_portrait::should_defer_hud(owner, kind, portrait) {
         // The exact texture does not exist yet. Keep the previous portrait and let the
         // service callback refresh and bind after the render proof. A rejected hold
@@ -2378,23 +2473,19 @@ unsafe fn preload_waiting_icons(context: *const u8) {
     let base = BASE.load(Ordering::Acquire);
     let request: unsafe extern "C" fn(*const u8, *const u64, i64, u32) =
         std::mem::transmute(base + 0x323c4e0);
-    // F-HUD-c: the icons a swap will bind, at the CPU entry's costume. Its row is final here: the waiting entry
-    // allocation read it into the CPU's descriptor before this callback (`[TrioBoundary] allocation owner=4` precedes
-    // every `waiting icon preload` line), and a TM swap never changes it.
+    // Saved forms can restore any stock palette on the two paired tiles.
     use crate::engine::swap::swap_model::presentation as model;
     let cpu_costume = row_colour(base, model::WAITING_CPU_OWNER);
     let mut count = 0;
     for fighter in TrioFighter::available() {
         let costume = model::waiting_icon_costume(fighter.kind(), cpu_costume);
-        let hash = fighter_picture_hash(base, fighter.kind(), costume, 0);
-        if hash & 0xffffffffff != 0 {
-            request(
-                loader,
-                &hash,
-                i64::from(read::<i32>(loader, 0x70)),
-                read(loader, 0x68),
-            );
-            count += 1;
+        let colours = if TrioFighter::supports_form(fighter.kind()) { 0..=7 } else { costume..=costume };
+        for colour in colours {
+            let hash = fighter_picture_hash(base, fighter.kind(), colour, 0);
+            if hash & 0xffffffffff != 0 {
+                request(loader, &hash, i64::from(read::<i32>(loader, 0x70)), read(loader, 0x68));
+                count += 1;
+            }
         }
     }
     trace!("[CharacterRoster] waiting icon preload requested={} costume={} loader=0x{:x}; native load barrier retained", count, cpu_costume, loader as usize);
@@ -2414,7 +2505,7 @@ unsafe fn fighter_picture_hash(base: usize, kind: u32, costume: u32, picture: u3
 /// file-resource service instead of baked into the layout. `picture=0` is the game's 128×128
 /// `chara_0` portrait crop, not the stock icon.
 ///
-/// The costume is the fighter's default (0), never a presentation-row byte: the grid lists every
+/// Each tile supplies its preview costume (0 for ordinary tiles), independently of the presentation row: the grid lists every
 /// fighter, and the costume a live entry wears is not a property of the list. The first cut read
 /// the role's presentation row (`E[0]`/`E[1]`) here; that byte belongs to the match entries, so a
 /// grid followed whatever the entries wore (Eden glm-icons-03: the CPU list drew every fighter at
@@ -2422,13 +2513,13 @@ unsafe fn fighter_picture_hash(base: usize, kind: u32, costume: u32, picture: u3
 /// glm-mods-10: blank text tiles; the byte then held a value without a `chara_2_*` file). The
 /// tracepoints on the key builder `main+0x3238a70` (glm-icons-03 out/04-trace-grid) captured
 /// costume 0 for the Player page and costume 7 for the CPU page of the same grid.
-pub(crate) unsafe fn menu_stock_icon_hash(kind: u32) -> Option<u64> {
+pub(crate) unsafe fn menu_stock_icon_hash(kind: u32, costume: u32) -> Option<u64> {
     let base = BASE.load(Ordering::Acquire);
     // init publishes BASE only after the enforcing character_roster seam gate
     // accepts roster.kind_hash and roster.icon_hash (both 64-byte guards).
     // These carried seams are not members of game::Granted's core Site tables.
     if base == 0 { return None; }
-    let hash = fighter_picture_hash(base, kind, 0, 2);
+    let hash = fighter_picture_hash(base, kind, costume, 2);
     (hash & 0xffffffffff != 0).then_some(hash)
 }
 

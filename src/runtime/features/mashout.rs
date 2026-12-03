@@ -15,6 +15,7 @@ use crate::model::mashout::{
     native::Clock,
 };
 use crate::model::practice_games::Game as PracticeGame;
+use crate::model::trio::FighterLook;
 use crate::model::{
     input_delay::MappedInputs,
     notify::DEFAULT_COLOR,
@@ -469,7 +470,7 @@ struct Game {
     /// The next attempt's roll: kept through a restart before that attempt starts (its own attacker load runs the
     /// reset hub), consumed when the attempt starts, dropped when the settings change. One Random roll per attempt.
     roll: Option<Scenario>,
-    original: Option<u32>,
+    original: Option<FighterLook>,
     p1: usize,
     cpu: usize,
     clock: Option<Clock>,
@@ -1502,7 +1503,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 return;
             }
             let kind = ((body + 0xc) as *const u32).read();
-            game.original.get_or_insert(kind);
+            let Some(live) = crate::runtime::roster::character_roster::observed_practice_cpu(kind, cpu) else { return };
+            let Some(wanted) = request.attacker() else {
+                // restriction: MASH-M1-MISMATCH
+                game.fail("Attacker unavailable");
+                return;
+            };
+            game.original.get_or_insert(live);
             game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
             own_result(game.generation);
             game.p1 = p1;
@@ -1519,15 +1526,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 worker::Event::Setup(game.generation, "Mash out · Loading attacker"),
                 game.generation,
             );
-            if kind != request.attacker_kind {
+            if !FighterLook::relative(wanted).matches_practice_cpu(live) {
                 if crate::runtime::roster::character_roster::cpu_reload_ready() {
-                    TEMP_KIND.store(request.attacker_kind, Ordering::Release);
+                    TEMP_KIND.store(wanted.kind(), Ordering::Release);
                     // The install re-inits the attacker even when the fighter cache hands back the same body and
                     // object ID (brt-probe-44b6131e-xps-1: Joker lost Arsene): Reload asks for the CPU's buffs again.
                     game.buffed = game.buffed.map(|_| (0, 0));
-                    if !crate::runtime::roster::character_roster::request_practice_cpu_kind(
-                        request.attacker_kind,
-                    ) {
+                    if !crate::runtime::roster::character_roster::request_practice_cpu(FighterLook::relative(wanted)) {
                         // restriction: MASH-M1-MISMATCH
                         game.fail("Attacker unavailable");
                     }
@@ -1538,9 +1543,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         }
         Step::Reload => {
             let body = natives::entry_active_body(natives::fighter_entry(cpu_entry));
-            let wanted = game.requested.map(|r| r.attacker_kind);
             if body != 0 && crate::runtime::roster::character_roster::cpu_reload_ready() {
-                if wanted != Some(((body + 0xc) as *const u32).read()) {
+                let kind = ((body + 0xc) as *const u32).read();
+                let live = crate::runtime::roster::character_roster::observed_practice_cpu(kind, cpu);
+                if live.is_none() && crate::engine::swap::trio::TrioFighter::supports_form(kind) {
+                    return;
+                }
+                if !game.requested.and_then(Scenario::attacker).zip(live).is_some_and(|(wanted, live)| FighterLook::relative(wanted).matches_practice_cpu(live)) {
                     // restriction: MASH-M1-MISMATCH
                     game.fail("Attacker unavailable");
                     return;
@@ -2215,12 +2224,14 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             if body == 0 {
                 return;
             }
-            if ((body + 0xc) as *const u32).read() == original {
+            let kind = ((body + 0xc) as *const u32).read();
+            let Some(live) = crate::runtime::roster::character_roster::observed_practice_cpu(kind, cpu) else { return };
+            if live == original {
                 game.end_practice();
             } else if !game.restore_requested {
-                TEMP_KIND.store(original, Ordering::Release);
+                TEMP_KIND.store(original.kind(), Ordering::Release);
                 game.restore_requested =
-                    crate::runtime::roster::character_roster::request_practice_cpu_kind(original);
+                    crate::runtime::roster::character_roster::request_practice_cpu(original);
             }
         }
     }

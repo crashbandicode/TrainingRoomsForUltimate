@@ -179,14 +179,13 @@ pub fn next_cycle(
     original: Identity,
     live: Live,
 ) -> Option<Step> {
-    next_cycle_with_ice_climbers(ordered, catalog, preferences, role, original, live, false)
+    next_cycle_with_original_group(ordered, catalog, preferences, role, original, live, None)
 }
 
-/// The exception is limited to Ice Climbers with different original/cycle Solo
-/// preferences. Saved-Mii identity and every other group keep their existing rule.
-fn next_cycle_with_ice_climbers(
+/// When a costume or Solo preference differs, its group can have a numbered slot beside the original.
+fn next_cycle_with_original_group(
     ordered: &[TrioFighter], catalog: &Snapshot, preferences: &Preferences,
-    role: Role, original: Identity, live: Live, separate_ice_climbers: bool,
+    role: Role, original: Identity, live: Live, allowed_original_group: Option<u32>,
 ) -> Option<Step> {
     // A kind-only Mii cannot establish a configuration. A non-catalog sentinel
     // is not slot 0 and must not be replaced with Mii Swordfighter.
@@ -219,7 +218,7 @@ fn next_cycle_with_ice_climbers(
         } else {
             let forms = Forms::starting(kind);
             if (matches!(original, Identity::Fighter(current) if forms.same_group(current))
-                && !(separate_ice_climbers && kind == 0x4b))
+                && allowed_original_group != Some(kind))
                 || choices.has_group(forms)
             {
                 continue;
@@ -268,9 +267,10 @@ pub fn next_qualified_cpu<T>(
     preferences: &Preferences,
     original: Identity,
     live: Live,
+    allowed_original_group: Option<u32>,
     qualify: impl FnMut(Step) -> Option<T>,
 ) -> Option<(Step, T)> {
-    let walk = Walk { ordered, catalog, preferences, role: Role::Cpu, original, separate_ice_climbers: false };
+    let walk = Walk { ordered, catalog, preferences, role: Role::Cpu, original, allowed_original_group };
     next_qualified(walk, live, qualify)
 }
 
@@ -286,17 +286,17 @@ pub fn next_qualified_player<T>(
     live: Live,
     qualify: impl FnMut(Step) -> Option<T>,
 ) -> Option<(Step, T)> {
-    let walk = Walk { ordered, catalog, preferences, role: Role::Player, original, separate_ice_climbers: false };
+    let walk = Walk { ordered, catalog, preferences, role: Role::Player, original, allowed_original_group: None };
     next_qualified(walk, live, qualify)
 }
 
-/// Player traversal with the same opposite-Solo exception as the portrait grid.
-pub fn next_qualified_player_with_ice_climbers<T>(
+/// Player traversal with the same original group exception as the portrait grid.
+pub fn next_qualified_player_with_original_group<T>(
     ordered: &[TrioFighter], catalog: &Snapshot, preferences: &Preferences,
-    original: Identity, live: Live, separate_ice_climbers: bool,
+    original: Identity, live: Live, allowed_original_group: Option<u32>,
     qualify: impl FnMut(Step) -> Option<T>,
 ) -> Option<(Step, T)> {
-    let walk = Walk { ordered, catalog, preferences, role: Role::Player, original, separate_ice_climbers };
+    let walk = Walk { ordered, catalog, preferences, role: Role::Player, original, allowed_original_group };
     next_qualified(walk, live, qualify)
 }
 
@@ -308,7 +308,7 @@ struct Walk<'a> {
     preferences: &'a Preferences,
     role: Role,
     original: Identity,
-    separate_ice_climbers: bool,
+    allowed_original_group: Option<u32>,
 }
 
 fn next_qualified<T>(
@@ -316,14 +316,14 @@ fn next_qualified<T>(
     live: Live,
     mut qualify: impl FnMut(Step) -> Option<T>,
 ) -> Option<(Step, T)> {
-    let Walk { ordered, catalog, preferences, role, original, separate_ice_climbers } = walk;
+    let Walk { ordered, catalog, preferences, role, original, allowed_original_group } = walk;
     let mut lookup = live;
     let mut first = None;
     // Numbered choices cannot outnumber roster entries. Slot 0 is one more step.
     let limit = ordered.len().saturating_add(1);
     for _ in 0..limit {
-        let step = next_cycle_with_ice_climbers(ordered, catalog, preferences, role,
-            original, lookup, separate_ice_climbers)?;
+        let step = next_cycle_with_original_group(ordered, catalog, preferences, role,
+            original, lookup, allowed_original_group)?;
         if first == Some(step) {
             break;
         }
@@ -364,8 +364,8 @@ mod tests {
         let preferences=Preferences::default();
         let refreshed=refresh_partners(0x4b,0x4b,Some(0),true).unwrap();
         assert_eq!(refreshed,Step {target:Target::Fighter(0x4b),cursor:Some(0)});
-        let next=next_qualified_player_with_ice_climbers(&ordered,&catalog,&preferences,
-            Identity::Fighter(0x4b),applied(refreshed),true,Some).unwrap().0;
+        let next=next_qualified_player_with_original_group(&ordered,&catalog,&preferences,
+            Identity::Fighter(0x4b),applied(refreshed),Some(0x4b),Some).unwrap().0;
         assert!(matches!(next.target,Target::Saved(choice) if choice.canonical.class==MiiClass::Brawler));
         assert_eq!(next.cursor,Some(1));
         assert_eq!(refresh_partners(0x4b,0x4b,None,true),Some(Step {target:Target::Original,cursor:None}));
@@ -421,8 +421,11 @@ mod tests {
         let before = preferences;
         let original = Identity::Fighter(0);
         let ordered = roster(&[6, 0x48, 8]);
-        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, 0x48).unwrap();
-        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, 0x48).unwrap();
+        use crate::engine::mii::ordinary_player::Requester;
+        use crate::model::trio::{FighterLook, TrioFighter};
+        let look = FighterLook::relative(TrioFighter::from_kind(0x48).unwrap());
+        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, look, Requester::User).unwrap();
+        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, look).unwrap();
         assert!(player_request.current(7, None));
         assert!(cpu_request.current(7, None));
         assert!(!player_request.current(8, None));
@@ -538,17 +541,16 @@ mod tests {
             Target::Saved(choice) if choice.canonical.class != MiiClass::Gunner => None,
             _ => Some(()),
         };
-        let (first, ()) = next_qualified_cpu(&order, &catalog, &prefs, origin, live, qualify).unwrap();
+        let (first, ()) = next_qualified_cpu(&order, &catalog, &prefs, origin, live, None, qualify).unwrap();
         assert_eq!(saved(first).slot_id.unwrap(), 3137);
         assert_eq!(first.cursor, Some(2));
         // The policy returns a proposal; the caller's actual live value stays original.
         assert_eq!(live, Live::Original);
         let (returned, ()) = next_qualified_cpu(&order, &catalog, &prefs, origin,
-            applied(first), qualify).unwrap();
+            applied(first), None, qualify).unwrap();
         assert_eq!(returned, Step {target: Target::Original, cursor: None});
         assert_ne!(returned.target, Target::Fighter(9));
-        let (again, ()) = next_qualified_cpu(&order, &catalog, &prefs, origin,
-            Live::Original, qualify).unwrap();
+        let (again, ()) = next_qualified_cpu(&order, &catalog, &prefs, origin, Live::Original, None, qualify).unwrap();
         assert_eq!(again, first);
         assert_eq!(serde_json::to_vec(&prefs).unwrap(), prefs_before);
     }

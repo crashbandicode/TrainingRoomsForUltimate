@@ -45,6 +45,8 @@ pub const RETIRED: [&str; 5] =
 pub enum Kind {
     /// One option selected (`1`), the rest `0`.
     Single,
+    /// One practice fighter or move, with an optional costume group on its selected byte.
+    Fighter,
     /// Each option on (`1`) or off (`0`).
     Multiple,
     /// Each option `0..=WEIGHT_MAX`.
@@ -67,6 +69,7 @@ impl Kind {
     pub const fn max(self) -> u8 {
         match self {
             Kind::Single | Kind::Multiple => 1,
+            Kind::Fighter => 3,
             Kind::Weighted => WEIGHT_MAX,
             Kind::Slider { max } | Kind::HalfSlider { max } => max,
             Kind::Range => RANGE_INDEX_MAX,
@@ -186,7 +189,7 @@ pub fn parse_row(def: &Def, value: &Value) -> Result<Vec<u8>, Reason> {
         } else {
             super::tech_settings::scale(def.id).map_or(def.kind.max(), |s| s.max)
         };
-        if byte > max {
+        if byte > max || def.kind == Kind::Fighter && byte > 1 && !fighter_form_slot(def.id, index) {
             return Err(Reason::ElementAboveMax);
         }
         elements.push(byte);
@@ -224,12 +227,22 @@ pub fn parse_row(def: &Def, value: &Value) -> Result<Vec<u8>, Reason> {
     // Single rows use the first selected option, as the menu displays them. Old files may
     // contain several; normalize at both file load and Snapshot::set so defaults/writeback
     // cannot preserve a displayed On whose typed value also contains Off. Keep None intact.
-    if def.kind == Kind::Single || legacy_area {
+    if matches!(def.kind, Kind::Single | Kind::Fighter) || legacy_area {
         if let Some(first) = elements.iter().position(|v| *v != 0) {
             elements[first + 1..].fill(0);
         }
     }
     Ok(elements)
+}
+
+fn fighter_form_slot(id: &str, index: usize) -> bool {
+    use super::mashout::moves;
+    let kind = if id == moves::ATTACKER_ROW {
+        moves::scenario(index).map(|move_| move_.attacker_kind)
+    } else {
+        super::edge_juggle::picker::fighter_kind_at(index)
+    };
+    kind.is_some_and(crate::model::trio::TrioFighter::supports_form)
 }
 
 /// One of the two snapshots: the current settings, or the player's saved defaults.

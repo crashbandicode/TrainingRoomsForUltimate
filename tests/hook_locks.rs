@@ -36,6 +36,9 @@ const HOOK_LOCKS: &[(&str, &str)] = &[
     ("features/states/quick_reset.rs", "QUICK"),
     ("features/states/preview.rs", "CHECKPOINT"),
     ("features/states/setups.rs", "FACTS"),
+    // Native fighter-frame restore and roster-service refusal both wait on these locks.
+    ("features/states/costume_restore.rs", "PENDING"),
+    ("features/states/setups.rs", "HELD_RESTORE"),
     ("features/recorder.rs", "RNG"),
     ("features/input_display.rs", "TRACKER"),
     ("features/input_display.rs", "BACK"),
@@ -518,6 +521,29 @@ fn the_scan_catches_a_seeded_violation() {
     assert!(!text.contains("named_macros::store"), "a local call or an atomic method resolved to another module's function:\n{text}");
     assert!(!text.contains("free_only"), "a model method resolved to a same-named free function:\n{text}");
     assert_eq!(result.ambiguous.get("tick"), Some(&2), "ambiguous names must be listed: {:?}", result.ambiguous);
+}
+
+/// A worker reaching the real saved costume setup helpers must trip the hook lock inventory.
+#[test]
+fn setup_costume_restore_locks_reject_worker_reach() {
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime");
+    let mut graph = Graph::scan(&runtime, &[]);
+    let worker = "published::publish";
+    let entries = graph.find(worker);
+    assert_eq!(entries.len(), 1, "{worker}: {entries:?}");
+    graph.funcs[entries[0]].body.extend(callgraph::lex(
+        "crate::runtime::features::states::costume_restore::numbered();
+         crate::runtime::features::states::setups::cancel_held_restore();",
+    ));
+    let result = scan_graph(&graph, &[worker], HOOK_LOCKS, ALLOWED);
+    let expected = [
+        "costume_restore::numbered takes features/states/costume_restore.rs::PENDING",
+        "setups::cancel_held_restore takes features/states/setups.rs::HELD_RESTORE",
+    ];
+    let missed: Vec<_> = expected.into_iter()
+        .filter(|path| !result.violations.iter().any(|line| line.contains(path)))
+        .collect();
+    assert!(missed.is_empty(), "missed {missed:?}: {:?}", result.violations);
 }
 
 #[test]

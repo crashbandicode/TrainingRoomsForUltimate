@@ -39,11 +39,11 @@ fn service_retries_explicit_loads_and_not_waiting_restores() {
     assert!(helper.contains("request_player_kind(target)"));
     assert!(helper.contains("EDITOR_RETURN.lock().accepted("));
     assert!(!helper.contains("queue_request("));
-    let cpu = between(ROSTER, "fn request_cpu_kind_with(", "pub fn request_practice_cpu_kind(");
+    let cpu = between(ROSTER, "fn request_cpu_kind_with(", "pub fn request_practice_cpu(");
     let player = between(ROSTER, "pub fn request_player_kind(", "pub(crate) fn withdraw_direct(");
     assert!(cpu.contains("state_for(Role::Cpu).lock().pending.is_some()"));
     assert!(player.contains("state_for(Role::Player).lock().pending.is_some()"));
     let scene = between(ROSTER, "pub fn scene_changed(", "\n#[inline]");
     assert!(scene.contains("EDITOR_RETURN.lock().scene_changed()"));
-    assert!(ROSTER.contains("WAITING_MEMORY.lock().restore_target(role as usize).is_some_and(|v|!v.owned && v.fighter==target)"));
+    assert!(service.contains("WAITING_MEMORY.lock().restore_target(role as usize)\n            .filter(|value| !value.owned && value.fighter == target) else { return; }"));
 }

@@ -13,6 +13,7 @@ const INSTALL_ENTRY: usize = 0x653240;
 const COUNT: usize = 0x14;
 const KINDS: usize = 0x18;
 const ACTOR_COUNT: usize = 0x28;
+pub(crate) const COSTUME: usize = 0x41;
 const STARTING_FORM: usize = 0x43;
 
 /// Local staging copy of a native fighter-entry descriptor. Same size and alignment as
@@ -66,6 +67,19 @@ impl Descriptor {
     #[inline]
     pub(crate) fn from_bytes(bytes: &[u8; DESCRIPTOR_LEN]) -> Self {
         Self(*bytes)
+    }
+
+    #[inline]
+    pub(crate) fn costume(&self) -> u8 {
+        self.0[COSTUME]
+    }
+
+    /// Stage a native palette without changing any other descriptor fields.
+    #[inline]
+    pub(crate) fn set_costume(&mut self, costume: u8) -> bool {
+        if costume > 7 { return false; }
+        self.0[COSTUME] = costume;
+        true
     }
 
     /// Replace the complete canonical group and request `kinds[0]` as the starting form.
@@ -172,7 +186,7 @@ mod tests {
 
     fn bytes_of(words: &[u64; 14]) -> [u8; DESCRIPTOR_LEN] {
         let mut bytes = [0; DESCRIPTOR_LEN];
-        for (chunk, word) in bytes.chunks_exact_mut(8).zip(words.iter()) {
+        for (chunk, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words.iter()) {
             chunk.copy_from_slice(&word.to_ne_bytes());
         }
         bytes
@@ -241,6 +255,20 @@ mod tests {
         }
     }
 
+    fn costume_staging_writes_only_the_native_palette_byte() {
+        let original = source();
+        for costume in 0..=7 {
+            let mut staged = Descriptor::from_bytes(&original);
+            assert!(staged.set_costume(costume));
+            let mut expected = original;
+            expected[0x41] = costume;
+            assert_eq!(staged.costume(), costume);
+            assert_eq!(*staged.bytes(), expected);
+            assert!(!staged.set_costume(8));
+            assert_eq!(*staged.bytes(), expected);
+        }
+    }
+
     fn flags_are_the_existing_byte_arrays() {
         assert_eq!(Flags::Reload.bytes(), [1, 0, 0]);
         assert_eq!(Flags::Parked.bytes(), [0, 0, 0]);
@@ -254,6 +282,7 @@ mod tests {
             ("copy_only_staging_is_byte_identical", copy_only_staging_is_byte_identical as fn()),
             ("group_request_matches_legacy_writes_and_keeps_other_bytes", group_request_matches_legacy_writes_and_keeps_other_bytes as fn()),
             ("native_argument_and_borrowed_bytes_are_the_same_staged_words", native_argument_and_borrowed_bytes_are_the_same_staged_words as fn()),
+            ("costume_staging_writes_only_the_native_palette_byte", costume_staging_writes_only_the_native_palette_byte as fn()),
             ("flags_are_the_existing_byte_arrays", flags_are_the_existing_byte_arrays as fn()),
         ]);
     }

@@ -1,6 +1,7 @@
 //! Fighter, behavior and settings shared by the two practice games.
 use core::fmt::{self, Write};
 
+use crate::model::trio::{FighterLook, TrioFighter};
 use crate::model::{fighter_choices::CHOICES, settings::Snapshot, tech_settings::selected};
 
 use super::Drill;
@@ -27,9 +28,9 @@ impl Settled {
 
     /// One look at the slot. `target`: the kind wanted now, if any; `live`: the kind in the slot, when known. The
     /// target settles when it is seen live and stays settled while it stays the target.
-    pub fn see(self, target: Option<u32>, live: Option<u32>) -> Self {
+    pub fn see(self, target: Option<u32>, live: Option<FighterLook>) -> Self {
         match target {
-            Some(target) if live == Some(target) || self.0 == Some(target) => Self(Some(target)),
+            Some(target) if TrioFighter::from_encoded(target).zip(live).is_some_and(|(target, live)| answers(FighterLook::relative(target), live, false)) || self.0 == Some(target) => Self(Some(target)),
             _ => Self(None),
         }
     }
@@ -42,8 +43,8 @@ impl Settled {
 /// Whether the CPU in the slot answers the drill's selection. The selected fighter itself always does. Another of
 /// its forms does only once the selection has been in the slot (`settled`): then the change was the fighter's own
 /// (Pyra's swap to Mythra), not a pick of the other form.
-pub fn answers(selected: u32, live: u32, settled: bool) -> bool {
-    live == selected || settled && is_form_of(selected, live)
+pub fn answers(selected: FighterLook, live: FighterLook, settled: bool) -> bool {
+    selected.matches_practice_cpu(live) || (settled && is_form_of(selected.kind(), live.kind()))
 }
 
 /// One roster tick of the selection service.
@@ -57,7 +58,7 @@ pub struct Service {
 
 /// `selected`: the drill's choice, if any; `target`: that choice or the original to restore; `observed`: the CPU
 /// kind the roster sees when it is ready for a request; `settled`: the target has been live since it became the target.
-pub fn service(selected: Option<u32>, target: u32, observed: Option<u32>, settled: bool) -> Service {
+pub fn service(selected: Option<u32>, target: FighterLook, observed: Option<FighterLook>, settled: bool) -> Service {
     let satisfied = observed.map(|kind| answers(target, kind, settled));
     Service { switching: selected.is_none() && satisfied != Some(true), request: satisfied == Some(false) }
 }
@@ -72,7 +73,7 @@ pub enum Tick {
     /// Another practice game owns the opponent until it stops.
     OtherGame,
     /// Compare the slot with `target` and act on `step`.
-    Serve { target: u32, observed: Option<u32>, step: Service },
+    Serve { target: FighterLook, observed: Option<FighterLook>, step: Service },
 }
 
 /// `selected`: the drill's choice; `original`: the fighter to restore when there is no choice; `other_game`: another
@@ -82,12 +83,14 @@ pub enum Tick {
 pub fn tick(
     settled: Settled,
     selected: Option<u32>,
-    original: Option<u32>,
+    original: Option<FighterLook>,
     training: bool,
     other_game: impl FnOnce() -> bool,
-    observed: impl FnOnce() -> Option<u32>,
+    observed: impl FnOnce() -> Option<FighterLook>,
 ) -> (Settled, Tick) {
-    let Some(target) = selected.or(original) else { return (Settled::default(), Tick::Idle) };
+    let Some(target) = selected.and_then(TrioFighter::from_encoded).map(FighterLook::relative).or(original) else {
+        return (Settled::default(), Tick::Idle);
+    };
     if !training {
         return (Settled::default(), Tick::Left);
     }
@@ -106,7 +109,7 @@ pub fn tick(
 /// What the service compares the slot with (`tick`'s `observed`): the roster's `ready` read, or nothing while the
 /// original is to come back and a left picker has not let go of the CPU's body yet (`held`). The roster gives the
 /// incoming fighter the outgoing body's place, so the picker puts the body back before the original is asked for.
-pub fn observable(selected: Option<u32>, held: impl FnOnce() -> bool, ready: impl FnOnce() -> Option<u32>) -> Option<u32> {
+pub fn observable<T>(selected: Option<u32>, held: impl FnOnce() -> bool, ready: impl FnOnce() -> Option<T>) -> Option<T> {
     if selected.is_none() && held() {
         return None;
     }
@@ -117,6 +120,10 @@ pub const HERO: u32 = 0x53;
 pub const FIGHTER_CHOICES: usize = CHOICES.len() + 1;
 pub const MODE_CHOICES: usize = 3;
 pub const DEFAULT_WINDOW: u8 = 10;
+
+pub(crate) fn fighter_kind_at(index: usize) -> Option<u32> {
+    CHOICES.get(index.checked_sub(1)?).map(|&(kind, _)| kind)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrillId {
@@ -195,10 +202,10 @@ impl Picker {
     pub fn read(snapshot: &Snapshot, game: Drill) -> Self {
         let rows = rows(game);
         let mut pick = Self {
-            fighter: selected(snapshot, rows.fighter)
-                .checked_sub(1)
-                .and_then(|index| CHOICES.get(index))
-                .map(|&(kind, _)| kind),
+            fighter: snapshot.get(rows.fighter)
+                .and_then(|row| row.iter().copied().enumerate().find(|&(_, value)| value != 0))
+                .and_then(|(index, value)| TrioFighter::from_pick_value(fighter_kind_at(index)?, value))
+                .map(TrioFighter::encoded),
             level: (selected(snapshot, rows.level).min(8) + 1) as u8,
             choice: selected(snapshot, game.difficulty_rows().difficulty),
             stock: game == Drill::LedgeTrap,
@@ -215,7 +222,12 @@ impl Picker {
     }
 
     pub fn fighter_index(self) -> usize {
-        CHOICES.iter().position(|&(kind, _)| Some(kind) == self.fighter).map_or(0, |i| i + 1)
+        let kind = self.fighter.map(|fighter| fighter & 0xff);
+        CHOICES.iter().position(|&(choice, _)| Some(choice) == kind).map_or(0, |i| i + 1)
+    }
+
+    pub fn fighter_choice(self) -> Option<TrioFighter> {
+        self.fighter.and_then(TrioFighter::from_encoded)
     }
 
     pub fn count(self) -> usize {
@@ -252,6 +264,10 @@ mod tests {
     lib_unit_tests! {
     use super::*;
 
+    fn relative(kind: u32) -> FighterLook {
+        FighterLook::relative(TrioFighter::from_kind(kind).unwrap())
+    }
+
     #[test]
     fn form_groups_match_the_native_descriptor_table() {
         use crate::engine::swap::character_forms::Forms;
@@ -264,15 +280,15 @@ mod tests {
 
     #[test]
     fn a_form_change_answers_only_a_settled_selection() {
-        assert!(answers(0x5a, 0x5a, false));
-        assert!(!answers(0x5a, 0x5b, false));
-        assert!(answers(0x5a, 0x5b, true));
-        assert!(answers(0x5b, 0x5a, true));
-        assert!(!answers(0x5b, 0x5a, false));
-        assert!(answers(0x24, 0x26, true));
-        assert!(!answers(0x24, 0x26, false));
-        assert!(!answers(0x5a, 0x00, true));
-        assert!(answers(0x00, 0x00, false));
+        assert!(answers(relative(0x5a), relative(0x5a), false));
+        assert!(!answers(relative(0x5a), relative(0x5b), false));
+        assert!(answers(relative(0x5a), relative(0x5b), true));
+        assert!(answers(relative(0x5b), relative(0x5a), true));
+        assert!(!answers(relative(0x5b), relative(0x5a), false));
+        assert!(answers(relative(0x24), relative(0x26), true));
+        assert!(!answers(relative(0x24), relative(0x26), false));
+        assert!(!answers(relative(0x5a), relative(0x00), true));
+        assert!(answers(relative(0x00), relative(0x00), false));
     }
 
     #[test]
@@ -280,28 +296,28 @@ mod tests {
         const PYRA: u32 = 0x5a;
         const MYTHRA: u32 = 0x5b;
         const MARIO: u32 = 0x00;
-        let mut settled = Settled::default().see(Some(PYRA), Some(MARIO));
+        let mut settled = Settled::default().see(Some(PYRA), Some(relative(MARIO)));
         assert!(!settled.is(PYRA));
         settled = settled.see(Some(PYRA), None);
         assert!(!settled.is(PYRA));
-        settled = settled.see(Some(PYRA), Some(PYRA));
+        settled = settled.see(Some(PYRA), Some(relative(PYRA)));
         assert!(settled.is(PYRA));
-        settled = settled.see(Some(PYRA), Some(MYTHRA));
+        settled = settled.see(Some(PYRA), Some(relative(MYTHRA)));
         assert!(settled.is(PYRA));
         settled = settled.see(Some(PYRA), None);
         assert!(settled.is(PYRA));
-        settled = settled.see(Some(MYTHRA), Some(MYTHRA));
+        settled = settled.see(Some(MYTHRA), Some(relative(MYTHRA)));
         assert!(settled.is(MYTHRA));
         assert!(!settled.is(PYRA));
-        settled = settled.see(Some(PYRA), Some(MYTHRA));
+        settled = settled.see(Some(PYRA), Some(relative(MYTHRA)));
         assert!(!settled.is(PYRA));
         settled = settled.see(None, None);
         assert_eq!(settled.kind(), None);
-        settled = settled.see(Some(PYRA), Some(PYRA));
+        settled = settled.see(Some(PYRA), Some(relative(PYRA)));
         assert!(settled.is(PYRA));
-        settled = settled.see(Some(MARIO), Some(MYTHRA));
+        settled = settled.see(Some(MARIO), Some(relative(MYTHRA)));
         assert_eq!(settled.kind(), None);
-        settled = settled.see(Some(PYRA), Some(MYTHRA));
+        settled = settled.see(Some(PYRA), Some(relative(MYTHRA)));
         assert!(!settled.is(PYRA));
     }
 
@@ -309,17 +325,20 @@ mod tests {
     fn selection_service_requests_a_picked_form_and_not_an_own_swap() {
         let no_request = Service { switching: false, request: false };
         let request = Service { switching: false, request: true };
-        let live = |s: Settled, target, observed| service(Some(target), target, observed, s.see(Some(target), observed).is(target));
-        let pyra = Settled::default().see(Some(0x5a), Some(0x5a));
+        let live = |s: Settled, target, observed: Option<u32>| {
+            let observed = observed.map(relative);
+            service(Some(target), relative(target), observed, s.see(Some(target), observed).is(target))
+        };
+        let pyra = Settled::default().see(Some(0x5a), Some(relative(0x5a)));
         assert_eq!(live(pyra, 0x5a, Some(0x5b)), no_request);
         assert_eq!(live(pyra, 0x5b, Some(0x5a)), request);
         assert_eq!(live(Settled::default(), 0x5a, Some(0x5b)), request);
         assert_eq!(live(pyra, 0x5a, Some(0x00)), request);
         assert_eq!(live(Settled::default(), 0x5a, Some(0x00)), request);
         assert_eq!(live(pyra, 0x5a, None), no_request);
-        assert_eq!(service(None, 0x00, Some(0x5b), false), Service { switching: true, request: true });
-        assert_eq!(service(None, 0x00, None, false), Service { switching: true, request: false });
-        assert_eq!(service(None, 0x00, Some(0x00), false), no_request);
+        assert_eq!(service(None, relative(0x00), Some(relative(0x5b)), false), Service { switching: true, request: true });
+        assert_eq!(service(None, relative(0x00), None, false), Service { switching: true, request: false });
+        assert_eq!(service(None, relative(0x00), Some(relative(0x00)), false), no_request);
     }
 
     #[test]
@@ -327,20 +346,20 @@ mod tests {
         const PYRA: u32 = 0x5a;
         const MYTHRA: u32 = 0x5b;
         const MARIO: u32 = 0x00;
-        let (mut settled, _) = tick(Settled::default(), Some(PYRA), Some(MARIO), true, || false, || Some(PYRA));
+        let (mut settled, _) = tick(Settled::default(), Some(PYRA), Some(relative(MARIO)), true, || false, || Some(relative(PYRA)));
         assert!(settled.is(PYRA));
-        let (next, step) = tick(settled, Some(PYRA), Some(MARIO), true, || false, || Some(MYTHRA));
+        let (next, step) = tick(settled, Some(PYRA), Some(relative(MARIO)), true, || false, || Some(relative(MYTHRA)));
         settled = next;
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(MYTHRA), step: Service { switching: false, request: false } });
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(MYTHRA)), step: Service { switching: false, request: false } });
         for _ in 0..3 {
-            let (next, step) = tick(settled, Some(PYRA), Some(MARIO), true, || false, || None);
+            let (next, step) = tick(settled, Some(PYRA), Some(relative(MARIO)), true, || false, || None);
             settled = next;
-            assert_eq!(step, Tick::Serve { target: PYRA, observed: None, step: Service { switching: false, request: false } });
+            assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: None, step: Service { switching: false, request: false } });
             assert!(settled.is(PYRA));
         }
-        let (settled, step) = tick(settled, Some(PYRA), Some(MARIO), true, || false, || Some(MYTHRA));
+        let (settled, step) = tick(settled, Some(PYRA), Some(relative(MARIO)), true, || false, || Some(relative(MYTHRA)));
         assert!(settled.is(PYRA));
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(MYTHRA), step: Service { switching: false, request: false } });
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(MYTHRA)), step: Service { switching: false, request: false } });
     }
 
     #[test]
@@ -348,31 +367,57 @@ mod tests {
         const PYRA: u32 = 0x5a;
         const MYTHRA: u32 = 0x5b;
         const MARIO: u32 = 0x00;
-        let (settled, _) = tick(Settled::default(), Some(PYRA), Some(MARIO), true, || false, || Some(PYRA));
+        let (settled, _) = tick(Settled::default(), Some(PYRA), Some(relative(MARIO)), true, || false, || Some(relative(PYRA)));
         assert!(settled.is(PYRA));
-        let (settled, step) = tick(settled, Some(PYRA), Some(MARIO), true, || false, || Some(MYTHRA));
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(MYTHRA), step: Service { switching: false, request: false } });
-        let (settled, step) = tick(settled, None, Some(MARIO), true, || true, || panic!("slot not compared"));
+        let (settled, step) = tick(settled, Some(PYRA), Some(relative(MARIO)), true, || false, || Some(relative(MYTHRA)));
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(MYTHRA)), step: Service { switching: false, request: false } });
+        let (settled, step) = tick(settled, None, Some(relative(MARIO)), true, || true, || panic!("slot not compared"));
         assert_eq!(step, Tick::OtherGame);
         assert_eq!(settled.kind(), None);
-        let (_, step) = tick(settled, Some(PYRA), Some(MARIO), true, || false, || Some(MYTHRA));
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(MYTHRA), step: Service { switching: false, request: true } });
+        let (_, step) = tick(settled, Some(PYRA), Some(relative(MARIO)), true, || false, || Some(relative(MYTHRA)));
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(MYTHRA)), step: Service { switching: false, request: true } });
     }
 
     #[test]
     fn restoring_the_original_compares_exactly() {
         const PYRA: u32 = 0x5a;
         const MYTHRA: u32 = 0x5b;
-        let (settled, _) = tick(Settled::default(), Some(PYRA), Some(PYRA), true, || false, || Some(PYRA));
+        let (settled, _) = tick(Settled::default(), Some(PYRA), Some(relative(PYRA)), true, || false, || Some(relative(PYRA)));
         assert!(settled.is(PYRA));
-        let (settled, step) = tick(settled, Some(PYRA), Some(PYRA), true, || false, || Some(MYTHRA));
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(MYTHRA), step: Service { switching: false, request: false } });
-        let (settled, step) = tick(settled, None, Some(PYRA), true, || false, || Some(MYTHRA));
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(MYTHRA), step: Service { switching: true, request: true } });
+        let (settled, step) = tick(settled, Some(PYRA), Some(relative(PYRA)), true, || false, || Some(relative(MYTHRA)));
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(MYTHRA)), step: Service { switching: false, request: false } });
+        let (settled, step) = tick(settled, None, Some(relative(PYRA)), true, || false, || Some(relative(MYTHRA)));
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(MYTHRA)), step: Service { switching: true, request: true } });
         assert_eq!(settled.kind(), None);
-        let (settled, step) = tick(settled, None, Some(PYRA), true, || false, || Some(PYRA));
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(PYRA), step: Service { switching: false, request: false } });
+        let (settled, step) = tick(settled, None, Some(relative(PYRA)), true, || false, || Some(relative(PYRA)));
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(PYRA)), step: Service { switching: false, request: false } });
         assert_eq!(settled.kind(), None);
+    }
+
+    #[test]
+    fn practice_cpu_waits_for_the_selected_form_and_reinstalls_the_exact_original() {
+        for (kind, original_colour, alternate_colour) in [(0x2b, 2, 6), (0x56, 4, 5)] {
+            let look = FighterLook::relative(TrioFighter::at_costume(kind, alternate_colour).unwrap());
+            let selected = look.fighter.encoded();
+            let exact = |colour| FighterLook::exact(kind, colour).unwrap();
+            let original = exact(original_colour);
+            let alternate = exact(alternate_colour);
+            let observe = |settled, selected, live| {
+                tick(settled, selected, Some(original), true, || false, || Some(live))
+            };
+
+            let (waiting, outbound) = observe(Settled::default(), Some(selected), original);
+            assert_eq!(outbound, Tick::Serve { target: look, observed: Some(original), step: Service { switching: false, request: true } });
+            assert!(!waiting.is(selected));
+            let (settled, done) = observe(waiting, Some(selected), alternate);
+            assert_eq!(done, Tick::Serve { target: look, observed: Some(alternate), step: Service { switching: false, request: false } });
+            assert!(settled.is(selected));
+
+            let (_, returning) = observe(settled, None, alternate);
+            assert_eq!(returning, Tick::Serve { target: original, observed: Some(alternate), step: Service { switching: true, request: true } });
+            let (_, restored) = observe(settled, None, original);
+            assert_eq!(restored, Tick::Serve { target: original, observed: Some(original), step: Service { switching: false, request: false } });
+        }
     }
 
     #[test]
@@ -382,10 +427,10 @@ mod tests {
         // The picker was left: nothing is selected, Donkey Kong is in the slot and Zero Suit Samus is to come back.
         let mut reads = 0;
         let mut serve = |held: bool| {
-            tick(Settled::default(), None, Some(ZERO_SUIT), true, || false, || {
+            tick(Settled::default(), None, Some(relative(ZERO_SUIT)), true, || false, || {
                 observable(None, || held, || {
                     reads += 1;
-                    Some(DONKEY)
+                    Some(relative(DONKEY))
                 })
             })
             .1
@@ -394,9 +439,9 @@ mod tests {
         let let_go = serve(false);
         // The roster hands the outgoing body's place to the incoming fighter. While the picker holds Donkey Kong at
         // its picked start, the original is not asked for and the roster is not read.
-        assert_eq!(held, Tick::Serve { target: ZERO_SUIT, observed: None, step: Service { switching: true, request: false } });
+        assert_eq!(held, Tick::Serve { target: relative(ZERO_SUIT), observed: None, step: Service { switching: true, request: false } });
         // The body is back and let go: the original is asked for.
-        assert_eq!(let_go, Tick::Serve { target: ZERO_SUIT, observed: Some(DONKEY), step: Service { switching: true, request: true } });
+        assert_eq!(let_go, Tick::Serve { target: relative(ZERO_SUIT), observed: Some(relative(DONKEY)), step: Service { switching: true, request: true } });
         assert_eq!(reads, 1);
     }
 
@@ -405,9 +450,9 @@ mod tests {
         const MARIO: u32 = 0;
         const SIMON: u32 = 67;
         let requests = |training: bool, gate: bool| {
-            let ready = || Some(MARIO);
+            let ready = || Some(relative(MARIO));
             let observed = || if gate { observable(None, || false, ready) } else { ready() };
-            match tick(Settled::default(), None, Some(SIMON), training, || false, observed).1 {
+            match tick(Settled::default(), None, Some(relative(SIMON)), training, || false, observed).1 {
                 Tick::Serve { step, .. } => u32::from(step.request),
                 Tick::Left => 0,
                 other => panic!("{other:?}"),
@@ -417,7 +462,7 @@ mod tests {
             assert_eq!(requests(true, gate), 1);
             assert_eq!(requests(false, gate), 0);
         }
-        assert_eq!(tick(Settled::default(), None, Some(SIMON), false, || false, || Some(MARIO)).1, Tick::Left);
+        assert_eq!(tick(Settled::default(), None, Some(relative(SIMON)), false, || false, || Some(relative(MARIO))).1, Tick::Left);
     }
 
     #[test]
@@ -425,23 +470,23 @@ mod tests {
         const DONKEY: u32 = 0x01;
         // The drill's own choice is in the slot and its picker holds it: the slot is read, the hold is not asked about.
         assert_eq!(observable(Some(DONKEY), || panic!("the hold is not asked about"), || Some(DONKEY)), Some(DONKEY));
-        assert_eq!(observable(Some(DONKEY), || panic!("the hold is not asked about"), || None), None);
+        assert_eq!(observable(Some(DONKEY), || panic!("the hold is not asked about"), || None::<u32>), None);
         // Nothing selected and nothing held: the roster's read, ready or not.
         assert_eq!(observable(None, || false, || Some(DONKEY)), Some(DONKEY));
-        assert_eq!(observable(None, || false, || None), None);
+        assert_eq!(observable(None, || false, || None::<u32>), None);
     }
 
     #[test]
     fn leaving_training_ends_the_settlement() {
         const PYRA: u32 = 0x5a;
         const MYTHRA: u32 = 0x5b;
-        let (settled, _) = tick(Settled::default(), Some(PYRA), Some(0x00), true, || false, || Some(PYRA));
+        let (settled, _) = tick(Settled::default(), Some(PYRA), Some(relative(0x00)), true, || false, || Some(relative(PYRA)));
         assert!(settled.is(PYRA));
-        let (settled, step) = tick(settled, Some(PYRA), Some(0x00), false, || panic!("other game not asked"), || panic!("slot not compared"));
+        let (settled, step) = tick(settled, Some(PYRA), Some(relative(0x00)), false, || panic!("other game not asked"), || panic!("slot not compared"));
         assert_eq!(step, Tick::Left);
         assert_eq!(settled.kind(), None);
-        let (_, step) = tick(settled, Some(PYRA), Some(0x00), true, || false, || Some(MYTHRA));
-        assert_eq!(step, Tick::Serve { target: PYRA, observed: Some(MYTHRA), step: Service { switching: false, request: true } });
+        let (_, step) = tick(settled, Some(PYRA), Some(relative(0x00)), true, || false, || Some(relative(MYTHRA)));
+        assert_eq!(step, Tick::Serve { target: relative(PYRA), observed: Some(relative(MYTHRA)), step: Service { switching: false, request: true } });
     }
 
     #[test]
@@ -456,11 +501,11 @@ mod tests {
         let mut observed_calls = 0;
         let (settled, step) = tick(Settled::default(), Some(0x5a), None, true, || panic!("other game not asked"), || {
             observed_calls += 1;
-            Some(0x5a)
+            Some(relative(0x5a))
         });
         assert_eq!(observed_calls, 1);
         assert!(settled.is(0x5a));
-        assert_eq!(step, Tick::Serve { target: 0x5a, observed: Some(0x5a), step: Service { switching: false, request: false } });
+        assert_eq!(step, Tick::Serve { target: relative(0x5a), observed: Some(relative(0x5a)), step: Service { switching: false, request: false } });
     }
     }
 }

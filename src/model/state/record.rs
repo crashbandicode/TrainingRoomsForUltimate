@@ -241,6 +241,8 @@ pub struct SavedState {
     pub marker: Marker,
     /// The saved fighter kind, `-1` when never saved.
     pub fighter_kind: i32,
+    /// Exact native palette for a supported form pair, absent in legacy records.
+    pub costume: Option<u8>,
     pub charge: Charge,
     pub steve: Option<Steve>,
     pub held_item: Option<HeldItem>,
@@ -275,6 +277,7 @@ impl SavedState {
             start_state: StartState::Standard,
             marker: Marker::NoAction,
             fighter_kind: -1,
+            costume: None,
             charge: Charge::default(),
             steve: Some(Steve::START),
             held_item: None,
@@ -307,6 +310,7 @@ impl SavedState {
         record.situation_kind = int("situation_kind", 0);
         record.start_state = object.get("start_state").and_then(Value::as_str).map(StartState::from_key).unwrap_or_default();
         record.fighter_kind = int("fighter_kind", -1);
+        record.costume = object.get("costume").and_then(|value| read_costume(record.fighter_kind, value));
         record.charge = object.get("charge").map(charge_from_json).unwrap_or_default();
         record.steve = object.get("steve_state").and_then(steve_from_json);
         record.held_item = object.get("held_item").and_then(HeldItem::from_json);
@@ -329,6 +333,9 @@ impl SavedState {
         }
         out.field_str("state", self.marker.name());
         out.field_int("fighter_kind", i64::from(self.fighter_kind));
+        if let Some(costume) = self.costume {
+            out.field_int("costume", i64::from(costume));
+        }
         out.key("charge");
         write_charge(&self.charge, out);
         out.key("steve_state");
@@ -356,6 +363,15 @@ impl SavedState {
         }
         out.end_object();
     }
+}
+
+pub(super) fn valid_costume(kind: i32, costume: u8) -> bool {
+    costume < 8 && crate::model::fighter_choices::pair_index(kind as u32).is_some()
+}
+
+pub(super) fn read_costume(kind: i32, value: &Value) -> Option<u8> {
+    let costume = u8::try_from(value.as_u64()?).ok()?;
+    valid_costume(kind, costume).then_some(costume)
 }
 
 fn opt_int(object: &Map<String, Value>, key: &str) -> Option<i32> {

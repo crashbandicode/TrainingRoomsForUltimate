@@ -1,10 +1,9 @@
 //! HUD readback facade (WP-P slice 1, WORKPLAN §2.12 "readback observations beside current
 //! behaviour (M2, shadow)"): after every presentation publication and lifecycle event the
 //! native card of the owner is read back, value-only, and compared with the expectation
-//! derived from the transition (`crate::engine::swap::swap_model::presentation`). Nothing is
-//! written; the publishers (`publish_mii_presentation`, `republish_after_rebuild`, the exact
-//! portrait job) stay the writers until the M4 facade. A mismatch is a logged `[Hud] mismatch`
-//! line, never silent (rule 5).
+//! derived from the transition (`crate::engine::swap::swap_model::presentation`). A mismatch
+//! is a logged `[Hud] mismatch` line. The same facade publishes the native role colour before
+//! a cold costume Reload; the existing publishers refresh the card after native Ready.
 //!
 //! FACTs: the owner's card slot is found through the HUD root `main+0x52c3420` → `+8` → `+0`,
 //! records of `0x1d8` bytes with the owner at `+0xd68` and the slot index at `+0xd60`; slots
@@ -15,21 +14,36 @@
 //! the screenshot remains the acceptance oracle; the readback proves bust/bind state.
 use crate::engine::seams::native_fields as fields;
 use std::sync::atomic::{AtomicU8, Ordering};
-use crate::engine::swap::swap_model::presentation::HudExpectation;
+use crate::engine::swap::swap_model::presentation::{
+    HudExpectation, PRESENTATION_ROWS_OFFSET, PRESENTATION_ROW_COLOUR, PRESENTATION_ROW_STRIDE,
+};
 
 macro_rules! trace {
     ($($arg:tt)*) => { crate::engine::compat::logging::diagnostic(format_args!($($arg)*)) };
 }
 
+/// Publish the same costume staged in the descriptor for this role's native Reload.
+///
+/// # Safety
+/// The caller owns the install gate and has validated the current practice owner, palette
+/// and 13.0.5 main base. Publish after the outgoing bank releases its resources.
+pub(super) unsafe fn publish_costume(base: usize, owner: u32, costume: u8) {
+    if !crate::engine::mii::role_owner::costume_row_allowed(owner, costume) { return; }
+    fields::write_unchecked(base + PRESENTATION_ROWS_OFFSET,
+        owner as usize * PRESENTATION_ROW_STRIDE + PRESENTATION_ROW_COLOUR, costume);
+}
+
 /// Value-only card observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CardObservation { pub slot: i32, pub bust_mode: u8, pub bound: u8, pub table_index: u32 }
+pub(crate) struct CardObservation { pub slot: i32, pub bust_mode: u8, pub bound: u8, pub table_index: u32, pub costume: Option<u32> }
 
 pub(crate) unsafe fn observe(base: usize, owner: u32) -> Result<CardObservation, &'static str> {
     let (slot, slot_ptr) = crate::runtime::roster::character_roster::mii_hud_portrait::slot_of_owner(base, owner)?;
     let p = slot_ptr as usize;
     Ok(CardObservation {
         slot,
+        // The HUD has consumed this costume. +0x128 is the pending card specification.
+        costume: if cfg!(feature = "diag") { fields::read::<u32>(p, 0x178) } else { None },
         bust_mode: fields::read::<u8>(p, 0x1a8).ok_or("slot +0x1a8 unreadable")?,
         bound: fields::read::<u8>(p, 0x1a9).ok_or("slot +0x1a9 unreadable")?,
         table_index: fields::read::<u32>(p, 0x1ac).ok_or("slot +0x1ac unreadable")?,
@@ -79,8 +93,8 @@ pub(crate) unsafe fn shadow_readback(base: usize, owner: u32, kind: u32, exact: 
     match observe(base, owner) {
         Ok(card) => {
             let verdict = matches(&expected, &card);
-            trace!("[Hud] readback owner={} kind={:#x} exact={} why={} ok={} slot={} bust={} bound={} table={} icon={} body_costume={} row_costume={} icon_bound={:#x} icon_expected={:#x} icon_reason=\"{}\" {}",
-                owner, kind, exact, why, verdict.is_ok() && icon_ok, card.slot, card.bust_mode, card.bound, card.table_index,
+            trace!("[Hud] readback owner={} kind={:#x} exact={} why={} ok={} slot={} bust={} bound={} table={} slot_costume={:?} icon={} body_costume={} row_costume={} icon_bound={:#x} icon_expected={:#x} icon_reason=\"{}\" {}",
+                owner, kind, exact, why, verdict.is_ok() && icon_ok, card.slot, card.bust_mode, card.bound, card.table_index, card.costume,
                 icon_state, body_costume, row_costume, icon_bound, icon_expected, icon_reason,
                 verdict.err().map_or(String::new(), |e| format!("mismatch={e}")));
             if let Err(reason) = verdict { trace!("[Hud] mismatch owner={} kind={:#x} why={} reason={}", owner, kind, why, reason); }
@@ -112,8 +126,8 @@ pub(crate) unsafe fn state_load_completed(base: usize, role: usize) {
     match observe(base, role as u32) {
         Ok(card) => {
             let now = (card.bust_mode != 0 && card.bound == 1) as u8;
-            trace!("[Hud] state_load owner={} unchanged={} bust_before={} bust_now={} slot={} table={}",
-                role, before == now, before, now, card.slot, card.table_index);
+            trace!("[Hud] state_load owner={} unchanged={} bust_before={} bust_now={} slot={} table={} slot_costume={:?}",
+                role, before == now, before, now, card.slot, card.table_index, card.costume);
             if before != now { trace!("[Hud] mismatch owner={} why=state load reason=card changed across the load", role); }
         }
         Err(reason) => trace!("[Hud] state_load owner={} unavailable={}", role, reason),

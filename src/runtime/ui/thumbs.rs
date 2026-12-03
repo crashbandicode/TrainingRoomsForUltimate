@@ -152,8 +152,10 @@ fn stage_id(n: u16) -> Option<u32> {
 /// stage's UI texture; `None` for a text tile. Called with the page now showing (`note_frame` ran first).
 unsafe fn wanted(s: &State, i: usize) -> Option<u64> {
     if s.page == Page::Roster {
-        (s.want[i] != u16::MAX)
-            .then(|| crate::runtime::roster::character_roster::menu_stock_icon_hash(u32::from(s.want[i])))
+        let word = s.want[i];
+        (word != u16::MAX)
+            .then(|| crate::runtime::roster::character_roster::menu_stock_icon_hash(
+                u32::from(word & 0xff), u32::from(word >> 8)))
             .flatten()
     } else {
         let mut buffer = [0u8; 96];

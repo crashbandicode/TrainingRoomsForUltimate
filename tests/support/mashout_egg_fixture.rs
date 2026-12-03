@@ -23,7 +23,15 @@ mod model {
     pub mod input_delay { // MAPPED
     }
     pub mod mashout {
-        pub mod moves { // MOVE_TYPES
+        pub mod moves {
+            type CostumeForm = u8;
+            #[derive(Clone, Copy)]
+            pub struct TrioFighter;
+            impl TrioFighter {
+                fn from_kind(_: u32) -> Option<Self> { Some(Self) }
+                fn with_form(self, _: CostumeForm) -> Option<Self> { Some(self) }
+            }
+            // MOVE_TYPES
         }
         pub mod grade {
             #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -772,6 +780,7 @@ impl Game {
                 id: 117,
                 state,
                 attacker_kind: 5,
+                attacker_form: None,
                 attacker_name: "Yoshi",
                 name: "Egg",
                 plan,
@@ -3373,6 +3382,7 @@ fn sora_ice_magic_uses_the_generic_native_special_n_dispatch() {
         id: 116,
         state: State::Frozen,
         attacker_kind: 0x5d,
+        attacker_form: None,
         attacker_name: "Sora",
         name: "Ice magic",
         plan: Plan::IceMagic,
@@ -3392,6 +3402,7 @@ fn sora_game(kind: u32) -> Game {
         id: 116,
         state: State::Frozen,
         attacker_kind: 0x5d,
+        attacker_form: None,
         attacker_name: "Sora",
         name: "Ice magic",
         plan: Plan::IceMagic,
