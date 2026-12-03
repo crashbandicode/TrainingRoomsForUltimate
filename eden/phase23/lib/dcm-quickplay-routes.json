@@ -1,0 +1,52 @@
+{
+  "about": "dc-match 2026-12-01, Yoga pair dcm-a-yoga-1/dcm-b-yoga-1 (Eden release 5, TR rc.17 79f95f0c, tile cursor 0.2.2). Step lists for dcm_steps.py:seq (artifacts/phase23/docs-campaign-1201/match/packet/rows). press = input.button tap of the given ms; lib = playbook routes library macro; play = plan segment.",
+  "routes": {
+    "main-to-quickplay-menu": {
+      "start": "Main Menu, Smash tab focused",
+      "end": "Online > Smash > Quickplay menu, Elite Smash (Solo) focused",
+      "steps": [["play", "dcm-qp-prefix"], ["wait", 12]],
+      "segment": "dcm-qp-prefix = film-x3 qy-menu events up to frame 340 (Down, Right, A, A, A), 360 frames",
+      "proven": "dcm-a-yoga-1 and dcm-b-yoga-1"
+    },
+    "quickplay-rules-time-3min": {
+      "start": "Quickplay menu, Elite Smash focused",
+      "end": "Quickplay menu with Preferred Rules saved as 1-on-1, Time, 3:00, Small Battlefield (the save's own stage setting)",
+      "steps": [["press", "down", 100], ["wait", 1], ["press", "a", 100], ["wait", 4],
+                ["press", "down", 100], ["wait", 0.5], ["press", "down", 100], ["wait", 0.6],
+                ["press", "left", 100], ["wait", 0.8], ["press", "plus", 100], ["wait", 2.5]],
+      "note": "From Stock. For 3 stocks instead: down x3 to Stock, right x2. The editor opens on the On/Off header.",
+      "proven": "both consoles"
+    },
+    "quickplay-menu-to-css": {
+      "start": "Quickplay menu, Preferred Rules focused (after the edit)",
+      "end": "Quickplay (Elite Smash) fighter select, hand below the grid",
+      "steps": [["press", "up", 100], ["wait", 1], ["press", "a", 100], ["wait", 20]],
+      "proven": "both consoles"
+    },
+    "qp-css-pick-mario": {
+      "start": "Quickplay fighter select, hand below the grid (first L3+Up lands on tile 79, Sephiroth)",
+      "end": "Mario placed, READY TO FIGHT",
+      "steps": "tile-up x7 (0.7 s apart; the 7th logs to=none at the top), tile-left x3 (tile 3 -> 0), tap-a1",
+      "check": "ssbu-tile-cursor events.log: settled screen=css at=0 hovered=0",
+      "proven": "dcm-a-yoga-1"
+    },
+    "qp-css-pick-donkey-kong": {
+      "start": "as above",
+      "end": "Donkey Kong placed, READY TO FIGHT",
+      "steps": "tile-up x6 (79 -> ... -> 16 -> 3), tile-left x2 (3 -> 1), tap-a1",
+      "check": "settled screen=css at=1 hovered=1",
+      "proven": "dcm-b-yoga-1"
+    },
+    "qp-css-leave": {
+      "start": "Quickplay fighter select with the medal placed (READY TO FIGHT)",
+      "end": "Quickplay menu, Elite Smash focused",
+      "steps": [["press", "b", 100], ["wait", 1], ["press", "b", 2200], ["wait", 4]],
+      "note": "One long B alone does not leave while the medal is placed; tap B first.",
+      "proven": "both consoles"
+    }
+  },
+  "limits": [
+    "Bridge ssbu.ui reads screen=unknown, observation.active=no on the Quickplay fighter select with bridge 5917e54f, so routes.ensure_local_fighter_placed refuses there; use the tile cursor's own log.",
+    "In full screen (film:fullscreen) a's ui.screenshot sometimes returns the previous picture; take a second still before trusting an unchanged one."
+  ]
+}
