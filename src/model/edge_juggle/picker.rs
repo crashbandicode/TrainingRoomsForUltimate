@@ -130,8 +130,12 @@ pub enum DrillId {
     Zoom,
 }
 
+fn fighter_kind(choice: u32) -> u32 {
+    choice & 0xff
+}
+
 pub fn drills(fighter: Option<u32>) -> &'static [DrillId] {
-    match fighter {
+    match fighter.map(fighter_kind) {
         Some(HERO) => &[DrillId::Zoom],
         _ => &[],
     }
@@ -222,7 +226,7 @@ impl Picker {
     }
 
     pub fn fighter_index(self) -> usize {
-        let kind = self.fighter.map(|fighter| fighter & 0xff);
+        let kind = self.fighter.map(fighter_kind);
         CHOICES.iter().position(|&(choice, _)| Some(choice) == kind).map_or(0, |i| i + 1)
     }
 

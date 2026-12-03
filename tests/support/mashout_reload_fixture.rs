@@ -165,6 +165,9 @@ mod runtime {
     }
 }
 mod model {
+    pub mod stock_costume_names {
+        // STOCK_COSTUME_NAMES
+    }
     pub mod fighter_choices {
         // FIGHTER_CHOICES
     }

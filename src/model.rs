@@ -133,6 +133,8 @@ pub mod ordered_ids;
 pub mod pause_helper;
 #[path = "model/swap/choices.rs"]
 pub(crate) mod fighter_choices;
+#[path = "model/swap/stock_costume_names.rs"]
+pub(crate) mod stock_costume_names;
 #[path = "model/swap/trio.rs"]
 pub mod trio;
 #[path = "model/mashout.rs"]

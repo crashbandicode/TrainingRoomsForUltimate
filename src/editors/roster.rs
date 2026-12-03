@@ -5,18 +5,21 @@
 //!
 //! Values (the menu snapshot's kept keys, the forms the typed menu reads):
 //! - a pick (`player_character`, `cpu_character`): one-hot over the roster catalog (`engine::swap::trio::CHOICES`);
-//! - an order (`player_roster`, `cpu_roster`, `player_kirby_hats`, `cpu_kirby_hats`): `[all, ranks...]` over the same catalog.
+//! - a cycle (`player_roster`, `cpu_roster`): ordered roster values with the stored form for each member;
+//! - hat orders: `[all, ranks...]` over the same catalog.
 
 use core::fmt::Write;
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::engine::swap::cycle_members::{cycle_members, number_of, numbered, roster_of, slot_zero_exclusion};
 use crate::engine::swap::roster_grid::{
     catalog_index, css_order, group_kind, group_rank, is_all, select_all, CellContent, CellInfo, Outcome, Role, RosterGrid, CELLS, ROWS,
 };
-use crate::engine::swap::ordered_roster::{costume_kinds, set_cycle_form};
+use crate::engine::swap::ordered_roster::OrderedFighterRoster;
 use crate::engine::swap::trio::{CostumeForm, TrioFighter, CHOICES};
+use crate::model::fighter_choices::COSTUME_ROWS;
 use crate::model::frame::{Frame, Text};
 use crate::model::screens::TILE_GREYED;
 use crate::model::menu::grid::RosterUse;
@@ -40,8 +43,8 @@ pub enum Effect {
     Nothing,
     /// The values of the active key changed: write them back.
     Changed,
-    /// A on the fighter a pick already stores: no value changes, but it is still one load the player asked for (LEAD-1:
-    /// a stored pick that never loaded, or that a cycle left behind, must be pickable again).
+    /// A on the fighter a pick already stores: it is still a load the player asked for (LEAD-1).
+    /// For a numbered cycle member, A keeps its rank and commits any previewed form.
     Repicked,
     /// Toggle the active role's independent Ice Climbers preference.
     ToggleSolo,
@@ -148,19 +151,18 @@ impl RosterEditor {
     }
 
     fn restore_costume_previews(&mut self, menu: &Menu) {
-        let values = menu.kept(self.key());
-        let value = |i: usize| values.and_then(|values| values.get(i))
-            .and_then(Value::as_u64).and_then(|value| u8::try_from(value).ok()).unwrap_or_default();
+        self.grid.clear_costume_previews();
+        let kept = menu.kept(self.key());
         if self.use_ == RosterUse::Cycles {
-            self.grid.restore_cycle_previews(value(0));
-        } else if self.pick() {
-            self.grid.restore_cycle_previews(0);
-            for kind in costume_kinds() {
-                let choice = CHOICES.iter().position(|(candidate, _)| *candidate == kind)
-                    .and_then(|i| TrioFighter::from_pick_value(kind, value(i)));
-                if let Some(choice) = choice {
+            let roster = Self::kept_cycle(kept);
+            for row in COSTUME_ROWS {
+                if let Some(choice) = roster.choice(row.kind) {
                     self.grid.set_costume_preview(choice);
                 }
+            }
+        } else if self.pick() {
+            if let Some(choice) = kept.and_then(|value| TrioFighter::deserialize(value).ok()) {
+                self.grid.set_costume_preview(choice);
             }
         }
     }
@@ -237,18 +239,34 @@ impl RosterEditor {
     }
 
     fn apply_roster(&mut self, menu: &mut Menu, cell: usize, button: Button) {
-        let mut values = self.values(menu.kept(self.key()));
+        let kept = menu.kept(self.key());
+        let cycle = (self.use_ == RosterUse::Cycles).then(|| Self::kept_cycle(kept));
+        let mut values = match cycle {
+            Some(roster) => roster.rank_values().to_vec(),
+            None => self.values(kept),
+        };
         let effect = self.press(cell, button, &mut values);
         if button == Button::ZR && effect == Effect::Shown {
             self.restore_costume_previews(menu);
         }
-        match effect {
-            Effect::Changed => menu.set_kept(self.key(), Self::value_of(&values)),
-            Effect::ToggleSolo => {
+        match (effect, cycle) {
+            (Effect::Changed | Effect::Repicked, Some(previous)) => {
+                let Some(mut roster) = previous.with_rank_values(&values) else { return };
+                if button == Button::A {
+                    if let Some(choice) = self.grid.info(cell).and_then(CellInfo::choice) {
+                        roster.set_choice(choice);
+                    }
+                }
+                if roster != previous {
+                    menu.set_kept(self.key(), Self::value_of(&roster.values()));
+                }
+            }
+            (Effect::Changed, None) => menu.set_kept(self.key(), Self::value_of(&values)),
+            (Effect::ToggleSolo, _) => {
                 let on = !self.solo_enabled(menu);
                 menu.set_kept(self.solo_key(), serde_json::json!([u8::from(on), u8::from(!on)]));
             }
-            Effect::Repicked | Effect::Nothing | Effect::Shown => {}
+            (Effect::Repicked | Effect::Nothing | Effect::Shown, _) => {}
         }
         // A pick press is a request even when the stored value does not change; the close dispatches it (LEAD-1).
         if self.pick() && matches!(effect, Effect::Changed | Effect::Repicked) {
@@ -278,7 +296,7 @@ impl RosterEditor {
         use crate::model::mashout::picker::Chip;
         if cell == usize::from(crate::model::menu::MASHOUT_SEEK) {
             if self.use_ != RosterUse::Buffs {
-                self.grid.restore_cycle_previews(0);
+                self.grid.clear_costume_previews();
                 if let Some(choice) = self.practice_choice(menu) {
                     self.grid.set_costume_preview(choice);
                 }
@@ -389,8 +407,16 @@ impl RosterEditor {
         }
     }
 
-    /// The values of the active key from the kept JSON; a missing or malformed value is the factory form (All, or Mario).
+    fn kept_cycle(kept: Option<&Value>) -> OrderedFighterRoster {
+        kept.and_then(|value| OrderedFighterRoster::deserialize(value).ok())
+            .unwrap_or_else(OrderedFighterRoster::all)
+    }
+
+    /// The pick or rank values the grid displays and edits. A malformed or missing key uses its factory choice.
     pub fn values(&self, kept: Option<&Value>) -> Vec<u8> {
+        if self.use_ == RosterUse::Cycles {
+            return Self::kept_cycle(kept).rank_values().to_vec();
+        }
         let want = if self.pick() { CHOICES.len() } else { CHOICES.len() + 1 };
         let parsed: Option<Vec<u8>> = kept.and_then(Value::as_array).and_then(|a| {
             let v: Option<Vec<u8>> = a.iter().map(|x| x.as_u64().and_then(|n| u8::try_from(n).ok())).collect();
@@ -445,17 +471,10 @@ impl RosterEditor {
             }
             (Button::A, CellContent::Fighter(kind)) => {
                 self.grid.focus_kind(kind);
-                let ranked = self.grid.confirm(&kinds(), values) == Outcome::RosterChanged;
-                let mut changed = false;
-                if self.use_ == RosterUse::Cycles {
-                    if let Some((choice, header)) = info.choice().zip(values.first_mut()) {
-                        let updated = set_cycle_form(*header, choice);
-                        changed = *header != updated;
-                        *header = updated;
-                    }
-                }
-                if ranked || changed {
+                if self.grid.confirm(&kinds(), values) == Outcome::RosterChanged {
                     Effect::Changed
+                } else if self.use_ == RosterUse::Cycles && info.form().is_some() {
+                    Effect::Repicked
                 } else {
                     Effect::Nothing
                 }
@@ -464,9 +483,6 @@ impl RosterEditor {
             (Button::R, CellContent::Fighter(kind)) if !self.pick() => {
                 self.grid.focus_kind(kind);
                 if self.grid.remove(&kinds(), values) {
-                    if let Some(fighter) = TrioFighter::from_kind(kind) {
-                        values[0] = set_cycle_form(values[0], fighter);
-                    }
                     Effect::Changed
                 } else {
                     Effect::Nothing
@@ -496,8 +512,8 @@ impl RosterEditor {
                         .and_then(|i| values.get(i).copied())
                         .is_some_and(|saved| {
                             let preview = info.form();
-                            saved == preview.map_or(1, |form| form as u8 + 1)
-                                || saved == 1 && preview == Some(CostumeForm::First)
+                            saved == preview.map_or(1, |form| form.code() + 1)
+                                || saved == 1 && preview == Some(CostumeForm::FIRST)
                         });
                     let _ = write!(label, "{}{}", if chosen { "> " } else { "" }, info.label);
                 }
@@ -534,7 +550,12 @@ impl RosterEditor {
             let pick = Self::new([RosterUse::PlayerPick, RosterUse::CpuPick][r]);
             let mut editor = *self;
             editor.grid = RosterGrid::new(role);
-            let values = editor.values(menu.kept(editor.key()));
+            let kept = menu.kept(editor.key());
+            let values = if self.use_ == RosterUse::Cycles {
+                Self::kept_cycle(kept).values()
+            } else {
+                editor.values(kept)
+            };
             let picked = pick.values(menu.kept(pick.key()));
             // The runtime's slot 0 (the scene's original), not the saved pick the runtime overwrites with the fighter it
             // loaded: the 0 names the fighter the cycle returns to.
@@ -947,6 +968,13 @@ mod tests {
         assert_eq!(cpu[1 + CHOICES.len() + byleth_slot], 2);
         assert_eq!(cpu[1 + CHOICES.len() + olimar_slot], 0);
         assert_eq!(menu.kept("player_roster"), Some(&player));
+
+        let mut reopened = RosterEditor::from_menu(RosterUse::Cycles, &menu);
+        assert_eq!(reopened.grid.info(olimar).unwrap().stock_tile(), 0x042b);
+        assert_eq!(reopened.grid.info(byleth).unwrap().stock_tile(), 0x0056);
+        reopened.apply(&mut menu, byleth, Button::ZR);
+        assert_eq!(reopened.grid.info(olimar).unwrap().stock_tile(), 0x002b);
+        assert_eq!(reopened.grid.info(byleth).unwrap().stock_tile(), 0x0156);
     }
 
     #[test]

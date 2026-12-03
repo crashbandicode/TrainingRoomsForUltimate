@@ -96,18 +96,47 @@ pub(crate) const CHOICES: &[(u32, &str)] = &[
     (0x4a, "Mii Gunner"),
 ];
 
-pub(crate) const COSTUME_PAIRS: [(u32, u8, [&str; 2]); 2] = [
-    (0x2b, 4, ["Olimar", "Alph"]),
-    (0x56, 1, ["Byleth", "Byleth"]),
+/// Costumes in palette order. The label is optional for forms with a stock name.
+pub(crate) struct CostumeGroup(pub &'static [u8], pub Option<&'static str>);
+pub(crate) struct CostumeRow {
+    pub kind: u32,
+    pub groups: &'static [CostumeGroup],
+}
+
+pub(crate) const COSTUME_ROWS: &[CostumeRow] = &[
+    CostumeRow { kind: 0x2b, groups: &[CostumeGroup(&[0, 1, 2, 3], None), CostumeGroup(&[4, 5, 6, 7], None)] },
+    CostumeRow { kind: 0x56, groups: &[CostumeGroup(&[0, 2, 4, 6], None), CostumeGroup(&[1, 3, 5, 7], None)] },
 ];
 
-pub(crate) const fn pair_index(kind: u32) -> Option<usize> {
-    let mut i = 0;
-    while i < COSTUME_PAIRS.len() {
-        if COSTUME_PAIRS[i].0 == kind {
-            return Some(i);
-        }
-        i += 1;
+pub(crate) const fn costume_row_index(kind: u32) -> Option<usize> {
+    let mut index = 0;
+    while index < COSTUME_ROWS.len() {
+        if COSTUME_ROWS[index].kind == kind { return Some(index); }
+        index += 1;
     }
     None
+}
+pub(crate) fn costume_row(kind: u32) -> Option<&'static CostumeRow> {
+    COSTUME_ROWS.get(costume_row_index(kind)?)
+}
+
+impl CostumeRow {
+    pub(crate) fn group(&self, costume: u8) -> Option<(usize, usize)> {
+        self.groups.iter().enumerate().find_map(|(i, group)| {
+            group.0.iter().position(|&colour| colour == costume).map(|position| (i, position))
+        })
+    }
+    pub(crate) fn palette(&self, target: usize, inherited: u8) -> Option<u8> {
+        let (_, position) = self.group(inherited)?;
+        let colours = self.groups.get(target)?.0;
+        colours.get(position).or_else(|| colours.last()).copied()
+    }
+    pub(crate) fn next(&self, index: usize) -> usize {
+        (index + 1) % self.groups.len()
+    }
+    pub(crate) fn label(&self, index: usize, stock: &'static str) -> &'static str {
+        let group = &self.groups[index];
+        group.0.first().and_then(|&costume| crate::model::stock_costume_names::stock_costume_name(self.kind, costume))
+            .or(group.1).unwrap_or(stock)
+    }
 }
