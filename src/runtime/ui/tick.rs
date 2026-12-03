@@ -259,6 +259,8 @@ fn renderer_lost(reason: &str) {
     }
 }
 
+// Keep the pane pointer array off frames that only draw an already-resolved layout.
+#[inline(never)]
 unsafe fn resolve(r: &mut Resolved, layout: *mut Layout, waiting: bool) {
     // The panes the thumbnails were bound to are about to be replaced: drop the textures first.
     thumbs::lose_layout();
