@@ -166,8 +166,10 @@ fn settled_after_excursion(role: Role, kind: u32, costume: u8) -> TrioFighter {
     assert!(memory.scene_changed(true, 0x0d, 0x02010000));
     assert!(!memory.observe(role as usize, WaitingValue::ordinary(TrioFighter::from_kind(0x43).unwrap(), 1, None)));
     let saved = memory.restore_target(role as usize).unwrap();
+    drop(memory);
     assert_eq!(saved.cursor, Some(2));
     assert!(saved.owned);
+    assert_eq!(Some(saved.fighter), TrioFighter::at_costume(kind, costume), "remember the look beside the fighter choice");
     assert_eq!(MENU.lock()[role as usize], TrioFighter::at_costume(kind, costume), "menu persists only the selected form");
     saved.fighter
 }
