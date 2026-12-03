@@ -886,6 +886,70 @@ mod tests {
     }
 
     #[test]
+    fn previewing_forms_and_shared_fighters_keeps_each_tile_independent() {
+        let mut menu = menu_with_kept(&[]);
+        let mut editor = RosterEditor::from_menu(RosterUse::PlayerPick, &menu);
+        let original = menu.kept("player_character").cloned();
+        let olimar = cell_of(0x2b);
+        let byleth = cell_of(0x56);
+        let trainer = cell_of(0x24);
+        let aegis = cell_of(0x5a);
+        let tile = |editor: &RosterEditor, cell| editor.grid.info(cell).unwrap().stock_tile();
+
+        editor.apply(&mut menu, olimar, Button::X);
+        editor.apply(&mut menu, byleth, Button::X);
+        for kind in [0x25, 0x26, 0x24] {
+            editor.apply(&mut menu, trainer, Button::X);
+            assert_eq!(tile(&editor, trainer), kind);
+        }
+        for kind in [0x5b, 0x5a] {
+            editor.apply(&mut menu, aegis, Button::X);
+            assert_eq!(tile(&editor, aegis), kind);
+        }
+        assert_eq!(tile(&editor, olimar), 0x042b);
+        assert_eq!(tile(&editor, byleth), 0x0156);
+        editor.apply(&mut menu, olimar, Button::X);
+        assert_eq!(tile(&editor, olimar), 0x002b);
+        assert_eq!(tile(&editor, byleth), 0x0156);
+        assert_eq!(menu.take_outbox().picks, [None; 2]);
+        assert_eq!(menu.kept("player_character"), original.as_ref());
+    }
+
+    #[test]
+    fn cycle_editor_writes_forms_next_to_member_ranks() {
+        let mut menu = menu_with_kept(&[]);
+        let mut editor = RosterEditor::from_menu(RosterUse::Cycles, &menu);
+        let fox = cell_of(0x07);
+        let olimar = cell_of(0x2b);
+        let byleth = cell_of(0x56);
+        let olimar_slot = CHOICES.iter().position(|&(kind, _)| kind == 0x2b).unwrap();
+        let byleth_slot = CHOICES.iter().position(|&(kind, _)| kind == 0x56).unwrap();
+
+        editor.apply(&mut menu, fox, Button::A);
+        editor.apply(&mut menu, olimar, Button::A);
+        let first = menu.kept("player_roster").unwrap().clone();
+        editor.apply(&mut menu, olimar, Button::X);
+        assert_eq!(menu.kept("player_roster"), Some(&first), "X only previews");
+        editor.apply(&mut menu, olimar, Button::A);
+        let player = menu.kept("player_roster").unwrap().clone();
+
+        assert_eq!(player[0], 0, "new writes may only keep All in the header");
+        assert_eq!(player[1 + olimar_slot], 2, "a form change keeps the fighter's rank");
+        assert_eq!(player[1 + CHOICES.len() + olimar_slot], 2, "the alternate form belongs to Olimar's member");
+        assert_eq!(player[1 + CHOICES.len() + byleth_slot], 0, "unranked Byleth has no chosen form");
+
+        editor.apply(&mut menu, olimar, Button::ZR);
+        editor.apply(&mut menu, byleth, Button::X);
+        editor.apply(&mut menu, byleth, Button::A);
+        let cpu = menu.kept("cpu_roster").unwrap();
+        assert_eq!(cpu[0], 0);
+        assert_eq!(cpu[1 + byleth_slot], 1);
+        assert_eq!(cpu[1 + CHOICES.len() + byleth_slot], 2);
+        assert_eq!(cpu[1 + CHOICES.len() + olimar_slot], 0);
+        assert_eq!(menu.kept("player_roster"), Some(&player));
+    }
+
+    #[test]
     fn costume_cycle_rank_and_all_survive_reboot_for_each_role() {
         use crate::engine::compat::menu::TrainingModpackMenu;
         use crate::engine::swap::trio::TrioFighter;
