@@ -366,7 +366,7 @@ impl SavedState {
 }
 
 pub(super) fn valid_costume(kind: i32, costume: u8) -> bool {
-    costume < 8 && crate::model::fighter_choices::pair_index(kind as u32).is_some()
+    crate::model::fighter_choices::costume_row(kind as u32).is_some_and(|row| row.group(costume).is_some())
 }
 
 pub(super) fn read_costume(kind: i32, value: &Value) -> Option<u8> {

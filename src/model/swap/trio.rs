@@ -12,119 +12,123 @@ pub(crate) use crate::model::fighter_choices::CHOICES;
 
 /// Explicit costume group on a shared tile. A kind-only value retains native inheritance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum CostumeForm {
-    First = 1,
-    Second = 2,
-}
+pub struct CostumeForm(std::num::NonZeroU8);
 
 impl CostumeForm {
-    pub(crate) const fn decode(value: u8) -> Option<Self> {
-        match value {
-            1 => Some(Self::First),
-            2 => Some(Self::Second),
-            _ => None,
+    pub const FIRST: Self = Self(std::num::NonZeroU8::MIN);
+    pub const fn decode(code: u8) -> Option<Self> {
+        match std::num::NonZeroU8::new(code) {
+            Some(code) => Some(Self(code)),
+            None => None,
         }
+    }
+    pub const fn code(self) -> u8 { self.0.get() }
+    pub const fn index(self) -> usize { (self.code() - 1) as usize }
+
+    fn at(index: usize) -> Self {
+        // Each nonempty group contains at least one of the eight native costumes.
+        Self(std::num::NonZeroU8::new((index + 1) as u8).unwrap())
     }
 }
 
-use crate::model::fighter_choices::{pair_index, COSTUME_PAIRS};
+use crate::model::fighter_choices::costume_row;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrioFighter(u32);
+pub struct TrioFighter {
+    kind: u8,
+    form: Option<CostumeForm>,
+}
 
 impl TrioFighter {
-    pub const MARIO: Self = Self(0);
-    pub const KIRBY: Self = Self(0x06);
+    const fn plain(kind: u8) -> Self { Self { kind, form: None } }
+    pub const MARIO: Self = Self::plain(0);
+    pub const KIRBY: Self = Self::plain(0x06);
     #[cfg(test)]
-    pub const PIKACHU: Self = Self(0x08);
+    pub const PIKACHU: Self = Self::plain(0x08);
     #[cfg(test)]
-    pub const BOWSER: Self = Self(0x0f);
+    pub const BOWSER: Self = Self::plain(0x0f);
     #[cfg(test)]
-    pub const GAMEWATCH: Self = Self(0x1c);
+    pub const GAMEWATCH: Self = Self::plain(0x1c);
     #[cfg(test)]
-    pub const PALUTENA: Self = Self(0x36);
+    pub const PALUTENA: Self = Self::plain(0x36);
     #[cfg(test)]
-    pub const BAYONETTA: Self = Self(0x40);
+    pub const BAYONETTA: Self = Self::plain(0x40);
 
-    pub const fn kind(self) -> u32 {
-        self.0 & 0xff
-    }
+    pub const fn kind(self) -> u32 { self.kind as u32 }
 
+    /// A complete choice for the existing atomic handoff, independent of catalog order.
     pub const fn encoded(self) -> u32 {
-        self.0
+        let code = match self.form { Some(form) => form.code(), None => 0 };
+        self.kind() | ((code as u32) << 8)
     }
 
     pub fn from_encoded(value: u32) -> Option<Self> {
-        let kind = value & 0xff;
-        match value >> 8 {
-            0 => Self::from_kind(kind),
-            1 | 2 if Self::supports_form(kind) => Some(Self(value)),
-            _ => None,
+        let fighter = Self::from_kind(value & 0xff)?;
+        match CostumeForm::decode(u8::try_from(value >> 8).ok()?) {
+            None => Some(fighter),
+            Some(form) => fighter.with_form(form),
         }
     }
 
-    pub const fn supports_form(kind: u32) -> bool {
-        pair_index(kind).is_some()
+    pub fn supports_form(kind: u32) -> bool { costume_row(kind).is_some() }
+
+    pub const fn form(self) -> Option<CostumeForm> { self.form }
+
+    pub fn with_form(self, form: CostumeForm) -> Option<Self> {
+        costume_row(self.kind())?.groups.get(form.index())?;
+        Some(Self { form: Some(form), ..self })
     }
 
-    pub const fn form(self) -> Option<CostumeForm> {
-        CostumeForm::decode(((self.0 >> 8) & 3) as u8)
-    }
-
-    pub const fn with_form(self, form: CostumeForm) -> Option<Self> {
-        if Self::supports_form(self.kind()) {
-            Some(Self(self.kind() | ((form as u32) << 8)))
-        } else {
-            None
-        }
+    pub fn next_form(self) -> Option<Self> {
+        let row = costume_row(self.kind())?;
+        let next = row.next(self.form.unwrap_or(CostumeForm::FIRST).index());
+        Some(Self { form: Some(CostumeForm::at(next)), ..self })
     }
 
     pub fn at_costume(kind: u32, costume: u8) -> Option<Self> {
-        let fighter = Self::from_kind(kind)?;
-        let Some(i) = pair_index(kind) else { return Some(fighter) };
-        if costume >= 8 {
-            return None;
+        let mut fighter = Self::from_kind(kind)?;
+        if let Some(row) = costume_row(kind) {
+            fighter.form = Some(CostumeForm::at(row.group(costume)?.0));
         }
-        fighter.with_form(if costume & COSTUME_PAIRS[i].1 == 0 { CostumeForm::First } else { CostumeForm::Second })
+        Some(fighter)
+    }
+
+    pub fn preview_costume(self) -> Option<u8> {
+        costume_row(self.kind())?.groups[self.form?.index()].0.first().copied()
     }
 
     pub fn requested_costume(self, inherited: u8) -> Option<u8> {
-        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];
-        let form = self.form()?;
-        (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })
+        costume_row(self.kind())?.palette(self.form?.index(), inherited)
     }
 
     pub(crate) fn pick_value(self) -> u8 {
-        self.form().map_or(1, |form| form as u8 + 1)
+        self.form.map_or(1, |form| form.code() + 1)
     }
 
     pub(crate) fn from_pick_value(kind: u32, value: u8) -> Option<Self> {
         let fighter = Self::from_kind(kind)?;
-        if value == 1 {
-            return Some(fighter);
+        match CostumeForm::decode(value.checked_sub(1)?) {
+            None => Some(fighter),
+            Some(form) => fighter.with_form(form),
         }
-        fighter.with_form(CostumeForm::decode(value.checked_sub(1)?)?)
     }
 
     pub fn name(self) -> &'static str {
-        if let (Some(form), Some(i)) = (self.form(), pair_index(self.kind())) {
-            return COSTUME_PAIRS[i].2[form as usize - 1];
+        let stock = CHOICES.iter().find(|(kind, _)| *kind == self.kind())
+            .map_or("Unavailable", |(_, name)| *name);
+        match (self.form, costume_row(self.kind())) {
+            (Some(form), Some(row)) => row.label(form.index(), stock),
+            _ => stock,
         }
-        CHOICES
-            .iter()
-            .find(|(kind, _)| *kind == self.kind())
-            .map(|(_, name)| *name)
-            .unwrap_or("Unavailable")
     }
     pub fn supported_kind(kind: u32) -> bool {
         CHOICES.iter().any(|(candidate, _)| *candidate == kind)
     }
     pub fn available() -> Vec<Self> {
-        CHOICES.iter().map(|(kind, _)| Self(*kind)).collect()
+        CHOICES.iter().map(|(kind, _)| Self::plain(*kind as u8)).collect()
     }
     pub fn from_kind(kind: u32) -> Option<Self> {
-        Self::supported_kind(kind).then_some(Self(kind))
+        Self::supported_kind(kind).then_some(Self::plain(kind as u8))
     }
 }
 

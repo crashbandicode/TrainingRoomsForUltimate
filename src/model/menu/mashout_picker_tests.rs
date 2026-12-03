@@ -422,7 +422,7 @@ fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
         open(&mut m);
         let chip = picker::chip_of(want).expect("a chip");
         let attacker_form = matches!(chip, Chip::Fighter(0x2b | 0x56))
-            .then_some(crate::engine::swap::trio::CostumeForm::First);
+            .then_some(CostumeForm::FIRST);
         match chip {
             Chip::Random => RosterEditor::new(RosterUse::Mashout).apply(&mut m, RANDOM_CELL, Button::A),
             Chip::Fighter(kind) => _ = a_on(&mut m, kind),
