@@ -513,6 +513,29 @@ fn the_scan_catches_a_seeded_violation() {
     assert_eq!(result.ambiguous.get("tick"), Some(&2), "ambiguous names must be listed: {:?}", result.ambiguous);
 }
 
+/// A worker reaching the real saved costume setup helpers must trip the hook lock inventory.
+#[test]
+fn setup_costume_restore_locks_reject_worker_reach() {
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime");
+    let mut graph = Graph::scan(&runtime, &[]);
+    let worker = "published::publish";
+    let entries = graph.find(worker);
+    assert_eq!(entries.len(), 1, "{worker}: {entries:?}");
+    graph.funcs[entries[0]].body.extend(callgraph::lex(
+        "crate::runtime::features::states::costume_restore::numbered();
+         crate::runtime::features::states::setups::cancel_held_restore();",
+    ));
+    let result = scan_graph(&graph, &[worker], HOOK_LOCKS, ALLOWED);
+    let expected = [
+        "costume_restore::numbered takes features/states/costume_restore.rs::PENDING",
+        "setups::cancel_held_restore takes features/states/setups.rs::HELD_RESTORE",
+    ];
+    let missed: Vec<_> = expected.into_iter()
+        .filter(|path| !result.violations.iter().any(|line| line.contains(path)))
+        .collect();
+    assert!(missed.is_empty(), "missed {missed:?}: {:?}", result.violations);
+}
+
 #[test]
 fn a_typed_static_read_reaches_its_impl() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hook_locks");
