@@ -13,6 +13,11 @@ pub struct TrioFighter(u32);
 // TRIO_FIGHTER_IMPL
 
 mod engine {
+    pub mod swap {
+        pub mod trio {
+            pub use crate::TrioFighter;
+        }
+    }
     pub mod mii {
         pub mod backend {
             pub struct Layout;
@@ -78,6 +83,54 @@ mod runtime {
 }
 // COMMIT_OWNED_PICK
 // SETTLED_COSTUME
+
+mod native_fighter_install { pub const COSTUME: usize = 0x41; }
+
+mod body_bank {
+    thread_local! {
+        static RESOURCE: std::cell::Cell<[Option<u8>; 5]> = const { std::cell::Cell::new([None; 5]) };
+    }
+
+    pub fn set_resource(owner: u32, costume: Option<u8>) {
+        RESOURCE.with(|values| {
+            let mut colours = values.get();
+            colours[owner as usize] = costume;
+            values.set(colours);
+        });
+    }
+
+    unsafe fn resource_costume(owner: u32) -> Option<u8> {
+        RESOURCE.with(|values| values.get()[owner as usize])
+    }
+
+    // MANAGED_COSTUME_CHANGE
+}
+
+fn managed_return_waits_for_exact_role_palette(owner: u32, fighter: u32, desired: u8, other: u8) {
+    let mut same = [0u8; 0x70];
+    same[0x18..0x1c].copy_from_slice(&fighter.to_le_bytes());
+    same[0x41] = desired;
+    let other_owner = if owner == 0 { 4 } else { 0 };
+    body_bank::set_resource(other_owner, Some(desired));
+
+    body_bank::set_resource(owner, None);
+    assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, true) }, None);
+    assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, false) }, Some(false));
+    body_bank::set_resource(owner, Some(other));
+    assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, true) }, Some(true));
+    body_bank::set_resource(owner, Some(desired));
+    assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, true) }, Some(false));
+}
+
+#[test]
+fn p1_manager_waits_for_the_current_p1_palette() {
+    managed_return_waits_for_exact_role_palette(0, 0x2b, 5, 0);
+}
+
+#[test]
+fn cpu_manager_waits_for_the_current_waiting_cpu_palette() {
+    managed_return_waits_for_exact_role_palette(4, 0x56, 3, 6);
+}
 
 #[test]
 fn exact_waiting_return_waits_for_the_live_resource_palette() {

@@ -878,13 +878,15 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     };
     // A ready owned bank whose live member is already this ordinary target is the
     // same visible fighter: an order update only, never a switch or INSTALL.
-    let colour_change = super::body_bank::costume_reload(current.binding.owner,&descriptor,&current.descriptor);
+    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,
+        restore.is_some_and(|value| value.fighter.is_saved_costume()));
     let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|
         live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));
     // Identical configuration/group needs only an order update, never INSTALL.
-    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))
+    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))
         && crate::engine::mii::role_owner::payload_already_active(active,publish,
             restore.is_some() || destination.target==mii_cycle::Target::Original) {
+        if colour_change.is_none() { return false; }
         let mut s=STATE.lock();
         if !s.busy() && s.request==Some(request)
             && request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {
@@ -901,6 +903,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         }
         return false;
     }
+    let colour_change = colour_change.unwrap_or(false);
     // A changed hat cannot reuse the retained O resource key. Skip same-class
     // and let publish() take the fresh-O constructor. Equal hats keep the proof.
     let hat_change=match (active,publish) {
