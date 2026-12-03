@@ -12,12 +12,8 @@ use choices::{pair_index, CHOICES, COSTUME_PAIRS};
 pub struct TrioFighter(u32);
 // TRIO_FIGHTER_IMPL
 
+mod model { pub mod trio { pub use crate::TrioFighter; } }
 mod engine {
-    pub mod swap {
-        pub mod trio {
-            pub use crate::TrioFighter;
-        }
-    }
     pub mod mii {
         pub mod backend {
             pub struct Layout;
