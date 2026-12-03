@@ -1,18 +1,20 @@
 mod choices {
     // CHOICES
 }
-use choices::{pair_index, CHOICES, COSTUME_PAIRS};
+use choices::{costume_row, CHOICES};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
 // [COSTUME_FORM]
 // [COSTUME_FORM_IMPL]
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrioFighter(u32);
+// [TRIO_FIGHTER]
 // TRIO_FIGHTER_IMPL
 
-mod model { pub mod trio { pub use crate::TrioFighter; } }
+mod model {
+    pub mod stock_costume_names {
+        // STOCK_COSTUME_NAMES
+    }
+    pub mod trio { pub use crate::TrioFighter; }
+}
 mod engine {
     pub mod mii {
         pub mod backend {
@@ -178,7 +180,7 @@ fn generic_palette_preserves_explicit_forms_and_exact_returns() {
     let role = Role::Player;
     ORIGINAL_KINDS[role as usize].store(0x2b | (2 << 8), Ordering::Relaxed);
     let pikmin = TrioFighter::from_kind(0x2b).unwrap();
-    let alph = pikmin.with_form(CostumeForm::Second).unwrap();
+    let alph = pikmin.with_form(CostumeForm::decode(2).unwrap()).unwrap();
     let saved = FighterLook::exact(0x2b, 5).unwrap();
 
     assert_eq!(generic_palette(role, 0x2b, 7, pikmin, Selection::Direct(FighterLook::relative(pikmin)), None), 7);

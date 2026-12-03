@@ -19,7 +19,7 @@
 //! a save; the retired keys `update_policy` and `menu_open_start_press` are read and dropped.
 //! The factory table (`DEFS`, in `model::factory`) holds every row of the menu with a plain array
 //! value; the rows whose value is not one (the fork's rosters, hats, Mii picks and stage
-//! preferences) are kept as they are until the package that owns them gives them a row.
+//! preferences) are generally kept verbatim. Known Character Cycle values migrate legacy rank arrays on read.
 
 use std::fmt;
 
@@ -68,8 +68,7 @@ pub const RANGE_INDEX_MAX: u8 = 30;
 impl Kind {
     pub const fn max(self) -> u8 {
         match self {
-            Kind::Single | Kind::Multiple => 1,
-            Kind::Fighter => 3,
+            Kind::Single | Kind::Multiple | Kind::Fighter => 1,
             Kind::Weighted => WEIGHT_MAX,
             Kind::Slider { max } | Kind::HalfSlider { max } => max,
             Kind::Range => RANGE_INDEX_MAX,
@@ -189,7 +188,7 @@ pub fn parse_row(def: &Def, value: &Value) -> Result<Vec<u8>, Reason> {
         } else {
             super::tech_settings::scale(def.id).map_or(def.kind.max(), |s| s.max)
         };
-        if byte > max || def.kind == Kind::Fighter && byte > 1 && !fighter_form_slot(def.id, index) {
+        if byte > max && !(def.kind == Kind::Fighter && fighter_form_value(def.id, index, byte)) {
             return Err(Reason::ElementAboveMax);
         }
         elements.push(byte);
@@ -235,14 +234,27 @@ pub fn parse_row(def: &Def, value: &Value) -> Result<Vec<u8>, Reason> {
     Ok(elements)
 }
 
-fn fighter_form_slot(id: &str, index: usize) -> bool {
+fn fighter_form_value(id: &str, index: usize, value: u8) -> bool {
     use super::mashout::moves;
     let kind = if id == moves::ATTACKER_ROW {
         moves::scenario(index).map(|move_| move_.attacker_kind)
     } else {
         super::edge_juggle::picker::fighter_kind_at(index)
     };
-    kind.is_some_and(crate::model::trio::TrioFighter::supports_form)
+    kind.is_some_and(|kind| crate::model::trio::TrioFighter::from_pick_value(kind, value).is_some())
+}
+
+fn kept_value(id: &str, value: Value) -> Value {
+    if matches!(id, "player_roster" | "cpu_roster") {
+        use super::swap::ordered_roster::{OrderedFighterRoster, CYCLE_VALUES};
+        if value.as_array().is_some_and(|values| values.len() == CYCLE_VALUES) {
+            return value;
+        }
+        if let Ok(roster) = serde_json::from_value::<OrderedFighterRoster>(value.clone()) {
+            return Value::from(roster.values());
+        }
+    }
+    value
 }
 
 /// One of the two snapshots: the current settings, or the player's saved defaults.
@@ -284,7 +296,7 @@ impl Snapshot {
         if def(key).is_some() {
             return Err(Reason::UnknownId);
         }
-        self.extra.insert(key.to_string(), value);
+        self.extra.insert(key.to_string(), kept_value(key, value));
         Ok(())
     }
 
@@ -683,7 +695,10 @@ fn snapshot_from(label: &'static str, nested: Option<Nested>, issues: &mut Vec<I
                 Ok(row) => snapshot.rows[index] = row,
                 Err(reason) => issues.push(Issue { at: format!("{label}.{id}"), reason }),
             },
-            None => _ = snapshot.extra.insert(id, value),
+            None => {
+                let value = kept_value(&id, value);
+                snapshot.extra.insert(id, value);
+            }
         }
     }
     for id in entries.duplicates {
@@ -895,6 +910,61 @@ mod tests {
         assert_eq!(parse_row(def, &serde_json::json!([1, 0, "bad", null, 1, 0, 1])), Err(Reason::ElementNotAByte));
     }
 
+    fn cycle_settings_migrate_and_round_trip_both_roles_and_defaults() {
+        use crate::model::swap::ordered_roster::OrderedFighterRoster;
+        use crate::model::trio::{TrioFighter, CHOICES};
+
+        let pos = |kind| CHOICES.iter().position(|(candidate, _)| *candidate == kind).unwrap();
+        let mut player = vec![0u8; CHOICES.len() + 1];
+        player[0] = 4; // The previously recorded rank-one Alph cycle.
+        player[pos(0x2b) + 1] = 1;
+        let mut cpu = vec![0u8; CHOICES.len() * 2 + 1];
+        cpu[pos(0x56) + 1] = 1;
+        cpu[CHOICES.len() + 1 + pos(0x56)] = 2;
+        let raw = serde_json::json!({
+            "menu": {"player_roster": player, "cpu_roster": cpu, "unrelated": {"a": 42}},
+            "defaults_menu": {"player_roster": cpu, "cpu_roster": player}
+        });
+        let loaded = parse(&raw.to_string());
+        assert!(loaded.issues.is_empty(), "{:?}", loaded.issues);
+        let saved = serde_json::from_str::<Value>(&loaded.settings.to_json()).unwrap();
+        let read = |snapshot: &str, role: &str, kind, expected| {
+            let value = saved[snapshot][role].clone();
+            assert_eq!(value[0], 0);
+            let roster = serde_json::from_value::<OrderedFighterRoster>(value).unwrap();
+            assert_eq!(roster.fighters(), [TrioFighter::from_encoded(expected).unwrap()]);
+            assert_eq!(roster.choice(kind).unwrap().encoded(), expected);
+        };
+        read("menu", "player_roster", 0x2b, 0x22b);
+        read("menu", "cpu_roster", 0x56, 0x256);
+        read("defaults_menu", "player_roster", 0x56, 0x256);
+        read("defaults_menu", "cpu_roster", 0x2b, 0x22b);
+        assert_eq!(saved["menu"]["unrelated"], raw["menu"]["unrelated"]);
+        assert_eq!(parse(&saved.to_string()).settings.to_json(), loaded.settings.to_json());
+    }
+
+    fn practice_fighter_rows_validate_the_selected_kinds_forms_on_write_and_load() {
+        let mut settings = Settings::factory();
+        let kind = 0x56;
+        let edge = (0..def("edge_cpu_fighter").unwrap().1.len)
+            .find(|&index| super::super::edge_juggle::picker::fighter_kind_at(index) == Some(kind)).unwrap();
+        let moves = super::super::mashout::moves::ATTACKER_ROW;
+        let attacker = (0..def(moves).unwrap().1.len)
+            .find(|&index| super::super::mashout::moves::scenario(index).is_some_and(|move_| move_.attacker_kind == kind)).unwrap();
+        for (key, index) in [(moves, attacker), ("edge_cpu_fighter", edge), ("juggle_cpu_fighter", edge), ("trap_cpu_fighter", edge)] {
+            let mut row = vec![0u8; def(key).unwrap().1.len];
+            row[index] = 3;
+            settings.menu.set(key, &row).unwrap();
+            settings.defaults.set(key, &row).unwrap();
+            row[index] = 4;
+            assert_eq!(settings.menu.set(key, &row), Err(Reason::ElementAboveMax), "{key}");
+        }
+        let contents = settings.to_json();
+        let loaded = parse(&contents);
+        assert_eq!(loaded.settings, settings);
+        assert!(loaded.issues.is_empty(), "{:?}", loaded.issues);
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
@@ -902,6 +972,8 @@ mod tests {
             ("an_old_file_without_recording_roles_reads_player", an_old_file_without_recording_roles_reads_player as fn()),
             ("recording_roles_round_trip_and_ignore_bad_values", recording_roles_round_trip_and_ignore_bad_values as fn()),
             ("factory_round_trips", factory_round_trips as fn()),
+            ("cycle_settings_migrate_and_round_trip_both_roles_and_defaults", cycle_settings_migrate_and_round_trip_both_roles_and_defaults as fn()),
+            ("practice_fighter_rows_validate_the_selected_kinds_forms_on_write_and_load", practice_fighter_rows_validate_the_selected_kinds_forms_on_write_and_load as fn()),
             ("retired_hitbox_colour_slot_is_ignored_in_both_snapshots_and_round_trips", retired_hitbox_colour_slot_is_ignored_in_both_snapshots_and_round_trips as fn()),
             ("a_bad_row_defaults_and_is_reported", a_bad_row_defaults_and_is_reported as fn()),
             ("hit_streak_defaults_to_off_in_new_and_old_settings", hit_streak_defaults_to_off_in_new_and_old_settings as fn()),
