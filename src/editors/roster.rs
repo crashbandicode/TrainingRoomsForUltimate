@@ -551,11 +551,6 @@ impl RosterEditor {
             let mut editor = *self;
             editor.grid = RosterGrid::new(role);
             let kept = menu.kept(editor.key());
-            let values = if self.use_ == RosterUse::Cycles {
-                Self::kept_cycle(kept).values()
-            } else {
-                editor.values(kept)
-            };
             let picked = pick.values(menu.kept(pick.key()));
             // The runtime's slot 0 (the scene's original), not the saved pick the runtime overwrites with the fighter it
             // loaded: the 0 names the fighter the cycle returns to.
@@ -566,12 +561,14 @@ impl RosterEditor {
             let solo = flag_on(menu, ["solo_popo_player_cycle", "solo_popo_cpu"][r]);
             // The fork's `role_cycle_exclusion` (app.rs:690-703): the CPU has one Solo setting for both.
             let original_solo = if r == 0 { original_solo } else { solo };
-            let excluded = if self.use_ == RosterUse::Cycles && original.is_some_and(TrioFighter::supports_form) {
-                slot_zero_exclusion(original_choice, roster_of(&values), original_solo, solo)
+            let (all, badges) = if hats {
+                let values = editor.values(kept);
+                (is_all(&values), roster_badges(self.use_, &values, None, role, &self.mii))
             } else {
-                crate::engine::swap::roster_grid::cycle_exclusion(original, original_solo, solo)
+                let roster = Self::kept_cycle(kept);
+                let excluded = slot_zero_exclusion(original_choice, roster, original_solo, solo);
+                (is_all(&roster.rank_values()), cycle_badges(roster, excluded, role, &self.mii))
             };
-            let badges = roster_badges(self.use_, &values, excluded, role, &self.mii);
             numbers[r].slot_zero = original;
             for (i, badge) in badges.iter().enumerate() {
                 if let Some(n) = badge.filter(|n| *n > 0) {
@@ -579,7 +576,6 @@ impl RosterEditor {
                     numbers[r].count = numbers[r].count.max(n);
                 }
             }
-            let all = is_all(&values);
             for (cell, info) in (0..CELLS).filter_map(|c| Some((c, self.grid.info(c)?))) {
                 let badge = info.kind().and_then(|k| badges[catalog_index(&kinds, k)?]);
                 let text = &mut frame.tile_badges[r][cell];
@@ -614,37 +610,40 @@ pub fn roster_badges_from_values(use_: RosterUse, values: &[u8], excluded: Optio
 /// the cycles (`roster_slot_zero`, app.rs:621-643; a Mii original only by `MiiTiles::original_slot_zero`). Kirby
 /// takes no hat badge (app.rs:564-573), and nor does a Mii tile the catalog does not admit for `role` (app.rs:785-789).
 pub fn roster_badges(use_: RosterUse, values: &[u8], excluded: Option<u32>, role: Role, mii: &MiiTiles) -> Vec<Option<u8>> {
+    if use_ == RosterUse::Cycles {
+        return cycle_badges(roster_of(values), excluded, role, mii);
+    }
     let kinds = kinds();
-    let slot_zero = |kind: u32| use_ == RosterUse::Cycles && excluded == Some(group_kind(kind))
-        && mii.original_slot_zero(role, kind);
     let unbadged = |kind: u32| (use_ == RosterUse::Hats && group_kind(kind) == 0x06)
         || mii.admitted(use_, role, kind) == Some(false);
     let all = is_all(values);
-    if use_ == RosterUse::Cycles {
-        // The cycle's own list (P-CYCLE): `cycle_members` with this role's Mii admission, numbered as the walkers step
-        // (`cycle_members::numbered`), so a number is exactly a position the cycle loads and nothing else cycles.
-        let admitted = [0x48, 0x49, 0x4a].map(|kind| mii.admitted(use_, role, kind) == Some(true));
-        let members = cycle_members(roster_of(values), admitted);
-        let order = numbered(&members, excluded);
-        let badge = |kind| match () {
-            _ if slot_zero(kind) => Some(0),
-            _ if unbadged(kind) => None,
-            _ => number_of(&order, kind).and_then(|n| u8::try_from(n).ok()),
-        };
-        return kinds.iter().map(|&kind| badge(kind)).collect();
-    }
-    let skip = (use_ == RosterUse::Hats).then_some(0x06).or(excluded.filter(|kind| slot_zero(*kind)));
+    let skip = (use_ == RosterUse::Hats).then_some(0x06);
     let mut order: Vec<u32> = if all { css_order(&kinds, values, skip) } else { Vec::new() };
-    order.retain(|kind| !unbadged(*kind) && !slot_zero(*kind));
+    order.retain(|kind| !unbadged(*kind));
     let groups: Vec<u32> = order.into_iter().map(group_kind).collect();
     let number = |kind| groups.iter().position(|g| *g == group_kind(kind));
     let badge = |kind| match () {
-        _ if slot_zero(kind) => Some(0),
         _ if unbadged(kind) => None,
         _ if all => number(kind).map(|i| i as u8 + 1),
         _ => group_rank(&kinds, values, kind),
     };
     kinds.iter().map(|&kind| badge(kind)).collect()
+}
+
+fn cycle_badges(roster: OrderedFighterRoster, excluded: Option<u32>, role: Role, mii: &MiiTiles) -> Vec<Option<u8>> {
+    // Number the same admitted members that the role's cycle walker will load.
+    let admitted = [0x48, 0x49, 0x4a].map(|kind| mii.admitted(RosterUse::Cycles, role, kind) == Some(true));
+    let members = cycle_members(roster, admitted);
+    let order = numbered(&members, excluded);
+    kinds().into_iter().map(|kind| {
+        if excluded == Some(group_kind(kind)) && mii.original_slot_zero(role, kind) {
+            Some(0)
+        } else if mii.admitted(RosterUse::Cycles, role, kind) == Some(false) {
+            None
+        } else {
+            number_of(&order, kind).and_then(|n| u8::try_from(n).ok())
+        }
+    }).collect()
 }
 
 #[cfg(test)]
