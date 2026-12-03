@@ -10,7 +10,7 @@
 |---|---|
 | <a id='the-character-cycles-editor'></a>Choose a side | ZR swaps lists: red numbers are yours, blue numbers the CPU's. |
 | Build the order | A adds a fighter; **All** restores character-select order. R removes one, except the last. |
-| Pick a shared-slot form | X previews Alph or either Byleth. A adds the displayed form. |
+| Pick a shared-slot form | X cycles through shared forms, including Olimar/Alph and both Byleths. A adds the form shown. |
 | <a id='solo-popo'></a>Train with Popo alone | Y on Ice Climbers marks that role's cycle; [original Ice Climbers](../menu/fighters-and-stages.md#solo-popo-original-ice-climbers) is separate. |
 | Try it | Press B until practice resumes, then use the role's [cycle chord](../menu/display-and-controls.md#button-chords). |
 | Your fighter doesn't switch | Enable [Player Swapping](../menu/fighters-and-stages.md#player-swapping); the CPU chord doesn't require it. |
