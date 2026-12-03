@@ -9,6 +9,18 @@ The [zone-editor proof still](decisions/rc15-zone-editor-crop-proving-boot.png) 
 The [crop-editor GIF receipt](media/rc15-crop-editor.json) lists the source-frame hashes and output hash for the
 [November 15 crop-editor take](EVIDENCE.md#evidence-rc15-crop-editor).
 
+## Thunder examples
+
+[Open the three-pane clip](media/btt-thunder-examples.mp4). All three takes used Battlefield’s Fixed camera in Eden on December 3, 2026, with release `2a8eeffc` and run `btt-thunder-040-ally`.
+
+| Pane | Saved target (x, y) | Selected hitboxes and target requirement | Result |
+| --- | --- | --- | --- |
+| Top | −40, 94 | #8 early spike · Random per target | Breaks |
+| Middle | −40, 74 | #8 early spike and #9 late bolt · Any selected | Breaks |
+| Middle | −40, 74 | #8 early spike · Random per target | Wrong-hit flash; target stays |
+
+The [Start row](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) shows all three casts together. Each bolt segment starts with the spike before changing to the later hitbox.
+
 ## Fighter forms
 
 These Eden recordings show fighter previews and changes in Training. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
