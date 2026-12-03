@@ -665,6 +665,8 @@ unsafe fn read_raw(accessor: usize) -> Raw {
 /// with the same natives. Nothing is read while no editor is open.
 unsafe fn scrub(fighter: usize) {
     if fighter == 0 || !crate::engine::macro_ui::scrub_track::SLOT.live() { return; }
+    use crate::runtime::lobby::training::practice;
+    if !practice::enabled() || !practice::owned() { return; }
     let accessor = natives::fighter_accessor(fighter);
     let slot = if natives::module_accessor(0) == Some(accessor) {
         0
