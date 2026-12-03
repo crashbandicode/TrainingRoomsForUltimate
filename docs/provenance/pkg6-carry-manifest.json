@@ -3502,7 +3502,7 @@
    "dest": "src/model/mii/role_owner.rs",
    "crate": "mii",
    "src_sha256": "827c41e73a22759abc5030859250e699425bf568795b56dd83338c23774e2adb",
-   "dest_sha256": "ecc8d9396e36058cb6cff736ab1dfc86dc447ab4a8b9dccd058034b5ec53ebbd",
+   "dest_sha256": "84185a648ff163a5f8ce41ada91f07e453da7fd6164c9ae7c24f21e8c52ce9c1",
    "edits": [
     {
      "table_tests": true,
@@ -3581,6 +3581,11 @@
      "old": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\nconst CONTROL_COSTUME: usize = 4;\npub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];\n\n/// A cold Reload can publish its own row's costume before native phase 6.\n/// Keep the prior expectation for every other control byte.\npub fn expected_control(mut before: [u8; 7], published_costume: Option<u8>) -> [u8; 7] {\n    if let Some(costume) = published_costume {\n        before[CONTROL_COSTUME] = costume;\n    }\n    before\n}\n\n",
      "new": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\nuse crate::model::kirby_copy_pair::COSTUME_FIELD;\n\nconst CONTROL_COSTUME: usize = 4;\npub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];\n\npub(crate) fn costume_row_allowed(owner: u32, costume: u8) -> bool {\n    matches!(owner, 0 | 1 | 4) && costume <= 7\n}\n\n/// The only colour byte that a canonical Reload declares before phase 6.\npub(crate) fn reload_costume(owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70]) -> Result<Option<u8>, &'static str> {\n    let costume = staged[COSTUME_FIELD];\n    if costume == before[COSTUME_FIELD] { return Ok(None); }\n    if !costume_row_allowed(owner, costume) { return Err(\"invalid Reload costume row\"); }\n    Ok(Some(costume))\n}\n\n/// Keep all captured control bytes except the one the Reload writes.\npub(crate) fn expected_control(mut control: [u8; 7], owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70])\n    -> Result<[u8; 7], &'static str> {\n    if let Some(costume) = reload_costume(owner, before, staged)? {\n        control[CONTROL_COSTUME] = costume;\n    }\n    Ok(control)\n}\n\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "\n/// Keep all captured control bytes except the one the Reload writes.\npub(crate) fn expected_control(mut control: [u8; 7], owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70])\n    -> Result<[u8; 7], &'static str> {\n    if let Some(costume) = reload_costume(owner, before, staged)? {\n",
+     "new": "\n/// Keep all captured control bytes except the one the Reload writes.\npub fn expected_control(mut control: [u8; 7], owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70])\n    -> Result<[u8; 7], &'static str> {\n    if let Some(costume) = reload_costume(owner, before, staged)? {\n",
+     "reason": "Expose the ordinary Reload control receipt through the public host model like the other role-owner comparisons."
     }
    ]
   },

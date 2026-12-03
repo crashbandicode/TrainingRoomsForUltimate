@@ -19,7 +19,7 @@ pub(crate) fn reload_costume(owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70
 }
 
 /// Keep all captured control bytes except the one the Reload writes.
-pub(crate) fn expected_control(mut control: [u8; 7], owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70])
+pub fn expected_control(mut control: [u8; 7], owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70])
     -> Result<[u8; 7], &'static str> {
     if let Some(costume) = reload_costume(owner, before, staged)? {
         control[CONTROL_COSTUME] = costume;
