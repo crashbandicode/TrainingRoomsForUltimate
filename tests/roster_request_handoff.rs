@@ -271,7 +271,7 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
     let remembered = include_str!("../src/model/mii/remembered.rs");
     let mut fixture = include_str!("support/waiting_costume_fixture.rs").to_owned();
     let palette = roster.split_once("let inherited: u8 = read(entry, 0x41);").unwrap().1
-        .split_once("let temporary_costume =").unwrap().0;
+        .split_once("let saved_costume =").unwrap().0;
     fixture = replace_once(fixture, "// GENERIC_PALETTE", palette);
     for (marker, actual) in [
         ("// CHOICES", choices),
@@ -283,6 +283,7 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         ("// CONTINUATION", block(backend, "pub const fn continuation(")),
         ("// QUICKPLAY_FAMILY", block(backend, "pub const fn quickplay_family(")),
         ("// COMMIT_OWNED_PICK", block(roster, "fn commit_owned_pick(")),
+        ("// FIGHTER_LOOK_IMPL", block(trio, "impl FighterLook")),
         ("// ORIGINAL_PICK", block(roster, "fn original_pick(")),
     ] {
         fixture = replace_once(fixture, marker, actual);
@@ -316,9 +317,9 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
         "pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,requester:Requester,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission>");
 
     assert!(player.contains(
-        "pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission>"
+        "pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,requester:Requester,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission>"
     ));
-    let player_stub = "pub fn intercept_with(_: Role, _: Selection, _: bool, _: impl Fn() -> super::TrainingModpackMenu) -> Option<super::Admission> { None }";
+    let player_stub = "pub fn intercept_with(_: Role, _: Selection, _: bool, _: Requester, _: impl Fn() -> super::TrainingModpackMenu) -> Option<super::Admission> { None }";
     assert!(saved_alpha.contains(
         "pub(super) fn intercept_with(roster_role: Role, selection: Selection, read_menu: impl Fn() -> TrainingModpackMenu) -> Option<bool>"
     ));
@@ -335,12 +336,12 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
     let mut fixture = FIXTURE.to_owned();
     let clip_commits = block(roster, "fn clip_commits(role: Role, selection: Selection, user: bool)");
     fixture = replace_once(fixture, "// CLIP_COMMITS", &clip_commits.replace("super::roster_requests::", "roster_requests::"));
-    let restores_costume = block(roster, "fn restores_costume(selection: Selection)");
+    let selection_impl = block(roster, "impl Selection {");
     let state_blocks_roster = block(roster, "fn state_blocks_roster(restores_costume: bool)");
     fixture = replace_once(
         fixture,
         "// QUEUE_OWNED",
-        &format!("{restores_costume}\n{state_blocks_roster}\n{owned}"),
+        &format!("{selection_impl}\n{state_blocks_roster}\n{owned}"),
     );
     fixture = replace_once(fixture, "// LIVE_OWNER", live_owner);
     fixture = replace_once(fixture, "// SYNC_SELECTION", sync_selection);
@@ -392,14 +393,6 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
     );
     fixture = replace_once(fixture, "// PLAYER_INTERCEPT_STUB", player_stub);
     fixture = replace_once(fixture, "// SAVED_ALPHA_INTERCEPT_STUB", saved_stub);
-    // The old stand-in separated the factory from its Fighter return type.
-    // The actual enqueue closure names TrioFighter, so use the same value type.
-    fixture = replace_once(
-        fixture,
-        "struct TrioFighter;",
-        "type TrioFighter = Fighter;",
-    );
-    fixture = replace_once(fixture, "impl TrioFighter {", "impl Fighter {");
     fixture.push_str(
         r#"
 // Dependency stand-ins for the real closure-taking runtime fragments.

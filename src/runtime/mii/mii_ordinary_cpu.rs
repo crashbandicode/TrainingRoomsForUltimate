@@ -64,7 +64,6 @@ struct Prepared {
     bank:bool,
     /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).
     requester:Requester,
-    restores_costume:bool,
 }
 impl Prepared {
     /// The cell native activates at Ready and the logical target this transaction settles on.
@@ -420,7 +419,7 @@ fn refuse_request(request:Request,reason:&'static str) {
             s.replay_result=Some(crate::engine::mii::replay::SelectionReceipt {
                 selection,outcome:Err(reason)});
         }
-        s.request=None;request_dropped(request.direct_kind());
+        s.request=None;request_dropped(request.clip_kind());
         restore_refused=s.restore.is_some();
         cycle_refused=request==Request::CYCLE && !restore_refused;
         s.restore=None;
@@ -478,7 +477,7 @@ pub(super) fn menu_close(context:MenuContext,action:Action)->bool {
 fn clear_request(request:Request) {
     let mut s=STATE.lock();
     let restore_refused=s.request==Some(request) && s.restore.is_some();
-    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.direct_kind());}
+    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.clip_kind());}
     drop(s);
     if restore_refused {
         WAITING_MEMORY.lock().manual_request(Role::Cpu as usize);
@@ -548,7 +547,7 @@ pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,req
     // Reservation starts at the INSTALL ticket, never at this menu/catalog capture.
     let request=match selection {
         Selection::Cycle=>Some(Request::CYCLE),
-        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.encoded()),
+        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f),
         Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),
     }.map(|r|r.owned(requester));
     let manual_direct=user_request && matches!(selection,Selection::Direct(_));
@@ -685,7 +684,7 @@ pub(super) unsafe fn service(entry:*mut u8,owner:u32)->bool {
     if let Some(t)=tracked {
         if t.ticket.entry!=entry as usize {return false;}
         if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {
-            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {
+            if t.requester == Requester::SavedCostume && t.recovering.is_some() && INSTALL.owns(t.token) {
                 crate::runtime::features::states::refuse_setup_costume_reload(
                     Role::Cpu as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],
                 );
@@ -981,9 +980,14 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             mii_cycle::Target::Fighter(kind)=>{
                 let forms=restore.map_or_else(||requested_forms(&menu,Role::Cpu,kind),|v|v.forms);
                 let inherited = expected.descriptor[0x41];
-                let colour = restore.map_or_else(|| request.direct_choice()
-                    .or_else(|| step.cursor.and_then(|_| menu.cpu_roster.choice(kind)))
-                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));
+                let colour = if let Some(value) = restore {
+                    value.requested_costume(inherited)
+                } else if let Some(look) = request.direct_choice() {
+                    look.requested_costume(inherited)
+                } else {
+                    step.cursor.and_then(|_| menu.cpu_roster.choice(kind))
+                        .and_then(|fighter| fighter.requested_costume(inherited))
+                };
                 if let Some(colour) = colour {
                     descriptor[0x41] = colour;
                 }
@@ -1236,7 +1240,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         }
         let sequence=s.next;
         let Some(next)=sequence.checked_add(1) else {
-            s.request=None;drop(s);request_dropped(request.direct_kind());refused_before_submit(token,"ordinary ticket exhausted");return false;
+            s.request=None;drop(s);request_dropped(request.clip_kind());refused_before_submit(token,"ordinary ticket exhausted");return false;
         };
         let ticket=Ticket{epoch:epoch(),entry:entry as usize,sequence};
         let registry=match provenance::final_registry(&current.helpers,Some(token)) {
@@ -1261,7 +1265,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                     origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)
                         .then_some(origin.current_record),
                     descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,
-                    requester:request.owner(),restores_costume:request.direct_choice().is_some_and(|pick| pick.is_saved_costume())})};
+                    requester:request.owner()})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };
@@ -1269,7 +1273,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         {*bank=Some((plan,pose));return false;}
     };
     let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);
-    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));
+    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.owner() == Requester::SavedCostume);
     trace!("[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false",
         track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,
         track.destination.cursor,&current.record[88..104]);
@@ -1439,7 +1443,7 @@ unsafe fn bank_refused(b:&BankTrack,reason:&'static str,diverged:bool) {
     if let Some(selection)=b.replay {
         s.replay_result=Some(crate::engine::mii::replay::SelectionReceipt {selection,outcome:Err(reason)});
     }
-    if effects.drop_request {request_dropped(s.request.and_then(|r|r.direct_kind()));s.request=None;s.restore=None;}
+    if effects.drop_request {request_dropped(s.request.and_then(Request::clip_kind));s.request=None;s.restore=None;}
     if !effects.keep_owner {s.owner=None;s.menu_valid=false;}
     // Native's own pair goes into the receipt only of the owner the restore compared against,
     // and the current record only when this owner claims it (`current_record_claim`).
@@ -1474,7 +1478,7 @@ unsafe fn bank_refused(b:&BankTrack,reason:&'static str,diverged:bool) {
 fn bank_build_refused(t:&Track,reason:&'static str) {
     let mut s=STATE.lock();
     if !s.track.as_ref().is_some_and(|now|now.ticket==t.ticket) {return;}
-    request_dropped(s.request.and_then(|r|r.direct_kind()));load_dropped();
+    request_dropped(s.request.and_then(Request::clip_kind));load_dropped();
     s.track=None;s.owner=None;s.menu_valid=false;s.request=None;s.restore=None;
     if let Some(selection)=t.replay {
         s.replay_result=Some(crate::engine::mii::replay::SelectionReceipt {selection,outcome:Err(reason)});

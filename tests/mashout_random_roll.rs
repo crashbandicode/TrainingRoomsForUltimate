@@ -69,9 +69,10 @@ enum Step { Off, Choose, Reload, Restore, Release, Place, Entering, Held }
 struct Scenario { attacker_kind: u32 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fighter(u32);
+type FighterLook = Fighter;
 impl Fighter {
     fn kind(self) -> u32 { self.0 }
-    fn encoded(self) -> u32 { self.0 }
+    fn relative(fighter: Self) -> Self { fighter }
     fn matches_practice_cpu(self, live: Self) -> bool { self == live }
 }
 impl Scenario {
@@ -87,7 +88,7 @@ impl Config {
 }
 struct Game {
     generation: u64, step: Step, requested: Option<Scenario>, roll: Option<Scenario>, p1: usize, cpu: usize, saw_catch: bool,
-    followed: bool, trolley: Option<()>, hero: Option<()>, original: Option<u32>, config: Option<Config>,
+    followed: bool, trolley: Option<()>, hero: Option<()>, original: Option<FighterLook>, config: Option<Config>,
     clock: Option<()>, restore_requested: bool, failed: Option<&'static str>, trail_magic: Option<()>,
     prep_damage: Option<()>, buffed: Option<(usize, u32)>,
 }

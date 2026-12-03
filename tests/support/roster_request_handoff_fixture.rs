@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 enum Requester {
     User,
     Practice,
+    SavedCostume,
 }
 /// Mash out's live temporary CPU fighter (features/mashout.rs TEMP_KIND), u32::MAX when none.
 static PRACTICE_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -55,23 +56,29 @@ impl Role {
 struct Fighter(u32);
 impl Fighter {
     fn encoded(self) -> u32 { self.0 }
-    fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }
     fn kind(self) -> u32 {
         self.0
     }
 }
 
-struct TrioFighter;
-impl TrioFighter {
-    fn from_kind(kind: u32) -> Option<Fighter> {
+type TrioFighter = Fighter;
+impl Fighter {
+    fn from_kind(kind: u32) -> Option<Self> {
         matches!(kind, 0 | 0x48 | 0x54).then_some(Fighter(kind))
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FighterLook { fighter: Fighter, costume: Option<u8> }
+impl FighterLook {
+    fn relative(fighter: Fighter) -> Self { Self { fighter, costume: None } }
+    fn kind(self) -> u32 { self.fighter.kind() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Selection {
     Cycle,
-    Direct(Fighter),
+    Direct(FighterLook),
     RefreshPartners,
 }
 
@@ -99,6 +106,7 @@ struct GenericRequest {
     age: u8,
     reload_wait: ReloadWait,
     restoring: bool,
+    requester: Requester,
     once: bool,
 }
 struct RosterState {
@@ -333,7 +341,7 @@ mod engine {
 }
 
 mod mii_ordinary_player {
-    use super::{Role, Selection};
+    use super::{Requester, Role, Selection};
     // PLAYER_INTERCEPT_STUB
     pub fn preload_pending() -> bool {
         false
@@ -397,9 +405,9 @@ mod mii_ordinary_cpu {
             selection: Selection::RefreshPartners,
             owner: Requester::User,
         };
-        fn direct(_: u64, kind: u32) -> Option<Self> {
+        fn direct(_: u64, look: super::FighterLook) -> Option<Self> {
             Some(Self {
-                selection: Selection::Direct(Fighter(kind)),
+                selection: Selection::Direct(look),
                 owner: Requester::User,
             })
         }
@@ -551,7 +559,7 @@ fn cold_owner_request_blocks_reload_until_its_native_work_settles() {
     mii_ordinary_cpu::reset(true);
     // Seed through the actual intercept so old facade failure cannot preempt this independent case.
     assert_eq!(
-        mii_ordinary_cpu::intercept(Role::Cpu, Selection::Direct(Fighter(0x54)), true),
+        mii_ordinary_cpu::intercept(Role::Cpu, Selection::direct(Fighter(0x54)), true),
         Some(Admission::Accepted)
     );
     assert!(mii_ordinary_cpu::request_pending());
@@ -682,7 +690,7 @@ fn saved_mii_consumption_does_not_imply_acceptance_or_generic_fallback() {
     ] {
         reset_fixture();
         *SAVED_RESULT.lock() = Some(saved);
-        assert_eq!(queue_admitted(Role::Cpu, Selection::Direct(Fighter(0)), false, false), outcome);
+        assert_eq!(queue_admitted(Role::Cpu, Selection::direct(Fighter(0)), false, false), outcome);
         assert!(!generic_pending(Role::Cpu));
         assert_eq!(request_cpu_kind(0), accepted);
         assert!(!generic_pending(Role::Cpu));
@@ -692,16 +700,16 @@ fn saved_mii_consumption_does_not_imply_acceptance_or_generic_fallback() {
 #[test]
 fn explicit_pick_preserves_pending_user_but_replaces_automatic_request() {
     for (restoring, selection, expected) in [
-        (false, Selection::Direct(Fighter(0)), Admission::Busy),
-        (true, Selection::Direct(Fighter(0)), Admission::Superseded),
+        (false, Selection::direct(Fighter(0)), Admission::Busy),
+        (true, Selection::direct(Fighter(0)), Admission::Superseded),
         (false, Selection::RefreshPartners, Admission::Superseded),
     ] {
         reset_fixture();
         state_for(Role::Cpu).lock().pending = Some(GenericRequest {
             scope: scope(Role::Cpu).unwrap(), epoch: 1, entry: 17,
-            selection, age: 7, reload_wait: ReloadWait(7), restoring, once: false,
+            selection, age: 7, reload_wait: ReloadWait(7), restoring, requester: Requester::User, once: false,
         });
-        let picked = Selection::Direct(Fighter(0x54));
+        let picked = Selection::direct(Fighter(0x54));
         assert_eq!(queue_admitted(Role::Cpu, picked, false, true), expected);
         let pending = state_for(Role::Cpu).lock().pending.unwrap();
         if expected == Admission::Busy {
@@ -758,14 +766,15 @@ fn state_owned_palette_reload_admits_its_own_request_only_before_placement() {
     for role in [Role::Player, Role::Cpu] {
         reset_fixture();
         COSTUME_PENDING.store(true, Ordering::Relaxed);
-        let saved = Selection::Direct(Fighter(0x2000));
-        let normal = Selection::Direct(Fighter(0x54));
+        let saved = Selection::Direct(FighterLook { fighter: Fighter(0x2b), costume: Some(6) });
+        let normal = Selection::direct(Fighter(0x54));
         assert_eq!(queue_owned(role, normal, false, true, Requester::User), Admission::Busy);
         assert_eq!(queue_owned(role, saved, false, true, Requester::User), Admission::Busy);
+        assert_eq!(queue_owned(role, saved, false, false, Requester::Practice), Admission::Busy);
         LOADING_SAVE.store(true, Ordering::Relaxed);
-        assert_eq!(queue_owned(role, saved, false, true, Requester::Practice), Admission::Busy);
+        assert_eq!(queue_owned(role, saved, false, true, Requester::SavedCostume), Admission::Busy);
         LOADING_SAVE.store(false, Ordering::Relaxed);
-        assert_eq!(queue_owned(role, saved, false, true, Requester::Practice), Admission::Accepted);
+        assert_eq!(queue_owned(role, saved, false, true, Requester::SavedCostume), Admission::Accepted);
         assert!(generic_pending(role));
         assert_eq!(state_for(role).lock().pending.unwrap().selection, saved);
     }
@@ -775,8 +784,8 @@ fn state_owned_palette_reload_admits_its_own_request_only_before_placement() {
 #[test]
 fn an_internal_palette_request_cannot_commit_a_same_kind_clip_switch() {
     CLIP_COMMITS.store(0, Ordering::Relaxed);
-    assert!(clip_commits(Role::Player, Selection::Direct(Fighter(0x2000)), true));
+    assert!(clip_commits(Role::Player, Selection::direct(Fighter(0)), false));
     assert_eq!(CLIP_COMMITS.load(Ordering::Relaxed), 0);
-    assert!(clip_commits(Role::Player, Selection::Direct(Fighter(0)), true));
+    assert!(clip_commits(Role::Player, Selection::direct(Fighter(0)), true));
     assert_eq!(CLIP_COMMITS.load(Ordering::Relaxed), 1);
 }
