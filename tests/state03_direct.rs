@@ -117,7 +117,7 @@ fn switching_save_states_off_keeps_the_active_direct_buff() {
 
 fn disabled_save_states_do_not_run_numbered_admission_for_a_direct_buff() {
     let frame = body(STATES, "pub unsafe fn on_fighter_frame(", "\nfn refuse_pending(");
-    let requests = body(frame, "let (save_chord, load_chord, ticket, course_load) = if save_state_step {", "} else {");
+    let requests = body(frame, "let (save_chord, load_chord, ticket, course_load) = if save_state_step && !costume_pending {", "} else {");
     for admission in ["SAVE_IN_FLIGHT.store(", "LOAD_REQUEST.swap(", "apply_bound_post();", "COURSE.advance(ticket)"] {
         assert!(requests.contains(admission), "{admission} belongs to the save-state gate");
     }

@@ -1189,7 +1189,7 @@ fn filtered_menu_counts_cycles_and_renders() {
     // The popup writes its line: Mario's grab with the Dash type, from the menu's own keys.
     let mut m = menu();
     on_mashout_grid(&mut m);
-    m.mashout_open(Chip::Fighter(0x00), 0);
+    m.mashout_open(Chip::Fighter(0x00), 0, None);
     m.press(Button::Right);
     assert_eq!(m.mashout_pop().map(|p| p.grab), Some(1));
 }
@@ -1226,7 +1226,7 @@ fn not_mashable_rows_are_greyed_skipped_and_never_confirmed() {
         for line in 0..lines {
             let mut m = menu();
             on_mashout_grid(&mut m);
-            m.mashout_open(Chip::Fighter(*kind), 0);
+            m.mashout_open(Chip::Fighter(*kind), 0, None);
             for _ in 0..line { m.press(Button::Down); }
             m.press(Button::A);
             let config = m.mashout_config().expect("a valid choice");

@@ -108,7 +108,7 @@ fn page_switch_keeps_popup_and_editor_buttons() {
         // Mash out's popup over its chip keeps its keys too.
         let mut m = on_page(Page::FightersStages);
         m.stack.push(m.roster_screen(RosterUse::Mashout));
-        m.mashout_open(super::super::mashout::picker::Chip::Fighter(0x58), 78);
+        m.mashout_open(super::super::mashout::picker::Chip::Fighter(0x58), 78, None);
         m.press(button);
         assert_eq!(m.page(), Page::FightersStages);
         assert!(m.mashout_pop().is_some() && matches!(m.screen(), Some(Screen::Grid { .. })));

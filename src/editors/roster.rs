@@ -11,11 +11,12 @@ use core::fmt::Write;
 
 use serde_json::Value;
 
-use crate::engine::swap::cycle_members::{cycle_members, number_of, numbered, roster_of};
+use crate::engine::swap::cycle_members::{cycle_members, number_of, numbered, roster_of, slot_zero_exclusion};
 use crate::engine::swap::roster_grid::{
-    catalog_index, css_order, cycle_exclusion, group_kind, group_rank, select_all, CellContent, CellInfo, Outcome, Role, RosterGrid, CELLS, ROWS,
+    catalog_index, css_order, group_kind, group_rank, is_all, select_all, CellContent, CellInfo, Outcome, Role, RosterGrid, CELLS, ROWS,
 };
-use crate::engine::swap::trio::CHOICES;
+use crate::engine::swap::ordered_roster::{costume_kinds, set_cycle_form};
+use crate::engine::swap::trio::{CostumeForm, TrioFighter, CHOICES};
 use crate::model::frame::{Frame, Text};
 use crate::model::screens::TILE_GREYED;
 use crate::model::menu::grid::RosterUse;
@@ -139,6 +140,31 @@ impl RosterEditor {
         Self { grid: RosterGrid::new(role), use_, mii: MiiTiles::default() }
     }
 
+    /// Start each role on its saved costume previews.
+    pub fn from_menu(use_: RosterUse, menu: &Menu) -> Self {
+        let mut editor = Self::new(use_);
+        editor.restore_costume_previews(menu);
+        editor
+    }
+
+    fn restore_costume_previews(&mut self, menu: &Menu) {
+        let values = menu.kept(self.key());
+        let value = |i: usize| values.and_then(|values| values.get(i))
+            .and_then(Value::as_u64).and_then(|value| u8::try_from(value).ok()).unwrap_or_default();
+        if self.use_ == RosterUse::Cycles {
+            self.grid.restore_cycle_previews(value(0));
+        } else if self.pick() {
+            self.grid.restore_cycle_previews(0);
+            for kind in costume_kinds() {
+                let choice = CHOICES.iter().position(|(candidate, _)| *candidate == kind)
+                    .and_then(|i| TrioFighter::from_pick_value(kind, value(i)));
+                if let Some(choice) = choice {
+                    self.grid.set_costume_preview(choice);
+                }
+            }
+        }
+    }
+
     /// This opening's Mii admissions (the worker sets them from the mounted catalog before a press or a draw).
     pub fn set_mii(&mut self, mii: MiiTiles) {
         self.mii = mii;
@@ -213,6 +239,9 @@ impl RosterEditor {
     fn apply_roster(&mut self, menu: &mut Menu, cell: usize, button: Button) {
         let mut values = self.values(menu.kept(self.key()));
         let effect = self.press(cell, button, &mut values);
+        if button == Button::ZR && effect == Effect::Shown {
+            self.restore_costume_previews(menu);
+        }
         match effect {
             Effect::Changed => menu.set_kept(self.key(), Self::value_of(&values)),
             Effect::ToggleSolo => {
@@ -223,8 +252,8 @@ impl RosterEditor {
         }
         // A pick press is a request even when the stored value does not change; the close dispatches it (LEAD-1).
         if self.pick() && matches!(effect, Effect::Changed | Effect::Repicked) {
-            if let Some(CellContent::Fighter(kind)) = self.grid.info(cell).map(|info| info.content) {
-                menu.note_pick(self.use_ == RosterUse::CpuPick, kind);
+            if let Some(choice) = self.grid.info(cell).and_then(CellInfo::choice) {
+                menu.note_pick(self.use_ == RosterUse::CpuPick, choice.encoded());
             }
         }
     }
@@ -248,6 +277,12 @@ impl RosterEditor {
     fn apply_practice_picker(&mut self, menu: &mut Menu, cell: usize, button: Button) {
         use crate::model::mashout::picker::Chip;
         if cell == usize::from(crate::model::menu::MASHOUT_SEEK) {
+            if self.use_ != RosterUse::Buffs {
+                self.grid.restore_cycle_previews(0);
+                if let Some(choice) = self.practice_choice(menu) {
+                    self.grid.set_costume_preview(choice);
+                }
+            }
             let saved = if self.use_ == RosterUse::Buffs {
                 menu.env().fighter_kinds[usize::from(menu.buffs_cpu())].map(Chip::Fighter)
             } else { self.practice_chip(menu) };
@@ -283,10 +318,10 @@ impl RosterEditor {
                     }
                     RosterUse::PracticeCpu(game) => {
                         if !fighter.is_some_and(|kind| self.mii_blocked(kind)) {
-                            menu.open_practice_cpu(game, fighter, cell);
+                            menu.open_practice_cpu(game, info.choice(), cell);
                         }
                     }
-                    _ => menu.mashout_open(fighter.map_or(Chip::Random, Chip::Fighter), cell),
+                    _ => menu.mashout_open(fighter.map_or(Chip::Random, Chip::Fighter), cell, info.form()),
                 }
             }
             _ => {}
@@ -296,8 +331,16 @@ impl RosterEditor {
     fn practice_chip(&self, menu: &Menu) -> Option<crate::model::mashout::picker::Chip> {
         use crate::model::mashout::picker::{self, Chip};
         match self.use_ {
-            RosterUse::PracticeCpu(game) => Some(menu.practice_cpu_pick(game).fighter.map_or(Chip::Random, Chip::Fighter)),
+            RosterUse::PracticeCpu(game) => Some(menu.practice_cpu_pick(game).fighter_choice().map_or(Chip::Random, |choice| Chip::Fighter(choice.kind()))),
             RosterUse::Mashout => menu.mashout_config().and_then(picker::chip_of),
+            _ => None,
+        }
+    }
+
+    fn practice_choice(&self, menu: &Menu) -> Option<TrioFighter> {
+        match self.use_ {
+            RosterUse::PracticeCpu(game) => menu.practice_cpu_pick(game).fighter_choice(),
+            RosterUse::Mashout => menu.mashout_config()?.attacker_choice(),
             _ => None,
         }
     }
@@ -312,9 +355,10 @@ impl RosterEditor {
         frame.tile_cpu = buffs.is_none() || menu.buffs_cpu();
         frame.tile_sig = 0x8000_0002;
         let saved = self.practice_chip(menu);
+        let saved_form = self.practice_choice(menu).and_then(TrioFighter::form);
         for cell in 0..CELLS.min(frame.tiles.len()) {
             let Some(info) = self.grid.info(cell) else { continue };
-            frame.tile_n[cell] = info.kind().and_then(|kind| u16::try_from(kind).ok()).unwrap_or(u16::MAX);
+            frame.tile_n[cell] = info.stock_tile();
             frame.tile_sig = frame.tile_sig.wrapping_mul(16777619) ^ u32::from(frame.tile_n[cell]);
             let chip = match info.content {
                 CellContent::Fighter(kind) => Some(Chip::Fighter(kind)),
@@ -328,7 +372,8 @@ impl RosterEditor {
                 (true, _) => "Random",
             };
             let mut label = Text::<28>::new();
-            let _ = write!(label, "{}{}", if chip.is_some() && chip == saved { "> " } else { "" }, name);
+            let picked = chip.is_some() && chip == saved && saved_form.is_none_or(|form| info.form() == Some(form));
+            let _ = write!(label, "{}{}", if picked { "> " } else { "" }, name);
             frame.tiles[cell] = label;
             let kind = info.kind().map(|kind| kind as i32);
             if let Some(buffs) = &buffs {
@@ -372,6 +417,9 @@ impl RosterEditor {
                 Effect::Shown
             }
             (Button::X, CellContent::Fighter(kind)) => {
+                if self.use_ == RosterUse::Hats && TrioFighter::supports_form(kind) {
+                    return Effect::Nothing;
+                }
                 self.grid.focus_kind(kind);
                 if self.grid.cycle_form() {
                     Effect::Shown
@@ -382,11 +430,13 @@ impl RosterEditor {
             (Button::A, CellContent::Fighter(kind)) if self.mii_blocked(kind) => Effect::Nothing,
             (Button::A, CellContent::Fighter(kind)) if self.pick() => {
                 let Some(index) = CHOICES.iter().position(|(k, _)| *k == kind) else { return Effect::Nothing };
-                if values.get(index) == Some(&1) {
+                let Some(choice) = info.choice() else { return Effect::Nothing };
+                let pick = choice.pick_value();
+                if values.get(index) == Some(&pick) {
                     return Effect::Repicked;
                 }
                 values.fill(0);
-                values[index] = 1;
+                values[index] = pick;
                 Effect::Changed
             }
             (Button::A, CellContent::All) if !self.pick() => {
@@ -395,7 +445,16 @@ impl RosterEditor {
             }
             (Button::A, CellContent::Fighter(kind)) => {
                 self.grid.focus_kind(kind);
-                if self.grid.confirm(&kinds(), values) == Outcome::RosterChanged {
+                let ranked = self.grid.confirm(&kinds(), values) == Outcome::RosterChanged;
+                let mut changed = false;
+                if self.use_ == RosterUse::Cycles {
+                    if let Some((choice, header)) = info.choice().zip(values.first_mut()) {
+                        let updated = set_cycle_form(*header, choice);
+                        changed = *header != updated;
+                        *header = updated;
+                    }
+                }
+                if ranked || changed {
                     Effect::Changed
                 } else {
                     Effect::Nothing
@@ -405,6 +464,9 @@ impl RosterEditor {
             (Button::R, CellContent::Fighter(kind)) if !self.pick() => {
                 self.grid.focus_kind(kind);
                 if self.grid.remove(&kinds(), values) {
+                    if let Some(fighter) = TrioFighter::from_kind(kind) {
+                        values[0] = set_cycle_form(values[0], fighter);
+                    }
                     Effect::Changed
                 } else {
                     Effect::Nothing
@@ -423,14 +485,20 @@ impl RosterEditor {
         frame.tile_sig = 0x8000_0000 | u32::from(frame.tile_cpu);
         for cell in 0..CELLS.min(frame.tiles.len()) {
             let Some(info) = self.grid.info(cell) else { continue };
-            frame.tile_n[cell] = info.kind().and_then(|kind| u16::try_from(kind).ok()).unwrap_or(u16::MAX);
+            frame.tile_n[cell] = info.stock_tile();
             frame.tile_sig = frame.tile_sig.wrapping_mul(16777619) ^ u32::from(frame.tile_n[cell]);
             let mut label = Text::<28>::new();
             match info.content {
                 CellContent::All => _ = label.write_str("All"),
                 CellContent::Unsupported => _ = label.write_str(info.label),
                 CellContent::Fighter(kind) if self.pick() => {
-                    let chosen = CHOICES.iter().position(|(k, _)| *k == kind).is_some_and(|i| values.get(i) == Some(&1));
+                    let chosen = CHOICES.iter().position(|(k, _)| *k == kind)
+                        .and_then(|i| values.get(i).copied())
+                        .is_some_and(|saved| {
+                            let preview = info.form();
+                            saved == preview.map_or(1, |form| form as u8 + 1)
+                                || saved == 1 && preview == Some(CostumeForm::First)
+                        });
                     let _ = write!(label, "{}{}", if chosen { "> " } else { "" }, info.label);
                 }
                 CellContent::Fighter(_) => _ = label.write_str(info.label),
@@ -470,10 +538,18 @@ impl RosterEditor {
             let picked = pick.values(menu.kept(pick.key()));
             // The runtime's slot 0 (the scene's original), not the saved pick the runtime overwrites with the fighter it
             // loaded: the 0 names the fighter the cycle returns to.
-            let original = self.mii.slot_zero[r].or_else(|| picked.iter().position(|v| *v == 1).map(|i| kinds[i]));
+            let original_choice = self.mii.slot_zero[r].and_then(TrioFighter::from_encoded).or_else(|| {
+                picked.iter().zip(&kinds).find_map(|(&value, &kind)| TrioFighter::from_pick_value(kind, value))
+            });
+            let original = original_choice.map(TrioFighter::kind);
             let solo = flag_on(menu, ["solo_popo_player_cycle", "solo_popo_cpu"][r]);
             // The fork's `role_cycle_exclusion` (app.rs:690-703): the CPU has one Solo setting for both.
-            let excluded = cycle_exclusion(original, if r == 0 { original_solo } else { solo }, solo);
+            let original_solo = if r == 0 { original_solo } else { solo };
+            let excluded = if self.use_ == RosterUse::Cycles && original.is_some_and(TrioFighter::supports_form) {
+                slot_zero_exclusion(original_choice, roster_of(&values), original_solo, solo)
+            } else {
+                crate::engine::swap::roster_grid::cycle_exclusion(original, original_solo, solo)
+            };
             let badges = roster_badges(self.use_, &values, excluded, role, &self.mii);
             numbers[r].slot_zero = original;
             for (i, badge) in badges.iter().enumerate() {
@@ -482,7 +558,7 @@ impl RosterEditor {
                     numbers[r].count = numbers[r].count.max(n);
                 }
             }
-            let all = values.first() == Some(&1);
+            let all = is_all(&values);
             for (cell, info) in (0..CELLS).filter_map(|c| Some((c, self.grid.info(c)?))) {
                 let badge = info.kind().and_then(|k| badges[catalog_index(&kinds, k)?]);
                 let text = &mut frame.tile_badges[r][cell];
@@ -522,7 +598,7 @@ pub fn roster_badges(use_: RosterUse, values: &[u8], excluded: Option<u32>, role
         && mii.original_slot_zero(role, kind);
     let unbadged = |kind: u32| (use_ == RosterUse::Hats && group_kind(kind) == 0x06)
         || mii.admitted(use_, role, kind) == Some(false);
-    let all = values.first() == Some(&1);
+    let all = is_all(values);
     if use_ == RosterUse::Cycles {
         // The cycle's own list (P-CYCLE): `cycle_members` with this role's Mii admission, numbered as the walkers step
         // (`cycle_members::numbered`), so a number is exactly a position the cycle loads and nothing else cycles.
@@ -740,6 +816,110 @@ mod tests {
             menu.set_kept(key, serde_json::json!(values.to_vec()));
         }
         menu
+    }
+
+
+    #[test]
+    fn costume_tiles_preview_stock_portraits_and_names() {
+        for (kind, portrait, initial_name, alternate_name) in [
+            (0x2b, 4, "Olimar", "Alph"),
+            (0x56, 1, "Byleth", "Byleth"),
+        ] {
+            let cell = cell_of(kind);
+            let mut editor = RosterEditor::new(RosterUse::PlayerPick);
+            let mut values = editor.values(None);
+            let mut before = Frame::new();
+            editor.decorate(&mut before, &values);
+            assert_eq!(before.tiles[cell].string_lossy(), initial_name);
+            assert_eq!(before.tile_n[cell], kind as u16);
+
+            assert_eq!(editor.press(cell, Button::X, &mut values), Effect::Shown);
+            let mut after = Frame::new();
+            editor.decorate(&mut after, &values);
+            assert_eq!(after.tiles[cell].string_lossy(), alternate_name);
+            assert_eq!(after.tile_n[cell], kind as u16 | portrait << 8);
+            assert_ne!(after.tile_sig, before.tile_sig);
+            assert_eq!(
+                before.tile_n.iter().zip(after.tile_n).filter(|(a, b)| **a != *b).count(),
+                1,
+            );
+
+            assert_eq!(editor.press(cell, Button::X, &mut values), Effect::Shown);
+            editor.decorate(&mut after, &values);
+            assert_eq!(after.tile_n, before.tile_n);
+            assert_eq!(after.tile_sig, before.tile_sig);
+        }
+    }
+
+    #[test]
+    fn costume_picker_dispatch_and_settings_preserve_both_roles() {
+        use crate::engine::compat::menu::TrainingModpackMenu;
+        use crate::model::{menu::Env, settings::{self, Settings}};
+
+        let mut menu = Menu::new(Settings::factory(), Env::default());
+        let mut player = RosterEditor::new(RosterUse::PlayerPick);
+        let mut cpu = RosterEditor::new(RosterUse::CpuPick);
+        player.apply(&mut menu, cell_of(0x2b), Button::A);
+        cpu.apply(&mut menu, cell_of(0x56), Button::A);
+        let first = menu.take_outbox().picks;
+
+        player.apply(&mut menu, cell_of(0x2b), Button::X);
+        assert_eq!(menu.take_outbox().picks, [None; 2]);
+        player.apply(&mut menu, cell_of(0x2b), Button::A);
+        cpu.apply(&mut menu, cell_of(0x56), Button::X);
+        cpu.apply(&mut menu, cell_of(0x56), Button::A);
+        let second = menu.take_outbox().picks;
+        for (role, kind) in [0x2b, 0x56].into_iter().enumerate() {
+            let first = first[role].expect("first form dispatch");
+            let second = second[role].expect("second form dispatch");
+            assert_eq!(first & 0xff, kind);
+            assert_eq!(second & 0xff, kind);
+            assert_ne!(first, second);
+        }
+
+        let loaded = settings::parse(&menu.settings().to_json());
+        let typed = TrainingModpackMenu::from_snapshot(&loaded.settings.menu);
+        assert_eq!(typed.player_character.kind(), 0x2b);
+        assert_eq!(typed.player_character.name(), "Alph");
+        assert_eq!(typed.cpu_character.kind(), 0x56);
+        assert_eq!(crate::engine::swap::cycle_members::role_views(&typed).map(|role| Some(role.selected)), second);
+    }
+
+    #[test]
+    fn costume_cycle_rank_and_all_survive_reboot_for_each_role() {
+        use crate::engine::compat::menu::TrainingModpackMenu;
+        use crate::engine::swap::trio::TrioFighter;
+        use crate::model::{menu::Env, settings::{self, Settings}};
+
+        let mut menu = Menu::new(Settings::factory(), Env::default());
+        let mut editor = RosterEditor::new(RosterUse::Cycles);
+        let all = (0..CELLS).find(|&cell| editor.grid.info(cell).is_some_and(|info| info.content == CellContent::All)).unwrap();
+
+        for (kind, preview) in [(0x2b, true), (0x56, false)] {
+            let cell = cell_of(kind);
+            editor.apply(&mut menu, cell_of(0x07), Button::A);
+            if preview {
+                editor.apply(&mut menu, cell, Button::X);
+            }
+            editor.apply(&mut menu, cell, Button::A);
+            let values = editor.values(menu.kept(editor.key()));
+            assert_eq!(group_rank(&kinds(), &values, 0x07), Some(1));
+            assert_eq!(group_rank(&kinds(), &values, kind), Some(2));
+            editor.apply(&mut menu, all, Button::A);
+            let values = editor.values(menu.kept(editor.key()));
+            assert_eq!(group_rank(&kinds(), &values, kind), None);
+            editor.apply(&mut menu, cell, Button::ZR);
+        }
+
+        let loaded = settings::parse(&menu.settings().to_json());
+        let typed = TrainingModpackMenu::from_snapshot(&loaded.settings.menu);
+        let player = typed.player_roster.fighters();
+        let cpu = typed.cpu_roster.fighters();
+        let alph = player.iter().find(|f| f.kind() == 0x2b).unwrap();
+        let cpu_byleth = cpu.iter().find(|f| f.kind() == 0x56).unwrap();
+        assert_eq!(alph.name(), "Alph");
+        assert_ne!(*cpu_byleth, TrioFighter::from_kind(0x56).unwrap(), "an explicit first costume is a choice too");
+        assert_eq!(cpu.iter().find(|f| f.kind() == 0x2b).copied(), TrioFighter::from_kind(0x2b));
     }
 
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.

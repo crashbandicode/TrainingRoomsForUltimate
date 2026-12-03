@@ -7,9 +7,12 @@ static READY: AtomicBool = AtomicBool::new(false);
 static REVOKED: AtomicUsize = AtomicUsize::new(0);
 static TEMP_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 static ACCEPT: AtomicBool = AtomicBool::new(false);
-static REQUESTED: AtomicU32 = AtomicU32::new(u32::MAX);
+static REQUESTED: Published<Option<FighterLook>> = Published::new(None);
 static CANCELLED: AtomicUsize = AtomicUsize::new(0);
 static CPU_STATUS: AtomicU32 = AtomicU32::new(0);
+static CPU_COSTUME: AtomicU32 = AtomicU32::new(u32::MAX);
+static EDGE_SELECTION: AtomicU32 = AtomicU32::new(u32::MAX);
+static EDGE_VISIBLE_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 static P1_AIR: AtomicBool = AtomicBool::new(false);
 static CPU_AIR: AtomicBool = AtomicBool::new(false);
 static P1_STOP: AtomicBool = AtomicBool::new(false);
@@ -19,6 +22,27 @@ static REQUEST_COUNT: AtomicUsize = AtomicUsize::new(0);
 static DRIVEN: AtomicUsize = AtomicUsize::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(5);
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+use crate::engine::swap::trio::{FighterLook, TrioFighter};
+
+pub struct Published<T>(std::sync::Mutex<T>);
+impl<T: Copy> Published<T> {
+    pub const fn new(value: T) -> Self { Self(std::sync::Mutex::new(value)) }
+    pub fn read(&self) -> T { *self.0.lock().unwrap() }
+    pub fn publish(&self, value: T) { *self.0.lock().unwrap() = value; }
+}
+
+fn relative(kind: u32) -> FighterLook {
+    FighterLook::relative(TrioFighter::from_encoded(kind).unwrap())
+}
+
+mod engine {
+    pub mod swap {
+        pub mod trio {
+            // TRIO
+        }
+    }
+}
+
 struct MappedInputs;
 impl MappedInputs {
     const NEUTRAL: Self = MappedInputs;
@@ -77,6 +101,36 @@ mod natives {
     }
 }
 mod runtime {
+    pub mod scene {
+        pub fn practice_scene() -> Option<()> { Some(()) }
+    }
+    pub mod features {
+        pub mod practice {
+            pub fn active() -> Option<()> { None }
+        }
+        pub mod edge_juggle {
+            use crate::{EDGE_SELECTION, Ordering};
+            fn cpu_selection() -> Option<u32> {
+                let selected = EDGE_SELECTION.load(Ordering::Relaxed);
+                (selected != u32::MAX).then_some(selected)
+            }
+            fn running() -> bool { cpu_selection().is_some() }
+            fn leaving_picker() -> bool { false }
+            fn observed_cpu() -> Option<crate::FighterLook> {
+                let kind = super::super::roster::character_roster::cpu_kind()?;
+                super::super::roster::character_roster::observed_practice_cpu(kind, 22)
+            }
+            mod practice_cpu {
+                // EDGE_CPU_SERVICE
+            }
+            pub fn step() {
+                practice_cpu::service_practice_cpu_selection();
+            }
+            pub fn restoring() -> bool {
+                practice_cpu::restoring()
+            }
+        }
+    }
     pub mod ui {
         pub mod menu_app {
             pub fn active() -> bool {
@@ -86,14 +140,38 @@ mod runtime {
     }
     pub mod roster {
         pub mod character_roster {
+            use crate::{CPU_COSTUME, FighterLook, TrioFighter, Ordering};
+            pub fn busy() -> bool { false }
+            pub fn cpu_kind() -> Option<u32> {
+                let kind = crate::EDGE_VISIBLE_KIND.load(crate::Ordering::Relaxed);
+                (kind != u32::MAX).then_some(kind)
+            }
             pub fn cpu_reload_ready() -> bool {
                 crate::READY.load(crate::Ordering::Relaxed)
             }
-            pub fn request_practice_cpu_kind(kind: u32) -> bool {
-                crate::REQUESTED.store(kind, crate::Ordering::Relaxed);
+            pub fn observed_practice_cpu(kind: u32, _: usize) -> Option<FighterLook> {
+                if TrioFighter::supports_form(kind) {
+                    let colour = CPU_COSTUME.load(Ordering::Relaxed).try_into().ok()?;
+                    return FighterLook::exact(kind, colour);
+                }
+                TrioFighter::from_kind(kind).map(FighterLook::relative)
+            }
+            pub fn request_practice_cpu(look: FighterLook) -> bool {
+                crate::REQUESTED.publish(Some(look));
                 crate::REQUEST_COUNT.fetch_add(1, crate::Ordering::Relaxed);
                 crate::ACCEPT.load(crate::Ordering::Relaxed)
             }
+        }
+    }
+}
+mod model {
+    pub mod fighter_choices {
+        // FIGHTER_CHOICES
+    }
+    pub mod edge_juggle {
+        pub mod picker {
+            use crate::{FighterLook, TrioFighter};
+            // EDGE_CPU_MODEL
         }
     }
 }
@@ -112,7 +190,17 @@ enum Step {
 #[derive(Clone, Copy)]
 struct Request {
     attacker_kind: u32,
+    form: u32,
 }
+impl Request {
+    fn new(attacker_kind: u32) -> Self {
+        Self { attacker_kind, form: 0 }
+    }
+    fn attacker(self) -> Option<TrioFighter> {
+        TrioFighter::from_encoded(self.attacker_kind | self.form << 8)
+    }
+}
+type Scenario = Request;
 struct Game {
     generation: u64,
     step: Step,
@@ -121,7 +209,7 @@ struct Game {
     cpu: usize,
     failed: Option<&'static str>,
     continued: usize,
-    original: Option<u32>,
+    original: Option<FighterLook>,
     restore_requested: bool,
     config: Option<()>,
     roll: Option<()>,
@@ -152,12 +240,12 @@ impl Game {
         Self {
             generation: 5,
             step,
-            requested: Some(Request { attacker_kind: 6 }),
+            requested: Some(Request::new(6)),
             p1: 11,
             cpu: 22,
             failed: None,
             continued: 0,
-            original: Some(4),
+            original: Some(relative(4)),
             restore_requested: false,
             config: Some(()),
             roll: None,
@@ -197,6 +285,8 @@ unsafe fn actual_reload(game: &mut Game, p1: usize, cpu: usize, cpu_entry: usize
     }
 }
 fn actual_choose_request(game: &mut Game, kind: u32, request: Request) {
+    // WANTED
+    let live = runtime::roster::character_roster::observed_practice_cpu(kind, 22).unwrap();
     // CHOOSE
 }
 fn actual_choose_gate(status: u32, admitted: &mut bool) {
@@ -286,9 +376,10 @@ fn reset() {
     REVOKED.store(0, Ordering::Relaxed);
     TEMP_KIND.store(u32::MAX, Ordering::Relaxed);
     ACCEPT.store(false, Ordering::Relaxed);
-    REQUESTED.store(u32::MAX, Ordering::Relaxed);
+    REQUESTED.publish(None);
     CANCELLED.store(0, Ordering::Relaxed);
     CPU_STATUS.store(0, Ordering::Relaxed);
+    CPU_COSTUME.store(u32::MAX, Ordering::Relaxed);
     for value in [&P1_AIR, &CPU_AIR, &P1_STOP, &CPU_STOP, &LINKED] {
         value.store(false, Ordering::Relaxed);
     }
@@ -304,7 +395,7 @@ fn stop_during_a_hold_under_the_menu_gives_up_the_cpu_and_releases_after_the_clo
     let mut body = [0u32, 0, 0, 66];
     BODY.store(body.as_ptr() as usize, Ordering::Relaxed);
     let mut g = Game::at(Step::Held);
-    g.original = Some(34);
+    g.original = Some(relative(34));
     MENU_OPEN.store(true, Ordering::Relaxed);
     LINKED.store(true, Ordering::Relaxed);
     CPU_STOP.store(true, Ordering::Relaxed);
@@ -340,7 +431,7 @@ fn stop_during_a_hold_under_the_menu_gives_up_the_cpu_and_releases_after_the_clo
     assert_eq!(g.step, Step::Restore);
     unsafe { actual_stop_frame(&mut g, None, false, true, 1); }
     assert_eq!(OWN_CPU.load(Ordering::Relaxed), 0);
-    assert_eq!(REQUESTED.load(Ordering::Relaxed), 34);
+    assert_eq!(REQUESTED.read(), Some(relative(34)));
     assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 1);
     body[3] = 34;
     std::hint::black_box(&body);
@@ -375,7 +466,7 @@ fn stop_under_the_menu_gives_up_the_cpu_and_asks_for_the_borrowed_fighter_at_the
     let mut body = [0u32, 0, 0, 66];
     BODY.store(body.as_ptr() as usize, Ordering::Relaxed);
     let mut game = Game::at(Step::Restore);
-    game.original = Some(34);
+    game.original = Some(relative(34));
     CPU_STOP.store(true, Ordering::Relaxed);
     READY.store(false, Ordering::Relaxed);
     ACCEPT.store(true, Ordering::Relaxed);
@@ -393,7 +484,7 @@ fn stop_under_the_menu_gives_up_the_cpu_and_asks_for_the_borrowed_fighter_at_the
     CPU_STOP.store(false, Ordering::Relaxed);
     READY.store(true, Ordering::Relaxed);
     unsafe { actual_covered_restore(&mut game, false, true, 1); }
-    assert_eq!(REQUESTED.load(Ordering::Relaxed), 34);
+    assert_eq!(REQUESTED.read(), Some(relative(34)));
     assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 1);
     assert!(game.restore_requested);
     assert_eq!(TEMP_KIND.load(Ordering::Relaxed), 34);
@@ -619,7 +710,7 @@ fn choose_reinstalling_the_attacker_rebuffs_the_cpu_even_on_the_same_cached_body
     unsafe { actual_reload(&mut game, 111, 222, 1); }
     assert_eq!(states::ASKED.swap(0, Ordering::Relaxed), states::BOTH);
 
-    actual_choose_request(&mut game, 0, Request { attacker_kind: 6 });
+    actual_choose_request(&mut game, 0, Request::new(6));
     for (expected, reason) in [(states::CPU, "the reinstalled CPU only"), (0, "once")] {
         game.step = Step::Reload;
         unsafe { actual_reload(&mut game, 111, 222, 1); }
@@ -636,11 +727,10 @@ fn refused_request_is_an_explicit_failure_not_an_infinite_reload() {
         actual_choose_request(
             &mut g,
             4,
-            Request {
-                attacker_kind: target,
-            },
+            Request::new(target),
         );
-        assert_eq!(REQUESTED.load(Ordering::Relaxed), target);
+        let asked = if target == 0xbeef { u32::MAX } else { target };
+        assert_eq!(REQUESTED.read(), (asked != u32::MAX).then(|| relative(asked)));
         assert_eq!(g.failed, Some("Attacker unavailable"));
     }
 }
@@ -651,13 +741,13 @@ fn accepted_request_waits_and_busy_loader_does_not_receive_request() {
     READY.store(true, Ordering::Relaxed);
     ACCEPT.store(true, Ordering::Relaxed);
     let mut g = Game::at(Step::Reload);
-    actual_choose_request(&mut g, 4, Request { attacker_kind: 31 });
-    assert_eq!(REQUESTED.load(Ordering::Relaxed), 31);
+    actual_choose_request(&mut g, 4, Request::new(31));
+    assert_eq!(REQUESTED.read(), Some(relative(31)));
     assert_eq!(g.failed, None);
     assert_eq!(g.step, Step::Reload);
     reset();
-    actual_choose_request(&mut g, 4, Request { attacker_kind: 31 });
-    assert_eq!(REQUESTED.load(Ordering::Relaxed), u32::MAX);
+    actual_choose_request(&mut g, 4, Request::new(31));
+    assert_eq!(REQUESTED.read(), None);
     assert_eq!(g.step, Step::Choose);
 }
 
@@ -681,6 +771,72 @@ fn completed_reload_with_wrong_real_body_fails_without_ownership_grant() {
 }
 
 #[test]
+fn same_kind_attacker_pick_loads_the_requested_form_and_returns_to_the_original_colour() {
+    const KIND: u32 = 0x2b;
+    const FIRST_COLOUR: u32 = 2;
+    const SECOND_COLOUR: u32 = 6;
+    let original = FighterLook::exact(KIND, FIRST_COLOUR as u8).unwrap();
+    reset();
+    let body = [0u32, 0, 0, KIND];
+    BODY.store(body.as_ptr() as usize, Ordering::Relaxed);
+    CPU_COSTUME.store(FIRST_COLOUR, Ordering::Relaxed);
+    READY.store(true, Ordering::Relaxed);
+    ACCEPT.store(true, Ordering::Relaxed);
+
+    let mut g = Game::at(Step::Reload);
+    let request = Request { attacker_kind: KIND, form: 2 };
+    g.requested = Some(request);
+    g.original = Some(original);
+    actual_choose_request(&mut g, KIND, request);
+    assert_eq!(REQUESTED.read(), Some(relative(KIND | 2 << 8)));
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 1);
+
+    CPU_COSTUME.store(SECOND_COLOUR, Ordering::Relaxed);
+    unsafe { actual_reload(&mut g, 111, 222, 1); }
+    assert_eq!(g.step, Step::Place);
+    g.step = Step::Restore;
+    unsafe { actual_restore(&mut g, true, 1); }
+    assert_eq!(REQUESTED.read(), Some(original));
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 2);
+    assert_eq!(g.step, Step::Restore);
+
+    CPU_COSTUME.store(FIRST_COLOUR, Ordering::Relaxed);
+    unsafe { actual_restore(&mut g, true, 1); }
+    assert_eq!(g.step, Step::Off);
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn edge_service_returns_the_exact_colour_after_the_same_kind_opponent() {
+    use runtime::features::edge_juggle as edge;
+
+    const KIND: u32 = 0x56;
+    let original = FighterLook::exact(KIND, 4).unwrap();
+    let alternate = KIND | 2 << 8;
+    reset();
+    EDGE_VISIBLE_KIND.store(KIND, Ordering::Relaxed);
+    EDGE_SELECTION.store(alternate, Ordering::Relaxed);
+    CPU_COSTUME.store(4, Ordering::Relaxed);
+    READY.store(true, Ordering::Relaxed);
+    ACCEPT.store(true, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUESTED.read(), Some(relative(alternate)));
+    assert!(edge::restoring());
+
+    CPU_COSTUME.store(5, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 1, "the selected form settled");
+    EDGE_SELECTION.store(u32::MAX, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUESTED.read(), Some(original));
+    assert!(edge::restoring());
+    CPU_COSTUME.store(4, Ordering::Relaxed);
+    edge::step();
+    assert_eq!(REQUEST_COUNT.load(Ordering::Relaxed), 2);
+    assert!(!edge::restoring());
+}
+
+#[test]
 fn restore_waits_through_replacement_then_real_cleanup_clears_temporary_kind() {
     reset();
     let mut g = Game::at(Step::Restore);
@@ -701,7 +857,7 @@ fn restore_waits_through_replacement_then_real_cleanup_clears_temporary_kind() {
         actual_restore(&mut g, true, 1);
     }
     assert!(g.restore_requested);
-    assert_eq!(REQUESTED.load(Ordering::Relaxed), 4);
+    assert_eq!(REQUESTED.read(), Some(relative(4)));
     assert_eq!(TEMP_KIND.load(Ordering::Relaxed), 4);
     unsafe {
         actual_discovery(&mut g, 11, 1);
@@ -728,7 +884,7 @@ fn restore_grounded_teeter_releases_control_and_restores_original_once() {
     READY.store(true, Ordering::Relaxed);
     ACCEPT.store(true, Ordering::Relaxed);
     let mut g = Game::at(Step::Restore);
-    g.original = Some(34);
+    g.original = Some(relative(34));
     unsafe {
         actual_restore(&mut g, true, 1);
     }
@@ -738,8 +894,8 @@ fn restore_grounded_teeter_releases_control_and_restores_original_once() {
         "Off must relinquish neutral practice control"
     );
     assert_eq!(
-        REQUESTED.load(Ordering::Relaxed),
-        34,
+        REQUESTED.read(),
+        Some(relative(34)),
         "grounded teeter is a native resting state"
     );
     assert!(g.restore_requested);

@@ -1469,6 +1469,31 @@ fn scrollback_review_both_history_lock_sites_are_game_callbacks_only() {
     }
 }
 
+/// The actual native entries must stay visible to the shared-lock walk when a setup load waits for a costume reload.
+#[test]
+fn setup_costume_restore_locks_are_game_thread_only() {
+    let frame = "cpu::on_frame";
+    let dispatch = "native_service::training_mod_native_service_dispatch";
+    for (build, graph) in [("shipped", runtime_graph()), ("diag", diag_runtime_graph())] {
+        let (ctx, scan) = scan(&graph);
+        let shared = shared_locks(&ctx, &scan);
+        for (file, lock, takes) in [
+            ("features/states/costume_restore.rs", "PENDING",
+             [("costume_restore::holds", frame), ("costume_restore::refuse_setup_reload", dispatch)]),
+            ("features/states/setups.rs", "HELD_RESTORE",
+             [("setups::service", frame), ("setups::answer_failed_costume_reload", dispatch)]),
+        ] {
+            let index = ctx.locks.iter().position(|(f, l)| f == file && l == lock).unwrap();
+            for (take, entry) in takes {
+                let expected = format!("{take} (hook {entry})");
+                assert!(shared.game_waits.get(&index).is_some_and(|waits| waits.contains(&expected)),
+                        "{build}: {file}::{lock}: {expected} missing from {:?}", shared.game_waits.get(&index));
+            }
+            assert!(!shared.plugin_holds.contains_key(&index), "{build}: {file}::{lock} held by worker: {:?}", shared.plugin_holds.get(&index));
+        }
+    }
+}
+
 /// A camera mutex is forbidden even if no plugin thread holds it. Seed the real callbacks and require the normal
 /// game-entry walk to find each wait from cpu::on_frame; a disconnected camera callback cannot make this test pass.
 #[test]

@@ -52,6 +52,28 @@ pub fn cycle_members_excluding(roster: OrderedFighterRoster, admitted: MiiAdmiss
     out
 }
 
+/// A precisely different costume group or Solo Popo can share the native kind of slot zero.
+pub fn allowed_original_group(
+    original: Option<TrioFighter>, roster: OrderedFighterRoster, separate_ice_climbers: bool,
+) -> Option<u32> {
+    let original = original?;
+    let kind = original.kind();
+    if kind == 0x4b && separate_ice_climbers {
+        return Some(kind);
+    }
+    let selected = roster.choice(kind)?;
+    original.form().zip(selected.form())
+        .filter(|(a, b)| a != b)
+        .map(|_| kind)
+}
+
+pub fn slot_zero_exclusion(
+    original: Option<TrioFighter>, roster: OrderedFighterRoster, original_solo: bool, cycle_solo: bool,
+) -> Option<u32> {
+    let kind = original?.kind();
+    (allowed_original_group(original, roster, original_solo != cycle_solo) != Some(kind)).then_some(kind)
+}
+
 /// The numbered order of a cycle (what the grid numbers 1, 2, …): `members` with the fighter group of `excluded` taken
 /// out (slot 0: the role's original after `roster_grid::cycle_exclusion`; a Mii class original takes no fighter group
 /// out), and one entry per fighter group and per Mii class, as `mii_cycle::next_cycle` builds its choices.
@@ -179,8 +201,8 @@ pub struct RoleView {
 /// `[Player, CPU]` of a typed menu. The CPU's cycle is always on.
 pub fn role_views(menu: &crate::engine::compat::menu::TrainingModpackMenu) -> [RoleView; 2] {
     [
-        RoleView { selected: menu.player_character.kind(), cycle_on: menu.trio_practice == crate::engine::compat::menu::OnOff::ON },
-        RoleView { selected: menu.cpu_character.kind(), cycle_on: true },
+        RoleView { selected: menu.player_character.encoded(), cycle_on: menu.trio_practice == crate::engine::compat::menu::OnOff::ON },
+        RoleView { selected: menu.cpu_character.encoded(), cycle_on: true },
     ]
 }
 

@@ -1,5 +1,6 @@
 //! Worker-to-game setup transactions. The only game-owned lock is taken by
 //! service; UI reads a small facts copy and moves already-allocated jobs.
+use super::costume_restore::{self, Load, Progress};
 use crate::editors::setups::Res;
 use crate::engine::mii::lifetime::Configuration;
 pub(crate) use crate::model::state::setup_transaction::{Target, Ticket};
@@ -27,7 +28,11 @@ fn write_facts(facts: Option<Facts<Configuration>>) {
     FACTS.write(facts);
 }
 static JOBS: Exchange<Job> = Exchange::new();
+/// The game owns this existing job box until both costumes are ready. The
+/// original exchange continues to own its reply/persistence lifetime.
+static HELD_RESTORE: hos_lock::Mutex<Option<(Ticket, Box<Job>)>> = hos_lock::Mutex::new(None);
 const BUSY: &str = "A setup is already being saved or restored";
+const COSTUME_FAILED: &str = "Setup costume reload failed";
 
 enum Action {
     /// `here`: both fighters where they stand now (Save setup here); otherwise the bound save's slot.
@@ -80,6 +85,7 @@ pub(super) fn saved_identities(file: &SaveFile) -> [[Option<Configuration>; 5]; 
 
 pub(super) fn retire_session() {
     SESSION.fetch_add(1, Ordering::AcqRel);
+    cancel_held_restore();
     clear_facts();
 }
 
@@ -188,16 +194,48 @@ pub(crate) fn poll(ticket: Ticket) -> Option<Result<Outcome, &'static str>> {
     })())
 }
 
+pub(super) fn cancel_held_restore() {
+    let held = HELD_RESTORE.lock().take();
+    if let Some((ticket, mut job)) = held {
+        costume_restore::cancel(Load::Setup(ticket));
+        job.result = Err(Refusal::Ownership.message());
+        JOBS.finish_game(ticket, job, false);
+        crate::runtime::ui::worker::wake();
+    }
+}
+
+/// Native service runs while a visible install suspends the P1 callback.
+pub(super) fn answer_failed_costume_reload(ticket: Ticket) {
+    let job = {
+        let mut held = HELD_RESTORE.lock();
+        if held.as_ref().is_some_and(|(owner, _)| *owner == ticket) {
+            held.take().map(|(_, job)| job)
+        } else {
+            None
+        }
+    };
+    if let Some(job) = job {
+        finish_restore_refusal(ticket, job, COSTUME_FAILED);
+    }
+}
+
+fn finish_restore_refusal(ticket: Ticket, mut job: Box<Job>, reason: &'static str) {
+    job.result = Err(reason);
+    JOBS.finish_game(ticket, job, false);
+    crate::runtime::ui::worker::wake();
+}
+
 /// P1 game callback, before the ordinary enable gate (Y also works when disabled).
 pub(super) unsafe fn service() {
     let session = SESSION.load(Ordering::Acquire);
     let observed = super::preview::observe().ok();
+    let numbered_pending = costume_restore::numbered().is_some();
     let current = observed.as_ref().and_then(|(identity, _)| {
         super::with(|state| Facts {
             session,
             owned: true,
-            busy: state.machine.setup_busy(),
-                enabled: state.settings.enable,
+            busy: numbered_pending || state.machine.setup_busy(),
+            enabled: state.settings.enable,
             stage: identity.stage,
             kinds: identity.kinds,
             miis: identity.miis,
@@ -205,9 +243,41 @@ pub(super) unsafe fn service() {
         })
     });
     write_facts(current);
-    let Some((ticket, mut job)) = JOBS.take_game() else {
-        return;
-    };
+    let held = HELD_RESTORE.lock().take();
+    let resumed = held.is_some();
+    let Some((ticket, mut job)) = held.or_else(|| JOBS.take_game()) else { return; };
+    let load = Load::Setup(ticket);
+    if let Action::Bind { prepared, restore: true } = &job.action {
+        let saved = prepared.saved_costumes();
+        if saved.iter().any(|(_, costume)| costume.is_some()) {
+            let eligible = current.as_ref().is_some_and(|facts| prepared.validate(job.target, facts, true).is_ok());
+            let progress = if resumed {
+                costume_restore::service(load, eligible)
+            } else if eligible {
+                costume_restore::begin(load, saved)
+            } else {
+                // The ordinary transaction below reports the specific eligibility failure.
+                Progress::Ready
+            };
+            match progress {
+                Progress::Waiting => {
+                    let mut held = HELD_RESTORE.lock();
+                    if costume_restore::holds(load) {
+                        *held = Some((ticket, job));
+                    } else {
+                        drop(held);
+                        finish_restore_refusal(ticket, job, COSTUME_FAILED);
+                    }
+                    return;
+                }
+                Progress::Refused => {
+                    finish_restore_refusal(ticket, job, Refusal::Ownership.message());
+                    return;
+                }
+                Progress::Ready => {}
+            }
+        }
+    }
     let mut writing = false;
     let mut loading = false;
     job.result = (|| {
@@ -224,7 +294,7 @@ pub(super) unsafe fn service() {
             if job.target.session != SESSION.load(Ordering::Acquire) {
                 return Err(Refusal::Session.message());
             }
-            current.busy = state.machine.setup_busy();
+            current.busy = numbered_pending || state.machine.setup_busy();
             current.enabled = state.settings.enable;
             if current.busy {
                 return Err(Refusal::Busy.message());
@@ -283,6 +353,7 @@ pub(super) unsafe fn service() {
         }
         Ok(())
     })();
+    costume_restore::cancel(load);
     JOBS.finish_game(ticket, job, writing);
     if writing {
         super::DIRTY.store(true, Ordering::Release);

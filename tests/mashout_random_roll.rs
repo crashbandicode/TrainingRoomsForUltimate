@@ -54,8 +54,9 @@ mod natives {
 }
 mod runtime { pub mod roster { pub mod character_roster {
     pub fn cpu_reload_ready() -> bool { crate::READY.load(crate::Ordering::Relaxed) }
-    pub fn request_practice_cpu_kind(kind: u32) -> bool {
-        crate::REQUESTED.store(kind, crate::Ordering::Relaxed);
+    pub fn observed_practice_cpu(kind: u32, _: usize) -> Option<crate::Fighter> { Some(crate::Fighter(kind)) }
+    pub fn request_practice_cpu(fighter: crate::Fighter) -> bool {
+        crate::REQUESTED.store(fighter.kind(), crate::Ordering::Relaxed);
         crate::REQUEST_COUNT.fetch_add(1, crate::Ordering::Relaxed);
         true
     }
@@ -66,6 +67,17 @@ mod clatter_set { pub fn release() {} }
 enum Step { Off, Choose, Reload, Restore, Release, Place, Entering, Held }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Scenario { attacker_kind: u32 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fighter(u32);
+type FighterLook = Fighter;
+impl Fighter {
+    fn kind(self) -> u32 { self.0 }
+    fn relative(fighter: Self) -> Self { fighter }
+    fn matches_practice_cpu(self, live: Self) -> bool { self == live }
+}
+impl Scenario {
+    fn attacker(self) -> Option<Fighter> { Some(Fighter(self.attacker_kind)) }
+}
 /// The Random attacker: every roll may name another fighter (moves.rs Config::resolve, RANDOM_ATTACKER).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Config { random: bool }
@@ -76,7 +88,7 @@ impl Config {
 }
 struct Game {
     generation: u64, step: Step, requested: Option<Scenario>, roll: Option<Scenario>, p1: usize, cpu: usize, saw_catch: bool,
-    followed: bool, trolley: Option<()>, hero: Option<()>, original: Option<u32>, config: Option<Config>,
+    followed: bool, trolley: Option<()>, hero: Option<()>, original: Option<FighterLook>, config: Option<Config>,
     clock: Option<()>, restore_requested: bool, failed: Option<&'static str>, trail_magic: Option<()>,
     prep_damage: Option<()>, buffed: Option<(usize, u32)>,
 }

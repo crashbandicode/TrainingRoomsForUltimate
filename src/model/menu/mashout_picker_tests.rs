@@ -1,6 +1,6 @@
 //! rc15/mashout-grid-picker: Practice games > Mash out picks its fighter and move on the portrait grid. A on a chip opens
 //! a popup over it with only that fighter's valid options from the reviewed move table (`moves`); the picker writes the
-//! same three keys and values the State / Attacker move / Grab type dropdowns wrote.
+//! same three keys the State / Attacker move / Grab type dropdowns wrote. The paired tiles also store the shown form.
 lib_unit_tests! {
 use super::*;
 use crate::editors::roster::RosterEditor;
@@ -138,6 +138,31 @@ fn mashout_popup_opens_over_the_chip() {
     assert_eq!(popup_lines(&m), ["Grab  <  Standing  >"]);
 }
 
+#[test]
+fn mashout_picker_restores_the_committed_form_after_reboot() {
+    for (kind, stock_costume) in [(0x2b, 4), (0x56, 1)] {
+        let mut m = menu();
+        open(&mut m);
+        let cell = home(kind);
+        let mut editor = RosterEditor::new(RosterUse::Mashout);
+        editor.apply(&mut m, cell, Button::X);
+        editor.apply(&mut m, cell, Button::A);
+        assert_eq!(m.mashout_pop().unwrap().cell, cell);
+        m.press(Button::A);
+        assert_eq!(picker::chip_of(m.mashout_config().unwrap()), Some(Chip::Fighter(kind)));
+
+        let saved = crate::model::settings::parse(&m.settings().to_json()).settings;
+        let mut rebooted = Menu::new(saved, Env::default());
+        rebooted.open_editor(Editor::MashoutPicker);
+        let (seek, button) = rebooted.take_roster_press().unwrap();
+        let mut editor = RosterEditor::new(RosterUse::Mashout);
+        editor.apply(&mut rebooted, usize::from(seek), button);
+        let mut rendered = Frame::new();
+        editor.decorate_mashout(&mut rendered, &rebooted);
+        assert_eq!(rendered.tile_n[cell], kind as u16 | (stock_costume << 8), "kind {kind:#x}");
+    }
+}
+
 /// Operator review of the preview (primary 15:49Z): the popup is sized to its content, its widest line plus the padding.
 #[test]
 fn mashout_popup_box_fits_its_widest_line() {
@@ -269,7 +294,7 @@ fn mashout_greyed_fighters_cannot_be_picked() {
     assert_eq!(picker::choices(Chip::Fighter(0x7f)).count(), 0);
     let mut m = menu();
     let before = m.settings().menu.clone();
-    m.mashout_open(Chip::Fighter(0x7f), 0);
+    m.mashout_open(Chip::Fighter(0x7f), 0, None);
     assert!(m.mashout_pop().is_none());
     assert_eq!(m.settings().menu, before);
 }
@@ -342,14 +367,14 @@ fn mashout_row_shows_the_chosen_fighter_and_move() {
 
 #[test]
 fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
-    // Parity: every configuration the dropdowns could write is reachable on the grid and written with the same three
-    // keys and values; the grid writes nothing else.
+    // Every old dropdown choice is reachable and uses the same three keys. Choosing a paired tile also records the
+    // first form shown by the factory picker in the existing attacker value.
     let mut cases = Vec::new();
     for state in 0..moves::STATE_LABELS.len() {
         for option in (0..moves::attacker_count(state)).filter(|o| moves::attacker_offered(state, *o)) {
             let attacker = moves::attacker_index(state, option).unwrap();
-            let grabs = if moves::uses_grab(Config { state, attacker, grab: 0 }) { 0..moves::GRAB_LABELS.len() } else { 0..1 };
-            cases.extend(grabs.map(|grab| Config { state, attacker, grab }));
+            let grabs = if moves::uses_grab(Config { state, attacker, grab: 0, ..Config::default() }) { 0..moves::GRAB_LABELS.len() } else { 0..1 };
+            cases.extend(grabs.map(|grab| Config { state, attacker, grab, ..Config::default() }));
         }
     }
     let picker_total: usize = moves::ATTACKERS.iter().map(|(k, _)| Chip::Fighter(*k)).chain([Chip::Random])
@@ -359,7 +384,10 @@ fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
         let mut m = menu();
         let factory = m.settings().menu.clone();
         open(&mut m);
-        match picker::chip_of(want).expect("a chip") {
+        let chip = picker::chip_of(want).expect("a chip");
+        let attacker_form = matches!(chip, Chip::Fighter(0x2b | 0x56))
+            .then_some(crate::engine::swap::trio::CostumeForm::First);
+        match chip {
             Chip::Random => RosterEditor::new(RosterUse::Mashout).apply(&mut m, RANDOM_CELL, Button::A),
             Chip::Fighter(kind) => _ = a_on(&mut m, kind),
         }
@@ -372,10 +400,13 @@ fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
         let mut old = factory.clone();
         let hot = |len: usize, i: usize| { let mut v = vec![0u8; len]; v[i] = 1; v };
         old.set(moves::STATE_ROW, &hot(moves::STATE_LABELS.len(), want.state)).unwrap();
-        old.set(moves::ATTACKER_ROW, &hot(moves::ATTACKER_LABELS.len(), want.attacker)).unwrap();
+        let mut attacker = hot(moves::ATTACKER_LABELS.len(), want.attacker);
+        if attacker_form.is_some() { attacker[want.attacker] = 2; }
+        old.set(moves::ATTACKER_ROW, &attacker).unwrap();
         if moves::uses_grab(want) { old.set(moves::GRAB_ROW, &hot(moves::GRAB_LABELS.len(), want.grab)).unwrap(); }
         assert_eq!(m.settings().menu, old, "{want:?}");
-        assert_eq!(Config::from_snapshot(&m.settings().menu), Some(Config { grab: if moves::uses_grab(want) { want.grab } else { 0 }, ..want }));
+        let grab = if moves::uses_grab(want) { want.grab } else { 0 };
+        assert_eq!(Config::from_snapshot(&m.settings().menu), Some(Config { grab, attacker_form, ..want }));
     }
 }
 
@@ -403,7 +434,7 @@ fn mashout_old_setting_opens_on_its_chip_and_option() {
     // Every valid saved setting maps back to the chip and line that write it.
     for (kind, _) in moves::ATTACKERS {
         for (line, c) in picker::choices(Chip::Fighter(*kind)).enumerate() {
-            let config = Config { state: c.state, attacker: c.attacker, grab: 0 };
+            let config = Config { state: c.state, attacker: c.attacker, grab: 0, ..Config::default() };
             assert_eq!((picker::chip_of(config), picker::line_of(config)), (Some(Chip::Fighter(*kind)), Some(line)));
         }
     }

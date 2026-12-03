@@ -24,6 +24,7 @@ use delay::DelaySpec;
 use grid::{ConsoleMode, GridKind, GridLayout, Move, RosterUse};
 use input::Button;
 use options::{CHORD_ROWS, SITUATIONS, SWAP_GROUP_IDS};
+use crate::model::trio::{CostumeForm, TrioFighter};
 use table::{game_group, Control, Editor, Game, Page, Row, GROUPS, ROWS};
 
 use super::practice_games::retired;
@@ -495,6 +496,7 @@ pub struct MashoutPop {
     pub cell: usize,
     pub cursor: usize,
     pub grab: usize,
+    pub form: Option<CostumeForm>,
 }
 
 /// Steps per hold: presses 1–2: 1, 3–6: 2, 7–12: 4, 13–22: 10, then 20.
@@ -1150,9 +1152,13 @@ impl Menu {
     }
 
     fn put_one_hot(&mut self, id: &str, index: usize) {
+        self.put_selected(id, index, 1);
+    }
+
+    fn put_selected(&mut self, id: &str, index: usize, value: u8) {
         let mut row = vec![0u8; self.get(id).len()];
         if let Some(slot) = row.get_mut(index) {
-            *slot = 1;
+            *slot = value;
         }
         self.put(id, &row);
     }
@@ -1264,10 +1270,10 @@ impl Menu {
         Picker::read(&self.settings.menu, game)
     }
 
-    pub fn open_practice_cpu(&mut self, game: Drill, fighter: Option<u32>, cell: usize) {
+    pub fn open_practice_cpu(&mut self, game: Drill, fighter: Option<TrioFighter>, cell: usize) {
         let mut pick = self.practice_cpu_pick(game);
-        pick.select_fighter(fighter);
-        self.put_one_hot(cpu_picker::rows(game).fighter, pick.fighter_index());
+        pick.select_fighter(fighter.map(TrioFighter::encoded));
+        self.put_selected(cpu_picker::rows(game).fighter, pick.fighter_index(), fighter.map_or(1, TrioFighter::pick_value));
         self.put_one_hot(game.difficulty_rows().difficulty, pick.choice);
         self.practice_cpu_pop = Some(cell);
     }
@@ -2416,7 +2422,7 @@ impl Menu {
 
     /// A on a chip of Mash out's grid (`cell`): its popup opens on the saved line when the chip holds the saved choice. A
     /// chip with no valid option opens nothing.
-    pub fn mashout_open(&mut self, chip: super::mashout::picker::Chip, cell: usize) {
+    pub fn mashout_open(&mut self, chip: super::mashout::picker::Chip, cell: usize, form: Option<CostumeForm>) {
         use super::mashout::picker;
         if !picker::pickable(chip) {
             return;
@@ -2424,7 +2430,7 @@ impl Menu {
         let saved = self.mashout_config();
         let cursor = saved.filter(|c| picker::chip_of(*c) == Some(chip)).and_then(picker::line_of).unwrap_or(0);
         let grab = self.get(moves::GRAB_ROW).iter().position(|v| *v != 0).unwrap_or(0);
-        self.mashout_pop = Some(MashoutPop { chip, cell, cursor, grab });
+        self.mashout_pop = Some(MashoutPop { chip, cell, cursor, grab, form });
     }
 
     /// The popup's keys: Up / Down choose a line, Left / Right the grab type of a grab line, A writes the choice and
@@ -2441,7 +2447,7 @@ impl Menu {
             Button::Right if line.grab => pop.grab = (pop.grab + 1) % grabs,
             Button::A => {
                 self.put_one_hot(moves::STATE_ROW, line.state);
-                self.put_one_hot(moves::ATTACKER_ROW, line.attacker);
+                self.put_selected(moves::ATTACKER_ROW, line.attacker, pop.form.map_or(1, |form| form as u8 + 1));
                 if line.grab {
                     self.put_one_hot(moves::GRAB_ROW, pop.grab);
                 }

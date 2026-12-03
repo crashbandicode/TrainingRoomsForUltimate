@@ -1,7 +1,7 @@
 //! Shared selector1/2/3 transaction reads. No slot allocation or lifetime owner.
 //! Callers retain the exact INSTALL/source ticket and commit under their own state lock.
 use super::mii_ordinary_player::native::{
-    authority, check, check_helpers_for, foreign_kind, helper_kind, helper_snapshot_for, helpers,
+    authority, check, check_helpers_for, control, foreign_kind, helper_kind, helper_snapshot_for, helpers,
     pointer, span, Scalars,
 };
 use crate::runtime::mii::mii_native_access::*;
@@ -100,10 +100,6 @@ impl Map {
     pub(crate) fn physical(&self) -> [usize; 8] {
         self.extras.physical(&self.entries)
     }
-}
-/// Native setup's row/control sources; retained independently of the adapter-owned scalars.
-unsafe fn control(row: usize) -> [u8; 7] {
-    [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7].map(|offset| rd(row, offset))
 }
 pub(crate) unsafe fn map(entry: usize, owner: usize) -> Result<Map, &'static str> {
     map_in(entry,owner,false)
@@ -593,6 +589,9 @@ pub(crate) unsafe fn publication_in(
     // A bank switch publishes before any native write: the FE is still the
     // outgoing window and every mirror is the current one, so the full current
     // walk applies (no staged branch); the exact FE/header equality is below.
+    let control = if phase == PublicationPhase::Reload && source.is_none() {
+        role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?
+    } else { before.control };
     let staged = match phase {
         PublicationPhase::Reload => Some((descriptor, selected)),
         PublicationPhase::BankSwitch { .. } => None,
@@ -608,7 +607,7 @@ pub(crate) unsafe fn publication_in(
         now.index == before.index
             && now.scalars == before.scalars
             && now.record == before.record
-            && now.control == before.control,
+            && now.control == control,
         "selector old scalars/control/destination changed",
     )?;
     let own = now.owners[owner].ok_or("selected owner absent")?;
@@ -780,11 +779,14 @@ pub(crate) unsafe fn completed(
         "ready protected union changed",
     )?;
     let index = u16::from_le_bytes(descriptor[0x46..0x48].try_into().unwrap());
+    let control = if source.is_none() {
+        role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?
+    } else { before.control };
     check(
         now.index == index
             && now.descriptor == *descriptor
             && now.scalars == scalars
-            && now.control == before.control,
+            && now.control == control,
         "ready original/target configuration differs",
     )?;
     let expected = payload

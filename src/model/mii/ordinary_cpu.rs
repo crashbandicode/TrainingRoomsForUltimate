@@ -435,7 +435,7 @@ pub struct Destination {pub target:Target,pub cursor:Option<usize>}
 
 /// Epoch-bound same-class menu intent. CPU original identity remains outside SavedRole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Request {selection:Option<MenuSelection>,replay:Option<crate::engine::mii::replay::Selection>,receipt_only:bool,direct:Option<(u64,u32)>,refresh_partners:bool,
+pub struct Request {selection:Option<MenuSelection>,replay:Option<crate::engine::mii::replay::Selection>,receipt_only:bool,direct:Option<(u64,crate::model::trio::FighterLook)>,refresh_partners:bool,
     owner:crate::engine::mii::ordinary_player::Requester}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MenuSelection {epoch:u64,active:crate::engine::mii::inventory::Canonical,choice:crate::engine::mii::selection::Choice}
@@ -447,10 +447,16 @@ impl Request {
     pub fn owner(self)->crate::engine::mii::ordinary_player::Requester {self.owner}
     pub const REFRESH_PARTNERS:Self=Self {refresh_partners:true,..Self::CYCLE};
     pub fn refresh_partners(self)->bool {self.refresh_partners}
-    pub fn direct(epoch:u64,kind:u32)->Option<Self> {
-        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})
+    pub fn direct(epoch:u64,look:crate::model::trio::FighterLook)->Option<Self> {
+        (epoch!=0).then_some(Self {direct:Some((epoch,look)),..Self::CYCLE})
     }
-    pub fn direct_kind(self)->Option<u32> {self.direct.map(|(_,kind)|kind)}
+    pub fn direct_choice(self) -> Option<crate::model::trio::FighterLook> {
+        self.direct.map(|(_, look)| look)
+    }
+    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|look| look.kind()) }
+    pub fn clip_kind(self) -> Option<u32> {
+        self.direct_kind().filter(|_| self.owner == crate::engine::mii::ordinary_player::Requester::User)
+    }
     pub fn from_replay(selection:crate::engine::mii::replay::Selection)->Option<Self> {
         if selection.target.configuration().is_none()
             && crate::engine::mii::inventory::MiiClass::from_kind(selection.target.kind()).is_some() {return None;}

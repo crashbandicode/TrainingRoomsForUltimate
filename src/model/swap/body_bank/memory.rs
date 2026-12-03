@@ -177,11 +177,11 @@ pub fn admit(headroom: Option<u64>, outstanding: u64, cost: GroupCost) -> Decisi
     Decision { admission, headroom, outstanding, available, need }
 }
 
-/// The cost a Reload is admitted on and the build its outgoing window returns: kinds the outgoing window already
-/// holds bring no new files, so a form made only of them is charged its build alone.
-pub fn reload_cost(incoming: &[u32], outgoing: &[u32]) -> (GroupCost, u64) {
+/// Charge incoming costume files in full on a palette change. Otherwise resident kinds only
+/// need a new build. The outgoing window returns its build in both cases.
+pub fn reload_cost(incoming: &[u32], outgoing: &[u32], costume_changed: bool) -> (GroupCost, u64) {
     let mut cost = group_cost(incoming);
-    if incoming.iter().all(|k| outgoing.contains(k)) { cost.prefetch = 0; }
+    if !costume_changed && incoming.iter().all(|k| outgoing.contains(k)) { cost.prefetch = 0; }
     (cost, group_cost(outgoing).build)
 }
 
@@ -352,15 +352,30 @@ mod tests {
     }
 
     fn a_reload_of_resident_kinds_is_charged_its_build_only() {
-        let (same, returned) = reload_cost(&[0x4a], &[0x4a]);
+        let (same, returned) = reload_cost(&[0x4a], &[0x4a], false);
         assert_eq!(same, GroupCost { prefetch: 0, build: kind_cost(0x4a).build });
         assert_eq!(returned, kind_cost(0x4a).build);
         assert_eq!(reload_admission(Some(36_917_248), same, returned).admission, Admission::Admit);
-        let (pair, returned) = reload_cost(&[0x4b, 0x4c], &[0x4a]);
+        let (pair, returned) = reload_cost(&[0x4b, 0x4c], &[0x4a], false);
         assert_eq!(pair.prefetch, 59_506_688);
         assert_eq!(reload_admission(Some(36_917_248), pair, returned).admission, Admission::Refuse);
-        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b]).0.prefetch, 59_506_688);
-        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b, 0x4c, 0x14]).0.prefetch, 0);
+        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b], false).0.prefetch, 59_506_688);
+        assert_eq!(reload_cost(&[0x4b, 0x4c], &[0x4b, 0x4c, 0x14], false).0.prefetch, 0);
+    }
+
+    fn a_same_kind_costume_reload_charges_incoming_files() {
+        for kind in [0x2b, 0x56] {
+            let (resident, resident_returned) = reload_cost(&[kind], &[kind], false);
+            let (cold, returned) = reload_cost(&[kind], &[kind], true);
+            assert_eq!(cold, group_cost(&[kind]));
+            assert!(cold.prefetch > 0);
+            assert_eq!(resident.prefetch, 0);
+            assert_eq!(returned, resident_returned);
+            let boundary = admit(Some(u64::MAX), 0, cold).need - returned;
+            assert_eq!(reload_admission(Some(boundary), cold, returned).admission, Admission::Admit);
+            assert_eq!(reload_admission(Some(boundary - 1), cold, returned).admission, Admission::Refuse);
+            assert_eq!(reload_admission(Some(boundary - 1), resident, returned).admission, Admission::Admit);
+        }
     }
 
     fn a_reload_that_fits_is_admitted() {
@@ -400,7 +415,7 @@ mod tests {
 
     fn reload_watch_and_purge_are_checked_before_the_refusal() {
         let source = include_str!("../../../runtime/roster/native_body_bank.rs");
-        let body = source.split("pub(super) fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let body = source.split("fn reload_room(").nth(1).unwrap().split("\n}\n").next().unwrap();
         let watch = body.find("RELEASE_WATCH.lock()").unwrap();
         let admission = body.find("admit_reload(").unwrap();
         let purge = body.find("wait.step(").unwrap();
@@ -450,6 +465,7 @@ mod tests {
             ("the_ice_climbers_pair_is_charged_its_measured_cost", the_ice_climbers_pair_is_charged_its_measured_cost as fn()),
             ("reload_at_boot3_numbers_is_refused", reload_at_boot3_numbers_is_refused as fn()),
             ("a_reload_of_resident_kinds_is_charged_its_build_only", a_reload_of_resident_kinds_is_charged_its_build_only as fn()),
+            ("a_same_kind_costume_reload_charges_incoming_files", a_same_kind_costume_reload_charges_incoming_files as fn()),
             ("a_reload_that_fits_is_admitted", a_reload_that_fits_is_admitted as fn()),
             ("an_unreadable_headroom_admits_the_reload", an_unreadable_headroom_admits_the_reload as fn()),
             ("a_short_reload_frees_parked_groups_before_it_is_refused", a_short_reload_frees_parked_groups_before_it_is_refused as fn()),

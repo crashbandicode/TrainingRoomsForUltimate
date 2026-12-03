@@ -1,6 +1,32 @@
 //! Shared role claims and committed foreign-kind evidence. Values only.
 use {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};
 
+use crate::model::kirby_copy_pair::COSTUME_FIELD;
+
+const CONTROL_COSTUME: usize = 4;
+pub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];
+
+pub(crate) fn costume_row_allowed(owner: u32, costume: u8) -> bool {
+    matches!(owner, 0 | 1 | 4) && costume <= 7
+}
+
+/// The only colour byte that a canonical Reload declares before phase 6.
+pub(crate) fn reload_costume(owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70]) -> Result<Option<u8>, &'static str> {
+    let costume = staged[COSTUME_FIELD];
+    if costume == before[COSTUME_FIELD] { return Ok(None); }
+    if !costume_row_allowed(owner, costume) { return Err("invalid Reload costume row"); }
+    Ok(Some(costume))
+}
+
+/// Keep all captured control bytes except the one the Reload writes.
+pub(crate) fn expected_control(mut control: [u8; 7], owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70])
+    -> Result<[u8; 7], &'static str> {
+    if let Some(costume) = reload_costume(owner, before, staged)? {
+        control[CONTROL_COSTUME] = costume;
+    }
+    Ok(control)
+}
+
 /// Native Mii rows use their selector. Ordinary indices are placeholders; neither
 /// builder nor companion accesses G for their kinds. Pointer/row identity stays exact.
 pub fn current_record_claim(kind:u32,index:u16)->bool {
@@ -272,12 +298,42 @@ mod tests {
         assert!(!foreign_kind(stale, 9, 9, 0x4a, Some(committed)));
     }
 
+    fn a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof() {
+        for (owner, mut before, previous, costume) in [
+            (0, [10, 11, 12, 13, 0, 15, 16], 0, 4), // Player Olimar to Alph.
+            (1, [20, 21, 22, 23, 0, 25, 26], 0, 1), // CPU Byleth.
+            (4, [30, 31, 32, 33, 0, 35, 36], 7, 3), // Return to another palette.
+        ] {
+            let palette = CONTROL_OFFSETS.iter().position(|&offset| offset == 0x19).unwrap();
+            before[palette] = previous;
+            let mut observed = before;
+            observed[palette] = costume;
+            let mut outgoing = [0; 0x70];
+            outgoing[COSTUME_FIELD] = previous;
+            let mut staged = outgoing;
+            staged[COSTUME_FIELD] = costume;
+            let expected = expected_control(before, owner, &outgoing, &staged).unwrap();
+            assert_eq!(observed, expected);
+            assert_ne!(before, expected);
+            assert_eq!(Ok(before), expected_control(before, owner, &outgoing, &outgoing));
+            assert!(expected_control(before, 2, &outgoing, &staged).is_err());
+            staged[COSTUME_FIELD] = 8;
+            assert!(expected_control(before, owner, &outgoing, &staged).is_err());
+            for byte in 0..observed.len() {
+                let mut changed = observed;
+                changed[byte] ^= 1;
+                assert_ne!(changed, expected, "unexpected change at E+{:#x}", CONTROL_OFFSETS[byte]);
+            }
+        }
+    }
+
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
     #[test]
     fn case_table() {
         crate::test_table::run(&[
             ("origin_catalog_resolution_uses_unmasked_bytes_and_tokens", origin_catalog_resolution_uses_unmasked_bytes_and_tokens as fn()),
             ("changed_foreign_mii_requires_exact_current_committed_owner", changed_foreign_mii_requires_exact_current_committed_owner as fn()),
+            ("a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof", a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof as fn()),
         ]);
     }
     }

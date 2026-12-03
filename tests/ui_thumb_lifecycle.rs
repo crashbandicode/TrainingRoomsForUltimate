@@ -299,3 +299,25 @@ fn missing_or_replaced_steve_effects_refresh_an_unchanged_frame() {
     assert_eq!(NATIVE.lock().unwrap().released.len(), 21);
     assert!(NATIVE.lock().unwrap().requests.is_empty(), "material icons do not request files");
 }
+
+#[test]
+fn changing_shared_costume_requests_only_its_stock_portrait() {
+    let _test = TEST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    reset();
+    let (tiles, _overlay, panes) = fixtures();
+    let mut frame = roster();
+    frame.tile_n[0] = 0x2b;
+    thumbs::note_frame(&frame);
+    assert!(unsafe { thumbs::run(&panes) });
+    let original = texture::binding(&tiles[0]);
+    let neighbour = texture::binding(&tiles[1]);
+
+    frame.tile_n[0] = 0x042b;
+    frame.tile_sig += 1;
+    thumbs::note_frame(&frame);
+    assert!(unsafe { thumbs::run(&panes) });
+    assert_ne!(texture::binding(&tiles[0]), original);
+    assert_eq!(texture::binding(&tiles[1]), neighbour);
+    let requests = NATIVE.lock().unwrap().requests.clone();
+    assert_eq!(requests, [0x2b, 0, 0x0004_002b], "the resolver receives kind and costume independently");
+}

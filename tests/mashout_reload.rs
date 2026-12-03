@@ -47,7 +47,8 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
         "if matches!(game.step, Step::Held | Step::Entering | Step::Result)",
     );
     let reload = block(source, "Step::Reload => {");
-    let choose = block(source, "if kind != request.attacker_kind {");
+    let choose = block(source, "if !FighterLook::relative(wanted).matches_practice_cpu(live) {");
+    let choose_wanted = block(source, "let Some(wanted) = request.attacker() else {");
     let choose_gate = block(block(source, "Step::Choose => {"), "if !released");
     let release_start = source.find("let released =").unwrap();
     let release = &source[release_start..=release_start + source[release_start..].find(';').unwrap()];
@@ -65,11 +66,23 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
     let end = block(source, "fn end_practice(&mut self) {");
     assert!(source.find(missing).unwrap() < source.find(identity).unwrap());
     assert!(source.find(identity).unwrap() < source.find("SEEDS.drain(").unwrap());
+    let edge_service = include_str!("../src/runtime/features/edge_juggle/practice_cpu.rs");
+    let edge_picker = include_str!("../src/model/edge_juggle/picker.rs");
+    let edge_model = &edge_picker[edge_picker.find("const FORM_GROUPS").unwrap()
+        ..edge_picker.find("pub const HERO").unwrap()];
+    let trio = include_str!("../src/model/swap/trio.rs").split("impl Serialize").next().unwrap()
+        .replace("use serde::{Deserialize, Deserializer, Serialize, Serializer};", "");
+    let choices = include_str!("../src/model/swap/choices.rs");
     let fixture = FIXTURE
+        .replace("// EDGE_CPU_SERVICE", edge_service)
+        .replace("// EDGE_CPU_MODEL", edge_model)
+        .replace("// FIGHTER_CHOICES", choices)
+        .replace("// TRIO", &trio)
         .replace("// MISSING", &format!("{missing};"))
         .replace("// IDENTITY", identity)
         .replace("// RELOAD", reload)
         .replace("// CHOOSE", choose)
+        .replace("// WANTED", &format!("{choose_wanted};"))
         .replace("// RELEASE_CHECK", release)
         .replace("// ADMISSION_GATE", choose_gate)
         .replace("// RESTART", restart)

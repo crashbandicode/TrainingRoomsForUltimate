@@ -13,7 +13,7 @@ pub mod body_bank;
 pub mod swap_model;
 pub mod character_forms;
 pub mod identity_view;
-pub mod trio;
+pub use crate::model::trio;
 pub mod capacity_creation;
 pub mod ordered_roster;
 pub mod mii_cycle;

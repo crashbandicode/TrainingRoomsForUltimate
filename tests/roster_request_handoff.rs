@@ -1,6 +1,76 @@
 //! Execute the real CPU roster request routing and readiness functions in a host-only fixture.
 use std::{fs, process::Command};
 
+#[test]
+fn invalid_cold_reload_rows_are_refused_before_install_ownership() {
+    for (label, source, seam) in [
+        ("Player", include_str!("../src/runtime/mii/mii_ordinary_player.rs"), "unsafe fn begin_prepare("),
+        ("CPU", include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), "unsafe fn begin_prepare("),
+        ("generic", include_str!("../src/runtime/roster/character_roster.rs"), "unsafe fn service_body("),
+    ] {
+        let phase = block(source, seam);
+        let admission = phase.rfind("body_bank::reload_room(").unwrap();
+        let refusal = phase[admission..].find("Err(reason)").unwrap() + admission;
+        let install = phase[admission..].find("INSTALL.try_begin").unwrap() + admission;
+        assert!(admission < refusal && refusal < install, "{label}");
+        assert!(phase[refusal..install].contains("return"));
+    }
+}
+
+#[test]
+fn player_receipt_checks_the_derived_control_and_the_protected_union() {
+    let player = include_str!("../src/runtime/mii/mii_ordinary_native.rs");
+    for phase in ["pub(super) unsafe fn completed(", "pub(super) unsafe fn generic_completed("] {
+        let guard = block(player, phase);
+        assert!(guard.contains("now.control == role_owner::expected_control("), "{phase}");
+        assert!(guard.contains("now.protected=="), "{phase}");
+    }
+}
+
+#[test]
+fn selector_receipts_preserve_control_on_bank_switches_and_for_parked_owners() {
+    let selector = include_str!("../src/runtime/mii/mii_selector_native.rs");
+    for phase in ["pub(crate) unsafe fn publication_in(", "pub(crate) unsafe fn completed("] {
+        let guard = block(selector, phase);
+        assert!(guard.contains("source.is_none()"), "{phase}");
+        assert!(guard.contains("role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?"), "{phase}");
+        assert!(guard.contains("else { before.control }"), "{phase}");
+        assert!(guard.contains("now.control == control") && guard.contains("now.protected == before.protected"), "{phase}");
+    }
+    assert!(block(selector, "pub(crate) unsafe fn publication_in(")
+        .contains("phase == PublicationPhase::Reload && source.is_none()"));
+}
+
+#[test]
+fn generic_cpu_ready_uses_the_same_selector_as_the_ordinary_cpu() {
+    let cpu = include_str!("../src/runtime/mii/mii_ordinary_cpu_native.rs");
+    for phase in ["pub(super) unsafe fn completed(", "pub(super) unsafe fn generic_completed("] {
+        assert!(block(cpu, phase).contains("shared::completed("), "{phase}");
+    }
+}
+
+#[test]
+fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
+    let reload = block(
+        include_str!("../src/runtime/roster/character_roster.rs"),
+        "unsafe fn reload_at_pose(",
+    );
+    let writer = block(
+        include_str!("../src/runtime/roster/presentation.rs"),
+        "pub(super) unsafe fn publish_costume(",
+    );
+    let model = include_str!("../src/model/mii/role_owner.rs");
+    let fixture = include_str!("support/form_receipt_writer.rs")
+        .replace("// RELOAD_WRITER", reload)
+        .replace("// ROW_WRITER", &writer.replace("pub(super)", "pub(crate)"))
+        .replace("// MODEL", &[
+            block(model, "pub(crate) fn costume_row_allowed("),
+            block(model, "pub(crate) fn reload_costume("),
+            block(model, "pub(crate) fn expected_control("),
+        ].join("\n"));
+    run_fixture_with_flags("form-receipt-writer", &fixture, &["-C", "debug-assertions=no"]);
+}
+
 fn replace_once(template: String, marker: &str, replacement: &str) -> String {
     assert_eq!(
         template.matches(marker).count(),
@@ -178,6 +248,50 @@ fn a_late_new_mii_retires_the_same_setup_session_as_an_ordinary_new_pick() {
 }
 
 #[test]
+fn actual_owned_waiting_commit_restores_the_settled_costume() {
+    for adapter in [
+        include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
+        include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
+    ] {
+        let prepare = block(adapter, "unsafe fn begin_prepare(");
+        assert!(prepare.contains("value.requested_costume(inherited)"));
+        assert!(prepare.contains("value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour))"));
+        assert!(prepare.contains("let colour_change = descriptor[0x41] != current.descriptor[0x41];"));
+        assert!(prepare.contains("if !colour_change && (bank_same"));
+    }
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let service = block(roster, "unsafe fn service_body(");
+    assert!(service.contains("same_body && costume.is_none_or(|wanted| wanted == inherited)"));
+    assert!(service.contains("same_body && target.requested_costume(colour).is_none_or(|wanted| wanted == colour)"));
+    assert!(service.contains("body_bank::resource_costume(owner) == Some(colour)"), "a reload still verifies its live R at Ready");
+    let trio = include_str!("../src/model/swap/trio.rs");
+    let choices = include_str!("../src/model/swap/choices.rs");
+    let memory = include_str!("../src/model/swap/character_memory.rs").split("\n#[cfg(test)]").next().unwrap();
+    let backend = include_str!("../src/model/mii/backend.rs");
+    let remembered = include_str!("../src/model/mii/remembered.rs");
+    let mut fixture = include_str!("support/waiting_costume_fixture.rs").to_owned();
+    let palette = roster.split_once("let inherited: u8 = read(entry, 0x41);").unwrap().1
+        .split_once("let saved_costume =").unwrap().0;
+    fixture = replace_once(fixture, "// GENERIC_PALETTE", palette);
+    for (marker, actual) in [
+        ("// CHOICES", choices),
+        ("// [COSTUME_FORM]", block(trio, "pub enum CostumeForm")),
+        ("// [COSTUME_FORM_IMPL]", block(trio, "impl CostumeForm")),
+        ("// TRIO_FIGHTER_IMPL", block(trio, "impl TrioFighter")),
+        ("// WAITING_SESSION", memory),
+        ("// WAITING_VALUE", remembered),
+        ("// CONTINUATION", block(backend, "pub const fn continuation(")),
+        ("// QUICKPLAY_FAMILY", block(backend, "pub const fn quickplay_family(")),
+        ("// COMMIT_OWNED_PICK", block(roster, "fn commit_owned_pick(")),
+        ("// FIGHTER_LOOK_IMPL", block(trio, "impl FighterLook")),
+        ("// ORIGINAL_PICK", block(roster, "fn original_pick(")),
+    ] {
+        fixture = replace_once(fixture, marker, actual);
+    }
+    run_fixture("waiting-costume", &fixture);
+}
+
+#[test]
 fn actual_cpu_request_handoff_and_reload_readiness() {
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let cpu = include_str!("../src/runtime/mii/mii_ordinary_cpu.rs");
@@ -203,9 +317,9 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
         "pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,requester:Requester,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission>");
 
     assert!(player.contains(
-        "pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission>"
+        "pub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,requester:Requester,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission>"
     ));
-    let player_stub = "pub fn intercept_with(_: Role, _: Selection, _: bool, _: impl Fn() -> super::TrainingModpackMenu) -> Option<super::Admission> { None }";
+    let player_stub = "pub fn intercept_with(_: Role, _: Selection, _: bool, _: Requester, _: impl Fn() -> super::TrainingModpackMenu) -> Option<super::Admission> { None }";
     assert!(saved_alpha.contains(
         "pub(super) fn intercept_with(roster_role: Role, selection: Selection, read_menu: impl Fn() -> TrainingModpackMenu) -> Option<bool>"
     ));
@@ -220,7 +334,15 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
     let sync_selection = block(roster, "fn sync_selection(self, fighter: TrioFighter, owner: Requester)");
     let persists = block(model_player, "pub fn persists_selection(owner:Requester)->bool");
     let mut fixture = FIXTURE.to_owned();
-    fixture = replace_once(fixture, "// QUEUE_OWNED", owned);
+    let clip_commits = block(roster, "fn clip_commits(role: Role, selection: Selection, user: bool)");
+    fixture = replace_once(fixture, "// CLIP_COMMITS", &clip_commits.replace("super::roster_requests::", "roster_requests::"));
+    let selection_impl = block(roster, "impl Selection {");
+    let state_blocks_roster = block(roster, "fn state_blocks_roster(restores_costume: bool)");
+    fixture = replace_once(
+        fixture,
+        "// QUEUE_OWNED",
+        &format!("{selection_impl}\n{state_blocks_roster}\n{owned}"),
+    );
     fixture = replace_once(fixture, "// LIVE_OWNER", live_owner);
     fixture = replace_once(fixture, "// SYNC_SELECTION", sync_selection);
     fixture = replace_once(fixture, "// PERSISTS_SELECTION", persists);
@@ -271,14 +393,6 @@ fn actual_cpu_request_handoff_and_reload_readiness() {
     );
     fixture = replace_once(fixture, "// PLAYER_INTERCEPT_STUB", player_stub);
     fixture = replace_once(fixture, "// SAVED_ALPHA_INTERCEPT_STUB", saved_stub);
-    // The old stand-in separated the factory from its Fighter return type.
-    // The actual enqueue closure names TrioFighter, so use the same value type.
-    fixture = replace_once(
-        fixture,
-        "struct TrioFighter;",
-        "type TrioFighter = Fighter;",
-    );
-    fixture = replace_once(fixture, "impl TrioFighter {", "impl Fighter {");
     fixture.push_str(
         r#"
 // Dependency stand-ins for the real closure-taking runtime fragments.
@@ -292,13 +406,22 @@ impl Role {
 "#,
     );
 
-    let dir = crate::test_scratch::Scratch::new("roster-request-handoff");
+    run_fixture("roster-request-handoff", &fixture);
+}
+
+fn run_fixture(label: &str, fixture: &str) {
+    run_fixture_with_flags(label, fixture, &[]);
+}
+
+fn run_fixture_with_flags(label: &str, fixture: &str, flags: &[&str]) {
+    let dir = crate::test_scratch::Scratch::new(label);
     let input = dir.join("actual.rs");
     let binary = dir.join(format!("actual{}", std::env::consts::EXE_SUFFIX));
     fs::write(&input, fixture).unwrap();
     let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let compiled = Command::new(compiler)
         .args(["--edition=2021", "--test"])
+        .args(flags)
         .arg(&input)
         .arg("-o")
         .arg(&binary)
@@ -316,7 +439,7 @@ impl Role {
     print!("{}", String::from_utf8_lossy(&run.stdout));
     assert!(
         run.status.success(),
-        "actual CPU request handoff regression failed:\n{}\n{}",
+        "{label} regression failed:\n{}\n{}",
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
@@ -328,16 +451,20 @@ const FIXTURE: &str = include_str!("support/roster_request_handoff_fixture.rs");
 fn only_the_own_install_clear_preserves_the_editor() {
     let training = include_str!("../src/runtime/lobby/training/mod.rs");
     let recorder = include_str!("../src/runtime/features/recorder.rs");
-    assert!(block(training, "pub(crate) fn clear_session_state(keep_clip:").contains("recorder::session_clear(keep_clip)"));
+    assert!(block(training, "pub(crate) fn clear_session_state(keep_clip:").contains("clear_session_state_for(keep_clip, None)"));
+    assert!(block(training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip)"));
     assert!(block(recorder, "pub fn session_clear(").contains("named_macros::clear_session(keep_clip)"));
     for (production, sites) in [
         (include_str!("../src/runtime/roster/character_roster.rs"), 1),
         (include_str!("../src/runtime/mii/mii_ordinary_player.rs"), 2),
         (include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), 2),
     ] {
-        let clears: Vec<_> = production.lines().filter(|l| l.contains("training::clear_session_state(")).collect();
+        let clears: Vec<_> = production.lines().filter(|l| l.contains("training::clear_session_state(") || l.trim_start().starts_with("clear_roster_session(")).collect();
         assert_eq!(clears.len(), sites);
-        assert!(clears.iter().all(|l| l.contains("roster_requests::owns_install(")));
+        assert!(clears.iter().all(|l| l.contains("roster_requests::owns_install(") || l.contains("clear_roster_session(")));
+        if production.contains("fn clear_roster_session(") {
+            assert!(block(production, "fn clear_roster_session(").contains("clear_session_state_for(!saved && super::roster_requests::owns_install(player, kind)"));
+        }
     }
     let named = include_str!("../src/runtime/macros/named_macros.rs");
     let event = named.lines().find(|l| l.starts_with("enum Lifecycle ")).unwrap();
@@ -430,4 +557,23 @@ fn dropped_and_refused_clip_tickets_show_their_own_notices() {
         "if outcome == Some(roster_requests::ClipOutcome::Dropped) {\n            notify(crate::engine::swap::cycle_members::FIGHTER_STILL_LOADING.into());\n        } else {\n            notify(FIGHTER_REFUSED.into());\n        }"
     ));
     assert!(service.contains("Some(roster_requests::ClipOutcome::Refused | roster_requests::ClipOutcome::Dropped) => FighterOutcome::Refused"));
+}
+
+#[test]
+fn saved_costume_and_drill_borrow_use_owned_look_requests() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let save = block(roster, "fn request_saved_costume(");
+    let drill = block(roster, "fn request_practice_cpu(");
+    assert!(save.contains("FighterLook::exact(kind, costume)"));
+    assert!(save.contains("Requester::SavedCostume"));
+    assert!(drill.contains("Requester::Practice"));
+    assert!(block(roster, "enum Selection").contains("Direct(FighterLook)"));
+    for adapter in [
+        include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
+        include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
+    ] {
+        let prepare = block(adapter, "unsafe fn begin_prepare(");
+        assert!(prepare.contains("look.requested_costume(inherited)"));
+        assert!(!prepare.contains("is_saved_costume"));
+    }
 }

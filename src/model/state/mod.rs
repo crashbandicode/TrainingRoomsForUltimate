@@ -7,6 +7,7 @@ pub mod buff;
 pub mod buff_damage;
 #[path = "charge.rs"]
 pub mod charge;
+pub mod costume_restore;
 #[path = "convert.rs"]
 pub mod convert;
 #[path = "file.rs"]

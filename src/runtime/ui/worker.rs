@@ -1475,7 +1475,7 @@ fn roster_press(m: &mut Menu, editor: &mut Option<crate::editors::roster::Roster
     let Some(Screen::Grid { layout, .. }) = m.screen().copied() else { return };
     let crate::model::menu::grid::GridKind::Roster(use_) = layout.kind else { return };
     if editor.is_none_or(|e| e.use_() != use_) {
-        *editor = Some(RosterEditor::new(use_));
+        *editor = Some(RosterEditor::from_menu(use_, m));
     }
     let Some(e) = editor.as_mut() else { return };
     e.set_mii(mii);
@@ -1574,7 +1574,7 @@ fn publish_frame(s: &Session) {
             }
             if let GridKind::Roster(use_) = layout.kind {
                 use crate::model::menu::grid::RosterUse;
-                let mut editor = s.roster.filter(|e| e.use_() == use_).unwrap_or_else(|| crate::editors::roster::RosterEditor::new(use_));
+                let mut editor = s.roster.filter(|e| e.use_() == use_).unwrap_or_else(|| crate::editors::roster::RosterEditor::from_menu(use_, menu));
                 if use_ != RosterUse::Mashout {
                     editor.set_mii(mii_tiles(&s.mii));
                 }

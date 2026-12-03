@@ -2050,6 +2050,10 @@ mod tests {
     fn lobby_practice_off_gives_the_partner_back_first_and_a_departure_writes_nothing() {
         use crate::model::lobby_flag::{self, FlagClock, Scene};
         use crate::model::edge_juggle::picker::{self, Settled, Tick};
+        use crate::model::trio::FighterLook;
+        let original_look = FighterLook::exact(0x2b, 5).unwrap();
+        let drill_look = FighterLook::exact(0x56, 3).unwrap();
+        let requested = drill_look.fighter.encoded();
         let room = Scene { initialized: true, melee: 0x0d, mode: 0x0701_0100 };
         let battle = Scene { initialized: true, melee: 0x0e, mode: 0x0701_0101 };
         let ready = || FlagClock { last_key: lobby_flag::scene_key(room), ui_ready: true, was_active: true };
@@ -2064,9 +2068,9 @@ mod tests {
             let mut lease = held();
             let mut entry = 0;
             let mut ai = 0;
-            let mut original = Some(10);
-            let mut observed = Some(20);
-            let mut selected = Some(20);
+            let mut original = Some(original_look);
+            let mut observed = Some(drill_look);
+            let mut selected = Some(requested);
             let mut settled = Settled::new(selected);
             let mut releasing = false;
             let mut stops = 0;
@@ -2109,7 +2113,7 @@ mod tests {
             assert_eq!(stops, 1);
             assert_eq!(behavior_writes, [7]);
             assert!(!lease.held());
-            assert_eq!(fighter_requests, [10]);
+            assert_eq!(fighter_requests, [original_look]);
             assert_eq!(original, None);
         }
 
@@ -2122,7 +2126,7 @@ mod tests {
             assert!(!decision.active);
             lease = PartnerLease::new();
             assert!(!lease.held());
-            let (_, tick) = picker::tick(Settled::new(Some(20)), None, Some(10), false, || false, || Some(20));
+            let (_, tick) = picker::tick(Settled::new(Some(requested)), None, Some(original_look), false, || false, || Some(drill_look));
             assert_eq!(tick, Tick::Left);
         }
         for replaced in [false, true] {

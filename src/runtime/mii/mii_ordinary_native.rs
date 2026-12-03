@@ -113,7 +113,7 @@ pub(crate) unsafe fn mirrors(o:Owner)->values::Mirrors {
         rd(o.information,0x390),rd(o.object,0x68))
 }
 pub(crate) unsafe fn control(row:usize)->[u8;7] {
-    [0xa,0x6b,0x79,0x78,0x19,0x1a,0xa7].map(|offset|rd(row,offset))
+    role_owner::CONTROL_OFFSETS.map(|offset|rd(row,offset))
 }
 pub(crate) unsafe fn helper_kind(view:&helpers::View,id:usize,owner:Owner,kind:u32)->bool {
     let Some(ordinal)=view.ordinal(id) else {
@@ -876,12 +876,17 @@ pub(super) unsafe fn completed(track:&super::Track) -> Result<Snapshot,&'static 
     check(now.binding==track.before.binding && now.thread==track.before.thread
         && now.symbol==track.before.symbol && now.manager==track.before.manager
         && now.internal==track.before.internal && now.entries==track.before.entries
-        && now.control==track.before.control
+        && now.control == role_owner::expected_control(track.before.control, 0, &track.before.descriptor, &track.descriptor)?
         && now.protected==track.before.protected,"ready authority/protected state changed")?;
     check(now.descriptor==track.descriptor,"ready descriptor changed")?;
     let wanted=track.publish.map_or(track.origin_scalars,Scalars::saved);
     check(now.scalars==wanted,"ready E/D configuration mismatch")?;
     let owner=now.owners[0].ok_or("ready Player0 absent")?;
+    // A same-colour canonical Reload can still repair the old resource owner's palette.
+    if !track.bank && (role_owner::reload_costume(0, &track.before.descriptor, &track.descriptor)?.is_some()
+        || crate::engine::swap::trio::TrioFighter::supports_form(super::descriptor_kind(&track.descriptor))) {
+        check(rd::<u32>(owner.object, 0x64) == u32::from(track.descriptor[0x41]), "ready resource owner costume mismatch")?;
+    }
     let at=values::record_address(b,b).map_err(|_|"ready record bounds")?;
     let bytes:[u8;values::RECORD_LEN]=rd(at,0);
     let expected=track.publish.map(|c|*c.charinfo())
@@ -1120,7 +1125,7 @@ pub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32) -> Result<Sna
     check(now.binding==before.binding && now.thread==before.thread
         && now.symbol==before.symbol && now.manager==before.manager
         && now.internal==before.internal && now.entries==before.entries
-        && now.control==before.control
+        && now.control == role_owner::expected_control(before.control, 0, &before.descriptor, &g.descriptor)?
         && now.protected==before.protected,"generic ready authority/protected state changed")?;
     check(now.descriptor==g.descriptor,"generic ready descriptor differs")?;
     check(now.scalars==before.scalars,"generic ready E/D configuration changed")?;

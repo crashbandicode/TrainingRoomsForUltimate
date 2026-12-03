@@ -275,13 +275,14 @@ pub fn bank_notice(player:bool,publish:bool,original:bool)->&'static str {
     }
 }
 
-/// Who asked for a CPU change. `Practice` is a practice game's own temporary fighter (Mash out's attacker and its
-/// restore of the original CPU), never the user's CPU Character choice.
+/// The owner of a roster change. Practice games borrow the CPU, and save-state placement
+/// temporarily restores an exact palette. Only a user's choice is persisted as a roster pick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Requester {
     #[default]
     User,
     Practice,
+    SavedCostume,
 }
 
 /// The CPU Character receipt of an applied CPU change: the user's choice is confirmed; a practice game's own load
@@ -444,8 +445,9 @@ impl SameClass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
     selection: Option<MenuSelection>,
-    direct: Option<(u64, u32)>,
+    direct: Option<(u64, crate::model::trio::FighterLook)>,
     refresh_partners: bool,
+    owner: Requester,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MenuSelection {
@@ -454,16 +456,23 @@ struct MenuSelection {
     choice: crate::engine::mii::selection::Choice,
 }
 impl Request {
-    pub const CYCLE: Self = Self { selection: None, direct: None, refresh_partners: false };
+    pub const CYCLE: Self = Self { selection: None, direct: None, refresh_partners: false, owner: Requester::User };
     /// Reapply the live grouped fighter's setting without advancing its cycle.
     pub const REFRESH_PARTNERS: Self = Self { refresh_partners: true, ..Self::CYCLE };
     pub fn refresh_partners(self) -> bool { self.refresh_partners }
     /// Explicit character pick, resolved through the owned catalog at preparation.
     /// It never becomes a cycle when the requested class is unavailable.
-    pub fn direct(menu_epoch: u64, kind: u32) -> Option<Self> {
-        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })
+    pub fn direct(menu_epoch: u64, look: crate::model::trio::FighterLook, owner: Requester) -> Option<Self> {
+        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, look)), owner, ..Self::CYCLE })
     }
-    pub fn direct_kind(self) -> Option<u32> { self.direct.map(|(_, kind)| kind) }
+    pub fn direct_choice(self) -> Option<crate::model::trio::FighterLook> {
+        self.direct.map(|(_, look)| look)
+    }
+    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|look| look.kind()) }
+    pub fn owner(self) -> Requester { self.owner }
+    pub fn clip_kind(self) -> Option<u32> {
+        self.direct_kind().filter(|_| self.owner == Requester::User)
+    }
     /// Menu context is comparison evidence only; current comes from the ordinary owner.
     pub fn from_menu(
         menu_epoch: u64,
@@ -483,8 +492,7 @@ impl Request {
             && choice.canonical != active
             && !matches!(original, PlayerOrigin::Mii(origin) if choice.canonical == origin.0 || active == origin.0)).then_some(Self {
                 selection: Some(MenuSelection { menu_epoch, active, choice }),
-                direct: None,
-                refresh_partners: false,
+                ..Self::CYCLE
             })
     }
     /// Rechecked before preparation and again when INSTALL ownership is converted into a ticket.
