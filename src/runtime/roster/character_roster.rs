@@ -155,7 +155,7 @@ fn commit_owned_pick(role: Role, generation: u64, kind: u32, costume: u8, forms:
     if !mii_backend::current().is_some_and(|l| l.waiting())
         || mii_saved_alpha::current_generation(role as u32) != generation { return; }
     memory.commit(role as usize, WaitingValue {
-        fighter: fighter.with_exact_costume(costume), forms, cursor, configuration, owned: true, original,
+        fighter, forms, cursor, configuration, costume: fighter.form().map(|_| costume), owned: true, original,
     });
     drop(memory);
     crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
@@ -176,7 +176,7 @@ fn observe_mii_origin(role:Role,generation:u64,kind:u32,forms:Forms,
         || mii_saved_alpha::current_generation(role as u32)!=generation {return;}
     // observe preserves a same-lobby remembered choice; a fresh room clears both roles.
     let fresh = memory.observe(role as usize,WaitingValue {fighter,forms,cursor:None,
-        configuration:Some(configuration),owned:true,original:true});
+        configuration:Some(configuration),costume:None,owned:true,original:true});
     drop(memory);
     if fresh { retire_waiting_lobby(); }
 }
@@ -1394,9 +1394,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             if active.scope.waiting() {
                 WAITING_MEMORY
                     .lock()
-                    .commit(role as usize, WaitingValue::ordinary(
-                        active.target.with_exact_costume(read(entry, 0x41)), active.forms, active.slot,
-                    ));
+                    .commit(role as usize, WaitingValue::ordinary(active.target, active.forms, active.slot)
+                        .with_costume(read(entry, 0x41)));
             }
             drop(state);
             if active.scope.waiting() {
@@ -1546,8 +1545,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                         let colour = read(entry, 0x41);
                         let same_body = target.fighter.kind() == kind && target.forms == forms;
                         let settled = if same_body {
-                            settled_costume(target.fighter.requested_costume(colour), colour,
-                                target.fighter.is_saved_costume(), || body_bank::resource_costume(owner))
+                            settled_costume(target.requested_costume(colour), colour,
+                                target.costume.is_some(), || body_bank::resource_costume(owner))
                         } else { Some(false) };
                         let Some(settled) = settled else { return };
                         if settled {
@@ -1619,19 +1618,21 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             (target, slot)
         }
     };
-    let remembered=if request.restoring {WAITING_MEMORY.lock().restore_target(role as usize)}else{None};
+    let remembered = if request.restoring {
+        let Some(value) = WAITING_MEMORY.lock().restore_target(role as usize)
+            .filter(|value| !value.owned && value.fighter == target) else { return; };
+        Some(value)
+    } else { None };
     let slot=remembered.map_or(slot,|v|v.cursor);
     let forms = remembered.map_or_else(||requested_forms_at(&m, role, target.kind(), slot),|v|v.forms);
     let inherited: u8 = read(entry, 0x41);
-    let costume = if matches!(request.selection, Selection::Cycle) && slot.is_none() {
+    let costume = if let Some(value) = remembered {
+        value.requested_costume(inherited)
+    } else if matches!(request.selection, Selection::Cycle) && slot.is_none() {
         original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)
     } else { target.requested_costume(inherited) };
     let temporary_costume = !request.restoring && restores_costume(request.selection);
-    let exact_return = request.restoring && target.is_saved_costume();
-    // The automatic request carries the exact palette, and the menu still stores its form.
-    let target = if exact_return {
-        TrioFighter::at_costume(target.kind(), costume.unwrap_or(inherited)).unwrap_or(target)
-    } else { target };
+    let exact_return = remembered.is_some_and(|value| value.costume.is_some());
     let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));
     let settled = if same_body {
         settled_costume(costume, inherited, exact_return, || body_bank::resource_costume(owner))
@@ -1644,9 +1645,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         if !clip_commits(role, request.selection, !request.restoring) { return; }
         state.cursor = slot;
         if request.scope.waiting() {
-            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(
-                target.with_exact_costume(inherited), forms, slot,
-            ));
+            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(target, forms, slot)
+                .with_costume(inherited));
         }
         drop(state);
         if request.scope.waiting() {
