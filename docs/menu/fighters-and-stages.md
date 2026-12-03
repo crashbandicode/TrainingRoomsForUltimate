@@ -34,6 +34,14 @@ Press X to preview the next form and A to confirm it in Training or waiting-room
 | Hero | Stock Colors 1/5 → 2/6 → 3/7 → 4/8, one portrait per pair |
 | Steve | Steve → Alex → Zombie → Enderman |
 
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/92c49e0ee65c27149080e0e1f2cfbc961a4ad313" autoplay muted loop playsinline controls></video>
+
+*Koopalings → CPU Larry. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-bowser-jr-forms.mp4)
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f6f76b0ae51f41f1da02f8d42ac74d417d532e49" autoplay muted loop playsinline controls></video>
+
+*Hero’s four portraits. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-hero-forms.mp4)
+
 | What to check | How the picker works |
 | --- | --- |
 | Tile preview | X wraps after the last form. Each preview uses the game’s portrait and name. |

@@ -2800,4 +2800,4 @@ rc.13 showed the same three-slot hint for both. See [Loading](menu/fighters-and-
 
 | Feature | Evidence |
 | --- | --- |
-| #113 [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Earlier Eden clips show P1 Byleth changing form and the CPU changing from Olimar to Alph. The seven additional tiles are pending candidate verification. [Fighter form media](MEDIA.md#fighter-forms) |
+| #113 [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Earlier Eden clips show P1 Byleth changing form and the CPU changing from Olimar to Alph. The candidate clips show all eight Bowser Jr. forms, CPU Larry loading, and all four Hero portraits. [Fighter form media](MEDIA.md#fighter-forms) |
