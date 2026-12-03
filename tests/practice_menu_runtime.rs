@@ -1397,3 +1397,16 @@ fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
     assert!(close.contains(".then(crate::runtime::features::btt::menu_generation)"));
     assert!(close.contains("btt_menu_scene });"));
 }
+
+#[test]
+fn retired_btt_cleans_up_without_reading_an_online_fighter() {
+    let runtime = src("src/runtime/features/btt.rs");
+    let frame = item(&runtime, "pub unsafe fn frame(");
+    let (before_scene, denied) = frame.split_once("if crate::model::scene::scene(facts).is_none()")
+        .expect("require an admitted practice scene before reading an entry or body");
+    let (cleanup, admitted) = denied.split_once("return None;").unwrap();
+    assert!(cleanup.contains("retire_departed_mode("));
+    for access in ["FIGHTER_ENTRY_ID_FIELD", "natives::fighter_accessor(fighter)", ".battle_object_id"] {
+        assert!(admitted.contains(access) && !before_scene.contains(access) && !cleanup.contains(access));
+    }
+}
