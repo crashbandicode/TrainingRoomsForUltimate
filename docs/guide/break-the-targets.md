@@ -2,6 +2,8 @@
 
 ## Choose which hitbox breaks a target
 
+This works with every fighter and every move, including body attacks, projectiles, and anything those projectiles launch.
+
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0deb75561a23a45d91cc03c9990bfd2b5804bb6" autoplay muted loop playsinline controls></video>
 
 *Choose a jab hitbox, then step to Thunder’s hitbox.* [Open the clip](../media/break-the-targets-trace-selector.mp4)
@@ -14,8 +16,8 @@
 | 3. Select | A toggles the highlighted hitbox. Choose several if needed. B returns to the menu. |
 | 4. Start | Place targets and start. **Any selected** accepts every chosen hitbox. |
 | Random per target | Each red target shows its required number. Retry keeps the numbers. |
-| Pikachu’s Thunder | Choose the first hit near the cloud. The later bolt passes through. |
-| Unrestricted Thunder | With projectiles enabled and no selection, either hit can break the target. |
+| Early and late hits | Changing hitboxes have separate numbers on their active frames, like Thunder’s spike and bolt. |
+| Projectiles with no hitbox selected | With projectiles enabled, every hit breaks a target. For example, either part of Thunder works. |
 | Wrong hit flash | The target flashes where the wrong hit connected. |
 | Accuracy tracking | Counts valid and wrong hits. Lingering attacks count again only when they can rehit. |
 | Review Trace | Reopen the recording until you replace it or leave the session. |
@@ -25,7 +27,9 @@
 
 *Thunder makes the target flash. The selected jab breaks it.* [Open the clip](../media/break-the-targets-wrong-hit.mp4)
 
-### Pikachu’s Thunder
+### Early and late hits
+
+**Example: Pikachu’s Thunder**
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0b312101b0c7dc9bf92ed0d67c7bf4d27909de0c" autoplay muted loop playsinline controls></video>
 
