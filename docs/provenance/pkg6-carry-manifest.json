@@ -2873,7 +2873,7 @@
    "dest": "src/model/mii/ordinary_cpu.rs",
    "crate": "mii",
    "src_sha256": "e4628b4e3e7a00dc2c29d715b9755284f5afa3446513824912066178f0cc6caf",
-   "dest_sha256": "f7012b3ff765d9b882124768bffecfbf3fd85a3d206291bf4584366789199f34",
+   "dest_sha256": "82111beaad4ae16b4ca6dfd2bd83eb70fe337e815a702226d9ba23a68eee1ce4",
    "edits": [
     {
      "old": "/// and an extra index/selector equal to the destination refuses. A protected set\n/// that cannot fit the fixed record table refuses instead of truncating.\npub fn assignment_with(layout:crate::engine::mii::backend::Layout,extras:crate::engine::mii::capacity::Extras,\n    destination:usize,owners:&[Option<Owner>;8])->Option<[Option<u16>;8]> {\n    if !layout.selector(destination) || extras.entry(destination).is_some() {return None;}\n    if !layout.shape_with(&owners.map(|o|o.map_or(0,|o|o.entry)),extras) {\n        return None;\n    }\n    let mut protected = [None; 8];\n    let mut used = 0;\n",
@@ -3191,6 +3191,16 @@
      "old": "        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})\n    }\n    pub fn direct_choice(self) -> Option<crate::engine::swap::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::engine::swap::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
      "new": "        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n",
      "reason": "Share the roster model across all targets and keep its observed native bound current."
+    },
+    {
+     "old": "    pub const REFRESH_PARTNERS:Self=Self {refresh_partners:true,..Self::CYCLE};\n    pub fn refresh_partners(self)->bool {self.refresh_partners}\n    pub fn direct(epoch:u64,kind:u32)->Option<Self> {\n        (epoch!=0).then_some(Self {direct:Some((epoch,kind)),..Self::CYCLE})\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    pub fn from_replay(selection:crate::engine::mii::replay::Selection)->Option<Self> {\n        if selection.target.configuration().is_none()\n",
+     "new": "    pub const REFRESH_PARTNERS:Self=Self {refresh_partners:true,..Self::CYCLE};\n    pub fn refresh_partners(self)->bool {self.refresh_partners}\n    pub fn direct(epoch:u64,look:crate::model::trio::FighterLook)->Option<Self> {\n        (epoch!=0).then_some(Self {direct:Some((epoch,look)),..Self::CYCLE})\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::FighterLook> {\n        self.direct.map(|(_, look)| look)\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|look| look.kind()) }\n    pub fn clip_kind(self) -> Option<u32> {\n        self.direct_kind().filter(|_| self.owner == crate::engine::mii::ordinary_player::Requester::User)\n    }\n    pub fn from_replay(selection:crate::engine::mii::replay::Selection)->Option<Self> {\n        if selection.target.configuration().is_none()\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "/// Epoch-bound same-class menu intent. CPU original identity remains outside SavedRole.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Request {selection:Option<MenuSelection>,replay:Option<crate::engine::mii::replay::Selection>,receipt_only:bool,direct:Option<(u64,u32)>,refresh_partners:bool,\n    owner:crate::engine::mii::ordinary_player::Requester}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "new": "/// Epoch-bound same-class menu intent. CPU original identity remains outside SavedRole.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Request {selection:Option<MenuSelection>,replay:Option<crate::engine::mii::replay::Selection>,receipt_only:bool,direct:Option<(u64,crate::model::trio::FighterLook)>,refresh_partners:bool,\n    owner:crate::engine::mii::ordinary_player::Requester}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
     }
    ]
   },
@@ -3199,7 +3209,7 @@
    "dest": "src/model/mii/ordinary_player.rs",
    "crate": "mii",
    "src_sha256": "602bba789924053897d816ea58b838f135f8cec49c8e955a4249d5687cf9b7d6",
-   "dest_sha256": "8058341350703187d74ca279471205f96edc56e8b65224b5bff6ce11db6f489f",
+   "dest_sha256": "92eeb0ada2a341ceafc0dbfb2934d6a086674604cbd924a46c4d84b4646ec9df",
    "edits": [
     {
      "table_tests": true,
@@ -3318,6 +3328,36 @@
      "old": "    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n    pub fn from_menu(\n",
      "new": "    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    pub fn restores_costume(self) -> bool {\n        self.direct_choice().is_some_and(|fighter| fighter.is_saved_costume())\n    }\n    pub fn clip_kind(self) -> Option<u32> {\n        self.direct_choice().filter(|fighter| !fighter.is_saved_costume()).map(|fighter| fighter.kind())\n    }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n    pub fn from_menu(\n",
      "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "            && !matches!(original, PlayerOrigin::Mii(origin) if choice.canonical == origin.0 || active == origin.0)).then_some(Self {\n                selection: Some(MenuSelection { menu_epoch, active, choice }),\n                direct: None,\n                refresh_partners: false,\n            })\n    }\n",
+     "new": "            && !matches!(original, PlayerOrigin::Mii(origin) if choice.canonical == origin.0 || active == origin.0)).then_some(Self {\n                selection: Some(MenuSelection { menu_epoch, active, choice }),\n                ..Self::CYCLE\n            })\n    }\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    /// Explicit character pick, resolved through the owned catalog at preparation.\n    /// It never becomes a cycle when the requested class is unavailable.\n    pub fn direct(menu_epoch: u64, kind: u32) -> Option<Self> {\n        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, kind)), ..Self::CYCLE })\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::TrioFighter> {\n        self.direct.and_then(|(_, pick)| crate::model::trio::TrioFighter::from_encoded(pick))\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|fighter| fighter.kind()) }\n    pub fn restores_costume(self) -> bool {\n        self.direct_choice().is_some_and(|fighter| fighter.is_saved_costume())\n    }\n    pub fn clip_kind(self) -> Option<u32> {\n        self.direct_choice().filter(|fighter| !fighter.is_saved_costume()).map(|fighter| fighter.kind())\n    }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n",
+     "new": "    /// Explicit character pick, resolved through the owned catalog at preparation.\n    /// It never becomes a cycle when the requested class is unavailable.\n    pub fn direct(menu_epoch: u64, look: crate::model::trio::FighterLook, owner: Requester) -> Option<Self> {\n        (menu_epoch != 0).then_some(Self { direct: Some((menu_epoch, look)), owner, ..Self::CYCLE })\n    }\n    pub fn direct_choice(self) -> Option<crate::model::trio::FighterLook> {\n        self.direct.map(|(_, look)| look)\n    }\n    pub fn direct_kind(self) -> Option<u32> { self.direct_choice().map(|look| look.kind()) }\n    pub fn owner(self) -> Requester { self.owner }\n    pub fn clip_kind(self) -> Option<u32> {\n        self.direct_kind().filter(|_| self.owner == Requester::User)\n    }\n    /// Menu context is comparison evidence only; current comes from the ordinary owner.\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "}\nimpl Request {\n    pub const CYCLE: Self = Self { selection: None, direct: None, refresh_partners: false };\n    /// Reapply the live grouped fighter's setting without advancing its cycle.\n    pub const REFRESH_PARTNERS: Self = Self { refresh_partners: true, ..Self::CYCLE };\n",
+     "new": "}\nimpl Request {\n    pub const CYCLE: Self = Self { selection: None, direct: None, refresh_partners: false, owner: Requester::User };\n    /// Reapply the live grouped fighter's setting without advancing its cycle.\n    pub const REFRESH_PARTNERS: Self = Self { refresh_partners: true, ..Self::CYCLE };\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "pub struct Request {\n    selection: Option<MenuSelection>,\n    direct: Option<(u64, u32)>,\n    refresh_partners: bool,\n}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "new": "pub struct Request {\n    selection: Option<MenuSelection>,\n    direct: Option<(u64, crate::model::trio::FighterLook)>,\n    refresh_partners: bool,\n    owner: Requester,\n}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    User,\n    Practice,\n}\n\n",
+     "new": "    User,\n    Practice,\n    SavedCostume,\n}\n\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "}\n\n/// Who asked for a CPU change. `Practice` is a practice game's own temporary fighter (Mash out's attacker and its\n/// restore of the original CPU), never the user's CPU Character choice.\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum Requester {\n",
+     "new": "}\n\n/// The owner of a roster change. Practice games borrow the CPU, and save-state placement\n/// temporarily restores an exact palette. Only a user's choice is persisted as a roster pick.\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum Requester {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
     }
    ]
   },
@@ -9086,7 +9126,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "b784906834cc0e3e4e3eaab47c70ceed92dfd3e601fa8923418290f03407dd84",
+   "dest_sha256": "bf36d3902e4b4d34db9abe2050bd118ec908d58ef7f420e4d0f839ad957bb1c5",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9283,6 +9323,21 @@
      "old": "    }\n\n    /// Keep the settled palette in runtime memory while legacy fighters still inherit.\n    pub fn with_exact_costume(self, costume: u8) -> Self {\n        Self::saved_costume(self.kind(), costume).unwrap_or(self)\n    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
      "new": "    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    pub fn from_kind(kind: u32) -> Option<Self> {\n        Self::supported_kind(kind).then_some(Self(kind))\n    }\n}\n",
+     "new": "    pub fn from_kind(kind: u32) -> Option<Self> {\n        Self::supported_kind(kind).then_some(Self(kind))\n    }\n}\n\n/// The runtime look of a fighter choice. Menu values only keep the relative form.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct FighterLook {\n    pub fighter: TrioFighter,\n    costume: Option<u8>,\n}\n\nimpl FighterLook {\n    pub const fn relative(fighter: TrioFighter) -> Self {\n        Self { fighter, costume: None }\n    }\n\n    pub fn exact(kind: u32, costume: u8) -> Option<Self> {\n        let fighter = TrioFighter::at_costume(kind, costume)?;\n        fighter.form()?;\n        Some(Self { fighter, costume: Some(costume) })\n    }\n\n    pub const fn costume(self) -> Option<u8> {\n        self.costume\n    }\n\n    pub const fn kind(self) -> u32 {\n        self.fighter.kind()\n    }\n\n    pub fn requested_costume(self, inherited: u8) -> Option<u8> {\n        self.costume.or_else(|| self.fighter.requested_costume(inherited))\n    }\n\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.costume.is_some() {\n            self == live\n        } else {\n            self.fighter.form().is_none_or(|form| live.fighter.form() == Some(form))\n        }\n    }\n}\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    }\n\n    /// An exact saved or temporary body's palette, transported only on an internal direct request.\n    pub fn saved_costume(kind: u32, costume: u8) -> Option<Self> {\n        let form = Self::at_costume(kind, costume)?;\n        form.form()?;\n        Some(Self(form.0 | 0x2000 | (u32::from(costume) << 10)))\n    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n    pub fn requested_costume(self, inherited: u8) -> Option<u8> {\n        if self.is_saved_costume() { return Some(((self.0 >> 10) & 7) as u8); }\n        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];\n        let form = self.form()?;\n        (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })\n    }\n\n    pub(crate) fn matches_practice_cpu(self, live: Self) -> bool {\n        self.kind() == live.kind() && if self.is_saved_costume() {\n            self == live\n        } else {\n            self.form().is_none_or(|form| live.form() == Some(form))\n        }\n    }\n\n",
+     "new": "    }\n\n    pub fn requested_costume(self, inherited: u8) -> Option<u8> {\n        let (_, stride, _) = COSTUME_PAIRS[pair_index(self.kind())?];\n        let form = self.form()?;\n        (inherited < 8).then_some((inherited & !stride) | if form == CostumeForm::Second { stride } else { 0 })\n    }\n\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        let kind = value & 0xff;\n        match value >> 8 {\n            code if code & 0x20 != 0 => {\n                let pick = Self::saved_costume(kind, ((code >> 2) & 7) as u8)?;\n                (pick.encoded() == value).then_some(pick)\n            }\n            0 => Self::from_kind(kind),\n            1 | 2 if Self::supports_form(kind) => Some(Self(value)),\n",
+     "new": "        let kind = value & 0xff;\n        match value >> 8 {\n            0 => Self::from_kind(kind),\n            1 | 2 if Self::supports_form(kind) => Some(Self(value)),\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
     }
    ]
   },
@@ -9597,7 +9652,7 @@
    "dest": "src/model/swap/mii_cycle.rs",
    "crate": "consts",
    "src_sha256": "c413a3b1fe5ea1eadc36be20913a55a780bcbac58bf81dded0f0c278d4eb0fe2",
-   "dest_sha256": "7265e5dd115acc04ffca83e2b98378e2b9cc54cb762fa033fa3299431b55f766",
+   "dest_sha256": "b39b45b78ec3d76b781da7da1c33fb339aa6119c7a9344dad3d25504e59dd6ea",
    "edits": [
     {
      "old": "    let mut choices = Vec::with_capacity(ordered.len());\n",
@@ -9820,6 +9875,11 @@
      "old": "    live: Live,\n) -> Option<Step> {\n    next_cycle_with_ice_climbers(ordered, catalog, preferences, role, original, live, false)\n}\n\n/// The exception is limited to Ice Climbers with different original/cycle Solo\n/// preferences. Saved-Mii identity and every other group keep their existing rule.\nfn next_cycle_with_ice_climbers(\n    ordered: &[TrioFighter], catalog: &Snapshot, preferences: &Preferences,\n    role: Role, original: Identity, live: Live, separate_ice_climbers: bool,\n) -> Option<Step> {\n    // A kind-only Mii cannot establish a configuration. A non-catalog sentinel\n",
      "new": "    live: Live,\n) -> Option<Step> {\n    next_cycle_with_original_group(ordered, catalog, preferences, role, original, live, None)\n}\n\n/// When a costume or Solo preference differs, its group can have a numbered slot beside the original.\nfn next_cycle_with_original_group(\n    ordered: &[TrioFighter], catalog: &Snapshot, preferences: &Preferences,\n    role: Role, original: Identity, live: Live, allowed_original_group: Option<u32>,\n) -> Option<Step> {\n    // A kind-only Mii cannot establish a configuration. A non-catalog sentinel\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "        let original = Identity::Fighter(0);\n        let ordered = roster(&[6, 0x48, 8]);\n        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, 0x48).unwrap();\n        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, 0x48).unwrap();\n        assert!(player_request.current(7, None));\n        assert!(cpu_request.current(7, None));\n",
+     "new": "        let original = Identity::Fighter(0);\n        let ordered = roster(&[6, 0x48, 8]);\n        use crate::engine::mii::ordinary_player::Requester;\n        use crate::model::trio::{FighterLook, TrioFighter};\n        let look = FighterLook::relative(TrioFighter::from_kind(0x48).unwrap());\n        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, look, Requester::User).unwrap();\n        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, look).unwrap();\n        assert!(player_request.current(7, None));\n        assert!(cpu_request.current(7, None));\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
     }
    ]
   },
@@ -13602,7 +13662,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "37a9f38b5a203b58895bbe3ff7bb33d73fd125fd41173b8ecfb985aaa9dde19c",
+   "dest_sha256": "390933cf5ecf53d25dadd57cdc7aeebd7f42a8312b380dd0349dbfbaf67914f8",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15620,6 +15680,156 @@
      "old": "        || mii_saved_alpha::current_generation(role as u32) != generation { return; }\n    memory.commit(role as usize, WaitingValue {\n        fighter: fighter.with_exact_costume(costume), forms, cursor, configuration, owned: true, original,\n    });\n    drop(memory);\n",
      "new": "        || mii_saved_alpha::current_generation(role as u32) != generation { return; }\n    memory.commit(role as usize, WaitingValue {\n        fighter, forms, cursor, configuration, costume: fighter.form().map(|_| costume), owned: true, original,\n    });\n    drop(memory);\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    state.active = Some(active);\n    drop(state);\n    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), temporary_costume);\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n",
+     "new": "    state.active = Some(active);\n    drop(state);\n    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), saved_costume);\n    trace!(\"[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}\",\n        owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        slot,\n        costume,\n        restores_costume: temporary_costume,\n        ticks: 0,\n        phase: u32::MAX,\n",
+     "new": "        slot,\n        costume,\n        requester: request.requester,\n        ticks: 0,\n        phase: u32::MAX,\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        return;\n    };\n    if !clip_commits(role, request.selection, !request.restoring) {\n        drop(state);\n        finish_install(install_token, \"clip switch withdrawn before reload\");\n",
+     "new": "        return;\n    };\n    if !clip_commits(role, request.selection, user_request) {\n        drop(state);\n        finish_install(install_token, \"clip switch withdrawn before reload\");\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            drop(state);\n            trace!(\"[CharacterRoster] reload admission owner={} reason={}\", owner, reason);\n            clip_dropped(role, request.selection, request.restoring);\n            return;\n        }\n",
+     "new": "            drop(state);\n            trace!(\"[CharacterRoster] reload admission owner={} reason={}\", owner, reason);\n            clip_dropped(role, request.selection, user_request);\n            return;\n        }\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }\n            drop(state);\n            clip_dropped(role, request.selection, request.restoring);\n            // restriction: reload-short-memory\n            notify(role, \"Not enough memory to load this fighter\".into());\n",
+     "new": "            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }\n            drop(state);\n            clip_dropped(role, request.selection, user_request);\n            // restriction: reload-short-memory\n            notify(role, \"Not enough memory to load this fighter\".into());\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        drop(state);\n        notify(role, \"Character swap unavailable: current position not ready\".into());\n        clip_dropped(role, request.selection, request.restoring);\n        return;\n    };\n",
+     "new": "        drop(state);\n        notify(role, \"Character swap unavailable: current position not ready\".into());\n        clip_dropped(role, request.selection, user_request);\n        return;\n    };\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        let requester = if temporary_costume { Requester::Practice } else { live_owner(role, target.kind()) };\n        role.sync_selection(target, requester);\n        if persists_selection(requester) {\n",
+     "new": "            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, target.kind());\n        }\n        let requester = if request.requester == Requester::User { live_owner(role, target.kind()) } else { request.requester };\n        role.sync_selection(target, requester);\n        if persists_selection(requester) {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    } else if original_slot || ordinary_replacement {\n        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)\n    } else {\n        target.requested_costume(inherited)\n    };\n    let temporary_costume = !request.restoring && restores_costume(request.selection);\n    let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));\n    if same_body && costume.is_none_or(|wanted| wanted == inherited) {\n        if !clip_commits(role, request.selection, !request.restoring) { return; }\n        state.cursor = slot;\n        if request.scope.waiting() {\n",
+     "new": "    } else if original_slot || ordinary_replacement {\n        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)\n    } else if let Selection::Direct(look) = request.selection {\n        look.requested_costume(inherited)\n    } else {\n        target.requested_costume(inherited)\n    };\n    let saved_costume = request.requester == Requester::SavedCostume;\n    let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));\n    if same_body && costume.is_none_or(|wanted| wanted == inherited) {\n        if !clip_commits(role, request.selection, user_request) { return; }\n        state.cursor = slot;\n        if request.scope.waiting() {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    let m = setting(&MENU);\n    let (target, slot) = match request.selection {\n        Selection::Direct(target) => (target, None),\n        Selection::RefreshPartners => (TrioFighter::from_kind(current).unwrap(), state.cursor),\n        Selection::Cycle => {\n",
+     "new": "    let m = setting(&MENU);\n    let (target, slot) = match request.selection {\n        Selection::Direct(look) => (look.fighter, None),\n        Selection::RefreshPartners => (TrioFighter::from_kind(current).unwrap(), state.cursor),\n        Selection::Cycle => {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            notify(role, \"Character swap unavailable during this action\".into());\n        }\n        clip_dropped(role, request.selection, request.restoring);\n        return;\n    }\n",
+     "new": "            notify(role, \"Character swap unavailable during this action\".into());\n        }\n        clip_dropped(role, request.selection, user_request);\n        return;\n    }\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    let mut state = state_for(role).lock();\n    let refresh = matches!(request.selection, Selection::RefreshPartners);\n    if request.epoch != state.epoch || scope(role) != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {\n        state.pending = None;\n        clip_dropped(role, request.selection, request.restoring);\n        trace!(\"[CharacterRoster] dropped stale request at native boundary\");\n        return;\n",
+     "new": "    let mut state = state_for(role).lock();\n    let refresh = matches!(request.selection, Selection::RefreshPartners);\n    let user_request = !request.restoring && request.requester == Requester::User;\n    if request.epoch != state.epoch || scope(role) != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {\n        state.pending = None;\n        clip_dropped(role, request.selection, user_request);\n        trace!(\"[CharacterRoster] dropped stale request at native boundary\");\n        return;\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "                            role.sync_selection(fighter, live_owner(role, kind));\n                        } else {\n                            queue_request(role, Selection::Direct(target.fighter), true);\n                        }\n                    }\n",
+     "new": "                            role.sync_selection(fighter, live_owner(role, kind));\n                        } else {\n                            queue_request(role, Selection::direct(target.fighter), true);\n                        }\n                    }\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            }\n            publish_partners(role, active.forms);\n            let requester = if active.restores_costume { Requester::Practice } else { live_owner(role, active.target.kind()) };\n            role.sync_selection(active.target, requester);\n            mii_hud_portrait::before_refresh(entry, owner, active.target.kind());\n",
+     "new": "            }\n            publish_partners(role, active.forms);\n            let requester = if active.requester == Requester::User { live_owner(role, active.target.kind()) } else { active.requester };\n            role.sync_selection(active.target, requester);\n            mii_hud_portrait::before_refresh(entry, owner, active.target.kind());\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "fn clip_commits(role: Role, selection: Selection, user: bool) -> bool {\n    match (user, selection) {\n        (true, Selection::Direct(f)) if !f.is_saved_costume() => super::roster_requests::commit_direct(role == Role::Player, f.kind()),\n        _ => true,\n    }\n",
+     "new": "fn clip_commits(role: Role, selection: Selection, user: bool) -> bool {\n    match (user, selection) {\n        (true, Selection::Direct(f)) => super::roster_requests::commit_direct(role == Role::Player, f.kind()),\n        _ => true,\n    }\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "/// The request's two facts by value: a reference would put the whole request on the caller's stack.\n#[inline(never)]\nfn clip_dropped(role: Role, selection: Selection, restoring: bool) {\n    if let (Selection::Direct(fighter), false) = (selection, restoring) {\n        if !fighter.is_saved_costume() {\n            super::roster_requests::note_drop(role == Role::Player, Some(fighter.kind()));\n        }\n    }\n}\n",
+     "new": "/// The request's two facts by value: a reference would put the whole request on the caller's stack.\n#[inline(never)]\nfn clip_dropped(role: Role, selection: Selection, user: bool) {\n    if let (Selection::Direct(fighter), true) = (selection, user) {\n        super::roster_requests::note_drop(role == Role::Player, Some(fighter.kind()));\n    }\n}\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "pub(crate) fn withdraw_direct(player: bool, kind: u32) -> bool {\n    let mut state = state_for(if player { Role::Player } else { Role::Cpu }).lock();\n    let waits = state.pending.is_some_and(|request| !request.restoring\n        && matches!(request.selection, Selection::Direct(fighter) if fighter.kind() == kind));\n    if waits {\n",
+     "new": "pub(crate) fn withdraw_direct(player: bool, kind: u32) -> bool {\n    let mut state = state_for(if player { Role::Player } else { Role::Cpu }).lock();\n    let waits = state.pending.is_some_and(|request| !request.restoring && request.requester == Requester::User\n        && matches!(request.selection, Selection::Direct(fighter) if fighter.kind() == kind));\n    if waits {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        return false;\n    }\n    matches!(queue_admitted(Role::Player, Selection::Direct(fighter), false, true), Admission::Accepted | Admission::Superseded)\n}\n\n",
+     "new": "        return false;\n    }\n    matches!(queue_admitted(Role::Player, Selection::direct(fighter), false, true), Admission::Accepted | Admission::Superseded)\n}\n\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = TrioFighter::saved_costume(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n",
+     "new": "/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = FighterLook::exact(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume), Admission::Accepted | Admission::Superseded)\n}\n\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu(fighter: TrioFighter) -> bool {\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(Role::Cpu, Selection::Direct(fighter), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n/// The caller supplies the live CPU kind and its checked accessor on the game thread.\npub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option<TrioFighter> {\n    if TrioFighter::supports_form(kind) {\n        let colour = crate::runtime::features::states::body_costume(kind, accessor)?;\n        TrioFighter::saved_costume(kind, colour)\n    } else {\n        TrioFighter::from_kind(kind)\n    }\n}\n",
+     "new": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu(look: FighterLook) -> bool {\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n/// The caller supplies the live CPU kind and its checked accessor on the game thread.\npub(crate) unsafe fn observed_practice_cpu(kind: u32, accessor: usize) -> Option<FighterLook> {\n    if TrioFighter::supports_form(kind) {\n        let colour = crate::runtime::features::states::body_costume(kind, accessor)?;\n        FighterLook::exact(kind, colour)\n    } else {\n        TrioFighter::from_kind(kind).map(FighterLook::relative)\n    }\n}\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "/// True when any loader accepted it. A kind outside the roster notifies once and does not queue.\npub fn request_cpu_kind(kind: u32) -> bool {\n    request_cpu_kind_with(kind, |fighter| queue_admitted(Role::Cpu, Selection::Direct(fighter), false, false))\n}\npub fn request_cpu_kind_in(context: &CpuRequestContext, kind: u32) -> bool {\n    request_cpu_kind_with(kind, |fighter| {\n        queue_admitted_with(Role::Cpu, Selection::Direct(fighter), false, false, Requester::User, || context.menu, || context.scope)\n    })\n}\n",
+     "new": "/// True when any loader accepted it. A kind outside the roster notifies once and does not queue.\npub fn request_cpu_kind(kind: u32) -> bool {\n    request_cpu_kind_with(kind, |fighter| queue_admitted(Role::Cpu, Selection::direct(fighter), false, false))\n}\npub fn request_cpu_kind_in(context: &CpuRequestContext, kind: u32) -> bool {\n    request_cpu_kind_with(kind, |fighter| {\n        queue_admitted_with(Role::Cpu, Selection::direct(fighter), false, false, Requester::User, || context.menu, || context.scope)\n    })\n}\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        reload_wait: ReloadWait::NEW,\n        restoring,\n        once,\n    });\n",
+     "new": "        reload_wait: ReloadWait::NEW,\n        restoring,\n        requester: owner,\n        once,\n    });\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    // A newer request takes the place of one still waiting.\n    if let Some(replaced) = state.pending {\n        clip_dropped(role, replaced.selection, replaced.restoring);\n    }\n    state.pending = Some(Request {\n",
+     "new": "    // A newer request takes the place of one still waiting.\n    if let Some(replaced) = state.pending {\n        clip_dropped(role, replaced.selection, !replaced.restoring && replaced.requester == Requester::User);\n    }\n    state.pending = Some(Request {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            || state.active.is_some()\n            || !matches!(selection, Selection::Direct(target)\n                if WAITING_MEMORY.lock().restore_target(role as usize).is_some_and(|v|!v.owned && v.fighter==target)))\n    {\n        return Admission::Superseded;\n",
+     "new": "            || state.active.is_some()\n            || !matches!(selection, Selection::Direct(target)\n                if WAITING_MEMORY.lock().restore_target(role as usize).is_some_and(|v|!v.owned && v.fighter==target.fighter)))\n    {\n        return Admission::Superseded;\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    // LEAD-1 review R3c: an ordinary Mii owner reports what it did (admitted, refused as busy with its own notice, unavailable\n    // with its own notice, or a coalesced refresh); `None` leaves the request to the next owner.\n    if let Some(admission)=mii_ordinary_player::intercept_with(role,selection,user_request,&read_menu){\n        if user {trace!(\"[CharacterRoster] request handed to the ordinary Mii owner role={:?} selection={:?} admission={:?}\",role,selection,admission);}\n        return admission;\n",
+     "new": "    // LEAD-1 review R3c: an ordinary Mii owner reports what it did (admitted, refused as busy with its own notice, unavailable\n    // with its own notice, or a coalesced refresh); `None` leaves the request to the next owner.\n    if let Some(admission)=mii_ordinary_player::intercept_with(role,selection,user_request,owner,&read_menu){\n        if user {trace!(\"[CharacterRoster] request handed to the ordinary Mii owner role={:?} selection={:?} admission={:?}\",role,selection,admission);}\n        return admission;\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.\n    let refresh = matches!(selection, Selection::RefreshPartners);\n    let saved_costume = restores_costume(selection) && owner == Requester::Practice;\n    let user = !restoring && !refresh && !saved_costume;\n    if !admitted(role.enabled_with(&read_menu), once, refresh) {\n        if user {\n",
+     "new": "    // FAIL 2: a user's request leaves one line on every path, including the ones that drop it.\n    let refresh = matches!(selection, Selection::RefreshPartners);\n    let saved_costume = owner == Requester::SavedCostume;\n    let user = !restoring && !refresh && owner == Requester::User;\n    if !admitted(role.enabled_with(&read_menu), once, refresh) {\n        if user {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            continue;\n        };\n        let admission = queue_admitted(role, Selection::Direct(fighter), false, cause.once);\n        trace!(\"[CharacterRoster] menu dispatch role={:?} kind=0x{:x} once={} cause={} admission={:?}\",\n            role, cause.target, cause.once, cause.cause, admission);\n",
+     "new": "            continue;\n        };\n        let admission = queue_admitted(role, Selection::direct(fighter), false, cause.once);\n        trace!(\"[CharacterRoster] menu dispatch role={:?} kind=0x{:x} once={} cause={} admission={:?}\",\n            role, cause.target, cause.once, cause.cause, admission);\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    slot: Option<usize>,\n    costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n    phase: u32,\n",
+     "new": "    slot: Option<usize>,\n    costume: Option<u8>,\n    requester: Requester,\n    ticks: usize,\n    phase: u32,\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    reload_wait: ReloadWait,\n    restoring: bool,\n    /// One explicit Direct load the user chose outside the cycle (a combo's Switch,\n    /// `request_player_kind`, or a portrait pick): admitted even while the role's cycle is off.\n",
+     "new": "    reload_wait: ReloadWait,\n    restoring: bool,\n    requester: Requester,\n    /// One explicit Direct load the user chose outside the cycle (a combo's Switch,\n    /// `request_player_kind`, or a portrait pick): admitted even while the role's cycle is off.\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "#[derive(Clone, Copy, Debug, PartialEq)]\nenum Selection {\n    Direct(TrioFighter),\n    Cycle,\n    RefreshPartners,\n}\n\nfn restores_costume(selection: Selection) -> bool {\n    matches!(selection, Selection::Direct(choice) if choice.is_saved_costume())\n}\n\n",
+     "new": "#[derive(Clone, Copy, Debug, PartialEq)]\nenum Selection {\n    Direct(FighterLook),\n    Cycle,\n    RefreshPartners,\n}\n\nimpl Selection {\n    fn direct(fighter: TrioFighter) -> Self {\n        Self::Direct(FighterLook::relative(fighter))\n    }\n}\n\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "use crate::engine::mii::ordinary_player::{persists_selection, Requester};\nuse crate::engine::swap::cycle_members::{admitted, over_pending, Admission};\nuse crate::runtime::compat::common::{\n    button_config, game_mode,\n",
+     "new": "use crate::engine::mii::ordinary_player::{persists_selection, Requester};\nuse crate::engine::swap::cycle_members::{admitted, over_pending, Admission};\nuse crate::engine::swap::trio::FighterLook;\nuse crate::runtime::compat::common::{\n    button_config, game_mode,\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
     }
    ]
   },
@@ -25586,7 +25796,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "642b1424eea31a12c65aeda6c8c0d5a2666c803cb0a2d279ca630189e8e0b5a4",
+   "dest_sha256": "81b314b694d477e8fc004c689a8d661439cb05603ba4e11aa756fda041303c0a",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -26869,6 +27079,61 @@
      "old": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "new": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    let mut s=STATE.lock();\n    if !s.track.as_ref().is_some_and(|now|now.ticket==t.ticket) {return;}\n    request_dropped(s.request.and_then(|r|r.direct_kind()));load_dropped();\n    s.track=None;s.owner=None;s.menu_valid=false;s.request=None;s.restore=None;\n    if let Some(selection)=t.replay {\n",
+     "new": "    let mut s=STATE.lock();\n    if !s.track.as_ref().is_some_and(|now|now.ticket==t.ticket) {return;}\n    request_dropped(s.request.and_then(Request::clip_kind));load_dropped();\n    s.track=None;s.owner=None;s.menu_valid=false;s.request=None;s.restore=None;\n    if let Some(selection)=t.replay {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        s.replay_result=Some(crate::engine::mii::replay::SelectionReceipt {selection,outcome:Err(reason)});\n    }\n    if effects.drop_request {request_dropped(s.request.and_then(|r|r.direct_kind()));s.request=None;s.restore=None;}\n    if !effects.keep_owner {s.owner=None;s.menu_valid=false;}\n    // Native's own pair goes into the receipt only of the owner the restore compared against,\n",
+     "new": "        s.replay_result=Some(crate::engine::mii::replay::SelectionReceipt {selection,outcome:Err(reason)});\n    }\n    if effects.drop_request {request_dropped(s.request.and_then(Request::clip_kind));s.request=None;s.restore=None;}\n    if !effects.keep_owner {s.owner=None;s.menu_valid=false;}\n    // Native's own pair goes into the receipt only of the owner the restore compared against,\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    };\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.direct_choice().is_some_and(|pick| pick.is_saved_costume()));\n    trace!(\"[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,\n",
+     "new": "    };\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.owner() == Requester::SavedCostume);\n    trace!(\"[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "                        .then_some(origin.current_record),\n                    descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,\n                    requester:request.owner(),restores_costume:request.direct_choice().is_some_and(|pick| pick.is_saved_costume())})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "new": "                        .then_some(origin.current_record),\n                    descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,\n                    requester:request.owner()})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        let sequence=s.next;\n        let Some(next)=sequence.checked_add(1) else {\n            s.request=None;drop(s);request_dropped(request.direct_kind());refused_before_submit(token,\"ordinary ticket exhausted\");return false;\n        };\n        let ticket=Ticket{epoch:epoch(),entry:entry as usize,sequence};\n",
+     "new": "        let sequence=s.next;\n        let Some(next)=sequence.checked_add(1) else {\n            s.request=None;drop(s);request_dropped(request.clip_kind());refused_before_submit(token,\"ordinary ticket exhausted\");return false;\n        };\n        let ticket=Ticket{epoch:epoch(),entry:entry as usize,sequence};\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "                let forms=restore.map_or_else(||requested_forms(&menu,Role::Cpu,kind),|v|v.forms);\n                let inherited = expected.descriptor[0x41];\n                let colour = restore.map_or_else(|| request.direct_choice()\n                    .or_else(|| step.cursor.and_then(|_| menu.cpu_roster.choice(kind)))\n                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));\n                if let Some(colour) = colour {\n                    descriptor[0x41] = colour;\n",
+     "new": "                let forms=restore.map_or_else(||requested_forms(&menu,Role::Cpu,kind),|v|v.forms);\n                let inherited = expected.descriptor[0x41];\n                let colour = if let Some(value) = restore {\n                    value.requested_costume(inherited)\n                } else if let Some(look) = request.direct_choice() {\n                    look.requested_costume(inherited)\n                } else {\n                    step.cursor.and_then(|_| menu.cpu_roster.choice(kind))\n                        .and_then(|fighter| fighter.requested_costume(inherited))\n                };\n                if let Some(colour) = colour {\n                    descriptor[0x41] = colour;\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {\n                crate::runtime::features::states::refuse_setup_costume_reload(\n                    Role::Cpu as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],\n",
+     "new": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            if t.requester == Requester::SavedCostume && t.recovering.is_some() && INSTALL.owns(t.token) {\n                crate::runtime::features::states::refuse_setup_costume_reload(\n                    Role::Cpu as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.encoded()),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    }.map(|r|r.owned(requester));\n",
+     "new": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    }.map(|r|r.owned(requester));\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    let mut s=STATE.lock();\n    let restore_refused=s.request==Some(request) && s.restore.is_some();\n    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.direct_kind());}\n    drop(s);\n    if restore_refused {\n",
+     "new": "    let mut s=STATE.lock();\n    let restore_refused=s.request==Some(request) && s.restore.is_some();\n    if s.request==Some(request) {s.request=None;s.restore=None;request_dropped(request.clip_kind());}\n    drop(s);\n    if restore_refused {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "                selection,outcome:Err(reason)});\n        }\n        s.request=None;request_dropped(request.direct_kind());\n        restore_refused=s.restore.is_some();\n        cycle_refused=request==Request::CYCLE && !restore_refused;\n",
+     "new": "                selection,outcome:Err(reason)});\n        }\n        s.request=None;request_dropped(request.clip_kind());\n        restore_refused=s.restore.is_some();\n        cycle_refused=request==Request::CYCLE && !restore_refused;\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n    restores_costume:bool,\n}\nimpl Prepared {\n",
+     "new": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n}\nimpl Prepared {\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
     }
    ]
   },
@@ -27872,7 +28137,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "75be75598e77df5590c44c7cdc5697f0eeefc2e37b549daefe5a938e1f90e27c",
+   "dest_sha256": "17a8ebdc935aee6b0ca5412dc655fd7841a353134014c979b272a3a9d97be261",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -29115,6 +29380,46 @@
      "old": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "new": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],restores_costume);\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
+     "new": "    // Outgoing FE is still untouched. INSTALL copies the separately staged 0x70-byte descriptor.\n    let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);\n    clear_roster_session(true,track.reload_target().kind,track.descriptor[0x41],requester == Requester::SavedCostume);\n    trace!(\"[MiiOrdinaryPlayer] submit ticket={:?} outgoing={:#x} target={:#x} index={} bank_build={} resource_before={:02x?} saved_files_written=false\",\n        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "new": "            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,requester,bank:bank_build})};\n            s.track=Some(t.clone());drop(registry);Some(t)\n        }\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "                let mut descriptor=origin.descriptor;\n                let inherited = expected.descriptor[0x41];\n                let colour = restore.map_or_else(|| request.direct_choice()\n                    .or_else(|| step.cursor.and_then(|_| menu.player_roster.choice(kind)))\n                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));\n                if let Some(colour) = colour {\n                    descriptor[0x41] = colour;\n",
+     "new": "                let mut descriptor=origin.descriptor;\n                let inherited = expected.descriptor[0x41];\n                let colour = if let Some(value) = restore {\n                    value.requested_costume(inherited)\n                } else if let Some(look) = request.direct_choice() {\n                    look.requested_costume(inherited)\n                } else {\n                    step.cursor.and_then(|_| menu.player_roster.choice(kind))\n                        .and_then(|fighter| fighter.requested_costume(inherited))\n                };\n                if let Some(colour) = colour {\n                    descriptor[0x41] = colour;\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    };\n    let Some((origin,origin_saved,expected,active,cursor,Some(catalog),request,restore,admitted))=pending else{return false;};\n    let restores_costume = request.restores_costume();\n    let requester = if restores_costume { Requester::Practice } else { Requester::User };\n    if !request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n        clear_request(request);note(\"menu-close request expired before preparation\");\n",
+     "new": "    };\n    let Some((origin,origin_saved,expected,active,cursor,Some(catalog),request,restore,admitted))=pending else{return false;};\n    let requester = request.owner();\n    if !request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n        clear_request(request);note(\"menu-close request expired before preparation\");\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            if t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token) {\n                crate::runtime::features::states::refuse_setup_costume_reload(\n                    Role::Player as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],\n",
+     "new": "        if t.ticket.entry!=entry as usize {return false;}\n        if matches!(t.gate.phase(),Phase::Refused|Phase::Departed) {\n            if t.requester == Requester::SavedCostume && t.recovering.is_some() && INSTALL.owns(t.token) {\n                crate::runtime::features::states::refuse_setup_costume_reload(\n                    Role::Player as usize, t.ticket.entry, t.reload_target().kind, t.descriptor[0x41],\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f.encoded()),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    };\n",
+     "new": "    let request=match selection {\n        Selection::Cycle=>Some(Request::CYCLE),\n        Selection::Direct(f)=>Request::direct(mii_saved_alpha::menu_epoch(),f,requester),\n        Selection::RefreshPartners=>Some(Request::REFRESH_PARTNERS),\n    };\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "}\n/// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.\npub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission> {\n    if role!=Role::Player || !ENABLED.load(Ordering::Acquire) {return None;}\n    let mut s=STATE.lock();\n",
+     "new": "}\n/// LEAD-1 review R3c: `Some` is what became of the request (each refusal shows its notice here), `None` leaves it to the next owner.\npub(super) fn intercept_with(role:Role,selection:Selection,user_request:bool,requester:Requester,read_menu:impl Fn()->TrainingModpackMenu)->Option<crate::engine::swap::cycle_members::Admission> {\n    if role!=Role::Player || !ENABLED.load(Ordering::Acquire) {return None;}\n    let mut s=STATE.lock();\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    same_class:Option<SameClass>,\n    requester:Requester,\n    restores_costume:bool,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
+     "new": "    same_class:Option<SameClass>,\n    requester:Requester,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
+     "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
     }
    ]
   },
