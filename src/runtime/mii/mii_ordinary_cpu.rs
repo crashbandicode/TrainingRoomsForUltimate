@@ -1069,7 +1069,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 }
             })
     };
-    let Some((step,(target,descriptor)))=resolved else {
+    let Some((step,(target,mut descriptor)))=resolved else {
         clear_request(request);
         if !request.refresh_partners() {
             note("CPU cycle has no qualified choice");
@@ -1092,6 +1092,9 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     // no INSTALL or record publication is needed.
     // A ready owned bank whose live member is already this ordinary target needs
     // only the same cursor/receipt update, never a member switch or INSTALL.
+    if request.refresh_partners() {
+        descriptor[0x41] = current.descriptor[0x41];
+    }
     let colour_change = descriptor[0x41] != current.descriptor[0x41];
     let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|
         live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));

@@ -26011,7 +26011,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "81b314b694d477e8fc004c689a8d661439cb05603ba4e11aa756fda041303c0a",
+   "dest_sha256": "f705cd91aad605285696cf0d0a31523a092b3784fe308ca9d9aa35fda0598dbc",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -27349,6 +27349,16 @@
      "old": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n    restores_costume:bool,\n}\nimpl Prepared {\n",
      "new": "    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n}\nimpl Prepared {\n",
      "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    let Some((step,(target,descriptor)))=resolved else {",
+     "new": "    let Some((step,(target,mut descriptor)))=resolved else {",
+     "reason": "Keep the live owned costume when only the Ice Climbers partner count changes; stage the byte before the existing reload and palette receipts."
+    },
+    {
+     "old": "    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
+     "new": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
+     "reason": "Keep the live owned costume when only the Ice Climbers partner count changes; stage the byte before the existing reload and palette receipts."
     }
    ]
   },
@@ -28352,7 +28362,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "17a8ebdc935aee6b0ca5412dc655fd7841a353134014c979b272a3a9d97be261",
+   "dest_sha256": "d474f7c7fa538b3cb8435728e79eadc22fd57b3b0ffe899c2d9bdce2b644aeee",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -29635,6 +29645,16 @@
      "old": "    same_class:Option<SameClass>,\n    requester:Requester,\n    restores_costume:bool,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
      "new": "    same_class:Option<SameClass>,\n    requester:Requester,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n",
      "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "old": "    let Some((destination,(publish,descriptor)))=resolved else {",
+     "new": "    let Some((destination,(publish,mut descriptor)))=resolved else {",
+     "reason": "Keep the live owned costume when only the Ice Climbers partner count changes; stage the byte before the existing reload and palette receipts."
+    },
+    {
+     "old": "    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
+     "new": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
+     "reason": "Keep the live owned costume when only the Ice Climbers partner count changes; stage the byte before the existing reload and palette receipts."
     }
    ]
   },
