@@ -45,5 +45,5 @@ fn service_retries_explicit_loads_and_not_waiting_restores() {
     assert!(player.contains("state_for(Role::Player).lock().pending.is_some()"));
     let scene = between(ROSTER, "pub fn scene_changed(", "\n#[inline]");
     assert!(scene.contains("EDITOR_RETURN.lock().scene_changed()"));
-    assert!(ROSTER.contains("WAITING_MEMORY.lock().restore_target(role as usize).is_some_and(|v|!v.owned && v.fighter==target)"));
+    assert!(service.contains("WAITING_MEMORY.lock().restore_target(role as usize)\n            .filter(|value| !value.owned && value.fighter == target) else { return; }"));
 }
