@@ -58,6 +58,23 @@ fn generic_ready_adopts_the_control_of_its_own_cold_installer() {
     assert!(ready.contains("hat_change:false,original_index:0,published_costume,"));
 }
 
+#[test]
+fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
+    let reload = block(
+        include_str!("../src/runtime/roster/character_roster.rs"),
+        "unsafe fn reload_at_pose(",
+    );
+    let writer = block(
+        include_str!("../src/runtime/roster/presentation.rs"),
+        "pub(super) unsafe fn publish_costume(",
+    );
+    let fixture = include_str!("support/form_receipt_writer.rs")
+        .replace("// RELOAD_WRITER", reload)
+        .replace("// ROW_WRITER", &writer.replace("pub(super)", "pub(crate)"));
+    run_fixture_with_flags("form-receipt-writer", &fixture, &["-C", "debug-assertions=no"]);
+}
+
+
 fn replace_once(template: String, marker: &str, replacement: &str) -> String {
     assert_eq!(
         template.matches(marker).count(),
@@ -399,6 +416,10 @@ impl Role {
 }
 
 fn run_fixture(label: &str, fixture: &str) {
+    run_fixture_with_flags(label, fixture, &[]);
+}
+
+fn run_fixture_with_flags(label: &str, fixture: &str, flags: &[&str]) {
     let dir = crate::test_scratch::Scratch::new(label);
     let input = dir.join("actual.rs");
     let binary = dir.join(format!("actual{}", std::env::consts::EXE_SUFFIX));
@@ -406,6 +427,7 @@ fn run_fixture(label: &str, fixture: &str) {
     let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let compiled = Command::new(compiler)
         .args(["--edition=2021", "--test"])
+        .args(flags)
         .arg(&input)
         .arg("-o")
         .arg(&binary)
