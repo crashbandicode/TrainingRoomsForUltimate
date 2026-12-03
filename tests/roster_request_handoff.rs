@@ -235,6 +235,31 @@ fn a_late_new_mii_retires_the_same_setup_session_as_an_ordinary_new_pick() {
 }
 
 #[test]
+fn actual_owned_waiting_commit_restores_the_settled_costume() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let trio = include_str!("../src/model/swap/trio.rs");
+    let choices = include_str!("../src/model/swap/choices.rs");
+    let memory = include_str!("../src/model/swap/character_memory.rs").split("\n#[cfg(test)]").next().unwrap();
+    let backend = include_str!("../src/model/mii/backend.rs");
+    let remembered = include_str!("../src/model/mii/remembered.rs");
+    let mut fixture = include_str!("support/waiting_costume_fixture.rs").to_owned();
+    for (marker, actual) in [
+        ("// CHOICES", choices),
+        ("// [COSTUME_FORM]", block(trio, "pub enum CostumeForm")),
+        ("// [COSTUME_FORM_IMPL]", block(trio, "impl CostumeForm")),
+        ("// TRIO_FIGHTER_IMPL", block(trio, "impl TrioFighter")),
+        ("// WAITING_SESSION", memory),
+        ("// WAITING_VALUE", remembered),
+        ("// CONTINUATION", block(backend, "pub const fn continuation(")),
+        ("// QUICKPLAY_FAMILY", block(backend, "pub const fn quickplay_family(")),
+        ("// COMMIT_OWNED_PICK", block(roster, "fn commit_owned_pick(")),
+    ] {
+        fixture = replace_once(fixture, marker, actual);
+    }
+    run_fixture("waiting-costume", &fixture);
+}
+
+#[test]
 fn actual_cpu_request_handoff_and_reload_readiness() {
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let cpu = include_str!("../src/runtime/mii/mii_ordinary_cpu.rs");
@@ -357,7 +382,11 @@ impl Role {
 "#,
     );
 
-    let dir = crate::test_scratch::Scratch::new("roster-request-handoff");
+    run_fixture("roster-request-handoff", &fixture);
+}
+
+fn run_fixture(label: &str, fixture: &str) {
+    let dir = crate::test_scratch::Scratch::new(label);
     let input = dir.join("actual.rs");
     let binary = dir.join(format!("actual{}", std::env::consts::EXE_SUFFIX));
     fs::write(&input, fixture).unwrap();
@@ -381,7 +410,7 @@ impl Role {
     print!("{}", String::from_utf8_lossy(&run.stdout));
     assert!(
         run.status.success(),
-        "actual CPU request handoff regression failed:\n{}\n{}",
+        "{label} regression failed:\n{}\n{}",
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
