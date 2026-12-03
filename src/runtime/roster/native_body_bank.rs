@@ -1383,30 +1383,13 @@ fn reload_kinds(descriptor: &[u8; 0x70]) -> ([u32; 3], usize) {
     ([word(0x18), word(0x1c), word(0x20)], (word(0x14) as usize).min(3))
 }
 
-/// Decide whether the requested palette needs a new resource owner configuration.
-pub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {
-    costume_change(owner, incoming, outgoing, false).unwrap_or(false)
-}
-
-/// None means an exact return may not use the already-active shortcut yet.
-pub(super) unsafe fn costume_change(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], exact: bool) -> Option<bool> {
-    use super::native_fighter_install::COSTUME;
-    let costume = incoming[COSTUME];
-    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());
-    if !crate::engine::swap::trio::TrioFighter::supports_form(kind) {
-        return Some(costume != outgoing[COSTUME]);
-    }
-    super::settled_costume(Some(costume), outgoing[COSTUME], exact, || resource_costume(owner))
-        .map(|settled| !settled)
-}
-
 /// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.
 pub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait)
     -> Result<(ReloadRoom, Option<u8>), &'static str> {
     let costume = crate::engine::mii::role_owner::reload_costume(owner, outgoing, incoming)?;
     let (wanted, wanted_count) = reload_kinds(incoming);
     let (current, current_count) = reload_kinds(outgoing);
-    let costume_changed = costume_reload(owner, incoming, outgoing);
+    let costume_changed = costume.is_some();
     let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count], costume_changed);
     let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());
     let decision = super::process_memory::admit_reload(cost, returned);

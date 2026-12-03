@@ -1183,9 +1183,7 @@ unsafe fn reload_at_pose(
 ) {
     // A Reload destroys only the native window: detached bank groups go first.
     let owner = read(entry, 0xe0);
-    if body_bank::costume_reload(
-        owner, descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes(),
-    ) {
+    if costume.is_some() {
         body_bank::before_costume_reload(entry);
     } else {
         body_bank::before_reload(entry);
@@ -1308,19 +1306,6 @@ pub(crate) unsafe fn mii_cpu_probe_roster_idle() -> bool {
             let state = state.lock();
             state.active.is_none() && state.pending.is_none() && state.loaded.is_none()
         })
-}
-
-/// An exact room return waits if its current resource palette is still unknown.
-fn settled_costume(requested: Option<u8>, descriptor: u8, exact: bool, read_live: impl FnOnce() -> Option<u8>) -> Option<bool> {
-    let Some(wanted) = requested else { return Some(true) };
-    if descriptor != wanted {
-        return Some(false);
-    }
-    match read_live() {
-        Some(live) => Some(live == wanted),
-        None if exact => None,
-        None => Some(true),
-    }
 }
 
 // This current native callback owns entry lifetime. Cached numeric identities
@@ -1544,12 +1529,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                         if restore_owned(role,target) {return;}
                         let colour = read(entry, 0x41);
                         let same_body = target.fighter.kind() == kind && target.forms == forms;
-                        let settled = if same_body {
-                            settled_costume(target.requested_costume(colour), colour,
-                                target.costume.is_some(), || body_bank::resource_costume(owner))
-                        } else { Some(false) };
-                        let Some(settled) = settled else { return };
-                        if settled {
+                        if same_body && target.requested_costume(colour).is_none_or(|wanted| wanted == colour) {
                             WAITING_MEMORY.lock().commit(role as usize, target);
                             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
                             state_for(role).lock().cursor=target.cursor;
@@ -1637,16 +1617,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         target.requested_costume(inherited)
     };
     let temporary_costume = !request.restoring && restores_costume(request.selection);
-    let exact_return = remembered.is_some_and(|value| value.costume.is_some());
     let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));
-    let settled = if same_body {
-        settled_costume(costume, inherited, exact_return, || body_bank::resource_costume(owner))
-    } else { Some(false) };
-    let Some(settled) = settled else {
-        state.pending = Some(request);
-        return;
-    };
-    if settled {
+    if same_body && costume.is_none_or(|wanted| wanted == inherited) {
         if !clip_commits(role, request.selection, !request.restoring) { return; }
         state.cursor = slot;
         if request.scope.waiting() {
