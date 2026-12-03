@@ -482,3 +482,182 @@ fn core04_per_field_default_on_bad_field() {
     assert!(!loaded.settings.menu.lra_reset(), "the good field still loads");
     assert!(!loaded.settings.menu.stage_hazards(), "bad field defaults (Off)");
 }
+
+// Captured from 8c702f993 r040s5 after Down. Settings fixtures retain the listed arrays
+// verbatim as JSON values with compact formatting. The numbered and named files are exact bytes.
+// Full source settings SHA-256: fa5b31f2693210ce355408ed92b7d416275f8a79c31bd59c63eebed2918fe8b6.
+// The e94df92ae Yoga profile adds a captured ranked Alph cycle and explicit Alph drill pick.
+const FORM_SETTINGS_8C: &str = include_str!("fixtures/8c702f993-form-settings.json");
+const FORM_SETTINGS_E94: &str = include_str!("fixtures/e94df92ae-form-settings.json");
+const FORM_NUMBERED_8C: &[u8] = include_bytes!("fixtures/8c702f993-numbered.json");
+const FORM_NAMED_8C: &[u8] = include_bytes!("fixtures/8c702f993-named.json");
+
+#[test]
+fn form_variants_captured_settings_reopen_with_original_rosters_and_picks() {
+    use model::edge_juggle::{picker::Picker, Drill};
+    use model::ordered_roster::OrderedFighterRoster;
+
+    for (contents, player_roster, pick) in [
+        (FORM_SETTINGS_8C, OrderedFighterRoster::all(), None),
+        (FORM_SETTINGS_E94, OrderedFighterRoster::from_fighters(&[
+            model::trio::TrioFighter::from_encoded(0x22b).unwrap(),
+        ]).unwrap(), Some(0x22b)),
+    ] {
+        let parsed = parse(contents);
+        assert!(parsed.issues.is_empty(), "{:?}", parsed.issues);
+        let raw: Value = serde_json::from_str(contents).unwrap();
+        let saved = parsed.settings.to_json();
+        let rewritten: Value = serde_json::from_str(&saved).unwrap();
+        let reopened = parse(&saved);
+        assert!(reopened.issues.is_empty(), "{:?}", reopened.issues);
+        for (key, snapshot) in [
+            ("menu", &reopened.settings.menu),
+            ("defaults_menu", &reopened.settings.defaults),
+        ] {
+            for row in ["player_roster", "cpu_roster", "edge_cpu_fighter", "mashout_attacker"] {
+                assert_eq!(rewritten[key][row], raw[key][row], "{key}.{row}");
+            }
+            let read = |key| serde_json::from_value::<OrderedFighterRoster>(snapshot.extra()[key].clone()).unwrap();
+            let (expected_roster, expected_pick) = if key == "menu" {
+                (player_roster, pick)
+            } else {
+                (OrderedFighterRoster::all(), None)
+            };
+            assert_eq!(read("player_roster"), expected_roster, "{key}");
+            assert_eq!(read("cpu_roster"), OrderedFighterRoster::all(), "{key}");
+            assert_eq!(Picker::read(snapshot, Drill::GuardEdge).fighter, expected_pick, "{key}");
+        }
+    }
+}
+
+#[test]
+fn form_variants_captured_numbered_and_named_preserve_original_bodies() {
+    use model::state::{persist, setup::SetupLibrary};
+
+    let dir = crate::test_scratch::Scratch::new("tr-8c-form-files");
+    let slots_path = dir.join("save_states.json");
+    let named_path = dir.join("save-1.json");
+    std::fs::write(&slots_path, FORM_NUMBERED_8C).unwrap();
+    std::fs::write(&named_path, FORM_NAMED_8C).unwrap();
+    let (slots, outcome) = persist::load(&slots_path);
+    assert_eq!(outcome, persist::Outcome::Read);
+    let library = SetupLibrary::new(dir.path());
+    let named = library.load("save-1").unwrap();
+    for (slot, setup, kind, palette, x) in [
+        (&slots.player[0], &named.player, 0x2b, 4, -40.0),
+        (&slots.cpu[0], &named.cpu, 0x56, 6, 40.0),
+    ] {
+        assert_eq!((slot.fighter_kind, slot.costume, slot.x, slot.saved_stage), (kind, Some(palette), x, Some(0)));
+        assert_eq!((setup.fighter_kind, setup.costume, setup.x), (kind, Some(palette), x));
+    }
+    assert_eq!(std::fs::read(slots_path).unwrap(), FORM_NUMBERED_8C);
+    assert_eq!(std::fs::read(named_path).unwrap(), FORM_NAMED_8C);
+}
+
+#[test]
+fn form_variants_old_kind_only_entries_stay_kind_only() {
+    use model::edge_juggle::{picker::{fighter_kind_at, Picker}, Drill};
+    use model::ordered_roster::OrderedFighterRoster;
+    use model::state::{file::SaveFile, setup::SetupRecord};
+    use model::trio::TrioFighter;
+
+    let mut hero = vec![0; 90]; // 8c's preceding rank-only and pick layouts are both 90 elements.
+    let index = (1..hero.len()).find(|&index| fighter_kind_at(index) == Some(0x53)).unwrap();
+    hero[index] = 1;
+    let loaded = parse(&json!({"menu": {"player_roster": hero, "edge_cpu_fighter": hero}}).to_string());
+    assert!(loaded.issues.is_empty(), "{:?}", loaded.issues);
+    let reopened = parse(&loaded.settings.to_json());
+    let menu = reopened.settings.menu;
+    let roster: OrderedFighterRoster = serde_json::from_value(menu.extra()["player_roster"].clone()).unwrap();
+    assert_eq!(roster.choice(0x53), TrioFighter::from_kind(0x53));
+    assert_eq!(Picker::read(&menu, Drill::GuardEdge).fighter, Some(0x53));
+
+    let old = json!({"player": [{"fighter_kind": 0x53}], "cpu": [{"fighter_kind": 0x3a}]});
+    let slots = SaveFile::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!((slots.player[0].fighter_kind, slots.player[0].costume), (0x53, None));
+    assert_eq!((slots.cpu[0].fighter_kind, slots.cpu[0].costume), (0x3a, None));
+
+    let mut old_named: Value = serde_json::from_slice(FORM_NAMED_8C).unwrap();
+    old_named["player"]["fighter_kind"] = json!(0x53);
+    old_named["cpu"]["fighter_kind"] = json!(0x3a);
+    for role in ["player", "cpu"] {
+        old_named[role].as_object_mut().unwrap().remove("costume");
+    }
+    let named = SetupRecord::from_value(&old_named).unwrap();
+    named.validate().unwrap();
+    assert_eq!((named.player.fighter_kind, named.player.costume), (0x53, None));
+    assert_eq!((named.cpu.fighter_kind, named.cpu.costume), (0x3a, None));
+}
+
+#[test]
+fn form_variants_later_groups_round_trip_in_ranked_cycles() {
+    use model::ordered_roster::OrderedFighterRoster;
+    use model::trio::{TrioFighter, CHOICES};
+
+    let roster_choice = |choice| TrioFighter::from_encoded(choice).unwrap_or_else(|| panic!("unavailable {choice:#x}"));
+    let choices = [roster_choice(0x453), TrioFighter::MARIO, roster_choice(0x83a)];
+    let roster = OrderedFighterRoster::from_fighters(&choices).unwrap();
+    let wire = serde_json::to_value(roster).unwrap();
+    assert_eq!(wire.as_array().unwrap().len(), 179);
+    for (index, fighter) in choices.into_iter().enumerate() {
+        let member = CHOICES.iter().position(|&(kind, _)| kind == fighter.kind()).unwrap();
+        assert_eq!(wire[1 + member], json!(index + 1));
+        assert_eq!(wire[90 + member], json!(fighter.encoded() >> 8));
+    }
+
+    let mut settings = Settings::factory();
+    settings.menu.set_kept("player_roster", wire.clone()).unwrap();
+    settings.defaults.set_kept("cpu_roster", wire).unwrap();
+    let reopened = parse(&settings.to_json());
+    assert!(reopened.issues.is_empty(), "{:?}", reopened.issues);
+    for (snapshot, key) in [
+        (&reopened.settings.menu, "player_roster"),
+        (&reopened.settings.defaults, "cpu_roster"),
+    ] {
+        let read: OrderedFighterRoster = serde_json::from_value(snapshot.extra()[key].clone()).unwrap();
+        assert_eq!(read, roster);
+    }
+}
+
+#[test]
+fn form_variants_later_pick_survives_settings_reopen() {
+    use model::edge_juggle::{picker::{fighter_kind_at, Picker, FIGHTER_CHOICES}, Drill};
+    let mut row = vec![0; FIGHTER_CHOICES];
+    let index = (1..row.len()).find(|&index| fighter_kind_at(index) == Some(0x3a)).unwrap();
+    row[index] = 9; // Form code 8 is the final Koopaling. The pick byte also reserves 1 for kind-only.
+    let mut settings = Settings::factory();
+    settings.menu.set("edge_cpu_fighter", &row).unwrap();
+    settings.defaults.set("edge_cpu_fighter", &row).unwrap();
+    let reopened = parse(&settings.to_json());
+    assert!(reopened.issues.is_empty(), "{:?}", reopened.issues);
+    for snapshot in [&reopened.settings.menu, &reopened.settings.defaults] {
+        assert_eq!(Picker::read(snapshot, Drill::GuardEdge).fighter, Some(0x83a));
+    }
+}
+
+#[test]
+fn form_variants_later_costumes_survive_numbered_and_named_files() {
+    use model::state::{file::SaveFile, persist, setup::{SetupLibrary, SetupRecord}};
+
+    let dir = crate::test_scratch::Scratch::new("tr-later-form-files");
+    let slots_path = dir.join("save_states.json");
+    let mut slots = SaveFile::parse(FORM_NUMBERED_8C).unwrap();
+    let mut named: SetupRecord = serde_json::from_slice(FORM_NAMED_8C).unwrap();
+    for (slot, setup, kind, palette) in [
+        (&mut slots.player[0], &mut named.player, 0x3a, 7),
+        (&mut slots.cpu[0], &mut named.cpu, 0x53, 6),
+    ] {
+        slot.fighter_kind = kind;
+        slot.costume = Some(palette);
+        setup.fighter_kind = kind;
+        setup.costume = Some(palette);
+    }
+    persist::save(&slots_path, &slots).unwrap();
+    let (reopened, outcome) = persist::load(&slots_path);
+    assert_eq!(outcome, persist::Outcome::Read);
+    assert_eq!(reopened, slots);
+
+    let id = SetupLibrary::new(dir.join("saves")).save_new(&named).unwrap();
+    let reopened = SetupLibrary::new(dir.join("saves")).load(&id).unwrap();
+    assert_eq!(reopened, named);
+}
