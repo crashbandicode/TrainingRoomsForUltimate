@@ -249,7 +249,6 @@ fn a_late_new_mii_retires_the_same_setup_session_as_an_ordinary_new_pick() {
 
 #[test]
 fn actual_owned_waiting_commit_restores_the_settled_costume() {
-    let bank = include_str!("../src/runtime/roster/native_body_bank.rs");
     for adapter in [
         include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
         include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
@@ -257,12 +256,14 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         let prepare = block(adapter, "unsafe fn begin_prepare(");
         assert!(prepare.contains("value.requested_costume(inherited)"));
         assert!(prepare.contains("value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour))"));
-        assert!(prepare.contains("restore.is_some_and(|value| value.costume.is_some())"));
-        let already_active = block(prepare, "if colour_change != Some(true)");
-        assert!(already_active.find("if colour_change.is_none() { return false; }").unwrap()
-            < already_active.find("s.restore=None").unwrap());
+        assert!(prepare.contains("let colour_change = descriptor[0x41] != current.descriptor[0x41];"));
+        assert!(prepare.contains("if !colour_change && (bank_same"));
     }
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let service = block(roster, "unsafe fn service_body(");
+    assert!(service.contains("same_body && costume.is_none_or(|wanted| wanted == inherited)"));
+    assert!(service.contains("same_body && target.requested_costume(colour).is_none_or(|wanted| wanted == colour)"));
+    assert!(service.contains("body_bank::resource_costume(owner) == Some(colour)"), "a reload still verifies its live R at Ready");
     let trio = include_str!("../src/model/swap/trio.rs");
     let choices = include_str!("../src/model/swap/choices.rs");
     let memory = include_str!("../src/model/swap/character_memory.rs").split("\n#[cfg(test)]").next().unwrap();
@@ -282,9 +283,7 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         ("// CONTINUATION", block(backend, "pub const fn continuation(")),
         ("// QUICKPLAY_FAMILY", block(backend, "pub const fn quickplay_family(")),
         ("// COMMIT_OWNED_PICK", block(roster, "fn commit_owned_pick(")),
-        ("// SETTLED_COSTUME", block(roster, "fn settled_costume(")),
         ("// ORIGINAL_PICK", block(roster, "fn original_pick(")),
-        ("// MANAGED_COSTUME_CHANGE", block(bank, "pub(super) unsafe fn costume_change(")),
     ] {
         fixture = replace_once(fixture, marker, actual);
     }

@@ -1088,16 +1088,14 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     // no INSTALL or record publication is needed.
     // A ready owned bank whose live member is already this ordinary target needs
     // only the same cursor/receipt update, never a member switch or INSTALL.
-    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,
-        restore.is_some_and(|value| value.costume.is_some()));
+    let colour_change = descriptor[0x41] != current.descriptor[0x41];
     let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|
         live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));
     let same_payload = if request.replay().is_some() || restore.is_some() {active==publish} else {
         crate::engine::mii::role_owner::payload_already_active(active,publish, destination.target==Target::ORIGINAL)
     };
-    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))
+    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))
         && same_payload {
-        if colour_change.is_none() { return false; }
         let mut s=STATE.lock();
         if !s.departed && !s.busy() && s.request==Some(request)
             && request_current(request,active) {
@@ -1118,7 +1116,6 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         }
         return false;
     }
-    let colour_change = colour_change.unwrap_or(false);
     // Receipt renewal cannot become a fighter change if user intent or native
     // state changed since it was queued. Only the qualified no-INSTALL branch above applies.
     if !request.can_install() {clear_request(request);return false;}
