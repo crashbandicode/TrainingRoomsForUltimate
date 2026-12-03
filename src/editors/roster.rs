@@ -879,6 +879,9 @@ mod tests {
         ] {
             let &(kind, _) = CHOICES.iter().find(|(_, label)| *label == name).unwrap();
             let cell = cell_of(kind);
+            for palette in 0..8 {
+                assert!(TrioFighter::at_costume(kind, palette).and_then(|pick| pick.form()).is_some(), "{name} {palette}");
+            }
             for (role, picker) in [RosterUse::PlayerPick, RosterUse::CpuPick].into_iter().enumerate() {
                 let mut menu = menu_with_kept(&[]);
                 let mut editor = RosterEditor::new(picker);
