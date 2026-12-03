@@ -120,6 +120,7 @@ pub fn entry_departed(entry: usize, owner: u32) {
 }
 
 pub fn scene_departed() {
+    crate::runtime::features::practice::retire_btt_scene();
     super::named_macros::forget_stopped_scene();
     super::tech::forget_hidden_scene();
     depart_session();

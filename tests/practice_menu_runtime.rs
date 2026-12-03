@@ -1067,10 +1067,10 @@ fn btt_poll_publishes_input_owned_changes() {
     let runtime = src("src/runtime/features/btt.rs");
     let poll = item(&runtime, "pub unsafe fn poll(");
     assert!(poll.contains("PracticeCapture::of("));
-    assert!(poll.contains("if !START.load(Ordering::Acquire) {"));
+    assert!(poll.contains("if !starting() {"));
     assert!(poll.contains("capture.submit(|| mode.practice_fields());"));
     let pass = item(&runtime, "unsafe fn pass(");
-    assert!(pass.find("BTT.try_lock()").unwrap() < pass.find("START.swap(false, Ordering::AcqRel)").unwrap());
+    assert!(pass.find("BTT.try_lock()").unwrap() < pass.find("then(take_start)").unwrap());
 }
 
 #[test]
@@ -1377,4 +1377,18 @@ fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
     let draw = item(&view, "fn draw_precision(");
     assert!(draw.contains("IDX_TILE_LABEL + i"));
     assert!(draw.contains("self.hide(IDX_TILE_LABEL + i)"));
+}
+
+#[test]
+fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
+    let lease = src("src/runtime/lobby/training/practice.rs");
+    let native_departure = item(&lease, "pub fn scene_departed()");
+    assert!(native_departure.contains("features::practice::retire_btt_scene();"));
+    assert!(!item(&lease, "pub fn entry_departed(").contains("features::practice::retire_btt_scene();"),
+        "fighter replacement is not a new practice scene");
+    let runtime = src("src/runtime/features/btt.rs");
+    let pass = item(&runtime, "unsafe fn pass(");
+    assert!(pass.find("retire_departed_mode(").unwrap() < pass.find("mode.enter(stage)").unwrap());
+    assert!(item(&runtime, "pub fn reset()").contains("retire_departed_mode("));
+    assert!(item(&runtime, "pub fn running()").contains("!DEPARTED.load("));
 }

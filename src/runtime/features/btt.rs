@@ -7,7 +7,7 @@
 //! read without waiting). The Saved layouts screen also posts Load here so applying positions and rules stays ordered.
 
 use std::{collections::VecDeque, fmt::Write, path::Path, sync::OnceLock};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 use hos_lock::{Mailbox, Mutex, Published};
 
@@ -319,8 +319,11 @@ static STREAK_RUN: AtomicBool = AtomicBool::new(false);
 /// The projectiles rule of the run: latched by Start (rc.15 practice menu: a running game's settings apply at its next
 /// Start), read by the hit path.
 static PROJECTILES_RUN: AtomicBool = AtomicBool::new(true);
-static START: AtomicBool = AtomicBool::new(false);
-static PLACE: AtomicBool = AtomicBool::new(false);
+// One worker publishes the activation (with the transient STARTING bit reused
+// for Place). An earlier scene's worker result cannot arm the new scene.
+static START: AtomicU64 = AtomicU64::new(0);
+static MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
+static DEPARTED: AtomicBool = AtomicBool::new(false);
 /// The menu is open: the pass keeps the layout's stage and file current for the Saved layouts screen even with the row Off.
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The mode's phase (`Phase as u8`, 0 Off), for the poll and the chords before they take the lock.
@@ -344,6 +347,7 @@ static HUD: Published<crate::model::storage::FixedPath<96>> = Published::new(cra
 
 /// The game-thread's one-line HUD copy; the layout tick never waits on the mode.
 pub fn hud() -> crate::model::storage::FixedPath<96> {
+    if DEPARTED.load(Ordering::Acquire) { return crate::model::storage::FixedPath::new(); }
     HUD.read()
 }
 
@@ -388,6 +392,7 @@ pub(super) fn projectile_receipts_needed() -> bool {
 
 /// The menu opened (the menu worker; atomics only).
 pub fn menu_opened() {
+    MENU_GENERATION.store(super::practice::start_generation(), Ordering::Release);
     OPEN.store(true, Ordering::Release);
     wake_course_menu();
 }
@@ -397,19 +402,35 @@ pub fn menu_closed() {
     OPEN.store(false, Ordering::Release);
 }
 
-/// Start (the menu worker, `practice::start`): `place`, it was Place targets. With no targets placed the
-/// placing view opens, else Ready with every target back.
-pub fn start(place: bool) {
+/// The menu worker must commit Start against the scene in which it opened.
+pub(super) fn menu_generation() -> u64 {
+    MENU_GENERATION.load(Ordering::Acquire)
+}
+
+/// Start (the menu worker, `practice::start`): Place targets or an empty
+/// layout opens Placing. An existing layout opens Ready.
+pub(super) fn start(place: bool, activation: u64) {
     PRECISION.get_or_init(|| Mutex::new(Box::new(PrecisionRun::new())));
     STREAK_RUN.store(STREAK_SETTING.load(Ordering::Acquire), Ordering::Release);
     PROJECTILES_RUN.store(PROJECTILES.load(Ordering::Acquire), Ordering::Release);
-    PLACE.store(place, Ordering::Release);
-    START.store(true, Ordering::Release);
+    let place = if place { super::practice::STARTING } else { 0 };
+    START.store(activation | place, Ordering::Release);
 }
 
 /// A Start is on its way to the next pass.
 pub fn starting() -> bool {
-    START.load(Ordering::Acquire)
+    pending_start().is_some()
+}
+
+fn pending_start() -> Option<u64> {
+    let request = START.load(Ordering::Acquire);
+    super::practice::is_btt_start(request).then_some(request)
+}
+
+fn take_start() -> Option<bool> {
+    let request = pending_start()?;
+    START.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire).ok()?;
+    Some(request & super::practice::STARTING != 0)
 }
 
 /// Snapshot on the game thread. A concurrent layout/menu write can defer one frame.
@@ -424,7 +445,7 @@ fn lockon_key([x, y]: [f32; 2]) -> u64 {
 
 /// Placing: the save-state chords are the layout's and P1's controller is the cursor's (the chords' poll asks).
 pub fn placing() -> bool {
-    PHASE.load(Ordering::Acquire) == Phase::Placing as u8
+    !DEPARTED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) == Phase::Placing as u8
 }
 
 /// Publish the phase and placing bit while the BTT lock is held.
@@ -440,19 +461,19 @@ fn set_phase(phase: Phase) {
 /// Eligible to hand a completed geometry sample to the current attempt.
 pub(super) fn post_sim_attempt() -> Option<u32> {
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Acquire);
-    (attempt & 1 != 0 && on() && projectiles() && super::btt_projectiles::ready() && !starting()
+    (attempt & 1 != 0 && !DEPARTED.load(Ordering::Acquire) && on() && projectiles() && super::btt_projectiles::ready() && !starting()
         && !super::states::buff_hold() && !published::input_owners().covers_strip())
         .then_some(attempt)
 }
 
 /// A practice game is running (Placing, Ready, Running or Done): Hide CPU's rule reads it beside `eggs_running()` (V2.6).
 pub fn running() -> bool {
-    PHASE.load(Ordering::Acquire) != Phase::Off as u8
+    !DEPARTED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) != Phase::Off as u8
 }
 
 /// The mode needs P1's pills: it is the running game, its phase is not Off, or a Start is waiting.
 pub fn reading() -> bool {
-    on() || START.load(Ordering::Acquire) || running()
+    on() || running() || DEPARTED.load(Ordering::Acquire)
 }
 
 /// Nothing to do: it is not the running game, the mode is not running and no menu is open.
@@ -482,7 +503,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     publish_course_rules(mode.course_rules());
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
-    if !START.load(Ordering::Acquire) {
+    if !starting() {
         capture.submit(|| mode.practice_fields());
     }
     dispatch(&mut mode, true);
@@ -532,13 +553,35 @@ pub fn overlay_pictures() -> [crate::model::eggs::Look; LOOKS] {
     BTT.try_lock().map_or([None; LOOKS], |mut mode| mode.sample_simulation_pictures())
 }
 
+/// Native scene departure is independent of an entry lease or a fighter frame.
+pub(super) fn retire_scene() {
+    DEPARTED.store(true, Ordering::Release);
+    published::WIZARDS.set_up(Kind::BttPlacing, false);
+    btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
+}
+
+fn retire_departed_mode(mode: &mut Btt) -> bool {
+    if !DEPARTED.load(Ordering::Acquire) { return false; }
+    mode.close_menu(false, false);
+    let _ = mode.take_ask();
+    mode.take_reload();
+    if mode.streak.enabled() { mode.streak.restart(false); }
+    set_phase(Phase::Off);
+    HUD.publish(crate::model::storage::FixedPath::new());
+    super::hitbox::expire_trace_receipts();
+    DEPARTED.store(false, Ordering::Release);
+    true
+}
+
 /// The reset hub ran (an L+R+A reset or a new Training scene; the game thread): a run starts over. A changed stage
 /// does not come through here: the pass sees the new stage id and calls the mode's `enter`.
 pub fn reset() {
     let mut mode = BTT.lock();
-    mode.reset();
-    set_phase(mode.phase());
-    super::hitbox::expire_trace_receipts();
+    if !retire_departed_mode(&mut mode) {
+        mode.reset();
+        set_phase(mode.phase());
+        super::hitbox::expire_trace_receipts();
+    }
 }
 
 fn apply_course_changes(mode: &mut Btt, stage: i32) {
@@ -636,14 +679,15 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
     let native = live && btt::own_camera(facts);
     let range = native.then(|| natives::camera_limit_range()).flatten();
     let stage = if live { natives::stage_id() } else { -1 };
-    let on = on();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let Some(mut mode) = BTT.try_lock() else { return 0; };
+    retire_departed_mode(&mut mode);
+    let on = on();
     let mut broken = 0;
     mode.sense(range, top[1]);
     if !live {
         if mode.phase() != Phase::Off { super::hitbox::expire_trace_receipts(); }
-        START.store(false, Ordering::Release);
+        let _ = take_start();
         if mode.streak.enabled() {
             mode.streak.restart(false);
         }
@@ -663,13 +707,12 @@ unsafe fn pass(at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: b
             mode.adopt(five, saved);
         }
         apply_course_changes(&mut mode, stage);
-        let start = !COURSE_FENCE.pending() && START.swap(false, Ordering::AcqRel);
-        let place = start && PLACE.swap(false, Ordering::AcqRel);
-        if start {
+        let start = (!COURSE_FENCE.pending()).then(take_start).flatten();
+        if start.is_some() {
             mode.streak.restart(STREAK_RUN.load(Ordering::Acquire));
         }
-        if start || !on && mode.phase() != Phase::Off {
-            mode.close_menu(on, place);
+        if start.is_some() || !on && mode.phase() != Phase::Off {
+            mode.close_menu(on, start.unwrap_or_default());
         }
         mode.check_placements(|point| {
             use crate::model::stage_geometry::{classify, Place};
@@ -951,7 +994,7 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
     (entry == 0 && !idle()).then_some(())?;
     let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
-    let (top, hits, n, aerial, _) = (reading() && scene::current().is_some())
+    let (top, hits, n, aerial, _) = ((on() || running()) && scene::current().is_some())
         .then(|| super::hitbox::p1_read(at)).unwrap_or_default();
     let rule = super::hitbox::egg_rule();
     let mut melee = false;
