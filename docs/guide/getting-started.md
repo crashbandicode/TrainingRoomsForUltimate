@@ -15,6 +15,8 @@ Install [TrainingRooms v0.4.0](../CURRENT-RELEASE.md) for Smash Ultimate 13.0.5,
 | 4. Open Training | Follow the first-practice reminders, then [open the menu](using-the-menu.md#opening-and-closing). |
 | 5. Try a tool | [Save a position](save-states.md), [slow a move down](game-speed.md) or [set a CPU response](cpu-behaviour.md). |
 
+### Installation and settings help
+
 | Looking for | Where to look |
 |---|---|
 | <a id='which-build-you-have'></a>Your build | Read your [version](../CURRENT-RELEASE.md#which-build-is-mine) in the TrainingRooms menu footer. |

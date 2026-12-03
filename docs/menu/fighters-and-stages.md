@@ -38,6 +38,8 @@ In Training or waiting-room practice, press X to preview, then A to choose the f
 | Pyra / Mythra | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e818ebf98da996626e88a2b62357adc7fbdb3fed" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-aegis-forms.mp4) | Pyra → Mythra |
 | Pokémon Trainer | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/087e0cc702bf2d97821c050560ccd34b1c5b258d" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-pokemon-trainer-forms.mp4) | Squirtle → Ivysaur → Charizard |
 
+#### How the picker works
+
 | What to check | How the picker works |
 | --- | --- |
 | Tile preview | X wraps to the first form. Previews use stock portraits and names. |
