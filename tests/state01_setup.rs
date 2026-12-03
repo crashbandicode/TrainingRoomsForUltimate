@@ -425,7 +425,7 @@ fn native_roster_failure_can_answer_setup_without_the_suspended_fighter_callback
         include_str!("../src/runtime/mii/mii_ordinary_player.rs"),
         include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
     ] {
-        assert!(ordinary.contains("t.restores_costume && t.recovering.is_some() && INSTALL.owns(t.token)"));
+        assert!(ordinary.contains("t.requester == Requester::SavedCostume && t.recovering.is_some() && INSTALL.owns(t.token)"));
         assert!(ordinary.contains("states::refuse_setup_costume_reload("));
     }
     let states = include_str!("../src/runtime/features/states.rs");
