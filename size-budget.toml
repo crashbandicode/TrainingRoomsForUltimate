@@ -3436,7 +3436,7 @@ approved_by = "operator 2026-12-02 via tr-primary-4 (\"size increase is approved
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 223033
+ceiling = 223030
 date = "2026-12-03"
-reason = "TrainingRooms 0.4.0 adds the session trace, hitbox selection, course rules, scoring, practice-scene retirement and target HUD to the two patch fixes. The measured total including the scene check for delayed course options is 223033 normalized implementation lines, 4495 above 0.3.0."
+reason = "TrainingRooms 0.4.0 adds the session trace, hitbox selection, course rules, scoring, practice-scene retirement and target HUD to the two patch fixes. The measured total including the scene checks for delayed course options and fighter reads is 223030 normalized implementation lines, 4492 above 0.3.0."
 approved_by = "Operator size and design approval 2026-12-02, tr-primary-4 22:11:16Z on measured source, and 2026-12-03 01:04:37Z for the hitbox-first candidate under the release NRO ceiling with unchanged aligned BSS."
