@@ -421,7 +421,7 @@ fn mashout_picker_writes_the_same_keys_as_the_dropdowns() {
         let factory = m.settings().menu.clone();
         open(&mut m);
         let chip = picker::chip_of(want).expect("a chip");
-        let attacker_form = matches!(chip, Chip::Fighter(0x2b | 0x56))
+        let attacker_form = matches!(chip, Chip::Fighter(kind) if crate::model::trio::TrioFighter::supports_form(kind))
             .then_some(CostumeForm::FIRST);
         match chip {
             Chip::Random => RosterEditor::new(RosterUse::Mashout).apply(&mut m, RANDOM_CELL, Button::A),

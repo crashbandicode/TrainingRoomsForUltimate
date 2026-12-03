@@ -6,6 +6,7 @@ use crate::model::settings::parse;
 
 const GAMES: [Drill; 2] = [Drill::GuardEdge, Drill::Juggler];
 const HERO: u32 = 0x53;
+const FIRST_HERO: u32 = 0x153;
 
 fn open(menu: &mut Menu, editor: Editor, use_: RosterUse) -> RosterEditor {
     menu.open_editor(editor);
@@ -47,9 +48,9 @@ fn practice_pickers_share_mashout_grid() {
 #[test]
 fn fighter_click_cycles_modes() {
     for game in GAMES {
-        for (kind, modes) in [
-            (HERO, &[Mode::Cpu(9), Mode::Perfect, Mode::Drill(DrillId::Zoom)][..]),
-            (0, &[Mode::Cpu(9), Mode::Perfect][..]),
+        for (kind, pick, modes) in [
+            (HERO, FIRST_HERO, &[Mode::Cpu(9), Mode::Perfect, Mode::Drill(DrillId::Zoom)][..]),
+            (0, 0, &[Mode::Cpu(9), Mode::Perfect][..]),
         ] {
             let mut m = Menu::new(Settings::factory(), Env::default());
             select(&mut m, game, kind);
@@ -60,7 +61,7 @@ fn fighter_click_cycles_modes() {
             assert_eq!(m.practice_cpu_pick(game).mode(), Mode::Cpu(9));
             m.press(Button::B);
             assert_eq!(m.practice_cpu_popup(), None);
-            assert_eq!(m.practice_cpu_pick(game).fighter, Some(kind));
+            assert_eq!(m.practice_cpu_pick(game).fighter, Some(pick));
         }
     }
 }
@@ -118,7 +119,7 @@ fn picker_settings_round_trip_and_migrate() {
     let saved = parse(&m.settings().to_json());
     let back = Menu::new(saved.settings, Env::default());
     assert_eq!(back.practice_cpu_pick(Drill::GuardEdge).mode(), Mode::Drill(DrillId::Zoom));
-    assert_eq!(back.practice_cpu_pick(Drill::GuardEdge).fighter, Some(HERO));
+    assert_eq!(back.practice_cpu_pick(Drill::GuardEdge).fighter, Some(FIRST_HERO));
     assert_eq!(back.practice_cpu_pick(Drill::Juggler).mode(), Mode::Cpu(1));
     assert_eq!(back.practice_cpu_pick(Drill::Juggler).fighter, Some(0));
     assert_eq!(back.get("edge_reaction"), &[0, 0, 1]);

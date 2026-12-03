@@ -25,7 +25,7 @@ const MARIO: u32 = 0x00;
 const FOX: u32 = 0x07;
 const PIKACHU: u32 = 0x08;
 const GAME_AND_WATCH: u32 = 0x1c;
-const STEVE: u32 = 0x58;
+const LUIGI: u32 = 0x09;
 
 fn cell_of(kind: u32) -> usize {
     let grid = RosterGrid::new(GridRole::Player);
@@ -136,16 +136,16 @@ fn a_changed_pick_loads_exactly_once() {
 /// Review R1: an earlier load completes and writes its fighter after the close published the repick, before the frame took it.
 /// ca50f990 decided against the live typed menu (now the completion's fighter) and loaded nothing for the pick.
 fn a_completion_after_the_publish_keeps_the_pick_for_both_roles() {
-    let mut p = Pipeline::new(settings_with(FOX, STEVE, true));
+    let mut p = Pipeline::new(settings_with(FOX, LUIGI, true));
     let mut menu = p.open();
     pick(&mut menu, false, FOX); // a repick
-    pick(&mut menu, true, STEVE); // a repick
+    pick(&mut menu, true, LUIGI); // a repick
     p.close(&mut menu);
     p.game_selects(false, PIKACHU); // the earlier Player load completes
     p.game_selects(true, MARIO); // and the CPU's
     p.frame();
     p.frame();
-    assert_eq!(p.loads, vec![(0, FOX, true), (1, STEVE, true)], "the picks' own targets load, once each");
+    assert_eq!(p.loads, vec![(0, FOX, true), (1, LUIGI, true)], "the picks' own targets load, once each");
 }
 
 /// Review R2: an earlier publication is still unconsumed when a close publishes a changed pick, and the frame runs between them
@@ -164,7 +164,7 @@ fn an_overlapping_publication_loads_the_pick_once() {
     assert_eq!(p.loads, vec![(0, FOX, true)]);
     // Two closes before one frame: the newer cause supersedes the older (the newest target loads, once).
     let mut menu = p.open();
-    pick(&mut menu, false, STEVE);
+    pick(&mut menu, false, LUIGI);
     p.close(&mut menu);
     let mut menu = p.open();
     pick(&mut menu, false, MARIO);
@@ -203,21 +203,21 @@ fn two_presses_in_one_visit_load_the_last() {
     let mut p = Pipeline::new(settings_with(GAME_AND_WATCH, MARIO, true));
     let mut menu = p.open();
     pick(&mut menu, false, FOX);
-    pick(&mut menu, false, STEVE);
+    pick(&mut menu, false, LUIGI);
     p.close(&mut menu);
     p.frame();
-    assert_eq!(p.loads, vec![(0, STEVE, true)]);
+    assert_eq!(p.loads, vec![(0, LUIGI, true)]);
 }
 
 fn both_roles_in_one_visit_load_once_each() {
     let mut p = Pipeline::new(settings_with(FOX, MARIO, true));
     let mut menu = p.open();
     pick(&mut menu, false, FOX); // a repick
-    pick(&mut menu, true, STEVE); // a change
+    pick(&mut menu, true, LUIGI); // a change
     p.close(&mut menu);
     p.frame();
     p.frame();
-    assert_eq!(p.loads, vec![(0, FOX, true), (1, STEVE, true)]);
+    assert_eq!(p.loads, vec![(0, FOX, true), (1, LUIGI, true)]);
 }
 
 fn a_close_without_a_pick_loads_nothing() {
