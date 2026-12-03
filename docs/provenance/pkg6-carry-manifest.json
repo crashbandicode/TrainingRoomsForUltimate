@@ -9216,7 +9216,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "6e55c688954984092c03248b28cddb1adf5b89faaf2ee265844a92696cd47ed5",
+   "dest_sha256": "b7c001210819290d0bb32474838b9ebe635145581cbef2152345a0a3d3d68d91",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
