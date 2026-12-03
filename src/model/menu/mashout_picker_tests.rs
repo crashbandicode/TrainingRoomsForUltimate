@@ -140,7 +140,10 @@ fn mashout_popup_opens_over_the_chip() {
 
 #[test]
 fn mashout_picker_restores_the_committed_form_after_reboot() {
-    for (kind, stock_costume) in [(0x2b, 4), (0x56, 1)] {
+    for (kind, name, stock_costume, inherited, moved_costume) in [
+        (0x2b, "Alph", 4, 2, 6),
+        (0x56, "Byleth", 1, 4, 5),
+    ] {
         let mut m = menu();
         open(&mut m);
         let cell = home(kind);
@@ -149,7 +152,10 @@ fn mashout_picker_restores_the_committed_form_after_reboot() {
         editor.apply(&mut m, cell, Button::A);
         assert_eq!(m.mashout_pop().unwrap().cell, cell);
         m.press(Button::A);
-        assert_eq!(picker::chip_of(m.mashout_config().unwrap()), Some(Chip::Fighter(kind)));
+        let config = m.mashout_config().unwrap();
+        assert_eq!(picker::chip_of(config), Some(Chip::Fighter(kind)));
+        let attacker = config.attacker;
+        assert_eq!(m.settings().menu.get(moves::ATTACKER_ROW).unwrap()[attacker], 3);
 
         let saved = crate::model::settings::parse(&m.settings().to_json()).settings;
         let mut rebooted = Menu::new(saved, Env::default());
@@ -160,6 +166,36 @@ fn mashout_picker_restores_the_committed_form_after_reboot() {
         let mut rendered = Frame::new();
         editor.decorate_mashout(&mut rendered, &rebooted);
         assert_eq!(rendered.tile_n[cell], kind as u16 | (stock_costume << 8), "kind {kind:#x}");
+        let choice = rebooted.mashout_config().unwrap().resolve(0, 0).unwrap();
+        assert_eq!(choice.attacker_name, name);
+        assert_eq!(choice.attacker().unwrap().requested_costume(inherited), Some(moved_costume));
+
+        let mut legacy = rebooted.settings().clone();
+        let mut row = legacy.menu.get(moves::ATTACKER_ROW).unwrap().to_vec();
+        row[attacker] = 1;
+        legacy.menu.set(moves::ATTACKER_ROW, &row).unwrap();
+        let choice = Config::from_snapshot(&legacy.menu).unwrap().resolve(0, 0).unwrap();
+        assert_eq!(choice.id, attacker as u16);
+        assert_eq!(choice.attacker().unwrap().requested_costume(inherited), None);
+    }
+}
+
+#[test]
+fn drill_cpu_picks_roundtrip_the_shared_form_without_fixing_its_palette() {
+    for drill in [Drill::GuardEdge, Drill::Juggler, Drill::LedgeTrap] {
+        for (kind, inherited, selected, moved) in [(0x2b, 2, 4, 6), (0x56, 4, 1, 5)] {
+            let mut m = menu();
+            let choice = TrioFighter::at_costume(kind, selected).unwrap();
+            m.open_practice_cpu(drill, Some(choice), home(kind));
+            let picker = m.practice_cpu_pick(drill);
+            assert_eq!(m.settings().menu.get(cpu_picker::rows(drill).fighter).unwrap()[picker.fighter_index()], 3);
+
+            let saved = crate::model::settings::parse(&m.settings().to_json()).settings;
+            let rebooted = Menu::new(saved, Env::default());
+            let resumed = rebooted.practice_cpu_pick(drill).fighter_choice().unwrap();
+            assert_eq!(resumed, choice);
+            assert_eq!(resumed.requested_costume(inherited), Some(moved));
+        }
     }
 }
 
