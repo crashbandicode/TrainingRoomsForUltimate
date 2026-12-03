@@ -264,6 +264,15 @@ mod tests {
     lib_unit_tests! {
     use super::*;
 
+    #[test]
+    fn kind_specific_drill_survives_an_explicit_form_in_the_picker() {
+        let mut picker = Picker { choice: 2, ..Picker::DEFAULT };
+        // Exercise the transport's third-form code without registering a product row for Hero.
+        picker.select_fighter(Some(HERO | (3 << 8)));
+        assert_eq!(picker.mode(), Mode::Drill(DrillId::Zoom));
+        assert_eq!(picker.fighter, Some(HERO | (3 << 8)));
+    }
+
     fn relative(kind: u32) -> FighterLook {
         FighterLook::relative(TrioFighter::from_kind(kind).unwrap())
     }
