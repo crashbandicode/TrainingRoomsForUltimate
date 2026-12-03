@@ -2801,6 +2801,7 @@ rc.13 showed the same three-slot hint for both. See [Loading](menu/fighters-and-
 
 | Feature | Evidence |
 | --- | --- |
-| #113 [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Earlier Eden clips show P1 Byleth changing form and the CPU changing from Olimar to Alph. The Eden clips show all eight Bowser Jr. forms, CPU Larry loading, and all four Hero portraits. [Fighter form media](MEDIA.md#fighter-forms) |
+| #113 [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Eden preview, pick and load clips for [Olimar](media/training-cpu-alph-form-e94.mp4), [Byleth](media/training-p1-byleth-form-e94.mp4), [Robin](media/training-robin-forms.mp4), [Corrin](media/training-corrin-forms.mp4), [Wii Fit Trainer](media/training-wii-fit-trainer-forms.mp4), [Inkling](media/training-inkling-forms.mp4), [Bowser Jr.](media/training-bowser-jr-forms.mp4), [Hero](media/training-hero-forms.mp4), [Steve](media/training-steve-forms.mp4). [Fighter form media](MEDIA.md#fighter-forms) |
+| #114 [Break the Targets: chosen hitboxes](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) | [Pikachu’s Thunder](MEDIA.md#thunder-examples): top spike breaks, middle Any breaks, middle spike only flashes. Three Eden takes on release `2a8eeffc`. |
 
 {% endraw %}

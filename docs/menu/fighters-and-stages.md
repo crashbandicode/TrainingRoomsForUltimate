@@ -23,25 +23,19 @@ Pick both fighters and the order the cycle chords step through ([Fighter cycles]
 
 Press X to preview the next form and A to confirm it in Training or waiting-room practice.
 
-| Fighter tile | Forms in X order |
-| --- | --- |
-| Olimar | Olimar → Alph. [Open the clip](../media/training-cpu-alph-form-e94.mp4) |
-| Byleth | Male → Female. [Open the clip](../media/training-p1-byleth-form-e94.mp4) |
-| Robin | Male → Female |
-| Corrin | Male → Female |
-| Wii Fit Trainer | Female → Male |
-| Inkling | Girl → Boy |
-| Bowser Jr. | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
-| Hero | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
-| Steve | Steve → Alex → Zombie → Enderman |
+*Swipe the table for the full form order on narrow screens.*
 
-<video src="../media/training-bowser-jr-forms.mp4" autoplay muted loop playsinline controls></video>
-
-*Koopalings → CPU Larry. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-bowser-jr-forms.mp4)
-
-<video src="../media/training-hero-forms.mp4" autoplay muted loop playsinline controls></video>
-
-*Hero’s four portraits. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-hero-forms.mp4)
+| Fighter tile | Clip | Forms in X order |
+| --- | --- | --- |
+| Olimar | <video src="../media/training-cpu-alph-form-e94.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-cpu-alph-form-e94.mp4) | Olimar → Alph |
+| Byleth | <video src="../media/training-p1-byleth-form-e94.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`e94df92ae`*<br>[Open the clip](../media/training-p1-byleth-form-e94.mp4) | Male → Female |
+| Robin | <video src="../media/training-robin-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-robin-forms.mp4) | Male → Female |
+| Corrin | <video src="../media/training-corrin-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-corrin-forms.mp4) | Male → Female |
+| Wii Fit Trainer | <video src="../media/training-wii-fit-trainer-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-wii-fit-trainer-forms.mp4) | Female → Male |
+| Inkling | <video src="../media/training-inkling-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-inkling-forms.mp4) | Girl → Boy |
+| Bowser Jr. | <video src="../media/training-bowser-jr-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-bowser-jr-forms.mp4) | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
+| Hero | <video src="../media/training-hero-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-hero-forms.mp4) | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
+| Steve | <video src="../media/training-steve-forms.mp4" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-steve-forms.mp4) | Steve → Alex → Zombie → Enderman |
 
 | What to check | How the picker works |
 | --- | --- |

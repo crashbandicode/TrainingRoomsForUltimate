@@ -10,16 +10,33 @@ The [zone-editor proof still](decisions/rc15-zone-editor-crop-proving-boot.png) 
 The [crop-editor GIF receipt](media/rc15-crop-editor.json) lists the source-frame hashes and output hash for the
 [November 15 crop-editor take](EVIDENCE.md#evidence-rc15-crop-editor).
 
+## Thunder examples
+
+[Open the three-pane clip](media/btt-thunder-examples.mp4). All three takes used Battlefield’s Fixed camera in Eden on December 3, 2026, with release `2a8eeffc` and run `btt-thunder-040-ally`.
+
+| Pane | Saved target (x, y) | Selected hitboxes and target requirement | Result |
+| --- | --- | --- | --- |
+| Top | −40, 94 | #8 early spike · Random per target | Breaks |
+| Middle | −40, 74 | #8 early spike and #9 late bolt · Any selected | Breaks |
+| Middle | −40, 74 | #8 early spike · Random per target | Wrong-hit flash; target stays |
+
+The [Start row](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) shows all three casts together. Each bolt segment starts with the spike before changing to the later hitbox.
+
 ## Fighter forms
 
-These Eden recordings show fighter previews and changes in Training. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
+These Eden recordings from 2026-12-03 show fighter previews and changes in Training. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
 
-| Stock form demonstration | Build | Clip |
-| --- | --- | --- |
-| Player 1 Byleth picks the other form | e94df92ae | [Open the clip](media/training-p1-byleth-form-e94.mp4) |
-| CPU Olimar picks Alph | e94df92ae | [Open the clip](media/training-cpu-alph-form-e94.mp4) |
-| Bowser Jr. and the Koopalings followed by CPU Larry | fb082b06c | [Open the clip](media/training-bowser-jr-forms.mp4) |
-| Player 1 Hero previews four forms | fb082b06c | [Open the clip](media/training-hero-forms.mp4) |
+| Stock form demonstration | Build | Archived take | Clip |
+| --- | --- | --- | --- |
+| CPU Olimar picks Alph | e94df92ae | XPS: `tr-olimar-cpu-alph` | [Open the clip](media/training-cpu-alph-form-e94.mp4) |
+| Player 1 Byleth picks the other form | e94df92ae | XPS: `tr-byleth-player-alternate` | [Open the clip](media/training-p1-byleth-form-e94.mp4) |
+| Player 1 Robin picks Female | fb082b06c | XPS: `player-reflet-group-2`, 0–6.2 s | [Open the clip](media/training-robin-forms.mp4) |
+| Player 1 Corrin picks Female | fb082b06c | XPS: `player-kamui-group-2`, 0–6.5 s | [Open the clip](media/training-corrin-forms.mp4) |
+| Player 1 Wii Fit Trainer picks Male | fb082b06c | XPS: `player-wiifit-group-2`, 0–5.5 s | [Open the clip](media/training-wii-fit-trainer-forms.mp4) |
+| Player 1 Inkling picks Boy | fb082b06c | XPS: `player-inkling-group-2`, 0–6.5 s | [Open the clip](media/training-inkling-forms.mp4) |
+| Bowser Jr. and the Koopalings followed by CPU Larry | fb082b06c | Yoga: `preview-cpu-koopajr`, then `cpu-koopajr-group-2` | [Open the clip](media/training-bowser-jr-forms.mp4) |
+| Player 1 Hero previews four forms and picks Eight | fb082b06c | XPS: `preview-player-brave`, 0–3.02 s, then `player-brave-group-4`, 0–6.2 s | [Open the clip](media/training-hero-forms.mp4) |
+| CPU Steve picks Alex | fb082b06c | Yoga: `cpu-pickel-group-2`, 0–5.5 s | [Open the clip](media/training-steve-forms.mp4) |
 
 ## README menu tour
 
