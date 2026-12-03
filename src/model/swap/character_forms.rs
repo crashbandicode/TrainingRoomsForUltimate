@@ -213,7 +213,7 @@ pub enum Rebuild {
     /// Native reset presents the live ordinary fighter itself.
     Admit(Receipt),
     /// Native reset keeps its own rebuild. The next service callback republishes
-    /// this Mii publication, and the exact-portrait lifecycle restores its texture.
+    /// the live publication with its current costume or exact Mii texture.
     Republish(Receipt),
     /// Not a plugin publication: native reset rebuilds the original CSS portrait.
     Native,
@@ -227,9 +227,8 @@ fn mii_class(kind: u32) -> bool {
 /// body. The ordinary loader's `loaded` receipt also gates saved-CPU idleness, so an
 /// accepted Mii-adapter publication (named or replay fighter switch, saved or exact
 /// Mii) never writes it. This presentation-only receipt records that publication
-/// instead. An ordinary fighter is admitted into native reset. A Mii class body is
-/// never admitted, because its bust belongs to the exact-portrait lifecycle; it is
-/// republished after native reset instead.
+/// instead. Ordinary fighters without costume groups are admitted into native
+/// reset. Costume-group and exact Mii publications refresh after native reset.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PresentedReceipt(Option<Receipt>);
 
@@ -263,28 +262,21 @@ impl PresentedReceipt {
         }
     }
 
-    /// The receipt native reset may admit for `entry` presenting `kind`. A matching
-    /// loader receipt wins; a stale one cannot hide a later adapter publication,
-    /// which never updates `loaded`. A Mii class publication is never admitted.
-    /// The caller still verifies the live body.
-    pub fn admit(self, loaded: Option<Receipt>, entry: usize, kind: u32) -> Option<Receipt> {
-        let matches = move |receipt: &Receipt| receipt.0 == entry && receipt.2 == kind;
-        loaded
-            .filter(matches)
-            .or_else(|| self.0.filter(|receipt| matches(receipt) && !mii_class(receipt.2)))
-    }
-
-    /// The single native-rebuild decision for `entry` presenting `kind`, from both
-    /// native reset hooks. The caller verifies the live body before acting on it.
-    pub fn rebuild(self, loaded: Option<Receipt>, entry: usize, kind: u32) -> Rebuild {
-        if let Some(receipt) = self.admit(loaded, entry, kind) {
-            return Rebuild::Admit(receipt);
+    /// Decide the rebuild for the current entry, physical owner, and live kind.
+    /// A matching loader receipt takes priority over the adapter publication.
+    /// The caller verifies the live body before acting on this decision.
+    pub fn rebuild(self, loaded: Option<Receipt>, entry: usize, owner: u32, kind: u32) -> Rebuild {
+        let current = (entry, owner, kind);
+        let loader_matches = loaded == Some(current);
+        if !loader_matches && self.0 != Some(current) {
+            return Rebuild::Native;
         }
-        match self.0 {
-            Some(receipt) if receipt.0 == entry && receipt.2 == kind && mii_class(kind) => {
-                Rebuild::Republish(receipt)
-            }
-            _ => Rebuild::Native,
+        if crate::model::trio::TrioFighter::supports_form(kind)
+            || (!loader_matches && mii_class(kind))
+        {
+            Rebuild::Republish(current)
+        } else {
+            Rebuild::Admit(current)
         }
     }
 }
@@ -465,35 +457,51 @@ mod tests {
         const GUNNER: u32 = 0x4a;
         let mut receipt = PresentedReceipt::NONE;
         // CSS (Random) Dr. Mario: nothing published; native reset keeps its own path.
-        assert_eq!(receipt.rebuild(None, CPU_ENTRY, DR_MARIO), Rebuild::Native);
+        assert_eq!(receipt.rebuild(None, CPU_ENTRY, 1, DR_MARIO), Rebuild::Native);
         // A replay load publishes the exact Gunner through the Mii adapter; `loaded` stays empty.
         receipt.publish(CPU_ENTRY, 1, GUNNER);
         // Every native reset of that live body republishes; the decision has no one-shot state.
         for _ in 0..3 {
             assert_eq!(
-                receipt.rebuild(None, CPU_ENTRY, GUNNER),
+                receipt.rebuild(None, CPU_ENTRY, 1, GUNNER),
                 Rebuild::Republish((CPU_ENTRY, 1, GUNNER))
             );
         }
         // A rebuild of another live kind or another entry is not this publication.
-        assert_eq!(receipt.rebuild(None, CPU_ENTRY, DR_MARIO), Rebuild::Native);
-        assert_eq!(receipt.rebuild(None, OTHER_ENTRY, GUNNER), Rebuild::Native);
+        assert_eq!(receipt.rebuild(None, CPU_ENTRY, 1, DR_MARIO), Rebuild::Native);
+        assert_eq!(receipt.rebuild(None, OTHER_ENTRY, 1, GUNNER), Rebuild::Native);
         // A matching loader receipt is still the ordinary admission.
         let loaded = Some((CPU_ENTRY, 1, DR_MARIO));
-        assert_eq!(receipt.rebuild(loaded, CPU_ENTRY, DR_MARIO), Rebuild::Admit((CPU_ENTRY, 1, DR_MARIO)));
-        assert_eq!(receipt.rebuild(loaded, CPU_ENTRY, GUNNER), Rebuild::Republish((CPU_ENTRY, 1, GUNNER)));
+        assert_eq!(receipt.rebuild(loaded, CPU_ENTRY, 1, DR_MARIO), Rebuild::Admit((CPU_ENTRY, 1, DR_MARIO)));
+        assert_eq!(receipt.rebuild(loaded, CPU_ENTRY, 1, GUNNER), Rebuild::Republish((CPU_ENTRY, 1, GUNNER)));
         // Entry destruction, a new identity, another owner and scene exit retire it.
         receipt.retire_entry(CPU_ENTRY);
-        assert_eq!(receipt.rebuild(None, CPU_ENTRY, GUNNER), Rebuild::Native);
+        assert_eq!(receipt.rebuild(None, CPU_ENTRY, 1, GUNNER), Rebuild::Native);
         receipt.publish(CPU_ENTRY, 1, GUNNER);
         receipt.observe(OTHER_ENTRY, 1, GUNNER);
-        assert_eq!(receipt.rebuild(None, OTHER_ENTRY, GUNNER), Rebuild::Native);
+        assert_eq!(receipt.rebuild(None, OTHER_ENTRY, 1, GUNNER), Rebuild::Native);
         receipt.publish(CPU_ENTRY, 1, GUNNER);
         receipt.observe(CPU_ENTRY, 4, GUNNER);
         assert_eq!(receipt, PresentedReceipt::NONE);
         receipt.publish(CPU_ENTRY, 1, GUNNER);
         receipt.retire();
-        assert_eq!(receipt.rebuild(None, CPU_ENTRY, GUNNER), Rebuild::Native);
+        assert_eq!(receipt.rebuild(None, CPU_ENTRY, 1, GUNNER), Rebuild::Native);
+    }
+
+    fn costume_group_publications_refresh_the_live_card_after_native_reset() {
+        for (owner, kind) in [(0, 0x2b), (1, 0x56)] {
+            let body = (CPU_ENTRY, owner, kind);
+            let mut presented = PresentedReceipt::NONE;
+            assert_eq!(presented.rebuild(None, CPU_ENTRY, owner, kind), Rebuild::Native);
+            assert_eq!(presented.rebuild(Some(body), CPU_ENTRY, owner, kind), Rebuild::Republish(body));
+
+            presented.publish(CPU_ENTRY, owner, kind);
+            assert_eq!(presented.rebuild(None, CPU_ENTRY, owner, kind), Rebuild::Republish(body));
+            assert_eq!(presented.rebuild(Some(body), CPU_ENTRY, 1 - owner, kind), Rebuild::Native);
+            assert_eq!(presented.rebuild(None, OTHER_ENTRY, owner, kind), Rebuild::Native);
+            presented.retire_entry(CPU_ENTRY);
+            assert_eq!(presented.rebuild(None, CPU_ENTRY, owner, kind), Rebuild::Native);
+        }
     }
 
     /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
@@ -504,6 +512,7 @@ mod tests {
             ("native_ice_climbers_keep_both_bodies_active", native_ice_climbers_keep_both_bodies_active as fn()),
             ("player_visits_original_zero_and_cpu_returns_when_original_is_known", player_visits_original_zero_and_cpu_returns_when_original_is_known as fn()),
             ("solo_preference_follows_the_slot_not_just_the_kind", solo_preference_follows_the_slot_not_just_the_kind as fn()),
+            ("costume_group_publications_refresh_the_live_card_after_native_reset", costume_group_publications_refresh_the_live_card_after_native_reset as fn()),
             ("css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired", css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired as fn()),
         ]);
     }
