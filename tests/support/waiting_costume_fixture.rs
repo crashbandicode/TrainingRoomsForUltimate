@@ -218,6 +218,7 @@ fn generic_palette(
     struct Request { selection: Selection }
     let request = Request { selection };
     let _ = (role, current);
+    let remembered: Option<WaitingValue> = None;
     // GENERIC_PALETTE
     costume.unwrap_or(inherited)
 }

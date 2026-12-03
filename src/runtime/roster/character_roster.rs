@@ -1626,11 +1626,16 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     let slot=remembered.map_or(slot,|v|v.cursor);
     let forms = remembered.map_or_else(||requested_forms_at(&m, role, target.kind(), slot),|v|v.forms);
     let inherited: u8 = read(entry, 0x41);
-    let costume = if let Some(value) = remembered {
-        value.requested_costume(inherited)
-    } else if matches!(request.selection, Selection::Cycle) && slot.is_none() {
-        original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)
-    } else { target.requested_costume(inherited) };
+    // As on the owned Mii routes, an ordinary replacement starts from this role's CSS palette.
+    let original_slot = matches!(request.selection, Selection::Cycle) && slot.is_none();
+    let ordinary_replacement = target.kind() != current && !TrioFighter::supports_form(target.kind());
+    let costume = if let Some(value) = remembered.filter(|v| v.costume.is_some()) {
+        value.costume
+    } else if original_slot || ordinary_replacement {
+        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)
+    } else {
+        target.requested_costume(inherited)
+    };
     let temporary_costume = !request.restoring && restores_costume(request.selection);
     let exact_return = remembered.is_some_and(|value| value.costume.is_some());
     let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));
