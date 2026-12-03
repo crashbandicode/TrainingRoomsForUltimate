@@ -35,13 +35,15 @@ pub(super) unsafe fn publish_costume(base: usize, owner: u32, costume: u8) {
 
 /// Value-only card observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CardObservation { pub slot: i32, pub bust_mode: u8, pub bound: u8, pub table_index: u32 }
+pub(crate) struct CardObservation { pub slot: i32, pub bust_mode: u8, pub bound: u8, pub table_index: u32, pub costume: Option<u32> }
 
 pub(crate) unsafe fn observe(base: usize, owner: u32) -> Result<CardObservation, &'static str> {
     let (slot, slot_ptr) = crate::runtime::roster::character_roster::mii_hud_portrait::slot_of_owner(base, owner)?;
     let p = slot_ptr as usize;
     Ok(CardObservation {
         slot,
+        // The HUD has consumed this costume. +0x128 is the pending card specification.
+        costume: if cfg!(feature = "diag") { fields::read::<u32>(p, 0x178) } else { None },
         bust_mode: fields::read::<u8>(p, 0x1a8).ok_or("slot +0x1a8 unreadable")?,
         bound: fields::read::<u8>(p, 0x1a9).ok_or("slot +0x1a9 unreadable")?,
         table_index: fields::read::<u32>(p, 0x1ac).ok_or("slot +0x1ac unreadable")?,
@@ -91,8 +93,8 @@ pub(crate) unsafe fn shadow_readback(base: usize, owner: u32, kind: u32, exact: 
     match observe(base, owner) {
         Ok(card) => {
             let verdict = matches(&expected, &card);
-            trace!("[Hud] readback owner={} kind={:#x} exact={} why={} ok={} slot={} bust={} bound={} table={} icon={} body_costume={} row_costume={} icon_bound={:#x} icon_expected={:#x} icon_reason=\"{}\" {}",
-                owner, kind, exact, why, verdict.is_ok() && icon_ok, card.slot, card.bust_mode, card.bound, card.table_index,
+            trace!("[Hud] readback owner={} kind={:#x} exact={} why={} ok={} slot={} bust={} bound={} table={} slot_costume={:?} icon={} body_costume={} row_costume={} icon_bound={:#x} icon_expected={:#x} icon_reason=\"{}\" {}",
+                owner, kind, exact, why, verdict.is_ok() && icon_ok, card.slot, card.bust_mode, card.bound, card.table_index, card.costume,
                 icon_state, body_costume, row_costume, icon_bound, icon_expected, icon_reason,
                 verdict.err().map_or(String::new(), |e| format!("mismatch={e}")));
             if let Err(reason) = verdict { trace!("[Hud] mismatch owner={} kind={:#x} why={} reason={}", owner, kind, why, reason); }
@@ -124,8 +126,8 @@ pub(crate) unsafe fn state_load_completed(base: usize, role: usize) {
     match observe(base, role as u32) {
         Ok(card) => {
             let now = (card.bust_mode != 0 && card.bound == 1) as u8;
-            trace!("[Hud] state_load owner={} unchanged={} bust_before={} bust_now={} slot={} table={}",
-                role, before == now, before, now, card.slot, card.table_index);
+            trace!("[Hud] state_load owner={} unchanged={} bust_before={} bust_now={} slot={} table={} slot_costume={:?}",
+                role, before == now, before, now, card.slot, card.table_index, card.costume);
             if before != now { trace!("[Hud] mismatch owner={} why=state load reason=card changed across the load", role); }
         }
         Err(reason) => trace!("[Hud] state_load owner={} unavailable={}", role, reason),
