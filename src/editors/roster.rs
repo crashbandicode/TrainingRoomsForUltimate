@@ -872,6 +872,38 @@ mod tests {
     }
 
     #[test]
+    fn character_picks_cycle_every_stock_variant_while_buffs_and_hats_keep_the_kind() {
+        for (name, count) in [
+            ("Robin", 2), ("Corrin", 2), ("Wii Fit Trainer", 2), ("Inkling", 2),
+            ("Bowser Jr.", 8), ("Hero", 4), ("Steve", 4),
+        ] {
+            let &(kind, _) = CHOICES.iter().find(|(_, label)| *label == name).unwrap();
+            let cell = cell_of(kind);
+            for (role, picker) in [RosterUse::PlayerPick, RosterUse::CpuPick].into_iter().enumerate() {
+                let mut menu = menu_with_kept(&[]);
+                let mut editor = RosterEditor::new(picker);
+                let mut buffs = RosterEditor::new(RosterUse::Buffs);
+                for group in 0..count {
+                    editor.apply(&mut menu, cell, Button::A);
+                    let pick = TrioFighter::from_encoded(menu.take_outbox().picks[role].unwrap()).unwrap();
+                    assert_eq!(pick.kind(), kind);
+                    assert_eq!(pick.form().map(|f| f.index()), Some(group), "{name}");
+                    if let Some(expected) = BuffKind::of(kind as i32) {
+                        buffs.apply(&mut menu, cell, Button::A);
+                        assert_eq!(menu.buffs_pop().unwrap().kind, expected);
+                        buffs.apply(&mut menu, cell, Button::X);
+                    }
+                    editor.apply(&mut menu, cell, Button::X);
+                }
+                assert_eq!(editor.grid.info(cell).unwrap().stock_tile(), kind as u16);
+            }
+            let mut hats = RosterEditor::new(RosterUse::Hats);
+            let mut values = hats.values(None);
+            assert_eq!(hats.press(cell, Button::X, &mut values), Effect::Nothing);
+        }
+    }
+
+    #[test]
     fn costume_picker_dispatch_and_settings_preserve_both_roles() {
         use crate::engine::compat::menu::TrainingModpackMenu;
         use crate::model::{menu::Env, settings::{self, Settings}};
