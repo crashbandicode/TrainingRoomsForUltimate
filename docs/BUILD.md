@@ -161,7 +161,7 @@ The tool uses the operator's own MIT crate **nx-layout-toolbox** as a git depend
   or leaves the repository fails. Links inside code, code blocks and comments are not read.
 - **Orphans.** Every page under `docs/` is reached by a chain of links from `README.md` or `docs/README.md`. A link to a
   folder does not count. The checker supports documented exceptions in `ORPHAN_OK`. Its allowlist is empty.
-- **Versions.** `docs/CURRENT-RELEASE.md` holds one `Current release: rc.N` line for a candidate, or `Current release: vX.Y.Z` for a release with no rc suffix (`v0.2.0`).
+- **Versions.** `docs/CURRENT-RELEASE.md` holds one `Current release: rc.N` line for a candidate, or `Current release: vX.Y.Z` for a release with no rc suffix.
   - The README's top (it must link that page), that page, `guide/getting-started.md` and the Status section of `TECHNICAL.md` must name that release.
   - A sentence with "newest", "latest", "currently", "current release/build/version" or "this release/build/version" that names another release fails.
   - Pages that describe their own build (release notes, decisions, provenance, measurements, the media and feature ledgers) are skipped, by the list `HISTORICAL` with a reason each; a sentence that has to stay is listed in `CLAIM_OK` with its reason.

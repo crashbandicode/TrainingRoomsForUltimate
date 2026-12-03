@@ -1,6 +1,76 @@
 {% raw %}
 # Release notes
 
+<a id="release-notes-v040"></a>
+
+## v0.4.0 · December 3, 2026
+
+<video src="media/battlefield-target-placement.mp4" autoplay muted loop playsinline controls></video>
+
+*Battlefield rejects a target inside solid stage.* [Open the clip](media/battlefield-target-placement.mp4)
+
+| Change | What you can do |
+| --- | --- |
+| [Chosen hitboxes](guide/break-the-targets.md) | Record Player 1, step through a move and save its chosen hits with the course. |
+| Per-target practice | Assign hits by number, flash wrong hits and track precision. |
+| [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Pick from nine tiles in Training or waiting rooms. Cycles and saves keep your choices. |
+| [Eggs-ercise](guide/eggs-ercise.md) | The lock-on helper stays inside the pictured disc as it crosses a platform. |
+
+### v0.4.0: tested
+
+The developer played this build on a Nintendo Switch on December 3, 2026 and reported that the new features work.
+
+| Check | Result | Evidence under `artifacts/phase23/btt-hitbox/form-variants/` |
+| --- | --- | --- |
+| Host tests | 3,869 passed, 0 failed, 4 ignored | `gate-2a8eeffcd/` |
+| Eden form checks | All 24 groups across the seven added fighters loaded on Player or CPU. | `ACCEPTANCE.md` |
+| Eden release smoke | Training loaded Erdrick and Alph. The waiting-room CPU loaded Alex. | `exact-release-smoke/RUN.md` |
+
+### v0.4.0: file
+
+| Item | Value |
+| --- | --- |
+| [Download v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | `libtraining_rooms.nro` (5,726,208 bytes) |
+| Footer | `0.4.0 · release 2a8eeffc` |
+| SHA-256 | `2de4e6e4d6f7e54248461f4f2afd7762176d12d01e5e9bb873a7fd424cc64e43` |
+
+### v0.4.0: known limits
+
+| Area | Limit |
+| --- | --- |
+| Online | Static audit and Eden only. No two-console online test. |
+| Alternate voices | Read back from the game, without a listening check. |
+| Waiting room, Lobby Practice On | Preloads 152 small fighter icons instead of 103 (about 1.0 MB more). |
+| Icon memory | The console memory cost was not measured. |
+| Earlier releases | The [v0.2.0 limits](#v0-2-0-known-limits) still apply. |
+
+<a id="release-notes-v030"></a>
+
+## v0.3.0 · December 2, 2026
+
+<video src="media/rc11-buffs-on-load.mp4" autoplay muted loop playsinline controls></video>
+
+*Joker summons Arsene after a load in an earlier build.* [Open the clip](media/rc11-buffs-on-load.mp4)
+
+v0.3.0 was never published. It was installed only on the developer’s console and has no tag or download. Its changes are included in v0.4.0.
+
+In [Saves → Buffs](menu/saves.md#character-buffs), open a fighter’s pop-up over the character grid.
+
+| Change | What you can do |
+| --- | --- |
+| Eggs-ercise | Platforms no longer lift the lock-on target away from its disc. |
+| Break the Targets | The placement cursor stops at solid stage. |
+| Player and CPU | Set each side’s buffs separately. |
+| Drill starts | Apply selected buffs when supported drills start or when you reset Training with L+R+A. |
+| Wario’s Waft | Each side uses one level. Previously, loads picked at random among ticked levels. |
+| Terry and Lucario | Adjust damage for GO or Aura unless the drill sets that fighter's percent. |
+| Joker | Set Arsène and the Rebel Gauge separately for each side. |
+| Existing Waft settings | Each side keeps the highest ticked level. |
+| Olimar’s lineup | See each slot’s colour and its leaf, bud or flower. |
+| Steve’s materials | See the game’s seven material icons while Steve is in the match. |
+| New fighter settings | Kazuya, Incineroar, Mr. Game & Watch, Sora, Olimar, Rosalina & Luma, Ice Climbers |
+| | Banjo & Kazooie, Steve, Robin, R.O.B., Inkling, King K. Rool, Piranha Plant |
+
 <a id="release-notes-v020"></a>
 
 ## v0.2.0 · December 1, 2026

@@ -14,10 +14,41 @@ Pick both fighters and the order the cycle chords step through ([Fighter cycles]
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | <a id="player-swapping"></a>Player Swapping | On, **Off** | Enables Cycle Player. Manual fighter picks work either way. |
-| Player Character | Any fighter | Pick Player 1's fighter on the grid. Close the menu to load. <video src="../media/rc12-player-character.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-player-character.mp4) |
-| CPU Character | Any fighter | The same grid for the CPU. <video src="../media/rc11-cpu-character.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cpu-character.mp4) |
+| Player Character | Any fighter | A chooses the form shown. Close the menu to apply the pick. |
+| CPU Character | Any fighter | Choose the CPU’s fighter and form in the same grid. |
 | <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video src="../media/rc11-cycle-switch.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
 | <a id="solo-popo-original-ice-climbers"></a>Solo Popo (original Ice Climbers) | On, **Off** | On: Player 1's Ice Climbers from the character select are Popo alone. <video src="../media/rc11-solo-popo.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
+
+### Fighter forms
+
+Press X to preview the next form and A to confirm it in Training or waiting-room practice.
+
+| Fighter tile | Forms in X order |
+| --- | --- |
+| Olimar | Olimar → Alph. [Open the clip](../media/training-cpu-alph-form-e94.mp4) |
+| Byleth | Male → Female. [Open the clip](../media/training-p1-byleth-form-e94.mp4) |
+| Robin | Male → Female |
+| Corrin | Male → Female |
+| Wii Fit Trainer | Female → Male |
+| Inkling | Girl → Boy |
+| Bowser Jr. | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
+| Hero | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
+| Steve | Steve → Alex → Zombie → Enderman |
+
+<video src="../media/training-bowser-jr-forms.mp4" autoplay muted loop playsinline controls></video>
+
+*Koopalings → CPU Larry. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-bowser-jr-forms.mp4)
+
+<video src="../media/training-hero-forms.mp4" autoplay muted loop playsinline controls></video>
+
+*Hero’s four portraits. Eden, 2026-12-03, `fb082b06c`.* [Open the clip](../media/training-hero-forms.mp4)
+
+| What to check | How the picker works |
+| --- | --- |
+| Tile preview | X wraps after the last form. Each preview uses the game’s portrait and name. |
+| Confirmed colour | The pick keeps your colour’s position in the group, up to its last colour. |
+| Other fighter grids | Character Cycles and practice-game picks also use X and A. |
+| Buffs and Kirby Hats | All forms of a fighter use the same buffs card and Kirby hat. |
 
 ## Extras
 

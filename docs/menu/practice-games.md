@@ -35,11 +35,16 @@ Place up to 30 targets, break red against the clock and avoid purple ([guide](..
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | Start, Stop | | With no red targets on this stage, Start opens placement. [Clip](../media/tut-btt-place-start-stop.mp4) |
-| Projectiles break targets | Off, **On** | Off: only your fighter's attacks break targets. |
+| Record Trace | Player 1 | Start and stop with your Record chord. |
+| Review Trace | Last trace | A toggles the highlighted hitbox. |
+| Projectiles break targets | Off, **On** | Includes Pikachu’s Thunder bolt. |
 | Place targets | Opens the placing view | A places, B undoes, X switches red / purple, Plus starts. |
 | Saved layouts | Opens this stage's layouts | The five used last come first. |
 | Purple targets | Purple bands, dark rings | Breaking one starts the run over. |
 | Start from save state | **Off**, On | On loads your [Load save state](saves.md) at Start, failure and finish. |
+| Target requirements | **Any selected**, Random per target | Random numbers the red targets. |
+| Wrong hit flash | Off, On | Flashes the target when a wrong hitbox touches it. |
+| Accuracy tracking | Off, On | Shows valid hits, wrong hits and precision. |
 | Course saved with On | | Remembers the bound save; loading the course binds it again. |
 | Deleted course save | | Load stays on its current save. |
 | Hit streak | **Off**, On | As in Eggs-ercise. |
