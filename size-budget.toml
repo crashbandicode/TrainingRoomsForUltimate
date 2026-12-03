@@ -3477,7 +3477,7 @@ approved_by = "tr-primary-4, 2026-12-03 Villager row brief, under the measured r
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 225015
+ceiling = 225009
 date = "2026-12-03"
-reason = "Two costume rows select the Ice Climbers’ lead and Pikachu’s gender, adding 14 normalized lines."
+reason = "Two costume rows select the Ice Climbers’ lead and Pikachu’s gender, with Pikachu choosing normal or Selene and the other rows pairing by position (+8 normalized lines)."
 approved_by = "tr-primary-4, 2026-12-03 Ice Climbers and Pikachu brief, under the measured NRO and BSS limits."

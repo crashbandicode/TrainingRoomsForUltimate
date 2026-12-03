@@ -110,34 +110,35 @@ pub const fn group_kind(kind: u32) -> u32 {
 pub(crate) struct CostumeGroup(pub &'static [u8], pub Option<&'static str>);
 pub(crate) struct CostumeRow {
     pub kind: u32,
+    first: bool,
     pub groups: &'static [CostumeGroup],
 }
 
 const ALTERNATING: &[CostumeGroup] = &[CostumeGroup(&[0, 2, 4, 6], None), CostumeGroup(&[1, 3, 5, 7], None)];
 
 pub(crate) const COSTUME_ROWS: &[CostumeRow] = &[
-    CostumeRow { kind: 0x2b, groups: &[CostumeGroup(&[0, 1, 2, 3], None), CostumeGroup(&[4, 5, 6, 7], None)] },
-    CostumeRow { kind: 0x56, groups: ALTERNATING }, // Byleth
-    CostumeRow { kind: 0x38, groups: ALTERNATING }, // Robin
-    CostumeRow { kind: 0x3f, groups: ALTERNATING }, // Corrin
-    CostumeRow { kind: 0x32, groups: ALTERNATING }, // Wii Fit Trainer
-    CostumeRow { kind: 0x41, groups: ALTERNATING }, // Inkling
-    CostumeRow { kind: 0x3a, groups: &[ // Bowser Jr. and the Koopalings
+    CostumeRow::by_position(0x2b, &[CostumeGroup(&[0, 1, 2, 3], None), CostumeGroup(&[4, 5, 6, 7], None)]),
+    CostumeRow::by_position(0x56, ALTERNATING), // Byleth
+    CostumeRow::by_position(0x38, ALTERNATING), // Robin
+    CostumeRow::by_position(0x3f, ALTERNATING), // Corrin
+    CostumeRow::by_position(0x32, ALTERNATING), // Wii Fit Trainer
+    CostumeRow::by_position(0x41, ALTERNATING), // Inkling
+    CostumeRow::by_position(0x3a, &[ // Bowser Jr. and the Koopalings
         CostumeGroup(&[0], None), CostumeGroup(&[1], None), CostumeGroup(&[2], None), CostumeGroup(&[3], None),
         CostumeGroup(&[4], None), CostumeGroup(&[5], None), CostumeGroup(&[6], None), CostumeGroup(&[7], None),
-    ] },
-    CostumeRow { kind: 0x53, groups: &[ // Hero
+    ]),
+    CostumeRow::by_position(0x53, &[ // Hero
         CostumeGroup(&[0, 4], None), CostumeGroup(&[1, 5], None), CostumeGroup(&[2, 6], None), CostumeGroup(&[3, 7], None),
-    ] },
-    CostumeRow { kind: 0x58, groups: &[ // Steve
+    ]),
+    CostumeRow::by_position(0x58, &[ // Steve
         CostumeGroup(&[0, 2, 4], None), CostumeGroup(&[1, 3, 5], None), CostumeGroup(&[6], None), CostumeGroup(&[7], None),
-    ] },
-    CostumeRow { kind: 0x30, groups: ALTERNATING }, // Villager
-    CostumeRow { kind: 0x4b, groups: &[ // Ice Climbers
+    ]),
+    CostumeRow::by_position(0x30, ALTERNATING), // Villager
+    CostumeRow::by_position(0x4b, &[ // Ice Climbers
         CostumeGroup(&[0, 1, 2, 3], Some("Popo leads")), CostumeGroup(&[4, 5, 6, 7], Some("Nana leads")),
-    ] },
-    CostumeRow { kind: 0x08, groups: &[ // Pikachu
-        CostumeGroup(&[0, 1, 2, 3, 4, 5], Some("Male")), CostumeGroup(&[6, 7], Some("Female")),
+    ]),
+    CostumeRow { kind: 0x08, first: true, groups: &[ // Pikachu
+        CostumeGroup(&[0, 1, 2, 3, 4, 5], Some("Pikachu (M)")), CostumeGroup(&[6, 7], Some("Pikachu (F)")),
     ] },
 ];
 
@@ -154,6 +155,10 @@ pub(crate) fn costume_row(kind: u32) -> Option<&'static CostumeRow> {
 }
 
 impl CostumeRow {
+    pub(crate) const fn by_position(kind: u32, groups: &'static [CostumeGroup]) -> Self {
+        Self { kind, groups, first: false }
+    }
+
     pub(crate) fn group(&self, costume: u8) -> Option<(usize, usize)> {
         self.groups.iter().enumerate().find_map(|(i, group)| {
             group.0.iter().position(|&colour| colour == costume).map(|position| (i, position))
@@ -162,7 +167,7 @@ impl CostumeRow {
     pub(crate) fn palette(&self, target: usize, inherited: u8) -> Option<u8> {
         let (_, position) = self.group(inherited)?;
         let colours = self.groups.get(target)?.0;
-        colours.get(position).or_else(|| colours.last()).copied()
+        colours.get(if self.first { 0 } else { position }).or_else(|| colours.last()).copied()
     }
     pub(crate) fn next(&self, index: usize) -> usize {
         (index + 1) % self.groups.len()
