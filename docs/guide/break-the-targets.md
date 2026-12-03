@@ -2,14 +2,14 @@
 
 ## Choose which hitbox breaks a target
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9950e24eb57ea894bb7318dc0a40a7c4559a169b" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0deb75561a23a45d91cc03c9990bfd2b5804bb6" autoplay muted loop playsinline controls></video>
 
-*Step back one frame, return and select the jab.* [Open the clip](../media/break-the-targets-trace-selector.mp4)
+*Choose a jab hitbox, then step to Thunder’s hitbox.* [Open the clip](../media/break-the-targets-trace-selector.mp4)
 
 | Step | What to do |
 | --- | --- |
-| 1. Record | Open **Record Trace**. Press Record, perform the move as Player 1, then press Record again. |
-| Repeated hitboxes | Trace before the move starts. Only the selected occurrence breaks the target. |
+| 1. Record | Open **Record Trace**. Start recording before the move. Press Record again to finish. |
+| Repeated hitboxes | Mid-move traces count from the first observed write. Only the chosen occurrence counts. |
 | 2. Find a hit | Step left or right to an active frame. Up or Down highlights a numbered hitbox. |
 | 3. Select | A toggles the highlighted hitbox. Choose several if needed. B returns to the menu. |
 | 4. Start | Place targets and start. **Any selected** accepts every chosen hitbox. |
@@ -21,9 +21,37 @@
 | Review Trace | Reopen the recording until you replace it or leave the session. |
 | Save the layout | Load restores choices and options. Record again to inspect the move next session. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8b938bb62353f6caed258882214f983d77f685c2" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a74bdbdeb7f52c13a144d04628e5acc84d3c0de3" autoplay muted loop playsinline controls></video>
 
-*Thunder leaves the target up. The selected jab breaks it.* [Open the clip](../media/break-the-targets-selected-hitbox.mp4)
+*Thunder makes the target flash. The selected jab breaks it.* [Open the clip](../media/break-the-targets-wrong-hit.mp4)
+
+### Pikachu’s Thunder
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0b312101b0c7dc9bf92ed0d67c7bf4d27909de0c" autoplay muted loop playsinline controls></video>
+
+*The target survives the bolt and breaks on the spike.* [Open the clip](../media/break-the-targets-thunder-spike-vs-bolt.mp4)
+
+### Practice with several hitboxes
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/01e970f2ee505a61068fbfce7ecbcab2dd8cdb0d" autoplay muted loop playsinline controls></video>
+
+*Jab and Thunder each break the same target after a retry.* [Open the clip](../media/break-the-targets-allowed-hitboxes.mp4)
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/db81742f396667b373f15948bc296cf70e87f203" autoplay muted loop playsinline controls></video>
+
+*Retry clears the counts and keeps each target’s number.* [Open the clip](../media/break-the-targets-random-retry.mp4)
+
+### Save and load a course
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2c7c8c818388f52508f5eeba6ac6cda92aa3a7dc" autoplay muted loop playsinline controls></video>
+
+*Save Layout 2, then load it to restore both targets.* [Open the clip](../media/break-the-targets-save-and-load.mp4)
+
+### In a waiting room
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3f3bb53a591ebdb4b274a72d9b26b96fc7f33583" autoplay muted loop playsinline controls></video>
+
+*Simon breaks the target with his selected jab.* [Open the clip](../media/break-the-targets-waiting-room.mp4)
 
 ## Place targets and race the clock
 

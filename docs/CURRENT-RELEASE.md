@@ -4,9 +4,9 @@ Current release: v0.4.0
 
 ## TrainingRooms 0.4.0 candidate
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/be5af3cbd9b438fe261c0cd4877c5b64a5fd0995" autoplay muted loop playsinline controls></video>
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0deb75561a23a45d91cc03c9990bfd2b5804bb6" autoplay muted loop playsinline controls></video>
 
-*Earlier build: a load summons Arsène for Joker.* [Open the clip](media/rc11-buffs-on-load.mp4)
+*Player 1 chooses a jab hitbox and steps to Thunder.* [Open the clip](media/break-the-targets-trace-selector.mp4)
 
 | Part of the build | Status |
 | --- | --- |
