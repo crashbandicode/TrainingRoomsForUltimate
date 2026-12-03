@@ -3366,7 +3366,7 @@
    "dest": "src/model/mii/remembered.rs",
    "crate": "mii",
    "src_sha256": "bbd0a47bb037ffb53988bfe8a28924719155e7a8be5186f37b2fd7d0702af7a4",
-   "dest_sha256": "8db987bfdb0ddf93e51df74508783f689200ac2ca1e2f8c7c7292be127061f23",
+   "dest_sha256": "6a65e102b7eabcbd13dbf3b5a498caa178d7cc467286dc4fd36f6f220bc173dd",
    "edits": [
     {
      "old": "impl<F: PartialEq, P: PartialEq> Value<F, P> {\n    pub fn ordinary(fighter: F, forms: P, cursor: Option<usize>) -> Self {\n        Self { fighter, forms, cursor, configuration: None, owned: false, original: false }\n    }\n\n    /// Original slot0 remains the newly captured native origin. A differing remembered\n    /// value is restored explicitly rather than silently replaced by that new origin.\n    pub fn matches_original(&self, fighter: F, forms: P, configuration: Option<Configuration>) -> bool {\n        self.original && self.fighter == fighter && self.forms == forms\n            && self.configuration == configuration\n    }\n}\n",
@@ -3382,6 +3382,11 @@
      "old": "//! Accepted lobby choices contain values only, never native binding/resource authority.\nuse crate::engine::mii::lifetime::Configuration;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
      "new": "//! Accepted lobby choices contain values only, never native binding/resource authority.\nuse crate::engine::mii::lifetime::Configuration;\nuse crate::engine::swap::trio::TrioFighter;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "//! Accepted lobby choices contain values only, never native binding/resource authority.\nuse crate::engine::mii::lifetime::Configuration;\nuse crate::engine::swap::trio::TrioFighter;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "new": "//! Accepted lobby choices contain values only, never native binding/resource authority.\nuse crate::engine::mii::lifetime::Configuration;\nuse crate::model::trio::TrioFighter;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "reason": "Use the canonical fighter type on Switch and ordinary host builds."
     }
    ]
   },

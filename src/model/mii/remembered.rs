@@ -1,6 +1,6 @@
 //! Accepted lobby choices contain values only, never native binding/resource authority.
 use crate::engine::mii::lifetime::Configuration;
-use crate::engine::swap::trio::TrioFighter;
+use crate::model::trio::TrioFighter;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Value<F, P> {
