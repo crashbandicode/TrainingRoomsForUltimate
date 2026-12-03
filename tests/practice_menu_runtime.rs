@@ -1342,7 +1342,7 @@ fn native_scene_departure_retires_trace_and_fences_borrowed_hud() {
     assert!(item(&lease, "pub fn scene_departed()").contains("depart_session();"));
     assert!(item(&lease, "fn depart_session()").contains("|| super::clear_session_state(false)"));
     let training = src("src/runtime/lobby/training/mod.rs");
-    assert!(item(&training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip);"));
+    assert!(item(&training, "pub(crate) fn clear_session_state(keep_clip: bool)").contains("recorder::session_clear(keep_clip);"));
     let recorder = src("src/runtime/features/recorder.rs");
     let end = item(&recorder, "pub fn session_clear(");
     assert!(end.contains("target_trace::session_clear();"));
