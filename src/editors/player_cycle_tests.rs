@@ -380,9 +380,9 @@ fn the_page_reset_restores_both_character_cycles() {
     confirm_fighters_reset(&mut menu);
     assert_eq!(
         menu.kept("player_roster"),
-        Some(&serde_json::json!(saved_player))
+        Some(&serde_json::to_value(roster_of(&saved_player)).unwrap())
     );
-    assert_eq!(menu.kept("cpu_roster"), Some(&serde_json::json!(saved_cpu)));
+    assert_eq!(menu.kept("cpu_roster"), Some(&serde_json::to_value(roster_of(&saved_cpu)).unwrap()));
     assert_eq!(
         menu.settings().menu.get("playback_mash"),
         Some(&[1, 0][..]),
@@ -411,7 +411,7 @@ fn the_page_reset_restores_both_character_cycles() {
     menu.set_kept("cpu_character", serde_json::to_value(TrioFighter::PIKACHU).unwrap());
     menu.set_kept("lobby_stages", serde_json::json!([1u8, 0]));
     confirm_fighters_reset(&mut menu);
-    let all = serde_json::json!(all_values());
+    let all = serde_json::to_value(OrderedFighterRoster::all()).unwrap();
     assert_eq!(menu.kept("player_roster"), Some(&all));
     assert_eq!(menu.kept("cpu_roster"), Some(&all));
     assert_eq!(
@@ -422,7 +422,7 @@ fn the_page_reset_restores_both_character_cycles() {
     let view = TrainingModpackMenu::from_snapshot(&menu.settings().menu);
     assert_eq!(view.player_roster, OrderedFighterRoster::all());
     assert_eq!(view.cpu_roster, OrderedFighterRoster::all());
-    let hats = serde_json::to_value(crate::engine::swap::ordered_roster::DEFAULT_KIRBY_HATS).unwrap();
+    let hats = serde_json::json!(crate::engine::swap::ordered_roster::DEFAULT_KIRBY_HATS.rank_values().as_slice());
     let mario = serde_json::to_value(TrioFighter::MARIO).unwrap();
     let stages = serde_json::to_value(crate::engine::stages::lobby_stages::LobbyStageOrder::NATIVE).unwrap();
     assert_eq!(menu.kept("player_kirby_hats"), Some(&hats));

@@ -130,8 +130,12 @@ pub enum DrillId {
     Zoom,
 }
 
+fn fighter_kind(choice: u32) -> u32 {
+    choice & 0xff
+}
+
 pub fn drills(fighter: Option<u32>) -> &'static [DrillId] {
-    match fighter {
+    match fighter.map(fighter_kind) {
         Some(HERO) => &[DrillId::Zoom],
         _ => &[],
     }
@@ -222,7 +226,7 @@ impl Picker {
     }
 
     pub fn fighter_index(self) -> usize {
-        let kind = self.fighter.map(|fighter| fighter & 0xff);
+        let kind = self.fighter.map(fighter_kind);
         CHOICES.iter().position(|&(choice, _)| Some(choice) == kind).map_or(0, |i| i + 1)
     }
 
@@ -263,6 +267,15 @@ impl Picker {
 mod tests {
     lib_unit_tests! {
     use super::*;
+
+    #[test]
+    fn kind_specific_drill_survives_an_explicit_form_in_the_picker() {
+        let mut picker = Picker { choice: 2, ..Picker::DEFAULT };
+        // Exercise the transport's third-form code without registering a product row for Hero.
+        picker.select_fighter(Some(HERO | (3 << 8)));
+        assert_eq!(picker.mode(), Mode::Drill(DrillId::Zoom));
+        assert_eq!(picker.fighter, Some(HERO | (3 << 8)));
+    }
 
     fn relative(kind: u32) -> FighterLook {
         FighterLook::relative(TrioFighter::from_kind(kind).unwrap())

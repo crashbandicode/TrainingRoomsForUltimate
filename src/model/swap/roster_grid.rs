@@ -2,10 +2,12 @@
 //!
 //! The physical grid mirrors the observed all-unlocked CSS and is independent of
 //! the stable catalog order, which only the caller's kind slice defines. Rank
-//! arrays are `[all, ranks...]` in catalog order, the layout the ordered roster
-//! serializes. This module edits them for the caller but never owns them.
+//! arrays are `[all, ranks...]` in catalog order. This module edits rank arrays
+//! for the caller and keeps only local previews.
 
-use super::ordered_roster::{cycle_form, set_cycle_form, ALL_ROSTER};
+use crate::model::fighter_choices::{costume_row_index, COSTUME_ROWS};
+
+use super::ordered_roster::ALL_ROSTER;
 use super::trio::{CostumeForm, TrioFighter};
 
 pub const COLUMNS: usize = 13;
@@ -48,7 +50,7 @@ impl CellInfo {
 
     pub fn stock_tile(self) -> u16 {
         let Some(kind) = self.kind() else { return u16::MAX };
-        let costume = self.costume_choice.and_then(|choice| choice.requested_costume(0)).unwrap_or(0);
+        let costume = self.costume_choice.and_then(TrioFighter::preview_costume).unwrap_or(0);
         kind as u16 | u16::from(costume) << 8
     }
 
@@ -209,7 +211,7 @@ pub struct RosterGrid {
     cursor: usize,
     role: Role,
     forms: [u8; 2],
-    costume_previews: u8,
+    costume_previews: [Option<CostumeForm>; COSTUME_ROWS.len()],
 }
 
 impl RosterGrid {
@@ -218,7 +220,7 @@ impl RosterGrid {
             cursor: 0,
             role,
             forms: [0; 2],
-            costume_previews: 0,
+            costume_previews: [None; COSTUME_ROWS.len()],
         }
     }
 
@@ -246,11 +248,13 @@ impl RosterGrid {
     }
 
     pub fn set_costume_preview(&mut self, choice: TrioFighter) {
-        self.costume_previews = set_cycle_form(self.costume_previews, choice);
+        if let Some(index) = costume_row_index(choice.kind()) {
+            self.costume_previews[index] = choice.form();
+        }
     }
 
-    pub fn restore_cycle_previews(&mut self, header: u8) {
-        self.costume_previews = header & !ALL_ROSTER;
+    pub fn clear_costume_previews(&mut self) {
+        self.costume_previews.fill(None);
     }
 
     /// X: advance the previewed form of a shared slot. Returns whether the cursor
@@ -261,11 +265,10 @@ impl RosterGrid {
             *form = (*form + 1) % group.forms().len() as u8;
             return true;
         }
-        let Some(fighter) = self.cursor_info().costume_choice else {
+        let Some(next) = self.cursor_info().costume_choice.and_then(TrioFighter::next_form) else {
             return false;
         };
-        let next = if fighter.form() == Some(CostumeForm::Second) { CostumeForm::First } else { CostumeForm::Second };
-        self.set_costume_preview(fighter.with_form(next).unwrap());
+        self.set_costume_preview(next);
         true
     }
 
@@ -283,8 +286,8 @@ impl RosterGrid {
         let mut costume_choice = None;
         let (label, content) = match GRID[cell] {
             Slot::Fighter(kind, name) => {
-                if TrioFighter::supports_form(kind) {
-                    let form = cycle_form(kind, self.costume_previews).unwrap_or(CostumeForm::First);
+                if let Some(index) = costume_row_index(kind) {
+                    let form = self.costume_previews[index].unwrap_or(CostumeForm::FIRST);
                     costume_choice = TrioFighter::from_kind(kind).and_then(|fighter| fighter.with_form(form));
                 }
                 let label = costume_choice.map_or(name, TrioFighter::name);
@@ -401,10 +404,9 @@ pub fn select_all(kinds: &[u32], values: &mut [u8]) {
         .filter_map(|kind| selected_group_index(kinds, values, *kind))
         .filter(|i| kinds[*i] != group_kind(kinds[*i]))
         .collect();
-    let header = values.first().copied().unwrap_or(0);
     values.fill(0);
     if let Some(all) = values.first_mut() {
-        *all = header | ALL_ROSTER;
+        *all = ALL_ROSTER;
     }
     for i in starts {
         values[i + 1] = 1;
@@ -458,11 +460,7 @@ pub fn rank(values: &[u8], catalog_index: usize) -> Option<u8> {
 /// Append a catalog entry to the cycle. A selected entry keeps its rank, and
 /// choosing from All leaves exactly that one explicit member.
 pub fn select_kind(values: &mut [u8], catalog_index: usize) -> bool {
-    let Some(&header) = values.first() else { return false };
-    values[0] &= ALL_ROSTER;
-    let changed = crate::model::numbered_picker::give_next_number(values, catalog_index);
-    values[0] |= header & !ALL_ROSTER;
-    changed
+    crate::model::numbered_picker::give_next_number(values, catalog_index)
 }
 
 /// Remove a catalog entry and compact later ranks. The final explicit member

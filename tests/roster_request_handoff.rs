@@ -66,7 +66,7 @@ fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
         .replace("// MODEL", &[
             block(model, "pub(crate) fn costume_row_allowed("),
             block(model, "pub(crate) fn reload_costume("),
-            block(model, "pub(crate) fn expected_control("),
+            block(model, "pub fn expected_control("),
         ].join("\n"));
     run_fixture_with_flags("form-receipt-writer", &fixture, &["-C", "debug-assertions=no"]);
 }
@@ -78,6 +78,19 @@ fn replace_once(template: String, marker: &str, replacement: &str) -> String {
         "unique fixture seam: {marker}"
     );
     template.replace(marker, replacement)
+}
+
+// Include the declaration's own attributes and fields in the stand-alone host fixture.
+fn derived_type<'a>(source: &'a str, name: &str) -> &'a str {
+    let marker = format!("pub struct {name}");
+    let (before, after) = source.split_once(&marker).unwrap();
+    let start = before.rfind("#[derive(").unwrap();
+    let length = if after.trim_start().starts_with('{') {
+        block(source, &marker).len()
+    } else {
+        marker.len() + after.find(';').unwrap() + 1
+    };
+    &source[start..before.len() + length]
 }
 
 // Find the Rust function body without counting braces inside strings or comments.
@@ -275,8 +288,11 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
     fixture = replace_once(fixture, "// GENERIC_PALETTE", palette);
     for (marker, actual) in [
         ("// CHOICES", choices),
-        ("// [COSTUME_FORM]", block(trio, "pub enum CostumeForm")),
+        ("// STOCK_COSTUME_NAMES", include_str!("../src/model/swap/stock_costume_names.rs")
+            .split("\n#[cfg(test)]").next().unwrap()),
+        ("// [COSTUME_FORM]", derived_type(trio, "CostumeForm")),
         ("// [COSTUME_FORM_IMPL]", block(trio, "impl CostumeForm")),
+        ("// [TRIO_FIGHTER]", derived_type(trio, "TrioFighter")),
         ("// TRIO_FIGHTER_IMPL", block(trio, "impl TrioFighter")),
         ("// WAITING_SESSION", memory),
         ("// WAITING_VALUE", remembered),

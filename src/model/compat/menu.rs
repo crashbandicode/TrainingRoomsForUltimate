@@ -157,7 +157,7 @@ pub struct TrainingModpackMenu {
     /// The fighter picked for Player 1 / the CPU (`player_character`, `cpu_character`: kept keys, one-hot over the roster catalog).
     pub player_character: TrioFighter,
     pub cpu_character: TrioFighter,
-    /// The cycle orders (`player_roster`, `cpu_roster`: kept keys, `[all, ranks...]`).
+    /// The cycle orders (`player_roster`, `cpu_roster`), with the relative form of each catalog member.
     pub player_roster: OrderedFighterRoster,
     pub cpu_roster: OrderedFighterRoster,
     /// The Kirby hat orders (`player_kirby_hats`, `cpu_kirby_hats`: kept keys).
@@ -298,8 +298,8 @@ impl TrainingModpackMenu {
             ("cpu_character", value(&self.cpu_character)),
             ("player_roster", value(&self.player_roster)),
             ("cpu_roster", value(&self.cpu_roster)),
-            ("player_kirby_hats", value(&self.player_kirby_hats)),
-            ("cpu_kirby_hats", value(&self.cpu_kirby_hats)),
+            ("player_kirby_hats", self.player_kirby_hats.rank_values().as_slice().into()),
+            ("cpu_kirby_hats", self.cpu_kirby_hats.rank_values().as_slice().into()),
         ]
     }
 

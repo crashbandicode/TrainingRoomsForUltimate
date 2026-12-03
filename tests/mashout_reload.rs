@@ -77,6 +77,8 @@ fn actual_runtime_reload_waits_without_weakening_active_attempt_identity() {
         .replace("// EDGE_CPU_SERVICE", edge_service)
         .replace("// EDGE_CPU_MODEL", edge_model)
         .replace("// FIGHTER_CHOICES", choices)
+        .replace("// STOCK_COSTUME_NAMES", include_str!("../src/model/swap/stock_costume_names.rs")
+            .split("\n#[cfg(test)]").next().unwrap())
         .replace("// TRIO", &trio)
         .replace("// MISSING", &format!("{missing};"))
         .replace("// IDENTITY", identity)
