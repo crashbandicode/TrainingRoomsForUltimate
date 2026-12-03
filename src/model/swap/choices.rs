@@ -134,6 +134,7 @@ pub(crate) const COSTUME_ROWS: &[CostumeRow] = &[
     ] },
     CostumeRow { kind: 0x30, groups: ALTERNATING }, // Villager
 ];
+
 pub(crate) const fn costume_row_index(kind: u32) -> Option<usize> {
     let mut index = 0;
     while index < COSTUME_ROWS.len() {
