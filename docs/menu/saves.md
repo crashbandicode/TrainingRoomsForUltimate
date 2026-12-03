@@ -42,8 +42,8 @@ Choose damage per fighter, with editable ranges for Random Value.
 | <a id="buffs"></a>D-pad | Move between portraits or card controls. The cursor skips grey portraits. |
 | Role marks | Red `+` marks Player settings, blue `+` CPU settings. |
 | ZR | Switch between Player and CPU on either screen. |
-| A | Open the fighter's pop-up. Tick, cycle forward or swap two Pikmin slots, including their maturities. |
-| X | Preview shared forms (Olimar/Alph, both Byleths). On the card, cycle backward or decrement. |
+| A | Open the card. Tick, cycle forward or swap two Pikmin slots with their maturities. |
+| X | On the tile, preview the next [form](fighters-and-stages.md#fighter-forms). On the card, cycle backward or decrement. |
 | Numbers | A edits, Up/Down adjusts, A/B finishes. |
 | Y | Reset this fighter and role to Natural, including during numeric editing. |
 | B | Close the card outside numeric editing. |

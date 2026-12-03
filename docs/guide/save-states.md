@@ -11,6 +11,8 @@
 | <a id='saving-and-loading'></a>Save here | Position both fighters and press your [Save State Save chord](../menu/display-and-controls.md#button-chords). |
 | Try again | Press Save State Load: both fighters return; no macro starts. |
 | Use another save | Open the Recording pop-up, highlight that save and press A to bind it. |
+| Restore a saved form | Match both fighters to restore [saved costumes](../menu/fighters-and-stages.md#fighter-forms) from a numbered or named save. |
+| Load an older save | A save without a stored costume keeps the fighter’s current costume. |
 | <a id='damage-on-load'></a>Practise at 90–110% | Choose Random Value for CPU damage; set Min to 90 and Max to 110. |
 | <a id='mirroring'></a>Adjust the restore | See [Saves](../menu/saves.md) for damage, mirroring and automatic loading. |
 | <a id='buffs'></a>Set character buffs | Pick a fighter in [Saves → Buffs](../menu/saves.md#character-buffs). Use ZR to switch between Player and CPU. |

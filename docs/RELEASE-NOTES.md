@@ -12,6 +12,7 @@
 | --- | --- |
 | [Chosen hitboxes](guide/break-the-targets.md) | Record Player 1, step through a move and save its chosen hits with the course. |
 | Per-target practice | Assign hits by number, flash wrong hits and track precision. |
+| [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Pick from nine tiles in Training or waiting rooms. Cycles and saves keep your choices. |
 | [Eggs-ercise](guide/eggs-ercise.md) | The lock-on helper stays inside the pictured disc as it crosses a platform. |
 
 <a id="release-notes-v030"></a>
