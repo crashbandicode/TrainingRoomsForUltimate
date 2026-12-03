@@ -3326,7 +3326,24 @@
    "dest": "src/model/mii/remembered.rs",
    "crate": "mii",
    "src_sha256": "bbd0a47bb037ffb53988bfe8a28924719155e7a8be5186f37b2fd7d0702af7a4",
-   "dest_sha256": "da4ab546633757c72a7f444f5356879e2de050ec981ca72241e6b228ea850aa5"
+   "dest_sha256": "8db987bfdb0ddf93e51df74508783f689200ac2ca1e2f8c7c7292be127061f23",
+   "edits": [
+    {
+     "old": "impl<F: PartialEq, P: PartialEq> Value<F, P> {\n    pub fn ordinary(fighter: F, forms: P, cursor: Option<usize>) -> Self {\n        Self { fighter, forms, cursor, configuration: None, owned: false, original: false }\n    }\n\n    /// Original slot0 remains the newly captured native origin. A differing remembered\n    /// value is restored explicitly rather than silently replaced by that new origin.\n    pub fn matches_original(&self, fighter: F, forms: P, configuration: Option<Configuration>) -> bool {\n        self.original && self.fighter == fighter && self.forms == forms\n            && self.configuration == configuration\n    }\n}\n",
+     "new": "impl<F: PartialEq, P: PartialEq> Value<F, P> {\n    pub fn ordinary(fighter: F, forms: P, cursor: Option<usize>) -> Self {\n        Self { fighter, forms, cursor, configuration: None, costume: None, owned: false, original: false }\n    }\n\n    /// Original slot0 remains the newly captured native origin. A differing remembered\n    /// value is restored explicitly rather than silently replaced by that new origin.\n    pub fn matches_original(\n        &self,\n        fighter: F,\n        forms: P,\n        configuration: Option<Configuration>,\n        costume: Option<u8>,\n    ) -> bool {\n        self.original && self.fighter == fighter && self.forms == forms\n            && self.configuration == configuration && self.costume == costume\n    }\n}\n\nimpl<P> Value<TrioFighter, P> {\n    /// Capture the settled palette for a supported form while retaining the relative fighter choice.\n    pub fn with_costume(mut self, costume: u8) -> Self {\n        if let Some(fighter) = TrioFighter::at_costume(self.fighter.kind(), costume)\n            .filter(|fighter| fighter.form().is_some())\n        {\n            self.fighter = fighter;\n            self.costume = Some(costume);\n        }\n        self\n    }\n\n    pub fn requested_costume(&self, inherited: u8) -> Option<u8> {\n        self.costume.or_else(|| self.fighter.requested_costume(inherited))\n    }\n}\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    pub cursor: Option<usize>,\n    pub configuration: Option<Configuration>,\n    pub owned: bool,\n    pub original: bool,\n",
+     "new": "    pub cursor: Option<usize>,\n    pub configuration: Option<Configuration>,\n    pub costume: Option<u8>,\n    pub owned: bool,\n    pub original: bool,\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "//! Accepted lobby choices contain values only, never native binding/resource authority.\nuse crate::engine::mii::lifetime::Configuration;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "new": "//! Accepted lobby choices contain values only, never native binding/resource authority.\nuse crate::engine::mii::lifetime::Configuration;\nuse crate::engine::swap::trio::TrioFighter;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    }
+   ]
   },
   {
    "src": "training_mod_mii/src/replay.rs",
@@ -3440,7 +3457,7 @@
    "dest": "src/model/mii/role_owner.rs",
    "crate": "mii",
    "src_sha256": "827c41e73a22759abc5030859250e699425bf568795b56dd83338c23774e2adb",
-   "dest_sha256": "36395239fb96ff6f2fedc250b0fb72a649b284d5bd0cdd4b7bbf2405574e864c",
+   "dest_sha256": "ecc8d9396e36058cb6cff736ab1dfc86dc447ab4a8b9dccd058034b5ec53ebbd",
    "edits": [
     {
      "table_tests": true,
@@ -3504,6 +3521,21 @@
      "old": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\n/// Native Mii rows use their selector. Ordinary indices are placeholders; neither\n",
      "new": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\nconst CONTROL_COSTUME: usize = 4;\npub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];\n\n/// A cold Reload can publish its own row's costume before native phase 6.\n/// Keep the prior expectation for every other control byte.\npub fn expected_control(mut before: [u8; 7], published_costume: Option<u8>) -> [u8; 7] {\n    if let Some(costume) = published_costume {\n        before[CONTROL_COSTUME] = costume;\n    }\n    before\n}\n\n/// Native Mii rows use their selector. Ordinary indices are placeholders; neither\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "            let mut observed = before;\n            observed[palette] = costume;\n            let expected = expected_control(before, Some(costume));\n            assert_eq!(observed, expected);\n            assert_ne!(before, expected);\n            assert_eq!(before, expected_control(before, None));\n            assert_ne!(observed, expected_control(before, None));\n            for byte in 0..observed.len() {\n                let mut changed = observed;\n",
+     "new": "            let mut observed = before;\n            observed[palette] = costume;\n            let mut outgoing = [0; 0x70];\n            outgoing[COSTUME_FIELD] = previous;\n            let mut staged = outgoing;\n            staged[COSTUME_FIELD] = costume;\n            let expected = expected_control(before, owner, &outgoing, &staged).unwrap();\n            assert_eq!(observed, expected);\n            assert_ne!(before, expected);\n            assert_eq!(Ok(before), expected_control(before, owner, &outgoing, &outgoing));\n            assert!(expected_control(before, 2, &outgoing, &staged).is_err());\n            staged[COSTUME_FIELD] = 8;\n            assert!(expected_control(before, owner, &outgoing, &staged).is_err());\n            for byte in 0..observed.len() {\n                let mut changed = observed;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "\n    fn a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof() {\n        for (mut before, previous, costume) in [\n            ([10, 11, 12, 13, 0, 15, 16], 0, 4), // Player Olimar to Alph.\n            ([20, 21, 22, 23, 0, 25, 26], 0, 1), // CPU Byleth.\n            ([30, 31, 32, 33, 0, 35, 36], 7, 3), // Return to another palette.\n        ] {\n            let palette = CONTROL_OFFSETS.iter().position(|&offset| offset == 0x19).unwrap();\n",
+     "new": "\n    fn a_cold_reload_changes_only_the_own_published_costume_in_the_control_proof() {\n        for (owner, mut before, previous, costume) in [\n            (0, [10, 11, 12, 13, 0, 15, 16], 0, 4), // Player Olimar to Alph.\n            (1, [20, 21, 22, 23, 0, 25, 26], 0, 1), // CPU Byleth.\n            (4, [30, 31, 32, 33, 0, 35, 36], 7, 3), // Return to another palette.\n        ] {\n            let palette = CONTROL_OFFSETS.iter().position(|&offset| offset == 0x19).unwrap();\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\nconst CONTROL_COSTUME: usize = 4;\npub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];\n\n/// A cold Reload can publish its own row's costume before native phase 6.\n/// Keep the prior expectation for every other control byte.\npub fn expected_control(mut before: [u8; 7], published_costume: Option<u8>) -> [u8; 7] {\n    if let Some(costume) = published_costume {\n        before[CONTROL_COSTUME] = costume;\n    }\n    before\n}\n\n",
+     "new": "//! Shared role claims and committed foreign-kind evidence. Values only.\nuse {crate::engine::mii::inventory::{MiiClass, Snapshot}, crate::engine::mii::lifetime::{Binding, Configuration}, crate::engine::mii::native_values::{Mirrors, RowIds, RECORD_LEN}, crate::engine::mii::ordinary_player::Owner};\n\nuse crate::model::kirby_copy_pair::COSTUME_FIELD;\n\nconst CONTROL_COSTUME: usize = 4;\npub const CONTROL_OFFSETS: [usize; 7] = [0xa, 0x6b, 0x79, 0x78, 0x19, 0x1a, 0xa7];\n\npub(crate) fn costume_row_allowed(owner: u32, costume: u8) -> bool {\n    matches!(owner, 0 | 1 | 4) && costume <= 7\n}\n\n/// The only colour byte that a canonical Reload declares before phase 6.\npub(crate) fn reload_costume(owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70]) -> Result<Option<u8>, &'static str> {\n    let costume = staged[COSTUME_FIELD];\n    if costume == before[COSTUME_FIELD] { return Ok(None); }\n    if !costume_row_allowed(owner, costume) { return Err(\"invalid Reload costume row\"); }\n    Ok(Some(costume))\n}\n\n/// Keep all captured control bytes except the one the Reload writes.\npub(crate) fn expected_control(mut control: [u8; 7], owner: u32, before: &[u8; 0x70], staged: &[u8; 0x70])\n    -> Result<[u8; 7], &'static str> {\n    if let Some(costume) = reload_costume(owner, before, staged)? {\n        control[CONTROL_COSTUME] = costume;\n    }\n    Ok(control)\n}\n\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -9054,7 +9086,7 @@
    "dest": "src/model/swap/trio.rs",
    "crate": "consts",
    "src_sha256": "4e90058defa07842f8c417a17dbe678086ee45a20935f8811bc672f474e042cc",
-   "dest_sha256": "81623fe1ff7d7fae54f37bce3cb1375893c4ac29281cd74db4243876160c4cc7",
+   "dest_sha256": "b784906834cc0e3e4e3eaab47c70ceed92dfd3e601fa8923418290f03407dd84",
    "edits": [
     {
      "old": "use {training_mod_tui::StatefulTable, training_mod_tui::SubMenu, training_mod_tui::SubMenuType, training_mod_tui::Toggle, crate::engine::compat::grid::NX_SUBMENU_COLUMNS, training_mod_tui::NX_SUBMENU_ROWS};\n",
@@ -9246,6 +9278,11 @@
      "old": "    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
      "new": "    }\n\n    /// Keep the settled palette in runtime memory while legacy fighters still inherit.\n    pub fn with_exact_costume(self, costume: u8) -> Self {\n        Self::saved_costume(self.kind(), costume).unwrap_or(self)\n    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
      "reason": "Remember the settled room palette for paired forms while keeping the registered origin and menu form independent."
+    },
+    {
+     "old": "    }\n\n    /// Keep the settled palette in runtime memory while legacy fighters still inherit.\n    pub fn with_exact_costume(self, costume: u8) -> Self {\n        Self::saved_costume(self.kind(), costume).unwrap_or(self)\n    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
+     "new": "    }\n\n    pub fn is_saved_costume(self) -> bool { self.0 & 0x2000 != 0 }\n\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -12809,7 +12846,7 @@
    "dest": "src/runtime/roster/presentation.rs",
    "crate": "root",
    "src_sha256": "1f8ff0c722b7ba62e4b70ff6afde7d378f30ec20723cc8f541d0403004f3aa87",
-   "dest_sha256": "250f7a9c2fa97787778b7398297e8a27ad3d2af4c6291812c1b357c72925d672",
+   "dest_sha256": "2b2a91ee4562fc56997fc922d85975a8bb3a2059f8f0fdb28ffcec567e4c91e7",
    "edits": [
     {
      "old": "use crate::engine::seams::native_fields as fields;\nuse std::sync::atomic::{AtomicU8, Ordering};\nuse crate::engine::swap::swap_model::presentation::HudExpectation;\n\nmacro_rules! trace {\n    ($($arg:tt)*) => { crate::engine::compat::logging::diagnostic(format_args!($($arg)*)) };\n}\n\n",
@@ -12820,6 +12857,31 @@
      "old": "//! behaviour (M2, shadow)\"): after every presentation publication and lifecycle event the\n//! native card of the owner is read back, value-only, and compared with the expectation\n//! derived from the transition (`crate::engine::swap::swap_model::presentation`). Nothing is\n//! written; the publishers (`publish_mii_presentation`, `republish_after_rebuild`, the exact\n//! portrait job) stay the writers until the M4 facade. A mismatch is a logged `[Hud] mismatch`\n//! line, never silent (rule 5).\n//!\n//! FACTs: the owner's card slot is found through the HUD root `main+0x52c3420` \u2192 `+8` \u2192 `+0`,\n",
      "new": "//! behaviour (M2, shadow)\"): after every presentation publication and lifecycle event the\n//! native card of the owner is read back, value-only, and compared with the expectation\n//! derived from the transition (`crate::engine::swap::swap_model::presentation`). A mismatch\n//! is a logged `[Hud] mismatch` line. The same facade publishes the native role colour before\n//! a cold costume Reload; the existing publishers refresh the card after native Ready.\n//!\n//! FACTs: the owner's card slot is found through the HUD root `main+0x52c3420` \u2192 `+8` \u2192 `+0`,\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "old": "        Ok(card) => {\n            let now = (card.bust_mode != 0 && card.bound == 1) as u8;\n            trace!(\"[Hud] state_load owner={} unchanged={} bust_before={} bust_now={} slot={} table={}\",\n                role, before == now, before, now, card.slot, card.table_index);\n            if before != now { trace!(\"[Hud] mismatch owner={} why=state load reason=card changed across the load\", role); }\n        }\n",
+     "new": "        Ok(card) => {\n            let now = (card.bust_mode != 0 && card.bound == 1) as u8;\n            trace!(\"[Hud] state_load owner={} unchanged={} bust_before={} bust_now={} slot={} table={} slot_costume={:?}\",\n                role, before == now, before, now, card.slot, card.table_index, card.costume);\n            if before != now { trace!(\"[Hud] mismatch owner={} why=state load reason=card changed across the load\", role); }\n        }\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        Ok(card) => {\n            let verdict = matches(&expected, &card);\n            trace!(\"[Hud] readback owner={} kind={:#x} exact={} why={} ok={} slot={} bust={} bound={} table={} icon={} body_costume={} row_costume={} icon_bound={:#x} icon_expected={:#x} icon_reason=\\\"{}\\\" {}\",\n                owner, kind, exact, why, verdict.is_ok() && icon_ok, card.slot, card.bust_mode, card.bound, card.table_index,\n                icon_state, body_costume, row_costume, icon_bound, icon_expected, icon_reason,\n                verdict.err().map_or(String::new(), |e| format!(\"mismatch={e}\")));\n",
+     "new": "        Ok(card) => {\n            let verdict = matches(&expected, &card);\n            trace!(\"[Hud] readback owner={} kind={:#x} exact={} why={} ok={} slot={} bust={} bound={} table={} slot_costume={:?} icon={} body_costume={} row_costume={} icon_bound={:#x} icon_expected={:#x} icon_reason=\\\"{}\\\" {}\",\n                owner, kind, exact, why, verdict.is_ok() && icon_ok, card.slot, card.bust_mode, card.bound, card.table_index, card.costume,\n                icon_state, body_costume, row_costume, icon_bound, icon_expected, icon_reason,\n                verdict.err().map_or(String::new(), |e| format!(\"mismatch={e}\")));\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    Ok(CardObservation {\n        slot,\n        bust_mode: fields::read::<u8>(p, 0x1a8).ok_or(\"slot +0x1a8 unreadable\")?,\n        bound: fields::read::<u8>(p, 0x1a9).ok_or(\"slot +0x1a9 unreadable\")?,\n",
+     "new": "    Ok(CardObservation {\n        slot,\n        // The HUD has consumed this costume. +0x128 is the pending card specification.\n        costume: if cfg!(feature = \"diag\") { fields::read::<u32>(p, 0x178) } else { None },\n        bust_mode: fields::read::<u8>(p, 0x1a8).ok_or(\"slot +0x1a8 unreadable\")?,\n        bound: fields::read::<u8>(p, 0x1a9).ok_or(\"slot +0x1a9 unreadable\")?,\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "/// Value-only card observation.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) struct CardObservation { pub slot: i32, pub bust_mode: u8, pub bound: u8, pub table_index: u32 }\n\npub(crate) unsafe fn observe(base: usize, owner: u32) -> Result<CardObservation, &'static str> {\n",
+     "new": "/// Value-only card observation.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) struct CardObservation { pub slot: i32, pub bust_mode: u8, pub bound: u8, pub table_index: u32, pub costume: Option<u32> }\n\npub(crate) unsafe fn observe(base: usize, owner: u32) -> Result<CardObservation, &'static str> {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "/// and 13.0.5 main base. Publish after the outgoing bank releases its resources.\npub(super) unsafe fn publish_costume(base: usize, owner: u32, costume: u8) {\n    debug_assert!(matches!(owner, 0 | 1 | 4) && costume <= 7);\n    fields::write_unchecked(base + PRESENTATION_ROWS_OFFSET,\n        owner as usize * PRESENTATION_ROW_STRIDE + PRESENTATION_ROW_COLOUR, costume);\n",
+     "new": "/// and 13.0.5 main base. Publish after the outgoing bank releases its resources.\npub(super) unsafe fn publish_costume(base: usize, owner: u32, costume: u8) {\n    if !crate::engine::mii::role_owner::costume_row_allowed(owner, costume) { return; }\n    fields::write_unchecked(base + PRESENTATION_ROWS_OFFSET,\n        owner as usize * PRESENTATION_ROW_STRIDE + PRESENTATION_ROW_COLOUR, costume);\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -13540,7 +13602,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "626eed1eb0eb243cfde8ff58018d01dfac5340ab939a8a26836b7c631d46dfe5",
+   "dest_sha256": "37a9f38b5a203b58895bbe3ff7bb33d73fd125fd41173b8ecfb985aaa9dde19c",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -15493,6 +15555,71 @@
      "reason": "Keep exact waiting-room palette restoration pending until the current native resource agrees.",
      "old": "        })\n}\n\n// This current native callback owns entry lifetime. Cached numeric identities\n// below are compared only; no saved fighter/entry/module pointer is dereferenced.\n// Pre-service dispatch only. Returning here never suppresses the native call.\n",
      "new": "        })\n}\n\n/// An exact room return waits if its current resource palette is still unknown.\nfn settled_costume(requested: Option<u8>, descriptor: u8, exact: bool, read_live: impl FnOnce() -> Option<u8>) -> Option<bool> {\n    let Some(wanted) = requested else { return Some(true) };\n    if descriptor != wanted {\n        return Some(false);\n    }\n    match read_live() {\n        Some(live) => Some(live == wanted),\n        None if exact => None,\n        None => Some(true),\n    }\n}\n\n// This current native callback owns entry lifetime. Cached numeric identities\n// below are compared only; no saved fighter/entry/module pointer is dereferenced.\n// Pre-service dispatch only. Returning here never suppresses the native call.\n"
+    },
+    {
+     "old": "    }\n    let base = BASE.load(Ordering::Acquire);\n    let published_costume = reload_at_pose(base, entry, &descriptor, pose);\n    if published_costume.is_some() {\n        let mut state = state_for(role).lock();\n        if let Some(current) = state.active.as_mut().filter(|current| current.install == install_token) {\n            current.published_costume = published_costume;\n        }\n    }\n}\n\n",
+     "new": "    }\n    let base = BASE.load(Ordering::Acquire);\n    reload_at_pose(base, entry, &descriptor, pose, costume_write);\n}\n\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        slot,\n        costume,\n        published_costume: None,\n        restores_costume: temporary_costume,\n        ticks: 0,\n",
+     "new": "        slot,\n        costume,\n        restores_costume: temporary_costume,\n        ticks: 0,\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            return;\n        }\n    }\n    let Some(install_token) = INSTALL.try_begin(true) else {\n        state.pending = Some(request);\n",
+     "new": "            return;\n        }\n        Err(reason) => {\n            state.pending = None;\n            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }\n            drop(state);\n            trace!(\"[CharacterRoster] reload admission owner={} reason={}\", owner, reason);\n            clip_dropped(role, request.selection, request.restoring);\n            return;\n        }\n    };\n    let Some(install_token) = INSTALL.try_begin(true) else {\n        state.pending = Some(request);\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    if state.pending != Some(request) || state.epoch != request.epoch { return; }\n    request.reload_wait = wait;\n    match room {\n        ReloadRoom::Fits => state.pending = None,\n        ReloadRoom::Freeing => { state.pending = Some(request); return; }\n        ReloadRoom::Short => {\n            state.pending = None;\n            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }\n",
+     "new": "    if state.pending != Some(request) || state.epoch != request.epoch { return; }\n    request.reload_wait = wait;\n    let costume_write = match room {\n        Ok((ReloadRoom::Fits, write)) => { state.pending = None; write }\n        Ok((ReloadRoom::Freeing, _)) => { state.pending = Some(request); return; }\n        Ok((ReloadRoom::Short, _)) => {\n            state.pending = None;\n            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        }\n    };\n    let remembered=if request.restoring {WAITING_MEMORY.lock().restore_target(role as usize)}else{None};\n    let slot=remembered.map_or(slot,|v|v.cursor);\n    let forms = remembered.map_or_else(||requested_forms_at(&m, role, target.kind(), slot),|v|v.forms);\n    let inherited: u8 = read(entry, 0x41);\n    let costume = if matches!(request.selection, Selection::Cycle) && slot.is_none() {\n        original_pick(role).filter(|(f, _)| f.form().is_some()).map(|(_, colour)| colour)\n    } else { target.requested_costume(inherited) };\n    let temporary_costume = !request.restoring && restores_costume(request.selection);\n    let exact_return = request.restoring && target.is_saved_costume();\n    // The automatic request carries the exact palette, and the menu still stores its form.\n    let target = if exact_return {\n        TrioFighter::at_costume(target.kind(), costume.unwrap_or(inherited)).unwrap_or(target)\n    } else { target };\n    let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));\n    let settled = if same_body {\n        settled_costume(costume, inherited, exact_return, || body_bank::resource_costume(owner))\n    } else { Some(false) };\n    let Some(settled) = settled else {\n        state.pending = Some(request);\n        return;\n    };\n    if settled {\n        if !clip_commits(role, request.selection, !request.restoring) { return; }\n        state.cursor = slot;\n        if request.scope.waiting() {\n            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(\n                target.with_exact_costume(inherited), forms, slot,\n            ));\n        }\n        drop(state);\n",
+     "new": "        }\n    };\n    let remembered = if request.restoring {\n        let Some(value) = WAITING_MEMORY.lock().restore_target(role as usize)\n            .filter(|value| !value.owned && value.fighter == target) else { return; };\n        Some(value)\n    } else { None };\n    let slot=remembered.map_or(slot,|v|v.cursor);\n    let forms = remembered.map_or_else(||requested_forms_at(&m, role, target.kind(), slot),|v|v.forms);\n    let inherited: u8 = read(entry, 0x41);\n    // As on the owned Mii routes, an ordinary replacement starts from this role's CSS palette.\n    let original_slot = matches!(request.selection, Selection::Cycle) && slot.is_none();\n    let ordinary_replacement = target.kind() != current && !TrioFighter::supports_form(target.kind());\n    let costume = if let Some(value) = remembered.filter(|v| v.costume.is_some()) {\n        value.costume\n    } else if original_slot || ordinary_replacement {\n        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)\n    } else {\n        target.requested_costume(inherited)\n    };\n    let temporary_costume = !request.restoring && restores_costume(request.selection);\n    let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));\n    if same_body && costume.is_none_or(|wanted| wanted == inherited) {\n        if !clip_commits(role, request.selection, !request.restoring) { return; }\n        state.cursor = slot;\n        if request.scope.waiting() {\n            WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(target, forms, slot)\n                .with_costume(inherited));\n        }\n        drop(state);\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "                        let colour = read(entry, 0x41);\n                        let same_body = target.fighter.kind() == kind && target.forms == forms;\n                        let settled = if same_body {\n                            settled_costume(target.fighter.requested_costume(colour), colour,\n                                target.fighter.is_saved_costume(), || body_bank::resource_costume(owner))\n                        } else { Some(false) };\n                        let Some(settled) = settled else { return };\n                        if settled {\n                            WAITING_MEMORY.lock().commit(role as usize, target);\n                            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n",
+     "new": "                        let colour = read(entry, 0x41);\n                        let same_body = target.fighter.kind() == kind && target.forms == forms;\n                        if same_body && target.requested_costume(colour).is_none_or(|wanted| wanted == colour) {\n                            WAITING_MEMORY.lock().commit(role as usize, target);\n                            crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            refresh_hud(entry, owner, active.target.kind());\n            if owner == 0 {\n                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind(), active.published_costume);\n            }\n            if role == Role::Cpu {\n                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot, active.published_costume);\n            }\n            crate::runtime::roster::cycle_preload::foreground_settled();\n",
+     "new": "            refresh_hud(entry, owner, active.target.kind());\n            if owner == 0 {\n                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind());\n            }\n            if role == Role::Cpu {\n                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot);\n            }\n            crate::runtime::roster::cycle_preload::foreground_settled();\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "                WAITING_MEMORY\n                    .lock()\n                    .commit(role as usize, WaitingValue::ordinary(\n                        active.target.with_exact_costume(read(entry, 0x41)), active.forms, active.slot,\n                    ));\n            }\n            drop(state);\n",
+     "new": "                WAITING_MEMORY\n                    .lock()\n                    .commit(role as usize, WaitingValue::ordinary(active.target, active.forms, active.slot)\n                        .with_costume(read(entry, 0x41)));\n            }\n            drop(state);\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "}\n\n/// An exact room return waits if its current resource palette is still unknown.\nfn settled_costume(requested: Option<u8>, descriptor: u8, exact: bool, read_live: impl FnOnce() -> Option<u8>) -> Option<bool> {\n    let Some(wanted) = requested else { return Some(true) };\n    if descriptor != wanted {\n        return Some(false);\n    }\n    match read_live() {\n        Some(live) => Some(live == wanted),\n        None if exact => None,\n        None => Some(true),\n    }\n}\n\n// This current native callback owns entry lifetime. Cached numeric identities\n// below are compared only; no saved fighter/entry/module pointer is dereferenced.\n",
+     "new": "}\n\n// This current native callback owns entry lifetime. Cached numeric identities\n// below are compared only; no saved fighter/entry/module pointer is dereferenced.\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    descriptor: &native_fighter_install::Descriptor,\n    pose: native_reload_pose::ReloadPose,\n) -> Option<u8> {\n    // A Reload destroys only the native window: detached bank groups go first.\n    let owner = read(entry, 0xe0);\n    let published_costume = if body_bank::costume_reload(\n        owner, descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes(),\n    ) {\n        body_bank::before_costume_reload(entry);\n        crate::runtime::roster::presentation::publish_costume(base, owner, descriptor.costume());\n        Some(descriptor.costume())\n    } else {\n        body_bank::before_reload(entry);\n        None\n    };\n    body_bank::retire_for_canonical(entry, descriptor.bytes());\n    pose.stage();\n    native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);\n    published_costume\n}\n\n",
+     "new": "    descriptor: &native_fighter_install::Descriptor,\n    pose: native_reload_pose::ReloadPose,\n    costume: Option<u8>,\n) {\n    // A Reload destroys only the native window: detached bank groups go first.\n    let owner = read(entry, 0xe0);\n    if costume.is_some() {\n        body_bank::before_costume_reload(entry);\n    } else {\n        body_bank::before_reload(entry);\n    }\n    if let Some(costume) = costume {\n        crate::runtime::roster::presentation::publish_costume(base, owner, costume);\n    }\n    body_bank::retire_for_canonical(entry, descriptor.bytes());\n    pose.stage();\n    native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);\n}\n\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    slot: Option<usize>,\n    costume: Option<u8>,\n    published_costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n",
+     "new": "    slot: Option<usize>,\n    costume: Option<u8>,\n    restores_costume: bool,\n    ticks: usize,\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    // observe preserves a same-lobby remembered choice; a fresh room clears both roles.\n    let fresh = memory.observe(role as usize,WaitingValue {fighter,forms,cursor:None,\n        configuration:Some(configuration),owned:true,original:true});\n    drop(memory);\n    if fresh { retire_waiting_lobby(); }\n",
+     "new": "    // observe preserves a same-lobby remembered choice; a fresh room clears both roles.\n    let fresh = memory.observe(role as usize,WaitingValue {fighter,forms,cursor:None,\n        configuration:Some(configuration),costume:None,owned:true,original:true});\n    drop(memory);\n    if fresh { retire_waiting_lobby(); }\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        || mii_saved_alpha::current_generation(role as u32) != generation { return; }\n    memory.commit(role as usize, WaitingValue {\n        fighter: fighter.with_exact_costume(costume), forms, cursor, configuration, owned: true, original,\n    });\n    drop(memory);\n",
+     "new": "        || mii_saved_alpha::current_generation(role as u32) != generation { return; }\n    memory.commit(role as usize, WaitingValue {\n        fighter, forms, cursor, configuration, costume: fighter.form().map(|_| costume), owned: true, original,\n    });\n    drop(memory);\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -18796,7 +18923,7 @@
    "dest": "src/runtime/roster/native_body_bank.rs",
    "crate": "root",
    "src_sha256": "ccf7ac678691fa0101a1eff5dbd9300a1b12fe64e9ebbde515697adfbb841c98",
-   "dest_sha256": "0fd513734a9dd2d0aa18a01d8928712a2846cfc5b88923a51e524d15f567bbce",
+   "dest_sha256": "6d975e485c75d60a6961e66ebe371071ea003ead5bbb957362968394cd4ad1be",
    "edits": [
     {
      "old": "unsafe fn finalize_entry(entry: *mut u8) -> u64 {\n",
@@ -22215,6 +22342,21 @@
      "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
      "old": "\n/// Decide whether the requested palette needs a new resource owner configuration.\npub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {\n    use super::native_fighter_install::COSTUME;\n    let costume = incoming[COSTUME];\n    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());\n    costume != outgoing[COSTUME]\n        || (crate::engine::swap::trio::TrioFighter::supports_form(kind) && resource_costume(owner).is_some_and(|current| current != costume))\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\n",
      "new": "\n/// Decide whether the requested palette needs a new resource owner configuration.\npub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {\n    costume_change(owner, incoming, outgoing, false).unwrap_or(false)\n}\n\n/// None means an exact return may not use the already-active shortcut yet.\npub(super) unsafe fn costume_change(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], exact: bool) -> Option<bool> {\n    use super::native_fighter_install::COSTUME;\n    let costume = incoming[COSTUME];\n    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());\n    if !crate::engine::swap::trio::TrioFighter::supports_form(kind) {\n        return Some(costume != outgoing[COSTUME]);\n    }\n    super::settled_costume(Some(costume), outgoing[COSTUME], exact, || resource_costume(owner))\n        .map(|settled| !settled)\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\n"
+    },
+    {
+     "old": "    }\n    let descriptor = super::native_fighter_install::Descriptor::from_bytes(&plan.descriptor);\n    super::reload_at_pose(BASE.load(Ordering::Acquire), entry, &descriptor, pose);\n    native_window_probe(entry, owner, \"after reload start\");\n    // Loader state 0 runs as soon as this pre-service poll returns (`native_service`): the window leaves first.\n",
+     "new": "    }\n    let descriptor = super::native_fighter_install::Descriptor::from_bytes(&plan.descriptor);\n    // Planning excludes a changed FE palette from the bank path.\n    super::reload_at_pose(BASE.load(Ordering::Acquire), entry, &descriptor, pose, None);\n    native_window_probe(entry, owner, \"after reload start\");\n    // Loader state 0 runs as soon as this pre-service poll returns (`native_service`): the window leaves first.\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);\n    }\n    room\n}\n\n",
+     "new": "            owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);\n    }\n    Ok((room, costume))\n}\n\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "}\n\n/// Decide whether the requested palette needs a new resource owner configuration.\npub(super) unsafe fn costume_reload(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70]) -> bool {\n    costume_change(owner, incoming, outgoing, false).unwrap_or(false)\n}\n\n/// None means an exact return may not use the already-active shortcut yet.\npub(super) unsafe fn costume_change(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], exact: bool) -> Option<bool> {\n    use super::native_fighter_install::COSTUME;\n    let costume = incoming[COSTUME];\n    let kind = u32::from_le_bytes(incoming[0x18..0x1c].try_into().unwrap());\n    if !crate::engine::swap::trio::TrioFighter::supports_form(kind) {\n        return Some(costume != outgoing[COSTUME]);\n    }\n    super::settled_costume(Some(costume), outgoing[COSTUME], exact, || resource_costume(owner))\n        .map(|settled| !settled)\n}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\npub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {\n    let (wanted, wanted_count) = reload_kinds(incoming);\n    let (current, current_count) = reload_kinds(outgoing);\n    let costume_changed = costume_reload(owner, incoming, outgoing);\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count], costume_changed);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        return ReloadRoom::Fits;\n    }\n    let mut leaving = false;\n",
+     "new": "}\n\n/// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.\npub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait)\n    -> Result<(ReloadRoom, Option<u8>), &'static str> {\n    let costume = crate::engine::mii::role_owner::reload_costume(owner, outgoing, incoming)?;\n    let (wanted, wanted_count) = reload_kinds(incoming);\n    let (current, current_count) = reload_kinds(outgoing);\n    let costume_changed = costume.is_some();\n    let (cost, returned) = memory::reload_cost(&wanted[..wanted_count], &current[..current_count], costume_changed);\n    let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());\n    let decision = super::process_memory::admit_reload(cost, returned);\n    if decision.admission == Admission::Admit {\n        return Ok((ReloadRoom::Fits, costume));\n    }\n    let mut leaving = false;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -25190,7 +25332,7 @@
    "dest": "src/runtime/mii/mii_managed_helper.rs",
    "crate": "root",
    "src_sha256": "74e3d167129750c664730eff4934668ebced97ef8a374e430c63fb1d46b8a9ed",
-   "dest_sha256": "3e1ea6e299015170d391f4b76236e00bbb348faecd774f30457cac31f58ebab5",
+   "dest_sha256": "9fe31553418ef1d1183fb9207e60933f6677c8b9867d7ff61094d3b8ccde4e6e",
    "edits": [
     {
      "old": "use std::sync::{Arc, Mutex};",
@@ -25431,6 +25573,11 @@
      "old": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n    }\n}\n",
      "new": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n        published_costume: None,\n    }\n}\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n        published_costume: None,\n    }\n}\n",
+     "new": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n    }\n}\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -25439,7 +25586,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "b700a62a0595a8014c20710543747821047b5df89ed1eaa408c8b562f9c83c42",
+   "dest_sha256": "642b1424eea31a12c65aeda6c8c0d5a2666c803cb0a2d279ca630189e8e0b5a4",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -26662,6 +26809,66 @@
      "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
      "old": "    // no INSTALL or record publication is needed.\n    // A ready owned bank whose live member is already this ordinary target needs\n    // only the same cursor/receipt update, never a member switch or INSTALL.\n    let colour_change = super::body_bank::costume_reload(current.binding.owner,&descriptor,&current.descriptor);\n    let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && if request.replay().is_some() || restore.is_some() {active==publish} else {\n            crate::engine::mii::role_owner::payload_already_active(active,publish,\n                destination.target==Target::ORIGINAL)\n        } {\n        let mut s=STATE.lock();\n        if !s.departed && !s.busy() && s.request==Some(request)\n            && request_current(request,active) {\n",
      "new": "    // no INSTALL or record publication is needed.\n    // A ready owned bank whose live member is already this ordinary target needs\n    // only the same cursor/receipt update, never a member switch or INSTALL.\n    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,\n        restore.is_some_and(|value| value.fighter.is_saved_costume()));\n    let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    let same_payload = if request.replay().is_some() || restore.is_some() {active==publish} else {\n        crate::engine::mii::role_owner::payload_already_active(active,publish, destination.target==Target::ORIGINAL)\n    };\n    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && same_payload {\n        if colour_change.is_none() { return false; }\n        let mut s=STATE.lock();\n        if !s.departed && !s.busy() && s.request==Some(request)\n            && request_current(request,active) {\n"
+    },
+    {
+     "old": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind,cursor,published_costume) {\n        Ok(now)=>trace!(\"[MiiOrdinaryCpu] generic CPU owner committed kind={:#x} index={} cursor={:?}\",\n            kind,now.index,cursor),\n",
+     "new": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind,cursor) {\n        Ok(now)=>trace!(\"[MiiOrdinaryCpu] generic CPU owner committed kind={:#x} index={} cursor={:?}\",\n            kind,now.index,cursor),\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,cursor:Option<usize>,published_costume:Option<u8>) {\n    if !enabled() {return;}\n    let generic={\n",
+     "new": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,cursor:Option<usize>) {\n    if !enabled() {return;}\n    let generic={\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.published_costume = published_costume;\n        current.installing=false;\n    }\n",
+     "new": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.installing=false;\n    }\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        track.destination.cursor,&current.record[88..104]);\n    trace!(\"[MiiOrdinaryCpu] staged ticket={:?} bank_build={} descriptor={:02x?}\",track.ticket,track.bank,track.descriptor);\n    let (submitted, published_costume) = match plan {\n        Some(p) if track.bank => (super::body_bank::submit(entry,current.binding.owner,p,pose), None),\n        _ => (true, reload_at_pose(base(),entry,&staged,pose)),\n    };\n    if !submitted {\n",
+     "new": "        track.destination.cursor,&current.record[88..104]);\n    trace!(\"[MiiOrdinaryCpu] staged ticket={:?} bank_build={} descriptor={:02x?}\",track.ticket,track.bank,track.descriptor);\n    let submitted = match plan {\n        Some(p) if track.bank => super::body_bank::submit(entry,current.binding.owner,p,pose),\n        _ => { reload_at_pose(base(),entry,&staged,pose,costume_write); true }\n    };\n    if !submitted {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,published_costume:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,hat_change,\n                    origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)\n",
+     "new": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,hat_change,\n                    origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        if waits {return false;}\n    }\n    if !reuse {\n        let mut wait=STATE.lock().reload_wait;\n        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {\n            ReloadRoom::Fits=>{}\n            ReloadRoom::Freeing=>{\n                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}\n                return false;\n            }\n            ReloadRoom::Short=>{\n                refuse_request(request,MEMORY_REFUSAL);\n                // restriction: reload-short-memory\n                notify(Role::Cpu,\"Not enough memory to load this fighter\".into());return false;\n            }\n        }\n    }\n    if !permitted(){return false;}\n    let Some(pose)=capture_reload_pose(entry,current.binding.owner) else {\n",
+     "new": "        if waits {return false;}\n    }\n    let costume_write = if !reuse {\n        let mut wait=STATE.lock().reload_wait;\n        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {\n            Ok((ReloadRoom::Fits, write))=>write,\n            Ok((ReloadRoom::Freeing, _))=>{\n                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}\n                return false;\n            }\n            Ok((ReloadRoom::Short, _))=>{\n                refuse_request(request,MEMORY_REFUSAL);\n                // restriction: reload-short-memory\n                notify(Role::Cpu,\"Not enough memory to load this fighter\".into());return false;\n            }\n            Err(reason)=>{refuse_request(request,reason);note(reason);return false;}\n        }\n    } else { None };\n    if !permitted(){return false;}\n    let Some(pose)=capture_reload_pose(entry,current.binding.owner) else {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        return false;\n    }\n    let colour_change = colour_change.unwrap_or(false);\n    // Receipt renewal cannot become a fighter change if user intent or native\n    // state changed since it was queued. Only the qualified no-INSTALL branch above applies.\n",
+     "new": "        return false;\n    }\n    // Receipt renewal cannot become a fighter change if user intent or native\n    // state changed since it was queued. Only the qualified no-INSTALL branch above applies.\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        crate::engine::mii::role_owner::payload_already_active(active,publish, destination.target==Target::ORIGINAL)\n    };\n    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && same_payload {\n        if colour_change.is_none() { return false; }\n        let mut s=STATE.lock();\n        if !s.departed && !s.busy() && s.request==Some(request)\n",
+     "new": "        crate::engine::mii::role_owner::payload_already_active(active,publish, destination.target==Target::ORIGINAL)\n    };\n    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && same_payload {\n        let mut s=STATE.lock();\n        if !s.departed && !s.busy() && s.request==Some(request)\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    // A ready owned bank whose live member is already this ordinary target needs\n    // only the same cursor/receipt update, never a member switch or INSTALL.\n    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,\n        restore.is_some_and(|value| value.fighter.is_saved_costume()));\n    let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n",
+     "new": "    // A ready owned bank whose live member is already this ordinary target needs\n    // only the same cursor/receipt update, never a member switch or INSTALL.\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];\n    let bank_same=bank_live(entry,current.binding.owner,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else {mii_cycle::Target::Fighter(value.fighter.kind())}};\n",
+     "new": "        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour)));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else {mii_cycle::Target::Fighter(value.fighter.kind())}};\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            mii_cycle::Target::Fighter(kind)=>{\n                let forms=restore.map_or_else(||requested_forms(&menu,Role::Cpu,kind),|v|v.forms);\n                let choice = restore.map(|v| v.fighter).or_else(|| request.direct_choice())\n                    .or_else(|| step.cursor.and_then(|_| menu.cpu_roster.choice(kind)));\n                if let Some(colour) = choice.and_then(|f| f.requested_costume(expected.descriptor[0x41])) {\n                    descriptor[0x41] = colour;\n                }\n",
+     "new": "            mii_cycle::Target::Fighter(kind)=>{\n                let forms=restore.map_or_else(||requested_forms(&menu,Role::Cpu,kind),|v|v.forms);\n                let inherited = expected.descriptor[0x41];\n                let colour = restore.map_or_else(|| request.direct_choice()\n                    .or_else(|| step.cursor.and_then(|_| menu.cpu_roster.choice(kind)))\n                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));\n                if let Some(colour) = colour {\n                    descriptor[0x41] = colour;\n                }\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "new": "struct Track {\n    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,\n    /// WP5b: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -26670,7 +26877,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu_native.rs",
    "crate": "root",
    "src_sha256": "74f7f1c6dc08e35587866089d39528392008767e3ab20b6842c2e924e9d3a3dd",
-   "dest_sha256": "6fd032f1227e9bce4c6b7f0edf52622b071fe82105a47091864b31ec3b16b843",
+   "dest_sha256": "cc0931c77d1a62339fc286df3327ed5f1caea6eae8d779d7025b2f238bbca829",
    "edits": [
     {
      "old": "super::note(&format!(\"[MiiOrdinaryCpu] bank settle diverged",
@@ -27021,6 +27228,26 @@
      "old": "            published,track.before.binding.record_index)),\n        scalars:track.publish.map_or(track.origin_scalars,Scalars::saved),source:None,\n        hat_change:track.hat_change,original_index:track.origin_index}\n}\n/// `allowed`: the gate writer's receipt (`ExpectedMutation::ConfigureSkipped`) when it installed the\n",
      "new": "            published,track.before.binding.record_index)),\n        scalars:track.publish.map_or(track.origin_scalars,Scalars::saved),source:None,\n        hat_change:track.hat_change,original_index:track.origin_index,published_costume:track.published_costume}\n}\n/// `allowed`: the gate writer's receipt (`ExpectedMutation::ConfigureSkipped`) when it installed the\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    let completion=shared::completed(shared::PublicationTarget {\n        before:&g.before,descriptor:&g.descriptor,payload:None,scalars:g.before.scalars,source:None,\n        hat_change:false,original_index:0,published_costume,\n    })?;\n    let now=completion.now;\n",
+     "new": "    let completion=shared::completed(shared::PublicationTarget {\n        before:&g.before,descriptor:&g.descriptor,payload:None,scalars:g.before.scalars,source:None,\n        hat_change:false,original_index:0,\n    })?;\n    let now=completion.now;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "\n/// Reuse the native before/after proof while the generic roster still holds INSTALL.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,cursor:Option<usize>,published_costume:Option<u8>)\n    ->Result<Snapshot,&'static str> {\n    // No origin is loaded here. shared::completed discards original_index;\n",
+     "new": "\n/// Reuse the native before/after proof while the generic roster still holds INSTALL.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,cursor:Option<usize>)\n    ->Result<Snapshot,&'static str> {\n    // No origin is loaded here. shared::completed discards original_index;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    shared::PublicationTarget {before:&bank.before,descriptor:&bank.descriptor,\n        payload:Some(c).filter(|_|policy::saved_payload_routes_to_destination(published,bank.before.binding.record_index)),\n        scalars:Scalars::saved(c),source:None,hat_change:bank.hat_change,original_index:bank.origin_index,published_costume:None}\n}\nunsafe fn retained_origin_bank(bank:&super::BankTrack)->Result<(),&'static str> {\n",
+     "new": "    shared::PublicationTarget {before:&bank.before,descriptor:&bank.descriptor,\n        payload:Some(c).filter(|_|policy::saved_payload_routes_to_destination(published,bank.before.binding.record_index)),\n        scalars:Scalars::saved(c),source:None,hat_change:bank.hat_change,original_index:bank.origin_index}\n}\nunsafe fn retained_origin_bank(bank:&super::BankTrack)->Result<(),&'static str> {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            published,track.before.binding.record_index)),\n        scalars:track.publish.map_or(track.origin_scalars,Scalars::saved),source:None,\n        hat_change:track.hat_change,original_index:track.origin_index,published_costume:track.published_costume}\n}\n/// `allowed`: the gate writer's receipt (`ExpectedMutation::ConfigureSkipped`) when it installed the\n",
+     "new": "            published,track.before.binding.record_index)),\n        scalars:track.publish.map_or(track.origin_scalars,Scalars::saved),source:None,\n        hat_change:track.hat_change,original_index:track.origin_index}\n}\n/// `allowed`: the gate writer's receipt (`ExpectedMutation::ConfigureSkipped`) when it installed the\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -27078,7 +27305,7 @@
    "dest": "src/runtime/mii/mii_ordinary_native.rs",
    "crate": "root",
    "src_sha256": "f359be35b161aa256850d33edc2f12d042927bbfb7e1fac4192e14876a8238d2",
-   "dest_sha256": "0aa403e8f0b68cd7c49d4d16494e63d3f8bb92ea2dcfb2f52f2864feb991aeed",
+   "dest_sha256": "d831e534213a2aa0326ebc4e5fe6b6b76f2e5304c8f7979403360cb50df32c2f",
    "edits": [
     {
      "old": "super::note(&format!(\"[MiiOrdinaryPlayer] bank settle diverged",
@@ -27617,6 +27844,26 @@
      "old": "}\npub(crate) unsafe fn control(row:usize)->[u8;7] {\n    [0xa,0x6b,0x79,0x78,0x19,0x1a,0xa7].map(|offset|rd(row,offset))\n}\npub(crate) unsafe fn helper_kind(view:&helpers::View,id:usize,owner:Owner,kind:u32)->bool {\n",
      "new": "}\npub(crate) unsafe fn control(row:usize)->[u8;7] {\n    role_owner::CONTROL_OFFSETS.map(|offset|rd(row,offset))\n}\npub(crate) unsafe fn helper_kind(view:&helpers::View,id:usize,owner:Owner,kind:u32)->bool {\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "        && now.symbol==before.symbol && now.manager==before.manager\n        && now.internal==before.internal && now.entries==before.entries\n        && now.control == role_owner::expected_control(before.control, published_costume)\n        && now.protected==before.protected,\"generic ready authority/protected state changed\")?;\n    check(now.descriptor==g.descriptor,\"generic ready descriptor differs\")?;\n",
+     "new": "        && now.symbol==before.symbol && now.manager==before.manager\n        && now.internal==before.internal && now.entries==before.entries\n        && now.control == role_owner::expected_control(before.control, 0, &before.descriptor, &g.descriptor)?\n        && now.protected==before.protected,\"generic ready authority/protected state changed\")?;\n    check(now.descriptor==g.descriptor,\"generic ready descriptor differs\")?;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "/// current state is never adopted. Native may replace the O object, so O identity is not compared.\n/// Lock order G -> adapter STATE -> COMMITTED; the registry is only fenced, never written.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,published_costume:Option<u8>) -> Result<Snapshot,&'static str> {\n    let before=&g.before;\n    let base=super::base();\n",
+     "new": "/// current state is never adopted. Native may replace the O object, so O identity is not compared.\n/// Lock order G -> adapter STATE -> COMMITTED; the registry is only fenced, never written.\npub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32) -> Result<Snapshot,&'static str> {\n    let before=&g.before;\n    let base=super::base();\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    check(now.scalars==wanted,\"ready E/D configuration mismatch\")?;\n    let owner=now.owners[0].ok_or(\"ready Player0 absent\")?;\n    if let Some(costume) = track.published_costume {\n        check(rd::<u32>(owner.object, 0x64) == u32::from(costume), \"ready resource owner costume mismatch\")?;\n    }\n    let at=values::record_address(b,b).map_err(|_|\"ready record bounds\")?;\n",
+     "new": "    check(now.scalars==wanted,\"ready E/D configuration mismatch\")?;\n    let owner=now.owners[0].ok_or(\"ready Player0 absent\")?;\n    // A same-colour canonical Reload can still repair the old resource owner's palette.\n    if !track.bank && (role_owner::reload_costume(0, &track.before.descriptor, &track.descriptor)?.is_some()\n        || crate::engine::swap::trio::TrioFighter::supports_form(super::descriptor_kind(&track.descriptor))) {\n        check(rd::<u32>(owner.object, 0x64) == u32::from(track.descriptor[0x41]), \"ready resource owner costume mismatch\")?;\n    }\n    let at=values::record_address(b,b).map_err(|_|\"ready record bounds\")?;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        && now.symbol==track.before.symbol && now.manager==track.before.manager\n        && now.internal==track.before.internal && now.entries==track.before.entries\n        && now.control == role_owner::expected_control(track.before.control, track.published_costume)\n        && now.protected==track.before.protected,\"ready authority/protected state changed\")?;\n    check(now.descriptor==track.descriptor,\"ready descriptor changed\")?;\n",
+     "new": "        && now.symbol==track.before.symbol && now.manager==track.before.manager\n        && now.internal==track.before.internal && now.entries==track.before.entries\n        && now.control == role_owner::expected_control(track.before.control, 0, &track.before.descriptor, &track.descriptor)?\n        && now.protected==track.before.protected,\"ready authority/protected state changed\")?;\n    check(now.descriptor==track.descriptor,\"ready descriptor changed\")?;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -27625,7 +27872,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "6d0ece58149d67c44f7b50a8dada07de186807cbcb61d82009f453cf128eef56",
+   "dest_sha256": "75be75598e77df5590c44c7cdc5697f0eeefc2e37b549daefe5a938e1f90e27c",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -28808,6 +29055,66 @@
      "reason": "Keep a managed exact waiting-room palette pending while its live resource is unavailable.",
      "old": "    };\n    // A ready owned bank whose live member is already this ordinary target is the\n    // same visible fighter: an order update only, never a switch or INSTALL.\n    let colour_change = super::body_bank::costume_reload(current.binding.owner,&descriptor,&current.descriptor);\n    let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    // Identical configuration/group needs only an order update, never INSTALL.\n    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && crate::engine::mii::role_owner::payload_already_active(active,publish,\n            restore.is_some() || destination.target==mii_cycle::Target::Original) {\n        let mut s=STATE.lock();\n        if !s.busy() && s.request==Some(request)\n            && request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n",
      "new": "    };\n    // A ready owned bank whose live member is already this ordinary target is the\n    // same visible fighter: an order update only, never a switch or INSTALL.\n    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,\n        restore.is_some_and(|value| value.fighter.is_saved_costume()));\n    let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    // Identical configuration/group needs only an order update, never INSTALL.\n    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && crate::engine::mii::role_owner::payload_already_active(active,publish,\n            restore.is_some() || destination.target==mii_cycle::Target::Original) {\n        if colour_change.is_none() { return false; }\n        let mut s=STATE.lock();\n        if !s.busy() && s.request==Some(request)\n            && request.current(mii_saved_alpha::menu_epoch(),active.map(|c|c.canonical())) {\n"
+    },
+    {
+     "old": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind,published_costume) {\n        Ok(now)=>trace!(\"[MiiOrdinaryPlayer] generic Player0 owner committed kind={:#x} published={:#x}\",\n            kind,descriptor_kind(&now.descriptor)),\n",
+     "new": "    };\n    let Some(g)=generic else {return;};\n    match native::generic_completed(&g,kind) {\n        Ok(now)=>trace!(\"[MiiOrdinaryPlayer] generic Player0 owner committed kind={:#x} published={:#x}\",\n            kind,descriptor_kind(&now.descriptor)),\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,published_costume:Option<u8>) {\n    if !enabled() {return;}\n    let generic={\n",
+     "new": "}\n#[inline(never)]\npub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32) {\n    if !enabled() {return;}\n    let generic={\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.published_costume = published_costume;\n        current.installing=false;\n    }\n",
+     "new": "    }\n    if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {\n        current.installing=false;\n    }\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n        track.bank,&current.record[88..104]);\n    let (submitted, published_costume) = match plan {\n        Some(p) if track.bank => (super::body_bank::submit(entry,0,p,pose), None),\n        _ => (true, reload_at_pose(base(),entry,&staged,pose)),\n    };\n    if !submitted {\n",
+     "new": "        track.ticket,live_kind(entry,&current.descriptor),track.reload_target().kind,current.binding.record_index,\n        track.bank,&current.record[88..104]);\n    let submitted = match plan {\n        Some(p) if track.bank => super::body_bank::submit(entry,0,p,pose),\n        _ => { reload_at_pose(base(),entry,&staged,pose,costume_write); true }\n    };\n    if !submitted {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,published_costume:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};\n",
+     "new": "            drop(registry);None\n        } else {\n            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,\n                data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,\n                    descriptor:physical,publish,destination,same_class,requester,restores_costume,bank:bank_build})};\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        if waits {return false;}\n    }\n    if !reuse {\n        let mut wait=STATE.lock().reload_wait;\n        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {\n            ReloadRoom::Fits=>{}\n            ReloadRoom::Freeing=>{\n                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}\n                return false;\n            }\n            ReloadRoom::Short=>{\n                clear_request_with_notice(request,false);\n                // restriction: reload-short-memory\n                notify(Role::Player,\"Not enough memory to load this fighter\".into());return false;\n            }\n        }\n    }\n    if !permitted(){return false;}\n    let Some(pose)=capture_reload_pose(entry,0) else {\n",
+     "new": "        if waits {return false;}\n    }\n    let costume_write = if !reuse {\n        let mut wait=STATE.lock().reload_wait;\n        match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {\n            Ok((ReloadRoom::Fits, write))=>write,\n            Ok((ReloadRoom::Freeing, _))=>{\n                let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}\n                return false;\n            }\n            Ok((ReloadRoom::Short, _))=>{\n                clear_request_with_notice(request,false);\n                // restriction: reload-short-memory\n                notify(Role::Player,\"Not enough memory to load this fighter\".into());return false;\n            }\n            Err(reason)=>{clear_request_with_notice(request,false);note(reason);return false;}\n        }\n    } else { None };\n    if !permitted(){return false;}\n    let Some(pose)=capture_reload_pose(entry,0) else {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        return false;\n    }\n    let colour_change = colour_change.unwrap_or(false);\n    // A changed hat cannot reuse the retained O resource key. Skip same-class\n    // and let publish() take the fresh-O constructor. Equal hats keep the proof.\n",
+     "new": "        return false;\n    }\n    // A changed hat cannot reuse the retained O resource key. Skip same-class\n    // and let publish() take the fresh-O constructor. Equal hats keep the proof.\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    // A ready owned bank whose live member is already this ordinary target is the\n    // same visible fighter: an order update only, never a switch or INSTALL.\n    let colour_change = super::body_bank::costume_change(current.binding.owner, &descriptor, &current.descriptor,\n        restore.is_some_and(|value| value.fighter.is_saved_costume()));\n    let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    // Identical configuration/group needs only an order update, never INSTALL.\n    if colour_change != Some(true) && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && crate::engine::mii::role_owner::payload_already_active(active,publish,\n            restore.is_some() || destination.target==mii_cycle::Target::Original) {\n        if colour_change.is_none() { return false; }\n        let mut s=STATE.lock();\n        if !s.busy() && s.request==Some(request)\n",
+     "new": "    // A ready owned bank whose live member is already this ordinary target is the\n    // same visible fighter: an order update only, never a switch or INSTALL.\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];\n    let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|\n        live==descriptor_kind(&descriptor) && descriptor_forms(&descriptor)==bank_member_forms(&current.descriptor,live));\n    // Identical configuration/group needs only an order update, never INSTALL.\n    if !colour_change && (bank_same || (descriptor==current.descriptor && ready(entry,descriptor_kind(&descriptor))))\n        && crate::engine::mii::role_owner::payload_already_active(active,publish,\n            restore.is_some() || destination.target==mii_cycle::Target::Original) {\n        let mut s=STATE.lock();\n        if !s.busy() && s.request==Some(request)\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter.with_exact_costume(colour), descriptor_forms(&origin.descriptor), origin_saved));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {\n",
+     "new": "        let colour = origin.descriptor[0x41];\n        let original = TrioFighter::at_costume(origin.original_kind, colour).is_some_and(|fighter|\n            value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour)));\n        let step=mii_cycle::Step {cursor:value.cursor,target:if original {mii_cycle::Target::Original}\n            else if let Some(c)=value.configuration {mii_cycle::Target::Saved(crate::engine::mii::selection::Choice {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "                let forms=restore.map_or_else(||requested_forms_at(&menu,Role::Player,kind,step.cursor),|v|v.forms);\n                let mut descriptor=origin.descriptor;\n                let choice = restore.map(|v| v.fighter).or_else(|| request.direct_choice())\n                    .or_else(|| step.cursor.and_then(|_| menu.player_roster.choice(kind)));\n                if let Some(colour) = choice.and_then(|f| f.requested_costume(expected.descriptor[0x41])) {\n                    descriptor[0x41] = colour;\n                }\n",
+     "new": "                let forms=restore.map_or_else(||requested_forms_at(&menu,Role::Player,kind,step.cursor),|v|v.forms);\n                let mut descriptor=origin.descriptor;\n                let inherited = expected.descriptor[0x41];\n                let colour = restore.map_or_else(|| request.direct_choice()\n                    .or_else(|| step.cursor.and_then(|_| menu.player_roster.choice(kind)))\n                    .and_then(|f| f.requested_costume(inherited)), |value| value.requested_costume(inherited));\n                if let Some(colour) = colour {\n                    descriptor[0x41] = colour;\n                }\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        .any(|f|MiiClass::from_kind(f.kind()).is_some());\n    let needed=value.owned || original_kind(Role::Player).is_some_and(|k|MiiClass::from_kind(k).is_some())\n        || s.owner.as_ref().is_some_and(|o|o.active.is_some() || o.cursor.is_some() || mixed);\n    if !needed {return false;}\n    if s.capture || s.busy() || s.request.is_some()\n",
+     "new": "        .any(|f|MiiClass::from_kind(f.kind()).is_some());\n    let needed=value.owned || original_kind(Role::Player).is_some_and(|k|MiiClass::from_kind(k).is_some())\n        || s.owner.as_ref().is_some_and(|o| {\n            o.active.is_some() || o.cursor.is_some() || mixed\n                || (value.costume.is_some() && s.menu_valid && !s.capture\n                    && s.catalog.is_some() && o.origin.binding.epoch==epoch())\n        });\n    if !needed {return false;}\n    if s.capture || s.busy() || s.request.is_some()\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    published_costume: Option<u8>,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "new": "    ticket:Ticket, gate:Gate, token:InstallToken, installing:bool,\n    retained_o:bool,\n    /// WP5c: set once when a committed track can no longer be adopted and waits for exact\n    /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -28870,7 +29177,7 @@
    "dest": "src/runtime/mii/mii_saved_alpha.rs",
    "crate": "root",
    "src_sha256": "11c19c8277d129eeb64184454664d43c1a1fa00a2ea086c79667923de78649a8",
-   "dest_sha256": "0666795312942adb992f49674a578364a80904e0c54217b08d6d4dca6fbddf3a",
+   "dest_sha256": "a71bd3fbe69d788fb659e21c64175b230f91d3a72326cdc23e55da4ceb049b50",
    "edits": [
     {
      "old": "pub(super) fn init(base: usize) {",
@@ -29225,6 +29532,11 @@
      "old": "    };\n    if done {\n        publish_mii_presentation(entry, owner, track.epoch, track.after.canonical().class as u32,\n            super::PortraitIntent::Exact(track.after));\n    }\n    let released = finish_install(track.token, reason);\n",
      "new": "    };\n    if done {\n        let role = if owner == 0 { Role::Player } else { Role::Cpu };\n        let kind = track.after.canonical().class as u32;\n        publish_mii_presentation(entry, owner, track.epoch, kind,\n            super::PortraitIntent::Exact(track.after), live_owner(role, kind));\n    }\n    let released = finish_install(track.token, reason);\n",
      "reason": "Keep the saved palette restore under its requester and answer its matching named Setup on terminal failure."
+    },
+    {
+     "old": "        &descriptor,\n        pose,\n    );\n    true\n",
+     "new": "        &descriptor,\n        pose,\n        None, // The saved-Mii publisher already staged the native descriptor.\n    );\n    true\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -29247,7 +29559,7 @@
    "dest": "src/runtime/mii/mii_selector_native.rs",
    "crate": "root",
    "src_sha256": "d2136f80078ff37c1d2fbb91ce1f217b1b63efa160e8a81f64861c2e3304103d",
-   "dest_sha256": "31556c7ed0f11a7cb998e3fc7f90dcc3122fb6bbe31a160a70e2ac323e7e6caf",
+   "dest_sha256": "38b72910820ce1314156e5449027c8c523bf5e3fb2f74fb902b3f2b5f51773e4",
    "edits": [
     {
      "old": "}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) struct Snapshot {\n    pub layout: super::mii_backend::Layout,\n    pub helpers: helpers::View,\n    pub binding: Binding,\n    pub thread: usize,\n    pub original_kind: u32,\n    pub descriptor: [u8; 0x70],\n    /// Outgoing O header `R+0x54..0x68`, read under the same lock as `descriptor`.\n",
@@ -29423,6 +29735,36 @@
      "old": "//! Callers retain the exact INSTALL/source ticket and commit under their own state lock.\nuse super::mii_ordinary_player::native::{\n    authority, check, check_helpers_for, foreign_kind, helper_kind, helper_snapshot_for, helpers,\n    pointer, span, Scalars,\n};\n",
      "new": "//! Callers retain the exact INSTALL/source ticket and commit under their own state lock.\nuse super::mii_ordinary_player::native::{\n    authority, check, check_helpers_for, control, foreign_kind, helper_kind, helper_snapshot_for, helpers,\n    pointer, span, Scalars,\n};\n",
      "reason": "Verify the owned cold costume publication at Ready and preserve the full protected-state comparison on both roles."
+    },
+    {
+     "old": "    )?;\n    let index = u16::from_le_bytes(descriptor[0x46..0x48].try_into().unwrap());\n    check(\n        now.index == index\n            && now.descriptor == *descriptor\n            && now.scalars == scalars\n            && now.control == role_owner::expected_control(before.control, published_costume),\n        \"ready original/target configuration differs\",\n    )?;\n",
+     "new": "    )?;\n    let index = u16::from_le_bytes(descriptor[0x46..0x48].try_into().unwrap());\n    let control = if source.is_none() {\n        role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?\n    } else { before.control };\n    check(\n        now.index == index\n            && now.descriptor == *descriptor\n            && now.scalars == scalars\n            && now.control == control,\n        \"ready original/target configuration differs\",\n    )?;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        // selector record. Hat restore uses publication(), which keeps this field.\n        original_index: _,\n        published_costume,\n    } = target;\n    let owner = before.binding.owner as usize;\n",
+     "new": "        // selector record. Hat restore uses publication(), which keeps this field.\n        original_index: _,\n    } = target;\n    let owner = before.binding.owner as usize;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "            && now.scalars == before.scalars\n            && now.record == before.record\n            && now.control == role_owner::expected_control(before.control, published_costume),\n        \"selector old scalars/control/destination changed\",\n    )?;\n",
+     "new": "            && now.scalars == before.scalars\n            && now.record == before.record\n            && now.control == control,\n        \"selector old scalars/control/destination changed\",\n    )?;\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    // outgoing window and every mirror is the current one, so the full current\n    // walk applies (no staged branch); the exact FE/header equality is below.\n    let staged = match phase {\n        PublicationPhase::Reload => Some((descriptor, selected)),\n",
+     "new": "    // outgoing window and every mirror is the current one, so the full current\n    // walk applies (no staged branch); the exact FE/header equality is below.\n    let control = if phase == PublicationPhase::Reload && source.is_none() {\n        role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?\n    } else { before.control };\n    let staged = match phase {\n        PublicationPhase::Reload => Some((descriptor, selected)),\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "        hat_change,\n        original_index,\n        published_costume,\n    } = target;\n    if let Some(c) = payload {\n",
+     "new": "        hat_change,\n        original_index,\n    } = target;\n    if let Some(c) = payload {\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.\n    pub original_index: u16,\n    pub published_costume: Option<u8>,\n}\n/// Which native phase a publication runs in. `Reload`: the canonical exact\n",
+     "new": "    /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.\n    pub original_index: u16,\n}\n/// Which native phase a publication runs in. `Reload`: the canonical exact\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   },
@@ -32904,7 +33246,7 @@
    "dest": "src/model/mii_fork_tests/ldn_backend.rs",
    "crate": "mii",
    "src_sha256": "09d80635f2cb30c8be3d7400b786cf6ca14cc7a37c66ba2c50be14443f824a36",
-   "dest_sha256": "8fe78b8ccf6ac706f25e8828b647b88e4529793411f9f68bd9034c15a53d8a88",
+   "dest_sha256": "384fcc1bf7befe2d6324c202dc56d41311274b5dbbc3491ed24fbf85697d09a1",
    "edits": [
     {
      "old": "extern crate self as training_mod_consts;\npub use training_mod_mii as mii;\n",
@@ -32961,6 +33303,16 @@
       ]
      ],
      "reason": "rc.9 coverage, option (b) (docs/COVERAGE-rc9.md): cases that add no line coverage removed, with the helpers only they used"
+    },
+    {
+     "old": "    assert_eq!(memory.restore_target(1),Some(wanted));\n    assert!(!role_owner::payload_already_active(native.configuration,wanted.configuration,true));\n    assert!(!Value {original:true,..wanted}.matches_original(native.fighter,native.forms,native.configuration));\n    assert!(native.matches_original(native.fighter,native.forms,native.configuration));\n    memory.manual_request(1); // Interrupted replacement never overwrites the accepted value.\n    memory.scene_changed(true,1,0x02010000);memory.scene_changed(true,13,0x02010000);\n",
+     "new": "    assert_eq!(memory.restore_target(1),Some(wanted));\n    assert!(!role_owner::payload_already_active(native.configuration,wanted.configuration,true));\n    assert!(!Value {original:true,..wanted}.matches_original(native.fighter,native.forms,native.configuration,native.costume));\n    assert!(native.matches_original(native.fighter,native.forms,native.configuration,native.costume));\n    memory.manual_request(1); // Interrupted replacement never overwrites the accepted value.\n    memory.scene_changed(true,1,0x02010000);memory.scene_changed(true,13,0x02010000);\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "old": "    assert_eq!(original.canonical(),accepted.canonical());assert_ne!(original,accepted);\n    let native=Value {fighter:0x49,forms:[0x49,u32::MAX,u32::MAX],cursor:None,\n        configuration:Some(original),owned:true,original:true};\n    let wanted=Value {configuration:Some(accepted),cursor:Some(2),original:false,..native};\n    let mut memory=character_memory::WaitingSession::empty();\n",
+     "new": "    assert_eq!(original.canonical(),accepted.canonical());assert_ne!(original,accepted);\n    let native=Value {fighter:0x49,forms:[0x49,u32::MAX,u32::MAX],cursor:None,\n        configuration:Some(original),costume:None,owned:true,original:true};\n    let wanted=Value {configuration:Some(accepted),cursor:Some(2),original:false,..native};\n    let mut memory=character_memory::WaitingSession::empty();\n",
+     "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
     }
    ]
   }
