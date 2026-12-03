@@ -483,14 +483,14 @@ fn core04_per_field_default_on_bad_field() {
     assert!(!loaded.settings.menu.stage_hazards(), "bad field defaults (Off)");
 }
 
-// Captured from 8c702f993 r040s5 after Down. Settings fixtures retain the listed arrays
-// verbatim as JSON values with compact formatting. The numbered and named files are exact bytes.
+// The exact numbered bytes and the settings arrays came from 8c702f993 r040s5 after Down.
 // Full source settings SHA-256: fa5b31f2693210ce355408ed92b7d416275f8a79c31bd59c63eebed2918fe8b6.
 // The e94df92ae Yoga profile adds a captured ranked Alph cycle and explicit Alph drill pick.
+// The Setup Library file was authored on c975ebf39 and reopened byte-identical on e94df92ae.
 const FORM_SETTINGS_8C: &str = include_str!("fixtures/8c702f993-form-settings.json");
 const FORM_SETTINGS_E94: &str = include_str!("fixtures/e94df92ae-form-settings.json");
 const FORM_NUMBERED_8C: &[u8] = include_bytes!("fixtures/8c702f993-numbered.json");
-const FORM_NAMED_8C: &[u8] = include_bytes!("fixtures/8c702f993-named.json");
+const FORM_NAMED_C975: &[u8] = include_bytes!("fixtures/c975ebf39-named.json");
 
 #[test]
 fn form_variants_captured_settings_reopen_with_original_rosters_and_picks() {
@@ -536,22 +536,24 @@ fn form_variants_captured_numbered_and_named_preserve_original_bodies() {
 
     let dir = crate::test_scratch::Scratch::new("tr-8c-form-files");
     let slots_path = dir.join("save_states.json");
-    let named_path = dir.join("save-1.json");
+    let named_path = dir.join("form-pair-witness.json");
     std::fs::write(&slots_path, FORM_NUMBERED_8C).unwrap();
-    std::fs::write(&named_path, FORM_NAMED_8C).unwrap();
+    std::fs::write(&named_path, FORM_NAMED_C975).unwrap();
     let (slots, outcome) = persist::load(&slots_path);
     assert_eq!(outcome, persist::Outcome::Read);
     let library = SetupLibrary::new(dir.path());
-    let named = library.load("save-1").unwrap();
-    for (slot, setup, kind, palette, x) in [
-        (&slots.player[0], &named.player, 0x2b, 4, -40.0),
-        (&slots.cpu[0], &named.cpu, 0x56, 6, 40.0),
+    let named = library.load("form-pair-witness").unwrap();
+    for (slot, kind, palette, x) in [
+        (&slots.player[0], 0x2b, 4, -40.0),
+        (&slots.cpu[0], 0x56, 6, 40.0),
     ] {
         assert_eq!((slot.fighter_kind, slot.costume, slot.x, slot.saved_stage), (kind, Some(palette), x, Some(0)));
-        assert_eq!((setup.fighter_kind, setup.costume, setup.x), (kind, Some(palette), x));
     }
+    assert_eq!(named.stage_id, Some(3));
+    assert_eq!((named.player.fighter_kind, named.player.costume, named.player.x), (0x2b, Some(4), -79.025604));
+    assert_eq!((named.cpu.fighter_kind, named.cpu.costume, named.cpu.x), (0x56, Some(1), 36.0));
     assert_eq!(std::fs::read(slots_path).unwrap(), FORM_NUMBERED_8C);
-    assert_eq!(std::fs::read(named_path).unwrap(), FORM_NAMED_8C);
+    assert_eq!(std::fs::read(named_path).unwrap(), FORM_NAMED_C975);
 }
 
 #[test]
@@ -577,7 +579,7 @@ fn form_variants_old_kind_only_entries_stay_kind_only() {
     assert_eq!((slots.player[0].fighter_kind, slots.player[0].costume), (0x53, None));
     assert_eq!((slots.cpu[0].fighter_kind, slots.cpu[0].costume), (0x3a, None));
 
-    let mut old_named: Value = serde_json::from_slice(FORM_NAMED_8C).unwrap();
+    let mut old_named: Value = serde_json::from_slice(FORM_NAMED_C975).unwrap();
     old_named["player"]["fighter_kind"] = json!(0x53);
     old_named["cpu"]["fighter_kind"] = json!(0x3a);
     for role in ["player", "cpu"] {
@@ -642,7 +644,7 @@ fn form_variants_later_costumes_survive_numbered_and_named_files() {
     let dir = crate::test_scratch::Scratch::new("tr-later-form-files");
     let slots_path = dir.join("save_states.json");
     let mut slots = SaveFile::parse(FORM_NUMBERED_8C).unwrap();
-    let mut named: SetupRecord = serde_json::from_slice(FORM_NAMED_8C).unwrap();
+    let mut named: SetupRecord = serde_json::from_slice(FORM_NAMED_C975).unwrap();
     for (slot, setup, kind, palette) in [
         (&mut slots.player[0], &mut named.player, 0x3a, 7),
         (&mut slots.cpu[0], &mut named.cpu, 0x53, 6),
