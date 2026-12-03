@@ -2,7 +2,7 @@
 
 Current release: v0.4.0
 
-## TrainingRooms 0.4.0 candidate
+## TrainingRooms v0.4.0 · December 3, 2026
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0deb75561a23a45d91cc03c9990bfd2b5804bb6" autoplay muted loop playsinline controls></video>
 
@@ -10,11 +10,13 @@ Current release: v0.4.0
 
 | Part of the build | Status |
 | --- | --- |
-| Candidate status | In development on the integration branch. |
+| Released | December 3, 2026 |
 | [Chosen hitboxes](guide/break-the-targets.md) | Choose the exact hits that break a target. |
 | Changes | [v0.4.0 release notes](RELEASE-NOTES.md#release-notes-v040) |
-| Public downloads | [Published releases](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) |
-| Switch verification | Pending for this candidate. |
+| Download | [TrainingRooms v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) |
+| File | `libtraining_rooms.nro` (5,726,208 bytes) |
+| SHA-256 | `2de4e6e4d6f7e54248461f4f2afd7762176d12d01e5e9bb873a7fd424cc64e43` |
+| Switch verification | [Developer’s hardware report](RELEASE-NOTES.md#v0-4-0-tested) |
 
 ### What you need
 
@@ -35,7 +37,7 @@ See the [dependencies and upstream links](RELEASE-NOTES.md#v0-2-0-what-you-need)
 
 ### Which build is mine?
 
-The TrainingRooms menu footer shows the release and build: `0.4.0 · release` and the commit.
+The TrainingRooms menu footer reads `0.4.0 · release 2a8eeffc`.
 
 ### Earlier releases
 
