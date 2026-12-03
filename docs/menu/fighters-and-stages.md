@@ -13,10 +13,33 @@ Pick both fighters and the order the cycle chords step through ([Fighter cycles]
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | <a id="player-swapping"></a>Player Swapping | On, **Off** | Enables Cycle Player. Manual fighter picks work either way. |
-| Player Character | Any fighter | X previews Byleth’s other form. Choose it and close the menu. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/cb34dfd4ec7168900c6b2165548e025cdc0862d2" autoplay muted loop playsinline controls></video> [Open the clip](../media/training-p1-byleth-form-e94.mp4) |
-| CPU Character | Any fighter | Use the same grid. Press X on Olimar to preview Alph. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c809bc7c864aca7a41a6d64dd76709561d067812" autoplay muted loop playsinline controls></video> [Open the clip](../media/training-cpu-alph-form-e94.mp4) |
+| Player Character | Any fighter | A chooses the form shown. Close the menu to apply the pick. |
+| CPU Character | Any fighter | Choose the CPU’s fighter and form in the same grid. |
 | <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bca6f494f2f914709de37012e74c86ec555be46f" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
 | <a id="solo-popo-original-ice-climbers"></a>Solo Popo (original Ice Climbers) | On, **Off** | On: Player 1's Ice Climbers from the character select are Popo alone. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/53670adf8c30100715caf91c66260e880a11bf96" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
+
+### Fighter forms
+
+Press X to preview the next form and A to confirm it in Training or waiting-room practice.
+
+| Fighter tile | Forms in X order |
+| --- | --- |
+| Olimar | Olimar → Alph |
+| Byleth | Male → Female |
+| Robin | Male → Female |
+| Corrin | Male → Female |
+| Wii Fit Trainer | Female → Male |
+| Inkling | Girl → Boy |
+| Bowser Jr. | Bowser Jr., Larry, Roy, Wendy, Iggy, Morton, Lemmy, Ludwig |
+| Hero | Stock Colors 1/5 → 2/6 → 3/7 → 4/8, one portrait per pair |
+| Steve | Steve → Alex → Zombie → Enderman |
+
+| What to check | How the picker works |
+| --- | --- |
+| Tile preview | X wraps after the last form. Each preview uses the game’s portrait and name. |
+| Confirmed colour | The pick keeps your colour’s position in the group, up to its last colour. |
+| Other fighter grids | Character Cycles and practice-game picks also use X and A. |
+| Buffs and Kirby Hats | All forms of a fighter use the same buffs card and Kirby hat. |
 
 ## Extras
 

@@ -2795,3 +2795,9 @@ rc.13 showed the same three-slot hint for both. See [Loading](menu/fighters-and-
 **Clip observations**
 
 - The film `i4-scrollback-zoom.mp4` showed the test overlay and was removed on 2026-11-27. No clean clip accompanied that entry.
+
+## TrainingRooms 0.4.0 candidate
+
+| Feature | Evidence |
+| --- | --- |
+| #113 [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Earlier Eden clips show P1 Byleth changing form and the CPU changing from Olimar to Alph. The seven additional tiles are pending candidate verification. [Fighter form media](MEDIA.md#fighter-forms) |

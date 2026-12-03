@@ -9,6 +9,15 @@ The [zone-editor proof still](decisions/rc15-zone-editor-crop-proving-boot.png) 
 The [crop-editor GIF receipt](media/rc15-crop-editor.json) lists the source-frame hashes and output hash for the
 [November 15 crop-editor take](EVIDENCE.md#evidence-rc15-crop-editor).
 
+## Fighter forms
+
+These earlier Eden takes show the roster tile preview and the settled fighter. The [Fighter forms controls](menu/fighters-and-stages.md#fighter-forms) list all nine supported tiles.
+
+| Stock form demonstration | Build | Clip |
+| --- | --- | --- |
+| Player 1 Byleth picks the other form | e94df92ae | [Open the clip](media/training-p1-byleth-form-e94.mp4) |
+| CPU Olimar picks Alph | e94df92ae | [Open the clip](media/training-cpu-alph-form-e94.mp4) |
+
 ## README menu tour
 
 ![Menu pages, sections and rows](media/readme-tour-key.png)
