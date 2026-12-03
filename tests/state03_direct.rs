@@ -384,7 +384,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     let practice = include_str!("../src/runtime/features/practice.rs");
     let start = body(practice, "pub fn start(", "\n}\n");
     assert_eq!(practice.matches("request_buffs(").count(), 1);
-    assert!(at(start, "request_buffs(") < at(start, "ACTIVE.store("));
+    assert!(at(start, "request_buffs(") < at(start, "ACTIVE.fetch_update("));
     assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs()"));
     // Training's reset hub: only the passed L+R+A cause asks, once, before the drills' resets.
     let hub = include_str!("../src/runtime/features/reset_hub.rs");

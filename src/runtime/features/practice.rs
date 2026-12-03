@@ -11,10 +11,40 @@ use crate::runtime::diag_log::diagnostic;
 static ACTIVE: AtomicU64 = AtomicU64::new(0);
 pub const STARTING: u64 = 0x100;
 const GAME_MASK: u64 = 0xff;
+const ACTIVATION_STEP: u64 = 0x200;
+
+fn generation_of(word: u64) -> u64 {
+    word & !(GAME_MASK | STARTING)
+}
+
+pub(super) fn start_generation() -> u64 {
+    generation_of(ACTIVE.load(Ordering::Acquire))
+}
+
+fn next_activation(word: u64, game: Game) -> u64 {
+    generation_of(word).wrapping_add(ACTIVATION_STEP) | STARTING | u64::from(game.code())
+}
+
+/// The native mode tuple changed. BTT's course and Start belong to the old scene,
+/// even when neither of its fighters receives another frame there.
+pub(crate) fn retire_btt_scene() {
+    let _ = ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+        let flags = if word as u8 == Game::Btt.code() { 0 } else { word & (GAME_MASK | STARTING) };
+        Some(generation_of(word).wrapping_add(ACTIVATION_STEP) | flags)
+    });
+    super::btt::retire_scene();
+}
 
 pub fn activation() -> (u64, Option<Game>) {
     let word = ACTIVE.load(Ordering::Acquire);
     (word, Game::from_code(word as u8))
+}
+
+/// Place is carried in the request's low flags. The rest must identify the
+/// completed BTT activation in the scene that still owns it.
+pub(super) fn is_btt_start(request: u64) -> bool {
+    let (activation, game) = activation();
+    game == Some(Game::Btt) && request & !STARTING == activation
 }
 
 /// The game Start started last and Stop has not ended.
@@ -42,6 +72,10 @@ pub fn start(game: Game, how: How) {
     if crate::model::edge_juggle::Drill::from_game(game).is_some_and(|drill| !super::edge_juggle::allowed(drill)) {
         return;
     }
+    let menu_generation = super::btt::menu_generation();
+    if game == Game::Btt && start_generation() != menu_generation {
+        return;
+    }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
     super::btt::COURSE.cancel();
     super::states::cancel_buffs();
@@ -57,17 +91,25 @@ pub fn start(game: Game, how: How) {
         _ => 0,
     };
     super::states::request_buffs(roles);
-    let next = (ACTIVE.load(Ordering::Relaxed) & !(GAME_MASK | STARTING)).wrapping_add(0x200);
-    ACTIVE.store(next | STARTING | u64::from(game.code()), Ordering::Release);
+    let Ok(before) = ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+        (game != Game::Btt || generation_of(word) == menu_generation).then(|| next_activation(word, game))
+    }) else { return; };
+    let next = next_activation(before, game);
     match game {
         Game::Eggs => super::hitbox::eggs_start(),
-        Game::Btt => super::btt::start(how.place_targets),
+        Game::Btt => super::btt::start(how.place_targets, next & !STARTING),
         Game::Mashout => super::mashout::start(),
         Game::Parry => super::parry::start(how.resume_parry),
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
         Game::Tech => super::tech::start(how.tech_point, how.tech_wizard, !direct_tech),
     }
-    ACTIVE.fetch_and(!STARTING, Ordering::Release);
+    if game == Game::Btt {
+        if ACTIVE.compare_exchange(next, next & !STARTING, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            return;
+        }
+    } else {
+        ACTIVE.fetch_and(!STARTING, Ordering::Release);
+    }
     diagnostic(format_args!("[Practice] start game={game:?} how={how:?}"));
 }
 

@@ -68,9 +68,23 @@ mod hitbox {
 
 mod btt {
     pub static COURSE: crate::model::btt::CourseStart = crate::model::btt::CourseStart::new();
-    pub fn start(_place: bool) {}
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    static MENU: AtomicU64 = AtomicU64::new(0);
+    static REQUEST: AtomicU64 = AtomicU64::new(0);
+    static INTERRUPT: AtomicBool = AtomicBool::new(false);
+
+    pub fn open_menu() { MENU.store(crate::practice::start_generation(), Ordering::Release); }
+    pub fn menu_generation() -> u64 { MENU.load(Ordering::Acquire) }
+    pub fn depart_during_start() { INTERRUPT.store(true, Ordering::Release); }
+    pub fn retire_scene() {}
+    pub fn start(_place: bool, activation: u64) {
+        if INTERRUPT.swap(false, Ordering::AcqRel) { crate::practice::retire_btt_scene(); }
+        REQUEST.store(activation, Ordering::Release);
+    }
     pub fn running() -> bool { false }
-    pub fn starting() -> bool { false }
+    pub fn starting() -> bool {
+        crate::practice::is_btt_start(REQUEST.load(Ordering::Acquire))
+    }
 }
 
 mod mashout {
@@ -124,6 +138,31 @@ mod notices {
 
 use model::{parry::Frame, practice_games::Game};
 
+fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
+    // This integration test owns the production practice activation just like the
+    // scripted Parry checks in this binary. Run it as part of that one case.
+    practice::stop();
+    btt::open_menu();
+    practice::start(Game::Btt, practice::How::default());
+    assert_eq!(practice::running(), Some(Game::Btt));
+
+    practice::retire_btt_scene();
+    assert_eq!(practice::active(), None);
+    assert_eq!(practice::running(), None);
+    practice::start(Game::Btt, practice::How::default());
+    assert_eq!(practice::active(), None, "an old menu close cannot restart BTT");
+
+    btt::open_menu();
+    btt::depart_during_start();
+    practice::start(Game::Btt, practice::How { place_targets: true, ..Default::default() });
+    assert_eq!(practice::running(), None, "a request published after departure is stale");
+
+    btt::open_menu();
+    practice::start(Game::Btt, practice::How::default());
+    assert_eq!(practice::running(), Some(Game::Btt), "fresh Start must still work");
+    practice::stop();
+}
+
 fn step(frame: Frame, clock: &mut u32) {
     *clock += 1;
     parry::step(frame, Some(0), *clock);
@@ -150,6 +189,7 @@ fn assert_readout(set: &str, summary: &str) {
 
 #[test]
 fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
+    departed_btt_menu_actions_cannot_start_in_the_next_scene();
     let starts = [
         (Game::Tech, practice::How::default()),
         (Game::Tech, practice::How { tech_point: true, ..Default::default() }),
