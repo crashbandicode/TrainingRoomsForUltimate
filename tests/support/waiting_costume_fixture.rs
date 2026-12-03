@@ -114,7 +114,7 @@ fn managed_return_waits_for_exact_role_palette(owner: u32, fighter: u32, desired
     body_bank::set_resource(other_owner, Some(desired));
 
     body_bank::set_resource(owner, None);
-    assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, true) }, None);
+    assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, true) }, Some(false), "committed descriptor already selects this costume");
     assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, false) }, Some(false));
     body_bank::set_resource(owner, Some(other));
     assert_eq!(unsafe { body_bank::costume_change(owner, &same, &same, true) }, Some(true));
@@ -147,7 +147,7 @@ fn exact_waiting_return_waits_for_the_live_resource_palette() {
     assert_eq!(settled_costume(None, 6, false, read(None)), Some(true));
     assert_eq!(settled_costume(Some(3), 6, true, read(None)), Some(false));
     assert_eq!(calls.get(), 0, "no resource read without a matching requested descriptor");
-    assert_eq!(settled_costume(Some(3), 3, true, read(None)), None);
+    assert_eq!(settled_costume(Some(3), 3, true, read(None)), Some(true), "the committed descriptor proves the no-op");
     assert_eq!(settled_costume(Some(3), 3, true, read(Some(6))), Some(false));
     assert_eq!(settled_costume(Some(3), 3, true, read(Some(3))), Some(true));
     assert_eq!(settled_costume(Some(3), 3, false, read(None)), Some(true));
