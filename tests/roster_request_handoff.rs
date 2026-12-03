@@ -269,6 +269,9 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
     let backend = include_str!("../src/model/mii/backend.rs");
     let remembered = include_str!("../src/model/mii/remembered.rs");
     let mut fixture = include_str!("support/waiting_costume_fixture.rs").to_owned();
+    let palette = roster.split_once("let inherited: u8 = read(entry, 0x41);").unwrap().1
+        .split_once("let temporary_costume =").unwrap().0;
+    fixture = replace_once(fixture, "// GENERIC_PALETTE", palette);
     for (marker, actual) in [
         ("// CHOICES", choices),
         ("// [COSTUME_FORM]", block(trio, "pub enum CostumeForm")),
