@@ -130,9 +130,9 @@ fn wrong_hit_feedback_only_tints_a_live_red_target() {
 }
 
 
-/// Placing in a held game draws immediately; the first P1 pass removes the enclosed target.
-fn placement_rejects_a_target_enclosed_by_the_stage() {
-    use crate::model::stage_geometry::{classify, Copied, Met, Place};
+/// Pending placements settle in place when the held game next runs a P1 pass.
+fn placement_snaps_a_target_above_solid_stage() {
+    use crate::model::stage_geometry::{placement_surface, Copied, Met};
     let blast = [-240.0, 240.0, 190.0, -140.0];
     let lines = [
         Met { ends: [[-68.0, 0.0], [68.0, 0.0]], stand: true, through: false },
@@ -141,29 +141,29 @@ fn placement_rejects_a_target_enclosed_by_the_stage() {
     let mut s = Sim::placing();
     s.btt.sense(Some(blast), 0.0);
     s.btt.cursor = [0.0, -8.0];
-    assert_eq!(classify(&mut Copied(&lines), blast, s.btt.cursor), Ok(Place::Solid));
+    assert_eq!(placement_surface(&mut Copied(&lines), blast, s.btt.cursor), Some(0.0));
     s.tap(&[A]);
     assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
-    s.btt.check_placements(|at| classify(&mut Copied(&lines), blast, at) == Ok(Place::Solid));
+    s.btt.check_placements(|at| placement_surface(&mut Copied(&lines), blast, at));
     pass(&mut s.btt, &[]);
-    assert!(s.btt.layout().is_empty(), "the first fighter pass kept a target inside solid stage");
-    assert_eq!(s.text(), "Inside solid stage");
+    assert_eq!(s.btt.layout(), &[[0.0, 0.1]]);
+    assert!(s.text().is_empty());
 
-    // Save sees the pending positions; Undo discards only the last. Start can precede validation.
+    s.tap(&[B]);
+    // Undo discards only the last; start can precede the next fighter pass.
     for at in [[0.0, -8.0], [0.0, 8.0], [40.0, 24.0], [60.0, 15.0]] {
         if at[0] == 40.0 { s.tap(&[X]); }
         s.btt.cursor = at;
         s.tap(&[A]);
     }
-    s.chord(true);
-    assert!(matches!(s.btt.take_ask(), Some(Ask::Save(_, 4, _, _, _))));
+
     s.tap(&[B]);
     s.tap(&[PLUS]);
     s.tap(&[A]); // Start and the first gameplay input both precede the next simulation frame.
-    s.btt.check_placements(|point| classify(&mut Copied(&lines), blast, point) == Ok(Place::Solid));
-    assert_eq!(s.btt.layout(), &[[0.0, 8.0], [40.0, 24.0]]);
-    assert_eq!(s.btt.purple, 0b10);
-    assert_eq!(s.text(), "Inside solid stage");
+    s.btt.check_placements(|point| placement_surface(&mut Copied(&lines), blast, point));
+    assert_eq!(s.btt.layout(), &[[0.0, 0.1], [0.0, 8.0], [40.0, 24.0]]);
+    assert_eq!(s.btt.purple, 0b100);
+    assert!(s.text().is_empty());
     s.btt.check_placements(|_| panic!("a settled course was checked twice"));
 
     s.btt.apply(hot("saved", "Saved inside stage", &[[0.0, -8.0]]));
@@ -1586,7 +1586,7 @@ fn case_table() {
         ("btt_best_pool_retains_sixteen_fifo_layouts", btt_best_pool_retains_sixteen_fifo_layouts as fn()),
         ("btt_compact_hud_geometry", btt_compact_hud_geometry as fn()),
         ("btt_compact_hud_text", btt_compact_hud_text as fn()),
-        ("placement_rejects_a_target_enclosed_by_the_stage", placement_rejects_a_target_enclosed_by_the_stage as fn()),
+        ("placement_snaps_a_target_above_solid_stage", placement_snaps_a_target_above_solid_stage as fn()),
         ("btt_placing_motion_matches_original_bytes", btt_placing_motion_matches_original_bytes as fn()),
         ("btt_projectiles_use_owned_native_hits", btt_projectiles_use_owned_native_hits as fn()),
         ("projectile_grade_needs_owner", projectile_grade_needs_owner as fn()),
