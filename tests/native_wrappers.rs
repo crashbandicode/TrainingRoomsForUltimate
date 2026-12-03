@@ -126,3 +126,13 @@ fn cold_form_reload_releases_through_the_owner_before_native_configure() {
     let reload = reload.split("\n}").next().unwrap();
     assert!(reload.contains("costume_changed"), "memory admission must discriminate same-kind costume replacement");
 }
+
+#[test]
+fn form_hud_readback_samples_the_committed_costume_of_the_existing_owner_slot() {
+    let native = include_str!("../src/runtime/roster/presentation.rs");
+    let observation = native.split("unsafe fn observe(").nth(1).unwrap().split("\n}").next().unwrap();
+    assert!(observation.contains("mii_hud_portrait::slot_of_owner(base, owner)"));
+    assert!(observation.contains("fields::read::<u32>(p, 0x178)"));
+    assert!(native.lines().any(|line| line.contains("[Hud] readback owner=") && line.contains("slot_costume=")));
+    assert!(native.lines().any(|line| line.contains("[Hud] state_load owner=") && line.contains("slot_costume=")));
+}
