@@ -77,6 +77,28 @@ mod runtime {
     }
 }
 // COMMIT_OWNED_PICK
+// SETTLED_COSTUME
+
+#[test]
+fn exact_waiting_return_waits_for_the_live_resource_palette() {
+    use std::cell::Cell;
+
+    let calls = Cell::new(0);
+    let read = |value| {
+        let calls = &calls;
+        move || {
+            calls.set(calls.get() + 1);
+            value
+        }
+    };
+    assert_eq!(settled_costume(None, 6, false, read(None)), Some(true));
+    assert_eq!(settled_costume(Some(3), 6, true, read(None)), Some(false));
+    assert_eq!(calls.get(), 0, "no resource read without a matching requested descriptor");
+    assert_eq!(settled_costume(Some(3), 3, true, read(None)), None);
+    assert_eq!(settled_costume(Some(3), 3, true, read(Some(6))), Some(false));
+    assert_eq!(settled_costume(Some(3), 3, true, read(Some(3))), Some(true));
+    assert_eq!(settled_costume(Some(3), 3, false, read(None)), Some(true));
+}
 
 fn settled_after_excursion(role: Role, kind: u32, costume: u8) -> TrioFighter {
     {
