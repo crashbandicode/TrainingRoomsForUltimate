@@ -113,9 +113,25 @@ pub(crate) struct CostumeRow {
     pub groups: &'static [CostumeGroup],
 }
 
+const ALTERNATING: &[CostumeGroup] = &[CostumeGroup(&[0, 2, 4, 6], None), CostumeGroup(&[1, 3, 5, 7], None)];
+
 pub(crate) const COSTUME_ROWS: &[CostumeRow] = &[
     CostumeRow { kind: 0x2b, groups: &[CostumeGroup(&[0, 1, 2, 3], None), CostumeGroup(&[4, 5, 6, 7], None)] },
-    CostumeRow { kind: 0x56, groups: &[CostumeGroup(&[0, 2, 4, 6], None), CostumeGroup(&[1, 3, 5, 7], None)] },
+    CostumeRow { kind: 0x56, groups: ALTERNATING }, // Byleth
+    CostumeRow { kind: 0x38, groups: ALTERNATING }, // Robin
+    CostumeRow { kind: 0x3f, groups: ALTERNATING }, // Corrin
+    CostumeRow { kind: 0x32, groups: ALTERNATING }, // Wii Fit Trainer
+    CostumeRow { kind: 0x41, groups: ALTERNATING }, // Inkling
+    CostumeRow { kind: 0x3a, groups: &[ // Bowser Jr. and the Koopalings
+        CostumeGroup(&[0], None), CostumeGroup(&[1], None), CostumeGroup(&[2], None), CostumeGroup(&[3], None),
+        CostumeGroup(&[4], None), CostumeGroup(&[5], None), CostumeGroup(&[6], None), CostumeGroup(&[7], None),
+    ] },
+    CostumeRow { kind: 0x53, groups: &[ // Hero
+        CostumeGroup(&[0, 4], None), CostumeGroup(&[1, 5], None), CostumeGroup(&[2, 6], None), CostumeGroup(&[3, 7], None),
+    ] },
+    CostumeRow { kind: 0x58, groups: &[ // Steve
+        CostumeGroup(&[0, 2, 4], None), CostumeGroup(&[1, 3, 5], None), CostumeGroup(&[6], None), CostumeGroup(&[7], None),
+    ] },
 ];
 
 pub(crate) const fn costume_row_index(kind: u32) -> Option<usize> {

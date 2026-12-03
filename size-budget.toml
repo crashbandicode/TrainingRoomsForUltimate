@@ -3457,3 +3457,11 @@ ceiling = 224949
 date = "2026-12-03"
 reason = "Solid-stage cursor clipping and in-place target settlement add 213 normalized lines. Reusing the existing deferred HUD refresh for costume-group fighters on a Training reset adds one line to the release implementation."
 approved_by = "tr-primary-4 2026-12-02 22:11:16Z on measured source; operator-approved combined second-round scope and 2026-12-03 cursor ruling, release ceiling +92 KiB over c619ebcb1 with unchanged aligned BSS."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 224997
+date = "2026-12-03"
+reason = "Seven stock costume rows add 48 normalized lines to the existing form picker."
+approved_by = "tr-primary-4, 2026-12-03 round 3 form-variants brief, under the measured release NRO and BSS limits."
