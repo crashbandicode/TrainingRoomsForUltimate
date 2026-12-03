@@ -872,10 +872,27 @@ mod tests {
     }
 
     #[test]
+    fn stock_leads_and_pikachu_gender_keep_colour_position() {
+        for (kind, from, to, label) in [
+            (0x4b, 2, 6, "Nana leads"), (0x4b, 6, 2, "Popo leads"),
+            (0x08, 0, 6, "Female"), (0x08, 1, 7, "Female"),
+            (0x08, 2, 7, "Female"), (0x08, 3, 7, "Female"),
+            (0x08, 4, 7, "Female"), (0x08, 5, 7, "Female"),
+            (0x08, 6, 0, "Male"), (0x08, 7, 1, "Male"),
+        ] {
+            let initial = TrioFighter::at_costume(kind, from).unwrap();
+            let next = initial.next_form().expect("stock form");
+            assert_eq!(next.name(), label);
+            assert_eq!(next.requested_costume(from), Some(to));
+            assert_eq!(next.next_form(), Some(initial));
+        }
+    }
+
+    #[test]
     fn character_picks_cycle_every_stock_variant_while_buffs_and_hats_keep_the_kind() {
         for (name, count) in [
             ("Robin", 2), ("Corrin", 2), ("Wii Fit Trainer", 2), ("Inkling", 2),
-            ("Bowser Jr.", 8), ("Hero", 4), ("Steve", 4), ("Villager", 2),
+            ("Bowser Jr.", 8), ("Hero", 4), ("Steve", 4), ("Villager", 2), ("Ice Climbers", 2), ("Pikachu", 2),
         ] {
             let &(kind, _) = CHOICES.iter().find(|(_, label)| *label == name).unwrap();
             let cell = cell_of(kind);
