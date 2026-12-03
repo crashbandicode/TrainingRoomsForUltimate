@@ -69,12 +69,12 @@ mod hitbox {
 mod btt {
     pub static COURSE: crate::model::btt::CourseStart = crate::model::btt::CourseStart::new();
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    static MENU: AtomicU64 = AtomicU64::new(0);
     static REQUEST: AtomicU64 = AtomicU64::new(0);
     static INTERRUPT: AtomicBool = AtomicBool::new(false);
 
-    pub fn open_menu() { MENU.store(crate::practice::start_generation(), Ordering::Release); }
-    pub fn menu_generation() -> u64 { MENU.load(Ordering::Acquire) }
+    pub fn menu_start() -> crate::practice::How {
+        crate::practice::How { btt_menu_scene: Some(crate::practice::btt_scene_generation()), ..Default::default() }
+    }
     pub fn depart_during_start() { INTERRUPT.store(true, Ordering::Release); }
     pub fn retire_scene() {}
     pub fn start(_place: bool, activation: u64) {
@@ -139,27 +139,34 @@ mod notices {
 use model::{parry::Frame, practice_games::Game};
 
 fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
-    // This integration test owns the production practice activation just like the
-    // scripted Parry checks in this binary. Run it as part of that one case.
     practice::stop();
-    btt::open_menu();
-    practice::start(Game::Btt, practice::How::default());
+    let old_room = btt::menu_start();
+    practice::start(Game::Btt, old_room);
     assert_eq!(practice::running(), Some(Game::Btt));
 
     practice::retire_btt_scene();
     assert_eq!(practice::active(), None);
     assert_eq!(practice::running(), None);
-    practice::start(Game::Btt, practice::How::default());
+    practice::start(Game::Btt, old_room);
     assert_eq!(practice::active(), None, "an old menu close cannot restart BTT");
 
-    btt::open_menu();
+    let next_room = btt::menu_start();
+    practice::start(Game::Eggs, practice::How::default());
     btt::depart_during_start();
-    practice::start(Game::Btt, practice::How { place_targets: true, ..Default::default() });
+    practice::start(Game::Btt, practice::How { place_targets: true, ..next_room });
     assert_eq!(practice::running(), None, "a request published after departure is stale");
 
-    btt::open_menu();
+    let current_menu = btt::menu_start();
+    practice::start(Game::Tech, practice::How::default());
+    practice::start(Game::Btt, current_menu);
+    assert_eq!(practice::running(), Some(Game::Btt), "a different game starting does not change the scene");
+
+    practice::start(Game::Tech, practice::How::default());
+    let tech = practice::activation();
+    practice::retire_btt_scene();
+    assert_eq!(practice::activation(), tech, "retiring BTT preserves a non-BTT activation");
     practice::start(Game::Btt, practice::How::default());
-    assert_eq!(practice::running(), Some(Game::Btt), "fresh Start must still work");
+    assert_eq!(practice::running(), Some(Game::Btt), "an immediate Start belongs to the current scene");
     practice::stop();
 }
 

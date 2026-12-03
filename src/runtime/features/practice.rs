@@ -7,37 +7,44 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::model::practice_games::Game;
 use crate::runtime::diag_log::diagnostic;
 
-/// The running game's code in the low byte, plus an activation number. Stop preserves the number.
+/// The running game and activation number in the low 32 bits, and BTT's
+/// native scene generation in the high 32 bits. Stop preserves both numbers.
 static ACTIVE: AtomicU64 = AtomicU64::new(0);
 pub const STARTING: u64 = 0x100;
 const GAME_MASK: u64 = 0xff;
-const ACTIVATION_STEP: u64 = 0x200;
+const ACTIVATION_STEP: u32 = 0x200;
+const SCENE_SHIFT: u32 = 32;
+const SCENE_STEP: u64 = 1 << SCENE_SHIFT;
+const SCENE_MASK: u64 = !(SCENE_STEP - 1);
 
-fn generation_of(word: u64) -> u64 {
-    word & !(GAME_MASK | STARTING)
+fn btt_scene_of(word: u64) -> u32 {
+    (word >> SCENE_SHIFT) as u32
 }
 
-pub(super) fn start_generation() -> u64 {
-    generation_of(ACTIVE.load(Ordering::Acquire))
+pub(super) fn btt_scene_generation() -> u32 {
+    btt_scene_of(ACTIVE.load(Ordering::Acquire))
 }
 
 fn next_activation(word: u64, game: Game) -> u64 {
-    generation_of(word).wrapping_add(ACTIVATION_STEP) | STARTING | u64::from(game.code())
+    let count = (word as u32 & !(GAME_MASK as u32 | STARTING as u32)).wrapping_add(ACTIVATION_STEP);
+    (word & SCENE_MASK) | u64::from(count) | STARTING | u64::from(game.code())
 }
 
 /// The native mode tuple changed. BTT's course and Start belong to the old scene,
 /// even when neither of its fighters receives another frame there.
 pub(crate) fn retire_btt_scene() {
     let _ = ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-        let flags = if word as u8 == Game::Btt.code() { 0 } else { word & (GAME_MASK | STARTING) };
-        Some(generation_of(word).wrapping_add(ACTIVATION_STEP) | flags)
+        let retired = if word as u8 == Game::Btt.code() { word & !(GAME_MASK | STARTING) } else { word };
+        Some(retired.wrapping_add(SCENE_STEP))
     });
     super::btt::retire_scene();
 }
 
 pub fn activation() -> (u64, Option<Game>) {
     let word = ACTIVE.load(Ordering::Acquire);
-    (word, Game::from_code(word as u8))
+    let game = Game::from_code(word as u8);
+    let activation = if game == Some(Game::Btt) { word } else { word & !SCENE_MASK };
+    (activation, game)
 }
 
 /// Place is carried in the request's low flags. The rest must identify the
@@ -64,6 +71,8 @@ pub struct How {
     pub tech_wizard: bool,
     pub resume_parry: bool,
     pub edge_juggle_setup: bool,
+    /// An asynchronous menu close is bound to the scene in which the menu opened.
+    pub btt_menu_scene: Option<u32>,
 }
 
 /// Start `game` (the menu worker, at the close): it becomes the running game before its start trigger, so the game thread
@@ -72,8 +81,9 @@ pub fn start(game: Game, how: How) {
     if crate::model::edge_juggle::Drill::from_game(game).is_some_and(|drill| !super::edge_juggle::allowed(drill)) {
         return;
     }
-    let menu_generation = super::btt::menu_generation();
-    if game == Game::Btt && start_generation() != menu_generation {
+    let scene = btt_scene_generation();
+    let start_scene = how.btt_menu_scene.unwrap_or(scene);
+    if game == Game::Btt && scene != start_scene {
         return;
     }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
@@ -92,7 +102,7 @@ pub fn start(game: Game, how: How) {
     };
     super::states::request_buffs(roles);
     let Ok(before) = ACTIVE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
-        (game != Game::Btt || generation_of(word) == menu_generation).then(|| next_activation(word, game))
+        (game != Game::Btt || btt_scene_of(word) == start_scene).then(|| next_activation(word, game))
     }) else { return; };
     let next = next_activation(before, game);
     match game {

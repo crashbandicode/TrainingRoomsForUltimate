@@ -1762,7 +1762,10 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
     }
     if let Some(game) = outbox.start.filter(|game| *game != crate::model::practice_games::Game::Btt || options_applied) {
         use crate::runtime::features::practice;
-        practice::start(game, practice::How { place_targets: outbox.place_targets, tech_point: outbox.tech_point, tech_wizard: outbox.tech_wizard, resume_parry: outbox.resume_parry, edge_juggle_setup: outbox.edge_juggle_setup });
+        let btt_menu_scene = (game == crate::model::practice_games::Game::Btt)
+            .then(crate::runtime::features::btt::menu_generation);
+        practice::start(game, practice::How { place_targets: outbox.place_targets, tech_point: outbox.tech_point,
+            tech_wizard: outbox.tech_wizard, resume_parry: outbox.resume_parry, edge_juggle_setup: outbox.edge_juggle_setup, btt_menu_scene });
     }
     #[cfg(feature = "diag")]
     crate::runtime::stall_watch::worker_step(10);
