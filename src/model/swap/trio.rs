@@ -207,3 +207,26 @@ impl<'de> Deserialize<'de> for TrioFighter {
     }
 }
 
+
+#[cfg(test)]
+mod costume_group_tests {
+    use crate::model::fighter_choices::{CostumeGroup, CostumeRow};
+    #[test]
+    fn three_unequal_named_groups_wrap_and_pair_by_position() {
+        let row = CostumeRow { kind: 0xffff, groups: &[
+            CostumeGroup(&[6, 0, 3], None),
+            CostumeGroup(&[5, 1], Some("Middle")),
+            CostumeGroup(&[2, 7, 4], None),
+        ] };
+        assert_eq!((row.next(0), row.next(1), row.next(2)), (1, 2, 0));
+        for (from, target, expected) in [(6, 1, 5), (0, 1, 1), (3, 1, 1),
+                                         (1, 2, 7), (4, 0, 3), (5, 0, 6)] {
+            assert_eq!(row.palette(target, from), Some(expected));
+        }
+        assert_eq!(row.group(4), Some((2, 2)));
+        assert_eq!(row.palette(3, 6), None);
+        assert_eq!(row.palette(0, 8), None);
+        assert_eq!(row.label(1, "Native"), "Middle");
+        assert_eq!(row.label(2, "Native"), "Native");
+    }
+}
