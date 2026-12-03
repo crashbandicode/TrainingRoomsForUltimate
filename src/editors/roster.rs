@@ -872,6 +872,20 @@ mod tests {
     }
 
     #[test]
+    fn other_costume_rows_still_pair_by_position_for_every_target() {
+        for row in crate::model::fighter_choices::COSTUME_ROWS.iter().filter(|row| row.kind != 0x08) {
+            for source in row.groups {
+                for (position, &inherited) in source.0.iter().enumerate() {
+                    for (index, target) in row.groups.iter().enumerate() {
+                        let expected = target.0[position.min(target.0.len() - 1)];
+                        assert_eq!(row.palette(index, inherited), Some(expected));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn stock_leads_and_pikachu_gender_keep_colour_position() {
         for (kind, from, to, label) in [
             (0x4b, 2, 6, "Nana leads"), (0x4b, 6, 2, "Popo leads"),
