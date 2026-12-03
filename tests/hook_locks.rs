@@ -36,6 +36,9 @@ const HOOK_LOCKS: &[(&str, &str)] = &[
     ("features/states/quick_reset.rs", "QUICK"),
     ("features/states/preview.rs", "CHECKPOINT"),
     ("features/states/setups.rs", "FACTS"),
+    // Native fighter-frame restore and roster-service refusal both wait on these locks.
+    ("features/states/costume_restore.rs", "PENDING"),
+    ("features/states/setups.rs", "HELD_RESTORE"),
     ("features/recorder.rs", "RNG"),
     ("features/input_display.rs", "TRACKER"),
     ("features/input_display.rs", "BACK"),
