@@ -28,7 +28,7 @@ macro_rules! trace {
 /// The caller owns the install gate and has validated the current practice owner, palette
 /// and 13.0.5 main base. Publish after the outgoing bank releases its resources.
 pub(super) unsafe fn publish_costume(base: usize, owner: u32, costume: u8) {
-    debug_assert!(matches!(owner, 0 | 1 | 4) && costume <= 7);
+    if !crate::engine::mii::role_owner::costume_row_allowed(owner, costume) { return; }
     fields::write_unchecked(base + PRESENTATION_ROWS_OFFSET,
         owner as usize * PRESENTATION_ROW_STRIDE + PRESENTATION_ROW_COLOUR, costume);
 }

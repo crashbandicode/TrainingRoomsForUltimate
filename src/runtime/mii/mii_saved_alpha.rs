@@ -691,6 +691,7 @@ unsafe fn submit_saved_intent(
         entry,
         &descriptor,
         pose,
+        None, // The saved-Mii publisher already staged the native descriptor.
     );
     true
 }

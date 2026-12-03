@@ -528,7 +528,6 @@ pub(crate) struct PublicationTarget<'a> {
     pub hat_change: bool,
     /// Immutable origin E+0x1a8 from the owning track. Not the active snapshot index.
     pub original_index: u16,
-    pub published_costume: Option<u8>,
 }
 /// Which native phase a publication runs in. `Reload`: the canonical exact
 /// path at loader state 6 of an active Reload (the FE already holds the staged
@@ -570,7 +569,6 @@ pub(crate) unsafe fn publication_in(
         source,
         hat_change,
         original_index,
-        published_costume,
     } = target;
     if let Some(c) = payload {
         target_rows(c)?;
@@ -591,6 +589,9 @@ pub(crate) unsafe fn publication_in(
     // A bank switch publishes before any native write: the FE is still the
     // outgoing window and every mirror is the current one, so the full current
     // walk applies (no staged branch); the exact FE/header equality is below.
+    let control = if phase == PublicationPhase::Reload && source.is_none() {
+        role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?
+    } else { before.control };
     let staged = match phase {
         PublicationPhase::Reload => Some((descriptor, selected)),
         PublicationPhase::BankSwitch { .. } => None,
@@ -606,7 +607,7 @@ pub(crate) unsafe fn publication_in(
         now.index == before.index
             && now.scalars == before.scalars
             && now.record == before.record
-            && now.control == role_owner::expected_control(before.control, published_costume),
+            && now.control == control,
         "selector old scalars/control/destination changed",
     )?;
     let own = now.owners[owner].ok_or("selected owner absent")?;
@@ -759,7 +760,6 @@ pub(crate) unsafe fn completed(
         // Ignored. Ready completion compares the published descriptor and the
         // selector record. Hat restore uses publication(), which keeps this field.
         original_index: _,
-        published_costume,
     } = target;
     let owner = before.binding.owner as usize;
     let m = map_in(before.binding.entry, owner,before.created.is_some())?;
@@ -779,11 +779,14 @@ pub(crate) unsafe fn completed(
         "ready protected union changed",
     )?;
     let index = u16::from_le_bytes(descriptor[0x46..0x48].try_into().unwrap());
+    let control = if source.is_none() {
+        role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?
+    } else { before.control };
     check(
         now.index == index
             && now.descriptor == *descriptor
             && now.scalars == scalars
-            && now.control == role_owner::expected_control(before.control, published_costume),
+            && now.control == control,
         "ready original/target configuration differs",
     )?;
     let expected = payload
