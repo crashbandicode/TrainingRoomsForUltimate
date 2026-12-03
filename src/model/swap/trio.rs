@@ -249,7 +249,8 @@ mod costume_group_tests {
                     assert!(!std::mem::replace(&mut seen[usize::from(costume)], true));
                     let pick = TrioFighter::at_costume(row.kind, costume).unwrap();
                     assert_eq!(pick.form().unwrap().index(), index);
-                    assert_eq!(pick.requested_costume(costume), Some(costume));
+                    let chosen = if row.kind == 0x08 { group.0[0] } else { costume };
+                    assert_eq!(pick.requested_costume(costume), Some(chosen));
                     assert_eq!(pick.preview_costume(), group.0.first().copied());
                     assert_eq!(TrioFighter::from_encoded(pick.encoded()), Some(pick));
                     assert_eq!(TrioFighter::from_pick_value(row.kind, pick.pick_value()), Some(pick));

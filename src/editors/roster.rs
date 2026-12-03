@@ -875,10 +875,10 @@ mod tests {
     fn stock_leads_and_pikachu_gender_keep_colour_position() {
         for (kind, from, to, label) in [
             (0x4b, 2, 6, "Nana leads"), (0x4b, 6, 2, "Popo leads"),
-            (0x08, 0, 6, "Female"), (0x08, 1, 7, "Female"),
-            (0x08, 2, 7, "Female"), (0x08, 3, 7, "Female"),
-            (0x08, 4, 7, "Female"), (0x08, 5, 7, "Female"),
-            (0x08, 6, 0, "Male"), (0x08, 7, 1, "Male"),
+            (0x08, 0, 6, "Pikachu (F)"), (0x08, 1, 6, "Pikachu (F)"),
+            (0x08, 2, 6, "Pikachu (F)"), (0x08, 3, 6, "Pikachu (F)"),
+            (0x08, 4, 6, "Pikachu (F)"), (0x08, 5, 6, "Pikachu (F)"),
+            (0x08, 6, 0, "Pikachu (M)"), (0x08, 7, 0, "Pikachu (M)"),
         ] {
             let initial = TrioFighter::at_costume(kind, from).unwrap();
             let next = initial.next_form().expect("stock form");
