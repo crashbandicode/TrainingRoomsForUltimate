@@ -13,7 +13,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 - **Mash out:** `MASH-R2-NO-END`, `MASH-R2-NO-SAVING`, `M3-T2-NATIVE-EPOCH`, `MASH-M1-MISMATCH`, `mashout-not-mashable`, `mashout-blizzard-practice`, `mashout-ganon-tech`, `M3-READER-GUARD`, `MASH-NATIVE-SLOT`, `MASH-NATIVE-END`, `MASH-RIDLEY-FIXTURE`, `mashout-sora-prep`, `MASH-TROLLEY-FLOOR`
 - **Tech practice:** `tech-wizard-preview-blocked`, `tech-wizard-preview-unavailable`, `tech-surface-unavailable-after-rebuild`, `tech-hit-damage-multiplier-unavailable`, `tech-no-launch-fits`, `tech-calibration-unmeasured`, `tech-native-observation-unavailable`
 - **Parry practice:** `parry-practice-start-save-missing`, `parry-practice-macro-missing`, `parry-practice-no-recording`, `parry-mash-ignored`
-- **Practice games:** `btt-solid-target`, `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`, `drill-setup-other-floor`, `drill-setup-none-to-save`, `drill-frame-not-off-stage`, `drill-frame-not-above-stage`, `drill-frame-not-at-ledge`, `drill-frame-no-floor`
+- **Practice games:** `btt-projectile-guard`, `edge-juggle-cpu-playback-busy`, `edge-juggle-start-over-stage`, `edge-juggle-stage-unread`, `edge-juggle-start-no-floor`, `edge-juggle-no-open-ledge`, `edge-juggle-juggler-start`, `edge-juggle-player-no-floor`, `drill-setup-other-floor`, `drill-setup-none-to-save`, `drill-frame-not-off-stage`, `drill-frame-not-above-stage`, `drill-frame-not-at-ledge`, `drill-frame-no-floor`
 
 ![Five placement pages and four refusal notices.](diagrams/placement-flow.svg)
 
@@ -47,7 +47,6 @@ Find a restriction by subsystem, then look up its ID in the table.
 | `tech-surface-unavailable-after-rebuild` | "Selected surface unavailable after rebuild" / "Selected surface no longer exists" | [Reason](#restrictions-18) | [Approval](#restrictions-19) |
 | `tech-hit-damage-multiplier-unavailable` | "Hit damage unavailable" | [Reason](#restrictions-20) | [Approval](#restrictions-21) |
 | `tech-no-launch-fits` | "No launch fits these Tech practice values" | None of the eight candidates drawn for this attempt has a launch: no valid start, or, with Start position Set or Random, a launch that would touch no surface before the attempt is abandoned. Random values stop only after every value in their ranges was checked. | Approved 2026-11-27 05:40 and 05:48Z; the manual start approved 2026-11-27 about 12:50Z; see [Tech practice](guide/tech-practice.md). |
-| `btt-solid-target` | "Inside solid stage" | An attack cannot reach the newly placed target. | Operator 2026-12-02, patch-030 placement ruling |
 | `btt-projectile-guard` | "Projectile detection unavailable" | [Reason](#restrictions-22) | primary 2026-11-16, explicit isolated-boundary ruling; for operator review |
 | `drill-capacity` | "Drill too long: keep it to 16 steps" | Input drills share the existing combo bounds (LINKS × STEPS); overflow saves nothing. | operator 2026-11-15, keep 16 for rc.15 |
 | `combo-capacity` | "Combo too long: keep it to 16 links" | Hit combos share the same unit bound; an overfull exchange saves nothing. | operator 2026-11-15, keep 16 for rc.15 |

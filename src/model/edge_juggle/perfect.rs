@@ -65,17 +65,19 @@ pub mod wings;
 pub type Point = [f32; 2];
 pub type Segment = [Point; 2];
 
+const OUTLINE_MAX_SEGMENTS: usize = 64;
+
 /// A complete, bounded walk around the main solid stage component.
 #[derive(Clone, Copy)]
 pub struct Outline {
-    segments: [Segment; 64],
+    segments: [Segment; OUTLINE_MAX_SEGMENTS],
     len: usize,
 }
 
 impl Outline {
     pub const fn new() -> Self {
         Self {
-            segments: [[[0.0; 2]; 2]; 64],
+            segments: [[[0.0; 2]; 2]; OUTLINE_MAX_SEGMENTS],
             len: 0,
         }
     }
@@ -95,6 +97,211 @@ impl Outline {
 impl Default for Outline {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Stop at the first entry into a closed solid outline. The boundary itself
+/// permits tangent travel, and an already-buried cursor can move out.
+pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
+    if !to.into_iter().all(f32::is_finite) {
+        return from;
+    }
+    if !(3..=OUTLINE_MAX_SEGMENTS).contains(&main.len()) || from == to || !from.into_iter().all(f32::is_finite) {
+        return to;
+    }
+
+    let origin = from.map(f64::from);
+    let motion = cursor_delta(to.map(f64::from), origin);
+    let point = |t| [origin[0] + motion[0] * t, origin[1] + motion[1] * t];
+
+    // Each edge can contribute one crossing. The trailing 1 closes the
+    // last interval. Classifying the open intervals handles vertex touches
+    // and concavity without relying on the native edges' orientation.
+    let mut events = [1.0; OUTLINE_MAX_SEGMENTS + 1];
+    let mut count = 0;
+    for &[a, b] in main {
+        if !a.into_iter().chain(b).all(f32::is_finite) {
+            return to;
+        }
+        let edge = cursor_delta(b.map(f64::from), a.map(f64::from));
+        let offset = cursor_delta(a.map(f64::from), origin);
+        let cross = cursor_cross(motion, edge);
+        if cross == 0.0 {
+            continue;
+        }
+        let t = cursor_cross(offset, edge) / cross;
+        let along = cursor_cross(offset, motion) / cross;
+        if 0.0 < t && t < 1.0 && (0.0..=1.0).contains(&along) {
+            let mut index = count;
+            while index > 0 && t < events[index - 1] {
+                events[index] = events[index - 1];
+                index -= 1;
+            }
+            events[index] = t;
+            count += 1;
+        }
+    }
+    let mut was_inside = cursor_inside(main, origin);
+    let mut last_clear = 0.0;
+    let mut start = 0.0;
+    for &end in &events[..=count] {
+        if end <= start {
+            continue;
+        }
+        let middle = f64::midpoint(start, end);
+        let inside = cursor_inside(main, point(middle));
+        if inside && !was_inside {
+            let cursor_at = |t| point(t).map(|coordinate| coordinate as f32);
+            let hit = cursor_at(start);
+            if !cursor_inside(main, hit.map(f64::from)) {
+                return hit;
+            }
+
+            // Converting a sloped contact to f32 can round it into the
+            // solid. Keep the closest tested clear point on the same step,
+            // so the next input still sees the boundary in front of it.
+            let mut clear = cursor_at(last_clear);
+            if cursor_inside(main, clear.map(f64::from)) {
+                return from;
+            }
+            let mut solid = start;
+            for _ in 0..f32::MANTISSA_DIGITS {
+                let t = f64::midpoint(last_clear, solid);
+                let candidate = cursor_at(t);
+                if cursor_inside(main, candidate.map(f64::from)) {
+                    solid = t;
+                } else {
+                    last_clear = t;
+                    clear = candidate;
+                }
+            }
+            return clear;
+        }
+        if !inside {
+            last_clear = middle;
+        }
+        was_inside = inside;
+        start = end;
+    }
+    to
+}
+
+/// A contact on a verified main component, including its vertices.
+pub fn on_main_boundary(main: &[Segment], point: Point) -> bool {
+    if !(3..=OUTLINE_MAX_SEGMENTS).contains(&main.len()) {
+        return false;
+    }
+    let point = point.map(f64::from);
+    main.iter().any(|&[a, b]| {
+        let a = a.map(f64::from);
+        let b = b.map(f64::from);
+        let cross = cursor_cross(cursor_delta(b, a), cursor_delta(point, a));
+        cursor_on_edge(point, a, b, cross)
+    })
+}
+
+fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
+    let mut inside = false;
+    for &[a, b] in main {
+        let a = a.map(f64::from);
+        let b = b.map(f64::from);
+        let edge = cursor_delta(b, a);
+        let cross = cursor_cross(edge, cursor_delta(point, a));
+        if cursor_on_edge(point, a, b, cross) {
+            return false;
+        }
+        if (a[1] > point[1]) != (b[1] > point[1]) && (cross > 0.0) == (edge[1] > 0.0) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+fn cursor_on_edge(point: [f64; 2], a: [f64; 2], b: [f64; 2], cross: f64) -> bool {
+    cross == 0.0
+        && (a[0].min(b[0])..=a[0].max(b[0])).contains(&point[0])
+        && (a[1].min(b[1])..=a[1].max(b[1])).contains(&point[1])
+}
+
+fn cursor_delta(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn cursor_cross(a: [f64; 2], b: [f64; 2]) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+#[cfg(test)]
+mod cursor_clip_tests {
+    lib_unit_tests! {
+    use super::{on_main_boundary, stop_cursor, Outline, Point};
+
+    fn shape(points: &[Point]) -> Outline {
+        let mut outline = Outline::new();
+        for i in 0..points.len() {
+            outline.add([points[i], points[(i + 1) % points.len()]]);
+        }
+        outline
+    }
+
+    fn box_stage() -> Outline {
+        shape(&[[-4.0, 0.0], [4.0, 0.0], [4.0, -4.0], [-4.0, -4.0]])
+    }
+
+    #[test]
+    fn cursor_stops_at_first_solid_side_or_underside() {
+        let body = box_stage();
+        assert_eq!(stop_cursor(body.segments(), [-8.0, -2.0], [8.0, -2.0]), [-4.0, -2.0]);
+        assert_eq!(stop_cursor(body.segments(), [8.0, -2.0], [-8.0, -2.0]), [4.0, -2.0]);
+        assert_eq!(stop_cursor(body.segments(), [0.0, -8.0], [0.0, 2.0]), [0.0, -4.0]);
+    }
+
+    #[test]
+    fn main_boundary_distinguishes_wall_contact_from_nearby_air_and_solid() {
+        let body = box_stage();
+        let main = body.segments();
+        let wall = stop_cursor(main, [-8.0, -2.0], [8.0, -2.0]);
+        assert!(on_main_boundary(main, wall));
+        assert!(on_main_boundary(main, [-4.0, 0.0]));
+        assert!(!on_main_boundary(main, [-4.01, -2.0]));
+        assert!(!on_main_boundary(main, [-3.99, -2.0]));
+        assert!(!on_main_boundary(main, [-4.0, -4.01]));
+        assert!(!on_main_boundary(&[], wall));
+    }
+
+    #[test]
+    fn cursor_allows_tangent_boundary_and_escape_movement() {
+        let body = box_stage();
+        assert_eq!(stop_cursor(body.segments(), [-6.0, -2.0], [-2.0, 2.0]), [-2.0, 2.0]);
+        assert_eq!(stop_cursor(body.segments(), [-7.0, 0.0], [7.0, 0.0]), [7.0, 0.0]);
+        assert_eq!(stop_cursor(body.segments(), [-4.0, -2.0], [-6.0, -2.0]), [-6.0, -2.0]);
+        assert_eq!(stop_cursor(body.segments(), [-4.0, -2.0], [-2.0, -2.0]), [-4.0, -2.0]);
+        assert_eq!(stop_cursor(body.segments(), [0.0, -2.0], [6.0, -2.0]), [6.0, -2.0]);
+    }
+
+    #[test]
+    fn cursor_stops_if_its_escape_crosses_back_into_a_concave_body() {
+        let notch = shape(&[
+            [-4.0, 0.0], [4.0, 0.0], [4.0, -4.0], [1.0, -4.0],
+            [1.0, -1.0], [-1.0, -1.0], [-1.0, -4.0], [-4.0, -4.0],
+        ]);
+        assert_eq!(stop_cursor(notch.segments(), [-2.0, -2.0], [6.0, -2.0]), [1.0, -2.0]);
+    }
+
+    #[test]
+    fn cursor_keeps_its_open_air_step_without_a_closed_outline() {
+        assert_eq!(stop_cursor(&[], [-8.0, -8.0], [8.0, 8.0]), [8.0, 8.0]);
+    }
+
+    #[test]
+    fn cursor_on_a_rounded_slope_cannot_enter_on_the_next_step() {
+        let slope = shape(&[[0.0, 5.0], [9.0, 5.0], [9.0, 0.0], [0.0, 3.0]]);
+        let stop = stop_cursor(slope.segments(), [1.0, 1.0], [1.0, 4.0]);
+        assert_eq!(stop[0], 1.0);
+        assert!((stop[1] - 8.0 / 3.0).abs() < 0.00001);
+        assert_eq!(stop_cursor(slope.segments(), stop, [1.0, 4.0]), stop);
+        assert_eq!(stop_cursor(slope.segments(), stop, [1.0, 1.0]), [1.0, 1.0]);
+    }
     }
 }
 
