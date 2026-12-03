@@ -166,7 +166,7 @@ fn a_menu_visit_suspends_tech_practice_and_b_resumes_it() {
 fn break_the_targets_projectiles_are_the_rule_latched_at_start() {
     let btt = src("src/runtime/features/btt.rs");
     assert!(item(&btt, "pub fn projectiles()").contains("PROJECTILES_RUN.load"), "the hit path reads the run's rule");
-    assert!(item(&btt, "pub fn start(").contains("PROJECTILES_RUN.store(PROJECTILES.load"), "Start latches the rule");
+    assert!(item(&btt, "pub(super) fn start(").contains("PROJECTILES_RUN.store(PROJECTILES.load"), "Start latches the rule");
     assert!(!item(&btt, "pub fn publish(").contains("PROJECTILES_RUN"), "a menu close publishes, it does not apply");
     assert_eq!(btt.matches("PROJECTILES_RUN.store").count(), 1);
 }
@@ -936,7 +936,7 @@ fn every_wizard_is_lowered_by_the_menu_and_by_its_own_frame() {
     assert!(reset.contains("WIZARDS.set_up(Kind::TechPlacing, false)"), "an interrupted placing view closes");
     let poll = item(&btt, "pub unsafe fn poll(");
     let pass = item(&btt, "unsafe fn pass(");
-    assert!(pass.contains("mode.close_menu(on, place)"), "the stopped game leaves Placing");
+    assert!(pass.contains("!on && mode.phase() != Phase::Off") && pass.contains("mode.close_menu(on, start.unwrap_or_default())"), "the stopped game leaves Placing");
     assert!(pass.contains("mode.close_menu(false, false)"), "a pass outside the practice scenes leaves Placing");
     assert!(item(&btt, "pub fn reading()").contains("running()") && item(&btt, "pub fn idle()").contains("!reading()"), "a published phase keeps the pass that lowers it");
     let paired = |body: &str| ["phase", "mode.phase()"].iter().any(|value| {
@@ -1391,4 +1391,9 @@ fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
     assert!(pass.find("retire_departed_mode(").unwrap() < pass.find("mode.enter(stage)").unwrap());
     assert!(item(&runtime, "pub fn reset()").contains("retire_departed_mode("));
     assert!(item(&runtime, "pub fn running()").contains("!DEPARTED.load("));
+    assert!(item(&runtime, "pub fn menu_opened()").contains("practice::btt_scene_generation()"));
+    let worker = src("src/runtime/ui/worker.rs");
+    let close = item(&worker, "fn close(menu:");
+    assert!(close.contains(".then(crate::runtime::features::btt::menu_generation)"));
+    assert!(close.contains("btt_menu_scene });"));
 }

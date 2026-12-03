@@ -322,7 +322,7 @@ static PROJECTILES_RUN: AtomicBool = AtomicBool::new(true);
 // One worker publishes the activation (with the transient STARTING bit reused
 // for Place). An earlier scene's worker result cannot arm the new scene.
 static START: AtomicU64 = AtomicU64::new(0);
-static MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
+static MENU_GENERATION: AtomicU32 = AtomicU32::new(0);
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 /// The menu is open: the pass keeps the layout's stage and file current for the Saved layouts screen even with the row Off.
 static OPEN: AtomicBool = AtomicBool::new(false);
@@ -392,7 +392,7 @@ pub(super) fn projectile_receipts_needed() -> bool {
 
 /// The menu opened (the menu worker; atomics only).
 pub fn menu_opened() {
-    MENU_GENERATION.store(super::practice::start_generation(), Ordering::Release);
+    MENU_GENERATION.store(super::practice::btt_scene_generation(), Ordering::Release);
     OPEN.store(true, Ordering::Release);
     wake_course_menu();
 }
@@ -403,7 +403,7 @@ pub fn menu_closed() {
 }
 
 /// The menu worker must commit Start against the scene in which it opened.
-pub(super) fn menu_generation() -> u64 {
+pub(crate) fn menu_generation() -> u32 {
     MENU_GENERATION.load(Ordering::Acquire)
 }
 
