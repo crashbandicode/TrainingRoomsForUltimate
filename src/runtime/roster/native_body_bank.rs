@@ -1401,7 +1401,9 @@ pub(super) unsafe fn costume_change(owner: u32, incoming: &[u8; 0x70], outgoing:
 }
 
 /// F6: admit the requested form's Reload, freeing both roles' parked groups first when it needs room.
-pub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait) -> ReloadRoom {
+pub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[u8; 0x70], wait: &mut memory::ReloadWait)
+    -> Result<(ReloadRoom, Option<u8>), &'static str> {
+    let costume = crate::engine::mii::role_owner::reload_costume(owner, outgoing, incoming)?;
     let (wanted, wanted_count) = reload_kinds(incoming);
     let (current, current_count) = reload_kinds(outgoing);
     let costume_changed = costume_reload(owner, incoming, outgoing);
@@ -1409,7 +1411,7 @@ pub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[
     let finished = RELEASE_WATCH.lock().arrived(res_unload::purges());
     let decision = super::process_memory::admit_reload(cost, returned);
     if decision.admission == Admission::Admit {
-        return ReloadRoom::Fits;
+        return Ok((ReloadRoom::Fits, costume));
     }
     let mut leaving = false;
     for role in 0..2 {
@@ -1445,7 +1447,7 @@ pub(super) unsafe fn reload_room(owner: u32, incoming: &[u8; 0x70], outgoing: &[
         trace!("[ProcessMemory] refused consumer=reload owner={} kinds={:x?} admission=Refuse headroom={:?} returned={} need={}; the fighter stays",
             owner, &wanted[..wanted_count], decision.headroom, returned, decision.need);
     }
-    room
+    Ok((room, costume))
 }
 
 /// rc.14 Gap 3: whether an ordinary group of `members` can be built in the background beside this bank's live window
@@ -2313,7 +2315,8 @@ pub(super) unsafe fn submit(entry: *mut u8, owner: u32, plan: Plan,
         }
     }
     let descriptor = super::native_fighter_install::Descriptor::from_bytes(&plan.descriptor);
-    super::reload_at_pose(BASE.load(Ordering::Acquire), entry, &descriptor, pose);
+    // Planning excludes a changed FE palette from the bank path.
+    super::reload_at_pose(BASE.load(Ordering::Acquire), entry, &descriptor, pose, None);
     native_window_probe(entry, owner, "after reload start");
     // Loader state 0 runs as soon as this pre-service poll returns (`native_service`): the window leaves first.
     if let Some(outgoing) = outgoing { keep_window(entry, owner, role, keeping, outgoing); }

@@ -2,60 +2,51 @@
 use std::{fs, process::Command};
 
 #[test]
-fn both_ordinary_reloads_keep_the_costume_written_by_the_cold_installer() {
-    let install = block(
-        include_str!("../src/runtime/roster/character_roster.rs"),
-        "unsafe fn reload_at_pose(",
-    );
-    assert!(
-        install.contains(") -> Option<u8>") && install.contains("Some(descriptor.costume())"),
-        "return a costume receipt only when the cold installer writes the presentation row"
-    );
-    for (role, source) in [
-        ("Player", include_str!("../src/runtime/mii/mii_ordinary_player.rs")),
-        ("CPU", include_str!("../src/runtime/mii/mii_ordinary_cpu.rs")),
+fn invalid_cold_reload_rows_are_refused_before_install_ownership() {
+    for (label, source, seam) in [
+        ("Player", include_str!("../src/runtime/mii/mii_ordinary_player.rs"), "unsafe fn begin_prepare("),
+        ("CPU", include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), "unsafe fn begin_prepare("),
+        ("generic", include_str!("../src/runtime/roster/character_roster.rs"), "unsafe fn service_body("),
     ] {
-        assert!(
-            source.contains("current.published_costume = published_costume;\n        current.installing=false;"),
-            "{role}: carry the installed costume on the current ticket before admitting native callbacks"
-        );
+        let phase = block(source, seam);
+        let admission = phase.rfind("body_bank::reload_room(").unwrap();
+        let refusal = phase[admission..].find("Err(reason)").unwrap() + admission;
+        let install = phase[admission..].find("INSTALL.try_begin").unwrap() + admission;
+        assert!(admission < refusal && refusal < install, "{label}");
+        assert!(phase[refusal..install].contains("return"));
     }
 }
 
 #[test]
-fn player_ready_checks_the_own_published_costume() {
+fn player_receipt_checks_the_derived_control_and_the_protected_union() {
     let player = include_str!("../src/runtime/mii/mii_ordinary_native.rs");
-    let ready = block(player, "pub(super) unsafe fn completed(");
-    assert!(ready.contains("now.control == role_owner::expected_control(track.before.control, track.published_costume)"));
-    assert!(ready.contains("now.protected==track.before.protected"));
+    for phase in ["pub(super) unsafe fn completed(", "pub(super) unsafe fn generic_completed("] {
+        let guard = block(player, phase);
+        assert!(guard.contains("now.control == role_owner::expected_control("), "{phase}");
+        assert!(guard.contains("now.protected=="), "{phase}");
+    }
 }
 
 #[test]
-fn cpu_prequeue_and_ready_check_the_own_published_costume() {
+fn selector_receipts_preserve_control_on_bank_switches_and_for_parked_owners() {
     let selector = include_str!("../src/runtime/mii/mii_selector_native.rs");
     for phase in ["pub(crate) unsafe fn publication_in(", "pub(crate) unsafe fn completed("] {
         let guard = block(selector, phase);
-        assert!(
-            guard.contains("now.control == role_owner::expected_control(before.control, published_costume)"),
-            "{phase}: require the published colour and preserve the other control bytes"
-        );
-        assert!(guard.contains("now.protected == before.protected"));
+        assert!(guard.contains("source.is_none()"), "{phase}");
+        assert!(guard.contains("role_owner::expected_control(before.control, before.binding.owner, &before.descriptor, descriptor)?"), "{phase}");
+        assert!(guard.contains("else { before.control }"), "{phase}");
+        assert!(guard.contains("now.control == control") && guard.contains("now.protected == before.protected"), "{phase}");
     }
+    assert!(block(selector, "pub(crate) unsafe fn publication_in(")
+        .contains("phase == PublicationPhase::Reload && source.is_none()"));
 }
 
 #[test]
-fn generic_ready_adopts_the_control_of_its_own_cold_installer() {
-    let roster = include_str!("../src/runtime/roster/character_roster.rs");
-    assert!(roster.contains("current.install == install_token"));
-    assert!(roster.contains("current.published_costume = published_costume;"));
-    assert!(roster.contains("complete_generic(entry, active.install, active.target.kind(), active.published_costume)"));
-    assert!(roster.contains("complete_generic(entry, active.install, active.target.kind(), active.slot, active.published_costume)"));
-    let player = include_str!("../src/runtime/mii/mii_ordinary_native.rs");
-    let ready = block(player, "pub(super) unsafe fn generic_completed(");
-    assert!(ready.contains("now.control == role_owner::expected_control(before.control, published_costume)"));
+fn generic_cpu_ready_uses_the_same_selector_as_the_ordinary_cpu() {
     let cpu = include_str!("../src/runtime/mii/mii_ordinary_cpu_native.rs");
-    let ready = block(cpu, "pub(super) unsafe fn generic_completed(");
-    assert!(ready.contains("hat_change:false,original_index:0,published_costume,"));
+    for phase in ["pub(super) unsafe fn completed(", "pub(super) unsafe fn generic_completed("] {
+        assert!(block(cpu, phase).contains("shared::completed("), "{phase}");
+    }
 }
 
 #[test]
@@ -68,12 +59,17 @@ fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
         include_str!("../src/runtime/roster/presentation.rs"),
         "pub(super) unsafe fn publish_costume(",
     );
+    let model = include_str!("../src/model/mii/role_owner.rs");
     let fixture = include_str!("support/form_receipt_writer.rs")
         .replace("// RELOAD_WRITER", reload)
-        .replace("// ROW_WRITER", &writer.replace("pub(super)", "pub(crate)"));
+        .replace("// ROW_WRITER", &writer.replace("pub(super)", "pub(crate)"))
+        .replace("// MODEL", &[
+            block(model, "pub(crate) fn costume_row_allowed("),
+            block(model, "pub(crate) fn reload_costume("),
+            block(model, "pub(crate) fn expected_control("),
+        ].join("\n"));
     run_fixture_with_flags("form-receipt-writer", &fixture, &["-C", "debug-assertions=no"]);
 }
-
 
 fn replace_once(template: String, marker: &str, replacement: &str) -> String {
     assert_eq!(

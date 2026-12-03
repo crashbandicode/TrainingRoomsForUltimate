@@ -282,7 +282,6 @@ struct Active {
     forms: Forms,
     slot: Option<usize>,
     costume: Option<u8>,
-    published_costume: Option<u8>,
     restores_costume: bool,
     ticks: usize,
     phase: u32,
@@ -1180,23 +1179,23 @@ unsafe fn reload_at_pose(
     entry: *mut u8,
     descriptor: &native_fighter_install::Descriptor,
     pose: native_reload_pose::ReloadPose,
-) -> Option<u8> {
+    costume: Option<u8>,
+) {
     // A Reload destroys only the native window: detached bank groups go first.
     let owner = read(entry, 0xe0);
-    let published_costume = if body_bank::costume_reload(
+    if body_bank::costume_reload(
         owner, descriptor.bytes(), native_fighter_install::Descriptor::copy_from(entry).bytes(),
     ) {
         body_bank::before_costume_reload(entry);
-        crate::runtime::roster::presentation::publish_costume(base, owner, descriptor.costume());
-        Some(descriptor.costume())
     } else {
         body_bank::before_reload(entry);
-        None
-    };
+    }
+    if let Some(costume) = costume {
+        crate::runtime::roster::presentation::publish_costume(base, owner, costume);
+    }
     body_bank::retire_for_canonical(entry, descriptor.bytes());
     pose.stage();
     native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);
-    published_costume
 }
 
 unsafe fn ready_forms(entry: *const u8, owner: u32) -> Option<(Forms, u32)> {
@@ -1409,10 +1408,10 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             mii_hud_portrait::before_refresh(entry, owner, active.target.kind());
             refresh_hud(entry, owner, active.target.kind());
             if owner == 0 {
-                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind(), active.published_costume);
+                mii_ordinary_player::complete_generic(entry, active.install, active.target.kind());
             }
             if role == Role::Cpu {
-                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot, active.published_costume);
+                mii_ordinary_cpu::complete_generic(entry, active.install, active.target.kind(), active.slot);
             }
             crate::runtime::roster::cycle_preload::foreground_settled();
             finish_install(active.install, "roster ready");
@@ -1686,10 +1685,10 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     let mut state = state_for(role).lock();
     if state.pending != Some(request) || state.epoch != request.epoch { return; }
     request.reload_wait = wait;
-    match room {
-        ReloadRoom::Fits => state.pending = None,
-        ReloadRoom::Freeing => { state.pending = Some(request); return; }
-        ReloadRoom::Short => {
+    let costume_write = match room {
+        Ok((ReloadRoom::Fits, write)) => { state.pending = None; write }
+        Ok((ReloadRoom::Freeing, _)) => { state.pending = Some(request); return; }
+        Ok((ReloadRoom::Short, _)) => {
             state.pending = None;
             if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }
             drop(state);
@@ -1698,7 +1697,15 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
             notify(role, "Not enough memory to load this fighter".into());
             return;
         }
-    }
+        Err(reason) => {
+            state.pending = None;
+            if request.restoring { WAITING_MEMORY.lock().manual_request(role as usize); }
+            drop(state);
+            trace!("[CharacterRoster] reload admission owner={} reason={}", owner, reason);
+            clip_dropped(role, request.selection, request.restoring);
+            return;
+        }
+    };
     let Some(install_token) = INSTALL.try_begin(true) else {
         state.pending = Some(request);
         return;
@@ -1718,7 +1725,6 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         forms,
         slot,
         costume,
-        published_costume: None,
         restores_costume: temporary_costume,
         ticks: 0,
         phase: u32::MAX,
@@ -1739,13 +1745,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         mii_ordinary_cpu::begin_generic(entry, install_token, descriptor.bytes());
     }
     let base = BASE.load(Ordering::Acquire);
-    let published_costume = reload_at_pose(base, entry, &descriptor, pose);
-    if published_costume.is_some() {
-        let mut state = state_for(role).lock();
-        if let Some(current) = state.active.as_mut().filter(|current| current.install == install_token) {
-            current.published_costume = published_costume;
-        }
-    }
+    reload_at_pose(base, entry, &descriptor, pose, costume_write);
 }
 
 /// Called before native entry destruction, while that argument is still owned.

@@ -42,7 +42,6 @@ struct Owner {
 #[derive(Clone)]
 struct Track {
     ticket:Ticket, gate:Gate, token:InstallToken, installing:bool, retained_o:bool,
-    published_costume: Option<u8>,
     /// WP5b: set once when a committed track can no longer be adopted and waits for exact
     /// destruction (`transition::Recovery::AwaitDestruction`); the reason names the outcome.
     recovering:Option<&'static str>,
@@ -1205,21 +1204,22 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         STATE.lock().demand=waits.then_some(request);
         if waits {return false;}
     }
-    if !reuse {
+    let costume_write = if !reuse {
         let mut wait=STATE.lock().reload_wait;
         match super::body_bank::reload_room(current.binding.owner,&physical,&current.descriptor,&mut wait) {
-            ReloadRoom::Fits=>{}
-            ReloadRoom::Freeing=>{
+            Ok((ReloadRoom::Fits, write))=>write,
+            Ok((ReloadRoom::Freeing, _))=>{
                 let mut s=STATE.lock();if s.request==Some(request) {s.reload_wait=wait;}
                 return false;
             }
-            ReloadRoom::Short=>{
+            Ok((ReloadRoom::Short, _))=>{
                 refuse_request(request,MEMORY_REFUSAL);
                 // restriction: reload-short-memory
                 notify(Role::Cpu,"Not enough memory to load this fighter".into());return false;
             }
+            Err(reason)=>{refuse_request(request,reason);note(reason);return false;}
         }
-    }
+    } else { None };
     if !permitted(){return false;}
     let Some(pose)=capture_reload_pose(entry,current.binding.owner) else {
         refuse_request(request,"CPU position not ready before reload");return false;
@@ -1257,7 +1257,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                     .then_some(origin.current_record),published:None,exit:exit && reuse,requester:request.owner()});}
             drop(registry);None
         } else {
-            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,published_costume:None,
+            let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,
                 data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,hat_change,
                     origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)
                         .then_some(origin.current_record),
@@ -1275,9 +1275,9 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,
         track.destination.cursor,&current.record[88..104]);
     trace!("[MiiOrdinaryCpu] staged ticket={:?} bank_build={} descriptor={:02x?}",track.ticket,track.bank,track.descriptor);
-    let (submitted, published_costume) = match plan {
-        Some(p) if track.bank => (super::body_bank::submit(entry,current.binding.owner,p,pose), None),
-        _ => (true, reload_at_pose(base(),entry,&staged,pose)),
+    let submitted = match plan {
+        Some(p) if track.bank => super::body_bank::submit(entry,current.binding.owner,p,pose),
+        _ => { reload_at_pose(base(),entry,&staged,pose,costume_write); true }
     };
     if !submitted {
         // The bank refused before any native write: no Reload was issued.
@@ -1298,7 +1298,6 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         return false;
     }
     if let Some(current)=STATE.lock().track.as_mut().filter(|t|t.ticket==track.ticket) {
-        current.published_costume = published_costume;
         current.installing=false;
     }
     true
@@ -1672,7 +1671,7 @@ pub(super) unsafe fn begin_generic(entry:*mut u8,token:InstallToken,descriptor:&
     s.generic=Some(Generic {token,before,expected,live,descriptor:*descriptor});
 }
 #[inline(never)]
-pub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,cursor:Option<usize>,published_costume:Option<u8>) {
+pub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,cursor:Option<usize>) {
     if !enabled() {return;}
     let generic={
         let mut s=STATE.lock();
@@ -1681,7 +1680,7 @@ pub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,
         } else {None}
     };
     let Some(g)=generic else {return;};
-    match native::generic_completed(&g,kind,cursor,published_costume) {
+    match native::generic_completed(&g,kind,cursor) {
         Ok(now)=>trace!("[MiiOrdinaryCpu] generic CPU owner committed kind={:#x} index={} cursor={:?}",
             kind,now.index,cursor),
         Err(reason)=>trace!("[MiiOrdinaryCpu] generic CPU commit refused; owner unchanged reason={}",reason),

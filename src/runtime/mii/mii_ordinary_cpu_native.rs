@@ -116,7 +116,7 @@ fn target(track:&super::Track)->shared::PublicationTarget<'_> {
         payload:track.publish.filter(|_|policy::saved_payload_routes_to_destination(
             published,track.before.binding.record_index)),
         scalars:track.publish.map_or(track.origin_scalars,Scalars::saved),source:None,
-        hat_change:track.hat_change,original_index:track.origin_index,published_costume:track.published_costume}
+        hat_change:track.hat_change,original_index:track.origin_index}
 }
 /// `allowed`: the gate writer's receipt (`ExpectedMutation::ConfigureSkipped`) when it installed the
 /// configure-equivalent `O+0x68`/tokens on the skip path (U5, W-M2-4), otherwise `None`.
@@ -170,7 +170,7 @@ fn bank_target<'a>(bank:&'a super::BankTrack,c:Configuration)->shared::Publicati
     let published=u16::from_le_bytes([bank.descriptor[0x46],bank.descriptor[0x47]]);
     shared::PublicationTarget {before:&bank.before,descriptor:&bank.descriptor,
         payload:Some(c).filter(|_|policy::saved_payload_routes_to_destination(published,bank.before.binding.record_index)),
-        scalars:Scalars::saved(c),source:None,hat_change:bank.hat_change,original_index:bank.origin_index,published_costume:None}
+        scalars:Scalars::saved(c),source:None,hat_change:bank.hat_change,original_index:bank.origin_index}
 }
 unsafe fn retained_origin_bank(bank:&super::BankTrack)->Result<(),&'static str> {
     if bank.origin_index==bank.before.binding.record_index {return Ok(());}
@@ -560,13 +560,13 @@ unsafe fn exit_adopt(bank:&super::BankTrack,plan:&ExitPlan,now:&Snapshot)->Resul
 }
 
 /// Reuse the native before/after proof while the generic roster still holds INSTALL.
-pub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,cursor:Option<usize>,published_costume:Option<u8>)
+pub(super) unsafe fn generic_completed(g:&super::Generic,kind:u32,cursor:Option<usize>)
     ->Result<Snapshot,&'static str> {
     // No origin is loaded here. shared::completed discards original_index;
     // this generic path does not publish a hat row.
     let completion=shared::completed(shared::PublicationTarget {
         before:&g.before,descriptor:&g.descriptor,payload:None,scalars:g.before.scalars,source:None,
-        hat_change:false,original_index:0,published_costume,
+        hat_change:false,original_index:0,
     })?;
     let now=completion.now;
     // Explicit bank receipt: an owned ready bank whose physical group is exactly this
