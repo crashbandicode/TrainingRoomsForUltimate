@@ -205,21 +205,66 @@ fn unchanged_legacy_kind_inherits_the_native_palette() {
     assert_eq!(saved.requested_costume(6), None);
 }
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static ORIGINAL_KINDS: [AtomicU32; 2] = [AtomicU32::new(u32::MAX), AtomicU32::new(u32::MAX)];
+// ORIGINAL_PICK
+
+enum Selection { Direct, Cycle, RefreshPartners }
+
+fn generic_palette(
+    role: Role, current: u32, inherited: u8, target: TrioFighter, selection: Selection, slot: Option<usize>,
+) -> u8 {
+    struct Request { selection: Selection }
+    let request = Request { selection };
+    let _ = (role, current);
+    // GENERIC_PALETTE
+    costume.unwrap_or(inherited)
+}
+
 #[test]
 fn generic_reload_leaves_the_alph_palette_with_its_body() {
-    enum Selection { Direct, Cycle, RefreshPartners }
-    struct Request { selection: Selection }
+    let _guard = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
+    for (role, css) in [(Role::Player, 2), (Role::Cpu, 3)] {
+        ORIGINAL_KINDS[role as usize].store(0x2b | (css << 8), Ordering::Relaxed);
+        let mario = TrioFighter::MARIO;
+        assert_eq!(generic_palette(role, 0x2b, 7, mario, Selection::Direct, None), css as u8);
+        assert_eq!(generic_palette(role, 0x2b, 7, mario, Selection::Cycle, Some(0)), css as u8);
+    }
+}
+
+#[test]
+fn generic_original_cycle_reuses_the_unpaired_css_palette() {
+    let _guard = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
+    ORIGINAL_KINDS[Role::Cpu as usize].store(5 << 8, Ordering::Relaxed);
+    assert_eq!(generic_palette(Role::Cpu, 0x56, 7, TrioFighter::MARIO, Selection::Cycle, None), 5);
+}
+
+#[test]
+fn generic_palette_preserves_explicit_forms_and_exact_returns() {
+    let _guard = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
     let role = Role::Player;
-    let original_pick = |_: Role| Some((TrioFighter::from_kind(0x2b).unwrap(), 0u8));
-    let choose = |target: TrioFighter, selection: Selection, slot: Option<u8>| {
-        let request = Request { selection };
-        let inherited = 4u8;
-        // GENERIC_PALETTE
-        costume.unwrap_or(inherited)
-    };
-    assert_eq!(choose(TrioFighter::MARIO, Selection::Direct, None), 0, "Mario inherits the CSS colour");
-    assert_eq!(choose(TrioFighter::MARIO, Selection::Cycle, Some(0)), 0);
+    ORIGINAL_KINDS[role as usize].store(0x2b | (2 << 8), Ordering::Relaxed);
     let pikmin = TrioFighter::from_kind(0x2b).unwrap();
-    assert_eq!(choose(pikmin, Selection::RefreshPartners, None), 4, "a partner refresh keeps Alph");
-    assert_eq!(choose(pikmin, Selection::Direct, None), 4, "a legacy kind-only Pikmin choice inherits");
+    let alph = pikmin.with_form(CostumeForm::Second).unwrap();
+    let saved = TrioFighter::saved_costume(0x2b, 5).unwrap();
+
+    assert_eq!(generic_palette(role, 0x2b, 7, pikmin, Selection::Direct, None), 7);
+    assert_eq!(generic_palette(role, 0, 7, pikmin, Selection::Direct, None), 7);
+    assert_eq!(generic_palette(role, 0x2b, 7, pikmin, Selection::RefreshPartners, None), 7);
+    assert_eq!(generic_palette(role, 0, 3, alph, Selection::Direct, None), 7);
+    assert_eq!(generic_palette(role, 0, 3, alph, Selection::Cycle, Some(1)), 7);
+    assert_eq!(generic_palette(role, 0x2b, 6, saved, Selection::Direct, None), 5);
+    assert_eq!(generic_palette(role, 0x2b, 7, pikmin, Selection::Cycle, None), 2);
+}
+
+#[test]
+fn generic_partner_refresh_and_unobserved_origin_keep_the_live_palette() {
+    let _guard = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
+    let role = Role::Cpu;
+    let popo = TrioFighter::from_kind(0x4b).unwrap();
+    ORIGINAL_KINDS[role as usize].store(0x4b | (2 << 8), Ordering::Relaxed);
+    assert_eq!(generic_palette(role, 0x4b, 3, popo, Selection::RefreshPartners, Some(1)), 3);
+    ORIGINAL_KINDS[role as usize].store(u32::MAX, Ordering::Relaxed);
+    assert_eq!(generic_palette(role, 0x56, 7, popo, Selection::Direct, None), 7);
 }
