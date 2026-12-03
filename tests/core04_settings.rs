@@ -554,6 +554,10 @@ fn form_variants_captured_numbered_and_named_preserve_original_bodies() {
     assert_eq!((named.cpu.fighter_kind, named.cpu.costume, named.cpu.x), (0x56, Some(1), 36.0));
     assert_eq!(std::fs::read(slots_path).unwrap(), FORM_NUMBERED_8C);
     assert_eq!(std::fs::read(named_path).unwrap(), FORM_NAMED_C975);
+
+    let rewritten_dir = dir.join("rewritten-setups");
+    let id = SetupLibrary::new(&rewritten_dir).save_new(&named).unwrap();
+    assert_eq!(std::fs::read(rewritten_dir.join(format!("{id}.json"))).unwrap(), FORM_NAMED_C975);
 }
 
 #[test]
