@@ -204,3 +204,22 @@ fn unchanged_legacy_kind_inherits_the_native_palette() {
     assert_eq!(saved.costume, None);
     assert_eq!(saved.requested_costume(6), None);
 }
+
+#[test]
+fn generic_reload_leaves_the_alph_palette_with_its_body() {
+    enum Selection { Direct, Cycle, RefreshPartners }
+    struct Request { selection: Selection }
+    let role = Role::Player;
+    let original_pick = |_: Role| Some((TrioFighter::from_kind(0x2b).unwrap(), 0u8));
+    let choose = |target: TrioFighter, selection: Selection, slot: Option<u8>| {
+        let request = Request { selection };
+        let inherited = 4u8;
+        // GENERIC_PALETTE
+        costume.unwrap_or(inherited)
+    };
+    assert_eq!(choose(TrioFighter::MARIO, Selection::Direct, None), 0, "Mario inherits the CSS colour");
+    assert_eq!(choose(TrioFighter::MARIO, Selection::Cycle, Some(0)), 0);
+    let pikmin = TrioFighter::from_kind(0x2b).unwrap();
+    assert_eq!(choose(pikmin, Selection::RefreshPartners, None), 4, "a partner refresh keeps Alph");
+    assert_eq!(choose(pikmin, Selection::Direct, None), 4, "a legacy kind-only Pikmin choice inherits");
+}
