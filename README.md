@@ -1,6 +1,6 @@
 # TrainingRooms for Ultimate
 Practise matchups, edit recordings and play training games in Super Smash Bros. Ultimate.<br>
-[Download a published release](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) · [Player guide](docs/README.md) · [v0.4.0 candidate status](docs/CURRENT-RELEASE.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
+[Download v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) · [Player guide](docs/README.md) · [Release details · December 3, 2026](docs/CURRENT-RELEASE.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
 
 ## Notable features
 
