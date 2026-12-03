@@ -992,11 +992,16 @@ impl Btt {
 
     /// One P1 poll, before the game maps it: true while the game must not see the controller (Placing). In Ready the first
     /// input starts the clock: a button, or the stick leaving its dead zone after it had been inside it.
+    #[cfg(test)]
     pub fn feed(&mut self, p: Pad) -> bool {
+        self.feed_cursor(p, |_, _, to| to)
+    }
+
+    pub fn feed_cursor(&mut self, p: Pad, stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
         match self.phase {
-            Phase::Placing => self.placing(p, was),
+            Phase::Placing => self.placing(p, was, stop),
             Phase::Ready => {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
                 self.still |= !tilt;
@@ -1010,7 +1015,7 @@ impl Btt {
         hide
     }
 
-    fn placing(&mut self, p: Pad, was: u16) {
+    fn placing(&mut self, p: Pad, was: u16, stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
         let b = bounds(self.range, self.view, self.ground);
         let down = |k: u8| p.held & bit(k) != 0;
         let pressed = |k: u8| p.pressed & bit(k) != 0;
@@ -1020,9 +1025,13 @@ impl Btt {
         // A camera change alone never moves the cursor: it is kept in the box when it moves, and once the camera has settled, so
         // it never stays off screen either (btt-5, 11-15; Eden rc14-int3-rr2-f1 dragged an untouched cursor 100 units up).
         let clamp = tilt.iter().chain(&unit).any(|v| *v != 0.0) || self.calm >= CALM;
+        let from = self.cursor;
         for (i, range) in b.into_iter().enumerate() {
             let at = self.cursor[i] + tilt[i] + unit[i];
             self.cursor[i] = if clamp { at.clamp(range[0], range[1]) } else { at };
+        }
+        if self.cursor != from {
+            self.cursor = stop(self.stage, from, self.cursor);
         }
         // B removes the last target on release, if nothing else was pressed while it was held.
         if pressed(B) || held_b && p.pressed != 0 {
@@ -1092,28 +1101,18 @@ impl Btt {
         }
     }
 
-    /// A draws immediately under frame advance. Only the newly placed tail needs a live stage ray.
-    pub fn check_placements(&mut self, mut solid: impl FnMut([f32; 2]) -> bool) {
+    /// Only targets placed since the last fighter pass need a live ray. Loaded courses bypass this tail.
+    pub fn check_placements(&mut self, mut surface: impl FnMut([f32; 2]) -> Option<f32>) {
         let count = core::mem::take(&mut self.unchecked) as usize;
-        for i in (self.n - count..self.n).rev() {
-            if solid(self.at[i]) {
-                self.at.copy_within(i + 1..self.n, i);
-                self.n -= 1;
-                let below = (1u64 << i) - 1;
-                self.purple = (self.purple & below) | ((self.purple >> 1) & !below);
-                if self.phase != Phase::Placing {
-                    if self.red() == 0 {
-                        self.start();
-                    } else {
-                        self.attempt_change = Some(AttemptChange::Fresh);
-                    }
-                }
-                self.say(false, format_args!("Inside solid stage")); // restriction: btt-solid-target
+        for at in &mut self.at[self.n - count..self.n] {
+            if let Some(y) = surface(*at) {
+                at[1] = y + 0.1;
             }
         }
     }
 
-    /// Save: the layout, to a tenth, as a new file (the writer's); its answer chooses it, first of the five (`adopt`).
+    /// Save the input-time layout, to a tenth, as a new file. A held game's pending placements settle on the next
+    /// fighter pass, without rewriting a snapshot already handed to the writer. Its answer chooses the file (`adopt`).
     fn save(&mut self) {
         if self.n == 0 {
             self.say(false, format_args!("Place at least one target"));

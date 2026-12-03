@@ -21,9 +21,27 @@ use super::{stage_geometry::{self, FloorRay}, notices, states, tech_surfaces};
 const NOTICE: u8 = 0x35;
 const INSET_BACKING: [u8; 4] = [10, 15, 27, 235];
 
+enum Terrain {
+    Body(i32, Outline),
+    Zone(Stage),
+}
+
+impl Terrain {
+    fn zone(&self) -> Option<&Stage> {
+        match self { Self::Zone(stage) => Some(stage), Self::Body(..) => None }
+    }
+
+    fn main(&self) -> (i32, &[Segment]) {
+        match self {
+            Self::Body(id, outline) => (*id, outline.segments()),
+            Self::Zone(stage) => (stage.id(), stage.main_segments()),
+        }
+    }
+}
+
 struct State {
     epoch: u32,
-    stage: Option<Stage>,
+    stage: Option<Terrain>,
     wizard: Option<Wizard>,
 }
 
@@ -85,9 +103,15 @@ pub fn reset() {
 pub fn with_stage<T>(read: impl FnOnce(&Stage) -> T) -> Option<T> {
     let state = STATE.try_lock()?;
     (state.epoch == epoch())
-        .then_some(state.stage.as_ref())
+        .then_some(state.stage.as_ref().and_then(Terrain::zone))
         .flatten()
         .map(read)
+}
+
+pub fn with_main<T>(id: i32, busy: Option<T>, read: impl FnOnce(&[Segment]) -> T) -> Option<T> {
+    let Some(state) = STATE.try_lock() else { return busy; };
+    let (cached, main) = state.stage.as_ref()?.main();
+    (state.epoch == epoch() && cached == id).then(|| read(main))
 }
 
 pub fn preferences(stage: &Stage) -> Option<[u8; 4]> {
@@ -123,7 +147,7 @@ pub unsafe fn prepare(p1: usize) -> Geometry {
     let Some(mut state) = STATE.try_lock() else {
         return Geometry::Pending;
     };
-    if state.epoch == generation && state.stage.as_ref().is_some_and(|s| s.id() == id) {
+    if state.epoch == generation && state.stage.as_ref().and_then(Terrain::zone).is_some_and(|s| s.id() == id) {
         return Geometry::Ready;
     }
     // A same-match stage change retires both the geometry and the editor.
@@ -145,23 +169,41 @@ pub unsafe fn prepare(p1: usize) -> Geometry {
     if generation != epoch() || state.epoch != generation {
         return Geometry::Pending;
     }
-    if state.stage.is_none() {
-        state.stage = stage;
+    if let Some(stage) = stage {
+        state.stage = Some(Terrain::Zone(stage));
     }
-    match state.stage.as_ref() {
+    match state.stage.as_ref().and_then(Terrain::zone) {
         Some(stage) if stage.id() == id => Geometry::Ready,
         Some(_) => Geometry::Pending,
         None => Geometry::Unavailable,
     }
 }
 
-unsafe fn read_stage(p1: usize, id: i32) -> Option<Stage> {
+/// BTT needs only the closed solid body, including on stages with no usable Egg zone.
+pub unsafe fn prepare_body(p1: usize, id: i32) {
+    let generation = epoch();
+    if id < 0 || with_main(id, Some(()), |_| ()).is_some() || states::is_loading() { return; }
+    let Some((outline, _, _)) = read_body(p1) else { return; };
+    let Some(mut state) = STATE.try_lock() else { return; };
+    if generation != epoch() || state.epoch == generation && state.stage.as_ref().is_some_and(|s| s.main().0 == id) { return; }
+    if state.wizard.is_some() { close(); }
+    state.epoch = generation;
+    state.stage = Some(Terrain::Body(id, outline));
+    state.wizard = None;
+}
+
+unsafe fn read_body(p1: usize) -> Option<(Outline, [f32; 4], [f32; 4])> {
     let [[left, bottom], [right, top]] = blast()?;
     let camera = natives::camera_limit_range()?;
     let range = [left, right, top, bottom];
     let (mid, limits) = perfect::outline_probe(camera, range)?;
     let ray = FloorRay::new(p1)?;
     let (outline, _) = stage_geometry::training_outline(&ray, mid, limits)?;
+    Some((outline, range, camera))
+}
+
+unsafe fn read_stage(p1: usize, id: i32) -> Option<Stage> {
+    let (outline, range, camera) = read_body(p1)?;
     let mut probe = stage_geometry::RayProbe::new(p1)?;
     Stage::read(id, range, camera, outline, &mut probe).ok().flatten()
 }
@@ -220,7 +262,7 @@ pub unsafe fn frame(fighter: usize) {
     if generation != epoch() || state.epoch != generation {
         return;
     }
-    let Some(stage) = state.stage.as_ref() else {
+    let Some(stage) = state.stage.as_ref().and_then(Terrain::zone) else {
         return;
     };
     let saved = preferences(stage);
@@ -273,7 +315,7 @@ pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
         return false;
     }
     let State {
-        stage: Some(stage),
+        stage: Some(Terrain::Zone(stage)),
         wizard: Some(wizard),
         ..
     } = &mut *state
@@ -321,7 +363,7 @@ fn display(map: impl Fn(Point) -> Point) -> Option<Display> {
     if state.epoch != epoch() || !wizard_active() {
         return None;
     }
-    let stage = state.stage.as_ref()?;
+    let stage = state.stage.as_ref()?.zone()?;
     let wizard = state.wizard?;
     let zone = wizard.zone(stage);
     let [bottom, top] = zone.vertical();

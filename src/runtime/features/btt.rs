@@ -503,7 +503,9 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || COURSE_FENCE.pending() || super::states::buff_hold()) { false }
-        else { mode.feed(Pad { stick, held: sample.held, pressed: sample.pressed, save, load }) };
+        else { mode.feed_cursor(Pad { stick, held: sample.held, pressed: sample.pressed, save, load }, |id, from, to| {
+            super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to)
+        }) };
     publish_course_rules(mode.course_rules());
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
@@ -677,6 +679,9 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     let native = btt::own_camera(facts);
     let range = native.then(|| natives::camera_limit_range()).flatten();
     let stage = natives::stage_id();
+    if native && on() && (placing() || starting()) {
+        super::egg_zone::prepare_body(at, stage);
+    }
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let Some(mut mode) = BTT.try_lock() else { return 0; };
     retire_departed_mode(&mut mode, false);
@@ -706,9 +711,11 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             mode.close_menu(on, start.unwrap_or_default());
         }
         mode.check_placements(|point| {
-            use crate::model::stage_geometry::{classify, Place};
-            native && super::tech_surfaces::blast_bounds().zip(super::stage_geometry::RayProbe::new(at))
-                .is_some_and(|(blast, mut ray)| classify(&mut ray, blast, point) == Ok(Place::Solid))
+            if !native || super::egg_zone::with_main(stage, None, |main| crate::model::edge_juggle::perfect::on_main_boundary(main, point)) == Some(true) {
+                return None;
+            }
+            let blast = super::tech_surfaces::blast_bounds()?;
+            crate::model::stage_geometry::placement_surface(&mut super::stage_geometry::RayProbe::new(at)?, blast, point)
         });
         dispatch(&mut mode, true);
         if on && !super::states::buff_hold() {

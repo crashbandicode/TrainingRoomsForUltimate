@@ -272,7 +272,7 @@ impl Stage {
         &self.outline
     }
 
-    fn main_segments(&self) -> &[Segment] {
+    pub fn main_segments(&self) -> &[Segment] {
         &self.outline.segments()[..usize::from(self.main)]
     }
 

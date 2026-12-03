@@ -147,7 +147,7 @@ fn placement_snaps_a_target_above_solid_stage() {
     s.btt.check_placements(|at| placement_surface(&mut Copied(&lines), blast, at));
     pass(&mut s.btt, &[]);
     assert_eq!(s.btt.layout(), &[[0.0, 0.1]]);
-    assert!(s.text().is_empty());
+    assert_eq!(s.btt.msg.1, 0, "settling a target should not post a notice");
 
     s.tap(&[B]);
     // Undo discards only the last; start can precede the next fighter pass.
@@ -163,7 +163,7 @@ fn placement_snaps_a_target_above_solid_stage() {
     s.btt.check_placements(|point| placement_surface(&mut Copied(&lines), blast, point));
     assert_eq!(s.btt.layout(), &[[0.0, 0.1], [0.0, 8.0], [40.0, 24.0]]);
     assert_eq!(s.btt.purple, 0b100);
-    assert!(s.text().is_empty());
+    assert_eq!(s.btt.msg.1, 0, "settling a target should not post a notice");
     s.btt.check_placements(|_| panic!("a settled course was checked twice"));
 
     s.btt.apply(hot("saved", "Saved inside stage", &[[0.0, -8.0]]));
@@ -667,6 +667,38 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     assert_eq!(s.text(), "Saved: Layout 3 · Battlefield");
     s.idle(130);
     assert_eq!(s.text(), "3/30   1/3 Layout 3 · Battlefield: 1", "the new file is chosen, first of the five");
+}
+
+fn held_save_snapshots_survive_undo_and_load_in_input_order() {
+    let mut s = Sim::placing();
+    s.btt.sense(Some([-240.0, 240.0, 190.0, -140.0]), 0.0);
+    let first = [0.0, -8.0];
+    let second = [20.0, -8.0];
+    for point in [first, second] {
+        s.btt.cursor = point;
+        s.tap(&[A]);
+    }
+    s.chord(true);
+    let before_undo = s.btt.take_ask();
+    s.tap(&[B]);
+    s.chord(true);
+    let after_undo = s.btt.take_ask();
+
+    let loaded = hot("held-course", "Held course", &[[60.0, -8.0]]);
+    s.btt.adopt(five_of(&[loaded]), false);
+    s.chord(false);
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "held-course"));
+    s.btt.check_placements(|_| panic!("loading retires the previous layout's pending placements"));
+    assert_eq!(s.btt.layout(), &[[60.0, -8.0]]);
+
+    match before_undo {
+        Some(Ask::Save(10, 2, at, 0, RuleHandle::ANY)) => assert_eq!(at[..2], [first, second]),
+        other => panic!("first held save: {other:?}"),
+    }
+    match after_undo {
+        Some(Ask::Save(10, 1, at, 0, RuleHandle::ANY)) => assert_eq!(at[0], first),
+        other => panic!("second held save: {other:?}"),
+    }
 }
 
 /// Row 42 (btt-5): the Load chord puts the chosen layout's targets back, still Placing, and uses its file (the writer moves
@@ -1574,6 +1606,7 @@ fn case_table() {
         ("btt_restart", btt_restart as fn()),
         ("btt_layout_per_stage", btt_layout_per_stage as fn()),
         ("layout_save_makes_a_new_file_never_overwrites", layout_save_makes_a_new_file_never_overwrites as fn()),
+        ("held_save_snapshots_survive_undo_and_load_in_input_order", held_save_snapshots_survive_undo_and_load_in_input_order as fn()),
         ("layout_load_puts_the_targets_back", layout_load_puts_the_targets_back as fn()),
         ("layout_chords_step_the_hot_five", layout_chords_step_the_hot_five as fn()),
         ("btt_pictures", btt_pictures as fn()),
