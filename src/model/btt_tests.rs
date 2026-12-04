@@ -177,15 +177,14 @@ fn placement_certifies_each_held_target_in_order_without_snapping() {
         queried.push(at);
         match queried.len() {
             1 => PointCheck::InsideSolid,
-            2 | 5 => PointCheck::Legal,
-            3 => PointCheck::OnPlatform,
+            2 | 3 | 5 => PointCheck::Legal,
             4 => PointCheck::Unread,
             _ => panic!("unexpected placement check"),
         }
     });
     assert_eq!(queried, points[..5]);
-    assert_eq!(s.btt.layout(), [points[1], points[4]]);
-    assert_eq!(s.btt.purple, 0b10);
+    assert_eq!(s.btt.layout(), [points[1], points[2], points[4]]);
+    assert_eq!(s.btt.purple, 0b100);
     assert_eq!(s.btt.phase(), Phase::Ready);
     assert!(!s.btt.placement_pending());
     s.btt.check_placements(|_| panic!("settled target checked twice"));
@@ -200,7 +199,6 @@ fn an_illegal_placement_refuses_only_that_point_and_leaves_the_cursor_free() {
     use crate::model::btt_terrain::PointCheck;
     for (why, notice) in [
         (PointCheck::InsideSolid, "Inside stage"),
-        (PointCheck::OnPlatform, "On a platform"),
         (PointCheck::OutsideBlast, "Outside blast lines"),
         (PointCheck::Unread, "Cannot verify this position"),
     ] {
@@ -462,23 +460,20 @@ fn btt_cursor_clamps_only_to_blast_bounds() {
     assert_eq!(s.btt.cursor(), Some(blast[0]));
 }
 
-fn btt_cursor_can_walk_through_the_stage_while_held() {
+fn btt_placement_cursor_uses_the_same_solid_boundary_while_held() {
     let mut s = Sim::placing();
     s.btt.cursor = [-85.0, -8.0];
     for _ in 0..8 {
-        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, [0.0; 2], |_, _, _| panic!("ordinary cursor queried terrain"));
+        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, [0.0; 2], |_, _, to| [to[0].min(-80.0), to[1]]);
     }
-    assert_eq!(s.btt.cursor(), Some([-69.0, -8.0]), "cross a Battlefield side into the solid");
-    s.btt.cursor = [0.0, -50.0];
-    for _ in 0..28 {
-        s.btt.feed_cursor(Pad { stick: [0.0, 1.0], ..Pad::default() }, [0.0; 2], |_, _, _| panic!("ordinary cursor queried terrain"));
-    }
-    assert_eq!(s.btt.cursor(), Some([0.0, 6.0]), "cross the main body from below");
-    assert!(s.btt.layout().is_empty(), "movement does not place a target");
+    assert_eq!(s.btt.cursor(), Some([-80.0, -8.0]));
+    s.btt.feed_cursor(Pad { stick: [-1.0, 0.0], ..Pad::default() }, [0.0; 2], |_, from, _| from);
+    assert_eq!(s.btt.cursor(), Some([-80.0, -8.0]), "hold when the outline is unavailable");
+    assert!(s.btt.layout().is_empty());
 }
 
 #[test]
-fn btt_active_pen_is_clipped_while_the_ordinary_crosshair_is_free() {
+fn btt_active_pen_uses_the_same_solid_boundary() {
     let mut s = Sim::placing();
     s.tap(&[A]);
     let mut submit = |_, _| panic!("holding the pen does not save a path");
@@ -779,7 +774,7 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     assert!(s.btt.pending_hot().is_some());
     assert!(s.btt.take_ask().is_none());
     assert!(s.btt.layout().is_empty(), "A and Save cannot publish unverified points");
-    let classify = |point| if point == second { PointCheck::OnPlatform } else { PointCheck::Legal };
+    let classify = |point| if point == second { PointCheck::InsideSolid } else { PointCheck::Legal };
     assert_eq!(before_undo.check_save(classify), 1);
     assert_eq!(after_undo.check_save(classify), 0);
     for (saved, omitted) in [(before_undo, 1), (after_undo, 0)] {
@@ -828,6 +823,69 @@ fn one_frame_prompts_for_plain_placement_then_its_held_save() {
     assert_eq!(text(&s.btt, false), None);
     assert_eq!(s.btt.layout(), &[[3.0, 18.0]]);
     assert!(s.text().starts_with("1/30"));
+}
+
+#[test]
+fn cold_cursor_step_uses_the_visible_one_frame_a_and_save_point() {
+    let mut s = Sim::placing();
+    let at = [3.0, 18.0];
+    s.btt.cursor = at;
+    let pad = Pad { stick: [0.5, 0.0], pressed: bit(A), held: bit(A), ..Pad::default() };
+    s.btt.feed_cursor_with(pad, [0.0; 2], |_, _, _| None);
+    s.btt.feed_cursor_with(Pad { stick: [0.0, 0.5], save: true, ..Pad::default() }, [0.0; 2], |_, _, _| {
+        panic!("no cached step may overtake the queued right movement")
+    });
+    assert!(s.btt.cursor_move_pending());
+    assert_eq!(s.btt.cursor(), Some(at));
+    assert!(s.btt.layout().is_empty());
+    let mut save = s.btt.take_ask().unwrap();
+    assert!(save.save_needs_check());
+
+    s.btt.resolve_cursor_move(|seen| { assert_eq!(seen, at); Some(seen) }, |from, to| {
+        assert_eq!((from, to), (at, [4.0, 18.0]));
+        Some(to)
+    });
+    assert_eq!(s.btt.cursor(), Some([4.0, 18.0]));
+    assert!(!s.btt.cursor_move_pending());
+    s.btt.resolve_cursor_move(|_| panic!("no replay"), |_, _| panic!("no backlog"));
+    save.check_save(|point| { assert_eq!(point, at); PointCheck::Legal });
+    s.btt.check_placements(|point| { assert_eq!(point, at); PointCheck::Legal });
+    assert_eq!(s.btt.layout(), &[at]);
+    match save {
+        Ask::Save(_, 1, saved, ..) => assert_eq!(saved[0], at),
+        other => panic!("held Save lost its chord-time point: {other:?}"),
+    }
+}
+
+#[test]
+fn cold_cursor_origin_is_reproved_after_reset_stage_change_and_reentry() {
+    let mut s = Sim::placing();
+    let request = Pad { stick: [0.5, 0.0], ..Pad::default() };
+    let queue = |btt: &mut Btt| { btt.feed_cursor_with(request, [0.0; 2], |_, _, _| None); };
+    let accept = |btt: &mut Btt| btt.resolve_cursor_move(Some, |_, to| Some(to));
+
+    queue(&mut s.btt);
+    accept(&mut s.btt);
+    queue(&mut s.btt);
+    s.btt.resolve_cursor_move(|_| panic!("previous witnessed origin is still current"), |_, to| Some(to));
+    for retire in [Btt::reset as fn(&mut Btt), |btt| { btt.enter(11); }, |btt| {
+        btt.close_menu(false, false);
+        btt.close_menu(true, true);
+    }] {
+        queue(&mut s.btt);
+        retire(&mut s.btt);
+        assert!(!s.btt.cursor_move_pending());
+        queue(&mut s.btt);
+        let mut proved = false;
+        s.btt.resolve_cursor_move(|from| { proved = true; Some(from) }, |_, to| Some(to));
+        assert!(proved);
+    }
+
+    let at = s.btt.cursor();
+    s.btt.reset();
+    queue(&mut s.btt);
+    s.btt.resolve_cursor_move(|_| None, |_, _| panic!("an unproved start cannot move"));
+    assert_eq!(s.btt.cursor(), at);
 }
 
 #[test]
@@ -1526,6 +1584,7 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
         .split_once("static POST_SIM_ATTEMPT").unwrap().0;
     assert!(step.contains("let held_save = ASKS.has_held()"));
     assert!(step.contains("mode.placement_pending() || held_save"));
+    assert!(step.contains("terrain_pending || mode.cursor_move_pending()"));
     assert!(step.contains("super::game_speed::current() == crate::model::game_speed::Speed::OneFrame"));
     assert!(step.contains("PATH_STEP.store(if permit { STEP_NEEDED | prompt }"));
     let hud = source.split_once("pub fn hud()").unwrap().1.split_once("pub fn stage()").unwrap().0;
@@ -1542,7 +1601,10 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
     let pass = source.split_once("unsafe fn pass(").unwrap().1
         .split_once("fn load_course_for_play(").unwrap().0;
     let native = pass.find("check_placements_live(&mut mode").unwrap();
-    assert!(pass[..native].contains("&& owns_terrain_pass(at, stage)"));
+    let movement = pass.find("move_cursor_live(&mut mode, at, stage, save_at)").unwrap();
+    assert!(pass[..movement].contains("&& owns_terrain_pass(at, stage)"));
+    assert!(movement < native);
+    assert!(!poll.contains("move_cursor_live("));
     let owner = source.split_once("fn owns_terrain_pass(").unwrap().1
         .split_once("fn certify_loaded_terrain(").unwrap().0;
     assert!(owner.contains("natives::module_accessor(0)"));
@@ -1873,7 +1935,7 @@ fn case_table() {
         ("btt_placing_inputs", btt_placing_inputs as fn()),
         ("btt_overlap_rule_is_strict_at_apart", btt_overlap_rule_is_strict_at_apart as fn()),
         ("btt_cursor_clamps_only_to_blast_bounds", btt_cursor_clamps_only_to_blast_bounds as fn()),
-        ("btt_cursor_can_walk_through_the_stage_while_held", btt_cursor_can_walk_through_the_stage_while_held as fn()),
+        ("btt_placement_cursor_uses_the_same_solid_boundary_while_held", btt_placement_cursor_uses_the_same_solid_boundary_while_held as fn()),
         ("btt_cursor_stays_free_when_blast_bounds_are_unreadable", btt_cursor_stays_free_when_blast_bounds_are_unreadable as fn()),
         ("btt_ready_waits_for_input", btt_ready_waits_for_input as fn()),
         ("btt_run_and_best", btt_run_and_best as fn()),

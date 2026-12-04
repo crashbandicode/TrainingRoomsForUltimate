@@ -62,6 +62,16 @@ Build tag in the menu footer <video src="https://git.syntaxbyexample.com/intpa/T
 | Exceptions | RC10 and takes naming a different build. |
 | Provenance | [Media index](MEDIA.md). |
 
+### Break the Targets terrain
+
+The placement poll first tries the current stage's cached solid outline. Its stop-and-slide calculation uses the finite-segment projection shared with Tech practice. If the outline is unavailable, the poll queues one movement delta for the admitted Player 1 fighter pass. That pass establishes an air-side origin from a guarded entering face, or continues from the last proven point, then certifies the requested step. At a solid contact it also checks the projected tangential segment before advancing. An unreadable step leaves the last proven cursor position in place.
+
+Ordinary placement and drawing share this mover. The guard at A is independent. A known deep interior in the cached outline is refused immediately. Other points require a guarded leg from witnessed open air. A missing native hit can advance a certified step from air, while a placement point with no proven approach is unreadable. Pass-through platforms do not contribute to the solid query. Confirmed targets retain the exact accepted center. Held Save checks its captured pending suffix in order, and previously saved static anchors keep their coordinates on Load.
+
+The cached outline is prepared on the Training-owned camera path. Local Wireless waiting practice keeps its own camera and uses the same live movement and placement classifier. The game camera projects the logical point. When that point is outside the view, two existing HUD bands draw the shared outward arrow at the screen edge. The arrow does not move the logical point or alter the blast-line limits.
+
+[Placement decisions](DECISIONS.md#btt-placement-bounds)
+
 ### Hitboxes and grab boxes
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5d5806e6352e36af05081590daa383c688c2f98f" autoplay muted loop playsinline controls></video>

@@ -152,13 +152,6 @@ impl FloorRay {
     }
 }
 
-impl Probe for &FloorRay {
-    fn first(&mut self, from: Point, to: f32, platforms: bool) -> Result<Option<Met>, Unread> {
-        // A FloorRay can only be created after admitting the placement-floor reads.
-        unsafe { FloorRay::first(self, from, to, platforms) }
-    }
-}
-
 /// The stage for this pass of Player 1's frame, read by the placement ray. Never kept across frames.
 pub(super) struct RayProbe(FloorRay);
 impl RayProbe {

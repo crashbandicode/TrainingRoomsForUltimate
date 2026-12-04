@@ -748,10 +748,10 @@ pub struct Pill {
     pub color: [u8; 4],
 }
 
-/// Place the existing target cursor picture at the shared practice pointer's tip.
-pub fn cursor_edge_picture(canvas: [f32; 2]) -> Option<Pill> {
-    let tip = edge_pointer(canvas)?[0];
-    Some(Pill { caps: [tip; 2], band: tip, length: 0.0, size: 48.0, rot: 0.0, color: [255; 4] })
+/// The two arms of the shared practice pointer, drawn in existing HUD bands.
+pub fn cursor_arrow(canvas: [f32; 2]) -> Option<[[[f32; 2]; 2]; 2]> {
+    let [tip, _, _, left, right] = edge_pointer(canvas)?;
+    Some([[left, tip], [right, tip]])
 }
 
 /// Reserve a fill band and both curved edges for every recorded hitbox.

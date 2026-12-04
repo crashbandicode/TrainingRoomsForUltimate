@@ -1076,7 +1076,6 @@ fn point_refusal(check: PointCheck) -> Option<&'static str> {
         PointCheck::Legal => None,
         // restriction: btt-placement-terrain
         PointCheck::InsideSolid => Some("Inside stage · target not placed"),
-        PointCheck::OnPlatform => Some("On a platform · target not placed"),
         PointCheck::OutsideBlast => Some("Outside blast lines · target not placed"),
         PointCheck::Unread => Some("Cannot verify this position · target not placed"), // restriction: btt-placement-terrain
     }
@@ -1130,6 +1129,8 @@ pub struct Btt {
     bursts: Bursts,
     layout_pending: bool,
     cursor: [f32; 2],
+    cursor_verified: bool,
+    cursor_move: Option<[f32; 2]>,
     /// The clock in game frames, and the frames left of Done.
     frames: u32,
     left: u16,
@@ -1204,6 +1205,8 @@ impl Btt {
         bursts: [None; 2],
         layout_pending: false,
         cursor: [0.0; 2],
+        cursor_verified: false,
+        cursor_move: None,
         frames: 0,
         left: 0,
         was: 0,
@@ -1687,11 +1690,13 @@ impl Btt {
         self.discard_path_spike();
         (self.phase, self.broken, self.bursts) = (Phase::Placing, 0, [None; 2]);
         self.cursor = clamp_to_blast([0.0, self.here + 15.0], self.blast);
+        self.clear_cursor_move();
         self.attempt_change = None;
         self.wrong_flash = 0;
     }
 
     fn ready(&mut self, change: AttemptChange) {
+        self.clear_cursor_move();
         self.clear_path_editor();
         self.path_generation = self.path_generation.wrapping_add(1);
         if self.attempt_change != Some(AttemptChange::Fresh) {
@@ -1783,6 +1788,15 @@ impl Btt {
     }
 
     pub fn feed_cursor(&mut self, p: Pad, attack_stick: [f32; 2], stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
+        self.feed_cursor_with(p, attack_stick, |stage, from, to| Some(stop_pen(stage, from, to)))
+    }
+
+    pub(crate) fn feed_cursor_with(
+        &mut self,
+        p: Pad,
+        attack_stick: [f32; 2],
+        stop_pen: impl FnOnce(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+    ) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
         match self.phase {
@@ -1804,7 +1818,12 @@ impl Btt {
         hide
     }
 
-    fn placing(&mut self, p: Pad, was: u16, stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
+    fn placing(
+        &mut self,
+        p: Pad,
+        was: u16,
+        stop_pen: impl FnOnce(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+    ) {
         let down = |k: u8| p.held & bit(k) != 0;
         let pressed = |k: u8| p.pressed & bit(k) != 0;
         let (zl, held_b, pick, count) = (down(ZL), down(B), self.pick.unwrap_or(0), self.count());
@@ -1813,13 +1832,16 @@ impl Btt {
         let from = self.cursor;
         let proposed = core::array::from_fn(|i| from[i] + tilt[i] + unit[i]);
         let to = clamp_to_blast(proposed, self.blast);
-        // Only the active pen uses the cached outline. A normal crosshair can
-        // move freely, including inside the stage, before a placement request.
-        self.cursor = if to != from && self.path_draft().is_some() {
-            stop_pen(self.stage, from, to)
-        } else {
-            to
-        };
+        if to != from && self.cursor_move.is_none() {
+            if let Some(at) = stop_pen(self.stage, from, to) {
+                if at != from {
+                    self.cursor = at;
+                    self.cursor_verified = false;
+                }
+            } else {
+                self.cursor_move = Some(core::array::from_fn(|i| tilt[i] + unit[i]));
+            }
+        }
         // B removes the last target on release, if nothing else was pressed while it was held.
         if pressed(B) || held_b && p.pressed != 0 {
             self.clean = p.pressed == bit(B);
@@ -1872,6 +1894,36 @@ impl Btt {
         }
     }
 
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn cursor_move_pending(&self) -> bool {
+        self.cursor_move.is_some()
+    }
+
+    fn clear_cursor_move(&mut self) {
+        self.cursor_move = None;
+        self.cursor_verified = false;
+    }
+
+    /// Resolve at most one requested delta. A held or repeated poll never
+    /// advances the visible cursor or moves the point recorded by A/Save.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn resolve_cursor_move(
+        &mut self,
+        prove: impl FnOnce([f32; 2]) -> Option<[f32; 2]>,
+        step: impl FnOnce([f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+    ) {
+        let Some(d) = self.cursor_move.take() else { return; };
+        let from = if self.cursor_verified {
+            self.cursor
+        } else {
+            let Some(air) = prove(self.cursor) else { return; };
+            air
+        };
+        let to = clamp_to_blast(core::array::from_fn(|i| from[i] + d[i]), self.blast);
+        self.cursor = if from == to { from } else { step(from, to).unwrap_or(from) };
+        self.cursor_verified = true;
+    }
+
     fn none(&mut self) {
         self.say(false, format_args!("No saved layouts on this stage yet"));
     }
@@ -1909,6 +1961,7 @@ impl Btt {
     }
 
     pub(crate) fn discard_placements(&mut self) {
+        self.clear_cursor_move();
         for slot in self.n..self.n + usize::from(self.queued) {
             self.settled_path_anchor(slot, None);
         }
