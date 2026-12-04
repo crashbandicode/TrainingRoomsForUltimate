@@ -215,7 +215,7 @@ fn candidate_load_does_not_stamp_a_file_and_use_requires_the_accepted_binding() 
     let root = scratch.join("root");
     let layout = course(10, [0.0, 0.0], vec![path(0, [100, 0])]);
     let id = save_new_with_paths(&root, layout.stage, "Battlefield", &layout.targets, 2,
-        Some("old-save".to_owned()), (&layout.precision, layout.paths.as_deref().unwrap())).unwrap();
+        Some("old-save".to_owned()), (layout.precision, layout.paths.unwrap())).unwrap();
     let staged = load_candidate(&root, &id, 10).unwrap();
     let stamp = staged.play_stamp();
     assert_eq!(library(&root).load(&id).unwrap().used, staged.used);
