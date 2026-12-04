@@ -33,16 +33,17 @@ fn a_start_outside_the_picture_gets_a_pointer_at_the_border() {
     for x in [-1.0_f32, 0.0, 1.0] {
         for y in [-1.0_f32, 0.0, 1.0] {
             let boundary = [x * half_x, y * half_y];
-            assert!(orbs::cursor_edge_picture(boundary).is_none());
+            assert!(orbs::cursor_arrow(boundary).is_none());
             let outside = [x * (half_x + 1.0), y * (half_y + 1.0)];
-            let marker = orbs::cursor_edge_picture(outside);
+            let marker = orbs::cursor_arrow(outside);
             if x == 0.0 && y == 0.0 {
                 assert!(marker.is_none());
             } else {
-                let marker = marker.unwrap();
-                assert_eq!(marker.band, orbs::edge_pointer(outside).unwrap()[0]);
-                assert!(marker.band[0].abs() + marker.size / 2.0 <= half_x);
-                assert!(marker.band[1].abs() + marker.size / 2.0 <= half_y);
+                let [tip, _, _, left, right] = orbs::edge_pointer(outside).unwrap();
+                assert_eq!(marker.unwrap(), [[left, tip], [right, tip]]);
+                for arm in [left, right] {
+                    assert!((tip[0] - arm[0]) * x + (tip[1] - arm[1]) * y > 0.0);
+                }
             }
         }
     }
