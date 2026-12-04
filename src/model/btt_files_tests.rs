@@ -466,6 +466,15 @@ fn any_hit_layout_keeps_inactive_rules_through_save_and_load() {
 }
 
 #[test]
+fn layout_rejects_conflicting_hit_requirements() {
+    let mut value: serde_json::Value = serde_json::from_slice(MOVING_V4).unwrap();
+    value["precision"]["options"]["any"] = true.into();
+    let layout: Layout = serde_json::from_value(value).unwrap();
+    assert!(layout.precision.options.any_hit && layout.precision.options.random);
+    assert!(matches!(layout.validated_bytes(), Err(StoreError::Parse(_))));
+}
+
+#[test]
 fn any_hit_fits_a_previously_full_precision_record() {
     let mut layout: Layout = serde_json::from_slice(MOVING_V4).unwrap();
     let template = layout.precision.selections[0];

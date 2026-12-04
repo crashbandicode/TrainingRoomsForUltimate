@@ -725,6 +725,7 @@ impl Layout {
         if !Self::SCHEMA_VERSIONS.contains(&self.schema_version) || !named || self.stage < 0 || !targets
             || self.purple.iter().any(|&i| usize::from(i) >= self.targets.len())
             || self.schema_version < 3 && !self.precision.is_default()
+            || self.precision.options.any_hit && self.precision.options.random
         {
             return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a target layout")));
         }
@@ -1701,8 +1702,11 @@ impl Btt {
             self.streak.restart(true);
         }
         (self.phase, self.broken, self.bursts) = (Phase::Ready, 0, [None; 2]);
-        (self.frames, self.left, self.neutral_sticks) = (0, 0, 0);
+        (self.frames, self.left) = (0, 0);
+        self.interrupt_ready_input();
     }
+
+    pub(crate) fn interrupt_ready_input(&mut self) { self.neutral_sticks = 0; }
 
     fn restart(&mut self, change: AttemptChange) {
         self.ready(change);

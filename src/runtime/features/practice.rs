@@ -87,6 +87,9 @@ pub fn start(game: Game, how: How) {
     if game == Game::Btt && scene != start_scene {
         return;
     }
+    if game == Game::Btt && how.btt_path_entry.is_some_and(|entry| super::btt::open_placing_entry(start_scene, entry)) {
+        return;
+    }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
     super::btt::COURSE.cancel();
     super::states::cancel_buffs();
