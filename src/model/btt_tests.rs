@@ -509,7 +509,7 @@ fn btt_ready_requires_a_fresh_stick_after_input_ownership_returns() {
     for (movement, attack) in [([1.0, 0.0], [0.0; 2]), ([0.0; 2], [1.0, 0.0])] {
         let mut s = ready_with_three();
         s.btt.feed(Pad::default());
-        s.btt.interrupt_ready_input();
+        s.btt.interrupt_input();
         let tilted = Pad { stick: movement, ..Pad::default() };
         s.btt.feed_cursor(tilted, attack, |_, _, to| to);
         assert_eq!(s.btt.phase(), Phase::Ready, "a held stick on handback is not a fresh edge");

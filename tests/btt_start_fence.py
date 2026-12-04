@@ -43,7 +43,7 @@ def main():
     dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    publish_path_input(")]
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
-        "pub(crate) fn interrupt_ready_input(",
+        "pub(crate) fn interrupt_input(",
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
         "pub(crate) fn check_placements(", "fn save(&mut self)",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
@@ -116,7 +116,7 @@ APART_CONST
 TOO_CLOSE_FN
 struct Btt {
     phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
-    bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, neutral_sticks: u8,
+    bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, neutral_sticks: u8, clean: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, queued_purple: u32, start_queued: bool, rules: RuleHandle,
     placement_revision: u32, terrain_load: Option<()>,
@@ -383,7 +383,7 @@ fn main() {
     saved[..2].copy_from_slice(&[[70.0, 0.0], [80.0, 0.0]]);
     let mut b = Btt {
         phase: Phase::Placing, stage: 10, n: 1, purple: 0, broken: 0, at: [[0.0; 2]; MAX],
-        bursts: [None; 2], frames: 0, left: 0, neutral_sticks: 0, reload: false, was: 0,
+        bursts: [None; 2], frames: 0, left: 0, neutral_sticks: 0, clean: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
         attempt_change: None, wrong_flash: 0, queued: 0, queued_purple: 0, start_queued: false, rules: RuleHandle(0),
         placement_revision: 0, terrain_load: None, course_signature: 1, assignment_signature: 2,

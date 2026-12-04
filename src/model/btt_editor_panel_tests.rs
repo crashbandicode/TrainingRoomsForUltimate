@@ -55,6 +55,93 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn preview_back_does_not_undo_a_target_on_the_following_release() {
+        let mut mode = placed();
+        tap(&mut mode, B);
+        let place = Pad { held: bit(A), pressed: bit(A), ..Pad::default() };
+        mode.feed(place);
+        for _ in 0..6 {
+            mode.feed(Pad { stick: [1.0, 0.0], ..Pad::default() });
+        }
+        mode.feed(place);
+        let original = mode.layout().to_vec();
+        assert_eq!(original.len(), 2);
+        mode.choose_path_entry(PathEntry::Preview);
+        for (held, pressed) in [(bit(B), bit(B)), (bit(B), 0), (bit(B), 0), (bit(B), 0), (0, 0)] {
+            let pad = mode.path_input(Pad { held, pressed, ..Pad::default() }, &mut |_, _| unreachable!());
+            mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+        }
+        assert!(mode.preview_tick().is_none());
+        assert_eq!(mode.layout(), original, "the B press for Preview must own its release");
+        tap(&mut mode, B);
+        assert_eq!(mode.layout(), &original[..1], "a new placement B still undoes once");
+    }
+
+    fn held_polls(mode: &mut Btt, button: u8, advance: bool) {
+        for (held, pressed) in [(bit(button), bit(button)), (bit(button), 0), (bit(button), 0), (0, 0)] {
+            let pad = mode.path_input(Pad { held, pressed, ..Pad::default() }, &mut |_, _| unreachable!());
+            mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+            if advance {
+                mode.advance_path_preview();
+                mode.check_placements(|_| PointCheck::Legal);
+            }
+        }
+    }
+
+    #[test]
+    fn modal_buttons_own_their_held_polls_at_full_speed_and_one_frame() {
+        for advance in [true, false] {
+            for entry in [PathEntry::Preview, PathEntry::Options, PathEntry::Trace] {
+                let mut mode = placed();
+                let anchor = mode.layout()[0];
+                let b_down = Pad { held: bit(B), pressed: bit(B), ..Pad::default() };
+                mode.feed_cursor(b_down, [0.0; 2], |_, _, to| to);
+                mode.choose_path_entry(entry);
+                for held in [bit(B), 0] {
+                    let pad = mode.path_input(Pad { held, ..Pad::default() }, &mut |_, _| unreachable!());
+                    mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+                }
+                if entry == PathEntry::Options {
+                    held_polls(&mut mode, A, advance);
+                    assert!(mode.path_panel().is_some());
+                }
+                held_polls(&mut mode, B, advance);
+                assert!(mode.path_panel().is_none() && mode.preview_tick().is_none());
+                assert!(mode.editor.choose.is_none());
+                mode.check_placements(|_| PointCheck::Legal);
+                assert_eq!(mode.layout(), [anchor], "{entry:?}, fighter passes {advance}");
+                held_polls(&mut mode, B, advance);
+                assert!(mode.layout().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn covered_input_and_layout_load_cancel_an_armed_placement_undo() {
+        for load in [false, true] {
+            let mut mode = placed();
+            let mut anchor = mode.layout()[0];
+            let b_down = Pad { held: bit(B), pressed: bit(B), ..Pad::default() };
+            mode.feed_cursor(b_down, [0.0; 2], |_, _, to| to);
+            if load {
+                anchor[0] += 20.0;
+                let mut at = [[0.0; 2]; MAX];
+                at[0] = anchor;
+                mode.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1,
+                    stamp: 0, at, purple: 0, rules: RuleHandle::ANY });
+            } else {
+                mode.interrupt_input();
+            }
+            for held in [bit(B), bit(B), 0] {
+                mode.feed_cursor(Pad { held, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+            }
+            assert_eq!(mode.layout(), [anchor]);
+            tap(&mut mode, B);
+            assert!(mode.layout().is_empty());
+        }
+    }
+
+    #[test]
     fn preview_entry_matches_target_options() {
         for with_path in [false, true] {
             let mut menu = placed();

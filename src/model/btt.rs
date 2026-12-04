@@ -1708,10 +1708,13 @@ impl Btt {
         }
         (self.phase, self.broken, self.bursts) = (Phase::Ready, 0, [None; 2]);
         (self.frames, self.left) = (0, 0);
-        self.interrupt_ready_input();
+        self.interrupt_input();
     }
 
-    pub(crate) fn interrupt_ready_input(&mut self) { self.neutral_sticks = 0; }
+    pub(crate) fn interrupt_input(&mut self) {
+        self.neutral_sticks = 0;
+        self.clean = false;
+    }
 
     fn restart(&mut self, change: AttemptChange) {
         self.ready(change);
@@ -1846,7 +1849,8 @@ impl Btt {
         if pressed(B) || held_b && p.pressed != 0 {
             self.clean = p.pressed == bit(B);
         }
-        if !self.start_queued && was & bit(B) != 0 && !held_b && self.clean {
+        // Retire this press on its first release. A later panel-owned B may reach placement already held.
+        if !held_b && core::mem::take(&mut self.clean) && was & bit(B) != 0 {
             self.undo_placement();
         }
         if pressed(A) && !zl && !self.start_queued {
@@ -2076,6 +2080,7 @@ impl Btt {
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
     pub fn apply(&mut self, h: Hot) {
+        self.clean = false;
         self.clear_path_editor();
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
