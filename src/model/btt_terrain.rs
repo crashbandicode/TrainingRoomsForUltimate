@@ -1,8 +1,8 @@
 //! Solid stage certification for authored, center-line target motion.
 
 use super::btt::motion::{CompiledPaths, SegmentCheck};
-use super::edge_juggle::perfect::{inside_main, on_edge, stop_cursor_with, Point, Segment};
-use super::stage_geometry::{self, Probe, Unread};
+use super::edge_juggle::perfect::{inside_main, stop_cursor_with, Point, Segment};
+use super::stage_geometry::Unread;
 use super::tech::{surface::{segment_projection, Line}, Vec2};
 
 /// For a point inside the closed outline, its depth is the shortest distance
@@ -438,7 +438,6 @@ fn point_clear(
 pub(crate) enum PointCheck {
     Legal,
     InsideSolid,
-    OnPlatform,
     OutsideBlast,
     Unread,
 }
@@ -447,14 +446,12 @@ fn in_blast([[left, bottom], [right, top]]: [Point; 2], [x, y]: Point) -> bool {
     (left..=right).contains(&x) && (bottom..=top).contains(&y)
 }
 
-/// Target placement uses the exact center. Paths use the solid query alone
-/// so that they may still cross one-way platforms.
+/// Placement and path drawing both admit pass-through platforms.
 pub(crate) fn point(
     blast: [Point; 2],
     at: Point,
     mapped_point: SegmentCheck,
     mut solid: impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
-    stage: &mut impl Probe,
 ) -> PointCheck {
     if !at.into_iter().all(f32::is_finite) {
         return PointCheck::Unread;
@@ -472,22 +469,7 @@ pub(crate) fn point(
         Ok(false) => return PointCheck::InsideSolid,
         Err(_) => return PointCheck::Unread,
     }
-    match placement_from_air(blast, at, &mut solid) {
-        PointCheck::Legal => {}
-        refused => return refused,
-    }
-    let [[_, bottom], [_, top]] = blast;
-    let end = if at[1] < top { at[1] } else { bottom };
-    let mut on_platform = false;
-    let result = stage_geometry::column(stage, at[0], top, end, true, |line, _| {
-        on_platform = line.through && on_segment(line.ends, at);
-        !on_platform
-    });
-    match result {
-        Err(_) => PointCheck::Unread,
-        Ok(()) if on_platform => PointCheck::OnPlatform,
-        Ok(()) => PointCheck::Legal,
-    }
+    placement_from_air(blast, at, &mut solid)
 }
 
 pub(crate) type SolidCast<'a> = dyn FnMut(Point, Point) -> Result<Option<RayContact>, Unread> + 'a;
@@ -605,12 +587,6 @@ pub(crate) fn cursor_step_from_air(
         Ok(SegmentCheck::Clipped(stop)) => stop,
         _ => stop,
     })
-}
-
-fn on_segment(ends: Segment, at: Point) -> bool {
-    let [a, b] = ends.map(wide);
-    let p = wide(at);
-    on_edge(p, a, b, cross(delta(b, a), delta(p, a)))
 }
 
 /// A real-pass query. No sample is certified from one blocked or ambiguous
@@ -755,7 +731,7 @@ fn contact_point(from: Point, to: Point, hit: RayContact) -> Point {
 
 #[cfg(test)]
 lib_unit_tests! {
-    use crate::model::{btt::SavedPath, stage_geometry::Met};
+    use crate::model::btt::SavedPath;
 
     const BODY: [Segment; 4] = [
         [[2.0, -2.0], [4.0, -2.0]],
@@ -867,14 +843,13 @@ lib_unit_tests! {
 
     #[test]
     fn btt_terrain_point_and_origin_allow_shallow_floor_but_refuse_deep_floor() {
-        let mut miss = Column(|_, _| Ok(None));
         for (y, expected) in [
             (2., PointCheck::Legal),
             (1.999_001, PointCheck::Legal),
             (1.998_999, PointCheck::InsideSolid),
         ] {
             let at = [3., y];
-            assert_eq!(point(BLAST, at, SegmentCheck::Pending, fixture, &mut miss), expected);
+            assert_eq!(point(BLAST, at, SegmentCheck::Pending, fixture), expected);
             assert_eq!(
                 native(BLAST, at, [3., 6.], fixture),
                 if expected == PointCheck::Legal { SegmentCheck::Clear } else { SegmentCheck::Unread },
@@ -917,8 +892,7 @@ lib_unit_tests! {
         let roof_hit = cast(deep, [0., 20.]).unwrap().unwrap();
         assert!(roof_hit.before && roof_hit.shallow_start);
         assert_eq!(roof_hit.t, 0.525);
-        let mut miss = Column(|_, _| Ok(None));
-        assert_eq!(point(BLAST, deep, SegmentCheck::Pending, cast, &mut miss), PointCheck::InsideSolid);
+        assert_eq!(point(BLAST, deep, SegmentCheck::Pending, cast), PointCheck::InsideSolid);
         assert_eq!(native(BLAST, deep, [0., 16.], cast), SegmentCheck::Unread);
 
         let shallow = [0., 10.499_5];
@@ -926,7 +900,7 @@ lib_unit_tests! {
         let exit = cast(shallow, outside).unwrap().unwrap();
         let entry = cast(outside, shallow).unwrap().unwrap();
         assert!(exit.before && entry.after && same_surface(exit, entry));
-        assert_eq!(point(BLAST, shallow, SegmentCheck::Pending, cast, &mut miss), PointCheck::Legal);
+        assert_eq!(point(BLAST, shallow, SegmentCheck::Pending, cast), PointCheck::Legal);
         assert_eq!(native(BLAST, shallow, outside, cast), SegmentCheck::Clear);
     }
 
@@ -1189,15 +1163,6 @@ lib_unit_tests! {
         assert_ne!(mapped(&ring(0.001_2), from, end), SegmentCheck::Clear);
     }
 
-    struct Column<F>(F);
-
-    impl<F: FnMut(Point, f32) -> Result<Option<Met>, Unread>> Probe for Column<F> {
-        fn first(&mut self, from: Point, to: f32, platforms: bool) -> Result<Option<Met>, Unread> {
-            assert!(platforms, "only point admission should use the fixture platform column");
-            (self.0)(from, to)
-        }
-    }
-
     #[test]
     fn btt_terrain_cold_cursor_moves_slides_and_rejects_unproved_starts() {
         assert_eq!(cursor_air_origin(BLAST, [3., 3.], &mut fixture), Some([3., 3.]));
@@ -1231,21 +1196,20 @@ lib_unit_tests! {
         let only_placement_origin_misses = |a, b| {
             if a == at { Ok(None) } else { fixture(a, b) }
         };
-        let mut miss = Column(|_, _| Ok(None));
         assert_eq!(
-            point(BLAST, at, SegmentCheck::Pending, only_placement_origin_misses, &mut miss),
+            point(BLAST, at, SegmentCheck::Pending, only_placement_origin_misses),
             PointCheck::InsideSolid,
             "candidate-origin misses cannot override an entry from verified open air",
         );
         assert_eq!(
-            point(BLAST, at, SegmentCheck::Pending, |_, _| Ok(None), &mut miss),
+            point(BLAST, at, SegmentCheck::Pending, |_, _| Ok(None)),
             PointCheck::Unread,
             "even several misses do not prove a candidate-by-candidate open origin",
         );
         // A mapped exterior result pertains only to the main body; the
         // same native entry vetoes the point in this disconnected body.
         assert_eq!(
-            point(BLAST, at, SegmentCheck::Clear, only_placement_origin_misses, &mut miss),
+            point(BLAST, at, SegmentCheck::Clear, only_placement_origin_misses),
             PointCheck::InsideSolid,
         );
         // The exact entry on the full column cannot disappear merely
@@ -1258,12 +1222,12 @@ lib_unit_tests! {
             }
         };
         assert_eq!(
-            point(BLAST, at, SegmentCheck::Pending, full_axes_only, &mut miss),
+            point(BLAST, at, SegmentCheck::Pending, full_axes_only),
             PointCheck::InsideSolid,
         );
         for at in [[3., 3.], [3., -3.], [1., 0.], [8., 0.], [3., 2.], [3., 1.999_5]] {
             assert_eq!(
-                point(BLAST, at, SegmentCheck::Pending, fixture, &mut miss),
+                point(BLAST, at, SegmentCheck::Pending, fixture),
                 PointCheck::Legal,
                 "a known approach remains open or within the surface allowance at {at:?}",
             );
@@ -1272,65 +1236,40 @@ lib_unit_tests! {
 
     #[test]
     fn btt_terrain_point_admission_distinguishes_interior_boundary_and_blast() {
-        let mut no_column = Column(|_, _| panic!("rejected points cannot reach the platform probe"));
-        assert_eq!(point(BLAST, [3., 0.], SegmentCheck::Pending, fixture, &mut no_column), PointCheck::InsideSolid);
+        assert_eq!(point(BLAST, [3., 0.], SegmentCheck::Pending, fixture), PointCheck::InsideSolid);
         let inside = [3., 0.];
-        assert_eq!(point(BLAST, inside, mapped(&BODY, inside, inside), |_, _| Ok(None), &mut no_column),
+        assert_eq!(point(BLAST, inside, mapped(&BODY, inside, inside), |_, _| Ok(None)),
             PointCheck::InsideSolid, "a native miss cannot admit the mapped body's interior");
-        let mut miss = Column(|_, _| Ok(None));
-        assert_eq!(point(BLAST, [3., 2.], SegmentCheck::Pending, fixture, &mut miss), PointCheck::Legal);
-        assert_eq!(point(BLAST, [3., 2.01], SegmentCheck::Pending, fixture, &mut miss), PointCheck::Legal);
-        assert_eq!(point(BLAST, [-2., 0.], SegmentCheck::Pending, fixture, &mut miss), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 2.], SegmentCheck::Pending, fixture), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 2.01], SegmentCheck::Pending, fixture), PointCheck::Legal);
+        assert_eq!(point(BLAST, [-2., 0.], SegmentCheck::Pending, fixture), PointCheck::Legal);
         let do_not_cast = |_, _| panic!("out-of-bounds points must not reach the solid ray");
         assert_eq!(
-            point(BLAST, [21., 0.], SegmentCheck::Pending, do_not_cast, &mut no_column),
+            point(BLAST, [21., 0.], SegmentCheck::Pending, do_not_cast),
             PointCheck::OutsideBlast,
         );
         assert_eq!(
-            point(BLAST, [f32::NAN, 0.], SegmentCheck::Pending, do_not_cast, &mut no_column),
+            point(BLAST, [f32::NAN, 0.], SegmentCheck::Pending, do_not_cast),
             PointCheck::Unread,
         );
         assert_eq!(
-            point(BLAST, [0., 0.], SegmentCheck::Pending, |_, _| Err(Unread), &mut no_column),
+            point(BLAST, [0., 0.], SegmentCheck::Pending, |_, _| Err(Unread)),
             PointCheck::Unread,
         );
-        assert_eq!(
-            point(BLAST, [0., 0.], SegmentCheck::Pending, fixture, &mut Column(|_, _| Err(Unread))),
-            PointCheck::Unread,
-        );
+
     }
 
     #[test]
-    fn btt_terrain_point_platform_classification_uses_the_exact_segment() {
-        let platform = Met { ends: [[2., 4.], [4., 6.]], stand: true, through: true };
-        let upper = Met { ends: [[2., 8.], [4., 8.]], stand: true, through: true };
-        let mut column = Column(|[x, from]: Point, to: f32| {
-            Ok([upper, platform].into_iter().find(|line| {
-                (2.0..=4.0).contains(&x)
-                    && line.height(x).is_some_and(|y| (to..=from).contains(&y))
-            }))
-        });
+    fn btt_terrain_point_and_path_allow_through_platforms() {
         // The midpoint lies over the solid body. It provides the
         // air witness for the offstage point and the platform tip.
         let centered_blast = [[-14., -20.], [20., 20.]];
-        assert_eq!(point(centered_blast, [3., 5.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
-        assert_eq!(point(centered_blast, [2., 4.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
-        assert_eq!(point(centered_blast, [3., 4.99], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
-        assert_eq!(point(centered_blast, [3., 5.01], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
-        assert_eq!(point(centered_blast, [1., 3.], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
-        assert_eq!(native(BLAST, [3., 4.], [3., 6.], fixture), SegmentCheck::Clear);
-    }
-
-    #[test]
-    fn btt_terrain_point_refuses_a_platform_column_that_exceeds_the_read_bound() {
-        let mut calls = 0;
-        let mut dense = Column(|[_, from]: Point, _| {
-            calls += 1;
-            let y = from - 0.25;
-            Ok(Some(Met { ends: [[-1., y], [1., y]], stand: true, through: true }))
-        });
-        assert_eq!(point(BLAST, [0., 0.], SegmentCheck::Pending, fixture, &mut dense), PointCheck::Unread);
-        assert_eq!(calls, 17);
+        for at in [[3., 5.], [2., 4.], [4., 6.], [3., 4.], [3., 6.], [1., 4.], [5., 6.]] {
+            assert_eq!(point(centered_blast, at, SegmentCheck::Pending, fixture), PointCheck::Legal, "{at:?}");
+        }
+        for (from, to) in [([3., 4.], [3., 6.]), ([3., 6.], [3., 4.])] {
+            assert_eq!(native(BLAST, from, to, fixture), SegmentCheck::Clear);
+        }
     }
 
     #[test]

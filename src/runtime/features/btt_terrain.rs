@@ -84,7 +84,6 @@ impl LiveTerrain {
             at,
             mapped(self.stage, at, at),
             |a, b| native.solid(a, b),
-            &mut &native.ray,
         )
     }
 
