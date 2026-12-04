@@ -164,7 +164,7 @@ impl Btt {
         Ok(())
     }
 
-    #[cfg(target_os = "switch")]
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn eligible_placement_chord(&self, p: Pad, binding: u16) -> bool {
         binding != 0 && binding & self.placement_input.inherited(p.held) == 0
     }
