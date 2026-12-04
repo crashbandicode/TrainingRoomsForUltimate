@@ -624,10 +624,10 @@ unsafe fn score_attempt(
     rule: u8,
     aerial: bool,
     projectiles: (&[TraceHit], bool),
-    mut hit: impl FnMut(usize, [f32; 2], u64, Contact) -> Option<u32>,
+    mut hit: impl FnMut(usize, [f32; 2], u64, Contact) -> Option<[f32; 2]>,
 ) -> u8 {
     if !matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
-        return mode.pass_indexed_with_key(tick, |i, spot, key| hit(i, spot, key, Contact::Ordinary).is_some());
+        return mode.pass_indexed_with_key(tick, |i, spot, key| hit(i, spot, key, Contact::Ordinary));
     }
 
     let mut precision = PRECISION.get().and_then(Mutex::try_lock);
@@ -650,17 +650,17 @@ unsafe fn score_attempt(
     let mut wrong = false;
     let broken = mode.pass_indexed_with_key(tick && restricted.is_some(), |i, spot, key| {
         if red >> i & 1 == 0 {
-            return hit(i, spot, key, Contact::Ordinary).is_some();
+            return hit(i, spot, key, Contact::Ordinary);
         }
         match restricted {
-            Some(false) => hit(i, spot, key, Contact::Ordinary).is_some(),
+            Some(false) => hit(i, spot, key, Contact::Ordinary),
             Some(true) if tick => {
-                let Some(run) = precision.as_deref_mut() else { return false; };
+                let run = precision.as_deref_mut()?;
                 let (selected, decision) = run.frame.resolve(&mut run.attempt, i);
                 wrong |= decision == Verdict::Wrong;
-                selected.is_some_and(|(source, depth)| hit(i, spot, key, Contact::Selected(source, depth)).is_some())
+                selected.and_then(|(source, depth)| hit(i, spot, key, Contact::Selected(source, depth)))
             }
-            _ => false,
+            _ => None,
         }
     });
     #[cfg(feature = "diag")]
@@ -681,7 +681,7 @@ unsafe fn score_attempt(
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<u32>) -> u8 {
+unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
     let owners = published::input_owners();
     // The mode's camera and the stage's range (the normal placing box) where `btt::own_camera` says; elsewhere the game's own
     // camera and the fallback box.
@@ -757,13 +757,14 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             }
             let mut sources = [None; btt::MAX];
             broken = score_attempt(&mut mode, at, tick, rule, aerial, (post_sim, projectile_complete), |slot, spot, key, contact| {
-                let source = hit(slot, spot, key, contact, post_sim);
+                let scored = hit(slot, spot, key, contact, post_sim);
                 #[cfg(feature = "diag")]
-                crate::runtime::diag_reload::path_event(8, key, spot, source.map_or(u64::MAX, u64::from), slot as u64);
+                crate::runtime::diag_reload::path_event(8, key, scored.map_or(spot, |(_, impact)| impact),
+                    scored.map_or(u64::MAX, |(source, _)| u64::from(source)), slot as u64);
                 if owner.is_some() {
-                    sources[slot] = source;
+                    sources[slot] = scored.map(|(source, _)| source);
                 }
-                source
+                scored.map(|(_, impact)| impact)
             });
             #[cfg(feature = "diag")]
             if let Some((frames, key)) = mode.path_sample() {
@@ -1044,17 +1045,17 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
             Contact::Selected(source, depth) => {
                 melee |= source == fighter_id;
                 super::input_display::target_grade(depth);
-                return Some(source);
+                return Some((source, spot));
             }
             Contact::Ordinary => {}
         }
         if let Some(depth) = eggs::deepest(rule, aerial, &hits[..n], spot) {
             melee = true;
             super::input_display::target_grade(depth);
-            Some(fighter_id)
+            Some((fighter_id, spot))
         } else {
             let helper = super::lockon::hit(at, slot + 1, key, rule, aerial, projectiles());
-            let mut source = helper;
+            let mut source = helper.map(|(source, _)| source);
             let depth = eggs::other_break(grader, helper.is_some(), |deepest| {
                 let stock = super::btt_projectiles::hit(
                     at,
@@ -1069,13 +1070,13 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
                 } else {
                     stock
                 }?;
-                source = helper.or(Some(projectile));
+                source = source.or(Some(projectile));
                 Some(depth)
             })?;
             if let Some(depth) = depth {
                 super::input_display::target_grade(depth);
             }
-            source
+            source.map(|source| (source, helper.and_then(|(_, placed_at)| placed_at).unwrap_or(spot)))
         }
     });
     // V2.1: the fighter whose attack broke a target freezes, as on a hit.

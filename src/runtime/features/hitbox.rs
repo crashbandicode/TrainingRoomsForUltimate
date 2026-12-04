@@ -330,7 +330,7 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
             if held {
                 return None;
             }
-            let helper = super::lockon::hit(at, 0, target, rule, aerial, true);
+            let helper = super::lockon::hit(at, 0, target, rule, aerial, true).map(|(source, _)| source);
             source = helper;
             eggs::other_break(grader, helper.is_some(), |deepest| {
                 let (projectile, depth) = super::btt_projectiles::hit(

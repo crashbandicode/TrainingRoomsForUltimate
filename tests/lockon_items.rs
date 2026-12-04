@@ -187,10 +187,10 @@ fn native_damage_is_consumed_only_for_the_matching_live_target() {
     tracker.update(3, [target(7, [24., 8.]), target(8, [24., 8.])], &mut field);
     assert!(tracker.item_mut(4, 0, 7).is_none());
     assert!(tracker.item_mut(3, 1, 7).is_none());
-    assert_eq!(tracker.item_mut(3, 1, 8).copied(), Some(2));
+    assert_eq!(tracker.item_mut(3, 1, 8).map(|(item, at)| (*item, at)), Some((2, Some([24., 8.]))));
     tracker.update(3, [target(9, [24., 8.]), target(8, [24., 8.])], &mut field);
     assert!(tracker.item_mut(3, 0, 7).is_none());
-    assert_eq!(tracker.item_mut(3, 0, 9).copied(), Some(3));
+    assert_eq!(tracker.item_mut(3, 0, 9).map(|(item, at)| (*item, at)), Some((3, Some([24., 8.]))));
 
     let mut damage = 0.;
     assert!(lockon::take_damage(&mut damage, 20.));
@@ -198,6 +198,32 @@ fn native_damage_is_consumed_only_for_the_matching_live_target() {
     assert!(!lockon::take_damage(&mut damage, f32::NAN));
     assert!(!lockon::take_damage(&mut damage, 0.));
     assert!(lockon::take_damage(&mut damage, 5.));
+}
+
+#[test]
+fn moving_helper_damage_reads_only_the_latest_assigned_pose_of_the_owned_item() {
+    let mut field = Field::default();
+    let mut tracker = Tracker::new();
+    let scene = 3;
+    let key = 7;
+    let retry = 8;
+    let prior = [3.5, 6.0];
+    let end = [4.0, 6.0];
+    tracker.update(scene, [target(key, prior), target(key, end)], &mut field);
+    let sample = |tracker: &mut Tracker<u32, 2>, slot, key| {
+        tracker.item_mut(scene, slot, key).map(|(item, at)| (*item, at))
+    };
+    assert_eq!(sample(&mut tracker, 0, key), Some((1, Some(prior))));
+    tracker.update(scene, [target(key, end), target(key, end)], &mut field);
+    assert_eq!(sample(&mut tracker, 0, key), Some((1, Some(end))));
+    assert_eq!(sample(&mut tracker, 1, key), Some((2, Some(end))));
+
+    // A Retry changes the requested key before the next native item update.
+    assert_eq!(sample(&mut tracker, 0, retry), None);
+    tracker.update(scene, [target(retry, prior), None], &mut field);
+    assert_eq!(sample(&mut tracker, 0, key), None);
+    assert_eq!(sample(&mut tracker, 1, key), None);
+    assert_eq!(sample(&mut tracker, 0, retry), Some((3, Some(prior))));
 }
 
 /// rc.15 target-break-area: the lock-on helper's whole native hurt volume lies inside the target picture, so a native hit on
