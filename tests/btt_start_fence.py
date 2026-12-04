@@ -389,7 +389,6 @@ fn main() {
     };
     if matches!(std::env::var("BTT_START_FENCE_CASE").as_deref(), Ok("nana")) {
         check_primary_placement_admission(&mut b);
-    placing_navigation::check(&mut b);
         return;
     }
     // Native terrain may take several admitted passes. A rejection keeps
@@ -512,6 +511,7 @@ fn main() {
     b.phase = Phase::Placing;
     step_load::check(&mut b);
     check_primary_placement_admission(&mut b);
+    placing_navigation::check(&mut b);
 }
 
 const POPO: usize = 0x20_000;
