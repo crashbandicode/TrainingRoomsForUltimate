@@ -908,7 +908,7 @@ fn btt_best_pool_retains_sixteen_fifo_layouts() {
     fn finish(b: &mut Btt, x: f32, frames: u32) {
         let mut at = [[0.0; 2]; MAX];
         at[0] = [x, 15.0];
-        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, at, purple: 0, rules: RuleHandle::ANY });
+        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, stamp: 0, at, purple: 0, rules: RuleHandle::ANY });
         b.close_menu(true, false);
         b.feed(Pad { pressed: bit(A), ..Pad::default() });
         for _ in 0..frames { b.pass(true, |_| false); }

@@ -317,7 +317,6 @@ fn contact_point(from: Point, to: Point, hit: RayContact) -> Point {
 
 #[cfg(test)]
 lib_unit_tests! {
-    use super::*;
     use crate::model::{btt::SavedPath, tech::Vec2};
 
     const BODY: [Segment; 4] = [
@@ -330,7 +329,7 @@ lib_unit_tests! {
     const BLAST: [Point; 2] = [[-20.0, -20.0], [20.0, 20.0]];
 
     fn edge(index: usize) -> Line {
-        let vec = |[x, y]| Vec2 { x, y };
+        let vec = |[x, y]: Point| Vec2 { x, y };
         Line {
             id: index + 1,
             ends: BODY[index].map(vec),

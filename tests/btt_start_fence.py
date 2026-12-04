@@ -92,6 +92,9 @@ impl Btt {
     fn done(&mut self) { self.phase = Phase::Done; }
     fn none(&mut self) {}
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
+    // This fence fixture drives Load and Start without entering a target panel.
+    fn clear_path_editor(&mut self) {}
+    fn preview_tick(&self) -> Option<u32> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
     fn settle_path_edit(&mut self, _: impl FnMut(u32) -> Option<bool>) {}
     fn path_input(&mut self, pad: Pad, _: &mut impl FnMut(i32, ()) -> Option<u32>) -> Pad { pad }
