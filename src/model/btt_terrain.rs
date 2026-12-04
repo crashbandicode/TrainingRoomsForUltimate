@@ -1151,6 +1151,22 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn battlefield_cached_stops_record_the_native_underside_face() {
+        use crate::model::edge_juggle::perfect::stop_cursor_with_face;
+        // Native placement-poll registers from the three consecutive L3 stops on Yoga.
+        let outline = battlefield_cursor_outline();
+        let face = solid_face(battlefield_cursor_face(2));
+        let point = |bits: u64| [f32::from_bits((bits >> 32) as u32), f32::from_bits(bits as u32)];
+        for (from, requested, stopped) in [
+            (0xc29df6c9c1186004, 0xc29b0863c1029a58, 0xc29dd72ec117754b),
+            (0xc29dd72ec117754b, 0xc29ae8c8c101afa0, 0xc29dd72ec117754f),
+            (0xc29dd72ec117754f, 0xc29ae8c8c101afa4, 0xc29dd72ec1177550),
+        ] {
+            assert_eq!(stop_cursor_with_face(&outline, point(from), point(requested)), (point(stopped), face));
+        }
+    }
+
+    #[test]
     fn battlefield_underside_contact_allows_the_recorded_outward_stick() {
         for expired in [false, true] {
             replay_battlefield_outward_stick(
