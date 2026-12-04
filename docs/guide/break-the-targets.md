@@ -16,12 +16,12 @@
 | 3. Select | A adds or removes a hitbox. B returns. Try a removed and a selected hit. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1a9a267c759ac260d9421f6b07aa74252b4b1cc2" autoplay muted loop playsinline controls></video> [Clip](../media/path-select.mp4) |
 | 4. Start / Any selected | Press Plus. **Any selected** accepts either choice. Empty selection accepts ordinary legal hits. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/191aad73ea942d6ab1bf8b76ece14aca6445ac50" autoplay muted loop playsinline controls></video> [Clip](../media/path-any.mp4) |
 | Random per target | **T2 · #4** persists through reversal and Retry. A fresh Start can reroll. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1f900f95a33bcaca632e40e67efa763f224d48d9" autoplay muted loop playsinline controls></video> [Clip](../media/path-random-retry.mp4) |
-| Early and late hits | Thunder’s bolt overlaps. Only the selected spike breaks. | Pending<!--path-thunder.mp4--> |
+| Early and late hits | Thunder’s bolt overlaps. Only the selected spike breaks. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/221f40ce068a800e7b8bf416e464622717bbee8f" autoplay muted loop playsinline controls></video> [Clip](../media/path-thunder.mp4) |
 | Hitboxes at different ranges | Byleth’s inner forward tilt flashes. Tip #4 breaks. | Pending<!--path-tip.mp4--> |
 | Projectiles with no hitbox selected | On admits projectiles and the attacks they launch. Off keeps body hits. | Pending<!--path-projectile.mp4--> |
-| Wrong hit flash | Disc travels on. Flash and burst stay at impact. Off hides the flash. | Pending<!--path-flash.mp4--> |
+| Wrong hit flash | Disc travels on. Flash and burst stay at impact. Off hides the flash. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5bd819c88fc7543cfc8c8ea6ea670f228d293313" autoplay muted loop playsinline controls></video> [Clip](../media/path-flash.mp4) |
 | Accuracy tracking | Only eligible rehits count again. Retry clears hit counts and precision. | Pending<!--path-accuracy.mp4--> |
-| Review Trace | Reopen after preview or a race. The trace lasts until replaced or the session ends. | Pending<!--path-review.mp4--> |
+| Review Trace | Reopen after preview or a race. The trace lasts until replaced or the session ends. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7b74b26cc063bbebe80de50da0a6bcf53b9b3b38" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
 | Save the layout | Load restores routes, speeds, direction, colours, choices, options and bound save. Re-record for Review. | Pending<!--path-save.mp4--> |
 
 ## Place targets and race the clock
