@@ -1388,7 +1388,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         // target's size in the texture's colours; its look scales and fades it (a break grows and fades).
         let mut dot = Orb::NONE;
         dot.radius = eggs::RADIUS;
-        let mut pointer = |[x, y]| {
+        let mut pointer = |[x, y]: [f32; 2]| {
             *border = project_to_canvas([x, y, 0.0], half).filter(|&point| orbs::off_canvas(point));
             border.is_some()
         };
