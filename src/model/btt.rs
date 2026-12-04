@@ -1205,6 +1205,7 @@ pub struct Btt {
     left: u16,
     /// The last poll's buttons, the D-pad repeat counter and whether B is still a clean undo.
     was: u16,
+    placement_input: editor::ButtonHandback,
     rep: u8,
     clean: bool,
     /// Bit 0 tracks a neutral movement stick, bit 1 a neutral attack stick, on the previous Ready poll.
@@ -1290,6 +1291,7 @@ impl Btt {
         frames: 0,
         left: 0,
         was: 0,
+        placement_input: editor::ButtonHandback::EMPTY,
         rep: 0,
         clean: false,
         neutral_sticks: 0,
@@ -1778,6 +1780,7 @@ impl Btt {
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
         (self.phase, self.broken, self.bursts) = (Phase::Placing, 0, [None; 2]);
+        self.resume_placement_input();
         self.clear_cursor_move();
         self.cursor = clamp_to_blast([0.0, self.here + 15.0], self.blast);
         self.attempt_change = None;
@@ -1802,7 +1805,7 @@ impl Btt {
 
     pub(crate) fn interrupt_input(&mut self) {
         self.neutral_sticks = 0;
-        self.clean = false;
+        self.resume_placement_input();
     }
 
     fn restart(&mut self, change: AttemptChange) {
@@ -1991,7 +1994,7 @@ impl Btt {
         if pressed(B) || held_b && p.pressed != 0 {
             self.clean = p.pressed == bit(B);
         }
-        // Retire this press on its first release. A later panel-owned B may reach placement already held.
+        // Retire the arm on its first release.
         if !held_b && core::mem::take(&mut self.clean) && was & bit(B) != 0 {
             self.undo_placement();
         }
@@ -2341,7 +2344,7 @@ impl Btt {
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
     pub fn apply(&mut self, h: Hot) {
-        self.clean = false;
+        self.resume_placement_input();
         self.clear_cursor_move();
         self.clear_path_editor();
         #[cfg(any(test, feature = "diag"))]

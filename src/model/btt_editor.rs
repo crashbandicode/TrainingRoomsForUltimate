@@ -76,6 +76,38 @@ pub(super) struct PathEditor {
     presets: [u8; MAX],
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PathInput { Placement, Choose, Panel, Preview, Trace, Finishing }
+
+/// A button taken by another owner stays unavailable until a physical up sample.
+pub(super) struct ButtonHandback {
+    held: u16,
+    returning: u16,
+}
+
+impl ButtonHandback {
+    pub(super) const EMPTY: Self = Self { held: 0, returning: 0 };
+
+    pub(super) fn return_control(&mut self) { self.returning = u16::MAX; }
+
+    fn hand_back(&mut self, physical: u16) {
+        self.held |= physical;
+    }
+
+    fn inherited(&self, physical: u16) -> u16 {
+        self.held | (self.returning & physical)
+    }
+
+    fn observe(&mut self, physical: u16, taken: u16) -> u16 {
+        let withheld = self.inherited(physical) | taken;
+        self.held = withheld & physical;
+        self.returning = taken;
+        withheld
+    }
+}
+
+enum PathPad { Placement, Editor, FinalStroke }
+
 const SPEEDS: [u32; 3] = [512, 1024, 2048];
 const DEFAULT_PRESET: u8 = 1 | 4;
 // restriction: btt-path-terrain
@@ -130,15 +162,61 @@ impl Btt {
         Ok(())
     }
 
+    #[cfg(target_os = "switch")]
+    pub(crate) fn eligible_placement_chord(&self, p: Pad, binding: u16) -> bool {
+        binding != 0 && binding & self.placement_input.inherited(p.held) == 0
+    }
+
+    /// Sample the physical pad even when another input owner will handle it.
+    pub(crate) fn placement_buttons(&mut self, p: Pad, taken: u16) -> Pad {
+        if self.phase != Phase::Placing {
+            return p;
+        }
+        let returning = self.placement_input.returning == u16::MAX;
+        let withheld = self.placement_input.observe(p.held, taken);
+        self.retire_placement_gestures(withheld, returning || p.pressed & taken != 0);
+        Self::admit_buttons(p, !withheld)
+    }
+
+    pub(super) fn resume_placement_input(&mut self) {
+        if self.phase == Phase::Placing {
+            self.placement_input.return_control();
+            self.retire_placement_gestures(u16::MAX, false);
+        }
+    }
+
     #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn placement_chord_pad(&mut self, p: Pad, owned: bool) -> Pad {
-        if self.phase != Phase::Placing || !owned { return p; }
-        let shoulder = if self.editor.gamecube { ZR } else { super::super::chords::logical::L };
-        if p.held & bit(shoulder) == 0 { return p; }
-        // A chord cannot finish a held pen or release an armed undo/options tap.
-        self.clean = false;
-        self.editor.option_press = None;
-        Pad { held: p.held & (bit(B) | bit(R)), save: p.save, load: p.load, ..Pad::default() }
+    pub(crate) fn placement_step_taken(&self, stepping: bool) -> u16 {
+        if !stepping {
+            return 0;
+        }
+        // Certification of a pending stroke can step while the trace still
+        // owns a genuine R hold, even though all other buttons belong to Step.
+        if self.editor.drawing.as_ref().is_some_and(|d| !d.latched && !d.released) {
+            !bit(R)
+        } else {
+            u16::MAX
+        }
+    }
+
+    fn admit_buttons(p: Pad, allowed: u16) -> Pad {
+        Pad { held: p.held & allowed, pressed: p.pressed & allowed, ..p }
+    }
+
+    fn retire_placement_gestures(&mut self, withheld: u16, interrupted: bool) {
+        if interrupted || withheld & bit(B) != 0 {
+            self.clean = false;
+        }
+        if withheld & bit(ZR) != 0 {
+            self.editor.option_press = None;
+        }
+        if withheld & bit(R) != 0 && self.editor.drawing.as_ref().is_some_and(|d| !d.latched && !d.released) {
+            self.editor.drawing = None;
+        }
+        let snap = if self.editor.gamecube { ZR } else { super::super::chords::logical::L };
+        if withheld & bit(snap) != 0 {
+            self.release_snap_hold();
+        }
     }
 
     pub(super) fn snap_held(&mut self, p: Pad, motion: [f32; 2], armed: bool) -> bool {
@@ -224,7 +302,6 @@ impl Btt {
     }
 
     pub fn choose_path_entry(&mut self, action: PathEntry) {
-        self.clean = false;
         self.editor.choose = Some(action);
         self.editor.option_press = None;
         self.editor.panel = None;
@@ -326,31 +403,68 @@ impl Btt {
         }
     }
 
+    fn path_input_owner(&self) -> PathInput {
+        if self.editor.preview.is_some() { PathInput::Preview }
+        else if self.editor.panel.is_some() { PathInput::Panel }
+        else if self.editor.choose.is_some() { PathInput::Choose }
+        else if let Some(draw) = &self.editor.drawing {
+            if draw.released { PathInput::Finishing } else { PathInput::Trace }
+        } else { PathInput::Placement }
+    }
+
     /// Return the ordinary placement inputs that are still owned by the crosshair.
     pub fn path_input(&mut self, p: Pad, submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>) -> Pad {
         if self.phase != Phase::Placing || self.start_queued { return p; }
+        let owner = self.path_input_owner();
+        let routed = self.path_input_owned(p, submit);
+        let returning = owner != PathInput::Placement && owner != self.path_input_owner();
+        if returning {
+            // This poll is the handback, including the actual close/finish press.
+            self.placement_input.hand_back(p.held);
+            self.retire_placement_gestures(u16::MAX, false);
+        } else if owner != PathInput::Placement || matches!(routed, PathPad::Editor) {
+            // A modal path editor can move its pointer, but it cannot release
+            // placement gestures. A held trace still owns its physical R.
+            self.retire_placement_gestures(!bit(R), false);
+        }
+        match routed {
+            PathPad::Editor => Self::admit_buttons(Pad { stick: [0.; 2], save: false, load: false, ..p }, 0),
+            // Finish at the movement this poll contributed, including D-pad.
+            PathPad::FinalStroke => Self::admit_buttons(p, DPAD),
+            PathPad::Placement if returning => {
+                // Carry only an explicit layout command through the handback.
+                let allowed = if p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0 {
+                    bit(ZL) | DPAD | bit(Y)
+                } else { 0 };
+                Self::admit_buttons(p, allowed)
+            }
+            PathPad::Placement => p,
+        }
+    }
+
+    fn path_input_owned(&mut self, p: Pad, submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>) -> PathPad {
         let pressed = |button| p.pressed & bit(button) != 0;
         let layout_chord = p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0;
         let layout_action = p.save || p.load || layout_chord;
         if self.editor.preview.is_some() {
             if pressed(B) { self.editor.preview = None; }
-            return Pad::default();
+            return PathPad::Editor;
         }
         if self.editor.panel.is_some() && !layout_action {
             self.panel_input(p, submit);
-            return Pad::default();
+            return PathPad::Editor;
         }
         if layout_action {
             self.editor.option_press = None;
             self.editor.choose = None;
             self.editor.drawing = None;
             self.editor.panel = None;
-            return p;
+            return PathPad::Placement;
         }
         if let Some(action) = self.editor.choose {
             if pressed(B) {
                 self.editor.choose = None;
-                return Pad::default();
+                return PathPad::Editor;
             }
             if pressed(A) {
                 let slot = match action {
@@ -361,45 +475,40 @@ impl Btt {
                     self.editor.choose = None;
                     self.begin_path(action, slot as u8, true);
                 }
-                return Pad::default();
+                return PathPad::Editor;
             }
         }
-        let latched = self.editor.drawing.as_ref().is_some_and(|draw| draw.latched);
-        let finish_latched = latched && pressed(A);
+        let finish_latched = self.editor.drawing.as_ref().is_some_and(|draw| draw.latched && pressed(A));
         let ordinary = [B, X, Y, PLUS].iter().any(|&key| pressed(key)) || pressed(A) && !finish_latched;
         if ordinary {
             self.editor.option_press = None;
             self.editor.choose = None;
             self.editor.drawing = None;
-            // A menu trace owns its ending buttons. Other placement inputs keep their usual priority.
-            if latched && pressed(B) {
-                return Pad { pressed: p.pressed & !(bit(B) | bit(A)), ..p };
-            }
-            return p;
+            return PathPad::Placement;
         }
         if let Some(draw) = &mut self.editor.drawing {
-            if draw.released { return Pad::default(); }
+            if draw.released { return PathPad::Editor; }
             if finish_latched || !draw.latched && p.held & bit(R) == 0 {
                 draw.released = true;
                 // The release poll still owns its crosshair movement, including
                 // when an earlier held sample is waiting for a real frame.
-                return Pad { pressed: p.pressed & !bit(A), ..p };
+                return PathPad::FinalStroke;
             }
-            return if draw.pending.is_some() { Pad::default() } else { p };
+            return if draw.pending.is_some() { PathPad::Editor } else { PathPad::Placement };
         }
-        if self.editor.choose.is_some() || self.editor.waiting.is_some() { return p; }
+        if self.editor.choose.is_some() || self.editor.waiting.is_some() { return PathPad::Placement; }
         if pressed(ZR) && p.held & bit(ZL) == 0 { self.editor.option_press = self.nearest_path_slot().map(|i| i as u8); }
         if self.editor.option_press.is_some() && p.pressed & !bit(ZR) != 0 { self.editor.option_press = None; }
         if p.held & bit(ZR) == 0 {
             if let Some(slot) = self.editor.option_press.take() {
                 self.begin_path(PathEntry::Options, slot, false);
-                return Pad::default();
+                return PathPad::Editor;
             }
         }
         if pressed(R) && p.held & bit(ZL) == 0 {
             if let Some(slot) = self.nearest_trace_slot() { self.begin_path(PathEntry::Trace, slot as u8, false); }
         }
-        p
+        PathPad::Placement
     }
 
     pub(super) fn settled_path_anchor(&mut self, queued: usize, kept: Option<usize>) {
@@ -408,6 +517,7 @@ impl Btt {
                 self.editor.drawing.as_mut().expect("queued trace anchor").slot = slot as u8;
             } else {
                 self.editor.drawing = None;
+                self.resume_placement_input();
             }
         }
     }
@@ -469,6 +579,7 @@ impl Btt {
             return;
         }
         let draw = self.editor.drawing.take().expect("released trace");
+        self.resume_placement_input();
         let via = draw.draft.via();
         if via.is_empty() {
             return;
@@ -486,6 +597,7 @@ impl Btt {
     fn reject_path_draft(&mut self) {
         // restriction: btt-path-terrain
         self.editor.drawing = None;
+        self.resume_placement_input();
         self.say(false, format_args!("Cannot verify this segment · previous path kept"));
     }
 

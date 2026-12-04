@@ -119,6 +119,292 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 }
 
 
+
+#[test]
+fn btt_placement_button_ownership_matrix() {
+    use crate::model::{btt::{motion::SegmentCheck, PathEntry}, chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed};
+
+    #[derive(Clone, Copy, Debug)]
+    enum Route {
+        Menu,
+        FirstMenuReturn,
+        Preview,
+        TargetPanel,
+        ChooserBefore,
+        ChooserAfter,
+        LatchedA,
+        LatchedB,
+        HeldRelease,
+        HeldA,
+        HeldB,
+        Load,
+        Chord,
+        TargetStep,
+        SaveStep,
+    }
+
+    fn poll(
+        btt: &mut Btt, sample: chords::Sample, taken: Option<u16>,
+        load: bool, one_frame: bool, stick: [f32; 2], projections: &mut u32,
+    ) -> Pad {
+        btt.set_path_pad_style(sample.gamecube);
+        let pad = btt.placement_buttons(Pad { stick, held: sample.held, pressed: sample.pressed, load, save: false }, taken.unwrap_or(u16::MAX));
+        if taken.is_none() {
+            btt.interrupt_input();
+            return pad;
+        }
+        let pad = btt.path_input(pad, &mut |_, _| panic!("these rows must keep the recorded path"));
+        btt.feed_snap_cursor(pad, [0.0; 2], one_frame, |_, _, to| Some(to), |from, delta| {
+            *projections += 1;
+            let aim = [from[0] + delta[0], from[1] + delta[1]];
+            Some((aim, Some([aim[0], SNAP_TEST_Y])))
+        });
+        if !one_frame {
+            btt.check_placements(|_| PointCheck::Legal);
+            if btt.phase() == Phase::Placing { SnapPad::settle(btt); }
+        }
+        pad
+    }
+
+    let routes = [
+        Route::Menu, Route::FirstMenuReturn, Route::Preview, Route::TargetPanel, Route::ChooserBefore, Route::ChooserAfter,
+        Route::LatchedA, Route::LatchedB, Route::HeldRelease, Route::HeldA, Route::HeldB,
+        Route::Load, Route::Chord, Route::TargetStep, Route::SaveStep,
+    ];
+    // A step inside an existing held Draw does not transfer its physical R to the placement crosshair.
+    for (style, trace) in [(5, raw::R), (STYLE_GAMECUBE, raw::ZR)] {
+        let mut s = Sim::placing();
+        s.tap(&[A]);
+        witness_open_cursor(&mut s.btt);
+        let mode = &mut s.btt;
+        let mut projections = 0;
+        let neutral = chords::Sample::of(style, 0, 0);
+        poll(mode, neutral, Some(0), false, true, [0.0; 2], &mut projections);
+        let entry = chords::Sample::of(style, trace, trace);
+        poll(mode, entry, Some(0), false, true, [0.0; 2], &mut projections);
+        assert!(mode.path_draft().is_some());
+        let step = lobby_speed::step_mask(style);
+        let sample = chords::Sample::of(style, trace | step | raw::PLUS, step | raw::PLUS);
+        let taken = mode.placement_step_taken(true);
+        let got = poll(mode, sample, Some(taken), false, true, [0.0; 2], &mut projections);
+        assert_eq!(got.held, bit(R), "the held trace keeps its owner through native Step, style {style}");
+        assert_eq!(got.pressed, 0);
+        assert!(mode.path_draft().is_some());
+        assert_eq!(mode.phase(), Phase::Placing);
+    }
+
+    for one_frame in [false, true] {
+        for (style, snap, trace, step, options) in [
+            (5, raw::L, raw::R, raw::ZL, raw::ZR),
+            (STYLE_GAMECUBE, raw::REAL_DIGITAL_R, raw::ZR, raw::REAL_DIGITAL_L, raw::REAL_DIGITAL_R),
+        ] {
+            for route in routes {
+                if matches!(route, Route::TargetStep | Route::SaveStep) && !one_frame { continue; }
+                let cases = [raw::A, raw::B, raw::X, raw::Y, raw::PLUS, snap, trace, step, options];
+                for (index, &button) in cases.iter().enumerate() {
+                    if cases[..index].contains(&button) { continue; }
+                    // A physical shoulder cannot be the input held across its own release.
+                    if matches!(route, Route::HeldRelease) && button == trace { continue; }
+                    let case = format!("{route:?}, style={style}, One Frame={one_frame}, raw={button:#x}");
+                    let mut s = Sim::placing();
+                    s.tap(&[A]);
+                    s.place_at(16.0, 15.0);
+                    s.push([-1.0, 0.0], 8);
+                    witness_open_cursor(&mut s.btt);
+                    let mode = &mut s.btt;
+                    let initial = mode.layout().to_vec();
+                    assert_eq!(initial, [[0.0, 15.0], [16.0, 15.0]], "{case}");
+                    if !matches!(route, Route::Load) {
+                        let route = SavedPath { slot: 1, via: vec![[200, 150]], speed: 1024, back_and_forth: true };
+                        let compiled = motion::CompiledPaths::compile(&initial, &[route]).unwrap();
+                        let rules = RuleHandle(12);
+                        mode.replace_course_rules(rules);
+                        mode.adopt_paths(rules, &compiled, compiled.signature(u32::MAX));
+                        assert_ne!(mode.path_signature, 0, "{case}");
+                    }
+                    let baseline_path = (mode.path_signature, mode.allowed_paths);
+                    let baseline_colour = (mode.kind, mode.purple);
+                    let mut projected = 0;
+                    let mut send = |mode: &mut Btt, held, pressed, taken, load, stick| {
+                        let sample = chords::Sample::of(style, held, pressed);
+                        poll(mode, sample, taken, load, one_frame, stick, &mut projected)
+                    };
+                    let neutral = [0.0; 2];
+                    // The setup helper closes Place but bypasses the native owner poll.
+                    send(mode, 0, 0, Some(0), false, neutral);
+                    let mut inherited = button;
+                    match route {
+                        Route::Menu | Route::FirstMenuReturn => {
+                            let mut detector = chords::Detector::new();
+                            detector.poll(
+                                &chords::ChordSet::factory(),
+                                chords::Sample::of(style, raw::B | raw::DPAD_UP, raw::DPAD_UP), false,
+                            );
+                            assert!(detector.consume(chords::Request::OpenMenu), "{case}");
+                            let menu_down = if matches!(route, Route::FirstMenuReturn) { raw::B } else { raw::B | button };
+                            send(mode, menu_down, menu_down, None, false, neutral);
+                            inherited |= raw::B;
+                        }
+                        Route::Preview => {
+                            mode.choose_path_entry(PathEntry::Preview);
+                            assert!(mode.preview_tick().is_some(), "{case}");
+                            inherited |= raw::B;
+                            send(mode, inherited, inherited, Some(0), false, neutral);
+                            assert!(mode.preview_tick().is_none(), "{case}");
+                        }
+                        Route::TargetPanel | Route::ChooserAfter => {
+                            mode.choose_path_entry(PathEntry::Options);
+                            if matches!(route, Route::ChooserAfter) {
+                                // Choose a target, carry the choosing press into its panel, then close it.
+                                let choose = raw::A | (button & !raw::B);
+                                send(mode, choose, choose, Some(0), false, neutral);
+                                inherited |= raw::A;
+                            } else {
+                                send(mode, raw::A, raw::A, Some(0), false, neutral);
+                                send(mode, 0, 0, Some(0), false, neutral);
+                            }
+                            assert_eq!(mode.path_panel().map(|p| p.slot), Some(0), "{case}");
+                            inherited |= raw::B;
+                            send(mode, inherited, raw::B, Some(0), false, neutral);
+                            assert!(mode.path_panel().is_none(), "{case}");
+                        }
+                        Route::ChooserBefore => {
+                            mode.choose_path_entry(PathEntry::Trace);
+                            let mut notice = String::new();
+                            mode.write_path_notice(&mut notice).unwrap().unwrap();
+                            assert!(notice.contains("A choose"), "{case}");
+                            inherited |= raw::B;
+                            send(mode, inherited, inherited, Some(0), false, neutral);
+                            assert!(mode.path_draft().is_none(), "{case}");
+                        }
+                        Route::LatchedA | Route::LatchedB | Route::HeldRelease | Route::HeldA | Route::HeldB => {
+                            let latched = matches!(route, Route::LatchedA | Route::LatchedB);
+                            let entry = if latched {
+                                mode.choose_path_entry(PathEntry::Trace);
+                                raw::A
+                            } else {
+                                trace
+                            };
+                            send(mode, entry, entry, Some(0), false, neutral);
+                            assert!(mode.path_draft().is_some(), "{case}");
+                            if latched { send(mode, 0, 0, Some(0), false, neutral); }
+                            let ending = match route {
+                                Route::LatchedA | Route::HeldA => raw::A,
+                                Route::LatchedB | Route::HeldB => raw::B,
+                                _ => 0,
+                            };
+                            if matches!(route, Route::HeldA | Route::HeldB) { inherited |= trace; }
+                            inherited |= ending;
+                            send(mode, inherited, button | ending, Some(0), false, neutral);
+                            mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| {
+                                panic!("finishing an empty trace cannot change a path")
+                            });
+                            assert!(mode.path_draft().is_none(), "{case}");
+                        }
+                        Route::Load => {
+                            mode.adopt(five_of(&[hot("owner-load.json", "Ownership load", &initial)]), SaveReceipt::Listed);
+                            send(mode, 0, 0, Some(0), true, neutral);
+                            assert!(mode.pending_hot().is_some(), "{case}");
+                            send(mode, button, button, None, false, neutral);
+                            mode.commit_hot_load();
+                            assert!(matches!(mode.take_ask(), Some(Ask::Use(..))), "{case}");
+                        }
+                        Route::Chord => {
+                            let mut detector = chords::Detector::new();
+                            let mut bindings = chords::ChordSet::factory();
+                            let anchor = if button == trace { raw::Y } else { trace };
+                            let chord = anchor | raw::DPAD_UP;
+                            bindings.game_speed = crate::model::menu::chord::Chord(chords::logical_set(style, chord));
+                            detector.poll(&bindings, chords::Sample::of(style, chord, raw::DPAD_UP), false);
+                            assert_eq!(detector.hold_event(), crate::model::game_speed::HoldEvent::Opened, "{case}");
+                            send(mode, chord | button, button, Some(u16::MAX), false, neutral);
+                            detector.poll(&bindings, chords::Sample::of(style, button, 0), false);
+                            assert_eq!(detector.hold_event(), crate::model::game_speed::HoldEvent::Closed, "{case}");
+                            send(mode, button, 0, Some(u16::MAX), false, neutral);
+                        }
+                        Route::TargetStep | Route::SaveStep => {
+                            let step_raw = lobby_speed::step_mask(style);
+                            assert_ne!(step_raw, 0, "{case}");
+                            let physical = step_raw | button;
+                            let (step_edge, step_held) = lobby_speed::step_input(style, physical, physical, 0);
+                            assert!(step_edge && step_held, "native Step did not own the poll: {case}");
+                            for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
+                            send(mode, raw::A, raw::A, Some(0), false, neutral);
+                            send(mode, 0, 0, Some(0), false, neutral);
+                            let mut held_save = if matches!(route, Route::SaveStep) {
+                                mode.save();
+                                let ask = mode.take_ask().expect("Save snapshot was queued");
+                                assert!(matches!(ask, Ask::Save(..)), "{case}");
+                                Some(ask)
+                            } else { None };
+                            let expected = if held_save.is_some() { PlacementStep::Save } else { PlacementStep::Target };
+                            let prompt = mode.placement_step(held_save.is_some());
+                            assert!(prompt == expected, "placement-step prompt did not match: {case}");
+                            assert_eq!(mode.layout(), initial.as_slice(), "{case}");
+                            let taken = mode.placement_step_taken(step_held && prompt != PlacementStep::None);
+                            let got = send(mode, physical, physical, Some(taken), false, neutral);
+                            assert_eq!(got.held | got.pressed, 0, "native Step leaked buttons: {case}");
+                            mode.check_placements(|_| PointCheck::Unread);
+                            if let Some(ask) = held_save.as_mut() {
+                                assert_eq!(ask.check_save(|_| PointCheck::Unread), 1, "{case}");
+                            }
+                            assert!(!mode.placement_pending(), "{case}");
+                            assert!(mode.placement_step(false) == PlacementStep::None, "target-step prompt still shown: {case}");
+                        }
+                    }
+                    assert_eq!(mode.phase(), Phase::Placing, "handoff phase: {case}");
+                    assert_eq!(mode.layout(), initial.as_slice(), "handoff anchors: {case}");
+                    assert_eq!((mode.kind, mode.purple), baseline_colour, "handoff colour: {case}");
+                    assert_eq!((mode.path_signature, mode.allowed_paths), baseline_path, "handoff path: {case}");
+                    let used = chords::logical_set(style, inherited);
+                    // First poll may carry an edge rebuilt from native CURRENT, followed by a held repeat and release.
+                    for (down, edge) in [(inherited, inherited), (inherited, 0), (0, 0)] {
+                        let got = send(mode, down, edge, Some(0), false, neutral);
+                        assert_eq!((got.held | got.pressed) & used, 0, "inherited input leaked: {case}");
+                        assert_eq!(mode.phase(), Phase::Placing, "{case}");
+                        assert_eq!(mode.layout(), initial.as_slice(), "{case}");
+                        assert!(!mode.placement_pending(), "{case}");
+                        assert_eq!((mode.kind, mode.purple), baseline_colour, "{case}");
+                        assert_eq!((mode.path_signature, mode.allowed_paths), baseline_path, "{case}");
+                        assert!(mode.path_draft().is_none() && mode.path_panel().is_none(), "{case}");
+                    }
+
+                    if matches!(route, Route::TargetStep | Route::SaveStep) && button != raw::A {
+                        for _ in 0..8 { send(mode, 0, 0, Some(0), false, [1.0, 0.0]); }
+                    } else if button == raw::A && !matches!(route, Route::TargetStep | Route::SaveStep) {
+                        // Make the positive control unambiguous by moving away from both existing targets.
+                        for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
+                    }
+                    let aim = if style == STYLE_GAMECUBE && button == snap { [0.5, 0.0] } else { neutral };
+                    let got = send(mode, button, button, Some(0), false, aim);
+                    assert_ne!(got.pressed & chords::logical_set(style, button), 0, "real new press lost: {case}");
+                    if button == raw::B || (button == options && button != snap) {
+                        send(mode, 0, 0, Some(0), false, neutral);
+                    }
+                    match button {
+                        raw::A => {
+                            if one_frame {
+                                assert_eq!(mode.layout(), initial.as_slice(), "{case}");
+                                assert!(mode.placement_pending(), "{case}");
+                                mode.check_placements(|_| PointCheck::Legal);
+                            }
+                            assert_eq!(mode.layout().len(), 3, "{case}");
+                        }
+                        raw::B => assert_eq!(mode.layout(), &initial[..1], "{case}"),
+                        raw::X => assert_ne!(mode.kind, baseline_colour.0, "{case}"),
+                        raw::Y => assert_eq!(mode.msg.0.as_str(), "Y again to clear all", "{case}"),
+                        raw::PLUS => assert_eq!(mode.phase(), Phase::Ready, "{case}"),
+                        key if key == snap => assert!(projected > 0, "{case}"),
+                        key if key == trace => assert!(mode.path_draft().is_some(), "{case}"),
+                        key if key == options => assert!(mode.path_panel().is_some(), "{case}"),
+                        _ => assert_eq!(mode.layout(), initial.as_slice(), "{case}"),
+                    }
+                }
+            }
+        }
+    }
+}
+
 const SNAP_TEST_Y: f32 = 10.312_501;
 
 #[test]
@@ -139,7 +425,7 @@ fn btt_snap_ready_preserves_physical_pro_and_gamecube_pad() {
         };
 
         assert_eq!(sim.btt.phase(), Phase::Ready);
-        let got = sim.btt.placement_chord_pad(expected, true);
+        let got = sim.btt.placement_buttons(expected, u16::MAX);
         assert_eq!(
             (got.stick.map(f32::to_bits), got.held, got.pressed, got.save, got.load),
             (expected.stick.map(f32::to_bits), expected.held, expected.pressed, expected.save, expected.load),
@@ -157,7 +443,7 @@ fn snap_ready_poll(
     // Same producer order as the live poll. A lost outer owner calls interrupt_input
     // and returns before this pipeline; Ready's attack stick is sampled separately.
     let pad = Pad { stick: movement, held: sample.held, pressed: sample.pressed, ..Pad::default() };
-    let pad = mode.placement_chord_pad(pad, owned);
+    let pad = mode.placement_buttons(pad, if owned { u16::MAX } else { 0 });
     let pad = mode.path_input(pad, &mut |_, _| panic!("Ready does not submit a path"));
     assert!(!mode.feed_snap_cursor(
         pad, attack, false,
@@ -222,7 +508,7 @@ fn an_owned_snap_chord_never_releases_an_undo_or_options_tap() {
     sim.place_at(16., 15.);
     let original = sim.btt.layout().to_vec();
     let poll = |btt: &mut Btt, held, pressed, owned| {
-        let p = btt.placement_chord_pad(Pad { held, pressed, ..Pad::default() }, owned);
+        let p = btt.placement_buttons(Pad { held, pressed, ..Pad::default() }, if owned { u16::MAX } else { 0 });
         let p = btt.path_input(p, &mut |_, _| unreachable!());
         btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
     };
