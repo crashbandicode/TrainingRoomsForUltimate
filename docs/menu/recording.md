@@ -58,7 +58,8 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | + New sequence | Opens the numbered picker | Combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades. |
-| Crop | Opens the clip editor | Whole links for a combo, whole steps for a drill. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
+| Crop a combo | Opens the clip editor | Move the end handle by whole links and save the shorter combo. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2b719846dc4c6636a9c06b9137d670ca805cb683" autoplay muted loop playsinline controls></video> [Clip](../media/tut-crop-combo-links.mp4) |
+| Crop a drill | Opens the clip editor | Set the start and end on whole steps. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
 | X on an input drill | A recorded take is required | Previews it on Player 1; B or X stops. |
 
 ## Replays
