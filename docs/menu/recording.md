@@ -92,7 +92,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | X, A, B | Preview (X or B stops), save a copy, close. |
 | ZR | A tap: playback on Player 1 or CPU. |
 | D-pad Up/Down | Two-fighter capture: whose inputs you keep. [Clip](../media/tut-replay-choose-side.mp4) *rc.17, 2026-12-01* |
-| <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4). **B cancels** while the switch is queued. |
+| <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4). **B cancels** a queued switch; most start instantly. |
 | <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. [Clip](../media/tut-scenario-marks.mp4) [Close-up](../media/tut-scenario-marks-zoom.mp4) *rc.17, 2026-12-01* |
 | <a id="drill-set-up"></a>ZL/ZR+A (GameCube: Z+A) | Replays: [drill set-up](../guide/saved-setups.md#make-a-set-up-from-a-replay) from this frame. [Clip](../media/tut-ledge-trap-from-replay.mp4) *rc.17, 2026-12-01* |
 | <a id="moves-while-you-scrub-preview-build"></a>Scrubbing | In starts at the target's spot; [poses](../media/tut-clip-scrub-home.mp4) need matching fighters. |
