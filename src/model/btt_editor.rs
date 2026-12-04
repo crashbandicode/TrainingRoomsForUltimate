@@ -127,10 +127,20 @@ impl PathEditor {
 impl Btt {
     pub(super) fn clear_path_editor(&mut self) { self.editor = PathEditor::EMPTY; }
 
-    pub(super) fn retire_removed_path_edits(&mut self) {
-        self.editor.presets[self.n..].fill(DEFAULT_PRESET);
-        if self.editor.undo.is_some_and(|edit| usize::from(edit.slot) >= self.n) {
-            self.editor.undo = None;
+    pub(super) fn clear_removed_path_edits(&mut self) {
+        self.editor.presets.fill(DEFAULT_PRESET);
+        self.editor.undo = None;
+    }
+
+    pub(super) fn remove_path_editor_slot(&mut self, slot: usize) {
+        let slot = slot as u8;
+        let shifted = |other: u8| (other != slot).then_some(other - u8::from(other > slot));
+        self.editor.presets.copy_within(usize::from(slot) + 1.., usize::from(slot));
+        self.editor.presets[MAX - 1] = DEFAULT_PRESET;
+        self.editor.undo = self.editor.undo.and_then(|edit| shifted(edit.slot).map(|slot| PathEdit { slot, ..edit }));
+        self.editor.option_press = self.editor.option_press.and_then(shifted);
+        if let Some(draw) = self.editor.drawing.as_ref() {
+            self.settled_path_anchor(usize::from(draw.slot), shifted(draw.slot).map(usize::from));
         }
     }
 
@@ -160,7 +170,8 @@ impl Btt {
     }
 
     pub(super) fn write_place_controls(&self, out: &mut impl Write) -> fmt::Result {
-        out.write_str("A place  B undo  + start")?;
+        out.write_str(if self.hovered_removal_slot().is_some() { "A place  B remove  + start" }
+            else { "A place  B undo  + start" })?;
         out.write_str(if self.editor.gamecube { "  ·  R + stick snap" } else { "  ·  L + stick snap" })?;
         if self.editor.panel.is_none() && self.nearest_path_slot().is_some() {
             out.write_str(if self.editor.gamecube { "  ·  Z trace  R trigger options" } else { "  ·  R trace  ZR options" })?;
@@ -338,6 +349,11 @@ impl Btt {
     fn nearest_path_slot(&self) -> Option<usize> { self.nearest_slot(self.n) }
 
     fn nearest_trace_slot(&self) -> Option<usize> { self.nearest_slot(self.n + usize::from(self.queued)) }
+
+    pub(super) fn hovered_removal_slot(&self) -> Option<usize> {
+        if self.path_input_owner() != PathInput::Placement { return None; }
+        self.nearest_trace_slot()
+    }
 
     fn nearest_slot(&self, count: usize) -> Option<usize> {
         if self.phase != Phase::Placing { return None; }

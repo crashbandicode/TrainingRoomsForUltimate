@@ -1257,8 +1257,8 @@ fn apply_course_changes(mode: &mut Btt, stage: i32, fighter_pass: bool, certify:
                     mode.replace_course_rules(handle);
                 }
                 CourseChange::Path(handle) => {
-                    let Some((edit, _)) = path else { return false; };
-                    mode.apply_path_edit(edit, handle);
+                    if path.is_none() { return false; }
+                    mode.apply_path_edit(handle);
                 }
             }
             mode.adopt_paths(handle, compiled, signature);
@@ -1754,14 +1754,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
         let done = match ask {
             Ask::Save(stage, n, at, purple, handle, allowed, omitted)
                 if !ask.save_needs_check() && epoch == save_epoch() && !DEPARTED.load(Ordering::Acquire) => {
-                let course = {
-                    let bank = RULES.lock();
-                    bank.get(handle).zip(bank.authored_paths(handle)).map(|(precision, paths)| {
-                        let retained = paths.iter().filter(|path| allowed & (1 << path.slot) != 0 && path.slot < n)
-                            .cloned().collect::<Vec<_>>();
-                        (precision.clone(), retained)
-                    })
-                };
+                let course = RULES.lock().saved_course(handle, allowed, n);
                 course.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|(precision, paths)| {
                     btt::save_new_with_paths(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
                         START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),

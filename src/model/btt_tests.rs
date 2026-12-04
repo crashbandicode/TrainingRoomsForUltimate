@@ -1802,7 +1802,7 @@ fn btt_rows_and_help() {
     );
     assert_eq!(
         ROWS[place].help_lines(),
-        ("Close the menu into the placing view, stage zoomed out.", "Stick moves, A places, X red / purple, B removes the last, + starts")
+        ("Close the menu into the placing view, stage zoomed out.", "Stick moves, A places, X red / purple, B remove / undo, + starts")
     );
     assert_eq!(
         ROWS[layouts].help_lines(),
@@ -1848,7 +1848,7 @@ fn btt_placing_inputs() {
     s.push([1.0, 0.0], 6);
     assert_eq!(s.btt.cursor(), Some([12.0, 15.0]));
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B remove  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned()));
     for (x, y) in [(-80.0, 15.0), (-40.0, 15.0), (40.0, 15.0), (80.0, 15.0), (-80.0, 55.0), (-40.0, 55.0), (0.0, 55.0), (40.0, 55.0)] {
         s.place_at(x, y);
     }
@@ -1911,7 +1911,7 @@ fn btt_overlap_rule_is_strict_at_apart() {
         (s.btt.layout().len() == 2, s.text())
     };
     let refused = "Too close to another target".to_owned();
-    let placed = "2/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned();
+    let placed = "2/30   A place  B remove  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned();
     assert_eq!(second(7, 0), (false, refused.clone()), "7.0 apart, along x");
     assert_eq!(second(8, 0), (true, placed.clone()), "exactly 8.0 apart, along x: accepted");
     assert_eq!(second(0, 7), (false, refused.clone()), "7.0 apart, along y");
@@ -2527,7 +2527,7 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
     s.btt.adopt(three(), SaveReceipt::Listed);
     s.idle(130);
-    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options", "nothing chosen yet");
+    assert_eq!(s.text(), "1/30   A place  B remove  + start  ·  L + stick snap  ·  R trace  ZR options", "nothing chosen yet");
     let mut seen = vec![];
     for k in [DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
         s.tap(&[ZL, k]);
@@ -3017,7 +3017,7 @@ fn thirty_targets_and_undo_clear_kinds() {
         s.tap(&[A]);
         assert_eq!(s.btt.layout().len(), (i + 1).min(30));
     }
-    assert_eq!(s.text(), "30 targets: B removes the last");
+    assert_eq!(s.text(), "30 targets: B removes a target");
     assert!(s.btt.look().iter().flatten().all(|(_, look)| !look.purple));
 }
 
