@@ -10,6 +10,16 @@ The [zone-editor proof still](decisions/rc15-zone-editor-crop-proving-boot.png) 
 The [crop-editor GIF receipt](media/rc15-crop-editor.json) lists the source-frame hashes and output hash for the
 [November 15 crop-editor take](EVIDENCE.md#evidence-rc15-crop-editor).
 
+## Release page previews
+
+The Forgejo release pages play the source MP4. GitHub shows a looping WebP linked to that clip.
+[blank.png](media/previews/blank.png) is the 1×1 transparent fallback hidden on Forgejo.
+
+| Release | Source MP4 | Source time | Preview | Encoded |
+| --- | --- | --- | --- | --- |
+| [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | [break-the-targets-trace-selector.mp4](media/break-the-targets-trace-selector.mp4) | 0–4.9 s | [break-the-targets-trace-selector.webp](media/previews/break-the-targets-trace-selector.webp) | 480×270, 12 fps, 150,090 B, SHA-256 `47a5217246ea34e9` |
+| [v0.2.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0) | [tut-match-make-macro.mp4](media/tut-match-make-macro.mp4) | 4.4–9.9 s | [tut-match-make-macro.webp](media/previews/tut-match-make-macro.webp) | 480×270, 12 fps, 897,570 B, SHA-256 `93e6cac4d97d6592` |
+
 ## Thunder examples
 
 [Open the three-pane clip](media/btt-thunder-examples.mp4). All three takes used Battlefield’s Fixed camera in Eden on December 3, 2026, with release `2a8eeffc` and run `btt-thunder-040-ally`.

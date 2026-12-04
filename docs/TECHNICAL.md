@@ -51,7 +51,7 @@ flowchart LR
 | Move between pages or edit a value | [Menu navigation](guide/using-the-menu.md) |
 | Look up an action's factory binding | [Button chords](menu/display-and-controls.md#button-chords) |
 | Find a control that cannot be rebound | [Fixed controls](guide/controls.md#fixed-buttons) |
-| Identify the running build | [Read the menu footer](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#file) |
+| Identify the running build | [Read the menu footer](guide/getting-started.md#which-build-you-have) |
 
 Build tag in the menu footer <video src="media/rc11-footer-tag.mp4" autoplay muted loop playsinline controls></video> [Open the clip](media/rc11-footer-tag.mp4) · [Capture record, 2026-11-12](MEDIA.md)
 
