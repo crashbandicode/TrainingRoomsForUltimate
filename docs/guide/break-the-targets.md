@@ -9,7 +9,7 @@
 | Step | What to do | Eden clip |
 | --- | --- | --- |
 | 1. Record | **Record Trace** before Jab, stop, select it and break a moving red. | Pending<!--path-record.mp4--> |
-| Repeated hitboxes | Mid-move recording counts from its first write. Choose the occurrence that should break. | Pending<!--path-occurrence.mp4--> |
+| Repeated hitboxes | Mid-move recording counts from its first write. Choose the occurrence that should break. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8fcc2372f77faa2f3b5f8f5fbd7bc86cc9d2d895" muted loop playsinline controls></video> [Clip](../media/path-occurrence.mp4) |
 | 2. Find a hit | Left or Right steps frames. Up or Down highlights an active hitbox. | Pending<!--path-find.mp4--> |
 | 3. Select | A adds or removes a hitbox. B returns. Try a removed and a selected hit. | Pending<!--path-select.mp4--> |
 | 4. Start / Any selected | Press Plus. **Any selected** accepts either choice. Empty selection accepts ordinary legal hits. | Pending<!--path-any.mp4--> |
