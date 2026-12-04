@@ -151,6 +151,26 @@ pub enum Ask {
 
 const CHECK_SAVE: u8 = 0x80;
 
+#[cfg(any(test, target_os = "switch"))]
+#[derive(Clone, Copy, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum PlacementStep {
+    None,
+    Target,
+    Save,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl PlacementStep {
+    pub(crate) fn notice(code: u8) -> Option<&'static str> {
+        match code {
+            code if code == Self::Target as u8 => Some("Step to place target"),
+            code if code == Self::Save as u8 => Some("Step to check targets and save layout"),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SaveReceipt {
     Listed,
@@ -2006,6 +2026,20 @@ impl Btt {
         (self.phase, self.left) = (Phase::Done, END_FRAMES);
         let k = self.best_key();
         self.top = record_time(&mut self.best, k, self.frames);
+    }
+
+    /// A pending target or Save can request a step without an active path editor.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_step(&self, held_save: bool) -> PlacementStep {
+        if self.phase != Phase::Placing || self.path_draft().is_some() {
+            PlacementStep::None
+        } else if held_save {
+            PlacementStep::Save
+        } else if self.placement_pending() {
+            PlacementStep::Target
+        } else {
+            PlacementStep::None
+        }
     }
 
     /// The notice's text when it changed since the last call (a standing notice: until the next change).

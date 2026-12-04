@@ -31,7 +31,7 @@ def main():
     dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    publish_path_input(")]
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
-        "pub(crate) fn placement_pending(", "fn start_placed(",
+        "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
@@ -69,6 +69,9 @@ struct RuleHandle(u32);
 impl RuleHandle { const ANY: Self = Self(0); }
 const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
 mod btt {
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    #[repr(u8)]
+    PLACEMENT_STEP
     pub type TerrainLoad = ();
     pub mod motion {
         #[derive(Clone, Copy)]
@@ -110,6 +113,7 @@ impl Btt {
     fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn preview_tick(&self) -> Option<u32> { None }
     fn path_waits_for_frame(&self) -> bool { false }
+    fn path_draft(&self) -> Option<u8> { None }
     fn path_panel(&self) -> Option<u8> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
     fn settle_path_edit(&mut self, _: impl FnMut(u32) -> Option<bool>) {}
@@ -400,11 +404,28 @@ fn main() {
 
 use step_load::publish_path_input;
 
+mod model {
+    pub mod game_speed {
+        #[derive(PartialEq)]
+        pub enum Speed { X1, OneFrame }
+    }
+}
+
+mod game_speed {
+    use super::{AtomicBool, Ordering, model::game_speed::Speed};
+    pub(super) static HELD: AtomicBool = AtomicBool::new(false);
+    pub fn one_frame() -> bool { true }
+    pub fn current() -> Speed {
+        if HELD.load(Ordering::Relaxed) { Speed::OneFrame } else { Speed::X1 }
+    }
+}
+
 mod step_load {
-    use super::{ASKS, Ask, AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, course_epoch, discard_held_saves, save_epoch, stage};
+    use super::{ASKS, Ask, AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, btt, course_epoch, discard_held_saves, save_epoch, stage};
     use std::{collections::VecDeque, sync::{Mutex, MutexGuard}};
 
-    static PATH_STEP: AtomicBool = AtomicBool::new(false);
+    STEP_NEEDED
+    static PATH_STEP: AtomicU8 = AtomicU8::new(0);
     static PATH_MODAL: AtomicBool = AtomicBool::new(false);
     static DEPARTED: AtomicBool = AtomicBool::new(false);
     static PHASE: AtomicU8 = AtomicU8::new(Phase::Placing as u8);
@@ -450,22 +471,32 @@ mod step_load {
         };
         check(false);
         b.queued = 1;
-        publish_path_input(b);
+        let prompt = || PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED;
+        publish_path_input(b, true);
         check(true);
-        b.queued = 0;
+        assert_eq!(prompt(), 0, "ordinary speed never shows the Step prompt");
+        super::game_speed::HELD.store(true, Ordering::Relaxed);
+        publish_path_input(b, true);
+        assert_eq!(prompt(), btt::PlacementStep::Target as u8);
         assert!(ASKS.post_held((save_epoch(), Ask::Discard)));
-        publish_path_input(b);
+        publish_path_input(b, true);
         check(true);
+        assert_eq!(prompt(), btt::PlacementStep::Save as u8);
+        publish_path_input(b, false);
+        assert_eq!(prompt(), btt::PlacementStep::Save as u8, "hold persists until certification");
+        b.queued = 0;
         discard_held_saves();
-        publish_path_input(b);
+        publish_path_input(b, false);
         check(false);
+        assert_eq!(prompt(), 0, "the admitted pass cleared the step prompt");
 
         // The chord owns the exact held load. Native certification needs another real pass.
         b.pending_hot = Some(hot);
-        publish_path_input(b);
+        publish_path_input(b, false);
         check(true);
+        assert_eq!(prompt(), 0, "Load still admits a step without claiming it is a Save");
         b.pending_hot = None;
-        publish_path_input(b);
+        publish_path_input(b, false);
         check(false);
 
         // Menu work permits a step only for the current ready moving load.
@@ -592,6 +623,8 @@ mod close_options {
                  .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
         ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
+        ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
+        ("STEP_NEEDED", next(line for line in runtime.splitlines() if line.startswith("const STEP_NEEDED:"))),
         ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),

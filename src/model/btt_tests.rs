@@ -734,6 +734,29 @@ fn a_saved_layout_with_refusals_names_the_omission_in_the_btt_strip() {
 }
 
 #[test]
+fn one_frame_prompts_for_plain_placement_then_its_held_save() {
+    let mut s = Sim::placing();
+    let text = |btt: &Btt, held_save| PlacementStep::notice(btt.placement_step(held_save) as u8);
+    assert_eq!(text(&s.btt, false), None);
+    s.btt.cursor = [3.0, 18.0];
+    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, |_, _, to| to);
+    assert!(s.btt.path_draft().is_none());
+    assert_eq!(text(&s.btt, false), Some("Step to place target"));
+    assert_eq!(s.btt.layout().len(), 0);
+    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, |_, _, to| to);
+    let mut ask = s.btt.take_ask().unwrap();
+    assert!(ask.save_needs_check());
+    assert_eq!(text(&s.btt, true), Some("Step to check targets and save layout"));
+    assert_eq!(s.btt.layout().len(), 0);
+
+    assert_eq!(ask.check_save(|_| PointCheck::Legal), 0);
+    s.btt.check_placements(|_| PointCheck::Legal);
+    assert_eq!(text(&s.btt, false), None);
+    assert_eq!(s.btt.layout(), &[[3.0, 18.0]]);
+    assert!(s.text().starts_with("1/30"));
+}
+
+#[test]
 fn a_newer_complete_save_does_not_get_an_older_partial_saves_warning() {
     let mut s = Sim::placing();
     // The writer completed the partial save first, then made Layout 3 newest.
@@ -1375,8 +1398,15 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
     let source = include_str!("../runtime/features/btt.rs");
     let step = source.split_once("fn publish_path_input(").unwrap().1
         .split_once("static POST_SIM_ATTEMPT").unwrap().0;
-    assert!(step.contains("mode.placement_pending() || ASKS.has_held()"));
-    assert!(step.contains("PATH_STEP.store("));
+    assert!(step.contains("let held_save = ASKS.has_held()"));
+    assert!(step.contains("mode.placement_pending() || held_save"));
+    assert!(step.contains("super::game_speed::current() == crate::model::game_speed::Speed::OneFrame"));
+    assert!(step.contains("PATH_STEP.store(if permit { STEP_NEEDED | prompt }"));
+    let hud = source.split_once("pub fn hud()").unwrap().1.split_once("pub fn stage()").unwrap().0;
+    assert!(hud.contains("PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED)"));
+    let poll = source.split_once("pub unsafe fn poll(").unwrap().1.split_once("fn stop_trace_pen(").unwrap().0;
+    assert!(poll.rfind("dispatch(&mut mode, true, save_at)").unwrap()
+        < poll.rfind("publish_path_input(&mode, true)").unwrap());
     let check = source.split_once("unsafe fn check_placements_live(").unwrap().1
         .split_once("unsafe fn pass(").unwrap().0;
     let save = check.find("ask.check_save(|point| terrain.point(point))").unwrap();
