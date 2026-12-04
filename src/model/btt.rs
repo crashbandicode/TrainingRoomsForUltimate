@@ -1444,10 +1444,12 @@ impl Btt {
     /// Keeper frame count and helper identity for the diagnostic trace.
     #[cfg(any(test, feature = "diag"))]
     pub fn path_sample(&self) -> Option<(u32, u64)> {
-        self.path.as_ref().map(|_| {
-            let slot = motion::SPIKE_SLOT;
-            (self.frames, self.target_key(slot, self.at[slot]))
-        })
+        self.path_slot_sample(motion::SPIKE_SLOT)
+    }
+
+    #[cfg(any(test, feature = "diag"))]
+    pub fn path_slot_sample(&self, slot: usize) -> Option<(u32, u64)> {
+        self.moving_slot(slot).then(|| (self.frames, self.target_key(slot, self.at[slot])))
     }
 
     #[cfg(any(test, feature = "diag"))]
