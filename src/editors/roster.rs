@@ -692,13 +692,17 @@ mod tests {
         let mut menu = Menu::new(Settings::factory(), Env::default());
         let mut editor = RosterEditor::new(RosterUse::Cycles);
         let cell = cell_of(0x4b);
-        editor.apply(&mut menu, cell, Button::Y);
+        for _ in 0..2 {
+            assert!(!editor.solo_enabled(&menu));
+            editor.apply(&mut menu, cell, Button::X);
+            editor.apply(&mut menu, cell, Button::A);
+            editor.apply(&mut menu, cell, Button::Y);
+            assert!(editor.solo_enabled(&menu));
+            editor.apply(&mut menu, cell, Button::ZR);
+        }
+        let mut editor = RosterEditor::from_menu(RosterUse::Cycles, &menu);
+        assert_eq!(editor.grid.info(cell).unwrap().label, "Nana leads");
         assert!(editor.solo_enabled(&menu));
-        editor.apply(&mut menu, cell, Button::ZR);
-        assert!(!editor.solo_enabled(&menu));
-        editor.apply(&mut menu, cell, Button::Y);
-        assert!(editor.solo_enabled(&menu));
-        editor.apply(&mut menu, cell, Button::ZR);
         editor.apply(&mut menu, cell, Button::Y);
         assert!(!editor.solo_enabled(&menu));
         assert_eq!(menu.kept("solo_popo_cpu"), Some(&serde_json::json!([1, 0])));

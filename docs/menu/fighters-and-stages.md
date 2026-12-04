@@ -16,7 +16,7 @@ Pick fighters and set their [cycle order](../guide/fighter-cycles.md).
 | Player Character | Any fighter | A chooses the form shown. Close the menu to apply the pick. |
 | CPU Character | Any fighter | Choose the CPU’s fighter and form in the same grid. |
 | <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bca6f494f2f914709de37012e74c86ec555be46f" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
-| <a id="solo-popo-original-ice-climbers"></a>Solo lead (original Ice Climbers) | On, **Off** | On: play the original lead climber alone. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/53670adf8c30100715caf91c66260e880a11bf96" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
+| <a id="solo-popo-original-ice-climbers"></a>Solo lead (original Ice Climbers) | On, **Off** | On keeps Player 1's starting lead alone. [Cycle Solo](../guide/fighter-cycles.md#solo-popo) is separate. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/53670adf8c30100715caf91c66260e880a11bf96" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
 
 ### Fighter forms
 

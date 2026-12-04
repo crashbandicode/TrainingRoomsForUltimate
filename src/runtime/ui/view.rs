@@ -783,7 +783,7 @@ impl Panes {
     unsafe fn draw_roster_badges(&self, frame: &Frame, centre: &dyn Fn(usize) -> (f32, f32), cell: (f32, f32)) {
         let roster = frame.view == View::Tiles && frame.tile_roster_grid;
         let count = usize::from(frame.tile_count);
-        let ic = (0..count).find(|i| roster && frame.tile_n[*i] == 0x4b);
+        let ic = (0..count).find(|i| roster && frame.tile_n[*i] & 0xff == 0x4b);
         for (r, (side, colour)) in [(-1.0, hud_row::PLAYER_COLOR), (1.0, hud_row::CPU_COLOR)].into_iter().enumerate() {
             for i in 0..TILES {
                 let on = roster && i < count && frame.tile_state[i] != TILE_HIDDEN;
