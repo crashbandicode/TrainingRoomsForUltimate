@@ -52,7 +52,6 @@ pub trait ItemHost {
 struct Owned<T> {
     key: u64,
     item: T,
-    #[cfg(any(test, feature = "diag"))]
     placed_at: [f32; 2],
 }
 
@@ -89,11 +88,7 @@ impl<T: Copy, const N: usize> Tracker<T, N> {
             return None;
         }
         let item = self.items.get_mut(slot)?.as_mut().filter(|item| item.key == key)?;
-        #[cfg(any(test, feature = "diag"))]
-        let placed_at = Some(item.placed_at);
-        #[cfg(not(any(test, feature = "diag")))]
-        let placed_at = None;
-        Some((&mut item.item, placed_at))
+        Some((&mut item.item, Some(item.placed_at)))
     }
 
     pub fn update(
@@ -125,7 +120,6 @@ impl<T: Copy, const N: usize> Tracker<T, N> {
                 *slot = Some(Owned {
                     key: target.key,
                     item,
-                    #[cfg(any(test, feature = "diag"))]
                     placed_at: target.at,
                 });
             }

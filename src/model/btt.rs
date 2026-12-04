@@ -24,12 +24,10 @@ use super::storage::FixedPath;
 use super::store::{lowest_free, Record, Store, StoreError};
 use super::trace_hit::TraceKey;
 
-#[cfg(any(test, feature = "diag"))]
 #[path = "btt_motion.rs"]
-mod motion;
+pub mod motion;
 
 // A negative nonfinite x cannot be a static XY key.
-#[cfg(any(test, feature = "diag"))]
 const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
 
 pub const ROW: &str = "btt";
@@ -70,13 +68,14 @@ struct KeptLayout {
     n: usize,
     purple: u64,
     rules: RuleHandle,
+    allowed_paths: u32,
 }
 
 impl KeptLayout {
-    const EMPTY: Self = Self { stage: i32::MIN, at: [[0.0; 2]; MAX], n: 0, purple: 0, rules: RuleHandle::ANY };
+    const EMPTY: Self = Self { stage: i32::MIN, at: [[0.0; 2]; MAX], n: 0, purple: 0, rules: RuleHandle::ANY, allowed_paths: u32::MAX };
 }
 #[cfg(any(test, target_os = "switch"))]
-pub(crate) const COURSE_MODE_RULE_ROOTS: usize = 2 + KEPT + HOT;
+pub(crate) const COURSE_MODE_RULE_ROOTS: usize = 3 + KEPT + HOT;
 const BESTS: usize = 16;
 const DPAD: u16 = 1 << DPAD_UP | 1 << DPAD_DOWN | 1 << DPAD_LEFT | 1 << DPAD_RIGHT;
 
@@ -122,7 +121,7 @@ pub type Five = [Option<Hot>; HOT];
 /// use of a file (Load), Delete.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
-    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle),
+    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32),
     Use(i32, FixedPath<48>),
     Delete(FixedPath<48>),
     Race(u32),
@@ -205,7 +204,7 @@ impl CoursePrecision {
 
     #[cfg(target_os = "switch")]
     pub(crate) fn fits_record(&self) -> bool {
-        serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() as u64 <= Layout::MAX_FILE_BYTES)
+        serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() as u64 <= Layout::LEGACY_FILE_BYTES)
     }
 }
 
@@ -218,8 +217,27 @@ impl RuleHandle {
 }
 
 #[cfg(any(test, target_os = "switch"))]
+struct CourseGeometry {
+    authored: Vec<SavedPath>,
+    anchors: [[u32; 2]; motion::MAX_MOVING_PATHS],
+    compiled: motion::CompiledPaths,
+    signature: u64,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+type CoursePaths = std::sync::Arc<CourseGeometry>;
+
+#[cfg(any(test, target_os = "switch"))]
+struct CourseDefinition {
+    id: RuleHandle,
+    precision: CoursePrecision,
+    precision_signature: u64,
+    paths: Option<CoursePaths>,
+}
+
+#[cfg(any(test, target_os = "switch"))]
 pub(crate) struct CourseRuleBank {
-    entries: Vec<(RuleHandle, CoursePrecision, u64)>,
+    entries: Vec<CourseDefinition>,
     last: u32,
 }
 
@@ -229,24 +247,92 @@ impl CourseRuleBank {
         Self { entries: Vec::new(), last: 0 }
     }
 
+    #[cfg(test)]
     pub(crate) fn intern(&mut self, rules: &CoursePrecision) -> RuleHandle {
-        if rules.is_default() { return RuleHandle::ANY; }
-        let signature = rules.signature();
-        if let Some((id, _, _)) = self.entries.iter().find(|(_, existing, hash)| *hash == signature && existing == rules) {
-            return *id;
+        self.intern_definition(rules, None)
+    }
+
+    pub(crate) fn intern_layout(&mut self, layout: &Layout) -> Option<RuleHandle> {
+        let paths = layout.paths.as_deref().unwrap_or_default();
+        if paths.is_empty() {
+            return Some(self.intern_definition(&layout.precision, None));
+        }
+        if paths.len() > motion::MAX_MOVING_PATHS { return None; }
+        let mut anchors = [[0; 2]; motion::MAX_MOVING_PATHS];
+        for (out, path) in anchors.iter_mut().zip(paths) {
+            *out = layout.targets.get(usize::from(path.slot))?.map(f32::to_bits);
+        }
+        let paths = match self.find_paths(paths, &anchors) {
+            Some(geometry) => geometry,
+            None => {
+                let compiled = motion::CompiledPaths::compile(&layout.targets, paths)?;
+                let signature = compiled.signature(u32::MAX);
+                CoursePaths::new(CourseGeometry { authored: paths.to_vec(), anchors, compiled, signature })
+            }
+        };
+        Some(self.intern_definition(&layout.precision, Some(paths)))
+    }
+
+    /// A precision change retains the immutable path set, except for slots
+    /// already removed by the placement editor. Keep their cached lengths.
+    pub(crate) fn revise_precision(&mut self, current: RuleHandle, mask: u32, rules: &CoursePrecision) -> Option<RuleHandle> {
+        let paths = if current == RuleHandle::ANY { None } else {
+            self.entries[self.index(current).ok()?].paths.as_ref()
+        };
+        let paths = match paths {
+            Some(paths) if paths.authored.iter().all(|path| mask & (1 << path.slot) != 0) => Some(paths.clone()),
+            Some(paths) => {
+                let mut authored = Vec::new();
+                let mut anchors = [[0; 2]; motion::MAX_MOVING_PATHS];
+                for (index, path) in paths.authored.iter().enumerate() {
+                    if mask & (1 << path.slot) == 0 { continue; }
+                    anchors[authored.len()] = paths.anchors[index];
+                    authored.push(path.clone());
+                }
+                if authored.is_empty() { None } else {
+                    Some(self.find_paths(&authored, &anchors).unwrap_or_else(|| {
+                        let compiled = paths.compiled.filtered(mask);
+                        let signature = compiled.signature(u32::MAX);
+                        CoursePaths::new(CourseGeometry { authored, anchors, compiled, signature })
+                    }))
+                }
+            }
+            None => None,
+        };
+        Some(self.intern_definition(rules, paths))
+    }
+
+    fn find_paths(&self, authored: &[SavedPath], anchors: &[[u32; 2]; motion::MAX_MOVING_PATHS]) -> Option<CoursePaths> {
+        self.entries.iter().filter_map(|entry| entry.paths.as_ref())
+            .find(|paths| paths.anchors == *anchors && paths.authored == authored)
+            .cloned()
+    }
+
+    fn intern_definition(&mut self, rules: &CoursePrecision, paths: Option<CoursePaths>) -> RuleHandle {
+        if rules.is_default() && paths.is_none() { return RuleHandle::ANY; }
+        let precision_signature = rules.signature();
+        let same_paths = |existing: &Option<CoursePaths>| match (existing, &paths) {
+            (None, None) => true,
+            (Some(a), Some(b)) => CoursePaths::ptr_eq(a, b),
+            _ => false,
+        };
+        if let Some(entry) = self.entries.iter().find(|entry| entry.precision_signature == precision_signature
+            && entry.precision == *rules && same_paths(&entry.paths))
+        {
+            return entry.id;
         }
         loop {
             self.last = self.last.wrapping_add(1).max(1);
             let id = RuleHandle(self.last);
             if let Err(index) = self.index(id) {
-                self.entries.insert(index, (id, rules.clone(), signature));
+                self.entries.insert(index, CourseDefinition { id, precision: rules.clone(), precision_signature, paths });
                 return id;
             }
         }
     }
 
     fn index(&self, id: RuleHandle) -> Result<usize, usize> {
-        self.entries.binary_search_by_key(&id, |entry| entry.0)
+        self.entries.binary_search_by_key(&id, |entry| entry.id)
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -254,19 +340,35 @@ impl CourseRuleBank {
     }
 
     pub(crate) fn retain_live(&mut self, mut live: impl FnMut(RuleHandle) -> bool) {
-        self.entries.retain(|entry| live(entry.0));
+        self.entries.retain(|entry| live(entry.id));
     }
 
     pub(crate) fn view(&self, rules: RuleHandle) -> Option<(&CoursePrecision, u64)> {
         if rules == RuleHandle::ANY { return Some((&ANY_PRECISION, 0)); }
-        let (_, rules, signature) = &self.entries[self.index(rules).ok()?];
-        Some((rules, *signature))
+        let entry = &self.entries[self.index(rules).ok()?];
+        Some((&entry.precision, entry.precision_signature))
     }
 
     pub(crate) fn get(&self, rules: RuleHandle) -> Option<&CoursePrecision> {
         self.view(rules).map(|(rules, _)| rules)
     }
+
+    pub(crate) fn geometry(&self, rules: RuleHandle) -> Option<(&motion::CompiledPaths, u64)> {
+        if rules == RuleHandle::ANY { return Some((&motion::CompiledPaths::EMPTY, 0)); }
+        let entry = &self.entries[self.index(rules).ok()?];
+        Some(entry.paths.as_ref().map_or((&motion::CompiledPaths::EMPTY, 0), |paths| (&paths.compiled, paths.signature)))
+    }
+
+    pub(crate) fn authored_paths(&self, rules: RuleHandle) -> Option<&[SavedPath]> {
+        if rules == RuleHandle::ANY { return Some(&[]); }
+        let entry = &self.entries[self.index(rules).ok()?];
+        Some(entry.paths.as_ref().map_or(&[], |paths| paths.authored.as_slice()))
+    }
 }
+
+#[cfg(test)]
+#[path = "btt_course_paths_tests.rs"]
+mod course_paths_tests;
 
 /// Reserves capacity for each worker request until its reply is applied or
 /// rejected. Scoring remains closed throughout that interval.
@@ -330,6 +432,22 @@ pub fn bounds(range: Option<[f32; 4]>, view: Option<View>, ground: f32) -> [[f32
     }
     b
 }
+/// A moving slot's path. Its anchor is the corresponding entry in `Layout::targets`.
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub(crate) struct SavedPath {
+    pub(crate) slot: u8,
+    pub(crate) via: Vec<[i32; 2]>,
+    pub(crate) speed: u32,
+    pub(crate) back_and_forth: bool,
+}
+
+fn read_saved_paths<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<SavedPath>>, D::Error> {
+    // A present value must be an array. In particular, null cannot stand in for an absent field.
+    let mut paths = Vec::<SavedPath>::deserialize(deserializer)?;
+    paths.sort_unstable_by_key(|path| path.slot);
+    Ok(Some(paths))
+}
+
 /// A saved layout's file, `layouts/<id>.json`: its name, its stage (the native id), its use number and its 1 to 30 targets.
 /// Each save, load, duplicate and rename stamps the file with one more than the folder's highest use: the hot five's order,
 /// with no clock (two uses in one second still order).
@@ -347,6 +465,13 @@ pub struct Layout {
     pub start_save: Option<String>,
     #[serde(default, skip_serializing_if = "CoursePrecision::is_default")]
     pub precision: CoursePrecision,
+    #[serde(default, deserialize_with = "read_saved_paths", skip_serializing_if = "Option::is_none")]
+    pub(crate) paths: Option<Vec<SavedPath>>,
+}
+
+impl Layout {
+    pub(crate) const LEGACY_FILE_BYTES: u64 = 4 * 1024;
+    const MOTION_FILE_BYTES: u64 = 12 * 1024;
 }
 
 /// A name's most characters (the keyboard's, as Recording's Rename).
@@ -355,8 +480,12 @@ const NAME_CHARS: usize = 48;
 impl Record for Layout {
     type Error = StoreError;
     type Summary = (String, Layout);
-    const SCHEMA_VERSIONS: &'static [u32] = &[1, 2, 3];
-    const MAX_FILE_BYTES: u64 = 4096;
+    const SCHEMA_VERSIONS: &'static [u32] = &[1, 2, 3, 4];
+    const MAX_FILE_BYTES: u64 = Self::MOTION_FILE_BYTES;
+
+    fn file_byte_limit(&self) -> u64 {
+        if self.schema_version == 4 { Self::MOTION_FILE_BYTES } else { Self::LEGACY_FILE_BYTES }
+    }
 
     fn validate(&self) -> Result<(), StoreError> {
         let name = self.name.trim();
@@ -368,8 +497,23 @@ impl Record for Layout {
         {
             return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a target layout")));
         }
+        let paths_valid = match (self.schema_version, self.paths.as_deref()) {
+            (4, Some(paths)) => !paths.is_empty() && motion::CompiledPaths::validate(&self.targets, paths),
+            (4, None) | (_, Some(_)) => false,
+            (_, None) => true,
+        };
+        if !paths_valid {
+            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("invalid target paths")));
+        }
+        let max = self.file_byte_limit();
         let bytes = serde_json::to_vec(self)?.len() as u64;
-        if bytes > Self::MAX_FILE_BYTES { return Err(StoreError::FileTooLarge { bytes, max: Self::MAX_FILE_BYTES }); }
+        if bytes > max { return Err(StoreError::FileTooLarge { bytes, max }); }
+        if self.schema_version == 4 {
+            let bytes = serde_json::to_vec(&self.precision)?.len() as u64;
+            if bytes > Self::LEGACY_FILE_BYTES {
+                return Err(StoreError::FileTooLarge { bytes, max: Self::LEGACY_FILE_BYTES });
+            }
+        }
         if !self.precision.valid() {
             return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("invalid target precision rules")));
         }
@@ -385,8 +529,12 @@ impl Record for Layout {
     }
 }
 
+/// Menu and feature workers share one library. Hold this across the entire
+/// read/allocate/write transaction, including the shared name and use counters.
+static LAYOUT_WRITES: hos_lock::Mutex<()> = hos_lock::Mutex::new(());
+
 /// The saved layouts' folder under the data folder (`root`).
-pub fn library(root: &Path) -> Store<Layout> {
+fn library(root: &Path) -> Store<Layout> {
     Store::new(root.join(DIR))
 }
 
@@ -409,10 +557,13 @@ pub fn listed(all: &[(String, Layout)], stage: i32) -> (Vec<(String, Layout)>, u
 
 /// The game thread's copy of the hot five (the first `hot` of `listed`), in fixed storage.
 #[cfg(any(test, target_os = "switch"))]
-pub(crate) fn five_with_rules(listed: &[(String, Layout)], hot: usize, mut rule_for: impl FnMut(&CoursePrecision) -> RuleHandle) -> Five {
+pub(crate) fn five_with_rules(listed: &[(String, Layout)], hot: usize, mut rule_for: impl FnMut(&Layout) -> Option<RuleHandle>) -> Five {
+    let entries = listed.iter().take(hot).filter_map(|(id, layout)| {
+        Some(hot_layout(id, layout, rule_for(layout)?))
+    });
     let mut out = [None; HOT];
-    for (slot, (id, layout)) in out.iter_mut().zip(listed.iter().take(hot)) {
-        *slot = Some(hot_layout(id, layout, rule_for(&layout.precision)));
+    for (slot, entry) in out.iter_mut().zip(entries) {
+        *slot = Some(entry);
     }
     out
 }
@@ -432,7 +583,7 @@ pub(crate) fn hot_layout(id: &str, layout: &Layout, rules: RuleHandle) -> Hot {
 }
 #[cfg(test)]
 fn five(listed: &[(String, Layout)], hot: usize) -> Five {
-    five_with_rules(listed, hot, |_| RuleHandle::ANY)
+    five_with_rules(listed, hot, |_| Some(RuleHandle::ANY))
 }
 
 /// `s` cut to at most `max` bytes, on a character's edge.
@@ -451,16 +602,38 @@ fn next_use(all: &[(String, Layout)], existing: u64) -> u64 {
 
 /// Save: `targets` on `stage` as a new file (never over another), named `Layout N · <stage>` with the lowest N this stage's
 /// files leave free, and used last. Its id.
+#[cfg(test)]
 pub(crate) fn save_new_with_precision(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64,
     start_save: Option<String>, precision: &CoursePrecision,
+) -> Result<String, StoreError> {
+    save_new_with_paths(root, stage, stage_name, targets, purple, start_save, (precision, &[]))
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn save_new_with_paths(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64,
+    start_save: Option<String>, definition: (&CoursePrecision, &[SavedPath]),
+) -> Result<String, StoreError> {
+    let _mutation = LAYOUT_WRITES.lock();
+    save_new_locked(root, stage, stage_name, targets, purple, start_save, definition)
+}
+
+fn save_new_locked(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64,
+    start_save: Option<String>, (precision, paths): (&CoursePrecision, &[SavedPath]),
 ) -> Result<String, StoreError> {
     let (all, _) = all(root);
     let names = all.iter().filter(|e| e.1.stage == stage).map(|e| e.1.name.as_str());
     let name = lowest_free(|n| format!("Layout {n} · {stage_name}"), names);
     let purple: Vec<u8> = (0..targets.len().min(MAX)).filter(|i| purple >> i & 1 != 0).map(|i| i as u8).collect();
-    let schema_version = if !precision.is_default() { 3 } else if purple.is_empty() && start_save.is_none() { 1 } else { 2 };
+    let paths = (!paths.is_empty()).then(|| {
+        let mut paths = paths.to_vec();
+        paths.sort_unstable_by_key(|path| path.slot);
+        paths
+    });
+    let schema_version = if paths.is_some() { 4 } else if !precision.is_default() { 3 }
+        else if purple.is_empty() && start_save.is_none() { 1 } else { 2 };
     library(root).save_new(&Layout {
-        schema_version, name, stage, used: next_use(&all, 0), targets: targets.to_vec(), purple, start_save, precision: precision.clone(),
+        schema_version, name, stage, used: next_use(&all, 0), targets: targets.to_vec(), purple, start_save,
+        precision: precision.clone(), paths,
     })
 }
 
@@ -481,6 +654,7 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<LayoutUse, 
     let Some(name) = name else {
         return load_for_use(root, id, None).map(|(_, order)| order);
     };
+    let _mutation = LAYOUT_WRITES.lock();
     let lib = library(root);
     let mut layout = lib.load(id)?;
     layout.name = name.trim().to_owned();
@@ -490,6 +664,7 @@ pub fn use_file(root: &Path, id: &str, name: Option<&str>) -> Result<LayoutUse, 
 /// Play exactly the record that qualified. Check the requested stage before
 /// touching its file or scanning the other layouts to advance its use stamp.
 pub(crate) fn load_for_use(root: &Path, id: &str, stage: Option<i32>) -> Result<(Layout, LayoutUse), StoreError> {
+    let _mutation = LAYOUT_WRITES.lock();
     let lib = library(root);
     let mut layout = lib.load(id)?;
     if stage.is_some_and(|stage| stage != layout.stage) {
@@ -517,9 +692,17 @@ fn update_use(lib: &Store<Layout>, id: &str, layout: &mut Layout, keep_on_limit:
 
 /// Duplicate: a copy of `id` as a new file, `Layout N · <stage>`, used last. The copy's id.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
+    let _mutation = LAYOUT_WRITES.lock();
     let layout = library(root).load(id)?;
     let purple = layout.purple.iter().fold(0u64, |mask, &i| mask | 1u64 << i);
-    save_new_with_precision(root, layout.stage, stage_name, &layout.targets, purple, layout.start_save, &layout.precision)
+    save_new_locked(root, layout.stage, stage_name, &layout.targets, purple, layout.start_save,
+        (&layout.precision, layout.paths.as_deref().unwrap_or_default()))
+}
+
+/// Delete a saved course without racing a worker's outstanding use stamp.
+pub fn delete(root: &Path, id: &str) -> Result<(), StoreError> {
+    let _mutation = LAYOUT_WRITES.lock();
+    library(root).delete(id)
 }
 
 /// A count and its noun: `1 target`, `6 targets`, `1 file`.
@@ -628,7 +811,11 @@ pub struct Btt {
     n: usize,
     #[cfg(any(test, feature = "diag"))]
     path: Option<motion::MotionPath<2>>,
-    #[cfg(any(test, feature = "diag"))]
+    paths: motion::CompiledPaths,
+    poses: [[[f32; 2]; motion::MAX_MOVING_PATHS]; 2],
+    paths_handle: RuleHandle,
+    allowed_paths: u32,
+    path_signature: u64,
     path_generation: u32,
     broken: u64,
     attempt_change: Option<AttemptChange>,
@@ -655,6 +842,7 @@ pub struct Btt {
     /// The saved layout chosen with ZL + Left / Right (an index into `five`), this stage's hot five, and the ask for the writer.
     pick: Option<usize>,
     five: Five,
+    pending_hot: Option<Hot>,
     ask: Option<Ask>,
     stage: i32,
     /// What the passes and the layout tick last saw: the stage's camera range, P1's height, the camera's map; and the ground
@@ -685,7 +873,11 @@ impl Btt {
         n: 0,
         #[cfg(any(test, feature = "diag"))]
         path: None,
-        #[cfg(any(test, feature = "diag"))]
+        paths: motion::CompiledPaths::EMPTY,
+        poses: [[[0.0; 2]; motion::MAX_MOVING_PATHS]; 2],
+        paths_handle: RuleHandle::ANY,
+        allowed_paths: u32::MAX,
+        path_signature: 0,
         path_generation: 0,
         broken: 0,
         attempt_change: None,
@@ -707,6 +899,7 @@ impl Btt {
         msg: (FixedPath::new(), 0),
         pick: None,
         five: [None; HOT],
+        pending_hot: None,
         ask: None,
         stage: i32::MIN,
         range: None,
@@ -753,33 +946,67 @@ impl Btt {
 
     /// The sample committed by the last keeper pass, or the anchor before the first one.
     pub fn target_position(&self, slot: usize) -> [f32; 2] {
-        self.position_at(slot, self.frames.saturating_sub(1))
+        self.sampled_position(slot, false)
     }
 
     /// The pose the next accepted keeper pass will score.
     pub fn next_target_position(&self, slot: usize) -> [f32; 2] {
-        self.position_at(slot, self.frames)
+        self.sampled_position(slot, true)
     }
 
-    fn position_at(&self, slot: usize, _tick: u32) -> [f32; 2] {
+    fn sampled_position(&self, slot: usize, next: bool) -> [f32; 2] {
         let anchor = self.at[slot];
+        if !matches!(self.phase, Phase::Running | Phase::Done) || self.frames <= u32::from(!next) {
+            return anchor;
+        }
         #[cfg(any(test, feature = "diag"))]
         if let Some(path) = self.path.as_ref().filter(|_| slot == motion::SPIKE_SLOT) {
-            return path.position(anchor, _tick);
+            return path.position(anchor, self.frames - u32::from(!next));
+        }
+        if self.path_signature != 0 && self.allowed_paths & (1 << slot) != 0 {
+            if let Some(index) = self.paths.index(slot) { return self.poses[usize::from(next)][index]; }
         }
         anchor
     }
 
-    /// Moving helpers retain their identity over a run and retire on a new attempt.
-    pub fn target_key(&self, _slot: usize, [x, y]: [f32; 2]) -> u64 {
+    fn moving_slot(&self, slot: usize) -> bool {
         #[cfg(any(test, feature = "diag"))]
-        if self.path.is_some() && _slot == motion::SPIKE_SLOT {
-            return MOVING_KEY_TAG | (u64::from(self.path_generation) << 8) | _slot as u64;
+        if self.path.is_some() && slot == motion::SPIKE_SLOT { return true; }
+        self.path_signature != 0 && self.paths.contains(slot) && self.allowed_paths & (1 << slot) != 0
+    }
+
+    pub fn paths_current(&self) -> bool { self.paths_handle == self.rules }
+
+    pub fn allowed_path_slots(&self) -> u32 { self.allowed_paths }
+
+    /// The writer compiled the geometry for this immutable course. Install it once,
+    /// together with its best-time signature, while the game owns the mode.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn adopt_paths(&mut self, handle: RuleHandle, compiled: &motion::CompiledPaths, signature: u64) {
+        if handle != self.rules || self.paths_current() { return; }
+        self.paths = *compiled;
+        self.paths_handle = handle;
+        self.path_signature = if self.allowed_paths == u32::MAX { signature } else { compiled.signature(self.allowed_paths) };
+        self.path_generation = self.path_generation.wrapping_add(1);
+        if self.path_signature != 0 && self.frames != 0 && matches!(self.phase, Phase::Running | Phase::Done) {
+            self.poses = [self.frames - 1, self.frames].map(|tick| self.paths.sample(self.layout(), self.allowed_paths, tick));
+        }
+    }
+
+    fn truncate_paths(&mut self) {
+        self.allowed_paths &= (1 << self.n) - 1;
+        self.path_signature = self.paths.signature(self.allowed_paths);
+    }
+
+    /// Moving helpers retain their identity over a run and retire on a new attempt.
+    pub fn target_key(&self, slot: usize, [x, y]: [f32; 2]) -> u64 {
+        if self.moving_slot(slot) {
+            return MOVING_KEY_TAG | (u64::from(self.path_generation) << 8) | slot as u64;
         }
         (u64::from(x.to_bits()) << 32) | u64::from(y.to_bits())
     }
 
-    #[cfg(any(test, feature = "diag"))]
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) const fn is_moving_target_key(key: u64) -> bool { key & MOVING_KEY_TAG == MOVING_KEY_TAG }
 
     pub fn course_rules(&self) -> RuleHandle { self.rules }
@@ -788,14 +1015,17 @@ impl Btt {
     pub(crate) fn course_rule_roots(&self) -> [RuleHandle; COURSE_MODE_RULE_ROOTS] {
         let mut roots = [RuleHandle::ANY; COURSE_MODE_RULE_ROOTS];
         roots[0] = self.rules;
-        if let Some(Ask::Save(_, _, _, _, rules)) = self.ask {
+        if let Some(Ask::Save(_, _, _, _, rules, _)) = self.ask {
             roots[1] = rules;
         }
         for (out, entry) in roots[2..2 + KEPT].iter_mut().zip(&self.kept) {
             *out = entry.rules;
         }
-        for (out, saved) in roots[2 + KEPT..].iter_mut().zip(&self.five) {
+        for (out, saved) in roots[2 + KEPT..2 + KEPT + HOT].iter_mut().zip(&self.five) {
             if let Some(saved) = saved { *out = saved.rules; }
+        }
+        if let Some(hot) = self.pending_hot() {
+            roots[2 + KEPT + HOT] = hot.rules;
         }
         roots
     }
@@ -815,7 +1045,7 @@ impl Btt {
         // The fixed diagnostic course has its own session best at the same anchor.
         #[cfg(any(test, feature = "diag"))]
         let layout = if self.path.is_some() { layout ^ 0xa9ac_7d21_558e_5cc3 } else { layout };
-        layout ^ self.course_signature.rotate_left(17) ^ self.assignment_signature.rotate_left(39)
+        layout ^ self.path_signature.rotate_left(7) ^ self.course_signature.rotate_left(17) ^ self.assignment_signature.rotate_left(39)
     }
 
     fn red(&self) -> u64 {
@@ -1026,10 +1256,7 @@ impl Btt {
     }
 
     fn ready(&mut self, change: AttemptChange) {
-        #[cfg(any(test, feature = "diag"))]
-        if self.path.is_some() {
-            self.path_generation = self.path_generation.wrapping_add(1);
-        }
+        self.path_generation = self.path_generation.wrapping_add(1);
         if self.attempt_change != Some(AttemptChange::Fresh) {
             self.attempt_change = Some(change);
         }
@@ -1054,17 +1281,20 @@ impl Btt {
         }
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
+        self.pending_hot = None;
         let old = self.kept.iter().position(|k| k.stage == self.stage);
         let i = old.unwrap_or_else(|| {
             self.kept.rotate_left(1);
             KEPT - 1
         });
         self.unchecked = 0;
-        self.kept[i] = KeptLayout { stage: self.stage, at: self.at, n: self.n, purple: self.purple, rules: self.rules };
-        let KeptLayout { at, n, purple, rules, .. } = self.kept.iter().find(|k| k.stage == stage)
+        self.kept[i] = KeptLayout { stage: self.stage, at: self.at, n: self.n, purple: self.purple, rules: self.rules, allowed_paths: self.allowed_paths };
+        let KeptLayout { at, n, purple, rules, allowed_paths, .. } = self.kept.iter().find(|k| k.stage == stage)
             .copied().unwrap_or(KeptLayout::EMPTY);
         (self.stage, self.at, self.n, self.purple, self.five, self.pick) = (stage, at, n, purple, [None; HOT], None);
+        self.allowed_paths = allowed_paths;
         self.replace_course_rules(rules);
+        self.path_signature = self.paths.signature(self.allowed_paths);
         match self.phase {
             Phase::Off => {}
             _ if self.red() != 0 => self.ready(AttemptChange::Fresh),
@@ -1078,6 +1308,7 @@ impl Btt {
         (self.was, self.rep, self.clean, self.msg) = (0, 0, false, (FixedPath::new(), 0));
         match (on, place || self.red() == 0) {
             (false, _) => {
+                self.pending_hot = None;
                 #[cfg(any(test, feature = "diag"))]
                 self.discard_path_spike();
                 self.phase = Phase::Off;
@@ -1101,7 +1332,9 @@ impl Btt {
     /// input starts the clock: a button, or the stick leaving its dead zone after it had been inside it.
     #[cfg(test)]
     pub fn feed(&mut self, p: Pad) -> bool {
-        self.feed_cursor(p, |_, _, to| to)
+        let hidden = self.feed_cursor(p, |_, _, to| to);
+        self.commit_hot_load();
+        hidden
     }
 
     pub fn feed_cursor(&mut self, p: Pad, stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
@@ -1148,6 +1381,7 @@ impl Btt {
             self.unchecked = self.unchecked.saturating_sub(1);
             self.n = self.n.saturating_sub(1);
             self.purple &= !(1u64 << self.n);
+            self.truncate_paths();
         }
         if pressed(A) && !zl {
             self.put();
@@ -1170,7 +1404,10 @@ impl Btt {
         match chosen {
             Some(h) if pressed(Y) && zl && self.say(true, format_args!("ZL + Y again to delete {}", h.name.as_str())) => self.erase(h),
             None if pressed(Y) && zl => self.none(),
-            _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => (self.n, self.purple, self.unchecked) = (0, 0, 0),
+            _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => {
+                (self.n, self.purple, self.unchecked) = (0, 0, 0);
+                self.truncate_paths();
+            }
             _ => {}
         }
         for (k, d) in [(DPAD_RIGHT, 1), (DPAD_LEFT, count.saturating_sub(1))] {
@@ -1225,22 +1462,42 @@ impl Btt {
             self.say(false, format_args!("Place at least one target"));
         } else {
             let mut at = [[0.0; 2]; MAX];
-            for (d, t) in at.iter_mut().zip(self.layout()) {
-                *d = t.map(|v| (v * 10.0).round() / 10.0);
+            for (slot, &anchor) in self.layout().iter().enumerate() {
+                // A path starts at this exact anchor; rounding it would change the first span after loading.
+                at[slot] = if self.moving_slot(slot) { anchor } else { anchor.map(|v| (v * 10.0).round() / 10.0) };
             }
-            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple as u32, self.rules));
+            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple as u32, self.rules, self.allowed_paths));
         }
     }
 
-    /// Load: the chosen saved layout becomes the layout, and its file is used (it goes to the top of the five).
+    /// Capture the exact hot entry under the chord. Its anchors stay inactive
+    /// until the game can install that entry's compiled geometry.
     fn load(&mut self, pick: usize) {
         match self.five[pick] {
-            Some(h) => {
-                self.apply(h);
-                self.ask = Some(Ask::Use(self.stage, h.id));
+            Some(hot) => {
+                self.ask = None;
+                self.pending_hot = Some(hot);
             }
             None => self.none(),
         }
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn pending_hot(&self) -> Option<&Hot> {
+        self.pending_hot.as_ref()
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn commit_hot_load(&mut self) {
+        if let Some(hot) = self.pending_hot.take() {
+            self.apply(hot);
+            self.ask = Some(Ask::Use(self.stage, hot.id));
+        }
+    }
+
+    #[cfg(target_os = "switch")]
+    pub(crate) fn cancel_hot_load(&mut self) {
+        self.pending_hot = None;
     }
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
@@ -1249,6 +1506,8 @@ impl Btt {
         self.discard_path_spike();
         self.unchecked = 0;
         (self.at, self.n, self.purple) = (h.at, usize::from(h.n).min(MAX), h.purple);
+        self.allowed_paths = u32::MAX;
+        self.path_signature = self.paths.signature(self.allowed_paths);
         self.replace_course_rules(h.rules);
         self.say(false, format_args!("Loaded: {}", h.name.as_str()));
     }
@@ -1283,6 +1542,10 @@ impl Btt {
         match self.phase {
             Phase::Running => {
                 self.frames += u32::from(tick);
+                if tick && self.path_signature != 0 {
+                    self.poses[0] = self.poses[1];
+                    self.poses[1] = self.paths.sample(self.layout(), self.allowed_paths, self.frames);
+                }
                 for i in 0..self.n {
                     if self.broken >> i & 1 != 0 {
                         continue;
@@ -1458,6 +1721,9 @@ impl Camera {
 #[cfg(test)]
 #[path = "btt_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "btt_path_course_tests.rs"]
+mod path_course_tests;
 #[cfg(test)]
 #[path = "btt_files_tests.rs"]
 mod files_tests;

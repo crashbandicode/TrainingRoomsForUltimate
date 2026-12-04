@@ -36,7 +36,10 @@ static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 /// Projectiles break targets (every settings publish), a Start since the last pass, and whether it was Place targets. Whether
 /// the mode is on is the running game (`practice::is`, rc.15 practice menu), no longer the `btt` row.
 static RULES: Mutex<CourseRuleBank> = Mutex::new(CourseRuleBank::new());
-static ACTIVE_RULES: AtomicU32 = AtomicU32::new(RuleHandle::ANY.0);
+// The rule handle and the still-eligible anchor slots are one writer snapshot.
+static ACTIVE_COURSE: AtomicU64 = AtomicU64::new((u32::MAX as u64) << 32);
+static COURSE_GEOMETRY_READY: AtomicBool = AtomicBool::new(true);
+static ACTIVE_TRACE_KEYS: AtomicBool = AtomicBool::new(false);
 static COURSE_REVISION: AtomicU32 = AtomicU32::new(0);
 static COURSE_REFRESH: AtomicBool = AtomicBool::new(false);
 static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
@@ -54,24 +57,34 @@ enum CourseEdit {
     Options(CourseOptions),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CourseEpoch {
+    layout: u32,
+    scene: u32,
+}
+
+fn course_epoch() -> CourseEpoch {
+    CourseEpoch { layout: COURSE_EPOCH.load(Ordering::Acquire), scene: super::practice::btt_scene_generation() }
+}
+
 #[derive(Clone, Copy)]
 struct CourseRequest {
     stage: i32,
-    epoch: u32,
+    epoch: CourseEpoch,
     action: CourseAction,
 }
 
 #[derive(Clone, Copy)]
 enum CourseChange {
     Load(Hot),
-    Rules(RuleHandle),
+    Rules(RuleHandle, u32),
 }
 
 impl CourseChange {
     fn rules(self) -> RuleHandle {
         match self {
             Self::Load(hot) => hot.rules,
-            Self::Rules(rules) => rules,
+            Self::Rules(rules, _) => rules,
         }
     }
 }
@@ -85,6 +98,7 @@ static COURSE_REPLIES: Mutex<VecDeque<(CourseRequest, CourseChange)>> = Mutex::n
 pub(super) struct CourseSweep {
     generation: u32,
     replies: Option<[RuleHandle; CourseFence::CAPACITY]>,
+    previous_hot: [Option<RuleHandle>; HOT],
 }
 
 type GameRuleRoots = [RuleHandle; btt::COURSE_MODE_RULE_ROOTS];
@@ -93,9 +107,9 @@ static COURSE_ROOT_REQUEST: AtomicU32 = AtomicU32::new(0);
 static COURSE_ROOT_READY: Mailbox<(u32, GameRuleRoots, RuleHandle), 2> = Mailbox::new();
 
 fn post_course(stage: i32, action: CourseAction) -> bool {
-    let epoch = COURSE_EPOCH.load(Ordering::Acquire);
+    let epoch = course_epoch();
     // A delayed menu close loses its options along with its Start on scene departure.
-    if matches!(action, CourseAction::Edit(CourseEdit::Options(_))) && menu_generation() != super::practice::btt_scene_generation() {
+    if matches!(action, CourseAction::Edit(CourseEdit::Options(_))) && menu_generation() != epoch.scene {
         return true;
     }
     if stage < 0 || !crate::runtime::ui::facts::fact_practice_enabled() || !COURSE_FENCE.begin() { return false; }
@@ -116,15 +130,24 @@ pub fn set_course_options(options: CourseOptions) -> bool {
     post_course(stage(), CourseAction::Edit(CourseEdit::Options(options)))
 }
 
+fn active_course() -> (RuleHandle, u32) {
+    let value = ACTIVE_COURSE.load(Ordering::Acquire);
+    (RuleHandle(value as u32), (value >> 32) as u32)
+}
+
+fn course_snapshot_ready() -> bool {
+    !COURSE_FENCE.pending() && COURSE_GEOMETRY_READY.load(Ordering::Acquire)
+}
+
 pub(super) fn with_course_definition<R>(read: impl FnOnce(Option<(&CoursePrecision, u64)>) -> R) -> R {
-    if COURSE_FENCE.pending() { return read(None); }
-    let handle = RuleHandle(ACTIVE_RULES.load(Ordering::Acquire));
+    if !course_snapshot_ready() { return read(None); }
+    let (handle, _) = active_course();
     if handle == RuleHandle::ANY {
-        return read((!COURSE_FENCE.pending()).then_some((&btt::ANY_PRECISION, 0)));
+        return read((course_snapshot_ready() && active_course().0 == handle).then_some((&btt::ANY_PRECISION, 0)));
     }
     let rules = RULES.try_lock();
-    read(rules.as_ref().filter(|_| !COURSE_FENCE.pending()).and_then(|bank| {
-        CourseRuleBank::view(bank, RuleHandle(ACTIVE_RULES.load(Ordering::Acquire)))
+    read(rules.as_ref().filter(|_| course_snapshot_ready()).and_then(|bank| {
+        CourseRuleBank::view(bank, active_course().0)
     }))
 }
 
@@ -136,12 +159,79 @@ pub fn course_revision() -> u32 {
     COURSE_REVISION.load(Ordering::Acquire)
 }
 
-fn publish_course_rules(rules: RuleHandle) {
-    if ACTIVE_RULES.swap(rules.0, Ordering::AcqRel) != rules.0 {
+fn publish_course_rules(mode: &Btt, trace_keys: Option<bool>) {
+    let pending = mode.pending_hot().map(|hot| hot.rules);
+    let ready = mode.paths_current() && pending.is_none();
+    let handle = pending.unwrap_or_else(|| mode.course_rules());
+    let allowed = if pending.is_some() { u32::MAX } else { mode.allowed_path_slots() };
+    let value = u64::from(handle.0) | (u64::from(allowed) << 32);
+    let changed = ACTIVE_COURSE.load(Ordering::Acquire) != value;
+    if !changed && trace_keys.is_none() && COURSE_GEOMETRY_READY.load(Ordering::Acquire) == ready { return; }
+    if !ready {
+        COURSE_GEOMETRY_READY.store(false, Ordering::Release);
+    }
+    if let Some(keys) = trace_keys {
+        ACTIVE_TRACE_KEYS.store(keys, Ordering::Release);
+    }
+    if changed {
+        ACTIVE_COURSE.store(value, Ordering::Release);
         COURSE_REVISION.fetch_add(1, Ordering::Release);
         COURSE_REFRESH.store(true, Ordering::Release);
+    }
+    if ready {
+        COURSE_GEOMETRY_READY.store(true, Ordering::Release);
         wake_course_menu();
     }
+}
+
+/// A new hot or kept layout must have its matching cache before it may use
+/// any target. The game copies geometry only on a revision and never waits.
+fn sync_course_geometry(mode: &mut Btt) -> bool {
+    let handle = mode.course_rules();
+    let keys = if mode.paths_current() {
+        None
+    } else if handle == RuleHandle::ANY {
+        mode.adopt_paths(handle, &btt::motion::CompiledPaths::EMPTY, 0);
+        Some(false)
+    } else {
+        let Some(bank) = RULES.try_lock() else {
+            publish_course_rules(mode, None);
+            return false;
+        };
+        let Some((compiled, signature)) = bank.geometry(handle) else {
+            publish_course_rules(mode, None);
+            return false;
+        };
+        mode.adopt_paths(handle, compiled, signature);
+        Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty()))
+    };
+    publish_course_rules(mode, keys);
+    mode.paths_current()
+}
+
+/// Finish an input-owned chord in place. If the writer owns the bank, keep
+/// both the old published course and the exact selected hot entry until retry.
+fn commit_hot_load(mode: &mut Btt) -> bool {
+    let Some(handle) = mode.pending_hot().map(|hot| hot.rules) else { return true; };
+    if handle == RuleHandle::ANY || handle == mode.course_rules() && mode.paths_current() {
+        mode.commit_hot_load();
+        return sync_course_geometry(mode);
+    }
+    let Some(bank) = RULES.try_lock() else {
+        publish_course_rules(mode, None);
+        return false;
+    };
+    let Some((compiled, signature)) = bank.geometry(handle) else {
+        diagnostic(format_args!("[Btt] cached layout rule handle {handle:?} is missing"));
+        mode.cancel_hot_load();
+        let ready = mode.paths_current();
+        publish_course_rules(mode, None);
+        return ready;
+    };
+    mode.commit_hot_load();
+    mode.adopt_paths(handle, compiled, signature);
+    publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
+    mode.paths_current()
 }
 
 fn complete_course_request() {
@@ -150,7 +240,7 @@ fn complete_course_request() {
 }
 
 fn wake_course_menu() {
-    if OPEN.load(Ordering::Acquire) && !COURSE_FENCE.pending() && COURSE_REFRESH.swap(false, Ordering::AcqRel) {
+    if OPEN.load(Ordering::Acquire) && course_snapshot_ready() && COURSE_REFRESH.swap(false, Ordering::AcqRel) {
         crate::runtime::ui::worker::wake();
     }
 }
@@ -166,7 +256,7 @@ pub fn trace_selected(key: TraceKey) -> bool {
 }
 
 pub fn trace_keys_needed() -> bool {
-    reading() && ACTIVE_RULES.load(Ordering::Acquire) != RuleHandle::ANY.0
+    reading() && ACTIVE_TRACE_KEYS.load(Ordering::Acquire)
 }
 
 // Each candidate contributes at most one part and one interval bucket.
@@ -288,7 +378,7 @@ impl PrecisionRun {
 static PRECISION: OnceLock<Mutex<Box<PrecisionRun>>> = OnceLock::new();
 
 fn precision_visible() -> bool {
-    on() && running() && !starting() && !COURSE_FENCE.pending()
+    on() && running() && !starting() && course_snapshot_ready()
         && crate::runtime::ui::facts::fact_practice_enabled()
 }
 
@@ -343,7 +433,7 @@ static STAGE: AtomicI32 = AtomicI32::new(NONE);
 /// The writer is to list the stage's layouts again (a stage change, or the screen changed a file).
 static READ: AtomicBool = AtomicBool::new(false);
 /// The game thread's asks, in order; four is more than a player can ask for in one poll of the writer.
-static ASKS: Mailbox<Ask, 4> = Mailbox::new();
+static ASKS: Mailbox<(CourseEpoch, Ask), 4> = Mailbox::new();
 /// What the writer last listed (stage, its hot five, whether it answers a Save), and the last generation the game thread took.
 static RESULT: Published<(i32, Five, bool)> = Published::new((NONE, [None; HOT], false));
 static SEEN: AtomicU32 = AtomicU32::new(0);
@@ -440,6 +530,7 @@ fn take_start() -> Option<bool> {
 /// Snapshot on the game thread. A concurrent layout/menu write can defer one frame.
 pub(crate) fn lockon_targets() -> Option<[Option<crate::model::lockon::Target>; btt::MAX]> {
     let mode = BTT.try_lock()?;
+    if !mode.paths_current() || !course_snapshot_ready() { return None; }
     let targets = mode.lockon_targets(false);
     #[cfg(feature = "diag")]
     if let (Some((frames, key)), Some(target)) = (mode.path_sample(), targets[0]) {
@@ -467,7 +558,7 @@ fn set_phase(phase: Phase) {
 pub(super) fn post_sim_attempt() -> Option<u32> {
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Acquire);
     (attempt & 1 != 0 && !DEPARTED.load(Ordering::Acquire) && on() && projectiles() && super::btt_projectiles::ready() && !starting()
-        && !super::states::buff_hold() && !published::input_owners().covers_strip())
+        && course_snapshot_ready() && !super::states::buff_hold() && !published::input_owners().covers_strip())
         .then_some(attempt)
 }
 
@@ -501,13 +592,25 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
+    if mode.pending_hot().is_some() {
+        if !commit_hot_load(&mut mode) { return mode.phase() == Phase::Placing; }
+        dispatch(&mut mode, true);
+    }
+    let layout_before = (mode.layout().len(), mode.allowed_path_slots());
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
-        && (COURSE.state() & CourseStart::MASK != 0 || COURSE_FENCE.pending() || super::states::buff_hold()) { false }
+        && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
         else { mode.feed_cursor(Pad { stick, held: sample.held, pressed: sample.pressed, save, load }, |id, from, to| {
             super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to)
         }) };
-    publish_course_rules(mode.course_rules());
+    if mode.pending_hot().is_some() || layout_before != (mode.layout().len(), mode.allowed_path_slots()) {
+        // A chord or a placement edit supersedes requests for the preceding layout.
+        retire_course_requests();
+    }
+    if mode.pending_hot().is_some() {
+        let _ = commit_hot_load(&mut mode);
+    }
+    let _ = sync_course_geometry(&mut mode);
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !starting() {
@@ -521,17 +624,14 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
 /// a loaded layout; not a purple break or Done) enters Ready by its course restore when that is on, else asks for the buffs.
 fn dispatch(mode: &mut Btt, init: bool) {
     if let Some(ask) = mode.take_ask() {
-        // The hot-five chord has already changed the course on the game thread.
-        // Pending edits from the course it replaced must not apply to this one.
-        if matches!(ask, Ask::Use(..)) { retire_course_requests(); }
-        if !ASKS.post(ask) {
+        if !ASKS.post((course_epoch(), ask)) {
             diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
         }
     }
     let reload = mode.take_reload() && on();
     if reload && START_SAVE.load(Ordering::Acquire) {
         let ticket = COURSE.queue();
-        if !ASKS.post(Ask::Race(ticket)) {
+        if !ASKS.post((course_epoch(), Ask::Race(ticket))) {
             COURSE.finish(ticket);
             notices::post(HEADER, "Could not start the save-state load", 120, DEFAULT_COLOR);
         }
@@ -548,6 +648,7 @@ pub fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>) -> Opt
     }
     let seen = view();
     let mut mode = BTT.lock();
+    if !mode.paths_current() { return None; }
     mode.see(seen);
     mode.editor_pictures()
 }
@@ -558,6 +659,7 @@ pub fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> [crate::mode
         return [None; LOOKS];
     }
     BTT.try_lock().map_or([None; LOOKS], |mut mode| {
+        if !mode.paths_current() { return [None; LOOKS]; }
         let pictures = mode.sample_simulation_pictures();
         #[cfg(feature = "diag")]
         if let (Some((frames, key)), Some((at, look))) = (mode.path_sample(), pictures[0]) {
@@ -601,17 +703,25 @@ pub fn reset() {
 
 fn apply_course_changes(mode: &mut Btt, stage: i32) {
     let Some(mut ready) = COURSE_REPLIES.try_lock() else { return };
-    for (request, change) in ready.drain(..) {
-        if request.stage == stage && request.epoch == COURSE_EPOCH.load(Ordering::Acquire) {
-            match change {
-                CourseChange::Load(hot) => mode.apply(hot),
-                CourseChange::Rules(rules) => mode.replace_course_rules(rules),
+    while let Some((request, change)) = ready.front().copied() {
+        if request.stage == stage && request.epoch == course_epoch() {
+            // Keep the old layout and the request fenced if the writer owns
+            // the bank. A reply can publish only a complete course revision.
+            let Some(bank) = RULES.try_lock() else { return };
+            let handle = change.rules();
+            if let Some((compiled, signature)) = bank.geometry(handle) {
+                match change {
+                    CourseChange::Load(hot) => mode.apply(hot),
+                    CourseChange::Rules(rules, _) => mode.replace_course_rules(rules),
+                }
+                mode.adopt_paths(handle, compiled, signature);
+                if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
+                    mode.close_menu(true, false);
+                }
+                publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
             }
-            if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
-                mode.close_menu(true, false);
-            }
-            publish_course_rules(mode.course_rules());
         }
+        ready.pop_front();
         complete_course_request();
     }
 }
@@ -626,35 +736,37 @@ unsafe fn score_attempt(
     projectiles: (&[TraceHit], bool),
     mut hit: impl FnMut(usize, [f32; 2], u64, Contact) -> Option<[f32; 2]>,
 ) -> u8 {
+    if !mode.paths_current() || !course_snapshot_ready() { return 0; }
     if !matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
         return mode.pass_indexed_with_key(tick, |i, spot, key| hit(i, spot, key, Contact::Ordinary));
     }
 
     let mut precision = PRECISION.get().and_then(Mutex::try_lock);
     let live = mode.phase() == Phase::Running;
-    let restricted = with_course_definition(|course| {
+    let Some(restricted) = with_course_definition(|course| {
         let (definition, signature) = course?;
         let restricted = !definition.selections.is_empty();
         if let Some(run) = precision.as_deref_mut() {
             run.prepare_attempt(mode, definition, signature);
-            if live && tick && restricted {
-                run.gather_precision(mode, at, rule, aerial, definition, projectiles);
-            }
         }
-        mode.attempt_change().is_none().then_some(restricted)
-    }).filter(|_| !COURSE_FENCE.pending());
+        if mode.attempt_change().is_some() || !course_snapshot_ready() { return None; }
+        if live && tick && restricted {
+            precision.as_deref_mut()?.gather_precision(mode, at, rule, aerial, definition, projectiles);
+        }
+        Some(restricted)
+    }).filter(|_| course_snapshot_ready()) else { return 0; };
 
     #[cfg(feature = "diag")]
     let before = precision.as_deref().map(|run| run.attempt.summary());
     let red = mode.red_mask();
     let mut wrong = false;
-    let broken = mode.pass_indexed_with_key(tick && restricted.is_some(), |i, spot, key| {
+    let broken = mode.pass_indexed_with_key(tick, |i, spot, key| {
         if red >> i & 1 == 0 {
             return hit(i, spot, key, Contact::Ordinary);
         }
         match restricted {
-            Some(false) => hit(i, spot, key, Contact::Ordinary),
-            Some(true) if tick => {
+            false => hit(i, spot, key, Contact::Ordinary),
+            true if tick => {
                 let run = precision.as_deref_mut()?;
                 let (selected, decision) = run.frame.resolve(&mut run.attempt, i);
                 wrong |= decision == Verdict::Wrong;
@@ -704,15 +816,20 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             COURSE.cancel();
             retire_course_requests();
             if was_placing { btt_camera::interrupt_placement(); }
-            publish_course_rules(mode.course_rules());
             STAGE.store(stage, Ordering::Release);
             READ.store(true, Ordering::Release);
         }
         if let Some((_, five, saved)) = RESULT.read_if_newer(&SEEN).filter(|r| r.0 == stage) {
             mode.adopt(five, saved);
         }
-        apply_course_changes(&mut mode, stage);
-        let start = (!COURSE_FENCE.pending()).then(take_start).flatten();
+        if mode.pending_hot().is_some() && commit_hot_load(&mut mode) {
+            dispatch(&mut mode, true);
+        }
+        if mode.pending_hot().is_none() {
+            apply_course_changes(&mut mode, stage);
+        }
+        let paths_current = sync_course_geometry(&mut mode);
+        let start = (paths_current && course_snapshot_ready()).then(take_start).flatten();
         if start.is_some() {
             mode.streak.restart(STREAK_RUN.load(Ordering::Acquire));
         }
@@ -722,7 +839,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             if start == Some(false) && crate::runtime::diag_reload::path_requested()
                 && mode.start_path_spike([top[0] + 8.0, top[1] + 6.0])
             {
-                publish_course_rules(mode.course_rules());
+                let _ = sync_course_geometry(&mut mode);
             }
         }
         mode.check_placements(|point| {
@@ -733,7 +850,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             crate::model::stage_geometry::placement_surface(&mut super::stage_geometry::RayProbe::new(at)?, blast, point)
         });
         dispatch(&mut mode, true);
-        if on && !super::states::buff_hold() {
+        if on && paths_current && course_snapshot_ready() && !super::states::buff_hold() {
             let tick = mode.keeper(at) && !owners.covers_strip();
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
                 super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
@@ -800,10 +917,12 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     broken
 }
 
-fn load_course_for_play(root: &Path, id: &str, stage: i32) -> Result<btt::Layout, StoreError> {
-    let (layout, recency) = btt::load_for_use(root, id, Some(stage))?;
-    if let Some(save) = layout.start_save.as_deref() {
-        crate::engine::rr_host::bind_named(root, save);
+fn load_course_for_play(root: &Path, id: &str, course_stage: i32, epoch: CourseEpoch) -> Result<btt::Layout, StoreError> {
+    let (layout, recency) = btt::load_for_use(root, id, Some(course_stage))?;
+    if stage() == course_stage && course_epoch() == epoch {
+        if let Some(save) = layout.start_save.as_deref() {
+            crate::engine::rr_host::bind_named(root, save);
+        }
     }
     note_load_order(recency);
     Ok(layout)
@@ -811,7 +930,7 @@ fn load_course_for_play(root: &Path, id: &str, stage: i32) -> Result<btt::Layout
 
 fn note_load_order(result: btt::LayoutUse) {
     if result == btt::LayoutUse::OrderUnchanged {
-        notices::post(HEADER, "Loaded. The 4 KiB limit kept its saved order", 120, DEFAULT_COLOR);
+        notices::post(HEADER, "Loaded. The layout size limit kept its saved order", 120, DEFAULT_COLOR);
     }
 }
 
@@ -826,23 +945,22 @@ pub fn use_course(id: &str, stage: i32) -> Result<(), String> {
 fn service_course_requests(root: &Path) -> (bool, bool) {
     let (mut used, mut rules_changed) = (false, false);
     COURSE_REPLIES.lock().retain(|(request, _)| {
-        let live = request.epoch == COURSE_EPOCH.load(Ordering::Acquire);
+        let live = request.epoch == course_epoch();
         if !live { complete_course_request(); }
         live
     });
     COURSE_REQUESTS.drain(|request| {
-        if request.stage != stage() || request.epoch != COURSE_EPOCH.load(Ordering::Acquire) {
+        if request.stage != stage() || request.epoch != course_epoch() {
             complete_course_request();
             return;
         }
         let change = match request.action {
             CourseAction::Load(id) => {
                 let file = id.as_str();
-                match load_course_for_play(root, file, request.stage) {
+                match load_course_for_play(root, file, request.stage, request.epoch) {
                     Ok(layout) => {
                         used = true;
-                        let rules = RULES.lock().intern(&layout.precision);
-                        Some(CourseChange::Load(btt::hot_layout(file, &layout, rules)))
+                        RULES.lock().intern_layout(&layout).map(|rules| CourseChange::Load(btt::hot_layout(file, &layout, rules)))
                     }
                     Err(why) => {
                         diagnostic(format_args!("[Btt] menu layout {file:?}: {why}"));
@@ -852,10 +970,14 @@ fn service_course_requests(root: &Path) -> (bool, bool) {
                 }
             }
             CourseAction::Edit(edit) => {
-                let pending = COURSE_REPLIES.lock().back().copied().filter(|(from, _)| {
-                    (from.stage, from.epoch) == (request.stage, request.epoch)
-                }).map(|(_, change)| change.rules());
-                let current = pending.unwrap_or_else(|| RuleHandle(ACTIVE_RULES.load(Ordering::Acquire)));
+                let (current, allowed) = {
+                    let ready = COURSE_REPLIES.lock();
+                    match ready.back().filter(|(from, _)| (from.stage, from.epoch) == (request.stage, request.epoch)) {
+                        Some((_, CourseChange::Load(hot))) => (hot.rules, u32::MAX),
+                        Some((_, CourseChange::Rules(rules, allowed))) => (*rules, *allowed),
+                        None => active_course(),
+                    }
+                };
                 let mut bank = RULES.lock();
                 bank.get(current).cloned().and_then(|mut rules| {
                     match edit {
@@ -866,14 +988,14 @@ fn service_course_requests(root: &Path) -> (bool, bool) {
                         notices::post(HEADER, "Course rules exceed 4 KiB", 120, DEFAULT_COLOR);
                         return None;
                     }
-                    let handle = bank.intern(&rules);
-                    (handle != current).then_some(CourseChange::Rules(handle))
+                    let handle = bank.revise_precision(current, allowed, &rules)?;
+                    (handle != current).then_some(CourseChange::Rules(handle, allowed))
                 })
             }
         };
         rules_changed |= change.is_some();
         let mut ready = COURSE_REPLIES.lock();
-        if let Some(change) = change.filter(|_| request.epoch == COURSE_EPOCH.load(Ordering::Acquire)) {
+        if let Some(change) = change.filter(|_| request.epoch == course_epoch()) {
             ready.push_back((request, change));
         } else {
             complete_course_request();
@@ -890,12 +1012,12 @@ fn publish_course_roots(mode: &Btt) {
         return;
     }
     let game = mode.course_rule_roots();
-    let active = RuleHandle(ACTIVE_RULES.load(Ordering::Acquire));
+    let (active, _) = active_course();
     COURSE_ROOT_READY.post((generation, game, active));
 }
 
 fn request_course_roots(sweep: &mut CourseSweep) {
-    let max_roots = btt::COURSE_MODE_RULE_ROOTS + HOT + CourseFence::CAPACITY + 1;
+    let max_roots = btt::COURSE_MODE_RULE_ROOTS + 2 * HOT + CourseFence::CAPACITY + 1;
     if RULES.lock().len() <= 2 * max_roots { return; }
 
     // The game can adopt these replies after publishing its own roots. Pin
@@ -923,6 +1045,7 @@ fn reclaim_course_rules(sweep: &mut CourseSweep) {
     let (_, published, _) = RESULT.read();
     RULES.lock().retain_live(|handle| {
         handle == active || game.contains(&handle) || replies.contains(&handle)
+            || sweep.previous_hot.contains(&Some(handle))
             || published.iter().flatten().any(|saved| saved.rules == handle)
     });
 }
@@ -931,25 +1054,32 @@ fn reclaim_course_rules(sweep: &mut CourseSweep) {
 /// when anything changed or was asked for, this stage's hot five for the game thread.
 pub(super) fn service(sweep: &mut CourseSweep) {
     let (root, mut asked, mut saved) = (Path::new(ROOT), false, false);
-    ASKS.drain(|ask| {
+    ASKS.drain(|(epoch, ask)| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple, handle) => {
-                let precision = RULES.lock().get(handle).cloned();
-                precision.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|precision| {
-                    btt::save_new_with_precision(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
+            Ask::Save(stage, n, at, purple, handle, allowed) => {
+                let course = {
+                    let bank = RULES.lock();
+                    bank.get(handle).zip(bank.authored_paths(handle)).map(|(precision, paths)| {
+                        let retained = paths.iter().filter(|path| allowed & (1 << path.slot) != 0 && path.slot < n)
+                            .cloned().collect::<Vec<_>>();
+                        (precision.clone(), retained)
+                    })
+                };
+                course.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|(precision, paths)| {
+                    btt::save_new_with_paths(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
                         START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),
-                        &precision).map(|_| saved = true)
+                        (&precision, &paths)).map(|_| saved = true)
                 })
             }
-            Ask::Use(stage, id) => load_course_for_play(root, id.as_str(), stage).map(|_| ()),
-            Ask::Delete(id) => btt::library(root).delete(id.as_str()),
+            Ask::Use(stage, id) => load_course_for_play(root, id.as_str(), stage, epoch).map(|_| ()),
+            Ask::Delete(id) => btt::delete(root, id.as_str()),
             Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }
         };
         if let Err(why) = done {
             diagnostic(format_args!("[Btt] layout {ask:?} failed: {why}"));
             let message = if matches!((ask, why), (Ask::Save(..), StoreError::FileTooLarge { .. })) {
-                "Layout exceeds 4 KiB. Remove targets or hitboxes to save"
+                "Layout size limit exceeded"
             } else {
                 "Could not save the target layouts"
             };
@@ -965,8 +1095,9 @@ pub(super) fn service(sweep: &mut CourseSweep) {
         let (rows, hot) = btt::listed(&all, stage);
         let five = {
             let mut bank = RULES.lock();
-            btt::five_with_rules(&rows, hot, |rules| bank.intern(rules))
+            btt::five_with_rules(&rows, hot, |layout| bank.intern_layout(layout))
         };
+        sweep.previous_hot = RESULT.read().1.map(|saved| saved.map(|hot| hot.rules));
         RESULT.publish((stage, five, saved));
         // For the Eden rows: the stage's list after each change, its first (newest) file named.
         #[cfg(feature = "diag")]
