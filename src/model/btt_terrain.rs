@@ -304,6 +304,7 @@ fn in_blast([[left, bottom], [right, top]]: [Point; 2], [x, y]: Point) -> bool {
 pub(crate) fn point(
     blast: [Point; 2],
     at: Point,
+    mapped_point: SegmentCheck,
     mut solid: impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
     stage: &mut impl Probe,
 ) -> PointCheck {
@@ -312,6 +313,12 @@ pub(crate) fn point(
     }
     if !in_blast(blast, at) {
         return PointCheck::OutsideBlast;
+    }
+    // For a finite, stationary span on the current stage, mapped() returns
+    // Unread for the strict interior of its verified main solid. A missing
+    // outline is Pending; the native reader can still certify that point.
+    if mapped_point == SegmentCheck::Unread {
+        return PointCheck::InsideSolid;
     }
     match point_clear(at, blast, &mut solid) {
         Ok(true) => {}
@@ -639,26 +646,29 @@ lib_unit_tests! {
     #[test]
     fn btt_terrain_point_admission_distinguishes_interior_boundary_and_blast() {
         let mut no_column = Column(|_, _| panic!("rejected points cannot reach the platform probe"));
-        assert_eq!(point(BLAST, [3., 0.], fixture, &mut no_column), PointCheck::InsideSolid);
+        assert_eq!(point(BLAST, [3., 0.], SegmentCheck::Pending, fixture, &mut no_column), PointCheck::InsideSolid);
+        let inside = [3., 0.];
+        assert_eq!(point(BLAST, inside, mapped(&BODY, inside, inside), |_, _| Ok(None), &mut no_column),
+            PointCheck::InsideSolid, "a native miss cannot admit the mapped body's interior");
         let mut miss = Column(|_, _| Ok(None));
-        assert_eq!(point(BLAST, [3., 2.], fixture, &mut miss), PointCheck::Legal);
-        assert_eq!(point(BLAST, [3., 2.01], fixture, &mut miss), PointCheck::Legal);
-        assert_eq!(point(BLAST, [-2., 0.], fixture, &mut miss), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 2.], SegmentCheck::Pending, fixture, &mut miss), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 2.01], SegmentCheck::Pending, fixture, &mut miss), PointCheck::Legal);
+        assert_eq!(point(BLAST, [-2., 0.], SegmentCheck::Pending, fixture, &mut miss), PointCheck::Legal);
         let do_not_cast = |_, _| panic!("out-of-bounds points must not reach the solid ray");
         assert_eq!(
-            point(BLAST, [21., 0.], do_not_cast, &mut no_column),
+            point(BLAST, [21., 0.], SegmentCheck::Pending, do_not_cast, &mut no_column),
             PointCheck::OutsideBlast,
         );
         assert_eq!(
-            point(BLAST, [f32::NAN, 0.], do_not_cast, &mut no_column),
+            point(BLAST, [f32::NAN, 0.], SegmentCheck::Pending, do_not_cast, &mut no_column),
             PointCheck::Unread,
         );
         assert_eq!(
-            point(BLAST, [0., 0.], |_, _| Err(Unread), &mut no_column),
+            point(BLAST, [0., 0.], SegmentCheck::Pending, |_, _| Err(Unread), &mut no_column),
             PointCheck::Unread,
         );
         assert_eq!(
-            point(BLAST, [0., 0.], fixture, &mut Column(|_, _| Err(Unread))),
+            point(BLAST, [0., 0.], SegmentCheck::Pending, fixture, &mut Column(|_, _| Err(Unread))),
             PointCheck::Unread,
         );
     }
@@ -673,11 +683,11 @@ lib_unit_tests! {
                     && line.height(x).is_some_and(|y| (to..=from).contains(&y))
             }))
         });
-        assert_eq!(point(BLAST, [3., 5.], fixture, &mut column), PointCheck::OnPlatform);
-        assert_eq!(point(BLAST, [2., 4.], fixture, &mut column), PointCheck::OnPlatform);
-        assert_eq!(point(BLAST, [3., 4.99], fixture, &mut column), PointCheck::Legal);
-        assert_eq!(point(BLAST, [3., 5.01], fixture, &mut column), PointCheck::Legal);
-        assert_eq!(point(BLAST, [1., 3.], fixture, &mut column), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 5.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
+        assert_eq!(point(BLAST, [2., 4.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
+        assert_eq!(point(BLAST, [3., 4.99], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 5.01], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
+        assert_eq!(point(BLAST, [1., 3.], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
         assert_eq!(native(BLAST, [3., 4.], [3., 6.], fixture), SegmentCheck::Clear);
     }
 
@@ -689,7 +699,7 @@ lib_unit_tests! {
             let y = from - 0.25;
             Ok(Some(Met { ends: [[-1., y], [1., y]], stand: true, through: true }))
         });
-        assert_eq!(point(BLAST, [0., 0.], fixture, &mut dense), PointCheck::Unread);
+        assert_eq!(point(BLAST, [0., 0.], SegmentCheck::Pending, fixture, &mut dense), PointCheck::Unread);
         assert_eq!(calls, 17);
     }
 
