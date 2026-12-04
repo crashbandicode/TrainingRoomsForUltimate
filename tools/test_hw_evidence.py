@@ -79,6 +79,21 @@ class HardwareEvidence(unittest.TestCase):
             result, GOLDEN_ROWS, "Files read 1, records 4, groups 4, malformed 0, unmapped 0.", "28a9025a",
         )
 
+    def test_moving_targets_map_to_preview_and_red_scoring(self):
+        rows = [
+            b"38420 hw=1 path=btt.path_preview build=28a9025a\n",
+            b"38420 hw=1 path=btt.path_break build=28a9025a rule=any\n",
+            b"38420 hw=1 path=btt.path_break build=28a9025a rule=selected\n",
+        ]
+        result = self.run_tool(self.log("events.log", rows))
+        self.assertEqual(result.returncode, 0)
+        self.assert_report(result, [
+            "| btt.path_preview |  | #115 | 28a9025a | 1 | 38420 |",
+            "| btt.path_break | rule=any | #116 | 28a9025a | 1 | 38420 |",
+            "| btt.path_break | rule=selected | #116 | 28a9025a | 1 | 38420 |",
+        ], "Files read 1, records 3, groups 3, malformed 0, unmapped 0.", "28a9025a")
+        self.assert_malformed([rows[0][:-1] + b" rule=any\n", rows[1].replace(b" rule=any", b""), rows[2].replace(b"selected", b"purple")])
+
     def test_ignores_ordinary_lines_without_the_marker_token(self):
         path = self.log("events.log", [
             b"install result=installed\n",

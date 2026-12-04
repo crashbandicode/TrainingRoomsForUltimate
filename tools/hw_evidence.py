@@ -8,6 +8,8 @@ import sys
 
 
 LEDGER_ROWS = {
+    "btt.path_preview": "#115",
+    "btt.path_break": "#116",
     "form.palette": "#113",
     "ic.refresh": "Solo with a Nana-led costume (v0.4.1)",
 }
@@ -19,6 +21,8 @@ HEADER = re.compile(
     r" build=([0-9a-f]{8,40}(?:-dirty)?|unknown)(?: (.+))?\n"
 )
 VARIANTS = {
+    "btt.path_preview": re.compile(r""),
+    "btt.path_break": re.compile(r"rule=(?:any|selected)"),
     "form.palette": re.compile(r"role=(?:p1|cpu) kind=[0-9a-f]{2} costume=0[0-7] from=0[0-7]"),
     "ic.refresh": re.compile(r"role=(?:p1|cpu) costume=0[4-7] target=(?:solo|pair)"),
 }

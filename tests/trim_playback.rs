@@ -959,7 +959,7 @@ fn playback_indicator_clears_on_a_training_reset() {
 #[test]
 fn playback_indicator_is_one_path_for_training_and_the_waiting_room() {
     let source = include_str!("../src/runtime/features/hud_draw.rs");
-    let start = source.find("pub unsafe fn draw(").unwrap();
+    let start = source.find("unsafe fn draw(").unwrap();
     let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
     let row = body.find("hud_row::hud_row(").unwrap();
     assert!(row > body.find("if !waiting {").unwrap());

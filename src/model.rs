@@ -181,6 +181,9 @@ pub mod egg_paths;
 pub mod spacing;
 #[path = "model/btt.rs"]
 pub mod btt;
+#[cfg(any(test, target_os = "switch"))]
+#[path = "model/btt_terrain.rs"]
+pub(crate) mod btt_terrain;
 #[path = "model/btt_precision.rs"]
 pub mod btt_precision;
 #[path = "model/crosshair.rs"]

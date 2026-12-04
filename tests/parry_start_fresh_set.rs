@@ -77,7 +77,7 @@ mod btt {
     }
     pub fn depart_during_start() { INTERRUPT.store(true, Ordering::Release); }
     pub fn retire_scene() {}
-    pub fn start(_place: bool, activation: u64) {
+    pub fn start(_place: bool, activation: u64, _entry: Option<crate::model::btt::PathEntry>) {
         if INTERRUPT.swap(false, Ordering::AcqRel) { crate::practice::retire_btt_scene(); }
         REQUEST.store(activation, Ordering::Release);
     }

@@ -3493,7 +3493,39 @@ approved_by = "tr-primary-4, 2026-12-04 evidence ruling; measure release growth 
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
+ceiling = 225277
+date = "2026-12-04"
+reason = "Moving targets add 40 normalized implementation lines for the spike and 10 for crediting a native helper hit at its assigned interval position. The rustfmt-sloc4 total is 225227 + 40 + 10 = 225277."
+approved_by = "Operator 2026-12-03 order for moving Break the Targets targets and tr-primary-4 2026-12-04 01:31:38Z merge-budget ruling for the measured spike. Budget is the feature’s measured normalized delta on the v0.4.1 base."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
 ceiling = 225352
 date = "2026-12-04"
 reason = "Fix the two Switch reports from 2026-12-03: the S indicator disappears on Nana leads, and a Player Character pick of Nana leads can select Solo. The badge uses the fighter kind. A direct lead pick keeps its pair independently of the numbered Solo setting until that preference changes."
 approved_by = "tr-primary-4, 2026-12-04, up to 225352 under the operator’s 2026-12-03 rule: as long as memory stays efficient I don’t mind as much about loc as long as we aren’t wasteful."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 226201
+date = "2026-12-04"
+reason = "Moving-target course core adds 924 measured normalized implementation lines for bounded path sampling, layout schema 4, keeper poses and complete course-revision adoption. Prior ceiling 225277."
+approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-04 01:31:38Z merge-budget ruling for the measured feature delta."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228488
+date = "2026-12-04"
+reason = "The traced-path editor, target options, preview, stage validation, course drawing and hardware evidence bring the reviewed tree to 228488 normalized lines. The increase over the prior ceiling is 2287 lines, including the bounded pose and request storage and the fighter-owned terrain check."
+approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-04 ruling to size this entry to the measured implementation."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228519
+date = "2026-12-04"
+reason = "The moving-path review adds 31 measured normalized lines for input precedence, settled trace anchors, the start fence, held-load stepping and guarded terrain reads."
+approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-4's 2026-12-04 measured feature budget."

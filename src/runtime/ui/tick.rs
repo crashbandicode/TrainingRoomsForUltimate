@@ -15,7 +15,7 @@ use crate::runtime::diag_log::diagnostic;
 use crate::runtime::published::INPUT_OWNERS;
 use crate::runtime::ui::state::{self, CLOSE_COUNT, CLOSING, EXT_SHOWN, FRAME, FRAME_SEQ, LAYOUT_READY, MENU_SHOWN, OPEN, PAUSE_ACTIVE, POLLS_AT_TICK};
 use crate::runtime::ui::{chips, thumbs, hud, pane, registry};
-use crate::runtime::ui::view::{Crop, Panes};
+use crate::runtime::ui::view::{CoursePanes, Crop, Panes};
 use crate::runtime::game;
 
 const INFO_TRAINING: &[u8] = b"info_training";
@@ -31,6 +31,7 @@ struct Resolved {
     /// The zone editor's crop window on these panes.
     crop: Crop,
     trace_mode: u8,
+    course_panes: CoursePanes,
 }
 
 // SAFETY: the pointers are only used on the UI job thread inside the tick.
@@ -44,6 +45,7 @@ static RESOLVED: Mutex<Resolved> = Mutex::new(Resolved {
     shown: false,
     crop: Crop::new(),
     trace_mode: 0,
+    course_panes: CoursePanes::EMPTY,
 });
 
 /// Set by the registration tick: the layout object is new, so its panes must be resolved again.
@@ -82,7 +84,27 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
         active
     } else { false };
-    hud::run(layout, name);
+    use crate::runtime::features::{btt, egg_zone, target_trace};
+    let course_foreground = practice_layout && btt::running()
+        && !OPEN.load(Ordering::Acquire) && !EXT_SHOWN.load(Ordering::Acquire)
+        && !state::POPUP.load(Ordering::Acquire) && !state::PROMPT.load(Ordering::Acquire)
+        && !CLOSING.load(Ordering::Acquire) && !PAUSE_ACTIVE.load(Ordering::Acquire)
+        && !crate::runtime::published::input_owners().covers_hud()
+        && !egg_zone::wizard_active() && !target_trace::visible() && !target_trace::armed()
+        && target_trace::captured_frames().is_none()
+        && crate::runtime::macros::replay_capture::editor_idle_for_hud()
+        && super::facts::fact_practice_enabled()
+        && crate::runtime::scene::current().is_some_and(|scene| match scene {
+            crate::model::scene::Scene::Training => !waiting,
+            crate::model::scene::Scene::Lobby => waiting && lobby,
+        });
+    #[cfg(feature = "diag")]
+    let course_timer = if course_foreground && !registration { crate::runtime::diag_reload::path_timer() } else { None };
+    if course_foreground && !registration {
+        btt::advance_path_preview();
+    }
+    let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
+    hud::run(layout, name, course_hud.as_mut());
     // The zone editor's crop window, left by this layout's hitbox draw (`egg_zone::draw`). Taken on every pass,
     // before any early return, so a set this pass does not use never reaches a later one.
     let rects = crate::runtime::features::egg_zone::crop(layout as usize);
@@ -112,6 +134,13 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
                     chips::hide();
                     chips::run(panes);
                 }
+                if r.trace_mode == 3 {
+                    let Resolved { panes, crop, trace_mode, course_panes, .. } = &mut *r;
+                    crop.resolved(panes.as_ref());
+                    if let Some(panes) = panes.as_ref() { pane::set_visible(panes.container, false); }
+                    *trace_mode = 0;
+                    *course_panes = CoursePanes::EMPTY;
+                }
                 // Preserve the HUD visibility transition and redraw on resume.
                 r.drawn_seq = FRAME_SEQ.load(Ordering::Acquire).wrapping_sub(1);
             }
@@ -134,7 +163,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         crop.resolved(panes.as_ref());
     }
     let r = &mut *r;
-    let Resolved { panes, status_r, drawn_seq, shown, crop, trace_mode, .. } = r;
+    let Resolved { panes, status_r, drawn_seq, shown, crop, trace_mode, course_panes, .. } = r;
     let Some(panes) = panes.as_ref() else {
         // The injected archive was refused or the panes are absent: no renderer, so the menu cannot own input (R2-2).
         renderer_lost("panes unresolved");
@@ -164,7 +193,6 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     }
     // An input drill's preview hides the menu and the pop-up while it plays (F10); its strip is drawn in their place.
     let hidden = state::PREVIEW_HIDES.load(Ordering::Acquire) && !state::PREVIEW_STRIP.load(Ordering::Acquire);
-    use crate::runtime::features::target_trace;
     let paused = PAUSE_ACTIVE.load(Ordering::Acquire);
     let foreground = !open && !ext && !popup && !paused;
     // Review owns the shared clip transport, which also raises EXT_SHOWN.
@@ -175,21 +203,25 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     MENU_SHOWN.store(visible, Ordering::Release);
     // The zone editor's crop window (design 3) is drawn on the menu's own rectangles while the menu is closed.
     let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && crate::runtime::features::egg_zone::wizard_active();
-    let course_hud = foreground && !visible && !editing && !trace && !capture
-        && crate::runtime::features::btt::running()
-        && crate::runtime::macros::replay_capture::editor_idle_for_hud();
-    let numbers = course_hud.then(crate::runtime::features::btt::target_numbers);
-    let summary = course_hud.then(crate::runtime::features::btt::precision_summary).flatten();
-    let precision = summary.is_some() || numbers.as_ref().is_some_and(|slots| slots.iter().any(Option::is_some));
-    let mode = if precision { 3 } else if trace { 2 } else { u8::from(capture) };
+    let course_hud = course_hud.as_ref().filter(|_| foreground && !visible && !editing && !trace && !capture);
+    let summary = course_hud.and_then(|_| btt::precision_summary());
+    let course = course_hud.is_some_and(|hud| summary.is_some() || hud.paths.is_some() || hud.targets.visible());
+    let mode = if course { 3 } else if trace { 2 } else { u8::from(capture) };
     if *trace_mode != mode {
         if *trace_mode == 2 { panes.trace_leave(); }
         crop.resolved(Some(panes));
+        *course_panes = CoursePanes::EMPTY;
         *trace_mode = mode;
     }
     crop.pass(panes, editing || mode != 0, if mode == 0 { rects.as_ref() } else { None });
-    if precision {
-        if let Some(numbers) = &numbers { panes.draw_precision(numbers, summary, waiting); }
+    if let Some(hud) = course_hud.filter(|_| course) {
+        panes.draw_precision(course_panes, &hud.targets, hud.paths.as_ref(), summary, waiting);
+    }
+    #[cfg(feature = "diag")]
+    if let (Some(start), Some(hud)) = (course_timer, course_hud) {
+        let drawn = course_panes.visible_dots() as u64;
+        let moving = u64::from(hud.targets.moving.count_ones());
+        crate::runtime::diag_reload::path_elapsed(start, 31, u64::from(mode), drawn | (moving << 32));
     }
     if capture { panes.draw_capture(frames); }
     if trace {
@@ -270,6 +302,7 @@ unsafe fn resolve(r: &mut Resolved, layout: *mut Layout, waiting: bool) {
     r.status_r = core::ptr::null_mut();
     r.drawn_seq = 0;
     r.shown = false;
+    r.course_panes = CoursePanes::EMPTY;
     let layout_name = if waiting { "info_waiting" } else { "info_training" };
     let root = (*layout).root_pane;
     let total = pane::count(root);

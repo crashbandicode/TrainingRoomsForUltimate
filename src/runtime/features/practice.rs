@@ -67,6 +67,7 @@ pub fn is(game: Game) -> bool {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct How {
     pub place_targets: bool,
+    pub btt_path_entry: Option<crate::model::btt::PathEntry>,
     pub tech_point: bool,
     pub tech_wizard: bool,
     pub resume_parry: bool,
@@ -107,7 +108,7 @@ pub fn start(game: Game, how: How) {
     let next = next_activation(before, game);
     match game {
         Game::Eggs => super::hitbox::eggs_start(),
-        Game::Btt => super::btt::start(how.place_targets, next & !STARTING),
+        Game::Btt => super::btt::start(how.place_targets, next & !STARTING, how.btt_path_entry),
         Game::Mashout => super::mashout::start(),
         Game::Parry => super::parry::start(how.resume_parry),
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),

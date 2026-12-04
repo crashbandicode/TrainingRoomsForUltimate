@@ -127,7 +127,7 @@ pub unsafe fn on_poll(controller: usize) {
     // rc.15: the step button never steps while the speed hold is open or while a chord that passed keeps it (Save
     // State's ZL saved and stepped in 985c79c6; held on, Training ran from its 18th update).
     let hold_open = matches!(hold, HoldEvent::Opened | HoldEvent::Held | HoldEvent::Step(_)) || scroll.1;
-    let step_take = lobby_speed::step_take(style, hold_open, chord_bits);
+    let step_take = lobby_speed::step_take(style, hold_open || btt::path_modal(), chord_bits);
     // Placing keeps all of P1's controller from the game (the cursor has it); Ready waits for its first input.
     // SAFETY: controller is the live Controller of this poll.
     let placing = unsafe { super::record_place::poll(controller, sample, block) };
@@ -145,7 +145,11 @@ pub unsafe fn on_poll(controller: usize) {
     crate::runtime::features::input_display::on_scroll(scroll.0, scroll.1);
     crate::runtime::features::game_speed::training_apply();
     // rc.15: the lobby's 1 Frame step, the native button without what this poll keeps from the game.
-    let (pressed, held) = lobby_speed::step_input(style, current, just_down, step_take | chord_bits);
+    let step_hidden = if btt::path_step_pending() && !hold_open {
+        // A step may certify an unmapped span. Its mapping still belongs to placement.
+        chord_bits & !lobby_speed::step_mask(style)
+    } else { chord_bits };
+    let (pressed, held) = lobby_speed::step_input(style, current, just_down, step_take | step_hidden);
     crate::runtime::features::game_speed::frame_step_poll(pressed, held, hold_open || block);
     if display {
         crate::runtime::ui::worker::request_input_display_toggle();

@@ -39,14 +39,20 @@ pub(crate) const fn native(initialized: bool, melee: u8, mode: u32) -> bool {
     initialized && melee == 0x20 && mode == 0x04040000
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum BttPath { Preview, AnyBreak, SelectedBreak }
+
 pub(crate) struct Slots {
     bytes: [AtomicU8; FORMS + 4],
     epoch: AtomicU32,
+    // Layout and scoring callbacks can straddle a scene transition. Each
+    // pending BTT receipt therefore carries the epoch from its own callback.
+    btt: [AtomicU32; 3],
 }
 
 impl Slots {
     pub(crate) const fn new() -> Self {
-        Self { bytes: [const { AtomicU8::new(0) }; FORMS + 4], epoch: AtomicU32::new(0) }
+        Self { bytes: [const { AtomicU8::new(0) }; FORMS + 4], epoch: AtomicU32::new(0), btt: [const { AtomicU32::new(0) }; 3] }
     }
 
     pub(crate) fn form(&self, offline: bool, cpu: bool, kind: u32, group: usize, from: u8, costume: u8) {
@@ -62,11 +68,19 @@ impl Slots {
         }
     }
 
+    pub(crate) fn scene_epoch(&self) -> u32 { self.epoch.load(SeqCst) }
+
+    pub(crate) fn btt(&self, offline: bool, epoch: u32, path: BttPath) {
+        if offline && epoch & 1 == 0 && self.scene_epoch() == epoch {
+            let _ = self.btt[path as usize].compare_exchange(0, epoch | 1, SeqCst, SeqCst);
+        }
+    }
+
     fn put(&self, index: usize, payload: u8) {
         let _ = self.bytes[index].compare_exchange(0, payload + 1, SeqCst, SeqCst);
     }
 
-    /// The game callback serializes this transition with both receipt producers.
+    /// The game callback serializes this transition with palette and refresh producers.
     pub(crate) fn exit(&self) {
         self.epoch.fetch_add(1, SeqCst);
         for slot in &self.bytes {
@@ -90,6 +104,15 @@ impl Slots {
                 emit(Receipt(index, value - 1));
             }
         }
+        for (index, slot) in self.btt.iter().enumerate() {
+            let tag = slot.load(SeqCst);
+            // A pending tag is odd. Two is the permanent consumed value.
+            if tag & 1 != 0 && slot.compare_exchange(tag, 2, SeqCst, SeqCst).is_ok()
+                && is_offline() && self.scene_epoch() == tag - 1
+            {
+                emit(Receipt(FORMS + 4 + index, 0));
+            }
+        }
     }
 }
 
@@ -104,6 +127,8 @@ struct Line<'a>(&'a Receipt, u64, &'a str);
 /// Offline first-seen evidence. Single-spaced ASCII, writer uptime in decimal, footer build verbatim.
 /// `<ms> hw=1 path=form.palette build=<tag> role=<p1|cpu> kind=XX costume=XX from=XX`
 /// `<ms> hw=1 path=ic.refresh build=<tag> role=<p1|cpu> costume=XX target=<solo|pair>`
+/// `<ms> hw=1 path=btt.path_preview build=<tag>`
+/// `<ms> hw=1 path=btt.path_break build=<tag> rule=<any|selected>`
 /// XX is lower-case two-digit hex. The event writer adds the terminal LF.
 impl fmt::Display for Line<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -111,10 +136,15 @@ impl fmt::Display for Line<'_> {
         if index < FORMS {
             let (role, kind) = (role(index & 1), MAP.1[index / 2]);
             write!(f, "{ms} hw=1 path=form.palette build={build} role={role} kind={kind:02x} costume={:02x} from={:02x}", payload & 7, payload >> 3)
-        } else {
+        } else if index < FORMS + 4 {
             let role = role((index - FORMS) / 2);
             let target = if index & 1 == 1 { "solo" } else { "pair" };
             write!(f, "{ms} hw=1 path=ic.refresh build={build} role={role} costume={payload:02x} target={target}")
+        } else if index == FORMS + 4 {
+            write!(f, "{ms} hw=1 path=btt.path_preview build={build}")
+        } else {
+            let rule = if index == FORMS + 5 { "any" } else { "selected" };
+            write!(f, "{ms} hw=1 path=btt.path_break build={build} rule={rule}")
         }
     }
 }

@@ -86,6 +86,29 @@ impl FloorRay {
 use crate::model::stage_geometry::{is_placement_floor, Met, Point, Probe, Unread};
 
 impl FloorRay {
+    /// Copy a solid contact on an arbitrary span while the native line is live.
+    /// The native hit position is biased toward the origin.
+    pub(super) unsafe fn solid_edge(&self, from: Point, to: Point) -> Result<Option<Line>, Unread> {
+        // This reads more than the floor ray's placement contract.
+        if !super::tech_surfaces::guarded() {
+            return Err(Unread);
+        }
+        let delta = [to[0] - from[0], to[1] - from[1]];
+        if !from.into_iter().chain(to).chain(delta).all(f32::is_finite) || from == to {
+            return Err(Unread);
+        }
+        let mut hit = RayPoint([0.; 4]);
+        let id = cast(self.cast, self.accessor, from, delta, false, &mut hit);
+        if id == 0 {
+            return Ok(None);
+        }
+        FrameOutlineReader
+            .frame_read_line(id)
+            .filter(|line| !line.passable)
+            .map(Some)
+            .ok_or(Unread)
+    }
+
     /// The first line of any kind from `from` straight down or up to the height `to`, copied as world geometry.
     unsafe fn first(&self, [x, y]: Point, to: f32, platforms: bool) -> Result<Option<Met>, Unread> {
         if ![x, y, to].into_iter().all(f32::is_finite) || to == y {
@@ -165,6 +188,16 @@ impl FrameOutlineReader {
             far_end(shared, next).map(|end| (id, end))
         }
     }
+}
+
+/// An exact corner from the current pass, with both solid sides checked.
+pub(super) fn solid_neighbour(line: Line, end: usize) -> Option<Line> {
+    if !unsafe { super::tech_surfaces::guarded() } {
+        return None;
+    }
+    let mut reader = FrameOutlineReader;
+    let (id, _) = reader.frame_next_line(line, end)?;
+    reader.frame_read_line(id).filter(|other| !other.passable)
 }
 
 impl Source for FrameOutlineReader {
