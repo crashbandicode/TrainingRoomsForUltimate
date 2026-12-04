@@ -3,7 +3,7 @@
 use super::btt::motion::{CompiledPaths, SegmentCheck};
 use super::edge_juggle::perfect::{inside_main, on_edge, stop_cursor_with, Point, Segment};
 use super::stage_geometry::{self, Probe, Unread};
-use super::tech::surface::Line;
+use super::tech::{surface::{segment_projection, Line}, Vec2};
 
 /// For a point inside the closed outline, its depth is the shortest distance
 /// to a boundary segment. A segment's capsule is convex, so containing both
@@ -496,9 +496,18 @@ pub(crate) type SolidCast<'a> = dyn FnMut(Point, Point) -> Result<Option<RayCont
 /// entering face on a full guarded span establishes the air side of that
 /// contact. Begin in that witnessed interval, then use the trace classifier.
 pub(crate) fn placement_from_air(
+    blast: [Point; 2],
+    at: Point,
+    cast: &mut SolidCast<'_>,
+) -> PointCheck {
+    placement_air(blast, at, cast, None)
+}
+
+fn placement_air(
     [[left, bottom], [right, top]]: [Point; 2],
     at: Point,
     cast: &mut SolidCast<'_>,
+    mut cursor_seed: Option<&mut Option<Point>>,
 ) -> PointCheck {
     let [x, y] = at;
     let middle = left.midpoint(right);
@@ -529,6 +538,12 @@ pub(crate) fn placement_from_air(
             if !(0.0..entry.t).contains(&air_t) {
                 continue;
             }
+            if let Some(seed) = cursor_seed.as_deref_mut() {
+                let distance = |[x, y]: Point| (x - at[0]).powi(2) + (y - at[1]).powi(2);
+                if seed.is_none_or(|prior| distance(air) < distance(prior)) {
+                    *seed = Some(air);
+                }
+            }
             if air == at {
                 return PointCheck::Legal;
             }
@@ -541,7 +556,9 @@ pub(crate) fn placement_from_air(
                 clipped = true;
                 continue;
             }
-            match scan(air, at, 2, cast) {
+            let mut face = None;
+            let blocking_face = cursor_seed.is_some().then_some(&mut face);
+            match scan(air, at, 2, cast, blocking_face) {
                 Ok(SegmentCheck::Clear) => return PointCheck::Legal,
                 Ok(SegmentCheck::Clipped(_)) => clipped = true,
                 _ => {}
@@ -549,6 +566,45 @@ pub(crate) fn placement_from_air(
         }
     }
     if clipped { PointCheck::InsideSolid } else { PointCheck::Unread }
+}
+
+/// Obtain a certified seed after scene entry, cache loss or a cached move.
+pub(crate) fn cursor_air_origin(blast: [Point; 2], at: Point, cast: &mut SolidCast<'_>) -> Option<Point> {
+    if !in_blast(blast, at) { return None; }
+    let mut seed = None;
+    if placement_air(blast, at, cast, Some(&mut seed)) == PointCheck::Legal {
+        return Some(at);
+    }
+    let seed = seed?;
+    // Initial placement can face a wall. Recover to the certified contact
+    // instead of leaving an unproved cursor frozen inside it.
+    cursor_step_from_air(blast, seed, at, cast).or(Some(seed))
+}
+
+/// Follow a requested step from the last certified position. If the trace
+/// enters a face, project the requested endpoint along the finite face using
+/// the Tech picker projection, then certify that short tangential leg too.
+pub(crate) fn cursor_step_from_air(
+    blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
+) -> Option<Point> {
+    if !in_blast(blast, from) || !in_blast(blast, to) { return None; }
+    if from == to { return Some(from); }
+    let mut face = None;
+    let stop = match scan(from, to, 2, cast, Some(&mut face)).ok()? {
+        SegmentCheck::Clear => return Some(to),
+        SegmentCheck::Clipped(stop) => stop,
+        _ => return None,
+    };
+    let ends = face?;
+    let vec = |[x, y]: Point| Vec2 { x, y };
+    let Some(t) = segment_projection(ends.map(vec), vec(to)) else { return Some(stop); };
+    let along = core::array::from_fn(|i| ends[0][i] + (ends[1][i] - ends[0][i]) * t);
+    if along == stop || !in_blast(blast, along) { return Some(stop); }
+    Some(match scan(stop, along, 2, cast, Some(&mut None)) {
+        Ok(SegmentCheck::Clear) => along,
+        Ok(SegmentCheck::Clipped(stop)) => stop,
+        _ => stop,
+    })
 }
 
 fn on_segment(ends: Segment, at: Point) -> bool {
@@ -576,7 +632,7 @@ pub(crate) fn native(
         ray_predicate!(StationaryClear, from, to, [0.; 2]);
         return SegmentCheck::Clear;
     }
-    scan(from, to, 2, &mut cast).unwrap_or(SegmentCheck::Unread)
+    scan(from, to, 2, &mut cast, None).unwrap_or(SegmentCheck::Unread)
 }
 
 fn scan(
@@ -584,6 +640,7 @@ fn scan(
     to: Point,
     remaining: u8,
     cast: &mut SolidCast<'_>,
+    mut face: Option<&mut Option<Segment>>,
 ) -> Result<SegmentCheck, Unread> {
     let forward = cast(from, to).and_then(|hit| match hit {
         Some(hit) if hit.t < 0.0 => Err(Unread),
@@ -598,15 +655,16 @@ fn scan(
             return Ok(SegmentCheck::Clear);
         }
         if first.after && !first.before {
-            if confirms_shallow_end(from, to, first, cast) {
+            if face.is_none() && confirms_shallow_end(from, to, first, cast) {
                 return Ok(SegmentCheck::Clear);
             }
+            if let Some(face) = face { *face = Some(first.ends); }
             let stop = contact_point(from, to, first);
             ray_predicate!(ForwardEntryClipped, from, to, stop);
             return Ok(SegmentCheck::Clipped(stop));
         }
         if first.before && first.t > 0.0 {
-            if !first.after && confirms_shallow_end(from, to, first, cast) {
+            if face.is_none() && !first.after && confirms_shallow_end(from, to, first, cast) {
                 return Ok(SegmentCheck::Clear);
             }
             ray_predicate!(ForwardExitUnread, from, to, [first.t as f32, 0.]);
@@ -658,9 +716,9 @@ fn scan(
         ray_predicate!(SplitOffLine, from, to, split);
         return Err(Unread);
     }
-    let first = scan(from, split, remaining - 1, cast)?;
+    let first = scan(from, split, remaining - 1, cast, face.as_deref_mut())?;
     if first.is_clear() {
-        scan(split, to, remaining - 1, cast)
+        scan(split, to, remaining - 1, cast, face)
     } else {
         Ok(first)
     }
@@ -1138,6 +1196,31 @@ lib_unit_tests! {
             assert!(platforms, "only point admission should use the fixture platform column");
             (self.0)(from, to)
         }
+    }
+
+    #[test]
+    fn btt_terrain_cold_cursor_moves_slides_and_rejects_unproved_starts() {
+        assert_eq!(cursor_air_origin(BLAST, [3., 3.], &mut fixture), Some([3., 3.]));
+        assert_eq!(cursor_air_origin(BLAST, [3., 0.], &mut fixture), Some([3., 2.]));
+        assert_eq!(cursor_air_origin(BLAST, [3., 0.], &mut |_, _| Ok(None)), None);
+        assert_eq!(
+            cursor_step_from_air(BLAST, [0., 3.], [1., 4.], &mut |_, _| Ok(None)),
+            Some([1., 4.]),
+        );
+        assert_eq!(
+            cursor_step_from_air(BLAST, [2.2, 3.], [3.8, 1.5], &mut fixture),
+            Some([3.8, 2.]),
+        );
+        assert_eq!(
+            cursor_step_from_air(BLAST, [1., -1.], [3., 1.], &mut fixture),
+            Some([2., 1.]),
+        );
+        assert_eq!(
+            cursor_step_from_air(BLAST, [3., 3.], [3., 1.999_5], &mut fixture),
+            Some([3., 2.]),
+            "a physical cursor cannot seed the next native cast inside the face",
+        );
+        assert_eq!(cursor_step_from_air(BLAST, [0., 3.], [1., 4.], &mut |_, _| Err(Unread)), None);
     }
 
     #[test]

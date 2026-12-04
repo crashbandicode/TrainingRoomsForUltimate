@@ -23,6 +23,9 @@ def main():
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
     fighter_pass = item(runtime, "unsafe fn pass(")
+    assert "mode.feed_cursor_with(pad, stop_trace_pen)" in poll, "cached misses must queue, not discard, requested movement"
+    assert "move_cursor_live(&mut mode, at, stage, save_at)" in fighter_pass, "only the admitted fighter pass may retry a cursor step"
+    assert "move_cursor_live(" not in poll, "the poll must not read native terrain"
     check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
     admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
     placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
@@ -39,7 +42,7 @@ def main():
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
         "pub(crate) fn check_placements(",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
-        "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
+        "pub fn take_reload(", "pub(crate) fn feed_cursor_with(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
         "pub(crate) fn apply_used_layout(", "pub(crate) fn placement_revision(",
         "pub(crate) fn path_edit_matches(", "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
@@ -121,6 +124,8 @@ impl Btt {
     fn clear_path_editor(&mut self) {}
     fn settled_path_anchor(&mut self, _: usize, _: Option<usize>) { unreachable!() }
     fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
+    fn clear_cursor_move(&mut self) {}
+    fn cursor_move_pending(&self) -> bool { false }
     fn preview_tick(&self) -> Option<u32> { None }
     fn path_waits_for_frame(&self) -> bool { false }
     fn path_draft(&self) -> Option<u8> { None }
@@ -131,7 +136,7 @@ impl Btt {
     fn wrong_feedback(&mut self, _: u32, _: u32) {}
     // The production Plus branch and hot-five Load call are the only placement
     // controls this probe sends. Cursor, camera and other controls are absent.
-    fn placing(&mut self, p: Pad, _: u16, _: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
+    fn placing(&mut self, p: Pad, _: u16, _: impl FnOnce(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>) {
         let pressed = |x: u8| p.pressed & bit(x) != 0;
         let pick = 0;
         PLUS_BRANCH
@@ -205,7 +210,7 @@ mod states {
     pub fn request_buffs(_: ()) { panic!("the course restore must take precedence over buffs"); }
 }
 mod egg_zone {
-    pub fn with_main<T>(_: i32, _: Option<[f32; 2]>, _: impl FnOnce(()) -> T) -> Option<T> { None }
+    pub fn with_main<T>(_: i32, _: Option<T>, _: impl FnOnce(&[[[f32; 2]; 2]]) -> T) -> Option<T> { None }
 }
 mod model {
     pub mod game_speed {
@@ -215,7 +220,7 @@ mod model {
     pub mod hw_evidence { pub enum BttPath { SelectedBreak, AnyBreak } }
     pub mod edge_juggle {
         pub mod perfect {
-            pub fn stop_cursor(_: (), _: [f32; 2], to: [f32; 2]) -> [f32; 2] { to }
+            pub fn stop_cursor(_: &[[[f32; 2]; 2]], _: [f32; 2], to: [f32; 2]) -> [f32; 2] { to }
         }
     }
 }
