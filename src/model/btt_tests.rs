@@ -493,7 +493,12 @@ fn btt_ready_waits_for_input() {
     // A stick inside the dead zone is not an input; a button is.
     s.frame(&[], [0.1, 0.1]);
     assert_eq!(s.btt.phase(), Phase::Ready);
-    s.frame(&[PLUS], [0.0; 2]);
+    s.tap(&[PLUS]);
+    pass(&mut s.btt, &[]);
+    assert_eq!((s.btt.phase(), s.text()), (Phase::Ready, "0/3 0:00.00".to_owned()), "opening Training pause");
+    s.tap(&[crate::model::chords::logical::MINUS]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "opening the TrainingRooms menu");
+    s.tap(&[A]);
     assert_eq!(s.btt.phase(), Phase::Running);
     for _ in 0..60 {
         pass(&mut s.btt, &[]);
