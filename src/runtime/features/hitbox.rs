@@ -1482,9 +1482,11 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     let trace = super::target_trace::visible();
     let annotations = !zone_wizard && !edge_wizard && !record_wizard && !tech && !trace;
     let paths = course.as_mut().filter(|_| annotations).map(|course| &mut course.paths);
-    let targets_in_play = owner.btt(|| {
-        btt::editor_pictures(active, paths).unwrap_or_else(|| if btt::running() { targets_in_play } else { btt::TargetPictures::EMPTY })
-    }).unwrap_or(btt::TargetPictures::EMPTY);
+    let (targets_in_play, editor_visible) = owner.btt(|| {
+        let editor = btt::editor_pictures(active, paths);
+        let pictures = editor.unwrap_or_else(|| if btt::running() { targets_in_play } else { btt::TargetPictures::EMPTY });
+        (pictures, editor.is_some())
+    }).unwrap_or((btt::TargetPictures::EMPTY, false));
     let marks = targets_in_play.looks;
     let mut own = [None; 3 + btt::LOOKS];
     owner.eggs(|| own[..3].copy_from_slice(&eggs_orbs));
@@ -1593,7 +1595,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         };
         looks = own.map(|look| {
             let ([x, y], look) = look?;
-            if annotations && editor.is_some() && look.picture == p::EggPicture::Cursor && pointer([x, y]) {
+            if annotations && editor_visible && look.picture == p::EggPicture::Cursor && pointer([x, y]) {
                 return None;
             }
             [dot.centre, dot.tail] = [[x, y, 0.0]; 2];
