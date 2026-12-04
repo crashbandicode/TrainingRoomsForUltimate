@@ -476,6 +476,10 @@ fn btt_placement_button_ownership_matrix() {
                         for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
                     }
                     let aim = if style == STYLE_GAMECUBE && button == snap { [0.5, 0.0] } else { neutral };
+                    // The two fixture targets are 16 units apart. Near the first
+                    // one a fresh B keeps the second; elsewhere the first survives.
+                    let [dx, dy] = [mode.cursor[0] - initial[0][0], mode.cursor[1] - initial[0][1]];
+                    let b_survivor = initial[usize::from(dx * dx + dy * dy <= RADIUS * RADIUS)];
                     let (got, game_mask) = send(mode, button, button, Some(0), false, aim);
                     let physical_game = chords::physical_mask(style, game_mask);
                     if button == raw::A {
@@ -498,7 +502,7 @@ fn btt_placement_button_ownership_matrix() {
                             }
                             assert_eq!(mode.layout().len(), 3, "{case}");
                         }
-                        raw::B => assert_eq!(mode.layout(), &initial[..1], "{case}"),
+                        raw::B => assert_eq!(mode.layout(), &[b_survivor], "{case}"),
                         raw::X => assert_ne!(mode.kind, baseline_colour.0, "{case}"),
                         raw::Y => assert_eq!(mode.msg.0.as_str(), "Y again to clear all", "{case}"),
                         raw::PLUS => assert_eq!(mode.phase(), Phase::Ready, "{case}"),
