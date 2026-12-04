@@ -320,7 +320,7 @@ impl Btt {
             if pressed(A) {
                 let slot = match action {
                     PathEntry::Trace => self.nearest_trace_slot(),
-                    PathEntry::Options => self.nearest_path_slot(),
+                    PathEntry::Options | PathEntry::Preview => self.nearest_path_slot(),
                 };
                 if let Some(slot) = slot {
                     self.editor.choose = None;
