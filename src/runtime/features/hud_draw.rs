@@ -51,7 +51,7 @@ static CONTAINERS: Mutex<Containers> =
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; the call is made on the UI job thread inside the tick.
-pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], _: Option<&mut super::btt::CourseHud>) {
+pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], _: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>) {
     let waiting = name == INFO_WAITING;
     let active = if waiting {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };

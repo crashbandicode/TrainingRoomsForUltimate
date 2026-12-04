@@ -104,7 +104,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         btt::advance_path_preview();
     }
     let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
-    hud::run(layout, name, course_hud.as_mut());
+    let border = hud::run(layout, name, course_hud.as_mut());
     // The zone editor's crop window, left by this layout's hitbox draw (`egg_zone::draw`). Taken on every pass,
     // before any early return, so a set this pass does not use never reaches a later one.
     let rects = crate::runtime::features::egg_zone::crop(layout as usize);
@@ -134,7 +134,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
                     chips::hide();
                     chips::run(panes);
                 }
-                if r.trace_mode == 3 {
+                if matches!(r.trace_mode, 3 | 4) {
                     let Resolved { panes, crop, trace_mode, course_panes, .. } = &mut *r;
                     crop.resolved(panes.as_ref());
                     if let Some(panes) = panes.as_ref() { pane::set_visible(panes.container, false); }
@@ -206,7 +206,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     let course_hud = course_hud.as_ref().filter(|_| foreground && !visible && !editing && !trace && !capture);
     let summary = course_hud.and_then(|_| btt::precision_summary());
     let course = course_hud.is_some_and(|hud| summary.is_some() || hud.paths.is_some() || hud.targets.visible());
-    let mode = if course { 3 } else if trace { 2 } else { u8::from(capture) };
+    let border = border.filter(|_| foreground && !editing && !trace && !capture);
+    let mode = if course { 3 } else if border.is_some() { 4 } else if trace { 2 } else { u8::from(capture) };
     if *trace_mode != mode {
         if *trace_mode == 2 { panes.trace_leave(); }
         crop.resolved(Some(panes));
@@ -214,6 +215,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         *trace_mode = mode;
     }
     crop.pass(panes, editing || mode != 0, if mode == 0 { rects.as_ref() } else { None });
+    if matches!(mode, 3 | 4) { panes.draw_border(border); }
     if let Some(hud) = course_hud.filter(|_| course) {
         panes.draw_precision(course_panes, &hud.targets, hud.paths.as_ref(), summary, waiting);
     }

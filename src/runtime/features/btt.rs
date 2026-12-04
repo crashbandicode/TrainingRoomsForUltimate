@@ -1290,7 +1290,8 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
             *ask = Ask::Discard;
             return;
         }
-        ask.check_save_with(scope, check);
+        // A held Save independently checks its chord-time points from axial open air.
+        ask.check_save(|point| check(point, None));
         if !current() {
             *ask = Ask::Discard;
         } else {
@@ -1629,7 +1630,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
     ASKS.drain(|(epoch, ask)| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple, handle, allowed, omitted, _)
+            Ask::Save(stage, n, at, purple, handle, allowed, omitted)
                 if !ask.save_needs_check() && epoch == save_epoch() && !DEPARTED.load(Ordering::Acquire) => {
                 let course = {
                     let bank = RULES.lock();
