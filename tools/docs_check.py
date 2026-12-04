@@ -22,20 +22,17 @@ Rules (a problem's rule name is the first word of its line):
   video-src        a `<video>` must use the forge's media blob URL with the git blob id of an .mp4 in docs/media/.
   orphan           a .md page under docs/ that no chain of links from README.md or docs/README.md reaches. A link to a
                    folder does not reach the pages in it; the folders of project records are listed in `ORPHAN_OK`.
-  version-line     docs/CURRENT-RELEASE.md has no `Current release: rc.N` (a candidate) or `Current release: vX.Y.Z`
-                   (a release, no rc suffix) line, or more than one.
-  version-name     an entry point (`MUST_NAME`: the README's top, CURRENT-RELEASE.md, the Getting started guide and the
-                   Status section of TECHNICAL.md) does not name the current release, or the README's top does not link
-                   to docs/CURRENT-RELEASE.md.
-  version-stale    a sentence that says "newest", "latest", "currently", "current release/build/version", "this
-                   release/build/version" or "up to date" and names another release (rc.N or rcN, also 0.2.0-rc.N;
-                   vX.Y.Z). A bare X.Y.Z names a release only when it is the current one: other software has such
-                   numbers too (Smash 13.0.5).
-  version-cargo    the crate version in Cargo.toml does not name the current release: `0.2.0-rc.N` for `rc.N`, `X.Y.Z`
-                   for `vX.Y.Z`. The menu footer starts with it (`0.2.0-rc.14 · rc14 <commit>`, `0.2.0 · release
-                   <commit>`), and the release tag is `v0.2.0-rc.14` or `v0.2.0`. Decided 2026-11-15: the footer and the
-                   tag agree. The bump (Cargo.toml, Cargo.lock's own entry) goes in the release's name commit with
-                   build.rs's BUILD_NAME, never before the release is the current one.
+  version-line     README.md does not have exactly one top `Stable release: [vX.Y.Z](.../releases/tag/vX.Y.Z)`
+                   declaration using the direct Forgejo tag URL. An optional top `Pre-release:` declaration uses the
+                   same link shape and names a strictly newer version.
+  version-name     the docs index, Getting started guide or Status section of TECHNICAL.md does not name the
+                   README's stable version next to a direct link to its Forgejo release.
+  version-stale    a sentence claiming "newest", "latest", "currently", "up to date" or referring to the current, stable
+                   or present release, build or version names another release. The README-named pre-release
+                   is allowed only with explicit pre-release wording. A bare X.Y.Z counts when it is one of
+                   the README versions or the claim identifies it as a release, build or version.
+  version-cargo    the package version in Cargo.toml differs from both the README's stable version and its optional
+                   pre-release, or Cargo.lock lacks a matching root package entry.
   notice-text      a "double-quoted" text that must be a notice, refusal or greyed-row reason of the plugin, but is not a
                    string literal of the code the release build compiles in src/ (or crates/): test code (a `tests/`
                    folder, `*_tests.rs`, `#[cfg(test)]`, by tools/sloc.py's evaluator, the size gate's rule), host-only
@@ -48,9 +45,8 @@ Rules (a problem's rule name is the first word of its line):
                    as "save again" and "load again". Comments and char literals of the Rust source do not count. This
                    proves the wording exists in shipped code, not that the notice shows in the situation the page describes.
                    Texts built from pieces at run time go in `NOTICE_OK` with the reason.
-  wall             a wall of text on a menu or guide page, the README, the status page (`WALL_PAGES`) or the
-                   newest release section of the release notes (`NEWEST_SECTION`): a caption (a block that starts with one `*`)
-                   of more than 120 visible characters, its "Open the clip" link not counted; a paragraph or list item
+  wall             a wall of text on a menu or guide page or the README (`WALL_PAGES`): a caption (a block that starts
+                   with one `*`) of more than 120 visible characters, its "Open the clip" link not counted; a paragraph or list item
                    of more than two sentences, or of more than 300 visible characters; a list item that starts with
                    **Values:**, **Default:** or **How:**. Table rows, headings, code blocks, HTML and an image's alt
                    text are not read. A page still to be rewritten is in `WALL_PENDING` with its count, which only falls.
@@ -61,9 +57,7 @@ Rules (a problem's rule name is the first word of its line):
                    more than one sentence of prose; a second "Good to know" heading, or more than five rows under it;
                    a `##` section of a menu page that does not open with a clip or picture; a guide page with none.
                    A page not yet cut is in `BUDGET_PENDING` with its word count, which only falls.
-                   The README (600 words) and docs/CURRENT-RELEASE.md (800) are held like a menu page. So is the
-                   newest release section of docs/RELEASE-NOTES.md (800 words, `NEWEST_SECTION`): the text from
-                   the first `## ` heading up to the next one. Older release sections are history and are not read.
+                   The README (600 words) is held like a menu page.
   allowlist-stale  an entry of the lists below that matches no file, or whose sentence or text is gone.
 
 Anchors follow the slug rules of the forge's Markdown renderer (Forgejo). They are NOT GitHub's: GitHub drops punctuation
@@ -87,6 +81,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import tomllib
 import unicodedata
 from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
@@ -94,17 +89,15 @@ from urllib.parse import unquote, urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves the script's folder out
 import sloc  # noqa: E402
 
-CURRENT_PAGE = "docs/CURRENT-RELEASE.md"
-# A release is named `rc.N` (a candidate: crate version 0.2.0-rc.N, tag v0.2.0-rc.N) or `vX.Y.Z` (a release with no rc
-# suffix: crate version X.Y.Z, tag vX.Y.Z; ordered 2026-12-01 for v0.2.0).
-CURRENT_LINE = re.compile(r"^Current release: (rc\.\d+|v\d+\.\d+\.\d+)\s*$", re.M)
+RELEASE_URL = "https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/"
+TAG_VERSION = r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+RELEASE_LINK = re.compile(rf"\[({TAG_VERSION})\]\(([^)\s]+)\)")
 INDEXES = ("README.md", "docs/README.md")
 
 # Pages that are history, not a statement about today's build: they keep the name of the build they describe, so the
-# version rules (`version-stale`, `version-name`) skip them. Links and orphans are still checked. Player pages (docs/guide,
+# `version-stale` skips them. Links and orphans are still checked. Player pages (docs/guide,
 # docs/menu and the top-level references) are never listed here as a folder.
 HISTORICAL = [
-    ("docs/RELEASE-NOTES.md", "dated release notes"),
     ("docs/EVIDENCE.md", "dated build evidence"),
     ("docs/DECISIONS.md", "dated decisions and their illustrations"),
     ("docs/PROVENANCE.md", "code and asset origins"),
@@ -140,23 +133,29 @@ NOTICE_PAGES = ["docs/guide/troubleshooting.md"]
 NOTICE_COLUMNS = {"docs/RESTRICTIONS.md": 2}
 NOTICE_WORDS = re.compile(r"notice|refus|message|help line|reason|greyed", re.I)
 
-# Pages and sections that must name the current release: (path, heading text or None for the whole page, or "top" for
-# the part before the first heading after the title).
+# Other entry points that must name and link the stable release (path, heading or None for the whole page).
 MUST_NAME = [
-    ("README.md", "top"),
-    (CURRENT_PAGE, None),
+    ("docs/README.md", None),
     ("docs/guide/getting-started.md", None),
     ("docs/TECHNICAL.md", "Status"),
 ]
 
 CLAIM_WORDS = re.compile(
-    r"\b(?:newest|latest|currently|current (?:release|build|version|rc|candidate)|this (?:release|build|version)|up to date)\b",
+    r"\b(?:newest|latest|currently|up to date|stable (?:release|build|version)"
+    r"|(?:current|this) (?:(?:stable |pre[- ]?release )?(?:release|build|version)|rc|candidate)|current pre[- ]?release)\b",
     re.I,
 )
+PRE_RELEASE = re.compile(r"\bpre[- ]?release\b", re.I)
+STABLE_CLAIM = re.compile(r"\bstable (?:release|build|version)\b", re.I)
 RELEASE_TOKEN = re.compile(r"(?<![A-Za-z0-9])rc\.?(\d+)(?:\.\d+)*(?![A-Za-z0-9])", re.I)
-# A release number X.Y.Z, with or without its `v`; not part of a longer number (13.0.5.1) and not a candidate's
-# (0.2.0-rc.17, whose rc.17 RELEASE_TOKEN reads).
 VERSION_TOKEN = re.compile(r"(?<![A-Za-z0-9.])(v?)(\d+\.\d+\.\d+)(?![A-Za-z0-9]|\.\d|-[A-Za-z0-9])")
+# Bare versions in direct release claims are unambiguous. "The latest Smash is 13.0.5" is outside this shape.
+VERSION_CLAIM = re.compile(
+    r"\b(?:newest|latest|current|stable|this)\s+"
+    r"(?:(?:(?:stable|pre[- ]?release)\s+)?(?:release|build|version)|pre[- ]?release)"
+    r"(?:\s+(?:is|was))?[\s:*_]+$",
+    re.I,
+)
 
 
 # Test notes (`test-status`): what was tested, on which build and how is a record, and its home is
@@ -171,8 +170,8 @@ TEST_STATUS = re.compile(
 # Walls of text (`wall`): the player pages the rule reads, its limits, and the pages not yet rewritten.
 # Ordered 2026-11-27 (operator, through tr-primary-2 02:33:44Z): a caption is one short line, a paragraph is at most
 # two short sentences, a setting's Values / Default / How bullets are a table.
-# The README and the status page joined on 2026-11-29 (operator, through tr-primary-3 23:35:05Z).
-WALL_PAGES = ["docs/menu/*.md", "docs/guide/*.md", "README.md", "docs/CURRENT-RELEASE.md"]
+# The README joined on 2026-11-29 (operator, through tr-primary-3 23:35:05Z).
+WALL_PAGES = ["docs/menu/*.md", "docs/guide/*.md", "README.md"]
 WALL_CAPTION = 120
 WALL_SENTENCES = 2
 WALL_CHARS = 300
@@ -185,7 +184,7 @@ WALL_PENDING = {}  # empty since 2026-11-27: every menu and guide page is held t
 
 # Word budgets (`budget`). Ordered 2026-11-27 (operator, through tr-primary-2 03:16:29Z): the pages were too long.
 # Words are counted as the order counted them: the file's text split on white space, tables and links included.
-BUDGET_WORDS = [("docs/menu/*.md", 1500), ("docs/guide/*.md", 800), ("README.md", 600), ("docs/CURRENT-RELEASE.md", 800)]
+BUDGET_WORDS = [("docs/menu/*.md", 1500), ("docs/guide/*.md", 800), ("README.md", 600)]
 BUDGET_CELL = 15
 BUDGET_CAPTION = 60
 BUDGET_SENTENCES = 1
@@ -195,11 +194,7 @@ BUDGET_GOOD_ROWS = 5
 # Missing opening clips awaiting filming. Lower each count as clips land and remove it at zero.
 VISUAL_PENDING = {}
 BUDGET_VISUALS = {"docs/guide/ledge-trap.md": "sections", "docs/guide/saved-setups.md": "sections",
-                  "docs/menu/*.md": "sections", "docs/guide/*.md": "page", "README.md": "sections",
-                  "docs/CURRENT-RELEASE.md": "sections"}
-# page -> the word budget of its newest release section, which `wall` and `budget` read as a page of its own. Ordered
-# 2026-11-29 (operator, through tr-primary-3 23:35:05Z): the rc.17 notes had grown to 6,228 words outside the gate.
-NEWEST_SECTION = {"docs/RELEASE-NOTES.md": 800}
+                  "docs/menu/*.md": "sections", "docs/guide/*.md": "page", "README.md": "sections"}
 # page -> its word count, for the pages not yet cut to the budget. Such a page is not held to the rule, but it may not
 # grow, a shorter page lowers its number, and a page that meets the budget leaves the list. Empty before a release.
 BUDGET_PENDING = {}  # empty since 2026-11-27: every menu and guide page meets its budget
@@ -230,7 +225,6 @@ class Config(NamedTuple):
     budget_visuals: dict = BUDGET_VISUALS
     visual_pending: dict = VISUAL_PENDING
     test_status_pages: list = TEST_STATUS_PAGES
-    newest_section: dict = NEWEST_SECTION
 
 
 class Link(NamedTuple):
@@ -675,45 +669,67 @@ def check_orphans(tree, config, problems, graph, used):
 # --- versions ---------------------------------------------------------------------------------------------------------
 
 
-def crate_version(root):
-    path = os.path.join(root, "Cargo.toml")
-    if not os.path.isfile(path):
-        return ""
-    match = re.search(r'^version\s*=\s*"([^"]+)"', read(root, "Cargo.toml"), re.M)
-    return match.group(1) if match else ""
-
-
-def lock_version(root):
-    """The version Cargo.lock records for the root package (the name in Cargo.toml), or "" without either file."""
-    if not (os.path.isfile(os.path.join(root, "Cargo.toml")) and os.path.isfile(os.path.join(root, "Cargo.lock"))):
-        return ""
-    name = re.search(r'^name\s*=\s*"([^"]+)"', read(root, "Cargo.toml"), re.M)
-    entry = re.search(rf'\[\[package\]\]\nname = "{re.escape(name.group(1))}"\nversion = "([^"]+)"', read(root, "Cargo.lock")) if name else None
-    return entry.group(1) if entry else ""
-
-
-def current_release(tree, problems):
-    """The release named by the one `Current release: rc.N` or `Current release: vX.Y.Z` line of
-    docs/CURRENT-RELEASE.md (`rc.17`, `v0.2.0`), or None."""
-    if CURRENT_PAGE not in tree.files:
-        problems.append(Problem("version-line", CURRENT_PAGE, 1, "the page does not exist: it holds the one `Current release: rc.N` or `vX.Y.Z` line"))
+def readme_release(tree, problems, label, *, required):
+    """Read one named declaration from the README's introduction."""
+    path = "README.md"
+    text = mask_inline_code(mask_blocks(tree.text(path))) if path in tree.files else ""
+    top = section(text, "top")
+    prefix = label + ":"
+    found = [
+        (number, part.removeprefix(prefix).strip())
+        for number, line in enumerate(text.splitlines(), 1)
+        for part in line.split(" · ")
+        if part.startswith(prefix)
+    ]
+    if not found and not required:
         return None
-    text = mask_blocks(tree.text(CURRENT_PAGE))
-    found = CURRENT_LINE.findall(text)
     if len(found) != 1:
-        problems.append(Problem("version-line", CURRENT_PAGE, 1, f"expected exactly one `Current release: rc.N` or `vX.Y.Z` line, found {len(found)}"))
+        problems.append(Problem("version-line", path, 1, f"expected exactly one {label} declaration, found {len(found)}"))
         return None
-    return found[0]
+    number, value = found[0]
+    match = RELEASE_LINK.fullmatch(value)
+    if number > len(top.splitlines()) or match is None or match[2] != RELEASE_URL + match[1]:
+        problems.append(Problem("version-line", path, number, f"{label} must be a top declaration naming vX.Y.Z with its direct Forgejo release link"))
+        return None
+    return match[1]
 
 
-def release_names(text, current):
-    """The releases a text names, as `rc.N` and `vX.Y.Z`: a candidate in any of its forms (rc.N, rcN, 0.2.0-rc.N); a
-    release as vX.Y.Z, or as a bare X.Y.Z only when that is the current release (`current`): a bare number is often
-    another program's version (Smash 13.0.5, FX Control 0.3.1)."""
+def check_cargo_versions(root, stable, prerelease, problems):
+    try:
+        package = tomllib.loads(read(root, "Cargo.toml")).get("package", {})
+    except (FileNotFoundError, tomllib.TOMLDecodeError) as error:
+        problems.append(Problem("version-cargo", "Cargo.toml", 1, f"cannot read the package: {error}"))
+        return
+    if not isinstance(package, dict) or not isinstance(package.get("name"), str):
+        problems.append(Problem("version-cargo", "Cargo.toml", 1, "the root package has no name"))
+        return
+    name = package["name"]
+    crate = package.get("version")
+    permitted = [tag[1:] for tag in (stable, prerelease) if tag is not None]
+    if crate not in permitted:
+        problems.append(Problem(
+            "version-cargo", "Cargo.toml", 1,
+            f"the crate version is {crate!r}; the menu footer starts with it, so it must read {' or '.join(permitted)}",
+        ))
+    try:
+        entries = tomllib.loads(read(root, "Cargo.lock")).get("package", [])
+    except (FileNotFoundError, tomllib.TOMLDecodeError) as error:
+        problems.append(Problem("version-cargo", "Cargo.lock", 1, f"cannot read the lock file: {error}"))
+        return
+    if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+        problems.append(Problem("version-cargo", "Cargo.lock", 1, "expected a list of package entries"))
+        return
+    locked = [entry.get("version") for entry in entries if entry.get("name") == name and "source" not in entry]
+    if locked != [crate]:
+        problems.append(Problem("version-cargo", "Cargo.lock", 1, f"expected one {name!r} package at {crate!r}, found {locked}"))
+
+
+def release_names(text, *declared):
+    """Names of rc and final releases in visible text, with bare versions limited to clear release references."""
     names = {f"rc.{m.group(1)}" for m in RELEASE_TOKEN.finditer(text)}
-    for m in VERSION_TOKEN.finditer(text):
-        name = "v" + m.group(2)
-        if m.group(1) or name == current:
+    for match in VERSION_TOKEN.finditer(text):
+        name = "v" + match[2]
+        if match[1] or name in declared or VERSION_CLAIM.search(text[:match.start()]):
             names.add(name)
     return names
 
@@ -723,10 +739,6 @@ def release_order(name):
     if name.startswith("rc."):
         return (0, int(name[3:]))
     return (1, *map(int, name[1:].split(".")))
-
-
-def names_release(text, release):
-    return release in release_names(text, release)
 
 
 def section(text, heading):
@@ -784,44 +796,41 @@ def claim_text(sentence):
 
 
 def check_versions(tree, config, problems, used):
-    release = current_release(tree, problems)
-    if release is None:
+    stable = readme_release(tree, problems, "Stable release", required=True)
+    prerelease = readme_release(tree, problems, "Pre-release", required=False)
+    if stable is None:
         return
-    crate = crate_version(tree.root)
-    if release.startswith("rc."):
-        crate_ok = re.fullmatch(rf"\d+\.\d+\.\d+-rc\.{release[3:]}", crate or "")
-        wanted = f"0.2.0-{release}"
-    else:
-        crate_ok = crate == release[1:]
-        wanted = release[1:]
-    if crate and not crate_ok:
-        problems.append(Problem(
-            "version-cargo", "Cargo.toml", 1,
-            f"the crate version is {crate}, but the current release is {release}: the menu footer starts with the crate version, "
-            f"so it must read {wanted} (Cargo.lock's own entry too)",
-        ))
-    locked = lock_version(tree.root)
-    if crate and locked and locked != crate:
-        problems.append(Problem("version-cargo", "Cargo.lock", 1, f"the lock file has this package at {locked}, but Cargo.toml says {crate}"))
+    if prerelease is not None and release_order(prerelease) <= release_order(stable):
+        problems.append(Problem("version-line", "README.md", 1, f"pre-release {prerelease} must be newer than stable release {stable}"))
+        prerelease = None
+    check_cargo_versions(tree.root, stable, prerelease, problems)
     for rel in tree.files:
         if matches(rel, config.historical):
             used.add(("historical", matches(rel, config.historical)[0][0]))
             continue
         for line, block in blocks(tree.text(rel)):
+            if rel == "README.md":
+                # The optional pre-release declaration can share the stable link row.
+                block = re.sub(r" (?:· )?(?=Pre-release:)", ". ", block)
             for sentence in sentences(block):
-                text = claim_text(sentence)
-                if not CLAIM_WORDS.search(text):
+                visible = claim_text(sentence)
+                claim = CLAIM_WORDS.search(visible)
+                if not claim:
                     continue
-                other = sorted(release_names(text, release) - {release}, key=release_order)
-                if not other:
+                names = release_names(visible, stable, prerelease)
+                names.discard(stable)
+                if PRE_RELEASE.search(visible) and not STABLE_CLAIM.search(visible):
+                    names.discard(prerelease)
+                if not names:
                     continue
                 excused = [(p, t, why) for p, t, why in config.claim_ok if p == rel and t in sentence]
                 if excused:
                     used.add(("claim_ok", excused[0][0], excused[0][1]))
                     continue
+                other = min(names, key=release_order)
                 problems.append(Problem(
                     "version-stale", rel, line,
-                    f"says {CLAIM_WORDS.search(text).group(0)!r} and names {other[0]}, but the current release is {release}: {sentence[:110]}",
+                    f"says {claim.group(0)!r} and names {other}, but the stable release is {stable}: {sentence[:110]}",
                 ))
     for rel, where in config.must_name:
         if rel not in tree.files:
@@ -829,15 +838,14 @@ def check_versions(tree, config, problems, used):
             continue
         text = tree.text(rel)
         part = text if where is None else section(text, where)
-        label = rel if where is None else f"{rel} ({where})"
         if part is None:
-            problems.append(Problem("version-name", rel, 1, f"has no `{where}` section to name {release} in"))
-        elif not names_release(claim_text(part), release):
-            problems.append(Problem("version-name", rel, 1, f"{label} does not name the current release, {release}"))
-        if rel == "README.md" and part is not None:
-            links = [link.target for link in parse_links(part).links]
-            if not any((resolve(rel, t) or ("",))[0] == CURRENT_PAGE for t in links):
-                problems.append(Problem("version-name", rel, 1, f"the README's top does not link to {CURRENT_PAGE}"))
+            problems.append(Problem("version-name", rel, 1, f"has no `{where}` section to name {stable} in"))
+            continue
+        if not any(stable in release_names(claim_text(block), stable)
+                   and any(link.target == RELEASE_URL + stable for link in parse_links(block).links)
+                   for _, block in blocks(part)):
+            label = rel if where is None else f"{rel} ({where})"
+            problems.append(Problem("version-name", rel, 1, f"{label} must name {stable} next to a direct link to its stable release"))
 
 
 # --- notice texts -----------------------------------------------------------------------------------------------------
@@ -1032,21 +1040,7 @@ def walls(text):
             yield line, f"a paragraph of {len(shown)} characters (at most {WALL_CHARS})"
 
 
-def newest_section(text):
-    """(its first line, its text) of a page's newest release section: the first `## ` heading up to the next one."""
-    lines = text.split("\n")
-    starts = [index for index, line in enumerate(mask_blocks(text).split("\n")) if line.startswith("## ")]
-    if not starts:
-        return 1, ""
-    end = starts[1] if len(starts) > 1 else len(lines)
-    return starts[0] + 1, "\n".join(lines[starts[0]:end])
-
-
 def check_walls(tree, config, problems):
-    for rel in sorted(config.newest_section):
-        if rel in tree.files:
-            first, section = newest_section(tree.text(rel))
-            problems.extend(Problem("wall", rel, first + line - 1, what) for line, what in walls(section))
     for rel in tree.files:
         if not any(fnmatch.fnmatchcase(rel, pattern) for pattern in config.wall_pages):
             continue
@@ -1142,11 +1136,6 @@ def budget(text, limit, visuals=None):
 
 
 def check_budgets(tree, config, problems):
-    for rel, limit in sorted(config.newest_section.items()):
-        if rel in tree.files:
-            first, section = newest_section(tree.text(rel))
-            problems.extend(Problem("budget", rel, first + line - 1, what.replace("the page has", "the newest release section has"))
-                            for line, what in budget(section, limit, "sections"))
     for rel in tree.files:
         limit = next((words for pattern, words in config.budget_words if fnmatch.fnmatchcase(rel, pattern)), None)
         if limit is None:
