@@ -39,6 +39,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "tech::frame", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     // The placement picker reads Tech practice's traced floors, and walks that outline, only through this.
     Boundary { function: "tech::floors", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
+    // BTT advances the same read-only walk from its own primary fighter pass.
+    Boundary { function: "tech::snap_scan", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::frame", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::di_before", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::pending_decision", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
