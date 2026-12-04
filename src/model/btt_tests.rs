@@ -1592,7 +1592,7 @@ fn precision_course_queue_holds_through_each_accepted_edit() {
     assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);"));
     assert!(publisher.contains("COURSE_FENCE.complete();\n    wake_course_menu();"));
     assert!(publisher.contains("OPEN.load(Ordering::Acquire) && course_snapshot_ready()"));
-    let snapshot = runtime.split_once("fn course_snapshot_ready()").unwrap().1.split_once("pub(super) fn with_course_definition(").unwrap().0;
+    let snapshot = runtime.split_once("fn course_snapshot_ready()").unwrap().1.split_once("\n}").unwrap().0;
     assert!(snapshot.contains("!COURSE_FENCE.pending() && COURSE_GEOMETRY_READY.load("));
 }
 
