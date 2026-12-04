@@ -17,7 +17,7 @@
 | 4. Start / Any selected | Press Plus. **Any selected** accepts either choice. Empty selection accepts ordinary legal hits. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/191aad73ea942d6ab1bf8b76ece14aca6445ac50" autoplay muted loop playsinline controls></video> [Clip](../media/path-any.mp4) |
 | Random per target | **T2 · #4** persists through reversal and Retry. A fresh Start can reroll. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1f900f95a33bcaca632e40e67efa763f224d48d9" autoplay muted loop playsinline controls></video> [Clip](../media/path-random-retry.mp4) |
 | Early and late hits | Thunder’s bolt overlaps. Only the selected spike breaks. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/221f40ce068a800e7b8bf416e464622717bbee8f" autoplay muted loop playsinline controls></video> [Clip](../media/path-thunder.mp4) |
-| Hitboxes at different ranges | Byleth’s inner forward tilt flashes. Tip #4 breaks. | Pending<!--path-tip.mp4--> |
+| Hitboxes at different ranges | Byleth’s inner forward tilt flashes. Tip #4 breaks. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5b2d73c5c3e1b5ba394f3f30d5a30878ff6c9009" autoplay muted loop playsinline controls></video> [Clip](../media/path-tip.mp4) |
 | Projectiles with no hitbox selected | On admits projectiles and the attacks they launch. Off keeps body hits. | Pending<!--path-projectile.mp4--> |
 | Wrong hit flash | Disc travels on. Flash and burst stay at impact. Off hides the flash. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5bd819c88fc7543cfc8c8ea6ea670f228d293313" autoplay muted loop playsinline controls></video> [Clip](../media/path-flash.mp4) |
 | Accuracy tracking | Only eligible rehits count again. Retry clears hit counts and precision. | Pending<!--path-accuracy.mp4--> |
@@ -41,6 +41,10 @@
 | Compatibility | Older layouts load as static. Older builds skip moving courses. |
 
 ## Trace a path
+
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc914b482962a9dd149ae0242c8d47b6254e9d80" autoplay muted loop playsinline controls></video>
+
+*Trace, edit and preview · 2026-12-04 · `c9793af9`.* [Open the clip](../media/path-editor.mp4)
 
 | Step | Controls and limits |
 | --- | --- |
