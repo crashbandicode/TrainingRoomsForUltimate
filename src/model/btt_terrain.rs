@@ -1427,6 +1427,9 @@ lib_unit_tests! {
         for prior in [None, Some(moved), Some([resting[1], resting[0]])] {
             let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { Ok(None) };
             assert_eq!(cursor_trace_with_rest(blast, start, end, prior, &mut cast), None);
+            // The same unrelated face winning both rays does not establish rest.
+            let mut paired = |a, b| contact(a, b);
+            assert_eq!(cursor_trace_with_rest(blast, start, end, prior, &mut paired), None);
         }
         let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { Err(Unread) };
         assert_eq!(cursor_trace_with_rest(blast, start, end, Some(resting), &mut cast), None);
