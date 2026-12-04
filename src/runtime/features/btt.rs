@@ -635,17 +635,13 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
 /// Post in input order, under the game-owned mode lock; no worker takes it. A run's start (`init`: a Start, Plus from Placing,
 /// a loaded layout; not a purple break or Done) enters Ready by its course restore when that is on, else asks for the buffs.
 fn dispatch(mode: &mut Btt, init: bool) {
-    if mode.pending_hot().is_some() {
-        // Keep a simultaneous start behind the selected layout's binding.
-        publish_course_roots(mode);
-        return;
-    }
     if let Some(ask) = mode.take_ask() {
         if !ASKS.post((course_epoch(), ask)) {
             diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
         }
     }
-    let reload = mode.take_reload() && on();
+    // Keep a simultaneous start behind the selected layout's binding.
+    let reload = mode.pending_hot().is_none() && mode.take_reload() && on();
     if reload && START_SAVE.load(Ordering::Acquire) {
         let ticket = COURSE.queue();
         if !ASKS.post((course_epoch(), Ask::Race(ticket))) {
@@ -869,7 +865,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             crate::model::stage_geometry::placement_surface(&mut super::stage_geometry::RayProbe::new(at)?, blast, point)
         });
         dispatch(&mut mode, true);
-        if on && paths_current && course_contact_ready() && !super::states::buff_hold() {
+        if on && !super::states::buff_hold() && paths_current && course_contact_ready() {
             let tick = mode.keeper(at) && !owners.covers_strip();
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
                 super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
