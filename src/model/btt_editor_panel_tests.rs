@@ -16,7 +16,7 @@ lib_unit_tests! {
                 assert!(edit.replace(sent).is_none());
                 Some(42)
             });
-            mode.feed_cursor(pad, |_, _, to| to);
+            mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
         }
         edit
     }
@@ -171,7 +171,7 @@ lib_unit_tests! {
 
             let pad = Pad { held: sample.held, pressed: sample.pressed, save, load, ..Pad::default() };
             let pass = mode.path_input(pad, &mut |_, _| panic!("Save posted a path edit"));
-            mode.feed_cursor(pass, |_, _, to| to);
+            mode.feed_cursor(pass, [0.0; 2], |_, _, to| to);
             assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
             assert!(mode.path_draft().is_none());
         }
@@ -184,7 +184,7 @@ lib_unit_tests! {
         mode.path_input(shoulder, &mut |_, _| panic!("holding shoulder posted an edit"));
         mode.choose_path_entry(PathEntry::Trace);
         let pass = mode.path_input(Pad::default(), &mut |_, _| panic!("releasing shoulder posted an edit"));
-        mode.feed_cursor(pass, |_, _, to| to);
+        mode.feed_cursor(pass, [0.0; 2], |_, _, to| to);
         assert!(mode.path_panel().is_none());
         tap(&mut mode, A);
         assert!(mode.path_draft().is_some());
@@ -205,7 +205,7 @@ lib_unit_tests! {
         tap(&mut mode, A);
         let pass = mode.path_input(Pad { save: true, ..Pad::default() },
             &mut |_, _| panic!("Preview posted a path edit"));
-        mode.feed_cursor(pass, |_, _, to| to);
+        mode.feed_cursor(pass, [0.0; 2], |_, _, to| to);
         assert!(mode.take_ask().is_none());
         assert_eq!(mode.preview_tick(), Some(0));
     }
@@ -220,7 +220,7 @@ lib_unit_tests! {
         let busy = Pad { held: bit(R), pressed: bit(R), save: true, ..Default::default() };
         let passing = mode.path_input(busy, &mut |_, _| panic!("chord posted an edit"));
         assert!(passing.save && mode.path_draft().is_none());
-        mode.feed_cursor(passing, |_, _, to| to);
+        mode.feed_cursor(passing, [0.0; 2], |_, _, to| to);
         assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
     }
 }

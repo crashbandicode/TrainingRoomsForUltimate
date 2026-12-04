@@ -159,8 +159,8 @@ fn placement_certifies_each_held_target_in_order_without_snapping() {
     for (index, point) in points.into_iter().enumerate() {
         let pressed = bit(A) | if index == 3 { bit(X) } else { 0 };
         s.btt.cursor = point;
-        s.btt.feed_cursor(Pad { pressed, held: pressed, ..Pad::default() }, |_, _, to| to);
-        s.btt.feed_cursor(Pad::default(), |_, _, to| to);
+        s.btt.feed_cursor(Pad { pressed, held: pressed, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+        s.btt.feed_cursor(Pad::default(), [0.0; 2], |_, _, to| to);
 
     }
     assert!(s.btt.layout().is_empty());
@@ -169,7 +169,7 @@ fn placement_certifies_each_held_target_in_order_without_snapping() {
 
     // B wins over the newest pending point. Plus must wait for the live check.
     for bit in [bit(B), 0, bit(PLUS), 0] {
-        s.btt.feed_cursor(Pad { pressed: bit, held: bit, ..Pad::default() }, |_, _, to| to);
+        s.btt.feed_cursor(Pad { pressed: bit, held: bit, ..Pad::default() }, [0.0; 2], |_, _, to| to);
     }
     assert_eq!(s.btt.phase(), Phase::Placing);
     let mut queried = Vec::new();
@@ -208,12 +208,12 @@ fn an_illegal_placement_refuses_only_that_point_and_leaves_the_cursor_free() {
         s.place_at(-20.0, 15.0);
         let anchor = s.btt.layout()[0];
         s.btt.cursor = [20.0, 15.0];
-        s.btt.feed_cursor(Pad { pressed: bit(A), held: bit(A), ..Pad::default() }, |_, _, to| to);
+        s.btt.feed_cursor(Pad { pressed: bit(A), held: bit(A), ..Pad::default() }, [0.0; 2], |_, _, to| to);
         s.btt.check_placements(|_| why);
         assert_eq!(s.btt.layout(), [anchor]);
         assert!(s.text().contains(notice), "{}", s.text());
         let pad = Pad { stick: [0.5, 0.0], ..Pad::default() };
-        s.btt.feed_cursor(pad, |_, _, to| to);
+        s.btt.feed_cursor(pad, [0.0; 2], |_, _, to| to);
         assert_eq!(s.btt.cursor(), Some([21.0, 15.0]));
     }
 }
@@ -466,12 +466,12 @@ fn btt_cursor_can_walk_through_the_stage_while_held() {
     let mut s = Sim::placing();
     s.btt.cursor = [-85.0, -8.0];
     for _ in 0..8 {
-        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, |_, _, _| panic!("ordinary cursor queried terrain"));
+        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, [0.0; 2], |_, _, _| panic!("ordinary cursor queried terrain"));
     }
     assert_eq!(s.btt.cursor(), Some([-69.0, -8.0]), "cross a Battlefield side into the solid");
     s.btt.cursor = [0.0, -50.0];
     for _ in 0..28 {
-        s.btt.feed_cursor(Pad { stick: [0.0, 1.0], ..Pad::default() }, |_, _, _| panic!("ordinary cursor queried terrain"));
+        s.btt.feed_cursor(Pad { stick: [0.0, 1.0], ..Pad::default() }, [0.0; 2], |_, _, _| panic!("ordinary cursor queried terrain"));
     }
     assert_eq!(s.btt.cursor(), Some([0.0, 6.0]), "cross the main body from below");
     assert!(s.btt.layout().is_empty(), "movement does not place a target");
@@ -484,12 +484,12 @@ fn btt_active_pen_is_clipped_while_the_ordinary_crosshair_is_free() {
     let mut submit = |_, _| panic!("holding the pen does not save a path");
     let pad = Pad { held: bit(R), pressed: bit(R), ..Pad::default() };
     let pad = s.btt.path_input(pad, &mut submit);
-    s.btt.feed_cursor(pad, |_, _, to| to);
+    s.btt.feed_cursor(pad, [0.0; 2], |_, _, to| to);
     assert!(s.btt.path_draft().is_some());
     for _ in 0..2 {
         let pad = Pad { held: bit(R), stick: [1.0, 0.0], ..Pad::default() };
         let pad = s.btt.path_input(pad, &mut submit);
-        s.btt.feed_cursor(pad, |_, from, to| {
+        s.btt.feed_cursor(pad, [0.0; 2], |_, from, to| {
             assert_eq!(to[0], from[0] + 2.0);
             [1.0, to[1]]
         });
@@ -526,6 +526,26 @@ fn btt_ready_waits_for_input() {
         s.frame(&[], [0.0; 2]);
     }
     assert_eq!((s.btt.phase(), s.text()), (Phase::Ready, "0/3 0:00.00".to_owned()), "the clock waits");
+    // A right-stick attack after Retry does not move P1.
+    for direction in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+        let mut retry = ready_with_three();
+        retry.tap(&[A]);
+        retry.btt.reset();
+        retry.btt.feed_cursor(Pad { held: bit(PLUS), ..Pad::default() }, direction, |_, _, to| to);
+        retry.btt.feed_cursor(Pad::default(), direction, |_, _, to| to);
+        assert_eq!(retry.btt.phase(), Phase::Ready, "the right stick was already held through pause");
+        retry.btt.feed(Pad::default());
+        retry.btt.feed_cursor(Pad::default(), direction, |_, _, to| to);
+        assert_eq!(retry.btt.phase(), Phase::Running, "a fresh right-stick attack starts the clock without left-stick travel");
+        assert_eq!(pass(&mut retry.btt, &[hit_at([-20.0, 15.0])]), [[-20.0, 15.0]]);
+    }
+    let mut retry = ready_with_three();
+    let movement = Pad { stick: [1.0, 0.0], ..Pad::default() };
+    retry.btt.feed_cursor(Pad { held: bit(PLUS), ..movement }, [0.0; 2], |_, _, to| to);
+    retry.btt.feed_cursor(movement, [0.0; 2], |_, _, to| to);
+    assert_eq!(retry.btt.phase(), Phase::Ready, "held movement through pause");
+    retry.btt.feed_cursor(movement, [1.0, 0.0], |_, _, to| to);
+    assert_eq!(retry.btt.phase(), Phase::Running, "the other stick has its own fresh edge");
     // A stick inside the dead zone is not an input; a button is.
     s.frame(&[], [0.1, 0.1]);
     assert_eq!(s.btt.phase(), Phase::Ready);
@@ -723,7 +743,7 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     let first = [0.03, 18.01];
     let second = [22.01, 18.01];
     let held = |s: &mut Sim, held, pressed, save, load| {
-        s.btt.feed_cursor(Pad { held, pressed, save, load, ..Pad::default() }, |_, _, to| to);
+        s.btt.feed_cursor(Pad { held, pressed, save, load, ..Pad::default() }, [0.0; 2], |_, _, to| to);
     };
     for point in [first, second] {
         s.btt.cursor = point;
@@ -777,11 +797,11 @@ fn one_frame_prompts_for_plain_placement_then_its_held_save() {
     let text = |btt: &Btt, held_save| PlacementStep::notice(btt.placement_step(held_save) as u8);
     assert_eq!(text(&s.btt, false), None);
     s.btt.cursor = [3.0, 18.0];
-    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, |_, _, to| to);
+    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, [0.0; 2], |_, _, to| to);
     assert!(s.btt.path_draft().is_none());
     assert_eq!(text(&s.btt, false), Some("Step to place target"));
     assert_eq!(s.btt.layout().len(), 0);
-    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, |_, _, to| to);
+    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, [0.0; 2], |_, _, to| to);
     let mut ask = s.btt.take_ask().unwrap();
     assert!(ask.save_needs_check());
     assert_eq!(text(&s.btt, true), Some("Step to check targets and save layout"));
@@ -803,7 +823,7 @@ fn a_later_load_cannot_retarget_a_start_accepted_while_placement_is_held() {
     s.btt.adopt(five_of(&[later]), SaveReceipt::Listed);
 
     s.btt.cursor = start_layout[1];
-    let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, |_, _, to| to);
+    let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
     poll(&mut s, Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
     poll(&mut s, Pad::default());
     poll(&mut s, Pad { held: bit(PLUS), pressed: bit(PLUS), ..Pad::default() });
@@ -830,7 +850,7 @@ fn simultaneous_load_and_start_use_the_loaded_red_count_after_a_held_a() {
         other.purple = u64::from(!loaded_red);
         s.btt.adopt(five_of(&[other]), SaveReceipt::Listed);
         s.btt.cursor = [-11.0, 18.0];
-        let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, |_, _, to| to);
+        let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
         poll(&mut s, Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
         poll(&mut s, Pad::default());
         poll(&mut s, Pad { held: bit(PLUS), pressed: bit(PLUS), load: true, ..Pad::default() });
@@ -869,8 +889,8 @@ fn a_single_save_can_only_name_its_own_layout() {
 #[test]
 fn an_entirely_unread_held_save_has_nothing_to_write() {
     let mut s = Sim::placing();
-    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, |_, _, to| to);
-    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, |_, _, to| to);
+    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, [0.0; 2], |_, _, to| to);
     let mut ask = s.btt.take_ask().unwrap();
     assert_eq!(ask.check_save(|_| PointCheck::Unread), 1);
     assert!(matches!(ask, Ask::Discard));
