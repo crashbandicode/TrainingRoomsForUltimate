@@ -1180,6 +1180,103 @@ lib_unit_tests! {
         }
     }
 
+    // Reproduce the parameter admission in stock 13.0.5 main+0x526934.
+    // The native wrapper first reconstructs the endpoint from a float delta.
+    fn battlefield_native_parameters(from: Point, to: Point, ends: Segment) -> [f32; 3] {
+        let difference = |a: Point, b: Point| [a[0] - b[0], a[1] - b[1]];
+        let cross32 = |a: Point, b: Point| a[0] * b[1] - a[1] * b[0];
+        let displacement = difference(to, from);
+        let end = [from[0] + displacement[0], from[1] + displacement[1]];
+        let ray = difference(end, from);
+        let edge = difference(ends[1], ends[0]);
+        let offset = difference(ends[0], from);
+        let det = cross32(ray, edge);
+        [det, cross32(offset, edge) / det, cross32(offset, ray) / det]
+    }
+
+    #[test]
+    fn battlefield_nearly_tangent_outward_retreat_respects_native_parameter_admission() {
+        use crate::model::edge_juggle::perfect::{CursorLines, stop_cursor};
+
+        let outline = battlefield_cursor_outline();
+        let window = NATIVE_START as f32..=NATIVE_END as f32;
+        for (index, ends) in outline.into_iter().enumerate() {
+            let face = battlefield_cursor_face(index);
+            let [a, b] = ends.map(wide);
+            let edge = signed_edge(face).unwrap();
+            let length = edge[0].hypot(edge[1]);
+            let tangent = edge.map(|q| q / length);
+            let outward = [-tangent[1], tangent[0]];
+            let from: Point = core::array::from_fn(|i| {
+                (f64::midpoint(a[i], b[i]) + 0.000_008 * outward[i]) as f32
+            });
+            let gap = cross(edge, delta(wide(from), a)) / length;
+            assert!(gap > 0.0 && gap < MAX_INWARD_DEPTH, "face {index}");
+
+            let mut remembered = CursorLines::EMPTY;
+            remembered.remember(ends);
+            for admitted in [true, false] {
+                // Orient each long tangential leg within blast bounds. The
+                // reverse t/u can round differently depending on the direction.
+                let along = match (admitted, index) {
+                    (true, 1 | 8) | (_, 6 | 7) => -165.0,
+                    _ => 165.0,
+                };
+                let nominal_t = if admitted { 0.000_007_5 } else { 0.000_025 };
+                let to: Point = core::array::from_fn(|i| {
+                    (f64::from(from[i]) + along * tangent[i] + gap / nominal_t * outward[i]) as f32
+                });
+                let ray = delta(wide(to), wide(from));
+                let travel = ray[0].hypot(ray[1]);
+                let perpendicular = cross(edge, ray) / length;
+                assert!(perpendicular > 0.0 && perpendicular / travel < 0.01, "face {index}");
+                assert!(in_blast(BATTLEFIELD_CURSOR_BLAST, to), "face {index}");
+                assert_eq!(stop_cursor(&outline, from, to), to, "face {index}");
+                assert_eq!(remembered.clip(from, to), to, "face {index}");
+
+                // Perpendicular separation and ray distance behind the start
+                // differ by the inverse sine of the angle to the face.
+                let ray_excess = gap * travel / perpendicular;
+                assert!(ray_excess > MAX_INWARD_DEPTH, "face {index}: {ray_excess}");
+
+                // Validate both endpoint orders, including the observed L3
+                // order in the native diagnostic. Keep u inside on both rays
+                // so this fixture discriminates the t-window alone.
+                for order in [ends, [ends[1], ends[0]]] {
+                    let [f_det, f_t, f_u] = battlefield_native_parameters(from, to, order);
+                    let [r_det, r_t, r_u] = battlefield_native_parameters(to, from, order);
+                    assert!(f_det.abs() >= f32::EPSILON && r_det.abs() >= f32::EPSILON, "face {index}");
+                    assert!((0.0..1.0).contains(&f_u) && (0.0..1.0).contains(&r_u), "face {index}");
+                    if admitted {
+                        assert!(f_t < 0.0 && r_t > 1.0 && window.contains(&f_t) && window.contains(&r_t),
+                            "face {index}: forward {f_t}, reverse {r_t}");
+                    } else {
+                        assert!(f_t < *window.start() && r_t > *window.end(),
+                            "face {index}: forward {f_t}, reverse {r_t}");
+                    }
+                }
+
+                let mut cast = |x, y| {
+                    assert!([x, y] == [from, to] || [x, y] == [to, from]);
+                    let [det, t, u] = battlefield_native_parameters(x, y, ends);
+                    if det.abs() < f32::EPSILON || !window.contains(&t) || !window.contains(&u) {
+                        // No native line enters ranking outside either window.
+                        return Ok(None);
+                    }
+                    let hit = battlefield_cursor_cast(x, y, face)?.unwrap();
+                    if x == from {
+                        assert!(hit.before && !hit.after && hit.t < 0.0, "face {index}");
+                    } else {
+                        assert!(hit.after && !hit.before && hit.t > 1.0, "face {index}");
+                    }
+                    Ok(Some(hit))
+                };
+                let result = cursor_trace_step(BATTLEFIELD_CURSOR_BLAST, from, to, &mut cast);
+                assert_eq!(result.map(|(at, _)| at), Some(to), "face {index}, native admitted={admitted}");
+            }
+        }
+    }
+
     #[test]
     fn battlefield_outward_retreat_stops_for_a_distinct_solid_in_the_span() {
         let start = [-78.922_16, -9.464_111];
