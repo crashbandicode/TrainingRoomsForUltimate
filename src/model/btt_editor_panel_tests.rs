@@ -109,6 +109,50 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn remapped_save_wins_in_menu_target_choice_on_pro_and_gamecube() {
+        use crate::model::chords::{physical_mask, ChordSet, Detector, Sample, STYLE_GAMECUBE};
+
+        for style in [1, STYLE_GAMECUBE] {
+            let mut mode = placed();
+            mode.choose_path_entry(PathEntry::Trace);
+            let mut set = ChordSet::factory();
+            set.save_state.0 = bit(R) | bit(A);
+            let physical = physical_mask(style, set.save_state.0);
+            let sample = Sample::of(style, physical, physical);
+            let mut detector = Detector::new();
+            detector.poll(&set, sample, false);
+            let (save, load) = detector.take_placing();
+            assert!(save);
+
+            let pad = Pad { held: sample.held, pressed: sample.pressed, save, load, ..Pad::default() };
+            let pass = mode.path_input(pad, &mut |_, _| panic!("Save posted a path edit"));
+            mode.feed_cursor(pass, |_, _, to| to);
+            assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
+            assert!(mode.path_draft().is_none());
+        }
+    }
+
+    #[test]
+    fn a_layout_chord_wins_over_options_but_preview_owns_its_inputs() {
+        let mut mode = placed();
+        tap(&mut mode, ZR);
+        assert!(mode.path_panel().is_some());
+        let pick = Pad { held: bit(ZL) | bit(DPAD_RIGHT), pressed: bit(DPAD_RIGHT), ..Pad::default() };
+        let pass = mode.path_input(pick, &mut |_, _| panic!("layout chord posted a path edit"));
+        assert_eq!(pass.pressed, bit(DPAD_RIGHT));
+        assert!(mode.path_panel().is_none());
+
+        tap(&mut mode, ZR);
+        tap(&mut mode, DPAD_UP);
+        tap(&mut mode, A);
+        let pass = mode.path_input(Pad { save: true, ..Pad::default() },
+            &mut |_, _| panic!("Preview posted a path edit"));
+        mode.feed_cursor(pass, |_, _, to| to);
+        assert!(mode.take_ask().is_none());
+        assert_eq!(mode.preview_tick(), Some(0));
+    }
+
+    #[test]
     fn save_chord_owns_the_shoulder_and_gamecube_prompts_name_its_buttons() {
         let mut mode = placed();
         mode.set_path_pad_style(true);
