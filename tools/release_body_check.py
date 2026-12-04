@@ -179,7 +179,7 @@ def word_counts(text):
 
 def git(root, *args):
     return subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True,
+        ["git", "-C", str(root), *args], capture_output=True, encoding="utf-8",
         timeout=15, check=True,
     ).stdout.rstrip("\n")
 
