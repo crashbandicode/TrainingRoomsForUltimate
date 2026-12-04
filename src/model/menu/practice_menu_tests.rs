@@ -490,7 +490,11 @@ fn a_refused_start_ends_the_game_so_the_menu_reads_start() {
     let practice = include_str!("../../runtime/features/practice.rs");
     let finish = practice.split_once("pub fn finish(game: Game)").unwrap().1.split_once("\n}").unwrap().0;
     assert!(finish.contains("word & !GAME_MASK"));
-    assert!(include_str!("../../runtime/ui/worker.rs").contains("running: crate::runtime::features::practice::running(),"));
+    let worker = include_str!("../../runtime/ui/worker.rs");
+    let env = worker.split_once("fn env() -> Env {").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(env.contains("let running = crate::runtime::features::practice::running();"));
+    assert!(env.lines().any(|line| line.trim() == "running,"));
+    assert!(env.contains("session_status: running.map_or("));
 }
 
 #[test]
