@@ -1225,7 +1225,8 @@ impl Btt {
 
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn path_edit_matches(&self, edit: &motion::PathEdit, prior: RuleHandle, mask: u32) -> bool {
-        self.phase == Phase::Placing && self.paths_current() && self.rules == prior && self.allowed_paths == mask
+        (self.phase == Phase::Placing || self.phase == Phase::Ready && self.reload)
+            && self.paths_current() && self.rules == prior && self.allowed_paths == mask
             && self.layout().get(usize::from(edit.slot)).is_some_and(|at| at.map(f32::to_bits) == edit.anchor.map(f32::to_bits))
     }
 

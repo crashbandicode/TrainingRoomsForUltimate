@@ -35,7 +35,7 @@ def main():
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
         "pub(crate) fn apply_used_layout(", "pub(crate) fn placement_revision(",
-        "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
+        "pub(crate) fn path_edit_matches(", "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
         "pub(crate) fn adopt_paths(", "fn moving_slot(",
         "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
         "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn sampled_position(", "pub fn target_key(", "pub(crate) const fn is_moving_target_key(",
@@ -72,6 +72,7 @@ mod btt {
     pub mod motion {
         #[derive(Clone, Copy)]
         pub struct CompiledPaths;
+        pub struct PathEdit { pub slot: u8, pub anchor: [f32; 2] }
         impl CompiledPaths {
             pub fn contains(&self, _: usize) -> bool { false }
             pub fn index(&self, _: usize) -> Option<usize> { None }
@@ -364,6 +365,22 @@ fn main() {
     assert_eq!(*actual_id, FixedPath("second-course"));
     assert_eq!((*use_epoch, *race_epoch), (course_epoch(), course_epoch()));
     drop(asks);
+    // Release submitted a path, then Plus arrived before the writer replied.
+    COURSE.cancel();
+    ASKS.0.lock().unwrap().clear();
+    b.phase = Phase::Placing;
+    let edit = motion::PathEdit { slot: 0, anchor: b.at[0] };
+    assert!(COURSE_FENCE.begin_edit());
+    poll(&mut b, bit(PLUS), bit(PLUS), false);
+    assert_eq!(b.phase, Phase::Ready);
+    assert!(ASKS.0.lock().unwrap().is_empty(), "start escaped before the accepted edit");
+    assert!(b.path_edit_matches(&edit, b.rules, b.allowed_paths), "Plus discarded the submitted path");
+    b.restart(AttemptChange::Fresh); // accepted edit refreshes the still-held Ready course
+    COURSE_FENCE.complete_edit();
+    dispatch(&mut b, true);
+    dispatch(&mut b, true);
+    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]));
+    assert!(!b.path_edit_matches(&edit, b.rules, b.allowed_paths));
     close_options::check();
     step_load::check(&mut b);
 }
