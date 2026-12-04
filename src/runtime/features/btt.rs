@@ -465,7 +465,18 @@ impl PrecisionRun {
             let approved_on_any = definition.selections.iter().any(|selected| selected.key.matches(candidate.key));
             for i in 0..mode.layout().len() {
                 if !mode.precision_target(i) { continue; }
-                let Some(depth) = eggs::depth(&candidate.pill, mode.next_target_position(i)) else { continue; };
+                let target = mode.next_target_position(i);
+                let depth = eggs::depth(&candidate.pill, target);
+                #[cfg(feature = "diag")]
+                if mode.moving_slot(i) && crate::runtime::diag_reload::path_observing() {
+                    use crate::runtime::diag_reload::{pack_floats, path_event};
+                    let source = (u64::from(candidate.object) << 32) | u64::from(candidate.execution);
+                    let detail = ((i as u64) << 48) | (u64::from(candidate.key.slot) << 40)
+                        | (u64::from(candidate.key.part) << 32) | (u64::from(candidate.rehit) << 16)
+                        | (u64::from(candidate.stopped) << 1) | u64::from(depth.is_some());
+                    path_event(33, source, target, pack_floats([candidate.motion_frame, depth.unwrap_or(0.0)]), detail);
+                }
+                let Some(depth) = depth else { continue; };
                 let approved = Attempt::accepts(&self.attempt, i, candidate.key, |_| approved_on_any);
                 self.frame.overlap(i, slot, candidate.object, depth, approved);
                 #[cfg(feature = "diag")]
