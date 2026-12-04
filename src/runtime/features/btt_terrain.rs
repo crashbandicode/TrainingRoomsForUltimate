@@ -49,6 +49,20 @@ impl LiveTerrain {
     }
 
     pub(super) fn segment(&self, from: Point, to: Point) -> SegmentCheck {
+        let outcome = self.certify(from, to);
+        #[cfg(feature = "diag")]
+        if crate::runtime::diag_reload::path_observing() {
+            use crate::runtime::diag_reload::{pack_floats, path_event};
+            let kind = match outcome {
+                SegmentCheck::Clear => 0, SegmentCheck::Clipped(_) => 1,
+                SegmentCheck::Pending => 2, SegmentCheck::Unread => 3,
+            };
+            path_event(22, self.stage as u64, from, pack_floats(to), kind);
+        }
+        outcome
+    }
+
+    fn certify(&self, from: Point, to: Point) -> SegmentCheck {
         // The main outline can stop an entry but does not cover disconnected
         // solids. An otherwise clear span still needs the native query.
         let mapped_to = match mapped(self.stage, from, to) {

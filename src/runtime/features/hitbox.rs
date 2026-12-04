@@ -1478,7 +1478,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     write_tick(&mut cache, [orbs::pane_tick(used.caps, shown[0]), orbs::pane_tick(used.bands, shown[1])]);
     write_eggs(&mut cache, &looks);
     #[cfg(feature = "diag")]
-    if active && btt::running() && crate::runtime::diag_reload::path_requested() {
+    if active && btt::running() && crate::runtime::diag_reload::path_observing() {
         if let (Some(sample), Some((world, look)), Some((pill, _))) = (&board, own[3], looks[3]) {
             crate::runtime::diag_reload::path_event(5, u64::from(sample.board.frame_number().unwrap_or(0)),
                 world, look.picture as u64, crate::runtime::diag_reload::pack_floats(pill.band));

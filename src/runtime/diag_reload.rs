@@ -106,6 +106,12 @@ fn poll_cycle() {
 /// An opt-in profile only seeds the course when Start opens an empty layout.
 static PATH_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static PATH_OBSERVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn path_observing() -> bool {
+    PATH_OBSERVE.load(std::sync::atomic::Ordering::Acquire) || path_requested()
+}
+
 pub fn path_requested() -> bool {
     PATH_REQUESTED.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -122,7 +128,7 @@ pub fn pack_floats([x, y]: [f32; 2]) -> u64 {
 }
 
 pub fn path_event(event: u64, object: u64, [x, y]: [f32; 2], a: u64, b: u64) {
-    if path_requested() {
+    if path_observing() {
         let xy = pack_floats([x, y]);
         btt_path_sample(event, u64::from(crate::runtime::features::hitbox::trace_tick()), object, xy, a, b);
     }
@@ -131,6 +137,9 @@ pub fn path_event(event: u64, object: u64, [x, y]: [f32; 2], a: u64, b: u64) {
 fn poll() {
     if !path_requested() && request("diag-btt-path.req").is_some() {
         PATH_REQUESTED.store(true, std::sync::atomic::Ordering::Release);
+    }
+    if !path_observing() && request("diag-btt-observe.req").is_some() {
+        PATH_OBSERVE.store(true, std::sync::atomic::Ordering::Release);
     }
     poll_item_request();
     poll_egg_request();

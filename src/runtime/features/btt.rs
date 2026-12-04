@@ -856,6 +856,24 @@ pub(crate) fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>,
     if !mode.paths_current() { return None; }
     mode.see(seen);
     let looks = mode.editor_pictures()?;
+    #[cfg(feature = "diag")]
+    if mode.phase() == Phase::Placing && crate::runtime::diag_reload::path_observing() {
+        use crate::runtime::diag_reload::path_event;
+        let draft = mode.path_draft();
+        for slot in 0..mode.layout().len() {
+            let edit = mode.path_edit(slot);
+            let vertices = draft.filter(|(i, _)| *i == slot).map_or_else(
+                || edit.map_or(0, |e| u64::from(e.len) + 1), |(_, d)| d.via().len() as u64 + 1);
+            let speed = u64::from(edit.map_or(0, |e| e.speed));
+            path_event(20, slot as u64 + 1, mode.target_position(slot), mode.preview_tick().map_or(u64::MAX, u64::from),
+                vertices | (speed << 32));
+        }
+        if let Some(panel) = mode.path_panel() {
+            path_event(21, u64::from(panel.slot) + 1, mode.layout()[usize::from(panel.slot)], u64::from(panel.row),
+                u64::from(panel.back_and_forth) | (u64::from(panel.can_undo) << 1) | (u64::from(panel.has_path) << 2)
+                | (u64::from(panel.preview) << 3) | (u64::from(panel.speed) << 32));
+        }
+    }
     if let Some(paths) = paths { *paths = path_hud(&mode); }
     Some(TargetPictures { hud: target_numbers(&mode, &looks), looks })
 }
@@ -1146,9 +1164,13 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                 scored.map(|(_, impact)| impact)
             });
             #[cfg(feature = "diag")]
-            if let Some((frames, key)) = mode.path_sample() {
-                crate::runtime::diag_reload::path_event(1, key, mode.target_position(0), u64::from(frames),
-                    mode.phase() as u64 | (u64::from(tick) << 8) | (u64::from(broken) << 16));
+            if crate::runtime::diag_reload::path_observing() {
+                for slot in 0..mode.layout().len() {
+                    if let Some((frames, key)) = mode.path_slot_sample(slot) {
+                        crate::runtime::diag_reload::path_event(1, key, mode.target_position(slot), u64::from(frames),
+                            mode.phase() as u64 | (u64::from(tick) << 8) | (u64::from(broken) << 16) | ((slot as u64) << 24));
+                    }
+                }
             }
             if let Some((owner, body)) = owner {
                 for source in sources.into_iter().flatten() {
@@ -1432,7 +1454,7 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
     let broke = pass(facts, at, top, &hits[..n], rule, aerial, |slot, spot, key, contact, post_sim| {
         #[cfg(feature = "diag")]
-        if crate::runtime::diag_reload::path_requested() {
+        if crate::runtime::diag_reload::path_observing() {
             use crate::runtime::diag_reload::{pack_floats, path_event};
             path_event(2, key, spot, n as u64, u64::from(rule));
             for (index, h) in hits[..n].iter().enumerate() {
