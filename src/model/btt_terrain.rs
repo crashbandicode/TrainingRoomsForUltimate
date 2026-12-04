@@ -1106,7 +1106,7 @@ lib_unit_tests! {
             mode.close_menu(true, true);
             let entry = [start[0] - 1.0, start[1]];
             let inside = [start[0] + 1.0, start[1]];
-            mode.resolve_cursor_move_with_rest(|_| Some(entry), |_, _, _| panic!("no movement queued"));
+            mode.resolve_cursor_move_with_rest(|_| Some((entry, None)), |_, _, _| panic!("no movement queued"));
             mode.feed_snap_cursor(Pad { stick: [1., 0.], ..Pad::default() }, [0.; 2], false,
                 |_, _, _| None, |_, _| unreachable!());
             mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, resting| {
@@ -1123,7 +1123,7 @@ lib_unit_tests! {
             assert_eq!(mode.draw_cursor(), Some(start));
             if expire {
                 mode.cursor_epoch(1);
-                mode.resolve_cursor_move_with_rest(|_| Some(start), |_, _, _| panic!("no movement queued"));
+                mode.resolve_cursor_move_with_rest(|_| Some((start, None)), |_, _, _| panic!("no movement queued"));
             }
 
             let clip = |_, from, to| warm.then(|| {
@@ -1200,8 +1200,8 @@ lib_unit_tests! {
             assert_eq!(cross(edge, delta(wide(end), wide(start))), 0.0);
             assert_eq!(battlefield_native_parameters(start, end, ends)[0], 0.0);
             assert_eq!(stop_cursor(&outline, start, end), end, "tangent, face {index}");
-            let tangent = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, start, end, Some(ends), &mut |_, _| Ok(None));
-            assert_eq!(tangent, Some((end, None)), "tangent, face {index}");
+            let slide = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, start, end, Some(ends), &mut |_, _| Ok(None));
+            assert_eq!(slide, Some((end, None)), "tangent, face {index}");
 
             for fraction in [0.05_f64, 0.5, 0.95] {
                 let point = |distance: f64| -> Point {
