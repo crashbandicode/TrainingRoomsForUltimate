@@ -872,10 +872,41 @@ mod tests {
     }
 
     #[test]
+    fn other_costume_rows_still_pair_by_position_for_every_target() {
+        for row in crate::model::fighter_choices::COSTUME_ROWS.iter().filter(|row| row.kind != 0x08) {
+            for source in row.groups {
+                for (position, &inherited) in source.0.iter().enumerate() {
+                    for (index, target) in row.groups.iter().enumerate() {
+                        let expected = target.0[position.min(target.0.len() - 1)];
+                        assert_eq!(row.palette(index, inherited), Some(expected));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stock_leads_and_pikachu_gender_keep_colour_position() {
+        for (kind, from, to, label) in [
+            (0x4b, 2, 6, "Nana leads"), (0x4b, 6, 2, "Popo leads"),
+            (0x08, 0, 6, "Pikachu (F)"), (0x08, 1, 6, "Pikachu (F)"),
+            (0x08, 2, 6, "Pikachu (F)"), (0x08, 3, 6, "Pikachu (F)"),
+            (0x08, 4, 6, "Pikachu (F)"), (0x08, 5, 6, "Pikachu (F)"),
+            (0x08, 6, 0, "Pikachu (M)"), (0x08, 7, 0, "Pikachu (M)"),
+        ] {
+            let initial = TrioFighter::at_costume(kind, from).unwrap();
+            let next = initial.next_form().expect("stock form");
+            assert_eq!(next.name(), label);
+            assert_eq!(next.requested_costume(from), Some(to));
+            assert_eq!(next.next_form(), Some(initial));
+        }
+    }
+
+    #[test]
     fn character_picks_cycle_every_stock_variant_while_buffs_and_hats_keep_the_kind() {
         for (name, count) in [
             ("Robin", 2), ("Corrin", 2), ("Wii Fit Trainer", 2), ("Inkling", 2),
-            ("Bowser Jr.", 8), ("Hero", 4), ("Steve", 4), ("Villager", 2),
+            ("Bowser Jr.", 8), ("Hero", 4), ("Steve", 4), ("Villager", 2), ("Ice Climbers", 2), ("Pikachu", 2),
         ] {
             let &(kind, _) = CHOICES.iter().find(|(_, label)| *label == name).unwrap();
             let cell = cell_of(kind);
