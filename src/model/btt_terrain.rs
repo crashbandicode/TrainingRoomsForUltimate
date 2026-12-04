@@ -1,7 +1,7 @@
 //! Solid stage certification for authored, center-line target motion.
 
 use super::btt::motion::{CompiledPaths, SegmentCheck};
-use super::edge_juggle::perfect::{inside_main, stop_cursor, Point, Segment};
+use super::edge_juggle::perfect::{inside_main, on_edge, stop_cursor, Point, Segment};
 use super::stage_geometry::{self, Probe, Unread};
 use super::tech::surface::Line;
 
@@ -342,8 +342,7 @@ pub(crate) fn point(
 fn on_segment(ends: Segment, at: Point) -> bool {
     let [a, b] = ends.map(wide);
     let p = wide(at);
-    cross(delta(b, a), delta(p, a)) == 0.0
-        && (0..2).all(|axis| (a[axis].min(b[axis])..=a[axis].max(b[axis])).contains(&p[axis]))
+    on_edge(p, a, b, cross(delta(b, a), delta(p, a)))
 }
 
 /// A real-pass query. No sample is certified from one blocked or ambiguous
