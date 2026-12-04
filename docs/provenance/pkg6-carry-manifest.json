@@ -8961,7 +8961,7 @@
    "dest": "src/model/swap/character_forms.rs",
    "crate": "consts",
    "src_sha256": "3ab7ebcd981e92f7def72ed19d1476862b2436e4ffddc5b6157f3078571dca1a",
-   "dest_sha256": "e64a3e0c74d983255bcfdfefd7845798a2001456604cb60bbb862066c573b0b3",
+   "dest_sha256": "3daa0f4160ccd8513c53a1ba5155c05471a6cf8e2cc857f3d295522d05cc0bbc",
    "edits": [
     {
      "old": "        return None;\n    }\n    Some(if member == 0x4c { 0x4b } else { member })\n}\n\n#[derive(Clone, Copy, Debug)]\npub struct EntryState {\n    pub count: u32,\n    pub kinds: [u32; 3],\n    pub actor_count: u32,\n    pub installed: u64,\n",
@@ -9112,6 +9112,11 @@
      "reason": "Reproduce the operator\u2019s direct Nana-lead pick after a cycle Solo mark.",
      "old": "        }\n    }\n\n    fn cpu_flip(value: crate::engine::compat::menu::OnOff) -> crate::engine::compat::menu::OnOff {\n        if value == crate::engine::compat::menu::OnOff::ON { crate::engine::compat::menu::OnOff::OFF } else { crate::engine::compat::menu::OnOff::ON }\n    }\n",
      "new": "        }\n    }\n\n    fn direct_nana_pick_over_a_non_climber_original_starts_with_both_actors() {\n        use crate::engine::compat::menu::{OnOff, BASE_MENU};\n        use crate::engine::swap::trio::{FighterLook, TrioFighter};\n        const PIKACHU: u32 = 0x08;\n        const HERO: u32 = 0x53;\n        const ICE_CLIMBERS: u32 = 0x4b;\n        let mut menu = BASE_MENU;\n        menu.solo_popo_player_cycle = OnOff::ON;\n        let direct = |kind, form, inherited| {\n            let fighter = TrioFighter::from_pick_value(kind, form + 1).unwrap();\n            FighterLook::relative(fighter).requested_costume(inherited).unwrap()\n        };\n        let female = direct(PIKACHU, 2, 0);\n        let hero = direct(HERO, 2, female);\n        let second_hero = direct(HERO, 3, hero);\n        let nana = direct(ICE_CLIMBERS, 2, second_hero);\n        assert_eq!([female, hero, second_hero, nana], [6, 5, 6, 6]);\n\n        let direct_forms = configured_forms(&menu, false, Some(PIKACHU), ICE_CLIMBERS, false);\n        assert_eq!(direct_forms, Forms::starting(ICE_CLIMBERS));\n        assert_eq!(configured_forms(&menu, false, Some(PIKACHU), ICE_CLIMBERS, true), Forms::solo_popo());\n    }\n\n    fn cpu_flip(value: crate::engine::compat::menu::OnOff) -> crate::engine::compat::menu::OnOff {\n        if value == crate::engine::compat::menu::OnOff::ON { crate::engine::compat::menu::OnOff::OFF } else { crate::engine::compat::menu::OnOff::ON }\n    }\n"
+    },
+    {
+     "reason": "Type the form selection from the controller as its stored byte in the host regression.",
+     "old": "        const ICE_CLIMBERS: u32 = 0x4b;\n        let mut menu = BASE_MENU;\n        menu.solo_popo_player_cycle = OnOff::ON;\n        let direct = |kind, form, inherited| {\n            let fighter = TrioFighter::from_pick_value(kind, form + 1).unwrap();\n            FighterLook::relative(fighter).requested_costume(inherited).unwrap()\n        };\n",
+     "new": "        const ICE_CLIMBERS: u32 = 0x4b;\n        let mut menu = BASE_MENU;\n        menu.solo_popo_player_cycle = OnOff::ON;\n        let direct = |kind, form: u8, inherited| {\n            let fighter = TrioFighter::from_pick_value(kind, form + 1).unwrap();\n            FighterLook::relative(fighter).requested_costume(inherited).unwrap()\n        };\n"
     }
    ]
   },

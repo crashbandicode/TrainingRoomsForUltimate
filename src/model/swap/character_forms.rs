@@ -452,7 +452,7 @@ mod tests {
         const ICE_CLIMBERS: u32 = 0x4b;
         let mut menu = BASE_MENU;
         menu.solo_popo_player_cycle = OnOff::ON;
-        let direct = |kind, form, inherited| {
+        let direct = |kind, form: u8, inherited| {
             let fighter = TrioFighter::from_pick_value(kind, form + 1).unwrap();
             FighterLook::relative(fighter).requested_costume(inherited).unwrap()
         };
