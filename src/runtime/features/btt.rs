@@ -1105,25 +1105,29 @@ pub(super) fn service(sweep: &mut CourseSweep) {
     let (used, rules_changed) = service_course_requests(root);
     let stage = stage();
     let rebuild = (READ.swap(false, Ordering::AcqRel) || asked || used) && stage != NONE;
-    if rebuild {
-        let (all, skipped) = btt::all(root);
-        let (rows, hot) = btt::listed(&all, stage);
-        let five = {
-            let mut bank = RULES.lock();
-            btt::five_with_rules(&rows, hot, |layout| bank.intern_layout(layout))
-        };
-        sweep.previous_hot = RESULT.read().1.map(|saved| saved.map(|hot| hot.rules));
-        RESULT.publish((stage, five, saved));
-        // For the Eden rows: the stage's list after each change, its first (newest) file named.
-        #[cfg(feature = "diag")]
-        {
-            let first = rows.first().map_or("", |r| r.1.name.as_str());
-            diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={saved} first=\"{first}\"", rows.len()));
-        }
-        #[cfg(not(feature = "diag"))]
-        let _ = skipped;
-    }
+    if rebuild { publish_hot_five(root, stage, saved, sweep); }
     if rebuild || rules_changed { request_course_roots(sweep); }
+}
+
+// Keep the five-layout snapshots off the call path that loads a saved recording.
+#[inline(never)]
+fn publish_hot_five(root: &Path, stage: i32, saved: bool, sweep: &mut CourseSweep) {
+    let (all, skipped) = btt::all(root);
+    let (rows, hot) = btt::listed(&all, stage);
+    let five = {
+        let mut bank = RULES.lock();
+        btt::five_with_rules(&rows, hot, |layout| bank.intern_layout(layout))
+    };
+    sweep.previous_hot = RESULT.read().1.map(|saved| saved.map(|hot| hot.rules));
+    RESULT.publish((stage, five, saved));
+    // For the Eden rows: the stage's list after each change, its first (newest) file named.
+    #[cfg(feature = "diag")]
+    {
+        let first = rows.first().map_or("", |r| r.1.name.as_str());
+        diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={saved} first=\"{first}\"", rows.len()));
+    }
+    #[cfg(not(feature = "diag"))]
+    let _ = skipped;
 }
 
 #[derive(Clone, Copy)]
