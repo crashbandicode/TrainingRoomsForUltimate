@@ -113,7 +113,7 @@ fn the_hud_draw_shows_the_open_take_in_training_and_the_waiting_room() {
         let start = source.find(name).unwrap_or_else(|| panic!("missing {name}"));
         &source[start..start + source[start..].find("\n}\n").expect("end of function")]
     };
-    let draw = body("pub unsafe fn draw(");
+    let draw = body("unsafe fn draw(");
     let row = draw.find("hud_row::hud_row(").expect("the HUD builds the recording row");
     assert!(row > draw.find("if !waiting {").expect("Training-only branch"), "the row is shared by both scenes");
     assert!(draw.contains("rr_host::capture_take()"), "the row reads the open take");

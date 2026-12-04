@@ -1886,7 +1886,7 @@ impl Btt {
                 if let Some(message) = self.write_path_notice(out) { return message; }
                 write!(out, "{}/{MAX}   ", self.n)?;
                 match self.pick.and_then(|p| self.five[p].map(|h| (p + 1, h))) {
-                    None => write!(out, "A place  B undo  + start"),
+                    None => self.write_place_controls(out),
                     Some((i, h)) => write!(out, "{i}/{} {}: {}", self.count(), h.name.as_str(), h.n),
                 }
             }

@@ -289,7 +289,7 @@ fn btt_placing_inputs() {
     s.push([1.0, 0.0], 6);
     assert_eq!(s.btt.cursor(), Some([12.0, 15.0]));
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned()));
     for (x, y) in [(-80.0, 15.0), (-40.0, 15.0), (40.0, 15.0), (80.0, 15.0), (-80.0, 55.0), (-40.0, 55.0), (0.0, 55.0), (40.0, 55.0)] {
         s.place_at(x, y);
     }
@@ -352,7 +352,7 @@ fn btt_overlap_rule_is_strict_at_apart() {
         (s.btt.layout().len() == 2, s.text())
     };
     let refused = "Too close to another target".to_owned();
-    let placed = "2/30   A place  B undo  + start".to_owned();
+    let placed = "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned();
     assert_eq!(second(7, 0), (false, refused.clone()), "7.0 apart, along x");
     assert_eq!(second(8, 0), (true, placed.clone()), "exactly 8.0 apart, along x: accepted");
     assert_eq!(second(0, 7), (false, refused.clone()), "7.0 apart, along y");
@@ -742,7 +742,7 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
     s.btt.adopt(three(), false);
     s.idle(130);
-    assert_eq!(s.text(), "1/30   A place  B undo  + start", "nothing chosen yet");
+    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  R trace  ZR options", "nothing chosen yet");
     let mut seen = vec![];
     for k in [DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
         s.tap(&[ZL, k]);
@@ -1315,7 +1315,7 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(worker_load.contains("layout.start_save.as_deref()"));
     assert!(!worker_load.contains(".load("));
 
-    let menu_load = source.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
+    let menu_load = source.split_once("CourseCommand::Menu(CourseAction::Load(id)) =>").unwrap().1.split_once("CourseCommand::Path(").unwrap().0;
     let snapshot = menu_load.find("btt::load_candidate(root, file, request.stage)").unwrap();
     let rules = menu_load.find("intern_layout(&layout)").unwrap();
     let geometry = menu_load.find("hot_layout(file, &layout, rules)").unwrap();
@@ -1323,7 +1323,7 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(!menu_load.contains("load_course_for_play("));
 
     let adopt = source.split_once("fn apply_course_changes(").unwrap().1.split_once("unsafe fn score_attempt(").unwrap().0;
-    let check = adopt.find("check_loaded_terrain(mode, &hot, request.epoch, fighter, stage)").unwrap();
+    let check = adopt.find("check_loaded_terrain(mode, &hot, request.epoch, &certify)").unwrap();
     let reject = adopt.find("if check == CourseCheck::Reject").unwrap();
     let accepted = adopt.find("mode.apply_used_layout(hot)").unwrap();
     assert!(check < reject && reject < accepted);

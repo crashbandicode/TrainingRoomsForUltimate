@@ -115,9 +115,9 @@ pub fn path_timer() -> Option<u64> {
     PATH_TIMING.load(std::sync::atomic::Ordering::Acquire).then(|| unsafe { skyline::nn::os::GetSystemTick() as u64 })
 }
 
-pub fn path_elapsed(start: u64, event: u64, stage: u64, detail: u64) {
+pub fn path_elapsed(start_tick: u64, event: u64, stage: u64, detail: u64) {
     // Sample before emitting the breakpoint so its trace overhead is outside this interval.
-    let elapsed = (unsafe { skyline::nn::os::GetSystemTick() } as u64).wrapping_sub(start);
+    let elapsed = (unsafe { skyline::nn::os::GetSystemTick() } as u64).wrapping_sub(start_tick);
     btt_path_sample(event, u64::from(crate::runtime::features::hitbox::trace_tick()), stage, 0, elapsed, detail);
 }
 
