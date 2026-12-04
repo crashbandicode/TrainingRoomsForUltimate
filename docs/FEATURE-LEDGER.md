@@ -2822,3 +2822,12 @@ The December 3, 2026 Switch session on build `c4416ea0` recorded these Player 1 
 The log has no `ic.refresh` entry for this build. Solo with a Nana-led pair remained untested on Switch.
 
 The console’s `events.log` was collected on December 4, 2026 UTC. Picture and sound need separate observation.
+
+## Moving-target courses
+
+| Feature | Eden evidence | Nintendo Switch evidence |
+| --- | --- | --- |
+| #115 [Moving-target editing and preview](guide/break-the-targets.md#trace-a-path) | Pending. Planned native Training takes cover shoulder and menu controls, solid terrain, undo, limits, and preview at each speed. Waiting-room parity and return to an active match have separate checks. | Pending. Planned console smoke covers tracing T2, changing speed and watching preview reverse and stop. |
+| #116 [Moving-target contact and saved courses](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) | Pending. The 13 guide rows are planned as separate Training takes for contact, labels, accuracy, trace and persistence. Waiting-room scoring has separate checks. | Pending. Planned console smoke covers a selected hitbox, Retry, and one save and load. |
+
+Record each accepted take with its build, date and proving run. Use its matching clip in the guide.

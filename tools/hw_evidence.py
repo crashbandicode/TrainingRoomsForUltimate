@@ -8,8 +8,8 @@ import sys
 
 
 LEDGER_ROWS = {
-    "btt.path_preview": "Moving-target course preview (v0.5.0)",
-    "btt.path_break": "Moving red target scoring (v0.5.0)",
+    "btt.path_preview": "#115",
+    "btt.path_break": "#116",
     "form.palette": "#113",
     "ic.refresh": "Solo with a Nana-led costume (v0.4.1)",
 }
