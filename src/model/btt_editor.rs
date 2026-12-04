@@ -178,6 +178,20 @@ impl Btt {
         Self::admit_buttons(p, !withheld)
     }
 
+    /// Take a snapshot with zero before routing, then include it in the
+    /// result to keep an inherited button's real release out of the game.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn game_button_mask(&self, before: u16) -> u16 {
+        before | self.placement_input.held
+    }
+
+    #[cfg(target_os = "switch")]
+    pub(crate) fn continue_game_button_handback(&mut self, held: u16) {
+        if !matches!(self.phase, Phase::Placing | Phase::Ready) {
+            self.placement_input.observe(held, 0);
+        }
+    }
+
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn ready_buttons(&mut self, p: Pad, taken: u16) -> Pad {
         if self.phase != Phase::Ready { return p; }

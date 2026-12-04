@@ -905,10 +905,6 @@ pub fn placing() -> bool {
     !DEPARTED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) == Phase::Placing as u8
 }
 
-pub(super) fn ready_for_input() -> bool {
-    !DEPARTED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) == Phase::Ready as u8
-}
-
 /// Publish the phase and placing bit while the BTT lock is held.
 fn set_phase(phase: Phase) {
     if phase != Phase::Placing && PHASE.load(Ordering::Relaxed) == Phase::Placing as u8 {
@@ -962,18 +958,21 @@ pub fn idle() -> bool {
 
 /// One P1 poll (`chords::on_poll`, the game's input thread, before the game maps the controller): while Placing the cursor
 /// takes the stick and the buttons; in Ready the first input starts the clock. `keys` is the Save and Load chords' passing,
-/// asked of the detector only while Placing. True while the game must not see the controller.
+/// asked of the detector only while Placing. Return whether to hide the whole controller and the
+/// logical button mask withheld by handback.
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_free: bool) -> bool {
+pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_free: bool) -> (bool, u16) {
     let phase = PHASE.load(Ordering::Acquire);
-    if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8
-        || !owns_input && phase != Phase::Ready as u8 && phase != Phase::Placing as u8
-    {
-        return false;
+    if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8 {
+        return (false, 0);
     }
     let mut mode = BTT.lock();
+    let before_game = mode.game_button_mask(0);
+    // Another fresh input can start Ready while a different button is
+    // still withheld. Carry the latter through Running until its real up.
+    mode.continue_game_button_handback(sample.held);
     let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
     if !owns_input || !on() || !running() || starting() {
         if mode.phase() == Phase::Placing {
@@ -982,7 +981,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
             mode.ready_buttons(buttons, u16::MAX);
             mode.interrupt_input();
         }
-        return false;
+        return (false, mode.game_button_mask(before_game));
     }
     let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
@@ -997,7 +996,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
             mode.set_cursor_provisional(provisional);
             publish_path_input(&mode, true);
-            return mode.phase() == Phase::Placing;
+            return (mode.phase() == Phase::Placing, mode.game_button_mask(before_game));
         }
         dispatch(&mut mode, true, save_at);
     }
@@ -1055,7 +1054,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     if !starting() {
         capture.submit(|| mode.practice_fields());
     }
-    hide
+    (hide, mode.game_button_mask(before_game))
 }
 
 // This poll-side lookup only sees the cached outline. A miss leaves the

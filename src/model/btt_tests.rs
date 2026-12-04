@@ -121,13 +121,6 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 
 
 
-
-// The old runtime supplied no ownership output to either native game path.
-trait LegacyGameButtonMask {
-    fn game_button_mask(&self, before: u16) -> u16 { before }
-}
-impl LegacyGameButtonMask for Btt {}
-
 #[test]
 fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
     use crate::model::{chords::{self, bit as raw}, lobby_speed::StepKeep};
@@ -135,32 +128,45 @@ fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
     let refresh = |previous: u32, current: u32| [current, previous, current & !previous, previous & !current];
     let pause = |[current, _, just_down, _]: [u32; 4]| current & just_down & raw::PLUS != 0;
     let mut sim = ready_with_three();
-    sim.btt.interrupt_input();
-    assert_eq!(sim.btt.phase(), Phase::Ready);
+    let mode = &mut sim.btt;
+    let menu_press = Pad { held: bit(PLUS), pressed: bit(PLUS), ..Pad::default() };
+    mode.ready_buttons(menu_press, u16::MAX);
+    mode.interrupt_input();
+    assert_eq!(mode.phase(), Phase::Ready);
 
-    // Plus is first pressed while the menu owns input, so its placement-only mark is still zero.
+    // TrainingRooms already hid this down poll from the stock controller reader.
     let (modal_mark, masked) = chords::modal_plus(0, refresh(0, raw::PLUS));
     assert_eq!(modal_mark, raw::PLUS);
     assert!(!pause(masked));
-    let held_return = refresh(masked[0], raw::PLUS);
-    assert_eq!(chords::btt_plus_keep(false, 0, modal_mark), 0);
-    let ready_mark = chords::btt_plus_keep(sim.btt.phase() == Phase::Ready, 0, modal_mark);
-    let (held, edge) = StepKeep(ready_mark).seen(held_return);
-    let sample = chords::Sample::of(5, held, edge);
-    let (carry, stock) = if ready_mark != 0 {
-        chords::modal_plus(modal_mark, held_return)
-    } else {
-        (0, held_return) // Nonmodal Ready, no accepted shortcut, no placing and no BTT Plus mark.
+
+    let route_stock = |mode: &mut Btt, words: [u32; 4], prior: u32| {
+        let before = mode.game_button_mask(0);
+        let (held, pressed) = StepKeep(prior).seen(words);
+        let sample = chords::Sample::of(5, held, pressed);
+        let pad = mode.ready_buttons(Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() }, 0);
+        mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+        let game_buttons = chords::physical_mask(5, mode.game_button_mask(before));
+        if game_buttons & raw::PLUS_MASK != 0 {
+            chords::modal_plus(prior, words)
+        } else {
+            (0, words)
+        }
     };
-    sim.btt.feed_cursor(Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() }, [0.0; 2], |_, _, to| to);
-    assert_eq!(sim.btt.phase(), Phase::Ready, "Ready still needs the actual held pause bit");
-    // Remain held on a repoll, then release. A subsequent physical press must reach stock pause.
-    let (_, repeated) = chords::modal_plus(carry, [stock[0], stock[1], 0, 0]);
-    let (released_mark, released) = chords::modal_plus(carry, [0, raw::PLUS, 0, raw::PLUS]);
-    assert!(!pause(repeated) && !pause(released));
+
+    let held_return = refresh(masked[0], raw::PLUS);
+    let (carry, stock) = route_stock(mode, held_return, modal_mark);
+    assert_eq!(mode.phase(), Phase::Ready, "Ready still observes held physical Plus");
+    assert!(!pause(stock), "stock saw inherited Plus: raw {held_return:?}, stock {stock:?}");
+    assert_eq!(carry, raw::PLUS);
+
+    let (carry, repeated) = route_stock(mode, [stock[0], stock[1], 0, 0], carry);
+    assert!(!pause(repeated));
+    let (released_mark, released) = route_stock(mode, [0, raw::PLUS, 0, raw::PLUS], carry);
     assert_eq!(released_mark, 0);
-    assert!(pause(refresh(0, raw::PLUS)), "a separate real Plus press must reach stock pause");
-    assert!(!pause(stock), "stock saw a rebuilt Plus edge during owned Ready handback: raw {held_return:?}, stock {stock:?}");
+    assert_eq!((released[0] | released[2] | released[3]) & raw::PLUS, 0, "inherited release reached stock");
+    let (_, fresh) = route_stock(mode, refresh(0, raw::PLUS), released_mark);
+    assert!(pause(fresh), "a separate real Plus press must reach stock pause");
+    assert_eq!(mode.phase(), Phase::Ready, "a real stock-pause press must not start the race");
 }
 
 #[test]
@@ -500,6 +506,69 @@ fn btt_placement_button_ownership_matrix() {
                 }
             }
         }
+    }
+}
+
+
+#[test]
+fn btt_game_mask_placing_plus_does_not_pause_on_ready_handoff() {
+    use crate::model::{chords::{self, bit as raw}, lobby_speed::StepKeep};
+
+    let refresh = |previous: u32, current: u32| [current, previous, current & !previous, previous & !current];
+    let pause = |[current, _, just_down, _]: [u32; 4]| current & just_down & raw::PLUS != 0;
+    let native_poll = |mode: &mut Btt, words: [u32; 4], prior: u32, one_frame: bool| {
+        let before = mode.game_button_mask(0);
+        let placing = mode.phase() == Phase::Placing;
+        let (held, pressed) = StepKeep(prior).seen(words);
+        let sample = chords::Sample::of(5, held, pressed);
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let pad = if placing { mode.placement_buttons(pad, 0) } else { mode.ready_buttons(pad, 0) };
+        let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+        mode.feed_snap_cursor(pad, [0.0; 2], one_frame, |_, _, to| Some(to), |_, _| None);
+        let game_buttons = chords::physical_mask(5, mode.game_button_mask(before));
+        if placing || game_buttons & raw::PLUS_MASK != 0 {
+            chords::modal_plus(prior, words)
+        } else {
+            (0, words)
+        }
+    };
+
+    for delayed in [false, true] {
+        let mut sim = Sim::placing();
+        sim.tap(&[A]);
+        let mode = &mut sim.btt;
+        witness_open_cursor(mode);
+        native_poll(mode, [0; 4], 0, delayed);
+        if delayed {
+            for _ in 0..8 {
+                let movement = Pad { stick: [1.0, 0.0], ..Pad::default() };
+                mode.feed_snap_cursor(movement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+            }
+            native_poll(mode, refresh(0, raw::A), 0, true);
+            native_poll(mode, refresh(raw::A, 0), 0, true);
+            assert!(mode.placement_pending());
+            assert_eq!(mode.layout().len(), 1);
+        }
+        let (carry, masked) = native_poll(mode, refresh(0, raw::PLUS), 0, delayed);
+        assert_eq!(carry, raw::PLUS);
+        assert!(!pause(masked));
+        if delayed {
+            assert_eq!(mode.phase(), Phase::Placing);
+            mode.check_placements(|_| PointCheck::Legal);
+            assert_eq!(mode.layout().len(), 2);
+        }
+        assert_eq!(mode.phase(), Phase::Ready);
+
+        let rebuilt = refresh(masked[0], raw::PLUS);
+        let (carry, stock) = native_poll(mode, rebuilt, carry, false);
+        assert!(!pause(stock), "the Placing-owned Plus reopened stock pause in Ready: {stock:?}, delayed={delayed}");
+        assert_eq!(carry, raw::PLUS);
+        let (released_mark, released) = native_poll(mode, [0, raw::PLUS, 0, raw::PLUS], carry, false);
+        assert_eq!(released_mark, 0);
+        assert_eq!((released[0] | released[2] | released[3]) & raw::PLUS, 0);
+        let (_, stock) = native_poll(mode, refresh(0, raw::PLUS), released_mark, false);
+        assert!(pause(stock), "a fresh Ready Plus must open stock pause");
+        assert_eq!(mode.phase(), Phase::Ready);
     }
 }
 
