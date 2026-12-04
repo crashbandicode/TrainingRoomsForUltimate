@@ -33,7 +33,7 @@
 | Place targets | Stick/D-pad moves. A places. X cycles colours. Edge arrow points to off-screen crosshair. |  |
 | Snap to surface | Hold **L** (Pro) or **R trigger** (GameCube). Stick/D-pad follows nearest surface within camera range. |  |
 | Undo | Release B removes the last disc and path. Y twice clears all. |  |
-| Race | Plus readies. Menus keep the course ready. Gameplay starts the clock. |  |
+| Race | Plus readies. Menus keep it ready. Gameplay starts the clock. |  |
 | Finish | Break every red. Retry or breaking purple returns moving discs to anchors. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7322626028ef3b649aad149b0956c3f3de1d72e6" autoplay muted loop playsinline controls></video> [Clip](../media/btt-race-retry.mp4) |
 | Save layout | Save while placing. ZL + Left/Right picks. Load recalls. ZL + Y twice deletes. |  |
 | Run settings → Start from save state | On remembers the bound save. Missing save? Load keeps the current binding. |  |
@@ -49,23 +49,23 @@
 | --- | --- | --- |
 | Aim | Aim at placed discs. Nearest centre, then earliest slot. |  |
 | Draw | Hold **R** (Pro) or **Z** (GameCube). Move with stick or D-pad. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/163cd8b9c98bcb51ca7c85f4e7314849d10aa556" autoplay muted loop playsinline controls></video> [Clip](../media/btt-trace-long.mp4) |
-| Keep | Release to keep. Two distinct points minimum. Tapping preserves the previous route. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/163cd8b9c98bcb51ca7c85f4e7314849d10aa556" autoplay muted loop playsinline controls></video> [Clip](../media/btt-trace-long.mp4) |
+| Keep | Release to keep. Two distinct points minimum. Tapping preserves previous route. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/163cd8b9c98bcb51ca7c85f4e7314849d10aa556" autoplay muted loop playsinline controls></video> [Clip](../media/btt-trace-long.mp4) |
 | Menu trace | Choose **Paths → Trace target path**. A starts, A keeps, B cancels. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/69c5b1940ee58bf47a971c6b603e4d6b8712ba20" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
 | Chords | Save, Load and layout chords win. Other placement actions cancel a held trace. |  |
 | Limits | 30 targets, six paths, 24 points per path including anchor. Counter shows points left. |  |
 | Terrain | Stops at solids. Diagonal input slides. Pass-through platforms allow movement, placement and tracing. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2fef49f75f9fb97d9d5d337cc29463940749b307" autoplay muted loop playsinline controls></video> [Clip](../media/btt-terrain.mp4) |
 | One Frame | Step with **ZL** (Pro) or **L trigger** (GameCube) when prompted. |  |
-| Validation | Unverified traces keep previous paths. Shortcuts and loaded paths are checked. |  |
+| Validation | Unread leg keeps certified prefix. None certified? Keep prior route. Shortcuts and loaded paths checked. |  |
 
 ## Target options and preview
 
 | Option | What it does | Eden clip |
 | --- | --- | --- |
-| Target N | Use **Paths → Target options**, or aim and tap **ZR** (Pro) or **R trigger** (GameCube). | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc914b482962a9dd149ae0242c8d47b6254e9d80" autoplay muted loop playsinline controls></video> [Clip](../media/path-editor.mp4) |
+| Target N | **Paths → Target options**, or aim and tap **ZR** (Pro) or **R trigger** (GameCube). | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc914b482962a9dd149ae0242c8d47b6254e9d80" autoplay muted loop playsinline controls></video> [Clip](../media/path-editor.mp4) |
 | Navigate | D-pad Up/Down moves. Left/Right changes values. A selects. |  |
 | Speed | **½×**, **1×** (default) or **2×**. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5ada73c37613b16c76bb8ba93ebc448c96b38879" autoplay muted loop playsinline controls></video> [Clip](../media/btt-speed.mp4) |
 | Back and forth | **On** (default) reverses at ends. **Off** stops at far end. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/9e0b7e7cc7bb83b79dfcd54afbb3e4f18290744e" autoplay muted loop playsinline controls></video> [Clip](../media/btt-back-and-forth.mp4) |
 | Undo last trace / Remove path | Restore the prior route or static state. Remove keeps disc and colour. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b2ccf805b45ea751f6466045ef74396a31932c20" autoplay muted loop playsinline controls></video> [Clip](../media/btt-undo-remove.mp4) |
 | Preview course | **Paths → Preview course** or **Target N**. Starts at anchors. One Frame works. No timer/scoring. |  |
 | Panel pause and exit | Menus pause previews. B returns to Target N or placement. |  |
-| Dots and T numbers | Selected dots are gold. Others are faint blue-grey. Races hide dots and keep T numbers. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7322626028ef3b649aad149b0956c3f3de1d72e6" autoplay muted loop playsinline controls></video> [Clip](../media/btt-race-retry.mp4) |
+| Dots and T numbers | Larger gold dots mark selection. Others are opaque white. Races hide dots, keep T numbers. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7322626028ef3b649aad149b0956c3f3de1d72e6" autoplay muted loop playsinline controls></video> [Clip](../media/btt-race-retry.mp4) |
