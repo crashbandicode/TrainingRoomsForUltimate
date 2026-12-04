@@ -108,7 +108,10 @@ fn btt_hover_remove_save_preserves_renumbered_path_options_and_purple() {
     let removed = SavedPath { slot: 1, via: vec![[80, 180]], speed: 512, back_and_forth: false };
     let survivor = SavedPath { slot: 2, via: vec![[240, 195], [260, 210]], speed: 2048, back_and_forth: true };
     let layout = Layout { schema_version: 4, stage: 10, used: 1, name: "Three targets".into(),
-        targets: POINTS.to_vec(), purple: vec![2], precision: CoursePrecision::default(),
+        targets: POINTS.to_vec(), purple: vec![2], precision: CoursePrecision {
+            options: CourseOptions { random: true, counters: true, ..CourseOptions::default() },
+            ..CoursePrecision::default()
+        },
         paths: Some(vec![removed, survivor.clone()]), start_save: None };
     let mut bank = CourseRuleBank::new();
     let original = bank.intern_layout(&layout).unwrap();
@@ -118,24 +121,79 @@ fn btt_hover_remove_save_preserves_renumbered_path_options_and_purple() {
     mode.adopt_paths(original, compiled, signature);
     mode.close_menu(true, true);
     poll(&mut mode, Pad::default());
+    poll(&mut mode, Pad { save: true, ..Pad::default() });
+    let before = mode.take_ask().expect("save before removing the target");
     mode.cursor = POINTS[1];
     tap(&mut mode, B);
+    assert_eq!(mode.best_key(), {
+        let mut compact = layout.clone();
+        compact.targets.remove(1);
+        compact.purple = vec![1];
+        compact.paths = Some(vec![SavedPath { slot: 1, ..survivor.clone() }]);
+        let handle = bank.intern_layout(&compact).unwrap();
+        let (compiled, signature, _) = bank.geometry(handle).unwrap();
+        let mut reopened = placing(&[]);
+        reopened.apply(hot_layout("reopened", &compact, handle));
+        reopened.adopt_paths(handle, compiled, signature);
+        reopened.best_key()
+    }, "renumbered paths have the same best-time identity after a save/load");
+    let Ask::Save(_, before_n, before_at, before_purple, before_handle, before_mask, 0) = before else {
+        panic!("original save snapshot must be independent of the edit");
+    };
+    assert_eq!(&before_at[..usize::from(before_n)], &POINTS);
+    assert_eq!(before_purple, 0b100);
+    let (before_precision, before_paths) = bank.saved_course(before_handle, before_mask, before_n).unwrap();
+    assert_eq!(before_precision, layout.precision);
+    assert_eq!(&before_paths, layout.paths.as_ref().unwrap());
 
     poll(&mut mode, Pad { save: true, ..Pad::default() });
     let Some(Ask::Save(stage, n, at, purple, handle, allowed, 0)) = mode.take_ask() else {
         panic!("the placement save chord must snapshot the edited course");
     };
-    // These are the inputs taken by the v0.5.0 file worker from the save request.
-    let paths = bank.authored_paths(handle).unwrap().iter()
-        .filter(|path| path.slot < n && allowed & (1 << path.slot) != 0).cloned().collect();
+    let course = bank.saved_course(handle, allowed, n).unwrap();
     let id = save_new_with_paths(&root, stage, "Battlefield", &at[..usize::from(n)], u64::from(purple), None,
-        (bank.get(handle).unwrap().clone(), paths)).unwrap();
+        course).unwrap();
     let restored = library(&root).load(&id).unwrap();
     assert_eq!(restored.targets, [POINTS[0], POINTS[2]]);
     assert_eq!(restored.purple, [1]);
+    assert_eq!(restored.precision, layout.precision);
     assert_eq!(restored.paths, Some(vec![SavedPath { slot: 1, ..survivor }]));
     assert!(mode.path_edit(0).is_none());
     let path = mode.path_edit(1).expect("the surviving path moved with its target");
     assert_eq!((path.anchor, path.speed, path.back_and_forth), (POINTS[2], 2048, true));
+    let changed = motion::PathEdit { speed: 512, ..path };
+    let revised = bank.revise_path(handle, allowed, &changed).unwrap();
+    let (compiled, signature, _) = bank.geometry(revised).unwrap();
+    mode.apply_path_edit(revised);
+    mode.adopt_paths(revised, compiled, signature);
+    assert_eq!(mode.path_edit(1), Some(changed));
+    assert!(mode.path_edit(0).is_none());
+    assert_eq!(bank.get(revised), Some(&layout.precision));
+}
+
+#[test]
+fn btt_hover_remove_one_frame_cue_and_release_without_fighter_step() {
+    let mut mode = placing(&POINTS);
+    mode.cursor = POINTS[1];
+    let poll = |mode: &mut Btt, pad| {
+        let pad = mode.placement_buttons(pad, 0);
+        let pad = mode.path_input(pad, &mut |_, _| panic!("unexpected path edit"));
+        mode.feed_snap_cursor_with_faces(pad, [0.0; 2], true, |_, _, to| Some((to, None)), |_, _| None);
+    };
+    poll(&mut mode, Pad::default());
+    let mut hud = String::new();
+    mode.write_notice(&mut hud).unwrap();
+    assert!(hud.contains("B remove"));
+    let pictures = mode.editor_pictures().unwrap();
+    assert!(pictures[1].unwrap().1.scale > pictures[0].unwrap().1.scale);
+    poll(&mut mode, Pad { held: bit(B), pressed: bit(B), ..Pad::default() });
+    poll(&mut mode, Pad { held: bit(B), ..Pad::default() });
+    assert_eq!(mode.layout(), &POINTS, "held B has no effect");
+    poll(&mut mode, Pad::default());
+    assert_eq!(mode.layout(), [POINTS[0], POINTS[2]]);
+    hud.clear();
+    mode.write_notice(&mut hud).unwrap();
+    assert!(hud.contains("B undo"));
+    assert_eq!(mode.editor_pictures().unwrap()[1].unwrap().1.scale, EGG_WHOLE.scale);
 }
 }

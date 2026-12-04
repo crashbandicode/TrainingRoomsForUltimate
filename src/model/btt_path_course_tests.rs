@@ -69,6 +69,7 @@ fn saved_paths_best_tracks_slot_points_speed_and_direction_without_changing_stat
 #[test]
 fn removed_slot_stays_static_on_reuse_and_stays_removed_in_kept_layout_and_save() {
     let (mut mode, compiled) = course(&[path(1, 1024, true), path(2, 1024, true)]);
+    mode.cursor = [48.0, 24.0];
     mode.feed(Pad { held: bit(B), pressed: bit(B), ..Pad::default() });
     mode.feed(Pad::default());
     assert_eq!(mode.n, 2);

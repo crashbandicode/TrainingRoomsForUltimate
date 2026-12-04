@@ -473,8 +473,9 @@ impl CourseRuleBank {
         let paths = if current == RuleHandle::ANY { None } else {
             self.entries[self.index(current).ok()?].paths.as_deref()
         };
-        let old = paths.filter(|_| mask & (1 << slot) != 0).and_then(|paths| {
-            let index = paths.authored.binary_search_by_key(&edit.slot, |path| path.slot).ok()?;
+        let old = paths.and_then(|paths| {
+            let source = motion::source_path_slot(mask, slot)? as u8;
+            let index = paths.authored.binary_search_by_key(&source, |path| path.slot).ok()?;
             Some((&paths.authored[index], paths.anchors[index]))
         });
         let anchor = edit.anchor.map(f32::to_bits);
@@ -492,9 +493,9 @@ impl CourseRuleBank {
         let mut targets = [[0.0; 2]; MAX];
         if let Some(paths) = paths {
             for (path, anchor) in paths.authored.iter().zip(paths.anchors) {
-                let index = usize::from(path.slot);
-                if index != slot && mask & (1 << index) != 0 {
-                    authored.push(path.clone());
+                let Some(index) = motion::live_path_slot(mask, usize::from(path.slot)) else { continue; };
+                if index != slot {
+                    authored.push(SavedPath { slot: index as u8, ..path.clone() });
                     targets[index] = anchor.map(f32::from_bits);
                 }
             }
@@ -607,6 +608,15 @@ impl CourseRuleBank {
         let entry = &self.entries[self.index(rules).ok()?];
         let (compiled, signature) = entry.paths.as_ref().map_or((&motion::CompiledPaths::EMPTY, 0), |paths| (&paths.compiled, paths.signature));
         Some((compiled, signature, !entry.precision.required_hits().is_empty()))
+    }
+
+    pub(crate) fn saved_course(&self, rules: RuleHandle, mask: u32, count: u8) -> Option<(CoursePrecision, Vec<SavedPath>)> {
+        let precision = self.get(rules)?.clone();
+        let paths = self.authored_paths(rules)?.iter().filter_map(|path| {
+            let slot = motion::live_path_slot(mask, usize::from(path.slot))? as u8;
+            (slot < count).then(|| SavedPath { slot, ..path.clone() })
+        }).collect();
+        Some((precision, paths))
     }
 
     pub(crate) fn authored_paths(&self, rules: RuleHandle) -> Option<&[SavedPath]> {
@@ -1082,6 +1092,11 @@ pub fn projectile_contact(
     best
 }
 
+fn remove_slot_bit(mask: u32, slot: usize) -> u32 {
+    let lower = (1 << slot) - 1;
+    (mask & lower) | ((mask >> 1) & !lower)
+}
+
 /// Shared placing controls, without stage bounds or projection.
 pub fn placing_motion(p: &Pad, was: u16, repeat_age: &mut u8) -> [f32; 2] {
     let (tilt, unit) = placing_parts(p, was, repeat_age);
@@ -1171,6 +1186,7 @@ pub struct Btt {
     paths: motion::CompiledPaths,
     poses: [[[f32; 2]; motion::MAX_MOVING_PATHS]; 2],
     paths_handle: RuleHandle,
+    // Surviving source slots in the current rule handle, in target order.
     allowed_paths: u32,
     path_signature: u64,
     path_generation: u32,
@@ -1351,7 +1367,7 @@ impl Btt {
             let slot = impacts.trailing_zeros() as usize;
             impacts &= impacts - 1;
             if self.precision_target(slot) && self.moving_slot(slot) {
-                if let Some(index) = self.paths.index(slot) {
+                if let Some(index) = self.placed_path_index(slot) {
                     self.wrong_impacts[index] = self.target_position(slot);
                 }
             }
@@ -1383,8 +1399,8 @@ impl Btt {
     fn sampled_position(&self, slot: usize, next: bool) -> [f32; 2] {
         let anchor = self.at[slot];
         if let Some(tick) = self.preview_tick() {
-            if tick > 0 && self.allowed_paths & (1 << slot) != 0 {
-                if let Some(index) = self.paths.index(slot) { return self.poses[0][index]; }
+            if tick > 0 {
+                if let Some(index) = self.placed_path_index(slot) { return self.poses[0][index]; }
             }
             return anchor;
         }
@@ -1395,16 +1411,18 @@ impl Btt {
         if let Some(path) = self.path.as_ref().filter(|_| slot == motion::SPIKE_SLOT) {
             return path.position(anchor, self.frames - u32::from(!next));
         }
-        if self.path_signature != 0 && self.allowed_paths & (1 << slot) != 0 {
-            if let Some(index) = self.paths.index(slot) { return self.poses[usize::from(next)][index]; }
-        }
-        anchor
+        if self.path_signature == 0 { return anchor; }
+        self.placed_path_index(slot).map_or(anchor, |index| self.poses[usize::from(next)][index])
+    }
+
+    fn placed_path_index(&self, slot: usize) -> Option<usize> {
+        self.paths.index(motion::source_path_slot(self.allowed_paths, slot)?)
     }
 
     pub(crate) fn moving_slot(&self, slot: usize) -> bool {
         #[cfg(any(test, feature = "diag"))]
         if self.path.is_some() && slot == motion::SPIKE_SLOT { return true; }
-        self.path_signature != 0 && self.paths.contains(slot) && self.allowed_paths & (1 << slot) != 0
+        self.path_signature != 0 && self.placed_path_index(slot).is_some()
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -1418,7 +1436,7 @@ impl Btt {
             .filter(|&slot| self.phase == Phase::Running && self.precision_target(slot)
                 && self.wrong_flash & (1 << slot) != 0 && self.moving_slot(slot))
             .filter_map(|slot| {
-                let index = self.paths.index(slot)?;
+                let index = self.placed_path_index(slot)?;
                 Some((index, self.wrong_impacts[index]))
             })
     }
@@ -1434,9 +1452,9 @@ impl Btt {
         let routes = || self.layout().iter().enumerate().filter_map(|(slot, &anchor)| {
             let route = if draft_slot == Some(slot) {
                 draft_path.as_ref()
-            } else if self.allowed_paths & (1 << slot) != 0 {
-                self.paths.route(slot)
-            } else { None };
+            } else {
+                motion::source_path_slot(self.allowed_paths, slot).and_then(|source| self.paths.route(source))
+            };
             Some((slot, anchor, route?))
         });
         let count = routes().count();
@@ -1460,8 +1478,9 @@ impl Btt {
     /// An undo/option snapshot from the active immutable route, with the exact anchor.
     pub(crate) fn path_edit(&self, slot: usize) -> Option<motion::PathEdit> {
         let &anchor = self.layout().get(slot)?;
-        if !self.paths_current() || self.allowed_paths & (1 << slot) == 0 { return None; }
-        self.paths.path_edit(slot, anchor)
+        if !self.paths_current() { return None; }
+        let source = motion::source_path_slot(self.allowed_paths, slot)?;
+        self.paths.path_edit(source, anchor).map(|edit| motion::PathEdit { slot: slot as u8, ..edit })
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -1477,14 +1496,12 @@ impl Btt {
     }
 
     #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn apply_path_edit(&mut self, edit: &motion::PathEdit, handle: RuleHandle) {
-        if edit.len != 0 {
-            self.allowed_paths |= 1 << edit.slot;
-            // Retracing an identical route after slot reuse can reuse its immutable handle.
-            if self.rules == handle {
-                self.path_signature = self.paths.signature(self.allowed_paths);
-                self.path_generation = self.path_generation.wrapping_add(1);
-            }
+    pub(crate) fn apply_path_edit(&mut self, handle: RuleHandle) {
+        self.allowed_paths = u32::MAX;
+        // Retracing an identical route after slot reuse can reuse its immutable handle.
+        if self.rules == handle {
+            self.path_signature = self.paths.signature(self.allowed_paths);
+            self.path_generation = self.path_generation.wrapping_add(1);
         }
         self.replace_course_rules(handle);
     }
@@ -1499,17 +1516,16 @@ impl Btt {
         if handle != self.rules || self.paths_current() { return; }
         self.paths = *compiled;
         self.paths_handle = handle;
-        self.path_signature = if self.allowed_paths == u32::MAX { signature } else { compiled.signature(self.allowed_paths) };
+        self.path_signature = if self.allowed_paths == u32::MAX { signature }
+            else { compiled.placement_signature(self.layout(), self.allowed_paths) };
         self.path_generation = self.path_generation.wrapping_add(1);
         if self.path_signature != 0 && self.frames != 0 && matches!(self.phase, Phase::Running | Phase::Done) {
             self.poses = [self.frames - 1, self.frames].map(|tick| self.paths.sample(self.layout(), self.allowed_paths, tick));
         }
     }
 
-    fn truncate_paths(&mut self) {
-        self.retire_removed_path_edits();
-        self.allowed_paths &= (1 << self.n) - 1;
-        self.path_signature = self.paths.signature(self.allowed_paths);
+    fn refresh_placement_signature(&mut self) {
+        self.path_signature = self.paths.placement_signature(self.layout(), self.allowed_paths);
     }
 
     /// Moving helpers retain their identity over a run and retire on a new attempt.
@@ -1632,12 +1648,15 @@ impl Btt {
         let mut pointer = EGG_WHOLE;
         pointer.picture = EggPicture::Cursor;
         pointer.purple = self.kind;
+        let hovered = at.and_then(|_| self.hovered_removal_slot());
+        if hovered.is_some_and(|slot| slot >= self.n) { pointer.scale = 1.25; }
         let live = (0..self.n).filter(|i| self.broken >> i & 1 == 0);
         let whole = live.map(|i| {
             let purple = self.purple >> i & 1 != 0;
             let wrong = self.phase == Phase::Running && !purple && self.wrong_flash >> i & 1 != 0
-                && !(self.paths.contains(i) && self.moving_slot(i));
-            (self.target_position(i), EggLook { purple, wrong, ..EGG_WHOLE })
+                && !(self.placed_path_index(i).is_some() && self.moving_slot(i));
+            let scale = if hovered == Some(i) { 1.25 } else { EGG_WHOLE.scale };
+            (self.target_position(i), EggLook { purple, wrong, scale, ..EGG_WHOLE })
         });
         let bursts = self.bursts.into_iter().flatten().map(eggs::burst);
         let cursor = at.filter(|_| self.preview_tick().is_none()).map(|c| (c, pointer));
@@ -1845,7 +1864,7 @@ impl Btt {
         (self.stage, self.at, self.n, self.purple, self.five, self.pick) = (stage, at, n, purple, [None; HOT], None);
         self.allowed_paths = allowed_paths;
         self.replace_course_rules(rules);
-        self.path_signature = self.paths.signature(self.allowed_paths);
+        self.refresh_placement_signature();
         match self.phase {
             Phase::Off => {}
             _ if self.red() != 0 => self.ready(AttemptChange::Fresh),
@@ -2018,13 +2037,13 @@ impl Btt {
                 self.cursor = next;
             }
         }
-        // B removes the last target on release, if nothing else was pressed while it was held.
+        // A clean B release removes the target under the cursor, or undoes the last placement.
         if pressed(B) || held_b && p.pressed != 0 {
             self.clean = p.pressed == bit(B);
         }
         // Retire the arm on its first release.
         if !held_b && core::mem::take(&mut self.clean) && was & bit(B) != 0 {
-            self.undo_placement();
+            self.remove_placement();
         }
         if pressed(A) && !zl && !self.start_queued {
             if let Some([_, at]) = self.cursor_move.filter(|_| self.snap_pending) {
@@ -2064,7 +2083,9 @@ impl Btt {
                 if self.n != 0 || self.placement_pending() { self.placement_revision = self.placement_revision.wrapping_add(1); }
                 self.discard_placements();
                 (self.n, self.purple) = (0, 0);
-                self.truncate_paths();
+                self.clear_removed_path_edits();
+                self.allowed_paths = 0;
+                self.path_signature = 0;
             }
             _ => {}
         }
@@ -2237,7 +2258,7 @@ impl Btt {
     fn put(&mut self, at: [f32; 2], snapped: bool) {
         let slot = self.n + usize::from(self.queued);
         if slot == MAX {
-            self.say(false, format_args!("{MAX} targets: B removes the last"));
+            self.say(false, format_args!("{MAX} targets: B removes a target"));
         } else if too_close(self.layout(), at) {
             self.say(false, format_args!("Too close to another target"));
         } else {
@@ -2253,20 +2274,25 @@ impl Btt {
         }
     }
 
-    fn undo_placement(&mut self) {
-        if self.queued != 0 {
-            self.queued -= 1;
-            let last = self.n + usize::from(self.queued);
-            self.queued_purple &= !(1 << last);
-            self.queued_snap &= !(1 << last);
-            self.queued_proof.slots &= !(1 << last);
-            self.settled_path_anchor(last, None);
-        } else if self.n != 0 {
+    fn remove_placement(&mut self) {
+        let count = self.n + usize::from(self.queued);
+        let Some(slot) = self.hovered_removal_slot().or_else(|| count.checked_sub(1)) else { return; };
+        self.at.copy_within(slot + 1..count, slot);
+        self.queued_purple = remove_slot_bit(self.queued_purple, slot);
+        self.queued_snap = remove_slot_bit(self.queued_snap, slot);
+        self.queued_proof.slots = remove_slot_bit(self.queued_proof.slots, slot);
+        self.remove_path_editor_slot(slot);
+        if slot < self.n {
             self.n -= 1;
-            self.purple &= !(1 << self.n);
-            self.truncate_paths();
+            self.purple = u64::from(remove_slot_bit(self.purple as u32, slot));
+            if let Some(source) = motion::source_path_slot(self.allowed_paths, slot) {
+                // A removed source can never follow a newly placed target.
+                self.allowed_paths &= if slot == self.n { (1 << source) - 1 } else { !(1 << source) };
+            }
+            self.refresh_placement_signature();
+            self.path_generation = self.path_generation.wrapping_add(1);
         } else {
-            return;
+            self.queued -= 1;
         }
         self.placement_revision = self.placement_revision.wrapping_add(1);
     }

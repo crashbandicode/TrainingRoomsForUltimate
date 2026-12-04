@@ -138,7 +138,7 @@ fn single_path_edit_keeps_other_geometry_precision_and_placement() {
     assert_ne!(edited, initial);
     assert_eq!(mode.path_edit(0), Some(original), "the writer cannot apply game geometry");
     let (compiled, signature, _) = bank.geometry(edited).unwrap();
-    mode.apply_path_edit(&changed, edited);
+    mode.apply_path_edit(edited);
     mode.adopt_paths(edited, compiled, signature);
     assert_eq!(mode.layout(), layout.targets.as_slice());
     assert_eq!(mode.phase(), Phase::Placing);
@@ -151,7 +151,7 @@ fn single_path_edit_keeps_other_geometry_precision_and_placement() {
     let remove = motion::PathEdit { len: 0, ..changed };
     let removed = bank.revise_path(edited, mask, &remove).unwrap();
     let (compiled, signature, _) = bank.geometry(removed).unwrap();
-    mode.apply_path_edit(&remove, removed);
+    mode.apply_path_edit(removed);
     mode.adopt_paths(removed, compiled, signature);
     assert!(mode.path_edit(0).is_none());
     assert_eq!(mode.path_edit(1), Some(other));
@@ -186,7 +186,7 @@ fn retracing_the_same_slot_after_remove_and_readd_restores_its_eligibility() {
 
     let mask = mode.allowed_path_slots();
     assert_eq!(bank.revise_path(rules, mask, &original), Some(rules), "identical authored geometry reuses the bank entry");
-    mode.apply_path_edit(&original, rules);
+    mode.apply_path_edit(rules);
     let (compiled, signature, _) = bank.geometry(rules).unwrap();
     mode.adopt_paths(rules, compiled, signature);
     assert_eq!(mode.path_edit(1), Some(original));
