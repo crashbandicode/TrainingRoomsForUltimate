@@ -80,6 +80,14 @@ pub struct Line {
     pub passable: bool,
 }
 
+/// Closest finite-line parameter used by both surface pickers.
+pub(crate) fn segment_projection([a, b]: [Vec2; 2], cursor: Vec2) -> Option<f32> {
+    let d = sub(b, a);
+    let n = dot(d, d);
+    (finite(cursor) && n > 0.0 && n.is_finite())
+        .then(|| (dot(sub(cursor, a), d) / n).clamp(0.0, 1.0))
+}
+
 impl Line {
     /// Geometry validity is independent of whether a line can be targeted.
     pub fn valid(self) -> bool {
@@ -114,10 +122,8 @@ impl Line {
     }
     /// The parameter (0 to 1, from the first end) of the point of the line nearest `cursor`.
     pub fn project(self, cursor: Vec2) -> Option<f32> {
-        let d = sub(self.ends[1], self.ends[0]);
-        let n = dot(d, d);
-        (finite(cursor) && self.valid() && n > 0.0 && n.is_finite())
-            .then(|| (dot(sub(cursor, self.ends[0]), d) / n).clamp(0.0, 1.0))
+        if !self.valid() { return None; }
+        segment_projection(self.ends, cursor)
     }
     pub fn snap(self, cursor: Vec2) -> Option<Vec2> {
         self.project(cursor).map(|t| self.at(t, false))

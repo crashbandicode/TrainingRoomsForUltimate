@@ -663,7 +663,7 @@ fn publish_path_input(mode: &Btt, from_poll: bool) {
     let held_save = ASKS.has_held();
     let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving)
         || mode.placement_pending() || held_save;
-    let permit = mode.path_waits_for_frame() || terrain_pending;
+    let permit = mode.path_waits_for_frame() || terrain_pending || mode.cursor_move_pending();
     let step = mode.placement_step(held_save);
     let show = step != btt::PlacementStep::None && if from_poll {
         super::game_speed::one_frame() && super::game_speed::current() == crate::model::game_speed::Speed::OneFrame
@@ -998,7 +998,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         mode.interrupt_ready_input();
         false
     } else {
-        mode.feed_cursor(pad, attack_stick, stop_trace_pen)
+        mode.feed_cursor_with(pad, attack_stick, stop_trace_pen)
     };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
@@ -1022,14 +1022,14 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     hide
 }
 
-// Input can only clip the active pen against the cached outline. The live
-// fighter pass must still certify every candidate that might be saved.
-fn stop_trace_pen(stage: i32, from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
-    let clipped = super::egg_zone::with_main(stage, Some(from), |main| {
-        crate::model::edge_juggle::perfect::stop_cursor(main, from, to)
-    }).unwrap_or(to);
+// This poll-side lookup only sees the cached outline. A miss leaves the
+// visible cursor unchanged and hands one step to the admitted fighter pass.
+fn stop_trace_pen(stage: i32, from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
+    let clipped = super::egg_zone::with_main(stage, None, |main| {
+        (main.len() >= 3).then(|| crate::model::edge_juggle::perfect::stop_cursor(main, from, to))
+    }).flatten();
     #[cfg(feature = "diag")]
-    if clipped != to {
+    if let Some(clipped) = clipped.filter(|&point| point != to) {
         use crate::runtime::diag_reload::{pack_floats, path_event};
         path_event(23, stage as u64, from, pack_floats(to), pack_floats(clipped));
     }
@@ -1297,6 +1297,19 @@ unsafe fn score_attempt(
 
 /// Called only during the admitted P1 placement pass.
 #[inline(never)]
+unsafe fn move_cursor_live(mode: &mut Btt, at: usize, stage: i32, save_at: CourseEpoch) {
+    let current = || save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire);
+    if !current() { return; }
+    let terrain = LiveTerrain::new(at, stage);
+    mode.resolve_cursor_move(
+        |point| terrain.cursor_origin(point).filter(|_| current()),
+        |from, to| terrain.cursor_step(from, to).filter(|_| current()),
+    );
+    if !current() { mode.discard_placements(); }
+}
+
+/// Resolve held snapshots and pending targets on the admitted P1 pass.
+#[inline(never)]
 unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: CourseEpoch) {
     let terrain = LiveTerrain::new(at, stage);
     let mut refused_save = false;
@@ -1372,9 +1385,15 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             mode.discard_placements();
             discard_held_saves();
         } else if mode.phase() == Phase::Placing && !owners.covers_strip() && !super::states::buff_hold()
-            && (mode.placement_pending() || ASKS.has_held()) && owns_terrain_pass(at, stage)
+            && (mode.cursor_move_pending() || mode.placement_pending() || ASKS.has_held())
+            && owns_terrain_pass(at, stage)
         {
-            check_placements_live(&mut mode, at, stage, save_at);
+            if mode.cursor_move_pending() {
+                move_cursor_live(&mut mode, at, stage, save_at);
+            }
+            if mode.placement_pending() || ASKS.has_held() {
+                check_placements_live(&mut mode, at, stage, save_at);
+            }
         }
         publish_path_input(&mode, false);
         let certify = |hot: &Hot, load: &mut btt::TerrainLoad| certify_loaded_terrain(at, stage, hot, load);
@@ -1413,7 +1432,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         dispatch(&mut mode, true, save_at);
         if on && !super::states::buff_hold() && paths_current && course_contact_ready() {
             let tick = mode.keeper(at) && !owners.covers_strip();
-            if tick && mode.phase() == Phase::Placing {
+            if mode.phase() == Phase::Placing && !owners.covers_strip() && owns_terrain_pass(at, stage) {
                 mode.settle_path_edit(path_edit_result);
                 if mode.path_draft().is_some() {
                     let terrain = LiveTerrain::new(at, stage);

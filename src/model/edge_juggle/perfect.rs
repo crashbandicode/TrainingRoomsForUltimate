@@ -100,10 +100,26 @@ impl Default for Outline {
     }
 }
 
-/// Stop at the first entry into a closed solid outline. The boundary itself
-/// permits tangent travel, and an already-buried cursor can move out.
+/// Clip at the first solid entry, then project the remaining input onto
+/// that face, using the same finite-segment projection as the Tech picker.
 pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
-    stop_cursor_with(main, from, to, None)
+    use crate::model::tech::{surface::segment_projection, Vec2};
+    if main.len() < 3 { return from; }
+    let hit = stop_cursor_with(main, from, to, None);
+    if hit == to && !cursor_inside(main, to.map(f64::from)) { return to; }
+    let vec = |[x, y]: Point| Vec2 { x, y };
+    let project = |edge: Segment, point| {
+        let t = segment_projection(edge.map(vec), vec(point))?;
+        Some(core::array::from_fn(|i| edge[0][i] + (edge[1][i] - edge[0][i]) * t))
+    };
+    let distance2 = |a: Point, b: Point| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
+    // At a shared vertex choose the face that follows the requested motion.
+    let nearest = main.iter().filter_map(|&edge| {
+        let at = project(edge, hit)?;
+        let drag = project(edge, to)?;
+        Some((distance2(hit, at), distance2(to, drag), drag))
+    }).min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+    nearest.map_or(hit, |(_, _, drag)| stop_cursor_with(main, from, drag, None))
 }
 
 type InteriorInterval = fn(&[Segment], [f64; 2], [f64; 2]) -> bool;
@@ -252,6 +268,13 @@ mod cursor_clip_tests {
     }
 
     #[test]
+    fn cursor_drags_along_the_contacted_face() {
+        let body = box_stage();
+        assert_eq!(stop_cursor(body.segments(), [0.0, 0.0], [-2.0, -2.0]), [-2.0, 0.0]);
+        assert_eq!(stop_cursor(body.segments(), [-4.0, -1.0], [-2.0, -3.0]), [-4.0, -3.0]);
+    }
+
+    #[test]
     fn cursor_stops_at_first_solid_side_or_underside() {
         let body = box_stage();
         assert_eq!(stop_cursor(body.segments(), [-8.0, -2.0], [8.0, -2.0]), [-4.0, -2.0]);
@@ -279,18 +302,22 @@ mod cursor_clip_tests {
     }
 
     #[test]
-    fn cursor_keeps_its_open_air_step_without_a_closed_outline() {
-        assert_eq!(stop_cursor(&[], [-8.0, -8.0], [8.0, 8.0]), [8.0, 8.0]);
+    fn cursor_holds_without_a_closed_outline() {
+        assert_eq!(stop_cursor(&[], [-8.0, -8.0], [8.0, 8.0]), [-8.0, -8.0]);
     }
 
     #[test]
     fn cursor_on_a_rounded_slope_cannot_enter_on_the_next_step() {
         let slope = shape(&[[0.0, 5.0], [9.0, 5.0], [9.0, 0.0], [0.0, 3.0]]);
-        let stop = stop_cursor(slope.segments(), [1.0, 1.0], [1.0, 4.0]);
+        let from = [1.0, 1.0];
+        let to = [1.0, 4.0];
+        let stop = super::stop_cursor_with(slope.segments(), from, to, None);
         assert_eq!(stop[0], 1.0);
         assert!((stop[1] - 8.0 / 3.0).abs() < 0.00001);
-        assert_eq!(stop_cursor(slope.segments(), stop, [1.0, 4.0]), stop);
-        assert_eq!(stop_cursor(slope.segments(), stop, [1.0, 1.0]), [1.0, 1.0]);
+        let drag = stop_cursor(slope.segments(), from, to);
+        assert!(drag[0] < stop[0], "vertical input has a leftward tangent on this slope");
+        assert!(!super::inside_main(slope.segments(), drag));
+        assert_eq!(stop_cursor(slope.segments(), drag, from), from);
     }
     }
 }

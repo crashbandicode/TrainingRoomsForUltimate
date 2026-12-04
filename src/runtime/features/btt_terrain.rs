@@ -84,8 +84,43 @@ impl LiveTerrain {
             at,
             mapped(self.stage, at, at),
             |a, b| native.solid(a, b),
-            &mut &native.ray,
         )
+    }
+
+    pub(super) fn cursor_origin(&self, at: Point) -> Option<Point> {
+        let result = if states::is_loading() {
+            None
+        } else {
+            self.native().and_then(|native| geometry::cursor_air_origin(native.blast, at, &mut |a, b| native.solid(a, b)))
+        };
+        #[cfg(feature = "diag")]
+        self.observe_cursor(if result.is_some() { 1 } else { 0 }, at, at, result);
+        result
+    }
+
+    pub(super) fn cursor_step(&self, from: Point, to: Point) -> Option<Point> {
+        let result = if states::is_loading() {
+            None
+        } else {
+            self.native().and_then(|native| geometry::cursor_step_from_air(native.blast, from, to, &mut |a, b| native.solid(a, b)))
+        };
+        #[cfg(feature = "diag")]
+        self.observe_cursor(match result {
+            Some(at) if at == to => 3,
+            Some(_) => 4,
+            None => 2,
+        }, from, to, result);
+        result
+    }
+
+    // Event 45 is emitted only for a queued, cache-missing cursor move.
+    // 0/1: no proven origin / witnessed origin. 2/3/4: unread / clear / stopped or slid.
+    #[cfg(feature = "diag")]
+    fn observe_cursor(&self, kind: u64, from: Point, to: Point, result: Option<Point>) {
+        if crate::runtime::diag_reload::path_observing() {
+            use crate::runtime::diag_reload::{pack_floats, path_event};
+            path_event(45, kind, from, pack_floats(to), pack_floats(result.unwrap_or(from)));
+        }
     }
 
     pub(super) fn segment(&self, from: Point, to: Point) -> SegmentCheck {
