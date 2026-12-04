@@ -72,7 +72,7 @@ impl LiveTerrain {
         .as_ref()
     }
 
-    pub(super) fn placement(&self, at: Point, chain_from: Option<Point>) -> PointCheck {
+    pub(super) fn certify_placement_point(&self, at: Point, chain_from: Option<Point>) -> PointCheck {
         if states::is_loading() || !unsafe { super::tech_surfaces::guarded() } {
             return PointCheck::Unread;
         }
