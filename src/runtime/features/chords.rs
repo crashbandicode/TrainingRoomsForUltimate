@@ -84,6 +84,13 @@ pub unsafe fn on_poll(controller: usize) {
     let modal = published::input_owners().contains(Owners::MENU) || recorder::replay_editor_occupied();
     let wizard = super::tech::wizard_active() || super::edge_juggle::wizard_active() || super::egg_zone::wizard_active() || super::record_place::wizard_active();
     let drill_running = super::edge_juggle::running();
+    let block = blocked();
+    let (sample, placement_stick) = if !block && !wizard && !reentry {
+        // SAFETY: same live P1 Controller whose raw buttons we just sampled.
+        unsafe { btt::with_placement_gesture(controller, sample) }
+    } else {
+        (sample, None)
+    };
     let accepted = {
         let mut state = STATE.lock();
         // A re-entry (STEP-PATH-CONTRACT.md section 5), under this poll's one lock: nothing the last poll kept is
@@ -97,7 +104,6 @@ pub unsafe fn on_poll(controller: usize) {
         let [first, second] = shortcuts();
         state.chords.shortcuts = MenuShortcuts::new(first, second);
         state.style = style;
-        let block = blocked();
         let State { chords: set, detector, .. } = &mut *state;
         detector.own(took);
         let passed = detector.poll_owned(set, sample, block, wizard);
@@ -147,7 +153,7 @@ pub unsafe fn on_poll(controller: usize) {
     { u16::MAX } else { 0 };
     let native_step_pressed = lobby_speed::step_input(style, current, just_down, step_take).0;
     let (btt_hidden, handback, pending_step) = unsafe {
-        btt::poll(controller, sample, keys, owns_btt_input, placement_taken, native_step_pressed)
+        btt::poll(controller, sample, keys, owns_btt_input, placement_taken, native_step_pressed, placement_stick)
     };
     let handback = chords::physical_mask(style, handback);
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;

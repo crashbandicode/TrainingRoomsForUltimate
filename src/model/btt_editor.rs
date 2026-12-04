@@ -1,7 +1,7 @@
 //! BTT path input belongs to placement. Authored changes are handed to the course writer.
 use super::*;
 use super::motion::{DraftSample, PathDraft, PathEdit, SegmentCheck, MAX_MOVING_PATHS};
-use super::super::chords::logical::{R, ZR};
+use super::super::chords::logical::{L, R, ZR};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PathEntry { Trace, Options, Preview }
@@ -110,6 +110,8 @@ impl ButtonHandback {
 
 enum PathPad { Placement, Editor, FinalStroke }
 
+fn snap_button_mask(gamecube: bool) -> u16 { bit(if gamecube { ZR } else { L }) }
+
 const SPEEDS: [u32; 3] = [512, 1024, 2048];
 const DEFAULT_PRESET: u8 = 1 | 4;
 // restriction: btt-path-terrain
@@ -164,7 +166,7 @@ impl Btt {
         Ok(())
     }
 
-    #[cfg(target_os = "switch")]
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn eligible_placement_chord(&self, p: Pad, binding: u16) -> bool {
         binding != 0 && binding & self.placement_input.inherited(p.held) == 0
     }
@@ -248,27 +250,70 @@ impl Btt {
         if withheld & bit(R) != 0 && self.editor.drawing.as_ref().is_some_and(|d| !d.latched && !d.released) {
             self.editor.drawing = None;
         }
-        let snap = if self.editor.gamecube { ZR } else { super::super::chords::logical::L };
-        if withheld & bit(snap) != 0 {
+        if withheld & snap_button_mask(self.editor.gamecube) != 0 {
             self.release_snap_hold();
         }
     }
 
+    // The chord detector asks before it claims this sample. Use the same
+    // handback filter and hold qualification as the subsequent editor poll.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_gesture(&self, p: Pad, gamecube: bool) -> u16 {
+        if self.phase != Phase::Placing || self.start_queued || self.pending_hot.is_some() {
+            return 0;
+        }
+        let p = Self::admit_buttons(p, !self.placement_input.inherited(p.held));
+        let held_trace = self.editor.drawing.as_ref().is_some_and(|d| !d.latched && !d.released);
+        if held_trace && p.held & bit(R) != 0 {
+            return bit(R) | DPAD;
+        }
+        let held_snap = p.held & snap_button_mask(gamecube);
+        if held_snap != 0 && self.snap_hold != SnapHold::Up && self.editor.gamecube == gamecube {
+            return held_snap | DPAD;
+        }
+        let starts_trace = self.path_input_owner() == PathInput::Placement && self.editor.waiting.is_none()
+            && p.pressed & (bit(A) | bit(B) | bit(X) | bit(Y) | bit(PLUS)) == 0
+            && self.trace_start_slot(p).is_some_and(|slot| self.can_start_trace(slot));
+        if starts_trace && p.held & bit(R) != 0 {
+            return bit(R) | DPAD;
+        }
+        let stick_moving = p.stick.into_iter().any(|axis| axis.abs() >= DEAD);
+        let snap = self.snap_button(p, stick_moving, false, gamecube);
+        if snap != 0 { snap | DPAD } else { 0 }
+    }
+
+    pub(super) fn suspend_snap_hold(&mut self, p: Pad) {
+        let held = self.snap_hold != SnapHold::Up && p.held & snap_button_mask(self.editor.gamecube) != 0;
+        self.release_snap_hold();
+        if held {
+            // A deliberate action can suspend geometry without releasing the shoulder.
+            self.snap_hold = SnapHold::Standby;
+        }
+    }
+
     pub(super) fn snap_held(&mut self, p: Pad, motion: [f32; 2], armed: bool) -> bool {
+        let snap = self.snap_button(p, motion != [0.0; 2], armed, self.editor.gamecube);
+        if snap != 0 && self.editor.gamecube {
+            self.editor.option_press = None;
+        }
+        snap != 0
+    }
+
+    fn snap_button(&self, p: Pad, moving: bool, armed: bool, gamecube: bool) -> u16 {
         if self.editor.panel.is_some() || self.editor.choose.is_some() || self.editor.drawing.is_some()
             || self.editor.waiting.is_some() || p.save || p.load || p.held & (bit(ZL) | bit(B)) != 0
             || p.pressed & (bit(X) | bit(Y) | bit(PLUS)) != 0 {
-            return false;
+            return 0;
         }
-        if !self.editor.gamecube {
-            return self.editor.option_press.is_none() && p.held & bit(super::super::chords::logical::L) != 0;
+        if !gamecube {
+            return if self.editor.option_press.is_none() { p.held & bit(L) } else { 0 };
         }
         // A held D-pad is intent even between the normal movement repeat ticks.
-        if p.held & bit(ZR) == 0 || !(armed || motion != [0.0; 2] || p.held & DPAD != 0 || p.pressed & bit(A) != 0) {
-            return false;
+        if armed || moving || p.held & DPAD != 0 || p.pressed & bit(A) != 0 {
+            p.held & bit(ZR)
+        } else {
+            0
         }
-        self.editor.option_press = None;
-        true
     }
 
     pub fn stage_id(&self) -> i32 { self.stage }
@@ -354,13 +399,17 @@ impl Btt {
         self.editor.first_preview_frame = true;
     }
 
+    fn can_start_trace(&self, slot: usize) -> bool {
+        self.moving_slot(slot) || (0..self.n).filter(|&i| self.moving_slot(i)).count() < MAX_MOVING_PATHS
+    }
+
     fn begin_path(&mut self, action: PathEntry, slot: u8, latched: bool) {
         self.msg.1 = 0;
         match action {
             PathEntry::Options => self.editor.panel = Some((slot, 0)),
             PathEntry::Preview => self.start_preview(),
             PathEntry::Trace => {
-                if !self.moving_slot(usize::from(slot)) && (0..self.n).filter(|&i| self.moving_slot(i)).count() == MAX_MOVING_PATHS {
+                if !self.can_start_trace(usize::from(slot)) {
                     // restriction: btt-moving-path-count
                     self.say(false, format_args!("Six moving targets already placed"));
                     return;
@@ -540,10 +589,16 @@ impl Btt {
                 return PathPad::Editor;
             }
         }
-        if pressed(R) && p.held & bit(ZL) == 0 {
-            if let Some(slot) = self.nearest_trace_slot() { self.begin_path(PathEntry::Trace, slot as u8, false); }
-        }
+        if let Some(slot) = self.trace_start_slot(p) { self.begin_path(PathEntry::Trace, slot as u8, false); }
         PathPad::Placement
+    }
+
+    fn trace_start_slot(&self, p: Pad) -> Option<usize> {
+        if p.pressed & bit(R) != 0 && p.held & bit(ZL) == 0 {
+            self.nearest_trace_slot()
+        } else {
+            None
+        }
     }
 
     pub(super) fn settled_path_anchor(&mut self, queued: usize, kept: Option<usize>) {
