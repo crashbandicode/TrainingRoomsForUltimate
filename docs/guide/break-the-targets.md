@@ -9,7 +9,7 @@
 | Step | What to do | Eden clip |
 | --- | --- | --- |
 | 1. Record | **Hitboxes → Record Trace**. Record, select Jab, break a moving red. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc38451be7242dbed58578734c27a5547373d342" autoplay muted loop playsinline controls></video> [Clip](../media/path-record.mp4) |
-| Repeated hitboxes | Mid-move recording counts from its first write. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8fcc2372f77faa2f3b5f8f5fbd7bc86cc9d2d895" autoplay muted loop playsinline controls></video> [Clip](../media/path-occurrence.mp4) |
+| Repeated hitboxes | Mid-move recording counts from first write. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8fcc2372f77faa2f3b5f8f5fbd7bc86cc9d2d895" autoplay muted loop playsinline controls></video> [Clip](../media/path-occurrence.mp4) |
 | 2. Find a hit | Left/Right steps frames. Up/Down highlights active hitboxes. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/03637aaa27b8f6b45a39b8e27ef0d9a3d251c05c" autoplay muted loop playsinline controls></video> [Clip](../media/path-find.mp4) |
 | 3. Select | A toggles frame hitboxes. L/R browses choices. A removes the focused choice. Y twice clears. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1a9a267c759ac260d9421f6b07aa74252b4b1cc2" autoplay muted loop playsinline controls></video> [Clip](../media/path-select.mp4) |
 | 4. Start / Any selected | **Any selected** accepts any chosen hitbox. Empty selection or **Any hit** accepts ordinary hits. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/191aad73ea942d6ab1bf8b76ece14aca6445ac50" autoplay muted loop playsinline controls></video> [Clip](../media/path-any.mp4) |
@@ -30,14 +30,16 @@
 
 | Action | Controls | Eden clip |
 | --- | --- | --- |
-| Place targets | Stick/D-pad moves. A places. X cycles colours. Edge arrow points to off-screen crosshair. |  |
+| Place targets | Stick/D-pad moves. A places. X cycles colours. Edge arrow marks off-screen crosshair. |  |
 | Snap to surface | Hold **L** (Pro) or **R trigger** (GameCube). Stick/D-pad follows nearest surface within camera range. |  |
-| Undo | Release B removes last disc and path. Y twice clears all. |  |
+| Remove | Release B removes hovered disc and path, or last in open space. Y twice clears. |  |
 | Race | Plus readies. Plus/Minus pause in Ready. Centre held sticks before they can start the clock. |  |
 | Finish | Break all reds. Retry or breaking purple resets moving discs to anchors. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7322626028ef3b649aad149b0956c3f3de1d72e6" autoplay muted loop playsinline controls></video> [Clip](../media/btt-race-retry.mp4) |
-| Save layout | Save while placing. ZL + Left/Right picks. Load recalls. ZL + Y twice deletes. |  |
+| Save layout | Save during placement. ZL+Left/Right picks. Load recalls. ZL+Y twice deletes. |  |
 | Run settings → Start from save state | On remembers the bound save. Missing save? Load keeps the current binding. |  |
 | Compatibility | Older layouts load static. Older builds skip moving courses. |  |
+
+Removal renumbers remaining targets.
 
 ## Trace a path
 
@@ -52,7 +54,7 @@
 | Keep | Release to keep. Two distinct points minimum. Tapping preserves previous route. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/163cd8b9c98bcb51ca7c85f4e7314849d10aa556" autoplay muted loop playsinline controls></video> [Clip](../media/btt-trace-long.mp4) |
 | Menu trace | **Paths → Trace target path**. A starts/keeps. B cancels and preserves targets. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/69c5b1940ee58bf47a971c6b603e4d6b8712ba20" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
 | Chords | Trace/snap blocks matching shoulder+direction shortcuts. Default Save/Load/layout/reset chords win. Other placement actions cancel traces. |  |
-| Limits | 30 targets, six paths, 24 points per path including anchor. Counter shows points left. |  |
+| Limits | 30 targets, six paths, 24 points/path including anchor. Counter shows points left. |  |
 | Terrain | Stops at solids. Diagonal input slides. Pass-through platforms allow movement, placement and tracing. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2fef49f75f9fb97d9d5d337cc29463940749b307" autoplay muted loop playsinline controls></video> [Clip](../media/btt-terrain.mp4) |
 | One Frame | Step with **ZL** (Pro) or **L trigger** (GameCube) when prompted. |  |
 | Validation | Unread leg keeps certified prefix. None certified? Keep prior route. Shortcuts and loaded paths checked. |  |
