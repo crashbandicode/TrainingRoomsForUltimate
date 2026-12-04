@@ -194,6 +194,11 @@ impl CoursePrecision {
         if self.options.any_hit { &[] } else { &self.selections }
     }
 
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn remove_selected(&mut self, key: TraceKey) {
+        self.selections.retain(|entry| entry.key != key);
+    }
+
     fn is_default(&self) -> bool {
         self == &ANY_PRECISION
     }
