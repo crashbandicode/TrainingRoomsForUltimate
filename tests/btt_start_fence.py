@@ -21,6 +21,7 @@ def item(text, start):
 def main():
     btt = (ROOT / "src/model/btt.rs").read_text()
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
+    editor = (ROOT / "src/model/btt_editor.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
     fighter_pass = item(runtime, "unsafe fn pass(")
     placing = item(btt, "fn placing(")
@@ -139,7 +140,12 @@ fn point_refusal(_: PointCheck) -> Option<&'static str> { None }
 RADIUS_CONST
 APART_CONST
 TOO_CLOSE_FN
+mod editor {
+    BUTTON_HANDBACK
+    HAND_BACK_IMPL
+}
 struct Btt {
+    placement_input: editor::ButtonHandback,
     phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, neutral_sticks: u8, clean: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
@@ -443,6 +449,7 @@ fn main() {
     let mut saved = [[0.0; 2]; MAX];
     saved[..2].copy_from_slice(&[[70.0, 0.0], [80.0, 0.0]]);
     let mut b = Btt {
+        placement_input: editor::ButtonHandback::EMPTY,
         phase: Phase::Placing, stage: 10, n: 1, purple: 0, broken: 0, at: [[0.0; 2]; MAX],
         bursts: [None; 2], frames: 0, left: 0, neutral_sticks: 0, clean: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
@@ -945,6 +952,8 @@ mod close_options {
         ("SET_COURSE_OPTIONS_FN", item(runtime, "pub fn set_course_options(")),
         ("PLACING_FN", item(runtime, "pub fn placing(")),
         ("PATH_STEP_FN", item(runtime, "pub(super) fn path_step_pending(")),
+        ("BUTTON_HANDBACK", item(editor, "pub(super) struct ButtonHandback {")),
+        ("HAND_BACK_IMPL", item(editor, "impl ButtonHandback {")),
         ("RADIUS_CONST", next(line for line in (ROOT / "src/model/eggs.rs").read_text().splitlines() if "const RADIUS:" in line)),
         ("APART_CONST", next(line for line in btt.splitlines() if "const APART:" in line)),
         ("TOO_CLOSE_FN", item(btt, "fn too_close(")),
