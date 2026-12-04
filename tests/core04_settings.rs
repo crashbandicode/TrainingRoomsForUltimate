@@ -649,21 +649,23 @@ fn form_variants_later_costumes_survive_numbered_and_named_files() {
     let slots_path = dir.join("save_states.json");
     let mut slots = SaveFile::parse(FORM_NUMBERED_8C).unwrap();
     let mut named: SetupRecord = serde_json::from_slice(FORM_NAMED_C975).unwrap();
-    for (slot, setup, kind, palette) in [
-        (&mut slots.player[0], &mut named.player, 0x3a, 7),
-        (&mut slots.cpu[0], &mut named.cpu, 0x53, 6),
-    ] {
-        slot.fighter_kind = kind;
-        slot.costume = Some(palette);
-        setup.fighter_kind = kind;
-        setup.costume = Some(palette);
-    }
-    persist::save(&slots_path, &slots).unwrap();
-    let (reopened, outcome) = persist::load(&slots_path);
-    assert_eq!(outcome, persist::Outcome::Read);
-    assert_eq!(reopened, slots);
+    for (player_kind, player_palette, cpu_kind, cpu_palette) in [(0x3a, 7, 0x53, 6), (0x4b, 6, 0x08, 7)] {
+        for (slot, setup, kind, palette) in [
+            (&mut slots.player[0], &mut named.player, player_kind, player_palette),
+            (&mut slots.cpu[0], &mut named.cpu, cpu_kind, cpu_palette),
+        ] {
+            slot.fighter_kind = kind;
+            slot.costume = Some(palette);
+            setup.fighter_kind = kind;
+            setup.costume = Some(palette);
+        }
+        persist::save(&slots_path, &slots).unwrap();
+        let (reopened, outcome) = persist::load(&slots_path);
+        assert_eq!(outcome, persist::Outcome::Read);
+        assert_eq!(reopened, slots);
 
-    let id = SetupLibrary::new(dir.join("saves")).save_new(&named).unwrap();
-    let reopened = SetupLibrary::new(dir.join("saves")).load(&id).unwrap();
-    assert_eq!(reopened, named);
+        let id = SetupLibrary::new(dir.join("saves")).save_new(&named).unwrap();
+        let reopened = SetupLibrary::new(dir.join("saves")).load(&id).unwrap();
+        assert_eq!(reopened, named);
+    }
 }

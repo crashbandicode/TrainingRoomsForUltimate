@@ -72,7 +72,7 @@ pub static DIRECTIONS: [&str; 11] =
 
 /// The seven swap-group switches (MENU-DRAFT §2): each is its own On/Off setting.
 pub static SWAP_GROUPS: [&str; 7] = [
-    "Ice Climbers pair bank", "Original fighter bank", "Solo Popo groups", "Ice Climbers pair groups",
+    "Ice Climbers pair bank", "Original fighter bank", "Solo climber groups", "Ice Climbers pair groups",
     "PT / Aegis groups", "Ice Climbers pair group", "Mii groups",
 ];
 /// The setting ids of `SWAP_GROUPS`, same order.

@@ -56,6 +56,8 @@ type WaitingValue = remembered::Value<TrioFighter, Forms>;
 static WAITING_MEMORY: Lock<WaitingSession<WaitingValue>> = Lock::new(WaitingSession::empty());
 static MENU: Lock<[Option<TrioFighter>; 2]> = Lock::new([None; 2]);
 static SERIAL: Mutex<()> = Mutex::new(());
+type PaletteEvidence = (bool, u32, usize, u8, u8);
+static PALETTE_EVIDENCE: Mutex<Vec<PaletteEvidence>> = Mutex::new(Vec::new());
 
 impl Role {
     fn sync_selection(self, fighter: TrioFighter, _: Requester) {
@@ -73,6 +75,11 @@ mod mii_saved_alpha {
     pub fn current_generation(_: u32) -> u64 { 11 }
 }
 mod runtime {
+    pub mod diag_log {
+        pub fn form_palette(cpu: bool, kind: u32, group: usize, inherited: u8, costume: u8) {
+            crate::PALETTE_EVIDENCE.lock().unwrap().push((cpu, kind, group, inherited, costume));
+        }
+    }
     pub mod roster {
         pub mod kirby_hats {
             pub fn fighter_committed(_: usize, _: u32) {}
@@ -141,6 +148,7 @@ static ORIGINAL_KINDS: [AtomicU32; 2] = [AtomicU32::new(u32::MAX), AtomicU32::ne
 #[derive(Debug, PartialEq, Eq)]
 struct FighterLook { fighter: TrioFighter, costume: Option<u8> }
 // FIGHTER_LOOK_IMPL
+// RESOLVE_FORM_PALETTE
 
 #[derive(Clone, Copy)]
 enum Selection { Direct(FighterLook), Cycle, RefreshPartners }
@@ -190,6 +198,26 @@ fn generic_palette_preserves_explicit_forms_and_exact_returns() {
     assert_eq!(generic_palette(role, 0, 3, alph, Selection::Cycle, Some(1)), 7);
     assert_eq!(generic_palette(role, 0x2b, 6, saved.fighter, Selection::Direct(saved), None), 5);
     assert_eq!(generic_palette(role, 0x2b, 7, pikmin, Selection::Cycle, None), 2);
+}
+
+#[test]
+fn relative_pick_and_restore_resolve_same_evidence_but_exact_and_plain_do_not() {
+    let _guard = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
+    PALETTE_EVIDENCE.lock().unwrap().clear();
+    let role = Role::Cpu;
+    let kind = 0x08;
+    let fighter = TrioFighter::from_kind(kind).unwrap();
+    let female = fighter.with_form(CostumeForm::decode(2).unwrap()).unwrap();
+    let look = FighterLook::relative(female);
+    assert_eq!(generic_palette(role, kind, 3, female, Selection::Direct(look), None), 6);
+
+    let restored = WaitingValue::ordinary(female, 1, None);
+    assert_eq!(restored.costume.or_else(|| resolve_form_palette(role, FighterLook::relative(restored.fighter), 3)), Some(6));
+
+    let exact = FighterLook::exact(kind, 7).unwrap();
+    assert_eq!(resolve_form_palette(role, exact, 3), Some(7));
+    assert_eq!(resolve_form_palette(role, FighterLook::relative(fighter), 3), None);
+    assert_eq!(*PALETTE_EVIDENCE.lock().unwrap(), [(true, kind, 1, 3, 6); 2]);
 }
 
 #[test]
