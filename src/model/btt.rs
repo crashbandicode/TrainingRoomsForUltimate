@@ -1954,7 +1954,10 @@ impl Btt {
 
     #[cfg(target_os = "switch")]
     pub(crate) fn cancel_hot_load(&mut self) {
-        self.pending_hot = None;
+        if self.pending_hot.take().is_some() {
+            // A simultaneous Start belongs to this layout, even when Load fails.
+            self.start_queued = false;
+        }
     }
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).

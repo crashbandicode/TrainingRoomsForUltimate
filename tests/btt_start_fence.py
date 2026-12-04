@@ -37,6 +37,7 @@ def main():
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
+        "pub(crate) fn check_placements(",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
@@ -99,11 +100,14 @@ CHECK_SAVE_CONST
 impl Ask {
     SAVE_NEEDS_CHECK
 }
+enum PointCheck { Legal }
+fn point_refusal(_: PointCheck) -> Option<&'static str> { None }
+fn too_close(_: &[[f32; 2]], _: [f32; 2]) -> bool { unreachable!() }
 struct Btt {
     phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, still: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
-    attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, start_queued: bool, rules: RuleHandle,
+    attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, queued_purple: u32, start_queued: bool, rules: RuleHandle,
     placement_revision: u32, terrain_load: Option<()>,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
     pending_hot: Option<Hot>, allowed_paths: u32, paths_handle: RuleHandle, paths: motion::CompiledPaths,
@@ -115,6 +119,7 @@ impl Btt {
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
     // This fence fixture drives Load and Start without entering a target panel.
     fn clear_path_editor(&mut self) {}
+    fn settled_path_anchor(&mut self, _: usize, _: Option<usize>) { unreachable!() }
     fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn preview_tick(&self) -> Option<u32> { None }
     fn path_waits_for_frame(&self) -> bool { false }
@@ -306,6 +311,53 @@ fn assert_clock_held(b: &mut Btt, state: u32) {
     b.pass_indexed(true, |_, _| false);
     assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (state, Phase::Ready, 0));
 }
+fn check_refused_hot_start(mode: &mut Btt) {
+    let old_layout = mode.layout().to_vec();
+    let old_rules = mode.rules;
+    let original_epoch = course_epoch();
+    let step = |mode: &mut Btt| {
+        let at = POPO;
+        let stage = stage();
+        let owners = Owners;
+        PLACEMENT_ADMISSION
+            mode.check_placements(|_| PointCheck::Legal);
+        }
+        if mode.pending_hot().is_some() && commit_hot_load(mode, |_, _| CourseCheck::Reject) {
+            dispatch(mode, true, save_epoch());
+        }
+        sync_course_geometry(mode);
+        dispatch(mode, true, save_epoch());
+    };
+    // Run both real dispatch branches. Buff requests in the second scenario
+    // would hit the fixture's existing panic if the refused Start escapes.
+    for restore in [true, false] {
+        START_SAVE.store(restore, Ordering::Release);
+        mode.five[0].as_mut().unwrap().moving = true;
+        poll(mode, bit(PLUS), bit(PLUS), true);
+        assert!(mode.pending_hot().is_some() && mode.start_queued);
+        TERRAIN_REJECT.store(true, Ordering::Release);
+        step(mode);
+        assert!(mode.pending_hot().is_none(), "the moving layout was refused");
+        step(mode);
+        assert_eq!((mode.phase(), mode.layout(), mode.rules), (Phase::Placing, old_layout.as_slice(), old_rules),
+            "a refused Load must not run the prior bound course on the next primary pass");
+        assert!(mode.attempt_change.is_none() && !mode.reload);
+        assert!(ASKS.0.lock().unwrap().is_empty(), "no Use, Race or restore was requested");
+        assert_eq!(COURSE.state() & CourseStart::MASK, 0);
+        assert_eq!(course_epoch(), original_epoch);
+        TERRAIN_REJECT.store(false, Ordering::Release);
+    }
+    START_SAVE.store(true, Ordering::Release);
+    poll(mode, 0, 0, false);
+    poll(mode, bit(PLUS), bit(PLUS), false);
+    assert_eq!(mode.phase(), Phase::Ready, "fresh Plus can start the retained course");
+    assert_eq!((mode.layout(), mode.rules), (old_layout.as_slice(), old_rules));
+    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]));
+    COURSE.cancel();
+    ASKS.0.lock().unwrap().clear();
+    mode.phase = Phase::Placing;
+}
+
 fn main() {
     let id = FixedPath("new-course");
     let mut saved = [[0.0; 2]; MAX];
@@ -314,7 +366,7 @@ fn main() {
         phase: Phase::Placing, stage: 10, n: 1, purple: 0, broken: 0, at: [[0.0; 2]; MAX],
         bursts: [None; 2], frames: 0, left: 0, still: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
-        attempt_change: None, wrong_flash: 0, queued: 0, start_queued: false, rules: RuleHandle(0),
+        attempt_change: None, wrong_flash: 0, queued: 0, queued_purple: 0, start_queued: false, rules: RuleHandle(0),
         placement_revision: 0, terrain_load: None, course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
             at: saved, purple: 0, rules: RuleHandle(7) })],
@@ -375,6 +427,7 @@ fn main() {
     b.pass_indexed(true, |_, _| false);
     assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (0, Phase::Running, 1));
     score_with_writer_held(&mut b, id);
+    b.purple = 0; // The preceding scoring scenario intentionally marked slot 2 purple.
     ASKS.0.lock().unwrap().clear();
     b.phase = Phase::Placing;
     let next = b.five[0].as_mut().unwrap();
@@ -382,6 +435,10 @@ fn main() {
     next.rules = RuleHandle(8);
     next.stamp = 14;
     next.n = 1;
+    b.attempt_change = None;
+    TERRAIN_REJECT.store(false, Ordering::Release);
+    check_refused_hot_start(&mut b);
+    b.five[0].as_mut().unwrap().moving = false;
 
     // Separate polls while simulation is held: an admitted Plus owns the
     // original two-red layout and its current binding, not this later Load.
