@@ -72,17 +72,18 @@ impl LiveTerrain {
         .as_ref()
     }
 
-    pub(super) fn point(&self, at: Point) -> PointCheck {
-        if states::is_loading() {
+    pub(super) fn placement(&self, at: Point, chain_from: Option<Point>) -> PointCheck {
+        if states::is_loading() || !unsafe { super::tech_surfaces::guarded() } {
             return PointCheck::Unread;
         }
         let Some(native) = self.native() else {
             return PointCheck::Unread;
         };
-        geometry::point(
+        geometry::placement(
             native.blast,
             at,
-            mapped(self.stage, at, at),
+            chain_from,
+            mapped(self.stage, chain_from.unwrap_or(at), at),
             |a, b| native.solid(a, b),
         )
     }
@@ -113,7 +114,7 @@ impl LiveTerrain {
         result
     }
 
-    // Event 45 is emitted only for a queued, cache-missing cursor move.
+    // Event 45 reports the origin or span checked on the primary fighter pass.
     // 0/1: no proven origin / witnessed origin. 2/3/4: unread / clear / stopped or slid.
     #[cfg(feature = "diag")]
     fn observe_cursor(&self, kind: u64, from: Point, to: Point, result: Option<Point>) {
