@@ -111,6 +111,30 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn simplification_certifies_the_settled_anchor_after_one_frame_placement() {
+        let mut editor = Editor::new();
+        let (one, two) = (editor.x(1.0), editor.x(2.0));
+        editor.poll(bit(R), bit(R), 0.5);
+        editor.mode.check_placements(|[_, y]| Some(y + 0.9));
+        let settled = editor.mode.layout()[0];
+        assert_ne!(settled, editor.at);
+        editor.step(clear);
+        editor.poll(0, 0, 0.5);
+        let mut checked_shortcut = false;
+        editor.step(|from, to| {
+            if [from, to] == [settled, two] {
+                checked_shortcut = true;
+                SegmentCheck::Clipped(from)
+            } else {
+                SegmentCheck::Clear
+            }
+        });
+        assert!(checked_shortcut, "simplification must test the actual settled first segment");
+        assert_eq!(editor.saved(), [one, two].map(|point| point.map(|v| (v * 10.0).round() as i32)));
+        assert_eq!(editor.edits[0].anchor, settled);
+    }
+
+    #[test]
     fn snap_pending_holds_and_unreadable_original_discards_the_draft() {
         let mut editor = Editor::new();
         editor.poll(0, 0, 0.5);
