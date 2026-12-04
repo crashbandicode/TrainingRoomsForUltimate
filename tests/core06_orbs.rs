@@ -15,41 +15,39 @@ fn sphere(key: u32, x: f32, size: f32) -> Sphere {
 #[test]
 fn a_start_outside_the_picture_gets_a_pointer_at_the_border() {
     let [half_x, half_y] = orbs::CANVAS_HALF;
-    assert_eq!(orbs::edge_pointer([0.0, 0.0]), None);
-    assert_eq!(orbs::edge_pointer([half_x, half_y]), None);
-    assert_eq!(orbs::edge_pointer([f32::NAN, 0.0]), None);
-    assert_eq!(orbs::edge_pointer([0.0, f32::INFINITY]), None);
-    let x = -(half_x - 40.0);
-    assert_eq!(
-        orbs::edge_pointer([-half_x - 100.0, 0.0]),
-        Some([[x, 0.0], [x + 14.0, -10.0], [x + 14.0, 10.0], [x + 28.0, -20.0], [x + 28.0, 20.0]])
-    );
-    let below = orbs::edge_pointer([0.0, -half_y - 100.0]).unwrap();
-    assert_eq!(below[0], [0.0, -(half_y - 90.0)]);
-    assert!(below[1..].iter().all(|p| p[1] > below[0][1]));
-    let corner = orbs::edge_pointer([half_x + 100.0, half_y + 100.0]).unwrap();
-    assert_eq!(corner[0], [half_x - 40.0, half_y - 90.0]);
-    assert!(corner.iter().all(|p| p[0].abs() <= half_x && p[1].abs() <= half_y));
+    for point in [[0.0, 0.0], [half_x, half_y], [f32::NAN, 0.0], [0.0, f32::INFINITY]] {
+        assert!(!orbs::draw_edge_pointer(point, |_, _, _| panic!("unexpected on-screen arrow")));
+    }
     for x in [-1.0_f32, 0.0, 1.0] {
         for y in [-1.0_f32, 0.0, 1.0] {
-            let boundary = [x * half_x, y * half_y];
-            assert!(orbs::cursor_arrow(boundary).is_none());
-            let outside = [x * (half_x + 1.0), y * (half_y + 1.0)];
-            let marker = orbs::cursor_arrow(outside);
-            if x == 0.0 && y == 0.0 {
-                assert!(marker.is_none());
-            } else {
-                let [tip, _, _, left, right] = orbs::edge_pointer(outside).unwrap();
-                assert_eq!(marker.unwrap(), [[left, tip], [right, tip]]);
-                for arm in [left, right] {
-                    assert!((tip[0] - arm[0]) * x + (tip[1] - arm[1]) * y > 0.0);
-                }
+            if x == 0.0 && y == 0.0 { continue; }
+            let mut strokes = Vec::new();
+            assert!(orbs::draw_edge_pointer([x * (half_x + 100.0), y * (half_y + 100.0)],
+                |ends, width, color| strokes.push((ends, width, color))));
+            assert_eq!(strokes.len(), 4);
+            let tip = [x * (half_x - 40.0), y * (half_y - 90.0)];
+            for i in 0..2 {
+                let ([outer, nose], backing, dark) = strokes[i];
+                let ([tail, end], width, gold) = strokes[i + 2];
+                assert_eq!(end, tip);
+                assert!(backing > width && width >= 12.0);
+                assert_eq!(dark, [8, 8, 8, 255]);
+                assert_eq!(gold, model::panes::linear([255, 221, 105, 255]));
+                let dx = end[0] - tail[0];
+                let dy = end[1] - tail[1];
+                assert!(dx * x + dy * y > 0.0 && dx.hypot(dy) >= 48.0);
+                assert!((tail[0] - outer[0]) * dx + (tail[1] - outer[1]) * dy > 0.0);
+                assert!((nose[0] - end[0]) * dx + (nose[1] - end[1]) * dy > 0.0);
+                assert!([outer, nose, tail, end].iter().all(|p| p[0].abs() <= half_x && p[1].abs() <= half_y));
             }
+            let [left, right] = [strokes[2].0[0], strokes[3].0[0]];
+            assert!((left[0] - right[0]).hypot(left[1] - right[1]) >= 48.0);
         }
     }
-    let extreme = orbs::edge_pointer([f32::MAX, f32::MAX]).unwrap();
-    assert!(extreme.iter().flatten().all(|value| value.is_finite()));
-    assert_ne!(extreme[0], extreme[1]);
+    assert!(orbs::draw_edge_pointer([f32::MAX; 2], |ends, _, _| {
+        assert!(ends.iter().flatten().all(|v| v.is_finite()));
+        assert_ne!(ends[0], ends[1]);
+    }));
 }
 
 fn own_orbs_are_never_refused_and_conclude_with_the_status() {

@@ -18,6 +18,7 @@ use crate::model::frame::Text;
 
 /// The crop window's rectangles: the roster grid's stripes, flat rectangles that never take a texture.
 const IDX_CROP: usize = IDX_TILE_STRIPE;
+const BORDER_FIRST: usize = IDX_TILE_STRIPE + 44;
 const _: () = assert!(CROP_RECTS <= 2 * TILES);
 #[cfg(target_os = "switch")]
 const TRACE_HITS: usize = crate::model::trace_hit::POST_SIM_HITS;
@@ -201,9 +202,27 @@ impl Panes {
     /// with, which is what the menu's first full draw after a layout registration starts from. Nothing about the
     /// hidden panes is kept, so a layout resolved again while the editor is up loses nothing.
     pub unsafe fn crop_leave(&self) {
+        for &rect in &self.all[BORDER_FIRST..BORDER_FIRST + 4] {
+            if !rect.is_null() { pane::set_rot_z(rect, 0.0); }
+        }
         for i in 1..MENU_COUNT {
             self.show(i, p::spec(i).visible);
         }
+    }
+
+    /// Borrow four flat menu stripes; the hitbox bands carry a translucent texture.
+    pub(super) unsafe fn draw_border(&self, point: Option<[f32; 2]>) {
+        let mut index = BORDER_FIRST;
+        if let Some(point) = point {
+            crate::model::hitbox_orbs::draw_edge_pointer(point, |[a, b], width, color| {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                self.rect_at_linear(index, a[0].midpoint(b[0]), a[1].midpoint(b[1]), dx.hypot(dy), width, color);
+                let rect = self.all[index];
+                if !rect.is_null() { pane::set_rot_z(rect, dy.atan2(dx).to_degrees()); }
+                index += 1;
+            });
+        }
+        for i in index..BORDER_FIRST + 4 { self.hide(i); }
     }
 
     /// This tick's rectangles, back to front; an unused entry hides its pane.
