@@ -1154,7 +1154,10 @@ lib_unit_tests! {
     fn battlefield_cached_stops_record_the_native_underside_face() {
         use crate::model::edge_juggle::perfect::stop_cursor_with_face;
         // Native placement-poll registers from the three consecutive L3 stops on Yoga.
-        let outline = battlefield_cursor_outline();
+        // The pass returned u=0.06833046 on L3, measured from the lip.
+        // Preserve its native endpoint order in the f32 Tech projection.
+        let mut outline = battlefield_cursor_outline();
+        outline[2].reverse();
         let face = solid_face(battlefield_cursor_face(2));
         let point = |bits: u64| [f32::from_bits((bits >> 32) as u32), f32::from_bits(bits as u32)];
         for (from, requested, stopped) in [
