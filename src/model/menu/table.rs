@@ -570,7 +570,7 @@ pub static ROWS: [Row; 199] = [
     r(BTT, "Record Trace", "btt_record_trace", Control::Editor(Editor::RecordTrace),
       "Press your Record chord, then perform the move as Player 1.\nPress Record again to review the hitboxes."),
     r(BTT, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
-      "Step through the trace to choose hitboxes.\nL/R steps through your selections. A removes one. Y twice clears all."),
+      "Step through the trace to choose hitboxes.\nL/R browses selections. A removes one. Y twice clears all."),
     r(BTT, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),
       "Break the Targets: your projectiles break targets while On.\nOff: only your fighter's attacks. Eggs-ercise uses Breaks on."),
     r(BTT, "Place targets", "btt_place", Control::Editor(Editor::PlaceTargets),
