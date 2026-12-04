@@ -33,7 +33,7 @@ On Fighters & Stages, A opens a game’s settings.
 
 | Row | Use |
 | --- | --- |
-| Start / Stop | Placing targets, Ready or Running. Without reds, Start opens placement. |
+| Start / Stop | Placing targets, Ready, Running or Finished. No reds? Opens placement. |
 | Place targets | [Placement, snap, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
 | Paths ▸ | [Path controls](#paths) |
 | Hitboxes ▸ | [Hitbox controls](#hitboxes) |
@@ -53,7 +53,7 @@ On Fighters & Stages, A opens a game’s settings.
 | Row | Use |
 | --- | --- |
 | Record Trace | Record chord toggles Player 1 capture. |
-| Review Trace | A session trace is needed. L/R browses choices. A removes one. Y twice clears all. |
+| Review Trace | Session trace required. L/R browses choices. A removes the highlighted choice. Y twice clears all. |
 | Target requirements | **Any selected**, Random per target, Any hit. Any hit keeps choices. Random numbers each red. |
 | Projectiles break targets | Off, **On**. Includes Thunder’s bolt. |
 | Wrong hit flash | Off, On. Flashes at contact. |
