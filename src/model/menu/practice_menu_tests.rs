@@ -338,6 +338,104 @@ fn each_sub_screen_has_start_first_then_todays_rows() {
     assert!(matches!(control("tech_wizard", table::game_group(Game::Tech)), Some(Control::Editor(Editor::TechWizard))));
 }
 
+
+#[test]
+fn btt_groups_are_reachable_from_practice_games() {
+    use crate::model::bridge_state::list_view;
+    for waiting_room in [false, true] {
+        let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
+        on_list(&mut m, Game::Btt);
+        m.press(Button::A);
+        let group = table::game_group(Game::Btt);
+        assert_eq!(titles(group), ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"]);
+        assert_eq!(list_view(&m).count, 6);
+        for (id, visible) in [
+            ("btt_paths", &["btt_trace_path", "btt_path_options", "btt_preview_course"][..]),
+            ("btt_hitboxes", &["btt_record_trace", "btt_projectiles"][..]),
+            ("btt_run_settings", &["btt_start_save", "btt_hit_streak", "practice_cpu"][..]),
+        ] {
+            focus_btt_subrow(&mut m, id);
+            assert_eq!(list_view(&m).value, ">");
+            m.press(Button::A);
+            let Some(Screen::Rows { group, cursor: 0 }) = m.screen().copied() else { panic!("open {id}") };
+            assert_eq!(m.sub_rows(group).map(|r| ROWS[r].id).collect::<Vec<_>>(), visible);
+            assert_eq!(list_view(&m).count, visible.len());
+            m.press(Button::B);
+            assert_eq!(m.help_row().unwrap().id, id);
+        }
+    }
+}
+
+fn focus_btt_subrow(m: &mut Menu, id: &str) {
+    let Some(Screen::Rows { group, .. }) = m.screen().copied() else { panic!("no rows") };
+    for _ in 0..m.sub_rows(group).count() {
+        if m.help_row().is_some_and(|r| r.id == id) {
+            return;
+        }
+        m.press(Button::Down);
+    }
+    panic!("{id} is not in the current list");
+}
+
+#[test]
+fn btt_groups_keep_back_cursor_help_and_page_keys() {
+    let mut m = opened(Game::Btt);
+    focus_btt_subrow(&mut m, "btt_run_settings");
+    m.press(Button::A);
+    let f = frame(&m);
+    assert_eq!(f.crumb.string_lossy(), "Fighters & Stages  >  Practice games  >  Break the Targets  >  Run settings");
+    assert_eq!(f.help[0].string_lossy(), m.help_row().unwrap().help_lines().0);
+    assert!(f.hint.string_lossy().contains("B"));
+    m.press(Button::A);
+    assert!(matches!(m.screen(), Some(Screen::List { .. })));
+    m.press(Button::B);
+    assert_eq!(m.help_row().unwrap().id, "btt_start_save");
+    m.press(Button::B);
+    assert_eq!(m.help_row().unwrap().id, "btt_run_settings");
+    m.press(Button::B);
+    assert_eq!(m.help_row().unwrap().title, "Break the Targets");
+    for button in [Button::L, Button::R] {
+        let mut control = opened(Game::Btt);
+        control.press(button);
+        let mut m = opened(Game::Btt);
+        focus_btt_subrow(&mut m, "btt_paths");
+        m.press(Button::A);
+        m.press(button);
+        assert_eq!((m.page(), m.screen()), (control.page(), None));
+    }
+}
+
+#[test]
+fn btt_actions_preserve_practice_routes() {
+    for waiting_room in [false, true] {
+        for (parent, id) in [
+            ("", "btt_place"), ("", "btt_layouts"), ("btt_paths", "btt_trace_path"),
+            ("btt_paths", "btt_path_options"), ("btt_hitboxes", "btt_record_trace"),
+            ("btt_paths", "btt_preview_course"),
+        ] {
+            let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
+            on_list(&mut m, Game::Btt);
+            m.press(Button::A);
+            let mut direct = Menu::new(Settings::factory(), *m.env());
+            let row = ROWS.iter().position(|r| r.id == id).unwrap_or_else(|| panic!("missing {id}"));
+            if !parent.is_empty() {
+                focus_btt_subrow(&mut m, parent);
+                m.press(Button::A);
+            }
+            focus_btt_subrow(&mut m, id);
+            m.press(Button::A);
+            direct.activate(row);
+            assert_eq!(m.take_outbox(), direct.take_outbox(), "{id}");
+            assert_eq!(m.is_closed(), direct.is_closed(), "{id}");
+            if id == "btt_layouts" {
+                assert_eq!(m.screen(), Some(&Screen::External(Editor::Layouts)));
+                m.press(Button::B);
+                assert_eq!(m.help_row().unwrap().id, "btt_layouts");
+            }
+        }
+    }
+}
+
 #[test]
 fn start_closes_the_menu_and_asks_for_that_game() {
     for game in Game::ALL {
