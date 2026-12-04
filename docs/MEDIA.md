@@ -19,6 +19,7 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 | --- | --- | --- | --- | --- |
 | [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | [break-the-targets-trace-selector.mp4](media/break-the-targets-trace-selector.mp4) | 0–4.9 s | [break-the-targets-trace-selector.webp](media/previews/break-the-targets-trace-selector.webp) | 480×270, 12 fps, 150,090 B, SHA-256 `47a5217246ea34e9` |
 | [v0.2.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0) | [tut-match-make-macro.mp4](media/tut-match-make-macro.mp4) | 4.4–9.9 s | [tut-match-make-macro.webp](media/previews/tut-match-make-macro.webp) | 480×270, 12 fps, 897,570 B, SHA-256 `93e6cac4d97d6592` |
+| [v0.4.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.1) | [training-ice-climbers-forms.mp4](media/training-ice-climbers-forms.mp4) | 2–7.5 s | [training-ice-climbers-forms.webp](media/previews/training-ice-climbers-forms.webp) | 480×270, 12 fps, 798,090 B, SHA-256 `f5858daef71ffcce` |
 
 ## Thunder examples
 
@@ -48,6 +49,8 @@ These Eden recordings from 2026-12-03 show fighter previews and changes in Train
 | Player 1 Hero previews four forms and picks Eight | fb082b06c | XPS: `preview-player-brave`, 0–3.02 s, then `player-brave-group-4`, 0–6.2 s | [Open the clip](media/training-hero-forms.mp4) |
 | CPU Steve picks Alex | fb082b06c | Yoga: `cpu-pickel-group-2`, 0–5.5 s | [Open the clip](media/training-steve-forms.mp4) |
 | Player 1 Villager previews and picks Girl | 9616903e8 | Yoga: `villager-9616903e-yoga-diag/player-girl`, 0.25–8.75 s | [Open the clip](media/training-villager-forms.mp4) |
+| Player 1 picks the Nana-led pair | 786b43d4 | Yoga: `ic-786b43d4-yoga-solo/select-nana-lead-pair`, 0–12 s | [Open the clip](media/training-ice-climbers-forms.mp4) |
+| Player 1 picks Selene Pikachu | c4197808 | Ally: Pikachu proof, `p1-female`, 0–9.5 s | [Open the clip](media/training-pikachu-forms.mp4) |
 | Player 1 previews Pyra and picks Mythra | 2a8eeffcd | XPS: `r040-forms-docs-xps/aegis`, 0.35–12.1 s | [Open the clip](media/training-aegis-forms.mp4) |
 | CPU cycles Squirtle and Ivysaur before picking Charizard | 2a8eeffcd | XPS: `r040-forms-docs-xps/pokemon-trainer`, 0.35–13.25 s | [Open the clip](media/training-pokemon-trainer-forms.mp4) |
 
