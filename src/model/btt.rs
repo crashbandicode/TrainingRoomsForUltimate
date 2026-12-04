@@ -229,8 +229,13 @@ type CoursePaths = std::sync::Arc<CourseGeometry>;
 
 #[cfg(any(test, target_os = "switch"))]
 impl CourseGeometry {
-    fn new(authored: Vec<SavedPath>, anchors: [[u32; 2]; motion::MAX_MOVING_PATHS]) -> CoursePaths {
-        CoursePaths::new(Self { authored, anchors, compiled: motion::CompiledPaths::EMPTY, signature: 0 })
+    fn build(authored: Vec<SavedPath>, anchors: [[u32; 2]; motion::MAX_MOVING_PATHS],
+        fill: impl FnOnce(&mut motion::CompiledPaths) -> Option<()>) -> Option<CoursePaths> {
+        let mut owned = CoursePaths::new(Self { authored, anchors, compiled: motion::CompiledPaths::EMPTY, signature: 0 });
+        let geometry = CoursePaths::get_mut(&mut owned)?;
+        fill(&mut geometry.compiled)?;
+        geometry.signature = geometry.compiled.signature(u32::MAX);
+        Some(owned)
     }
 }
 
@@ -269,16 +274,9 @@ impl CourseRuleBank {
         for (out, path) in anchors.iter_mut().zip(paths) {
             *out = layout.targets.get(usize::from(path.slot))?.map(f32::to_bits);
         }
-        let paths = match self.find_paths(paths, &anchors) {
-            Some(geometry) => geometry,
-            None => {
-                let mut owned = CourseGeometry::new(paths.to_vec(), anchors);
-                let geometry = CoursePaths::get_mut(&mut owned)?;
-                geometry.compiled.compile_into_empty(&layout.targets, paths)?;
-                geometry.signature = geometry.compiled.signature(u32::MAX);
-                owned
-            }
-        };
+        let paths = self.find_paths(paths, &anchors).or_else(|| {
+            CourseGeometry::build(paths.to_vec(), anchors, |compiled| compiled.compile_into_empty(&layout.targets, paths))
+        })?;
         Some(self.intern_definition(&layout.precision, Some(paths)))
     }
 
@@ -299,14 +297,13 @@ impl CourseRuleBank {
                     authored.push(path.clone());
                 }
                 if authored.is_empty() { None } else {
-                    Some(self.find_paths(&authored, &anchors).unwrap_or_else(|| {
-                        let mut owned = CourseGeometry::new(authored, anchors);
-                        let geometry = CoursePaths::get_mut(&mut owned).expect("new course geometry is exclusive");
-                        geometry.compiled = paths.compiled;
-                        geometry.compiled.retain_slots(mask);
-                        geometry.signature = geometry.compiled.signature(u32::MAX);
-                        owned
-                    }))
+                    Some(self.find_paths(&authored, &anchors).or_else(|| {
+                        CourseGeometry::build(authored, anchors, |compiled| {
+                            *compiled = paths.compiled;
+                            compiled.retain_slots(mask);
+                            Some(())
+                        })
+                    })?)
                 }
             }
             None => None,
