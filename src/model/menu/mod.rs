@@ -154,6 +154,7 @@ pub struct Outbox {
     pub picks: [Option<u32>; 2],
     /// Place targets (Break the Targets): the menu closes into the placing view.
     pub place_targets: bool,
+    pub btt_path_entry: Option<super::btt::PathEntry>,
     pub target_trace: Option<Editor>,
     pub course_options: Option<super::btt::CourseOptions>,
     /// Stage tech: close into the surface picker.
@@ -1642,6 +1643,12 @@ impl Menu {
             Editor::RecordTrace | Editor::ReviewTrace => {
                 self.outbox.target_trace = Some(editor);
                 self.closed = true;
+                return;
+            }
+            Editor::TargetPath(entry) => {
+                self.outbox.btt_path_entry = Some(entry);
+                self.outbox.place_targets = true;
+                self.start(Game::Btt);
                 return;
             }
             Editor::PlaceTargets => {

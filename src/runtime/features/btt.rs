@@ -15,6 +15,7 @@ pub(super) use crate::model::btt::CourseStart;
 pub use crate::model::btt::LOOKS;
 use crate::model::btt::{self, Ask, AttemptChange, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
     Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
+use crate::model::btt::motion::PathEdit;
 use crate::model::btt_precision::{Attempt, IssuerClock, NumberedRule, Part, ScoringFrame, Summary, Verdict};
 use crate::model::chords::{field, Sample};
 use crate::model::cpu::rng::Rng;
@@ -27,6 +28,7 @@ use crate::model::store::StoreError;
 use crate::model::trace_hit::{TraceHit, TraceKey, POST_SIM_HITS};
 use crate::model::wizard::Kind;
 use crate::runtime::diag_log::diagnostic;
+use super::btt_terrain::{CourseCheck, LiveTerrain};
 use crate::runtime::features::{btt_camera, notices};
 use crate::runtime::game::natives;
 use crate::runtime::{published, scene};
@@ -45,6 +47,12 @@ static COURSE_REFRESH: AtomicBool = AtomicBool::new(false);
 static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
 static COURSE_FENCE: CourseFence = CourseFence::new();
 
+// The exclusive edit fence protects a single result until the next placement edit.
+static PATH_EDIT_RESULT: AtomicU32 = AtomicU32::new(0);
+const EDIT_STATUS: u32 = 3;
+const EDIT_PENDING: u32 = 1;
+const EDIT_APPLIED: u32 = 2;
+const EDIT_REJECTED: u32 = 3;
 #[derive(Clone, Copy)]
 enum CourseAction {
     Load(FixedPath<48>),
@@ -56,6 +64,21 @@ enum CourseEdit {
     Toggle(CourseSelection),
     Options(CourseOptions),
 }
+    Path(PathEdit, PathOrigin),
+}
+
+#[derive(Clone, Copy)]
+struct PathOrigin {
+    ticket: u32,
+    revision: u32,
+    rules: RuleHandle,
+    mask: u32,
+}
+
+impl PathOrigin {
+    fn current(self) -> bool {
+        active_course() == (self.rules, self.mask) && course_revision() == self.revision
+    }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CourseEpoch {
@@ -75,16 +98,26 @@ struct CourseRequest {
 }
 
 #[derive(Clone, Copy)]
+impl CourseRequest {
+    fn path(&self) -> Option<(&PathEdit, PathOrigin)> {
+        match &self.action {
+            CourseAction::Edit(CourseEdit::Path(edit, origin)) => Some((edit, *origin)),
+            _ => None,
+        }
+    }
+}
+
 enum CourseChange {
     Load(Hot),
-    Rules(RuleHandle, u32),
+    Rules { handle: RuleHandle, prior: RuleHandle, mask: u32 },
+    Path(RuleHandle),
 }
 
 impl CourseChange {
     fn rules(self) -> RuleHandle {
         match self {
             Self::Load(hot) => hot.rules,
-            Self::Rules(rules, _) => rules,
+            Self::Rules { handle, .. } | Self::Path(handle) => handle,
         }
     }
 }
@@ -119,6 +152,30 @@ fn post_course(stage: i32, action: CourseAction) -> bool {
 }
 
 pub(super) fn retire_course_requests() {
+pub(super) fn post_path_edit(stage_id: i32, edit: PathEdit) -> Option<u32> {
+    let epoch = course_epoch();
+    if stage_id < 0 || stage_id != stage() || !crate::runtime::ui::facts::fact_practice_enabled()
+        || !placing() || !course_snapshot_ready() || !COURSE_FENCE.begin_edit()
+    {
+        return None;
+    }
+    let (rules, mask) = active_course();
+    let revision = course_revision();
+    let previous = PATH_EDIT_RESULT.load(Ordering::Relaxed);
+    let ticket = (previous & !EDIT_STATUS).wrapping_add(EDIT_STATUS + 1).max(EDIT_STATUS + 1);
+    PATH_EDIT_RESULT.store(ticket | EDIT_PENDING, Ordering::Release);
+    let action = CourseAction::Edit(CourseEdit::Path(edit, PathOrigin { ticket, revision, rules, mask }));
+    let request = CourseRequest { stage: stage_id, epoch, action };
+    if COURSE_REQUESTS.post(request) { return Some(ticket); }
+    finish_course_request(request, false);
+    None
+}
+
+pub(super) fn path_edit_result(ticket: u32) -> Option<bool> {
+    let result = PATH_EDIT_RESULT.load(Ordering::Acquire);
+    if result == ticket | EDIT_PENDING { None } else { Some(result == ticket | EDIT_APPLIED) }
+}
+
     COURSE_EPOCH.fetch_add(1, Ordering::AcqRel);
 }
 
@@ -211,10 +268,27 @@ fn sync_course_geometry(mode: &mut Btt) -> bool {
 
 /// Finish an input-owned chord in place. If the writer owns the bank, keep
 /// both the old published course and the exact selected hot entry until retry.
-fn commit_hot_load(mode: &mut Btt) -> bool {
-    let Some(handle) = mode.pending_hot().map(|hot| hot.rules) else { return true; };
+fn commit_hot_load(mode: &mut Btt, fighter: Option<usize>) -> bool {
+    let Some(hot) = mode.pending_hot().copied() else { return true; };
+    let epoch = course_epoch();
+    match check_loaded_terrain(mode, &hot, epoch, fighter, stage()) {
+        CourseCheck::Pending => {
+            publish_course_rules(mode, None);
+            return false;
+        }
+        CourseCheck::Reject => {
+            mode.cancel_hot_load();
+            mode.terrain_load = None;
+            notices::post(HEADER, "Could not load the target layout", 120, DEFAULT_COLOR);
+            return sync_course_geometry(mode);
+        }
+        CourseCheck::Accept => {}
+    }
+    if epoch != course_epoch() { return false; }
+    let handle = hot.rules;
     if handle == RuleHandle::ANY || handle == mode.course_rules() && mode.paths_current() {
         mode.commit_hot_load();
+        mode.terrain_load = None;
         return sync_course_geometry(mode);
     }
     let Some(bank) = RULES.try_lock() else {
@@ -225,21 +299,58 @@ fn commit_hot_load(mode: &mut Btt) -> bool {
         diagnostic(format_args!("[Btt] cached layout rule handle {handle:?} is missing"));
         mode.cancel_hot_load();
         let ready = mode.paths_current();
+        mode.terrain_load = None;
         publish_course_rules(mode, None);
         return ready;
     };
     mode.commit_hot_load();
+    mode.terrain_load = None;
     mode.adopt_paths(handle, compiled, signature);
     publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
     mode.paths_current()
 }
 
 fn complete_course_request() {
+fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, fighter: Option<usize>, stage: i32) -> CourseCheck {
+    if !hot.moving { return CourseCheck::Accept; }
+    let epoch = (epoch.layout, epoch.scene);
+    if mode.terrain_load.as_ref().is_none_or(|load| (load.epoch, load.stamp) != (epoch, hot.stamp)) {
+        mode.terrain_load = Some(btt::TerrainLoad {
+            epoch, stamp: hot.stamp, cursor: Default::default(), check: CourseCheck::Pending,
+        });
+    }
+    let load = mode.terrain_load.as_mut().unwrap();
+    if load.check != CourseCheck::Pending { return load.check; }
+    if stage < 0 { return CourseCheck::Pending; }
+    // The fighter pass supplied a live entry-0 accessor. Only its primary body certifies the stage.
+    let Some(fighter) = fighter.filter(|&at| unsafe { natives::module_accessor(0) } == Some(at))
+        else { return CourseCheck::Pending; };
+    let terrain = unsafe { LiveTerrain::new(fighter, stage) };
+    let batch = {
+        let Some(bank) = RULES.try_lock() else { return CourseCheck::Pending; };
+        let Some((compiled, _)) = bank.geometry(hot.rules) else { return CourseCheck::Reject; };
+        load.cursor.batch(&hot.at[..usize::from(hot.n)], compiled)
+    };
+    // Native reads run after the rule-bank guard is dropped.
+    load.check = terrain.validate_loaded(batch, &mut load.cursor);
+    load.check
+}
+
     COURSE_FENCE.complete();
     wake_course_menu();
 }
 
 fn wake_course_menu() {
+fn finish_course_request(request: CourseRequest, applied: bool) {
+    if let Some((_, origin)) = request.path() {
+        PATH_EDIT_RESULT.store(origin.ticket | if applied { EDIT_APPLIED } else { EDIT_REJECTED }, Ordering::Release);
+        COURSE_FENCE.complete_edit();
+        wake_course_menu();
+    } else {
+        complete_course_request();
+    }
+}
+
     if OPEN.load(Ordering::Acquire) && course_snapshot_ready() && COURSE_REFRESH.swap(false, Ordering::AcqRel) {
         crate::runtime::ui::worker::wake();
     }
@@ -470,6 +581,26 @@ pub fn publish(snapshot: &Snapshot) {
     PROJECTILES.store(snapshot.get("btt_projectiles").is_none_or(|r| r.get(1) == Some(&1)), Ordering::Release);
 }
 
+static PATH_STEP: AtomicBool = AtomicBool::new(false);
+static PATH_MODAL: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn path_step_pending() -> bool { placing() && PATH_STEP.load(Ordering::Acquire) }
+
+pub(super) fn path_modal() -> bool { placing() && PATH_MODAL.load(Ordering::Acquire) }
+
+/// Called once before drawing each ordinary, foreground Training/room HUD frame.
+pub(crate) fn advance_path_preview() {
+    if !path_modal() || !on() { return; }
+    if let Some(mut mode) = BTT.try_lock() {
+        mode.advance_path_preview();
+    }
+}
+
+fn publish_path_input(mode: &Btt) {
+    PATH_STEP.store(mode.path_waits_for_frame(), Ordering::Release);
+    PATH_MODAL.store(mode.path_panel().is_some(), Ordering::Release);
+}
+
 /// Break the Targets is the running game.
 fn on() -> bool {
     super::practice::is(Game::Btt)
@@ -503,12 +634,20 @@ pub(crate) fn menu_generation() -> u32 {
 
 /// Start (the menu worker, `practice::start`): Place targets or an empty
 /// layout opens Placing. An existing layout opens Ready.
-pub(super) fn start(place: bool, activation: u64) {
+pub(super) fn start(place: bool, activation: u64, entry: Option<btt::PathEntry>) {
     PRECISION.get_or_init(|| Mutex::new(Box::new(PrecisionRun::new())));
     STREAK_RUN.store(STREAK_SETTING.load(Ordering::Acquire), Ordering::Release);
     PROJECTILES_RUN.store(PROJECTILES.load(Ordering::Acquire), Ordering::Release);
     let place = if place { super::practice::STARTING } else { 0 };
-    START.store(activation | place, Ordering::Release);
+    // Only BTT uses this request word. Two unused bits of its game byte travel
+    // with the same scene/activation CAS as Place and never enter ACTIVE.
+    const { assert!(Game::Btt.code() & 0xc0 == 0) };
+    let editor = match entry {
+        Some(btt::PathEntry::Trace) => 0x40,
+        Some(btt::PathEntry::Options) => 0x80,
+        None => 0,
+    };
+    START.store(activation | place | editor, Ordering::Release);
 }
 
 /// A Start is on its way to the next pass.
@@ -518,13 +657,18 @@ pub fn starting() -> bool {
 
 fn pending_start() -> Option<u64> {
     let request = START.load(Ordering::Acquire);
-    super::practice::is_btt_start(request).then_some(request)
+    super::practice::is_btt_start(request & !0xc0).then_some(request)
 }
 
-fn take_start() -> Option<bool> {
+fn take_start() -> Option<(bool, Option<btt::PathEntry>)> {
     let request = pending_start()?;
     START.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire).ok()?;
-    Some(request & super::practice::STARTING != 0)
+    let entry = match request & 0xc0 {
+        0x40 => Some(btt::PathEntry::Trace),
+        0x80 => Some(btt::PathEntry::Options),
+        _ => None,
+    };
+    Some((request & super::practice::STARTING != 0, entry))
 }
 
 /// Snapshot on the game thread. A concurrent layout/menu write can defer one frame.
@@ -593,22 +737,29 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
     if mode.pending_hot().is_some() {
-        if !commit_hot_load(&mut mode) { return mode.phase() == Phase::Placing; }
+        if !commit_hot_load(&mut mode, None) { return mode.phase() == Phase::Placing; }
         dispatch(&mut mode, true);
     }
-    let layout_before = (mode.layout().len(), mode.allowed_path_slots());
+    if mode.pending_hot().is_none() {
+        apply_course_changes(&mut mode, stage(), None);
+    }
+    let layout_before = mode.placement_revision();
+    mode.set_path_pad_style(sample.gamecube);
+    mode.settle_path_edit(path_edit_result);
+    let pad = Pad { stick, held: sample.held, pressed: sample.pressed, save, load };
+    let pad = mode.path_input(pad, &mut post_path_edit);
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
-        else { mode.feed_cursor(Pad { stick, held: sample.held, pressed: sample.pressed, save, load }, |id, from, to| {
+        else { mode.feed_cursor(pad, |id, from, to| {
             super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to)
         }) };
-    if mode.pending_hot().is_some() || layout_before != (mode.layout().len(), mode.allowed_path_slots()) {
+    if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
         retire_course_requests();
     }
     if mode.pending_hot().is_some() {
-        let _ = commit_hot_load(&mut mode);
+        let _ = commit_hot_load(&mut mode, None);
     }
     let _ = sync_course_geometry(&mut mode);
     set_phase(mode.phase());
@@ -659,6 +810,11 @@ pub fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> [crate::mode
         return [None; LOOKS];
     }
     BTT.try_lock().map_or([None; LOOKS], |mut mode| {
+    if mode.path_draft().is_some() {
+        let stage = mode.stage_id();
+        mode.sample_path_cursor(false, |from, to| super::btt_terrain::mapped(stage, from, to), &mut post_path_edit);
+    }
+    publish_path_input(&mode);
         if !mode.paths_current() { return [None; LOOKS]; }
         let pictures = mode.sample_simulation_pictures();
         #[cfg(feature = "diag")]
@@ -701,28 +857,39 @@ pub fn reset() {
     }
 }
 
-fn apply_course_changes(mode: &mut Btt, stage: i32) {
-    let Some(mut ready) = COURSE_REPLIES.try_lock() else { return };
-    while let Some((request, change)) = ready.front().copied() {
-        if request.stage == stage && request.epoch == course_epoch() {
-            // Keep the old layout and the request fenced if the writer owns
-            // the bank. A reply can publish only a complete course revision.
-            let Some(bank) = RULES.try_lock() else { return };
-            let handle = change.rules();
-            if let Some((compiled, signature)) = bank.geometry(handle) {
-                match change {
-                    CourseChange::Load(hot) => mode.apply(hot),
-                    CourseChange::Rules(rules, _) => mode.replace_course_rules(rules),
+fn apply_course_changes(mode: &mut Btt, stage: i32, fighter: Option<usize>) {
+    loop {
+        let Some(mut ready) = COURSE_REPLIES.try_lock() else { return; };
+        let Some(&(request, change)) = ready.front() else { return; };
+        if request.stage != stage || request.epoch != course_epoch() {
+            ready.pop_front();
+            finish_course_request(request, false);
+            continue;
+        }
+        if fighter.is_none() && !matches!(change, CourseChange::Path(_)) { return; }
+
+        if let CourseChange::Load(hot) = change {
+            if hot.moving {
+                drop(ready);
+                let check = check_loaded_terrain(mode, &hot, request.epoch, fighter, stage);
+                if check == CourseCheck::Pending { return; }
+                let Some(replies) = COURSE_REPLIES.try_lock() else { return; };
+                ready = replies;
+                // The worker can discard a stale reply while its stage rays are in flight.
+                if request.epoch != course_epoch() { continue; }
+                if check == CourseCheck::Reject {
+                    mode.terrain_load = None;
+                    notices::post(HEADER, "Could not load the target layout", 120, DEFAULT_COLOR);
+                    ready.pop_front();
+                    finish_course_request(request, false);
+                    continue;
                 }
-                mode.adopt_paths(handle, compiled, signature);
-                if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
-                    mode.close_menu(true, false);
-                }
-                publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
             }
         }
         ready.pop_front();
-        complete_course_request();
+        finish_course_request(request, applied);
+        // Dispatch this file's accepted use/binding before another Load can replace it.
+        if applied && matches!(change, CourseChange::Load(_)) { return; }
     }
 }
 
@@ -772,6 +939,36 @@ unsafe fn score_attempt(
                 wrong |= decision == Verdict::Wrong;
                 selected.and_then(|(source, depth)| hit(i, spot, key, Contact::Selected(source, depth)))
             }
+        let path = request.path().filter(|(edit, origin)| origin.current()
+            && mode.path_edit_matches(edit, origin.rules, origin.mask));
+        if path.is_some_and(|(edit, _)| !mode.path_edit_anchor_settled(edit.slot)) { return; }
+
+        // Keep the old layout if the writer owns the immutable revision.
+        let Some(bank) = RULES.try_lock() else { return; };
+        let handle = change.rules();
+        let applied = bank.geometry(handle).is_some_and(|(compiled, signature)| {
+            if request.epoch != course_epoch() || DEPARTED.load(Ordering::Acquire) { return false; }
+            match change {
+                CourseChange::Load(hot) => {
+                    mode.terrain_load = None;
+                    mode.apply_used_layout(hot);
+                }
+                CourseChange::Rules { handle, prior, mask } => {
+                    if (mode.course_rules(), mode.allowed_path_slots()) != (prior, mask) { return false; }
+                    mode.replace_course_rules(handle);
+                }
+                CourseChange::Path(handle) => {
+                    let Some((edit, _)) = path else { return false; };
+                    mode.apply_path_edit(edit, handle);
+                }
+            }
+            mode.adopt_paths(handle, compiled, signature);
+            if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
+                mode.close_menu(true, false);
+            }
+            publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
+            true
+        });
             _ => None,
         }
     });
@@ -822,11 +1019,11 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         if let Some((_, five, saved)) = RESULT.read_if_newer(&SEEN).filter(|r| r.0 == stage) {
             mode.adopt(five, saved);
         }
-        if mode.pending_hot().is_some() && commit_hot_load(&mut mode) {
+        if mode.pending_hot().is_some() && commit_hot_load(&mut mode, Some(at)) {
             dispatch(&mut mode, true);
         }
         if mode.pending_hot().is_none() {
-            apply_course_changes(&mut mode, stage);
+            apply_course_changes(&mut mode, stage, Some(at));
         }
         let paths_current = sync_course_geometry(&mut mode);
         let start = (paths_current && course_snapshot_ready()).then(take_start).flatten();
@@ -834,9 +1031,15 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             mode.streak.restart(STREAK_RUN.load(Ordering::Acquire));
         }
         if start.is_some() || !on && mode.phase() != Phase::Off {
-            mode.close_menu(on, start.unwrap_or_default());
+            let (place, entry) = start.unwrap_or_default();
+            if entry.is_none() || mode.phase() != Phase::Placing {
+                mode.close_menu(on, place);
+            }
+            if let Some(entry) = entry {
+                mode.choose_path_entry(entry);
+            }
             #[cfg(feature = "diag")]
-            if start == Some(false) && crate::runtime::diag_reload::path_requested()
+            if start == Some((false, None)) && crate::runtime::diag_reload::path_requested()
                 && mode.start_path_spike([top[0] + 8.0, top[1] + 6.0])
             {
                 let _ = sync_course_geometry(&mut mode);
@@ -903,6 +1106,14 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     }
     if let Some(text) = mode.notice() {
         HUD.publish(text);
+            if tick && mode.phase() == Phase::Placing {
+                mode.settle_path_edit(path_edit_result);
+                if mode.path_draft().is_some() {
+                    let terrain = LiveTerrain::new(at, stage);
+                    mode.sample_path_cursor(true, |from, to| terrain.segment(from, to), &mut post_path_edit);
+                }
+                publish_path_input(&mode);
+            }
         // For the Eden rows: a line per change, and while Running (its clock changes every frame) every tenth, or on a break.
         #[cfg(feature = "diag")]
         if phase != Phase::Running || broken > 0 || DIAG.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
@@ -917,8 +1128,8 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     broken
 }
 
-fn load_course_for_play(root: &Path, id: &str, course_stage: i32, epoch: CourseEpoch) -> Result<btt::Layout, StoreError> {
-    let (layout, recency) = btt::load_for_use(root, id, Some(course_stage))?;
+fn load_course_for_play(root: &Path, id: &str, course_stage: i32, stamp: u64, epoch: CourseEpoch) -> Result<btt::Layout, StoreError> {
+    let (layout, recency) = btt::finish_layout_use(root, id, course_stage, stamp)?;
     if stage() == course_stage && course_epoch() == epoch {
         if let Some(save) = layout.start_save.as_deref() {
             crate::engine::rr_host::bind_named(root, save);
@@ -942,26 +1153,24 @@ pub fn use_course(id: &str, stage: i32) -> Result<(), String> {
         .ok_or_else(|| "Could not queue the target layout".to_owned())
 }
 
-fn service_course_requests(root: &Path) -> (bool, bool) {
-    let (mut used, mut rules_changed) = (false, false);
+fn service_course_requests(root: &Path) -> bool {
+    let mut rules_changed = false;
     COURSE_REPLIES.lock().retain(|(request, _)| {
         let live = request.epoch == course_epoch();
-        if !live { complete_course_request(); }
+        if !live { finish_course_request(*request, false); }
         live
     });
     COURSE_REQUESTS.drain(|request| {
         if request.stage != stage() || request.epoch != course_epoch() {
-            complete_course_request();
+            finish_course_request(request, false);
             return;
         }
         let change = match request.action {
             CourseAction::Load(id) => {
                 let file = id.as_str();
-                match load_course_for_play(root, file, request.stage, request.epoch) {
-                    Ok(layout) => {
-                        used = true;
-                        RULES.lock().intern_layout(&layout).map(|rules| CourseChange::Load(btt::hot_layout(file, &layout, rules)))
-                    }
+                match btt::load_candidate(root, file, request.stage) {
+                    Ok(layout) => RULES.lock().intern_layout(&layout)
+                        .map(|rules| CourseChange::Load(btt::hot_layout(file, &layout, rules))),
                     Err(why) => {
                         diagnostic(format_args!("[Btt] menu layout {file:?}: {why}"));
                         notices::post(HEADER, "Could not load the target layout", 120, DEFAULT_COLOR);
@@ -974,8 +1183,8 @@ fn service_course_requests(root: &Path) -> (bool, bool) {
                     let ready = COURSE_REPLIES.lock();
                     match ready.back().filter(|(from, _)| (from.stage, from.epoch) == (request.stage, request.epoch)) {
                         Some((_, CourseChange::Load(hot))) => (hot.rules, u32::MAX),
-                        Some((_, CourseChange::Rules(rules, allowed))) => (*rules, *allowed),
-                        None => active_course(),
+                        Some((_, CourseChange::Rules { handle, mask, .. })) => (*handle, *mask),
+                        Some((_, CourseChange::Path(_))) | None => active_course(),
                     }
                 };
                 let mut bank = RULES.lock();
@@ -989,7 +1198,7 @@ fn service_course_requests(root: &Path) -> (bool, bool) {
                         return None;
                     }
                     let handle = bank.revise_precision(current, allowed, &rules)?;
-                    (handle != current).then_some(CourseChange::Rules(handle, allowed))
+                    (handle != current).then_some(CourseChange::Rules { handle, prior: current, mask: allowed })
                 })
             }
         };
@@ -998,10 +1207,10 @@ fn service_course_requests(root: &Path) -> (bool, bool) {
         if let Some(change) = change.filter(|_| request.epoch == course_epoch()) {
             ready.push_back((request, change));
         } else {
-            complete_course_request();
+            finish_course_request(request, false);
         }
     });
-    (used, rules_changed)
+    rules_changed
 }
 
 // Called under the existing game guard after posting its layout requests.
@@ -1020,6 +1229,13 @@ fn request_course_roots(sweep: &mut CourseSweep) {
     let max_roots = btt::COURSE_MODE_RULE_ROOTS + 2 * HOT + CourseFence::CAPACITY + 1;
     if RULES.lock().len() <= 2 * max_roots { return; }
 
+            CourseAction::Edit(CourseEdit::Path(edit, origin)) => {
+                if origin.current() {
+                    RULES.lock().revise_path(origin.rules, origin.mask, &edit).map(CourseChange::Path)
+                } else {
+                    None
+                }
+            }
     // The game can adopt these replies after publishing its own roots. Pin
     // them before requesting the snapshot. The published hot five stays fixed
     // until this writer finishes or cancels the sweep on its next poll.
@@ -1034,6 +1250,7 @@ fn request_course_roots(sweep: &mut CourseSweep) {
 
 fn reclaim_course_rules(sweep: &mut CourseSweep) {
     let Some(replies) = sweep.replies.take() else { return };
+                        CourseEdit::Path(..) => return None,
     // Let the ordinary edit/load work resume this poll even if the game
     // changed scenes or could not acknowledge in time.
     COURSE_ROOT_REQUEST.store(0, Ordering::Release);
@@ -1072,7 +1289,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
                         (&precision, &paths)).map(|_| saved = true)
                 })
             }
-            Ask::Use(stage, id) => load_course_for_play(root, id.as_str(), stage, epoch).map(|_| ()),
+            Ask::Use(stage, id, stamp) => load_course_for_play(root, id.as_str(), stage, stamp, epoch).map(|_| ()),
             Ask::Delete(id) => btt::delete(root, id.as_str()),
             Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }
         };
@@ -1087,9 +1304,9 @@ pub(super) fn service(sweep: &mut CourseSweep) {
         }
     });
     reclaim_course_rules(sweep);
-    let (used, rules_changed) = service_course_requests(root);
+    let rules_changed = service_course_requests(root);
     let stage = stage();
-    let rebuild = (READ.swap(false, Ordering::AcqRel) || asked || used) && stage != NONE;
+    let rebuild = (READ.swap(false, Ordering::AcqRel) || asked) && stage != NONE;
     if rebuild {
         let (all, skipped) = btt::all(root);
         let (rows, hot) = btt::listed(&all, stage);

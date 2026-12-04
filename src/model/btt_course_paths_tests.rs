@@ -92,7 +92,7 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     let (compiled, signature) = bank.geometry(selected_rule).unwrap();
     mode.commit_hot_load();
     assert!(!mode.paths_current());
-    assert!(matches!(mode.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "chosen"));
+    assert!(matches!(mode.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "chosen"));
     mode.adopt_paths(selected_rule, compiled, signature);
     assert!(mode.paths_current());
     assert_eq!(mode.target_position(0), [2.0, 0.0]);
@@ -103,6 +103,134 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     mode.adopt_paths(selected_rule, compiled, signature);
     assert!(mode.paths_current());
     assert_eq!(mode.target_position(0), [2.0, 0.0]);
+}
+
+#[test]
+fn single_path_edit_keeps_other_geometry_precision_and_placement() {
+    let mut bank = CourseRuleBank::new();
+    let mut layout = course(10, [0.0401, 0.0], vec![path(0, [100, 0]), path(1, [500, 120])]);
+    layout.precision.options = CourseOptions { counters: true, random: true, ..CourseOptions::default() };
+    let initial = bank.intern_layout(&layout).unwrap();
+    let mut mode = Btt::IDLE;
+    mode.enter(10);
+    mode.apply(hot_layout("edit", &layout, initial));
+    let (compiled, signature) = bank.geometry(initial).unwrap();
+    mode.adopt_paths(initial, compiled, signature);
+    mode.close_menu(true, true);
+
+    let original = mode.path_edit(0).unwrap();
+    let other = mode.path_edit(1).unwrap();
+    let mut changed = original;
+    changed.via[0] = [200, 20];
+    changed.speed = 2048;
+    changed.back_and_forth = true;
+    let mask = mode.allowed_path_slots();
+    assert!(mode.path_edit_matches(&changed, initial, mask));
+    assert!(mode.path_edit_anchor_settled(changed.slot));
+    assert!(bank.revise_path(initial, mask, &original).is_none());
+
+    let different_anchor = motion::PathEdit { anchor: [0.04, 0.0], ..changed };
+    assert!(!mode.path_edit_matches(&different_anchor, initial, mask));
+    assert!(bank.revise_path(initial, mask, &different_anchor).is_none());
+    assert!(bank.revise_path(initial, mask, &motion::PathEdit { len: 24, ..changed }).is_none());
+
+    let edited = bank.revise_path(initial, mask, &changed).unwrap();
+    assert_ne!(edited, initial);
+    assert_eq!(mode.path_edit(0), Some(original), "the writer cannot apply game geometry");
+    let (compiled, signature) = bank.geometry(edited).unwrap();
+    mode.apply_path_edit(&changed, edited);
+    mode.adopt_paths(edited, compiled, signature);
+    assert_eq!(mode.layout(), layout.targets.as_slice());
+    assert_eq!(mode.phase(), Phase::Placing);
+    assert_eq!(mode.path_edit(0), Some(changed));
+    assert_eq!(mode.path_edit(1), Some(other));
+    assert_eq!(bank.get(edited), Some(&layout.precision));
+    assert!(!mode.path_edit_matches(&original, initial, mask));
+    assert_eq!(bank.revise_path(edited, mask, &original), Some(initial), "undo restores the exact prior route");
+
+    let remove = motion::PathEdit { len: 0, ..changed };
+    let removed = bank.revise_path(edited, mask, &remove).unwrap();
+    let (compiled, signature) = bank.geometry(removed).unwrap();
+    mode.apply_path_edit(&remove, removed);
+    mode.adopt_paths(removed, compiled, signature);
+    assert!(mode.path_edit(0).is_none());
+    assert_eq!(mode.path_edit(1), Some(other));
+    assert_eq!(bank.get(removed), Some(&layout.precision));
+}
+
+#[test]
+fn retracing_the_same_slot_after_remove_and_readd_restores_its_eligibility() {
+    let mut bank = CourseRuleBank::new();
+    let layout = course(10, [0.0, 0.0], vec![path(0, [100, 0]), path(1, [500, 120])]);
+    let rules = bank.intern_layout(&layout).unwrap();
+    let mut mode = Btt::IDLE;
+    mode.enter(10);
+    mode.apply(hot_layout("reused", &layout, rules));
+    let (compiled, signature) = bank.geometry(rules).unwrap();
+    mode.adopt_paths(rules, compiled, signature);
+    mode.close_menu(true, true);
+    let original = mode.path_edit(1).unwrap();
+    let generation = mode.path_generation;
+    let revision = mode.placement_revision();
+
+    mode.cursor = original.anchor;
+    mode.feed(Pad { held: bit(B), pressed: bit(B), ..Pad::default() });
+    mode.feed(Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
+    assert_eq!(mode.layout(), layout.targets.as_slice(), "the released B and new A can share an input poll");
+    assert_eq!(mode.placement_revision(), revision.wrapping_add(2));
+    assert!(mode.path_edit(1).is_none(), "the previous target's path stays detached");
+    assert!(!mode.path_edit_anchor_settled(original.slot));
+    mode.check_placements(|_| None);
+    assert!(mode.path_edit_anchor_settled(original.slot));
+
+    let mask = mode.allowed_path_slots();
+    assert_eq!(bank.revise_path(rules, mask, &original), Some(rules), "identical authored geometry reuses the bank entry");
+    mode.apply_path_edit(&original, rules);
+    let (compiled, signature) = bank.geometry(rules).unwrap();
+    mode.adopt_paths(rules, compiled, signature);
+    assert_eq!(mode.path_edit(1), Some(original));
+    assert_eq!(mode.path_signature, signature);
+    assert_ne!(mode.path_generation, generation);
+}
+
+#[test]
+fn editor_fence_does_not_expose_a_speculative_path_to_other_commands() {
+    let fence = CourseFence::new();
+    assert!(fence.begin());
+    assert!(!fence.begin_edit());
+    fence.complete();
+    assert!(fence.begin_edit());
+    assert!(fence.pending());
+    assert!(!fence.begin());
+    assert!(!fence.begin_edit());
+    fence.complete_edit();
+    assert!(!fence.pending());
+    assert!(fence.begin());
+    fence.complete();
+}
+
+#[test]
+fn candidate_load_does_not_stamp_a_file_and_use_requires_the_accepted_binding() {
+    let scratch = crate::test_scratch::Scratch::new("btt-pending-path-use");
+    let root = scratch.join("root");
+    let layout = course(10, [0.0, 0.0], vec![path(0, [100, 0])]);
+    let id = save_new_with_paths(&root, layout.stage, "Battlefield", &layout.targets, 2,
+        Some("old-save".to_owned()), (&layout.precision, layout.paths.as_deref().unwrap())).unwrap();
+    let staged = load_candidate(&root, &id, 10).unwrap();
+    let stamp = staged.play_stamp();
+    assert_eq!(library(&root).load(&id).unwrap().used, staged.used);
+    assert!(load_candidate(&root, &id, 11).is_err());
+
+    use_file(&root, &id, Some("new name")).unwrap();
+    let (used, _) = finish_layout_use(&root, &id, 10, stamp).unwrap();
+    assert_eq!(used.name, "new name");
+    assert_eq!(used.start_save.as_deref(), Some("old-save"));
+
+    let mut changed = used;
+    changed.start_save = Some("unrelated-save".to_owned());
+    library(&root).overwrite(&id, &changed).unwrap();
+    assert!(finish_layout_use(&root, &id, 10, stamp).is_err());
+    assert_eq!(library(&root).load(&id).unwrap(), changed);
 }
 
 #[test]

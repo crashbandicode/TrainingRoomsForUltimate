@@ -28,6 +28,7 @@ def main():
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
+        "pub(crate) fn apply_used_layout(", "pub(crate) fn placement_revision(",
         "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
         "pub(crate) fn adopt_paths(", "fn moving_slot(",
         "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
@@ -82,6 +83,7 @@ struct Btt {
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, still: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, unchecked: u8, rules: RuleHandle,
+    placement_revision: u32, terrain_load: Option<()>,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
     pending_hot: Option<Hot>, allowed_paths: u32, paths_handle: RuleHandle, paths: motion::CompiledPaths,
     path_signature: u64, path_generation: u32, poses: [[[f32; 2]; 6]; 2],
@@ -90,6 +92,9 @@ impl Btt {
     fn done(&mut self) { self.phase = Phase::Done; }
     fn none(&mut self) {}
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
+    fn set_path_pad_style(&mut self, _: bool) {}
+    fn settle_path_edit(&mut self, _: impl FnMut(u32) -> Option<bool>) {}
+    fn path_input(&mut self, pad: Pad, _: &mut impl FnMut(i32, ()) -> Option<u32>) -> Pad { pad }
     // The production Plus branch and hot-five Load call are the only placement
     // controls this probe sends. Cursor, camera and other controls are absent.
     fn placing(&mut self, p: Pad, _: u16, _: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
@@ -138,6 +143,18 @@ fn sync_course_geometry(mode: &mut Btt) -> bool {
     mode.paths_current()
 }
 fn course_snapshot_ready() -> bool { !COURSE_FENCE.pending() && GEOMETRY_READY.load(Ordering::Acquire) }
+#[derive(Clone, Copy)]
+enum CourseCheck { Pending, Reject, Accept }
+static TERRAIN_REJECT: AtomicBool = AtomicBool::new(false);
+fn check_loaded_terrain(_: &mut Btt, hot: &Hot, _: CourseEpoch, _: Option<usize>, _: i32) -> CourseCheck {
+    if !hot.moving { CourseCheck::Accept }
+    else if TERRAIN_REJECT.load(Ordering::Acquire) { CourseCheck::Reject }
+    else { CourseCheck::Pending }
+}
+fn apply_course_changes(_: &mut Btt, _: i32, _: Option<usize>) {}
+fn path_edit_result(_: u32) -> Option<bool> { None }
+fn post_path_edit(_: i32, _: ()) -> Option<u32> { None }
+fn stage() -> i32 { 10 }
 COMMIT_HOT
 static START_SAVE: AtomicBool = AtomicBool::new(true);
 enum Game { Btt }
@@ -157,9 +174,9 @@ mod model {
     }
 }
 DISPATCH_FN
-struct Sample { held: u16, pressed: u16 }
+struct Sample { held: u16, pressed: u16, gamecube: bool }
 fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
-    let sample = Sample { held, pressed };
+    let sample = Sample { held, pressed, gamecube: false };
     let stick = [0.0; 2];
     let save = false;
     SELECT
@@ -181,11 +198,25 @@ fn main() {
         bursts: [None; 2], frames: 0, left: 0, still: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
         attempt_change: None, wrong_flash: 0, unchecked: 1, rules: RuleHandle(0),
-        course_signature: 1, assignment_signature: 2,
-        five: [Some(Hot { id, name: FixedPath("New course"), n: 2, at: saved, purple: 0, rules: RuleHandle(7) })],
+        placement_revision: 0, terrain_load: None, course_signature: 1, assignment_signature: 2,
+        five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
+            at: saved, purple: 0, rules: RuleHandle(7) })],
         ask: None, pending_hot: None, allowed_paths: u32::MAX, paths_handle: RuleHandle::ANY,
         paths: motion::CompiledPaths, path_signature: 0, path_generation: 0, poses: [[[0.0; 2]; 6]; 2],
     };
+    // Native terrain may take several admitted passes. A rejection keeps
+    // the exact active layout and cannot queue the candidate's save binding.
+    poll(&mut b, 0, 0, true);
+    assert!(b.pending_hot().is_some());
+    assert!(!course_snapshot_ready());
+    TERRAIN_REJECT.store(true, Ordering::Release);
+    poll(&mut b, 0, 0, false);
+    assert!(b.pending_hot().is_none());
+    assert!(course_snapshot_ready());
+    assert_eq!((b.n, b.unchecked, b.rules.0), (1, 1, 0));
+    assert!(ASKS.0.lock().unwrap().is_empty());
+
+    b.five[0].as_mut().unwrap().moving = false;
     WRITER_BUSY.store(true, Ordering::Release);
     poll(&mut b, 0, 0, true);
     assert_eq!((b.n, b.unchecked, b.rules.0), (1, 1, 0));
@@ -197,13 +228,13 @@ fn main() {
     poll(&mut b, 0, 0, false);
     assert_eq!((&b.at[..b.n], b.unchecked, b.rules.0), (&saved[..2], 0, 7));
     assert!(course_snapshot_ready());
-    assert_eq!(COURSE_EPOCH.load(Ordering::Acquire), 1);
+    assert_eq!(COURSE_EPOCH.load(Ordering::Acquire), 2);
     poll(&mut b, bit(PLUS), bit(PLUS), false);
     assert_eq!(b.phase, Phase::Ready);
     assert_eq!(b.attempt_change, Some(AttemptChange::Fresh));
     let ticket = {
         let asks = ASKS.0.lock().unwrap();
-        let [(use_epoch, Ask::Use(10, actual_id)), (race_epoch, Ask::Race(ticket))] = asks.as_slice() else {
+        let [(use_epoch, Ask::Use(10, actual_id, 13)), (race_epoch, Ask::Race(ticket))] = asks.as_slice() else {
             panic!("layout binding must precede the race: {asks:?}");
         };
         assert_eq!(*actual_id, id);
@@ -307,7 +338,8 @@ mod close_options {
         ("PHASE", item(btt, "pub enum Phase")),
         ("PAD", item(btt, "pub struct Pad")),
         ("ATTEMPT_CHANGE", item(btt, "pub enum AttemptChange")),
-        ("HOT", item(btt, "pub struct Hot")),
+        ("HOT", item(btt, "pub struct Hot").replace('#[cfg(target_os = "switch")]', "")
+                 .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),
