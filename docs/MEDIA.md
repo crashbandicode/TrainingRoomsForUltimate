@@ -17,6 +17,7 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 
 | Release | Source MP4 | Source time | Preview | Encoded |
 | --- | --- | --- | --- | --- |
+| [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [path-editor.mp4](media/path-editor.mp4) | 2.4–7.9 s | [path-editor.webp](media/previews/path-editor.webp) | 480×270, 12 fps, 875,174 B, SHA-256 `46d33b427be844fa` |
 | [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | [break-the-targets-trace-selector.mp4](media/break-the-targets-trace-selector.mp4) | 0–4.9 s | [break-the-targets-trace-selector.webp](media/previews/break-the-targets-trace-selector.webp) | 480×270, 12 fps, 150,090 B, SHA-256 `47a5217246ea34e9` |
 | [v0.2.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0) | [tut-match-make-macro.mp4](media/tut-match-make-macro.mp4) | 4.4–9.9 s | [tut-match-make-macro.webp](media/previews/tut-match-make-macro.webp) | 480×270, 12 fps, 897,570 B, SHA-256 `93e6cac4d97d6592` |
 | [v0.4.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.1) | [training-ice-climbers-forms.mp4](media/training-ice-climbers-forms.mp4) | 2–7.5 s | [training-ice-climbers-forms.webp](media/previews/training-ice-climbers-forms.webp) | 480×270, 12 fps, 798,090 B, SHA-256 `f5858daef71ffcce` |
