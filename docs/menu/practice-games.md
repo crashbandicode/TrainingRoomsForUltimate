@@ -33,9 +33,9 @@ On Fighters & Stages, A opens a game’s settings.
 
 | Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Start, Stop | | Start opens placement if there are no red targets. |
-| Record Trace | Player 1 | Use your Record chord to start and stop. |
-| Review Trace | Last trace | A toggles a frame hitbox. L/R browses selections. A removes one. Y twice clears all. |
+| Start, Stop | | Start opens placement without reds. |
+| Record Trace | Player 1 | Record chord starts/stops capture. |
+| Review Trace | Last trace | L/R browses selections. A removes one. Y twice clears all. |
 | Projectiles break targets | Off, **On** | Includes Thunder’s bolt. |
 | Place targets | 30 discs, six paths, 24 points per path | A places. B removes the last disc and path. X switches colours. Plus starts. |
 | Trace target path | A to start, A to keep | Aim first. Hold R (Pro) or Z (GameCube) to trace. |
@@ -43,13 +43,13 @@ On Fighters & Stages, A opens a game’s settings.
 | Path speed | ½×, **1×**, 2× | Half, one or two stage units per tick. |
 | Back and forth | **On**, Off | On reverses at each end. Off stops at the far end. |
 | Preview course | All paths from their anchors | Clock and scoring off. B returns. |
-| Saved layouts | Current stage | Five most recent first. |
+| Saved layouts | Current stage | Newest five first. |
 | Purple targets | Purple bands, dark rings | Breaking one restarts the course. |
 | Start from save state | **Off**, On | Loads the bound save at Start, failure and finish. |
 | Course saved with On | | Remembers the save. If missing, Load keeps the current binding. |
-| Target requirements | **Any selected**, Random per target, Any hit | Any hit keeps your choices for later. Random assigns each red a hitbox number. |
+| Target requirements | **Any selected**, Random per target, Any hit | Any hit keeps choices. Random assigns each red a number. |
 | Wrong hit flash | Off, On | Flashes at the contact point. |
-| Accuracy tracking | Off, On | Counts valid hits, wrong hits and precision. |
+| Accuracy tracking | Off, On | Shows valid/wrong hits and precision. |
 | Hit streak | **Off**, On | As in Eggs-ercise. |
 | CPU during a game | **Hide**, Show | As in Eggs-ercise. |
 
