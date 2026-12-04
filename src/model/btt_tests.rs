@@ -128,6 +128,7 @@ struct SnapPad {
     binds: chords::ChordSet,
     surfaces: crate::model::tech::surface::Surfaces,
     projected: usize,
+    available: bool,
 }
 
 impl SnapPad {
@@ -143,7 +144,7 @@ impl SnapPad {
             passable: true,
         }));
         Self { style, was: 0, detector: chords::Detector::new(), binds: chords::ChordSet::factory(),
-            surfaces, projected: 0 }
+            surfaces, projected: 0, available: true }
     }
 
     fn poll(&mut self, btt: &mut Btt, raw: u32, stick: [f32; 2], provisional: bool) {
@@ -159,6 +160,7 @@ impl SnapPad {
         let projected = &mut self.projected;
         assert!(btt.feed_snap_cursor(pad, provisional, |_, _, _| None, |from, motion| {
             *projected += 1;
+            if !self.available { return None; }
             let free = [from[0] + motion[0], from[1] + motion[1]];
             let point = Spot::nearest(surfaces, Vec2 { x: free[0], y: free[1] }, None)?.point();
             Some((free, [point.x, point.y]))
@@ -236,6 +238,52 @@ fn btt_snap_gamecube_right_trigger_analog_or_dpad_cancels_target_options() {
         assert!(sim.btt.path_panel().is_none(), "movement owns the previous shoulder tap");
         assert_eq!(painted_cursor(&sim.btt), Some([x, SNAP_TEST_Y]));
     }
+}
+
+#[test]
+fn btt_snap_gamecube_trigger_arms_during_dpad_repeat_idle() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(STYLE_GAMECUBE);
+    pad.poll(&mut sim.btt, raw::DPAD_LEFT, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([-1., 15.]));
+    pad.poll(&mut sim.btt, raw::DPAD_LEFT | raw::R, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([-1., SNAP_TEST_Y]));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    assert!(sim.btt.path_panel().is_none());
+}
+
+#[test]
+fn btt_snap_busy_or_cold_projection_never_substitutes_free_motion_or_a() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    pad.available = false;
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([0., 15.]));
+    assert!(!sim.btt.placement_pending());
+    assert!(sim.text().contains(UNVERIFIED_POSITION));
+
+    pad.available = true;
+    pad.poll(&mut sim.btt, raw::L, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+
+    pad.available = false;
+    pad.poll(&mut sim.btt, raw::L | raw::A, [1., 1.], false);
+    sim.btt.check_placements(|at| {
+        assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
+        PointCheck::Legal
+    });
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+    assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
 }
 
 #[test]

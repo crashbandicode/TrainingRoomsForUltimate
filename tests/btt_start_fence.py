@@ -241,6 +241,7 @@ mod egg_zone {
     pub fn with_main<T>(_: i32, _: Option<T>, _: impl FnOnce(&[[[f32; 2]; 2]]) -> T) -> Option<T> { None }
 }
 mod model {
+    pub mod chords { pub mod logical { pub const L:u8=4; pub const ZR:u8=7; } }
     pub mod game_speed {
         #[derive(PartialEq)]
         pub enum Speed { X1, OneFrame }
@@ -335,6 +336,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let save = false;
     let save_at = save_epoch();
     let provisional = false;
+    let snap_owned = false;
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH

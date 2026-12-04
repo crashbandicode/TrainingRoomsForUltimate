@@ -98,7 +98,7 @@ impl Btt {
 
     pub fn set_path_pad_style(&mut self, gamecube: bool) {
         if self.editor.gamecube != gamecube {
-            self.snap_aim = None;
+            self.release_snap_hold();
         }
         self.editor.gamecube = gamecube;
     }
@@ -134,9 +134,10 @@ impl Btt {
             return false;
         }
         if !self.editor.gamecube {
-            return p.held & bit(super::super::chords::logical::L) != 0;
+            return self.editor.option_press.is_none() && p.held & bit(super::super::chords::logical::L) != 0;
         }
-        if p.held & bit(ZR) == 0 || !(armed || motion != [0.0; 2] || p.pressed & bit(A) != 0) {
+        // A held D-pad is intent even between the normal movement repeat ticks.
+        if p.held & bit(ZR) == 0 || !(armed || motion != [0.0; 2] || p.held & DPAD != 0 || p.pressed & bit(A) != 0) {
             return false;
         }
         self.editor.option_press = None;
