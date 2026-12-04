@@ -180,6 +180,7 @@ impl Btt {
 
     pub fn choose_path_entry(&mut self, action: PathEntry) {
         self.editor.choose = Some(action);
+        self.editor.option_press = None;
         self.editor.panel = None;
         self.editor.preview = None;
         self.editor.drawing = None;
@@ -277,9 +278,18 @@ impl Btt {
     pub fn path_input(&mut self, p: Pad, submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>) -> Pad {
         if self.phase != Phase::Placing { return p; }
         let pressed = |button| p.pressed & bit(button) != 0;
-        if self.editor.panel.is_some() {
+        let layout_chord = p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0;
+        let layout_action = p.save || p.load || layout_chord;
+        if self.editor.panel.is_some() && (!layout_action || self.editor.preview.is_some()) {
             self.panel_input(p, submit);
             return Pad::default();
+        }
+        if layout_action {
+            self.editor.option_press = None;
+            self.editor.choose = None;
+            self.editor.drawing = None;
+            self.editor.panel = None;
+            return p;
         }
         if let Some(action) = self.editor.choose {
             if pressed(B) {
@@ -295,8 +305,7 @@ impl Btt {
             }
         }
         let finish_latched = self.editor.drawing.as_ref().is_some_and(|draw| draw.latched && pressed(A));
-        let layout_chord = p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0;
-        let ordinary = p.save || p.load || layout_chord || [B, X, Y, PLUS].iter().any(|&key| pressed(key)) || pressed(A) && !finish_latched;
+        let ordinary = [B, X, Y, PLUS].iter().any(|&key| pressed(key)) || pressed(A) && !finish_latched;
         if ordinary {
             self.editor.option_press = None;
             self.editor.choose = None;
@@ -313,7 +322,7 @@ impl Btt {
             }
             return if draw.pending.is_some() { Pad::default() } else { p };
         }
-        if self.editor.waiting.is_some() { return p; }
+        if self.editor.choose.is_some() || self.editor.waiting.is_some() { return p; }
         if pressed(ZR) && p.held & bit(ZL) == 0 { self.editor.option_press = self.nearest_path_slot().map(|i| i as u8); }
         if self.editor.option_press.is_some() && p.pressed & !bit(ZR) != 0 { self.editor.option_press = None; }
         if p.held & bit(ZR) == 0 {
@@ -351,17 +360,21 @@ impl Btt {
 
         if let Some(point) = draw.pending {
             let anchor = self.at[usize::from(draw.slot)];
-            if !draw.snap_checked && anchor != draw.pressed_at {
-                match segment(anchor, draw.pressed_at) {
-                    SegmentCheck::Clear => {}
-                    SegmentCheck::Pending => return,
-                    SegmentCheck::Clipped(_) | SegmentCheck::Unread => {
-                        self.reject_path_draft();
-                        return;
+            if !draw.snap_checked {
+                if anchor != draw.pressed_at {
+                    match segment(anchor, draw.pressed_at) {
+                        SegmentCheck::Clear => {}
+                        SegmentCheck::Pending => return,
+                        SegmentCheck::Clipped(_) | SegmentCheck::Unread => {
+                            self.reject_path_draft();
+                            return;
+                        }
                     }
                 }
+                // The live placement check can lift a newly placed anchor.
+                draw.draft = PathDraft::new(anchor);
+                draw.snap_checked = true;
             }
-            draw.snap_checked = true;
             match draw.sample(anchor, point, &mut segment) {
                 SegmentCheck::Pending => return,
                 SegmentCheck::Unread => {
