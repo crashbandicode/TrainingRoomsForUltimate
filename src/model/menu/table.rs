@@ -193,6 +193,7 @@ pub enum Editor {
     ComboTarget,
     /// Break the Targets: close the menu into the placing view (SPEC V2.5).
     PlaceTargets,
+    TargetPath(super::super::btt::PathEntry),
     RecordTrace,
     ReviewTrace,
     /// Break the Targets: this stage's saved layouts (a file each, the hot five first).
@@ -574,6 +575,10 @@ pub static ROWS: [Row; 197] = [
       "Break the Targets: your projectiles break targets while On.\nOff: only your fighter's attacks. Eggs-ercise uses Breaks on."),
     r(BTT, "Place targets", "btt_place", Control::Editor(Editor::PlaceTargets),
       "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, X red / purple, B removes the last, + starts"),
+    r(BTT, "Trace target path", "btt_trace_path", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Trace)),
+      "Point at a placed target and press A to begin tracing.\nMove the crosshair, then press A again to keep the path."),
+    r(BTT, "Target options", "btt_path_options", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Options)),
+      "Point at a placed target and press A to open its options.\nSet speed or direction, undo, remove the path or preview the course."),
     r(BTT, "Saved layouts", "btt_layouts", Control::Editor(Editor::Layouts),
       "This stage's saved layouts, the five used last first.\nPlacing: ZL + Left/Right picks, ZL + Down saves, ZL + Up loads."),
     r(BTT, "Start from save state", "btt_start_save", Control::Dropdown(&o::BTT),

@@ -687,7 +687,7 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     let loaded = hot("held-course", "Held course", &[[60.0, -8.0]]);
     s.btt.adopt(five_of(&[loaded]), false);
     s.chord(false);
-    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "held-course"));
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "held-course"));
     s.btt.check_placements(|_| panic!("loading retires the previous layout's pending placements"));
     assert_eq!(s.btt.layout(), &[[60.0, -8.0]]);
 
@@ -712,7 +712,7 @@ fn layout_load_puts_the_targets_back() {
     assert_eq!(s.text(), "1/30   2/3 Ledge trap: 2");
     s.chord(false);
     assert_eq!((s.btt.layout(), s.text()), (&[[-30.0, 21.0], [10.0, 21.0]][..], "Loaded: Ledge trap".to_owned()));
-    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "ledge-trap"));
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "ledge-trap"));
     assert_eq!(s.btt.phase(), Phase::Placing, "still in Placing, to edit or start");
     // The writer's answer: the used file is now the newest; the choice stays on it.
     let f = *s.btt.five();
@@ -1283,7 +1283,7 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
         let body = source.split_once(start).unwrap().1.split_once(end).unwrap().0;
         assert!(body.contains("dispatch(&mut mode, "));
     }
-    let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
+    let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("fn editor_pictures(").unwrap().0;
     assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post((course_epoch(), Ask::Race(ticket)))").unwrap());
     assert!(dispatch.contains("let reload = mode.take_reload() && on();") && dispatch.contains("if reload && START_SAVE.load"));
     let gate = CourseStart::new();
@@ -1306,9 +1306,9 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(save.find("START_SAVE.load(Ordering::Acquire)").unwrap() < save.find("rr_host::bound_id(root)").unwrap());
     assert!(save.contains(".then(||"));
     let use_arm = service.split_once("Ask::Use(").unwrap().1.split_once("Ask::Delete(").unwrap().0;
-    assert!(use_arm.contains("load_course_for_play(root, id.as_str(), stage, epoch)"));
+    assert!(use_arm.contains("load_course_for_play(root, id.as_str(), stage, stamp, epoch)"));
     let worker_load = source.split_once("fn load_course_for_play(").unwrap().1.split_once("fn note_load_order(").unwrap().0;
-    let load = worker_load.find("btt::load_for_use(root, id, Some(course_stage))?").unwrap();
+    let load = worker_load.find("btt::finish_layout_use(root, id, course_stage, stamp)?").unwrap();
     let bind = worker_load.find("rr_host::bind_named(root, save)").unwrap();
     let epoch = worker_load.find("stage() == course_stage && course_epoch() == epoch").unwrap();
     assert!(load < epoch && epoch < bind && bind < worker_load.find("Ok(layout)").unwrap());
@@ -1316,10 +1316,17 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(!worker_load.contains(".load("));
 
     let menu_load = source.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
-    let snapshot = menu_load.find("load_course_for_play(root, file, request.stage, request.epoch)").unwrap();
+    let snapshot = menu_load.find("btt::load_candidate(root, file, request.stage)").unwrap();
     let rules = menu_load.find("intern_layout(&layout)").unwrap();
     let geometry = menu_load.find("hot_layout(file, &layout, rules)").unwrap();
     assert!(snapshot < rules && rules < geometry);
+    assert!(!menu_load.contains("load_course_for_play("));
+
+    let adopt = source.split_once("fn apply_course_changes(").unwrap().1.split_once("unsafe fn score_attempt(").unwrap().0;
+    let check = adopt.find("check_loaded_terrain(mode, &hot, request.epoch, fighter, stage)").unwrap();
+    let reject = adopt.find("if check == CourseCheck::Reject").unwrap();
+    let accepted = adopt.find("mode.apply_used_layout(hot)").unwrap();
+    assert!(check < reject && reject < accepted);
 
     let layouts = include_str!("../runtime/ui/layouts.rs");
     let own = layouts.split_once("impl SavedList for BttLayouts").unwrap().1.split_once("impl Ui").unwrap().0;
@@ -1522,7 +1529,7 @@ fn course_rule_sweep_never_acquires_the_game_owned_lock_on_the_writer() {
     let snapshot = game.find("mode.course_rule_roots()").unwrap();
     let post = game.find("COURSE_ROOT_READY.post(").unwrap();
     assert!(pending < claim && claim < snapshot && snapshot < post);
-    let dispatch = runtime.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
+    let dispatch = runtime.split_once("fn dispatch(").unwrap().1.split_once("fn editor_pictures(").unwrap().0;
     assert!(dispatch.find("ASKS.post(").unwrap() < dispatch.find("publish_course_roots(mode)").unwrap());
 
     let writer = runtime.split_once("fn request_course_roots(").unwrap().1.split_once("enum Contact").unwrap().0;

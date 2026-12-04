@@ -59,6 +59,15 @@ fn place_targets_closes_the_menu_with_a_request() {
     let out = m.take_outbox();
     assert!(out.place_targets && out.start == Some(Game::Btt) && !out.changed);
     assert!(!m.take_outbox().place_targets, "taken once");
+    use crate::model::btt::PathEntry;
+    for (key, entry) in [("btt_trace_path", PathEntry::Trace), ("btt_path_options", PathEntry::Options)] {
+        let mut m = menu();
+        m.activate(row(key));
+        let out = m.take_outbox();
+        assert!(m.is_closed() && out.place_targets);
+        assert_eq!((out.start, out.btt_path_entry), (Some(Game::Btt), Some(entry)));
+        assert!(m.take_outbox().btt_path_entry.is_none());
+    }
 }
 
 /// SPEC V2.5: Target speed is greyed with the reason "Targets stay still" while Break the Targets runs (rc.15: the running

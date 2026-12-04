@@ -8,6 +8,39 @@ pub(crate) const MAX_MOVING_PATHS: usize = 6;
 const MAX_VIA: usize = MAX_PATH_VERTICES - 1;
 const NO_PATH: u8 = u8::MAX;
 
+/// A placement-owned snapshot of one route. A zero length removes the path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PathEdit {
+    pub(crate) slot: u8,
+    pub(crate) anchor: [f32; 2],
+    pub(crate) via: [[i32; 2]; MAX_VIA],
+    pub(crate) len: u8,
+    pub(crate) speed: u32,
+    pub(crate) back_and_forth: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SegmentCheck {
+    Clear,
+    Clipped([f32; 2]),
+    Pending,
+    Unread,
+}
+
+impl SegmentCheck {
+    pub(crate) fn clip(self, to: [f32; 2]) -> Option<[f32; 2]> {
+        match self {
+            Self::Clear => Some(to),
+            Self::Clipped(point) => Some(point),
+            Self::Pending | Self::Unread => None,
+        }
+    }
+
+    pub(crate) fn is_clear(self) -> bool {
+        self == Self::Clear
+    }
+}
+
 #[cfg(any(test, feature = "diag"))]
 pub(super) const SPIKE_PATH: [[i32; 2]; 2] = [[0, 0], [32 * SUBUNITS, 0]];
 #[cfg(any(test, feature = "diag"))]
@@ -232,6 +265,25 @@ impl CompiledPaths {
         let end = tenth_world(path.knots[to]);
         let fraction = f64::from(progress) / f64::from(span);
         core::array::from_fn(|axis| {
+    /// Authored span for bounded stage validation, with the original anchor.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn segment(&self, slot: usize, anchor: [f32; 2], span: usize) -> Option<[[f32; 2]; 2]> {
+        let path = &self.paths[self.index(slot)?];
+        (span + 1 < usize::from(path.len)).then(|| {
+            let from = if span == 0 { anchor } else { tenth_world(path.knots[span]) };
+            [from, tenth_world(path.knots[span + 1])]
+        })
+    }
+
+    pub(crate) fn path_edit(&self, slot: usize, anchor: [f32; 2]) -> Option<PathEdit> {
+        let path = &self.paths[self.index(slot)?];
+        let mut via = [[0; 2]; MAX_VIA];
+        let len = usize::from(path.len) - 1;
+        via[..len].copy_from_slice(&path.knots[1..=len]);
+        Some(PathEdit { slot: slot as u8, anchor, via, len: len as u8, speed: path.speed,
+            back_and_forth: path.back_and_forth })
+    }
+
             let a = f64::from(start[axis]);
             (a + (f64::from(end[axis]) - a) * fraction) as f32
         })
@@ -531,6 +583,22 @@ mod tests {
         for (speed, end) in [(512, 120), (1024, 60), (2048, 30)] {
             let paths = [route(0, &points, speed, true)];
             let a = CompiledPaths::compile(&[anchor], &paths).unwrap();
+    #[test]
+    fn draft_dots_include_the_anchor_and_latest_accepted_end() {
+        let anchor = [0.0, 0.0];
+        let mut draft = PathDraft::new(anchor);
+        let mut dots = Vec::new();
+        draft.render_path().unwrap().visit_dots(anchor, 6, |point| dots.push(point));
+        assert_eq!(dots, [anchor]);
+
+        assert_eq!(draft.sample([12.0, 0.0], |_, to| Some(to), |_, _| true), DraftSample::Accepted);
+        assert_eq!(draft.sample([12.0, 8.0], |_, to| Some(to), |_, _| true), DraftSample::Accepted);
+        assert_eq!(draft.sample([30.0, 8.0], |_, to| Some(to), |_, _| false), DraftSample::Blocked);
+        dots.clear();
+        draft.render_path().unwrap().visit_dots(anchor, 6, |point| dots.push(point));
+        assert_eq!(dots, [anchor, [4.0, 0.0], [8.0, 0.0], [12.0, 0.0], [12.0, 4.0], [12.0, 8.0]]);
+    }
+
             let b = CompiledPaths::compile(&[anchor], &paths).unwrap();
             assert_eq!(a.position(0, anchor, end - 1)[0], 60.0 - world(speed as i32));
             assert_eq!(a.position(0, anchor, end), [60.0, 0.0]);
