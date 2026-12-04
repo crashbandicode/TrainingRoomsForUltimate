@@ -919,8 +919,11 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let mut mode = BTT.lock();
     let save_at = save_epoch();
     if !on() || !running() || starting() { return false; }
+    let provisional = super::game_speed::one_frame()
+        && super::game_speed::current() == crate::model::game_speed::Speed::OneFrame;
     if mode.pending_hot().is_some() {
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
+            mode.set_cursor_provisional(provisional);
             publish_path_input(&mode, true);
             return mode.phase() == Phase::Placing;
         }
@@ -937,7 +940,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
-        else { mode.feed_cursor_with(pad, stop_trace_pen) };
+        else { mode.feed_cursor_with(pad, provisional, stop_trace_pen) };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
         retire_course_requests();
@@ -1240,10 +1243,27 @@ unsafe fn move_cursor_live(mode: &mut Btt, at: usize, stage: i32, save_at: Cours
     if !current() { return; }
     let terrain = LiveTerrain::new(at, stage);
     mode.resolve_cursor_move(
-        |point| terrain.cursor_origin(point).filter(|_| current()),
-        |from, to| terrain.cursor_step(from, to).filter(|_| current()),
+        |point| terrain.cursor_origin(point).filter(|&at| {
+            current() && super::btt_terrain::mapped(stage, at, at) != crate::model::btt::motion::SegmentCheck::Unread
+        }),
+        |from, to| {
+            let to = stop_trace_pen(stage, from, to).unwrap_or(to);
+            let (at, face) = terrain.cursor_step(from, to).filter(|_| current())?;
+            // A native slide can redirect toward a second face in the
+            // cached main body. Only publish the native solution if both
+            // checks agree. Keep the new face for the next input either way.
+            let at = if at != to && stop_trace_pen(stage, from, at).is_some_and(|checked| checked != at) {
+                from
+            } else {
+                at
+            };
+            Some((at, face))
+        },
     );
-    if !current() { mode.discard_placements(); }
+    if !current() {
+        mode.clear_cursor_move();
+        mode.discard_placements();
+    }
 }
 
 /// Resolve held snapshots and pending targets on the admitted P1 pass.
@@ -1294,7 +1314,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     } else {
         None
     };
-    if native && editing {
+    if blast.is_some() && btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage)) {
         super::egg_zone::prepare_body(at, stage);
     }
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
@@ -1319,6 +1339,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             mode.adopt(five, saved);
         }
         if !on || starting() {
+            mode.clear_cursor_move();
             mode.discard_placements();
             discard_held_saves();
         } else if mode.phase() == Phase::Placing && !owners.covers_strip() && !super::states::buff_hold()
@@ -1436,7 +1457,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         // For the Eden rows: a line per change, and while Running (its clock changes every frame) every tenth, or on a break.
         #[cfg(feature = "diag")]
         if phase != Phase::Running || broken > 0 || DIAG.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
-            let (n, cursor) = (mode.layout().len(), mode.cursor());
+            let (n, cursor) = (mode.layout().len(), mode.draw_cursor());
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
         }
     }

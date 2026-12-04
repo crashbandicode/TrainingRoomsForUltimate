@@ -23,7 +23,10 @@ def main():
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
     fighter_pass = item(runtime, "unsafe fn pass(")
-    assert "mode.feed_cursor_with(pad, stop_trace_pen)" in poll, "cached misses must queue, not discard, requested movement"
+    assert "mode.feed_cursor_with(pad, provisional, stop_trace_pen)" in poll, "only One Frame may publish an unverified step"
+    warm = fighter_pass.index("btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage))")
+    assert warm < fighter_pass.index("super::egg_zone::prepare_body(at, stage)")
+    assert "mode.draw_cursor()" in fighter_pass, "native cursor diagnostics must observe the same publication as HUD"
     assert "move_cursor_live(&mut mode, at, stage, save_at)" in fighter_pass, "only the admitted fighter pass may retry a cursor step"
     assert "move_cursor_live(" not in poll, "the poll must not read native terrain"
     check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
@@ -42,7 +45,7 @@ def main():
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
         "pub(crate) fn check_placements(",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
-        "pub fn take_reload(", "pub(crate) fn feed_cursor_with(", "fn load(&mut self, pick:", "pub fn apply(",
+        "pub fn take_reload(", "pub(crate) fn feed_cursor_with(", "fn feed_cursor_inner(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
         "pub(crate) fn apply_used_layout(", "pub(crate) fn placement_revision(",
         "pub(crate) fn path_edit_matches(", "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
@@ -125,6 +128,7 @@ impl Btt {
     fn settled_path_anchor(&mut self, _: usize, _: Option<usize>) { unreachable!() }
     fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn clear_cursor_move(&mut self) {}
+    fn set_cursor_provisional(&mut self, _: bool) {}
     fn cursor_move_pending(&self) -> bool { false }
     fn preview_tick(&self) -> Option<u32> { None }
     fn path_waits_for_frame(&self) -> bool { false }
@@ -136,7 +140,7 @@ impl Btt {
     fn wrong_feedback(&mut self, _: u32, _: u32) {}
     // The production Plus branch and hot-five Load call are the only placement
     // controls this probe sends. Cursor, camera and other controls are absent.
-    fn placing(&mut self, p: Pad, _: u16, _: impl FnOnce(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>) {
+    fn placing(&mut self, p: Pad, _: u16, _: Option<bool>, _: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>) {
         let pressed = |x: u8| p.pressed & bit(x) != 0;
         let pick = 0;
         PLUS_BRANCH
@@ -306,6 +310,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let stick = [0.0; 2];
     let save = false;
     let save_at = save_epoch();
+    let provisional = false;
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
