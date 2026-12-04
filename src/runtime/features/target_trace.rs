@@ -175,6 +175,19 @@ pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
     if remaining && take.push(pose, body, z, hits) {
         CAPTURED.store(take.len() as u32, Release);
         #[cfg(feature = "diag")]
+        if let Some(pose) = pose.filter(|_| crate::runtime::diag_reload::path_observing()) {
+            use crate::runtime::diag_reload::{pack_floats, path_event};
+            if let Some(animation) = PackedPose(pose.motion).get() {
+                path_event(29, index as u64, pose.at, animation.motion, pack_floats([animation.frame, pose.facing]));
+            }
+            for hit in hits {
+                let Hit(a, b, radius, _) = hit.pill;
+                let key = (u64::from(hit.key.ordinal) << 32) | u64::from(hit.key.slot);
+                path_event(28, key, [a[0], a[1]], pack_floats([b[0], b[1]]),
+                    ((index as u64) << 32) | u64::from(radius.to_bits()));
+            }
+        }
+        #[cfg(feature = "diag")]
         crate::runtime::diag_log::enqueue_diagnostic(format_args!(
             "[TargetTrace] capture tick={} cursor={index} hits={} available={}",
             super::hitbox::trace_tick(), hits.len(), u8::from(pose.is_some()),

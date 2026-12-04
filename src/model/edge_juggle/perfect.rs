@@ -200,6 +200,12 @@ pub fn on_main_boundary(main: &[Segment], point: Point) -> bool {
     })
 }
 
+/// The boundary itself is outside the strict solid interior.
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn inside_main(main: &[Segment], point: Point) -> bool {
+    cursor_inside(main, point.map(f64::from))
+}
+
 fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
     let mut inside = false;
     for &[a, b] in main {

@@ -119,7 +119,7 @@ fn wrong_hit_feedback_only_tints_a_live_red_target() {
     s.btt.attempt_ready();
     s.tap(&[A]);
     s.btt.pass_indexed(true, |i, _| i == 0);
-    s.btt.wrong_feedback(0b111, true);
+    s.btt.wrong_feedback(0b111, 0b111);
     let looks = s.btt.look();
     let count = looks.iter().flatten().filter(|(_, look)| look.wrong).count();
     assert_eq!(count, 1);
@@ -289,7 +289,7 @@ fn btt_placing_inputs() {
     s.push([1.0, 0.0], 6);
     assert_eq!(s.btt.cursor(), Some([12.0, 15.0]));
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned()));
     for (x, y) in [(-80.0, 15.0), (-40.0, 15.0), (40.0, 15.0), (80.0, 15.0), (-80.0, 55.0), (-40.0, 55.0), (0.0, 55.0), (40.0, 55.0)] {
         s.place_at(x, y);
     }
@@ -352,7 +352,7 @@ fn btt_overlap_rule_is_strict_at_apart() {
         (s.btt.layout().len() == 2, s.text())
     };
     let refused = "Too close to another target".to_owned();
-    let placed = "2/30   A place  B undo  + start".to_owned();
+    let placed = "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned();
     assert_eq!(second(7, 0), (false, refused.clone()), "7.0 apart, along x");
     assert_eq!(second(8, 0), (true, placed.clone()), "exactly 8.0 apart, along x: accepted");
     assert_eq!(second(0, 7), (false, refused.clone()), "7.0 apart, along y");
@@ -625,7 +625,7 @@ fn btt_layout_per_stage() {
 /// A saved layout as the writer publishes it: file `id`, `name`, its targets.
 fn hot(id: &str, name: &str, at: &[[f32; 2]]) -> Hot {
     let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec(),
-        purple: vec![], start_save: None, precision: CoursePrecision::default() };
+        purple: vec![], start_save: None, precision: CoursePrecision::default(), paths: None };
     five(&[(id.into(), layout)], 1)[0].expect("one")
 }
 
@@ -659,7 +659,7 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     for _ in 0..2 {
         s.chord(true);
         match s.btt.take_ask() {
-            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
+            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
             other => panic!("a new file each time: {other:?}"),
         }
     }
@@ -687,16 +687,16 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     let loaded = hot("held-course", "Held course", &[[60.0, -8.0]]);
     s.btt.adopt(five_of(&[loaded]), false);
     s.chord(false);
-    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "held-course"));
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "held-course"));
     s.btt.check_placements(|_| panic!("loading retires the previous layout's pending placements"));
     assert_eq!(s.btt.layout(), &[[60.0, -8.0]]);
 
     match before_undo {
-        Some(Ask::Save(10, 2, at, 0, RuleHandle::ANY)) => assert_eq!(at[..2], [first, second]),
+        Some(Ask::Save(10, 2, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..2], [first, second]),
         other => panic!("first held save: {other:?}"),
     }
     match after_undo {
-        Some(Ask::Save(10, 1, at, 0, RuleHandle::ANY)) => assert_eq!(at[0], first),
+        Some(Ask::Save(10, 1, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[0], first),
         other => panic!("second held save: {other:?}"),
     }
 }
@@ -712,7 +712,7 @@ fn layout_load_puts_the_targets_back() {
     assert_eq!(s.text(), "1/30   2/3 Ledge trap: 2");
     s.chord(false);
     assert_eq!((s.btt.layout(), s.text()), (&[[-30.0, 21.0], [10.0, 21.0]][..], "Loaded: Ledge trap".to_owned()));
-    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "ledge-trap"));
+    assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "ledge-trap"));
     assert_eq!(s.btt.phase(), Phase::Placing, "still in Placing, to edit or start");
     // The writer's answer: the used file is now the newest; the choice stays on it.
     let f = *s.btt.five();
@@ -742,7 +742,7 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
     s.btt.adopt(three(), false);
     s.idle(130);
-    assert_eq!(s.text(), "1/30   A place  B undo  + start", "nothing chosen yet");
+    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  R trace  ZR options", "nothing chosen yet");
     let mut seen = vec![];
     for k in [DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
         s.tap(&[ZL, k]);
@@ -908,7 +908,7 @@ fn btt_best_pool_retains_sixteen_fifo_layouts() {
     fn finish(b: &mut Btt, x: f32, frames: u32) {
         let mut at = [[0.0; 2]; MAX];
         at[0] = [x, 15.0];
-        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, at, purple: 0, rules: RuleHandle::ANY });
+        b.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1, stamp: 0, at, purple: 0, rules: RuleHandle::ANY });
         b.close_menu(true, false);
         b.feed(Pad { pressed: bit(A), ..Pad::default() });
         for _ in 0..frames { b.pass(true, |_| false); }
@@ -1283,9 +1283,9 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
         let body = source.split_once(start).unwrap().1.split_once(end).unwrap().0;
         assert!(body.contains("dispatch(&mut mode, "));
     }
-    let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
-    assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post(Ask::Race(ticket))").unwrap());
-    assert!(dispatch.contains("let reload = mode.take_reload() && on();") && dispatch.contains("if reload && START_SAVE.load"));
+    let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("fn editor_pictures(").unwrap().0;
+    assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post((course_epoch(), Ask::Race(ticket)))").unwrap());
+    assert!(dispatch.contains("mode.pending_hot().is_none() && course_snapshot_ready() && mode.take_reload() && on()") && dispatch.contains("if reload && START_SAVE.load"));
     let gate = CourseStart::new();
     let old = gate.queue();
     gate.cancel();
@@ -1306,19 +1306,27 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(save.find("START_SAVE.load(Ordering::Acquire)").unwrap() < save.find("rr_host::bound_id(root)").unwrap());
     assert!(save.contains(".then(||"));
     let use_arm = service.split_once("Ask::Use(").unwrap().1.split_once("Ask::Delete(").unwrap().0;
-    assert!(use_arm.contains("load_course_for_play(root, id.as_str(), stage)"));
+    assert!(use_arm.contains("load_course_for_play(root, id.as_str(), stage, stamp, epoch)"));
     let worker_load = source.split_once("fn load_course_for_play(").unwrap().1.split_once("fn note_load_order(").unwrap().0;
-    let load = worker_load.find("btt::load_for_use(root, id, Some(stage))?").unwrap();
+    let load = worker_load.find("btt::finish_layout_use(root, id, course_stage, stamp)?").unwrap();
     let bind = worker_load.find("rr_host::bind_named(root, save)").unwrap();
-    assert!(load < bind && bind < worker_load.find("Ok(layout)").unwrap());
+    let epoch = worker_load.find("stage() == course_stage && course_epoch() == epoch").unwrap();
+    assert!(load < epoch && epoch < bind && bind < worker_load.find("Ok(layout)").unwrap());
     assert!(worker_load.contains("layout.start_save.as_deref()"));
     assert!(!worker_load.contains(".load("));
 
-    let menu_load = source.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
-    let snapshot = menu_load.find("load_course_for_play(root, file, request.stage)").unwrap();
-    let rules = menu_load.find("intern(&layout.precision)").unwrap();
+    let menu_load = source.split_once("CourseCommand::Menu(CourseAction::Load(id)) =>").unwrap().1.split_once("CourseCommand::Path(").unwrap().0;
+    let snapshot = menu_load.find("btt::load_candidate(root, file, request.stage)").unwrap();
+    let rules = menu_load.find("intern_layout(&layout)").unwrap();
     let geometry = menu_load.find("hot_layout(file, &layout, rules)").unwrap();
     assert!(snapshot < rules && rules < geometry);
+    assert!(!menu_load.contains("load_course_for_play("));
+
+    let adopt = source.split_once("fn apply_course_changes(").unwrap().1.split_once("unsafe fn score_attempt(").unwrap().0;
+    let check = adopt.find("check_loaded_terrain(mode, &hot, request.epoch, &certify)").unwrap();
+    let reject = adopt.find("if check == CourseCheck::Reject").unwrap();
+    let accepted = adopt.find("mode.apply_used_layout(hot)").unwrap();
+    assert!(check < reject && reject < accepted);
 
     let layouts = include_str!("../runtime/ui/layouts.rs");
     let own = layouts.split_once("impl SavedList for BttLayouts").unwrap().1.split_once("impl Ui").unwrap().0;
@@ -1330,14 +1338,14 @@ fn course_save_wiring_records_and_rebinds_after_use() {
 fn layout_at_file_limit() -> Layout {
     let mut layout = Layout {
         schema_version: 3, name: "N".to_owned(), stage: 10, used: 9, targets: vec![[0.0, 15.0]],
-        purple: Vec::new(), start_save: None,
+        purple: Vec::new(), start_save: None, paths: None,
         precision: CoursePrecision {
             selections: Vec::new(),
             options: CourseOptions { flash: true, counters: true, random: false },
         },
     };
     let size = |layout: &Layout| serde_json::to_vec(layout).unwrap().len();
-    let max = Layout::MAX_FILE_BYTES as usize;
+    let max = Layout::LEGACY_FILE_BYTES as usize;
     for number in 0.. {
         layout.precision.selections.push(CourseSelection {
             key: TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x12ab_0000_0000 + u64::from(number), ordinal: 0 },
@@ -1373,7 +1381,9 @@ fn loading_a_full_course_preserves_the_file_when_its_use_stamp_grows() {
     assert_eq!(library(root.path()).load(&id).unwrap(), layout);
 
     let invalid = root.join(DIR).join("oversized.json");
-    std::fs::write(&invalid, [b' '; Layout::MAX_FILE_BYTES as usize + 1]).unwrap();
+    let mut oversized = original;
+    oversized.push(b' ');
+    std::fs::write(&invalid, oversized).unwrap();
     assert!(matches!(use_file(root.path(), "oversized", None), Err(StoreError::FileTooLarge { .. })));
 }
 
@@ -1447,7 +1457,7 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
     sim.chord(false);
     assert_eq!(sim.btt.course_rules(), first.rules);
     sim.chord(true);
-    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules)) if rules == first.rules));
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _)) if rules == first.rules));
     sim.tap(&[PLUS]);
     sim.btt.reset();
     assert_eq!(sim.btt.course_rules(), first.rules);
@@ -1519,7 +1529,7 @@ fn course_rule_sweep_never_acquires_the_game_owned_lock_on_the_writer() {
     let snapshot = game.find("mode.course_rule_roots()").unwrap();
     let post = game.find("COURSE_ROOT_READY.post(").unwrap();
     assert!(pending < claim && claim < snapshot && snapshot < post);
-    let dispatch = runtime.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
+    let dispatch = runtime.split_once("fn dispatch(").unwrap().1.split_once("fn editor_pictures(").unwrap().0;
     assert!(dispatch.find("ASKS.post(").unwrap() < dispatch.find("publish_course_roots(mode)").unwrap());
 
     let writer = runtime.split_once("fn request_course_roots(").unwrap().1.split_once("enum Contact").unwrap().0;
@@ -1529,7 +1539,13 @@ fn course_rule_sweep_never_acquires_the_game_owned_lock_on_the_writer() {
     let reclaim = writer.split_once("fn reclaim_course_rules(").unwrap().1.split_once("pub(super) fn service(").unwrap().0;
     assert!(reclaim.find("COURSE_ROOT_REQUEST.store(0,").unwrap() < reclaim.find("COURSE_ROOT_READY.drain(").unwrap());
     assert!(reclaim.contains("generation == sweep.generation"));
-    assert!(reclaim.contains("RESULT.read()"));
+    for roots in ["previous_hot", "current_hot"] {
+        assert!(reclaim.contains(&format!("sweep.{roots}.contains(&Some(handle))")));
+    }
+    let publish = writer.split_once("fn publish_hot_five(").unwrap().1;
+    let retire = publish.find("sweep.previous_hot = sweep.current_hot;").unwrap();
+    let keep = publish.find("sweep.current_hot = five.each_ref()").unwrap();
+    assert!(retire < keep && keep < publish.find("RESULT.publish(").unwrap());
     let service = writer.split_once("pub(super) fn service(").unwrap().1;
     assert!(service.find("ASKS.drain(").unwrap() < service.find("reclaim_course_rules(sweep)").unwrap());
     assert!(service.find("reclaim_course_rules(sweep)").unwrap() < service.find("service_course_requests(root)").unwrap());
@@ -1586,9 +1602,9 @@ fn precision_course_queue_holds_through_each_accepted_edit() {
 
     let runtime = include_str!("../runtime/features/btt.rs");
     let publisher = runtime.split_once("fn publish_course_rules(").unwrap().1.split_once("pub fn selected_number(").unwrap().0;
-    assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);\n        wake_course_menu();"));
+    assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);"));
     assert!(publisher.contains("COURSE_FENCE.complete();\n    wake_course_menu();"));
-    assert!(publisher.contains("OPEN.load(Ordering::Acquire) && !COURSE_FENCE.pending()"));
+    assert!(publisher.contains("OPEN.load(Ordering::Acquire) && course_snapshot_ready()"));
 }
 
 /// The cases of this module in one table.
@@ -1629,5 +1645,178 @@ fn case_table() {
         ("btt_projectile_miss_has_no_break", btt_projectile_miss_has_no_break as fn()),
         ("btt_fired_bullet_survives_an_empty_current_ring", btt_fired_bullet_survives_an_empty_current_ring as fn()),
     ]);
+}
+
+#[test]
+fn btt_path_spike_requires_an_explicit_empty_start() {
+    let mut mode = Btt::IDLE;
+    let anchor = [-0.0f32, 15.125];
+    assert!(!mode.start_path_spike(anchor));
+    mode.enter(10);
+    mode.close_menu(true, true);
+    assert!(mode.layout().is_empty());
+    assert!(!mode.start_path_spike([f32::NAN, 0.0]));
+
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    assert!(!mode.start_path_spike(anchor));
+    mode.feed(Pad { pressed: bits(&[PLUS]), ..Pad::default() });
+    let static_at = mode.layout()[0];
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    for tick in [false, true, true] {
+        assert_eq!(mode.pass_indexed_with_key(tick, |slot, at, key| {
+            assert_eq!((slot, at), (0, static_at));
+            assert_eq!(key, (u64::from(at[0].to_bits()) << 32) | u64::from(at[1].to_bits()));
+            assert!(!Btt::is_moving_target_key(key));
+            None
+        }), 0);
+    }
+    let committed = mode.lockon_targets(false)[0].unwrap();
+    let next = mode.lockon_targets(true)[0].unwrap();
+    assert_eq!((next.key, next.at), (committed.key, static_at));
+
+    mode.enter(11);
+    assert!(mode.start_path_spike(anchor));
+    assert_eq!(mode.phase(), Phase::Ready);
+    assert_eq!(mode.attempt_change(), Some(AttemptChange::Fresh));
+    assert_eq!(mode.course_rules(), RuleHandle::ANY);
+    assert_eq!(mode.red_mask(), 1);
+    assert_eq!(mode.layout()[0].map(f32::to_bits), anchor.map(f32::to_bits));
+    assert_eq!(mode.target_position(0).map(f32::to_bits), anchor.map(f32::to_bits));
+    assert!(mode.lockon_targets(false).iter().all(Option::is_none));
+
+    mode.enter(10);
+    assert_eq!(mode.layout(), &[static_at]);
+    mode.enter(11);
+    assert!(mode.layout().is_empty());
+    assert!(mode.start_path_spike(anchor));
+    mode.close_menu(false, false);
+    assert_eq!(mode.phase(), Phase::Off);
+    assert!(mode.layout().is_empty());
+}
+
+#[test]
+fn btt_path_spike_keeper_holds_the_committed_sample_and_retry_rekeys() {
+    let mut mode = Sim::placing().btt;
+    let anchor = [-16.0, 15.125];
+    assert!(mode.start_path_spike(anchor));
+    mode.attempt_ready();
+    mode.pass(true, |_| panic!("Ready cannot score"));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+
+    let first = mode.lockon_targets(true)[0].unwrap();
+    assert_eq!(first.at, anchor);
+    assert_eq!(mode.path_sample(), Some((0, first.key)));
+    for tick in 0..=66 {
+        let next = mode.lockon_targets(true)[0].unwrap();
+        let x = if tick <= 64 { tick } else { 128 - tick };
+        let expected = [anchor[0] + x as f32 * 0.5, anchor[1]];
+        assert_eq!((next.key, next.at), (first.key, expected));
+        let keeper = mode.keeper(11);
+        assert!(keeper);
+        assert_eq!(mode.pass_indexed_with_key(keeper, |slot, at, key| {
+            assert_eq!((slot, at, key), (0, expected, first.key));
+            None
+        }), 0);
+        for _ in 0..2 {
+            mode.feed(Pad::default());
+            let keeper = mode.keeper(22);
+            assert!(!keeper);
+            mode.pass(keeper, |at| {
+                assert_eq!(at, expected);
+                false
+            });
+            let picture = mode.sample_simulation_pictures()[0].unwrap();
+            assert_eq!((picture.0, picture.1.picture), (expected, EggPicture::Whole));
+            assert_eq!(mode.lockon_targets(false)[0].unwrap().at, expected);
+            assert_eq!(mode.practice_fields().attempt_frames, Some(tick + 1));
+            assert_eq!(mode.path_sample(), Some((tick + 1, first.key)));
+        }
+    }
+    assert_eq!(mode.layout(), &[anchor]);
+    mode.reset();
+    assert_eq!(mode.phase(), Phase::Ready);
+    assert_eq!(mode.editor_pictures().unwrap()[0].unwrap().0, anchor);
+    assert_eq!(mode.practice_fields().attempt_frames, Some(0));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    let retry = mode.lockon_targets(false)[0].unwrap();
+    assert_eq!(retry.at, anchor);
+    assert_ne!(retry.key, first.key);
+}
+
+#[test]
+fn btt_path_spike_scores_the_sample_and_bursts_at_the_same_centre() {
+    let mut mode = Sim::placing().btt;
+    let anchor = [-16.0, 15.0];
+    assert!(mode.start_path_spike(anchor));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    for _ in 0..17 {
+        mode.pass(true, |_| false);
+    }
+
+    let old = [anchor[0], anchor[1], 0.0];
+    let miss = Hit(old, old, 1.0, 1.0);
+    assert_eq!(mode.pass(false, |at| eggs::breaks(eggs::ANY, false, &miss, at)), 0);
+
+    let drawn = mode.sample_simulation_pictures()[0].unwrap().0;
+    assert_eq!(drawn, [-8.0, 15.0]);
+    let p = [drawn[0], drawn[1], 0.0];
+    let hit = Hit(p, p, 1.0, 1.0);
+    assert_eq!(mode.pass(false, |at| {
+        assert_eq!(at, drawn);
+        eggs::breaks(eggs::ANY, false, &hit, at)
+    }), 1);
+    let burst = mode.sample_simulation_pictures()[0].unwrap();
+    assert_eq!((burst.0, burst.1.picture), (drawn, EggPicture::Cracked));
+    assert_eq!(mode.phase(), Phase::Done);
+    assert_eq!(mode.practice_fields().score, Some(1));
+    assert!(mode.lockon_targets(true).iter().all(Option::is_none));
+}
+
+#[test]
+fn btt_path_helper_break_bursts_at_the_assigned_interval_without_rewinding_the_keeper() {
+    let mut mode = Sim::placing().btt;
+    let anchor = [-28.0, 6.0];
+    assert!(mode.start_path_spike(anchor));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+
+    for _ in 0..136 {
+        assert_eq!(mode.pass_indexed_with_key(true, |_, _, _| None), 0);
+    }
+    let assigned = mode.lockon_targets(false)[0].unwrap();
+    assert_eq!(assigned.at, [-24.5, 6.0]);
+    assert!(Btt::is_moving_target_key(assigned.key));
+    assert_eq!(mode.pass_indexed_with_key(true, |slot, sampled, key| {
+        assert_eq!((slot, sampled, key), (0, [-24.0, 6.0], assigned.key));
+        Some(assigned.at)
+    }), 1);
+
+    assert_eq!(mode.target_position(0), [-24.0, 6.0]);
+    assert_eq!(mode.path_sample(), Some((137, assigned.key)));
+    assert_eq!(mode.layout(), &[anchor]);
+    assert_eq!(mode.practice_fields().score, Some(1));
+    let (at, look) = mode.sample_simulation_pictures()[0].unwrap();
+    assert_eq!((at, look.picture), (assigned.at, EggPicture::Cracked));
+}
+
+#[test]
+fn btt_path_spike_does_not_sweep_the_disc_between_samples() {
+    use super::motion::MotionPath;
+
+    let mut mode = Sim::placing().btt;
+    assert!(mode.start_path_spike([0.0, 15.0]));
+    mode.path = Some(MotionPath::new([[0, 0], [20 * 1024, 0]], 20 * 1024));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+
+    let middle = [10.0, 15.0, 0.0];
+    let endpoint = [20.0, 15.0, 0.0];
+    let miss = Hit(middle, middle, 1.0, 1.0);
+    let hit = Hit(endpoint, endpoint, 1.0, 1.0);
+    for expected in [[0.0, 15.0], [20.0, 15.0], [0.0, 15.0]] {
+        assert_eq!(mode.pass(true, |at| {
+            assert_eq!(at, expected);
+            assert_eq!(eggs::breaks(eggs::ANY, false, &hit, at), at[0] == 20.0);
+            eggs::breaks(eggs::ANY, false, &miss, at)
+        }), 0);
+    }
 }
 }

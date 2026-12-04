@@ -1030,6 +1030,7 @@ const NOT_GAME_ENTRIES: &[(&str, &str)] = &[
     ("edge_juggle::planner_unavailable", "a release trace-point anchor reached from edge_juggle::ai_correction"),
     ("edge_juggle::perfect_rule_fired", "a release trace-point anchor reached from edge_juggle::ai_correction"),
     ("placement::placement_hold_seam", "a release trace-point anchor called by placement::hold_at; the fighter-frame paths of its callers still walk it"),
+    ("diag_reload::btt_path_sample", "path_event and path_elapsed send six integers to this diagnostic breakpoint on the caller's thread"),
     ("placement_probe::placement_hold_state", "a diag-only trace-point anchor called by placement::hold_at in the diag build: no lock and no call"),
     ("combo::tr_seq_step_v1", "a trace-point anchor our own code calls (its callers are walked)"),
     ("combo::tr_seq_plan_v1", "a trace-point anchor our own code calls (its callers are walked)"),
@@ -1341,6 +1342,11 @@ fn no_lock_a_game_hook_waits_on_is_held_by_a_plugin_thread() {
             .collect();
         println!("SHARED-LOCKS {build} {}", problems.len());
         if !problems.is_empty() {
+            for (lock, waits) in &shared.game_waits {
+                if shared.plugin_holds.contains_key(lock) {
+                    println!("Blocking sites for {}: {waits:?}", lock_name(&ctx, *lock));
+                }
+            }
             failures.push(format!(
                 "{build} build: locks a game entry waits on that a plugin thread can hold ({}):\n{}",
                 problems.len(),

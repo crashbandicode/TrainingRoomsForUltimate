@@ -104,7 +104,7 @@ impl SavedList for BttLayouts {
 
     fn saved_remove(&mut self, root: &Path, id: &str) -> Result<String, String> {
         let name = self.rows.iter().find(|r| r.0 == id).map(|r| r.1.name.clone()).unwrap_or_default();
-        btt::library(root).delete(id).map(|()| format!("Deleted {name}")).map_err(|e| e.to_string())
+        btt::delete(root, id).map(|()| format!("Deleted {name}")).map_err(|e| e.to_string())
     }
 
     /// Load stages the layout for Start, or puts a running course back at Ready.

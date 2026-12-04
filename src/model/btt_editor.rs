@@ -1,0 +1,425 @@
+//! BTT path input belongs to placement. Authored changes are handed to the course writer.
+use super::*;
+use super::motion::{DraftSample, PathDraft, PathEdit, SegmentCheck, MAX_MOVING_PATHS};
+use super::super::chords::logical::{R, ZR};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathEntry { Trace, Options }
+
+struct Drawing {
+    slot: u8,
+    draft: PathDraft,
+    pressed_at: [f32; 2],
+    observed: [f32; 2],
+    pending: Option<[f32; 2]>,
+    latched: bool,
+    released: bool,
+    release_point: Option<[f32; 2]>,
+    snap_checked: bool,
+}
+
+impl Drawing {
+    fn sample(
+        &mut self,
+        anchor: [f32; 2],
+        point: [f32; 2],
+        segment: &mut impl FnMut([f32; 2], [f32; 2]) -> SegmentCheck,
+    ) -> SegmentCheck {
+        if self.draft.via().len() == super::motion::MAX_PATH_VERTICES - 1 {
+            return SegmentCheck::Clear;
+        }
+        let last = self.draft.via().last().map_or(anchor, |xy| {
+            xy.map(|x| (f64::from(x) / 10.0) as f32)
+        });
+        let clipped = segment(last, point);
+        let Some(clipped_point) = clipped.clip(point) else { return clipped; };
+        if clipped_point == last {
+            return SegmentCheck::Clear;
+        }
+        let mut original = None;
+        let status = self.draft.sample(clipped_point, |_, to| Some(to), |from, to| {
+            // Reuse the first native result only if quantization produced the
+            // exact span already tested. A simplification always checks its own.
+            let check = if original.is_none() && clipped.is_clear() && [from, to] == [last, point] {
+                clipped
+            } else {
+                segment(from, to)
+            };
+            original.get_or_insert(check);
+            check.is_clear()
+        });
+        if status == DraftSample::Blocked {
+            // A rounded point can land just beyond a certified wall contact.
+            // Keep the last accepted point and allow the next input to retreat.
+            original.unwrap_or(SegmentCheck::Unread)
+        } else {
+            SegmentCheck::Clear
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Undo { Remember(PathEdit), Clear, Keep }
+
+pub(super) struct PathEditor {
+    gamecube: bool,
+    choose: Option<PathEntry>,
+    option_press: Option<u8>,
+    panel: Option<(u8, u8)>,
+    preview: Option<u32>,
+    first_preview_frame: bool,
+    drawing: Option<Drawing>,
+    undo: Option<PathEdit>,
+    waiting: Option<(u32, Undo)>,
+    // A static target can be configured before its first trace.
+    presets: [u8; MAX],
+}
+
+const SPEEDS: [u32; 3] = [512, 1024, 2048];
+const DEFAULT_PRESET: u8 = 1 | 4;
+
+impl PathEditor {
+    pub(super) const EMPTY: Self = Self { gamecube: false, choose: None, option_press: None, panel: None,
+        preview: None, first_preview_frame: false, drawing: None, undo: None, waiting: None, presets: [DEFAULT_PRESET; MAX] };
+}
+
+impl Btt {
+    pub(super) fn clear_path_editor(&mut self) { self.editor = PathEditor::EMPTY; }
+
+    pub(super) fn retire_removed_path_edits(&mut self) {
+        self.editor.presets[self.n..].fill(DEFAULT_PRESET);
+        if self.editor.undo.is_some_and(|edit| usize::from(edit.slot) >= self.n) {
+            self.editor.undo = None;
+        }
+    }
+
+    pub fn set_path_pad_style(&mut self, gamecube: bool) { self.editor.gamecube = gamecube; }
+
+    pub(super) fn write_path_notice(&self, out: &mut impl Write) -> Option<fmt::Result> {
+        if self.editor.choose.is_some() {
+            return Some(out.write_str("Point at a target · A choose · B back"));
+        }
+        if let Some(d) = &self.editor.drawing {
+            let finish = if d.latched { "press A" } else if self.editor.gamecube { "release Z" } else { "release R" };
+            let left = 23 - d.draft.via().len();
+            return Some(if left == 0 { write!(out, "Path full · {finish} to keep") }
+                else if self.path_waits_for_frame() { write!(out, "T{} · Step to check the path", d.slot + 1) }
+                else { write!(out, "T{} · {left} points left · {finish} to keep", d.slot + 1) });
+        }
+        None
+    }
+
+    pub(super) fn write_place_controls(&self, out: &mut impl Write) -> fmt::Result {
+        out.write_str("A place  B undo  + start")?;
+        if self.editor.panel.is_none() && self.nearest_path_slot().is_some() {
+            out.write_str(if self.editor.gamecube { "  ·  Z trace  R trigger options" } else { "  ·  R trace  ZR options" })?;
+        }
+        Ok(())
+    }
+
+    pub fn stage_id(&self) -> i32 { self.stage }
+
+    pub fn selected_path_slot(&self) -> Option<usize> {
+        self.editor.panel.map(|(slot, _)| usize::from(slot))
+            .or_else(|| self.editor.drawing.as_ref().map(|d| usize::from(d.slot)))
+            .or_else(|| self.nearest_path_slot())
+    }
+
+    fn nearest_path_slot(&self) -> Option<usize> {
+        if self.phase != Phase::Placing { return None; }
+        let mut nearest = None;
+        let mut best = f32::INFINITY;
+        for (slot, &[x, y]) in self.layout().iter().enumerate() {
+            let d = (x - self.cursor[0]).powi(2) + (y - self.cursor[1]).powi(2);
+            if d <= RADIUS * RADIUS && d < best {
+                best = d;
+                nearest = Some(slot);
+            }
+        }
+        nearest
+    }
+
+    pub fn path_draft(&self) -> Option<(usize, &PathDraft)> {
+        self.editor.drawing.as_ref().map(|drawing| (usize::from(drawing.slot), &drawing.draft))
+    }
+
+    pub fn preview_tick(&self) -> Option<u32> { self.editor.preview }
+
+    pub fn advance_path_preview(&mut self) -> bool {
+        if let Some(tick) = self.editor.preview {
+            if core::mem::take(&mut self.editor.first_preview_frame) { return false; }
+            let next = tick.wrapping_add(1);
+            self.poses[0] = self.paths.sample(self.layout(), self.allowed_paths, next);
+            self.editor.preview = Some(next);
+            return next == 1 && self.path_signature != 0;
+        }
+        false
+    }
+
+    pub fn path_panel(&self) -> Option<PathPanel> {
+        let (slot, row) = self.editor.panel?;
+        let i = usize::from(slot);
+        let (speed, back_and_forth) = self.path_settings(i);
+        Some(PathPanel { slot, row, speed, back_and_forth, can_undo: self.editor.undo.is_some_and(|e| e.slot == slot),
+            has_path: self.moving_slot(i), preview: self.editor.preview.is_some() })
+    }
+
+    fn path_settings(&self, i: usize) -> (u32, bool) {
+        let preset = self.editor.presets[i];
+        self.path_edit(i).map_or((SPEEDS[usize::from(preset & 3)], preset & 4 != 0),
+            |edit| (edit.speed, edit.back_and_forth))
+    }
+
+    fn original_path(&self, slot: u8) -> PathEdit {
+        let i = usize::from(slot);
+        self.path_edit(i).unwrap_or_else(|| {
+            let (speed, back_and_forth) = self.path_settings(i);
+            PathEdit { slot, anchor: self.at[i], via: [[0; 2]; 23], len: 0, speed, back_and_forth }
+        })
+    }
+
+    pub fn choose_path_entry(&mut self, action: PathEntry) {
+        self.editor.choose = Some(action);
+        self.editor.option_press = None;
+        self.editor.panel = None;
+        self.editor.preview = None;
+        self.editor.drawing = None;
+        self.msg.1 = 0;
+    }
+
+    fn begin_path(&mut self, action: PathEntry, slot: u8, latched: bool) {
+        self.msg.1 = 0;
+        match action {
+            PathEntry::Options => self.editor.panel = Some((slot, 0)),
+            PathEntry::Trace => {
+                if !self.moving_slot(usize::from(slot)) && (0..self.n).filter(|&i| self.moving_slot(i)).count() == MAX_MOVING_PATHS {
+                    // restriction: btt-moving-path-count
+                    self.say(false, format_args!("Six moving targets already placed"));
+                    return;
+                }
+                self.editor.drawing = Some(Drawing { slot, draft: PathDraft::new(self.at[usize::from(slot)]),
+                    observed: self.cursor, pressed_at: self.cursor, pending: None, latched, released: false,
+                    release_point: None, snap_checked: false });
+            }
+        }
+    }
+
+    pub fn settle_path_edit(&mut self, result: impl FnOnce(u32) -> Option<bool>) {
+        let Some((ticket, undo)) = self.editor.waiting else { return; };
+        let Some(accepted) = result(ticket) else { return; };
+        self.editor.waiting = None;
+        if accepted {
+            match undo {
+                Undo::Remember(old) => self.editor.undo = Some(old),
+                Undo::Clear => self.editor.undo = None,
+                Undo::Keep => {}
+            }
+        } else {
+            self.say(false, format_args!("Course changed before the path edit finished"));
+        }
+    }
+
+    fn submit_path(&mut self, edit: PathEdit, undo: Undo, submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>) {
+        if let Some(ticket) = submit(self.stage, edit) {
+            self.editor.waiting = Some((ticket, undo));
+        } else {
+            self.say(false, format_args!("Course change pending. Try again."));
+        }
+    }
+
+    fn panel_input(&mut self, p: Pad, submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>) {
+        let (slot, row) = self.editor.panel.expect("open target options");
+        let pressed = |button| p.pressed & bit(button) != 0;
+        if pressed(B) {
+            if self.editor.preview.take().is_none() { self.editor.panel = None; }
+            return;
+        }
+        if self.editor.preview.is_some() { return; }
+        if pressed(DPAD_UP) || pressed(DPAD_DOWN) {
+            self.editor.panel = Some((slot, (row + if pressed(DPAD_UP) { 4 } else { 1 }) % 5));
+            return;
+        }
+        if self.editor.waiting.is_some() { return; }
+        let left = pressed(DPAD_LEFT);
+        let right = pressed(DPAD_RIGHT);
+        let activate = pressed(A);
+        if !(activate || row <= 1 && (left || right)) { return; }
+        let i = usize::from(slot);
+        let old = self.original_path(slot);
+        let mut edit = old;
+        match row {
+            0 | 1 => {
+                let mut speed = SPEEDS.iter().position(|speed| *speed == old.speed).expect("validated course speed");
+                if row == 0 { speed = (speed + if left { 2 } else { 1 }) % 3; }
+                if row == 1 { edit.back_and_forth = !edit.back_and_forth; }
+                edit.speed = SPEEDS[speed];
+                if old.len == 0 {
+                    self.editor.presets[i] = speed as u8 | (u8::from(edit.back_and_forth) << 2);
+                } else {
+                    self.submit_path(edit, Undo::Keep, submit);
+                }
+            }
+            2 => if let Some(previous) = self.editor.undo.filter(|previous| previous.slot == slot) {
+                self.submit_path(previous, Undo::Clear, submit);
+            },
+            3 if old.len != 0 => {
+                edit.len = 0;
+                self.submit_path(edit, Undo::Remember(old), submit);
+            }
+            4 => {
+                self.editor.preview = Some(0);
+                self.editor.first_preview_frame = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// Return the ordinary placement inputs that are still owned by the crosshair.
+    pub fn path_input(&mut self, p: Pad, submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>) -> Pad {
+        if self.phase != Phase::Placing { return p; }
+        let pressed = |button| p.pressed & bit(button) != 0;
+        let layout_chord = p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0;
+        let layout_action = p.save || p.load || layout_chord;
+        if self.editor.panel.is_some() && (!layout_action || self.editor.preview.is_some()) {
+            self.panel_input(p, submit);
+            return Pad::default();
+        }
+        if layout_action {
+            self.editor.option_press = None;
+            self.editor.choose = None;
+            self.editor.drawing = None;
+            self.editor.panel = None;
+            return p;
+        }
+        if let Some(action) = self.editor.choose {
+            if pressed(B) {
+                self.editor.choose = None;
+                return Pad::default();
+            }
+            if pressed(A) {
+                if let Some(slot) = self.nearest_path_slot() {
+                    self.editor.choose = None;
+                    self.begin_path(action, slot as u8, true);
+                }
+                return Pad::default();
+            }
+        }
+        let finish_latched = self.editor.drawing.as_ref().is_some_and(|draw| draw.latched && pressed(A));
+        let ordinary = [B, X, Y, PLUS].iter().any(|&key| pressed(key)) || pressed(A) && !finish_latched;
+        if ordinary {
+            self.editor.option_press = None;
+            self.editor.choose = None;
+            self.editor.drawing = None;
+            return p;
+        }
+        if let Some(draw) = &mut self.editor.drawing {
+            if draw.released { return Pad::default(); }
+            if finish_latched || !draw.latched && p.held & bit(R) == 0 {
+                draw.released = true;
+                // The release poll still owns its crosshair movement, including
+                // when an earlier held sample is waiting for a real frame.
+                return Pad { pressed: p.pressed & !bit(A), ..p };
+            }
+            return if draw.pending.is_some() { Pad::default() } else { p };
+        }
+        if self.editor.choose.is_some() || self.editor.waiting.is_some() { return p; }
+        if pressed(ZR) && p.held & bit(ZL) == 0 { self.editor.option_press = self.nearest_path_slot().map(|i| i as u8); }
+        if self.editor.option_press.is_some() && p.pressed & !bit(ZR) != 0 { self.editor.option_press = None; }
+        if p.held & bit(ZR) == 0 {
+            if let Some(slot) = self.editor.option_press.take() {
+                self.begin_path(PathEntry::Options, slot, false);
+                return Pad::default();
+            }
+        }
+        if pressed(R) && p.held & bit(ZL) == 0 {
+            if let Some(slot) = self.nearest_path_slot() { self.begin_path(PathEntry::Trace, slot as u8, false); }
+        }
+        p
+    }
+
+    /// Queue the first unverified crosshair point. Only the real fighter pass
+    /// can add a draft vertex or replace two legs with a simpler segment.
+    pub fn sample_path_cursor(
+        &mut self,
+        live: bool,
+        mut segment: impl FnMut([f32; 2], [f32; 2]) -> SegmentCheck,
+        submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>,
+    ) {
+        let Some(draw) = &mut self.editor.drawing else { return; };
+        let cursor = if draw.released {
+            *draw.release_point.get_or_insert(self.cursor)
+        } else {
+            self.cursor
+        };
+        if draw.pending.is_none() && draw.observed != cursor {
+            draw.pending = Some(cursor);
+        }
+        if !live {
+            return;
+        }
+
+        if let Some(point) = draw.pending {
+            let anchor = self.at[usize::from(draw.slot)];
+            if !draw.snap_checked {
+                if anchor != draw.pressed_at {
+                    match segment(anchor, draw.pressed_at) {
+                        SegmentCheck::Clear => {}
+                        SegmentCheck::Pending => return,
+                        SegmentCheck::Clipped(_) | SegmentCheck::Unread => {
+                            self.reject_path_draft();
+                            return;
+                        }
+                    }
+                }
+                // The live placement check can lift a newly placed anchor.
+                draw.draft = PathDraft::new(anchor);
+                draw.snap_checked = true;
+            }
+            match draw.sample(anchor, point, &mut segment) {
+                SegmentCheck::Pending => return,
+                SegmentCheck::Unread => {
+                    self.reject_path_draft();
+                    return;
+                }
+                SegmentCheck::Clear | SegmentCheck::Clipped(_) => {}
+            }
+            draw.pending = None;
+            draw.observed = point;
+        }
+
+        // A release during a pending sample can leave one additional point to
+        // certify. The next real pass gets that point exactly once.
+        if !draw.released || draw.observed != cursor {
+            return;
+        }
+        let draw = self.editor.drawing.take().expect("released trace");
+        let via = draw.draft.via();
+        if via.is_empty() {
+            return;
+        }
+        let old = self.original_path(draw.slot);
+        let mut next = old;
+        next.len = via.len() as u8;
+        next.via[..via.len()].copy_from_slice(via);
+        self.submit_path(next, Undo::Remember(old), submit);
+    }
+
+    fn reject_path_draft(&mut self) {
+        // restriction: btt-path-terrain
+        self.editor.drawing = None;
+        self.say(false, format_args!("Cannot verify this segment · previous path kept"));
+    }
+
+    pub fn path_waits_for_frame(&self) -> bool {
+        self.editor.drawing.as_ref().is_some_and(|d| d.pending.is_some() || d.released)
+    }
+}
+
+
+#[cfg(test)]
+#[path = "btt_editor_drawing_tests.rs"]
+mod drawing_tests;
+
+#[cfg(test)]
+#[path = "btt_editor_panel_tests.rs"]
+mod panel_tests;

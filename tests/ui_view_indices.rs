@@ -64,7 +64,9 @@ mod runtime { pub mod ui {
 }
 pub mod features {
     pub mod hitbox {
-        pub(crate) fn trace_point([x, y, _]: [f32; 3]) -> Option<[f32; 2]> { Some([x, y]) }
+        pub(crate) fn target_projector() -> Option<impl Fn([f32; 2]) -> Option<[f32; 2]>> {
+            Some(Some)
+        }
     }
 }
 pub mod alloc {
@@ -560,13 +562,21 @@ fn precision_hud_layers_numbers_and_counters_and_releases_every_pane() {
         assert_eq!(p::spec(p::IDX_BUFF_OVERLAY_PANEL).parent, p::spec(text).parent);
         panes.all[text] = &mut count.pane;
     }
-    let mut numbers = core::array::from_fn(|i| Some(([i as f32 * 20.0, -100.0], i as u32)));
-    numbers[MAX - 1] = Some(([900.0, -100.0], u32::MAX));
+    let mut targets = view::TargetHud::EMPTY;
+    targets.numbered = (1 << MAX) - 1;
+    targets.whole_slots = targets.numbered;
+    for (i, disc) in targets.looks[..MAX].iter_mut().enumerate() {
+        *disc = Some(([i as f32 * 20.0, -100.0], p::EGG_WHOLE));
+    }
+    targets.numbers = core::array::from_fn(|i| i as u32);
+    targets.looks[MAX - 1] = Some(([900.0, -100.0], p::EGG_WHOLE));
+    targets.numbers[MAX - 1] = u32::MAX;
 
     let mut crop = view::Crop::new();
+    let mut course = view::CoursePanes::EMPTY;
     unsafe {
         crop.pass(&panes, true, None);
-        panes.draw_precision(&numbers, Some(Summary { valid: 1, wrong: 2 }), false);
+        panes.draw_precision(&mut course, &targets, None, Some(Summary { valid: 1, wrong: 2 }), false);
     }
     for (plate, text) in plates.iter().zip(&labels) {
         assert!(plate.pane.flags & 1 != 0 && text.pane.flags & 1 != 0);
@@ -579,12 +589,12 @@ fn precision_hud_layers_numbers_and_counters_and_releases_every_pane() {
     assert!(counter.pane.pos_y + counter.pane.size_y / 2.0 < 480.0, "below the timer");
 
     let offline_counter_y = counter.pane.pos_y;
-    unsafe { panes.draw_precision(&numbers, Some(Summary::default()), true) };
+    unsafe { panes.draw_precision(&mut course, &targets, None, Some(Summary::default()), true) };
     assert_eq!(counter.pane.pos_y, offline_counter_y - p::LOBBY_DROP);
     assert!(counts.iter().all(|count| count.pane.flags & 1 != 0));
 
-    numbers[0] = None;
-    unsafe { panes.draw_precision(&numbers, None, false) };
+    targets.numbered &= !1;
+    unsafe { panes.draw_precision(&mut course, &targets, None, None, false) };
     assert_eq!(plates[0].pane.flags & 1, 0);
     assert_eq!(labels[0].pane.flags & 1, 0);
     assert_eq!(counter.pane.flags & 1, 0);
@@ -592,4 +602,79 @@ fn precision_hud_layers_numbers_and_counters_and_releases_every_pane() {
     unsafe { crop.pass(&panes, false, None) };
     assert!(plates.iter().all(|plate| plate.pane.flags & 1 == 0));
     assert!(labels.iter().all(|label| label.pane.flags & 1 == 0));
+}
+
+#[test]
+fn moving_course_draws_bounded_stripes_and_releases_them_in_the_same_crop() {
+    use model::btt::{motion::MAX_MOVING_PATHS, PathPanel, PATH_DOTS};
+    use nn::ui2d::{Picture, TextBox};
+
+    let mut panes = absent();
+    let mut marks: [Picture; PATH_DOTS + 4 * MAX_MOVING_PATHS] =
+        core::array::from_fn(|_| unsafe { core::mem::zeroed() });
+    for (i, picture) in marks.iter_mut().enumerate() {
+        let index = view::PATH_DOT_FIRST + i;
+        assert!(matches!(p::spec(index).kind, p::Kind::Rect { .. }) && !p::spec(index).visible);
+        panes.all[index] = &mut picture.pane;
+    }
+    let mut panel: Picture = unsafe { core::mem::zeroed() };
+    panes.all[p::IDX_BUFF_OVERLAY_PANEL] = &mut panel.pane;
+    let mut rows: [TextBox; 7] = core::array::from_fn(|_| unsafe { core::mem::zeroed() });
+    for (i, row) in rows.iter_mut().enumerate() {
+        panes.all[p::IDX_BUFF_OVERLAY_LABEL + i] = &mut row.pane;
+    }
+
+    let mut crop = view::Crop::new();
+    let mut course = view::CoursePanes::EMPTY;
+    let mut paths = view::PathHud {
+        selected: Some(1),
+        panel: Some(PathPanel { slot: 1, row: 2, speed: 512, back_and_forth: true,
+            can_undo: true, has_path: true, preview: false }),
+        vertices_left: None,
+        dots: [([120.0, 40.0], false); PATH_DOTS],
+        count: PATH_DOTS,
+    };
+    paths.dots[0].1 = true;
+    let shown = |pane: &nn::ui2d::Pane| pane.flags & 1 != 0;
+    unsafe {
+        crop.pass(&panes, true, None);
+        panes.draw_precision(&mut course, &view::TargetHud::EMPTY, Some(&paths), None, false);
+    }
+    assert!(marks[..PATH_DOTS].iter().all(|mark| shown(&mark.pane)));
+    assert!(marks[PATH_DOTS..].iter().all(|mark| !shown(&mark.pane)));
+    assert!(marks[0].pane.size_x > marks[1].pane.size_x);
+    assert!(marks[0].vertex_colors[0][3] > marks[1].vertex_colors[0][3]);
+    assert!(shown(&panel.pane) && rows.iter().all(|row| shown(&row.pane)));
+
+    paths.panel.as_mut().unwrap().preview = true;
+    unsafe { panes.draw_precision(&mut course, &view::TargetHud::EMPTY, Some(&paths), None, true) };
+    assert!(rows[..3].iter().all(|row| shown(&row.pane)));
+    assert!(rows[3..].iter().all(|row| !shown(&row.pane)));
+
+    let mut targets = view::TargetHud::EMPTY;
+    targets.flashing = (1 << MAX_MOVING_PATHS) - 1;
+    targets.impacts.fill([33.0, 71.0]);
+    assert!(targets.visible());
+    unsafe { panes.draw_precision(&mut course, &targets, None, None, true) };
+    assert!(marks[..PATH_DOTS].iter().all(|mark| !shown(&mark.pane)));
+    assert!(marks[PATH_DOTS..].iter().all(|mark| shown(&mark.pane)));
+    assert_eq!((marks[PATH_DOTS].pane.pos_x, marks[PATH_DOTS].pane.pos_y), (14.0, 71.0));
+    assert!(!shown(&panel.pane) && rows.iter().all(|row| !shown(&row.pane)));
+
+    unsafe { panes.draw_precision(&mut course, &view::TargetHud::EMPTY, None, None, false) };
+    assert!(marks.iter().all(|mark| !shown(&mark.pane)));
+}
+
+#[test]
+fn broken_slots_and_burst_pictures_never_shift_a_later_target_label() {
+    let mut targets = view::TargetHud::EMPTY;
+    targets.whole_slots = (1 << 3) | (1 << 29);
+    targets.moving = 1 << 29;
+    targets.numbered = 1 << 29;
+    targets.numbers[29] = 4;
+    targets.looks[0] = Some(([-20.0, 10.0], p::EGG_WHOLE));
+    targets.looks[1] = Some(([18.0, 9.0], p::EGG_WHOLE));
+    targets.looks[2] = Some(([44.0, 2.0], p::EggLook { picture: p::EggPicture::Cracked, ..p::EGG_WHOLE }));
+    assert_eq!(targets.label(0), None);
+    assert_eq!(targets.label(29), Some(([18.0, 9.0], true, Some(4))));
 }

@@ -30,7 +30,7 @@ A placed red or purple target gets a path. Every chosen-hitbox feature works on 
 
 ![Race: a moving red target shows its number and its required hitbox](decisions/btt-paths-04-race.png)
 
-The pictures are schematics, not game screens. Estimated price: 590–920 lines, 8–17 KiB of NRO, up to 5.5 KiB of BSS, no new hook. The feature is not built or measured yet. A path's speed is stored as a number in the course file, so more steps need no new file format.
+The pictures are schematics, not game screens. Estimated price: 590–920 lines, 8–17 KiB of NRO, up to 5.5 KiB of BSS, no new hook. Built for v0.5.0. The release adds 52 KiB of NRO and 640 bytes of raw BSS, with the same 423 reserved BSS pages and no new hooks. A path's speed is stored as a number in the course file, so more steps need no new file format.
 
 ## Release pages and hardware evidence (2026-12-03): decided (operator)
 

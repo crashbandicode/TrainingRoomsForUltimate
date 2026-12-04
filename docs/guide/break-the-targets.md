@@ -2,61 +2,27 @@
 
 ## Choose which hitbox breaks a target
 
-This works with every fighter and every move, including body attacks, projectiles, and anything those projectiles launch.
-
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f0deb75561a23a45d91cc03c9990bfd2b5804bb6" autoplay muted loop playsinline controls></video>
 
-*Choose a jab hitbox, then step to Thunder’s hitbox.* [Open the clip](../media/break-the-targets-trace-selector.mp4)
+*Choose Jab, then step to Thunder.* [Open the clip](../media/break-the-targets-trace-selector.mp4)
 
-| Step | What to do | Clip |
+*Native Training · 2026-12-04 · `bd19805b`.*
+
+| Step | What to do | Eden clip |
 | --- | --- | --- |
-| 1. Record | Open **Record Trace**. Start recording before the move. Press Record again to finish. |  |
-| Repeated hitboxes | Mid-move traces count from the first observed write. Only the chosen occurrence counts. |  |
-| 2. Find a hit | Step left or right to an active frame. Up or Down highlights a numbered hitbox. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/563ce9dea84f62508a955d03758dd0e63ab0429a" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-row-find-hitbox.mp4) |
-| 3. Select | A toggles the highlighted hitbox. Choose several if needed. B returns to the menu. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/6abbc6049da4d40c9b8e857e1517150d73992803" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-row-select-hitbox.mp4) |
-| 4. Start | Place targets and start. **Any selected** accepts every chosen hitbox. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/583e6c5ca8c12ccb5cbd9ca7de8adbc37a39f8b3" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-thunder-examples.mp4) |
-| Random per target | Each red target shows its required number. Retry keeps the numbers. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/db81742f396667b373f15948bc296cf70e87f203" autoplay muted loop playsinline controls></video> [Open the clip](../media/break-the-targets-random-retry.mp4) |
-| Early and late hits | Changing hitboxes have separate numbers on their active frames, like Thunder’s spike and bolt. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0b312101b0c7dc9bf92ed0d67c7bf4d27909de0c" autoplay muted loop playsinline controls></video> [Open the clip](../media/break-the-targets-thunder-spike-vs-bolt.mp4) |
-| Hitboxes at different ranges | Byleth’s forward tilt flashes on inner hits. Tip #4 breaks the target. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/158ec13d53e57b026908ce5c00ee450ea2ed31e6" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-byleth-forward-tilt.mp4) |
-| Projectiles with no hitbox selected | With projectiles enabled, every hit breaks a target. For example, either part of Thunder works. |  |
-| Wrong hit flash | The target flashes where the wrong hit connected. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c32da5e6a6ebfc2946c5f0606692310ee9348565" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-row-wrong-hit-flash.mp4) |
-| Accuracy tracking | Counts valid and wrong hits. Lingering attacks count again only when they can rehit. |  |
-| Review Trace | Reopen the recording until you replace it or leave the session. |  |
-| Save the layout | Load restores choices and options. Record again to inspect the move next session. |  |
-
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a74bdbdeb7f52c13a144d04628e5acc84d3c0de3" autoplay muted loop playsinline controls></video>
-
-*Thunder makes the target flash. The selected jab breaks it.* [Open the clip](../media/break-the-targets-wrong-hit.mp4)
-
-### Early and late hits
-
-**Example: Pikachu’s Thunder**
-
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0b312101b0c7dc9bf92ed0d67c7bf4d27909de0c" autoplay muted loop playsinline controls></video>
-
-*The target survives the bolt and breaks on the spike.* [Open the clip](../media/break-the-targets-thunder-spike-vs-bolt.mp4)
-
-### Practice with several hitboxes
-
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/01e970f2ee505a61068fbfce7ecbcab2dd8cdb0d" autoplay muted loop playsinline controls></video>
-
-*Jab and Thunder each break the same target after a retry.* [Open the clip](../media/break-the-targets-allowed-hitboxes.mp4)
-
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/db81742f396667b373f15948bc296cf70e87f203" autoplay muted loop playsinline controls></video>
-
-*Retry clears the counts and keeps each target’s number.* [Open the clip](../media/break-the-targets-random-retry.mp4)
-
-### Save and load a course
-
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2c7c8c818388f52508f5eeba6ac6cda92aa3a7dc" autoplay muted loop playsinline controls></video>
-
-*Save Layout 2, then load it to restore both targets.* [Open the clip](../media/break-the-targets-save-and-load.mp4)
-
-### In a waiting room
-
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3f3bb53a591ebdb4b274a72d9b26b96fc7f33583" autoplay muted loop playsinline controls></video>
-
-*Simon breaks the target with his selected jab.* [Open the clip](../media/break-the-targets-waiting-room.mp4)
+| 1. Record | **Record Trace** before Jab, stop, select it and break a moving red. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc38451be7242dbed58578734c27a5547373d342" autoplay muted loop playsinline controls></video> [Clip](../media/path-record.mp4) |
+| Repeated hitboxes | Mid-move recording counts from its first write. Choose the occurrence that should break. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/8fcc2372f77faa2f3b5f8f5fbd7bc86cc9d2d895" autoplay muted loop playsinline controls></video> [Clip](../media/path-occurrence.mp4) |
+| 2. Find a hit | Left or Right steps frames. Up or Down highlights an active hitbox. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/03637aaa27b8f6b45a39b8e27ef0d9a3d251c05c" autoplay muted loop playsinline controls></video> [Clip](../media/path-find.mp4) |
+| 3. Select | A adds or removes a hitbox. B returns. Try a removed and a selected hit. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1a9a267c759ac260d9421f6b07aa74252b4b1cc2" autoplay muted loop playsinline controls></video> [Clip](../media/path-select.mp4) |
+| 4. Start / Any selected | Press Plus. **Any selected** accepts either choice. Empty selection accepts ordinary legal hits. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/191aad73ea942d6ab1bf8b76ece14aca6445ac50" autoplay muted loop playsinline controls></video> [Clip](../media/path-any.mp4) |
+| Random per target | **T2 · #4** persists through reversal and Retry. A fresh Start can reroll. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1f900f95a33bcaca632e40e67efa763f224d48d9" autoplay muted loop playsinline controls></video> [Clip](../media/path-random-retry.mp4) |
+| Early and late hits | Thunder’s bolt overlaps. Only the selected spike breaks. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/221f40ce068a800e7b8bf416e464622717bbee8f" autoplay muted loop playsinline controls></video> [Clip](../media/path-thunder.mp4) |
+| Hitboxes at different ranges | Byleth’s inner forward tilt flashes. Tip #4 breaks. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5b2d73c5c3e1b5ba394f3f30d5a30878ff6c9009" autoplay muted loop playsinline controls></video> [Clip](../media/path-tip.mp4) |
+| Projectiles with no hitbox selected | On admits projectiles and the attacks they launch. Off keeps body hits. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/b788976d9573e4f42e32a1cd3d05a1a139d3d246" autoplay muted loop playsinline controls></video> [Clip](../media/path-projectile.mp4) |
+| Wrong hit flash | Disc travels on. Flash and burst stay at impact. Off hides the flash. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5bd819c88fc7543cfc8c8ea6ea670f228d293313" autoplay muted loop playsinline controls></video> [Clip](../media/path-flash.mp4) |
+| Accuracy tracking | Only eligible rehits count again. Retry clears hit counts and precision. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2fa236d585e878de9b189e85a10bca612a493e4f" autoplay muted loop playsinline controls></video> [Clip](../media/path-accuracy.mp4) |
+| Review Trace | Reopen after preview or a race. The trace lasts until replaced or the session ends. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7b74b26cc063bbebe80de50da0a6bcf53b9b3b38" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
+| Save the layout | Load restores routes, speeds, direction, colours, choices, options and bound save. Re-record for Review. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/aa1a0e9b5fadf7b6e200ebc5ace167892a96dd69" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 
 ## Place targets and race the clock
 
@@ -64,27 +30,43 @@ This works with every fighter and every move, including body attacks, projectile
 
 *Place a target, start the clock, then stop the game.* [Open the clip](../media/tut-btt-place-start-stop.mp4)
 
-| Step | What to do | Clip |
-|---|---| --- |
-| 1. Open placement | Open [Practice games](../menu/practice-games.md) → **Break the Targets** → **Place targets**. Start opens placement without targets. |  |
-| 2. Lay out the course | Stick or D-pad moves the crosshair; A places a target, up to 30. |  |
-| Solid stage | Solid surfaces stop the cursor. Unmapped terrain lifts embedded targets next frame. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0f83dcea4d73d7f66a5b54baeef0567195905cfd" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-row-solid-stage-cursor.mp4) |
-| Choose a kind | X switches red and purple. Purple has purple bands and dark rings. |  |
-| 3. Undo | B removes the last target; press Y twice to clear all. |  |
-| 4. Race | Press Plus; your first gameplay input starts the clock. |  |
-| Course win | Break every red target to stop the clock. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2f31c8693bcc74d02bd918e15a240994467e04b6" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-row-course-win.mp4) |
-| Purple failure | Breaking purple fails the run and starts over. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/a3edf9ecab9f99fd1d9a7c8b6dc06cbf4d4e25ec" autoplay muted loop playsinline controls></video> [Open the clip](../media/btt-row-purple-failure.mp4) |
-| Keep this course | Use the Save chord while placing; edited layouts save as new layouts. |  |
-| Recall a course | ZL + Left/Right selects a recent layout; the Load chord loads it. |  |
-| Start from save state | On loads your [Load save state](../menu/saves.md) at Start and after each run. |  |
-| Clock with On | Inputs start the clock only after the load has landed or was refused. |  |
-| Random slots | A course start loads the bound save, not a random slot. |  |
-| Save with On | The course remembers the save bound when you save it. |  |
-| Load a course | Its remembered save is bound again; Load goes there. |  |
-| Deleted save | The binding stays as it is; Load uses the current save. |  |
-| Off | Fighters stay where they are on a restart. |  |
-| Remove a layout | While placing, press ZL + Y twice on the selected layout. |  |
+| Action | Controls |
+| --- | --- |
+| Place targets | Stick or D-pad moves. A places. X chooses the next colour. |
+| Undo | Release B to remove the last disc and path. Y twice clears all. |
+| Race | Plus readies the course. The first gameplay input starts the clock. |
+| Finish | Break every red. Retry or a purple break returns moving discs to their anchors. |
+| Keep a layout | Save while placing. ZL + Left/Right picks. Load recalls. ZL + Y twice deletes. |
+| Start from save state | On remembers the bound save. Missing save? Load uses the current slot. |
+| Compatibility | Older layouts load as static. Older builds skip moving courses. |
 
-<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0f83dcea4d73d7f66a5b54baeef0567195905cfd" autoplay muted loop playsinline controls></video>
+## Trace a path
 
-*Side and underside, at normal speed and in One Frame.* [Open the clip](../media/btt-row-solid-stage-cursor.mp4)
+<video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc914b482962a9dd149ae0242c8d47b6254e9d80" autoplay muted loop playsinline controls></video>
+
+*Trace, edit and preview · 2026-12-04 · `c9793af9`.* [Open the clip](../media/path-editor.mp4)
+
+| Step | Controls and limits |
+| --- | --- |
+| Aim | Point at a placed disc. Nearest centre wins, then earliest slot. |
+| Draw | Hold **R** (Pro) or **Z** (GameCube). Move with stick or D-pad. |
+| Keep | Release to keep. Two distinct points minimum. A tap leaves the old route. |
+| Menu trace | **Trace target path**. A starts drawing, A keeps the path, B cancels. |
+| Chords | Save, Load and layout chords win. Other placement actions cancel a held trace. |
+| Limits | 30 targets, six paths, 24 points per path including anchor. Counter shows points left. |
+| Terrain | Stop at walls and undersides. Touch edges, retreat or cross pass-through platforms. |
+| One Frame | Step with **ZL** (Pro) or **L trigger** (GameCube) when prompted. |
+| Validation | Unreadable spans keep the old route. Shortcuts and loads get checked too. |
+
+## Target options and preview
+
+| Option | What it does |
+| --- | --- |
+| Target N | Aim. Tap **ZR** (Pro) or **R trigger** (GameCube), or use **Target options**. |
+| Navigate | D-pad Up/Down moves. Left/Right changes a value. A selects. |
+| Speed | **½×**, **1×** (default) or **2×**. |
+| Back and forth | **On** (default) reverses at ends. **Off** stops at the far end. |
+| Undo last trace / Remove path | Restore the prior route or static state. Remove leaves the disc and its colour. |
+| Preview course | Starts at anchors, plays in One Frame. **Race clock and hit scoring are off.** |
+| Pause and exit | Covered previews pause. B returns to the same row, then to placement. |
+| Dots and T numbers | Dots show in placement and preview. Races hide dots and keep slot numbers. |

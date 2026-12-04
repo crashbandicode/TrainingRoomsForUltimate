@@ -68,15 +68,23 @@ pub fn set_usable(usable: bool) {
 /// Player 1's game-thread pass, with a live fighter accessor.
 pub unsafe fn hit(
     owner: usize, slot: usize, key: u64, rule: u8, aerial: bool, projectiles: bool,
-) -> Option<u32> {
+) -> Option<(u32, Option<[f32; 2]>)> {
     if !USABLE.load(Ordering::Acquire) || super::states::is_loading() {
         return None;
     }
     let mut tracker = LIVE.0.try_borrow_mut().ok()?;
-    let item = tracker.item_mut(lra_reset::GENERATION.load(Ordering::Acquire), slot, key)?;
+    let (item, placed_at) = tracker.item_mut(lra_reset::GENERATION.load(Ordering::Acquire), slot, key)?;
     item.live().then_some(())?;
     let at = item.accessor as usize;
-    take_damage(&mut item.damage, game::natives::damage(at, 0)).then_some(())?;
+    let damage = game::natives::damage(at, 0);
+    #[cfg(feature = "diag")]
+    let previous = item.damage;
+    take_damage(&mut item.damage, damage).then_some(())?;
+    #[cfg(feature = "diag")]
+    if crate::runtime::diag_reload::path_requested() {
+        crate::runtime::diag_reload::path_event(7, u64::from(item.id), helper_center(item.accessor),
+            key, crate::runtime::diag_reload::pack_floats([previous, damage]));
+    }
     let (root, source) = damage_source(at)?;
     let p1 = (*(owner as *const Accessor)).battle_object_id;
     (root == p1 && (source == p1 || projectiles && matches!(source >> 28, 1 | 4))).then_some(())?;
@@ -92,7 +100,13 @@ pub unsafe fn hit(
     } else {
         0.0
     };
-    eggs::counts(rule, aerial, power).then_some(source)
+    eggs::counts(rule, aerial, power).then_some(())?;
+    #[cfg(feature = "diag")]
+    if crate::runtime::diag_reload::path_requested() {
+        crate::runtime::diag_reload::path_event(9, u64::from(item.id),
+            placed_at.unwrap_or_else(|| helper_center(item.accessor)), key, u64::from(source));
+    }
+    Some((source, placed_at))
 }
 
 pub(super) fn damage_source_ready() -> bool {
@@ -138,6 +152,11 @@ fn position([x, y]: [f32; 2]) -> Vector3f {
         y: y - CENTER_HEIGHT,
         z: 0.0,
     }
+}
+
+#[cfg(feature = "diag")]
+unsafe fn helper_center(at: *mut Accessor) -> [f32; 2] {
+    [PostureModule::pos_x(at), PostureModule::pos_y(at) + CENTER_HEIGHT]
 }
 
 impl ItemHost for NativeItems {
@@ -197,6 +216,11 @@ impl ItemHost for NativeItems {
             GroundModule::set_correct(accessor, app::GroundCorrectKind(*GROUND_CORRECT_KIND_NONE));
             PostureModule::set_pos(accessor, &position(at));
             KineticModule::clear_speed_all(accessor);
+            #[cfg(feature = "diag")]
+            if crate::runtime::diag_reload::path_requested() {
+                crate::runtime::diag_reload::path_event(6, u64::from(item.id), helper_center(accessor),
+                    crate::runtime::diag_reload::pack_floats(at), u64::from(item.damage.to_bits()));
+            }
             VisibilityModule::set_whole(accessor, false);
             EffectModule::set_whole(accessor, false);
             ShadowModule::set_draw_status(accessor, false);
@@ -263,6 +287,7 @@ pub unsafe fn update_practice_items(fighter: usize) {
     tracker.update(
         lra_reset::GENERATION.load(Ordering::Acquire),
         targets,
+        |slot, key| slot != 0 && btt::Btt::is_moving_target_key(key),
         &mut NativeItems {
             manager,
             team,

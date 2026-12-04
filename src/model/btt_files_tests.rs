@@ -125,7 +125,7 @@ fn layout_rename_keeps_the_file_duplicate_makes_a_copy_delete_removes() {
     assert_eq!(names(&root, 0).0, ["Layout 1 · Battlefield", "Layout 2 · Battlefield"]);
     assert!(use_file(&root, &copy, Some("")).is_err() && use_file(&root, &copy, Some(&"x".repeat(49))).is_err());
     assert!(library(&root).save_new(&Layout { schema_version: 1, name: "Many".into(), stage: 0, used: 1,
-        targets: vec![[0.0, 0.0]; 31], purple: vec![], start_save: None, precision: CoursePrecision::default() }).is_err());
+        targets: vec![[0.0, 0.0]; 31], purple: vec![], start_save: None, precision: CoursePrecision::default(), paths: None }).is_err());
     assert_eq!(library(&root).load(&copy).unwrap().name, "Layout 1 · Battlefield", "a refused rename wrote nothing");
     let _ = std::fs::remove_dir_all(root);
 }
@@ -144,7 +144,7 @@ fn layouts_hot_order_is_recordings() {
             match layouts.iter_mut().find(|l| l.0 == ids[*i]) {
                 Some(l) => l.1.used = used,
                 None => layouts.push((ids[*i].into(), Layout { schema_version: 1, name: ids[*i].into(), stage: 0, used,
-                    targets: vec![[0.0, 0.0]], purple: vec![], start_save: None, precision: CoursePrecision::default() })),
+                    targets: vec![[0.0, 0.0]], purple: vec![], start_save: None, precision: CoursePrecision::default(), paths: None })),
             }
         }
         let saves: Vec<SaveFile> = layouts.iter().map(|l| SaveFile { id: l.0.clone(), name: l.0.clone(), fighters: String::new() }).collect();
@@ -180,7 +180,7 @@ fn layouts_list_paints_the_outline_and_hairline() {
 /// The list's footer: the layout under the cursor and the keys; the files skipped, if any; with none saved, how to save one.
 fn layouts_list_footer() {
     let layout = |name: &str, n: usize| (name.to_owned(), Layout { schema_version: 1, name: name.into(), stage: 0, used: 1,
-        targets: vec![[0.0, 0.0]; n], purple: vec![], start_save: None, precision: CoursePrecision::default() });
+        targets: vec![[0.0, 0.0]; n], purple: vec![], start_save: None, precision: CoursePrecision::default(), paths: None });
     let rows = [layout("Ledge trap", 1), layout("Layout 1 · Battlefield", 6)];
     assert_eq!(list_footer(&rows, 1, 0), "Layout 1 · Battlefield · 6 targets\nA open   B back");
     assert_eq!(list_footer(&rows, 0, 2), "Ledge trap · 1 target\nA open   B back   2 files skipped");
@@ -335,7 +335,7 @@ fn precision_course_round_trips_through_save_use_rename_duplicate_and_hot_five()
         Some("0000000000000001".into()), &precision).unwrap();
     let path = root.join(DIR).join(format!("{id}.json"));
     let bytes = std::fs::read(path).unwrap();
-    assert!(bytes.len() <= Layout::MAX_FILE_BYTES as usize);
+    assert!(bytes.len() <= Layout::LEGACY_FILE_BYTES as usize);
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(json["schema_version"], 3);
     assert_eq!(json["precision"]["selections"][1]["number"], 7);
@@ -350,7 +350,7 @@ fn precision_course_round_trips_through_save_use_rename_duplicate_and_hot_five()
     assert_eq!(rows[0].0, copy);
     assert_eq!(rows[1].1.name, "Thunder test");
     let mut bank = CourseRuleBank::new();
-    let five = five_with_rules(&rows, hot, |rules| bank.intern(rules));
+    let five = five_with_rules(&rows, hot, |layout| bank.intern_layout(layout));
     let first = five[0].unwrap();
     let second = five[1].unwrap();
     assert_eq!(first.rules, second.rules, "equal rules share one handle across files");
@@ -367,7 +367,7 @@ fn precision_course_validation_preserves_legacy_any_and_file_byte_limit() {
         })).unwrap();
         old.validate().unwrap();
         assert_eq!(old.precision, CoursePrecision::default());
-        let rules = five_with_rules(&[("legacy".into(), old)], 1, |course| CourseRuleBank::new().intern(course));
+        let rules = five_with_rules(&[("legacy".into(), old)], 1, |layout| CourseRuleBank::new().intern_layout(layout));
         assert_eq!(rules[0].unwrap().rules, RuleHandle::ANY);
     }
     let scratch = dir("precision-invalid");
@@ -382,7 +382,7 @@ fn precision_course_validation_preserves_legacy_any_and_file_byte_limit() {
     layout.precision.selections[1] = numbered(0, 2);
     assert!(store.overwrite(&id, &layout).is_err(), "numbers must distinguish every saved selection");
     layout.precision.selections = (0..100).map(|i| numbered(i, u64::from(i) + 1)).collect();
-    assert!(serde_json::to_vec(&layout).unwrap().len() as u64 > Layout::MAX_FILE_BYTES);
+    assert!(serde_json::to_vec(&layout).unwrap().len() as u64 > Layout::LEGACY_FILE_BYTES);
     assert!(matches!(store.overwrite(&id, &layout), Err(StoreError::FileTooLarge { .. })));
     assert_eq!(store.load(&id).unwrap().precision, CoursePrecision::default());
 }
@@ -406,6 +406,233 @@ fn precision_course_toggle_keeps_saved_numbers_and_interned_rules_immutable() {
     let before_reorder = rules.signature();
     rules.selections.reverse();
     assert_eq!(rules.signature(), before_reorder);
+}
+
+const STATIC_V1: &[u8] = include_bytes!("../../tests/fixtures/btt-path-layouts/v1-static.json");
+const LINKED_V2: &[u8] = include_bytes!("../../tests/fixtures/btt-path-layouts/v2-linked.json");
+const PRECISION_V3: &[u8] = include_bytes!("../../tests/fixtures/btt-path-layouts/v3-precision.json");
+const MOVING_V4: &[u8] = include_bytes!("../../tests/fixtures/btt-path-layouts/v4-moving.json");
+
+const PATH_ANCHORS: [[f32; 2]; 3] = [[0.0, 15.0], [20.0, 15.0], [-1.25, 6.5]];
+const START_SAVE: &str = "0000000000000001";
+
+fn fixture_precision() -> CoursePrecision {
+    CoursePrecision {
+        selections: vec![numbered(7, 0x1234_5678)],
+        options: CourseOptions { flash: true, counters: true, random: true },
+    }
+}
+
+fn fixture_paths() -> Vec<SavedPath> {
+    vec![
+        SavedPath { slot: 0, via: vec![[0, 150], [-52, 150], [-90, 125]], speed: 512, back_and_forth: true },
+        SavedPath { slot: 1, via: vec![[190, 150], [160, 180]], speed: 1024, back_and_forth: false },
+        SavedPath { slot: 2, via: vec![[19, 65]], speed: 2048, back_and_forth: true },
+    ]
+}
+
+#[test]
+fn layout_static_writer_keeps_v1_to_v3_bytes() {
+    let precision = fixture_precision();
+    for (version, bytes, purple, binding, rules) in [
+        (1, STATIC_V1, 0, None, &ANY_PRECISION),
+        (2, LINKED_V2, 2, Some(START_SAVE), &ANY_PRECISION),
+        (3, PRECISION_V3, 2, Some(START_SAVE), &precision),
+    ] {
+        let root = dir("static-legacy-bytes");
+        let id = save_new_with_precision(&root, 10, "Battlefield", &PATH_ANCHORS, purple,
+            binding.map(str::to_owned), rules).unwrap();
+        let file = root.join(DIR).join(format!("{id}.json"));
+        let layout = library(&root).load(&id).unwrap();
+        assert_eq!(layout.schema_version, version);
+        assert_eq!(layout.paths, None);
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        assert_eq!(all(&root).1, 0);
+        assert_eq!(std::fs::read(file).unwrap(), bytes, "a list refresh leaves the fixture bytes alone");
+    }
+}
+
+#[test]
+fn layout_v4_round_trips_rename_duplicate_and_recency_in_slot_order() {
+    let root = dir("ordered-moving-layout");
+    let mut paths = fixture_paths();
+    paths.reverse();
+    let rules = fixture_precision();
+    let id = save_new_with_paths(&root, 10, "Battlefield", &PATH_ANCHORS, 2, Some(START_SAVE.into()), (rules.clone(), paths)).unwrap();
+    let store = library(&root);
+    let file = root.join(DIR).join(format!("{id}.json"));
+    assert_eq!(std::fs::read(&file).unwrap(), MOVING_V4);
+    let mut input: serde_json::Value = serde_json::from_slice(MOVING_V4).unwrap();
+    input["paths"].as_array_mut().unwrap().reverse();
+    std::fs::write(&file, serde_json::to_vec(&input).unwrap()).unwrap();
+    let layout = store.load(&id).unwrap();
+    assert_eq!(layout.paths.as_deref(), Some(fixture_paths().as_slice()));
+    assert_eq!(layout.targets, PATH_ANCHORS);
+    assert_eq!(layout.purple, [1]);
+    assert_eq!(layout.start_save.as_deref(), Some(START_SAVE));
+    assert_eq!(layout.precision, rules);
+    assert_eq!(load_for_use(&root, &id, Some(10)).unwrap().1, LayoutUse::Updated);
+    use_file(&root, &id, Some("Moving paths")).unwrap();
+    let copy = duplicate(&root, &id, "Battlefield").unwrap();
+    let copied = store.load(&copy).unwrap();
+    assert_ne!(copy, id);
+    assert_eq!(copied, Layout {
+        name: "Layout 1 · Battlefield".into(),
+        used: 4,
+        ..layout
+    });
+    let (rows, hot) = listed(&all(&root).0, 10);
+    assert_eq!(hot, 2);
+    assert_eq!((rows[0].0.as_str(), rows[1].1.name.as_str()), (copy.as_str(), "Moving paths"));
+
+    let mut noncanonical = store.load(&copy).unwrap();
+    noncanonical.purple = vec![1, 0, 1];
+    store.overwrite(&copy, &noncanonical).unwrap();
+    let next = duplicate(&root, &copy, "Battlefield").unwrap();
+    let canonical = store.load(&next).unwrap();
+    assert_eq!(canonical.purple, [0, 1]);
+    assert_eq!(canonical.paths, noncanonical.paths);
+    assert_eq!(store.load(&copy).unwrap().purple, [1, 0, 1]);
+}
+
+#[test]
+fn layout_v4_validates_paths_through_the_store() {
+    use serde_json::{json, Value};
+
+    let root = dir("reject-unsafe-paths");
+    let store = library(&root);
+    let folder = root.join(DIR);
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("course.json");
+    let accepts = |input: &Value| {
+        std::fs::write(&file, serde_json::to_vec(input).unwrap()).unwrap();
+        store.load("course").is_ok()
+    };
+    let seed: Value = serde_json::from_slice(MOVING_V4).unwrap();
+    for bytes in [STATIC_V1, LINKED_V2, PRECISION_V3] {
+        let original: Value = serde_json::from_slice(bytes).unwrap();
+        assert!(accepts(&original));
+        for field in [Value::Null, json!([]), seed["paths"].clone()] {
+            let mut legacy = original.clone();
+            legacy["paths"] = field;
+            assert!(!accepts(&legacy), "legacy schema must reject a present paths field");
+        }
+    }
+    assert!(accepts(&seed));
+    let mut missing = seed.clone();
+    missing.as_object_mut().unwrap().remove("paths");
+    assert!(!accepts(&missing));
+    let mut wrong = seed.clone();
+    for paths in [Value::Null, json!([])] {
+        wrong["paths"] = paths;
+        assert!(!accepts(&wrong));
+    }
+    for (field, value) in [
+        ("slot", json!(1)),
+        ("slot", json!(3)),
+        ("slot", json!(256)),
+        ("via", json!([])),
+        ("via", json!([[0, 150], [0, 150]])),
+        ("via", json!([[i32::MAX, 0]])),
+        ("via", json!([[2_000_000_000_i64 + i64::from(i32::MAX), 0]])),
+        ("via", json!(vec![[0, 151]; 24])),
+        ("speed", json!(0)),
+        ("speed", json!(1025)),
+        ("speed", json!("1x")),
+        ("speed", json!(1024.0)),
+        ("back_and_forth", json!(1)),
+    ] {
+        let mut input = seed.clone();
+        input["paths"][0][field] = value;
+        assert!(!accepts(&input), "{field} accepted: {input}");
+    }
+    let mut wide = seed.clone();
+    wide["targets"][0] = json!([1.0e30, 15.0]);
+    assert!(!accepts(&wide));
+    let mut static_wide: Value = serde_json::from_slice(STATIC_V1).unwrap();
+    static_wide["targets"][0] = wide["targets"][0].clone();
+    assert!(accepts(&static_wide), "legacy finite coordinates use their original domain");
+    let mut many = seed;
+    many["targets"] = json!(vec![[0.0, 15.0]; 7]);
+    many["paths"] = json!((0..6).map(|slot| json!({
+        "slot": slot, "via": vec![[0, 150]; 22].into_iter().chain([[1, 150]]).collect::<Vec<_>>(),
+        "speed": 1024, "back_and_forth": true,
+    })).collect::<Vec<_>>());
+    assert!(accepts(&many), "six paths of 23 via points can include duplicate spans");
+    let mut seventh = many["paths"][0].clone();
+    seventh["slot"] = json!(6);
+    many["paths"].as_array_mut().unwrap().push(seventh);
+    assert!(!accepts(&many));
+    let targets: Vec<[f32; 2]> = serde_json::from_value(many["targets"].take()).unwrap();
+    let paths = serde_json::from_value(many["paths"].take()).unwrap();
+    assert!(matches!(save_new_with_paths(&root, 10, "Battlefield", &targets, 0, None,
+        (ANY_PRECISION.clone(), paths)), Err(StoreError::Parse(_))));
+
+    let mut invalid_paths = fixture_paths();
+    invalid_paths[0].speed = 1025;
+    assert!(save_new_with_paths(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None,
+        (ANY_PRECISION.clone(), invalid_paths)).is_err());
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+}
+
+#[test]
+fn static_save_respects_an_occupied_layout_id_even_when_its_file_is_skipped() {
+    let root = dir("occupied-moving-layout-id");
+    let id = save_new(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None).unwrap();
+    let file = root.join(DIR).join(format!("{id}.json"));
+    let mut future: serde_json::Value = serde_json::from_slice(MOVING_V4).unwrap();
+    future["schema_version"] = 5.into();
+    let original = serde_json::to_vec(&future).unwrap();
+    std::fs::write(&file, &original).unwrap();
+    assert_eq!(all(&root), (vec![], 1));
+
+    let next = save_new(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None).unwrap();
+    assert_eq!(next, format!("{id}-2"));
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    let (listed, skipped) = all(&root);
+    assert_eq!(skipped, 1);
+    assert_eq!(listed[0].0, next);
+    assert_eq!(listed[0].1.schema_version, 1);
+}
+
+#[test]
+fn layout_checks_each_raw_limit_and_the_complete_v4_write() {
+    let root = dir("moving-layout-sizes");
+    let store = library(&root);
+    let folder = root.join(DIR);
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("sized.json");
+    for (original, max) in [(STATIC_V1, 4096), (LINKED_V2, 4096), (PRECISION_V3, 4096), (MOVING_V4, 12288)] {
+        let mut padded = original.to_vec();
+        padded.resize(max, b' ');
+        std::fs::write(&file, &padded).unwrap();
+        assert!(store.load("sized").is_ok());
+        padded.push(b' ');
+        std::fs::write(&file, &padded).unwrap();
+        assert!(matches!(store.load("sized"), Err(StoreError::FileTooLarge { bytes, max: limit })
+            if bytes == (max + 1) as u64 && limit == max as u64));
+        assert_eq!(all(&root), (vec![], 1));
+        assert_eq!(std::fs::read(&file).unwrap(), padded);
+    }
+    std::fs::write(&file, MOVING_V4).unwrap();
+    let mut record = store.load("sized").unwrap();
+    record.used = 9;
+    let len = serde_json::to_vec(&record).unwrap().len();
+    record.start_save.as_mut().unwrap().push_str(&"a".repeat(12288 - len));
+    store.overwrite("sized", &record).unwrap();
+    let original = std::fs::read(&file).unwrap();
+    assert_eq!(original.len(), 12288);
+    let longer_name = format!("{}!", record.name);
+    assert_eq!(load_for_use(&root, "sized", Some(10)).unwrap(), (record, LayoutUse::OrderUnchanged));
+    assert!(matches!(use_file(&root, "sized", Some(&longer_name)),
+        Err(StoreError::FileTooLarge { bytes: 12290, max: 12288 })));
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+
+    let mut precision = fixture_precision();
+    precision.selections = (0..70).map(|i| numbered(i, u64::from(i) + 1)).collect();
+    assert!(matches!(save_new_with_paths(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None,
+        (precision, fixture_paths())), Err(StoreError::FileTooLarge { max: 4096, .. })));
+    assert_eq!(all(&root).0.len(), 1);
 }
 
 /// The cases of this module in one table.

@@ -1,0 +1,181 @@
+lib_unit_tests! {
+    use super::*;
+
+    fn placed() -> Btt {
+        let mut mode = Btt::IDLE;
+        mode.enter(10);
+        mode.close_menu(true, true);
+        mode.feed(Pad { pressed: bit(A), held: bit(A), ..Default::default() });
+        mode
+    }
+
+    fn tap(mode: &mut Btt, button: u8) -> Option<PathEdit> {
+        let mut edit = None;
+        for edge in [bit(button), 0] {
+            let pad = mode.path_input(Pad { held: edge, pressed: edge, ..Default::default() }, &mut |_, sent| {
+                assert!(edit.replace(sent).is_none());
+                Some(42)
+            });
+            mode.feed_cursor(pad, |_, _, to| to);
+        }
+        edit
+    }
+
+    fn install(mode: &mut Btt, speed: u32) -> SavedPath {
+        let anchor = mode.layout()[0];
+        let route = SavedPath { slot: 0, via: vec![[(anchor[0] * 10.0) as i32 + 40, (anchor[1] * 10.0) as i32]],
+            speed, back_and_forth: true };
+        let compiled = motion::CompiledPaths::compile(mode.layout(), core::slice::from_ref(&route)).unwrap();
+        let handle = RuleHandle(12);
+        mode.replace_course_rules(handle);
+        mode.adopt_paths(handle, &compiled, compiled.signature(u32::MAX));
+        route
+    }
+
+    #[test]
+    fn options_belong_to_the_selected_target_and_never_place_or_remove_it() {
+        let mut mode = placed();
+        let anchor = mode.layout()[0];
+        assert!(tap(&mut mode, ZR).is_none());
+        assert_eq!(mode.path_panel().map(|p| (p.slot, p.speed, p.back_and_forth)), Some((0, 1024, true)));
+        tap(&mut mode, DPAD_LEFT);
+        tap(&mut mode, DPAD_DOWN);
+        tap(&mut mode, A);
+        assert_eq!(mode.path_settings(0), (512, false));
+        tap(&mut mode, B);
+        assert!(mode.path_panel().is_none());
+        assert_eq!(mode.layout(), [anchor]);
+        install(&mut mode, 1024);
+        tap(&mut mode, ZR);
+        let sent = tap(&mut mode, DPAD_RIGHT).unwrap();
+        assert_eq!((sent.slot, sent.speed, sent.len, sent.anchor), (0, 2048, 1, anchor));
+        assert!(tap(&mut mode, A).is_none());
+        mode.settle_path_edit(|ticket| { assert_eq!(ticket, 42); Some(false) });
+        assert_eq!(mode.path_panel().unwrap().speed, 1024);
+    }
+
+    #[test]
+    fn preview_returns_to_its_row_without_advancing_the_race_or_making_a_helper() {
+        let mut mode = placed();
+        install(&mut mode, 2048);
+        let anchor = mode.layout()[0];
+        let cursor = mode.cursor();
+        let best = mode.best_key();
+        tap(&mut mode, ZR);
+        tap(&mut mode, DPAD_UP);
+        tap(&mut mode, A);
+        for (tick, dx) in [(0, 0.0), (1, 2.0), (2, 4.0), (3, 2.0)] {
+            mode.advance_path_preview();
+            assert_eq!(mode.preview_tick(), Some(tick));
+            assert_eq!(mode.target_position(0), [anchor[0] + dx, anchor[1]]);
+            assert_eq!(mode.frames, 0);
+            assert!(mode.lockon_targets(false).iter().all(Option::is_none));
+            assert_eq!(mode.look().iter().flatten().count(), 1);
+        }
+        tap(&mut mode, B);
+        assert_eq!(mode.path_panel().map(|p| (p.row, p.preview)), Some((4, false)));
+        assert_eq!(mode.target_position(0), anchor);
+        tap(&mut mode, A);
+        mode.advance_path_preview();
+        assert_eq!(mode.target_position(0), anchor);
+        tap(&mut mode, B);
+        tap(&mut mode, B);
+        assert_eq!((mode.cursor(), mode.best_key(), mode.frames, mode.broken), (cursor, best, 0, 0));
+    }
+
+    #[test]
+    fn remove_stores_undo_only_after_acceptance_and_slot_reuse_forgets_it() {
+        let mut mode = placed();
+        install(&mut mode, 512);
+        let old = mode.original_path(0);
+        tap(&mut mode, ZR);
+        for _ in 0..3 { tap(&mut mode, DPAD_DOWN); }
+        let remove = tap(&mut mode, A).unwrap();
+        assert_eq!(remove.len, 0);
+        assert!(!mode.path_panel().unwrap().can_undo);
+        mode.apply_path_edit(&remove, RuleHandle::ANY);
+        mode.adopt_paths(RuleHandle::ANY, &motion::CompiledPaths::EMPTY, 0);
+        mode.settle_path_edit(|_| Some(true));
+        assert_eq!(mode.path_panel().map(|p| (p.can_undo, p.has_path)), Some((true, false)));
+        tap(&mut mode, DPAD_UP);
+        assert_eq!(tap(&mut mode, A), Some(old));
+        mode.settle_path_edit(|_| Some(false));
+        tap(&mut mode, B);
+        tap(&mut mode, B);
+        assert!(mode.layout().is_empty());
+        tap(&mut mode, A);
+        tap(&mut mode, ZR);
+        assert!(!mode.path_panel().unwrap().can_undo);
+    }
+
+    #[test]
+    fn remapped_save_wins_in_menu_target_choice_on_pro_and_gamecube() {
+        use crate::model::chords::{physical_mask, ChordSet, Detector, Sample, STYLE_GAMECUBE};
+
+        for style in [1, STYLE_GAMECUBE] {
+            let mut mode = placed();
+            mode.choose_path_entry(PathEntry::Trace);
+            let mut set = ChordSet::factory();
+            set.save_state.0 = bit(R) | bit(A);
+            let physical = physical_mask(style, set.save_state.0);
+            let sample = Sample::of(style, physical, physical);
+            let mut detector = Detector::new();
+            detector.poll(&set, sample, false);
+            let (save, load) = detector.take_placing();
+            assert!(save);
+
+            let pad = Pad { held: sample.held, pressed: sample.pressed, save, load, ..Pad::default() };
+            let pass = mode.path_input(pad, &mut |_, _| panic!("Save posted a path edit"));
+            mode.feed_cursor(pass, |_, _, to| to);
+            assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
+            assert!(mode.path_draft().is_none());
+        }
+    }
+
+    #[test]
+    fn menu_target_choice_supersedes_an_armed_options_shoulder() {
+        let mut mode = placed();
+        let shoulder = Pad { held: bit(ZR), pressed: bit(ZR), ..Pad::default() };
+        mode.path_input(shoulder, &mut |_, _| panic!("holding shoulder posted an edit"));
+        mode.choose_path_entry(PathEntry::Trace);
+        let pass = mode.path_input(Pad::default(), &mut |_, _| panic!("releasing shoulder posted an edit"));
+        mode.feed_cursor(pass, |_, _, to| to);
+        assert!(mode.path_panel().is_none());
+        tap(&mut mode, A);
+        assert!(mode.path_draft().is_some());
+    }
+
+    #[test]
+    fn a_layout_chord_wins_over_options_but_preview_owns_its_inputs() {
+        let mut mode = placed();
+        tap(&mut mode, ZR);
+        assert!(mode.path_panel().is_some());
+        let pick = Pad { held: bit(ZL) | bit(DPAD_RIGHT), pressed: bit(DPAD_RIGHT), ..Pad::default() };
+        let pass = mode.path_input(pick, &mut |_, _| panic!("layout chord posted a path edit"));
+        assert_eq!(pass.pressed, bit(DPAD_RIGHT));
+        assert!(mode.path_panel().is_none());
+
+        tap(&mut mode, ZR);
+        tap(&mut mode, DPAD_UP);
+        tap(&mut mode, A);
+        let pass = mode.path_input(Pad { save: true, ..Pad::default() },
+            &mut |_, _| panic!("Preview posted a path edit"));
+        mode.feed_cursor(pass, |_, _, to| to);
+        assert!(mode.take_ask().is_none());
+        assert_eq!(mode.preview_tick(), Some(0));
+    }
+
+    #[test]
+    fn save_chord_owns_the_shoulder_and_gamecube_prompts_name_its_buttons() {
+        let mut mode = placed();
+        mode.set_path_pad_style(true);
+        let mut text = String::new();
+        mode.write_notice(&mut text).unwrap();
+        assert!(text.contains("Z trace") && text.contains("R trigger options"));
+        let busy = Pad { held: bit(R), pressed: bit(R), save: true, ..Default::default() };
+        let passing = mode.path_input(busy, &mut |_, _| panic!("chord posted an edit"));
+        assert!(passing.save && mode.path_draft().is_none());
+        mode.feed_cursor(passing, |_, _, to| to);
+        assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
+    }
+}
