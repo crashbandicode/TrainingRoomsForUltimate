@@ -119,7 +119,7 @@ fn wrong_hit_feedback_only_tints_a_live_red_target() {
     s.btt.attempt_ready();
     s.tap(&[A]);
     s.btt.pass_indexed(true, |i, _| i == 0);
-    s.btt.wrong_feedback(0b111, true);
+    s.btt.wrong_feedback(0b111, 0b111);
     let looks = s.btt.look();
     let count = looks.iter().flatten().filter(|(_, look)| look.wrong).count();
     assert_eq!(count, 1);

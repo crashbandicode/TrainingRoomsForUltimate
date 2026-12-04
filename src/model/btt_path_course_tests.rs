@@ -122,4 +122,56 @@ fn delayed_geometry_cannot_replace_a_new_course_handle() {
     assert!(mode.paths_current());
     assert!(!mode.moving_slot(1));
 }
+
+#[test]
+fn moving_wrong_contact_stays_at_impact_alongside_static_tint_and_a_burst() {
+    let (mut mode, _) = course(&[path(1, 2048, false)]);
+    mode.close_menu(true, false);
+    mode.feed(Pad { pressed: bit(A), ..Pad::default() });
+    mode.pass_indexed_with_key(true, |_, _, _| None);
+    let impact = mode.target_position(1);
+    mode.wrong_feedback(0b011, 0b011);
+    assert!(mode.look()[0].unwrap().1.wrong);
+    assert!(!mode.look()[1].unwrap().1.wrong);
+
+    let burst = [12.0, 9.0];
+    mode.pass_indexed_with_key(true, |slot, _, _| (slot == 2).then_some(burst));
+    let shown = mode.sample_simulation_pictures();
+    assert_ne!(shown[1].unwrap().0, impact);
+    assert_eq!(mode.wrong_markers().collect::<Vec<_>>(), [(0, impact)]);
+    assert_eq!(shown[2].unwrap().0, burst);
+    assert_eq!(shown[2].unwrap().1.picture, EggPicture::Cracked);
+    assert!(!mode.target_visible(2));
+
+    mode.wrong_feedback(0, 0);
+    assert!(mode.wrong_markers().next().is_none());
+    assert!(!mode.look()[0].unwrap().1.wrong);
+    assert_eq!(mode.look()[2].unwrap().0, burst);
+}
+
+#[test]
+fn placement_dots_share_the_budget_and_keep_both_ends_off_the_race() {
+    let mut mode = Btt::IDLE;
+    mode.enter(10);
+    mode.close_menu(true, true);
+    mode.n = motion::MAX_MOVING_PATHS;
+    let paths: Vec<_> = (0..mode.n).map(|slot| SavedPath {
+        slot: slot as u8, via: vec![[1200, 0], [1200, 1200]], speed: 1024, back_and_forth: true,
+    }).collect();
+    let compiled = motion::CompiledPaths::compile(mode.layout(), &paths).unwrap();
+    let handle = RuleHandle(7);
+    mode.replace_course_rules(handle);
+    mode.adopt_paths(handle, &compiled, compiled.signature(u32::MAX));
+    let mut dots = Vec::new();
+    mode.visit_path_dots(|point, _| dots.push(point));
+    assert_eq!(dots.len(), PATH_DOTS);
+    for route in dots.chunks_exact(PATH_DOTS / motion::MAX_MOVING_PATHS) {
+        assert_eq!((route[0], route[15]), ([0.0; 2], [120.0; 2]));
+        assert_eq!(route[1], [16.0, 0.0]);
+        assert_eq!(route[14], [120.0, 104.0]);
+    }
+    mode.close_menu(true, false);
+    mode.feed(Pad { pressed: bit(A), ..Pad::default() });
+    mode.visit_path_dots(|_, _| panic!("race published placement dots"));
+}
 }

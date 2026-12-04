@@ -1037,7 +1037,7 @@ static STORE: Mutex<Store> = Mutex::new(Store {
 // two half-disc caps and the band between them; the panes' container is RootPane's first child, so the HUD, the pause menu and the plugin's menu draw over them as
 // they drew over the effect spheres. Articles' hitboxes join them (`draw_articles`).
 
-type PracticePictures = ([eggs::Look; 3], [eggs::Look; btt::LOOKS]);
+type PracticePictures = ([eggs::Look; 3], btt::TargetPictures);
 type WorldAnchor = (FighterLife, [f32; 3]);
 
 struct OverlaySample {
@@ -1185,6 +1185,14 @@ pub(crate) unsafe fn trace_point(world: [f32; 3]) -> Option<[f32; 2]> {
     project_to_canvas(world, hud_half()?)
 }
 
+/// Snapshot the practice screen scale once for a batch of planar points.
+pub(crate) unsafe fn target_projector() -> Option<impl Fn([f32; 2]) -> Option<[f32; 2]>> {
+    if !INSTALLED.load(Ordering::Acquire) { return None; }
+    scene::current()?;
+    let half = hud_half()?;
+    Some(move |[x, y]| project_to_canvas([x, y, 0.0], half))
+}
+
 /// Fit the held native P1 pose and all recorded collision shapes, including
 /// articles that are nowhere near the fighter. This runs on P1's game pass.
 pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame, depth: [f32; 2]) -> Option<([f32; 3], bool)> {
@@ -1252,7 +1260,7 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
-pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
+pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], mut course: Option<&mut btt::CourseHud>) {
     use crate::model::panes as p;
     use crate::runtime::ui::{pane, tick};
     if !INSTALLED.load(Ordering::Acquire) {
@@ -1266,17 +1274,21 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
     let _scope = HookScope::enter_hook(HookId::HitboxOrbs);
     RUN.lock().run.see(active, || view());
     let board = scene.and_then(read_overlay_sample);
-    let (eggs_orbs, targets_in_play) = board.as_ref().map_or(([None; 3], [None; btt::LOOKS]), |s| s.pictures);
+    let (eggs_orbs, targets_in_play) = board.as_ref().map_or(([None; 3], btt::TargetPictures::EMPTY), |s| s.pictures);
     // Resolve the editor handoff while this sample is held, so the first Running
     // sample and its updated target pictures become visible together.
-    let editor = btt::editor_pictures(active, || view());
-    let marks = editor.unwrap_or_else(|| if btt::running() { targets_in_play } else { [None; btt::LOOKS] });
-    let mut own = [None; 3 + btt::LOOKS];
-    own[..3].copy_from_slice(&eggs_orbs);
     let zone_wizard = super::egg_zone::wizard_active();
     let edge_wizard = super::edge_juggle::wizard_active();
     let record_wizard = super::record_place::wizard_active();
     let tech = super::tech::running();
+    let trace = super::target_trace::visible();
+    let annotations = !zone_wizard && !edge_wizard && !record_wizard && !tech && !trace;
+    let paths = course.as_mut().filter(|_| annotations).map(|course| &mut course.paths);
+    let editor = btt::editor_pictures(active, || view(), paths);
+    let targets_in_play = editor.unwrap_or_else(|| if btt::running() { targets_in_play } else { btt::TargetPictures::EMPTY });
+    let marks = targets_in_play.looks;
+    let mut own = [None; 3 + btt::LOOKS];
+    own[..3].copy_from_slice(&eggs_orbs);
     let grader = super::input_display::grader_live();
     // The break volume supplies the geometry for both the hurt disc and the grade zones.
     let hurt_on = SETTING.load(Ordering::Acquire) && legend::shows(SHOWN.load(Ordering::Acquire), hitbox::KIND_HURT);
@@ -1313,7 +1325,6 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
         }
         return;
     }
-    let trace = super::target_trace::visible();
     let on = SETTING.load(Ordering::Acquire) && !zone_wizard && !trace;
     let any = on || trace || zone_wizard || own.iter().any(Option::is_some);
     if !any && cache.shown == [0; 2] && cache.egg.1 == [0; 3] && cache.layout == layout as usize {
@@ -1334,6 +1345,7 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
         }
     }
     if cache.container == 0 {
+        if let Some(course) = course { course.paths = None; }
         // The layout has no orb panes (the plugin's archive did not load): nothing is drawn; said once.
         static MISSING_SAID: AtomicBool = AtomicBool::new(false);
         if any && !MISSING_SAID.swap(true, Ordering::Relaxed) {
@@ -1341,6 +1353,7 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
         }
         return;
     }
+    if let Some(course) = course.filter(|_| annotations) { course.targets = targets_in_play.hud; }
     let mut used = orbs::PaneUse::default();
     let (mut over, mut looks) = (0u32, [None; 3 + btt::LOOKS]);
     if any {
@@ -1885,7 +1898,7 @@ unsafe fn sample_overlay() {
         let eggs = RUN.try_lock().map_or([None; 3], |state| state.run.pictures());
         (eggs, btt::overlay_pictures(#[cfg(feature = "diag")] sample_id))
     } else {
-        ([None; 3], [None; btt::LOOKS])
+        ([None; 3], btt::TargetPictures::EMPTY)
     };
     drop(sample);
     drain_commands(&mut store, &mut articles, Some(sample_id));
