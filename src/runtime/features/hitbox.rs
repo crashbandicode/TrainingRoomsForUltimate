@@ -1190,7 +1190,7 @@ pub(crate) unsafe fn target_projector() -> Option<impl Fn([f32; 2]) -> Option<[f
     if !INSTALLED.load(Ordering::Acquire) { return None; }
     scene::current()?;
     let half = hud_half()?;
-    Some(move |[x, y]| project_to_canvas([x, y, 0.0], half))
+    Some(move |[x, y]: [f32; 2]| project_to_canvas([x, y, 0.0], half))
 }
 
 /// Fit the held native P1 pose and all recorded collision shapes, including
