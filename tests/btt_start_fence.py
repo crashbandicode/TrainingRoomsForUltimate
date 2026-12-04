@@ -388,7 +388,19 @@ fn check_refused_hot_start(mode: &mut Btt) {
     mode.phase = Phase::Placing;
 }
 
+fn menu_fade_keeps_the_flat_panes_until_release() {
+    let point = Some([1200.0, 0.0]);
+    let (foreground, editing, trace, capture) = (true, false, false, false);
+    for (visible, closing, expected) in [(true, true, None), (false, true, None), (false, false, point)] {
+        let border = point;
+        let closing = AtomicBool::new(closing);
+        BORDER_GATE
+        assert_eq!(border, expected, "visible={visible} closing={closing:?}");
+    }
+}
+
 fn main() {
+    menu_fade_keeps_the_flat_panes_until_release();
     let id = FixedPath("new-course");
     let mut saved = [[0.0; 2]; MAX];
     saved[..2].copy_from_slice(&[[70.0, 0.0], [80.0, 0.0]]);
@@ -776,7 +788,10 @@ mod close_options {
 """
     geometry = runtime[runtime.index("const GEOMETRY_UNREADY:"):
                        runtime.index(";", runtime.index("static COURSE_GEOMETRY:")) + 1]
+    tick = (ROOT / "src/runtime/ui/tick.rs").read_text()
+    border_gate = tick.split("let border = border.filter(", 1)[1].split(";", 1)[0]
     replacements = dict([
+        ("BORDER_GATE", "let border = border.filter(" + border_gate.replace("CLOSING.load", "closing.load") + ";"),
         ("PHASE", item(btt, "pub enum Phase")),
         ("PAD", item(btt, "pub struct Pad")),
         ("ATTEMPT_CHANGE", item(btt, "pub enum AttemptChange")),

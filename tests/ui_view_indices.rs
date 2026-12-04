@@ -265,6 +265,29 @@ fn the_crop_window_leaves_every_menu_pane_as_the_table_starts_it() {
 }
 
 #[test]
+fn offscreen_arrow_borrows_four_flat_stripes_and_restores_them() {
+    use nn::ui2d::Picture;
+    let mut pictures: [Picture; 4] = unsafe { core::mem::zeroed() };
+    let mut all = [core::ptr::null_mut(); p::MENU_COUNT];
+    for (i, picture) in pictures.iter_mut().enumerate() {
+        all[p::IDX_TILE_STRIPE + 44 + i] = &mut picture.pane;
+    }
+    let panes = Panes { container: all[0], all };
+    unsafe { panes.draw_border(Some([0.0, 800.0])); }
+    for (i, picture) in pictures.iter().enumerate() {
+        let color = if i < 2 { [8, 8, 8, 255] } else { p::linear([255, 221, 105, 255]) };
+        assert_eq!(picture.vertex_colors, [color; 4]);
+        assert_eq!(picture.pane.flags & 1, 1);
+        assert_ne!(picture.pane.rot_z, 0.0);
+    }
+    unsafe { panes.draw_border(None); panes.crop_leave(); }
+    for picture in pictures {
+        assert_eq!(picture.pane.rot_z, 0.0);
+        assert_eq!(picture.pane.flags & 1, 0);
+    }
+}
+
+#[test]
 fn crop_stripes_are_matching_hidden_rectangles_under_the_same_parent() {
     use model::egg_zone::CROP_RECTS;
     assert_eq!(CROP_RECTS, 29);

@@ -206,7 +206,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     let course_hud = course_hud.as_ref().filter(|_| foreground && !visible && !editing && !trace && !capture);
     let summary = course_hud.and_then(|_| btt::precision_summary());
     let course = course_hud.is_some_and(|hud| summary.is_some() || hud.paths.is_some() || hud.targets.visible());
-    let border = border.filter(|_| foreground && !editing && !trace && !capture);
+    let border = border.filter(|_| foreground && !visible && !CLOSING.load(Ordering::Acquire)
+        && !editing && !trace && !capture);
     let mode = if course { 3 } else if border.is_some() { 4 } else if trace { 2 } else { u8::from(capture) };
     if *trace_mode != mode {
         if *trace_mode == 2 { panes.trace_leave(); }
