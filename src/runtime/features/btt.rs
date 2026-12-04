@@ -960,13 +960,11 @@ pub fn idle() -> bool {
 /// # Safety
 /// `controller` is the live P1 Controller for this poll.
 pub(super) unsafe fn with_placement_gesture(controller: usize, sample: Sample) -> (Sample, Option<[f32; 2]>) {
-    if !placing() || !on() || starting() {
+    if !running() || !on() || starting() {
         return (sample, None);
     }
-    let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
-    let pad = Pad { stick, held: sample.held, pressed: sample.pressed, ..Pad::default() };
-    let gesture = BTT.lock().placement_gesture(pad, sample.gamecube);
-    (sample.with_gesture(gesture), Some(stick))
+    let stick = placing().then(|| [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile()));
+    (BTT.lock().placement_shortcuts(sample, stick.unwrap_or_default()), stick)
 }
 
 /// One P1 poll (`chords::on_poll`, the game's input thread, before the game maps the controller): while Placing the cursor

@@ -207,6 +207,8 @@ pub struct Sample {
     pub strip: bool,
     /// Buttons of an active placement gesture for this poll.
     pub gesture: u16,
+    /// Held buttons returned by a previous input owner, unavailable to any new shortcut.
+    pub inherited: u16,
 }
 
 impl Sample {
@@ -218,6 +220,7 @@ impl Sample {
             overlay: false,
             strip: false,
             gesture: 0,
+            inherited: 0,
         }
     }
 
@@ -234,8 +237,8 @@ impl Sample {
         Self { gesture, ..self }
     }
 
-    fn allows_shortcut(self, chord: Chord) -> bool {
-        chord.0 & !self.gesture != 0
+    pub(super) fn allows_shortcut(self, chord: Chord) -> bool {
+        chord.0 & self.inherited == 0 && chord.0 & !self.gesture != 0
     }
 }
 
@@ -531,11 +534,8 @@ impl Detector {
                 passed |= request.bit();
             }
         }
-        let [first, second] = chords.shortcuts.slots().map(|chord| {
-            if sample.allows_shortcut(chord) { chord } else { Chord::NONE }
-        });
-        let open = MenuShortcuts::new(first, second).passes(
-            |b| sample.held & (1 << b) != 0, |b| sample.pressed & (1 << b) != 0,
+        let open = chords.shortcuts.passes_if(
+            |chord| sample.allows_shortcut(chord), |b| sample.held & (1 << b) != 0, |b| sample.pressed & (1 << b) != 0,
         );
         if fired == 0 && !open {
             self.scroll_event = self.scroll.poll(sample, false, sample.strip);

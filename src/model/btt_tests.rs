@@ -689,7 +689,7 @@ fn btt_live_placement_gesture_ownership_table() {
         let sample = chords::Sample::of(style, held, held & !*was);
         *was = held;
         let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
-        let sample = sample.with_gesture(mode.placement_gesture(pad, sample.gamecube));
+        let sample = mode.placement_shortcuts(sample, pad.stick);
         let requests = detector.poll_owned(binds, sample, false, false);
         let hold = detector.hold_event();
         let (save, load) = detector.take_placing();
@@ -734,6 +734,7 @@ fn btt_live_placement_gesture_ownership_table() {
     };
     let quiet = (HoldEvent::Idle, 0, false, false);
     let factory = ChordSet::factory();
+    let mut handback = Vec::new();
     for (style, pen, snap, snap_logical, layout) in [
         (5, raw::R, raw::L, L, raw::ZL),
         (STYLE_GAMECUBE, raw::ZR, raw::R, chords::logical::ZR, raw::L),
@@ -817,7 +818,55 @@ fn btt_live_placement_gesture_ownership_table() {
         assert_ne!(outcome.1 & Request::SaveState.bit(), 0);
         assert!(matches!(mode.take_ask(), Some(Ask::Save(10, 1, points, ..)) if points[0] == anchor),
             "an explicit layout button still saves the exact target, style={style}");
+
+        let (mut mode, _) = board(true);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+        assert!(mode.path_draft().is_some(), "open the held trace over T1");
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | raw::B, &mut was, 0), quiet);
+        assert!(mode.path_draft().is_none(), "B actually cancels the held trace");
+        assert_eq!(mode.layout().len(), 1, "cancel keeps the target");
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+        assert_ne!(mode.game_button_mask(0) & bit(R), 0, "the actual trace handback still owns R");
+        let from_trace = poll(&mut mode, &mut detector, &factory, style, pen | raw::DPAD_UP, &mut was, 0);
+        for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
+        for _ in 0..40 {
+            poll(&mut mode, &mut detector, &factory, style, raw::DPAD_RIGHT, &mut was, 0);
+        }
+        let point = painted_cursor(&mode).unwrap();
+        assert!((point[0] - mode.layout()[0][0]).abs() > RADIUS, "the new speed control is away from T1");
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0), quiet);
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | raw::DPAD_UP, &mut was, 0).0,
+            HoldEvent::Opened, "fresh shoulder and Up work after trace handback, style={style}");
+
+        let menu_handback = || {
+            let (mut mode, _) = board(false);
+            let (mut detector, mut was) = (Detector::new(), raw::DPAD_UP);
+            let menu_pad = Pad { held: bit(DPAD_UP), pressed: bit(DPAD_UP), ..Pad::default() };
+            mode.placement_buttons(menu_pad, u16::MAX);
+            mode.close_menu(true, true);
+            witness_open_cursor(&mut mode);
+            assert_eq!(poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP, &mut was, 0), quiet);
+            assert_eq!(mode.game_button_mask(0) & (bit(DPAD_UP) | bit(R)), bit(DPAD_UP),
+                "the actual menu handback inherits only the already-down direction");
+            (mode, detector, was)
+        };
+        let (mut mode, mut detector, mut was) = menu_handback();
+        let from_menu = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | pen, &mut was, 0);
+        for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | pen, &mut was, 0).0,
+            HoldEvent::Opened, "fresh Up and shoulder work after menu handback, style={style}");
+        let (mut mode, mut detector, mut was) = menu_handback();
+        let from_default_menu = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | raw::B, &mut was, 0);
+        detector.consume(Request::OpenMenu);
+        for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
+        let fresh = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | raw::B, &mut was, 0);
+        assert_ne!(fresh.1 & Request::OpenMenu.bit(), 0, "fresh B+Up retains the stock menu shortcut");
+        handback.push((style, from_trace, from_menu, from_default_menu));
     }
+
+    assert_eq!(handback, [(5, quiet, quiet, quiet), (STYLE_GAMECUBE, quiet, quiet, quiet)],
+        "shortcut readers must respect inherited shoulder (trace) and direction (menu)");
 
     let (mut mode, _) = board(true);
     let (mut detector, mut was) = (Detector::new(), 0);
@@ -836,7 +885,7 @@ fn btt_live_gesture_menu_open_uses_the_detector_during_placement() {
     use crate::model::{adapter::{Adapter, Style}, chords::bit as raw, menu::{chord::Chord, input::Button}};
 
     let runtime = include_str!("../runtime/ui/input.rs");
-    assert!(runtime.contains("let raw_open = allowed && !crate::runtime::features::btt::placing();"));
+    assert!(runtime.contains("let raw_open = allowed && !crate::runtime::features::btt::running();"));
     assert!(runtime.contains("adapter.poll(buttons, style, open || popup, raw_open, shortcuts)"));
     assert!(runtime.contains("chord_open && allowed && !open"));
 

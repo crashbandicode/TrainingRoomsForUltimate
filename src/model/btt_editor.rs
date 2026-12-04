@@ -2,6 +2,8 @@
 use super::*;
 use super::motion::{DraftSample, PathDraft, PathEdit, SegmentCheck, MAX_MOVING_PATHS};
 use super::super::chords::logical::{L, R, ZR};
+#[cfg(any(test, target_os = "switch"))]
+use super::super::chords::Sample;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PathEntry { Trace, Options, Preview }
@@ -252,6 +254,15 @@ impl Btt {
         }
         if withheld & snap_button_mask(self.editor.gamecube) != 0 {
             self.release_snap_hold();
+        }
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_shortcuts(&self, sample: Sample, stick: [f32; 2]) -> Sample {
+        let p = Pad { held: sample.held, pressed: sample.pressed, stick, ..Pad::default() };
+        Sample {
+            inherited: self.placement_input.inherited(p.held),
+            ..sample.with_gesture(self.placement_gesture(p, sample.gamecube))
         }
     }
 
