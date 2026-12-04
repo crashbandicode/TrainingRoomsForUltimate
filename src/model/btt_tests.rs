@@ -3,6 +3,7 @@
 
 lib_unit_tests! {
 use super::*;
+use crate::model::chords;
 use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, PLUS, R, X, Y, ZL};
 use crate::model::eggs::{self, Hit};
 use crate::model::menu::table::{Control, GROUPS, ROWS};
