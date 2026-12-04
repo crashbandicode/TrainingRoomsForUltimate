@@ -634,6 +634,10 @@ impl Panes {
     }
 
     unsafe fn rect_at(&self, index: usize, x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) {
+        self.rect_at_linear(index, x, y, w, h, p::linear(color));
+    }
+
+    unsafe fn rect_at_linear(&self, index: usize, x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) {
         let pane = self.all[index];
         if pane.is_null() {
             return;
@@ -642,7 +646,7 @@ impl Panes {
         pane::set_pos(pane, x, y);
         pane::set_width(pane, w);
         pane::set_height(pane, h);
-        pane::set_rect_color(pane, p::linear(color));
+        pane::set_rect_color(pane, color);
     }
 
     /// Floppy and loop pictures, and the smaller pop-up background. Hidden marks stay hidden.
@@ -1200,26 +1204,30 @@ impl Panes {
         let projector = crate::runtime::features::hitbox::target_projector();
         let project = |point| projector.as_ref().and_then(|project| project(point));
         let mut dots = 0;
-        for &(point, selected) in path.map_or(&[][..], |path| path.dots()) {
-            if let Some([x, y]) = project(point).filter(|[x, y]| x.abs() <= 952.0 && y.abs() <= 532.0) {
-                let (size, color) = if selected { (7.0, [255, 221, 105, 255]) } else { (5.0, [193, 208, 226, 144]) };
-                self.rect_at(PATH_DOT_FIRST + dots, x, y, size, size, color);
-                dots += 1;
+        if let Some(path) = path {
+            let normal = p::linear([193, 208, 226, 144]);
+            let active = p::linear([255, 221, 105, 255]);
+            for &(point, selected) in path.dots() {
+                if let Some([x, y]) = project(point).filter(|[x, y]| x.abs() <= 952.0 && y.abs() <= 532.0) {
+                    let (size, color) = if selected { (7.0, active) } else { (5.0, normal) };
+                    self.rect_at_linear(PATH_DOT_FIRST + dots, x, y, size, size, color);
+                    dots += 1;
+                }
             }
         }
         for i in dots..shown.dots { self.hide(PATH_DOT_FIRST + i); }
         shown.dots = dots;
 
         let mut impacts = 0;
+        let tint = p::linear([255, 89, 68, 255]);
         for [x, y] in targets.impacts().filter_map(project) {
             let x = x.clamp(-936.0, 936.0);
             let y = y.clamp(-516.0, 516.0);
             let first = IMPACT_FIRST + 4 * impacts;
-            let tint = [255, 89, 68, 255];
-            self.rect_at(first, x - 19.0, y, 4.0, 24.0, tint);
-            self.rect_at(first + 1, x + 19.0, y, 4.0, 24.0, tint);
-            self.rect_at(first + 2, x, y - 19.0, 24.0, 4.0, tint);
-            self.rect_at(first + 3, x, y + 19.0, 24.0, 4.0, tint);
+            self.rect_at_linear(first, x - 19.0, y, 4.0, 24.0, tint);
+            self.rect_at_linear(first + 1, x + 19.0, y, 4.0, 24.0, tint);
+            self.rect_at_linear(first + 2, x, y - 19.0, 24.0, 4.0, tint);
+            self.rect_at_linear(first + 3, x, y + 19.0, 24.0, 4.0, tint);
             impacts += 1;
         }
         for i in 4 * impacts..4 * shown.impacts { self.hide(IMPACT_FIRST + i); }
