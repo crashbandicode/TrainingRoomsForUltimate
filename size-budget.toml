@@ -3529,3 +3529,11 @@ ceiling = 228519
 date = "2026-12-04"
 reason = "The moving-path review adds 31 measured normalized lines for input precedence, settled trace anchors, the start fence, held-load stepping and guarded terrain reads."
 approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-4's 2026-12-04 measured feature budget."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228591
+date = "2026-12-04"
+reason = "The practice menu shows published session phases, and opening a menu leaves the Break the Targets clock ready."
+approved_by = "tr-primary-4 2026-12-04 13:34:23Z, measured +72 for phase labels and menu input ownership."
