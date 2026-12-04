@@ -972,8 +972,11 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     let mut mode = BTT.lock();
     let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
     if !owns_input || !on() || !running() || starting() {
-        mode.placement_buttons(buttons, u16::MAX);
-        mode.interrupt_input();
+        if mode.phase() == Phase::Placing {
+            mode.placement_buttons(buttons, u16::MAX);
+        } else {
+            mode.interrupt_input();
+        }
         return false;
     }
     let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
@@ -999,17 +1002,16 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     let layout_before = mode.placement_revision();
     mode.set_path_pad_style(sample.gamecube);
     mode.settle_path_edit(path_edit_result);
-    // A real frame step owns its ZL without taking an active trace's R or
-    // a held snap shoulder. On that poll A cannot also place.
     let step = 1 << crate::model::chords::logical::ZL;
     let save = placement_taken != u16::MAX && mode.eligible_placement_chord(buttons, save_binding);
     let load = placement_taken != u16::MAX && mode.eligible_placement_chord(buttons, load_binding);
     let layout_taken = if save { save_binding } else { 0 } | if load { load_binding } else { 0 };
-    let step_taken = if provisional && path_step_pending() && sample.held & step != 0 && layout_taken & step == 0 {
-        step | (1 << crate::model::chords::logical::A)
-    } else { 0 };
+    let stepping = provisional && path_step_pending() && sample.held & step != 0 && layout_taken & step == 0;
+    let step_taken = mode.placement_step_taken(stepping);
     let taken = placement_taken | layout_taken | step_taken;
-    let pad = mode.placement_buttons(Pad { stick, save, load, ..buttons }, taken);
+    let pad = mode.placement_buttons(Pad {
+        stick, save: save && step_taken == 0, load: load && step_taken == 0, ..buttons
+    }, taken);
     let pad = if taken == u16::MAX && mode.phase() == Phase::Placing {
         Pad { stick: [0.; 2], ..pad }
     } else { pad };
