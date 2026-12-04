@@ -130,6 +130,15 @@ impl Btt {
         Ok(())
     }
 
+    pub(crate) fn placement_chord_pad(&mut self, p: Pad, owned: bool) -> Pad {
+        let shoulder = if self.editor.gamecube { ZR } else { super::super::chords::logical::L };
+        if !owned || p.held & bit(shoulder) == 0 { return p; }
+        // A chord cannot finish a held pen or release an armed undo/options tap.
+        self.clean = false;
+        self.editor.option_press = None;
+        Pad { held: p.held & (bit(B) | bit(R)), save: p.save, load: p.load, ..Pad::default() }
+    }
+
     pub(super) fn snap_held(&mut self, p: Pad, motion: [f32; 2], armed: bool) -> bool {
         if self.editor.panel.is_some() || self.editor.choose.is_some() || self.editor.drawing.is_some()
             || self.editor.waiting.is_some() || p.save || p.load || p.held & (bit(ZL) | bit(B)) != 0

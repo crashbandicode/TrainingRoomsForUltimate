@@ -121,6 +121,32 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 
 const SNAP_TEST_Y: f32 = 10.312_501;
 
+#[test]
+fn an_owned_snap_chord_never_releases_an_undo_or_options_tap() {
+    use crate::model::chords::logical::{L, R, ZR};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    sim.place_at(16., 15.);
+    let original = sim.btt.layout().to_vec();
+    let poll = |btt: &mut Btt, held, pressed, owned| {
+        let p = btt.placement_chord_pad(Pad { held, pressed, ..Pad::default() }, owned);
+        let p = btt.path_input(p, &mut |_, _| unreachable!());
+        btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
+    };
+    poll(&mut sim.btt, bit(B), bit(B), false);
+    let reset = bit(L) | bit(R) | bit(A);
+    poll(&mut sim.btt, bit(B) | reset, reset, true);
+    assert_eq!(sim.btt.layout(), original.as_slice(), "held B is not a release");
+    poll(&mut sim.btt, 0, 0, false);
+    assert_eq!(sim.btt.layout(), original.as_slice(), "a chord cancelled the clean tap");
+    sim.btt.set_path_pad_style(true);
+    poll(&mut sim.btt, bit(ZR), bit(ZR), false);
+    poll(&mut sim.btt, bit(ZR) | reset, reset, true);
+    assert!(sim.btt.path_panel().is_none(), "R is still held");
+    poll(&mut sim.btt, 0, 0, false);
+    assert!(sim.btt.path_panel().is_none(), "the chord cancelled the options tap");
+}
+
 struct SnapPad {
     style: u32,
     was: u32,
@@ -163,7 +189,7 @@ impl SnapPad {
             if !self.available { return None; }
             let free = [from[0] + motion[0], from[1] + motion[1]];
             let point = Spot::nearest(surfaces, Vec2 { x: free[0], y: free[1] }, None)?.point();
-            Some((free, [point.x, point.y]))
+            Some((free, Some([point.x, point.y])))
         }));
     }
 
@@ -203,6 +229,33 @@ fn btt_snap_pro_neutral_hold_release_a_and_free_motion_use_exact_world_points() 
     pad.poll(&mut sim.btt, 0, [0., 0.5], false);
     SnapPad::settle(&mut sim.btt);
     assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y + 1.]), "free motion starts at the released point");
+}
+
+#[test]
+fn snap_free_aim_can_cross_rejected_projection_to_reach_the_next_face() {
+    use crate::model::tech::{surface::{Line, Surfaces}, Vec2};
+    let mut surfaces = Surfaces::EMPTY;
+    let v = |x, y| Vec2 { x, y };
+    for (id, ends, normal) in [
+        (1, [v(0., 11.), v(2., 15.)], v(-2., 1.)),
+        (2, [v(-10., 10.), v(-10., 20.)], v(1., 0.)),
+    ] {
+        assert!(surfaces.push(Line { id, ends, normal, floor: id == 1, wall: id == 2, passable: false }));
+    }
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let range = [-20., 0., 25., 0.];
+    for i in 0..7 {
+        let p = Pad { held: bit(L), stick: [-0.5, 0.], ..Pad::default() };
+        let mut free_input = None;
+        sim.btt.feed_snap_cursor(p, [0.0; 2], false, |_, _, _| unreachable!(), |aim, motion| {
+            free_input = Some(aim);
+            Some(crate::model::btt_terrain::snap_surface(&surfaces, aim, motion, range))
+        });
+        assert_eq!(free_input, Some([-(i as f32), 15.]), "free aim must advance even while the nearest projection is outside the camera");
+        sim.btt.resolve_snap_cursor(|_, _| true);
+    }
+    assert_eq!(painted_cursor(&sim.btt), Some([-10., 15.]));
 }
 
 #[test]
