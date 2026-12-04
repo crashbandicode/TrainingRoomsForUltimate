@@ -1069,7 +1069,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
                 course.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|(precision, paths)| {
                     btt::save_new_with_paths(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
                         START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),
-                        (&precision, &paths)).map(|_| saved = true)
+                        (precision, paths)).map(|_| saved = true)
                 })
             }
             Ask::Use(stage, id) => load_course_for_play(root, id.as_str(), stage, epoch).map(|_| ()),

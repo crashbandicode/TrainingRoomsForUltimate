@@ -129,6 +129,15 @@ pub trait Record: Serialize + DeserializeOwned {
     fn after_delete(_dir: &Path, _id: &str) {}
     /// Everything the store requires before it writes or accepts a file.
     fn validate(&self) -> Result<(), Self::Error>;
+    /// The validated compact payload, or no buffer for a streaming record.
+    fn encode(&self) -> Result<Option<Vec<u8>>, Self::Error> {
+        self.validate()?;
+        if Self::STREAM_WRITE {
+            Ok(None)
+        } else {
+            serde_json::to_vec(self).map(Some).map_err(|err| StoreError::from(err).into())
+        }
+    }
     /// Display name: its slug seeds new ids and it orders listings.
     fn name(&self) -> &str;
     /// Listing row for the record stored under `id`.
@@ -342,7 +351,7 @@ impl<R: Record> Store<R> {
     /// name (`my-drill`, then `my-drill-2`, ...) and never matches an existing
     /// file, good or corrupt, so nothing already on disk can be replaced.
     pub fn save_new(&self, rec: &R) -> Result<String, R::Error> {
-        let bytes = encode(rec)?;
+        let bytes = rec.encode()?;
         fs::create_dir_all(&self.dir).map_err(|err| lift::<R>(err.into()))?;
         let _guard = catalog_folder(&self.dir).and_then(|(root, _)| recording_write_guard(root));
         let id = self.free_id(rec.name()).map_err(lift::<R>)?;
@@ -354,7 +363,7 @@ impl<R: Record> Store<R> {
     /// exist; on any failure the previous contents are left intact.
     pub fn overwrite(&self, id: &str, rec: &R) -> Result<(), R::Error> {
         check_id::<R>(id).map_err(lift::<R>)?;
-        let bytes = encode(rec)?;
+        let bytes = rec.encode()?;
         let _guard = catalog_folder(&self.dir).and_then(|(root, _)| recording_write_guard(root));
         let exists = self
             .file(id, "json")
@@ -577,11 +586,6 @@ pub(crate) fn is_chain_document(bytes: &[u8]) -> bool {
     #[derive(serde::Deserialize)]
     struct Header { kind: Option<String> }
     serde_json::from_slice::<Header>(bytes).is_ok_and(|header| header.kind.as_deref() == Some("chain"))
-}
-
-fn encode<R: Record>(rec: &R) -> Result<Option<Vec<u8>>, R::Error> {
-    rec.validate()?;
-    if R::STREAM_WRITE { Ok(None) } else { serde_json::to_vec(rec).map(Some).map_err(|err| lift::<R>(err.into())) }
 }
 
 #[cfg(test)]

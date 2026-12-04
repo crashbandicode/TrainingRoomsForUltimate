@@ -130,7 +130,7 @@ fn concurrent_layout_mutations_preserve_paths_and_allocate_unique_names_and_use_
     let root = scratch.join("root");
     let layout = course(10, [0.0401, 0.0], vec![path(0, [100, 0]), path(1, [500, 120])]);
     let create = || save_new_with_paths(&root, layout.stage, "Battlefield", &layout.targets, 2,
-        None, (&layout.precision, layout.paths.as_deref().unwrap()));
+        None, (layout.precision.clone(), layout.paths.clone().unwrap()));
     let original = create().unwrap();
 
     let started = Barrier::new(10);
