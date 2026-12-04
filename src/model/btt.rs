@@ -1161,6 +1161,8 @@ pub struct Btt {
     cursor_move: Option<[[f32; 2]; 2]>,
     /// Free aim while the hold owns input. The displayed point is the projection.
     snap_aim: Option<[f32; 2]>,
+    snap_armed: bool,
+    snap_certified: bool,
     /// The existing movement slot holds a projection pending native certification.
     snap_pending: bool,
     cursor_lines: super::edge_juggle::perfect::CursorLines,
@@ -1236,6 +1238,8 @@ impl Btt {
         cursor_provisional: false,
         cursor_move: None,
         snap_aim: None,
+        snap_armed: false,
+        snap_certified: false,
         snap_pending: false,
         cursor_lines: super::edge_juggle::perfect::CursorLines::EMPTY,
         frames: 0,
@@ -1926,6 +1930,8 @@ impl Btt {
         if pressed(A) && !zl && !self.start_queued {
             if let Some([_, at]) = self.cursor_move.filter(|_| self.snap_pending) {
                 self.put(at, true);
+            } else if self.snap_armed && !self.snap_certified {
+                self.say(false, format_args!("{UNVERIFIED_POSITION}")); // restriction: btt-placement-terrain
             } else if provisional.is_none() || self.draw_cursor().is_some() {
                 self.put(self.cursor, false);
             } else {
@@ -1975,22 +1981,29 @@ impl Btt {
     }
 
     fn snap_motion(&mut self, p: Pad, motion: [f32; 2], provisional: bool, project: &mut SnapProject<'_>) -> bool {
-        if !self.snap_held(p, motion, self.snap_aim.is_some()) {
-            self.snap_aim = None;
+        if !self.snap_held(p, motion, self.snap_armed) {
+            self.release_snap_hold();
             // Release retains the latest point, including one awaiting the next pass.
             return self.snap_pending;
         }
-
-        let aim = *self.snap_aim.get_or_insert(self.cursor);
-        let Some((free, at)) = project(aim, motion) else { return self.snap_pending; };
+        self.snap_armed = true;
+        let aim = self.snap_aim.unwrap_or(self.cursor);
+        let Some((free, at)) = project(aim, motion) else { return true; };
         if self.blast.is_none() || !at.into_iter().all(f32::is_finite) || clamp_to_blast(at, self.blast) != at {
-            return self.snap_pending;
+            return true;
         }
         self.snap_aim = Some(free);
         self.snap_pending = self.cursor_certified != Some(at);
+        self.snap_certified |= !self.snap_pending;
         self.cursor_move = self.snap_pending.then_some([self.cursor_certified.unwrap_or(self.cursor), at]);
         if provisional { self.cursor = at; }
         true
+    }
+
+    fn release_snap_hold(&mut self) {
+        self.snap_aim = None;
+        self.snap_armed = false;
+        self.snap_certified = false;
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -2025,7 +2038,7 @@ impl Btt {
         self.cursor_proof = self.cursor_proof.wrapping_add(1).max(1);
         self.queued_proof = PlacementProof::EMPTY;
         self.cursor_move = None;
-        self.snap_aim = None;
+        self.release_snap_hold();
         self.snap_pending = false;
         self.queued_snap = 0;
         self.cursor_certified = None;
@@ -2066,6 +2079,7 @@ impl Btt {
         if let Some([from, at]) = self.cursor_move.take() {
             let proved = self.cursor_certified;
             if check(proved, at) {
+                self.snap_certified |= self.snap_armed;
                 self.cursor = at;
                 self.cursor_certified = Some(at);
             } else {
