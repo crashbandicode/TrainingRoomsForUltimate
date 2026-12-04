@@ -1532,7 +1532,13 @@ fn course_rule_sweep_never_acquires_the_game_owned_lock_on_the_writer() {
     let reclaim = writer.split_once("fn reclaim_course_rules(").unwrap().1.split_once("pub(super) fn service(").unwrap().0;
     assert!(reclaim.find("COURSE_ROOT_REQUEST.store(0,").unwrap() < reclaim.find("COURSE_ROOT_READY.drain(").unwrap());
     assert!(reclaim.contains("generation == sweep.generation"));
-    assert!(reclaim.contains("RESULT.read()"));
+    for roots in ["previous_hot", "current_hot"] {
+        assert!(reclaim.contains(&format!("sweep.{roots}.contains(&Some(handle))")));
+    }
+    let publish = writer.split_once("fn publish_hot_five(").unwrap().1;
+    let retire = publish.find("sweep.previous_hot = sweep.current_hot;").unwrap();
+    let keep = publish.find("sweep.current_hot = five.each_ref()").unwrap();
+    assert!(retire < keep && keep < publish.find("RESULT.publish(").unwrap());
     let service = writer.split_once("pub(super) fn service(").unwrap().1;
     assert!(service.find("ASKS.drain(").unwrap() < service.find("reclaim_course_rules(sweep)").unwrap());
     assert!(service.find("reclaim_course_rules(sweep)").unwrap() < service.find("service_course_requests(root)").unwrap());

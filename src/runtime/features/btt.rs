@@ -101,6 +101,7 @@ static COURSE_REPLIES: Mutex<VecDeque<(CourseRequest, CourseChange)>> = Mutex::n
 pub(super) struct CourseSweep {
     generation: u32,
     replies: Option<[RuleHandle; CourseFence::CAPACITY]>,
+    current_hot: [Option<RuleHandle>; HOT],
     previous_hot: [Option<RuleHandle>; HOT],
 }
 
@@ -1057,11 +1058,10 @@ fn reclaim_course_rules(sweep: &mut CourseSweep) {
         if generation == sweep.generation { roots = Some((game, active)); }
     });
     let Some((game, active)) = roots else { return };
-    let (_, published, _) = RESULT.read();
     RULES.lock().retain_live(|handle| {
         handle == active || game.contains(&handle) || replies.contains(&handle)
             || sweep.previous_hot.contains(&Some(handle))
-            || published.iter().flatten().any(|saved| saved.rules == handle)
+            || sweep.current_hot.contains(&Some(handle))
     });
 }
 
@@ -1105,29 +1105,31 @@ pub(super) fn service(sweep: &mut CourseSweep) {
     let (used, rules_changed) = service_course_requests(root);
     let stage = stage();
     let rebuild = (READ.swap(false, Ordering::AcqRel) || asked || used) && stage != NONE;
-    if rebuild { publish_hot_five(root, stage, saved, sweep); }
+    if rebuild {
+        let (all, skipped) = btt::all(root);
+        let (rows, hot) = btt::listed(&all, stage);
+        publish_hot_five(&rows, hot, stage, saved, sweep);
+        #[cfg(feature = "diag")]
+        {
+            let first = rows.first().map_or("", |r| r.1.name.as_str());
+            diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={saved} first=\"{first}\"", rows.len()));
+        }
+        #[cfg(not(feature = "diag"))]
+        let _ = skipped;
+    }
     if rebuild || rules_changed { request_course_roots(sweep); }
 }
 
 // Keep the five-layout snapshots off the call path that loads a saved recording.
 #[inline(never)]
-fn publish_hot_five(root: &Path, stage: i32, saved: bool, sweep: &mut CourseSweep) {
-    let (all, skipped) = btt::all(root);
-    let (rows, hot) = btt::listed(&all, stage);
+fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: bool, sweep: &mut CourseSweep) {
     let five = {
         let mut bank = RULES.lock();
-        btt::five_with_rules(&rows, hot, |layout| bank.intern_layout(layout))
+        btt::five_with_rules(rows, hot, |layout| bank.intern_layout(layout))
     };
-    sweep.previous_hot = RESULT.read().1.map(|saved| saved.map(|hot| hot.rules));
+    sweep.previous_hot = sweep.current_hot;
+    sweep.current_hot = five.each_ref().map(|slot| slot.as_ref().map(|entry| entry.rules));
     RESULT.publish((stage, five, saved));
-    // For the Eden rows: the stage's list after each change, its first (newest) file named.
-    #[cfg(feature = "diag")]
-    {
-        let first = rows.first().map_or("", |r| r.1.name.as_str());
-        diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={saved} first=\"{first}\"", rows.len()));
-    }
-    #[cfg(not(feature = "diag"))]
-    let _ = skipped;
 }
 
 #[derive(Clone, Copy)]
