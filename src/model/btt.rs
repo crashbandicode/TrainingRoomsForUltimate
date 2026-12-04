@@ -1752,13 +1752,9 @@ impl Btt {
         let from = self.cursor;
         let proposed = core::array::from_fn(|i| from[i] + tilt[i] + unit[i]);
         let to = clamp_to_blast(proposed, self.blast);
-        // Only the active pen uses the cached outline. A normal crosshair can
-        // move freely, including inside the stage, before a placement request.
-        self.cursor = if to != from && self.path_draft().is_some() {
-            stop_pen(self.stage, from, to)
-        } else {
-            to
-        };
+        if to != from {
+            self.cursor = stop_pen(self.stage, from, to);
+        }
         // B removes the last target on release, if nothing else was pressed while it was held.
         if pressed(B) || held_b && p.pressed != 0 {
             self.clean = p.pressed == bit(B);

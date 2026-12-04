@@ -354,7 +354,7 @@ fn in_span(hit: RayContact) -> bool {
 
 fn confirms_shallow_end(
     from: Point, to: Point, hit: RayContact,
-    cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
+    cast: &mut SolidCast<'_>,
 ) -> bool {
     let near_inside = |face: RayContact| {
         let inside = if hit.before { from } else { to };
@@ -411,7 +411,7 @@ fn confirms_beyond_end(from: Point, to: Point, past: Option<RayContact>, back: R
 fn point_clear(
     at: Point,
     [[_, bottom], [_, top]]: [Point; 2],
-    cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
+    cast: &mut SolidCast<'_>,
 ) -> Result<bool, Unread> {
     let mut inside = false;
     let mut shallow = false;
@@ -462,9 +462,8 @@ pub(crate) fn point(
     if !in_blast(blast, at) {
         return PointCheck::OutsideBlast;
     }
-    // For a finite, stationary span on the current stage, mapped() returns
-    // Unread for the strict interior of its verified main solid. A missing
-    // outline is Pending; the native reader can still certify that point.
+    // The closed outline can immediately reject its deep interior. It
+    // does not establish exterior space around disconnected solid bodies.
     if mapped_point == SegmentCheck::Unread {
         return PointCheck::InsideSolid;
     }
@@ -472,6 +471,10 @@ pub(crate) fn point(
         Ok(true) => {}
         Ok(false) => return PointCheck::InsideSolid,
         Err(_) => return PointCheck::Unread,
+    }
+    match placement_from_air(blast, at, &mut solid) {
+        PointCheck::Legal => {}
+        refused => return refused,
     }
     let [[_, bottom], [_, top]] = blast;
     let end = if at[1] < top { at[1] } else { bottom };
@@ -485,6 +488,67 @@ pub(crate) fn point(
         Ok(()) if on_platform => PointCheck::OnPlatform,
         Ok(()) => PointCheck::Legal,
     }
+}
+
+pub(crate) type SolidCast<'a> = dyn FnMut(Point, Point) -> Result<Option<RayContact>, Unread> + 'a;
+
+/// Certify a candidate already checked against the blast bounds. A first
+/// entering face on a full guarded span establishes the air side of that
+/// contact. Begin in that witnessed interval, then use the trace classifier.
+pub(crate) fn placement_from_air(
+    [[left, bottom], [right, top]]: [Point; 2],
+    at: Point,
+    cast: &mut SolidCast<'_>,
+) -> PointCheck {
+    let [x, y] = at;
+    let middle = left.midpoint(right);
+    let axes = [
+        [[x, top], [x, bottom]],
+        [[left, y], [right, y]],
+        [[middle, top], [middle, bottom]],
+    ];
+    let mut clipped = false;
+    for (index, [a, b]) in axes.into_iter().enumerate() {
+        if index == 2 && middle == x {
+            continue;
+        }
+        for (from, to) in [(a, b), (b, a)] {
+            let Ok(Some(entry)) = cast(from, to).and_then(strict_contact) else {
+                continue;
+            };
+            if entry.before || !entry.after || entry.t <= 0.0 {
+                continue;
+            }
+            let from = wide(from);
+            let travel = delta(wide(to), from);
+            let axis = usize::from(travel[0] == 0.0);
+            let mut air = from.map(|value| value as f32);
+            air[axis] = (from[axis] + travel[axis] * (entry.t * 0.5)) as f32;
+            // The rounded origin must remain strictly on the approach side.
+            let air_t = (f64::from(air[axis]) - from[axis]) / travel[axis];
+            if !(0.0..entry.t).contains(&air_t) {
+                continue;
+            }
+            if air == at {
+                return PointCheck::Legal;
+            }
+            let candidate_t = (f64::from(at[axis]) - from[axis]) / travel[axis];
+            if at[1 - axis] == air[1 - axis] && candidate_t > entry.t
+                && !near_segment(entry.ends.map(wide), wide(at))
+            {
+                // This same approach already saw a real entry. A shorter
+                // native ray missing it cannot turn the approach into air.
+                clipped = true;
+                continue;
+            }
+            match scan(air, at, 2, cast) {
+                Ok(SegmentCheck::Clear) => return PointCheck::Legal,
+                Ok(SegmentCheck::Clipped(_)) => clipped = true,
+                _ => {}
+            }
+        }
+    }
+    if clipped { PointCheck::InsideSolid } else { PointCheck::Unread }
 }
 
 fn on_segment(ends: Segment, at: Point) -> bool {
@@ -519,7 +583,7 @@ fn scan(
     from: Point,
     to: Point,
     remaining: u8,
-    cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
+    cast: &mut SolidCast<'_>,
 ) -> Result<SegmentCheck, Unread> {
     let forward = cast(from, to).and_then(|hit| match hit {
         Some(hit) if hit.t < 0.0 => Err(Unread),
@@ -1077,6 +1141,51 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn btt_terrain_placement_requires_an_open_air_witness_without_an_outline() {
+        let at = [3., 0.];
+        let only_placement_origin_misses = |a, b| {
+            if a == at { Ok(None) } else { fixture(a, b) }
+        };
+        let mut miss = Column(|_, _| Ok(None));
+        assert_eq!(
+            point(BLAST, at, SegmentCheck::Pending, only_placement_origin_misses, &mut miss),
+            PointCheck::InsideSolid,
+            "candidate-origin misses cannot override an entry from verified open air",
+        );
+        assert_eq!(
+            point(BLAST, at, SegmentCheck::Pending, |_, _| Ok(None), &mut miss),
+            PointCheck::Unread,
+            "even several misses do not prove a candidate-by-candidate open origin",
+        );
+        // A mapped exterior result pertains only to the main body; the
+        // same native entry vetoes the point in this disconnected body.
+        assert_eq!(
+            point(BLAST, at, SegmentCheck::Clear, only_placement_origin_misses, &mut miss),
+            PointCheck::InsideSolid,
+        );
+        // The exact entry on the full column cannot disappear merely
+        // because all shorter legs were missed by the native reader.
+        let full_axes_only = |a: Point, b: Point| {
+            if a.into_iter().chain(b).any(|axis| axis.abs() == 20.) {
+                fixture(a, b)
+            } else {
+                Ok(None)
+            }
+        };
+        assert_eq!(
+            point(BLAST, at, SegmentCheck::Pending, full_axes_only, &mut miss),
+            PointCheck::InsideSolid,
+        );
+        for at in [[3., 3.], [3., -3.], [1., 0.], [8., 0.], [3., 2.], [3., 1.999_5]] {
+            assert_eq!(
+                point(BLAST, at, SegmentCheck::Pending, fixture, &mut miss),
+                PointCheck::Legal,
+                "a known approach remains open or within the surface allowance at {at:?}",
+            );
+        }
+    }
+
+    #[test]
     fn btt_terrain_point_admission_distinguishes_interior_boundary_and_blast() {
         let mut no_column = Column(|_, _| panic!("rejected points cannot reach the platform probe"));
         assert_eq!(point(BLAST, [3., 0.], SegmentCheck::Pending, fixture, &mut no_column), PointCheck::InsideSolid);
@@ -1116,11 +1225,14 @@ lib_unit_tests! {
                     && line.height(x).is_some_and(|y| (to..=from).contains(&y))
             }))
         });
-        assert_eq!(point(BLAST, [3., 5.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
-        assert_eq!(point(BLAST, [2., 4.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
-        assert_eq!(point(BLAST, [3., 4.99], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
-        assert_eq!(point(BLAST, [3., 5.01], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
-        assert_eq!(point(BLAST, [1., 3.], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
+        // The midpoint lies over the solid body. It provides the
+        // air witness for the offstage point and the platform tip.
+        let centered_blast = [[-14., -20.], [20., 20.]];
+        assert_eq!(point(centered_blast, [3., 5.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
+        assert_eq!(point(centered_blast, [2., 4.], SegmentCheck::Pending, fixture, &mut column), PointCheck::OnPlatform);
+        assert_eq!(point(centered_blast, [3., 4.99], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
+        assert_eq!(point(centered_blast, [3., 5.01], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
+        assert_eq!(point(centered_blast, [1., 3.], SegmentCheck::Pending, fixture, &mut column), PointCheck::Legal);
         assert_eq!(native(BLAST, [3., 4.], [3., 6.], fixture), SegmentCheck::Clear);
     }
 

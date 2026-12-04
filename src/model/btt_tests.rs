@@ -437,23 +437,20 @@ fn btt_cursor_clamps_only_to_blast_bounds() {
     assert_eq!(s.btt.cursor(), Some(blast[0]));
 }
 
-fn btt_cursor_can_walk_through_the_stage_while_held() {
+fn btt_placement_cursor_uses_the_same_solid_boundary_while_held() {
     let mut s = Sim::placing();
     s.btt.cursor = [-85.0, -8.0];
     for _ in 0..8 {
-        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, |_, _, _| panic!("ordinary cursor queried terrain"));
+        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, |_, _, to| [to[0].min(-80.0), to[1]]);
     }
-    assert_eq!(s.btt.cursor(), Some([-69.0, -8.0]), "cross a Battlefield side into the solid");
-    s.btt.cursor = [0.0, -50.0];
-    for _ in 0..28 {
-        s.btt.feed_cursor(Pad { stick: [0.0, 1.0], ..Pad::default() }, |_, _, _| panic!("ordinary cursor queried terrain"));
-    }
-    assert_eq!(s.btt.cursor(), Some([0.0, 6.0]), "cross the main body from below");
-    assert!(s.btt.layout().is_empty(), "movement does not place a target");
+    assert_eq!(s.btt.cursor(), Some([-80.0, -8.0]));
+    s.btt.feed_cursor(Pad { stick: [-1.0, 0.0], ..Pad::default() }, |_, from, _| from);
+    assert_eq!(s.btt.cursor(), Some([-80.0, -8.0]), "hold when the outline is unavailable");
+    assert!(s.btt.layout().is_empty());
 }
 
 #[test]
-fn btt_active_pen_is_clipped_while_the_ordinary_crosshair_is_free() {
+fn btt_active_pen_uses_the_same_solid_boundary() {
     let mut s = Sim::placing();
     s.tap(&[A]);
     let mut submit = |_, _| panic!("holding the pen does not save a path");
@@ -1799,7 +1796,7 @@ fn case_table() {
         ("btt_placing_inputs", btt_placing_inputs as fn()),
         ("btt_overlap_rule_is_strict_at_apart", btt_overlap_rule_is_strict_at_apart as fn()),
         ("btt_cursor_clamps_only_to_blast_bounds", btt_cursor_clamps_only_to_blast_bounds as fn()),
-        ("btt_cursor_can_walk_through_the_stage_while_held", btt_cursor_can_walk_through_the_stage_while_held as fn()),
+        ("btt_placement_cursor_uses_the_same_solid_boundary_while_held", btt_placement_cursor_uses_the_same_solid_boundary_while_held as fn()),
         ("btt_cursor_stays_free_when_blast_bounds_are_unreadable", btt_cursor_stays_free_when_blast_bounds_are_unreadable as fn()),
         ("btt_ready_waits_for_input", btt_ready_waits_for_input as fn()),
         ("btt_run_and_best", btt_run_and_best as fn()),
