@@ -11,19 +11,22 @@ use super::tech::surface::Line;
 /// concave outline. The crossing walk checks each distinct interval.
 fn shallow_interval(main: &[Segment], start: Wide, end: Wide) -> bool {
     main.iter().any(|segment| {
-        let [a, b] = segment.map(wide);
-        let edge = delta(b, a);
-        let dot = |u: Wide, v: Wide| u[0] * v[0] + u[1] * v[1];
-        let length2 = dot(edge, edge);
-        if length2 == 0.0 { return false; }
-        let near = |p| {
-            let offset = delta(p, a);
-            let t = (dot(offset, edge) / length2).clamp(0.0, 1.0);
-            let normal = [offset[0] - t * edge[0], offset[1] - t * edge[1]];
-            dot(normal, normal) <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH
-        };
-        near(start) && near(end)
+        let ends = segment.map(wide);
+        near_segment(ends, start) && near_segment(ends, end)
     })
+}
+
+fn near_segment([a, b]: [Wide; 2], point: Wide) -> bool {
+    let edge = delta(b, a);
+    let dot = |u: Wide, v: Wide| u[0] * v[0] + u[1] * v[1];
+    let length2 = dot(edge, edge);
+    if length2 == 0.0 {
+        return false;
+    }
+    let offset = delta(point, a);
+    let t = (dot(offset, edge) / length2).clamp(0.0, 1.0);
+    let normal = [offset[0] - t * edge[0], offset[1] - t * edge[1]];
+    dot(normal, normal) <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH
 }
 
 pub(crate) fn mapped(main: &[Segment], from: Point, to: Point) -> SegmentCheck {
@@ -353,14 +356,19 @@ fn confirms_shallow_end(
     from: Point, to: Point, hit: RayContact,
     cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
 ) -> bool {
-    let end_is_shallow = if hit.before { hit.shallow_start } else { hit.shallow_end };
+    let near_inside = |face: RayContact| {
+        let inside = if hit.before { from } else { to };
+        near_segment(face.ends.map(wide), wide(inside))
+    };
+    let end_is_shallow = (if hit.before { hit.shallow_start } else { hit.shallow_end }) && near_inside(hit);
     (end_is_shallow || !hit.before && hit.near_vertex)
         && cast(to, from).is_ok_and(|opposite| opposite.is_some_and(|opposite| {
             if !in_span(opposite) { return false; }
             if end_is_shallow && same_surface(hit, opposite)
                 && hit.before == opposite.after && hit.after == opposite.before
             {
-                return if hit.before { opposite.shallow_end } else { opposite.shallow_start };
+                let opposite_shallow = if hit.before { opposite.shallow_end } else { opposite.shallow_start };
+                return opposite_shallow && near_inside(opposite);
             }
             !hit.before && opposite.after && !opposite.before
                 && confirms_corner_graze(from, to, hit, opposite)
@@ -418,7 +426,9 @@ fn point_clear(
         if let Some(contact) = contact.filter(|contact| contact.t > 0.0 && contact.before) {
             ray_predicate!(OriginInsideSolid, at, end, [contact.t as f32, 0.]);
             inside = true;
-            shallow |= contact.shallow_start;
+            // A distant end of a steep face can have a close supporting
+            // line. The actual exit edge must witness a shallow position.
+            shallow |= contact.shallow_start && near_segment(contact.ends.map(wide), wide(at));
         }
     }
     Ok(!inside || shallow)
@@ -750,6 +760,62 @@ lib_unit_tests! {
         }
     }
 
+
+    #[test]
+    fn btt_terrain_native_point_uses_finite_exit_geometry() {
+        // Off-main polygon. At x=0, the only vertical contacts are the
+        // short sloping roof segment and the floor at y=-5.
+        let vertices = [
+            [-5., -5.], [5., -5.], [5., 11.],
+            [0.000_025, 11.], [-0.000_025, 10.], [-5., 10.],
+        ];
+        let ring: [Segment; 6] = core::array::from_fn(|i| {
+            [vertices[i], vertices[(i + 1) % vertices.len()]]
+        });
+        let vec = |[x, y]: Point| Vec2 { x, y };
+        let roof = Line {
+            ends: ring[3].map(vec),
+            normal: Vec2 { x: -1., y: 0.000_05 },
+            ..edge(2)
+        };
+        let floor = Line { ends: ring[0].map(vec), ..edge(0) };
+        let cast = |a: Point, b: Point| {
+            contact_for_span(a, b, if b[1] > a[1] { roof } else { floor }, |_, _| None)
+        };
+        let deep = [0., 0.];
+        assert_eq!(mapped(&ring, deep, deep), SegmentCheck::Unread);
+        // The roof plane is about 0.000525 away, but the exit is at y=10.5.
+        let roof_hit = cast(deep, [0., 20.]).unwrap().unwrap();
+        assert!(roof_hit.before && roof_hit.shallow_start);
+        assert_eq!(roof_hit.t, 0.525);
+        let mut miss = Column(|_, _| Ok(None));
+        assert_eq!(point(BLAST, deep, SegmentCheck::Pending, cast, &mut miss), PointCheck::InsideSolid);
+        assert_eq!(native(BLAST, deep, [0., 16.], cast), SegmentCheck::Unread);
+
+        let shallow = [0., 10.499_5];
+        assert_eq!(point(BLAST, shallow, SegmentCheck::Pending, cast, &mut miss), PointCheck::Legal);
+        assert_eq!(native(BLAST, shallow, [0., 16.], cast), SegmentCheck::Clear);
+    }
+
+    #[test]
+    fn btt_terrain_native_shallow_leg_uses_finite_exit_geometry() {
+        let face = Line {
+            ends: [Vec2 { x: 0., y: 0. }, Vec2 { x: 1., y: 0. }],
+            ..edge(2)
+        };
+        let outside = [-1., 1. / 4096.];
+        let past_face = [5., -3. / 4096.];
+        let contact = contact_for_span(outside, past_face, face, |_, _| None).unwrap().unwrap();
+        assert_eq!(contact.t, 0.25);
+        assert!(contact.shallow_end);
+        assert_eq!(paired_surface(outside, past_face, face), SegmentCheck::Clipped([0.5, 0.]));
+        assert_eq!(paired_surface(past_face, outside, face), SegmentCheck::Unread);
+
+        let above_face = [0., 1. / 4096.];
+        let below_face = [0.75, -1. / 4096.];
+        assert_eq!(paired_surface(above_face, below_face, face), SegmentCheck::Clear);
+        assert_eq!(paired_surface(below_face, above_face, face), SegmentCheck::Clear);
+    }
 
     #[test]
     fn btt_terrain_endpoint_pair_keeps_misses_and_mismatched_faces_strict() {
