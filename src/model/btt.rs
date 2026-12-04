@@ -1042,7 +1042,6 @@ fn point_refusal(check: PointCheck) -> Option<&'static str> {
         PointCheck::Legal => None,
         // restriction: btt-placement-terrain
         PointCheck::InsideSolid => Some("Inside stage · target not placed"),
-        PointCheck::OnPlatform => Some("On a platform · target not placed"),
         PointCheck::OutsideBlast => Some("Outside blast lines · target not placed"),
         PointCheck::Unread => Some("Cannot verify this position · target not placed"), // restriction: btt-placement-terrain
     }

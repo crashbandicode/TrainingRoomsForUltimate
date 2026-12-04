@@ -155,15 +155,14 @@ fn placement_certifies_each_held_target_in_order_without_snapping() {
         queried.push(at);
         match queried.len() {
             1 => PointCheck::InsideSolid,
-            2 | 5 => PointCheck::Legal,
-            3 => PointCheck::OnPlatform,
+            2 | 3 | 5 => PointCheck::Legal,
             4 => PointCheck::Unread,
             _ => panic!("unexpected placement check"),
         }
     });
     assert_eq!(queried, points[..5]);
-    assert_eq!(s.btt.layout(), [points[1], points[4]]);
-    assert_eq!(s.btt.purple, 0b10);
+    assert_eq!(s.btt.layout(), [points[1], points[2], points[4]]);
+    assert_eq!(s.btt.purple, 0b100);
     assert_eq!(s.btt.phase(), Phase::Ready);
     assert!(!s.btt.placement_pending());
     s.btt.check_placements(|_| panic!("settled target checked twice"));
@@ -178,7 +177,6 @@ fn an_illegal_placement_refuses_only_that_point_and_leaves_the_cursor_free() {
     use crate::model::btt_terrain::PointCheck;
     for (why, notice) in [
         (PointCheck::InsideSolid, "Inside stage"),
-        (PointCheck::OnPlatform, "On a platform"),
         (PointCheck::OutsideBlast, "Outside blast lines"),
         (PointCheck::Unread, "Cannot verify this position"),
     ] {
@@ -702,7 +700,7 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     assert!(s.btt.pending_hot().is_some());
     assert!(s.btt.take_ask().is_none());
     assert!(s.btt.layout().is_empty(), "A and Save cannot publish unverified points");
-    let classify = |point| if point == second { PointCheck::OnPlatform } else { PointCheck::Legal };
+    let classify = |point| if point == second { PointCheck::InsideSolid } else { PointCheck::Legal };
     assert_eq!(before_undo.check_save(classify), 1);
     assert_eq!(after_undo.check_save(classify), 0);
     for (saved, omitted) in [(before_undo, 1), (after_undo, 0)] {
