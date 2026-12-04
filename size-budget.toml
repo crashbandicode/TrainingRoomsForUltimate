@@ -3537,3 +3537,11 @@ ceiling = 231105
 date = "2026-12-04"
 reason = "Integrate p23/btt-pause-start, p23/btt-hitbox-off, p23/btt-menu-groups and p23/btt-terrain, including surface snap and shared input ownership. The corrected v0.5.0 with directional shortcut ownership measures 231105 normalized lines."
 approved_by = "tr-primary-4, 2026-12-04 15:32:57Z and 17:59:03Z, measured combined tree."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 231955
+date = "2026-12-04"
+reason = "Shared trace choices and Eggs-ercise contact scoring add 850 measured normalized lines over 231105. The release adds 16384 file bytes and 16 raw BSS bytes, retaining 423 reserved BSS pages."
+approved_by = "tr-primary-4, 2026-12-04 22:47:12Z, measured Eggs-ercise branch ceiling."
