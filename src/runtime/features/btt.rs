@@ -614,12 +614,14 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The mode's phase (`Phase as u8`, 0 Off), for the poll and the chords before they take the lock.
 static PHASE: AtomicU8 = AtomicU8::new(0);
-static PATH_STEP: AtomicBool = AtomicBool::new(false);
+// High bit permits a step; the low bits supply an optional One Frame strip prompt.
+const STEP_NEEDED: u8 = 1 << 7;
+static PATH_STEP: AtomicU8 = AtomicU8::new(0);
 static PATH_MODAL: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn path_step_pending() -> bool {
     if !placing() { return false; }
-    if PATH_STEP.load(Ordering::Acquire) { return true; }
+    if PATH_STEP.load(Ordering::Acquire) & STEP_NEEDED != 0 { return true; }
     if !COURSE_FENCE.pending() { return false; }
     COURSE_REPLIES.try_lock().is_some_and(|ready| {
         matches!(ready.front(), Some((request, CourseChange::Load(hot)))
@@ -640,10 +642,19 @@ pub(crate) fn advance_path_preview() {
     }
 }
 
-fn publish_path_input(mode: &Btt) {
+fn publish_path_input(mode: &Btt, from_poll: bool) {
+    let held_save = ASKS.has_held();
     let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving)
-        || mode.placement_pending() || ASKS.has_held();
-    PATH_STEP.store(mode.path_waits_for_frame() || terrain_pending, Ordering::Release);
+        || mode.placement_pending() || held_save;
+    let permit = mode.path_waits_for_frame() || terrain_pending;
+    let step = mode.placement_step(held_save);
+    let show = step != btt::PlacementStep::None && if from_poll {
+        super::game_speed::one_frame() && super::game_speed::current() == crate::model::game_speed::Speed::OneFrame
+    } else {
+        PATH_STEP.load(Ordering::Relaxed) & !STEP_NEEDED != 0
+    };
+    let prompt = if show { step as u8 } else { 0 };
+    PATH_STEP.store(if permit { STEP_NEEDED | prompt } else { 0 }, Ordering::Release);
     PATH_MODAL.store(mode.path_panel().is_some(), Ordering::Release);
 }
 
@@ -667,6 +678,13 @@ static HUD: Published<crate::model::storage::FixedPath<96>> = Published::new(cra
 /// The game-thread's one-line HUD copy; the layout tick never waits on the mode.
 pub fn hud() -> crate::model::storage::FixedPath<96> {
     if DEPARTED.load(Ordering::Acquire) { return crate::model::storage::FixedPath::new(); }
+    if placing() {
+        if let Some(prompt) = btt::PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED) {
+            let mut text = FixedPath::new();
+            let _ = text.write_str(prompt);
+            return text;
+        }
+    }
     HUD.read()
 }
 
@@ -786,7 +804,7 @@ pub fn placing() -> bool {
 fn set_phase(phase: Phase) {
     if phase != Phase::Placing && PHASE.load(Ordering::Relaxed) == Phase::Placing as u8 {
         discard_held_saves();
-        PATH_STEP.store(false, Ordering::Release);
+        PATH_STEP.store(0, Ordering::Release);
     }
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Relaxed);
     if (attempt & 1 != 0) != (phase == Phase::Running) {
@@ -838,7 +856,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     if !on() || !running() || starting() { return false; }
     if mode.pending_hot().is_some() {
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
-            publish_path_input(&mode);
+            publish_path_input(&mode, true);
             return mode.phase() == Phase::Placing;
         }
         dispatch(&mut mode, true, save_at);
@@ -868,7 +886,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         mode.sample_path_cursor(false, |from, to| super::btt_terrain::mapped(stage, from, to), &mut post_path_edit);
     }
     dispatch(&mut mode, true, save_at);
-    publish_path_input(&mode);
+    publish_path_input(&mode, true);
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !starting() {
@@ -988,7 +1006,7 @@ pub(super) fn retire_scene() {
 fn retire_departed_mode(mode: &mut Btt, outside_practice: bool) -> bool {
     if !(DEPARTED.load(Ordering::Acquire) || outside_practice && mode.phase() != Phase::Off) { return false; }
     mode.close_menu(false, false);
-    publish_path_input(mode);
+    publish_path_input(mode, false);
     let _ = mode.take_ask();
     mode.take_reload();
     if mode.streak.enabled() { mode.streak.restart(false); }
@@ -1006,7 +1024,7 @@ pub fn reset() {
     if !retire_departed_mode(&mut mode, false) {
         mode.reset();
         discard_held_saves();
-        publish_path_input(&mode);
+        publish_path_input(&mode, false);
         set_phase(mode.phase());
         super::hitbox::expire_trace_receipts();
     }
@@ -1230,7 +1248,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         {
             check_placements_live(&mut mode, at, stage, save_at);
         }
-        publish_path_input(&mode);
+        publish_path_input(&mode, false);
         let certify = |hot: &Hot, load: &mut btt::TerrainLoad| certify_loaded_terrain(at, stage, hot, load);
         if mode.pending_hot().is_some() && commit_hot_load(&mut mode, certify) {
             dispatch(&mut mode, true, save_at);
@@ -1268,7 +1286,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                     let terrain = LiveTerrain::new(at, stage);
                     mode.sample_path_cursor(true, |from, to| terrain.segment(from, to), &mut post_path_edit);
                 }
-                publish_path_input(&mode);
+                publish_path_input(&mode, false);
             }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
                 super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
