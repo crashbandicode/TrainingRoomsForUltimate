@@ -2,7 +2,7 @@
 
 use super::btt::motion::{CompiledPaths, SegmentCheck};
 use super::edge_juggle::perfect::{inside_main, stop_cursor, Point, Segment};
-use super::stage_geometry::Unread;
+use super::stage_geometry::{self, Probe, Unread};
 use super::tech::surface::Line;
 
 pub(crate) fn mapped(main: &[Segment], from: Point, to: Point) -> SegmentCheck {
@@ -99,6 +99,48 @@ pub(crate) struct RayContact {
     after: bool,
 }
 
+// Event 40 at btt_path_sample. In release, neither calls nor operands exist.
+#[cfg(all(feature = "diag", target_os = "switch"))]
+#[repr(u64)]
+enum RayPredicate {
+    Parallel = 1,
+    BeyondNativeEnd,
+    IntersectionOutsideSpan,
+    ContactNormalUnread,
+    CornerNeighbourUnread,
+    CornerOppositeEndUnread,
+    CornerNormalUnread,
+    CornerConflictingNormals,
+    InteriorContact,
+    CornerContact,
+    OriginRayUnread = 20,
+    OriginInsideSolid,
+    OutsideBlast,
+    StationaryClear,
+    ForwardRayUnread = 30,
+    ForwardEndpointClear,
+    ForwardEntryClipped,
+    ForwardExitUnread,
+    ReverseRayUnread,
+    ReverseMissClear,
+    ReverseEndpointClear,
+    ReverseSameCornerClear,
+    ReverseOriginClear,
+    SplitExhausted,
+    SplitAtEndpoint,
+    SplitOffLine,
+}
+
+macro_rules! ray_predicate {
+    ($reason:ident, $from:expr, $to:expr, $detail:expr) => {{
+        #[cfg(all(feature = "diag", target_os = "switch"))]
+        {
+            use crate::runtime::diag_reload::{pack_floats, path_event};
+            path_event(40, RayPredicate::$reason as u64, $from, pack_floats($to), pack_floats($detail));
+        }
+    }};
+}
+
 type Wide = [f64; 2];
 
 fn delta(a: Wide, b: Wide) -> Wide {
@@ -149,26 +191,41 @@ pub(crate) fn contact(
     let offset = delta(a, origin);
     let determinant = cross(travel, edge);
     if determinant == 0.0 {
+        ray_predicate!(Parallel, from, to, [0.; 2]);
         return Err(Unread);
     }
     let t = cross(offset, edge) / determinant;
     let u = cross(offset, travel) / determinant;
     if t > 1.0 {
         // The game's native end window admits a line just beyond the span.
+        ray_predicate!(BeyondNativeEnd, from, to, [t as f32, u as f32]);
         return Ok(None);
     }
     if !(0.0..=1.0).contains(&t) || !(0.0..=1.0).contains(&u) {
         // The native start/edge window can hide a further in-span contact.
+        ray_predicate!(IntersectionOutsideSpan, from, to, [t as f32, u as f32]);
         return Err(Unread);
     }
-    let normal_edge = signed_edge(line)?;
+    let normal_edge = signed_edge(line).inspect_err(|_| {
+        ray_predicate!(ContactNormalUnread, from, to, [t as f32, u as f32]);
+    })?;
     let side = cross(normal_edge, travel);
     let (before, after) = if u == 0.0 || u == 1.0 {
         let end = usize::from(u == 1.0);
         let shared = line.ends[end];
-        let other = neighbour(line, end).ok_or(Unread)?;
-        let opposite = other.ends[super::tech::discovery::far_end(shared, other).ok_or(Unread)?];
-        let other_side = cross(signed_edge(other)?, travel);
+        let other = neighbour(line, end).ok_or_else(|| {
+            ray_predicate!(CornerNeighbourUnread, from, to, [t as f32, u as f32]);
+            Unread
+        })?;
+        let opposite_end = super::tech::discovery::far_end(shared, other).ok_or_else(|| {
+            ray_predicate!(CornerOppositeEndUnread, from, to, [t as f32, u as f32]);
+            Unread
+        })?;
+        let opposite = other.ends[opposite_end];
+        let other_normal = signed_edge(other).inspect_err(|_| {
+            ray_predicate!(CornerNormalUnread, from, to, [t as f32, u as f32]);
+        })?;
+        let other_side = cross(other_normal, travel);
         let bend = cross(
             normal_edge,
             delta(wide(world(opposite)), wide(world(shared))),
@@ -186,12 +243,19 @@ pub(crate) fn contact(
         } else if side == 0.0 || side.signum() == other_side.signum() {
             (side > 0.0, side < 0.0)
         } else {
+            ray_predicate!(CornerConflictingNormals, from, to, [side as f32, other_side as f32]);
             return Err(Unread);
         }
     } else {
         (side > 0.0, side < 0.0)
     };
     let corner = (u == 0.0 || u == 1.0).then(|| ends[usize::from(u == 1.0)]);
+    #[cfg(all(feature = "diag", target_os = "switch"))]
+    if corner.is_some() {
+        ray_predicate!(CornerContact, from, to, [t as f32, u as f32]);
+    } else {
+        ray_predicate!(InteriorContact, from, to, [t as f32, u as f32]);
+    }
     Ok(Some(RayContact {
         t,
         ends,
@@ -210,11 +274,69 @@ fn point_clear(
         if y == at[1] {
             continue;
         }
-        if cast(at, [at[0], y])?.is_some_and(|contact| contact.t > 0.0 && contact.before) {
+        let end = [at[0], y];
+        let contact = cast(at, end).inspect_err(|_| {
+            ray_predicate!(OriginRayUnread, at, end, [0.; 2]);
+        })?;
+        if let Some(_contact) = contact.filter(|contact| contact.t > 0.0 && contact.before) {
+            ray_predicate!(OriginInsideSolid, at, end, [_contact.t as f32, 0.]);
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PointCheck {
+    Legal,
+    InsideSolid,
+    OnPlatform,
+    OutsideBlast,
+    Unread,
+}
+
+fn in_blast([[left, bottom], [right, top]]: [Point; 2], [x, y]: Point) -> bool {
+    (left..=right).contains(&x) && (bottom..=top).contains(&y)
+}
+
+/// Target placement uses the exact center. Paths use the solid query alone
+/// so that they may still cross one-way platforms.
+pub(crate) fn point(
+    blast: [Point; 2],
+    at: Point,
+    mut solid: impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
+    stage: &mut impl Probe,
+) -> PointCheck {
+    if !at.into_iter().all(f32::is_finite) {
+        return PointCheck::Unread;
+    }
+    if !in_blast(blast, at) {
+        return PointCheck::OutsideBlast;
+    }
+    match point_clear(at, blast, &mut solid) {
+        Ok(true) => {}
+        Ok(false) => return PointCheck::InsideSolid,
+        Err(_) => return PointCheck::Unread,
+    }
+    let [[_, bottom], [_, top]] = blast;
+    let end = if at[1] < top { at[1] } else { bottom };
+    let mut on_platform = false;
+    let result = stage_geometry::column(stage, at[0], top, end, true, |line, _| {
+        on_platform = line.through && on_segment(line.ends, at);
+        !on_platform
+    });
+    match result {
+        Err(_) => PointCheck::Unread,
+        Ok(()) if on_platform => PointCheck::OnPlatform,
+        Ok(()) => PointCheck::Legal,
+    }
+}
+
+fn on_segment(ends: Segment, at: Point) -> bool {
+    let [a, b] = ends.map(wide);
+    let p = wide(at);
+    cross(delta(b, a), delta(p, a)) == 0.0
+        && (0..2).all(|axis| (a[axis].min(b[axis])..=a[axis].max(b[axis])).contains(&p[axis]))
 }
 
 /// A real-pass query. No sample is certified from one blocked or ambiguous
@@ -225,12 +347,15 @@ pub(crate) fn native(
     to: Point,
     mut cast: impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
 ) -> SegmentCheck {
-    let [[left, bottom], [right, top]] = blast;
-    let visible = |[x, y]: Point| (left..=right).contains(&x) && (bottom..=top).contains(&y);
-    if !visible(from) || !visible(to) || point_clear(from, blast, &mut cast) != Ok(true) {
+    if !in_blast(blast, from) || !in_blast(blast, to) {
+        ray_predicate!(OutsideBlast, from, to, [0.; 2]);
+        return SegmentCheck::Unread;
+    }
+    if point_clear(from, blast, &mut cast) != Ok(true) {
         return SegmentCheck::Unread;
     }
     if from == to {
+        ray_predicate!(StationaryClear, from, to, [0.; 2]);
         return SegmentCheck::Clear;
     }
     scan(from, to, 2, &mut cast).unwrap_or(SegmentCheck::Unread)
@@ -242,27 +367,42 @@ fn scan(
     remaining: u8,
     cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
 ) -> Result<SegmentCheck, Unread> {
-    let first = cast(from, to)?;
+    let first = cast(from, to).inspect_err(|_| {
+        ray_predicate!(ForwardRayUnread, from, to, [0.; 2]);
+    })?;
     if let Some(first) = first {
         if first.t == 1.0 {
+            ray_predicate!(ForwardEndpointClear, from, to, [first.t as f32, 0.]);
             return Ok(SegmentCheck::Clear);
         }
         if first.after && !first.before {
-            return Ok(SegmentCheck::Clipped(contact_point(from, to, first)));
+            let stop = contact_point(from, to, first);
+            ray_predicate!(ForwardEntryClipped, from, to, stop);
+            return Ok(SegmentCheck::Clipped(stop));
         }
         if first.before && first.t > 0.0 {
+            ray_predicate!(ForwardExitUnread, from, to, [first.t as f32, 0.]);
             return Err(Unread);
         }
     }
-    let Some(last) = cast(to, from)? else {
+    let Some(last) = cast(to, from).inspect_err(|_| {
+        ray_predicate!(ReverseRayUnread, from, to, [0.; 2]);
+    })? else {
+        ray_predicate!(ReverseMissClear, from, to, [0.; 2]);
         return Ok(SegmentCheck::Clear);
     };
-    if last.t == 1.0 && first.is_none_or(|hit| hit.t == 0.0)
-        || first.is_some_and(|hit| {
-            hit.corner.is_some() && hit.corner == last.corner && !last.before && !last.after
-        })
-        || first.is_none() && last.t == 0.0 && !last.after
-    {
+    if last.t == 1.0 && first.is_none_or(|hit| hit.t == 0.0) {
+        ray_predicate!(ReverseEndpointClear, from, to, [last.t as f32, 0.]);
+        return Ok(SegmentCheck::Clear);
+    }
+    if first.is_some_and(|hit| {
+        hit.corner.is_some() && hit.corner == last.corner && !last.before && !last.after
+    }) {
+        ray_predicate!(ReverseSameCornerClear, from, to, [last.t as f32, 0.]);
+        return Ok(SegmentCheck::Clear);
+    }
+    if first.is_none() && last.t == 0.0 && !last.after {
+        ray_predicate!(ReverseOriginClear, from, to, [last.t as f32, 0.]);
         return Ok(SegmentCheck::Clear);
     }
     // Two different contacts can mask the open interval between them. Split
@@ -271,11 +411,16 @@ fn scan(
     let [a, b] = [wide(from), wide(to)];
     let t = f64::midpoint(first.map_or(0.0, |hit| hit.t), 1.0 - last.t);
     let split = core::array::from_fn(|axis| (a[axis] + (b[axis] - a[axis]) * t) as f32);
-    if remaining == 0
-        || split == from
-        || split == to
-        || cross(delta(wide(split), a), delta(b, a)) != 0.0
-    {
+    if remaining == 0 {
+        ray_predicate!(SplitExhausted, from, to, split);
+        return Err(Unread);
+    }
+    if split == from || split == to {
+        ray_predicate!(SplitAtEndpoint, from, to, split);
+        return Err(Unread);
+    }
+    if cross(delta(wide(split), a), delta(b, a)) != 0.0 {
+        ray_predicate!(SplitOffLine, from, to, split);
         return Err(Unread);
     }
     let first = scan(from, split, remaining - 1, cast)?;
@@ -317,7 +462,7 @@ fn contact_point(from: Point, to: Point, hit: RayContact) -> Point {
 
 #[cfg(test)]
 lib_unit_tests! {
-    use crate::model::{btt::SavedPath, tech::Vec2};
+    use crate::model::{btt::SavedPath, stage_geometry::Met, tech::Vec2};
 
     const BODY: [Segment; 4] = [
         [[2.0, -2.0], [4.0, -2.0]],
@@ -397,6 +542,115 @@ lib_unit_tests! {
         assert_eq!(native(BLAST, [0., 0.], [2., 0.], fixture), SegmentCheck::Clear);
         assert_eq!(native(BLAST, [0., 4.], [4., 0.], fixture), SegmentCheck::Clipped([2., 2.]));
         assert_eq!(native(BLAST, [0., 4.], [4., 8.], fixture), SegmentCheck::Clear);
+    }
+
+    #[test]
+    fn btt_terrain_mapped_endpoint_and_disconnected_native_contact_take_different_branches() {
+        let from = [3., 6.];
+        let requested = [3., 0.];
+        let mapped_end = [3., 2.];
+        assert_eq!(mapped(&BODY, from, requested), SegmentCheck::Clipped(mapped_end));
+        assert_eq!(
+            native(BLAST, from, mapped_end, fixture),
+            SegmentCheck::Clear,
+            "the native ray only reaches the mapped boundary at its destination",
+        );
+
+        let distant_main = BODY.map(|line| line.map(|[x, y]| [x + 10., y]));
+        assert_eq!(mapped(&distant_main, from, requested), SegmentCheck::Clear);
+        assert_eq!(
+            native(BLAST, from, requested, fixture),
+            SegmentCheck::Clipped(mapped_end),
+            "the native ray must clip a solid omitted by the mapped outline",
+        );
+    }
+
+    #[test]
+    fn btt_terrain_non_corner_contact_needs_no_neighbour_and_vertex_requires_one() {
+        let interior = contact([0., 0.], [3., 0.], edge(3), |_, _| {
+            panic!("an interior contact read a neighbouring line")
+        }).unwrap().unwrap();
+        assert!(interior.corner.is_none());
+        assert!(interior.after && !interior.before);
+        assert_eq!(contact_point([0., 0.], [3., 0.], interior), [2., 0.]);
+
+        let mut requested = None;
+        let missing = contact([0., 4.], [4., 0.], edge(3), |line, end| {
+            requested = Some((line.id, end));
+            None
+        });
+        assert!(matches!(missing, Err(Unread)));
+        assert_eq!(requested, Some((edge(3).id, 0)));
+        let vertex = contact([0., 4.], [4., 0.], edge(3), |_, _| Some(edge(2)))
+            .unwrap().unwrap();
+        assert_eq!(vertex.corner, Some([2., 2.]));
+        assert!(vertex.after && !vertex.before);
+    }
+
+    struct Column<F>(F);
+
+    impl<F: FnMut(Point, f32) -> Result<Option<Met>, Unread>> Probe for Column<F> {
+        fn first(&mut self, from: Point, to: f32, platforms: bool) -> Result<Option<Met>, Unread> {
+            assert!(platforms, "only point admission should use the fixture platform column");
+            (self.0)(from, to)
+        }
+    }
+
+    #[test]
+    fn btt_terrain_point_admission_distinguishes_interior_boundary_and_blast() {
+        let mut no_column = Column(|_, _| panic!("rejected points cannot reach the platform probe"));
+        assert_eq!(point(BLAST, [3., 0.], fixture, &mut no_column), PointCheck::InsideSolid);
+        let mut miss = Column(|_, _| Ok(None));
+        assert_eq!(point(BLAST, [3., 2.], fixture, &mut miss), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 2.01], fixture, &mut miss), PointCheck::Legal);
+        assert_eq!(point(BLAST, [-2., 0.], fixture, &mut miss), PointCheck::Legal);
+        let do_not_cast = |_, _| panic!("out-of-bounds points must not reach the solid ray");
+        assert_eq!(
+            point(BLAST, [21., 0.], do_not_cast, &mut no_column),
+            PointCheck::OutsideBlast,
+        );
+        assert_eq!(
+            point(BLAST, [f32::NAN, 0.], do_not_cast, &mut no_column),
+            PointCheck::Unread,
+        );
+        assert_eq!(
+            point(BLAST, [0., 0.], |_, _| Err(Unread), &mut no_column),
+            PointCheck::Unread,
+        );
+        assert_eq!(
+            point(BLAST, [0., 0.], fixture, &mut Column(|_, _| Err(Unread))),
+            PointCheck::Unread,
+        );
+    }
+
+    #[test]
+    fn btt_terrain_point_platform_classification_uses_the_exact_segment() {
+        let platform = Met { ends: [[2., 4.], [4., 6.]], stand: true, through: true };
+        let upper = Met { ends: [[2., 8.], [4., 8.]], stand: true, through: true };
+        let mut column = Column(|[x, from], to| {
+            Ok([upper, platform].into_iter().find(|line| {
+                (2.0..=4.0).contains(&x)
+                    && line.height(x).is_some_and(|y| (to..=from).contains(&y))
+            }))
+        });
+        assert_eq!(point(BLAST, [3., 5.], fixture, &mut column), PointCheck::OnPlatform);
+        assert_eq!(point(BLAST, [2., 4.], fixture, &mut column), PointCheck::OnPlatform);
+        assert_eq!(point(BLAST, [3., 4.99], fixture, &mut column), PointCheck::Legal);
+        assert_eq!(point(BLAST, [3., 5.01], fixture, &mut column), PointCheck::Legal);
+        assert_eq!(point(BLAST, [1., 3.], fixture, &mut column), PointCheck::Legal);
+        assert_eq!(native(BLAST, [3., 4.], [3., 6.], fixture), SegmentCheck::Clear);
+    }
+
+    #[test]
+    fn btt_terrain_point_refuses_a_platform_column_that_exceeds_the_read_bound() {
+        let mut calls = 0;
+        let mut dense = Column(|[_, from]: Point, _| {
+            calls += 1;
+            let y = from - 0.25;
+            Ok(Some(Met { ends: [[-1., y], [1., y]], stand: true, through: true }))
+        });
+        assert_eq!(point(BLAST, [0., 0.], fixture, &mut dense), PointCheck::Unread);
+        assert_eq!(calls, 17);
     }
 
     #[test]

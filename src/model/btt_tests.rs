@@ -3,10 +3,12 @@
 
 lib_unit_tests! {
 use super::*;
-use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, PLUS, X, Y, ZL};
-use crate::model::eggs::{self, Hit, View};
+use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, PLUS, R, X, Y, ZL};
+use crate::model::eggs::{self, Hit};
 use crate::model::menu::table::{Control, GROUPS, ROWS};
 use crate::model::panes::EggPicture;
+
+const TEST_BLAST: [[f32; 2]; 2] = [[-240.0, -140.0], [240.0, 190.0]];
 
 /// How many of `picture` the mode shows now.
 fn count(b: &Btt, picture: EggPicture) -> usize {
@@ -15,11 +17,6 @@ fn count(b: &Btt, picture: EggPicture) -> usize {
 
 fn bits(keys: &[u8]) -> u16 {
     keys.iter().fold(0, |set, k| set | 1 << k)
-}
-
-/// The fallback placing box on a ground at 0: x ±90, y 0 to 80.
-fn fallback() -> [[f32; 2]; 2] {
-    bounds(None, None, 0.0)
 }
 
 /// One P1 controller driving the model a poll at a time: `pressed` is the edge of `held`.
@@ -32,6 +29,7 @@ impl Sim {
     /// Stage 10, the menu closed with the mode On and Place targets chosen.
     fn placing() -> Sim {
         let mut btt = Btt::IDLE;
+        btt.sense(Some(TEST_BLAST), 0.0);
         btt.enter(10);
         btt.close_menu(true, true);
         Sim { btt, was: 0 }
@@ -130,45 +128,72 @@ fn wrong_hit_feedback_only_tints_a_live_red_target() {
 }
 
 
-/// Pending placements settle in place when the held game next runs a P1 pass.
-fn placement_snaps_a_target_above_solid_stage() {
-    use crate::model::stage_geometry::{placement_surface, Copied, Met};
-    let blast = [-240.0, 240.0, 190.0, -140.0];
-    let lines = [
-        Met { ends: [[-68.0, 0.0], [68.0, 0.0]], stand: true, through: false },
-        Met { ends: [[20.0, 24.0], [50.0, 24.0]], stand: true, through: true },
-    ];
+/// An input-only queue retains exact coordinates and color until a real placement pass.
+fn placement_certifies_each_held_target_in_order_without_snapping() {
+    use crate::model::btt_terrain::PointCheck;
     let mut s = Sim::placing();
-    s.btt.sense(Some(blast), 0.0);
-    s.btt.cursor = [0.0, -8.0];
-    assert_eq!(placement_surface(&mut Copied(&lines), blast, s.btt.cursor), Some(0.0));
-    s.tap(&[A]);
-    assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
-    s.btt.check_placements(|at| placement_surface(&mut Copied(&lines), blast, at));
-    pass(&mut s.btt, &[]);
-    assert_eq!(s.btt.layout(), &[[0.0, 0.1]]);
-    assert_eq!(s.btt.msg.1, 0, "settling a target should not post a notice");
+    s.btt.sense(Some(TEST_BLAST), 0.0);
+    let points = [[-50.0, -8.0], [-30.0, 8.0], [-10.0, 24.0], [10.0, 15.0], [30.0, 8.0], [50.0, 8.0]];
+    for (index, point) in points.into_iter().enumerate() {
+        let pressed = bit(A) | if index == 3 { bit(X) } else { 0 };
+        s.btt.cursor = point;
+        s.btt.feed_cursor(Pad { pressed, held: pressed, ..Pad::default() }, |_, _, to| to);
+        s.btt.feed_cursor(Pad::default(), |_, _, to| to);
 
-    s.tap(&[B]);
-    // Undo discards only the last; start can precede the next fighter pass.
-    for at in [[0.0, -8.0], [0.0, 8.0], [40.0, 24.0], [60.0, 15.0]] {
-        if at[0] == 40.0 { s.tap(&[X]); }
-        s.btt.cursor = at;
-        s.tap(&[A]);
     }
+    assert!(s.btt.layout().is_empty());
+    assert_eq!(count(&s.btt, EggPicture::Whole), 0);
+    assert!(s.btt.placement_pending());
 
-    s.tap(&[B]);
-    s.tap(&[PLUS]);
-    s.tap(&[A]); // Start and the first gameplay input both precede the next simulation frame.
-    s.btt.check_placements(|point| placement_surface(&mut Copied(&lines), blast, point));
-    assert_eq!(s.btt.layout(), &[[0.0, 0.1], [0.0, 8.0], [40.0, 24.0]]);
-    assert_eq!(s.btt.purple, 0b100);
-    assert_eq!(s.btt.msg.1, 0, "settling a target should not post a notice");
-    s.btt.check_placements(|_| panic!("a settled course was checked twice"));
+    // B wins over the newest pending point. Plus must wait for the live check.
+    for bit in [bit(B), 0, bit(PLUS), 0] {
+        s.btt.feed_cursor(Pad { pressed: bit, held: bit, ..Pad::default() }, |_, _, to| to);
+    }
+    assert_eq!(s.btt.phase(), Phase::Placing);
+    let mut queried = Vec::new();
+    s.btt.check_placements(|at| {
+        queried.push(at);
+        match queried.len() {
+            1 => PointCheck::InsideSolid,
+            2 | 5 => PointCheck::Legal,
+            3 => PointCheck::OnPlatform,
+            4 => PointCheck::Unread,
+            _ => panic!("unexpected placement check"),
+        }
+    });
+    assert_eq!(queried, points[..5]);
+    assert_eq!(s.btt.layout(), [points[1], points[4]]);
+    assert_eq!(s.btt.purple, 0b10);
+    assert_eq!(s.btt.phase(), Phase::Ready);
+    assert!(!s.btt.placement_pending());
+    s.btt.check_placements(|_| panic!("settled target checked twice"));
 
     s.btt.apply(hot("saved", "Saved inside stage", &[[0.0, -8.0]]));
     s.btt.check_placements(|_| panic!("loaded courses must keep their positions"));
     assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
+}
+
+#[test]
+fn an_illegal_placement_refuses_only_that_point_and_leaves_the_cursor_free() {
+    use crate::model::btt_terrain::PointCheck;
+    for (why, notice) in [
+        (PointCheck::InsideSolid, "Inside stage"),
+        (PointCheck::OnPlatform, "On a platform"),
+        (PointCheck::OutsideBlast, "Outside blast lines"),
+        (PointCheck::Unread, "Cannot verify this position"),
+    ] {
+        let mut s = Sim::placing();
+        s.place_at(-20.0, 15.0);
+        let anchor = s.btt.layout()[0];
+        s.btt.cursor = [20.0, 15.0];
+        s.btt.feed_cursor(Pad { pressed: bit(A), held: bit(A), ..Pad::default() }, |_, _, to| to);
+        s.btt.check_placements(|_| why);
+        assert_eq!(s.btt.layout(), [anchor]);
+        assert!(s.text().contains(notice), "{}", s.text());
+        let pad = Pad { stick: [0.5, 0.0], ..Pad::default() };
+        s.btt.feed_cursor(pad, |_, _, to| to);
+        assert_eq!(s.btt.cursor(), Some([21.0, 15.0]));
+    }
 }
 
 fn hit_at(at: [f32; 2]) -> Hit {
@@ -378,99 +403,85 @@ fn btt_overlap_rule_is_strict_at_apart() {
     assert_eq!(s.btt.layout(), [[0.0, 15.0], [8.0, 15.0], [16.0, 15.0]]);
 }
 
-/// Row 27: the cursor stays in the placing box at full tilt in every direction; no stage read: ±90 and 0 to 80 above the
-/// ground; with the stage's camera range it is cut to what the camera shows.
-fn btt_cursor_clamp() {
-    assert_eq!(fallback(), [[-90.0, 90.0], [0.0, 80.0]]);
-    assert_eq!(bounds(None, None, 12.0)[1], [12.0, 92.0], "above the ground");
-    // Battlefield in the fixed camera (Eden d2-btt-cam-1): 6.89 x and 6.80 y canvas units a world unit, world (0, 0) at
-    // canvas (0, -172.26); its camera range [-170, 170, 130, -80]. On screen: x ±139.3, y -54.1 to 104.7.
-    let view = View([6.89, 6.80], [0.0, -172.26], [-170.0, 170.0], None);
-    let range = Some([-170.0, 170.0, 130.0, -80.0]);
-    let b = bounds(range, Some(view), 0.0);
-    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.1 && (a[1] - b[1]).abs() < 0.1;
-    assert!(near(b[0], [-135.3, 135.3]), "the view less a target's radius, inside the range: {:?}", b[0]);
-    assert!(near(b[1], [-10.0, 100.7]), "10 under the ground up to the view's top: {:?}", b[1]);
-    // A view wider than the range leaves the range.
-    let wide = bounds(Some([-100.0, 100.0, 60.0, -80.0]), Some(View([2.0, 2.0], [0.0, 0.0], [-100.0, 100.0], None)), 0.0);
-    assert_eq!(wide, [[-100.0, 100.0], [-10.0, 60.0]]);
-    for (range, view) in [(None, None), (range, Some(view))] {
-        let (mut s, b) = (Sim::placing(), bounds(range, view, 0.0));
-        s.btt.sense(range, 0.0);
-        s.btt.see(view);
-        s.btt.close_menu(true, true);
-        for stick in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0]] {
-            s.push(stick, 300);
-            let [x, y] = s.btt.cursor().unwrap();
-            assert!(x >= b[0][0] && x <= b[0][1] && y >= b[1][0] && y <= b[1][1], "{stick:?} left the box: {x} {y}");
-        }
-    }
-}
-/// Battlefield's fixed camera (`btt_cursor_clamp`), and a view of the same camera moving: its canvas origin `lift` canvas units
-/// lower, so the placing box it gives starts high above the ground (Eden rc14-int3-rr2-f1: the mode took the camera and the
-/// cursor, untouched, went from (-47, 15) to (-40.1, 117.6)).
-fn fixed_view() -> View {
-    View([6.89, 6.80], [0.0, -172.26], [-170.0, 170.0], None)
+#[test]
+fn placement_can_put_a_target_in_visible_offstage_air_from_a_platform_start() {
+    let mut sim = Sim::placing();
+    sim.btt.sense(Some(TEST_BLAST), 24.129);
+    sim.btt.close_menu(true, true);
+    sim.push([-1.0, 0.0], 52);
+    sim.push([0.0, -1.0], 48);
+    let at = sim.btt.cursor().unwrap();
+    assert!(at[0] < -80.0 && at[1] < -45.0, "open air left of Battlefield: {at:?}");
+    sim.tap(&[A]);
+    assert_eq!(sim.btt.layout(), [at]);
 }
 
-fn moving_view(lift: f32) -> View {
-    View([6.89, 6.80], [0.0, -172.26 - lift], [-170.0, 170.0], None)
-}
-
-/// Placing on Battlefield with the fixed camera settled (three layout ticks of the same view): the cursor's start.
-fn placing_settled() -> (Sim, [f32; 2]) {
+/// The center can reach each real blast boundary. Camera projection and
+/// fighter height do not reduce the movement rectangle.
+fn btt_cursor_clamps_only_to_blast_bounds() {
     let mut s = Sim::placing();
-    s.btt.sense(Some([-170.0, 170.0, 130.0, -80.0]), 0.0);
-    for _ in 0..3 {
-        s.btt.see(Some(fixed_view()));
+    let blast = [[-231.0, -140.0], [240.0, 190.0]];
+    s.btt.sense(Some(blast), 0.0);
+    for (stick, axis, stop) in [
+        ([1.0, 0.0], 0, 240.0),
+        ([-1.0, 0.0], 0, -231.0),
+        ([0.0, 1.0], 1, 190.0),
+        ([0.0, -1.0], 1, -140.0),
+    ] {
+        s.push(stick, 300);
+        assert_eq!(s.btt.cursor().unwrap()[axis], stop);
     }
-    s.btt.close_menu(true, true);
-    let start = s.btt.cursor().unwrap();
-    (s, start)
+    s.push([1.0, 1.0], 300);
+    assert_eq!(s.btt.cursor(), Some(blast[1]));
+    s.push([-1.0, -1.0], 300);
+    assert_eq!(s.btt.cursor(), Some(blast[0]));
 }
 
-/// A camera change alone never moves the cursor from a spot inside the settled view: through a camera that moves (a new view
-/// every layout tick, boxes that leave the start out) and back to the settled one, polls with no input keep the start.
-fn btt_cursor_stays_through_a_camera_change() {
-    let (mut s, start) = placing_settled();
-    assert_eq!(start, [0.0, 15.0]);
-    for k in 0..8 {
-        s.btt.see(Some(moving_view(900.0 - 40.0 * k as f32)));
-        s.idle(1);
-        assert_eq!(s.btt.cursor(), Some(start), "the camera moving (tick {k}) dragged the cursor");
+fn btt_cursor_can_walk_through_the_stage_while_held() {
+    let mut s = Sim::placing();
+    s.btt.cursor = [-85.0, -8.0];
+    for _ in 0..8 {
+        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, |_, _, _| panic!("ordinary cursor queried terrain"));
     }
-    for _ in 0..4 {
-        s.btt.see(Some(fixed_view()));
-        s.idle(1);
+    assert_eq!(s.btt.cursor(), Some([-69.0, -8.0]), "cross a Battlefield side into the solid");
+    s.btt.cursor = [0.0, -50.0];
+    for _ in 0..28 {
+        s.btt.feed_cursor(Pad { stick: [0.0, 1.0], ..Pad::default() }, |_, _, _| panic!("ordinary cursor queried terrain"));
     }
-    assert_eq!(s.btt.cursor(), Some(start), "inside the settled box: never moved");
+    assert_eq!(s.btt.cursor(), Some([0.0, 6.0]), "cross the main body from below");
+    assert!(s.btt.layout().is_empty(), "movement does not place a target");
 }
 
-/// The cursor never stays off screen: a start the settled view leaves out is not moved while the camera changes, and is clamped
-/// into the box once the camera has settled (the same view three ticks running); the stick still clamps at once.
-fn btt_cursor_off_screen_is_clamped_once_settled() {
-    let (mut s, start) = placing_settled();
-    let range = Some([-170.0, 170.0, 130.0, -80.0]);
-    let far = moving_view(900.0);
-    let b = bounds(range, Some(far), 0.0);
-    assert!(start[1] < b[1][0], "the far view leaves the start out: {start:?} {b:?}");
+#[test]
+fn btt_active_pen_is_clipped_while_the_ordinary_crosshair_is_free() {
+    let mut s = Sim::placing();
+    s.tap(&[A]);
+    let mut submit = |_, _| panic!("holding the pen does not save a path");
+    let pad = Pad { held: bit(R), pressed: bit(R), ..Pad::default() };
+    let pad = s.btt.path_input(pad, &mut submit);
+    s.btt.feed_cursor(pad, |_, _, to| to);
+    assert!(s.btt.path_draft().is_some());
     for _ in 0..2 {
-        s.btt.see(Some(far));
-        s.idle(1);
-        assert_eq!(s.btt.cursor(), Some(start), "not before the camera has settled");
+        let pad = Pad { held: bit(R), stick: [1.0, 0.0], ..Pad::default() };
+        let pad = s.btt.path_input(pad, &mut submit);
+        s.btt.feed_cursor(pad, |_, from, to| {
+            assert_eq!(to[0], from[0] + 2.0);
+            [1.0, to[1]]
+        });
+        assert_eq!(s.btt.cursor(), Some([1.0, 15.0]));
     }
-    s.btt.see(Some(far));
-    s.idle(1);
-    let [x, y] = s.btt.cursor().unwrap();
-    assert_eq!((x, y), (start[0], b[1][0]), "clamped once settled: onto the box's bottom edge, x kept");
-    s.btt.see(Some(far));
-    s.idle(3);
-    assert_eq!(s.btt.cursor(), Some([x, y]), "settled: no further change");
-    // A new camera move, then the stick: a moved cursor is clamped into the box of the moment, as before.
-    s.btt.see(Some(moving_view(400.0)));
-    s.push([0.0, -1.0], 200);
-    let now = bounds(range, Some(moving_view(400.0)), 0.0);
-    assert_eq!(s.btt.cursor().unwrap()[1], now[1][0], "the stick clamps at once");
+}
+
+fn btt_cursor_stays_free_when_blast_bounds_are_unreadable() {
+    let mut s = Sim::placing();
+    s.btt.sense(None, 40.0);
+    s.push([1.0, 0.0], 10);
+    assert_eq!(s.btt.cursor(), Some([20.0, 15.0]));
+    s.btt.sense(Some(TEST_BLAST), 80.0);
+    s.idle(10);
+    assert_eq!(s.btt.cursor(), Some([20.0, 15.0]));
+    s.push([0.0, -1.0], 1);
+    assert_eq!(s.btt.cursor(), Some([20.0, 13.0]));
 }
 
 /// Row 28: X with no targets is refused; with one or more it goes to Ready at 0:00.00; the clock starts on the first input,
@@ -659,7 +670,7 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     for _ in 0..2 {
         s.chord(true);
         match s.btt.take_ask() {
-            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
+            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _, 0)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
             other => panic!("a new file each time: {other:?}"),
         }
     }
@@ -671,34 +682,58 @@ fn layout_save_makes_a_new_file_never_overwrites() {
 
 fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     let mut s = Sim::placing();
-    s.btt.sense(Some([-240.0, 240.0, 190.0, -140.0]), 0.0);
-    let first = [0.0, -8.0];
-    let second = [20.0, -8.0];
+    let first = [0.03, 18.01];
+    let second = [22.01, 18.01];
+    let held = |s: &mut Sim, held, pressed, save, load| {
+        s.btt.feed_cursor(Pad { held, pressed, save, load, ..Pad::default() }, |_, _, to| to);
+    };
     for point in [first, second] {
         s.btt.cursor = point;
-        s.tap(&[A]);
+        held(&mut s, bit(A), bit(A), false, false);
+        held(&mut s, 0, 0, false, false);
     }
-    s.chord(true);
-    let before_undo = s.btt.take_ask();
-    s.tap(&[B]);
-    s.chord(true);
-    let after_undo = s.btt.take_ask();
+    held(&mut s, 0, 0, true, false);
+    let mut before_undo = s.btt.take_ask().unwrap();
+    held(&mut s, bit(B), bit(B), false, false);
+    held(&mut s, 0, 0, true, false);
+    let mut after_undo = s.btt.take_ask().unwrap();
+    assert!(before_undo.save_needs_check() && after_undo.save_needs_check());
 
     let loaded = hot("held-course", "Held course", &[[60.0, -8.0]]);
     s.btt.adopt(five_of(&[loaded]), false);
-    s.chord(false);
+    held(&mut s, 0, 0, false, true);
+    assert!(s.btt.pending_hot().is_some());
+    assert!(s.btt.take_ask().is_none());
+    assert!(s.btt.layout().is_empty(), "A and Save cannot publish unverified points");
+    let classify = |point| if point == second { PointCheck::OnPlatform } else { PointCheck::Legal };
+    assert_eq!(before_undo.check_save(classify), 1);
+    assert_eq!(after_undo.check_save(classify), 0);
+    for saved in [before_undo, after_undo] {
+        assert!(!saved.save_needs_check());
+        match saved {
+            Ask::Save(10, 1, at, 0, RuleHandle::ANY, _, 0) => assert_eq!(at[0], first),
+            other => panic!("held save: {other:?}"),
+        }
+    }
+    s.btt.check_placements(classify);
+    s.btt.commit_hot_load();
     assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "held-course"));
-    s.btt.check_placements(|_| panic!("loading retires the previous layout's pending placements"));
+    s.btt.check_placements(|_| panic!("loaded courses keep their original positions"));
     assert_eq!(s.btt.layout(), &[[60.0, -8.0]]);
+}
 
-    match before_undo {
-        Some(Ask::Save(10, 2, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..2], [first, second]),
-        other => panic!("first held save: {other:?}"),
-    }
-    match after_undo {
-        Some(Ask::Save(10, 1, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[0], first),
-        other => panic!("second held save: {other:?}"),
-    }
+#[test]
+fn an_entirely_unread_held_save_has_nothing_to_write() {
+    let mut s = Sim::placing();
+    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, |_, _, to| to);
+    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, |_, _, to| to);
+    let mut ask = s.btt.take_ask().unwrap();
+    assert_eq!(ask.check_save(|_| PointCheck::Unread), 1);
+    assert!(matches!(ask, Ask::Discard));
+    s.btt.close_menu(false, false);
+    assert!(!s.btt.placement_pending());
+    s.btt.check_placements(|_| panic!("cancelled placements cannot be checked"));
+    assert!(s.btt.layout().is_empty());
 }
 
 /// Row 42 (btt-5): the Load chord puts the chosen layout's targets back, still Placing, and uses its file (the writer moves
@@ -1299,6 +1334,27 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
 }
 
 #[test]
+fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_writes() {
+    let source = include_str!("../runtime/features/btt.rs");
+    let check = source.split_once("unsafe fn check_placements_live(").unwrap().1
+        .split_once("unsafe fn pass(").unwrap().0;
+    let save = check.find("ask.check_save(|point| terrain.point(point))").unwrap();
+    let live = check.find("mode.check_placements(").unwrap();
+    assert!(check.find("*epoch != save_at").unwrap() < save && save < live);
+
+    let pass = source.split_once("unsafe fn pass(").unwrap().1
+        .split_once("fn load_course_for_play(").unwrap().0;
+    let native = pass.find("check_placements_live(&mut mode").unwrap();
+    let load = pass.find("commit_hot_load(&mut mode").unwrap();
+    let trace = pass.find("mode.sample_path_cursor(true").unwrap();
+    assert!(pass.find("BTT.try_lock()").unwrap() < native && native < load && load < trace);
+
+    let writer = source.split_once("pub(super) fn service(").unwrap().1;
+    assert!(writer.find("if epoch == save_epoch()").unwrap() < writer.find("btt::save_new_with_paths").unwrap());
+    assert!(writer.contains("Ask::Save(..) | Ask::Discard => Ok(())"));
+}
+
+#[test]
 fn course_save_wiring_records_and_rebinds_after_use() {
     let source = include_str!("../runtime/features/btt.rs");
     let service = source.split_once("pub(super) fn service(").unwrap().1;
@@ -1457,7 +1513,7 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
     sim.chord(false);
     assert_eq!(sim.btt.course_rules(), first.rules);
     sim.chord(true);
-    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _)) if rules == first.rules));
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _, 0)) if rules == first.rules));
     sim.tap(&[PLUS]);
     sim.btt.reset();
     assert_eq!(sim.btt.course_rules(), first.rules);
@@ -1614,9 +1670,9 @@ fn case_table() {
         ("btt_rows_and_help", btt_rows_and_help as fn()),
         ("btt_placing_inputs", btt_placing_inputs as fn()),
         ("btt_overlap_rule_is_strict_at_apart", btt_overlap_rule_is_strict_at_apart as fn()),
-        ("btt_cursor_clamp", btt_cursor_clamp as fn()),
-        ("btt_cursor_stays_through_a_camera_change", btt_cursor_stays_through_a_camera_change as fn()),
-        ("btt_cursor_off_screen_is_clamped_once_settled", btt_cursor_off_screen_is_clamped_once_settled as fn()),
+        ("btt_cursor_clamps_only_to_blast_bounds", btt_cursor_clamps_only_to_blast_bounds as fn()),
+        ("btt_cursor_can_walk_through_the_stage_while_held", btt_cursor_can_walk_through_the_stage_while_held as fn()),
+        ("btt_cursor_stays_free_when_blast_bounds_are_unreadable", btt_cursor_stays_free_when_blast_bounds_are_unreadable as fn()),
         ("btt_ready_waits_for_input", btt_ready_waits_for_input as fn()),
         ("btt_run_and_best", btt_run_and_best as fn()),
         ("btt_restart", btt_restart as fn()),
@@ -1635,7 +1691,7 @@ fn case_table() {
         ("btt_best_pool_retains_sixteen_fifo_layouts", btt_best_pool_retains_sixteen_fifo_layouts as fn()),
         ("btt_compact_hud_geometry", btt_compact_hud_geometry as fn()),
         ("btt_compact_hud_text", btt_compact_hud_text as fn()),
-        ("placement_snaps_a_target_above_solid_stage", placement_snaps_a_target_above_solid_stage as fn()),
+        ("placement_certifies_each_held_target_in_order_without_snapping", placement_certifies_each_held_target_in_order_without_snapping as fn()),
         ("btt_placing_motion_matches_original_bytes", btt_placing_motion_matches_original_bytes as fn()),
         ("btt_projectiles_use_owned_native_hits", btt_projectiles_use_owned_native_hits as fn()),
         ("projectile_grade_needs_owner", projectile_grade_needs_owner as fn()),

@@ -642,8 +642,15 @@ fn moving_course_draws_bounded_stripes_and_releases_them_in_the_same_crop() {
     }
     assert!(marks[..PATH_DOTS].iter().all(|mark| shown(&mark.pane)));
     assert!(marks[PATH_DOTS..].iter().all(|mark| !shown(&mark.pane)));
-    assert!(marks[0].pane.size_x > marks[1].pane.size_x);
-    assert!(marks[0].vertex_colors[0][3] > marks[1].vertex_colors[0][3]);
+    for (index, mark) in marks[..PATH_DOTS].iter().enumerate() {
+        let (size, color) = if index == 0 {
+            (8.0, p::linear([255, 221, 105, 255]))
+        } else {
+            (6.0, [255, 255, 255, 255])
+        };
+        assert_eq!((mark.pane.size_x, mark.pane.size_y), (size, size), "path dot {index}");
+        assert_eq!(mark.vertex_colors, [color; 4], "path dot {index}");
+    }
     assert!(shown(&panel.pane) && rows.iter().all(|row| shown(&row.pane)));
 
     paths.panel.as_mut().unwrap().preview = true;

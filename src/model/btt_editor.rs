@@ -16,6 +16,7 @@ struct Drawing {
     released: bool,
     release_point: Option<[f32; 2]>,
     snap_checked: bool,
+    unread: bool,
 }
 
 impl Drawing {
@@ -77,6 +78,8 @@ pub(super) struct PathEditor {
 
 const SPEEDS: [u32; 3] = [512, 1024, 2048];
 const DEFAULT_PRESET: u8 = 1 | 4;
+// restriction: btt-path-terrain
+const UNVERIFIED: &str = "Cannot verify past here";
 
 impl PathEditor {
     pub(super) const EMPTY: Self = Self { gamecube: false, choose: None, option_press: None, panel: None,
@@ -104,6 +107,7 @@ impl Btt {
             let left = 23 - d.draft.via().len();
             return Some(if left == 0 { write!(out, "Path full · {finish} to keep") }
                 else if self.path_waits_for_frame() { write!(out, "T{} · Step to check the path", d.slot + 1) }
+                else if d.unread { write!(out, "{UNVERIFIED} · {left} points left · {finish} to keep") }
                 else { write!(out, "T{} · {left} points left · {finish} to keep", d.slot + 1) });
         }
         None
@@ -121,15 +125,19 @@ impl Btt {
 
     pub fn selected_path_slot(&self) -> Option<usize> {
         self.editor.panel.map(|(slot, _)| usize::from(slot))
-            .or_else(|| self.editor.drawing.as_ref().map(|d| usize::from(d.slot)))
+            .or_else(|| self.editor.drawing.as_ref().map(|d| usize::from(d.slot)).filter(|&slot| slot < self.n))
             .or_else(|| self.nearest_path_slot())
     }
 
-    fn nearest_path_slot(&self) -> Option<usize> {
+    fn nearest_path_slot(&self) -> Option<usize> { self.nearest_slot(self.n) }
+
+    fn nearest_trace_slot(&self) -> Option<usize> { self.nearest_slot(self.n + usize::from(self.queued)) }
+
+    fn nearest_slot(&self, count: usize) -> Option<usize> {
         if self.phase != Phase::Placing { return None; }
         let mut nearest = None;
         let mut best = f32::INFINITY;
-        for (slot, &[x, y]) in self.layout().iter().enumerate() {
+        for (slot, &[x, y]) in self.at[..count].iter().enumerate() {
             let d = (x - self.cursor[0]).powi(2) + (y - self.cursor[1]).powi(2);
             if d <= RADIUS * RADIUS && d < best {
                 best = d;
@@ -199,7 +207,7 @@ impl Btt {
                 }
                 self.editor.drawing = Some(Drawing { slot, draft: PathDraft::new(self.at[usize::from(slot)]),
                     observed: self.cursor, pressed_at: self.cursor, pending: None, latched, released: false,
-                    release_point: None, snap_checked: false });
+                    release_point: None, snap_checked: false, unread: false });
             }
         }
     }
@@ -297,7 +305,11 @@ impl Btt {
                 return Pad::default();
             }
             if pressed(A) {
-                if let Some(slot) = self.nearest_path_slot() {
+                let slot = match action {
+                    PathEntry::Trace => self.nearest_trace_slot(),
+                    PathEntry::Options => self.nearest_path_slot(),
+                };
+                if let Some(slot) = slot {
                     self.editor.choose = None;
                     self.begin_path(action, slot as u8, true);
                 }
@@ -332,9 +344,19 @@ impl Btt {
             }
         }
         if pressed(R) && p.held & bit(ZL) == 0 {
-            if let Some(slot) = self.nearest_path_slot() { self.begin_path(PathEntry::Trace, slot as u8, false); }
+            if let Some(slot) = self.nearest_trace_slot() { self.begin_path(PathEntry::Trace, slot as u8, false); }
         }
         p
+    }
+
+    pub(super) fn settled_path_anchor(&mut self, queued: usize, kept: Option<usize>) {
+        if self.editor.drawing.as_ref().is_some_and(|d| usize::from(d.slot) == queued) {
+            if let Some(slot) = kept {
+                self.editor.drawing.as_mut().expect("queued trace anchor").slot = slot as u8;
+            } else {
+                self.editor.drawing = None;
+            }
+        }
     }
 
     /// Queue the first unverified crosshair point. Only the real fighter pass
@@ -354,7 +376,7 @@ impl Btt {
         if draw.pending.is_none() && draw.observed != cursor {
             draw.pending = Some(cursor);
         }
-        if !live {
+        if !live || usize::from(draw.slot) >= self.n {
             return;
         }
 
@@ -371,18 +393,19 @@ impl Btt {
                         }
                     }
                 }
-                // The live placement check can lift a newly placed anchor.
-                draw.draft = PathDraft::new(anchor);
                 draw.snap_checked = true;
             }
-            match draw.sample(anchor, point, &mut segment) {
+            draw.unread = match draw.sample(anchor, point, &mut segment) {
                 SegmentCheck::Pending => return,
-                SegmentCheck::Unread => {
+                SegmentCheck::Unread if draw.draft.via().is_empty() => {
                     self.reject_path_draft();
                     return;
                 }
-                SegmentCheck::Clear | SegmentCheck::Clipped(_) => {}
-            }
+                SegmentCheck::Unread => true,
+                SegmentCheck::Clear | SegmentCheck::Clipped(_) => false,
+            };
+            // An unread pointer position is consumed, not a draft vertex. A
+            // later movement is checked from the last certified vertex again.
             draw.pending = None;
             draw.observed = point;
         }
@@ -401,6 +424,9 @@ impl Btt {
         let mut next = old;
         next.len = via.len() as u8;
         next.via[..via.len()].copy_from_slice(via);
+        if draw.unread {
+            self.say(false, format_args!("{UNVERIFIED}"));
+        }
         self.submit_path(next, Undo::Remember(old), submit);
     }
 
