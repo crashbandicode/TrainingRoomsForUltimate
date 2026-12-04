@@ -1121,7 +1121,7 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
 
 #[test]
 fn lockon_guard_failure_keeps_practice_scoring_installed() {
-    for name in ["lockon_create", "lockon_damage_source"] {
+    for name in ["lockon_create", "lockon_damage_source", "state_work_off_flag"] {
         let row = capabilities::find(name).unwrap();
         let usable = |site: &model::sites::Site| site.name != name;
         assert_eq!(capabilities::blocked_by(Feature::Lockon, &usable), Some(name));
