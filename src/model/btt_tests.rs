@@ -283,9 +283,12 @@ fn btt_rows_and_help() {
 }
 
 #[test]
-fn start_from_save_row_is_after_layouts_and_defaults_off() {
+fn start_from_save_is_first_in_run_settings_and_defaults_off() {
     let layouts = ROWS.iter().position(|row| row.id == ROW_LAYOUTS).unwrap();
-    let row = &ROWS[layouts + 1];
+    let run_settings = &ROWS[layouts + 1];
+    assert_eq!(run_settings.id, "btt_run_settings");
+    let Control::SubRows(group) = run_settings.control else { panic!("expected Run settings submenu") };
+    let row = ROWS.iter().find(|row| row.group == group).unwrap();
     assert_eq!(row.id, "btt_start_save");
     assert_eq!(row.title, "Start from save state");
     assert_eq!(row.help_lines(), ("On: runs begin by loading your save state. A layout saved",
