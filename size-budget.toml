@@ -3529,3 +3529,11 @@ ceiling = 228519
 date = "2026-12-04"
 reason = "The moving-path review adds 31 measured normalized lines for input precedence, settled trace anchors, the start fence, held-load stepping and guarded terrain reads."
 approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-4's 2026-12-04 measured feature budget."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228975
+date = "2026-12-04"
+reason = "456 measured lines add blast-bound editing and the shared off-screen marker, certified placement and ordered Save snapshots, a retained verified trace prefix and opaque route dots."
+approved_by = "tr-primary-4, 2026-12-04 14:01:56Z, approved the measured terrain branch at 228975 lines."
