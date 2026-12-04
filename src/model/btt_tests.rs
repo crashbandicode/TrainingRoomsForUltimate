@@ -122,6 +122,33 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 const SNAP_TEST_Y: f32 = 10.312_501;
 
 #[test]
+fn btt_snap_ready_preserves_physical_pro_and_gamecube_pad() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (style, shoulder) in [(5, raw::L), (STYLE_GAMECUBE, raw::REAL_DIGITAL_R)] {
+        let mut sim = ready_with_three();
+        let physical = shoulder | raw::PLUS | raw::DPAD_UP;
+        let sample = chords::Sample::of(style, physical, raw::DPAD_UP);
+        assert_ne!(sample.held & bit(PLUS), 0);
+        sim.btt.set_path_pad_style(sample.gamecube);
+        let expected = Pad {
+            stick: [0.75, -0.5],
+            held: sample.held,
+            pressed: sample.pressed,
+            save: false,
+            load: false,
+        };
+
+        assert_eq!(sim.btt.phase(), Phase::Ready);
+        let got = sim.btt.placement_chord_pad(expected, true);
+        assert_eq!(
+            (got.stick.map(f32::to_bits), got.held, got.pressed, got.save, got.load),
+            (expected.stick.map(f32::to_bits), expected.held, expected.pressed, expected.save, expected.load),
+            "a placement-only shoulder filter cannot fabricate Ready inputs for style {style}",
+        );
+    }
+}
+
+#[test]
 fn an_owned_snap_chord_never_releases_an_undo_or_options_tap() {
     use crate::model::chords::logical::{L, R, ZR};
     let mut sim = Sim::placing();

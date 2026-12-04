@@ -130,9 +130,11 @@ impl Btt {
         Ok(())
     }
 
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn placement_chord_pad(&mut self, p: Pad, owned: bool) -> Pad {
+        if self.phase != Phase::Placing || !owned { return p; }
         let shoulder = if self.editor.gamecube { ZR } else { super::super::chords::logical::L };
-        if !owned || p.held & bit(shoulder) == 0 { return p; }
+        if p.held & bit(shoulder) == 0 { return p; }
         // A chord cannot finish a held pen or release an armed undo/options tap.
         self.clean = false;
         self.editor.option_press = None;
