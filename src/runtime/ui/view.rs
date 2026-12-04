@@ -85,7 +85,8 @@ impl CoursePanes {
 #[cfg(any(test, target_os = "switch"))]
 #[derive(Clone, Copy)]
 pub(crate) struct TargetHud {
-    pub(crate) centres: [[f32; 2]; crate::model::btt::MAX],
+    pub(crate) looks: [crate::model::eggs::Look; crate::model::btt::LOOKS],
+    pub(crate) whole_slots: u32,
     pub(crate) numbers: [u32; crate::model::btt::MAX],
     pub(crate) moving: u32,
     pub(crate) numbered: u32,
@@ -96,7 +97,8 @@ pub(crate) struct TargetHud {
 #[cfg(any(test, target_os = "switch"))]
 impl TargetHud {
     pub(crate) const EMPTY: Self = Self {
-        centres: [[0.0; 2]; crate::model::btt::MAX],
+        looks: [None; crate::model::btt::LOOKS],
+        whole_slots: 0,
         numbers: [0; crate::model::btt::MAX],
         moving: 0,
         numbered: 0,
@@ -111,7 +113,11 @@ impl TargetHud {
     pub(crate) fn label(&self, slot: usize) -> Option<([f32; 2], bool, Option<u32>)> {
         let moving = self.moving & (1 << slot) != 0;
         let number = (self.numbered & (1 << slot) != 0).then_some(self.numbers[slot]);
-        (moving || number.is_some()).then_some((self.centres[slot], moving, number))
+        let bit = 1 << slot;
+        if (!moving && number.is_none()) || self.whole_slots & bit == 0 { return None; }
+        // Unbroken discs precede all bursts and the cursor, in placement-slot order.
+        let picture = (self.whole_slots & (bit - 1)).count_ones() as usize;
+        self.looks[picture].map(|(centre, _)| (centre, moving, number))
     }
 
     pub(crate) fn impacts(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
@@ -1246,8 +1252,8 @@ impl Panes {
         let mut occupied = [[0.0; 3]; MAX];
         let mut used = 0;
         for slot in selected.into_iter().chain((0..MAX).filter(|&slot| Some(slot) != selected)) {
-            if let Some((point, moving, number)) = targets.label(slot) {
-                if let Some(point) = project(point) {
+            if let Some((world, moving, number)) = targets.label(slot) {
+                if let Some(point) = project(world) {
                     use core::fmt::Write;
                     let mut label = Text::<24>::new();
                     if moving { let _ = write!(label, "T{}", slot + 1); }
@@ -1267,7 +1273,7 @@ impl Panes {
                     #[cfg(all(feature = "diag", target_os = "switch"))]
                     if !self.all[IDX_TILE_LABEL + slot].is_null() {
                         use crate::runtime::diag_reload::{pack_floats, path_event};
-                        path_event(24, slot as u64 + 1, targets.centres[slot], pack_floats([x, y]),
+                        path_event(24, slot as u64 + 1, world, pack_floats([x, y]),
                             number.map_or(u64::MAX, u64::from));
                     }
                     continue;

@@ -564,9 +564,12 @@ fn precision_hud_layers_numbers_and_counters_and_releases_every_pane() {
     }
     let mut targets = view::TargetHud::EMPTY;
     targets.numbered = (1 << MAX) - 1;
-    targets.centres = core::array::from_fn(|i| [i as f32 * 20.0, -100.0]);
+    targets.whole_slots = targets.numbered;
+    for (i, disc) in targets.looks[..MAX].iter_mut().enumerate() {
+        *disc = Some(([i as f32 * 20.0, -100.0], p::EGG_WHOLE));
+    }
     targets.numbers = core::array::from_fn(|i| i as u32);
-    targets.centres[MAX - 1] = [900.0, -100.0];
+    targets.looks[MAX - 1] = Some(([900.0, -100.0], p::EGG_WHOLE));
     targets.numbers[MAX - 1] = u32::MAX;
 
     let mut crop = view::Crop::new();
@@ -660,4 +663,18 @@ fn moving_course_draws_bounded_stripes_and_releases_them_in_the_same_crop() {
 
     unsafe { panes.draw_precision(&mut course, &view::TargetHud::EMPTY, None, None, false) };
     assert!(marks.iter().all(|mark| !shown(&mark.pane)));
+}
+
+#[test]
+fn broken_slots_and_burst_pictures_never_shift_a_later_target_label() {
+    let mut targets = view::TargetHud::EMPTY;
+    targets.whole_slots = (1 << 3) | (1 << 29);
+    targets.moving = 1 << 29;
+    targets.numbered = 1 << 29;
+    targets.numbers[29] = 4;
+    targets.looks[0] = Some(([-20.0, 10.0], p::EGG_WHOLE));
+    targets.looks[1] = Some(([18.0, 9.0], p::EGG_WHOLE));
+    targets.looks[2] = Some(([44.0, 2.0], p::EggLook { picture: p::EggPicture::Cracked, ..p::EGG_WHOLE }));
+    assert_eq!(targets.label(0), None);
+    assert_eq!(targets.label(29), Some(([18.0, 9.0], true, Some(4))));
 }

@@ -1,5 +1,7 @@
 //! Tracks the native item for each live target. The practice games own scoring.
 
+use super::btt::motion::MAX_MOVING_PATHS;
+
 /// The target picture's radius, the practice games' own hit test (`eggs::RADIUS`).
 pub const PICTURE_RADIUS: f32 = 4.0;
 /// The lock-on helper Sandbag's posture scale: small enough that its whole hurt volume is inside the picture
@@ -52,19 +54,23 @@ pub trait ItemHost {
 struct Owned<T> {
     key: u64,
     item: T,
-    placed_at: [f32; 2],
 }
 
 pub struct Tracker<T, const N: usize> {
     scene: u32,
+    moving_slots: u32,
     items: [Option<Owned<T>>; N],
+    assigned: [[f32; 2]; MAX_MOVING_PATHS],
 }
 
 impl<T: Copy, const N: usize> Tracker<T, N> {
     pub const fn new() -> Self {
+        const { assert!(N <= u32::BITS as usize) };
         Self {
             scene: 0,
+            moving_slots: 0,
             items: [None; N],
+            assigned: [[0.0; 2]; MAX_MOVING_PATHS],
         }
     }
 
@@ -88,23 +94,29 @@ impl<T: Copy, const N: usize> Tracker<T, N> {
             return None;
         }
         let item = self.items.get_mut(slot)?.as_mut().filter(|item| item.key == key)?;
-        Some((&mut item.item, Some(item.placed_at)))
+        let bit = 1u32 << slot;
+        let at = (self.moving_slots & bit != 0)
+            .then(|| self.assigned[(self.moving_slots & (bit - 1)).count_ones() as usize]);
+        Some((&mut item.item, at))
     }
 
+    /// `moving` identifies at most six validated BTT slots that need an assigned pose.
     pub fn update(
         &mut self,
         scene: u32,
         targets: [Option<Target>; N],
+        moving: impl Fn(usize, u64) -> bool,
         host: &mut impl ItemHost<Handle = T>,
     ) {
         if self.scene != scene {
             // The departed scene owns destruction. Never check its old IDs in the new scene.
-            *self = Self {
-                scene,
-                items: [None; N],
-            };
+            self.scene = scene;
+            self.items.fill(None);
         }
-        for (slot, target) in self.items.iter_mut().zip(targets) {
+        // This pass replaces all assigned poses. The mask indexes them in native slot order.
+        self.moving_slots = 0;
+        let mut n = 0;
+        for (index, (slot, target)) in self.items.iter_mut().zip(targets).enumerate() {
             let target = target.filter(|t| t.at.iter().all(|value| value.is_finite()));
             let mut keep = slot.take().filter(|owned| host.owns_live_item(owned.item));
             if let Some(old) = keep.filter(|owned| target.is_none_or(|new| new.key != owned.key)) {
@@ -117,11 +129,12 @@ impl<T: Copy, const N: usize> Tracker<T, N> {
                 .or_else(|| host.create_target_item(target.at))
             {
                 host.place_target_item(item, target.at);
-                *slot = Some(Owned {
-                    key: target.key,
-                    item,
-                    placed_at: target.at,
-                });
+                *slot = Some(Owned { key: target.key, item });
+                if moving(index, target.key) {
+                    self.assigned[n] = target.at;
+                    self.moving_slots |= 1 << index;
+                    n += 1;
+                }
             }
         }
     }

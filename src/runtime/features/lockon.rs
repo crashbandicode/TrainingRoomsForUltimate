@@ -101,7 +101,6 @@ pub unsafe fn hit(
         0.0
     };
     eggs::counts(rule, aerial, power).then_some(())?;
-    let placed_at = placed_at.filter(|_| slot != 0 && btt::Btt::is_moving_target_key(key));
     #[cfg(feature = "diag")]
     if crate::runtime::diag_reload::path_requested() {
         crate::runtime::diag_reload::path_event(9, u64::from(item.id),
@@ -288,6 +287,7 @@ pub unsafe fn update_practice_items(fighter: usize) {
     tracker.update(
         lra_reset::GENERATION.load(Ordering::Acquire),
         targets,
+        |slot, key| slot != 0 && btt::Btt::is_moving_target_key(key),
         &mut NativeItems {
             manager,
             team,
