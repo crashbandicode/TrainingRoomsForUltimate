@@ -1,9 +1,9 @@
 //! Solid stage certification for authored, center-line target motion.
 
 use super::btt::motion::{CompiledPaths, SegmentCheck};
-use super::edge_juggle::perfect::{inside_main, stop_cursor_with, Point, Segment};
+use super::edge_juggle::perfect::{inside_main, project_cursor, stop_cursor_with, Point, Segment};
 use super::stage_geometry::Unread;
-use super::tech::{surface::{segment_projection, Line}, Vec2};
+use super::tech::surface::Line;
 
 /// For a point inside the closed outline, its depth is the shortest distance
 /// to a boundary segment. A segment's capsule is convex, so containing both
@@ -322,7 +322,7 @@ pub(crate) fn contact_for_span(
         <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH;
     Ok(Some(RayContact {
         t,
-        ends,
+        ends: if outward_left { ends } else { [ends[1], ends[0]] },
         corner,
         before,
         after,
@@ -566,27 +566,32 @@ pub(crate) fn cursor_air_origin(blast: [Point; 2], at: Point, cast: &mut SolidCa
 /// Follow a requested step from the last certified position. If the trace
 /// enters a face, project the requested endpoint along the finite face using
 /// the Tech picker projection, then certify that short tangential leg too.
-pub(crate) fn cursor_step_from_air(
+fn cursor_step_from_air(
     blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
 ) -> Option<Point> {
+    cursor_trace_step(blast, from, to, cast).map(|(point, _)| point)
+}
+
+pub(crate) fn cursor_trace_step(
+    blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
+) -> Option<(Point, Option<Segment>)> {
     if !in_blast(blast, from) || !in_blast(blast, to) { return None; }
-    if from == to { return Some(from); }
+    if from == to { return Some((from, None)); }
     let mut face = None;
     let stop = match scan(from, to, 2, cast, Some(&mut face)).ok()? {
-        SegmentCheck::Clear => return Some(to),
+        SegmentCheck::Clear => return Some((to, None)),
         SegmentCheck::Clipped(stop) => stop,
         _ => return None,
     };
     let ends = face?;
-    let vec = |[x, y]: Point| Vec2 { x, y };
-    let Some(t) = segment_projection(ends.map(vec), vec(to)) else { return Some(stop); };
-    let along = core::array::from_fn(|i| ends[0][i] + (ends[1][i] - ends[0][i]) * t);
-    if along == stop || !in_blast(blast, along) { return Some(stop); }
-    Some(match scan(stop, along, 2, cast, Some(&mut None)) {
+    let Some(along) = project_cursor(ends, to) else { return Some((stop, face)); };
+    if along == stop || !in_blast(blast, along) { return Some((stop, face)); }
+    let at = match scan(stop, along, 2, cast, Some(&mut None)) {
         Ok(SegmentCheck::Clear) => along,
         Ok(SegmentCheck::Clipped(stop)) => stop,
         _ => stop,
-    })
+    };
+    Some((at, face))
 }
 
 /// A real-pass query. No sample is certified from one blocked or ambiguous
@@ -731,7 +736,7 @@ fn contact_point(from: Point, to: Point, hit: RayContact) -> Point {
 
 #[cfg(test)]
 lib_unit_tests! {
-    use crate::model::btt::SavedPath;
+    use crate::model::{btt::SavedPath, tech::Vec2};
 
     const BODY: [Segment; 4] = [
         [[2.0, -2.0], [4.0, -2.0]],

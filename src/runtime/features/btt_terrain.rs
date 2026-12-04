@@ -98,18 +98,18 @@ impl LiveTerrain {
         result
     }
 
-    pub(super) fn cursor_step(&self, from: Point, to: Point) -> Option<Point> {
+    pub(super) fn cursor_step(&self, from: Point, to: Point) -> Option<(Point, Option<[Point; 2]>)> {
         let result = if states::is_loading() {
             None
         } else {
-            self.native().and_then(|native| geometry::cursor_step_from_air(native.blast, from, to, &mut |a, b| native.solid(a, b)))
+            self.native().and_then(|native| geometry::cursor_trace_step(native.blast, from, to, &mut |a, b| native.solid(a, b)))
         };
         #[cfg(feature = "diag")]
         self.observe_cursor(match result {
-            Some(at) if at == to => 3,
+            Some((at, _)) if at == to => 3,
             Some(_) => 4,
             None => 2,
-        }, from, to, result);
+        }, from, to, result.map(|(at, _)| at));
         result
     }
 
