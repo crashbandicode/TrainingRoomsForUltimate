@@ -103,6 +103,17 @@ impl Default for Outline {
 /// Stop at the first entry into a closed solid outline. The boundary itself
 /// permits tangent travel, and an already-buried cursor can move out.
 pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
+    stop_cursor_with(main, from, to, None)
+}
+
+type InteriorInterval = fn(&[Segment], [f64; 2], [f64; 2]) -> bool;
+
+/// Classify each open interval of the leg between consecutive boundary
+/// crossings. A route validator may allow a whole shallow interior interval.
+pub(crate) fn stop_cursor_with(
+    main: &[Segment], from: Point, to: Point,
+    allow_inside: Option<InteriorInterval>,
+) -> Point {
     if !to.into_iter().all(f32::is_finite) {
         return from;
     }
@@ -150,7 +161,7 @@ pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
         }
         let middle = f64::midpoint(start, end);
         let inside = cursor_inside(main, point(middle));
-        if inside && !was_inside {
+        if inside && !allow_inside.map_or(was_inside, |allow| allow(main, point(start), point(end))) {
             let cursor_at = |t| point(t).map(|coordinate| coordinate as f32);
             let hit = cursor_at(start);
             if !cursor_inside(main, hit.map(f64::from)) {

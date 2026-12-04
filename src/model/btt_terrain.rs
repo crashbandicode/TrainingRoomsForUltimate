@@ -1,9 +1,30 @@
 //! Solid stage certification for authored, center-line target motion.
 
 use super::btt::motion::{CompiledPaths, SegmentCheck};
-use super::edge_juggle::perfect::{inside_main, on_edge, stop_cursor, Point, Segment};
+use super::edge_juggle::perfect::{inside_main, on_edge, stop_cursor_with, Point, Segment};
 use super::stage_geometry::{self, Probe, Unread};
 use super::tech::surface::Line;
+
+/// For a point inside the closed outline, its depth is the shortest distance
+/// to a boundary segment. A segment's capsule is convex, so containing both
+/// endpoints proves the bound throughout this interior interval, even for a
+/// concave outline. The crossing walk checks each distinct interval.
+fn shallow_interval(main: &[Segment], start: Wide, end: Wide) -> bool {
+    main.iter().any(|segment| {
+        let [a, b] = segment.map(wide);
+        let edge = delta(b, a);
+        let dot = |u: Wide, v: Wide| u[0] * v[0] + u[1] * v[1];
+        let length2 = dot(edge, edge);
+        if length2 == 0.0 { return false; }
+        let near = |p| {
+            let offset = delta(p, a);
+            let t = (dot(offset, edge) / length2).clamp(0.0, 1.0);
+            let normal = [offset[0] - t * edge[0], offset[1] - t * edge[1]];
+            dot(normal, normal) <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH
+        };
+        near(start) && near(end)
+    })
+}
 
 pub(crate) fn mapped(main: &[Segment], from: Point, to: Point) -> SegmentCheck {
     if !from.into_iter().chain(to).all(f32::is_finite) {
@@ -12,10 +33,10 @@ pub(crate) fn mapped(main: &[Segment], from: Point, to: Point) -> SegmentCheck {
     if main.len() < 3 {
         return SegmentCheck::Pending;
     }
-    if inside_main(main, from) {
+    if inside_main(main, from) && !shallow_interval(main, wide(from), wide(from)) {
         return SegmentCheck::Unread;
     }
-    let stop = stop_cursor(main, from, to);
+    let stop = stop_cursor_with(main, from, to, Some(shallow_interval));
     if stop == to {
         SegmentCheck::Clear
     } else {
@@ -97,6 +118,9 @@ pub(crate) struct RayContact {
     corner: Option<Point>,
     before: bool,
     after: bool,
+    shallow_start: bool,
+    shallow_end: bool,
+    near_vertex: bool,
 }
 
 // Event 40 at btt_path_sample. In release, neither calls nor operands exist.
@@ -143,6 +167,10 @@ macro_rules! ray_predicate {
 
 type Wide = [f64; 2];
 
+pub(crate) const MAX_INWARD_DEPTH: f64 = 0.001;
+const NATIVE_START: f64 = -0.000_01_f32 as f64;
+const NATIVE_END: f64 = 1.000_01_f32 as f64;
+
 fn delta(a: Wide, b: Wide) -> Wide {
     [a[0] - b[0], a[1] - b[1]]
 }
@@ -154,6 +182,18 @@ fn wide(point: Point) -> Wide {
 }
 fn world(a: super::tech::Vec2) -> Point {
     [a.x, a.y]
+}
+
+pub(crate) fn depth_within_cap(ends: Segment, outward_left: bool, point: Point) -> bool {
+    let [a, b] = ends.map(wide);
+    let edge = if outward_left { delta(b, a) } else { delta(a, b) };
+    shallow_side(edge, delta(wide(point), a))
+}
+
+fn shallow_side(edge: Wide, offset: Wide) -> bool {
+    let side = cross(edge, offset);
+    let len2 = edge[0] * edge[0] + edge[1] * edge[1];
+    len2 > 0.0 && (side >= 0.0 || side * side <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH * len2)
 }
 
 // The native normal selects the outside; the exact endpoint delta defines
@@ -177,7 +217,7 @@ fn signed_edge(line: Line) -> Result<Wide, Unread> {
 
 /// Copy-derived intersection. For a vertex, the two adjacent half-planes
 /// determine whether the route enters the solid or only touches its corner.
-pub(crate) fn contact(
+pub(crate) fn contact_for_span(
     from: Point,
     to: Point,
     line: Line,
@@ -196,20 +236,35 @@ pub(crate) fn contact(
     }
     let t = cross(offset, edge) / determinant;
     let u = cross(offset, travel) / determinant;
-    if t > 1.0 {
-        // The game's native end window admits a line just beyond the span.
-        ray_predicate!(BeyondNativeEnd, from, to, [t as f32, u as f32]);
-        return Ok(None);
-    }
-    if !(0.0..=1.0).contains(&t) || !(0.0..=1.0).contains(&u) {
-        // The native start/edge window can hide a further in-span contact.
+    if !(0.0..=1.0).contains(&t) {
+        let interior = u > 0.0 && u < 1.0;
+        if t > 1.0 {
+            ray_predicate!(BeyondNativeEnd, from, to, [t as f32, u as f32]);
+            if !interior || t > NATIVE_END {
+                return Ok(None);
+            }
+        } else {
+            ray_predicate!(IntersectionOutsideSpan, from, to, [t as f32, u as f32]);
+            if !interior || !(NATIVE_START..0.0).contains(&t) {
+                return Err(Unread);
+            }
+        }
+    } else if !(0.0..=1.0).contains(&u) {
         ray_predicate!(IntersectionOutsideSpan, from, to, [t as f32, u as f32]);
         return Err(Unread);
     }
-    let normal_edge = signed_edge(line).inspect_err(|_| {
-        ray_predicate!(ContactNormalUnread, from, to, [t as f32, u as f32]);
-    })?;
+    let normal_edge = match signed_edge(line) {
+        Ok(edge) => edge,
+        Err(_) if t > 1.0 => return Ok(None),
+        Err(why) => {
+            ray_predicate!(ContactNormalUnread, from, to, [t as f32, u as f32]);
+            return Err(why);
+        }
+    };
     let side = cross(normal_edge, travel);
+    let outward_left = edge == normal_edge;
+    let mut shallow_start = depth_within_cap(ends, outward_left, from);
+    let mut shallow_end = depth_within_cap(ends, outward_left, to);
     let (before, after) = if u == 0.0 || u == 1.0 {
         let end = usize::from(u == 1.0);
         let shared = line.ends[end];
@@ -225,10 +280,13 @@ pub(crate) fn contact(
         let other_normal = signed_edge(other).inspect_err(|_| {
             ray_predicate!(CornerNormalUnread, from, to, [t as f32, u as f32]);
         })?;
+        let shared = wide(world(shared));
+        shallow_start &= shallow_side(other_normal, delta(origin, shared));
+        shallow_end &= shallow_side(other_normal, delta(wide(to), shared));
         let other_side = cross(other_normal, travel);
         let bend = cross(
             normal_edge,
-            delta(wide(world(opposite)), wide(world(shared))),
+            delta(wide(world(opposite)), shared),
         );
         if bend < 0.0 {
             (
@@ -253,16 +311,93 @@ pub(crate) fn contact(
     #[cfg(all(feature = "diag", target_os = "switch"))]
     if corner.is_some() {
         ray_predicate!(CornerContact, from, to, [t as f32, u as f32]);
-    } else {
+    } else if (0.0..=1.0).contains(&t) {
         ray_predicate!(InteriorContact, from, to, [t as f32, u as f32]);
     }
+    let edge_end = u.min(1.0 - u);
+    let near_vertex = edge_end * edge_end * (edge[0] * edge[0] + edge[1] * edge[1])
+        <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH;
     Ok(Some(RayContact {
         t,
         ends,
         corner,
         before,
         after,
+        shallow_start,
+        shallow_end,
+        near_vertex,
     }))
+}
+
+fn strict_contact(hit: Option<RayContact>) -> Result<Option<RayContact>, Unread> {
+    match hit {
+        Some(hit) if hit.t < 0.0 => Err(Unread),
+        Some(hit) if hit.t > 1.0 => Ok(None),
+        _ => Ok(hit),
+    }
+}
+
+fn same_surface(a: RayContact, b: RayContact) -> bool {
+    match (a.corner, b.corner) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => a.ends == b.ends || a.ends == [b.ends[1], b.ends[0]],
+        _ => false,
+    }
+}
+
+fn in_span(hit: RayContact) -> bool {
+    (0.0..=1.0).contains(&hit.t)
+}
+
+fn confirms_shallow_end(
+    from: Point, to: Point, hit: RayContact,
+    cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
+) -> bool {
+    let end_is_shallow = if hit.before { hit.shallow_start } else { hit.shallow_end };
+    (end_is_shallow || !hit.before && hit.near_vertex)
+        && cast(to, from).is_ok_and(|opposite| opposite.is_some_and(|opposite| {
+            if !in_span(opposite) { return false; }
+            if end_is_shallow && same_surface(hit, opposite)
+                && hit.before == opposite.after && hit.after == opposite.before
+            {
+                return if hit.before { opposite.shallow_end } else { opposite.shallow_start };
+            }
+            !hit.before && opposite.after && !opposite.before
+                && confirms_corner_graze(from, to, hit, opposite)
+        }))
+}
+
+// Both guarded rays agree on a real shared vertex. The disk about that
+// boundary point is convex, so the full interval between the crossings fits.
+fn confirms_corner_graze(from: Point, to: Point, first: RayContact, last: RayContact) -> bool {
+    if !first.near_vertex || !last.near_vertex || first.t > 1.0 - last.t {
+        return false;
+    }
+    let Some(vertex) = first.ends.into_iter().find(|p| last.ends.contains(p)) else {
+        return false;
+    };
+    let vertex = wide(vertex);
+    let origin = wide(from);
+    let leg = delta(wide(to), origin);
+    let near = |t: f64| {
+        let offset = delta([origin[0] + leg[0] * t, origin[1] + leg[1] * t], vertex);
+        offset[0] * offset[0] + offset[1] * offset[1] <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH
+    };
+    near(first.t) && near(1.0 - last.t)
+}
+
+fn confirms_beyond_end(from: Point, to: Point, past: Option<RayContact>, back: RayContact) -> bool {
+    let Some(front) = past else { return false; };
+    if !same_surface(front, back)
+        || !front.shallow_start || !front.shallow_end
+        || !back.shallow_start || !back.shallow_end
+        || front.before != back.after || front.after != back.before
+    {
+        return false;
+    }
+    let [dx, dy] = delta(wide(to), wide(from));
+    let excess = front.t - 1.0;
+    excess * excess * (dx * dx + dy * dy) <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH
 }
 
 fn point_clear(
@@ -270,20 +405,23 @@ fn point_clear(
     [[_, bottom], [_, top]]: [Point; 2],
     cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
 ) -> Result<bool, Unread> {
+    let mut inside = false;
+    let mut shallow = false;
     for y in [top, bottom] {
         if y == at[1] {
             continue;
         }
         let end = [at[0], y];
-        let contact = cast(at, end).inspect_err(|_| {
+        let contact = cast(at, end).and_then(strict_contact).inspect_err(|_| {
             ray_predicate!(OriginRayUnread, at, end, [0.; 2]);
         })?;
-        if let Some(_contact) = contact.filter(|contact| contact.t > 0.0 && contact.before) {
-            ray_predicate!(OriginInsideSolid, at, end, [_contact.t as f32, 0.]);
-            return Ok(false);
+        if let Some(contact) = contact.filter(|contact| contact.t > 0.0 && contact.before) {
+            ray_predicate!(OriginInsideSolid, at, end, [contact.t as f32, 0.]);
+            inside = true;
+            shallow |= contact.shallow_start;
         }
     }
-    Ok(true)
+    Ok(!inside || shallow)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,30 +511,47 @@ fn scan(
     remaining: u8,
     cast: &mut impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
 ) -> Result<SegmentCheck, Unread> {
-    let first = cast(from, to).inspect_err(|_| {
+    let forward = cast(from, to).and_then(|hit| match hit {
+        Some(hit) if hit.t < 0.0 => Err(Unread),
+        _ => Ok(hit),
+    }).inspect_err(|_| {
         ray_predicate!(ForwardRayUnread, from, to, [0.; 2]);
     })?;
+    let first = forward.filter(|hit| in_span(*hit));
     if let Some(first) = first {
         if first.t == 1.0 {
             ray_predicate!(ForwardEndpointClear, from, to, [first.t as f32, 0.]);
             return Ok(SegmentCheck::Clear);
         }
         if first.after && !first.before {
+            if confirms_shallow_end(from, to, first, cast) {
+                return Ok(SegmentCheck::Clear);
+            }
             let stop = contact_point(from, to, first);
             ray_predicate!(ForwardEntryClipped, from, to, stop);
             return Ok(SegmentCheck::Clipped(stop));
         }
         if first.before && first.t > 0.0 {
+            if !first.after && confirms_shallow_end(from, to, first, cast) {
+                return Ok(SegmentCheck::Clear);
+            }
             ray_predicate!(ForwardExitUnread, from, to, [first.t as f32, 0.]);
             return Err(Unread);
         }
     }
-    let Some(last) = cast(to, from).inspect_err(|_| {
+    let Some(last) = cast(to, from).map(|hit| hit.filter(|hit| hit.t <= 1.0)).inspect_err(|_| {
         ray_predicate!(ReverseRayUnread, from, to, [0.; 2]);
     })? else {
         ray_predicate!(ReverseMissClear, from, to, [0.; 2]);
         return Ok(SegmentCheck::Clear);
     };
+    if last.t < 0.0 {
+        if confirms_beyond_end(from, to, forward.filter(|hit| hit.t > 1.0), last) {
+            return Ok(SegmentCheck::Clear);
+        }
+        ray_predicate!(ReverseRayUnread, from, to, [0.; 2]);
+        return Err(Unread);
+    }
     if last.t == 1.0 && first.is_none_or(|hit| hit.t == 0.0) {
         ray_predicate!(ReverseEndpointClear, from, to, [last.t as f32, 0.]);
         return Ok(SegmentCheck::Clear);
@@ -479,6 +634,12 @@ lib_unit_tests! {
     const NORMALS: [Point; 4] = [[0., -1.], [1., 0.], [0., 1.], [-1., 0.]];
     const BLAST: [Point; 2] = [[-20.0, -20.0], [20.0, 20.0]];
 
+    fn contact(
+        from: Point, to: Point, line: Line, neighbour: impl FnOnce(Line, usize) -> Option<Line>,
+    ) -> Result<Option<RayContact>, Unread> {
+        contact_for_span(from, to, line, neighbour).and_then(strict_contact)
+    }
+
     fn edge(index: usize) -> Line {
         let vec = |[x, y]: Point| Vec2 { x, y };
         Line {
@@ -515,6 +676,153 @@ lib_unit_tests! {
             }
         }
         Ok(nearest)
+    }
+
+    #[test]
+    fn mapped_surface_allowance_checks_points_starts_and_the_whole_inside_interval() {
+        let wall = [
+            [[0., -5.], [2., -5.]], [[2., -5.], [2., 5.]],
+            [[2., 5.], [0., 5.]], [[0., 5.], [0., -5.]],
+        ];
+        let shallow = [0.000_99, 0.];
+        let deep = [0.001_01, 0.];
+        assert_eq!(mapped(&wall, shallow, shallow), SegmentCheck::Clear);
+        assert_eq!(mapped(&wall, deep, deep), SegmentCheck::Unread);
+        assert_eq!(mapped(&wall, shallow, [-1., 0.]), SegmentCheck::Clear);
+        assert_eq!(mapped(&wall, [-1., -2.], shallow), SegmentCheck::Clear);
+        assert_eq!(mapped(&wall, [-1., 0.], deep), SegmentCheck::Clipped([0., 0.]));
+        // Both ends are shallow, but the intervening path crosses the body.
+        assert!(!mapped(&wall, shallow, [1.999_01, 0.]).is_clear());
+        assert_eq!(mapped(&wall, [-0.000_5, 4.999_5], [0.000_5, 5.000_5]), SegmentCheck::Clear);
+        assert_eq!(mapped(&wall, [-0.5, 4.999_1], [0.5, 4.999_1]), SegmentCheck::Clear);
+        assert!(!mapped(&wall, [-0.5, 4.998_9], [0.5, 4.998_9]).is_clear());
+    }
+
+    // Copied f32 ends reconstructed from the two logged L3 t/u pairs.
+    // They reproduce both logged pairs when the exact t/u values are
+    // rounded to the diagnostic's f32 transport.
+    fn measured_l3() -> Line {
+        Line {
+            ends: [
+                Vec2 { x: -79.985_6, y: -8.318_714 },
+                Vec2 { x: -64.394_71, y: -25.111 },
+            ],
+            normal: Vec2 { x: -0.733, y: -0.681 },
+            floor: false, wall: false, ..edge(0)
+        }
+    }
+
+    fn paired_surface(from: Point, to: Point, line: Line) -> SegmentCheck {
+        native([[-240., -140.], [240., 192.]], from, to, |a, b| {
+            if [a, b] == [from, to] || [a, b] == [to, from] {
+                contact_for_span(a, b, line, |_, _| None)
+            } else {
+                Ok(None)
+            }
+        })
+    }
+
+    #[test]
+    fn btt_terrain_measured_l3_endpoint_pairs_allow_only_the_certified_leg() {
+        let line = measured_l3();
+        for (from, to) in [
+            ([-80., -9.3], [-79.047_165, -9.329_473_5]),
+            ([-80., -9.], [-79.362_59, -8.989_74]),
+        ] {
+            assert_eq!(paired_surface(from, to, line), SegmentCheck::Clear, "{from:?} to {to:?}");
+        }
+    }
+
+    #[test]
+    fn btt_terrain_point_and_origin_allow_shallow_floor_but_refuse_deep_floor() {
+        let mut miss = Column(|_, _| Ok(None));
+        for (y, expected) in [
+            (2., PointCheck::Legal),
+            (1.999_001, PointCheck::Legal),
+            (1.998_999, PointCheck::InsideSolid),
+        ] {
+            let at = [3., y];
+            assert_eq!(point(BLAST, at, SegmentCheck::Pending, fixture, &mut miss), expected);
+            assert_eq!(
+                native(BLAST, at, [3., 6.], fixture),
+                if expected == PointCheck::Legal { SegmentCheck::Clear } else { SegmentCheck::Unread },
+            );
+        }
+    }
+
+
+    #[test]
+    fn btt_terrain_endpoint_pair_keeps_misses_and_mismatched_faces_strict() {
+        let from = [-80., -9.];
+        let to = [-79.362_59, -8.989_74];
+        let face = measured_l3();
+        let different = Line {
+            ends: face.ends.map(|point| Vec2 { x: point.x + 0.000_001, y: point.y - 0.000_001 }),
+            ..face
+        };
+        for forward in [None, Some(different)] {
+            let outcome = native(BLAST.map(|p| p.map(|x| x * 10.)), from, to, |a, b| {
+                if [a, b] == [from, to] {
+                    forward.map_or(Ok(None), |line| contact_for_span(a, b, line, |_, _| None))
+                } else if [a, b] == [to, from] {
+                    contact_for_span(a, b, face, |_, _| None)
+                } else {
+                    Ok(None)
+                }
+            });
+            assert_eq!(outcome, SegmentCheck::Unread);
+        }
+    }
+
+    #[test]
+    fn btt_terrain_endpoint_overshoot_exceeding_cap_is_still_unread_within_native_window() {
+        let x = 1. / 512.;
+        let line = Line {
+            ends: [Vec2 { x, y: -1. }, Vec2 { x, y: 1. }],
+            normal: Vec2 { x: -1., y: 0. }, ..edge(1)
+        };
+        let start = [-200., 0.];
+        let end = [0., 0.];
+        let front = contact_for_span(start, end, line, |_, _| None).unwrap().unwrap();
+        let back = contact_for_span(end, start, line, |_, _| None).unwrap().unwrap();
+        assert!(front.t > 1. && back.t < 0., "both returns are in the native tolerance window");
+        assert_eq!(paired_surface(start, end, line), SegmentCheck::Unread);
+    }
+
+    #[test]
+    fn btt_terrain_inward_depth_is_inclusive_at_exact_cap() {
+        // The edge has length 125. The boundary point's signed area is
+        // -0.125, for inward distance 0.001 with no f32 decimal rounding.
+        let face = [[0., 0.], [44., 117.]];
+        let boundary = [0.375, 1.];
+        assert!(depth_within_cap(face, false, [boundary[0], 0.999_999_94]));
+        assert!(depth_within_cap(face, false, boundary));
+        assert!(!depth_within_cap(face, false, [boundary[0], 1.000_000_1]));
+    }
+
+    #[test]
+    fn btt_terrain_native_shallow_face_and_corner_entry_preserve_deeper_clipping() {
+        let short = 1. / 2048.;
+        let deep = 1. / 512.;
+        for (from, outside, shallow, inside, clipped) in [
+            ([3., 3.], [3., 2.], [3., 2. - short], [3., 2. - deep], [3., 2.]),
+            ([1., 3.], [2., 2.], [2. + short, 2. - short], [2. + deep, 2. - deep], [2., 2.]),
+        ] {
+            assert_eq!(native(BLAST, from, outside, fixture), SegmentCheck::Clear);
+            assert_eq!(native(BLAST, from, shallow, fixture), SegmentCheck::Clear);
+            assert_eq!(native(BLAST, from, inside, fixture), SegmentCheck::Clipped(clipped));
+        }
+    }
+
+    #[test]
+    fn btt_terrain_adjacent_face_graze_checks_both_crossings() {
+        let shallow = 1. / 2048.;
+        let deep = 1. / 256.;
+        assert_eq!(native(BLAST, [1., 1. - shallow], [3., 3. - shallow], fixture), SegmentCheck::Clear);
+        assert_eq!(
+            native(BLAST, [1., 1. - deep], [3., 3. - deep], fixture),
+            SegmentCheck::Clipped([2., 2. - deep]),
+        );
     }
 
     #[test]

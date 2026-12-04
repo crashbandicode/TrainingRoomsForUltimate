@@ -35,7 +35,7 @@ impl NativeTerrain {
     fn solid(&self, from: Point, to: Point) -> Result<Option<geometry::RayContact>, Unread> {
         // The borrowed edge and its neighbour are consumed before another ray.
         unsafe { self.ray.solid_edge(from, to) }?
-            .map(|edge| geometry::contact(from, to, edge, stage_geometry::solid_neighbour))
+            .map(|edge| geometry::contact_for_span(from, to, edge, stage_geometry::solid_neighbour))
             .transpose()
             .map(Option::flatten)
     }
