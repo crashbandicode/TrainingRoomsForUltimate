@@ -121,6 +121,13 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 
 
 
+
+// The old runtime supplied no ownership output to either native game path.
+trait LegacyGameButtonMask {
+    fn game_button_mask(&self, before: u16) -> u16 { before }
+}
+impl LegacyGameButtonMask for Btt {}
+
 #[test]
 fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
     use crate::model::{chords::{self, bit as raw}, lobby_speed::StepKeep};
@@ -168,24 +175,32 @@ fn btt_ready_button_handback_requires_real_repress_and_observes_both_axes() {
         let held = Pad { held: raw_sample.held, pressed: raw_sample.pressed, stick: left, ..Pad::default() };
         mode.ready_buttons(held, u16::MAX);
         mode.interrupt_input();
-        let returned = mode.ready_buttons(held, 0);
+        let expose = |mode: &mut Btt, pad: Pad| {
+            let before = mode.game_button_mask(0);
+            let pad = mode.ready_buttons(pad, 0);
+            (pad, chords::physical_mask(style, mode.game_button_mask(before)))
+        };
+        let (returned, return_mask) = expose(mode, held);
         assert_eq!(returned.stick.map(f32::to_bits), left.map(f32::to_bits));
         assert_eq!(returned.held, raw_sample.held);
         mode.feed_cursor(returned, right, |_, _, to| to);
         assert_eq!(mode.neutral_sticks, 0, "both physical axes must be visible on handback");
         let on_return = mode.phase();
-        let repeated = mode.ready_buttons(Pad { pressed: 0, ..held }, 0);
+        let (repeated, repeat_mask) = expose(mode, Pad { pressed: 0, ..held });
         mode.feed_cursor(repeated, right, |_, _, to| to);
         let on_repeat = mode.phase();
-        let released = mode.ready_buttons(Pad { stick: left, ..Pad::default() }, 0);
+        let (released, release_mask) = expose(mode, Pad { stick: left, ..Pad::default() });
         mode.feed_cursor(released, right, |_, _, to| to);
         let on_release = mode.phase();
-        let fresh = mode.ready_buttons(held, 0);
+        let (fresh, fresh_mask) = expose(mode, held);
         assert_eq!(fresh.pressed, raw_sample.pressed, "the real new edge is still present");
         mode.feed_cursor(fresh, right, |_, _, to| to);
         assert_eq!(mode.phase(), Phase::Running);
         assert_eq!((on_return, on_repeat, on_release), (Phase::Ready, Phase::Ready, Phase::Ready),
             "an inherited A began the race before the physical release/repress, style {style}");
+        let visible = (raw::A & !return_mask, raw::A & !repeat_mask, raw::A & !release_mask);
+        assert_eq!(visible, (0, 0, 0), "native Ready saw inherited A current, down, or release: style {style}");
+        assert_eq!(raw::A & !fresh_mask, raw::A, "the new Ready A must reach the game: style {style}");
     }
 }
 
@@ -215,12 +230,13 @@ fn btt_placement_button_ownership_matrix() {
     fn poll(
         btt: &mut Btt, sample: chords::Sample, taken: Option<u16>,
         load: bool, one_frame: bool, stick: [f32; 2], projections: &mut u32,
-    ) -> Pad {
+    ) -> (Pad, u16) {
+        let game_before = btt.game_button_mask(0);
         btt.set_path_pad_style(sample.gamecube);
         let pad = btt.placement_buttons(Pad { stick, held: sample.held, pressed: sample.pressed, load, save: false }, taken.unwrap_or(u16::MAX));
         if taken.is_none() {
             btt.interrupt_input();
-            return pad;
+            return (pad, btt.game_button_mask(game_before));
         }
         let pad = btt.path_input(pad, &mut |_, _| panic!("these rows must keep the recorded path"));
         btt.feed_snap_cursor(pad, [0.0; 2], one_frame, |_, _, to| Some(to), |from, delta| {
@@ -232,7 +248,7 @@ fn btt_placement_button_ownership_matrix() {
             btt.check_placements(|_| PointCheck::Legal);
             if btt.phase() == Phase::Placing { SnapPad::settle(btt); }
         }
-        pad
+        (pad, btt.game_button_mask(game_before))
     }
 
     let routes = [
@@ -255,7 +271,8 @@ fn btt_placement_button_ownership_matrix() {
         let step = lobby_speed::step_mask(style);
         let sample = chords::Sample::of(style, trace | step | raw::PLUS, step | raw::PLUS);
         let taken = mode.placement_step_taken(true);
-        let got = poll(mode, sample, Some(taken), false, true, [0.0; 2], &mut projections);
+        let (got, game_mask) = poll(mode, sample, Some(taken), false, true, [0.0; 2], &mut projections);
+        assert_ne!(chords::physical_mask(style, game_mask) & raw::PLUS, 0, "step owns Plus while the editor keeps its trace");
         assert_eq!(got.held, bit(R), "the held trace keeps its owner through native Step, style {style}");
         assert_eq!(got.pressed, 0);
         assert!(mode.path_draft().is_some());
@@ -326,7 +343,9 @@ fn btt_placement_button_ownership_matrix() {
                             if matches!(route, Route::ChooserAfter) {
                                 // Choose a target, carry the choosing press into its panel, then close it.
                                 let choose = raw::A | (button & !raw::B);
-                                send(mode, choose, choose, Some(0), false, neutral);
+                                let (_, selected_mask) = send(mode, choose, choose, Some(0), false, neutral);
+                                assert_ne!(chords::physical_mask(style, selected_mask) & raw::A, 0,
+                                    "chooser selection A reached native gameplay: {case}");
                                 inherited |= raw::A;
                             } else {
                                 send(mode, raw::A, raw::A, Some(0), false, neutral);
@@ -411,7 +430,7 @@ fn btt_placement_button_ownership_matrix() {
                             assert!(prompt == expected, "placement-step prompt did not match: {case}");
                             assert_eq!(mode.layout(), initial.as_slice(), "{case}");
                             let taken = mode.placement_step_taken(step_held && prompt != PlacementStep::None);
-                            let got = send(mode, physical, physical, Some(taken), false, neutral);
+                            let (got, _) = send(mode, physical, physical, Some(taken), false, neutral);
                             assert_eq!(got.held | got.pressed, 0, "native Step leaked buttons: {case}");
                             mode.check_placements(|_| PointCheck::Unread);
                             if let Some(ask) = held_save.as_mut() {
@@ -427,8 +446,14 @@ fn btt_placement_button_ownership_matrix() {
                     assert_eq!((mode.path_signature, mode.allowed_paths), baseline_path, "handoff path: {case}");
                     let used = chords::logical_set(style, inherited);
                     // First poll may carry an edge rebuilt from native CURRENT, followed by a held repeat and release.
-                    for (down, edge) in [(inherited, inherited), (inherited, 0), (0, 0)] {
-                        let got = send(mode, down, edge, Some(0), false, neutral);
+                    for (down, edge, release) in [(inherited, inherited, 0), (inherited, 0, 0), (0, 0, inherited)] {
+                        let (got, game_mask) = send(mode, down, edge, Some(0), false, neutral);
+                        if matches!(button, raw::A | raw::PLUS) {
+                            let allowed = !chords::physical_mask(style, game_mask);
+                            let visible = (down & allowed, edge & allowed, release & allowed);
+                            assert_eq!((visible.0 | visible.1 | visible.2) & button, 0,
+                                "native gameplay saw inherited hold, press or release: {case}");
+                        }
                         assert_eq!((got.held | got.pressed) & used, 0, "inherited input leaked: {case}");
                         assert_eq!(mode.phase(), Phase::Placing, "{case}");
                         assert_eq!(mode.layout(), initial.as_slice(), "{case}");
@@ -445,7 +470,11 @@ fn btt_placement_button_ownership_matrix() {
                         for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
                     }
                     let aim = if style == STYLE_GAMECUBE && button == snap { [0.5, 0.0] } else { neutral };
-                    let got = send(mode, button, button, Some(0), false, aim);
+                    let (got, game_mask) = send(mode, button, button, Some(0), false, aim);
+                    if matches!(button, raw::A | raw::PLUS) {
+                        assert_eq!(chords::physical_mask(style, game_mask) & button, 0,
+                            "the real new press still has an inherited game mask: {case}");
+                    }
                     assert_ne!(got.pressed & chords::logical_set(style, button), 0, "real new press lost: {case}");
                     if button == raw::B || (button == options && button != snap) {
                         send(mode, 0, 0, Some(0), false, neutral);
