@@ -503,6 +503,13 @@ fn btt_ready_waits_for_input() {
         assert_eq!(retry.btt.phase(), Phase::Running, "a fresh right-stick attack starts the clock without left-stick travel");
         assert_eq!(pass(&mut retry.btt, &[hit_at([-20.0, 15.0])]), [[-20.0, 15.0]]);
     }
+    let mut retry = ready_with_three();
+    let movement = Pad { stick: [1.0, 0.0], ..Pad::default() };
+    retry.btt.feed_cursor(Pad { held: bit(PLUS), ..movement }, [0.0; 2], |_, _, to| to);
+    retry.btt.feed_cursor(movement, [0.0; 2], |_, _, to| to);
+    assert_eq!(retry.btt.phase(), Phase::Ready, "held movement through pause");
+    retry.btt.feed_cursor(movement, [1.0, 0.0], |_, _, to| to);
+    assert_eq!(retry.btt.phase(), Phase::Running, "the other stick has its own fresh edge");
     // A stick inside the dead zone is not an input; a button is.
     s.frame(&[], [0.1, 0.1]);
     assert_eq!(s.btt.phase(), Phase::Ready);
