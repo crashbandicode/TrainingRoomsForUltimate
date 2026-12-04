@@ -199,6 +199,8 @@ fn btt_hover_remove_one_frame_cue_and_release_without_fighter_step() {
 
 #[test]
 fn btt_paused_hud_renders_first_and_held_input_transitions() {
+    use crate::model::chords::logical::{R, ZR};
+
     fn input(mode: &mut Btt, held: u16, pressed: u16, stick: [f32; 2]) {
         let pad = mode.placement_buttons(Pad { held, pressed, stick, ..Pad::default() }, 0);
         let reject = &mut |_, _| panic!("a paused render cannot submit this draft");
