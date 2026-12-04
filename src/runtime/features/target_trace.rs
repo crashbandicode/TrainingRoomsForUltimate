@@ -25,6 +25,7 @@ const MAX_HITS: usize = 8192;
 struct Session {
     epoch: u32,
     owner: Game,
+    egg_edits: Vec<(u32, CourseEdit)>,
     pending: Option<TraceTake>,
     take: Option<Arc<TraceTake>>,
     cursor: TraceCursor,
@@ -34,6 +35,44 @@ struct Session {
     held: Option<(usize, [f32; 3])>,
     refused: bool,
     truncated: bool,
+}
+
+const EDIT_CAPACITY: usize = crate::model::btt::CourseFence::CAPACITY;
+static EDITS_PENDING: AtomicBool = AtomicBool::new(false);
+
+impl Session {
+    fn bind(&mut self, owner: Game) {
+        self.owner = owner;
+        if owner == Game::Eggs && self.egg_edits.capacity() == 0 {
+            self.egg_edits.reserve_exact(EDIT_CAPACITY);
+        }
+    }
+
+    fn post_edit(&mut self, edit: CourseEdit) -> bool {
+        if self.owner == Game::Btt { return super::btt::post_trace_edit(edit); }
+        if self.egg_edits.len() == EDIT_CAPACITY { return false; }
+        self.egg_edits.push((super::practice::btt_scene_generation(), edit));
+        EDITS_PENDING.store(true, Release);
+        worker::wake();
+        true
+    }
+}
+
+/// Drain the existing editor session before the worker opens another menu. Only the
+/// owning worker allocates the bounded edit buffer and persists the resulting choices.
+pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit)) {
+    if !EDITS_PENDING.swap(false, AcqRel) { return; }
+    let batch: [Option<(u32, CourseEdit)>; EDIT_CAPACITY] = {
+        let mut stored = SESSION.lock();
+        let Some(session) = stored.as_mut() else { return };
+        let mut edits = session.egg_edits.drain(..);
+        core::array::from_fn(|_| edits.next())
+    };
+    for (scene, edit) in batch.into_iter().flatten() {
+        if scene == super::practice::btt_scene_generation() && facts::fact_practice_enabled() {
+            apply(edit);
+        }
+    }
 }
 
 static SESSION: hos_lock::Mutex<Option<Session>> = hos_lock::Mutex::new(None);
@@ -84,7 +123,7 @@ fn worker_session(stored: &mut Option<Session>, current: u32) -> &mut Session {
     let epoch = current & !PHASE;
     if stored.as_ref().is_none_or(|session| session.epoch != epoch) {
         *stored = Some(Session {
-            epoch, owner: Game::Btt,
+            epoch, owner: Game::Btt, egg_edits: Vec::new(),
             pending: None, take: None, cursor: TraceCursor::default(), selection: ReviewSelection::default(),
             playing: false, confirm_ready: false, held: None, refused: false, truncated: false,
         });
@@ -101,7 +140,7 @@ pub(crate) fn arm(owner: Game) -> bool {
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
     session.pending = Some(take);
-    session.owner = owner;
+    session.bind(owner);
     CAPTURED.store(0, Release);
     GAPS.store(0, Release);
     FULL.store(false, Release);
@@ -266,7 +305,7 @@ pub(crate) fn review(owner: Game) -> bool {
     }
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
-    session.owner = owner;
+    session.bind(owner);
     open_review(session, current)
 }
 
@@ -447,7 +486,7 @@ fn selection_input(session: &mut Session, browse: i32, clear: bool) -> Option<Ed
 pub(crate) fn input(input: ReviewInput) {
     let current = status();
     if current & PHASE != REVIEW || !visible() { return; }
-    let (owner, edit) = {
+    {
         let mut stored = SESSION.lock();
         let Some(session) = stored.as_mut().filter(|s| s.epoch == current & !PHASE) else { return };
         let accept = session.confirm_ready && input.confirm;
@@ -491,28 +530,29 @@ pub(crate) fn input(input: ReviewInput) {
         } else {
             None
         };
-        (session.owner, edit)
-    };
-    if let Some(edit) = edit.filter(|_| visible()) {
-        let queued = match edit {
-            Edit::Toggle { frame: _frame, raw, number } => {
-                let queued = hitbox_choice::edit(owner, CourseEdit::Toggle(CourseSelection { key: raw, number: u32::from(number) }));
-                #[cfg(feature = "diag")]
-                {
-                    let key = raw.selection();
-                    crate::runtime::diag_log::diagnostic(format_args!(
-                        "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={} ordinal={}",
-                        raw.slot, raw.line, key.line, key.ordinal,
-                    ));
+        if let Some(edit) = edit.filter(|_| visible()) {
+            let queued = match edit {
+                Edit::Toggle { frame: _frame, raw, number } => {
+                    let queued = session.post_edit(CourseEdit::Toggle(CourseSelection { key: raw, number: u32::from(number) }));
+                    #[cfg(feature = "diag")]
+                    {
+                        let key = raw.selection();
+                        crate::runtime::diag_log::diagnostic(format_args!(
+                            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={} ordinal={}",
+                            raw.slot, raw.line, key.line, key.ordinal,
+                        ));
+                    }
+                    queued
                 }
-                queued
+                Edit::Remove(key) => session.post_edit(CourseEdit::Remove(key)),
+                Edit::Clear => session.post_edit(CourseEdit::Clear),
+            };
+            let owner = session.owner;
+            drop(stored);
+            if !queued {
+                super::notices::post(owner.title(), "Selection did not change", 120,
+                    crate::model::notify::DEFAULT_COLOR);
             }
-            Edit::Remove(key) => hitbox_choice::edit(owner, CourseEdit::Remove(key)),
-            Edit::Clear => hitbox_choice::edit(owner, CourseEdit::Clear),
-        };
-        if !queued {
-            super::notices::post(owner.title(), "Selection did not change", 120,
-                crate::model::notify::DEFAULT_COLOR);
         }
     }
     service();

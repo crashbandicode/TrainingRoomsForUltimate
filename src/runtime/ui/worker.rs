@@ -422,7 +422,7 @@ fn run() {
         crate::runtime::macros::port::worker_events();
         // An accepted wizard Apply precedes inputs for the next menu opening.
         flush_egg_zone();
-        crate::runtime::features::hitbox_choice::service(commit_egg_choice);
+        crate::runtime::features::target_trace::service_egg_edits(commit_egg_choice);
         // Drain the work behind a wake that came before this pass.
         sync_input_generation(&mut session);
         if let Some(menu) = session.menu.as_mut() {

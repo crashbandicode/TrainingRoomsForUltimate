@@ -26,7 +26,7 @@ use crate::model::practice_games::Game;
 use crate::model::settings::Snapshot;
 use crate::model::storage::{FixedPath, ROOT};
 use crate::model::store::StoreError;
-use crate::model::trace_hit::{TraceHit, TraceKey, POST_SIM_HITS};
+use crate::model::trace_hit::{TraceHit, POST_SIM_HITS};
 use crate::model::wizard::Kind;
 use crate::runtime::diag_log::diagnostic;
 use super::btt_terrain::{CourseCheck, LiveTerrain};
@@ -193,16 +193,8 @@ pub(super) fn retire_course_requests() {
     COURSE_EPOCH.fetch_add(1, Ordering::AcqRel);
 }
 
-pub fn toggle_trace(key: TraceKey, number: u32) -> bool {
-    post_course(stage(), CourseAction::Edit(CourseEdit::Toggle(CourseSelection { key, number })))
-}
-
-pub(super) fn remove_trace(key: TraceKey) -> bool {
-    post_course(stage(), CourseAction::Edit(CourseEdit::Remove(key)))
-}
-
-pub(super) fn clear_trace() -> bool {
-    post_course(stage(), CourseAction::Edit(CourseEdit::Clear))
+pub(super) fn post_trace_edit(edit: CourseEdit) -> bool {
+    post_course(stage(), CourseAction::Edit(edit))
 }
 
 pub fn set_course_options(options: CourseOptions) -> bool {
@@ -392,10 +384,6 @@ fn wake_course_menu() {
     if OPEN.load(Ordering::Acquire) && course_snapshot_ready() && COURSE_REFRESH.swap(false, Ordering::AcqRel) {
         crate::runtime::ui::worker::wake();
     }
-}
-
-pub fn selected_number(key: TraceKey) -> Option<u32> {
-    with_course_rules(|rules| crate::model::hitbox_choice::selected_number(rules?.0, key))
 }
 
 pub fn trace_keys_needed() -> bool {
