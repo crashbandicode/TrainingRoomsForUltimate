@@ -400,6 +400,9 @@ impl PathDraft {
         let Some(clipped) = clip(last, cursor) else {
             return DraftSample::Blocked;
         };
+        if clipped == last {
+            return DraftSample::Unchanged;
+        }
         let [Some(x), Some(y)] = clipped.map(|value| rounded_i32(f64::from(value) * 10.0)) else {
             return DraftSample::Blocked;
         };
@@ -626,6 +629,15 @@ mod tests {
 
     fn identity_clip(_: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
         Some(to)
+    }
+
+    #[test]
+    fn draft_keeps_an_unmoved_off_grid_anchor_out_of_the_trace() {
+        let anchor = [1.234, -5.678];
+        let mut draft = PathDraft::new(anchor);
+        assert_eq!(draft.sample(anchor, identity_clip, |_, _| true), DraftSample::Unchanged);
+        assert_eq!(draft.sample([8.0, 0.0], |from, _| Some(from), |_, _| true), DraftSample::Unchanged);
+        assert!(draft.via().is_empty());
     }
 
     #[test]
