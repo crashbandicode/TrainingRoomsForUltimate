@@ -383,6 +383,26 @@ fn report_drops() {
     }
 }
 
+static EVIDENCE: crate::model::hw_evidence::Slots = crate::model::hw_evidence::Slots::new();
+
+fn evidence_scope() -> bool {
+    super::lobby::game_mode::current().is_some_and(|m| crate::model::hw_evidence::native(m.initialized, m.melee, m.mode))
+}
+pub(crate) fn form_palette(cpu: bool, kind: u32, group: usize, from: u8, costume: u8) {
+    EVIDENCE.form(evidence_scope(), cpu, kind, group, from, costume);
+}
+pub(crate) fn ic_refresh(cpu: bool, kind: u32, costume: u8, solo: bool) {
+    EVIDENCE.refresh(kind == 0x4b && evidence_scope(), cpu, costume, solo);
+}
+pub(crate) fn retire_evidence() { EVIDENCE.exit(); }
+
+fn drain_evidence() {
+    EVIDENCE.drain(evidence_scope, |receipt| {
+        let line = receipt.at(clock::uptime_ms(), env!("TR_BUILD_SHA"));
+        let _ = super::log_file::append_event_at(storage::EVENTS_LOG_PATH, format_args!("{line}"), false);
+    });
+}
+
 /// Drain ticks (50 ms each) between two `hook_stats` samples in a diag build: 10 seconds.
 #[cfg(feature = "diag")]
 const HOOK_STATS_TICKS: u32 = 200;
@@ -423,6 +443,7 @@ pub fn start_drain_thread() {
             #[cfg(feature = "diag")]
             crate::runtime::stall_watch::drain_tick();
             drain();
+            drain_evidence();
             // The steps their owners registered (`set_tick`), here on this thread and never in a hook: package 6's seam installer
             // writes the seam outcomes that settled after the install line (R-A0b); the CPU-as-P1 fallback does its file work.
             for tick in TICKS.iter().filter_map(|slot| slot.get()) {

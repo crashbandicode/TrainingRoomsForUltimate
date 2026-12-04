@@ -267,7 +267,7 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
     ] {
         let prepare = block(adapter, "unsafe fn begin_prepare(");
-        assert!(prepare.contains("value.requested_costume(inherited)"));
+        assert!(prepare.contains("value.costume.or_else(|| resolve_form_palette("));
         assert!(prepare.contains("value.matches_original(fighter, descriptor_forms(&origin.descriptor), origin_saved, fighter.form().map(|_| colour))"));
         assert!(prepare.contains("let colour_change = descriptor[0x41] != current.descriptor[0x41];"));
         assert!(prepare.contains("if !colour_change && (bank_same"));
@@ -300,6 +300,7 @@ fn actual_owned_waiting_commit_restores_the_settled_costume() {
         ("// QUICKPLAY_FAMILY", block(backend, "pub const fn quickplay_family(")),
         ("// COMMIT_OWNED_PICK", block(roster, "fn commit_owned_pick(")),
         ("// FIGHTER_LOOK_IMPL", block(trio, "impl FighterLook")),
+        ("// RESOLVE_FORM_PALETTE", block(roster, "fn resolve_form_palette(")),
         ("// ORIGINAL_PICK", block(roster, "fn original_pick(")),
     ] {
         fixture = replace_once(fixture, marker, actual);
@@ -589,7 +590,8 @@ fn saved_costume_and_drill_borrow_use_owned_look_requests() {
         include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"),
     ] {
         let prepare = block(adapter, "unsafe fn begin_prepare(");
-        assert!(prepare.contains("look.requested_costume(inherited)"));
+        assert!(prepare.contains("look, inherited)"));
+        assert!(prepare.contains("resolve_form_palette("));
         assert!(!prepare.contains("is_saved_costume"));
     }
 }
@@ -604,17 +606,29 @@ fn partner_refresh_keeps_only_the_settled_costume_in_both_staged_receipts() {
         let start = prepare.find("// A ready owned bank whose live member").unwrap();
         let end = prepare[start..].find("let bank_same=").unwrap() + start;
         let fixture = r#"
-struct Snapshot { descriptor: [u8; 0x70] }
+struct Snapshot { descriptor: [u8; 0x70], layout: Layout }
+struct Layout;
+impl Layout { fn waiting(&self) -> bool { false } }
 struct Request(bool);
+static RECEIPTS: std::sync::Mutex<Vec<(bool, u32, u8, bool)>> = std::sync::Mutex::new(Vec::new());
+mod runtime {
+    pub mod diag_log {
+        pub fn ic_refresh(cpu: bool, kind: u32, costume: u8, solo: bool) {
+            crate::RECEIPTS.lock().unwrap().push((cpu, kind, costume, solo));
+        }
+    }
+}
+DESCRIPTOR_KIND
 impl Request { fn refresh_partners(&self) -> bool { self.0 } }
 fn stage(mut descriptor: [u8; 0x70], current: &Snapshot, request: Request) -> ([u8; 0x70], bool) {
+    let restore: Option<()> = None;
     STAGE_AND_COMPARE
     (descriptor, colour_change)
 }
 #[test]
 fn original_and_repeated_partner_transitions() {
     for live_colour in [2, 6] {
-        let mut live = Snapshot { descriptor: [0x91; 0x70] };
+        let mut live = Snapshot { descriptor: [0x91; 0x70], layout: Layout };
         live.descriptor[0x41] = live_colour;
         for count in [1u32, 2, 1, 2] {
             let mut staged = [0x37; 0x70];
@@ -627,11 +641,16 @@ fn original_and_repeated_partner_transitions() {
             wanted[0x41] = live_colour;
             assert_eq!(stage(staged, &live, Request(true)), (wanted, false));
             assert_eq!(stage(staged, &live, Request(false)), (staged, live_colour != 2));
+            let mut receipts = RECEIPTS.lock().unwrap();
+            assert_eq!(receipts.as_slice(), &[(ROLE_CPU, 0x4b, live_colour, count == 1)]);
+            receipts.clear();
             live.descriptor = wanted;
         }
     }
 }
-"#.replace("STAGE_AND_COMPARE", &prepare[start..end]);
+"#.replace("STAGE_AND_COMPARE", &prepare[start..end])
+            .replace("DESCRIPTOR_KIND", block(adapter, "fn descriptor_kind("))
+            .replace("ROLE_CPU", if label == "cpu" { "true" } else { "false" });
         run_fixture(label, &fixture);
     }
 }

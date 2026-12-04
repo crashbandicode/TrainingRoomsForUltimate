@@ -786,12 +786,12 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 let mut descriptor=origin.descriptor;
                 let inherited = expected.descriptor[0x41];
                 let colour = if let Some(value) = restore {
-                    value.requested_costume(inherited)
+                    value.costume.or_else(|| resolve_form_palette(Role::Player, FighterLook::relative(value.fighter), inherited))
                 } else if let Some(look) = request.direct_choice() {
-                    look.requested_costume(inherited)
+                    resolve_form_palette(Role::Player, look, inherited)
                 } else {
                     step.cursor.and_then(|_| menu.player_roster.choice(kind))
-                        .and_then(|fighter| fighter.requested_costume(inherited))
+                        .and_then(|fighter| resolve_form_palette(Role::Player, FighterLook::relative(fighter), inherited))
                 };
                 if let Some(colour) = colour {
                     descriptor[0x41] = colour;
@@ -888,6 +888,9 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     // same visible fighter: an order update only, never a switch or INSTALL.
     if request.refresh_partners() {
         descriptor[0x41] = current.descriptor[0x41];
+        if restore.is_none() && !current.layout.waiting() {
+            crate::runtime::diag_log::ic_refresh(false, descriptor_kind(&descriptor), descriptor[0x41], descriptor[0x28] == 1);
+        }
     }
     let colour_change = descriptor[0x41] != current.descriptor[0x41];
     let bank_same=bank_live(entry,&current.descriptor).is_some_and(|live|
