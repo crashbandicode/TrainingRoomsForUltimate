@@ -24,7 +24,7 @@ def git(root, *args):
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     return subprocess.run(
         ["git", "-C", str(root), "-c", "core.hooksPath=.git/no-hooks", *args],
-        env=env, check=True, text=True, capture_output=True, timeout=10,
+        env=env, check=True, encoding="utf-8", capture_output=True, timeout=10,
     ).stdout.strip()
 
 
@@ -72,7 +72,7 @@ class ReleaseBodyCheck(unittest.TestCase):
         git(self.root, "init", "--quiet", "--object-format=sha1")
         self.guide = self.root / "docs/guide/getting-started.md"
         self.guide.parent.mkdir()
-        self.guide.write_text('## Requirements\n\n## Installing\n\n## Setup & safety\n\n<a id="old-setup"></a>\n')
+        self.guide.write_text('## Requirements\n\n## Installing\n\n## Setup & safety\n\n<a id="old-setup"></a>\n', encoding="utf-8", newline="\n")
         git(self.root, "add", "docs/media", "docs/guide/getting-started.md")
         git(self.root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "fixture")
         self.blob = git(self.root, "rev-parse", "HEAD:docs/media/example.mp4")
@@ -281,7 +281,7 @@ class ReleaseBodyCheck(unittest.TestCase):
         self.assertEqual(validate(self.body.replace(detail, upstream), self.root), [])
 
         # A new working-tree heading is not evidence that main exposes the anchor.
-        self.guide.write_text("## Installing\n\n## New heading\n")
+        self.guide.write_text("## Installing\n\n## New heading\n", encoding="utf-8", newline="\n")
         broken = self.body.replace(detail, f"[Guide]({DOCS}guide/getting-started.md#new-heading)")
         self.assert_rule(broken, "forge", "anchor #new-heading")
 
@@ -365,15 +365,15 @@ class ReleaseBodyCheck(unittest.TestCase):
         def run(*args):
             return subprocess.run(
                 [sys.executable, "-I", "-B", str(checker), str(path), *args],
-                cwd=self.root, capture_output=True, text=True, timeout=10,
+                cwd=self.root, capture_output=True, encoding="utf-8", timeout=10,
             )
 
-        path.write_text(self.body, encoding="utf-8")
+        path.write_text(self.body, encoding="utf-8", newline="\n")
         self.assertEqual(run().returncode, 0)
         invalid = run("--replaced")
         self.assertEqual(invalid.returncode, 1)
         self.assertIn("replaced", invalid.stderr)
-        path.write_text("Two words.", encoding="utf-8")
+        path.write_text("Two words.", encoding="utf-8", newline="\n")
         counted = run("--counts-only")
         self.assertEqual(counted.returncode, 0)
         self.assertIn("2 visible words, 2 total words", counted.stdout)
