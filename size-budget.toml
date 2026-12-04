@@ -3517,7 +3517,7 @@ approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 228475
+ceiling = 228487
 date = "2026-12-04"
-reason = "The traced-path editor, target options, preview, stage validation, course drawing and hardware evidence bring the reviewed tree to 228475 normalized lines. The increase over the prior ceiling is 2274 lines, including right-sizing the pose and request storage."
+reason = "The traced-path editor, target options, preview, stage validation, course drawing and hardware evidence bring the reviewed tree to 228487 normalized lines. The increase over the prior ceiling is 2286 lines, including the bounded pose and request storage and the fighter-owned terrain check."
 approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-04 ruling to size this entry to the measured implementation."
