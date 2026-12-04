@@ -1,7 +1,7 @@
 //! BTT path input belongs to placement. Authored changes are handed to the course writer.
 use super::*;
 use super::motion::{DraftSample, PathDraft, PathEdit, SegmentCheck, MAX_MOVING_PATHS};
-use super::super::chords::logical::{R, ZR};
+use super::super::chords::logical::{L, R, ZR};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PathEntry { Trace, Options, Preview }
@@ -109,6 +109,8 @@ impl ButtonHandback {
 }
 
 enum PathPad { Placement, Editor, FinalStroke }
+
+fn snap_button_mask(gamecube: bool) -> u16 { bit(if gamecube { ZR } else { L }) }
 
 const SPEEDS: [u32; 3] = [512, 1024, 2048];
 const DEFAULT_PRESET: u8 = 1 | 4;
@@ -248,8 +250,7 @@ impl Btt {
         if withheld & bit(R) != 0 && self.editor.drawing.as_ref().is_some_and(|d| !d.latched && !d.released) {
             self.editor.drawing = None;
         }
-        let snap = if self.editor.gamecube { ZR } else { super::super::chords::logical::L };
-        if withheld & bit(snap) != 0 {
+        if withheld & snap_button_mask(self.editor.gamecube) != 0 {
             self.release_snap_hold();
         }
     }
@@ -263,16 +264,31 @@ impl Btt {
         }
         let p = Self::admit_buttons(p, !self.placement_input.inherited(p.held));
         let held_trace = self.editor.drawing.as_ref().is_some_and(|d| !d.latched && !d.released);
+        if held_trace && p.held & bit(R) != 0 {
+            return bit(R) | DPAD;
+        }
+        let held_snap = p.held & snap_button_mask(gamecube);
+        if held_snap != 0 && self.snap_hold != SnapHold::Up && self.editor.gamecube == gamecube {
+            return held_snap | DPAD;
+        }
         let starts_trace = self.path_input_owner() == PathInput::Placement && self.editor.waiting.is_none()
             && p.pressed & (bit(A) | bit(B) | bit(X) | bit(Y) | bit(PLUS)) == 0
             && self.trace_start_slot(p).is_some_and(|slot| self.can_start_trace(slot));
-        if p.held & bit(R) != 0 && (held_trace || starts_trace) {
+        if starts_trace && p.held & bit(R) != 0 {
             return bit(R) | DPAD;
         }
         let stick_moving = p.stick.into_iter().any(|axis| axis.abs() >= DEAD);
-        let armed = self.snap_armed && self.editor.gamecube == gamecube;
-        let snap = self.snap_button(p, stick_moving, armed, gamecube);
+        let snap = self.snap_button(p, stick_moving, false, gamecube);
         if snap != 0 { snap | DPAD } else { 0 }
+    }
+
+    pub(super) fn suspend_snap_hold(&mut self, p: Pad) {
+        let held = self.snap_hold != SnapHold::Up && p.held & snap_button_mask(self.editor.gamecube) != 0;
+        self.release_snap_hold();
+        if held {
+            // A deliberate action can suspend geometry without releasing the shoulder.
+            self.snap_hold = SnapHold::Standby;
+        }
     }
 
     pub(super) fn snap_held(&mut self, p: Pad, motion: [f32; 2], armed: bool) -> bool {
@@ -290,8 +306,7 @@ impl Btt {
             return 0;
         }
         if !gamecube {
-            let l = bit(super::super::chords::logical::L);
-            return if self.editor.option_press.is_none() { p.held & l } else { 0 };
+            return if self.editor.option_press.is_none() { p.held & bit(L) } else { 0 };
         }
         // A held D-pad is intent even between the normal movement repeat ticks.
         if armed || moving || p.held & DPAD != 0 || p.pressed & bit(A) != 0 {
