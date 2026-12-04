@@ -125,7 +125,7 @@ fn any_hit_is_a_course_option_and_can_restore_the_selection_mode() {
     m.cycle(requirement, false);
     assert_eq!(m.value(requirement), RowValue::Choice(Some(2)), "Any hit is available from the default");
     let off = m.take_outbox().course_options.expect("write the course option");
-    assert_eq!(serde_json::to_value(off).unwrap()["any_hit"], true);
+    assert_eq!(serde_json::to_value(off).unwrap()["any"], true);
     m.cycle(requirement, true);
     assert_eq!(m.value(requirement), RowValue::Choice(Some(0)));
     assert_eq!(m.take_outbox().course_options, Some(crate::model::btt::CourseOptions::default()));
