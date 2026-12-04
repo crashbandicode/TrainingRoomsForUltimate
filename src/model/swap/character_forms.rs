@@ -128,10 +128,9 @@ impl EntryState {
     }
 }
 
-/// Ice Climbers body for a slot. Player slot 0 of an Ice Climbers original (`numbered`
-/// false, which includes a direct pick) follows the original-select preference; every
-/// numbered slot, and a direct pick over another original, follows the cycle's. CPU has
-/// one preference for its original and its cycle.
+/// Ice Climbers Solo preference for a slot. Player slot 0 of an Ice Climbers
+/// original follows the original-select preference; the numbered slots follow the
+/// cycle's. CPU has one preference for its original and its cycle.
 pub fn configured_forms(
     menu: &crate::engine::compat::menu::TrainingModpackMenu,
     cpu: bool,
@@ -151,6 +150,34 @@ pub fn configured_forms(
     } else {
         Forms::starting(kind)
     }
+}
+
+/// A direct form pick uses a pair over a different original. Slot zero keeps
+/// the CSS Ice Climbers Solo preference; exact restores keep the settled forms.
+pub fn picked_forms(configured: Forms, direct: bool, original: Option<u32>, restored: Option<Forms>) -> Forms {
+    restored.unwrap_or_else(|| {
+        if direct && configured.kinds[0] == 0x4b && original != Some(0x4b) {
+            Forms::starting(0x4b)
+        } else {
+            configured
+        }
+    })
+}
+
+/// Hold an explicit choice against the preference it superseded until that
+/// role changes the preference. No override is needed if the two agree.
+pub fn partner_preference(configured: Forms, picked: Forms) -> Option<bool> {
+    (configured.kinds[0] == 0x4b && picked != configured).then_some(configured.actor_count == 1)
+}
+
+pub fn refresh_partner_forms(
+    configured: Forms, live: Forms, preference: &mut Option<bool>,
+) -> bool {
+    if *preference == Some(configured.actor_count == 1) {
+        return false;
+    }
+    *preference = None;
+    configured != live
 }
 
 /// Zero-based numbered slot holding `current`'s native group, if any.
@@ -413,7 +440,7 @@ mod tests {
             saved
         };
         let (solo, pair) = (Forms::solo_popo(), Forms::starting(IC));
-        // Solo original, ordinary cycle: slot 0 and a direct pick are Popo alone, numbered are not.
+        // Solo original, ordinary cycle: slot 0 is solo and numbered is a pair.
         let m = menu(on, off, off);
         assert_eq!(configured_forms(&m, false, Some(IC), IC, false), solo);
         assert_eq!(configured_forms(&m, false, Some(IC), IC, true), pair);
@@ -421,7 +448,7 @@ mod tests {
         let m = menu(off, on, off);
         assert_eq!(configured_forms(&m, false, Some(IC), IC, false), pair);
         assert_eq!(configured_forms(&m, false, Some(IC), IC, true), solo);
-        // Another original has no slot-0 Ice Climbers: its cycle preference covers a direct pick too.
+        // Another original has no slot-0 Ice Climbers preference.
         for numbered in [false, true] {
             assert_eq!(configured_forms(&m, false, Some(0x00), IC, numbered), solo);
             assert_eq!(configured_forms(&m, false, None, IC, numbered), solo);
@@ -462,9 +489,62 @@ mod tests {
         let nana = direct(ICE_CLIMBERS, 2, second_hero);
         assert_eq!([female, hero, second_hero, nana], [6, 5, 6, 6]);
 
-        let direct_forms = configured_forms(&menu, false, Some(PIKACHU), ICE_CLIMBERS, false);
+        let configured = configured_forms(&menu, false, Some(PIKACHU), ICE_CLIMBERS, false);
+        let direct_forms = picked_forms(configured, true, Some(PIKACHU), None);
         assert_eq!(direct_forms, Forms::starting(ICE_CLIMBERS));
         assert_eq!(configured_forms(&menu, false, Some(PIKACHU), ICE_CLIMBERS, true), Forms::solo_popo());
+    }
+
+    fn original_ice_climber_form_pick_retains_solo() {
+        use crate::engine::compat::menu::{OnOff, BASE_MENU};
+        const IC: u32 = 0x4b;
+        let mut menu = BASE_MENU;
+        menu.solo_popo_original = OnOff::ON;
+        menu.solo_popo_cpu = OnOff::ON;
+        for cpu in [false, true] {
+            let configured = configured_forms(&menu, cpu, Some(IC), IC, false);
+            assert_eq!(picked_forms(configured, true, Some(IC), None), Forms::solo_popo());
+        }
+    }
+
+    fn direct_pair_waits_for_a_solo_preference_change() {
+        use crate::engine::compat::menu::{OnOff, TrainingModpackMenu, BASE_MENU};
+        const IC: u32 = 0x4b;
+        let solo = Forms::solo_popo();
+        let pair = Forms::starting(IC);
+        for (cpu, original) in [(false, Some(0x08)), (true, Some(0x08))] {
+            let set = |menu: &mut TrainingModpackMenu, value| match (cpu, original) {
+                (true, _) => menu.solo_popo_cpu = value,
+                (false, Some(IC)) => menu.solo_popo_original = value,
+                _ => menu.solo_popo_player_cycle = value,
+            };
+            let mut menu = BASE_MENU;
+            set(&mut menu, OnOff::ON);
+            let configured = |menu: &TrainingModpackMenu| configured_forms(menu, cpu, original, IC, false);
+            assert_eq!(picked_forms(configured(&menu), false, original, None), solo);
+            assert_eq!(picked_forms(configured(&menu), true, original, None), pair);
+            let mut held = partner_preference(configured(&menu), pair);
+            for _ in 0..3 {
+                assert!(!refresh_partner_forms(configured(&menu), pair, &mut held));
+            }
+            set(&mut menu, OnOff::OFF);
+            assert!(!refresh_partner_forms(configured(&menu), pair, &mut held));
+            assert_eq!(held, None);
+            set(&mut menu, OnOff::ON);
+            assert!(refresh_partner_forms(configured(&menu), pair, &mut held));
+
+            // Remembered exact topology survives reopening, even if the current
+            // preference would pick the other composition for a new cycle step.
+            set(&mut menu, OnOff::OFF);
+            let restored = picked_forms(configured(&menu), false, original, Some(solo));
+            let mut held = partner_preference(configured(&menu), restored);
+            assert_eq!(restored, solo);
+            assert!(!refresh_partner_forms(configured(&menu), solo, &mut held));
+            set(&mut menu, OnOff::ON);
+            assert!(!refresh_partner_forms(configured(&menu), solo, &mut held));
+            set(&mut menu, OnOff::OFF);
+            assert!(refresh_partner_forms(configured(&menu), solo, &mut held));
+        }
     }
 
     fn cpu_flip(value: crate::engine::compat::menu::OnOff) -> crate::engine::compat::menu::OnOff {
@@ -536,6 +616,8 @@ mod tests {
             ("player_visits_original_zero_and_cpu_returns_when_original_is_known", player_visits_original_zero_and_cpu_returns_when_original_is_known as fn()),
             ("solo_preference_follows_the_slot_not_just_the_kind", solo_preference_follows_the_slot_not_just_the_kind as fn()),
             ("direct_nana_pick_over_a_non_climber_original_starts_with_both_actors", direct_nana_pick_over_a_non_climber_original_starts_with_both_actors as fn()),
+            ("original_ice_climber_form_pick_retains_solo", original_ice_climber_form_pick_retains_solo as fn()),
+            ("direct_pair_waits_for_a_solo_preference_change", direct_pair_waits_for_a_solo_preference_change as fn()),
             ("costume_group_publications_refresh_the_live_card_after_native_reset", costume_group_publications_refresh_the_live_card_after_native_reset as fn()),
             ("css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired", css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired as fn()),
         ]);
