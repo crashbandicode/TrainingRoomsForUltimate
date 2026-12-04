@@ -495,11 +495,11 @@ fn btt_ready_waits_for_input() {
         let mut retry = ready_with_three();
         retry.tap(&[A]);
         retry.btt.reset();
-        retry.btt.feed(Pad { attack_stick: direction, held: bit(PLUS), ..Pad::default() });
-        retry.btt.feed(Pad { attack_stick: direction, ..Pad::default() });
+        retry.btt.feed_cursor(Pad { held: bit(PLUS), ..Pad::default() }, direction, |_, _, to| to);
+        retry.btt.feed_cursor(Pad::default(), direction, |_, _, to| to);
         assert_eq!(retry.btt.phase(), Phase::Ready, "the right stick was already held through pause");
         retry.btt.feed(Pad::default());
-        retry.btt.feed(Pad { attack_stick: direction, ..Pad::default() });
+        retry.btt.feed_cursor(Pad::default(), direction, |_, _, to| to);
         assert_eq!(retry.btt.phase(), Phase::Running, "a fresh right-stick attack starts the clock without left-stick travel");
         assert_eq!(pass(&mut retry.btt, &[hit_at([-20.0, 15.0])]), [[-20.0, 15.0]]);
     }
