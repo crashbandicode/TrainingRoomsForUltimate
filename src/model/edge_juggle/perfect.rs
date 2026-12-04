@@ -199,7 +199,7 @@ fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
         let b = b.map(f64::from);
         let edge = cursor_delta(b, a);
         let cross = cursor_cross(edge, cursor_delta(point, a));
-        if cursor_on_edge(point, a, b, cross) {
+        if on_edge(point, a, b, cross) {
             return false;
         }
         if (a[1] > point[1]) != (b[1] > point[1]) && (cross > 0.0) == (edge[1] > 0.0) {
@@ -209,7 +209,7 @@ fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
     inside
 }
 
-fn cursor_on_edge(point: [f64; 2], a: [f64; 2], b: [f64; 2], cross: f64) -> bool {
+pub(crate) fn on_edge(point: [f64; 2], a: [f64; 2], b: [f64; 2], cross: f64) -> bool {
     cross == 0.0
         && (a[0].min(b[0])..=a[0].max(b[0])).contains(&point[0])
         && (a[1].min(b[1])..=a[1].max(b[1])).contains(&point[1])
