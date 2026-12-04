@@ -1220,7 +1220,8 @@ impl Panes {
 
         let mut impacts = 0;
         let tint = p::linear([255, 89, 68, 255]);
-        for [x, y] in targets.impacts().filter_map(project) {
+        for world in targets.impacts() {
+            let Some([x, y]) = project(world) else { continue };
             let x = x.clamp(-936.0, 936.0);
             let y = y.clamp(-516.0, 516.0);
             let first = IMPACT_FIRST + 4 * impacts;
@@ -1228,6 +1229,11 @@ impl Panes {
             self.rect_at_linear(first + 1, x + 19.0, y, 4.0, 24.0, tint);
             self.rect_at_linear(first + 2, x, y - 19.0, 24.0, 4.0, tint);
             self.rect_at_linear(first + 3, x, y + 19.0, 24.0, 4.0, tint);
+            #[cfg(all(feature = "diag", target_os = "switch"))]
+            if self.all[first..first + 4].iter().all(|pane| !pane.is_null()) {
+                use crate::runtime::diag_reload::{pack_floats, path_event};
+                path_event(25, impacts as u64, world, pack_floats([x, y]), 0);
+            }
             impacts += 1;
         }
         for i in 4 * impacts..4 * shown.impacts { self.hide(IMPACT_FIRST + i); }
@@ -1255,6 +1261,12 @@ impl Panes {
                     self.rect_at(IDX_TILE + slot, x, y, width, 34.0, p::PANEL);
                     let tint = if moving && Some(slot) == selected { [255, 221, 105, 255] } else { TEXT };
                     self.label(IDX_TILE_LABEL + slot, label.units(), x, y, width - 8.0, tint);
+                    #[cfg(all(feature = "diag", target_os = "switch"))]
+                    if !self.all[IDX_TILE_LABEL + slot].is_null() {
+                        use crate::runtime::diag_reload::{pack_floats, path_event};
+                        path_event(24, slot as u64 + 1, targets.centres[slot], pack_floats([x, y]),
+                            number.map_or(u64::MAX, u64::from));
+                    }
                     continue;
                 }
             }
