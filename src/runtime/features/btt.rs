@@ -965,7 +965,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
 fn stop_trace_pen(stage: i32, from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
     let clipped = super::egg_zone::with_main(stage, Some(from), |main| {
         crate::model::edge_juggle::perfect::stop_cursor(main, from, to)
-    }).unwrap_or(to);
+    }).unwrap_or(from);
     #[cfg(feature = "diag")]
     if clipped != to {
         use crate::runtime::diag_reload::{pack_floats, path_event};
