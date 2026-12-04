@@ -5,6 +5,7 @@
 //! The model decides what is on screen and where the cursor is; this module only says how it reads.
 
 use core::fmt::{self, Write};
+use super::practice_games::SessionStatus;
 use super::recording_menu::{Face, Floppy, RecordingScreens};
 
 use super::menu::table::{Control, Editor, Info, GROUPS, ROWS};
@@ -675,9 +676,10 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
                     let _ = pick.mode().write(out);
                     out.write_str("  >")
                 }
-                Control::Game(game) | Control::Start(game) if menu.running() == Some(game) => {
-                    out.write_str(if menu.finished(game) { "Finished  >" } else { "Running  >" })
-                }
+                Control::Game(game) | Control::Start(game) => match menu.session_status(game) {
+                    Some(status) => write!(out, "{}  >", status.label()),
+                    None => out.write_str(">"),
+                },
                 _ => out.write_str(">"),
             };
         }
@@ -695,7 +697,7 @@ fn value_tone(menu: &Menu, row: usize) -> Tone {
         (RowValue::Toggle(true), _) => Tone::On,
         (RowValue::Toggle(false), _) => Tone::Off,
         // rc.15 practice menu: "Running" in green.
-        (_, Control::Game(game) | Control::Start(game)) if menu.running() == Some(game) && !menu.finished(game) => Tone::On,
+        (_, Control::Game(game) | Control::Start(game)) if menu.session_status(game) == Some(SessionStatus::Running) => Tone::On,
         _ => Tone::Normal,
     }
 }
@@ -714,10 +716,16 @@ fn write_help(menu: &Menu, row: usize, help: &mut [Text<160>; 2]) {
     help.iter_mut().for_each(Text::clear);
     let r = &ROWS[row];
     let _ = match r.control {
-        Control::Game(game) | Control::Start(game) if menu.finished(game) => {
+        Control::Game(game) | Control::Start(game) if menu.session_status(game) == Some(SessionStatus::Finished) => {
             let action = if matches!(r.control, Control::Start(_)) { "A stops it." } else { "A opens it." };
-            write!(help[0], "Eggs-ercise finished. {action}")
+            write!(help[0], "{} finished. {action}", game.title())
                 .and_then(|()| help[1].write_str("Close the menu and press L+R+A to restart."))
+        }
+        Control::Game(game) | Control::Start(game) if matches!(menu.session_status(game), Some(SessionStatus::PlacingTargets | SessionStatus::Ready | SessionStatus::Preparing)) => {
+            let status = menu.env().session_status;
+            let action = if matches!(r.control, Control::Start(_)) { "A stops it." } else { "A opens it." };
+            write!(help[0], "{}: {}. {action}", game.title(), status.label())
+                .and_then(|()| help[1].write_str("B returns to practice."))
         }
         Control::Game(game) if menu.running() == Some(game) => {
             write!(help[0], "{} is running. A opens it to stop it or change it.", game.title())

@@ -319,7 +319,7 @@ pub enum Request {
 }
 
 impl Request {
-    const fn bit(self) -> u16 {
+    pub(crate) const fn bit(self) -> u16 {
         1u16 << self as u8
     }
 }

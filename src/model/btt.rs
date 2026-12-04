@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, PLUS, X, Y, ZL};
+use super::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, MINUS, PLUS, X, Y, ZL};
 use super::eggs::{self, Bursts, View, END_FRAMES, RADIUS};
 use super::hitbox_orbs::CANVAS_HALF;
 use super::panes::{EggLook, EggPicture, EGG_WHOLE};
@@ -1608,7 +1608,7 @@ impl Btt {
     }
 
     /// One P1 poll, before the game maps it: true while the game must not see the controller (Placing). In Ready the first
-    /// input starts the clock: a button, or the stick leaving its dead zone after it had been inside it.
+    /// gameplay input starts the clock: a fighter button, or the stick leaving its dead zone after it had been inside it.
     #[cfg(test)]
     pub fn feed(&mut self, p: Pad) -> bool {
         let hidden = self.feed_cursor(p, |_, _, to| to);
@@ -1624,7 +1624,7 @@ impl Btt {
             Phase::Ready => {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
                 self.still |= !tilt;
-                if p.pressed != 0 || tilt && self.still {
+                if p.pressed & !(bit(PLUS) | bit(MINUS)) != 0 || tilt && self.still {
                     self.msg.1 = 0;
                     (self.phase, self.layout_pending) = (Phase::Running, true);
                 }

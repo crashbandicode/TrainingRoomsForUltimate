@@ -49,6 +49,7 @@ PAD
 ATTEMPT_CHANGE
 const MAX: usize = 30;
 const PLUS: u8 = 12;
+const MINUS: u8 = 13;
 const DEAD: f32 = 0.3;
 fn bit(x: u8) -> u16 { 1 << x }
 struct Streak;
