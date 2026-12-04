@@ -10,11 +10,12 @@ import unittest
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_body_check import (CHANGELOG, DETAILS, FORGE, FORGE_MEDIA, PAGES_MEDIA,
+from release_body_check import (CHANGELOG, DETAILS, FORGE, FORGE_MEDIA, MAIN_MEDIA, MAIN_PREVIEWS,
                                 sentence_count, validate, word_counts)
 
 
 DOCS = FORGE + "src/branch/main/docs/"
+PAGES_MEDIA = "https://crashbandicode.github.io/TrainingRoomsForUltimate/docs/media/"
 
 
 def git(root, *args):
@@ -72,7 +73,7 @@ class ReleaseBodyCheck(unittest.TestCase):
         self.guide = self.root / "docs/guide/getting-started.md"
         self.guide.parent.mkdir()
         self.guide.write_text('## Requirements\n\n## Installing\n\n## Setup & safety\n\n<a id="old-setup"></a>\n')
-        git(self.root, "add", "docs/media/example.mp4", "docs/guide/getting-started.md")
+        git(self.root, "add", "docs/media", "docs/guide/getting-started.md")
         git(self.root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "fixture")
         self.blob = git(self.root, "rev-parse", "HEAD:docs/media/example.mp4")
         git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -80,8 +81,8 @@ class ReleaseBodyCheck(unittest.TestCase):
         git(self.root, "tag", "v0.3.0")
         self.body = (
             f'<video src="{FORGE_MEDIA}{self.blob}" autoplay controls></video>\n'
-            f'<a href="{PAGES_MEDIA}example.mp4"><picture><source media="(min-width: 1px)" '
-            f'srcset="{PAGES_MEDIA}previews/example.webp"><img src="{PAGES_MEDIA}previews/blank.png" '
+            f'<a href="{MAIN_MEDIA}example.mp4"><picture><source media="(min-width: 1px)" '
+            f'srcset="{MAIN_PREVIEWS}example.webp"><img src="{MAIN_PREVIEWS}blank.png" '
             'alt="Watch: player chooses a hitbox"></picture></a>\n\n'
             '*Pick any eligible hitbox.*\n\n'
             'Version v0.4.0 adds hitbox selection.\n\n'
@@ -122,6 +123,8 @@ class ReleaseBodyCheck(unittest.TestCase):
         cases = [
             ("leading blank", "\n" + self.body),
             ("video src", self.body.replace(FORGE_MEDIA, PAGES_MEDIA)),
+            ("Pages clip in picture", self.body.replace(f'href="{MAIN_MEDIA}', f'href="{PAGES_MEDIA}', 1)),
+            ("Pages preview source", self.body.replace(MAIN_PREVIEWS, PAGES_MEDIA + "previews/", 1)),
             ("autoplay", self.body.replace(" autoplay", "")),
             ("controls", self.body.replace(" controls", "")),
             ("empty video", self.body.replace("></video>", ">caption</video>")),
@@ -136,6 +139,18 @@ class ReleaseBodyCheck(unittest.TestCase):
         for name, broken in cases:
             with self.subTest(name=name):
                 self.assert_rule(broken, "lead")
+
+    def test_lead_main_files(self):
+        for filename in ("example.webp", "blank.png"):
+            with self.subTest(missing=filename):
+                git(self.root, "rm", "--cached", f"docs/media/previews/{filename}")
+                git(self.root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                    "commit", "-qm", f"remove {filename}")
+                git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+                self.assertTrue((self.previews / filename).is_file())
+                self.assert_rule(self.body, "lead", f"{filename} is missing as a regular file on main")
+                git(self.root, "reset", "--mixed", "refs/tags/v0.4.0")
+                git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
 
     def test_clip_identity(self):
         self.assert_rule(self.body.replace(self.blob, "a" * 40), "clip", "has blob")
@@ -254,8 +269,10 @@ class ReleaseBodyCheck(unittest.TestCase):
             with self.subTest(link=destination):
                 broken = self.body.replace(detail, destination)
                 self.assert_rule(broken, "forge")
-        repeated_lead = self.body.replace(detail, self.body.splitlines()[1])
-        self.assert_rule(repeated_lead, "forge", "Forgejo URL")
+        pages_lead = self.body.replace(MAIN_PREVIEWS, PAGES_MEDIA + "previews/")
+        self.assert_rule(pages_lead, "forge", "Forgejo URL")
+        literal = self.body.replace(detail, "Old address: " + chr(96) + "crashbandicode.github.io" + chr(96) + ".")
+        self.assert_rule(literal, "forge", "Forgejo URL")
 
         for ends in ("#setup-safety", "#old-setup", ""):
             absolute = f"[Guide]({DOCS}guide/getting-started.md{ends})"
