@@ -4,7 +4,7 @@ use core::cell::OnceCell;
 
 use crate::model::btt::motion::SegmentCheck;
 use crate::model::btt_terrain as geometry;
-use crate::model::stage_geometry::{Point, Unread};
+use crate::model::stage_geometry::{Point, Segment, Unread};
 use crate::runtime::scene;
 
 use geometry::CourseBatch;
@@ -33,8 +33,15 @@ struct NativeTerrain {
 
 impl NativeTerrain {
     fn solid(&self, from: Point, to: Point) -> Result<Option<geometry::RayContact>, Unread> {
+        self.solid_except(from, to, None)
+    }
+
+    fn solid_except(
+        &self, from: Point, to: Point, omit: Option<Segment>,
+    ) -> Result<Option<geometry::RayContact>, Unread> {
         // The borrowed edge and its neighbour are consumed before another ray.
         unsafe { self.ray.solid_edge(from, to) }?
+            .filter(|&edge| omit.is_none() || geometry::solid_face(edge) != omit)
             .map(|edge| geometry::contact_for_span(from, to, edge, stage_geometry::solid_neighbour))
             .transpose()
             .map(Option::flatten)
@@ -88,22 +95,26 @@ impl LiveTerrain {
         )
     }
 
-    pub(super) fn cursor_origin(&self, at: Point) -> Option<Point> {
+    pub(super) fn cursor_origin(&self, at: Point) -> Option<(Point, Option<Segment>)> {
         let result = if states::is_loading() {
             None
         } else {
-            self.native().and_then(|native| geometry::cursor_air_origin(native.blast, at, &mut |a, b| native.solid(a, b)))
+            self.native().and_then(|native| geometry::cursor_origin_with_face(native.blast, at, &mut |a, b| native.solid(a, b)))
         };
         #[cfg(feature = "diag")]
-        self.observe_cursor(if result.is_some() { 1 } else { 0 }, at, at, result);
+        self.observe_cursor(if result.is_some() { 1 } else { 0 }, at, at, result.map(|(at, _)| at));
         result
     }
 
-    pub(super) fn cursor_step(&self, from: Point, to: Point) -> Option<(Point, Option<[Point; 2]>)> {
+    pub(super) fn cursor_step(&self, from: Point, to: Point, resting: Option<Segment>) -> Option<(Point, Option<Segment>)> {
+        let omit = geometry::departing_face(from, to, resting);
         let result = if states::is_loading() {
             None
         } else {
-            self.native().and_then(|native| geometry::cursor_trace_step(native.blast, from, to, &mut |a, b| native.solid(a, b)))
+            self.native().and_then(|native| geometry::cursor_trace_step(native.blast, from, to, &mut |a, b| {
+                let omit = omit.filter(|_| geometry::departure_span(from, to, a, b));
+                native.solid_except(a, b, omit)
+            }))
         };
         #[cfg(feature = "diag")]
         self.observe_cursor(match result {
