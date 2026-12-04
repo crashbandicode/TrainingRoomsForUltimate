@@ -496,6 +496,14 @@ fn btt_ready_waits_for_input() {
     s.tap(&[PLUS]);
     pass(&mut s.btt, &[]);
     assert_eq!((s.btt.phase(), s.text()), (Phase::Ready, "0/3 0:00.00".to_owned()), "opening Training pause");
+    s.frame(&[PLUS, A], [1.0, 0.0]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "native pause owns the button and stick on its opening poll");
+    s.frame(&[], [1.0, 0.0]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "holding that stick through pause is no new input");
+    s.frame(&[], [0.0; 2]);
+    s.frame(&[PLUS, A], [0.0; 2]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "native pause owns a simultaneous fighter button");
+    s.frame(&[], [0.0; 2]);
     s.tap(&[crate::model::chords::logical::MINUS]);
     assert_eq!(s.btt.phase(), Phase::Ready, "opening the TrainingRooms menu");
     s.tap(&[A]);
