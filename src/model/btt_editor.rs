@@ -82,22 +82,26 @@ enum PathInput { Placement, Choose, Panel, Preview, Trace, Finishing }
 /// A button taken by another owner stays unavailable until a physical up sample.
 pub(super) struct ButtonHandback {
     held: u16,
-    returning: bool,
+    returning: u16,
 }
 
 impl ButtonHandback {
-    pub(super) const EMPTY: Self = Self { held: 0, returning: false };
+    pub(super) const EMPTY: Self = Self { held: 0, returning: 0 };
 
-    pub(super) fn return_control(&mut self) { self.returning = true; }
+    pub(super) fn return_control(&mut self) { self.returning = u16::MAX; }
+
+    fn hand_back(&mut self, physical: u16) {
+        self.held |= physical;
+    }
 
     fn inherited(&self, physical: u16) -> u16 {
-        self.held | if self.returning { physical } else { 0 }
+        self.held | (self.returning & physical)
     }
 
     fn observe(&mut self, physical: u16, taken: u16) -> u16 {
         let withheld = self.inherited(physical) | taken;
         self.held = withheld & physical;
-        self.returning = taken == u16::MAX;
+        self.returning = taken;
         withheld
     }
 }
@@ -168,10 +172,31 @@ impl Btt {
         if self.phase != Phase::Placing {
             return p;
         }
-        let returning = self.placement_input.returning;
+        let returning = self.placement_input.returning == u16::MAX;
         let withheld = self.placement_input.observe(p.held, taken);
         self.retire_placement_gestures(withheld, returning || p.pressed & taken != 0);
         Self::admit_buttons(p, !withheld)
+    }
+
+    pub(super) fn resume_placement_input(&mut self) {
+        if self.phase == Phase::Placing {
+            self.placement_input.return_control();
+            self.retire_placement_gestures(u16::MAX, false);
+        }
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_step_taken(&self, stepping: bool) -> u16 {
+        if !stepping {
+            return 0;
+        }
+        // Certification of a pending stroke can step while the trace still
+        // owns a genuine R hold, even though all other buttons belong to Step.
+        if self.editor.drawing.as_ref().is_some_and(|d| !d.latched && !d.released) {
+            !bit(R)
+        } else {
+            u16::MAX
+        }
     }
 
     fn admit_buttons(p: Pad, allowed: u16) -> Pad {
@@ -395,9 +420,7 @@ impl Btt {
         let returning = owner != PathInput::Placement && owner != self.path_input_owner();
         if returning {
             // This poll is the handback, including the actual close/finish press.
-            self.placement_input.held |= p.held;
-        }
-        if returning {
+            self.placement_input.hand_back(p.held);
             self.retire_placement_gestures(u16::MAX, false);
         }
         match routed {
@@ -494,6 +517,7 @@ impl Btt {
                 self.editor.drawing.as_mut().expect("queued trace anchor").slot = slot as u8;
             } else {
                 self.editor.drawing = None;
+                self.resume_placement_input();
             }
         }
     }
@@ -555,7 +579,7 @@ impl Btt {
             return;
         }
         let draw = self.editor.drawing.take().expect("released trace");
-        self.placement_input.return_control();
+        self.resume_placement_input();
         let via = draw.draft.via();
         if via.is_empty() {
             return;
@@ -571,9 +595,9 @@ impl Btt {
     }
 
     fn reject_path_draft(&mut self) {
-        self.placement_input.return_control();
         // restriction: btt-path-terrain
         self.editor.drawing = None;
+        self.resume_placement_input();
         self.say(false, format_args!("Cannot verify this segment · previous path kept"));
     }
 
