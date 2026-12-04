@@ -130,7 +130,9 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "input_display::p1_fighter", owner: Some(Feature::CpuCore), gate: Gate::Flag("KIND_ON") },
     Boundary { function: "input_display::lane_player", owner: Some(Feature::CpuCore), gate: Gate::Flag("KIND_ON") },
     // The native hurt-shape read is optional; boot sets its flag only when every grader row passed.
-    Boundary { function: "input_display::spacing_hit", owner: Some(Feature::InputDisplay), gate: Gate::Flag("GRADER_LIVE") },
+    Boundary { function: "input_display::grade_native_hit", owner: Some(Feature::InputDisplay), gate: Gate::Flag("GRADER_LIVE") },
+    Boundary { function: "hitbox::egg_native_hit", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
+    Boundary { function: "hitbox::optional_actor_accessor", owner: None, gate: Gate::Flag("granted") },
     Boundary { function: "input_display::attacker_owner", owner: Some(Feature::Hitbox), gate: Gate::Flag("OWNER_ON") },
     // Animation reads are optional for capture and its callers.
     Boundary { function: "replay_capture::sampled_pose", owner: None, gate: Gate::Flag("pose_reads_granted") },
@@ -1056,11 +1058,58 @@ fn unreadable_aura_table_preserves_ordinary_loads_and_the_notice_path() {
     assert!(!Granted::from_usable(&usable).allows(offset));
 }
 
+/// Count reads through the same dispatcher the installed hook uses, after
+/// poisoning a native dependency of either consumer or their shared site.
+#[test]
+fn native_damage_consumers_have_independent_admission_and_zero_refused_reads() {
+    for (poisoned, expected) in [
+        ("", [1, 1]),
+        ("spacing_hit_handler", [0, 0]),
+        ("spacing_hit_entry", [0, 0]),
+        ("hurt_shape_radius", [0, 1]),
+        ("cancel_is_enable", [0, 1]),
+        ("prev_status_kind", [0, 0]),
+        ("motion_kind", [1, 0]),
+        ("state_object_module_accessor", [1, 1]),
+        ("attack_data", [0, 0]),
+    ] {
+        let usable = |site: &model::sites::Site| site.name != poisoned;
+        let display = capabilities::unit_usable(Feature::InputDisplay, &usable);
+        let hitbox = capabilities::unit_usable(Feature::CpuCore, &usable) && capabilities::unit_usable(Feature::Hitbox, &usable);
+        let readers = model::sites_hitbox::DamageReaders::admit(display, hitbox, &usable);
+        let (mut grade_reads, mut egg_reads) = (0, 0);
+        readers.dispatch(|| grade_reads += 1, || egg_reads += 1);
+        assert_eq!([grade_reads, egg_reads], expected, "{poisoned}");
+        assert_eq!(readers.any(), expected != [0, 0], "physical hook {poisoned}");
+    }
+}
+
+#[test]
+fn physical_damage_hook_has_only_the_two_checked_native_consumers() {
+    let analysis = Analysis::new();
+    let (offsets, consumers) = analysis.reach(analysis.graph.find("input_display::spacing_hit")[0]);
+    assert!(offsets.is_empty(), "unguarded native read in the dispatcher: {offsets:?}");
+    assert_eq!(consumers, ["input_display::grade_native_hit".to_owned(), "hitbox::egg_native_hit".to_owned()].into());
+    let accessor = model::sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET;
+    let fn_index = analysis.graph.find("hitbox::optional_actor_accessor")[0];
+    assert_eq!(analysis.reach(fn_index).0, [accessor].into());
+    let hitbox = include_str!("../src/runtime/features/hitbox.rs");
+    assert!(hitbox.contains("if !game::granted(crate::model::sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)"));
+    let display = include_str!("../src/runtime/features/input_display.rs");
+    assert_eq!(display.matches("skyline::install_hook!(spacing_hit)").count(), 1);
+    assert!(display.contains("DamageReaders::dispatch(readers, || grade_native_hit(module, entry)"));
+    assert!(display.contains("FIGHTER_READ.store(readers.grader") && display.contains("EGG_CONTACT_READ.store(readers.eggs"));
+    let boot = include_str!("../src/runtime/boot.rs");
+    assert!(boot.contains("DamageReaders::admit(display_on, hitbox_on, &usable)"));
+    assert!(boot.contains(r#"feature: "spacing_contact", installed: damage_readers.grader"#));
+    assert!(boot.contains(r#"feature: "eggs_cpu_contact", installed: damage_readers.eggs"#));
+}
+
 #[test]
 fn optional_grader_rows_disable_only_grading() {
     let boot = include_str!("../src/runtime/boot.rs");
     assert!(boot.contains(
-        "input_display::set_grader_read(display_on && sites_hitbox::grader_usable(&usable));"
+        "sites_hitbox::DamageReaders::admit(display_on, hitbox_on, &usable);"
     ));
     for (name, offset) in model::sites_hitbox::GRADER_ROWS {
         let usable = |site: &model::sites::Site| site.name != name;

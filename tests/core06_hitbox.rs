@@ -414,7 +414,7 @@ fn core06_install_report_distinguishes_visualizer_and_spacing_writes() {
         assert_eq!((count(Written::Far), count(Written::Near)), (far, near));
     }
     let boot = include_str!("../src/runtime/boot.rs");
-    assert!(boot.contains("let spacing_installed = input_display::set_grader_read("));
+    assert!(boot.contains("let spacing_installed = input_display::install_damage_hook(damage_readers);"));
     assert!(boot.contains("hitbox::reports(&hb_found, hitbox_on, spacing_installed)"));
 }
 
