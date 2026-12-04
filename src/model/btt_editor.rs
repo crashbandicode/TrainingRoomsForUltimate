@@ -153,13 +153,15 @@ impl Btt {
 
     pub fn preview_tick(&self) -> Option<u32> { self.editor.preview }
 
-    pub fn advance_path_preview(&mut self) {
+    pub fn advance_path_preview(&mut self) -> bool {
         if let Some(tick) = self.editor.preview {
-            if core::mem::take(&mut self.editor.first_preview_frame) { return; }
+            if core::mem::take(&mut self.editor.first_preview_frame) { return false; }
             let next = tick.wrapping_add(1);
             self.poses[0] = self.paths.sample(self.layout(), self.allowed_paths, next);
             self.editor.preview = Some(next);
+            return next == 1 && self.path_signature != 0;
         }
+        false
     }
 
     pub fn path_panel(&self) -> Option<PathPanel> {

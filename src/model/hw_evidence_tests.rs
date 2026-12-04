@@ -8,6 +8,40 @@ fn lines(slots: &Slots, time: u64, offline: impl Fn() -> bool) -> Vec<String> {
 }
 
 #[test]
+fn moving_path_literal_lines_and_session_deduplication() {
+    use super::BttPath::*;
+    let slots = Slots::new();
+    let epoch = slots.scene_epoch();
+    slots.btt(false, epoch, Preview);
+    assert!(lines(&slots, 38420, || true).is_empty());
+    for path in [Preview, AnyBreak, AnyBreak, SelectedBreak] { slots.btt(true, epoch, path); }
+    let actual = lines(&slots, 38420, || true);
+    assert_eq!(actual, [
+        "38420 hw=1 path=btt.path_preview build=28a9025a",
+        "38420 hw=1 path=btt.path_break build=28a9025a rule=any",
+        "38420 hw=1 path=btt.path_break build=28a9025a rule=selected",
+    ]);
+    for line in actual { println!("{line}"); }
+    slots.btt(true, epoch, SelectedBreak);
+    assert!(lines(&slots, 38421, || true).is_empty());
+}
+
+#[test]
+fn moving_path_discards_delayed_and_unwritten_edges_across_native_exit() {
+    use super::BttPath::*;
+    let slots = Slots::new();
+    let old = slots.scene_epoch();
+    slots.btt(true, old, AnyBreak);
+    slots.exit();
+    slots.btt(true, old, Preview);
+    assert!(lines(&slots, 1, || true).is_empty());
+    slots.btt(true, slots.scene_epoch(), Preview);
+    let mut emitted = false;
+    slots.drain(|| { slots.exit(); true }, |_| emitted = true);
+    assert!(!emitted);
+}
+
+#[test]
 fn literal_event_lines() {
     const GOLDENS: [&str; 4] = [
         "38420 hw=1 path=form.palette build=28a9025a role=p1 kind=4b costume=06 from=02",
@@ -99,7 +133,7 @@ fn exit_during_writer_scope_check_discards_the_in_flight_receipt() {
 #[test]
 fn largest_footer_and_time_fit_the_line_and_slot_budget() {
     let slots = Slots::new();
-    assert_eq!(core::mem::size_of::<Slots>(), 76);
+    assert_eq!(core::mem::size_of::<Slots>(), 88);
     slots.form(true, true, 0x4b, 1, 3, 7);
     let mut emitted = false;
     slots.drain(|| true, |receipt| {

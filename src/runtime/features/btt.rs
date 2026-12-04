@@ -592,7 +592,10 @@ pub(super) fn path_modal() -> bool { placing() && PATH_MODAL.load(Ordering::Acqu
 pub(crate) fn advance_path_preview() {
     if !path_modal() || !on() { return; }
     if let Some(mut mode) = BTT.try_lock() {
-        mode.advance_path_preview();
+        let epoch = crate::runtime::diag_log::btt_epoch();
+        if mode.advance_path_preview() {
+            crate::runtime::diag_log::btt_path(epoch, crate::model::hw_evidence::BttPath::Preview);
+        }
     }
 }
 
@@ -1026,11 +1029,13 @@ unsafe fn score_attempt(
     let before = precision.as_deref().map(|run| run.attempt.summary());
     let red = mode.red_mask();
     let mut wrong = 0u32;
+    let mut moving_break = false;
+    let epoch = crate::runtime::diag_log::btt_epoch();
     let broken = mode.pass_indexed_with_key(tick, |i, spot, key| {
         if red >> i & 1 == 0 {
             return hit(i, spot, key, Contact::Ordinary);
         }
-        match restricted {
+        let impact = match restricted {
             false => hit(i, spot, key, Contact::Ordinary),
             true if tick => {
                 let run = precision.as_deref_mut()?;
@@ -1039,8 +1044,14 @@ unsafe fn score_attempt(
                 selected.and_then(|(source, depth)| hit(i, spot, key, Contact::Selected(source, depth)))
             }
             _ => None,
-        }
+        };
+        moving_break |= impact.is_some() && Btt::is_moving_target_key(key);
+        impact
     });
+    if moving_break {
+        use crate::model::hw_evidence::BttPath;
+        crate::runtime::diag_log::btt_path(epoch, if restricted { BttPath::SelectedBreak } else { BttPath::AnyBreak });
+    }
     #[cfg(feature = "diag")]
     if let Some(run) = precision.as_deref() {
         if Some(run.attempt.summary()) != before {

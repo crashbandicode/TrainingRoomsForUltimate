@@ -394,6 +394,10 @@ pub(crate) fn form_palette(cpu: bool, kind: u32, group: usize, from: u8, costume
 pub(crate) fn ic_refresh(cpu: bool, kind: u32, costume: u8, solo: bool) {
     EVIDENCE.refresh(kind == 0x4b && evidence_scope(), cpu, costume, solo);
 }
+pub(crate) fn btt_epoch() -> u32 { EVIDENCE.scene_epoch() }
+pub(crate) fn btt_path(epoch: u32, path: crate::model::hw_evidence::BttPath) {
+    EVIDENCE.btt(evidence_scope(), epoch, path);
+}
 pub(crate) fn retire_evidence() { EVIDENCE.exit(); }
 
 fn drain_evidence() {
