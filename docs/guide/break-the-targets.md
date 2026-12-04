@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | Place targets | Stick/D-pad moves. A places. X cycles colours. Edge arrow points to off-screen crosshair. |  |
 | Snap to surface | Hold **L** (Pro) or **R trigger** (GameCube). Stick/D-pad follows nearest surface within camera range. |  |
-| Undo | Release B removes the last disc and path. Y twice clears all. |  |
+| Undo | Release B removes last disc and path. Y twice clears all. |  |
 | Race | Plus readies. Plus/Minus pause in Ready. Centre held sticks before they can start the clock. |  |
 | Finish | Break all reds. Retry or breaking purple resets moving discs to anchors. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7322626028ef3b649aad149b0956c3f3de1d72e6" autoplay muted loop playsinline controls></video> [Clip](../media/btt-race-retry.mp4) |
 | Save layout | Save while placing. ZL + Left/Right picks. Load recalls. ZL + Y twice deletes. |  |
@@ -51,7 +51,7 @@
 | Draw | Hold **R** (Pro) or **Z** (GameCube). Move with stick/D-pad. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/163cd8b9c98bcb51ca7c85f4e7314849d10aa556" autoplay muted loop playsinline controls></video> [Clip](../media/btt-trace-long.mp4) |
 | Keep | Release to keep. Two distinct points minimum. Tapping preserves previous route. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/163cd8b9c98bcb51ca7c85f4e7314849d10aa556" autoplay muted loop playsinline controls></video> [Clip](../media/btt-trace-long.mp4) |
 | Menu trace | **Paths → Trace target path**. A starts/keeps. B cancels and preserves targets. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/69c5b1940ee58bf47a971c6b603e4d6b8712ba20" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
-| Chords | Save, Load and layout chords win. Other placement actions cancel a held trace. |  |
+| Chords | Trace/snap blocks matching shoulder+direction shortcuts. Default Save/Load/layout/reset chords win. Other placement actions cancel traces. |  |
 | Limits | 30 targets, six paths, 24 points per path including anchor. Counter shows points left. |  |
 | Terrain | Stops at solids. Diagonal input slides. Pass-through platforms allow movement, placement and tracing. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2fef49f75f9fb97d9d5d337cc29463940749b307" autoplay muted loop playsinline controls></video> [Clip](../media/btt-terrain.mp4) |
 | One Frame | Step with **ZL** (Pro) or **L trigger** (GameCube) when prompted. |  |
