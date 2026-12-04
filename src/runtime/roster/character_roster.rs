@@ -21,8 +21,8 @@ use crate::runtime::compat::common::{
 };
 use crate::runtime::lobby::training::{self, lobby};
 use crate::engine::swap::character_forms::{
-    configured_forms, cycle_position, next_cycle, next_from_original, EntryState, Forms,
-    PresentedReceipt, Rebuild,
+    configured_forms, cycle_position, next_cycle, next_from_original, partner_preference,
+    picked_forms, refresh_partner_forms, EntryState, Forms, PresentedReceipt, Rebuild,
 };
 
 #[path = "native_service.rs"]
@@ -255,6 +255,10 @@ impl Selection {
     }
 }
 
+fn user_form_pick(requester: Requester, look: FighterLook) -> bool {
+    requester == Requester::User && look.fighter.form().is_some()
+}
+
 fn resolve_form_palette(role: Role, look: FighterLook, inherited: u8) -> Option<u8> {
     let costume = look.requested_costume(inherited)?;
     if let (None, Some(form)) = (look.costume(), look.fighter.form()) {
@@ -293,6 +297,7 @@ struct Active {
     target: TrioFighter,
     forms: Forms,
     slot: Option<usize>,
+    partner_preference: Option<bool>,
     costume: Option<u8>,
     requester: Requester,
     ticks: usize,
@@ -306,6 +311,7 @@ struct State {
     pending: Option<Request>,
     active: Option<Active>,
     cursor: Option<usize>,
+    partner_preference: Option<bool>,
     loaded: Option<(usize, u32, u32)>,
     observed: Option<(usize, u32)>,
     /// Native-reset portrait admission for an accepted Mii-adapter publication.
@@ -321,10 +327,16 @@ impl State {
             pending: None,
             active: None,
             cursor: None,
+            partner_preference: None,
             loaded: None,
             observed: None,
             presented: PresentedReceipt::NONE,
         }
+    }
+
+    fn commit_slot(&mut self, cursor: Option<usize>, partner_preference: Option<bool>) {
+        self.cursor = cursor;
+        self.partner_preference = partner_preference;
     }
 }
 
@@ -558,6 +570,12 @@ fn requested_forms(m: &TrainingModpackMenu, role: Role, kind: u32) -> Forms {
 /// takes the original preference at Player slot 0 and the cycle's at a numbered slot.
 fn requested_forms_at(m: &TrainingModpackMenu, role: Role, kind: u32, slot: Option<usize>) -> Forms {
     configured_forms(m, role == Role::Cpu, original_kind(role), kind, slot.is_some())
+}
+
+/// A palette-only restore of an explicitly chosen Ice Climbers load keeps the live partners.
+unsafe fn saved_partner_forms(entry: *const u8, owner: u32, kind: u32, retain: bool) -> Option<Forms> {
+    if !retain || kind != 0x4b { return None; }
+    ready_forms(entry, owner).filter(|&(_, live)| live == kind).map(|(forms, _)| forms)
 }
 
 fn publish_partners(role: Role, forms: Forms) {
@@ -1129,7 +1147,7 @@ pub fn scene_changed(mode: game_mode::Mode) {
         let mut state = state_for(role).lock();
         state.epoch = state.epoch.wrapping_add(1);
         state.pending = None;
-        state.cursor = None;
+        state.commit_slot(None, None);
         state.loaded = None;
         state.observed = None;
         state.presented.retire();
@@ -1394,6 +1412,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                     .commit(role as usize, WaitingValue::ordinary(active.target, active.forms, active.slot)
                         .with_costume(read(entry, 0x41)));
             }
+            state.partner_preference = active.partner_preference;
             drop(state);
             if active.scope.waiting() {
                 crate::runtime::roster::kirby_hats::fighter_committed(role as usize, active.target.kind());
@@ -1463,6 +1482,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                 return;
             };
             if let Some(fighter) = TrioFighter::at_costume(kind, read(entry, 0x41)) {
+                let ready_menu = (kind == 0x4b && crate::runtime::compat::common::is_ready_go()).then(|| setting(&MENU));
                 let mut state = state_for(role).lock();
                 // A new same-owner preview can coexist with a departing entry
                 // before the mode changes. Keep the identity acquired for this
@@ -1496,7 +1516,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                         state.epoch
                     );
                 }
-                let slot = state.cursor;
+                let refresh = ready_menu.as_ref().is_some_and(|menu| refresh_partner_forms(
+                    requested_forms_at(menu, role, kind, state.cursor), forms, &mut state.partner_preference,
+                ));
                 drop(state);
                 publish_partners(role, forms);
                 if newly_observed {
@@ -1528,10 +1550,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                 // Reloading it during stage initialization races the native
                 // fighter/script setup. Reconcile persisted Solo only once the
                 // match is active; menu changes use the same native boundary.
-                if kind == 0x4b
-                    && crate::runtime::compat::common::is_ready_go()
-                    && forms != requested_forms_at(&setting(&MENU), role, kind, slot)
-                {
+                if refresh {
                     queue(role, Selection::RefreshPartners);
                     return;
                 }
@@ -1544,7 +1563,8 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
                         if same_body && target.requested_costume(colour).is_none_or(|wanted| wanted == colour) {
                             WAITING_MEMORY.lock().commit(role as usize, target);
                             crate::runtime::roster::kirby_hats::fighter_committed(role as usize, kind);
-                            state_for(role).lock().cursor=target.cursor;
+                            let configured = requested_forms_at(&setting(&MENU), role, kind, target.cursor);
+                            state_for(role).lock().commit_slot(target.cursor, partner_preference(configured, forms));
                             role.sync_selection(fighter, live_owner(role, kind));
                         } else {
                             queue_request(role, Selection::direct(target.fighter), true);
@@ -1617,7 +1637,14 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         Some(value)
     } else { None };
     let slot=remembered.map_or(slot,|v|v.cursor);
-    let forms = remembered.map_or_else(||requested_forms_at(&m, role, target.kind(), slot),|v|v.forms);
+    let configured = requested_forms_at(&m, role, target.kind(), slot);
+    let direct = !request.restoring && matches!(request.selection, Selection::Direct(look)
+        if user_form_pick(request.requester, look));
+    let live_forms = ready_forms(entry, owner);
+    let saved_forms = live_forms.filter(|&(_, live)| request.requester == Requester::SavedCostume
+        && live == 0x4b && live == target.kind() && state.partner_preference.is_some()).map(|(forms, _)| forms);
+    let forms = picked_forms(configured, direct, original_kind(role), remembered.map(|v| v.forms).or(saved_forms));
+    let partner_preference = partner_preference(configured, forms);
     let inherited: u8 = read(entry, 0x41);
     // As on the owned Mii routes, an ordinary replacement starts from this role's CSS palette.
     let original_slot = matches!(request.selection, Selection::Cycle) && slot.is_none();
@@ -1632,10 +1659,10 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         resolve_form_palette(role, FighterLook::relative(target), inherited)
     };
     let saved_costume = request.requester == Requester::SavedCostume;
-    let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));
+    let same_body = live_forms == Some((forms, target.kind()));
     if same_body && costume.is_none_or(|wanted| wanted == inherited) {
         if !clip_commits(role, request.selection, user_request) { return; }
-        state.cursor = slot;
+        state.commit_slot(slot, partner_preference);
         if request.scope.waiting() {
             WAITING_MEMORY.lock().commit(role as usize, WaitingValue::ordinary(target, forms, slot)
                 .with_costume(inherited));
@@ -1716,6 +1743,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         target,
         forms,
         slot,
+        partner_preference,
         costume,
         requester: request.requester,
         ticks: 0,
@@ -1821,7 +1849,7 @@ pub unsafe fn on_destroy(entry: *const u8) {
         // `loaded` receipt. Retire it with the observed entry as well: Training
         // -> CSS -> Training can keep the same mode tuple, and a new CSS fighter
         // must start at slot 0. Lobby continuation lives in WAITING_MEMORY.
-        state.cursor = None;
+        state.commit_slot(None, None);
         ORIGINAL_KINDS[role as usize].store(u32::MAX, Ordering::Release);
         SOLO_ACTIVE[role as usize].store(false, Ordering::Release);
     }
