@@ -169,6 +169,7 @@ impl Btt {
     fn path_panel(&self) -> Option<u8> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
     fn resume_placement_input(&mut self) {}
+    fn game_button_mask(&self, before: u16) -> u16 { before }
     fn ready_buttons(&mut self, pad: Pad, taken: u16) -> Pad {
         Pad { pressed: pad.pressed & !taken, ..pad }
     }
@@ -348,7 +349,11 @@ fn score_with_writer_held(b: &mut Btt, id: FixedPath<48>) {
 }
 
 struct Sample { held: u16, pressed: u16, gamecube: bool }
-fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
+fn poll(mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
+    poll_result(mode, held, pressed, load).0
+}
+fn poll_result(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> (bool, u16) {
+    let before_game = mode.game_button_mask(0);
     let sample = Sample { held, pressed, gamecube: false };
     let stick = [0.0; 2];
     let attack_stick = [0.0; 2];
@@ -362,7 +367,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
-    hide
+    (hide, mode.game_button_mask(before_game))
 }
 fn assert_clock_held(b: &mut Btt, state: u32) {
     poll(b, 1, 1, false);
