@@ -16,8 +16,9 @@ pub use crate::model::btt::LOOKS;
 use crate::model::btt::{self, Ask, AttemptChange, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
     Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
 use crate::model::btt::motion::PathEdit;
-use crate::model::btt_precision::{Attempt, IssuerClock, NumberedRule, Part, ScoringFrame, Summary, Verdict};
+use crate::model::btt_precision::{Attempt, ContactTarget, NumberedRule, ScoringFrame, Summary, Verdict};
 use crate::model::chords::{field, Sample};
+use crate::model::hitbox_choice::CourseEdit;
 use crate::model::cpu::rng::Rng;
 use crate::model::eggs;
 use crate::model::notify::DEFAULT_COLOR;
@@ -61,14 +62,6 @@ const EDIT_REJECTED: u32 = 3;
 enum CourseAction {
     Load(FixedPath<48>),
     Edit(CourseEdit),
-}
-
-#[derive(Clone, Copy)]
-enum CourseEdit {
-    Toggle(CourseSelection),
-    Remove(TraceKey),
-    Clear,
-    Options(CourseOptions),
 }
 
 #[derive(Clone, Copy)]
@@ -499,41 +492,33 @@ impl PrecisionRun {
         self.tick = self.tick.wrapping_add(1);
         self.frame.begin();
         let mut observe = |candidate: TraceHit| {
-            let part = Part { object: candidate.object, part: candidate.key.part };
-            let clock = IssuerClock {
-                execution: candidate.execution,
-                frame: candidate.motion_frame,
-                stopped: candidate.stopped,
-            };
-            let slot = self.frame.track(part, clock, candidate.rehit);
-            if !eggs::counts(rule, aerial, candidate.pill.3) { return; }
-            let approved_on_any = definition.selections.iter().any(|selected| selected.key.matches(candidate.key));
-            for i in 0..mode.layout().len() {
-                if !mode.precision_target(i) { continue; }
-                let target = mode.next_target_position(i);
-                let depth = eggs::depth(&candidate.pill, target);
+            let targets = (0..mode.layout().len()).filter(|&i| mode.precision_target(i))
+                .map(|i| (i, ContactTarget::Disc(mode.next_target_position(i))));
+            self.frame.candidate(&self.attempt, definition, candidate, (rule, aerial), targets, |_i, _depth, _approved| {
                 #[cfg(feature = "diag")]
-                if mode.moving_slot(i) && crate::runtime::diag_reload::path_observing() {
-                    use crate::runtime::diag_reload::{pack_floats, path_event};
-                    let source = (u64::from(candidate.object) << 32) | u64::from(candidate.execution);
-                    let detail = ((i as u64) << 48) | (u64::from(candidate.key.slot) << 40)
-                        | (u64::from(candidate.key.part) << 32) | (u64::from(candidate.rehit) << 16)
-                        | (u64::from(candidate.stopped) << 1) | u64::from(depth.is_some());
-                    path_event(33, source, target, pack_floats([candidate.motion_frame, depth.unwrap_or(0.0)]), detail);
+                {
+                    let (i, depth, approved) = (_i, _depth, _approved);
+                    if mode.moving_slot(i) && crate::runtime::diag_reload::path_observing() {
+                        use crate::runtime::diag_reload::{pack_floats, path_event};
+                        let source = (u64::from(candidate.object) << 32) | u64::from(candidate.execution);
+                        let detail = ((i as u64) << 48) | (u64::from(candidate.key.slot) << 40)
+                            | (u64::from(candidate.key.part) << 32) | (u64::from(candidate.rehit) << 16)
+                            | (u64::from(candidate.stopped) << 1) | u64::from(depth.is_some());
+                        path_event(33, source, mode.next_target_position(i),
+                            pack_floats([candidate.motion_frame, depth.unwrap_or(0.0)]), detail);
+                    }
+                    if let Some(depth) = depth {
+                        if approved {
+                            crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact accepted target={i} key={:?} depth={depth}", candidate.key));
+                        } else {
+                            crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+                                "[BttTrace] contact rejected target={i} key={:?} depth={depth} object={:#x} execution={} motion_frame={:.3} rehit={} stopped={}",
+                                candidate.key, candidate.object, candidate.execution, candidate.motion_frame, candidate.rehit, candidate.stopped,
+                            ));
+                        }
+                    }
                 }
-                let Some(depth) = depth else { continue; };
-                let approved = Attempt::accepts(&self.attempt, i, candidate.key, |_| approved_on_any);
-                self.frame.overlap(i, slot, candidate.object, depth, approved);
-                #[cfg(feature = "diag")]
-                if approved {
-                    crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact accepted target={i} key={:?} depth={depth}", candidate.key));
-                } else {
-                    crate::runtime::diag_log::enqueue_diagnostic(format_args!(
-                        "[BttTrace] contact rejected target={i} key={:?} depth={depth} object={:#x} execution={} motion_frame={:.3} rehit={} stopped={}",
-                        candidate.key, candidate.object, candidate.execution, candidate.motion_frame, candidate.rehit, candidate.stopped,
-                    ));
-                }
-            }
+            });
         };
         let body_complete = super::hitbox::visit_btt_body_hits(at, &mut observe);
         projectiles.0.iter().copied().for_each(observe);
@@ -1671,12 +1656,7 @@ fn service_course_requests(root: &Path) -> bool {
                 };
                 let mut bank = RULES.lock();
                 bank.get(current).cloned().and_then(|mut rules| {
-                    match edit {
-                        CourseEdit::Toggle(selection) => rules.toggle(selection),
-                        CourseEdit::Remove(key) => rules.remove_selected(key),
-                        CourseEdit::Clear => rules.selections.clear(),
-                        CourseEdit::Options(options) => rules.options = options,
-                    }
+                    edit.apply(&mut rules);
                     if !rules.fits_record() {
                         notices::post(HEADER, "Course rules exceed 4 KiB", 120, DEFAULT_COLOR);
                         return None;
