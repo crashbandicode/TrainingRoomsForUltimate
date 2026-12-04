@@ -113,7 +113,6 @@ pub enum Phase {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pad {
     pub stick: [f32; 2],
-    pub attack_stick: [f32; 2],
     pub held: u16,
     pub pressed: u16,
     pub save: bool,
@@ -1612,12 +1611,12 @@ impl Btt {
     /// gameplay input starts the clock: a fighter button, or the stick leaving its dead zone after it had been inside it.
     #[cfg(test)]
     pub fn feed(&mut self, p: Pad) -> bool {
-        let hidden = self.feed_cursor(p, |_, _, to| to);
+        let hidden = self.feed_cursor(p, [0.0; 2], |_, _, to| to);
         self.commit_hot_load();
         hidden
     }
 
-    pub fn feed_cursor(&mut self, p: Pad, stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
+    pub fn feed_cursor(&mut self, p: Pad, _attack_stick: [f32; 2], stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
         match self.phase {

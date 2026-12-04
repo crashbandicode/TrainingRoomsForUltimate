@@ -847,12 +847,12 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let layout_before = mode.placement_revision();
     mode.set_path_pad_style(sample.gamecube);
     mode.settle_path_edit(path_edit_result);
-    let pad = Pad { stick, attack_stick, held: sample.held, pressed: sample.pressed, save, load };
+    let pad = Pad { stick, held: sample.held, pressed: sample.pressed, save, load };
     let pad = mode.path_input(pad, &mut post_path_edit);
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
-        else { mode.feed_cursor(pad, |id, from, to| {
+        else { mode.feed_cursor(pad, attack_stick, |id, from, to| {
             let clipped = super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to);
             #[cfg(feature = "diag")]
             if clipped != to {

@@ -20,7 +20,7 @@ lib_unit_tests! {
         fn poll(&mut self, held: u16, pressed: u16, x: f32) {
             let pad = Pad { held, pressed, stick: [x, 0.], ..Pad::default() };
             let pad = self.mode.path_input(pad, &mut |_, _| panic!("poll posted a trace"));
-            assert!(self.mode.feed_cursor(pad, |_, _, to| to));
+            assert!(self.mode.feed_cursor(pad, [0.0; 2], |_, _, to| to));
             self.mode.sample_path_cursor(false, |_, _| panic!("poll verified terrain"), &mut |_, _| {
                 panic!("poll posted a trace")
             });
