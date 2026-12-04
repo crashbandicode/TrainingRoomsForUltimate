@@ -340,6 +340,8 @@ each gate's own; they were not compared test by test here.
 | Gate | `artifacts/phase23/install4/gate-a945b0c1/SUMMARY.md`: all six steps exit 0. |
 | Eden | `artifacts/phase23/mod-tests/install4-final/RESULTS.md` (2026-11-25, Yoga, the full card line-up). The session ran on three heads, so each row is listed with its build: |
 
+#### Eden runs for install 4
+
 | Part | Build | Verdict |
 | --- | --- | --- |
 | 1, Training (`i4-final-yoga-01`) | `a9131331`, two fixes before the installed build | Pass: the drill rows for Pikachu (two directions, a one-frame tap), a charged smash, Fox, Palutena, Mario steered against straight, Kirby's angled tilt; the angle half of Match angle and deflection; Move names in the drill list; the clip editor (open, layout, Y snap, both previews); Trim (198, 115, 88 and 5 frames for Off, Start, End and Both); the playback indicator for Player 1; the pop-up's ZR switch; scroll-back; a capture played on the CPU from RECORDINGS. |
@@ -347,6 +349,8 @@ each gate's own; they were not compared test by test here.
 | 2, Quick Play (three boots) | `0d28433d` | Both windows were staged with this build before boot 1 (final-session `HANDOFF.md`, 05:33:42Z and 05:48:08Z). Setup stopped all three attempts before a Quick Play feature was exercised. |
 | 2, Quick Play (boot 4) | `0d28433d` | Online Deluxe's font check only, pass. The match and its sudden death ended with no desync on both windows. |
 | 3, Training (`i4-final-yoga-p3`) | `a945b0c1`, the installed build | Pass: the reset chord by itself, held 4 and 40 frames, on Mario's and Kirby's drills, adds no result; Load after starts no load after the chord; the two control drills grade as in part 1. |
+
+#### Install 4 follow-up
 
 | Record | Install 4, continued |
 | --- | --- |
@@ -657,6 +661,8 @@ files named below were read for this page.
 | --- | --- | --- | --- | --- |
 | `scrub-m17-xps-01` (`m17-xps/`) | XPS | SP-1 to SP-4 (record with no preview, In follows, Out on the last frame, release on deselect), SP-5 (release on X), SP-6 (release on close), SP-7 (old macro), SP-8 (a crop keeps positions), SP-9 (file sizes), SP-19 (menu thread stack) | SP-17 (long take); SP-10 (a fighter pushed off its point beside a wall) | SP-11 stopped in the test's own take |
 | `scrub-m17b-yoga-01` (`m17b-yoga/`) | Yoga | SP-1 and SP-8 again as fixtures, SP-21 (delete removes both files), the take on the CPU, P1, P2, the no-move select and P3 (the playhead rows), S2 and S3 up to their preview | S1: the preview after the snap was refused (below) | SP-12 and SP-13: the swap chord and the pause menu did not act with the editor open, so the drop of a hold was not reachable; the hold stayed and nothing hung. Not a pass of the drop |
+
+##### Findings by row
 
 | Row | What the reads show |
 | --- | --- |
