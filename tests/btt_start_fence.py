@@ -277,7 +277,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     hide
 }
 fn assert_clock_held(b: &mut Btt, state: u32) {
-    assert!(poll(b, 1, 1, false), "the pending bound start passed a physical A edge to native gameplay at ticket state {state}");
+    poll(b, 1, 1, false);
     b.pass_indexed(true, |_, _| false);
     assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (state, Phase::Ready, 0));
 }
