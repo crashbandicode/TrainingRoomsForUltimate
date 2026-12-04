@@ -103,6 +103,17 @@ impl Default for Outline {
 /// Stop at the first entry into a closed solid outline. The boundary itself
 /// permits tangent travel, and an already-buried cursor can move out.
 pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
+    stop_cursor_with(main, from, to, None)
+}
+
+type InteriorInterval = fn(&[Segment], [f64; 2], [f64; 2]) -> bool;
+
+/// Classify each open interval of the leg between consecutive boundary
+/// crossings. A route validator may allow a whole shallow interior interval.
+pub(crate) fn stop_cursor_with(
+    main: &[Segment], from: Point, to: Point,
+    allow_inside: Option<InteriorInterval>,
+) -> Point {
     if !to.into_iter().all(f32::is_finite) {
         return from;
     }
@@ -150,7 +161,7 @@ pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
         }
         let middle = f64::midpoint(start, end);
         let inside = cursor_inside(main, point(middle));
-        if inside && !was_inside {
+        if inside && !allow_inside.map_or(was_inside, |within| within(main, point(start), point(end))) {
             let cursor_at = |t| point(t).map(|coordinate| coordinate as f32);
             let hit = cursor_at(start);
             if !cursor_inside(main, hit.map(f64::from)) {
@@ -186,20 +197,6 @@ pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
     to
 }
 
-/// A contact on a verified main component, including its vertices.
-pub fn on_main_boundary(main: &[Segment], point: Point) -> bool {
-    if !(3..=OUTLINE_MAX_SEGMENTS).contains(&main.len()) {
-        return false;
-    }
-    let point = point.map(f64::from);
-    main.iter().any(|&[a, b]| {
-        let a = a.map(f64::from);
-        let b = b.map(f64::from);
-        let cross = cursor_cross(cursor_delta(b, a), cursor_delta(point, a));
-        cursor_on_edge(point, a, b, cross)
-    })
-}
-
 /// The boundary itself is outside the strict solid interior.
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) fn inside_main(main: &[Segment], point: Point) -> bool {
@@ -213,7 +210,7 @@ fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
         let b = b.map(f64::from);
         let edge = cursor_delta(b, a);
         let cross = cursor_cross(edge, cursor_delta(point, a));
-        if cursor_on_edge(point, a, b, cross) {
+        if on_edge(point, a, b, cross) {
             return false;
         }
         if (a[1] > point[1]) != (b[1] > point[1]) && (cross > 0.0) == (edge[1] > 0.0) {
@@ -223,7 +220,7 @@ fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
     inside
 }
 
-fn cursor_on_edge(point: [f64; 2], a: [f64; 2], b: [f64; 2], cross: f64) -> bool {
+pub(crate) fn on_edge(point: [f64; 2], a: [f64; 2], b: [f64; 2], cross: f64) -> bool {
     cross == 0.0
         && (a[0].min(b[0])..=a[0].max(b[0])).contains(&point[0])
         && (a[1].min(b[1])..=a[1].max(b[1])).contains(&point[1])
@@ -240,7 +237,7 @@ fn cursor_cross(a: [f64; 2], b: [f64; 2]) -> f64 {
 #[cfg(test)]
 mod cursor_clip_tests {
     lib_unit_tests! {
-    use super::{on_main_boundary, stop_cursor, Outline, Point};
+    use super::{stop_cursor, Outline, Point};
 
     fn shape(points: &[Point]) -> Outline {
         let mut outline = Outline::new();
@@ -260,19 +257,6 @@ mod cursor_clip_tests {
         assert_eq!(stop_cursor(body.segments(), [-8.0, -2.0], [8.0, -2.0]), [-4.0, -2.0]);
         assert_eq!(stop_cursor(body.segments(), [8.0, -2.0], [-8.0, -2.0]), [4.0, -2.0]);
         assert_eq!(stop_cursor(body.segments(), [0.0, -8.0], [0.0, 2.0]), [0.0, -4.0]);
-    }
-
-    #[test]
-    fn main_boundary_distinguishes_wall_contact_from_nearby_air_and_solid() {
-        let body = box_stage();
-        let main = body.segments();
-        let wall = stop_cursor(main, [-8.0, -2.0], [8.0, -2.0]);
-        assert!(on_main_boundary(main, wall));
-        assert!(on_main_boundary(main, [-4.0, 0.0]));
-        assert!(!on_main_boundary(main, [-4.01, -2.0]));
-        assert!(!on_main_boundary(main, [-3.99, -2.0]));
-        assert!(!on_main_boundary(main, [-4.0, -4.01]));
-        assert!(!on_main_boundary(&[], wall));
     }
 
     #[test]

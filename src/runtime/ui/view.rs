@@ -1214,11 +1214,11 @@ impl Panes {
         let project = |point| projector.as_ref().and_then(|project| project(point));
         let mut dots = 0;
         if let Some(path) = path {
-            let normal = p::linear([193, 208, 226, 144]);
+            let normal = p::linear([255, 255, 255, 255]);
             let active = p::linear([255, 221, 105, 255]);
             for &(point, selected) in path.dots() {
                 if let Some([x, y]) = project(point).filter(|[x, y]| x.abs() <= 952.0 && y.abs() <= 532.0) {
-                    let (size, color) = if selected { (7.0, active) } else { (5.0, normal) };
+                    let (size, color) = if selected { (8.0, active) } else { (6.0, normal) };
                     self.rect_at_linear(PATH_DOT_FIRST + dots, x, y, size, size, color);
                     dots += 1;
                 }

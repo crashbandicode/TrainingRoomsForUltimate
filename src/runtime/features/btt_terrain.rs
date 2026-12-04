@@ -4,11 +4,11 @@ use core::cell::OnceCell;
 
 use crate::model::btt::motion::SegmentCheck;
 use crate::model::btt_terrain as geometry;
-use crate::model::stage_geometry::Point;
+use crate::model::stage_geometry::{Point, Unread};
 use crate::runtime::scene;
 
 use geometry::CourseBatch;
-pub(super) use geometry::{CourseCheck, CourseCursor};
+pub(super) use geometry::{CourseCheck, CourseCursor, PointCheck};
 
 use super::{
     egg_zone,
@@ -31,6 +31,16 @@ struct NativeTerrain {
     ray: FloorRay,
 }
 
+impl NativeTerrain {
+    fn solid(&self, from: Point, to: Point) -> Result<Option<geometry::RayContact>, Unread> {
+        // The borrowed edge and its neighbour are consumed before another ray.
+        unsafe { self.ray.solid_edge(from, to) }?
+            .map(|edge| geometry::contact_for_span(from, to, edge, stage_geometry::solid_neighbour))
+            .transpose()
+            .map(Option::flatten)
+    }
+}
+
 /// This reader never outlives the real primary fighter callback that made it.
 pub(super) struct LiveTerrain {
     fighter: usize,
@@ -46,6 +56,36 @@ impl LiveTerrain {
             stage,
             native: OnceCell::new(),
         }
+    }
+
+    fn native(&self) -> Option<&NativeTerrain> {
+        self.native.get_or_init(|| {
+            if self.stage < 0
+                || self.fighter == 0
+                || !(scene::is_native_training() || scene::lobby_term())
+            {
+                return None;
+            }
+            let (blast, ray) = unsafe { (egg_zone::blast()?, FloorRay::new(self.fighter)?) };
+            Some(NativeTerrain { blast, ray })
+        })
+        .as_ref()
+    }
+
+    pub(super) fn point(&self, at: Point) -> PointCheck {
+        if states::is_loading() {
+            return PointCheck::Unread;
+        }
+        let Some(native) = self.native() else {
+            return PointCheck::Unread;
+        };
+        geometry::point(
+            native.blast,
+            at,
+            mapped(self.stage, at, at),
+            |a, b| native.solid(a, b),
+            &mut &native.ray,
+        )
     }
 
     pub(super) fn segment(&self, from: Point, to: Point) -> SegmentCheck {
@@ -65,34 +105,48 @@ impl LiveTerrain {
     fn certify(&self, from: Point, to: Point) -> SegmentCheck {
         // The main outline can stop an entry but does not cover disconnected
         // solids. An otherwise clear span still needs the native query.
-        let mapped_to = match mapped(self.stage, from, to) {
-            SegmentCheck::Unread => return SegmentCheck::Unread,
-            SegmentCheck::Clipped(point) => point,
-            _ => to,
+        let mapped_result = mapped(self.stage, from, to);
+        #[cfg(feature = "diag")]
+        let observe_mapped = |kind, end| {
+            use crate::runtime::diag_reload::{pack_floats, path_event};
+            path_event(42, kind, from, pack_floats(to), pack_floats(end));
+        };
+        let mapped_to = match mapped_result {
+            SegmentCheck::Unread => {
+                #[cfg(feature = "diag")]
+                observe_mapped(3, to);
+                return SegmentCheck::Unread;
+            }
+            SegmentCheck::Clipped(point) => {
+                #[cfg(feature = "diag")]
+                observe_mapped(1, point);
+                point
+            }
+            SegmentCheck::Pending => {
+                #[cfg(feature = "diag")]
+                observe_mapped(2, to);
+                to
+            }
+            SegmentCheck::Clear => {
+                #[cfg(feature = "diag")]
+                observe_mapped(0, to);
+                to
+            }
         };
         if states::is_loading() {
+            #[cfg(feature = "diag")]
+            observe_mapped(4, mapped_to);
             return SegmentCheck::Pending;
         }
-        let Some(native) = self.native.get_or_init(|| {
-            if self.stage < 0
-                || self.fighter == 0
-                || !(scene::is_native_training() || scene::lobby_term())
-            {
-                return None;
-            }
-            let (blast, ray) = unsafe { (egg_zone::blast()?, FloorRay::new(self.fighter)?) };
-            Some(NativeTerrain { blast, ray })
-        }) else {
+        let Some(native) = self.native() else {
+            #[cfg(feature = "diag")]
+            observe_mapped(5, mapped_to);
             return SegmentCheck::Unread;
         };
-        let status = geometry::native(native.blast, from, mapped_to, |a, b| {
-            // The borrowed edge and its neighbour are consumed before another ray.
-            unsafe { native.ray.solid_edge(a, b) }?
-                .map(|edge| geometry::contact(a, b, edge, stage_geometry::solid_neighbour))
-                .transpose()
-                .map(Option::flatten)
-        });
+        let status = geometry::native(native.blast, from, mapped_to, |a, b| native.solid(a, b));
         if status.is_clear() && mapped_to != to {
+            #[cfg(feature = "diag")]
+            observe_mapped(6, mapped_to);
             SegmentCheck::Clipped(mapped_to)
         } else {
             status

@@ -442,7 +442,8 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert_eq!(btt.matches("request_buffs(").count(), 1);
     assert!(body(btt, "fn dispatch(", "\n}\n").contains("} else if reload && init {"));
     let pass = body(btt, "unsafe fn pass(", "\n}\n");
-    assert!(at(pass, "dispatch(&mut mode, true)") < at(pass, "if on &&") && pass.contains("dispatch(&mut mode, false)"));
+    assert!(pass.contains("dispatch(&mut mode, true, save_at);\n        if on && !super::states::buff_hold()")
+        && pass.contains("dispatch(&mut mode, false, save_at)"));
     assert!(body(btt, "pub unsafe fn poll(", "\n}\n").contains("buff_hold()"));
     assert!(pass.contains("if on && !super::states::buff_hold()"));
     // The lobby's quick reset is a load: it asks for nothing.

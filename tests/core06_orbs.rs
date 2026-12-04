@@ -30,6 +30,22 @@ fn a_start_outside_the_picture_gets_a_pointer_at_the_border() {
     let corner = orbs::edge_pointer([half_x + 100.0, half_y + 100.0]).unwrap();
     assert_eq!(corner[0], [half_x - 40.0, half_y - 90.0]);
     assert!(corner.iter().all(|p| p[0].abs() <= half_x && p[1].abs() <= half_y));
+    for x in [-1.0_f32, 0.0, 1.0] {
+        for y in [-1.0_f32, 0.0, 1.0] {
+            let boundary = [x * half_x, y * half_y];
+            assert!(orbs::cursor_edge_picture(boundary).is_none());
+            let outside = [x * (half_x + 1.0), y * (half_y + 1.0)];
+            let marker = orbs::cursor_edge_picture(outside);
+            if x == 0.0 && y == 0.0 {
+                assert!(marker.is_none());
+            } else {
+                let marker = marker.unwrap();
+                assert_eq!(marker.band, orbs::edge_pointer(outside).unwrap()[0]);
+                assert!(marker.band[0].abs() + marker.size / 2.0 <= half_x);
+                assert!(marker.band[1].abs() + marker.size / 2.0 <= half_y);
+            }
+        }
+    }
     let extreme = orbs::edge_pointer([f32::MAX, f32::MAX]).unwrap();
     assert!(extreme.iter().flatten().all(|value| value.is_finite()));
     assert_ne!(extreme[0], extreme[1]);

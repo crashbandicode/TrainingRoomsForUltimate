@@ -22,15 +22,22 @@ def main():
     btt = (ROOT / "src/model/btt.rs").read_text()
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
+    fighter_pass = item(runtime, "unsafe fn pass(")
+    check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
+    admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
+    placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
+    placement_owner = item(runtime, "fn owns_terrain_pass(") if "fn owns_terrain_pass(" in runtime else ""
     native_geometry = (ROOT / "src/runtime/features/stage_geometry.rs").read_text()
     speed = (ROOT / "src/model/lobby_speed.rs").read_text()
     chords = (ROOT / "src/runtime/features/chords.rs").read_text()
     chord_step = chords[chords.index("    let step_hidden ="):chords.index("    crate::runtime::features::game_speed::frame_step_poll(")]
     solid_edge = item(native_geometry, "pub(super) unsafe fn solid_edge(")
     select = poll[poll.index("    if mode.pending_hot().is_some()"):poll.index("    let _ = sync_course_geometry(")]
-    dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    hide")]
+    dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    publish_path_input(")]
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
+        "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
+        "pub(crate) fn check_placements(",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
@@ -69,6 +76,9 @@ struct RuleHandle(u32);
 impl RuleHandle { const ANY: Self = Self(0); }
 const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
 mod btt {
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    #[repr(u8)]
+    PLACEMENT_STEP
     pub type TerrainLoad = ();
     pub mod motion {
         #[derive(Clone, Copy)]
@@ -82,16 +92,23 @@ mod btt {
         }
     }
 }
-use btt::motion;
+use btt::{motion, PlacementStep};
 #[derive(Clone, Copy, Debug)]
 HOT
 #[derive(Clone, Copy, Debug)]
 ASK
+CHECK_SAVE_CONST
+impl Ask {
+    SAVE_NEEDS_CHECK
+}
+enum PointCheck { Legal }
+fn point_refusal(_: PointCheck) -> Option<&'static str> { None }
+fn too_close(_: &[[f32; 2]], _: [f32; 2]) -> bool { unreachable!() }
 struct Btt {
     phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, still: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
-    attempt_change: Option<AttemptChange>, wrong_flash: u32, unchecked: u8, rules: RuleHandle,
+    attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, queued_purple: u32, start_queued: bool, rules: RuleHandle,
     placement_revision: u32, terrain_load: Option<()>,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
     pending_hot: Option<Hot>, allowed_paths: u32, paths_handle: RuleHandle, paths: motion::CompiledPaths,
@@ -103,8 +120,11 @@ impl Btt {
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
     // This fence fixture drives Load and Start without entering a target panel.
     fn clear_path_editor(&mut self) {}
+    fn settled_path_anchor(&mut self, _: usize, _: Option<usize>) { unreachable!() }
+    fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn preview_tick(&self) -> Option<u32> { None }
     fn path_waits_for_frame(&self) -> bool { false }
+    fn path_draft(&self) -> Option<u8> { None }
     fn path_panel(&self) -> Option<u8> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
     fn settle_path_edit(&mut self, _: impl FnMut(u32) -> Option<bool>) {}
@@ -114,6 +134,7 @@ impl Btt {
     // controls this probe sends. Cursor, camera and other controls are absent.
     fn placing(&mut self, p: Pad, _: u16, _: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
         let pressed = |x: u8| p.pressed & bit(x) != 0;
+        let pick = 0;
         PLUS_BRANCH
         if p.load { self.load(0); }
     }
@@ -126,11 +147,16 @@ mod notices { pub fn post(_: &str, _: &str, _: u16, _: [u8; 4]) {} }
 fn on() -> bool { true }
 COURSE_EPOCH_STRUCT
 COURSE_EPOCH_ROOT_FN
-struct Queue(std::sync::Mutex<Vec<(CourseEpoch, Ask)>>);
+fn save_epoch() -> CourseEpoch { course_epoch() }
+static DEPARTED: AtomicBool = AtomicBool::new(false);
+struct Queue(std::sync::Mutex<Vec<(CourseEpoch, Ask)>>, AtomicBool);
 impl Queue {
     fn post(&self, ask: (CourseEpoch, Ask)) -> bool { self.0.lock().unwrap().push(ask); true }
+    fn post_held(&self, _: (CourseEpoch, Ask)) -> bool { self.1.store(true, Ordering::Release); true }
+    fn has_held(&self) -> bool { self.1.load(Ordering::Acquire) }
 }
-static ASKS: Queue = Queue(std::sync::Mutex::new(Vec::new()));
+static ASKS: Queue = Queue(std::sync::Mutex::new(Vec::new()), AtomicBool::new(false));
+fn discard_held_saves() { ASKS.1.store(false, Ordering::Release); }
 struct CourseStart(AtomicU32);
 COURSE_IMPL
 static COURSE: CourseStart = CourseStart::new();
@@ -183,6 +209,10 @@ mod egg_zone {
     pub fn with_main<T>(_: i32, _: Option<[f32; 2]>, _: impl FnOnce(()) -> T) -> Option<T> { None }
 }
 mod model {
+    pub mod game_speed {
+        #[derive(PartialEq)]
+        pub enum Speed { X1, OneFrame }
+    }
     pub mod hw_evidence { pub enum BttPath { SelectedBreak, AnyBreak } }
     pub mod edge_juggle {
         pub mod perfect {
@@ -190,6 +220,7 @@ mod model {
         }
     }
 }
+STOP_TRACE_PEN_FN
 DISPATCH_FN
 
 #[derive(Clone, Copy)]
@@ -271,6 +302,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let sample = Sample { held, pressed, gamecube: false };
     let stick = [0.0; 2];
     let save = false;
+    let save_at = save_epoch();
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
@@ -281,6 +313,57 @@ fn assert_clock_held(b: &mut Btt, state: u32) {
     b.pass_indexed(true, |_, _| false);
     assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (state, Phase::Ready, 0));
 }
+fn check_refused_hot_start(mode: &mut Btt) {
+    let old_layout = mode.layout().to_vec();
+    let old_rules = mode.rules;
+    let step = |mode: &mut Btt| {
+        let at = POPO;
+        let stage = stage();
+        let owners = Owners;
+        PLACEMENT_ADMISSION
+            mode.check_placements(|_| PointCheck::Legal);
+        }
+        if mode.pending_hot().is_some() && commit_hot_load(mode, |_, _| CourseCheck::Reject) {
+            dispatch(mode, true, save_epoch());
+        }
+        sync_course_geometry(mode);
+        dispatch(mode, true, save_epoch());
+    };
+    // Run both real dispatch branches. Buff requests in the second scenario
+    // would hit the fixture's existing panic if the refused Start escapes.
+    for restore in [true, false] {
+        START_SAVE.store(restore, Ordering::Release);
+        mode.five[0].as_mut().unwrap().moving = true;
+        let before_load = course_epoch();
+        poll(mode, bit(PLUS), bit(PLUS), true);
+        assert!(mode.pending_hot().is_some() && mode.start_queued);
+        let load_epoch = course_epoch();
+        // Admitting the chord retires requests for the preceding layout while keeping its binding.
+        assert_eq!(load_epoch, CourseEpoch { layout: before_load.layout.wrapping_add(1), ..before_load });
+        TERRAIN_REJECT.store(true, Ordering::Release);
+        step(mode);
+        assert!(mode.pending_hot().is_none(), "the moving layout was refused");
+        step(mode);
+        assert_eq!((mode.phase(), mode.layout(), mode.rules), (Phase::Placing, old_layout.as_slice(), old_rules),
+            "a refused Load must not run the prior bound course on the next primary pass");
+        assert!(mode.attempt_change.is_none() && !mode.reload);
+        assert!(ASKS.0.lock().unwrap().is_empty(), "no Use, Race or restore was requested");
+        assert_eq!(COURSE.state() & CourseStart::MASK, 0);
+        assert_eq!(course_epoch(), load_epoch, "refusal must not advance the epoch again");
+        TERRAIN_REJECT.store(false, Ordering::Release);
+    }
+    START_SAVE.store(true, Ordering::Release);
+    poll(mode, 0, 0, false);
+    poll(mode, bit(PLUS), bit(PLUS), false);
+    assert_eq!(mode.phase(), Phase::Ready, "fresh Plus can start the retained course");
+    assert_eq!((mode.layout(), mode.rules), (old_layout.as_slice(), old_rules));
+    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [ (epoch, Ask::Race(_)) ]
+        if *epoch == course_epoch()));
+    COURSE.cancel();
+    ASKS.0.lock().unwrap().clear();
+    mode.phase = Phase::Placing;
+}
+
 fn main() {
     let id = FixedPath("new-course");
     let mut saved = [[0.0; 2]; MAX];
@@ -289,13 +372,17 @@ fn main() {
         phase: Phase::Placing, stage: 10, n: 1, purple: 0, broken: 0, at: [[0.0; 2]; MAX],
         bursts: [None; 2], frames: 0, left: 0, still: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
-        attempt_change: None, wrong_flash: 0, unchecked: 1, rules: RuleHandle(0),
+        attempt_change: None, wrong_flash: 0, queued: 0, queued_purple: 0, start_queued: false, rules: RuleHandle(0),
         placement_revision: 0, terrain_load: None, course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
             at: saved, purple: 0, rules: RuleHandle(7) })],
         ask: None, pending_hot: None, allowed_paths: u32::MAX, paths_handle: RuleHandle::ANY,
         paths: motion::CompiledPaths, path_signature: 0, path_generation: 0, poses: [[[0.0; 2]; 6]; 2],
     };
+    if matches!(std::env::var("BTT_START_FENCE_CASE").as_deref(), Ok("nana")) {
+        check_primary_placement_admission(&mut b);
+        return;
+    }
     // Native terrain may take several admitted passes. A rejection keeps
     // the exact active layout and cannot queue the candidate's save binding.
     poll(&mut b, 0, 0, true);
@@ -305,20 +392,20 @@ fn main() {
     poll(&mut b, 0, 0, false);
     assert!(b.pending_hot().is_none());
     assert!(course_snapshot_ready());
-    assert_eq!((b.n, b.unchecked, b.rules.0), (1, 1, 0));
+    assert_eq!((b.n, b.queued, b.rules.0), (1, 0, 0));
     assert!(ASKS.0.lock().unwrap().is_empty());
 
     b.five[0].as_mut().unwrap().moving = false;
     WRITER_BUSY.store(true, Ordering::Release);
     poll(&mut b, 0, 0, true);
-    assert_eq!((b.n, b.unchecked, b.rules.0), (1, 1, 0));
+    assert_eq!((b.n, b.queued, b.rules.0), (1, 0, 0));
     assert!(b.pending_hot().is_some());
     assert!(!course_snapshot_ready());
     poll(&mut b, bit(PLUS), bit(PLUS), false);
     assert_eq!(b.phase, Phase::Placing, "while the writer is busy, the preceding layout stays in Placement");
     WRITER_BUSY.store(false, Ordering::Release);
     poll(&mut b, 0, 0, false);
-    assert_eq!((&b.at[..b.n], b.unchecked, b.rules.0), (&saved[..2], 0, 7));
+    assert_eq!((&b.at[..b.n], b.queued, b.rules.0), (&saved[..2], 0, 7));
     assert!(course_snapshot_ready());
     assert_eq!(COURSE_EPOCH.load(Ordering::Acquire), 2);
     poll(&mut b, bit(PLUS), bit(PLUS), false);
@@ -346,12 +433,41 @@ fn main() {
     b.pass_indexed(true, |_, _| false);
     assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (0, Phase::Running, 1));
     score_with_writer_held(&mut b, id);
+    b.purple = 0; // The preceding scoring scenario intentionally marked slot 2 purple.
     ASKS.0.lock().unwrap().clear();
     b.phase = Phase::Placing;
     let next = b.five[0].as_mut().unwrap();
     next.id = FixedPath("second-course");
     next.rules = RuleHandle(8);
     next.stamp = 14;
+    next.n = 1;
+    b.attempt_change = None;
+    TERRAIN_REJECT.store(false, Ordering::Release);
+    check_refused_hot_start(&mut b);
+    b.five[0].as_mut().unwrap().moving = false;
+
+    // Separate polls while simulation is held: an admitted Plus owns the
+    // original two-red layout and its current binding, not this later Load.
+    b.at[2] = [25.0, 18.0];
+    b.queued = 1;
+    poll(&mut b, bit(PLUS), bit(PLUS), false);
+    poll(&mut b, 0, 0, false);
+    assert!(b.start_queued && b.phase == Phase::Placing);
+    poll(&mut b, 0, 0, true);
+    assert!(b.pending_hot().is_none(), "later Load cannot queue over a held Start");
+    assert!(ASKS.0.lock().unwrap().is_empty());
+    b.n += usize::from(core::mem::take(&mut b.queued));
+    b.start_queued = false;
+    b.start_placed(false);
+    dispatch(&mut b, true, save_epoch());
+    assert_eq!((b.n, b.red_mask().count_ones(), b.rules, b.phase), (3, 3, RuleHandle(7), Phase::Ready));
+    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]),
+        "Start retains the existing binding, so there is no later Ask::Use");
+    COURSE.cancel();
+    ASKS.0.lock().unwrap().clear();
+    b.phase = Phase::Placing;
+
+    // A Load and Plus admitted in a single poll still bind then start.
     WRITER_BUSY.store(true, Ordering::Release);
     poll(&mut b, bit(PLUS), bit(PLUS), true);
     assert!(b.pending_hot().is_some());
@@ -379,21 +495,74 @@ fn main() {
     assert!(b.path_edit_matches(&edit, b.rules, b.allowed_paths), "Plus discarded the submitted path");
     b.restart(AttemptChange::Fresh); // accepted edit refreshes the still-held Ready course
     COURSE_FENCE.complete_edit();
-    dispatch(&mut b, true);
-    dispatch(&mut b, true);
+    dispatch(&mut b, true, save_epoch());
+    dispatch(&mut b, true, save_epoch());
     assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]));
     assert!(!b.path_edit_matches(&edit, b.rules, b.allowed_paths));
     close_options::check();
+    b.phase = Phase::Placing;
     step_load::check(&mut b);
+    check_primary_placement_admission(&mut b);
+}
+
+const POPO: usize = 0x20_000;
+const NANA: usize = 0x30_000;
+mod natives {
+    pub unsafe fn module_accessor(entry: u32) -> Option<usize> {
+        (entry == 0).then_some(super::POPO)
+    }
+}
+PLACEMENT_OWNER
+struct Owners;
+impl Owners {
+    fn covers_strip(&self) -> bool { false }
+}
+
+fn check_primary_placement_admission(mode: &mut Btt) {
+    mode.phase = Phase::Placing;
+    mode.queued = 1;
+    mode.start_queued = true;
+    assert!(ASKS.post_held((save_epoch(), Ask::Discard)));
+    let stage = stage();
+    let owners = Owners;
+    let mut certified = 0;
+    let mut dispatched = 0;
+    let mut pass = |mode: &mut Btt, at| {
+        PLACEMENT_ADMISSION
+            certified += 1;
+            mode.queued = 0;
+            mode.start_queued = false;
+            if ASKS.has_held() {
+                discard_held_saves();
+                dispatched += 1;
+            }
+        }
+        (certified, dispatched)
+    };
+    assert_eq!(pass(mode, NANA), (0, 0), "partner must leave the held batch untouched");
+    assert!(mode.start_queued && mode.queued == 1 && ASKS.has_held());
+    assert_eq!(pass(mode, POPO), (1, 1), "only the primary may certify and release Save");
+    assert_eq!(pass(mode, POPO), (1, 1), "same work cannot be certified twice");
+    assert!(!mode.placement_pending() && !ASKS.has_held());
 }
 
 use step_load::publish_path_input;
 
+mod game_speed {
+    use super::{AtomicBool, Ordering, model::game_speed::Speed};
+    pub(super) static HELD: AtomicBool = AtomicBool::new(false);
+    pub fn one_frame() -> bool { true }
+    pub fn current() -> Speed {
+        if HELD.load(Ordering::Relaxed) { Speed::OneFrame } else { Speed::X1 }
+    }
+}
+
 mod step_load {
-    use super::{AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, course_epoch, stage};
+    use super::{ASKS, Ask, AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, btt, course_epoch, discard_held_saves, save_epoch, stage};
     use std::{collections::VecDeque, sync::{Mutex, MutexGuard}};
 
-    static PATH_STEP: AtomicBool = AtomicBool::new(false);
+    STEP_NEEDED
+    static PATH_STEP: AtomicU8 = AtomicU8::new(0);
     static PATH_MODAL: AtomicBool = AtomicBool::new(false);
     static DEPARTED: AtomicBool = AtomicBool::new(false);
     static PHASE: AtomicU8 = AtomicU8::new(Phase::Placing as u8);
@@ -438,13 +607,33 @@ mod step_load {
             }
         };
         check(false);
+        b.queued = 1;
+        let prompt = || PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED;
+        publish_path_input(b, true);
+        check(true);
+        assert_eq!(prompt(), 0, "ordinary speed never shows the Step prompt");
+        super::game_speed::HELD.store(true, Ordering::Relaxed);
+        publish_path_input(b, true);
+        assert_eq!(prompt(), btt::PlacementStep::Target as u8);
+        assert!(ASKS.post_held((save_epoch(), Ask::Discard)));
+        publish_path_input(b, true);
+        check(true);
+        assert_eq!(prompt(), btt::PlacementStep::Save as u8);
+        publish_path_input(b, false);
+        assert_eq!(prompt(), btt::PlacementStep::Save as u8, "hold persists until certification");
+        b.queued = 0;
+        discard_held_saves();
+        publish_path_input(b, false);
+        check(false);
+        assert_eq!(prompt(), 0, "the admitted pass cleared the step prompt");
 
         // The chord owns the exact held load. Native certification needs another real pass.
         b.pending_hot = Some(hot);
-        publish_path_input(b);
+        publish_path_input(b, false);
         check(true);
+        assert_eq!(prompt(), 0, "Load still admits a step without claiming it is a Save");
         b.pending_hot = None;
-        publish_path_input(b);
+        publish_path_input(b, false);
         check(false);
 
         // Menu work permits a step only for the current ready moving load.
@@ -570,12 +759,17 @@ mod close_options {
         ("HOT", item(btt, "pub struct Hot").replace('#[cfg(target_os = "switch")]', "")
                  .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
+        ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
+        ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
+        ("STEP_NEEDED", next(line for line in runtime.splitlines() if line.startswith("const STEP_NEEDED:"))),
+        ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),
         ("SELECT", select.replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
         ("COURSE_IMPL", item(btt, "impl CourseStart {")),
         ("COURSE_FENCE_IMPL", item(btt, "impl CourseFence {")),
         ("RETIRE_FN", item(runtime, "pub(super) fn retire_course_requests()").removeprefix("pub(super) ")),
+        ("STOP_TRACE_PEN_FN", item(runtime, "fn stop_trace_pen(").replace("super::egg_zone", "egg_zone")),
         ("DISPATCH_FN", item(runtime, "fn dispatch(").replace("super::states", "states").replace("super::hitbox", "hitbox")),
         ("DISPATCH", dispatch),
         ("COMMIT_HOT", item(runtime, "fn commit_hot_load(")),
@@ -592,6 +786,8 @@ mod close_options {
         ("SET_COURSE_OPTIONS_FN", item(runtime, "pub fn set_course_options(")),
         ("PLACING_FN", item(runtime, "pub fn placing(")),
         ("PATH_STEP_FN", item(runtime, "pub(super) fn path_step_pending(")),
+        ("PLACEMENT_OWNER", placement_owner),
+        ("PLACEMENT_ADMISSION", "        if " + placement_admission.replace("super::states", "states") + " {"),
         ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),
         ("STEP_BUTTONS", next(line for line in speed.splitlines() if line.startswith("pub const STEP_BUTTONS:"))),
         ("STEP_MASK", item(speed, "pub const fn step_mask(")),
@@ -606,8 +802,8 @@ mod close_options {
         subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "-Awarnings",
                         d / "probe.rs", "-o", d / "probe"], check=True)
         subprocess.run([d / "probe"], check=True)
-        required = "if !super::tech_surfaces::guarded() {\n            return Err(Unread);"
-        assert 0 <= solid_edge.find(required) < solid_edge.index("cast(self.cast"), (
+        guard = item(solid_edge, "if !super::tech_surfaces::guarded()")
+        assert "return Err(Unread);" in guard and solid_edge.index(guard) + len(guard) < solid_edge.index("cast(self.cast"), (
             "a failed Tech surface guard must prevent the solid-edge cast and borrowed line reads"
         )
     return 0
