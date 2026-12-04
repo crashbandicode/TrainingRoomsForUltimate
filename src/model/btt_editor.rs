@@ -4,7 +4,7 @@ use super::motion::{DraftSample, PathDraft, PathEdit, SegmentCheck, MAX_MOVING_P
 use super::super::chords::logical::{R, ZR};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PathEntry { Trace, Options }
+pub enum PathEntry { Trace, Options, Preview }
 
 struct Drawing {
     slot: u8,
@@ -96,6 +96,9 @@ impl Btt {
     pub fn set_path_pad_style(&mut self, gamecube: bool) { self.editor.gamecube = gamecube; }
 
     pub(super) fn write_path_notice(&self, out: &mut impl Write) -> Option<fmt::Result> {
+        if self.editor.preview.is_some() && self.editor.panel.is_none() {
+            return Some(out.write_str("Preview course · B back"));
+        }
         if self.editor.choose.is_some() {
             return Some(out.write_str("Point at a target · A choose · B back"));
         }
@@ -185,12 +188,22 @@ impl Btt {
         self.editor.preview = None;
         self.editor.drawing = None;
         self.msg.1 = 0;
+        if action == PathEntry::Preview {
+            self.editor.choose = None;
+            self.start_preview();
+        }
+    }
+
+    fn start_preview(&mut self) {
+        self.editor.preview = Some(0);
+        self.editor.first_preview_frame = true;
     }
 
     fn begin_path(&mut self, action: PathEntry, slot: u8, latched: bool) {
         self.msg.1 = 0;
         match action {
             PathEntry::Options => self.editor.panel = Some((slot, 0)),
+            PathEntry::Preview => self.start_preview(),
             PathEntry::Trace => {
                 if !self.moving_slot(usize::from(slot)) && (0..self.n).filter(|&i| self.moving_slot(i)).count() == MAX_MOVING_PATHS {
                     // restriction: btt-moving-path-count
@@ -231,10 +244,9 @@ impl Btt {
         let (slot, row) = self.editor.panel.expect("open target options");
         let pressed = |button| p.pressed & bit(button) != 0;
         if pressed(B) {
-            if self.editor.preview.take().is_none() { self.editor.panel = None; }
+            self.editor.panel = None;
             return;
         }
-        if self.editor.preview.is_some() { return; }
         if pressed(DPAD_UP) || pressed(DPAD_DOWN) {
             self.editor.panel = Some((slot, (row + if pressed(DPAD_UP) { 4 } else { 1 }) % 5));
             return;
@@ -266,10 +278,7 @@ impl Btt {
                 edit.len = 0;
                 self.submit_path(edit, Undo::Remember(old), submit);
             }
-            4 => {
-                self.editor.preview = Some(0);
-                self.editor.first_preview_frame = true;
-            }
+            4 => self.start_preview(),
             _ => {}
         }
     }
@@ -280,7 +289,11 @@ impl Btt {
         let pressed = |button| p.pressed & bit(button) != 0;
         let layout_chord = p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0;
         let layout_action = p.save || p.load || layout_chord;
-        if self.editor.panel.is_some() && (!layout_action || self.editor.preview.is_some()) {
+        if self.editor.preview.is_some() {
+            if pressed(B) { self.editor.preview = None; }
+            return Pad::default();
+        }
+        if self.editor.panel.is_some() && !layout_action {
             self.panel_input(p, submit);
             return Pad::default();
         }

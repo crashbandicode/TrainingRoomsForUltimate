@@ -55,6 +55,49 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn preview_entry_matches_target_options() {
+        for with_path in [false, true] {
+            let mut menu = placed();
+            let mut panel = placed();
+            if with_path {
+                install(&mut menu, 2048);
+                install(&mut panel, 2048);
+            }
+            let count = menu.layout().len();
+            let cursor = menu.cursor();
+            menu.choose_path_entry(PathEntry::Preview);
+            tap(&mut panel, ZR);
+            tap(&mut panel, DPAD_UP);
+            tap(&mut panel, A);
+            for tick in 0..5 {
+                assert_eq!(menu.advance_path_preview(), panel.advance_path_preview());
+                assert_eq!(menu.preview_tick(), Some(tick));
+                assert_eq!(menu.target_position(0), panel.target_position(0));
+                assert_eq!(menu.frames, 0);
+                assert_eq!(menu.phase(), Phase::Placing);
+            }
+            for key in [A, PLUS, X, R, ZR] {
+                assert!(tap(&mut menu, key).is_none());
+                assert_eq!(menu.layout().len(), count);
+                assert_eq!(menu.preview_tick(), Some(4));
+            }
+            tap(&mut menu, B);
+            tap(&mut panel, B);
+            assert!(menu.preview_tick().is_none() && menu.path_panel().is_none());
+            assert_eq!(menu.cursor(), cursor);
+            assert_eq!(panel.path_panel().map(|p| (p.row, p.preview)), Some((4, false)));
+            assert_eq!(menu.target_position(0), panel.target_position(0));
+        }
+        let mut empty = Btt::IDLE;
+        empty.enter(10);
+        empty.close_menu(true, true);
+        empty.choose_path_entry(PathEntry::Preview);
+        assert_eq!(empty.preview_tick(), Some(0), "the menu preview opens without selecting a target");
+        tap(&mut empty, B);
+        assert!(empty.preview_tick().is_none());
+    }
+
+    #[test]
     fn preview_returns_to_its_row_without_advancing_the_race_or_making_a_helper() {
         let mut mode = placed();
         install(&mut mode, 2048);

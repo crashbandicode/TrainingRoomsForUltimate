@@ -3545,3 +3545,11 @@ ceiling = 228810
 date = "2026-12-04"
 reason = "Any hit keeps saved choices while using ordinary scoring, and Review can browse, remove or clear those choices within the existing file limits. The grouped menu reads retained choices from the same course snapshot (+291 normalized lines)."
 approved_by = "tr-primary-4, 2026-12-04 14:01:32Z measured fix-lane budget ruling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228962
+date = "2026-12-04"
+reason = "Group Break the Targets rows, keep trace-dependent choices reachable, and enter the existing course preview from Paths (+77 normalized lines over the merged fixes)."
+approved_by = "tr-primary-4 2026-12-04 14:17:51Z, measured menu-group budget ruling."

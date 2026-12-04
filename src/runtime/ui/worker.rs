@@ -295,6 +295,7 @@ fn env() -> Env {
         waiting_room: crate::runtime::scene::lobby_active(),
         course_options,
         course_has_choices,
+        btt_trace_available: crate::runtime::features::target_trace::available(),
         course_label,
         course_revision,
         btt_projectiles_ready: crate::runtime::features::btt_projectiles::ready(),

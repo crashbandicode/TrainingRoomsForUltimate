@@ -60,7 +60,7 @@ fn place_targets_closes_the_menu_with_a_request() {
     assert!(out.place_targets && out.start == Some(Game::Btt) && !out.changed);
     assert!(!m.take_outbox().place_targets, "taken once");
     use crate::model::btt::PathEntry;
-    for (key, entry) in [("btt_trace_path", PathEntry::Trace), ("btt_path_options", PathEntry::Options)] {
+    for (key, entry) in [("btt_trace_path", PathEntry::Trace), ("btt_path_options", PathEntry::Options), ("btt_preview_course", PathEntry::Preview)] {
         let mut m = menu();
         m.activate(row(key));
         let out = m.take_outbox();

@@ -67,6 +67,7 @@ pub struct Env {
     pub course_options: super::btt::CourseOptions,
     /// Retained identities, including choices suspended by Any hit.
     pub course_has_choices: bool,
+    pub btt_trace_available: bool,
     pub course_label: super::storage::FixedPath<72>,
     pub course_revision: Option<u32>,
     /// rc.14: how many Stage Builder stages the save holds (extra tiles after the catalog on the stage grids).
@@ -94,6 +95,7 @@ impl Default for Env {
             btt_projectiles_ready: true,
             course_options: super::btt::CourseOptions::default(),
             course_has_choices: false,
+            btt_trace_available: false,
             course_label: super::storage::FixedPath::new(),
             course_revision: None,
             custom_stages: 0,
@@ -715,7 +717,20 @@ impl Menu {
     }
 
     pub fn bind_course(&mut self, revision: u32, options: super::btt::CourseOptions, label: super::storage::FixedPath<72>, has_choices: bool) {
-        self.env.course_has_choices = has_choices;
+        if self.env.course_has_choices != has_choices {
+            let group = table::BTT_HITBOXES;
+            let hitboxes = self.stack.iter().enumerate().find_map(|(at, screen)| match *screen {
+                Screen::Rows { group: current, cursor } if current == group => Some((at, cursor)),
+                _ => None,
+            });
+            let row = hitboxes.and_then(|(_, cursor)| self.sub_row(group, cursor));
+            self.env.course_has_choices = has_choices;
+            if let Some((at, _)) = hitboxes {
+                let cursor = self.sub_rows(group).position(|shown| Some(shown) == row);
+                if cursor.is_none() { self.stack.truncate(at + 1); }
+                self.stack[at] = Screen::Rows { group, cursor: cursor.unwrap_or(0) };
+            }
+        }
         self.env.course_revision = Some(revision);
         self.env.course_label = label;
         self.env.course_options = options;
@@ -731,7 +746,11 @@ impl Menu {
     }
 
     fn row_visible(&self, row: &Row) -> bool {
-        row.visible(self.env.pilot_present)
+        match row.vis {
+            table::Vis::Trace => self.env.btt_trace_available,
+            table::Vis::TraceOrChoices => self.env.btt_trace_available || self.env.course_has_choices,
+            _ => row.visible(self.env.pilot_present),
+        }
     }
 
     fn group_visible(&self, group: usize) -> bool {
@@ -977,7 +996,7 @@ impl Menu {
                 SITUATIONS.iter().filter(|(_, id)| self.get(id).iter().any(|v| *v != 0)).count(),
             ),
             Control::Editor(Editor::ShortcutSlot(slot)) => RowValue::Chord(self.env.shortcuts[usize::from(slot & 1)]),
-            Control::Editor(_) | Control::Info(_) | Control::Game(_) | Control::Start(_) => RowValue::None,
+            Control::Editor(_) | Control::Info(_) | Control::Game(_) | Control::SubRows(_) | Control::Start(_) => RowValue::None,
         }
     }
 
@@ -993,6 +1012,13 @@ impl Menu {
     /// The visible rows of sub group `group` (a game's sub-screen), in table order.
     pub fn sub_rows(&self, group: u8) -> impl Iterator<Item = usize> + '_ {
         ROWS.iter().enumerate().filter(move |(_, row)| row.group == group && self.row_visible(row)).map(|(i, _)| i)
+    }
+
+    pub fn row_groups(&self) -> impl Iterator<Item = u8> + '_ {
+        self.stack.iter().filter_map(|screen| match screen {
+            Screen::Rows { group, .. } => Some(*group),
+            _ => None,
+        })
     }
 
     fn sub_row(&self, group: u8, cursor: usize) -> Option<usize> {
@@ -1602,6 +1628,7 @@ impl Menu {
             Control::Info(_) => self.ignored = true,
             // Q4: the sub-screen opens on its first row, Start.
             Control::Game(game) => self.stack.push(Screen::Rows { group: game_group(game), cursor: 0 }),
+            Control::SubRows(group) => self.stack.push(Screen::Rows { group, cursor: 0 }),
             // Stop ends the running game and the menu stays open; Start closes it and the close starts the game (Q1).
             Control::Start(game) if self.env.running == Some(game) => {
                 (self.outbox.stop, self.env.running) = (true, None);
