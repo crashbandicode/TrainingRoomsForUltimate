@@ -1353,7 +1353,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         }
         return;
     }
-    if let Some(course) = course.filter(|_| annotations) { course.targets = targets_in_play.hud; }
+    if let Some(course) = course.filter(|_| annotations) { course.targets = targets_in_play; }
     let mut used = orbs::PaneUse::default();
     let (mut over, mut looks) = (0u32, [None; 3 + btt::LOOKS]);
     if any {

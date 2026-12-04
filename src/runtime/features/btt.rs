@@ -67,6 +67,11 @@ enum CourseAction {
 enum CourseEdit {
     Toggle(CourseSelection),
     Options(CourseOptions),
+}
+
+#[derive(Clone, Copy)]
+enum CourseCommand {
+    Menu(CourseAction),
     Path(PathEdit, PathOrigin),
 }
 
@@ -95,16 +100,16 @@ fn course_epoch() -> CourseEpoch {
 }
 
 #[derive(Clone, Copy)]
-struct CourseRequest {
+struct CourseRequest<A = CourseCommand> {
     stage: i32,
     epoch: CourseEpoch,
-    action: CourseAction,
+    action: A,
 }
 
 impl CourseRequest {
     fn path(&self) -> Option<(&PathEdit, PathOrigin)> {
         match &self.action {
-            CourseAction::Edit(CourseEdit::Path(edit, origin)) => Some((edit, *origin)),
+            CourseCommand::Path(edit, origin) => Some((edit, *origin)),
             _ => None,
         }
     }
@@ -128,7 +133,9 @@ impl CourseChange {
 
 // The fence bounds the total requests in both mailboxes. Only the writer
 // allocates reply storage; the game uses a nonblocking read.
-static COURSE_REQUESTS: Mailbox<CourseRequest, { CourseFence::CAPACITY }> = Mailbox::new();
+static COURSE_REQUESTS: Mailbox<CourseRequest<CourseAction>, { CourseFence::CAPACITY }> = Mailbox::new();
+// begin_edit admits one path only after all menu requests have finished.
+static PATH_REQUEST: Mailbox<CourseRequest, 1> = Mailbox::new();
 static COURSE_REPLIES: Mutex<VecDeque<(CourseRequest, CourseChange)>> = Mutex::new(VecDeque::new());
 
 #[derive(Default)]
@@ -168,9 +175,9 @@ pub(super) fn post_path_edit(stage_id: i32, edit: PathEdit) -> Option<u32> {
     let previous = PATH_EDIT_RESULT.load(Ordering::Relaxed);
     let ticket = (previous & !EDIT_STATUS).wrapping_add(EDIT_STATUS + 1).max(EDIT_STATUS + 1);
     PATH_EDIT_RESULT.store(ticket | EDIT_PENDING, Ordering::Release);
-    let action = CourseAction::Edit(CourseEdit::Path(edit, PathOrigin { ticket, revision, rules, mask }));
+    let action = CourseCommand::Path(edit, PathOrigin { ticket, revision, rules, mask });
     let request = CourseRequest { stage: stage_id, epoch, action };
-    if COURSE_REQUESTS.post(request) { return Some(ticket); }
+    if PATH_REQUEST.post(request) { return Some(ticket); }
     finish_course_request(request, false);
     None
 }
@@ -528,24 +535,16 @@ pub fn precision_summary() -> Option<Summary> {
     live.options.counters.then_some(live.attempt.summary())
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct TargetPictures {
-    pub(crate) looks: [eggs::Look; LOOKS],
-    pub(crate) hud: TargetHud,
-}
+pub(crate) type TargetPictures = TargetHud;
 
-impl TargetPictures {
-    pub(crate) const EMPTY: Self = Self { looks: [None; LOOKS], hud: TargetHud::EMPTY };
-}
-
-fn target_numbers(mode: &Btt, looks: &[eggs::Look; LOOKS]) -> TargetHud {
-    let mut hud = TargetHud::EMPTY;
+fn target_numbers(mode: &Btt, looks: [eggs::Look; LOOKS]) -> TargetHud {
+    let mut hud = TargetHud { looks, ..TargetHud::EMPTY };
     let assignments = (precision_visible() && mode.attempt_change().is_none()
         && matches!(mode.phase(), Phase::Ready | Phase::Running))
         .then(|| PRECISION.get().and_then(Mutex::try_lock)).flatten();
     let visible = (0..mode.layout().len()).filter(|&slot| mode.target_visible(slot));
-    for (slot, picture) in visible.zip(looks) {
-        let Some((centre, _)) = *picture else { break };
+    for (slot, picture) in visible.zip(&hud.looks) {
+        if picture.is_none() { break; }
         let bit = 1 << slot;
         if mode.moving_slot(slot) { hud.moving |= bit; }
         if mode.precision_target(slot) {
@@ -554,7 +553,7 @@ fn target_numbers(mode: &Btt, looks: &[eggs::Look; LOOKS]) -> TargetHud {
                 hud.numbers[slot] = number.number;
             }
         }
-        if (hud.moving | hud.numbered) & bit != 0 { hud.centres[slot] = centre; }
+        hud.whole_slots |= bit;
     }
     for (index, point) in mode.wrong_markers() {
         hud.flashing |= 1 << index;
@@ -909,7 +908,7 @@ pub(crate) fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>,
         }
     }
     if let Some(paths) = paths { *paths = path_hud(&mode); }
-    Some(TargetPictures { hud: target_numbers(&mode, &looks), looks })
+    Some(target_numbers(&mode, looks))
 }
 
 /// Read active targets and break animations after the stock simulation step.
@@ -925,7 +924,7 @@ pub(crate) fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> Targe
             crate::runtime::diag_reload::path_event(4, key, at, u64::from(frames),
                 (u64::from(sample_id) << 32) | look.picture as u64);
         }
-        TargetPictures { hud: target_numbers(&mode, &pictures), looks: pictures }
+        target_numbers(&mode, pictures)
     })
 }
 
@@ -1283,13 +1282,13 @@ fn service_course_requests(root: &Path) -> bool {
         if !live { finish_course_request(*request, false); }
         live
     });
-    COURSE_REQUESTS.drain(|request| {
+    let mut process = |request: CourseRequest| {
         if request.stage != stage() || request.epoch != course_epoch() {
             finish_course_request(request, false);
             return;
         }
         let change = match request.action {
-            CourseAction::Load(id) => {
+            CourseCommand::Menu(CourseAction::Load(id)) => {
                 let file = id.as_str();
                 match btt::load_candidate(root, file, request.stage) {
                     Ok(layout) => RULES.lock().intern_layout(&layout)
@@ -1301,14 +1300,14 @@ fn service_course_requests(root: &Path) -> bool {
                     }
                 }
             }
-            CourseAction::Edit(CourseEdit::Path(edit, origin)) => {
+            CourseCommand::Path(edit, origin) => {
                 if origin.current() {
                     RULES.lock().revise_path(origin.rules, origin.mask, &edit).map(CourseChange::Path)
                 } else {
                     None
                 }
             }
-            CourseAction::Edit(edit) => {
+            CourseCommand::Menu(CourseAction::Edit(edit)) => {
                 let (current, allowed) = {
                     let ready = COURSE_REPLIES.lock();
                     match ready.back().filter(|(from, _)| (from.stage, from.epoch) == (request.stage, request.epoch)) {
@@ -1322,7 +1321,6 @@ fn service_course_requests(root: &Path) -> bool {
                     match edit {
                         CourseEdit::Toggle(selection) => rules.toggle(selection),
                         CourseEdit::Options(options) => rules.options = options,
-                        CourseEdit::Path(..) => return None,
                     }
                     if !rules.fits_record() {
                         notices::post(HEADER, "Course rules exceed 4 KiB", 120, DEFAULT_COLOR);
@@ -1340,7 +1338,11 @@ fn service_course_requests(root: &Path) -> bool {
         } else {
             finish_course_request(request, false);
         }
-    });
+    };
+    COURSE_REQUESTS.drain(|menu| process(CourseRequest {
+        stage: menu.stage, epoch: menu.epoch, action: CourseCommand::Menu(menu.action),
+    }));
+    PATH_REQUEST.drain(process);
     rules_changed
 }
 
