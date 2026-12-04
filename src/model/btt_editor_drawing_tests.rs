@@ -333,6 +333,59 @@ lib_unit_tests! {
         assert_eq!(editor.mode.path_edit(slot).unwrap().via[0], paths[slot].via[0]);
     }
 
+    fn finish_menu_gesture(key: u8, one_frame: bool) {
+        let mut editor = Editor::new();
+        for _ in 0..6 { editor.poll(0, 0, 1.0); }
+        editor.poll(bit(A), bit(A), 0.0);
+        editor.mode.check_placements(|_| PointCheck::Legal);
+        editor.poll(0, 0, 0.0);
+        let original = editor.mode.layout().to_vec();
+        assert_eq!(original.len(), 2);
+        editor.mode.choose_path_entry(PathEntry::Trace);
+        editor.poll(bit(A), bit(A), 0.0);
+        for _ in 0..6 {
+            editor.poll(0, 0, 1.0);
+            editor.step(clear);
+        }
+        let tip = editor.mode.cursor().unwrap();
+        assert!(tip[0] - original[1][0] > 8.0, "a leaked A would place a third target here");
+        assert!(!editor.points().is_empty());
+        for (held, pressed) in [(bit(key), bit(key)), (bit(key), 0), (bit(key), 0), (0, 0)] {
+            editor.poll(held, pressed, 0.0);
+            if !one_frame {
+                editor.step(clear);
+                editor.mode.check_placements(|_| PointCheck::Legal);
+            }
+        }
+        if one_frame && key == A {
+            assert!(editor.edits.is_empty() && editor.mode.path_waits_for_frame());
+        }
+        editor.step(clear);
+        editor.mode.check_placements(|_| PointCheck::Legal);
+        assert!(editor.mode.path_draft().is_none());
+        assert_eq!(editor.mode.layout(), original, "a menu trace owns its ending button");
+        if key == B {
+            assert!(editor.edits.is_empty(), "B discards the draft");
+            editor.poll(bit(B), bit(B), 0.0);
+            editor.poll(0, 0, 0.0);
+            assert_eq!(editor.mode.layout(), &original[..1]);
+        } else {
+            assert_eq!(editor.edits.len(), 1);
+            assert_eq!(editor.edits[0].slot, 1);
+            assert_eq!(editor.saved().last(), Some(&tip.map(|v| (v * 10.).round() as i32)));
+        }
+    }
+
+    #[test]
+    fn menu_trace_ending_b_retains_both_targets_in_play() { finish_menu_gesture(B, false); }
+
+    #[test]
+    fn menu_trace_ending_b_retains_both_targets_in_one_frame() { finish_menu_gesture(B, true); }
+
+    #[test]
+    fn menu_trace_ending_a_keeps_the_route_without_placing() {
+        for one_frame in [false, true] { finish_menu_gesture(A, one_frame); }
+    }
 
     #[test]
     fn latched_trace_saves_the_prefix_when_a_release_point_is_unread() {
