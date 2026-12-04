@@ -1130,35 +1130,41 @@ lib_unit_tests! {
             let mut remembered = CursorLines::EMPTY;
             remembered.remember(ends);
             for fraction in [0.05_f64, 0.5, 0.95] {
-                // Seed the air side, as the rounded live contact does. Keep
-                // enough separation to survive f32 rounding at either lip.
-                let from: Point = core::array::from_fn(|i| {
-                    (a[i] + fraction * edge[i] + 0.000_008 * outward[i]) as f32
-                });
-                for side in [-0.6_f64, 0.0, 0.6] {
-                    let label = || format!("face={index} fraction={fraction} tangent={side}");
-                    let stick = core::array::from_fn(|i| (0.8 * (outward[i] + side * tangent[i])) as f32);
-                    let pad = Pad { stick, ..Pad::default() };
-                    let motion = placing_motion(&pad, 0, &mut 0);
-                    let to: Point = core::array::from_fn(|i| from[i] + motion[i]);
-                    let travel = delta(wide(to), wide(from));
-                    assert!(dot(outward, travel) > 0.0, "{}", label());
-                    if side != 0.0 {
-                        assert!(dot(tangent, travel) * side > 0.5, "{}", label());
-                    }
-                    assert_eq!(stop_cursor(&outline, from, to), to, "{}", label());
-                    assert_eq!(remembered.clip(from, to), to, "{}", label());
+                let point = |distance: f64| -> Point {
+                    core::array::from_fn(|i| (a[i] + fraction * edge[i] + distance * outward[i]) as f32)
+                };
+                let approach = point(1.0);
+                let inside = point(-1.0);
+                let hit = battlefield_cursor_cast(approach, inside, face).unwrap().unwrap();
+                let stopped = contact_point(approach, inside, hit);
+                // Check the actual rounded stop and a nearby air-side stop
+                // for which native endpoint ranking may still return the face.
+                for from in [stopped, point(0.000_008)] {
+                    for side in [-0.6_f64, 0.0, 0.6] {
+                        let label = || format!("face={index} fraction={fraction} tangent={side}");
+                        let stick = core::array::from_fn(|i| (0.8 * (outward[i] + side * tangent[i])) as f32);
+                        let pad = Pad { stick, ..Pad::default() };
+                        let motion = placing_motion(&pad, 0, &mut 0);
+                        let to: Point = core::array::from_fn(|i| from[i] + motion[i]);
+                        let travel = delta(wide(to), wide(from));
+                        assert!(dot(outward, travel) > 0.0, "{}", label());
+                        if side != 0.0 {
+                            assert!(dot(tangent, travel) * side > 0.5, "{}", label());
+                        }
+                        assert_eq!(stop_cursor(&outline, from, to), to, "{}", label());
+                        assert_eq!(remembered.clip(from, to), to, "{}", label());
 
-                    let cast = |x, y| battlefield_cursor_cast(x, y, face);
-                    let before = cast(from, to).unwrap().unwrap();
-                    let after = cast(to, from).unwrap().unwrap();
-                    assert!(before.before && !before.after && (NATIVE_START..0.0).contains(&before.t), "{}", label());
-                    assert!(after.after && !after.before && (1.0..=NATIVE_END).contains(&after.t), "{}", label());
-                    let resolved = cursor_trace_step(BATTLEFIELD_CURSOR_BLAST, from, to, &mut |x, y| {
-                        assert!([x, y] == [from, to] || [x, y] == [to, from]);
-                        cast(x, y)
-                    });
-                    assert_eq!(resolved.map(|(point, _)| point), Some(to), "{}", label());
+                        let cast = |x, y| battlefield_cursor_cast(x, y, face);
+                        let before = cast(from, to).unwrap().unwrap();
+                        let after = cast(to, from).unwrap().unwrap();
+                        assert!(before.before && !before.after && (NATIVE_START..=0.0).contains(&before.t), "{}", label());
+                        assert!(after.after && !after.before && (1.0..=NATIVE_END).contains(&after.t), "{}", label());
+                        let resolved = cursor_trace_step(BATTLEFIELD_CURSOR_BLAST, from, to, &mut |x, y| {
+                            assert!([x, y] == [from, to] || [x, y] == [to, from]);
+                            cast(x, y)
+                        });
+                        assert_eq!(resolved.map(|(point, _)| point), Some(to), "{}", label());
+                    }
                 }
             }
         }
