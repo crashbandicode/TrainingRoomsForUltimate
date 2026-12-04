@@ -1001,6 +1001,106 @@ lib_unit_tests! {
         }
     }
 
+    // Battlefield COL_00_Floor01, adjoining the lower left vertical wall.
+    // The release receipt recorded the solid coordinates but not the ray returns.
+    fn battlefield_retreat_l3() -> Line {
+        let v = |x, y| Vec2 { x, y };
+        Line {
+            ends: [v(-64.394_71, -25.111), v(-79.985_6, -8.318_714)],
+            normal: v(-0.732_835_77, -0.680_405_56),
+            floor: false, wall: false, ..edge(0)
+        }
+    }
+
+    #[test]
+    fn battlefield_underside_contact_allows_the_recorded_outward_stick() {
+        use crate::model::btt::{Btt, Pad};
+
+        let start = [-78.922_16, -9.464_111];
+        let end = [-80.602_16, -10.749_461];
+        let blast = [[-240., -140.], [240., 192.]];
+        let slope = battlefield_retreat_l3();
+        let vertices = [
+            [41.416_157, -40.118_07], [-41.396_2, -40.098_976],
+            world(slope.ends[0]), world(slope.ends[1]), [-79.985_6, 0.000_259_507_94],
+            [-74.985_6, 0.000_259_507_94], [74.989_3, 0.000_259_507_94],
+            [79.989_3, 0.000_259_507_94], [79.989_3, -8.318_714], [64.387_29, -25.103_106],
+        ];
+        let outline: [Segment; 10] = core::array::from_fn(|i| {
+            [vertices[i], vertices[(i + 1) % vertices.len()]]
+        });
+        let cast = |a, b| contact_for_span(a, b, slope, |_, _| {
+            panic!("the retreat's extension hits the interior of L3")
+        });
+        let forward = cast(start, end).unwrap().unwrap();
+        let reverse = cast(end, start).unwrap().unwrap();
+        assert!(forward.before && !forward.after && (NATIVE_START..0.0).contains(&forward.t));
+        assert!(reverse.after && !reverse.before && (1.0..=NATIVE_END).contains(&reverse.t));
+        let mut remembered = crate::model::edge_juggle::perfect::CursorLines::EMPTY;
+        remembered.remember(forward.ends);
+        assert_eq!(remembered.clip(start, end), end);
+
+        for warm in [false, true] {
+            let mut mode = Btt::IDLE;
+            mode.sense(Some(blast), 0.0);
+            mode.enter(0);
+            mode.close_menu(true, true);
+            mode.resolve_cursor_move(|_| Some(start), |_, _| panic!("no movement queued"));
+            assert_eq!(mode.draw_cursor(), Some(start));
+
+            let clip = |_, from, to| warm.then(|| {
+                crate::model::edge_juggle::perfect::stop_cursor(&outline, from, to)
+            });
+            // One poll of the stick leased for 147 ms in the native receipt.
+            let pad = Pad { stick: [-0.84, -0.642_674_74], ..Pad::default() };
+            mode.feed_snap_cursor(pad, [0.; 2], false, clip, |_, _| {
+                panic!("the retreat did not hold a snap shoulder")
+            });
+            assert_eq!(mode.draw_cursor(), Some(start), "draw waits for the real pass");
+            mode.resolve_cursor_move(|_| panic!("the last displayed point is certified"), |from, to| {
+                assert_eq!([from, to], [start, end]);
+                assert_eq!(clip(0, from, to).unwrap_or(to), end);
+                cursor_trace_step(blast, from, to, &mut |a, b| {
+                    assert!([a, b] == [from, to] || [a, b] == [to, from]);
+                    cast(a, b)
+                })
+            });
+            assert_eq!(mode.draw_cursor(), Some(end), "outward retreat, warm={warm}");
+        }
+    }
+
+    #[test]
+    fn battlefield_underside_signed_retreat_keeps_ambiguous_casts_strict() {
+        let start = [-78.922_16, -9.464_111];
+        let end = [-80.602_16, -10.749_461];
+        let slope = battlefield_retreat_l3();
+        let blast = [[-240., -140.], [240., 192.]];
+        let contact = |a, b| contact_for_span(a, b, slope, |_, _| unreachable!());
+
+        // A modeled miss or an unread return cannot corroborate the departure.
+        for reverse in [Ok(None), Err(Unread)] {
+            let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { reverse };
+            assert_eq!(cursor_trace_step(blast, start, end, &mut cast), None);
+        }
+        // A native reverse ray can hit another solid closer than L3.
+        let obstruction = Line {
+            ends: [Vec2 { x: -80., y: -11. }, Vec2 { x: -80., y: -9. }],
+            normal: Vec2 { x: -1., y: 0. }, wall: true, ..slope
+        };
+        let mut cast = |a, b| {
+            if [a, b] == [start, end] { contact(a, b) }
+            else { contact_for_span(a, b, obstruction, |_, _| unreachable!()) }
+        };
+        assert_eq!(cursor_trace_step(blast, start, end, &mut cast), None);
+
+        // The same tolerated native endpoint pair cannot certify a saved path.
+        let route = |a, b| {
+            if [a, b] == [start, end] || [a, b] == [end, start] { contact(a, b) }
+            else { Ok(None) }
+        };
+        assert_eq!(native(blast, start, end, route), SegmentCheck::Unread);
+    }
+
     #[test]
     fn btt_terrain_point_and_origin_allow_shallow_floor_but_refuse_deep_floor() {
         for (y, expected) in [
