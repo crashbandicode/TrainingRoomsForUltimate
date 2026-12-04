@@ -134,6 +134,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-clip-snap.mp4` (retired) | [Shows](#take-tut-clip-snapmp4) | `s2-replay-macro` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 7.0–53.2 s | 14,932,595 | `c50907c3c92fb62e` | none: an rc.16 film, retired on 2026-11-30; `tut-clip-playhead.mp4` replaces it |
 | `tut-toggle-p1.mp4` | [Shows](#take-tut-toggle-p1mp4) | [Film, cut](#take-tut-toggle-p1mp4) | 7,948,527 | `4a95b5b34e187e6d` | [menu](menu/recording.md#fighter-toggle) |
 | `tut-toggle-cpu.mp4` | [Shows](#take-tut-toggle-cpump4) | [Film, cut](#take-tut-toggle-cpump4) | 9,134,366 | `f2d4affabe3c01c0` | [menu](menu/recording.md#fighter-toggle) |
+| `tut-replay-window-open.mp4` | [Shows](#take-tut-replay-window-openmp4) | [Film](#take-tut-replay-window-openmp4) | 3,165,809 | `6c1b5e11a15551c8` | [menu](menu/recording.md#replay-window) |
 | `tut-clip-scrub-home.mp4` | [Shows](#take-tut-clip-scrub-homemp4) | [Film, cut](#take-tut-clip-scrub-homemp4) | 6,713,883 | `7b0c4a55203f46a1` | [menu](menu/recording.md#moves-while-you-scrub-preview-build) |
 | `tut-clip-x-preview.mp4` | [Shows](#take-tut-clip-x-previewmp4) | [Film, cut](#take-tut-clip-x-previewmp4) | 5,792,564 | `6dabd909faf837e5` | [Recording](guide/recording.md#crop) |
 | `tut-loading-ready-fighter-bodies.png` | [Shows](#take-tut-loading-ready-fighter-bodiespng) | [Film, cut](#take-tut-loading-ready-fighter-bodiespng) | 650,251 | `a87297fadbf60a4b` | [menu](menu/fighters-and-stages.md) |
@@ -290,6 +291,13 @@ The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recordi
 
 - **Shows** · In the same capture, ZL+R loads King K. Rool as the CPU; ZL+R again brings Link back.
 - **Film, cut** · `r2-toggle-cpu` of the same run, 6.5–29.0 s, whole frame; recorder 0 dropped, 37000/37000 ms; 56–60 distinct FPS, one second at 53
+
+<a id="take-tut-replay-window-openmp4"></a>
+
+**tut-replay-window-open.mp4**
+
+- **Shows** · Opens the Training menu and selects Replay window under Recording. Two captures appear, the 3,080-frame capture opens in the clip editor, and the playhead moves to frame 180.
+- **Film** · XPS, run `refilm-r77-v050-xps`, take `replay-window-open (clean take)`. Eden built-in MP4, avcodec:h264_vaapi (hardware). v0.5.0 `60855ca8`, 2026-12-04. Whole frame, original speed, 1280×720, 13.500 s, 563 frames, 0 recorder drops, 41.70 output FPS. Sampled game FPS: 39.06 median (36.96–45.98, 6 samples).
 
 <a id="take-tut-clip-scrub-homemp4"></a>
 
