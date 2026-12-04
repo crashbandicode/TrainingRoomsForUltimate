@@ -178,22 +178,7 @@ impl CompiledPaths {
 
     pub(crate) fn validate(anchors: &[[f32; 2]], paths: &[SavedPath]) -> bool {
         inspect_paths(anchors, paths, |_, _, anchor, path| {
-            // The Manhattan sum bounds the Euclidean sum. Only extremely long
-            // courses need exact arc lengths for validation.
-            let mut points = fixed_points(anchor, path);
-            let mut previous = points.next()??;
-            let mut bound = 0u64;
-            for fixed in points {
-                let next = fixed?;
-                bound += u64::from(previous[0].abs_diff(next[0]))
-                    + u64::from(previous[1].abs_diff(next[1]));
-                previous = next;
-            }
-            if bound > u64::from(u32::MAX) {
-                (measure(fixed_points(anchor, path), |_, _| {})? != 0).then_some(())
-            } else {
-                (bound != 0).then_some(())
-            }
+            (measure(fixed_points(anchor, path), |_, _| {})? != 0).then_some(())
         })
         .is_some()
     }
