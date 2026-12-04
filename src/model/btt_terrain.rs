@@ -1035,6 +1035,25 @@ lib_unit_tests! {
             if from[0] == to[0] { Ok(None) } else { exact(from, to, gap) }
         });
         assert_eq!(status, SegmentCheck::Unread);
+        // The actual native adapter preserves the two records. The nearer
+        // wall can hide at most this fixture's gap, 2^-20 world units.
+        assert_eq!(paired_surface(start, end, wall(gap)), SegmentCheck::Clear);
+
+        // The shallow side of a known, almost parallel solid: 0.619846
+        // units after first contact, but only 0.0000005084 inward.
+        let from = [-2.5, -1.0];
+        let a = [-69.541_86, -27.816_81];
+        let b = [142.168_8, 56.867_653];
+        let ring = |lift: f32| {
+            let a = [a[0], a[1] + lift];
+            let b = [b[0], b[1] + lift];
+            let c = [b[0], -100.0];
+            let d = [a[0], -100.0];
+            [[a, b], [b, c], [c, d], [d, a]]
+        };
+        assert_eq!(mapped(&ring(0.0), from, end), SegmentCheck::Clear);
+        assert_eq!(paired_surface(from, end, wall(gap)), SegmentCheck::Clear);
+        assert_ne!(mapped(&ring(0.001_2), from, end), SegmentCheck::Clear);
     }
 
     struct Column<F>(F);
