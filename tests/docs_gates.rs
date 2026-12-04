@@ -4,6 +4,7 @@
 //! a "newest" or "current" sentence that names another one, and a quoted notice or refusal text that is not a string literal
 //! of the code the release build compiles (test, simulator and diag-only code do not count). The rules, the forge's slug rules and the allowlists (each entry with its reason) are at the top of that file.
 //!
+//! The release body checker validates the dual-renderer video lead, Markdown shape and word budgets offline.
 //! The fixtures (`tools/test_docs_check.py`, `tools/test_check_external_links.py`) prove each rule fails on a seeded
 //! break and passes on the clean case; the external-link script's tests use a server on 127.0.0.1 only. The network check
 //! itself (`tools/check_external_links.py`) is a release step and is not run here (docs/BUILD.md, "Release checklist").
@@ -43,4 +44,9 @@ fn the_docs_have_no_broken_link_anchor_orphan_or_stale_release() {
 #[test]
 fn the_hardware_evidence_tool_checks_the_frozen_log_format() {
     python("test_hw_evidence.py");
+}
+
+#[test]
+fn the_release_body_checker_rejects_each_seeded_break() {
+    python("test_release_body_check.py");
 }

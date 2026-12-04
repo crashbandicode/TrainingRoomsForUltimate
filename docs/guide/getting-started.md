@@ -1,11 +1,22 @@
 # Getting started
 Install [TrainingRooms v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) for Smash Ultimate 13.0.5, then try one change in Training.
 
+## Requirements
+
+| What you need | Upstream | TrainingRooms option |
+| --- | --- | --- |
+| Switch firmware | [Latest firmware](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22525) | — |
+| Atmosphère | [Latest Atmosphère](https://github.com/Atmosphere-NX/Atmosphere/releases/latest) | [Our fork](https://git.syntaxbyexample.com/intpa/atmosphere-ro-cleanup-p1) unmaps plugin memory when loading fails. |
+| Super Smash Bros. Ultimate | 13.0.5 | — |
+| Skyline | [Latest Skyline](https://github.com/skyline-dev/skyline/releases/latest) | — |
+| ARCropolis | [Latest ARCropolis](https://github.com/Raytwo/ARCropolis/releases/latest) | [v4.1.2-patched.6](https://git.syntaxbyexample.com/intpa/ARCropolis/releases/tag/v4.1.2-patched.6), with [fork changes](../ARCROPOLIS-FORK.md) |
+| `libparam_hook.nro` and `libnro_hook.nro` | Optional | TrainingRooms does not require either file. |
+
 <a id="installing"></a>
 
 ## Install
 
-Check the [requirements](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#what-you-need) before installing.
+Check the [requirements](#requirements) before installing.
 
 | Step | What to do |
 | --- | --- |
@@ -34,6 +45,6 @@ Check the [requirements](https://git.syntaxbyexample.com/intpa/TrainingRoomsForU
 
 | Looking for | Where to look |
 |---|---|
-| <a id='which-build-you-have'></a>Your build | Match the [version](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#file) to the TrainingRooms menu footer. |
+| <a id='which-build-you-have'></a>Your build | The TrainingRooms menu footer shows your version, build type and short commit. |
 | An install that didn't load | [Check the install line](troubleshooting.md). |
 | A particular setting | [Menu pages and guides](../README.md). |
