@@ -50,6 +50,7 @@ mod hitbox {
     pub fn practice_started() {}
     pub fn eggs_start() {}
     pub fn eggs_running() -> bool { false }
+    pub fn eggs_finished() -> bool { false }
     pub fn egg_cpu_target() -> bool { CPU_TARGET.load(Ordering::Relaxed) }
 
     pub fn set_visibility(hide: bool, cpu_target: bool, global_hide: bool) {
@@ -72,6 +73,7 @@ mod btt {
     static REQUEST: AtomicU64 = AtomicU64::new(0);
     static INTERRUPT: AtomicBool = AtomicBool::new(false);
 
+    pub fn session_status() -> crate::model::practice_games::SessionStatus { crate::model::practice_games::SessionStatus::Preparing }
     pub fn menu_start() -> crate::practice::How {
         crate::practice::How { btt_menu_scene: Some(crate::practice::btt_scene_generation()), ..Default::default() }
     }
@@ -108,6 +110,8 @@ mod tech {
 
     static CUSTOM: AtomicBool = AtomicBool::new(false);
 
+    pub fn placing() -> bool { false }
+    pub fn wizard_active() -> bool { false }
     pub fn set_custom_surface(custom: bool) { CUSTOM.store(custom, Ordering::Relaxed); }
     pub fn custom_surface() -> bool { CUSTOM.load(Ordering::Relaxed) }
     pub fn start(_point: bool, _wizard: bool, _confirm_point: bool) {}
@@ -116,6 +120,7 @@ mod tech {
 }
 
 mod edge_juggle {
+    pub fn wizard_active() -> bool { false }
     pub fn allowed(_: crate::model::edge_juggle::Drill) -> bool { false }
     pub fn start(_: bool) {}
     pub fn stopped() {}
