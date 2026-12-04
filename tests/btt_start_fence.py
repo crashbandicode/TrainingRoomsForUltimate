@@ -314,7 +314,6 @@ fn assert_clock_held(b: &mut Btt, state: u32) {
 fn check_refused_hot_start(mode: &mut Btt) {
     let old_layout = mode.layout().to_vec();
     let old_rules = mode.rules;
-    let original_epoch = course_epoch();
     let step = |mode: &mut Btt| {
         let at = POPO;
         let stage = stage();
@@ -333,8 +332,12 @@ fn check_refused_hot_start(mode: &mut Btt) {
     for restore in [true, false] {
         START_SAVE.store(restore, Ordering::Release);
         mode.five[0].as_mut().unwrap().moving = true;
+        let before_load = course_epoch();
         poll(mode, bit(PLUS), bit(PLUS), true);
         assert!(mode.pending_hot().is_some() && mode.start_queued);
+        let load_epoch = course_epoch();
+        // Admitting the chord retires requests for the preceding layout while keeping its binding.
+        assert_eq!(load_epoch, CourseEpoch { layout: before_load.layout.wrapping_add(1), ..before_load });
         TERRAIN_REJECT.store(true, Ordering::Release);
         step(mode);
         assert!(mode.pending_hot().is_none(), "the moving layout was refused");
@@ -344,7 +347,7 @@ fn check_refused_hot_start(mode: &mut Btt) {
         assert!(mode.attempt_change.is_none() && !mode.reload);
         assert!(ASKS.0.lock().unwrap().is_empty(), "no Use, Race or restore was requested");
         assert_eq!(COURSE.state() & CourseStart::MASK, 0);
-        assert_eq!(course_epoch(), original_epoch);
+        assert_eq!(course_epoch(), load_epoch, "refusal must not advance the epoch again");
         TERRAIN_REJECT.store(false, Ordering::Release);
     }
     START_SAVE.store(true, Ordering::Release);
@@ -352,7 +355,8 @@ fn check_refused_hot_start(mode: &mut Btt) {
     poll(mode, bit(PLUS), bit(PLUS), false);
     assert_eq!(mode.phase(), Phase::Ready, "fresh Plus can start the retained course");
     assert_eq!((mode.layout(), mode.rules), (old_layout.as_slice(), old_rules));
-    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]));
+    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [ (epoch, Ask::Race(_)) ]
+        if *epoch == course_epoch()));
     COURSE.cancel();
     ASKS.0.lock().unwrap().clear();
     mode.phase = Phase::Placing;
