@@ -1484,6 +1484,9 @@ impl Panes {
             }
             shown += 1;
             if shape.focused {
+                #[cfg(feature = "diag")]
+                crate::runtime::diag_reload::path_event(32, view.cursor as u64, [mx, my], shape.key.line,
+                    (u64::from(shape.key.ordinal) << 32) | (u64::from(shape.key.slot) << 16) | u64::from(shape.id));
                 focus = true;
                 let color = if selected.is_some() { green } else { TEXT };
                 let caption = if selected.is_some() { "Selected hitbox" } else { "A choose hitbox" };
