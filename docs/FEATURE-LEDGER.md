@@ -1,6 +1,6 @@
 # Feature ledger by tested build
 
-For the shipped build and its test evidence, see [stable release v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0). Each feature below carries the results recorded for its build.
+For the shipped build and its test evidence, see [stable release v0.4.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.1). Each feature below carries the results recorded for its build.
 
 - On 2026-11-09, `feature-ledger-gif-after-ship` called for one row per feature after each card ship, with Eden and Switch tests and a GIF of the effect.
 - The 2026-11-12 updates at 13:35Z and 17:49Z brought rows #1–92 through the rc.11 card build `0c628724`.
@@ -2800,5 +2800,25 @@ rc.13 showed the same three-slot hint for both. See [Loading](menu/fighters-and-
 
 | Feature | Evidence |
 | --- | --- |
-| #113 [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Eden preview, pick and load clips for [Olimar](media/training-cpu-alph-form-e94.mp4), [Byleth](media/training-p1-byleth-form-e94.mp4), [Robin](media/training-robin-forms.mp4), [Corrin](media/training-corrin-forms.mp4), [Wii Fit Trainer](media/training-wii-fit-trainer-forms.mp4), [Inkling](media/training-inkling-forms.mp4), [Bowser Jr.](media/training-bowser-jr-forms.mp4), [Hero](media/training-hero-forms.mp4), [Steve](media/training-steve-forms.mp4), [Villager](media/training-villager-forms.mp4), [Ice Climbers](media/training-ice-climbers-forms.mp4), [Pikachu](media/training-pikachu-forms.mp4), [Pyra / Mythra](media/training-aegis-forms.mp4), [Pokémon Trainer](media/training-pokemon-trainer-forms.mp4). [Fighter form media](MEDIA.md#fighter-forms) |
+| #113 [Fighter forms](menu/fighters-and-stages.md#fighter-forms) | Eden preview, pick and load clips for [Olimar](media/training-cpu-alph-form-e94.mp4), [Byleth](media/training-p1-byleth-form-e94.mp4), [Robin](media/training-robin-forms.mp4), [Corrin](media/training-corrin-forms.mp4), [Wii Fit Trainer](media/training-wii-fit-trainer-forms.mp4), [Inkling](media/training-inkling-forms.mp4), [Bowser Jr.](media/training-bowser-jr-forms.mp4), [Hero](media/training-hero-forms.mp4), [Steve](media/training-steve-forms.mp4), [Villager](media/training-villager-forms.mp4), [Ice Climbers](media/training-ice-climbers-forms.mp4), [Pikachu](media/training-pikachu-forms.mp4), [Pyra / Mythra](media/training-aegis-forms.mp4), [Pokémon Trainer](media/training-pokemon-trainer-forms.mp4). [Fighter form media](MEDIA.md#fighter-forms). [v0.4.1 Switch evidence](#fighter-forms-on-nintendo-switch) |
 | #114 [Break the Targets: chosen hitboxes](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) | [Pikachu’s Thunder](MEDIA.md#thunder-examples): top spike breaks, middle Any breaks, middle spike only flashes. Three Eden takes on release `2a8eeffc`. |
+
+## TrainingRooms v0.4.1 · December 3, 2026
+
+### Fighter forms on Nintendo Switch
+
+The December 3, 2026 Switch session on build `c4416ea0` recorded these Player 1 picks. The log shows the palette path ran without a crash for each pick.
+
+| Fighter | Costume from → to | Pick |
+| --- | --- | --- |
+| Pikachu | 00 → 06 | Pikachu (F) |
+| Hero | 06 → 05 | Costume 05 |
+| Hero | 05 → 06 | Costume 06 |
+| Ice Climbers | 06 → 06 | Nana leads |
+| Ice Climbers | 06 → 02 | Popo leads |
+| Villager | 06 → 07 | Costume 07 |
+| Steve | 00 → 07 | Costume 07 |
+
+The log has no `ic.refresh` entry for this build. Solo with a Nana-led pair remained untested on Switch.
+
+The console’s `events.log` was collected on December 4, 2026 UTC. Picture and sound need separate observation.

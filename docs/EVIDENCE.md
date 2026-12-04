@@ -236,7 +236,7 @@ Visual issue in this take: after the first handle action, the helper HUD redraws
 | Installed file and Eden results | [Fixed build](#evidence-rc15-installs--fixed-build) |
 
 Through 2026-11-27. These receipts support [the rc.15 release notes](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15). For the shipped build, see
-[stable release v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0). Three claims are kept apart:
+[stable release v0.4.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.1). Three claims are kept apart:
 
 - **Installed:** the plugin file on the card was read back and matched the build. This is a deployment check.
 - **Tested in Eden:** a named run gave a verdict for a row, on the build named with it.
