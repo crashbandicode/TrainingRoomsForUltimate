@@ -85,28 +85,50 @@ impl FloorRay {
 
 use crate::model::stage_geometry::{is_placement_floor, Met, Point, Probe, Unread};
 
+// Event 41 reports the borrowed-ray outcome, before model contact classification.
+#[cfg(feature = "diag")]
+fn observe_solid_ray(reason: u64, from: Point, to: Point, detail: Point) {
+    use crate::runtime::diag_reload::{pack_floats, path_event};
+    path_event(41, reason, from, pack_floats(to), pack_floats(detail));
+}
+
 impl FloorRay {
     /// Copy a solid contact on an arbitrary span while the native line is live.
     /// The native hit position is biased toward the origin.
     pub(super) unsafe fn solid_edge(&self, from: Point, to: Point) -> Result<Option<Line>, Unread> {
         // This reads more than the floor ray's placement contract.
         if !super::tech_surfaces::guarded() {
+            #[cfg(feature = "diag")]
+            observe_solid_ray(1, from, to, [0.; 2]);
             return Err(Unread);
         }
         let delta = [to[0] - from[0], to[1] - from[1]];
         if !from.into_iter().chain(to).chain(delta).all(f32::is_finite) || from == to {
+            #[cfg(feature = "diag")]
+            observe_solid_ray(2, from, to, delta);
             return Err(Unread);
         }
         let mut hit = RayPoint([0.; 4]);
         let id = cast(self.cast, self.accessor, from, delta, false, &mut hit);
         if id == 0 {
+            #[cfg(feature = "diag")]
+            observe_solid_ray(3, from, to, [0.; 2]);
             return Ok(None);
         }
-        FrameOutlineReader
-            .frame_read_line(id)
-            .filter(|line| !line.passable)
-            .map(Some)
-            .ok_or(Unread)
+        let line = FrameOutlineReader {
+            #[cfg(feature = "diag")]
+            observed_ray: Some([from, to]),
+        }
+        .frame_read_line(id)
+        .ok_or(Unread)?;
+        if line.passable {
+            #[cfg(feature = "diag")]
+            observe_solid_ray(4, from, to, [hit.0[0], hit.0[1]]);
+            return Err(Unread);
+        }
+        #[cfg(feature = "diag")]
+        observe_solid_ray(5, from, to, [hit.0[0], hit.0[1]]);
+        Ok(Some(line))
     }
 
     /// The first line of any kind from `from` straight down or up to the height `to`, copied as world geometry.
@@ -130,6 +152,13 @@ impl FloorRay {
     }
 }
 
+impl Probe for &FloorRay {
+    fn first(&mut self, from: Point, to: f32, platforms: bool) -> Result<Option<Met>, Unread> {
+        // A FloorRay can only be created after admitting the placement-floor reads.
+        unsafe { FloorRay::first(self, from, to, platforms) }
+    }
+}
+
 /// The stage for this pass of Player 1's frame, read by the placement ray. Never kept across frames.
 pub(super) struct RayProbe(FloorRay);
 impl RayProbe {
@@ -142,24 +171,50 @@ impl Probe for RayProbe {
     }
 }
 
-struct FrameOutlineReader;
+#[derive(Default)]
+struct FrameOutlineReader {
+    #[cfg(feature = "diag")]
+    observed_ray: Option<[Point; 2]>,
+}
+
 impl FrameOutlineReader {
+    #[cfg(feature = "diag")]
+    fn observe_decode_rejection(&self, reason: u64) {
+        if let Some([from, to]) = self.observed_ray {
+            observe_solid_ray(reason, from, to, [0.; 2]);
+        }
+    }
+
     fn frame_read_line(&mut self, id: usize) -> Option<Line> {
         // The id is a borrowed line from the guarded no-cull ray or its
         // checked next-line call. This reader is confined to one native pass.
         let aligned = |address: usize| address >= 0x10000 && address & 7 == 0 && address >> 47 == 0;
         if !aligned(id) {
+            #[cfg(feature = "diag")]
+            self.observe_decode_rejection(10);
             return None;
         }
         unsafe {
             let owner = ((id + 0x118) as *const usize).read();
-            if !aligned(owner) || ((owner + 8) as *const i64).read() == -1
-                || ((id + 0x100) as *const u8).read() == 0
-            {
+            if !aligned(owner) {
+                #[cfg(feature = "diag")]
+                self.observe_decode_rejection(11);
+                return None;
+            }
+            if ((owner + 8) as *const i64).read() == -1 {
+                #[cfg(feature = "diag")]
+                self.observe_decode_rejection(12);
+                return None;
+            }
+            if ((id + 0x100) as *const u8).read() == 0 {
+                #[cfg(feature = "diag")]
+                self.observe_decode_rejection(13);
                 return None;
             }
             let vertices = ((id + 0x88) as *const [usize; 2]).read();
             if !vertices.into_iter().all(aligned) {
+                #[cfg(feature = "diag")]
+                self.observe_decode_rejection(14);
                 return None;
             }
             let ends = vertices.map(|ptr| {
@@ -167,7 +222,12 @@ impl FrameOutlineReader {
                 Vec2 { x, y }
             });
             let [x, y] = ((id + 0xa0) as *const [f32; 2]).read();
-            decode(id, ends, Vec2 { x, y }, ((id + 0xc5) as *const u8).read())
+            let line = decode(id, ends, Vec2 { x, y }, ((id + 0xc5) as *const u8).read());
+            #[cfg(feature = "diag")]
+            if line.is_none() {
+                self.observe_decode_rejection(15);
+            }
+            line
         }
     }
 
@@ -195,7 +255,7 @@ pub(super) fn solid_neighbour(line: Line, end: usize) -> Option<Line> {
     if !unsafe { super::tech_surfaces::guarded() } {
         return None;
     }
-    let mut reader = FrameOutlineReader;
+    let mut reader = FrameOutlineReader::default();
     let (id, _) = reader.frame_next_line(line, end)?;
     reader.frame_read_line(id).filter(|other| !other.passable)
 }
@@ -217,7 +277,7 @@ unsafe fn closed_walk(ray: &FloorRay, x: f32, limits: [f32; 2], walk: &mut Surfa
         return None;
     }
     let seed = ray.borrowed_line(x, limits, false)?;
-    let mut reader = FrameOutlineReader;
+    let mut reader = FrameOutlineReader::default();
     let line = reader.read(seed)?;
     if line.kind() != Some(Kind::Floor) || line.passable {
         return None;

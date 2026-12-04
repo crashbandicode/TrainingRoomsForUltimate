@@ -145,7 +145,7 @@ fn past(height: f32, to: f32, down: bool) -> f32 {
 }
 
 /// The lines of one column from `from` toward `to`, nearest first, until `each` says stop.
-fn column(
+pub(super) fn column(
     stage: &mut impl Probe, x: f32, from: f32, to: f32, platforms: bool, mut each: impl FnMut(Met, f32) -> bool,
 ) -> Result<(), Unread> {
     let down = to < from;

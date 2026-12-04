@@ -19,7 +19,7 @@ use crate::model::btt::motion::PathEdit;
 use crate::model::btt_precision::{Attempt, IssuerClock, NumberedRule, Part, ScoringFrame, Summary, Verdict};
 use crate::model::chords::{field, Sample};
 use crate::model::cpu::rng::Rng;
-use crate::model::eggs::{self, View};
+use crate::model::eggs;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::Game;
 use crate::model::settings::Snapshot;
@@ -97,6 +97,13 @@ struct CourseEpoch {
 
 fn course_epoch() -> CourseEpoch {
     CourseEpoch { layout: COURSE_EPOCH.load(Ordering::Acquire), scene: super::practice::btt_scene_generation() }
+}
+
+/// Save is a historical input snapshot. Edits of its original layout do not
+/// revoke it, but leaving this practice activation does.
+fn save_epoch() -> CourseEpoch {
+    let (activation, _) = super::practice::activation();
+    CourseEpoch { layout: activation as u32, scene: (activation >> 32) as u32 }
 }
 
 #[derive(Clone, Copy)]
@@ -290,6 +297,7 @@ fn sync_course_geometry(mode: &mut Btt) -> bool {
 /// Finish an input-owned chord in place. If the writer owns the bank, keep
 /// both the old published course and the exact selected hot entry until retry.
 fn commit_hot_load(mode: &mut Btt, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) -> bool {
+    if ASKS.has_held() || mode.placement_pending() { return false; }
     let Some(hot) = mode.pending_hot().copied() else { return true; };
     let epoch = course_epoch();
     match check_loaded_terrain(mode, &hot, epoch, certify) {
@@ -633,7 +641,8 @@ pub(crate) fn advance_path_preview() {
 }
 
 fn publish_path_input(mode: &Btt) {
-    let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving);
+    let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving)
+        || mode.placement_pending() || ASKS.has_held();
     PATH_STEP.store(mode.path_waits_for_frame() || terrain_pending, Ordering::Release);
     PATH_MODAL.store(mode.path_panel().is_some(), Ordering::Release);
 }
@@ -775,6 +784,10 @@ pub fn placing() -> bool {
 
 /// Publish the phase and placing bit while the BTT lock is held.
 fn set_phase(phase: Phase) {
+    if phase != Phase::Placing && PHASE.load(Ordering::Relaxed) == Phase::Placing as u8 {
+        discard_held_saves();
+        PATH_STEP.store(false, Ordering::Release);
+    }
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Relaxed);
     if (attempt & 1 != 0) != (phase == Phase::Running) {
         POST_SIM_ATTEMPT.store(attempt.wrapping_add(1), Ordering::Release);
@@ -821,12 +834,14 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
+    let save_at = save_epoch();
+    if !on() || !running() || starting() { return false; }
     if mode.pending_hot().is_some() {
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
             publish_path_input(&mode);
             return mode.phase() == Phase::Placing;
         }
-        dispatch(&mut mode, true);
+        dispatch(&mut mode, true, save_at);
     }
     if mode.pending_hot().is_none() {
         apply_course_changes(&mut mode, stage(), false, |_, _| CourseCheck::Pending);
@@ -839,15 +854,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
-        else { mode.feed_cursor(pad, |id, from, to| {
-            let clipped = super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to);
-            #[cfg(feature = "diag")]
-            if clipped != to {
-                use crate::runtime::diag_reload::{pack_floats, path_event};
-                path_event(23, id as u64, from, pack_floats(to), pack_floats(clipped));
-            }
-            clipped
-        }) };
+        else { mode.feed_cursor(pad, stop_trace_pen) };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
         retire_course_requests();
@@ -860,21 +867,47 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         let stage = mode.stage_id();
         mode.sample_path_cursor(false, |from, to| super::btt_terrain::mapped(stage, from, to), &mut post_path_edit);
     }
+    dispatch(&mut mode, true, save_at);
     publish_path_input(&mode);
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !starting() {
         capture.submit(|| mode.practice_fields());
     }
-    dispatch(&mut mode, true);
     hide
+}
+
+// Input can only clip the active pen against the cached outline. The live
+// fighter pass must still certify every candidate that might be saved.
+fn stop_trace_pen(stage: i32, from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
+    let clipped = super::egg_zone::with_main(stage, Some(from), |main| {
+        crate::model::edge_juggle::perfect::stop_cursor(main, from, to)
+    }).unwrap_or(to);
+    #[cfg(feature = "diag")]
+    if clipped != to {
+        use crate::runtime::diag_reload::{pack_floats, path_event};
+        path_event(23, stage as u64, from, pack_floats(to), pack_floats(clipped));
+    }
+    clipped
 }
 
 /// Post in input order, under the game-owned mode lock; no worker takes it. A run's start (`init`: a Start, Plus from Placing,
 /// a loaded layout; not a purple break or Done) enters Ready by its course restore when that is on, else asks for the buffs.
-fn dispatch(mode: &mut Btt, init: bool) {
+fn dispatch(mode: &mut Btt, init: bool, save_at: CourseEpoch) {
     if let Some(ask) = mode.take_ask() {
-        if !ASKS.post((course_epoch(), ask)) {
+        let posted = if ask.save_needs_check() {
+            let posted = ASKS.post_held((save_at, ask));
+            // Scene retirement does not take BTT. Cover a departure between
+            // its mailbox scan and this reservation becoming readable.
+            if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+                discard_held_saves();
+            }
+            posted
+        } else {
+            let epoch = if matches!(ask, Ask::Save(..)) { save_at } else { course_epoch() };
+            ASKS.post((epoch, ask))
+        };
+        if !posted {
             diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
         }
     }
@@ -892,16 +925,14 @@ fn dispatch(mode: &mut Btt, init: bool) {
     publish_course_roots(mode);
 }
 
-/// The layout tick supplies the camera and reads the input-driven editor in one pass.
-pub(crate) fn editor_pictures(active: bool, read_camera_view: impl FnOnce() -> Option<View>,
+/// The layout tick reads the input-driven editor.
+pub(crate) fn editor_pictures(active: bool,
     paths: Option<&mut Option<PathHud>>) -> Option<TargetPictures> {
     if !active || !running() {
         return None;
     }
-    let seen = read_camera_view();
-    let mut mode = BTT.lock();
+    let mode = BTT.lock();
     if !mode.paths_current() { return None; }
-    mode.see(seen);
     let looks = mode.editor_pictures()?;
     #[cfg(feature = "diag")]
     if mode.phase() == Phase::Placing && crate::runtime::diag_reload::path_observing() {
@@ -942,9 +973,14 @@ pub(crate) fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> Targe
     })
 }
 
+fn discard_held_saves() {
+    ASKS.resolve_held(|(_, ask)| *ask = Ask::Discard);
+}
+
 /// Native scene departure is independent of an entry lease or a fighter frame.
 pub(super) fn retire_scene() {
     DEPARTED.store(true, Ordering::Release);
+    discard_held_saves();
     published::WIZARDS.set_up(Kind::BttPlacing, false);
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
 }
@@ -969,12 +1005,15 @@ pub fn reset() {
     let mut mode = BTT.lock();
     if !retire_departed_mode(&mut mode, false) {
         mode.reset();
+        discard_held_saves();
+        publish_path_input(&mode);
         set_phase(mode.phase());
         super::hitbox::expire_trace_receipts();
     }
 }
 
 fn apply_course_changes(mode: &mut Btt, stage: i32, fighter_pass: bool, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {
+    if ASKS.has_held() || mode.placement_pending() { return; }
     loop {
         let Some(mut ready) = COURSE_REPLIES.try_lock() else { return; };
         let Some(&(request, change)) = ready.front() else { return; };
@@ -1111,6 +1150,38 @@ unsafe fn score_attempt(
     broken
 }
 
+/// Called only during the admitted P1 placement pass.
+#[inline(never)]
+unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: CourseEpoch) {
+    let terrain = LiveTerrain::new(at, stage);
+    ASKS.resolve_held(|(epoch, ask)| {
+        if *epoch != save_at || save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+            *ask = Ask::Discard;
+            return;
+        }
+        let omitted = ask.check_save(|point| terrain.point(point));
+        if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+            *ask = Ask::Discard;
+        } else if omitted != 0 {
+            let text = if matches!(ask, Ask::Discard) { "No layout saved · all targets were refused" }
+                else { "Refused targets left out of saved layout" }; // restriction: btt-placement-terrain
+            notices::post(HEADER, text, 120, DEFAULT_COLOR);
+        }
+    });
+    if save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
+        mode.check_placements(|point| {
+            let check = terrain.point(point);
+            if save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
+                check
+            } else {
+                crate::model::btt_terrain::PointCheck::Unread
+            }
+        });
+    } else {
+        mode.discard_placements();
+    }
+}
+
 /// P1's pass (`at`: the fighter's accessor, `top` its top joint; entry 0, Ice Climbers' Nana too; the game thread), after the fighter
 /// pass's reads: the stage, the layout file, the menu close, the run, the notice and the camera. `hit(spot)` says whether a live hit
 /// of P1's breaks a target there (the caller's pills and rule); the number of breaks is returned (the hitlag).
@@ -1119,23 +1190,27 @@ unsafe fn score_attempt(
 /// `at` is a live fighter's accessor.
 unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
     let owners = published::input_owners();
-    // The mode's camera and the stage's range (the normal placing box) where `btt::own_camera` says; elsewhere the game's own
-    // camera and the fallback box.
     let native = btt::own_camera(facts);
-    let range = native.then(|| natives::camera_limit_range()).flatten();
     let stage = natives::stage_id();
+    let blast = if on() && stage >= 0 && !super::states::is_loading() {
+        super::egg_zone::blast()
+    } else {
+        None
+    };
     if native && on() && (placing() || starting()) {
         super::egg_zone::prepare_body(at, stage);
     }
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let Some(mut mode) = BTT.try_lock() else { return 0; };
     retire_departed_mode(&mut mode, false);
+    let save_at = save_epoch();
     let on = on();
     let mut broken = 0;
-    mode.sense(range, top[1]);
+    mode.sense(blast, top[1]);
     {
         let was_placing = mode.phase() == Phase::Placing;
         if stage >= 0 && mode.enter(stage) {
+            discard_held_saves();
             super::hitbox::expire_trace_receipts();
             COURSE.cancel();
             retire_course_requests();
@@ -1146,9 +1221,18 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         if let Some((_, five, saved)) = RESULT.read_if_newer(&SEEN).filter(|r| r.0 == stage) {
             mode.adopt(five, saved);
         }
+        if !on || starting() {
+            mode.discard_placements();
+            discard_held_saves();
+        } else if mode.phase() == Phase::Placing && !owners.covers_strip() && !super::states::buff_hold()
+            && (mode.placement_pending() || ASKS.has_held())
+        {
+            check_placements_live(&mut mode, at, stage, save_at);
+        }
+        publish_path_input(&mode);
         let certify = |hot: &Hot, load: &mut btt::TerrainLoad| certify_loaded_terrain(at, stage, hot, load);
         if mode.pending_hot().is_some() && commit_hot_load(&mut mode, certify) {
-            dispatch(&mut mode, true);
+            dispatch(&mut mode, true, save_at);
         }
         if mode.pending_hot().is_none() {
             apply_course_changes(&mut mode, stage, true, certify);
@@ -1174,14 +1258,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                 let _ = sync_course_geometry(&mut mode);
             }
         }
-        mode.check_placements(|point| {
-            if !native || super::egg_zone::with_main(stage, None, |main| crate::model::edge_juggle::perfect::on_main_boundary(main, point)) == Some(true) {
-                return None;
-            }
-            let blast = super::tech_surfaces::blast_bounds()?;
-            crate::model::stage_geometry::placement_surface(&mut super::stage_geometry::RayProbe::new(at)?, blast, point)
-        });
-        dispatch(&mut mode, true);
+        dispatch(&mut mode, true, save_at);
         if on && !super::states::buff_hold() && paths_current && course_contact_ready() {
             let tick = mode.keeper(at) && !owners.covers_strip();
             if tick && mode.phase() == Phase::Placing {
@@ -1260,8 +1337,12 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
         }
     }
-    dispatch(&mut mode, false);
+    dispatch(&mut mode, false, save_at);
     drop(mode);
+    #[cfg(feature = "diag")]
+    if let Some(blast) = blast.filter(|_| phase == Phase::Placing) {
+        super::hitbox::observe_placement_extent(stage, blast);
+    }
     // Placement alone owns Fixed; Start, Off and UI/scene ownership restore the saved native mode.
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, btt::wants_camera(phase, owners.covers_strip(), facts));
     broken
@@ -1415,7 +1496,8 @@ pub(super) fn service(sweep: &mut CourseSweep) {
     ASKS.drain(|(epoch, ask)| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple, handle, allowed) => {
+            Ask::Save(stage, n, at, purple, handle, allowed, 0)
+                if epoch == save_epoch() && !DEPARTED.load(Ordering::Acquire) => {
                 let course = {
                     let bank = RULES.lock();
                     bank.get(handle).zip(bank.authored_paths(handle)).map(|(precision, paths)| {
@@ -1430,6 +1512,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
                         (precision, paths)).map(|_| saved = true)
                 })
             }
+            Ask::Save(..) | Ask::Discard => Ok(()),
             Ask::Use(stage, id, stamp) => load_course_for_play(root, id.as_str(), stage, stamp, epoch).map(|_| ()),
             Ask::Delete(id) => btt::delete(root, id.as_str()),
             Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }

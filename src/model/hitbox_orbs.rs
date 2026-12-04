@@ -748,6 +748,12 @@ pub struct Pill {
     pub color: [u8; 4],
 }
 
+/// Place the existing target cursor picture at the shared practice pointer's tip.
+pub fn cursor_edge_picture(canvas: [f32; 2]) -> Option<Pill> {
+    let tip = edge_pointer(canvas)?[0];
+    Some(Pill { caps: [tip; 2], band: tip, length: 0.0, size: 48.0, rot: 0.0, color: [255; 4] })
+}
+
 /// Reserve a fill band and both curved edges for every recorded hitbox.
 pub fn trace_outline_steps(count: usize) -> usize {
     ((super::panes::BANDS / count.max(1)).saturating_sub(3) / 2).clamp(2, 8)

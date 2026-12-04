@@ -28,9 +28,10 @@ def main():
     chord_step = chords[chords.index("    let step_hidden ="):chords.index("    crate::runtime::features::game_speed::frame_step_poll(")]
     solid_edge = item(native_geometry, "pub(super) unsafe fn solid_edge(")
     select = poll[poll.index("    if mode.pending_hot().is_some()"):poll.index("    let _ = sync_course_geometry(")]
-    dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    hide")]
+    dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    publish_path_input(")]
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
+        "pub(crate) fn placement_pending(", "fn start_placed(",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
@@ -86,11 +87,14 @@ use btt::motion;
 HOT
 #[derive(Clone, Copy, Debug)]
 ASK
+impl Ask {
+    SAVE_NEEDS_CHECK
+}
 struct Btt {
     phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, still: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
-    attempt_change: Option<AttemptChange>, wrong_flash: u32, unchecked: u8, rules: RuleHandle,
+    attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, start_queued: bool, rules: RuleHandle,
     placement_revision: u32, terrain_load: Option<()>,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
     pending_hot: Option<Hot>, allowed_paths: u32, paths_handle: RuleHandle, paths: motion::CompiledPaths,
@@ -102,6 +106,7 @@ impl Btt {
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
     // This fence fixture drives Load and Start without entering a target panel.
     fn clear_path_editor(&mut self) {}
+    fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn preview_tick(&self) -> Option<u32> { None }
     fn path_waits_for_frame(&self) -> bool { false }
     fn path_panel(&self) -> Option<u8> { None }
@@ -125,11 +130,16 @@ mod notices { pub fn post(_: &str, _: &str, _: u16, _: [u8; 4]) {} }
 fn on() -> bool { true }
 COURSE_EPOCH_STRUCT
 COURSE_EPOCH_ROOT_FN
-struct Queue(std::sync::Mutex<Vec<(CourseEpoch, Ask)>>);
+fn save_epoch() -> CourseEpoch { course_epoch() }
+static DEPARTED: AtomicBool = AtomicBool::new(false);
+struct Queue(std::sync::Mutex<Vec<(CourseEpoch, Ask)>>, AtomicBool);
 impl Queue {
     fn post(&self, ask: (CourseEpoch, Ask)) -> bool { self.0.lock().unwrap().push(ask); true }
+    fn post_held(&self, _: (CourseEpoch, Ask)) -> bool { self.1.store(true, Ordering::Release); true }
+    fn has_held(&self) -> bool { self.1.load(Ordering::Acquire) }
 }
-static ASKS: Queue = Queue(std::sync::Mutex::new(Vec::new()));
+static ASKS: Queue = Queue(std::sync::Mutex::new(Vec::new()), AtomicBool::new(false));
+fn discard_held_saves() { ASKS.1.store(false, Ordering::Release); }
 struct CourseStart(AtomicU32);
 COURSE_IMPL
 static COURSE: CourseStart = CourseStart::new();
@@ -189,6 +199,7 @@ mod model {
         }
     }
 }
+STOP_TRACE_PEN_FN
 DISPATCH_FN
 
 #[derive(Clone, Copy)]
@@ -269,6 +280,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let sample = Sample { held, pressed, gamecube: false };
     let stick = [0.0; 2];
     let save = false;
+    let save_at = save_epoch();
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
@@ -287,7 +299,7 @@ fn main() {
         phase: Phase::Placing, stage: 10, n: 1, purple: 0, broken: 0, at: [[0.0; 2]; MAX],
         bursts: [None; 2], frames: 0, left: 0, still: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
-        attempt_change: None, wrong_flash: 0, unchecked: 1, rules: RuleHandle(0),
+        attempt_change: None, wrong_flash: 0, queued: 0, start_queued: false, rules: RuleHandle(0),
         placement_revision: 0, terrain_load: None, course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
             at: saved, purple: 0, rules: RuleHandle(7) })],
@@ -303,20 +315,20 @@ fn main() {
     poll(&mut b, 0, 0, false);
     assert!(b.pending_hot().is_none());
     assert!(course_snapshot_ready());
-    assert_eq!((b.n, b.unchecked, b.rules.0), (1, 1, 0));
+    assert_eq!((b.n, b.queued, b.rules.0), (1, 0, 0));
     assert!(ASKS.0.lock().unwrap().is_empty());
 
     b.five[0].as_mut().unwrap().moving = false;
     WRITER_BUSY.store(true, Ordering::Release);
     poll(&mut b, 0, 0, true);
-    assert_eq!((b.n, b.unchecked, b.rules.0), (1, 1, 0));
+    assert_eq!((b.n, b.queued, b.rules.0), (1, 0, 0));
     assert!(b.pending_hot().is_some());
     assert!(!course_snapshot_ready());
     poll(&mut b, bit(PLUS), bit(PLUS), false);
     assert_eq!(b.phase, Phase::Placing, "while the writer is busy, the preceding layout stays in Placement");
     WRITER_BUSY.store(false, Ordering::Release);
     poll(&mut b, 0, 0, false);
-    assert_eq!((&b.at[..b.n], b.unchecked, b.rules.0), (&saved[..2], 0, 7));
+    assert_eq!((&b.at[..b.n], b.queued, b.rules.0), (&saved[..2], 0, 7));
     assert!(course_snapshot_ready());
     assert_eq!(COURSE_EPOCH.load(Ordering::Acquire), 2);
     poll(&mut b, bit(PLUS), bit(PLUS), false);
@@ -377,8 +389,8 @@ fn main() {
     assert!(b.path_edit_matches(&edit, b.rules, b.allowed_paths), "Plus discarded the submitted path");
     b.restart(AttemptChange::Fresh); // accepted edit refreshes the still-held Ready course
     COURSE_FENCE.complete_edit();
-    dispatch(&mut b, true);
-    dispatch(&mut b, true);
+    dispatch(&mut b, true, save_epoch());
+    dispatch(&mut b, true, save_epoch());
     assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]));
     assert!(!b.path_edit_matches(&edit, b.rules, b.allowed_paths));
     close_options::check();
@@ -388,7 +400,7 @@ fn main() {
 use step_load::publish_path_input;
 
 mod step_load {
-    use super::{AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, course_epoch, stage};
+    use super::{ASKS, Ask, AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, course_epoch, discard_held_saves, save_epoch, stage};
     use std::{collections::VecDeque, sync::{Mutex, MutexGuard}};
 
     static PATH_STEP: AtomicBool = AtomicBool::new(false);
@@ -435,6 +447,16 @@ mod step_load {
                 assert_eq!(step(style, 0, true), (false, false));
             }
         };
+        check(false);
+        b.queued = 1;
+        publish_path_input(b);
+        check(true);
+        b.queued = 0;
+        assert!(ASKS.post_held((save_epoch(), Ask::Discard)));
+        publish_path_input(b);
+        check(true);
+        discard_held_saves();
+        publish_path_input(b);
         check(false);
 
         // The chord owns the exact held load. Native certification needs another real pass.
@@ -568,12 +590,14 @@ mod close_options {
         ("HOT", item(btt, "pub struct Hot").replace('#[cfg(target_os = "switch")]', "")
                  .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
+        ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),
         ("SELECT", select.replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
         ("COURSE_IMPL", item(btt, "impl CourseStart {")),
         ("COURSE_FENCE_IMPL", item(btt, "impl CourseFence {")),
         ("RETIRE_FN", item(runtime, "pub(super) fn retire_course_requests()").removeprefix("pub(super) ")),
+        ("STOP_TRACE_PEN_FN", item(runtime, "fn stop_trace_pen(").replace("super::egg_zone", "egg_zone")),
         ("DISPATCH_FN", item(runtime, "fn dispatch(").replace("super::states", "states").replace("super::hitbox", "hitbox")),
         ("DISPATCH", dispatch),
         ("COMMIT_HOT", item(runtime, "fn commit_hot_load(")),
@@ -604,8 +628,8 @@ mod close_options {
         subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "-Awarnings",
                         d / "probe.rs", "-o", d / "probe"], check=True)
         subprocess.run([d / "probe"], check=True)
-        required = "if !super::tech_surfaces::guarded() {\n            return Err(Unread);"
-        assert 0 <= solid_edge.find(required) < solid_edge.index("cast(self.cast"), (
+        guard = item(solid_edge, "if !super::tech_surfaces::guarded()")
+        assert "return Err(Unread);" in guard and solid_edge.index(guard) + len(guard) < solid_edge.index("cast(self.cast"), (
             "a failed Tech surface guard must prevent the solid-edge cast and borrowed line reads"
         )
     return 0
