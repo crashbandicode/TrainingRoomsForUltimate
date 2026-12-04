@@ -161,7 +161,7 @@ pub(crate) fn stop_cursor_with(
         }
         let middle = f64::midpoint(start, end);
         let inside = cursor_inside(main, point(middle));
-        if inside && !allow_inside.map_or(was_inside, |allow| allow(main, point(start), point(end))) {
+        if inside && !allow_inside.map_or(was_inside, |within| within(main, point(start), point(end))) {
             let cursor_at = |t| point(t).map(|coordinate| coordinate as f32);
             let hit = cursor_at(start);
             if !cursor_inside(main, hit.map(f64::from)) {
