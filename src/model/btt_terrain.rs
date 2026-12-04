@@ -780,7 +780,14 @@ lib_unit_tests! {
         };
         let floor = Line { ends: ring[0].map(vec), ..edge(0) };
         let cast = |a: Point, b: Point| {
-            contact_for_span(a, b, if b[1] > a[1] { roof } else { floor }, |_, _| None)
+            let mut faces = [(-5., floor), (10.5, roof)];
+            if b[1] < a[1] {
+                faces.reverse();
+            }
+            let span = a[1].min(b[1])..=a[1].max(b[1]);
+            faces.into_iter()
+                .find(|(y, _)| span.contains(y))
+                .map_or(Ok(None), |(_, face)| contact_for_span(a, b, face, |_, _| None))
         };
         let deep = [0., 0.];
         assert_eq!(mapped(&ring, deep, deep), SegmentCheck::Unread);
@@ -793,8 +800,12 @@ lib_unit_tests! {
         assert_eq!(native(BLAST, deep, [0., 16.], cast), SegmentCheck::Unread);
 
         let shallow = [0., 10.499_5];
+        let outside = [0., 16.];
+        let exit = cast(shallow, outside).unwrap().unwrap();
+        let entry = cast(outside, shallow).unwrap().unwrap();
+        assert!(exit.before && entry.after && same_surface(exit, entry));
         assert_eq!(point(BLAST, shallow, SegmentCheck::Pending, cast, &mut miss), PointCheck::Legal);
-        assert_eq!(native(BLAST, shallow, [0., 16.], cast), SegmentCheck::Clear);
+        assert_eq!(native(BLAST, shallow, outside, cast), SegmentCheck::Clear);
     }
 
     #[test]
