@@ -734,6 +734,26 @@ fn a_saved_layout_with_refusals_names_the_omission_in_the_btt_strip() {
 }
 
 #[test]
+fn a_newer_complete_save_does_not_get_an_older_partial_saves_warning() {
+    let mut s = Sim::placing();
+    // The writer completed the partial save first, then made Layout 3 newest.
+    let receipt = SaveReceipt::Listed.after_save(true).after_save(false);
+    s.btt.adopt(three(), receipt);
+    assert_eq!(s.text(), "Layouts saved · refused targets left out");
+    s.idle(130);
+    assert_eq!(s.text(), "0/30   1/3 Layout 3 · Battlefield: 1");
+}
+
+#[test]
+fn a_single_save_can_only_name_its_own_layout() {
+    let mut s = Sim::placing();
+    // A later Use or a removed file can leave a different layout first.
+    let receipt = SaveReceipt::Listed.after_save(true).without_name();
+    s.btt.adopt(three(), receipt);
+    assert_eq!(s.text(), "Saved · refused targets left out");
+}
+
+#[test]
 fn an_entirely_unread_held_save_has_nothing_to_write() {
     let mut s = Sim::placing();
     s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, |_, _, to| to);
@@ -743,6 +763,10 @@ fn an_entirely_unread_held_save_has_nothing_to_write() {
     assert!(matches!(ask, Ask::Discard));
     s.btt.refused_save();
     assert_eq!(s.text(), "No layout saved · all targets were refused");
+    // The independent successful Save has no omissions of its own. Discarding
+    // a wholly refused request must not add a result to the writer batch.
+    s.btt.adopt(three(), SaveReceipt::Listed.after_save(false));
+    assert_eq!(s.text(), "Saved: Layout 3 · Battlefield");
     s.btt.close_menu(false, false);
     assert!(!s.btt.placement_pending());
     s.btt.check_placements(|_| panic!("cancelled placements cannot be checked"));

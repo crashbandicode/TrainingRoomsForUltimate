@@ -1495,6 +1495,7 @@ fn reclaim_course_rules(sweep: &mut CourseSweep) {
 pub(super) fn service(sweep: &mut CourseSweep) {
     use btt::SaveReceipt;
     let (root, mut asked, mut saved) = (Path::new(ROOT), false, SaveReceipt::Listed);
+    let mut newest_saved = None;
     ASKS.drain(|(epoch, ask)| {
         asked = true;
         let done = match ask {
@@ -1511,9 +1512,9 @@ pub(super) fn service(sweep: &mut CourseSweep) {
                 course.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|(precision, paths)| {
                     btt::save_new_with_paths(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
                         START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),
-                        (precision, paths)).map(|_| {
-                        if omitted != 0 { saved = SaveReceipt::Omitted; }
-                        else if saved == SaveReceipt::Listed { saved = SaveReceipt::Saved; }
+                        (precision, paths)).map(|id| {
+                        newest_saved = Some(id);
+                        saved = saved.after_save(omitted != 0);
                     })
                 })
             }
@@ -1539,7 +1540,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
     if rebuild {
         let (all, skipped) = btt::all(root);
         let (rows, hot) = btt::listed(&all, stage);
-        publish_hot_five(&rows, hot, stage, saved, sweep);
+        publish_hot_five(&rows, hot, stage, saved, newest_saved.as_deref(), sweep);
         #[cfg(feature = "diag")]
         {
             let first = rows.first().map_or("", |r| r.1.name.as_str());
@@ -1553,14 +1554,18 @@ pub(super) fn service(sweep: &mut CourseSweep) {
 
 // Keep the five-layout snapshots off the call path that loads a saved recording.
 #[inline(never)]
-fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: btt::SaveReceipt, sweep: &mut CourseSweep) {
+fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: btt::SaveReceipt,
+    newest_saved: Option<&str>, sweep: &mut CourseSweep,
+) {
     let five = {
         let mut bank = RULES.lock();
         btt::five_with_rules(rows, hot, |layout| bank.intern_layout(layout))
     };
     sweep.previous_hot = sweep.current_hot;
     sweep.current_hot = five.each_ref().map(|slot| slot.as_ref().map(|entry| entry.rules));
-    RESULT.publish((stage, five, saved));
+    // A later Use or Delete can change the hot head before this publication.
+    let named_save = five[0].as_ref().is_some_and(|first| newest_saved == Some(first.id.as_str()));
+    RESULT.publish((stage, five, if named_save { saved } else { saved.without_name() }));
 }
 
 #[derive(Clone, Copy)]
