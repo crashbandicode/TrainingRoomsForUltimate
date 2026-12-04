@@ -178,6 +178,8 @@ fn btt_placement_button_ownership_matrix() {
         witness_open_cursor(&mut s.btt);
         let mode = &mut s.btt;
         let mut projections = 0;
+        let neutral = chords::Sample::of(style, 0, 0);
+        poll(mode, neutral, Some(0), false, true, [0.0; 2], &mut projections);
         let entry = chords::Sample::of(style, trace, trace);
         poll(mode, entry, Some(0), false, true, [0.0; 2], &mut projections);
         assert!(mode.path_draft().is_some());
@@ -228,6 +230,8 @@ fn btt_placement_button_ownership_matrix() {
                         poll(mode, sample, taken, load, one_frame, stick, &mut projected)
                     };
                     let neutral = [0.0; 2];
+                    // The setup helper closes Place but bypasses the native owner poll.
+                    send(mode, 0, 0, Some(0), false, neutral);
                     let mut inherited = button;
                     match route {
                         Route::Menu | Route::FirstMenuReturn => {
