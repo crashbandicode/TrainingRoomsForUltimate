@@ -751,3 +751,24 @@ fn target_hud_switches_owners_before_another_fighter_pass() {
         assert_eq!(owner.btt(|| 1), None);
     }
 }
+
+#[test]
+fn a_still_running_egg_only_observes_the_owning_layout() {
+    use model::{eggs, practice_games::{Game, TargetHudOwner}};
+    let mut run = eggs::Run::IDLE;
+    run.start([eggs::FREE, eggs::ANY, 0, eggs::DISC, 0], 7);
+    assert!(run.running());
+    for (game, active, expected) in [
+        (Some(Game::Btt), true, 0), (None, true, 0), (Some(Game::Tech), true, 0),
+        (Some(Game::Eggs), false, 0), (Some(Game::Eggs), true, 1),
+    ] {
+        let mut reads = 0;
+        TargetHudOwner::from_active(game).eggs(|| run.see(active, || {
+            reads += 1;
+            None
+        }));
+        assert_eq!(reads, expected, "view read in {game:?}, active {active}");
+    }
+    assert!(include_str!("../src/runtime/features/hitbox.rs")
+        .contains("owner.eggs(|| RUN.lock().run.see(active, || view()))"));
+}
