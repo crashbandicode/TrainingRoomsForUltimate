@@ -330,12 +330,17 @@ impl Btt {
                 return Pad::default();
             }
         }
-        let finish_latched = self.editor.drawing.as_ref().is_some_and(|draw| draw.latched && pressed(A));
+        let latched = self.editor.drawing.as_ref().is_some_and(|draw| draw.latched);
+        let finish_latched = latched && pressed(A);
         let ordinary = [B, X, Y, PLUS].iter().any(|&key| pressed(key)) || pressed(A) && !finish_latched;
         if ordinary {
             self.editor.option_press = None;
             self.editor.choose = None;
             self.editor.drawing = None;
+            // A menu trace owns its ending buttons. Other placement inputs keep their usual priority.
+            if latched && pressed(B) {
+                return Pad { pressed: p.pressed & !(bit(B) | bit(A)), ..p };
+            }
             return p;
         }
         if let Some(draw) = &mut self.editor.drawing {
