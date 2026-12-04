@@ -173,6 +173,27 @@ fn the_renderer_runs_every_view_over_the_real_pane_array() {
 }
 
 #[test]
+fn solo_marks_follow_the_role_flags_on_both_ice_climbers_portraits() {
+    let mut panes = absent();
+    let mut marks: [nn::ui2d::TextBox; 2] = unsafe { core::mem::zeroed() };
+    for (role, mark) in marks.iter_mut().enumerate() {
+        panes.all[p::IDX_TILE_SOLO + role] = &mut mark.pane;
+    }
+    let mut frame = Frame::new();
+    frame.view = View::Tiles;
+    frame.tile_roster_grid = true;
+    frame.tile_count = 1;
+    for portrait in [0x004b, 0x044b] {
+        frame.tile_n[0] = portrait;
+        for enabled in [[true, false], [false, true], [true, true], [false, false]] {
+            frame.tile_solo = enabled;
+            unsafe { panes.draw(&frame) };
+            assert_eq!(marks.each_ref().map(|m| m.pane.flags != 0), enabled, "portrait {portrait:#06x}");
+        }
+    }
+}
+
+#[test]
 fn scenario_marks_draw_on_spare_stripes_and_hide_when_empty() {
     let mut panes = absent();
     let mut tick: Box<nn::ui2d::Picture> = Box::new(unsafe { core::mem::zeroed() });

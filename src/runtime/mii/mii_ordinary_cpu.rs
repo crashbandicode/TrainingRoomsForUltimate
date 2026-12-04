@@ -64,6 +64,7 @@ struct Prepared {
     bank:bool,
     /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).
     requester:Requester,
+    partner_preference:Option<bool>,
 }
 impl Prepared {
     /// The cell native activates at Ready and the logical target this transaction settles on.
@@ -91,6 +92,7 @@ struct BankTrack {
     exit:bool,
     /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).
     requester:Requester,
+    partner_preference:Option<bool>,
 }
 /// rc.6 warm exit (operator decision 2026-11-08): a settled Mii group switch's publication, kept while the
 /// owner's receipt is the one that switch adopted, so the exit to the window it displaced can put it back
@@ -779,7 +781,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                         }, t.requester);
                     crate::runtime::roster::cycle_preload::foreground_settled();
                     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);
-                    if t.replay.is_none() {state_for(Role::Cpu).lock().cursor=t.destination.cursor;}
+                    if t.replay.is_none() {state_for(Role::Cpu).lock().commit_slot(t.destination.cursor,t.partner_preference);}
                     let forms=if t.bank {bank_member_forms(&t.descriptor,target)}
                         else {descriptor_forms(&t.descriptor)};
                     publish_partners(Role::Cpu,forms);
@@ -949,6 +951,10 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         Err(reason)=>{refuse_request(request,reason);note(reason);return false;}
     };
     let menu=setting(&MENU);
+    let requester=request.owner();
+    let direct=request.direct_choice().is_some_and(|look|user_form_pick(requester,look));
+    let mut preference=None;
+    let keep_partners=requester==Requester::SavedCostume && state_for(Role::Cpu).lock().partner_preference.is_some();
     // Only source/catalog/row target qualification can skip a cycle choice.
     // Current-owner, SameClass, INSTALL and publication checks remain below this resolver.
     let mii_target=|c:Configuration|->Result<(Target,[u8;0x70]),&'static str> {
@@ -963,7 +969,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         native::target_rows(c)?;
         Ok((Target::mii(c),crate::engine::mii::ordinary_cpu::staged_descriptor_in(origin.layout,origin.binding.owner as usize,live_origin,Some(c)).ok_or("CPU backend selector changed")?))
     };
-    let qualify=|step:mii_cycle::Step|->Result<(Target,[u8;0x70]),&'static str> {
+    let mut qualify=|step:mii_cycle::Step|->Result<(Target,[u8;0x70]),&'static str> {
         let mut descriptor=live_origin;
         let target=match step.target {
             mii_cycle::Target::Saved(choice)=>{
@@ -978,7 +984,10 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 Target::ORIGINAL
             },
             mii_cycle::Target::Fighter(kind)=>{
-                let forms=restore.map_or_else(||requested_forms(&menu,Role::Cpu,kind),|v|v.forms);
+                let configured=requested_forms(&menu,Role::Cpu,kind);
+                let saved=saved_partner_forms(entry,expected.binding.owner,kind,keep_partners);
+                let forms=picked_forms(configured,direct,Some(origin.original_kind),restore.map(|v|v.forms).or(saved));
+                preference=partner_preference(configured,forms);
                 let inherited = expected.descriptor[0x41];
                 let colour = if let Some(value) = restore {
                     value.costume.or_else(|| resolve_form_palette(Role::Cpu, FighterLook::relative(value.fighter), inherited))
@@ -1115,7 +1124,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 // Keep the actually qualified payload; only its cycle position changes.
                 o.live=Destination {cursor:destination.cursor,..o.live};
                 s.replay_result=request.replay().map(|selection|crate::engine::mii::replay::SelectionReceipt {selection,outcome:Ok(())});s.request=None;s.restore=None;drop(registry);drop(s);
-                if request.replay().is_none() {state_for(Role::Cpu).lock().cursor=destination.cursor;}
+                if request.replay().is_none() {state_for(Role::Cpu).lock().commit_slot(destination.cursor,preference);}
                 publish_partners(Role::Cpu,descriptor_forms(&descriptor));
                 if request.replay().is_none() {commit_owned_pick(Role::Cpu,current.binding.epoch,descriptor_kind(&descriptor),
                     descriptor[0x41],descriptor_forms(&descriptor),active,destination.cursor,destination.target==Target::ORIGINAL,request.owner());}
@@ -1263,7 +1272,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 destination,retained:retained || active.is_some(),replay:request.replay(),
                 publish,descriptor,hat_change,origin_index:origin.index,
                 origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)
-                    .then_some(origin.current_record),published:None,exit:exit && reuse,requester:request.owner()});}
+                    .then_some(origin.current_record),published:None,exit:exit && reuse,requester,partner_preference:preference});}
             drop(registry);None
         } else {
             let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,
@@ -1271,7 +1280,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                     origin_index:origin.index,origin_record:crate::engine::mii::role_owner::current_record_claim(origin.original_kind,origin.index)
                         .then_some(origin.current_record),
                     descriptor:physical,publish,destination,same_class,replay:request.replay(),bank:bank_build,
-                    requester:request.owner()})};
+                    requester,partner_preference:preference})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };
@@ -1410,7 +1419,7 @@ unsafe fn bank_applied(entry:*mut u8,b:&BankTrack,settled:&native::Settled,publi
         exact.map_or(super::PortraitIntent::NotMii,super::PortraitIntent::Exact), b.requester);
     crate::runtime::roster::cycle_preload::foreground_settled();
     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);
-    if b.replay.is_none() {state_for(Role::Cpu).lock().cursor=b.destination.cursor;}
+    if b.replay.is_none() {state_for(Role::Cpu).lock().commit_slot(b.destination.cursor,b.partner_preference);}
     let forms=bank_member_forms(&now.descriptor,logical);
     let original=b.destination.target==Target::ORIGINAL;
     publish_partners(Role::Cpu,forms);

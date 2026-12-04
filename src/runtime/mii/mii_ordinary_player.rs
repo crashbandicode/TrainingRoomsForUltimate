@@ -55,6 +55,7 @@ struct Prepared {
     destination:mii_cycle::Step,
     same_class:Option<SameClass>,
     requester:Requester,
+    partner_preference:Option<bool>,
     /// Physical same-entry bank build (laid out by the planner; the target at its
     /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a
     /// terminal refusal releases INSTALL and retires authority.
@@ -73,6 +74,7 @@ impl Prepared {
 struct BankTrack {
     ticket:Ticket, token:InstallToken, before:native::Snapshot, logical:u32,
     destination:mii_cycle::Step, departed:bool, requester:Requester,
+    partner_preference:Option<bool>,
     /// A Mii one-member group switch (MII-GROUPS-DESIGN §5): the exact configuration
     /// published onto the owner's record before the switch and proven at settlement;
     /// `descriptor` is the request's staged exact-Mii bytes naming its identity.
@@ -647,7 +649,7 @@ unsafe fn complete(entry:*const u8,t:&Track) {
                     crate::runtime::roster::cycle_preload::foreground_settled();
                     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,target),lease:t.token},t.ticket,None,true);
                     crate::runtime::roster::cycle_preload::completed(0,false,target);
-                    state_for(Role::Player).lock().cursor=t.destination.cursor;
+                    state_for(Role::Player).lock().commit_slot(t.destination.cursor,t.partner_preference);
                     let forms=if t.bank {bank_member_forms(&t.descriptor,target)}
                         else {descriptor_forms(&t.descriptor)};
                     publish_partners(Role::Player,forms);
@@ -756,16 +758,21 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     }
     if !ready_descriptor(entry,&expected.descriptor) {return false;}
     let menu=setting(&MENU);
+    let direct=request.direct_choice().is_some_and(|look|user_form_pick(requester,look));
+    let mut preference=None;
+    let keep_partners=requester==Requester::SavedCostume && state_for(Role::Player).lock().partner_preference.is_some();
     // Only catalog/target-row qualification may skip a numbered choice. Current
     // owner, native publication and completion failures never select a fallback.
-    let qualify=|step:mii_cycle::Step|->Result<(Option<Configuration>,[u8;0x70]),&'static str> {
+    let mut qualify=|step:mii_cycle::Step|->Result<(Option<Configuration>,[u8;0x70]),&'static str> {
         match step.target {
             mii_cycle::Target::Original=>{
                 if let Some(c)=origin_saved {native::target_rows(c)?;}
                 // P-HOT B: an origin captured after H3 carries the start-up window; the original is its single form.
                 let mut descriptor=crate::engine::swap::entry_window::original_request(origin.descriptor,origin.original_kind);
                 if origin.original_kind==0x4b {
-                    let forms=requested_forms_at(&menu,Role::Player,0x4b,None);
+                    let configured=requested_forms_at(&menu,Role::Player,0x4b,None);
+                    let forms=restore.map_or(configured,|v|v.forms);
+                    preference=partner_preference(configured,forms);
                     descriptor[0x14..0x18].copy_from_slice(&forms.count.to_le_bytes());
                     for (i,k) in forms.kinds.iter().enumerate() {
                         descriptor[0x18+i*4..0x1c+i*4].copy_from_slice(&k.to_le_bytes());
@@ -782,7 +789,10 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 Ok((step.target.publish(origin_saved,Some(target))?,stage_saved(&origin,target)))
             }
             mii_cycle::Target::Fighter(kind)=>{
-                let forms=restore.map_or_else(||requested_forms_at(&menu,Role::Player,kind,step.cursor),|v|v.forms);
+                let configured=requested_forms_at(&menu,Role::Player,kind,step.cursor);
+                let saved=saved_partner_forms(entry,0,kind,keep_partners);
+                let forms=picked_forms(configured,direct,Some(origin.original_kind),restore.map(|v|v.forms).or(saved));
+                preference=partner_preference(configured,forms);
                 let mut descriptor=origin.descriptor;
                 let inherited = expected.descriptor[0x41];
                 let colour = if let Some(value) = restore {
@@ -906,7 +916,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
                 o.expected==expected && o.active==active && o.cursor==cursor) {
                 let Ok(registry)=native::final_registry(&current.helpers,None) else{return false;};
                 o.cursor=destination.cursor;s.request=None;s.restore=None;drop(registry);drop(s);
-                state_for(Role::Player).lock().cursor=destination.cursor;
+                state_for(Role::Player).lock().commit_slot(destination.cursor,preference);
                 publish_partners(Role::Player,descriptor_forms(&descriptor));
                 commit_owned_pick(Role::Player,current.binding.epoch,descriptor_kind(&descriptor),descriptor[0x41],
                     descriptor_forms(&descriptor),active,destination.cursor,destination.target==mii_cycle::Target::Original,requester);
@@ -1048,12 +1058,12 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         if reuse {
             // Published before the native request; settled only by bank_service.
             {s.bank=Some(BankTrack {ticket,token,before:current,logical:descriptor_kind(&descriptor),
-                destination,departed:false,requester,publish,descriptor,hat_change,published:None,exit:exit && reuse});}
+                destination,departed:false,requester,partner_preference:preference,publish,descriptor,hat_change,published:None,exit:exit && reuse});}
             drop(registry);None
         } else {
             let t=Track {ticket,gate:Gate::new(ticket).unwrap(),token,installing:true,retained_o:false,recovering:None,
                 data:Arc::new(Prepared {before:current,origin_scalars:origin.scalars,
-                    descriptor:physical,publish,destination,same_class,requester,bank:bank_build})};
+                    descriptor:physical,publish,destination,same_class,requester,partner_preference:preference,bank:bank_build})};
             s.track=Some(t.clone());drop(registry);Some(t)
         }
     };
@@ -1190,7 +1200,7 @@ unsafe fn bank_applied(entry:*mut u8,b:&BankTrack,settled:&native::Settled,publi
     crate::runtime::roster::cycle_preload::foreground_settled();
     let released=settle_outcome(Outcome::Applied {receipt:receipt_of(&now,logical),lease:b.token},b.ticket,None,true);
     crate::runtime::roster::cycle_preload::completed(0,false,logical);
-    state_for(Role::Player).lock().cursor=b.destination.cursor;
+    state_for(Role::Player).lock().commit_slot(b.destination.cursor,b.partner_preference);
     let forms=bank_member_forms(&now.descriptor,logical);
     let original=b.destination.target==mii_cycle::Target::Original;
     publish_partners(Role::Player,forms);
