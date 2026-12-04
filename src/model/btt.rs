@@ -1153,6 +1153,9 @@ pub enum AttemptChange {
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) const PATH_DOTS: usize = 96;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SnapHold { Up, Active, Standby }
+
 /// The mode's state. Fixed storage, no allocation: a game thread owns it.
 pub struct Btt {
     phase: Phase,
@@ -1195,7 +1198,7 @@ pub struct Btt {
     cursor_move: Option<[[f32; 2]; 2]>,
     /// Free aim while the hold owns input. The displayed point is the projection.
     snap_aim: Option<[f32; 2]>,
-    snap_armed: bool,
+    snap_hold: SnapHold,
     snap_certified: bool,
     /// The existing movement slot holds a projection pending native certification.
     snap_pending: bool,
@@ -1284,7 +1287,7 @@ impl Btt {
         cursor_provisional: false,
         cursor_move: None,
         snap_aim: None,
-        snap_armed: false,
+        snap_hold: SnapHold::Up,
         snap_certified: false,
         snap_pending: false,
         cursor_lines: super::edge_juggle::perfect::CursorLines::EMPTY,
@@ -2001,7 +2004,7 @@ impl Btt {
         if pressed(A) && !zl && !self.start_queued {
             if let Some([_, at]) = self.cursor_move.filter(|_| self.snap_pending) {
                 self.put(at, true);
-            } else if self.snap_armed && !self.snap_certified {
+            } else if self.snap_hold == SnapHold::Active && !self.snap_certified {
                 self.say(false, format_args!("{UNVERIFIED_POSITION}")); // restriction: btt-placement-terrain
             } else if provisional.is_none() || self.draw_cursor().is_some() {
                 self.put(self.cursor, false);
@@ -2057,12 +2060,12 @@ impl Btt {
     }
 
     fn snap_motion(&mut self, p: Pad, motion: [f32; 2], provisional: bool, project: &mut SnapProject<'_>) -> bool {
-        if !self.snap_held(p, motion, self.snap_armed) {
-            self.release_snap_hold();
+        if !self.snap_held(p, motion, self.snap_hold == SnapHold::Active) {
+            self.suspend_snap_hold(p);
             // Release retains the latest point, including one awaiting the next pass.
             return self.snap_pending;
         }
-        self.snap_armed = true;
+        self.snap_hold = SnapHold::Active;
         let aim = self.snap_aim.unwrap_or(self.cursor);
         let Some((free, at)) = project(aim, motion) else { return true; };
         self.snap_aim = Some(free);
@@ -2085,7 +2088,7 @@ impl Btt {
 
     fn release_snap_hold(&mut self) {
         self.snap_aim = None;
-        self.snap_armed = false;
+        self.snap_hold = SnapHold::Up;
         self.snap_certified = false;
     }
 
@@ -2162,7 +2165,7 @@ impl Btt {
         if let Some([from, at]) = self.cursor_move.take() {
             let proved = self.cursor_certified;
             if check(proved, at) {
-                self.snap_certified |= self.snap_armed;
+                self.snap_certified |= self.snap_hold == SnapHold::Active;
                 self.cursor = at;
                 self.cursor_certified = Some(at);
             } else {

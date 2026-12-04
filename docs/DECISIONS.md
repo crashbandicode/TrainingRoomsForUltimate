@@ -41,9 +41,11 @@ The demonstrated case uses a synthetic four-box fixture. The 18:06:40Z decision 
 <a id="btt-placement-snap"></a>
 ## Break the Targets surface snap (2026-12-04)
 
-The 19:07:21Z decision sets the controls for ordinary placement in Training and solo Local Wireless waiting-room practice. Pro Controller L engages snap. On GameCube, hold the physical R trigger and move the stick or D-pad to engage it. Pressing A with the trigger held also engages snap and places at the snapped point. A stationary trigger tap over a target opens Target N on release. Moving while holding the trigger cancels that tap. No hold timer is involved. Existing reset, menu and configured Save/Load input owners keep priority.
+The 19:07:21Z decision sets the controls for ordinary placement in Training and solo Local Wireless waiting-room practice. Pro Controller L engages snap. On GameCube, hold the physical R trigger and move the stick or D-pad to engage it. Pressing A with the trigger held also engages snap and places at the snapped point. A stationary trigger tap over a target opens Target N on release. Moving while holding the trigger cancels that tap. No hold timer is involved. A shortcut that already owns the pad keeps it through release.
 
 The 20:07:11Z decision gives all placement actions one rule when another control returns the pad. Each button already down must be physically released before it can act again. This includes B used to close a panel or cancel a trace, and Plus held while closing the menu. The same owner withholds that held button from the game through its release. A fresh Plus in Placing starts the course. A fresh Plus in Ready opens the stock Training pause menu.
+
+The 20:45:18Z decision gives a live pen or snap gesture its shoulder and movement directions. Directional shortcuts made from those inputs wait until the gesture ends. On Pro, R plus D-pad Up can open Game speed away from a target. Over a target the same upward stroke draws the path. Layout selection, Save, Load and reset keep their usual priority when they require another button.
 
 The cursor chooses from the same stationary targetable surface set and nearest-point calculation as Tech practice. Stick and D-pad move the aim freely to select among floors, walls, ceilings and pass-through platforms in range. Releasing the hold without steering keeps the exact projected world point. Ordinary A can then place there. The exact Battlefield L11 example is the shared hardware and Eden acceptance row.
 
