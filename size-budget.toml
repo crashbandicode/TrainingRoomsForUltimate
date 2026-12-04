@@ -3533,7 +3533,7 @@ approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 229749
+ceiling = 229753
 date = "2026-12-04"
 reason = "Integrate p23/btt-pause-start, p23/btt-hitbox-off, p23/btt-menu-groups and p23/btt-terrain for the corrected v0.5.0."
 approved_by = "tr-primary-4, 2026-12-04 15:32:57Z, measured combined tree."

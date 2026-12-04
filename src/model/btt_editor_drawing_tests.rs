@@ -20,8 +20,7 @@ lib_unit_tests! {
         fn poll(&mut self, held: u16, pressed: u16, x: f32) {
             let pad = Pad { held, pressed, stick: [x, 0.], ..Pad::default() };
             let pad = self.mode.path_input(pad, &mut |_, _| panic!("poll posted a trace"));
-            assert!(self.mode.feed_cursor(pad, |_, _, to| to));
-
+            assert!(self.mode.feed_cursor(pad, [0.0; 2], |_, _, to| to));
             self.mode.sample_path_cursor(false, |_, _| panic!("poll verified terrain"), &mut |_, _| {
                 panic!("poll posted a trace")
             });
@@ -120,8 +119,8 @@ lib_unit_tests! {
         let refused = [at[0] - 30.0, at[1]];
         for point in [refused, at] {
             mode.cursor = point;
-            mode.feed_cursor(Pad { pressed: bit(A), held: bit(A), ..Pad::default() }, |_, _, to| to);
-            mode.feed_cursor(Pad::default(), |_, _, to| to);
+            mode.feed_cursor(Pad { pressed: bit(A), held: bit(A), ..Pad::default() }, [0.0; 2], |_, _, to| to);
+            mode.feed_cursor(Pad::default(), [0.0; 2], |_, _, to| to);
         }
         let mut editor = Editor { mode, at, edits: Vec::new() };
         let (one, two) = (editor.x(1.0), editor.x(2.0));
@@ -327,7 +326,7 @@ lib_unit_tests! {
         let load = Pad { load: true, ..Pad::default() };
         let pass = editor.mode.path_input(load, &mut |_, _| panic!("Load posted a partial path edit"));
         assert!(pass.load);
-        editor.mode.feed_cursor(pass, |_, _, to| to);
+        editor.mode.feed_cursor(pass, [0.0; 2], |_, _, to| to);
         assert!(editor.mode.path_draft().is_none());
         assert_eq!(editor.mode.pending_hot().unwrap().id.as_str(), "moving");
         assert_eq!(editor.mode.course_rules(), old_handle);

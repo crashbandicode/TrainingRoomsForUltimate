@@ -1132,12 +1132,12 @@ pub struct Btt {
     /// The clock in game frames, and the frames left of Done.
     frames: u32,
     left: u16,
-    /// The last poll's buttons, the D-pad's repeat counter, whether B is still a clean undo, and whether the stick has been
-    /// still since Ready began.
+    /// The last poll's buttons, the D-pad repeat counter and whether B is still a clean undo.
     was: u16,
     rep: u8,
     clean: bool,
-    still: bool,
+    /// Bit 0 tracks a neutral movement stick, bit 1 a neutral attack stick, on the previous Ready poll.
+    neutral_sticks: u8,
     /// The message showing (or the question standing) and the frames it has left.
     msg: (FixedPath<96>, u16),
     /// The saved layout chosen with ZL + Left / Right (an index into `five`), this stage's hot five, and the ask for the writer.
@@ -1208,7 +1208,7 @@ impl Btt {
         was: 0,
         rep: 0,
         clean: false,
-        still: false,
+        neutral_sticks: 0,
         msg: (FixedPath::new(), 0),
         pick: None,
         five: [None; HOT],
@@ -1701,7 +1701,7 @@ impl Btt {
             self.streak.restart(true);
         }
         (self.phase, self.broken, self.bursts) = (Phase::Ready, 0, [None; 2]);
-        (self.frames, self.left, self.still) = (0, 0, false);
+        (self.frames, self.left, self.neutral_sticks) = (0, 0, 0);
     }
 
     fn restart(&mut self, change: AttemptChange) {
@@ -1769,16 +1769,16 @@ impl Btt {
     }
 
     /// One P1 poll, before the game maps it: true while the game must not see the controller (Placing). In Ready the first
-    /// gameplay input starts the clock: a fighter button, or the stick leaving its dead zone after it had been inside it.
+    /// gameplay input starts the clock: a fighter button, or either stick leaving its dead zone after neutral.
     #[cfg(test)]
     pub fn feed(&mut self, p: Pad) -> bool {
-        let hidden = self.feed_cursor(p, |_, _, to| to);
+        let hidden = self.feed_cursor(p, [0.0; 2], |_, _, to| to);
         self.check_placements(|_| PointCheck::Legal);
         self.commit_hot_load();
         hidden
     }
 
-    pub fn feed_cursor(&mut self, p: Pad, stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
+    pub fn feed_cursor(&mut self, p: Pad, attack_stick: [f32; 2], stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
         match self.phase {
@@ -1786,13 +1786,14 @@ impl Btt {
             // this course. Later polls cannot make more placement edits.
             Phase::Placing if !self.start_queued => self.placing(p, was, stop_pen),
             Phase::Ready => {
-                let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
+                let tilted = |stick: [f32; 2]| u8::from(stick.iter().any(|v| v.abs() >= DEAD));
+                let sticks = tilted(p.stick) | (tilted(attack_stick) << 1);
                 let pause = (p.held | p.pressed) & (bit(PLUS) | bit(MINUS)) != 0;
-                if !pause && (p.pressed != 0 || tilt && self.still) {
+                if !pause && (p.pressed != 0 || sticks & self.neutral_sticks != 0) {
                     self.msg.1 = 0;
                     (self.phase, self.layout_pending) = (Phase::Running, true);
                 }
-                self.still = !tilt;
+                self.neutral_sticks = !sticks & 3;
             }
             _ => {}
         }
