@@ -755,7 +755,7 @@ fn contact_point(from: Point, to: Point, hit: RayContact) -> Point {
 
 #[cfg(test)]
 lib_unit_tests! {
-    use crate::model::{btt::SavedPath, stage_geometry::Met, tech::Vec2};
+    use crate::model::{btt::SavedPath, stage_geometry::Met};
 
     const BODY: [Segment; 4] = [
         [[2.0, -2.0], [4.0, -2.0]],
