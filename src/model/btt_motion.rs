@@ -80,6 +80,30 @@ impl<const N: usize> MotionPath<N> {
         (end - 1, end, distance - from, self.distance_at[end] - from)
     }
 
+    fn authored_position(&self, anchor: [f32; 2], tick: u32) -> [f32; 2] {
+        let distance = self.distance(tick);
+        if distance == 0 {
+            return anchor;
+        }
+        let (from, to, progress, span) = self.span_at(distance);
+        let start = if from == 0 {
+            anchor
+        } else {
+            tenth_world(self.knots[from])
+        };
+        if progress == 0 {
+            return start;
+        }
+        // The arc length is fixed-point. Interpolate on the authored segment
+        // so a knot clipped to a solid boundary stays on that boundary.
+        let end = tenth_world(self.knots[to]);
+        let fraction = f64::from(progress) / f64::from(span);
+        core::array::from_fn(|axis| {
+            let a = f64::from(start[axis]);
+            (a + (f64::from(end[axis]) - a) * fraction) as f32
+        })
+    }
+
     #[cfg(any(test, feature = "diag"))]
     pub(super) fn new(offsets: [[i32; 2]; N], speed: u32) -> Self {
         Self::compile(offsets, N, speed, true, offsets.into_iter().map(Some))
@@ -199,42 +223,16 @@ impl CompiledPaths {
         for (slot, &anchor) in anchors.iter().enumerate() {
             if allowed & (1 << slot) != 0 {
                 if let Some(index) = self.index(slot) {
-                    poses[index] = self.position(slot, anchor, tick);
+                    poses[index] = self.paths[index].authored_position(anchor, tick);
                 }
             }
         }
         poses
     }
 
-    pub(crate) fn position(&self, slot: usize, anchor: [f32; 2], tick: u32) -> [f32; 2] {
-        let Some(path) = self
-            .by_slot
-            .get(slot)
-            .and_then(|&i| self.paths.get(usize::from(i)))
-        else {
-            return anchor;
-        };
-        let distance = path.distance(tick);
-        if distance == 0 {
-            return anchor;
-        }
-        let (from, to, progress, span) = path.span_at(distance);
-        let start = if from == 0 {
-            anchor
-        } else {
-            tenth_world(path.knots[from])
-        };
-        if progress == 0 {
-            return start;
-        }
-        // The arc length is fixed-point. Interpolate on the authored segment
-        // so a knot clipped to a solid boundary stays on that boundary.
-        let end = tenth_world(path.knots[to]);
-        let fraction = f64::from(progress) / f64::from(span);
-        core::array::from_fn(|axis| {
-            let a = f64::from(start[axis]);
-            (a + (f64::from(end[axis]) - a) * fraction) as f32
-        })
+    #[cfg(test)]
+    pub(super) fn position(&self, slot: usize, anchor: [f32; 2], tick: u32) -> [f32; 2] {
+        self.index(slot).map_or(anchor, |i| self.paths[i].authored_position(anchor, tick))
     }
 
     pub(crate) fn signature(&self, allowed_slots: u32) -> u64 {
@@ -298,9 +296,10 @@ fn measure(
     let mut total = 0u32;
     for (i, point) in points.enumerate() {
         let next = point?;
-        let [dx, dy] =
-            core::array::from_fn(|axis| i128::from(next[axis]) - i128::from(previous[axis]));
-        let length = u32::try_from(((dx * dx + dy * dy) as u128).isqrt()).ok()?;
+        let dx = u64::from(next[0].abs_diff(previous[0]));
+        let dy = u64::from(next[1].abs_diff(previous[1]));
+        // A sum above u64::MAX already has a root above u32::MAX.
+        let length = (dx * dx).checked_add(dy * dy)?.isqrt() as u32;
         total = total.checked_add(length)?;
         visit(i + 1, total);
         previous = next;
@@ -554,6 +553,14 @@ mod tests {
         assert_eq!(discs.map(|centre| overlaps_pill(-1.0, centre)), [false, true, false, false]);
         assert_eq!(discs.map(|centre| overlaps_pill(0.0, centre)), [false; 4]);
         assert!(overlaps_pill(0.0, [0.0, 0.0])); // Only a sweep would credit this crossing.
+    }
+
+    #[test]
+    fn arc_length_accepts_the_largest_span_and_rejects_a_root_of_two_to_the_32() {
+        let start = [i32::MIN; 2];
+        let distance = |end| measure([Some(start), Some(end)], |_, _| {});
+        assert_eq!(distance([i32::MAX, i32::MIN]), Some(u32::MAX));
+        assert_eq!(distance([i32::MAX; 2]), None);
     }
 
     #[test]
