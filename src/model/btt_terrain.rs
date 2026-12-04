@@ -633,6 +633,36 @@ lib_unit_tests! {
         }), SegmentCheck::Unread);
     }
 
+    #[test]
+    fn native_end_window_can_return_a_farther_wall_while_the_ray_crosses_a_nearer_one() {
+        // 13.0.5 main+0x526974..0x5269dc ranks eligible lines by this
+        // single-precision key and keeps the earlier candidate on equality.
+        let start = [-100.0_f32, 0.0];
+        let end = [0.0, 0.0];
+        let key = |x: f32| {
+            let t = (start[0] - x) / (start[0] - end[0]);
+            t.clamp(0.0, 1.0) * 0.99
+        };
+        assert!(key(-80.0) < key(-20.0));
+        let gap = 2_f32.powi(-20);
+        assert_eq!(key(-gap), key(gap));
+
+        let wall = |x| Line {
+            ends: [Vec2 { x, y: -1.0 }, Vec2 { x, y: 1.0 }],
+            normal: Vec2 { x: -1.0, y: 0.0 },
+            floor: false, wall: true, ..edge(0)
+        };
+        let exact = |from, to, x| contact(from, to, wall(x), |_, _| unreachable!());
+        assert!(exact(start, end, -gap).unwrap().unwrap().t < 1.0);
+        assert!(exact(start, end, gap).unwrap().is_none());
+        // The farther line ranked first on the forward cast and wins on the
+        // reverse cast too: its negative t receives a native key of zero.
+        let status = native([[-200., -20.], [200., 20.]], start, end, |from, to| {
+            if from[0] == to[0] { Ok(None) } else { exact(from, to, gap) }
+        });
+        assert_eq!(status, SegmentCheck::Unread);
+    }
+
     struct Column<F>(F);
 
     impl<F: FnMut(Point, f32) -> Result<Option<Met>, Unread>> Probe for Column<F> {
