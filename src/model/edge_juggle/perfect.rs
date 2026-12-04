@@ -106,7 +106,7 @@ pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
     use crate::model::tech::{surface::segment_projection, Vec2};
     if main.len() < 3 { return from; }
     let hit = stop_cursor_with(main, from, to, None);
-    if hit == to && !inside_main(main, to) { return to; }
+    if hit == to && !cursor_inside(main, to.map(f64::from)) { return to; }
     let vec = |[x, y]: Point| Vec2 { x, y };
     let project = |edge: Segment, point| {
         let t = segment_projection(edge.map(vec), vec(point))?;
