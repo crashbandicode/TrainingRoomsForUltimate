@@ -839,23 +839,33 @@ fn btt_live_placement_gesture_ownership_table() {
         assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | raw::DPAD_UP, &mut was, 0).0,
             HoldEvent::Opened, "fresh shoulder and Up work after trace handback, style={style}");
 
-        let (mut mode, _) = board(false);
-        let (mut detector, mut was) = (Detector::new(), raw::DPAD_UP);
-        let menu_pad = Pad { held: bit(DPAD_UP), pressed: bit(DPAD_UP), ..Pad::default() };
-        mode.placement_buttons(menu_pad, u16::MAX);
-        mode.close_menu(true, true);
-        witness_open_cursor(&mut mode);
-        assert_eq!(poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP, &mut was, 0), quiet);
-        assert_eq!(mode.game_button_mask(0) & (bit(DPAD_UP) | bit(R)), bit(DPAD_UP),
-            "the actual menu handback inherits only the already-down direction");
+        let menu_handback = || {
+            let (mut mode, _) = board(false);
+            let (mut detector, mut was) = (Detector::new(), raw::DPAD_UP);
+            let menu_pad = Pad { held: bit(DPAD_UP), pressed: bit(DPAD_UP), ..Pad::default() };
+            mode.placement_buttons(menu_pad, u16::MAX);
+            mode.close_menu(true, true);
+            witness_open_cursor(&mut mode);
+            assert_eq!(poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP, &mut was, 0), quiet);
+            assert_eq!(mode.game_button_mask(0) & (bit(DPAD_UP) | bit(R)), bit(DPAD_UP),
+                "the actual menu handback inherits only the already-down direction");
+            (mode, detector, was)
+        };
+        let (mut mode, mut detector, mut was) = menu_handback();
         let from_menu = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | pen, &mut was, 0);
         for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
         assert_eq!(poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | pen, &mut was, 0).0,
             HoldEvent::Opened, "fresh Up and shoulder work after menu handback, style={style}");
-        handback.push((style, from_trace, from_menu));
+        let (mut mode, mut detector, mut was) = menu_handback();
+        let from_default_menu = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | raw::B, &mut was, 0);
+        detector.consume(Request::OpenMenu);
+        for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
+        let fresh = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | raw::B, &mut was, 0);
+        assert_ne!(fresh.1 & Request::OpenMenu.bit(), 0, "fresh B+Up retains the stock menu shortcut");
+        handback.push((style, from_trace, from_menu, from_default_menu));
     }
 
-    assert_eq!(handback, [(5, quiet, quiet), (STYLE_GAMECUBE, quiet, quiet)],
+    assert_eq!(handback, [(5, quiet, quiet, quiet), (STYLE_GAMECUBE, quiet, quiet, quiet)],
         "shortcut readers must respect inherited shoulder (trace) and direction (menu)");
 
     let (mut mode, _) = board(true);
