@@ -3,7 +3,7 @@
 use super::btt::motion::{CompiledPaths, SegmentCheck};
 use super::edge_juggle::perfect::{inside_main, project_cursor, stop_cursor_with, Point, Segment};
 use super::stage_geometry::Unread;
-use super::tech::surface::Line;
+use super::tech::{picker, surface::{Line, Surfaces}, Vec2};
 
 /// For a point inside the closed outline, its depth is the shortest distance
 /// to a boundary segment. A segment's capsule is convex, so containing both
@@ -183,7 +183,7 @@ fn cross(a: Wide, b: Wide) -> f64 {
 fn wide(point: Point) -> Wide {
     point.map(f64::from)
 }
-fn world(a: super::tech::Vec2) -> Point {
+fn world(a: Vec2) -> Point {
     [a.x, a.y]
 }
 
@@ -199,10 +199,29 @@ fn shallow_side(edge: Wide, offset: Wide) -> bool {
     len2 > 0.0 && (side >= 0.0 || side * side <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH * len2)
 }
 
-// The native normal selects the outside; the exact endpoint delta defines
-// the plane, including true parallel travel along a sloped surface.
+/// BTT displays the exact world point supplied by the Tech picker only when
+/// the rounded position still meets the same inward cap as terrain placement.
+pub(crate) fn snap_surface(
+    surfaces: &Surfaces, free: Point, motion: Point, range: [f32; 4],
+) -> Option<(Point, Point)> {
+    let (free, spot) = picker::project_hover(surfaces, Vec2 { x: free[0], y: free[1] }, motion, range, None);
+    let spot = spot?;
+    let point = world(spot.point());
+    let edge = signed_face(spot.line).ok()?;
+    let offset = delta(wide(point), wide(world(spot.line.ends[0])));
+    shallow_side(edge, offset).then_some((world(free), point))
+}
+
 fn signed_edge(line: Line) -> Result<Wide, Unread> {
-    if !line.valid() || line.passable {
+    if line.passable {
+        return Err(Unread);
+    }
+    signed_face(line)
+}
+
+// The normal selects the outside; the exact endpoint delta defines the plane.
+fn signed_face(line: Line) -> Result<Wide, Unread> {
+    if !line.valid() {
         return Err(Unread);
     }
     let [a, b] = line.ends.map(|point| wide(world(point)));
@@ -795,7 +814,70 @@ pub(crate) fn four_boxes(
 
 #[cfg(test)]
 lib_unit_tests! {
-    use crate::model::{btt::SavedPath, tech::Vec2};
+    use crate::model::btt::SavedPath;
+
+    #[test]
+    fn snap_rejects_excess_inward_rounding_of_the_tech_point() {
+        let mut surfaces = Surfaces::EMPTY;
+        let line = Line {
+            ends: [Vec2 { x: 16_384., y: 16_384. }, Vec2 { x: 16_484., y: 16_446.5 }],
+            normal: Vec2 { x: -0.625, y: 1. },
+            floor: true,
+            ..edge(0)
+        };
+        assert!(surfaces.push(line));
+        let free = [16_401., 16_415.];
+        let range = [16_300., 16_600., 16_600., 16_300.];
+        let (_, tech) = picker::project_hover(&surfaces, Vec2 { x: free[0], y: free[1] }, [0.; 2], range, None);
+        let tech_point = world(tech.unwrap().point());
+        assert_eq!(tech_point, [16_410.158, 16_400.348]);
+        assert!(!depth_within_cap(line.ends.map(world), true, tech_point));
+        assert_eq!(snap_surface(&surfaces, free, [0.; 2], range), None);
+    }
+
+    #[test]
+    fn btt_snap_matches_the_tech_input_picker_on_targetable_faces() {
+        use crate::model::{btt::{placing_motion, Pad}, chords::logical::DPAD_UP, tech::picker::Picker};
+
+        let mut surfaces = Surfaces::EMPTY;
+        let line = |id, a, b, normal, floor, wall, passable| Line { id, ends: [a, b], normal, floor, wall, passable };
+        let v = |x, y| Vec2 { x, y };
+        for surface in [
+            line(11, v(-40., 0.), v(40., 0.), v(0., 1.), true, false, false),
+            line(12, v(40., 0.), v(40., -20.), v(1., 0.), false, true, false),
+            line(13, v(40., -20.), v(-40., -20.), v(0., -1.), false, false, false),
+            line(14, v(-20., 10.), v(20., 10.), v(0., 1.), true, false, true),
+            line(15, v(-20., 20.), v(20., 20.), v(0., 1.), true, false, true),
+        ] {
+            assert!(surfaces.push(surface));
+        }
+        let range = [-60., 60., 35., -30.];
+        for (seed, pads) in [
+            (v(0., 4.), [
+                (Pad { held: 1 << DPAD_UP, ..Pad::default() }, 11),
+                (Pad { stick: [0., 1.], ..Pad::default() }, 14),
+                (Pad { stick: [1., 0.], ..Pad::default() }, 14),
+            ]),
+            (v(0., 14.25), [(Pad { stick: [0., 1.], ..Pad::default() }, 15); 3]),
+            (v(47., -8.), [(Pad::default(), 12); 3]),
+            (v(0., -24.), [(Pad::default(), 13); 3]),
+        ] {
+            let mut tech = Picker::EMPTY;
+            tech.enter(0, seed);
+            let mut free = world(seed);
+            let (mut held, mut repeat) = (0, 0);
+            for (pad, id) in pads {
+                let delta = placing_motion(&pad, held, &mut repeat);
+                tech.feed(pad, &surfaces, range, None);
+                let hovered = tech.hovered.unwrap();
+                assert_eq!(hovered.line.id, id);
+                let (next, point) = snap_surface(&surfaces, free, delta, range).unwrap();
+                assert_eq!((next, point), (world(tech.cursor), world(hovered.point())));
+                held = pad.held;
+                free = next;
+            }
+        }
+    }
 
     const BODY: [Segment; 4] = [
         [[2.0, -2.0], [4.0, -2.0]],

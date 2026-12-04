@@ -38,6 +38,15 @@ The demonstrated case uses a synthetic four-box fixture. The 18:06:40Z decision 
 
 [Technical notes](TECHNICAL.md#break-the-targets-terrain)
 
+<a id="btt-placement-snap"></a>
+## Break the Targets surface snap (2026-12-04)
+
+The 19:07:21Z decision sets the controls for ordinary placement in Training and solo Local Wireless waiting-room practice. Pro Controller L engages snap. On GameCube, hold the physical R trigger and move the stick or D-pad to engage it. Pressing A with the trigger held also engages snap and places at the snapped point. A stationary trigger tap over a target opens Target N on release. Moving while holding the trigger cancels that tap. No hold timer is involved. Existing reset, menu and configured Save/Load input owners keep priority.
+
+The cursor chooses from the same stationary targetable surface set and nearest-point calculation as Tech practice. Stick and D-pad move the aim freely to select among floors, walls, ceilings and pass-through platforms in range. Releasing the hold without steering keeps the exact projected world point. Ordinary A can then place there. The exact Battlefield L11 example is the shared hardware and Eden acceptance row.
+
+[Technical notes](TECHNICAL.md#break-the-targets-terrain)
+
 <a id="btt-moving-targets"></a>
 ## Break the Targets: moving targets on a traced path (2026-12-03): decided (operator): the defaults; v0.5.0
 

@@ -3,6 +3,7 @@
 
 lib_unit_tests! {
 use super::*;
+use crate::model::chords;
 use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, PLUS, R, X, Y, ZL};
 use crate::model::eggs::{self, Hit};
 use crate::model::menu::table::{Control, GROUPS, ROWS};
@@ -115,6 +116,259 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
     }, |_, _| panic!("neutral input has no travel to certify"));
     assert_eq!(painted_cursor(btt), Some(start));
     start
+}
+
+
+const SNAP_TEST_Y: f32 = 10.312_501;
+
+struct SnapPad {
+    style: u32,
+    was: u32,
+    detector: chords::Detector,
+    binds: chords::ChordSet,
+    surfaces: crate::model::tech::surface::Surfaces,
+    projected: usize,
+    available: bool,
+}
+
+impl SnapPad {
+    fn new(style: u32) -> Self {
+        use crate::model::tech::{surface::{Line, Surfaces}, Vec2};
+        let mut surfaces = Surfaces::EMPTY;
+        assert!(surfaces.push(Line {
+            id: 11,
+            ends: [Vec2 { x: -32., y: SNAP_TEST_Y }, Vec2 { x: 32., y: SNAP_TEST_Y }],
+            normal: Vec2 { x: 0., y: 1. },
+            floor: true,
+            wall: false,
+            passable: true,
+        }));
+        Self { style, was: 0, detector: chords::Detector::new(), binds: chords::ChordSet::factory(),
+            surfaces, projected: 0, available: true }
+    }
+
+    fn poll(&mut self, btt: &mut Btt, raw: u32, stick: [f32; 2], provisional: bool) {
+        use crate::model::tech::{picker::Spot, Vec2};
+        let sample = chords::Sample::of(self.style, raw, raw & !self.was);
+        self.was = raw;
+        btt.set_path_pad_style(sample.gamecube);
+        self.detector.poll_owned(&self.binds, sample, false, false);
+        let (save, load) = self.detector.take_placing();
+        let pad = Pad { stick, held: sample.held, pressed: sample.pressed, save, load };
+        let pad = btt.path_input(pad, &mut |_, _| panic!("snap must not submit a path"));
+        let surfaces = &self.surfaces;
+        let projected = &mut self.projected;
+        assert!(btt.feed_snap_cursor(pad, [0.0; 2], provisional, |_, _, _| None, |from, motion| {
+            *projected += 1;
+            if !self.available { return None; }
+            let free = [from[0] + motion[0], from[1] + motion[1]];
+            let point = Spot::nearest(surfaces, Vec2 { x: free[0], y: free[1] }, None)?.point();
+            Some((free, [point.x, point.y]))
+        }));
+    }
+
+    fn settle(btt: &mut Btt) {
+        if !btt.resolve_snap_cursor(|_, to| {
+            assert_eq!(to[1].to_bits(), SNAP_TEST_Y.to_bits());
+            true
+        }) && btt.cursor_move_pending() {
+            btt.resolve_cursor_move(Some, |_, to| Some((to, None)));
+        }
+    }
+}
+
+#[test]
+fn btt_snap_pro_neutral_hold_release_a_and_free_motion_use_exact_world_points() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    let mut pad = SnapPad::new(5);
+    assert_eq!(witness_open_cursor(&mut sim.btt), [0., 15.]);
+
+    pad.poll(&mut sim.btt, raw::L, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([0., SNAP_TEST_Y]), "neutral Pro L immediately selects the surface");
+    pad.poll(&mut sim.btt, raw::L, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]), "release keeps the surface point");
+    pad.poll(&mut sim.btt, raw::A, [0.; 2], false);
+    sim.btt.check_placements(|at| {
+        assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
+        PointCheck::Legal
+    });
+    assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
+
+    pad.poll(&mut sim.btt, 0, [0., 0.5], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y + 1.]), "free motion starts at the released point");
+}
+
+#[test]
+fn btt_snap_gamecube_right_trigger_tap_opens_target_options() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(STYLE_GAMECUBE);
+    pad.poll(&mut sim.btt, raw::REAL_DIGITAL_R, [0.; 2], false);
+    assert_eq!(pad.projected, 0);
+    assert!(sim.text().contains("R + stick snap"));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    assert_eq!(sim.btt.path_panel().map(|panel| panel.slot), Some(0));
+    assert_eq!(painted_cursor(&sim.btt), Some([0., 15.]));
+}
+
+#[test]
+fn btt_snap_gamecube_right_trigger_analog_or_dpad_cancels_target_options() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (extra, stick, x) in [(0, [0.5, 0.], 1.), (raw::DPAD_LEFT, [0.; 2], -1.)] {
+        let mut sim = Sim::placing();
+        sim.tap(&[A]);
+        witness_open_cursor(&mut sim.btt);
+        let mut pad = SnapPad::new(STYLE_GAMECUBE);
+        pad.poll(&mut sim.btt, raw::R, [0.; 2], false);
+        pad.poll(&mut sim.btt, raw::R | extra, stick, false);
+        SnapPad::settle(&mut sim.btt);
+        assert_eq!(painted_cursor(&sim.btt), Some([x, SNAP_TEST_Y]), "either control must engage snap");
+        pad.poll(&mut sim.btt, raw::R, [0.; 2], false);
+        SnapPad::settle(&mut sim.btt);
+        assert_eq!(painted_cursor(&sim.btt), Some([x, SNAP_TEST_Y]), "neutral hold remains on the face");
+        pad.poll(&mut sim.btt, 0, [0.; 2], false);
+        assert!(sim.btt.path_panel().is_none(), "movement owns the previous shoulder tap");
+        assert_eq!(painted_cursor(&sim.btt), Some([x, SNAP_TEST_Y]));
+    }
+}
+
+#[test]
+fn btt_snap_gamecube_trigger_arms_during_dpad_repeat_idle() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(STYLE_GAMECUBE);
+    pad.poll(&mut sim.btt, raw::DPAD_LEFT, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([-1., 15.]));
+    pad.poll(&mut sim.btt, raw::DPAD_LEFT | raw::R, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([-1., SNAP_TEST_Y]));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    assert!(sim.btt.path_panel().is_none());
+}
+
+#[test]
+fn btt_snap_busy_or_cold_projection_never_substitutes_free_motion_or_a() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    pad.available = false;
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([0., 15.]));
+    assert!(!sim.btt.placement_pending());
+    assert!(sim.text().contains(UNVERIFIED_POSITION));
+
+    pad.available = true;
+    pad.poll(&mut sim.btt, raw::L, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+
+    pad.available = false;
+    pad.poll(&mut sim.btt, raw::L | raw::A, [1., 1.], false);
+    sim.btt.check_placements(|at| {
+        assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
+        PointCheck::Legal
+    });
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+    assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
+}
+
+#[test]
+fn btt_snap_gamecube_a_can_engage_snap_without_a_direction() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(STYLE_GAMECUBE);
+    pad.poll(&mut sim.btt, raw::R, [0.; 2], false);
+    pad.poll(&mut sim.btt, raw::R | raw::A, [0.; 2], false);
+    let scope = sim.btt.placement_scope();
+    let mut checked_origins = Vec::new();
+    sim.btt.check_placements_with(scope, |at, origin| {
+        assert_eq!(at.map(f32::to_bits), [0., SNAP_TEST_Y].map(f32::to_bits));
+        checked_origins.push(origin);
+        if origin.is_some() { PointCheck::InsideSolid } else { PointCheck::Legal }
+    });
+    assert_eq!(checked_origins, [Some([0., 15.]), None], "A certifies its pending snap before the cursor moves");
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(sim.btt.layout(), &[[0., SNAP_TEST_Y]]);
+}
+
+#[test]
+fn btt_snap_pro_configured_save_and_load_own_their_polls() {
+    use chords::bit as raw;
+    use crate::model::menu::chord::Chord;
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    witness_open_cursor(&mut sim.btt);
+    sim.btt.adopt(five_of(&[hot("snap-load.json", "Load witness", &[[20., 18.]])]), SaveReceipt::Listed);
+    let mut pad = SnapPad::new(5);
+    pad.binds.save_state = Chord(bits(&[L, DPAD_DOWN]));
+    pad.binds.load_state = Chord(bits(&[L, DPAD_UP]));
+
+    pad.poll(&mut sim.btt, raw::L | raw::DPAD_DOWN, [0.; 2], false);
+    assert_eq!(pad.projected, 0, "Save's D-pad direction cannot become snap movement");
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, at, ..)) if at[0] == [0., 15.]));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    pad.poll(&mut sim.btt, raw::L | raw::DPAD_UP, [0.; 2], false);
+    assert_eq!(pad.projected, 0, "Load's D-pad direction cannot become snap movement");
+    assert!(sim.btt.pending_hot().is_some());
+    sim.btt.commit_hot_load();
+    assert_eq!(sim.btt.layout(), &[[20., 18.]]);
+}
+
+#[test]
+fn btt_snap_one_frame_holds_the_candidate_until_the_real_placement_check() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    pad.poll(&mut sim.btt, raw::L, [0.5, 0.], true);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.; 2], true);
+    assert!(sim.btt.placement_pending());
+    assert!(sim.btt.layout().is_empty());
+    sim.btt.check_placements(|at| {
+        assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
+        PointCheck::Legal
+    });
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
+}
+
+#[test]
+fn btt_snap_epoch_retires_pending_projection_and_placement_authority() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    let session = sim.btt.snap_session();
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.5, 0.], true);
+    assert!(sim.btt.placement_pending());
+
+    sim.btt.cursor_epoch(19);
+    assert_ne!(sim.btt.snap_session(), session);
+    assert!(!sim.btt.resolve_snap_cursor(|_, _| panic!("old projection has no authority in the new epoch")));
+    let scope = sim.btt.placement_scope();
+    sim.btt.check_placements_with(scope, |at, from| {
+        assert_eq!(at, [1., SNAP_TEST_Y], "the old A is still bound to its original point");
+        assert_eq!(from, None, "old A must obtain an independent witness in the new epoch");
+        PointCheck::Unread
+    });
+    assert!(sim.btt.layout().is_empty());
 }
 
 #[test]
@@ -656,7 +910,7 @@ fn start_from_save_is_first_in_run_settings_and_defaults_off() {
 fn btt_placing_inputs() {
     let mut s = Sim::placing();
     assert_eq!((s.btt.phase(), s.btt.cursor()), (Phase::Placing, Some([0.0, 15.0])), "the stage centre, one fighter up");
-    assert_eq!(s.text(), "0/30   A place  B undo  + start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start  ·  L + stick snap");
     assert!(s.frame(&[], [0.0; 2]), "Placing keeps P1's controller from the game");
     s.tap(&[A]);
     assert_eq!(s.btt.layout(), [[0.0, 15.0]]);
@@ -667,7 +921,7 @@ fn btt_placing_inputs() {
     s.push([1.0, 0.0], 6);
     assert_eq!(s.btt.cursor(), Some([12.0, 15.0]));
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned()));
     for (x, y) in [(-80.0, 15.0), (-40.0, 15.0), (40.0, 15.0), (80.0, 15.0), (-80.0, 55.0), (-40.0, 55.0), (0.0, 55.0), (40.0, 55.0)] {
         s.place_at(x, y);
     }
@@ -730,7 +984,7 @@ fn btt_overlap_rule_is_strict_at_apart() {
         (s.btt.layout().len() == 2, s.text())
     };
     let refused = "Too close to another target".to_owned();
-    let placed = "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned();
+    let placed = "2/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned();
     assert_eq!(second(7, 0), (false, refused.clone()), "7.0 apart, along x");
     assert_eq!(second(8, 0), (true, placed.clone()), "exactly 8.0 apart, along x: accepted");
     assert_eq!(second(0, 7), (false, refused.clone()), "7.0 apart, along y");
@@ -1346,7 +1600,7 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
     s.btt.adopt(three(), SaveReceipt::Listed);
     s.idle(130);
-    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  R trace  ZR options", "nothing chosen yet");
+    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options", "nothing chosen yet");
     let mut seen = vec![];
     for k in [DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
         s.tap(&[ZL, k]);
@@ -1551,7 +1805,7 @@ fn btt_compact_hud_geometry() {
 
 fn btt_compact_hud_text() {
     let mut s = Sim::placing();
-    assert_eq!(s.text(), "0/30   A place  B undo  + start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start  ·  L + stick snap");
     s.tap(&[A]);
     s.tap(&[PLUS]);
     assert_eq!(s.text(), "0/1 0:00.00");
@@ -1900,6 +2154,43 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
     assert_eq!(gate.state(), new + 3);
     gate.finish(new + 3);
     assert_eq!(gate.state() & CourseStart::MASK, 0);
+}
+
+#[test]
+fn btt_snap_borrows_the_completed_tech_walk_and_picker() {
+    let btt = include_str!("../runtime/features/btt.rs");
+    let poll = btt.split_once("pub unsafe fn poll(").unwrap().1
+        .split_once("fn stop_trace_pen(").unwrap().0;
+    let pass = btt.split_once("unsafe fn pass(").unwrap().1
+        .split_once("fn load_course_for_play(").unwrap().0;
+    let scan = pass.find("tech::snap_scan(").expect("the admitted fighter pass must step the snap walk");
+    assert!(pass[..scan].contains("owns_terrain_pass(at, stage)"));
+    assert!(pass[..scan].contains("Phase::Placing"));
+    assert!(!poll.contains("tech::snap_scan("));
+    assert!(poll.contains("tech::snap_hover("));
+
+    let tech = include_str!("../runtime/features/tech.rs");
+    let floors = tech.split_once("unsafe fn floors(").unwrap().1
+        .split_once("unsafe fn snap_scan(").unwrap().0;
+    let scan = tech.split_once("unsafe fn snap_scan(").unwrap().1
+        .split_once("fn snap_hover(").unwrap().0;
+    assert!(floors.contains("advance_surface_walk(") && scan.contains("advance_surface_walk("));
+    let hover = tech.split_once("fn snap_hover(").unwrap().1
+        .split_once("pub unsafe fn init(").unwrap().0;
+    assert!(hover.contains("VIEW.try_lock()"));
+    assert!(hover.contains("RESET_OUTLINE"));
+    assert!(hover.contains("view.discovery.walked(&view.surfaces)"));
+    assert!(hover.contains("btt_terrain::snap_surface("));
+    let terrain = include_str!("btt_terrain.rs");
+    let proof = terrain.split_once("fn snap_surface(").unwrap().1
+        .split_once("fn signed_edge(").unwrap().0;
+    assert!(proof.contains("picker::project_hover(") && proof.contains("shallow_side("));
+    assert!(!hover.contains("natives::") && !hover.contains("NativeSource"));
+
+    let picker = include_str!("tech/picker.rs");
+    let feed = picker.split_once("pub fn feed(").unwrap().1
+        .split_once("pub fn placing_motion(").unwrap().0;
+    assert!(feed.contains("project_hover("));
 }
 
 #[test]
