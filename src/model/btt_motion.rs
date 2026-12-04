@@ -177,6 +177,21 @@ pub(crate) struct CompiledPaths {
     signatures: [u64; MAX_MOVING_PATHS],
 }
 
+// A placement keeps the original slots in an immutable rule handle. The
+// rank of a retained bit is its current target number. Newly added targets
+// beyond the mapped slots stay static until the next authored path revision.
+pub(super) fn live_path_slot(slots: u32, source: usize) -> Option<usize> {
+    let bit = 1 << source;
+    (slots & bit != 0).then_some((slots & (bit - 1)).count_ones() as usize)
+}
+
+pub(super) fn source_path_slot(mut slots: u32, live: usize) -> Option<usize> {
+    if live < slots.trailing_ones() as usize { return Some(live); }
+    if live >= slots.count_ones() as usize { return None; }
+    for _ in 0..live { slots &= slots - 1; }
+    Some(slots.trailing_zeros() as usize)
+}
+
 impl CompiledPaths {
     pub(crate) const EMPTY: Self = Self {
         paths: [MotionPath::EMPTY; MAX_MOVING_PATHS],
@@ -202,7 +217,7 @@ impl CompiledPaths {
             route.back_and_forth = path.back_and_forth;
             route.distance_at = distance_at;
             self.by_slot[slot] = i as u8;
-            self.signatures[i] = route_signature(anchor, path);
+            self.signatures[i] = route_signature(anchor, slot, &path.via, path.speed, path.back_and_forth);
         })
     }
 
@@ -219,6 +234,7 @@ impl CompiledPaths {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn contains(&self, slot: usize) -> bool {
         self.by_slot.get(slot).is_some_and(|&i| i != NO_PATH)
     }
@@ -249,12 +265,12 @@ impl CompiledPaths {
     /// One sample per moving slot for the whole keeper interval.
     pub(crate) fn sample(&self, anchors: &[[f32; 2]], allowed: u32, tick: u32) -> [[f32; 2]; MAX_MOVING_PATHS] {
         let mut poses = [[0.0; 2]; MAX_MOVING_PATHS];
-        for (slot, &anchor) in anchors.iter().enumerate() {
-            if allowed & (1 << slot) != 0 {
-                if let Some(index) = self.index(slot) {
-                    let path = &self.paths[index];
-                    poses[index] = path.authored_position_at(anchor, path.distance(tick));
-                }
+        for (source, &index) in self.by_slot.iter().enumerate() {
+            if index == NO_PATH { continue; }
+            if let Some(&anchor) = live_path_slot(allowed, source).and_then(|slot| anchors.get(slot)) {
+                let index = usize::from(index);
+                let path = &self.paths[index];
+                poses[index] = path.authored_position_at(anchor, path.distance(tick));
             }
         }
         poses
@@ -278,9 +294,27 @@ impl CompiledPaths {
             .enumerate()
             .filter(|&(slot, path)| allowed_slots & (1 << slot) != 0 && path != NO_PATH)
             .map(|(_, path)| self.signatures[usize::from(path)]);
-        let Some(first) = routes.next() else { return 0 };
-        routes.fold(first, hash_word).max(1)
+        fold_signatures(&mut routes)
     }
+
+    pub(super) fn placement_signature(&self, anchors: &[[f32; 2]], allowed: u32) -> u64 {
+        if allowed == u32::MAX { return self.signature(allowed); }
+        let mut routes = self.by_slot.iter().copied().enumerate().filter_map(|(source, index)| {
+            if index == NO_PATH { return None; }
+            let slot = live_path_slot(allowed, source)?;
+            let anchor = *anchors.get(slot)?;
+            let index = usize::from(index);
+            if slot == source { return Some(self.signatures[index]); }
+            let path = &self.paths[index];
+            Some(route_signature(anchor, slot, &path.knots[1..usize::from(path.len)], path.speed, path.back_and_forth))
+        });
+        fold_signatures(&mut routes)
+    }
+}
+
+fn fold_signatures(routes: &mut impl Iterator<Item = u64>) -> u64 {
+    let Some(first) = routes.next() else { return 0 };
+    routes.fold(first, hash_word).max(1)
 }
 
 fn inspect_paths(
@@ -331,20 +365,19 @@ fn measure(
     Some(total)
 }
 
-#[cfg(any(test, target_os = "switch"))]
-fn route_signature(anchor: [f32; 2], path: &SavedPath) -> u64 {
+fn route_signature(anchor: [f32; 2], slot: usize, via: &[[i32; 2]], speed: u32, back_and_forth: bool) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325;
     for word in [
-        u32::from(path.slot),
+        slot as u32,
         anchor[0].to_bits(),
         anchor[1].to_bits(),
-        path.via.len() as u32,
-        path.speed,
-        u32::from(path.back_and_forth),
+        via.len() as u32,
+        speed,
+        u32::from(back_and_forth),
     ] {
         hash = hash_word(hash, u64::from(word));
     }
-    for &point in &path.via {
+    for &point in via {
         for coord in point {
             hash = hash_word(hash, u64::from(coord as u32));
         }

@@ -223,7 +223,7 @@ lib_unit_tests! {
         let remove = tap(&mut mode, A).unwrap();
         assert_eq!(remove.len, 0);
         assert!(!mode.path_panel().unwrap().can_undo);
-        mode.apply_path_edit(&remove, RuleHandle::ANY);
+        mode.apply_path_edit(RuleHandle::ANY);
         mode.adopt_paths(RuleHandle::ANY, &motion::CompiledPaths::EMPTY, 0);
         mode.settle_path_edit(|_| Some(true));
         assert_eq!(mode.path_panel().map(|p| (p.can_undo, p.has_path)), Some((true, false)));
