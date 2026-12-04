@@ -778,6 +778,17 @@ fn btt_live_placement_gesture_ownership_table() {
             poll(&mut mode, &mut detector, &binds, style, snap, &mut was, 1 - axis);
             assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | direction | raw::Y,
                 &mut was, 1 - axis), quiet, "an extra physical Y is not in the configured chord, style={style} direction={direction}");
+            let still_held = chords::Sample::of(style, snap | raw::Y, 0);
+            let physical = Pad { held: still_held.held, ..Pad::default() };
+            assert_ne!(mode.placement_gesture(physical, still_held.gamecube) & bit(snap_logical), 0,
+                "the acquired hold still owns its shoulder after a veto, style={style}");
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | raw::Y, &mut was, 1 - axis), quiet);
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | raw::Y | direction,
+                &mut was, 1 - axis), quiet, "the next direction remains owned until the genuine shoulder release");
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, 0, &mut was, 1 - axis), quiet);
+            let after_release = ChordSet { game_speed: Chord(bit(logical_dir)), ..factory };
+            assert_eq!(poll(&mut mode, &mut detector, &after_release, style, direction, &mut was, 1 - axis).0,
+                HoldEvent::Opened, "a fresh directional shortcut can claim the direction after the hold releases");
         }
 
         let (mut mode, _) = board(false);
