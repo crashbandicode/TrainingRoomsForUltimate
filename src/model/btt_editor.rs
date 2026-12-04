@@ -90,7 +90,7 @@ impl ButtonHandback {
 
     pub(super) fn return_control(&mut self) { self.returning = u16::MAX; }
 
-    fn hand_back(&mut self, physical: u16) {
+    pub(super) fn hand_back(&mut self, physical: u16) {
         self.held |= physical;
     }
 
@@ -175,6 +175,10 @@ impl Btt {
         let returning = self.placement_input.returning == u16::MAX;
         let withheld = self.placement_input.observe(p.held, taken);
         self.retire_placement_gestures(withheld, returning || p.pressed & taken != 0);
+        if self.start_queued {
+            // The fighter pass can enter Ready after any pending Place poll.
+            self.placement_input.hand_back(p.held);
+        }
         Self::admit_buttons(p, !withheld)
     }
 

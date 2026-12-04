@@ -477,9 +477,13 @@ fn btt_placement_button_ownership_matrix() {
                     }
                     let aim = if style == STYLE_GAMECUBE && button == snap { [0.5, 0.0] } else { neutral };
                     let (got, game_mask) = send(mode, button, button, Some(0), false, aim);
-                    if matches!(button, raw::A | raw::PLUS) {
-                        assert_eq!(chords::physical_mask(style, game_mask) & button, 0,
-                            "the real new press still has an inherited game mask: {case}");
+                    let physical_game = chords::physical_mask(style, game_mask);
+                    if button == raw::A {
+                        assert_eq!(physical_game & button, 0,
+                            "the real new A still has an inherited game mask: {case}");
+                    } else if button == raw::PLUS {
+                        assert_ne!(physical_game & button, 0,
+                            "the fresh Plus that readies the course belongs to Placing: {case}");
                     }
                     assert_ne!(got.pressed & chords::logical_set(style, button), 0, "real new press lost: {case}");
                     if button == raw::B || (button == options && button != snap) {
