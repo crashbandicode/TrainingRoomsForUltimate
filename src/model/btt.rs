@@ -1254,6 +1254,7 @@ pub struct Btt {
     assignment_signature: u64,
     top: u32,
     pub(crate) streak: super::hit_streak::Streak,
+    #[cfg(any(test, feature = "diag"))]
     shown: FixedPath<96>,
     /// The clock keeper (`keeper`) and its rivals' passes since its last.
     owner: (usize, u8),
@@ -1336,6 +1337,7 @@ impl Btt {
         assignment_signature: 0,
         top: 0,
         streak: super::hit_streak::Streak::EMPTY,
+        #[cfg(any(test, feature = "diag"))]
         shown: FixedPath::new(),
         owner: (0, 2),
     };
@@ -2529,6 +2531,7 @@ impl Btt {
     }
 
     /// The notice's text when it changed since the last call (a standing notice: until the next change).
+    #[cfg(any(test, feature = "diag"))]
     pub fn notice(&mut self) -> Option<FixedPath<96>> {
         let mut text = FixedPath::<96>::new();
         let _ = self.write_notice(&mut text);
