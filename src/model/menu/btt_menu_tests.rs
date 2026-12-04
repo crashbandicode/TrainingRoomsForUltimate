@@ -132,6 +132,18 @@ fn any_hit_is_a_course_option_and_can_restore_the_selection_mode() {
 }
 
 #[test]
+fn retained_choice_visibility_tracks_course_adoption_while_any_hit_is_active() {
+    let mut menu = menu();
+    assert!(!menu.env().course_has_choices);
+    let options = crate::model::btt::CourseOptions { any_hit: true, ..Default::default() };
+    menu.bind_course(1, options, crate::model::storage::FixedPath::new(), true);
+    assert!(menu.env().course_has_choices);
+    assert_eq!(menu.value(row("btt_requirement")), RowValue::Choice(Some(2)));
+    menu.bind_course(2, options, crate::model::storage::FixedPath::new(), false);
+    assert!(!menu.env().course_has_choices);
+}
+
+#[test]
 fn precision_options_follow_the_loaded_course() {
     let options = crate::model::btt::CourseOptions { random: true, flash: false, counters: true, any_hit: false };
     let mut menu = Menu::new(Settings::factory(), Env { course_options: options, ..Env::default() });
