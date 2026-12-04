@@ -66,6 +66,8 @@ enum CourseAction {
 #[derive(Clone, Copy)]
 enum CourseEdit {
     Toggle(CourseSelection),
+    Remove(TraceKey),
+    Clear,
     Options(CourseOptions),
 }
 
@@ -193,6 +195,14 @@ pub(super) fn retire_course_requests() {
 
 pub fn toggle_trace(key: TraceKey, number: u32) -> bool {
     post_course(stage(), CourseAction::Edit(CourseEdit::Toggle(CourseSelection { key, number })))
+}
+
+pub(super) fn remove_trace(key: TraceKey) -> bool {
+    post_course(stage(), CourseAction::Edit(CourseEdit::Remove(key)))
+}
+
+pub(super) fn clear_trace() -> bool {
+    post_course(stage(), CourseAction::Edit(CourseEdit::Clear))
 }
 
 pub fn set_course_options(options: CourseOptions) -> bool {
@@ -438,7 +448,7 @@ impl PrecisionRun {
 
     fn prepare_attempt(&mut self, mode: &mut Btt, definition: &CoursePrecision, signature: u64) {
         let Some(change) = mode.attempt_change() else { return; };
-        let rules = &definition.selections;
+        let rules = definition.required_hits();
         let signature = if rules.is_empty() { 0 } else { signature };
         let fresh = change == AttemptChange::Fresh || self.signature != signature;
         if fresh {
@@ -451,6 +461,7 @@ impl PrecisionRun {
             self.attempt.retry();
         }
         mode.set_attempt_signatures(signature, self.attempt.assignment_signature());
+        mode.show_requirements(definition);
         mode.attempt_ready();
         #[cfg(feature = "diag")]
         if !rules.is_empty() {
@@ -1059,7 +1070,7 @@ unsafe fn score_attempt(
     let live = mode.phase() == Phase::Running;
     let restricted = with_course_definition(|course| {
         let (definition, signature) = course?;
-        let restricted = !definition.selections.is_empty();
+        let restricted = !definition.required_hits().is_empty();
         if let Some(run) = precision.as_deref_mut() {
             run.prepare_attempt(mode, definition, signature);
         }
@@ -1337,6 +1348,8 @@ fn service_course_requests(root: &Path) -> bool {
                 bank.get(current).cloned().and_then(|mut rules| {
                     match edit {
                         CourseEdit::Toggle(selection) => rules.toggle(selection),
+                        CourseEdit::Remove(key) => rules.selections.retain(|rule| rule.key != key),
+                        CourseEdit::Clear => rules.selections.clear(),
                         CourseEdit::Options(options) => rules.options = options,
                     }
                     if !rules.fits_record() {

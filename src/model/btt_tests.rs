@@ -110,6 +110,28 @@ fn precision_lifecycle_distinguishes_fresh_start_and_retry() {
 }
 
 #[test]
+fn requirement_hud_follows_the_adopted_course() {
+    let mut sim = Sim::placing();
+    sim.btt.n = 2;
+    sim.tap(&[PLUS]);
+    sim.btt.attempt_ready();
+    sim.tap(&[A]);
+    let mut course = CoursePrecision::default();
+    course.toggle(CourseSelection {
+        key: TraceKey { kind: 8, motion: 1, slot: 0, part: 0, line: 1, ordinal: 1 }, number: 7,
+    });
+    sim.btt.show_requirements(&course);
+    assert!(sim.text().contains(" · #7"));
+    course.options.any_hit = true;
+    sim.btt.show_requirements(&course);
+    assert!(sim.text().contains(" · Any hit"));
+    assert!(!sim.text().contains("#7"));
+    course.options.any_hit = false;
+    sim.btt.show_requirements(&course);
+    assert!(sim.text().contains(" · #7"));
+}
+
+#[test]
 fn wrong_hit_feedback_only_tints_a_live_red_target() {
     let mut s = Sim::placing();
     s.btt.at[..3].copy_from_slice(&[[0.0, 10.0], [10.0, 10.0], [20.0, 10.0]]);
@@ -1341,7 +1363,7 @@ fn layout_at_file_limit() -> Layout {
         purple: Vec::new(), start_save: None, paths: None,
         precision: CoursePrecision {
             selections: Vec::new(),
-            options: CourseOptions { flash: true, counters: true, random: false },
+            options: CourseOptions { flash: true, counters: true, random: false, any_hit: false },
         },
     };
     let size = |layout: &Layout| serde_json::to_vec(layout).unwrap().len();
@@ -1449,7 +1471,7 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
             key: crate::model::trace_hit::TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x5678, ordinal: 0 },
             number: 1,
         }],
-        options: CourseOptions { flash: true, counters: false, random: false },
+        options: CourseOptions { flash: true, counters: false, random: false, any_hit: false },
     };
     first.rules = bank.intern(&precision);
     sim.btt.adopt(five_of(&[first]), false);
@@ -1561,7 +1583,7 @@ fn precision_course_best_uses_rules_options_and_attempt_assignments() {
             key: crate::model::trace_hit::TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x5678, ordinal: 0 },
             number: 1,
         }],
-        options: CourseOptions { flash: true, counters: true, random: true },
+        options: CourseOptions { flash: true, counters: true, random: true, any_hit: false },
     };
     let mut changed = rules.clone();
     changed.options.flash = false;
