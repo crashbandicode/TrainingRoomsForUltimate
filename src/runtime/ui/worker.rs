@@ -249,7 +249,7 @@ fn console_mode() -> ConsoleMode {
 }
 
 /// What the menu needs to know about the install now (SPEC-core-02 `Env`).
-fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::storage::FixedPath<72>)> {
+fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::storage::FixedPath<72>, bool)> {
     use core::fmt::Write;
     let mut course_label = crate::model::storage::FixedPath::new();
     crate::runtime::features::btt::with_course_rules(|course| {
@@ -269,7 +269,7 @@ fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::stor
                 if !rest.is_empty() { let _ = write!(course_label, " (+{})", rest.len()); }
             }
         }
-        Some((options, course_label))
+        Some((options, course_label, !rules.is_empty()))
     })
 }
 
@@ -278,7 +278,7 @@ fn env() -> Env {
     let revision = crate::runtime::features::btt::course_revision();
     let course = course_info();
     let course_revision = course.map(|_| revision);
-    let (course_options, course_label) = course.unwrap_or_else(|| (Default::default(), crate::model::storage::FixedPath::new()));
+    let (course_options, course_label, course_has_choices) = course.unwrap_or_else(|| (Default::default(), crate::model::storage::FixedPath::new(), false));
     Env {
         developer_page: published::developer_page(),
         pilot_present: crate::runtime::ui::state::PILOT_PRESENT.load(Ordering::Acquire),
@@ -294,6 +294,7 @@ fn env() -> Env {
         build_tag: crate::model::frame::BUILD_TAG,
         waiting_room: crate::runtime::scene::lobby_active(),
         course_options,
+        course_has_choices,
         course_label,
         course_revision,
         btt_projectiles_ready: crate::runtime::features::btt_projectiles::ready(),
@@ -429,8 +430,8 @@ fn run() {
         if let Some(menu) = session.menu.as_mut() {
             let revision = crate::runtime::features::btt::course_revision();
             if menu.env().course_revision != Some(revision) {
-                if let Some((options, label)) = course_info() {
-                    menu.bind_course(revision, options, label);
+                if let Some((options, label, has_choices)) = course_info() {
+                    menu.bind_course(revision, options, label, has_choices);
                     publish_frame(&session);
                 }
             }
