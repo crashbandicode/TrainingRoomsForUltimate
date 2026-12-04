@@ -15,9 +15,9 @@ Place yourself and the CPU, then drill one thing with a score on screen: [the pr
 
 ### Recordings you can drill
 
-<video src="docs/media/tut-drill-graded.mp4" autoplay muted loop playsinline controls></video>
+<video src="docs/media/tut-input-drill-record.mp4" autoplay muted loop playsinline controls></video>
 
-*Kirby's drill is opened, tried and graded clean, 1 of 1.* [Open the clip](docs/media/tut-drill-graded.mp4)
+*Record three dashes, miss once, then finish clean 1/1.* [Open the clip](docs/media/tut-input-drill-record.mp4)
 
 Record a dash-back or a string of short hops, then [try to match your timing](docs/guide/recording.md#input-drills) without needing to hit an opponent.
 
