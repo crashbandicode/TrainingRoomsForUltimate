@@ -1306,7 +1306,6 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
 /// `at` is a live fighter's accessor.
 unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
     let owners = published::input_owners();
-    let native = btt::own_camera(facts);
     let stage = natives::stage_id();
     let editing = on() && (placing() || starting());
     let blast = if editing && stage >= 0 && !super::states::is_loading() {

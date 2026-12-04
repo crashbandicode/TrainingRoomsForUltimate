@@ -23,6 +23,8 @@ def main():
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
     fighter_pass = item(runtime, "unsafe fn pass(")
+    placing = item(btt, "fn placing(")
+    assert "format_args!(\"{UNVERIFIED_POSITION}\")" in placing, "an early A must report its refusal"
     assert "mode.feed_cursor_with(pad, provisional, stop_trace_pen)" in poll, "only One Frame may publish an unverified step"
     warm = fighter_pass.index("btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage))")
     assert warm < fighter_pass.index("super::egg_zone::prepare_body(at, stage)")

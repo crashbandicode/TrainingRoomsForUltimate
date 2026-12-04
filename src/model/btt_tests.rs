@@ -118,6 +118,30 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 }
 
 #[test]
+fn a_before_the_first_running_cursor_proof_reports_refusal_and_is_not_replayed() {
+    let mut s = Sim::placing();
+    assert_eq!(painted_cursor(&s.btt), None);
+    let press = Pad { pressed: bit(A), held: bit(A), ..Pad::default() };
+    s.btt.feed_cursor_with(press, false, |_, _, _| None);
+    assert_eq!(s.text(), "Cannot verify this position · target not placed");
+    assert!(!s.btt.placement_pending());
+
+    let point = witness_open_cursor(&mut s.btt);
+    s.btt.feed_cursor_with(Pad { held: bit(A), ..Pad::default() }, false, |_, _, _| None);
+    s.btt.check_placements(|_| panic!("the refused A must not survive certification"));
+    assert!(s.btt.layout().is_empty());
+    assert!(s.btt.take_ask().is_none());
+
+    s.btt.feed_cursor_with(Pad::default(), false, |_, _, _| None);
+    s.btt.feed_cursor_with(press, false, |_, _, _| None);
+    s.btt.check_placements(|at| {
+        assert_eq!(at, point);
+        PointCheck::Legal
+    });
+    assert_eq!(s.btt.layout(), &[point]);
+}
+
+#[test]
 fn warm_main_does_not_draw_a_cursor_inside_the_disconnected_solid() {
     let mut s = Sim::placing();
     assert_eq!(painted_cursor(&s.btt), None, "no running cursor drawn before the first pass");
@@ -125,7 +149,7 @@ fn warm_main_does_not_draw_a_cursor_inside_the_disconnected_solid() {
     let wall = ISLAND_LEFT[0][0];
     let contact = [wall, start[1]];
     let candidate = [start[0] + 2., start[1]];
-    assert_eq!(crate::model::btt_terrain::mapped(&CURSOR_MAIN, start, candidate), SegmentCheck::Clear);
+    assert_eq!(crate::model::btt_terrain::mapped(&CURSOR_MAIN, start, candidate), motion::SegmentCheck::Clear);
     assert!(candidate[0] > wall && candidate[1] > 8. && candidate[1] < 32.);
 
     s.btt.feed_cursor_with(Pad { stick: [1., 0.], ..Pad::default() }, false, main_cursor);
@@ -202,7 +226,6 @@ fn local_waiting_room_warms_the_outline_only_on_its_admitted_placement_pass() {
 
     let room = Facts { lobby_active: true, waiting_room: true, ..Facts::default() };
     assert!(warm_placement_outline(room, true, true));
-    assert!(!own_camera(room), "outline warming does not grant Training camera ownership");
     assert!(!warm_placement_outline(room, false, true));
     assert!(!warm_placement_outline(room, true, false));
     assert!(!warm_placement_outline(Facts { waiting_room: false, ..room }, true, true));
