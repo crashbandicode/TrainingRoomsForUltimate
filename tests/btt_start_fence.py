@@ -67,6 +67,7 @@ def main():
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 PHASE
+#[derive(Default)]
 PAD
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ATTEMPT_CHANGE
@@ -577,12 +578,12 @@ fn check_primary_placement_admission(mode: &mut Btt) {
         PLACEMENT_ADMISSION
             CHECK_WORK
                 certified += 1;
-            mode.queued = 0;
-            mode.start_queued = false;
-            if ASKS.has_held() {
-                discard_held_saves();
-                dispatched += 1;
-            }
+                mode.queued = 0;
+                mode.start_queued = false;
+                if ASKS.has_held() {
+                    discard_held_saves();
+                    dispatched += 1;
+                }
             }
         }
         (certified, dispatched)

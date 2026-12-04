@@ -214,6 +214,7 @@ fn btt_snap_gamecube_right_trigger_tap_opens_target_options() {
     let mut pad = SnapPad::new(STYLE_GAMECUBE);
     pad.poll(&mut sim.btt, raw::REAL_DIGITAL_R, [0.; 2], false);
     assert_eq!(pad.projected, 0);
+    assert!(sim.text().contains("R + stick snap"));
     pad.poll(&mut sim.btt, 0, [0.; 2], false);
     assert_eq!(sim.btt.path_panel().map(|panel| panel.slot), Some(0));
     assert_eq!(painted_cursor(&sim.btt), Some([0., 15.]));
@@ -884,7 +885,7 @@ fn start_from_save_row_is_after_layouts_and_defaults_off() {
 fn btt_placing_inputs() {
     let mut s = Sim::placing();
     assert_eq!((s.btt.phase(), s.btt.cursor()), (Phase::Placing, Some([0.0, 15.0])), "the stage centre, one fighter up");
-    assert_eq!(s.text(), "0/30   A place  B undo  + start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start  ·  L + stick snap");
     assert!(s.frame(&[], [0.0; 2]), "Placing keeps P1's controller from the game");
     s.tap(&[A]);
     assert_eq!(s.btt.layout(), [[0.0, 15.0]]);
@@ -895,7 +896,7 @@ fn btt_placing_inputs() {
     s.push([1.0, 0.0], 6);
     assert_eq!(s.btt.cursor(), Some([12.0, 15.0]));
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned()));
     for (x, y) in [(-80.0, 15.0), (-40.0, 15.0), (40.0, 15.0), (80.0, 15.0), (-80.0, 55.0), (-40.0, 55.0), (0.0, 55.0), (40.0, 55.0)] {
         s.place_at(x, y);
     }
@@ -958,7 +959,7 @@ fn btt_overlap_rule_is_strict_at_apart() {
         (s.btt.layout().len() == 2, s.text())
     };
     let refused = "Too close to another target".to_owned();
-    let placed = "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned();
+    let placed = "2/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned();
     assert_eq!(second(7, 0), (false, refused.clone()), "7.0 apart, along x");
     assert_eq!(second(8, 0), (true, placed.clone()), "exactly 8.0 apart, along x: accepted");
     assert_eq!(second(0, 7), (false, refused.clone()), "7.0 apart, along y");
@@ -1525,7 +1526,7 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
     s.btt.adopt(three(), SaveReceipt::Listed);
     s.idle(130);
-    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  R trace  ZR options", "nothing chosen yet");
+    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  L + stick snap  ·  R trace  ZR options", "nothing chosen yet");
     let mut seen = vec![];
     for k in [DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
         s.tap(&[ZL, k]);
@@ -1730,7 +1731,7 @@ fn btt_compact_hud_geometry() {
 
 fn btt_compact_hud_text() {
     let mut s = Sim::placing();
-    assert_eq!(s.text(), "0/30   A place  B undo  + start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start  ·  L + stick snap");
     s.tap(&[A]);
     s.tap(&[PLUS]);
     assert_eq!(s.text(), "0/1 0:00.00");
