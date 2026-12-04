@@ -74,6 +74,8 @@ fn removed_slot_stays_static_on_reuse_and_stays_removed_in_kept_layout_and_save(
     assert_eq!(mode.n, 2);
     mode.cursor = [48.0, 24.0];
     mode.put();
+    assert_eq!(mode.n, 2, "the replacement remains outside the active layout until confirmed");
+    mode.check_placements(|_| PointCheck::Legal);
     assert_eq!(mode.n, 3);
     assert!(mode.moving_slot(1));
     assert!(!mode.moving_slot(2));
@@ -95,20 +97,22 @@ fn removed_slot_stays_static_on_reuse_and_stays_removed_in_kept_layout_and_save(
 }
 
 #[test]
-fn saving_retains_the_exact_moving_anchor_and_rounds_static_slots_as_before() {
+fn saving_retains_exact_moving_and_static_coordinates() {
     let mut mode = Btt::IDLE;
     mode.enter(17);
     mode.n = 2;
     let non_tenth = [-27.999996, 6.0102596];
     mode.at[0] = non_tenth;
-    mode.at[1] = [12.179, 20.092];
+    let static_point = [12.179, 20.092];
+    mode.at[1] = static_point;
     let compiled = motion::CompiledPaths::compile(mode.layout(), &[path(0, 512, false)]).unwrap();
     mode.replace_course_rules(RuleHandle(2));
     mode.adopt_paths(RuleHandle(2), &compiled, compiled.signature(u32::MAX));
     mode.save();
     let Some(Ask::Save(_, 2, at, _, _, _, 0)) = mode.take_ask() else { panic!("missing save") };
     assert_eq!(at[0].map(f32::to_bits), non_tenth.map(f32::to_bits));
-    assert_eq!(at[1], [12.2, 20.1]);
+    // Rounding across a solid edge can undo the live certificate.
+    assert_eq!(at[1].map(f32::to_bits), static_point.map(f32::to_bits));
 }
 
 #[test]

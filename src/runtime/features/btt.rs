@@ -1192,12 +1192,13 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     let owners = published::input_owners();
     let native = btt::own_camera(facts);
     let stage = natives::stage_id();
-    let blast = if on() && stage >= 0 && !super::states::is_loading() {
+    let editing = on() && (placing() || starting());
+    let blast = if editing && stage >= 0 && !super::states::is_loading() {
         super::egg_zone::blast()
     } else {
         None
     };
-    if native && on() && (placing() || starting()) {
+    if native && editing {
         super::egg_zone::prepare_body(at, stage);
     }
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
