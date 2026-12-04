@@ -196,4 +196,91 @@ fn btt_hover_remove_one_frame_cue_and_release_without_fighter_step() {
     assert!(hud.contains("B undo"));
     assert_eq!(mode.editor_pictures().unwrap()[1].unwrap().1.scale, EGG_WHOLE.scale);
 }
+
+#[test]
+fn btt_paused_hud_renders_first_and_held_input_transitions() {
+    fn input(mode: &mut Btt, held: u16, pressed: u16, stick: [f32; 2]) {
+        let pad = mode.placement_buttons(Pad { held, pressed, stick, ..Pad::default() }, 0);
+        let reject = &mut |_, _| panic!("a paused render cannot submit this draft");
+        let pad = mode.path_input(pad, reject);
+        let pad = mode.ready_buttons(pad, 0);
+        mode.feed_snap_cursor_with_faces(pad, [0.0; 2], true, |_, _, to| Some((to, None)), |_, _| None);
+        mode.sample_path_cursor(false, |_, _| motion::SegmentCheck::Clear, reject);
+    }
+
+    fn render(mode: &Btt, expected: &str, transition: &str) {
+        let mut strip = FixedPath::<96>::new();
+        mode.write_notice(&mut strip).unwrap();
+        assert_eq!(strip.as_str(), expected, "{transition}");
+        assert_eq!(mode.frames, 0, "{transition} must not advance a fighter frame");
+    }
+
+    for gamecube in [false, true] {
+        let mut mode = placing(&POINTS);
+        mode.set_path_pad_style(gamecube);
+        let snap = if gamecube { "R + stick snap" } else { "L + stick snap" };
+        let path = if gamecube { "Z trace  R trigger options" } else { "R trace  ZR options" };
+        let remove = format!("3/30   A place  B remove  + start  ·  {snap}  ·  {path}");
+        let undo = format!("3/30   A place  B undo  + start  ·  {snap}");
+        let back = |mode: &mut Btt, additionally_held, transition| {
+            let held = bit(B) | additionally_held;
+            input(mode, held, bit(B), [0.0; 2]);
+            render(mode, &remove, transition);
+            input(mode, held, 0, [0.0; 2]);
+            render(mode, &remove, transition);
+            input(mode, 0, 0, [0.0; 2]);
+            assert_eq!(mode.layout(), &POINTS, "{transition} owns its B release");
+        };
+
+        render(&mode, &remove, "hovering a target");
+        for _ in 0..3 { input(&mut mode, 0, 0, [0.0, 1.0]); }
+        render(&mode, &undo, "first render after moving off the target");
+        input(&mut mode, 0, 0, [0.0; 2]);
+        render(&mode, &undo, "held render in open air");
+        for _ in 0..3 { input(&mut mode, 0, 0, [0.0, -1.0]); }
+        render(&mode, &remove, "first render after moving back over the target");
+        input(&mut mode, 0, 0, [0.0; 2]);
+        render(&mode, &remove, "held render over the target");
+
+        mode.choose_path_entry(PathEntry::Preview);
+        render(&mode, "Preview course · B back", "Preview");
+        back(&mut mode, 0, "Preview to placing");
+        assert!(mode.preview_tick().is_none());
+
+        input(&mut mode, bit(ZR), bit(ZR), [0.0; 2]);
+        input(&mut mode, 0, 0, [0.0; 2]);
+        assert_eq!(mode.path_panel().map(|panel| panel.slot), Some(2));
+        render(&mode, &undo, "Target 3 options");
+        back(&mut mode, 0, "Target 3 to placing");
+        assert!(mode.path_panel().is_none());
+
+        mode.choose_path_entry(PathEntry::Trace);
+        render(&mode, "Point at a target · A choose · B back", "target chooser");
+        back(&mut mode, 0, "target chooser to placing");
+
+        let finish = if gamecube { "release Z" } else { "release R" };
+        let trace = format!("T3 · 23 points left · {finish} to keep");
+        input(&mut mode, bit(R), bit(R), [0.0; 2]);
+        render(&mode, &trace, "first held trace render");
+        input(&mut mode, bit(R), 0, [0.0; 2]);
+        render(&mode, &trace, "continued trace render");
+        back(&mut mode, bit(R), "trace cancellation to placing");
+        assert!(mode.path_draft().is_none());
+
+        input(&mut mode, bit(PLUS), bit(PLUS), [0.0; 2]);
+        assert_eq!(mode.phase(), Phase::Ready);
+        render(&mode, "0/3 0:00.00", "first Ready render");
+        input(&mut mode, bit(PLUS), 0, [0.0; 2]);
+        render(&mode, "0/3 0:00.00", "held Ready render");
+    }
+
+    // The native layout draws this same model formatter on each render.
+    let draw = include_str!("../runtime/features/hud_draw.rs");
+    assert!(draw.contains("let btt = crate::runtime::features::btt::hud();"));
+    let runtime = include_str!("../runtime/features/btt.rs");
+    let (_, hud) = runtime.split_once("pub fn hud()").unwrap();
+    let (hud, _) = hud.split_once("\n}").unwrap();
+    assert!(hud.contains("BTT.try_lock()") && hud.contains(".write_notice("),
+        "paused layout must read the current mode, not a fighter-pass HUD snapshot");
+}
 }
