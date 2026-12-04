@@ -235,7 +235,7 @@ pub static DEFS: [Def; 61] = {
         def(Rosalina, "Luma", LUMA, 0, 39),
         def(Rosalina, "Luma health", Number(1, 40, " HP"), 1, 40),
         def(Rosalina, "Luma respawn", Number(1, 10, " s"), 2, 41),
-        def(IceClimbers, "Nana damage", Number(0, 150, "%"), 0, 43),
+        def(IceClimbers, "Partner damage", Number(0, 150, "%"), 0, 43),
         def(Banjo, "Wonderwings", Number(0, 5, ""), 0, 44),
         def(Steve, "Dirt", COUNT, 0, 48),
         def(Steve, "Wood", COUNT, 0, 49),

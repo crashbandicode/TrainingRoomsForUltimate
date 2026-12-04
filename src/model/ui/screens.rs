@@ -437,7 +437,7 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
         GridKind::Stages => "Stages the lobby cycles through; All takes every stage.",
         GridKind::StageChange => "The stage to go to now, in Training or the waiting room.",
         GridKind::Roster(RosterUse::PlayerPick | RosterUse::CpuPick) => "A picks the fighter; X shows the next form of a shared slot.",
-        GridKind::Roster(RosterUse::Cycles) => "A adds in order, R removes, Y marks Solo Popo on Ice Climbers, X previews forms, ZR switches role.",
+        GridKind::Roster(RosterUse::Cycles) => "A adds in order, R removes, Y marks the lead climber solo, X previews forms, ZR switches role.",
         GridKind::Roster(RosterUse::Hats) => "A adds in order (All takes everyone), R removes, X previews forms, ZR switches role.",
         GridKind::Roster(RosterUse::Mashout) if menu.mashout_pop().is_some() => "Up / Down choose the move; Left / Right change the grab type.",
         GridKind::Roster(RosterUse::Mashout) => "A lists the fighter's moves to escape; X shows the next form of a shared slot.",
@@ -453,7 +453,7 @@ fn grid_frame(menu: &Menu, screen: &Screen, layout: GridLayout, page: usize, cel
         GridKind::Roster(RosterUse::PlayerPick | RosterUse::CpuPick | RosterUse::Mashout) => "L/R page   D-pad move   A pick   X form   B back",
         GridKind::Roster(RosterUse::PracticeCpu(_)) => "D-pad move   A pick   X form   B back",
         GridKind::Roster(RosterUse::Buffs) => "D-pad move   A open   X form   ZR role   B back",
-        GridKind::Roster(RosterUse::Cycles) => "D-pad move   A pick   R remove   Y Solo Popo   X form   ZR role   B back",
+        GridKind::Roster(RosterUse::Cycles) => "D-pad move   A pick   R remove   Y solo lead   X form   ZR role   B back",
         GridKind::Roster(RosterUse::Hats) => "D-pad move   A pick   R remove   X form   ZR role   B back",
         _ => "D-pad move   L/R page   B back",
     });
