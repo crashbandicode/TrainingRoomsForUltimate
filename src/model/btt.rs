@@ -1729,7 +1729,6 @@ impl Btt {
         hidden
     }
 
-    #[cfg(test)]
     pub fn feed_cursor(&mut self, p: Pad, stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
         self.feed_cursor_with(p, |stage, from, to| Some(stop_pen(stage, from, to)))
     }
@@ -1834,6 +1833,7 @@ impl Btt {
         }
     }
 
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn cursor_move_pending(&self) -> bool {
         self.cursor_move.is_some()
     }
@@ -1845,6 +1845,7 @@ impl Btt {
 
     /// Resolve at most one requested delta. A held or repeated poll never
     /// advances the visible cursor or moves the point recorded by A/Save.
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn resolve_cursor_move(
         &mut self,
         prove: impl FnOnce([f32; 2]) -> Option<[f32; 2]>,

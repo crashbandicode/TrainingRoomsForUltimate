@@ -1201,7 +1201,9 @@ lib_unit_tests! {
     #[test]
     fn btt_terrain_cold_cursor_moves_slides_and_rejects_unproved_starts() {
         assert_eq!(cursor_air_origin(BLAST, [3., 3.], &mut fixture), Some([3., 3.]));
-        assert_eq!(cursor_air_origin(BLAST, [3., 0.], &mut fixture), Some([3., 2.]));
+        // Both faces are safe; the nearest witnessed approach in this
+        // fixture is horizontal from the right.
+        assert_eq!(cursor_air_origin(BLAST, [3., 0.], &mut fixture), Some([4., 0.]));
         assert_eq!(cursor_air_origin(BLAST, [3., 0.], &mut |_, _| Ok(None)), None);
         assert_eq!(
             cursor_step_from_air(BLAST, [0., 3.], [1., 4.], &mut |_, _| Ok(None)),
