@@ -291,3 +291,15 @@ fn a_live_helpers_ground_correction_is_disabled_before_each_target_position_writ
     assert!(before_move.contains("GroundModule::set_correct(accessor,") && before_move.contains("GROUND_CORRECT_KIND_NONE"),
             "a retained helper is still subject to native platform correction");
 }
+
+/// Stock 13.0.5 Sandbag damage checks VANISH before its item lottery and born-item effect.
+/// The release witness scored zero while the intact target shed an item and streamers.
+#[test]
+fn btt_target_helpers_disable_the_native_sandbag_lottery_on_the_owned_item() {
+    let runtime = include_str!("../src/runtime/features/lockon.rs");
+    let create = runtime.split_once("fn create_target_item").unwrap().1.split_once("fn place_target_item").unwrap().0;
+    let configure = create.split_once("let accessor = Item::item_module_accessor(item)").unwrap().1
+        .split_once("Some(Handle").unwrap().0;
+    assert!(configure.contains("WorkModule::off_flag(accessor, *ITEM_INSTANCE_WORK_FLAG_VANISH)"),
+        "the hidden target can run the stock item lottery and its confetti");
+}
