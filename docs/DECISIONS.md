@@ -1,5 +1,21 @@
 # Decisions for the operator
 
+## Break the Targets terrain contact (2026-12-04)
+
+> I mean but what does being a hair inside the stage look like? If it's virtually indistinguishable and still allows the player to hit it just the same I would allow it. WOuld be useful to see though
+
+> thousandth of a unit doesn't sound like a problem to me. I don't know what the benefit of being that strict is in general could you elaborate? what else is being rejected?
+
+> Not needed rejecting those is overkill.
+
+The operator approved up to **0.001 world units of inward depth**, measured perpendicular to a solid face at every point on the leg, provided the target can still be hit the same way. That is one hundredth of the 0.1-unit editor grid and at most 0.007 pixel in the measured Fixed views on Battlefield, Final Destination, Big Battlefield and Training. The disc radius is 4 units and each break-helper sphere has radius 1.725.
+
+### Known limit
+
+The plugin checks the solid face returned by the guarded native ray and the geometry it already holds for the span. Each interior interval of the copied outline must fit within the depth limit of a real boundary segment. A leg may graze a surface for a longer distance while remaining within that depth.
+
+The native ray uses single-precision ranking. It can hide an unlisted solid extremely close to the path, especially when the path and the solid are nearly parallel. The operator accepted that residual ambiguity. Unreadable native data still stops certification, and releasing the button keeps the verified prefix.
+
 <a id="btt-moving-targets"></a>
 ## Break the Targets: moving targets on a traced path (2026-12-03): decided (operator): the defaults; v0.5.0
 
