@@ -239,6 +239,28 @@ fn signed_face(line: Line) -> Result<Wide, Unread> {
     }
 }
 
+/// Exact copied geometry identifies the finite face across the cached and
+/// native readers. The native normal supplies the canonical endpoint order.
+pub(crate) fn solid_face(line: Line) -> Option<Segment> {
+    let edge = signed_edge(line).ok()?;
+    let [a, b] = line.ends.map(world);
+    Some(if delta(wide(b), wide(a)) == edge { [a, b] } else { [b, a] })
+}
+
+pub(crate) fn departing_face(from: Point, to: Point, resting: Option<Segment>) -> Option<Segment> {
+    resting.filter(|&[a, b]| cross(delta(wide(b), wide(a)), delta(wide(to), wide(from))) > 0.0)
+}
+
+/// A redirected slide is a different leg. Only the original straight span
+/// and its collinear subdivisions may exclude its departing face.
+pub(crate) fn departure_span(from: Point, to: Point, a: Point, b: Point) -> bool {
+    let travel = delta(wide(to), wide(from));
+    [a, b].into_iter().all(|point| {
+        (0..2).all(|axis| (from[axis].min(to[axis])..=from[axis].max(to[axis])).contains(&point[axis]))
+            && (point == from || point == to || cross(travel, delta(wide(point), wide(from))) == 0.0)
+    })
+}
+
 /// Copy-derived intersection. For a vertex, the two adjacent half-planes
 /// determine whether the route enters the solid or only touches its corner.
 pub(crate) fn contact_for_span(
@@ -590,27 +612,45 @@ fn placement_air(
 }
 
 /// Obtain a certified seed after scene entry, cache loss or a cached move.
+#[cfg(test)]
 pub(crate) fn cursor_air_origin(blast: [Point; 2], at: Point, cast: &mut SolidCast<'_>) -> Option<Point> {
+    cursor_origin_with_face(blast, at, cast).map(|(point, _)| point)
+}
+
+pub(crate) fn cursor_origin_with_face(
+    blast: [Point; 2], at: Point, cast: &mut SolidCast<'_>,
+) -> Option<(Point, Option<Segment>)> {
     if !in_blast(blast, at) { return None; }
     let mut seed = None;
     if placement_air(blast, at, cast, Some(&mut seed)) == PointCheck::Legal {
-        return Some(at);
+        return Some((at, None));
     }
     let seed = seed?;
     // Initial placement can face a wall. Recover to the certified contact
     // instead of leaving an unproved cursor frozen inside it.
-    cursor_step_from_air(blast, seed, at, cast).or(Some(seed))
+    cursor_trace_step(blast, seed, at, cast).or(Some((seed, None)))
 }
 
-/// Follow a requested step from the last certified position. If the trace
-/// enters a face, project the requested endpoint along the finite face using
-/// the Tech picker projection, then certify that short tangential leg too.
+#[cfg(test)]
 fn cursor_step_from_air(
     blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
 ) -> Option<Point> {
     cursor_trace_step(blast, from, to, cast).map(|(point, _)| point)
 }
 
+#[cfg(test)]
+pub(crate) fn cursor_trace_with_rest(
+    blast: [Point; 2], from: Point, to: Point, resting: Option<Segment>, cast: &mut SolidCast<'_>,
+) -> Option<(Point, Option<Segment>)> {
+    let omit = departing_face(from, to, resting);
+    cursor_trace_step(blast, from, to, &mut |a, b| {
+        cast(a, b).map(|hit| hit.filter(|hit| omit != Some(hit.ends) || !departure_span(from, to, a, b)))
+    })
+}
+
+/// Follow a requested step from the last certified position. If the trace
+/// enters a face, project the requested endpoint along the finite face using
+/// the Tech picker projection, then certify that short tangential leg too.
 pub(crate) fn cursor_trace_step(
     blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
 ) -> Option<(Point, Option<Segment>)> {
@@ -625,12 +665,12 @@ pub(crate) fn cursor_trace_step(
     let ends = face?;
     let Some(along) = project_cursor(ends, to) else { return Some((stop, face)); };
     if along == stop || !in_blast(blast, along) { return Some((stop, face)); }
-    let at = match scan(stop, along, 2, cast, Some(&mut None)) {
-        Ok(SegmentCheck::Clear) => along,
-        Ok(SegmentCheck::Clipped(stop)) => stop,
-        _ => stop,
-    };
-    Some((at, face))
+    let mut next_face = None;
+    match scan(stop, along, 2, cast, Some(&mut next_face)) {
+        Ok(SegmentCheck::Clear) => Some((along, face)),
+        Ok(SegmentCheck::Clipped(at)) => Some((at, next_face)),
+        _ => Some((stop, face)),
+    }
 }
 
 /// A real-pass query. No sample is certified from one blocked or ambiguous
@@ -662,12 +702,13 @@ fn scan(
     cast: &mut SolidCast<'_>,
     mut face: Option<&mut Option<Segment>>,
 ) -> Result<SegmentCheck, Unread> {
-    let forward = cast(from, to).and_then(|hit| match hit {
-        Some(hit) if hit.t < 0.0 => Err(Unread),
-        _ => Ok(hit),
-    }).inspect_err(|_| {
+    let forward = cast(from, to).inspect_err(|_| {
         ray_predicate!(ForwardRayUnread, from, to, [0.; 2]);
     })?;
+    if forward.is_some_and(|hit| hit.t < 0.0) {
+        ray_predicate!(ForwardRayUnread, from, to, [0.; 2]);
+        return Err(Unread);
+    }
     let first = forward.filter(|hit| in_span(*hit));
     if let Some(first) = first {
         if first.t == 1.0 {
@@ -999,6 +1040,443 @@ lib_unit_tests! {
         ] {
             assert_eq!(paired_surface(from, to, line), SegmentCheck::Clear, "{from:?} to {to:?}");
         }
+    }
+
+    // Native Battlefield COL_00_Floor01, in copied asset order. The top
+    // has three separate collinear faces; include its short edges too.
+    fn battlefield_cursor_vertices() -> [Point; 10] {
+        [
+            [41.416_157, -40.118_07], [-41.396_2, -40.098_976],
+            [-64.394_71, -25.111], [-79.985_6, -8.318_714],
+            [-79.985_6, 0.000_259_507_94], [-74.985_6, 0.000_259_507_94],
+            [74.989_3, 0.000_259_507_94], [79.989_3, 0.000_259_507_94],
+            [79.989_3, -8.318_714], [64.387_29, -25.103_106],
+        ]
+    }
+
+    fn battlefield_cursor_outline() -> [Segment; 10] {
+        let points = battlefield_cursor_vertices();
+        core::array::from_fn(|i| [points[i], points[(i + 1) % points.len()]])
+    }
+
+    fn battlefield_cursor_face(index: usize) -> Line {
+        let outline = battlefield_cursor_outline();
+        let normals = [
+            [-0.000_230_552_09, -1.], [-0.545_985_3, -0.837_794_8],
+            [-0.732_835_77, -0.680_405_56], [-1., 0.],
+            [0., 1.], [0., 1.], [0., 1.], [1., 0.],
+            [0.732_434_2, -0.680_837_87], [0.547_131_24, -0.837_046_8],
+        ];
+        let v = |[x, y]: Point| Vec2 { x, y };
+        Line {
+            id: index + 1,
+            ends: outline[index].map(v),
+            normal: v(normals[index]),
+            floor: (4..=6).contains(&index),
+            wall: index == 3 || index == 7,
+            passable: false,
+        }
+    }
+
+    fn battlefield_cursor_cast(a: Point, b: Point, face: Line) -> Result<Option<RayContact>, Unread> {
+        contact_for_span(a, b, face, |_, _| panic!("the modeled cast hits a finite face interior"))
+    }
+
+    const BATTLEFIELD_CURSOR_BLAST: [Point; 2] = [[-240., -140.], [240., 192.]];
+
+    fn replay_battlefield_outward_stick(start: Point, end: Point, stick: Point, expire: bool) {
+        use crate::model::btt::{Btt, Pad};
+
+        let blast = BATTLEFIELD_CURSOR_BLAST;
+        let slope = battlefield_cursor_face(2);
+        let outline = battlefield_cursor_outline();
+        let cast = |a, b| battlefield_cursor_cast(a, b, slope);
+        let forward = cast(start, end).unwrap().unwrap();
+        let reverse = cast(end, start).unwrap().unwrap();
+        assert!(forward.before && !forward.after && (NATIVE_START..0.0).contains(&forward.t));
+        assert!(reverse.after && !reverse.before && (1.0..=NATIVE_END).contains(&reverse.t));
+        let mut remembered = crate::model::edge_juggle::perfect::CursorLines::EMPTY;
+        remembered.remember(forward.ends);
+        assert_eq!(remembered.clip(start, end), end);
+
+        for warm in [false, true] {
+            let mut mode = Btt::IDLE;
+            mode.sense(Some(blast), 0.0);
+            mode.enter(0);
+            mode.close_menu(true, true);
+            let entry = [start[0] - 1.0, start[1]];
+            let inside = [start[0] + 1.0, start[1]];
+            mode.resolve_cursor_move_with_rest(|_| Some((entry, None)), |_, _, _| panic!("no movement queued"));
+            mode.feed_snap_cursor(Pad { stick: [1., 0.], ..Pad::default() }, [0.; 2], false,
+                |_, _, _| None, |_, _| unreachable!());
+            mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, resting| {
+                assert_eq!(resting, None);
+                assert_eq!([from, to], [entry, inside]);
+                // A genuine entering L3 cast from the air side produces the
+                // actual rounded hardware coordinate. Any new slide leg is unread.
+                let stopped = cursor_trace_with_rest(blast, from, to, resting, &mut |a, b| {
+                    if [a, b] == [from, to] { cast(a, b) } else { Err(Unread) }
+                });
+                assert_eq!(stopped, Some((start, Some(forward.ends))));
+                stopped
+            });
+            assert_eq!(mode.draw_cursor(), Some(start));
+            if expire {
+                mode.cursor_epoch(1);
+                mode.resolve_cursor_move_with_rest(|_| Some((start, None)), |_, _, _| panic!("no movement queued"));
+            }
+
+            let clip = |_, from, to| warm.then(|| {
+                crate::model::edge_juggle::perfect::stop_cursor(&outline, from, to)
+            });
+            // One poll of each stick leased for 147 ms in the native receipts.
+            let pad = Pad { stick, ..Pad::default() };
+            mode.feed_snap_cursor(pad, [0.; 2], false, clip, |_, _| {
+                panic!("the retreat did not hold a snap shoulder")
+            });
+            assert_eq!(mode.draw_cursor(), Some(start), "draw waits for the real pass");
+            mode.resolve_cursor_move_with_rest(|_| panic!("the last displayed point is certified"), |from, to, resting| {
+                assert_eq!(resting, (!expire).then_some(forward.ends));
+                assert_eq!([from, to], [start, end]);
+                assert_eq!(clip(0, from, to).unwrap_or(to), end);
+                cursor_trace_with_rest(blast, from, to, resting, &mut |a, b| {
+                    if [a, b] == [from, to] { return cast(a, b); }
+                    assert_eq!([a, b], [to, from]);
+                    Ok(None)
+                })
+            });
+            let expected = if expire { start } else { end };
+            assert_eq!(mode.draw_cursor(), Some(expected), "outward retreat, warm={warm}, stick={stick:?}");
+        }
+    }
+
+    #[test]
+    fn battlefield_cached_stops_record_the_native_underside_face() {
+        use crate::model::edge_juggle::perfect::stop_cursor_with_face;
+        // Native placement-poll registers from the three consecutive L3 stops on Yoga.
+        // The pass returned u=0.06833046 on L3, measured from the lip.
+        // Preserve its native endpoint order in the f32 Tech projection.
+        let mut outline = battlefield_cursor_outline();
+        outline[2].reverse();
+        let face = solid_face(battlefield_cursor_face(2));
+        let point = |bits: u64| [f32::from_bits((bits >> 32) as u32), f32::from_bits(bits as u32)];
+        for (from, requested, stopped) in [
+            (0xc29df6c9c1186004, 0xc29b0863c1029a58, 0xc29dd72ec117754b),
+            (0xc29dd72ec117754b, 0xc29ae8c8c101afa0, 0xc29dd72ec117754f),
+            (0xc29dd72ec117754f, 0xc29ae8c8c101afa4, 0xc29dd72ec1177550),
+        ] {
+            assert_eq!(stop_cursor_with_face(&outline, point(from), point(requested)), (point(stopped), face));
+        }
+    }
+
+    #[test]
+    fn battlefield_underside_contact_allows_the_recorded_outward_stick() {
+        for expired in [false, true] {
+            replay_battlefield_outward_stick(
+                [-78.922_16, -9.464_111], [-80.602_16, -10.749_461], [-0.84, -0.642_674_74], expired,
+            );
+        }
+    }
+
+    #[test]
+    fn battlefield_underside_xps_replays_all_three_observed_npad_strokes() {
+        let start = [-78.920_61, -9.465_778];
+        // XPS Npad active samples, prior to each observed release to zero.
+        // Model the normalized float axes from these sampled integer words.
+        for (raw, end) in [
+            ([-26_023_i16, -19_910], [-80.508_97, -10.681_025_5]),
+            ([0, -32_767], [start[0], -11.465_778]),
+            ([-32_767, 0], [-80.920_61, start[1]]),
+        ] {
+            let stick = raw.map(|axis| f32::from(axis) / f32::from(i16::MAX));
+            replay_battlefield_outward_stick(start, end, stick, false);
+        }
+    }
+
+    #[test]
+    fn battlefield_outward_retreat_on_all_finite_faces_and_near_both_ends() {
+        use crate::model::btt::{Pad, placing_motion};
+        use crate::model::edge_juggle::perfect::{CursorLines, stop_cursor};
+
+        let outline = battlefield_cursor_outline();
+        for (index, ends) in outline.into_iter().enumerate() {
+            let face = battlefield_cursor_face(index);
+            let [a, b] = ends.map(wide);
+            let edge = delta(b, a);
+            assert_eq!(signed_edge(face).unwrap(), edge, "copied face {index} must point air-left");
+            let length = edge[0].hypot(edge[1]);
+            let tangent = edge.map(|axis| axis / length);
+            let outward = [-tangent[1], tangent[0]];
+            let normal = wide(world(face.normal));
+            let dot = |x: Wide, y: Wide| x[0] * y[0] + x[1] * y[1];
+            assert!(dot(normal, outward) > 0.9999, "asset normal {index}");
+
+            let mut remembered = CursorLines::EMPTY;
+            remembered.remember(ends);
+            // A mathematically exact tangent can be represented by the two
+            // copied ends even when an interior f32 point rounds off the line.
+            let [start, end] = ends;
+            assert_eq!(cross(edge, delta(wide(end), wide(start))), 0.0);
+            assert_eq!(battlefield_native_parameters(start, end, ends)[0], 0.0);
+            assert_eq!(stop_cursor(&outline, start, end), end, "tangent, face {index}");
+            let slide = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, start, end, Some(ends), &mut |_, _| Ok(None));
+            assert_eq!(slide, Some((end, None)), "tangent, face {index}");
+
+            for fraction in [0.05_f64, 0.5, 0.95] {
+                let point = |distance: f64| -> Point {
+                    core::array::from_fn(|i| (a[i] + fraction * edge[i] + distance * outward[i]) as f32)
+                };
+                let approach = point(1.0);
+                let inside = point(-1.0);
+                let hit = battlefield_cursor_cast(approach, inside, face).unwrap().unwrap();
+                let stopped = contact_point(approach, inside, hit);
+                // Check the actual rounded stop and a nearby air-side stop
+                // for which native endpoint ranking may still return the face.
+                for from in [stopped, point(0.000_008)] {
+                    let inward = delta(wide(inside), wide(from));
+                    assert!(dot(outward, inward) < 0.0, "inward, face {index} at {fraction}");
+                    let toward_solid = cursor_trace_with_rest(
+                        BATTLEFIELD_CURSOR_BLAST, from, inside, Some(ends), &mut |x, y| {
+                            // Yield the real entering face for the original leg.
+                            // A further slide remains unread in this fixture.
+                            if [x, y] == [from, inside] { battlefield_cursor_cast(x, y, face) }
+                            else { Err(Unread) }
+                        },
+                    );
+                    let (at, contact) = toward_solid.expect("inward movement must retain its certified stop");
+                    assert_eq!(contact, Some(ends));
+                    assert_ne!(at, inside);
+                    assert!(depth_within_cap(ends, true, at), "inward depth, face {index} at {fraction}");
+
+                    for side in [-0.6_f64, 0.0, 0.6] {
+                        let label = || format!("face={index} fraction={fraction} tangent={side}");
+                        let stick = core::array::from_fn(|i| (0.8 * (outward[i] + side * tangent[i])) as f32);
+                        let pad = Pad { stick, ..Pad::default() };
+                        let motion = placing_motion(&pad, 0, &mut 0);
+                        let to: Point = core::array::from_fn(|i| from[i] + motion[i]);
+                        let travel = delta(wide(to), wide(from));
+                        assert!(dot(outward, travel) > 0.0, "{}", label());
+                        if side != 0.0 {
+                            assert!(dot(tangent, travel) * side > 0.5, "{}", label());
+                        }
+                        assert_eq!(stop_cursor(&outline, from, to), to, "{}", label());
+                        assert_eq!(remembered.clip(from, to), to, "{}", label());
+
+                        let cast = |x, y| battlefield_cursor_cast(x, y, face);
+                        let before = cast(from, to).unwrap().unwrap();
+                        let after = cast(to, from).unwrap().unwrap();
+                        assert!(before.before && !before.after && (NATIVE_START..=0.0).contains(&before.t), "{}", label());
+                        assert!(after.after && !after.before && (1.0..=NATIVE_END).contains(&after.t), "{}", label());
+                        for reverse in [Some(after), None] {
+                            let resolved = cursor_trace_with_rest(
+                                BATTLEFIELD_CURSOR_BLAST, from, to, Some(ends), &mut |x, y| {
+                                    if [x, y] == [from, to] { return cast(x, y); }
+                                    assert_eq!([x, y], [to, from]);
+                                    Ok(reverse)
+                                },
+                            );
+                            assert_eq!(resolved.map(|(point, _)| point), Some(to), "{}", label());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Reproduce the parameter admission in stock 13.0.5 main+0x526934.
+    // The native wrapper first reconstructs the endpoint from a float delta.
+    fn battlefield_native_parameters(from: Point, to: Point, ends: Segment) -> [f32; 3] {
+        let difference = |a: Point, b: Point| [a[0] - b[0], a[1] - b[1]];
+        let cross32 = |a: Point, b: Point| a[0] * b[1] - a[1] * b[0];
+        let displacement = difference(to, from);
+        let end = [from[0] + displacement[0], from[1] + displacement[1]];
+        let ray = difference(end, from);
+        let edge = difference(ends[1], ends[0]);
+        let offset = difference(ends[0], from);
+        let det = cross32(ray, edge);
+        [det, cross32(offset, edge) / det, cross32(offset, ray) / det]
+    }
+
+    #[test]
+    fn battlefield_nearly_tangent_outward_retreat_respects_native_parameter_admission() {
+        use crate::model::edge_juggle::perfect::{CursorLines, stop_cursor};
+
+        let outline = battlefield_cursor_outline();
+        let window = NATIVE_START as f32..=NATIVE_END as f32;
+        for (index, ends) in outline.into_iter().enumerate() {
+            let face = battlefield_cursor_face(index);
+            let [a, b] = ends.map(wide);
+            let edge = signed_edge(face).unwrap();
+            let length = edge[0].hypot(edge[1]);
+            let tangent = edge.map(|q| q / length);
+            let outward = [-tangent[1], tangent[0]];
+            let from: Point = core::array::from_fn(|i| {
+                (f64::midpoint(a[i], b[i]) + 0.000_008 * outward[i]) as f32
+            });
+            let gap = cross(edge, delta(wide(from), a)) / length;
+            assert!(gap > 0.0 && gap < MAX_INWARD_DEPTH, "face {index}");
+
+            let mut remembered = CursorLines::EMPTY;
+            remembered.remember(ends);
+            for admitted in [true, false] {
+                // Orient each long tangential leg within blast bounds. The
+                // reverse t/u can round differently depending on the direction.
+                let along = match (admitted, index) {
+                    (true, 1 | 8) | (_, 6 | 7) => -165.0,
+                    _ => 165.0,
+                };
+                let nominal_t = if admitted { 0.000_007_5 } else { 0.000_025 };
+                let to: Point = core::array::from_fn(|i| {
+                    (f64::from(from[i]) + along * tangent[i] + gap / nominal_t * outward[i]) as f32
+                });
+                let ray = delta(wide(to), wide(from));
+                let travel = ray[0].hypot(ray[1]);
+                let perpendicular = cross(edge, ray) / length;
+                assert!(perpendicular > 0.0 && perpendicular / travel < 0.01, "face {index}");
+                assert!(in_blast(BATTLEFIELD_CURSOR_BLAST, to), "face {index}");
+                assert_eq!(stop_cursor(&outline, from, to), to, "face {index}");
+                assert_eq!(remembered.clip(from, to), to, "face {index}");
+
+                // Perpendicular separation and ray distance behind the start
+                // differ by the inverse sine of the angle to the face.
+                let ray_excess = gap * travel / perpendicular;
+                assert!(ray_excess > MAX_INWARD_DEPTH, "face {index}: {ray_excess}");
+
+                // Validate both endpoint orders, including the observed L3
+                // order in the native diagnostic. Keep u inside on both rays
+                // so this fixture discriminates the t-window alone.
+                for order in [ends, [ends[1], ends[0]]] {
+                    let [f_det, f_t, f_u] = battlefield_native_parameters(from, to, order);
+                    let [r_det, r_t, r_u] = battlefield_native_parameters(to, from, order);
+                    assert!(f_det.abs() >= f32::EPSILON && r_det.abs() >= f32::EPSILON, "face {index}");
+                    assert!((0.0..1.0).contains(&f_u) && (0.0..1.0).contains(&r_u), "face {index}");
+                    if admitted {
+                        assert!(f_t < 0.0 && r_t > 1.0 && window.contains(&f_t) && window.contains(&r_t),
+                            "face {index}: forward {f_t}, reverse {r_t}");
+                    } else {
+                        assert!(f_t < *window.start() && r_t > *window.end(),
+                            "face {index}: forward {f_t}, reverse {r_t}");
+                    }
+                }
+
+                let mut cast = |x, y| {
+                    assert!([x, y] == [from, to] || [x, y] == [to, from]);
+                    let [det, t, u] = battlefield_native_parameters(x, y, ends);
+                    if det.abs() < f32::EPSILON || !window.contains(&t) || !window.contains(&u) {
+                        // No native line enters ranking outside either window.
+                        return Ok(None);
+                    }
+                    let hit = battlefield_cursor_cast(x, y, face)?.unwrap();
+                    if x == from {
+                        assert!(hit.before && !hit.after && hit.t < 0.0, "face {index}");
+                    } else {
+                        assert!(hit.after && !hit.before && hit.t > 1.0, "face {index}");
+                    }
+                    Ok(Some(hit))
+                };
+                let result = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, from, to, Some(ends), &mut cast);
+                assert_eq!(result.map(|(at, _)| at), Some(to), "face {index}, native admitted={admitted}");
+            }
+        }
+    }
+
+    #[test]
+    fn battlefield_outward_retreat_stops_for_a_distinct_solid_in_the_span() {
+        let start = [-78.922_16, -9.464_111];
+        let end = [-80.602_16, -10.749_461];
+        let slope = battlefield_cursor_face(2);
+        let blast = BATTLEFIELD_CURSOR_BLAST;
+
+        // A thin disconnected rectangle across the segment. Starting and
+        // ending points are outside its east and west walls respectively.
+        let east = -80.2;
+        let west = -80.4;
+        let wall = |x, normal, id| Line {
+            id,
+            ends: [Vec2 { x, y: -11. }, Vec2 { x, y: -9. }],
+            normal: Vec2 { x: normal, y: 0. },
+            floor: false, wall: true, ..slope
+        };
+        let enter_forward = wall(east, 1., 20);
+        let enter_reverse = wall(west, -1., 21);
+        assert!(start[0] > east && end[0] < west);
+        let from_right = battlefield_cursor_cast(start, end, enter_forward).unwrap().unwrap();
+        let from_left = battlefield_cursor_cast(end, start, enter_reverse).unwrap().unwrap();
+        assert!(in_span(from_right) && from_right.after && !from_right.before);
+        assert!(in_span(from_left) && from_left.after && !from_left.before);
+        assert!(!same_surface(from_right, from_left));
+
+        // Model the outward face winning the forward ranking at native t<0,
+        // but the reverse ray encountering the actual obstruction first.
+        let mut queried = false;
+        let mut cast = |a, b| {
+            if [a, b] == [start, end] { return battlefield_cursor_cast(a, b, slope); }
+            if [a, b] == [end, start] { queried = true; return Ok(Some(from_left)); }
+            // If the existing split scan asks for a shorter leg, use the
+            // first actual rectangle crossing, with no synthetic blocker.
+            let mut contacts = [None; 2];
+            for (slot, line) in contacts.iter_mut().zip([enter_forward, enter_reverse]) {
+                if (a[0].min(b[0])..=a[0].max(b[0])).contains(&line.ends[0].x) && a[0] != b[0] {
+                    *slot = battlefield_cursor_cast(a, b, line)?.filter(|hit| in_span(*hit));
+                }
+            }
+            Ok(contacts.into_iter().flatten().min_by(|x, y| x.t.total_cmp(&y.t)))
+        };
+        let resolved = cursor_trace_with_rest(blast, start, end, Some(slope.ends.map(world)), &mut cast);
+        assert!(queried, "the copied slope cannot decide whether the outward span is clear");
+        assert!(resolved.is_none_or(|(at, _)| at[0] >= east), "crossed disconnected solid: {resolved:?}");
+
+        // A direct ordinary entering contact must also stop or slide.
+        let mut cast = |a, b| battlefield_cursor_cast(a, b, enter_forward);
+        let (at, face) = cursor_trace_step(blast, start, end, &mut cast).unwrap();
+        assert!(at[0] >= east && at != end);
+        assert_eq!(face, Some(from_right.ends));
+    }
+
+    #[test]
+    fn battlefield_underside_signed_retreat_keeps_ambiguous_casts_strict() {
+        let start = [-78.922_16, -9.464_111];
+        let end = [-80.602_16, -10.749_461];
+        let slope = battlefield_cursor_face(2);
+        let blast = [[-240., -140.], [240., 192.]];
+        let contact = |a, b| contact_for_span(a, b, slope, |_, _| unreachable!());
+
+        let resting = slope.ends.map(world);
+        let moved = resting.map(|[x, y]| [x + 1., y]);
+        for prior in [None, Some(moved), Some([resting[1], resting[0]])] {
+            let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { Ok(None) };
+            assert_eq!(cursor_trace_with_rest(blast, start, end, prior, &mut cast), None);
+            // The same unrelated face winning both rays does not establish rest.
+            let mut paired = |a, b| contact(a, b);
+            assert_eq!(cursor_trace_with_rest(blast, start, end, prior, &mut paired), None);
+        }
+        let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { Err(Unread) };
+        assert_eq!(cursor_trace_with_rest(blast, start, end, Some(resting), &mut cast), None);
+        // A native reverse ray can hit another solid closer than L3.
+        let obstruction = Line {
+            ends: [Vec2 { x: -80., y: -11. }, Vec2 { x: -80., y: -9. }],
+            normal: Vec2 { x: -1., y: 0. }, wall: true, ..slope
+        };
+        let mut cast = |a, b| {
+            if [a, b] == [start, end] { contact(a, b) }
+            else { contact_for_span(a, b, obstruction, |_, _| unreachable!()) }
+        };
+        assert_eq!(cursor_trace_with_rest(blast, start, end, Some(resting), &mut cast), None);
+
+        // The same tolerated native endpoint pair cannot certify a saved path.
+        let route = |a, b| {
+            if [a, b] == [start, end] || [a, b] == [end, start] { contact(a, b) }
+            else { Ok(None) }
+        };
+        assert_eq!(native(blast, start, end, route), SegmentCheck::Unread);
+        assert_eq!(placement(blast, end, Some(start), SegmentCheck::Pending, route), PointCheck::Unread);
+        let batch = CourseBatch {
+            spans: [Some([start, end]), None],
+            next: CourseCursor::default(),
+            finished: true,
+        };
+        assert_eq!(batch.validate(&mut CourseCursor::default(), |a, b| native(blast, a, b, route)),
+            CourseCheck::Reject, "the same span still refuses a loaded authored path");
     }
 
     #[test]

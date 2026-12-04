@@ -22,11 +22,12 @@ def main():
     btt = (ROOT / "src/model/btt.rs").read_text()
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     editor = (ROOT / "src/model/btt_editor.rs").read_text()
+    motion = (ROOT / "src/model/btt_motion.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
     fighter_pass = item(runtime, "unsafe fn pass(")
     placing = item(btt, "fn placing(")
     assert "format_args!(\"{UNVERIFIED_POSITION}\")" in placing, "an early A must report its refusal"
-    assert "mode.feed_snap_cursor(pad, attack_stick, provisional, stop_trace_pen," in poll, "only One Frame may publish an unverified step"
+    assert "mode.feed_snap_cursor_with_faces(pad, attack_stick, provisional, stop_trace_pen," in poll, "only One Frame may publish an unverified step"
     warm = fighter_pass.index("btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage))")
     assert warm < fighter_pass.index("super::egg_zone::prepare_body(at, stage)")
     assert "mode.draw_cursor()" in fighter_pass, "native cursor diagnostics must observe the same publication as HUD"
@@ -61,11 +62,11 @@ def main():
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
         "pub(crate) fn check_placements(", "pub(crate) fn check_placements_with(", "fn save(&mut self)",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
-        "pub fn take_reload(", "pub(crate) fn feed_snap_cursor(", "fn feed_cursor_inner(", "fn load(&mut self, pick:", "pub fn apply(",
+        "pub fn take_reload(", "pub(crate) fn feed_snap_cursor_with_faces(", "fn feed_cursor_inner(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
         "pub(crate) fn apply_used_layout(", "pub(crate) fn placement_revision(",
         "pub(crate) fn path_edit_matches(", "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
-        "pub(crate) fn adopt_paths(", "fn moving_slot(",
+        "pub(crate) fn adopt_paths(", "fn placed_path_index(", "fn moving_slot(",
         "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
         "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn sampled_position(", "pub fn target_key(", "pub(crate) const fn is_moving_target_key(",
     ))
@@ -104,14 +105,15 @@ mod btt {
     PLACEMENT_STEP
     pub type TerrainLoad = ();
     pub mod motion {
+        SOURCE_PATH_SLOT
         #[derive(Clone, Copy)]
         pub struct CompiledPaths;
         pub struct PathEdit { pub slot: u8, pub anchor: [f32; 2] }
         impl CompiledPaths {
-            pub fn contains(&self, _: usize) -> bool { false }
             pub fn index(&self, _: usize) -> Option<usize> { None }
             pub fn sample(&self, _: &[[f32; 2]], _: u32, _: u32) -> [[f32; 2]; 6] { [[0.0; 2]; 6] }
             pub fn signature(&self, _: u32) -> u64 { 0 }
+            pub fn placement_signature(&self, _: &[[f32; 2]], allowed: u32) -> u64 { self.signature(allowed) }
         }
     }
 }
@@ -132,6 +134,8 @@ impl Ask {
 #[derive(PartialEq)]
 enum PointCheck { Legal }
 SNAP_CHECK
+type CursorFace = [[f32; 2]; 2];
+type CursorContact = ([f32; 2], Option<CursorFace>);
 type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> + 'a;
 mod tech {
     pub fn snap_hover(_:u32, _:[f32;2], _:[f32;2]) -> Option<([f32;2],Option<[f32;2]>)> { unreachable!() }
@@ -190,7 +194,7 @@ impl Btt {
     fn wrong_feedback(&mut self, _: u32, _: u32) {}
     // The production Plus branch and hot-five Load call are the only placement
     // controls this probe sends. Cursor, camera and other controls are absent.
-    fn placing(&mut self, p: Pad, _: u16, _: Option<bool>, _: Option<&mut SnapProject<'_>>, _: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>) {
+    fn placing(&mut self, p: Pad, _: u16, _: Option<bool>, _: Option<&mut SnapProject<'_>>, _: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<CursorContact>) {
         let pressed = |x: u8| p.pressed & bit(x) != 0;
         let pick = 0;
         PLUS_BRANCH
@@ -274,7 +278,7 @@ mod model {
     pub mod hw_evidence { pub enum BttPath { SelectedBreak, AnyBreak } }
     pub mod edge_juggle {
         pub mod perfect {
-            pub fn stop_cursor(_: &[[[f32; 2]; 2]], _: [f32; 2], to: [f32; 2]) -> [f32; 2] { to }
+            pub fn stop_cursor_with_face(_: &[[[f32; 2]; 2]], _: [f32; 2], to: [f32; 2]) -> ([f32; 2], Option<[[f32; 2]; 2]>) { (to, None) }
         }
     }
 }
@@ -930,6 +934,7 @@ mod close_options {
         ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),
+        ("SOURCE_PATH_SLOT", item(motion, "fn source_path_slot(").replace("fn ", "pub(crate) fn ", 1)),
         ("SNAP_CHECK", item(btt, "pub(crate) fn snap_point_check(")),
         ("SELECT", select.replace("crate::model::chords::logical::ZL", "6").replace("path_step_pending()", "step_load::path_step_pending()").replace("super::tech", "tech").replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
         ("COURSE_IMPL", item(btt, "impl CourseStart {")),

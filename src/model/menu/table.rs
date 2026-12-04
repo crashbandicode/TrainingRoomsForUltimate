@@ -583,7 +583,7 @@ pub static ROWS: [Row; 204] = [
     r(BTT, "Start", "", Control::Start(Game::Btt),
       "Closes the menu and starts Break the Targets on this stage.\nWith no red targets placed here, the placing view opens first."),
     r(BTT, "Place targets", "btt_place", Control::Editor(Editor::PlaceTargets),
-      "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, X red / purple, B removes the last, + starts"),
+      "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, X red / purple, B remove / undo, + starts"),
     r(BTT, "Paths", "btt_paths", Control::SubRows(BTT_PATHS),
       "Draw a target path, change its settings or preview the course.\nR and ZR also work over a target in the placing view."),
     hitboxes(BTT, "btt_hitboxes"),
