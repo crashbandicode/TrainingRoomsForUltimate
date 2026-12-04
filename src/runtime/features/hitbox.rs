@@ -1260,7 +1260,7 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
-pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], mut course: Option<&mut btt::CourseHud>) {
+pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>) {
     use crate::model::panes as p;
     use crate::runtime::ui::{pane, tick};
     if !INSTALLED.load(Ordering::Acquire) {
@@ -1388,28 +1388,20 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         // target's size in the texture's colours; its look scales and fades it (a break grows and fades).
         let mut dot = Orb::NONE;
         dot.radius = eggs::RADIUS;
+        let mut pointer = |[x, y]| {
+            *border = project_to_canvas([x, y, 0.0], half).filter(|&point| orbs::off_canvas(point));
+            border.is_some()
+        };
         looks = own.map(|look| {
             let ([x, y], look) = look?;
-            if annotations && editor.is_some() && look.picture == p::EggPicture::Cursor {
-                if let Some(arrow) = project_to_canvas([x, y, 0.0], half).and_then(orbs::cursor_arrow) {
-                    for arm in arrow {
-                        draw_line(arm, 7.0, [255; 4]);
-                    }
-                    return None;
-                }
+            if annotations && editor.is_some() && look.picture == p::EggPicture::Cursor && pointer([x, y]) {
+                return None;
             }
             [dot.centre, dot.tail] = [[x, y, 0.0]; 2];
             Some((plan(&dot, [255; 4])?, look))
         });
-        if let Some(pointer) = marks.pointer
-            .and_then(|[x, y]| project_to_canvas([x, y, 0.0], half))
-            .and_then(|canvas| orbs::edge_pointer(canvas))
-        {
-            for (look, point) in looks[4..9].iter_mut().zip(pointer) {
-                *look = Some((orbs::Pill {
-                    caps: [point; 2], band: point, length: 0.0, size: 14.0, rot: 0.0, color: [255; 4],
-                }, p::EGG_WHOLE));
-            }
+        if let Some(at) = marks.pointer {
+            pointer(at);
         }
         let hide = super::hide_cpu::draw_hide();
         let combat = board.as_ref().filter(|_| on).map(|sample| &sample.board);

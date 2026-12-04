@@ -35,8 +35,9 @@ def main():
     assert "mode.cursor_epoch(super::egg_zone::epoch())" in fighter_pass, "the fighter must check the same outline epoch"
     assert fighter_pass.index("check_placements_live(") < fighter_pass.index("move_cursor_live("), "settle chord-time proof before moving"
     placement = item(runtime, "unsafe fn check_placements_live(")
-    assert "ask.check_save_with(scope, check)" in placement and "mode.check_placements_with(scope, check)" in placement
-    assert "terrain.certify_placement_point(point, chain_from)" in placement, "A and held Save must share chain-aware admission"
+    assert "ask.check_save(|point| check(point, None));" in placement, "held Save must use an independent axial witness"
+    assert "mode.check_placements_with(scope, check)" in placement, "live A must retain its scoped proof"
+    assert "terrain.certify_placement_point(point, chain_from)" in placement, "both callers share guarded admission"
     check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
     admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
     placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
@@ -783,7 +784,7 @@ mod close_options {
                  .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
         ("PLACEMENT_SCOPE", item(btt, "pub(crate) struct PlacementScope")),
-        ("PLACEMENT_PROOF", item(btt, "pub struct PlacementProof")),
+        ("PLACEMENT_PROOF", item(btt, "struct PlacementProof")),
         ("PLACEMENT_PROOF_IMPL", item(btt, "impl PlacementProof").replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
         ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
