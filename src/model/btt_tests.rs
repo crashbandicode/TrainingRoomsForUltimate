@@ -576,6 +576,98 @@ fn btt_game_mask_placing_plus_does_not_pause_on_ready_handoff() {
     }
 }
 
+
+#[test]
+fn btt_native_step_handback_requires_a_fresh_edge_in_both_readers() {
+    use crate::model::{btt::motion::SegmentCheck, chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed::{self, StepKeep}};
+
+    let compat_route = lobby_speed::step_routing;
+    let refresh = |previous: u32, held: u32| [held, previous, held & !previous, previous & !held];
+    let route = |mode: &mut Btt, style, words: [u32; 4], keep: StepKeep| {
+        let previous = mode.game_button_mask(0);
+        let (held, pressed) = keep.seen(words);
+        let sample = chords::Sample::of(style, held, pressed);
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let step_take = lobby_speed::step_take(style, false, 0);
+        let native_edge = lobby_speed::step_input(style, held, pressed, step_take).0;
+        let admitted = mode.placement_step_admitted(pad, 0, native_edge);
+        let taken = mode.placement_step_taken(admitted);
+        let pad = mode.placement_buttons(pad, taken);
+        let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+        mode.feed_snap_cursor(pad, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+        let handback = chords::physical_mask(style, mode.game_button_mask(previous));
+        let mapper_hidden = handback | !raw::PLUS_MASK;
+        let (lobby_hidden, training_take) = compat_route(style, step_take, mapper_hidden, handback, admitted);
+        let lobby = lobby_speed::step_input(style, held, pressed, lobby_hidden);
+        let (next, stock) = keep.keep(words, training_take);
+        let training = lobby_speed::step_input(style, stock[0], stock[2], 0);
+        (lobby, training, next, stock)
+    };
+
+    for (style, trace) in [(5, raw::R), (STYLE_GAMECUBE, raw::ZR)] {
+        let step = lobby_speed::step_mask(style);
+        assert_ne!(step, 0);
+        for held_save in [false, true] {
+            let mut sim = Sim::placing();
+            sim.tap(&[A]);
+            let mode = &mut sim.btt;
+            witness_open_cursor(mode);
+            mode.placement_buttons(Pad::default(), 0);
+            for _ in 0..8 {
+                let movement = Pad { stick: [1.0, 0.0], ..Pad::default() };
+                mode.feed_snap_cursor(movement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+            }
+            let placement = Pad { held: bit(A), pressed: bit(A), ..Pad::default() };
+            mode.feed_snap_cursor(placement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+            if held_save {
+                mode.save();
+                assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
+            }
+            let expected = if held_save { PlacementStep::Save } else { PlacementStep::Target };
+            assert!(mode.placement_step(held_save) == expected);
+
+            // The configured chord or menu owns the first physical ZL / GameCube L down.
+            let sample = chords::Sample::of(style, step, step);
+            mode.placement_buttons(Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() }, u16::MAX);
+            let raw_return = refresh(0, step);
+            let (lobby, training, keep, stock) = route(mode, style, raw_return, StepKeep::default());
+            let label = format!("style={style}, held_save={held_save}");
+            assert_eq!((lobby, training), ((false, false), (false, false)),
+                "inherited raw step escaped at handback {label}: {stock:?}");
+            assert_eq!(keep.0, step);
+            let (lobby, training, keep, _) = route(mode, style, [stock[0], stock[1], 0, 0], keep);
+            assert_eq!((lobby, training), ((false, false), (false, false)), "held repoll stepped: {label}");
+            let (lobby, training, keep, released) = route(mode, style, [0, step, 0, step], keep);
+            assert_eq!((lobby, training, keep.0, released[3] & step), ((false, false), (false, false), 0, 0),
+                "inherited physical release reached the stock Training reader: {label}");
+            let (lobby, training, keep, stock) = route(mode, style, refresh(0, step), keep);
+            assert_eq!((lobby, training), ((true, true), (true, true)), "genuine fresh Step lost: {label}");
+            let (lobby, training, _, _) = route(mode, style, refresh(stock[0], step), keep);
+            assert_eq!((lobby, training), ((false, false), (false, false)), "same held Step fired again: {label}");
+        }
+
+        let mut sim = Sim::placing();
+        sim.tap(&[A]);
+        let mode = &mut sim.btt;
+        witness_open_cursor(mode);
+        mode.set_path_pad_style(style == STYLE_GAMECUBE);
+        mode.placement_buttons(Pad::default(), 0);
+        let trace_sample = chords::Sample::of(style, trace, trace);
+        let pad = Pad { held: trace_sample.held, pressed: trace_sample.pressed, ..Pad::default() };
+        let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+        mode.feed_snap_cursor(pad, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+        let movement = Pad { held: trace_sample.held, stick: [1.0, 0.0], ..Pad::default() };
+        mode.feed_snap_cursor(movement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+        mode.sample_path_cursor(false, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+        assert!(mode.path_waits_for_frame());
+        let (lobby, training, _, _) = route(mode, style, refresh(trace, trace | step), StepKeep::default());
+        assert_eq!((lobby, training), ((true, true), (true, true)), "the real Step of an active pen was lost, style {style}");
+        mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+        assert!(mode.path_draft().is_some(), "ZL step cannot release the genuine trace owner");
+        assert!(!mode.path_waits_for_frame(), "the witnessed frame admitted the pending stroke");
+    }
+}
+
 const SNAP_TEST_Y: f32 = 10.312_501;
 
 #[test]
@@ -2726,7 +2818,7 @@ fn plus_is_consumed_in_placing_through_release() {
     use crate::model::chords::{self, bit, logical_set, Sample};
     let source = include_str!("../runtime/features/chords.rs");
     assert!(source.contains("if modal || accepted || btt_placing"));
-    assert!(source.contains("|| btt_plus_keep != 0"));
+    assert!(source.contains("|| handback & chords::bit::PLUS_MASK != 0"));
     let sample = Sample::of(5, bit::PLUS, bit::PLUS);
     assert_ne!(sample.pressed & (1 << PLUS), 0);
     assert_eq!(chords::Detector::new().take_placing(), (false, false));
