@@ -1101,7 +1101,7 @@ pub(crate) fn snap_point_check(
     }
 }
 
-type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])> + 'a;
+type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> + 'a;
 
 /// The layout's identity for the session's best: its target positions to half a unit, in no order.
 fn key(at: &[[f32; 2]], purple: u64) -> u64 {
@@ -1840,7 +1840,7 @@ impl Btt {
         p: Pad,
         provisional: bool,
         stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
-        mut project: impl FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])>,
+        mut project: impl FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)>,
     ) -> bool {
         self.set_cursor_provisional(provisional);
         self.feed_cursor_inner(p, Some(provisional), Some(&mut project), stop_pen)
@@ -1989,10 +1989,17 @@ impl Btt {
         self.snap_armed = true;
         let aim = self.snap_aim.unwrap_or(self.cursor);
         let Some((free, at)) = project(aim, motion) else { return true; };
-        if self.blast.is_none() || !at.into_iter().all(f32::is_finite) || clamp_to_blast(at, self.blast) != at {
-            return true;
-        }
         self.snap_aim = Some(free);
+        let at = at.filter(|&point| self.blast.is_some() && point.into_iter().all(f32::is_finite)
+            && clamp_to_blast(point, self.blast) == point);
+        let Some(at) = at else {
+            if self.snap_pending {
+                if let Some([from, _]) = self.cursor_move.take() { self.cursor = self.cursor_certified.unwrap_or(from); }
+                self.snap_pending = false;
+            }
+            self.snap_certified = false;
+            return true;
+        };
         self.snap_pending = self.cursor_certified != Some(at);
         self.snap_certified |= !self.snap_pending;
         self.cursor_move = self.snap_pending.then_some([self.cursor_certified.unwrap_or(self.cursor), at]);

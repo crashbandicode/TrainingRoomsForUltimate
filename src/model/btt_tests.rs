@@ -189,7 +189,7 @@ impl SnapPad {
             if !self.available { return None; }
             let free = [from[0] + motion[0], from[1] + motion[1]];
             let point = Spot::nearest(surfaces, Vec2 { x: free[0], y: free[1] }, None)?.point();
-            Some((free, [point.x, point.y]))
+            Some((free, Some([point.x, point.y])))
         }));
     }
 
@@ -250,7 +250,7 @@ fn snap_free_aim_can_cross_rejected_projection_to_reach_the_next_face() {
         let mut free_input = None;
         sim.btt.feed_snap_cursor(p, false, |_, _, _| unreachable!(), |aim, motion| {
             free_input = Some(aim);
-            crate::model::btt_terrain::snap_surface(&surfaces, aim, motion, range)
+            Some(crate::model::btt_terrain::snap_surface(&surfaces, aim, motion, range))
         });
         assert_eq!(free_input, Some([-(i as f32), 15.]), "free aim must advance even while the nearest projection is outside the camera");
         sim.btt.resolve_snap_cursor(|_, _| true);

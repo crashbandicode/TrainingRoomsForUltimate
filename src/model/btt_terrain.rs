@@ -203,13 +203,15 @@ fn shallow_side(edge: Wide, offset: Wide) -> bool {
 /// the rounded position still meets the same inward cap as terrain placement.
 pub(crate) fn snap_surface(
     surfaces: &Surfaces, free: Point, motion: Point, range: [f32; 4],
-) -> Option<(Point, Point)> {
+) -> (Point, Option<Point>) {
     let (free, spot) = picker::project_hover(surfaces, Vec2 { x: free[0], y: free[1] }, motion, range, None);
-    let spot = spot?;
-    let point = world(spot.point());
-    let edge = signed_face(spot.line).ok()?;
-    let offset = delta(wide(point), wide(world(spot.line.ends[0])));
-    shallow_side(edge, offset).then_some((world(free), point))
+    let point = spot.and_then(|spot| {
+        let point = world(spot.point());
+        let edge = signed_face(spot.line).ok()?;
+        let offset = delta(wide(point), wide(world(spot.line.ends[0])));
+        shallow_side(edge, offset).then_some(point)
+    });
+    (world(free), point)
 }
 
 fn signed_edge(line: Line) -> Result<Wide, Unread> {
@@ -832,7 +834,7 @@ lib_unit_tests! {
         let tech_point = world(tech.unwrap().point());
         assert_eq!(tech_point, [16_410.158, 16_400.348]);
         assert!(!depth_within_cap(line.ends.map(world), true, tech_point));
-        assert_eq!(snap_surface(&surfaces, free, [0.; 2], range), None);
+        assert_eq!(snap_surface(&surfaces, free, [0.; 2], range), (free, None));
     }
 
     #[test]
@@ -871,8 +873,8 @@ lib_unit_tests! {
                 tech.feed(pad, &surfaces, range, None);
                 let hovered = tech.hovered.unwrap();
                 assert_eq!(hovered.line.id, id);
-                let (next, point) = snap_surface(&surfaces, free, delta, range).unwrap();
-                assert_eq!((next, point), (world(tech.cursor), world(hovered.point())));
+                let (next, point) = snap_surface(&surfaces, free, delta, range);
+                assert_eq!((next, point), (world(tech.cursor), Some(world(hovered.point()))));
                 held = pad.held;
                 free = next;
             }
