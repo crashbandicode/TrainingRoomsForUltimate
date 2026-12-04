@@ -31,27 +31,49 @@ On Fighters & Stages, A opens a game’s settings.
 
 [Break the Targets guide](../guide/break-the-targets.md)
 
-| Setting | Values (default bold) | Use |
-| --- | --- | --- |
-| Start, Stop | | Start opens placement without reds. |
-| Record Trace | Player 1 | Record chord starts/stops capture. |
-| Review Trace | Last trace | L/R browses selections. A removes one. Y twice clears all. |
-| Projectiles break targets | Off, **On** | Includes Thunder’s bolt. |
-| Place targets | 30 discs, six paths, 24 points per path | A places. B removes the last disc and path. X switches colours. Plus starts. |
-| Trace target path | A to start, A to keep | Aim first. Hold R (Pro) or Z (GameCube) to trace. |
-| Target options | Aim and press A | Shortcut: ZR (Pro) or R trigger (GameCube). |
-| Path speed | ½×, **1×**, 2× | Half, one or two stage units per tick. |
-| Back and forth | **On**, Off | On reverses at each end. Off stops at the far end. |
-| Preview course | All paths from their anchors | Clock and scoring off. B returns. |
-| Saved layouts | Current stage | Newest five first. |
-| Purple targets | Purple bands, dark rings | Breaking one restarts the course. |
-| Start from save state | **Off**, On | Loads the bound save at Start, failure and finish. |
-| Course saved with On | | Remembers the save. If missing, Load keeps the current binding. |
-| Target requirements | **Any selected**, Random per target, Any hit | Any hit keeps choices. Random assigns each red a number. |
-| Wrong hit flash | Off, On | Flashes at the contact point. |
-| Accuracy tracking | Off, On | Shows valid/wrong hits and precision. |
-| Hit streak | **Off**, On | As in Eggs-ercise. |
-| CPU during a game | **Hide**, Show | As in Eggs-ercise. |
+| Row | Use |
+| --- | --- |
+| Start / Stop | Placing targets, Ready or Running. Start opens placement without reds. |
+| Place targets | [Placement controls](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
+| Paths ▸ | [Path controls](#paths) |
+| Hitboxes ▸ | [Hitbox controls](#hitboxes) |
+| Saved layouts | This stage’s layouts. Five most recently used first. |
+| Run settings ▸ | [Run controls](#run-settings) |
+
+### Paths
+
+| Row | Use |
+| --- | --- |
+| Trace target path | Aim, then A starts and A keeps. [Trace controls](../guide/break-the-targets.md#trace-a-path) |
+| Target options | Aim. A opens [Target N](../guide/break-the-targets.md#target-options-and-preview). 1× is one stage unit per tick. |
+| Preview course | Paths play from anchors. No timer/scoring. B returns to placement. |
+
+### Hitboxes
+
+| Row | Use |
+| --- | --- |
+| Record Trace | Record chord toggles Player 1 capture. |
+| Review Trace | A session trace is needed. L/R browses choices. A removes one. Y twice clears all. |
+| Target requirements | **Any selected**, Random per target, Any hit. Any hit keeps choices. Random numbers each red. |
+| Projectiles break targets | Off, **On**. Includes Thunder’s bolt. |
+| Wrong hit flash | Off, On. Flashes at contact. |
+| Accuracy tracking | Off, On. Shows valid/wrong hits and precision. |
+
+Target requirements, Wrong hit flash and Accuracy tracking appear with a session trace or retained hitbox choices.
+
+### Run settings
+
+| Row | Use |
+| --- | --- |
+| Start from save state | **Off**, On. Loads the bound save at Start, failure and finish. |
+| Hit streak | **Off**, On. Shows streak and session best. Whiffs reset. |
+| CPU during a game | **Hide**, Show. Shares the [Eggs-ercise setting](#eggs-ercise). |
+
+Layouts saved with Start from save state on bind the save on Load if available, otherwise keeping the current binding.
+
+### Course rules
+
+Purple-banded targets with dark rings restart the course when broken.
 
 ## Tech practice
 
