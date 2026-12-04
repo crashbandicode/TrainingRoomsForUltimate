@@ -297,6 +297,7 @@ type Rect = [Point; 2];
 
 /// The runtime supplies a scoped clearance check against the current stage's actual outline.
 pub type Clearance<'a> = dyn Fn(&Zone, Side, Point, Point) -> bool + 'a;
+type DiscContact<'a> = dyn FnMut(u32, Point) -> Option<(bool, Option<f32>)> + 'a;
 const NO_HULL: &Clearance<'_> = &|_, _, _, _| false;
 
 #[derive(Clone, Copy, Debug)]
@@ -1091,8 +1092,17 @@ impl Run {
 
     pub fn pass_contact(
         &mut self,
-        Pass { tick, y, air, kind, .. }: Pass<'_>,
+        pass: Pass<'_>,
         mut contact: impl FnMut(u32, Point) -> Option<(bool, Option<f32>)>,
+        clear: &Clearance<'_>,
+    ) -> (Option<u16>, Option<f32>) {
+        self.advance(pass, &mut contact, clear)
+    }
+
+    fn advance(
+        &mut self,
+        Pass { tick, y, air, kind, .. }: Pass<'_>,
+        contact: &mut DiscContact<'_>,
         clear: &Clearance<'_>,
     ) -> (Option<u16>, Option<f32>) {
         // The break animations run on the clock's ticks (pause freezes them); an ended run only finishes them.
@@ -1217,16 +1227,21 @@ impl Run {
     ) -> Option<(Point, Put)> {
         self.event = TargetEvent::None;
         self.egg.filter(|_| self.cpu_target() && !self.ended())?;
-        let fresh = match (self.cpu, damage > 0.0) {
-            (2, true) => {
-                let counts = qualifies(self.serial);
-                self.cpu = 3 + u8::from(!counts);
-                if counts {
-                    let recovery = if self.area == Some(OFF_STAGE) { recovery_at_contact() } else { Recovery::Unknown };
-                    self.contact(self.egg_at()?, false, recovery);
-                }
-                return None;
+        let damaged = damage > 0.0;
+        if self.cpu == 2 && damaged {
+            let counts = qualifies(self.serial);
+            self.cpu = 3 + u8::from(!counts);
+            if counts {
+                let recovery = if self.area == Some(OFF_STAGE) { recovery_at_contact() } else { Recovery::Unknown };
+                self.contact(self.egg_at()?, false, recovery);
             }
+            return None;
+        }
+        self.place_cpu(damaged, stopped, clear)
+    }
+
+    fn place_cpu(&mut self, damaged: bool, stopped: bool, clear: &Clearance<'_>) -> Option<(Point, Put)> {
+        let fresh = match (self.cpu, damaged) {
             (3 | 4, _) if stopped => return None,
             (3, _) => {
                 // The next target, `MIN_GAP` from where this one was hit.

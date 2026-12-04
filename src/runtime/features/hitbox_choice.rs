@@ -1,14 +1,13 @@
 //! Shared rules interface for the trace editor. The menu worker owns writes; hook readers never wait.
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use hos_lock::{Mailbox, Mutex};
+use hos_lock::Mutex;
 use crate::model::{
-    btt::CourseFence,
-    hitbox_choice::{CourseEdit, CourseOptions, CoursePrecision, CourseSelection},
+    hitbox_choice::{CourseOptions, CoursePrecision, CourseSelection},
     practice_games::Game,
     settings::Snapshot,
     trace_hit::TraceKey,
 };
-use super::{btt, practice};
+use super::btt;
 
 struct EggRules {
     definition: CoursePrecision,
@@ -27,7 +26,6 @@ static PLAYING: Mutex<EggRules> = Mutex::new(EggRules::DEFAULT);
 static RESTRICTED: AtomicBool = AtomicBool::new(false);
 static PROJECTILES: AtomicBool = AtomicBool::new(true);
 static BEST_GROUP: AtomicU64 = AtomicU64::new(0);
-static EDITS: Mailbox<(u32, CourseEdit), { CourseFence::CAPACITY }> = Mailbox::new();
 
 pub(crate) fn publish(snapshot: &Snapshot) {
     let mut rules = EDITING.lock();
@@ -66,31 +64,5 @@ pub(crate) fn with_rules<R>(owner: Game, read: impl FnOnce(Option<(&[CourseSelec
 }
 
 pub(crate) fn selected_number(owner: Game, key: TraceKey) -> Option<u32> {
-    if owner == Game::Btt { return btt::selected_number(key); }
     with_rules(owner, |rules| crate::model::hitbox_choice::selected_number(rules?.0, key))
-}
-
-pub(crate) fn edit(owner: Game, edit: CourseEdit) -> bool {
-    match owner {
-        Game::Btt => match edit {
-            CourseEdit::Toggle(choice) => btt::toggle_trace(choice.key, choice.number),
-            CourseEdit::Remove(key) => btt::remove_trace(key),
-            CourseEdit::Clear => btt::clear_trace(),
-            CourseEdit::Options(options) => btt::set_course_options(options),
-        },
-        Game::Eggs => {
-            let posted = EDITS.post((practice::btt_scene_generation(), edit));
-            if posted { crate::runtime::ui::worker::wake(); }
-            posted
-        }
-        _ => false,
-    }
-}
-
-pub(crate) fn service(mut apply: impl FnMut(CourseEdit)) {
-    EDITS.drain(|(generation, edit)| {
-        if generation == practice::btt_scene_generation() && crate::runtime::ui::facts::fact_practice_enabled() {
-            apply(edit);
-        }
-    });
 }
