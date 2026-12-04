@@ -3513,3 +3513,11 @@ ceiling = 226201
 date = "2026-12-04"
 reason = "Moving-target course core adds 924 measured normalized implementation lines for bounded path sampling, layout schema 4, keeper poses and complete course-revision adoption. Prior ceiling 225277."
 approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-04 01:31:38Z merge-budget ruling for the measured feature delta."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228455
+date = "2026-12-04"
+reason = "The traced-path editor, target options, preview, stage validation, course drawing and hardware evidence bring the reviewed tree to 228455 normalized lines. The increase over the prior ceiling is 2254 lines."
+approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-04 ruling to size this entry to the measured implementation."
