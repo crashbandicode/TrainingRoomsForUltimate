@@ -1,6 +1,20 @@
 {% raw %}
 # Decisions for the operator
 
+## Release pages and hardware evidence (2026-12-03): decided (operator)
+
+- **Release pages.** Put release notes on the release pages. The docs link directly to the latest stable release. Stable means booted on hardware, including builds whose gameplay code is unchanged since a console test. Features the operator has yet to boot ship as a pre-release.
+
+> yes remove that too and point directly to the latest stable release which in this case is 0.4.0. Add the features I haven't booted with as 0.4.1 pre-release
+
+> The separate release notes doc seems redundant when the release page has essentially the same info. I want them combined ... so we just have releases to deal with
+
+- **Hardware evidence.** A strategically placed log line can show that its path ran on the console. Use the console smoke to catch crashes. Once smoke passes, use Eden to verify path behavior.
+
+> also if code hasn't changed that was tested on the console before it should count as hardware tested. Also we should add light evidence that a code path has been tested by strategically placed logs that count as hardware testing. Black and black footage the only thing Hardware testing is good for is checking for the crashes if the path Works in Eden it generally works on the console when the Smoke is proven.
+
+The hw-evidence lane is designing the log evidence. The mechanism has yet to be built.
+
 <a id="saved-setups-design"></a>
 ## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phases 1, 2 and 3 built
 
