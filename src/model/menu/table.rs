@@ -436,8 +436,8 @@ pub static ROWS: [Row; 197] = [
       "Pick the CPU's fighter from the portrait grid."),
     r(PEOPLE, "Character Cycles", "player_roster", Control::Editor(Editor::CharacterCycles),
       "The order the cycle chords step through, for Player 1\n(red) and the CPU (blue). ZR switches role."),
-    r(PEOPLE, "Solo Popo (original Ice Climbers)", "solo_popo_original", TOGGLE,
-      "On: Player 1's original Ice Climbers pick is Popo alone."),
+    r(PEOPLE, "Solo lead (original Ice Climbers)", "solo_popo_original", TOGGLE,
+      "On: only the lead climber plays for Player 1's original Ice Climbers."),
     // Fighters & Stages > Extras
     r(EXTRAS, "Kirby Hats", "player_kirby_hats", Control::Editor(Editor::KirbyHats),
       "The hat order Kirby copies, for each role."),

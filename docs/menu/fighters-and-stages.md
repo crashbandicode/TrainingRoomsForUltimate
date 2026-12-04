@@ -1,6 +1,6 @@
 # Fighters & Stages
 
-From the CPU page, press R three times to open Fighters & Stages.
+From CPU, press R three times.
 
 ## Player 1 and CPU
 
@@ -8,7 +8,7 @@ From the CPU page, press R three times to open Fighters & Stages.
 
 *Cycle Player: Link, Samus, Yoshi, Mario. rc.17, 2026-11-30.* [Open the clip](../media/tut-fighter-cycle-three.mp4)
 
-Pick both fighters and the order the cycle chords step through ([Fighter cycles](../guide/fighter-cycles.md)).
+Pick fighters and set their [cycle order](../guide/fighter-cycles.md).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
@@ -16,11 +16,11 @@ Pick both fighters and the order the cycle chords step through ([Fighter cycles]
 | Player Character | Any fighter | A chooses the form shown. Close the menu to apply the pick. |
 | CPU Character | Any fighter | Choose the CPU’s fighter and form in the same grid. |
 | <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bca6f494f2f914709de37012e74c86ec555be46f" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
-| <a id="solo-popo-original-ice-climbers"></a>Solo Popo (original Ice Climbers) | On, **Off** | On: Player 1's Ice Climbers from the character select are Popo alone. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/53670adf8c30100715caf91c66260e880a11bf96" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
+| <a id="solo-popo-original-ice-climbers"></a>Solo lead (original Ice Climbers) | On, **Off** | On: play the original lead climber alone. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/53670adf8c30100715caf91c66260e880a11bf96" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
 
 ### Fighter forms
 
-In Training or waiting-room practice, press X to preview, then A to choose the form.
+In Training or waiting-room practice, X previews and A picks.
 
 *Swipe to see the full form order.*
 
@@ -36,6 +36,8 @@ In Training or waiting-room practice, press X to preview, then A to choose the f
 | Hero | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/67e38b0300a4722e88d92159cded1273c4c429c5" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-hero-forms.mp4) | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
 | Steve | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc9a66c313c6bafcb66118907803c587af66af70" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-steve-forms.mp4) | Steve → Alex → Zombie → Enderman |
 | Villager | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7caafde150d5590aa1b6381d4546fe6611e242e2" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`9616903e8`*<br>[Open the clip](../media/training-villager-forms.mp4) | Boy → Girl |
+| Ice Climbers | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3a5f910e8c39ff3b12c3a078ec9dd6f4f77501e2" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`786b43d4`*<br>[Open the clip](../media/training-ice-climbers-forms.mp4) | Popo leads → Nana leads. |
+| Pikachu | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c1ebd2e434ca93aa7b8b69cab94006313df2a295" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`c4197808`*<br>[Open the clip](../media/training-pikachu-forms.mp4) | Pikachu (M) → Pikachu (F). (F) wears the Selene hat. |
 | Pyra / Mythra | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e818ebf98da996626e88a2b62357adc7fbdb3fed" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-aegis-forms.mp4) | Pyra → Mythra |
 | Pokémon Trainer | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/087e0cc702bf2d97821c050560ccd34b1c5b258d" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-pokemon-trainer-forms.mp4) | Squirtle → Ivysaur → Charizard |
 
@@ -44,7 +46,7 @@ In Training or waiting-room practice, press X to preview, then A to choose the f
 | What to check | How the picker works |
 | --- | --- |
 | Tile preview | X wraps to the first form. Previews use stock portraits and names. |
-| Costume colour | Your colour’s position carries over, capped at the group’s last colour. |
+| Costume colour | Pikachu selects c00 or c06. Others keep colour position, capped at the last. |
 | Other fighter grids | X and A also work in cycles and practice-game picks. |
 | Buffs and Kirby Hats | Costume forms share a buffs card and Kirby hat. |
 
@@ -125,7 +127,7 @@ Each ready fighter takes about 35 to 275 MiB, so free memory can keep fewer read
 
 *Mash out: Good at 30 frames, Poor at 90.* [Open the clip](../media/tut-mash-out.mp4)
 
-A on a game opens its screen: Start first, then its settings ([Practice games](practice-games.md)).
+Press A for Start and [game settings](practice-games.md).
 
 | Setting | Values | What it does |
 | --- | --- | --- |

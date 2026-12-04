@@ -44,7 +44,7 @@ The pictures are schematics, not game screens. Estimated price: 590–920 lines,
 
 > also if code hasn't changed that was tested on the console before it should count as hardware tested. Also we should add light evidence that a code path has been tested by strategically placed logs that count as hardware testing. Black and black footage the only thing Hardware testing is good for is checking for the crashes if the path Works in Eden it generally works on the console when the Smoke is proven.
 
-The hw-evidence lane is designing the log evidence. The mechanism has yet to be built.
+In native Training, release builds can write one `form.palette` or `ic.refresh` line per variant to `ultimate/TrainingRooms/events.log`. A line from the console shows execution reached that point without a crash. Picture and sound need separate observation. This release-logging exception covers these two paths. Event streams and gameplay traces stay in diagnostic builds.
 
 <a id="saved-setups-design"></a>
 ## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phases 1, 2 and 3 built
