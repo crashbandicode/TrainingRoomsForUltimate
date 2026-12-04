@@ -1285,7 +1285,7 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
     }
     let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
     assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post((course_epoch(), Ask::Race(ticket)))").unwrap());
-    assert!(dispatch.contains("let reload = mode.take_reload() && on();") && dispatch.contains("if reload && START_SAVE.load"));
+    assert!(dispatch.contains("mode.pending_hot().is_none() && mode.take_reload() && on()") && dispatch.contains("if reload && START_SAVE.load"));
     let gate = CourseStart::new();
     let old = gate.queue();
     gate.cancel();
