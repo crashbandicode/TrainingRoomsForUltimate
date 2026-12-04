@@ -239,6 +239,28 @@ fn signed_face(line: Line) -> Result<Wide, Unread> {
     }
 }
 
+/// Exact copied geometry identifies the finite face across the cached and
+/// native readers. The native normal supplies the canonical endpoint order.
+pub(crate) fn solid_face(line: Line) -> Option<Segment> {
+    let edge = signed_edge(line).ok()?;
+    let [a, b] = line.ends.map(world);
+    Some(if delta(wide(b), wide(a)) == edge { [a, b] } else { [b, a] })
+}
+
+pub(crate) fn departing_face(from: Point, to: Point, resting: Option<Segment>) -> Option<Segment> {
+    resting.filter(|&[a, b]| cross(delta(wide(b), wide(a)), delta(wide(to), wide(from))) > 0.0)
+}
+
+/// A redirected slide is a different leg. Only the original straight span
+/// and its collinear subdivisions may exclude its departing face.
+pub(crate) fn departure_span(from: Point, to: Point, a: Point, b: Point) -> bool {
+    let travel = delta(wide(to), wide(from));
+    [a, b].into_iter().all(|point| {
+        (0..2).all(|axis| (from[axis].min(to[axis])..=from[axis].max(to[axis])).contains(&point[axis]))
+            && (point == from || point == to || cross(travel, delta(wide(point), wide(from))) == 0.0)
+    })
+}
+
 /// Copy-derived intersection. For a vertex, the two adjacent half-planes
 /// determine whether the route enters the solid or only touches its corner.
 pub(crate) fn contact_for_span(
@@ -590,27 +612,45 @@ fn placement_air(
 }
 
 /// Obtain a certified seed after scene entry, cache loss or a cached move.
+#[cfg(test)]
 pub(crate) fn cursor_air_origin(blast: [Point; 2], at: Point, cast: &mut SolidCast<'_>) -> Option<Point> {
+    cursor_origin_with_face(blast, at, cast).map(|(point, _)| point)
+}
+
+pub(crate) fn cursor_origin_with_face(
+    blast: [Point; 2], at: Point, cast: &mut SolidCast<'_>,
+) -> Option<(Point, Option<Segment>)> {
     if !in_blast(blast, at) { return None; }
     let mut seed = None;
     if placement_air(blast, at, cast, Some(&mut seed)) == PointCheck::Legal {
-        return Some(at);
+        return Some((at, None));
     }
     let seed = seed?;
     // Initial placement can face a wall. Recover to the certified contact
     // instead of leaving an unproved cursor frozen inside it.
-    cursor_step_from_air(blast, seed, at, cast).or(Some(seed))
+    cursor_trace_step(blast, seed, at, cast).or(Some((seed, None)))
 }
 
-/// Follow a requested step from the last certified position. If the trace
-/// enters a face, project the requested endpoint along the finite face using
-/// the Tech picker projection, then certify that short tangential leg too.
+#[cfg(test)]
 fn cursor_step_from_air(
     blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
 ) -> Option<Point> {
     cursor_trace_step(blast, from, to, cast).map(|(point, _)| point)
 }
 
+#[cfg(test)]
+pub(crate) fn cursor_trace_with_rest(
+    blast: [Point; 2], from: Point, to: Point, resting: Option<Segment>, cast: &mut SolidCast<'_>,
+) -> Option<(Point, Option<Segment>)> {
+    let omit = departing_face(from, to, resting);
+    cursor_trace_step(blast, from, to, &mut |a, b| {
+        cast(a, b).map(|hit| hit.filter(|hit| omit != Some(hit.ends) || !departure_span(from, to, a, b)))
+    })
+}
+
+/// Follow a requested step from the last certified position. If the trace
+/// enters a face, project the requested endpoint along the finite face using
+/// the Tech picker projection, then certify that short tangential leg too.
 pub(crate) fn cursor_trace_step(
     blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
 ) -> Option<(Point, Option<Segment>)> {
@@ -625,12 +665,12 @@ pub(crate) fn cursor_trace_step(
     let ends = face?;
     let Some(along) = project_cursor(ends, to) else { return Some((stop, face)); };
     if along == stop || !in_blast(blast, along) { return Some((stop, face)); }
-    let at = match scan(stop, along, 2, cast, Some(&mut None)) {
-        Ok(SegmentCheck::Clear) => along,
-        Ok(SegmentCheck::Clipped(stop)) => stop,
-        _ => stop,
-    };
-    Some((at, face))
+    let mut next_face = None;
+    match scan(stop, along, 2, cast, Some(&mut next_face)) {
+        Ok(SegmentCheck::Clear) => Some((along, face)),
+        Ok(SegmentCheck::Clipped(at)) => Some((at, next_face)),
+        _ => Some((stop, face)),
+    }
 }
 
 /// A real-pass query. No sample is certified from one blocked or ambiguous
@@ -1053,7 +1093,7 @@ lib_unit_tests! {
 
     const BATTLEFIELD_CURSOR_BLAST: [Point; 2] = [[-240., -140.], [240., 192.]];
 
-    fn replay_battlefield_outward_stick(start: Point, end: Point, stick: Point) {
+    fn replay_battlefield_outward_stick(start: Point, end: Point, stick: Point, expire: bool) {
         use crate::model::btt::{Btt, Pad};
 
         let blast = BATTLEFIELD_CURSOR_BLAST;
@@ -1073,8 +1113,27 @@ lib_unit_tests! {
             mode.sense(Some(blast), 0.0);
             mode.enter(0);
             mode.close_menu(true, true);
-            mode.resolve_cursor_move(|_| Some(start), |_, _| panic!("no movement queued"));
+            let entry = [start[0] - 1.0, start[1]];
+            let inside = [start[0] + 1.0, start[1]];
+            mode.resolve_cursor_move_with_rest(|_| Some(entry), |_, _, _| panic!("no movement queued"));
+            mode.feed_snap_cursor(Pad { stick: [1., 0.], ..Pad::default() }, [0.; 2], false,
+                |_, _, _| None, |_, _| unreachable!());
+            mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, resting| {
+                assert_eq!(resting, None);
+                assert_eq!([from, to], [entry, inside]);
+                // A genuine entering L3 cast from the air side produces the
+                // actual rounded hardware coordinate. Any new slide leg is unread.
+                let stopped = cursor_trace_with_rest(blast, from, to, resting, &mut |a, b| {
+                    if [a, b] == [from, to] { cast(a, b) } else { Err(Unread) }
+                });
+                assert_eq!(stopped, Some((start, Some(forward.ends))));
+                stopped
+            });
             assert_eq!(mode.draw_cursor(), Some(start));
+            if expire {
+                mode.cursor_epoch(1);
+                mode.resolve_cursor_move_with_rest(|_| Some(start), |_, _, _| panic!("no movement queued"));
+            }
 
             let clip = |_, from, to| warm.then(|| {
                 crate::model::edge_juggle::perfect::stop_cursor(&outline, from, to)
@@ -1085,23 +1144,28 @@ lib_unit_tests! {
                 panic!("the retreat did not hold a snap shoulder")
             });
             assert_eq!(mode.draw_cursor(), Some(start), "draw waits for the real pass");
-            mode.resolve_cursor_move(|_| panic!("the last displayed point is certified"), |from, to| {
+            mode.resolve_cursor_move_with_rest(|_| panic!("the last displayed point is certified"), |from, to, resting| {
+                assert_eq!(resting, (!expire).then_some(forward.ends));
                 assert_eq!([from, to], [start, end]);
                 assert_eq!(clip(0, from, to).unwrap_or(to), end);
-                cursor_trace_step(blast, from, to, &mut |a, b| {
-                    assert!([a, b] == [from, to] || [a, b] == [to, from]);
-                    cast(a, b)
+                cursor_trace_with_rest(blast, from, to, resting, &mut |a, b| {
+                    if [a, b] == [from, to] { return cast(a, b); }
+                    assert_eq!([a, b], [to, from]);
+                    Ok(None)
                 })
             });
-            assert_eq!(mode.draw_cursor(), Some(end), "outward retreat, warm={warm}, stick={stick:?}");
+            let expected = if expire { start } else { end };
+            assert_eq!(mode.draw_cursor(), Some(expected), "outward retreat, warm={warm}, stick={stick:?}");
         }
     }
 
     #[test]
     fn battlefield_underside_contact_allows_the_recorded_outward_stick() {
-        replay_battlefield_outward_stick(
-            [-78.922_16, -9.464_111], [-80.602_16, -10.749_461], [-0.84, -0.642_674_74],
-        );
+        for expired in [false, true] {
+            replay_battlefield_outward_stick(
+                [-78.922_16, -9.464_111], [-80.602_16, -10.749_461], [-0.84, -0.642_674_74], expired,
+            );
+        }
     }
 
     #[test]
@@ -1115,7 +1179,7 @@ lib_unit_tests! {
             ([-32_767, 0], [-80.920_61, start[1]]),
         ] {
             let stick = raw.map(|axis| f32::from(axis) / f32::from(i16::MAX));
-            replay_battlefield_outward_stick(start, end, stick);
+            replay_battlefield_outward_stick(start, end, stick, false);
         }
     }
 
@@ -1139,6 +1203,15 @@ lib_unit_tests! {
 
             let mut remembered = CursorLines::EMPTY;
             remembered.remember(ends);
+            // A mathematically exact tangent can be represented by the two
+            // copied ends even when an interior f32 point rounds off the line.
+            let [start, end] = ends;
+            assert_eq!(cross(edge, delta(wide(end), wide(start))), 0.0);
+            assert_eq!(battlefield_native_parameters(start, end, ends)[0], 0.0);
+            assert_eq!(stop_cursor(&outline, start, end), end, "tangent, face {index}");
+            let tangent = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, start, end, Some(ends), &mut |_, _| Ok(None));
+            assert_eq!(tangent, Some((end, None)), "tangent, face {index}");
+
             for fraction in [0.05_f64, 0.5, 0.95] {
                 let point = |distance: f64| -> Point {
                     core::array::from_fn(|i| (a[i] + fraction * edge[i] + distance * outward[i]) as f32)
@@ -1150,6 +1223,21 @@ lib_unit_tests! {
                 // Check the actual rounded stop and a nearby air-side stop
                 // for which native endpoint ranking may still return the face.
                 for from in [stopped, point(0.000_008)] {
+                    let inward = delta(wide(inside), wide(from));
+                    assert!(dot(outward, inward) < 0.0, "inward, face {index} at {fraction}");
+                    let toward_solid = cursor_trace_with_rest(
+                        BATTLEFIELD_CURSOR_BLAST, from, inside, Some(ends), &mut |x, y| {
+                            // Yield the real entering face for the original leg.
+                            // A further slide remains unread in this fixture.
+                            if [x, y] == [from, inside] { battlefield_cursor_cast(x, y, face) }
+                            else { Err(Unread) }
+                        },
+                    );
+                    let (at, contact) = toward_solid.expect("inward movement must retain its certified stop");
+                    assert_eq!(contact, Some(ends));
+                    assert_ne!(at, inside);
+                    assert!(depth_within_cap(ends, true, at), "inward depth, face {index} at {fraction}");
+
                     for side in [-0.6_f64, 0.0, 0.6] {
                         let label = || format!("face={index} fraction={fraction} tangent={side}");
                         let stick = core::array::from_fn(|i| (0.8 * (outward[i] + side * tangent[i])) as f32);
@@ -1169,11 +1257,16 @@ lib_unit_tests! {
                         let after = cast(to, from).unwrap().unwrap();
                         assert!(before.before && !before.after && (NATIVE_START..=0.0).contains(&before.t), "{}", label());
                         assert!(after.after && !after.before && (1.0..=NATIVE_END).contains(&after.t), "{}", label());
-                        let resolved = cursor_trace_step(BATTLEFIELD_CURSOR_BLAST, from, to, &mut |x, y| {
-                            assert!([x, y] == [from, to] || [x, y] == [to, from]);
-                            cast(x, y)
-                        });
-                        assert_eq!(resolved.map(|(point, _)| point), Some(to), "{}", label());
+                        for reverse in [Some(after), None] {
+                            let resolved = cursor_trace_with_rest(
+                                BATTLEFIELD_CURSOR_BLAST, from, to, Some(ends), &mut |x, y| {
+                                    if [x, y] == [from, to] { return cast(x, y); }
+                                    assert_eq!([x, y], [to, from]);
+                                    Ok(reverse)
+                                },
+                            );
+                            assert_eq!(resolved.map(|(point, _)| point), Some(to), "{}", label());
+                        }
                     }
                 }
             }
@@ -1271,7 +1364,7 @@ lib_unit_tests! {
                     }
                     Ok(Some(hit))
                 };
-                let result = cursor_trace_step(BATTLEFIELD_CURSOR_BLAST, from, to, &mut cast);
+                let result = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, from, to, Some(ends), &mut cast);
                 assert_eq!(result.map(|(at, _)| at), Some(to), "face {index}, native admitted={admitted}");
             }
         }
@@ -1309,9 +1402,17 @@ lib_unit_tests! {
         let mut cast = |a, b| {
             if [a, b] == [start, end] { return battlefield_cursor_cast(a, b, slope); }
             if [a, b] == [end, start] { queried = true; return Ok(Some(from_left)); }
-            panic!("unexpected changed cast {a:?} to {b:?}");
+            // If the existing split scan asks for a shorter leg, use the
+            // first actual rectangle crossing, with no synthetic blocker.
+            let mut contacts = [None; 2];
+            for (slot, line) in contacts.iter_mut().zip([enter_forward, enter_reverse]) {
+                if (a[0].min(b[0])..=a[0].max(b[0])).contains(&line.ends[0].x) && a[0] != b[0] {
+                    *slot = battlefield_cursor_cast(a, b, line)?.filter(|hit| in_span(*hit));
+                }
+            }
+            Ok(contacts.into_iter().flatten().min_by(|x, y| x.t.total_cmp(&y.t)))
         };
-        let resolved = cursor_trace_step(blast, start, end, &mut cast);
+        let resolved = cursor_trace_with_rest(blast, start, end, Some(slope.ends.map(world)), &mut cast);
         assert!(queried, "the copied slope cannot decide whether the outward span is clear");
         assert!(resolved.is_none_or(|(at, _)| at[0] >= east), "crossed disconnected solid: {resolved:?}");
 
@@ -1330,11 +1431,14 @@ lib_unit_tests! {
         let blast = [[-240., -140.], [240., 192.]];
         let contact = |a, b| contact_for_span(a, b, slope, |_, _| unreachable!());
 
-        // A modeled miss or an unread return cannot corroborate the departure.
-        for reverse in [Ok(None), Err(Unread)] {
-            let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { reverse };
-            assert_eq!(cursor_trace_step(blast, start, end, &mut cast), None);
+        let resting = slope.ends.map(world);
+        let moved = resting.map(|[x, y]| [x + 1., y]);
+        for prior in [None, Some(moved), Some([resting[1], resting[0]])] {
+            let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { Ok(None) };
+            assert_eq!(cursor_trace_with_rest(blast, start, end, prior, &mut cast), None);
         }
+        let mut cast = |a, b| if [a, b] == [start, end] { contact(a, b) } else { Err(Unread) };
+        assert_eq!(cursor_trace_with_rest(blast, start, end, Some(resting), &mut cast), None);
         // A native reverse ray can hit another solid closer than L3.
         let obstruction = Line {
             ends: [Vec2 { x: -80., y: -11. }, Vec2 { x: -80., y: -9. }],
@@ -1344,7 +1448,7 @@ lib_unit_tests! {
             if [a, b] == [start, end] { contact(a, b) }
             else { contact_for_span(a, b, obstruction, |_, _| unreachable!()) }
         };
-        assert_eq!(cursor_trace_step(blast, start, end, &mut cast), None);
+        assert_eq!(cursor_trace_with_rest(blast, start, end, Some(resting), &mut cast), None);
 
         // The same tolerated native endpoint pair cannot certify a saved path.
         let route = |a, b| {
@@ -1352,6 +1456,14 @@ lib_unit_tests! {
             else { Ok(None) }
         };
         assert_eq!(native(blast, start, end, route), SegmentCheck::Unread);
+        assert_eq!(placement(blast, end, Some(start), SegmentCheck::Pending, route), PointCheck::Unread);
+        let batch = CourseBatch {
+            spans: [Some([start, end]), None],
+            next: CourseCursor::default(),
+            finished: true,
+        };
+        assert_eq!(batch.validate(&mut CourseCursor::default(), |a, b| native(blast, a, b, route)),
+            CourseCheck::Reject, "the same span still refuses a loaded authored path");
     }
 
     #[test]

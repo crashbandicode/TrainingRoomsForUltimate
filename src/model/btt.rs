@@ -1135,6 +1135,9 @@ pub(crate) fn snap_point_check(
     }
 }
 
+type CursorFace = [[f32; 2]; 2];
+type CursorContact = ([f32; 2], Option<CursorFace>);
+
 type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> + 'a;
 
 /// The layout's identity for the session's best: its target positions to half a unit, in no order.
@@ -1196,6 +1199,8 @@ pub struct Btt {
     cursor_epoch: u32,
     cursor_provisional: bool,
     cursor_move: Option<[[f32; 2]; 2]>,
+    cursor_rest: Option<CursorFace>,
+    cursor_pending_face: Option<CursorFace>,
     /// Free aim while the hold owns input. The displayed point is the projection.
     snap_aim: Option<[f32; 2]>,
     snap_hold: SnapHold,
@@ -1286,6 +1291,8 @@ impl Btt {
         cursor_epoch: 0,
         cursor_provisional: false,
         cursor_move: None,
+        cursor_rest: None,
+        cursor_pending_face: None,
         snap_aim: None,
         snap_hold: SnapHold::Up,
         snap_certified: false,
@@ -1888,7 +1895,7 @@ impl Btt {
     }
 
     pub fn feed_cursor(&mut self, p: Pad, attack_stick: [f32; 2], stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
-        self.feed_cursor_inner(p, attack_stick, None, None, |stage, from, to| Some(stop_pen(stage, from, to)))
+        self.feed_cursor_inner(p, attack_stick, None, None, |stage, from, to| Some((stop_pen(stage, from, to), None)))
     }
 
     #[cfg(test)]
@@ -1897,19 +1904,32 @@ impl Btt {
         p: Pad,
         attack_stick: [f32; 2],
         provisional: bool,
-        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        mut stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
     ) -> bool {
         self.set_cursor_provisional(provisional);
-        self.feed_cursor_inner(p, attack_stick, Some(provisional), None, stop_pen)
+        self.feed_cursor_inner(p, attack_stick, Some(provisional), None, |s, a, b| stop_pen(s, a, b).map(|at| (at, None)))
     }
 
-    #[cfg(any(test, target_os = "switch"))]
+    #[cfg(test)]
     pub(crate) fn feed_snap_cursor(
         &mut self,
         p: Pad,
         attack_stick: [f32; 2],
         provisional: bool,
-        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        mut stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        project: impl FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)>,
+    ) -> bool {
+        self.feed_snap_cursor_with_faces(p, attack_stick, provisional,
+            |s, a, b| stop_pen(s, a, b).map(|at| (at, None)), project)
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn feed_snap_cursor_with_faces(
+        &mut self,
+        p: Pad,
+        attack_stick: [f32; 2],
+        provisional: bool,
+        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<CursorContact>,
         mut project: impl FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)>,
     ) -> bool {
         self.set_cursor_provisional(provisional);
@@ -1930,7 +1950,7 @@ impl Btt {
         attack_stick: [f32; 2],
         provisional: Option<bool>,
         snap: Option<&mut SnapProject<'_>>,
-        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<CursorContact>,
     ) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
@@ -1959,7 +1979,7 @@ impl Btt {
         was: u16,
         provisional: Option<bool>,
         snap: Option<&mut SnapProject<'_>>,
-        mut stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        mut stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<CursorContact>,
     ) {
         let down = |k: u8| p.held & bit(k) != 0;
         let pressed = |k: u8| p.pressed & bit(k) != 0;
@@ -1973,21 +1993,26 @@ impl Btt {
         let snapped = snap.is_some_and(|project| self.snap_motion(p, motion, provisional == Some(true), project));
         if !snapped && to != from && (self.cursor_move.is_none() || provisional == Some(true)) {
             let mapped = stop_pen(self.stage, from, to);
-            let next = mapped.unwrap_or(to);
+            let (next, mut face) = mapped.unwrap_or((to, None));
             if let Some(provisional) = provisional {
-                let mut known = self.cursor_lines.clip(from, next);
-                if mapped.is_some() && known != next {
-                    // A remembered face can redirect motion back across the
-                    // main outline. Publish only a point both checks allow.
-                    known = stop_pen(self.stage, from, known)
-                        .filter(|&checked| self.cursor_lines.clip(from, checked) == checked)
-                        .unwrap_or(from);
+                let (mut known, remembered) = self.cursor_lines.clip_with_face(from, next);
+                if known != next {
+                    face = remembered;
+                    if mapped.is_some() {
+                        // A remembered face can redirect motion back across the
+                        // main outline. Publish only a point both checks allow.
+                        (known, face) = stop_pen(self.stage, from, known)
+                            .filter(|&(checked, _)| self.cursor_lines.clip(from, checked) == checked)
+                            .map(|(checked, mapped)| (checked, mapped.or(remembered.filter(|_| checked == known))))
+                            .unwrap_or((from, None));
+                    }
                 }
                 let next = known;
                 if provisional { self.cursor = next; }
-                if next != from {
+                if next != from || (face.is_some() && self.cursor_move.is_none()) {
                     let seed = self.cursor_move.map_or(from, |leg| leg[0]);
                     self.cursor_move = Some([seed, next]);
+                    self.cursor_pending_face = face;
                 }
             } else {
                 self.cursor = next;
@@ -2081,6 +2106,7 @@ impl Btt {
         };
         self.snap_pending = self.cursor_certified != Some(at);
         self.snap_certified |= !self.snap_pending;
+        self.cursor_pending_face = None;
         self.cursor_move = self.snap_pending.then_some([self.cursor_certified.unwrap_or(self.cursor), at]);
         if provisional { self.cursor = at; }
         true
@@ -2124,6 +2150,8 @@ impl Btt {
         self.cursor_proof = self.cursor_proof.wrapping_add(1).max(1);
         self.queued_proof = PlacementProof::EMPTY;
         self.cursor_move = None;
+        self.cursor_rest = None;
+        self.cursor_pending_face = None;
         self.release_snap_hold();
         self.snap_pending = false;
         self.queued_snap = 0;
@@ -2135,21 +2163,46 @@ impl Btt {
     /// One live primary pass publishes a checked point and remembers a solid
     /// face when it blocked travel. Input-owned A and Save have already copied
     /// the point they saw when their chord arrived.
-    #[cfg(any(test, target_os = "switch"))]
+    #[cfg(test)]
     pub(crate) fn resolve_cursor_move(
         &mut self,
         prove: impl FnOnce([f32; 2]) -> Option<[f32; 2]>,
-        step: impl FnOnce([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[[f32; 2]; 2]>)>,
+        step: impl FnOnce([f32; 2], [f32; 2]) -> Option<CursorContact>,
+    ) {
+        self.resolve_cursor_move_with_rest(|at| prove(at).map(|point| (point, None)), |from, to, _| step(from, to));
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn resolve_cursor_move_with_rest(
+        &mut self,
+        prove: impl FnOnce([f32; 2]) -> Option<CursorContact>,
+        step: impl FnOnce([f32; 2], [f32; 2], Option<CursorFace>) -> Option<CursorContact>,
     ) {
         let requested = self.cursor_move.take();
+        let pending_face = self.cursor_pending_face.take();
         let seed = requested.map_or(self.cursor, |leg| leg[0]);
-        let Some(from) = self.cursor_certified.or_else(|| prove(seed)) else {
+        let Some((from, rest)) = self.cursor_certified.map(|at| (at, self.cursor_rest)).or_else(|| prove(seed)) else {
             self.cursor = seed;
+            self.cursor_rest = None;
             return;
         };
         let to = requested.map_or(from, |leg| self.cursor_lines.clip(from, leg[1]));
-        let (at, face) = if from == to { (from, None) } else { step(from, to).unwrap_or((from, None)) };
-        let at = if self.cursor_lines.clip(from, at) == at { at } else { from };
+        let (at, face) = if from == to { (from, None) } else { step(from, to, rest).unwrap_or((from, None)) };
+        let (at, face) = if self.cursor_lines.clip(from, at) == at { (at, face) } else { (from, None) };
+        let pending_face = pending_face.filter(|_| requested.is_some_and(|[origin, end]| {
+            at == end && (at != from || from == origin)
+        }));
+        let same_face = rest.filter(|&[a, b]| {
+            if at == from { return true; }
+            let [ax, ay] = a.map(f64::from);
+            let [bx, by] = b.map(f64::from);
+            let [fx, fy] = from.map(f64::from);
+            let [tx, ty] = at.map(f64::from);
+            let [dx, dy] = [bx - ax, by - ay];
+            let along = dx * (tx - ax) + dy * (ty - ay);
+            dx * (ty - fy) == dy * (tx - fx) && (0.0..=dx * dx + dy * dy).contains(&along)
+        });
+        self.cursor_rest = face.or(pending_face).or(same_face);
         if let Some(face) = face { self.cursor_lines.remember(face); }
         self.cursor = at;
         self.cursor_certified = Some(at);
@@ -2168,6 +2221,7 @@ impl Btt {
                 self.snap_certified |= self.snap_hold == SnapHold::Active;
                 self.cursor = at;
                 self.cursor_certified = Some(at);
+                if proved != Some(at) { self.cursor_rest = None; }
             } else {
                 self.cursor = proved.unwrap_or(from);
             }

@@ -1046,7 +1046,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     } else {
         let pad = mode.ready_buttons(pad, 0);
         let session = mode.snap_session();
-        mode.feed_snap_cursor(pad, attack_stick, provisional, stop_trace_pen, |free, delta| {
+        mode.feed_snap_cursor_with_faces(pad, attack_stick, provisional, stop_trace_pen, |free, delta| {
             super::tech::snap_hover(session, free, delta)
         })
     };
@@ -1075,12 +1075,12 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
 
 // This poll-side lookup only sees the cached outline. A miss leaves the
 // visible cursor unchanged and hands one step to the admitted fighter pass.
-fn stop_trace_pen(stage: i32, from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
+fn stop_trace_pen(stage: i32, from: [f32; 2], to: [f32; 2]) -> Option<([f32; 2], Option<[[f32; 2]; 2]>)> {
     let clipped = super::egg_zone::with_main(stage, None, |main| {
-        (main.len() >= 3).then(|| crate::model::edge_juggle::perfect::stop_cursor(main, from, to))
+        (main.len() >= 3).then(|| crate::model::edge_juggle::perfect::stop_cursor_with_face(main, from, to))
     }).flatten();
     #[cfg(feature = "diag")]
-    if let Some(clipped) = clipped.filter(|&point| point != to) {
+    if let Some((clipped, _)) = clipped.filter(|&(point, _)| point != to) {
         use crate::runtime::diag_reload::{pack_floats, path_event};
         path_event(23, stage as u64, from, pack_floats(to), pack_floats(clipped));
     }
@@ -1361,22 +1361,19 @@ unsafe fn move_cursor_live(mode: &mut Btt, at: usize, stage: i32, save_at: Cours
             else { crate::model::btt_terrain::PointCheck::Unread }
         }) == crate::model::btt_terrain::PointCheck::Legal && current()
     });
-    if !snapped { mode.resolve_cursor_move(
-        |point| terrain.cursor_origin(point).filter(|&at| {
+    if !snapped { mode.resolve_cursor_move_with_rest(
+        |point| terrain.cursor_origin(point).filter(|&(at, _)| {
             current() && super::btt_terrain::mapped(stage, at, at) != crate::model::btt::motion::SegmentCheck::Unread
         }),
-        |from, to| {
-            let to = stop_trace_pen(stage, from, to).unwrap_or(to);
-            let (at, face) = terrain.cursor_step(from, to).filter(|_| current())?;
-            // A native slide can redirect toward a second face in the
-            // cached main body. Only publish the native solution if both
-            // checks agree. Keep the new face for the next input either way.
-            let at = if at != to && stop_trace_pen(stage, from, at).is_some_and(|checked| checked != at) {
-                from
-            } else {
-                at
-            };
-            Some((at, face))
+        |from, to, resting| {
+            let (to, mapped_face) = stop_trace_pen(stage, from, to).unwrap_or((to, None));
+            let (at, face) = terrain.cursor_step(from, to, resting).filter(|_| current())?;
+            // A native slide can redirect toward a second face in the cached
+            // main body. Only the face at the published point can become rest.
+            if at != to && stop_trace_pen(stage, from, at).is_some_and(|(checked, _)| checked != at) {
+                return Some((from, None));
+            }
+            Some((at, face.or(if at == to { mapped_face } else { None })))
         },
     ); }
     if !current() {
