@@ -577,19 +577,11 @@ fn btt_game_mask_placing_plus_does_not_pause_on_ready_handoff() {
 }
 
 
-// b684 classified all held step input as eligible while a placement probe was pending.
-trait OldNativeStepAdmission {
-    fn placement_step_admitted(&self, pad: Pad, _: u16, _: bool) -> bool { pad.held & bit(ZL) != 0 }
-}
-impl OldNativeStepAdmission for Btt {}
-
 #[test]
 fn btt_native_step_handback_requires_a_fresh_edge_in_both_readers() {
     use crate::model::{btt::motion::SegmentCheck, chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed::{self, StepKeep}};
 
-    let compat_route = |style, step_take, mapper_hidden, _, _| {
-        (step_take | (mapper_hidden & !lobby_speed::step_mask(style)), step_take)
-    };
+    let compat_route = lobby_speed::step_routing;
     let refresh = |previous: u32, held: u32| [held, previous, held & !previous, previous & !held];
     let route = |mode: &mut Btt, style, words: [u32; 4], keep: StepKeep| {
         let previous = mode.game_button_mask(0);
