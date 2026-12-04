@@ -1142,10 +1142,11 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         if start.is_some() {
             mode.streak.restart(STREAK_RUN.load(Ordering::Acquire));
         }
-        if start.is_some() || !on && mode.phase() != Phase::Off {
-            let (place, entry) = start.unwrap_or_default();
+        if !on && mode.phase() != Phase::Off {
+            mode.close_menu(false, false);
+        } else if let Some((place, entry)) = start.filter(|_| on) {
             if entry.is_none() || mode.phase() != Phase::Placing {
-                mode.close_menu(on, place);
+                mode.close_menu(true, place);
             }
             if let Some(entry) = entry {
                 mode.choose_path_entry(entry);
