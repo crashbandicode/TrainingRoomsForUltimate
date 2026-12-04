@@ -22,7 +22,7 @@
 | Wrong hit flash | Disc travels on. Flash and burst stay at impact. Off hides the flash. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/5bd819c88fc7543cfc8c8ea6ea670f228d293313" autoplay muted loop playsinline controls></video> [Clip](../media/path-flash.mp4) |
 | Accuracy tracking | Only eligible rehits count again. Retry clears hit counts and precision. | Pending<!--path-accuracy.mp4--> |
 | Review Trace | Reopen after preview or a race. The trace lasts until replaced or the session ends. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7b74b26cc063bbebe80de50da0a6bcf53b9b3b38" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
-| Save the layout | Load restores routes, speeds, direction, colours, choices, options and bound save. Re-record for Review. | Pending<!--path-save.mp4--> |
+| Save the layout | Load restores routes, speeds, direction, colours, choices, options and bound save. Re-record for Review. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/aa1a0e9b5fadf7b6e200ebc5ace167892a96dd69" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 
 ## Place targets and race the clock
 
