@@ -121,6 +121,32 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 
 const SNAP_TEST_Y: f32 = 10.312_501;
 
+#[test]
+fn an_owned_snap_chord_never_releases_an_undo_or_options_tap() {
+    use crate::model::chords::logical::{L, R, ZR};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    sim.place_at(16., 15.);
+    let original = sim.btt.layout().to_vec();
+    let poll = |btt: &mut Btt, held, pressed, owned| {
+        let p = btt.placement_chord_pad(Pad { held, pressed, ..Pad::default() }, owned);
+        let p = btt.path_input(p, &mut |_, _| unreachable!());
+        btt.feed_cursor(p, |_, _, to| to);
+    };
+    poll(&mut sim.btt, bit(B), bit(B), false);
+    let reset = bit(L) | bit(R) | bit(A);
+    poll(&mut sim.btt, bit(B) | reset, reset, true);
+    assert_eq!(sim.btt.layout(), original.as_slice(), "held B is not a release");
+    poll(&mut sim.btt, 0, 0, false);
+    assert_eq!(sim.btt.layout(), original.as_slice(), "a chord cancelled the clean tap");
+    sim.btt.set_path_pad_style(true);
+    poll(&mut sim.btt, bit(ZR), bit(ZR), false);
+    poll(&mut sim.btt, bit(ZR) | reset, reset, true);
+    assert!(sim.btt.path_panel().is_none(), "R is still held");
+    poll(&mut sim.btt, 0, 0, false);
+    assert!(sim.btt.path_panel().is_none(), "the chord cancelled the options tap");
+}
+
 struct SnapPad {
     style: u32,
     was: u32,
