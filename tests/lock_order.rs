@@ -1030,7 +1030,7 @@ const NOT_GAME_ENTRIES: &[(&str, &str)] = &[
     ("edge_juggle::planner_unavailable", "a release trace-point anchor reached from edge_juggle::ai_correction"),
     ("edge_juggle::perfect_rule_fired", "a release trace-point anchor reached from edge_juggle::ai_correction"),
     ("placement::placement_hold_seam", "a release trace-point anchor called by placement::hold_at; the fighter-frame paths of its callers still walk it"),
-    ("diag_reload::btt_path_sample", "a diagnostic breakpoint called directly by path_event; it black-boxes six integer arguments on the caller's thread"),
+    ("diag_reload::btt_path_sample", "path_event and path_elapsed send six integers to this diagnostic breakpoint on the caller's thread"),
     ("placement_probe::placement_hold_state", "a diag-only trace-point anchor called by placement::hold_at in the diag build: no lock and no call"),
     ("combo::tr_seq_step_v1", "a trace-point anchor our own code calls (its callers are walked)"),
     ("combo::tr_seq_plan_v1", "a trace-point anchor our own code calls (its callers are walked)"),

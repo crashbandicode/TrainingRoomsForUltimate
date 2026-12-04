@@ -108,6 +108,19 @@ static PATH_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 
 static PATH_OBSERVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// Separate timing takes leave the per-target observation point disarmed.
+static PATH_TIMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn path_timer() -> Option<u64> {
+    PATH_TIMING.load(std::sync::atomic::Ordering::Acquire).then(|| unsafe { skyline::nn::os::GetSystemTick() as u64 })
+}
+
+pub fn path_elapsed(start: u64, event: u64, stage: u64, detail: u64) {
+    // Sample before emitting the breakpoint so its trace overhead is outside this interval.
+    let elapsed = (unsafe { skyline::nn::os::GetSystemTick() } as u64).wrapping_sub(start);
+    btt_path_sample(event, u64::from(crate::runtime::features::hitbox::trace_tick()), stage, 0, elapsed, detail);
+}
+
 pub fn path_observing() -> bool {
     PATH_OBSERVE.load(std::sync::atomic::Ordering::Acquire) || path_requested()
 }
@@ -138,8 +151,11 @@ fn poll() {
     if !path_requested() && request("diag-btt-path.req").is_some() {
         PATH_REQUESTED.store(true, std::sync::atomic::Ordering::Release);
     }
-    if !path_observing() && request("diag-btt-observe.req").is_some() {
-        PATH_OBSERVE.store(true, std::sync::atomic::Ordering::Release);
+    if !path_observing() && !PATH_TIMING.load(std::sync::atomic::Ordering::Acquire) {
+        if let Some(setting) = request("diag-btt-observe.req") {
+            let mode = if setting.trim() == "timing" { &PATH_TIMING } else { &PATH_OBSERVE };
+            mode.store(true, std::sync::atomic::Ordering::Release);
+        }
     }
     poll_item_request();
     poll_egg_request();

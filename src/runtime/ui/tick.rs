@@ -98,6 +98,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
             crate::model::scene::Scene::Training => !waiting,
             crate::model::scene::Scene::Lobby => waiting && lobby,
         });
+    #[cfg(feature = "diag")]
+    let course_timer = if course_foreground && !registration { crate::runtime::diag_reload::path_timer() } else { None };
     if course_foreground && !registration {
         btt::advance_path_preview();
     }
@@ -214,6 +216,12 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     crop.pass(panes, editing || mode != 0, if mode == 0 { rects.as_ref() } else { None });
     if let Some(hud) = course_hud.filter(|_| course) {
         panes.draw_precision(course_panes, &hud.targets, hud.paths.as_ref(), summary, waiting);
+    }
+    #[cfg(feature = "diag")]
+    if let (Some(start), Some(hud)) = (course_timer, course_hud) {
+        let drawn = hud.paths.as_ref().map_or(0, |paths| paths.dots().len()) as u64;
+        let moving = u64::from(hud.targets.moving.count_ones());
+        crate::runtime::diag_reload::path_elapsed(start, 31, u64::from(mode), drawn | (moving << 32));
     }
     if capture { panes.draw_capture(frames); }
     if trace {
