@@ -6,14 +6,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use skyline::nn::ui2d::Layout;
 
+use crate::runtime::features::btt::CourseHud;
+
 /// `layout` is the layout being ticked, `name` its name bytes (e.g. `info_training`).
-pub type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8]);
+/// The foreground BTT renderer can supply annotations for the sample it draws.
+pub(crate) type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8], course: Option<&mut CourseHud>);
 
 const SLOTS: usize = 8;
 static DRAWS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
 
 /// Register a callback; returns false when all slots are taken.
-pub fn register(draw: HudDraw) -> bool {
+pub(crate) fn register(draw: HudDraw) -> bool {
     for slot in &DRAWS {
         if slot.compare_exchange(0, draw as usize, Ordering::AcqRel, Ordering::Acquire).is_ok() {
             return true;
@@ -22,13 +25,13 @@ pub fn register(draw: HudDraw) -> bool {
     false
 }
 
-pub(super) unsafe fn run(layout: *mut Layout, name: &[u8]) {
+pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], mut course: Option<&mut CourseHud>) {
     for slot in &DRAWS {
         let value = slot.load(Ordering::Acquire);
         if value != 0 {
             // SAFETY: only `register` stores a non-zero value, and it stores a `HudDraw`.
             let draw: HudDraw = core::mem::transmute::<usize, HudDraw>(value);
-            draw(layout, name);
+            draw(layout, name, course.as_deref_mut());
         }
     }
 }

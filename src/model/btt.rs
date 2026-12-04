@@ -915,6 +915,9 @@ pub enum AttemptChange {
     Retry,
 }
 
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) const PATH_DOTS: usize = 96;
+
 /// The mode's state. Fixed storage, no allocation: a game thread owns it.
 pub struct Btt {
     phase: Phase,
@@ -923,27 +926,28 @@ pub struct Btt {
     n: usize,
     #[cfg(any(test, feature = "diag"))]
     path: Option<motion::MotionPath<2>>,
+    editor: editor::PathEditor,
     paths: motion::CompiledPaths,
     poses: [[[f32; 2]; motion::MAX_MOVING_PATHS]; 2],
     paths_handle: RuleHandle,
-    editor: editor::PathEditor,
     allowed_paths: u32,
     path_signature: u64,
     path_generation: u32,
     broken: u64,
     attempt_change: Option<AttemptChange>,
     wrong_flash: u32,
+    wrong_impacts: [[f32; 2]; motion::MAX_MOVING_PATHS],
     purple: u64,
     rules: RuleHandle,
     kind: bool,
     unchecked: u8,
+    placement_revision: u32,
+    #[cfg(target_os = "switch")]
+    pub(crate) terrain_load: Option<TerrainLoad>,
     reload: bool,
     bursts: Bursts,
     layout_pending: bool,
     cursor: [f32; 2],
-    placement_revision: u32,
-    #[cfg(target_os = "switch")]
-    pub(crate) terrain_load: Option<TerrainLoad>,
     /// The clock in game frames, and the frames left of Done.
     frames: u32,
     left: u16,
@@ -989,28 +993,29 @@ impl Btt {
         n: 0,
         #[cfg(any(test, feature = "diag"))]
         path: None,
+        editor: editor::PathEditor::EMPTY,
         paths: motion::CompiledPaths::EMPTY,
         poses: [[[0.0; 2]; motion::MAX_MOVING_PATHS]; 2],
         paths_handle: RuleHandle::ANY,
         allowed_paths: u32::MAX,
-        editor: editor::PathEditor::EMPTY,
         path_signature: 0,
         path_generation: 0,
         broken: 0,
         attempt_change: None,
         wrong_flash: 0,
+        wrong_impacts: [[0.0; 2]; motion::MAX_MOVING_PATHS],
         purple: 0,
         rules: RuleHandle::ANY,
         kind: false,
         unchecked: 0,
+        placement_revision: 0,
+        #[cfg(target_os = "switch")]
+        terrain_load: None,
         reload: false,
         bursts: [None; 2],
         layout_pending: false,
         cursor: [0.0; 2],
         frames: 0,
-        placement_revision: 0,
-        #[cfg(target_os = "switch")]
-        terrain_load: None,
         left: 0,
         was: 0,
         rep: 0,
@@ -1048,9 +1053,19 @@ impl Btt {
 
     pub fn red_mask(&self) -> u32 { self.red() as u32 }
 
-    pub fn wrong_feedback(&mut self, flash: u32, wrong: bool) {
+    pub fn wrong_feedback(&mut self, flash: u32, wrong: u32) {
         self.wrong_flash = if self.phase == Phase::Running { flash } else { 0 };
-        if wrong && self.phase == Phase::Running && self.msg.1 == 0 {
+        let mut impacts = self.wrong_flash & wrong;
+        while impacts != 0 {
+            let slot = impacts.trailing_zeros() as usize;
+            impacts &= impacts - 1;
+            if self.precision_target(slot) && self.moving_slot(slot) {
+                if let Some(index) = self.paths.index(slot) {
+                    self.wrong_impacts[index] = self.target_position(slot);
+                }
+            }
+        }
+        if wrong != 0 && self.phase == Phase::Running && self.msg.1 == 0 {
             self.say(false, format_args!("Wrong hit"));
             self.msg.1 = super::btt_precision::FLASH_TICKS as u16;
         }
@@ -1076,6 +1091,12 @@ impl Btt {
 
     fn sampled_position(&self, slot: usize, next: bool) -> [f32; 2] {
         let anchor = self.at[slot];
+        if let Some(tick) = self.preview_tick() {
+            if tick > 0 && self.allowed_paths & (1 << slot) != 0 {
+                if let Some(index) = self.paths.index(slot) { return self.poses[0][index]; }
+            }
+            return anchor;
+        }
         if !matches!(self.phase, Phase::Running | Phase::Done) || self.frames <= u32::from(!next) {
             return anchor;
         }
@@ -1091,19 +1112,86 @@ impl Btt {
 
     pub(crate) fn moving_slot(&self, slot: usize) -> bool {
         #[cfg(any(test, feature = "diag"))]
-        if let Some(tick) = self.preview_tick() {
-            if tick > 0 && self.allowed_paths & (1 << slot) != 0 {
-                if let Some(index) = self.paths.index(slot) { return self.poses[0][index]; }
-            }
-            return anchor;
-        }
         if self.path.is_some() && slot == motion::SPIKE_SLOT { return true; }
         self.path_signature != 0 && self.paths.contains(slot) && self.allowed_paths & (1 << slot) != 0
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn target_visible(&self, slot: usize) -> bool {
+        slot < self.n && self.broken & (1 << slot) == 0
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn wrong_markers(&self) -> impl Iterator<Item = (usize, [f32; 2])> + '_ {
+        (0..self.n)
+            .filter(|&slot| self.phase == Phase::Running && self.precision_target(slot)
+                && self.wrong_flash & (1 << slot) != 0 && self.moving_slot(slot))
+            .filter_map(|slot| {
+                let index = self.paths.index(slot)?;
+                Some((index, self.wrong_impacts[index]))
+            })
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn visit_path_dots(&self, mut visit: impl FnMut([f32; 2], bool)) {
+        if self.phase != Phase::Placing || !self.paths_current() { return; }
+        let draft = self.path_draft();
+        if self.path_signature == 0 && draft.is_none() { return; }
+        let draft_slot = draft.map(|(slot, _)| slot);
+        let draft_path = draft.and_then(|(_, draft)| draft.render_path());
+        let selected = draft_slot.or_else(|| self.selected_path_slot());
+        let routes = || self.layout().iter().enumerate().filter_map(|(slot, &anchor)| {
+            let route = if draft_slot == Some(slot) {
+                draft_path.as_ref()
+            } else if self.allowed_paths & (1 << slot) != 0 {
+                self.paths.route(slot)
+            } else { None };
+            Some((slot, anchor, route?))
+        });
+        let count = routes().count();
+        for (index, (slot, anchor, route)) in routes().enumerate() {
+            let budget = PATH_DOTS / count + usize::from(index < PATH_DOTS % count);
+            route.visit_dots(anchor, budget as u32, |point| visit(point, selected == Some(slot)));
+        }
     }
 
     pub fn paths_current(&self) -> bool { self.paths_handle == self.rules }
 
     pub fn allowed_path_slots(&self) -> u32 { self.allowed_paths }
+
+    /// An undo/option snapshot from the active immutable route, with the exact anchor.
+    pub(crate) fn path_edit(&self, slot: usize) -> Option<motion::PathEdit> {
+        let &anchor = self.layout().get(slot)?;
+        if !self.paths_current() || self.allowed_paths & (1 << slot) == 0 { return None; }
+        self.paths.path_edit(slot, anchor)
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn path_edit_matches(&self, edit: &motion::PathEdit, prior: RuleHandle, mask: u32) -> bool {
+        self.phase == Phase::Placing && self.paths_current() && self.rules == prior && self.allowed_paths == mask
+            && self.layout().get(usize::from(edit.slot)).is_some_and(|at| at.map(f32::to_bits) == edit.anchor.map(f32::to_bits))
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn path_edit_anchor_settled(&self, slot: u8) -> bool {
+        usize::from(slot) < self.n - usize::from(self.unchecked)
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn apply_path_edit(&mut self, edit: &motion::PathEdit, handle: RuleHandle) {
+        if edit.len != 0 {
+            self.allowed_paths |= 1 << edit.slot;
+            // Retracing an identical route after slot reuse can reuse its immutable handle.
+            if self.rules == handle {
+                self.path_signature = self.paths.signature(self.allowed_paths);
+                self.path_generation = self.path_generation.wrapping_add(1);
+            }
+        }
+        self.replace_course_rules(handle);
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_revision(&self) -> u32 { self.placement_revision }
 
     /// The writer compiled the geometry for this immutable course. Install it once,
     /// together with its best-time signature, while the game owns the mode.
@@ -1120,6 +1208,7 @@ impl Btt {
     }
 
     fn truncate_paths(&mut self) {
+        self.retire_removed_path_edits();
         self.allowed_paths &= (1 << self.n) - 1;
         self.path_signature = self.paths.signature(self.allowed_paths);
     }
@@ -1159,40 +1248,6 @@ impl Btt {
     pub(crate) fn replace_course_rules(&mut self, rules: RuleHandle) {
         self.rules = rules;
         self.set_attempt_signatures(0, 0);
-    /// An undo/option snapshot from the active immutable route, with the exact anchor.
-    pub(crate) fn path_edit(&self, slot: usize) -> Option<motion::PathEdit> {
-        let &anchor = self.layout().get(slot)?;
-        if !self.paths_current() || self.allowed_paths & (1 << slot) == 0 { return None; }
-        self.paths.path_edit(slot, anchor)
-    }
-
-    #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn path_edit_matches(&self, edit: &motion::PathEdit, prior: RuleHandle, mask: u32) -> bool {
-        self.phase == Phase::Placing && self.paths_current() && self.rules == prior && self.allowed_paths == mask
-            && self.layout().get(usize::from(edit.slot)).is_some_and(|at| at.map(f32::to_bits) == edit.anchor.map(f32::to_bits))
-    }
-
-    #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn path_edit_anchor_settled(&self, slot: u8) -> bool {
-        usize::from(slot) < self.n - usize::from(self.unchecked)
-    }
-
-    #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn apply_path_edit(&mut self, edit: &motion::PathEdit, handle: RuleHandle) {
-        if edit.len != 0 {
-            self.allowed_paths |= 1 << edit.slot;
-            // Retracing an identical route after slot reuse can reuse its immutable handle.
-            if self.rules == handle {
-                self.path_signature = self.paths.signature(self.allowed_paths);
-                self.path_generation = self.path_generation.wrapping_add(1);
-            }
-        }
-        self.replace_course_rules(handle);
-    }
-
-    #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn placement_revision(&self) -> u32 { self.placement_revision }
-
     }
 
     pub fn set_attempt_signatures(&mut self, course: u64, assignments: u64) {
@@ -1208,7 +1263,6 @@ impl Btt {
         layout ^ self.path_signature.rotate_left(7) ^ self.course_signature.rotate_left(17) ^ self.assignment_signature.rotate_left(39)
     }
 
-        self.retire_removed_path_edits();
     fn red(&self) -> u64 {
         ((1u64 << self.n) - 1) & !self.purple
     }
@@ -1273,7 +1327,8 @@ impl Btt {
         let live = (0..self.n).filter(|i| self.broken >> i & 1 == 0);
         let whole = live.map(|i| {
             let purple = self.purple >> i & 1 != 0;
-            let wrong = self.phase == Phase::Running && !purple && self.wrong_flash >> i & 1 != 0;
+            let wrong = self.phase == Phase::Running && !purple && self.wrong_flash >> i & 1 != 0
+                && !(self.paths.contains(i) && self.moving_slot(i));
             (self.target_position(i), EggLook { purple, wrong, ..EGG_WHOLE })
         });
         let bursts = self.bursts.into_iter().flatten().map(eggs::burst);
@@ -1417,6 +1472,7 @@ impl Btt {
     }
 
     fn ready(&mut self, change: AttemptChange) {
+        self.clear_path_editor();
         self.path_generation = self.path_generation.wrapping_add(1);
         if self.attempt_change != Some(AttemptChange::Fresh) {
             self.attempt_change = Some(change);
@@ -1442,6 +1498,7 @@ impl Btt {
         }
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
+        self.clear_path_editor();
         self.pending_hot = None;
         let old = self.kept.iter().position(|k| k.stage == self.stage);
         let i = old.unwrap_or_else(|| {
@@ -1466,13 +1523,13 @@ impl Btt {
 
     /// The menu closed: Off stops; Place targets, or no targets, opens Placing; otherwise Ready, every target back.
     pub fn close_menu(&mut self, on: bool, place: bool) {
+        self.clear_path_editor();
         (self.was, self.rep, self.clean, self.msg) = (0, 0, false, (FixedPath::new(), 0));
         match (on, place || self.red() == 0) {
             (false, _) => {
                 self.pending_hot = None;
                 #[cfg(any(test, feature = "diag"))]
                 self.discard_path_spike();
-        self.clear_path_editor();
                 self.phase = Phase::Off;
                 self.attempt_change = None;
                 self.wrong_flash = 0;
@@ -1498,7 +1555,6 @@ impl Btt {
         self.commit_hot_load();
         hidden
     }
-        self.clear_path_editor();
 
     pub fn feed_cursor(&mut self, p: Pad, stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
@@ -1523,7 +1579,6 @@ impl Btt {
         let down = |k: u8| p.held & bit(k) != 0;
         let pressed = |k: u8| p.pressed & bit(k) != 0;
         let (zl, held_b, pick, count) = (down(ZL), down(B), self.pick.unwrap_or(0), self.count());
-        self.clear_path_editor();
         self.msg.1 = self.msg.1.saturating_sub(1);
         let (tilt, unit) = placing_parts(&p, was, &mut self.rep);
         // A camera change alone never moves the cursor: it is kept in the box when it moves, and once the camera has settled, so
@@ -1542,6 +1597,7 @@ impl Btt {
             self.clean = p.pressed == bit(B);
         }
         if was & bit(B) != 0 && !held_b && self.clean {
+            if self.n != 0 { self.placement_revision = self.placement_revision.wrapping_add(1); }
             self.unchecked = self.unchecked.saturating_sub(1);
             self.n = self.n.saturating_sub(1);
             self.purple &= !(1u64 << self.n);
@@ -1569,6 +1625,7 @@ impl Btt {
             Some(h) if pressed(Y) && zl && self.say(true, format_args!("ZL + Y again to delete {}", h.name.as_str())) => self.erase(h),
             None if pressed(Y) && zl => self.none(),
             _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => {
+                if self.n != 0 { self.placement_revision = self.placement_revision.wrapping_add(1); }
                 (self.n, self.purple, self.unchecked) = (0, 0, 0);
                 self.truncate_paths();
             }
@@ -1597,7 +1654,6 @@ impl Btt {
     /// A places a target at the cursor: not a 31st, not on another.
     fn put(&mut self) {
         let c = self.cursor;
-            if self.n != 0 { self.placement_revision = self.placement_revision.wrapping_add(1); }
         let near = |t: &[f32; 2]| (t[0] - c[0]).hypot(t[1] - c[1]) < APART;
         if self.n == MAX {
             self.say(false, format_args!("{MAX} targets: B removes the last"));
@@ -1606,6 +1662,7 @@ impl Btt {
         } else {
             self.purple = (self.purple & !(1u64 << self.n)) | (u64::from(self.kind) << self.n);
             self.unchecked += 1;
+            self.placement_revision = self.placement_revision.wrapping_add(1);
             (self.at[self.n], self.n, self.msg.1) = (c, self.n + 1, 0);
         }
     }
@@ -1625,7 +1682,6 @@ impl Btt {
     fn save(&mut self) {
         if self.n == 0 {
             self.say(false, format_args!("Place at least one target"));
-                if self.n != 0 { self.placement_revision = self.placement_revision.wrapping_add(1); }
         } else {
             let mut at = [[0.0; 2]; MAX];
             for (slot, &anchor) in self.layout().iter().enumerate() {
@@ -1660,14 +1716,20 @@ impl Btt {
         }
     }
 
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn apply_used_layout(&mut self, hot: Hot) {
+        self.apply(hot);
+        self.ask = Some(Ask::Use(self.stage, hot.id, hot.stamp));
+    }
+
     #[cfg(target_os = "switch")]
-            self.placement_revision = self.placement_revision.wrapping_add(1);
     pub(crate) fn cancel_hot_load(&mut self) {
         self.pending_hot = None;
     }
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
     pub fn apply(&mut self, h: Hot) {
+        self.clear_path_editor();
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
         self.unchecked = 0;
@@ -1716,12 +1778,6 @@ impl Btt {
                     if self.broken >> i & 1 != 0 {
                         continue;
                     }
-    #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn apply_used_layout(&mut self, hot: Hot) {
-        self.apply(hot);
-        self.ask = Some(Ask::Use(self.stage, hot.id, hot.stamp));
-    }
-
                     let at = self.target_position(i);
                     if let Some(impact) = hit(i, at, self.target_key(i, at)) {
                         if self.purple >> i & 1 != 0 {
@@ -1729,7 +1785,6 @@ impl Btt {
                             self.bursts[0] = Some((impact, 0));
                             self.say(false, format_args!("Purple target broken: start over"));
                             return 1;
-        self.clear_path_editor();
                         }
                         self.broken |= 1 << i;
                         self.bursts = [Some((impact, 0)), self.bursts[0]];
@@ -1769,6 +1824,7 @@ impl Btt {
             Phase::Off => Ok(()),
             Phase::Placing | Phase::Ready | Phase::Running if self.msg.1 > 0 => out.write_str(self.msg.0.as_str()),
             Phase::Placing => {
+                if let Some(message) = self.write_path_notice(out) { return message; }
                 write!(out, "{}/{MAX}   ", self.n)?;
                 match self.pick.and_then(|p| self.five[p].map(|h| (p + 1, h))) {
                     None => write!(out, "A place  B undo  + start"),
@@ -1824,7 +1880,6 @@ const PLACEMENT_OWNERS: u8 = BTT_PLACEMENT_OWNER | EGG_ZONE_OWNER | EDGE_JUGGLE_
 /// Lock-free owner requests; the game thread alone steps the camera state.
 pub struct CameraRequests(std::sync::atomic::AtomicU8);
 impl CameraRequests {
-                if let Some(message) = self.write_path_notice(out) { return message; }
     pub const fn idle() -> Self { Self(std::sync::atomic::AtomicU8::new(0)) }
     pub fn request(&self, owner: u8, want: bool) {
         use std::sync::atomic::Ordering;

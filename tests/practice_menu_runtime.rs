@@ -426,7 +426,7 @@ fn edge_wizard_marks_its_cpu_start_readably() {
     let look = item(&runtime, "pub fn look(");
     assert!(!look.contains("scale: 0.3"));
     let hitbox = src("src/runtime/features/hitbox.rs");
-    let draw = item(&hitbox, "pub unsafe fn draw_orbs(");
+    let draw = item(&hitbox, "fn draw_orbs(");
     assert!(draw.contains("orbs::edge_pointer("));
     assert!(draw.contains("looks[4..9].iter_mut().zip(pointer)"));
     assert!(draw.contains("size: 14.0"));
@@ -455,7 +455,7 @@ fn edge_wizard_points_only_where_the_notice_shows_the_cpu() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
     assert!(item(&runtime, "pub fn look(").contains("wizard.marks()"));
     let hitbox = src("src/runtime/features/hitbox.rs");
-    let draw = item(&hitbox, "pub unsafe fn draw_orbs(");
+    let draw = item(&hitbox, "fn draw_orbs(");
     assert!(draw.contains("marks.pointer"));
     assert!(draw.contains("marks.pointer = None;"));
     assert!(!draw.contains(".filter(|_| edge_wizard)"));
@@ -769,7 +769,7 @@ fn egg_zone_camera_tracks_the_live_wizard() {
 #[test]
 fn the_strip_asks_the_shared_wizard_state() {
     let hud = src("src/runtime/features/hud_draw.rs");
-    let draw = item(&hud, "pub unsafe fn draw(");
+    let draw = item(&hud, "fn draw(");
     assert!(draw.contains("WIZARDS.hides_strip(owners)"));
     assert!(draw.contains("let menu_open = owners.covers_hud()"));
     assert!(draw.contains("let row = (!menu_open).then(|| hud_row::hud_row("));
@@ -1376,8 +1376,11 @@ fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
     assert!(pass.contains("crop.resolved(Some(panes))"));
     let view = src("src/runtime/ui/view.rs");
     let draw = item(&view, "fn draw_precision(");
-    assert!(draw.contains("IDX_TILE_LABEL + i"));
-    assert!(draw.contains("self.hide(IDX_TILE_LABEL + i)"));
+    assert!(draw.contains("IDX_TILE_LABEL + slot"));
+    assert!(draw.contains("self.hide(IDX_TILE_LABEL + slot)"));
+    let advance = pass.find("btt::advance_path_preview();").unwrap();
+    assert!(advance < pass.find("hud::run(").unwrap());
+    assert!(pass.contains("if course_foreground && !registration"));
 }
 
 #[test]

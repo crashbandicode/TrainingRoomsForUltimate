@@ -57,6 +57,110 @@ fn write_trace_source(text: &mut Text<64>, kind: i32, slot: u8) {
     };
 }
 
+// Only the course crop uses these stripes. Both practice layouts construct
+// them as hidden flat rectangles in the shared pane specification.
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) const PATH_DOT_FIRST: usize = IDX_TILE_STRIPE + 48;
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) const IMPACT_FIRST: usize = PATH_DOT_FIRST + crate::model::btt::PATH_DOTS;
+#[cfg(any(test, target_os = "switch"))]
+const _: () = assert!(IMPACT_FIRST + 4 * crate::model::btt::motion::MAX_MOVING_PATHS <= IDX_TILE_SOLO);
+
+#[cfg(any(test, target_os = "switch"))]
+pub(super) struct CoursePanes {
+    dots: usize,
+    impacts: usize,
+    lines: usize,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl CoursePanes {
+    pub(super) const EMPTY: Self = Self { dots: 0, impacts: 0, lines: 0 };
+}
+
+/// The target pane and its annotations come from the same simulation or editor sample.
+#[cfg(any(test, target_os = "switch"))]
+#[derive(Clone, Copy)]
+pub(crate) struct TargetHud {
+    pub(crate) centres: [[f32; 2]; crate::model::btt::MAX],
+    pub(crate) numbers: [u32; crate::model::btt::MAX],
+    pub(crate) moving: u32,
+    pub(crate) numbered: u32,
+    pub(crate) impacts: [[f32; 2]; crate::model::btt::motion::MAX_MOVING_PATHS],
+    pub(crate) flashing: u8,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl TargetHud {
+    pub(crate) const EMPTY: Self = Self {
+        centres: [[0.0; 2]; crate::model::btt::MAX],
+        numbers: [0; crate::model::btt::MAX],
+        moving: 0,
+        numbered: 0,
+        impacts: [[0.0; 2]; crate::model::btt::motion::MAX_MOVING_PATHS],
+        flashing: 0,
+    };
+
+    pub(crate) fn visible(&self) -> bool { self.moving | self.numbered != 0 || self.flashing != 0 }
+
+    pub(crate) fn has_moving(&self) -> bool { self.moving != 0 }
+
+    pub(crate) fn label(&self, slot: usize) -> Option<([f32; 2], bool, Option<u32>)> {
+        let moving = self.moving & (1 << slot) != 0;
+        let number = (self.numbered & (1 << slot) != 0).then_some(self.numbers[slot]);
+        (moving || number.is_some()).then_some((self.centres[slot], moving, number))
+    }
+
+    pub(crate) fn impacts(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
+        self.impacts.iter().copied().enumerate()
+            .filter_map(|(i, point)| (self.flashing & (1 << i) != 0).then_some(point))
+    }
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) struct PathHud {
+    pub(crate) selected: Option<usize>,
+    pub(crate) panel: Option<crate::model::btt::PathPanel>,
+    pub(crate) vertices_left: Option<usize>,
+    pub(crate) dots: [([f32; 2], bool); crate::model::btt::PATH_DOTS],
+    pub(crate) count: usize,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl PathHud {
+    pub(crate) fn dots(&self) -> &[([f32; 2], bool)] { &self.dots[..self.count] }
+}
+
+#[cfg(any(test, target_os = "switch"))]
+fn label_overlaps(a: [f32; 3], b: [f32; 3]) -> bool {
+    (a[0] - b[0]).abs() < (a[2] + b[2]) / 2.0 + 4.0 && (a[1] - b[1]).abs() < 38.0
+}
+
+#[cfg(any(test, target_os = "switch"))]
+fn course_label_position([x, y]: [f32; 2], width: f32, occupied: &[[f32; 3]]) -> [f32; 3] {
+    let x = x.clamp(-952.0 + width / 2.0, 952.0 - width / 2.0);
+    let y = (y + 48.0).clamp(-510.0, 510.0);
+    let free = |at| occupied.iter().all(|&other| !label_overlaps(at, other));
+    let preferred = [x, y, width];
+    if free(preferred) { return preferred; }
+    // First keep the label over its own disc horizontally. A full column
+    // falls back to the nearest free position in the canvas.
+    for row in 1..=7 {
+        let dy = 38.0 * row as f32;
+        for at in [[x, y + dy, width], [x, y - dy, width]] {
+            if at[1].abs() <= 510.0 && free(at) { return at; }
+        }
+    }
+    [-750.0, -375.0, 0.0, 375.0, 750.0].into_iter()
+        .flat_map(|x| (0..26).map(move |row| [x, -500.0 + 40.0 * row as f32, width]))
+        .filter(|&at| free(at))
+        .min_by(|a, b| {
+            let distance = |at: &[f32; 3]| (at[0] - x).powi(2) + (at[1] - y).powi(2);
+            distance(a).total_cmp(&distance(b))
+        })
+        .unwrap_or(preferred)
+}
+
 /// The resolved panes of the menu in the layout now showing.
 pub struct Panes {
     pub container: *mut Pane,
@@ -1088,32 +1192,129 @@ impl Panes {
     }
 
     #[cfg(any(test, target_os = "switch"))]
-    pub(crate) unsafe fn draw_precision(&self, numbers: &[Option<([f32; 2], u32)>; crate::model::btt::MAX],
+    pub(super) unsafe fn draw_precision(&self, shown: &mut CoursePanes,
+        targets: &TargetHud, path: Option<&PathHud>,
         summary: Option<crate::model::btt_precision::Summary>, waiting: bool) {
-        use core::fmt::Write;
+        use crate::model::btt::MAX;
 
-        // Tile pictures precede the labels in the layout. The roster stripes draw over them.
-        for (i, slot) in numbers.iter().enumerate() {
-            let point = slot.and_then(|([x, y], id)| {
-                crate::runtime::features::hitbox::trace_point([x, y, 0.0]).map(|point| (point, id))
-            });
-            if let Some(([x, y], id)) = point {
-                let mut label = Text::<16>::new();
-                let _ = write!(label, "#{id}");
-                let width = 18.0 * label.units().len() as f32 + 12.0;
-                let x = x.clamp(-952.0 + width / 2.0, 952.0 - width / 2.0);
-                let y = (y + 48.0).clamp(-510.0, 510.0);
-                self.rect_at(IDX_TILE + i, x, y, width, 34.0, p::PANEL);
-                self.label(IDX_TILE_LABEL + i, label.units(), x, y, width - 8.0, TEXT);
-            } else {
-                self.hide(IDX_TILE + i);
-                self.hide(IDX_TILE_LABEL + i);
+        let projector = crate::runtime::features::hitbox::target_projector();
+        let project = |point| projector.as_ref().and_then(|project| project(point));
+        let mut dots = 0;
+        for &(point, selected) in path.map_or(&[][..], |path| path.dots()) {
+            if let Some([x, y]) = project(point).filter(|[x, y]| x.abs() <= 952.0 && y.abs() <= 532.0) {
+                let (size, color) = if selected { (7.0, [255, 221, 105, 255]) } else { (5.0, [193, 208, 226, 144]) };
+                self.rect_at(PATH_DOT_FIRST + dots, x, y, size, size, color);
+                dots += 1;
             }
         }
-        if let Some(stats) = summary {
+        for i in dots..shown.dots { self.hide(PATH_DOT_FIRST + i); }
+        shown.dots = dots;
+
+        let mut impacts = 0;
+        for [x, y] in targets.impacts().filter_map(project) {
+            let x = x.clamp(-936.0, 936.0);
+            let y = y.clamp(-516.0, 516.0);
+            let first = IMPACT_FIRST + 4 * impacts;
+            let tint = [255, 89, 68, 255];
+            self.rect_at(first, x - 19.0, y, 4.0, 24.0, tint);
+            self.rect_at(first + 1, x + 19.0, y, 4.0, 24.0, tint);
+            self.rect_at(first + 2, x, y - 19.0, 24.0, 4.0, tint);
+            self.rect_at(first + 3, x, y + 19.0, 24.0, 4.0, tint);
+            impacts += 1;
+        }
+        for i in 4 * impacts..4 * shown.impacts { self.hide(IMPACT_FIRST + i); }
+        shown.impacts = impacts;
+
+        let selected = path.and_then(|path| path.selected);
+        let mut occupied = [[0.0; 3]; MAX];
+        let mut used = 0;
+        for slot in selected.into_iter().chain((0..MAX).filter(|&slot| Some(slot) != selected)) {
+            if let Some((point, moving, number)) = targets.label(slot) {
+                if let Some(point) = project(point) {
+                    use core::fmt::Write;
+                    let mut label = Text::<24>::new();
+                    if moving { let _ = write!(label, "T{}", slot + 1); }
+                    if let Some(number) = number {
+                        if moving { let _ = label.write_str(" · "); }
+                        let _ = write!(label, "#{number}");
+                    }
+                    let width = 18.0 * label.units().len() as f32 + 12.0;
+                    let [x, y, width] = course_label_position(point, width, &occupied[..used]);
+                    if targets.has_moving() {
+                        occupied[used] = [x, y, width];
+                        used += 1;
+                    }
+                    self.rect_at(IDX_TILE + slot, x, y, width, 34.0, p::PANEL);
+                    let tint = if moving && Some(slot) == selected { [255, 221, 105, 255] } else { TEXT };
+                    self.label(IDX_TILE_LABEL + slot, label.units(), x, y, width - 8.0, tint);
+                    continue;
+                }
+            }
+            self.hide(IDX_TILE + slot);
+            self.hide(IDX_TILE_LABEL + slot);
+        }
+
+        let lines = self.course_panel(path, summary, waiting);
+        if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
+        for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
+        shown.lines = lines;
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    unsafe fn course_panel(&self, path: Option<&PathHud>,
+        summary: Option<crate::model::btt_precision::Summary>, waiting: bool) -> usize {
+        use core::fmt::Write;
+        let drop = p::strip_layout::C.scene_drop(waiting);
+        if let Some(panel) = path.and_then(|path| path.panel) {
+            let (x, top) = (690.0, 450.0 - drop);
+            let (line_count, width) = if panel.preview { (3, 500.0) } else { (7, 480.0) };
+            let line = |row, args: core::fmt::Arguments<'_>, color| {
+                let mut text = Text::<40>::new();
+                let _ = text.write_fmt(args);
+                self.label(p::IDX_BUFF_OVERLAY_LABEL + row, text.units(),
+                    x, top - 30.0 * row as f32, width - 20.0, color);
+            };
+            let height = 30.0 * line_count as f32 + 20.0;
+            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, x, top - (height - 50.0) / 2.0, width, height, p::PANEL);
+            if panel.preview {
+                line(0, format_args!("Preview course"), TEXT);
+                line(1, format_args!("Race clock and hit scoring are off."), TEXT);
+                line(2, format_args!("B Back"), TEXT_DIM);
+            } else {
+                line(0, format_args!("Target {}", usize::from(panel.slot) + 1), TEXT);
+                let speed = match panel.speed { 512 => "½×", 2048 => "2×", _ => "1×" };
+                let back = if panel.back_and_forth { "On" } else { "Off" };
+                for (row, (action, value, enabled)) in [
+                    ("Speed", speed, true), ("Back and forth", back, true),
+                    ("Undo last trace", "", panel.can_undo), ("Remove path", "", panel.has_path),
+                    ("Preview course", "", true),
+                ].into_iter().enumerate() {
+                    let (arrow, tint) = if row == usize::from(panel.row) {
+                        ("› ", if enabled { TEXT_ON } else { TEXT_DIM })
+                    } else {
+                        ("", if enabled { TEXT } else { TEXT_DIM })
+                    };
+                    let gap = if value.is_empty() { "" } else { "   " };
+                    line(row + 1, format_args!("{arrow}{action}{gap}{value}"), tint);
+                }
+                line(6, format_args!("D-pad move/change · A select · B back"), TEXT_DIM);
+            }
+            line_count
+        } else if let Some(left) = path.and_then(|path| path.vertices_left) {
+            let (x, y) = (690.0, 450.0 - drop);
+            let mut text = Text::<40>::new();
+            if left == 0 {
+                let _ = text.write_str("Path full · release to keep");
+            } else {
+                let _ = write!(text, "{left} vertices left");
+            }
+            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, x, y, 420.0, 46.0, p::PANEL);
+            self.label(p::IDX_BUFF_OVERLAY_LABEL, text.units(), x, y, 400.0, TEXT);
+            1
+        } else if let Some(stats) = summary {
             // Use the timer's column, to the left of the frame-data strip.
             const X: f32 = -798.0;
-            let y = 432.0 - p::strip_layout::C.scene_drop(waiting);
+            let y = 432.0 - drop;
             self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, 80.0, p::PANEL);
             let mut line = Text::<24>::new();
             let _ = write!(line, "Valid {}", stats.valid);
@@ -1127,12 +1328,8 @@ impl Panes {
                 None => { let _ = line.write_str("Precision —"); }
             }
             self.label(p::IDX_BUFF_OVERLAY_LABEL + 2, line.units(), X, y - 26.0, 252.0, TEXT);
-        } else {
-            self.hide(p::IDX_BUFF_OVERLAY_PANEL);
-            for i in 0..3 {
-                self.hide(p::IDX_BUFF_OVERLAY_LABEL + i);
-            }
-        }
+            3
+        } else { 0 }
     }
 
     #[cfg(target_os = "switch")]
@@ -1343,4 +1540,19 @@ fn centered_trace_digits_fit_their_circle_and_the_gap_to_adjacent_hits() {
     let small = trace_digit_scale(&[[8.0, 0.0]], 0, 8.0, 2);
     assert!(small * 48.0 <= 16.0);
     assert_eq!(trace_digit_scale(&[[0.0, 0.0]], 0, 42.0, 1), 1.0);
+}
+
+#[cfg(test)]
+#[test]
+fn course_labels_keep_the_selected_badge_and_fit_a_full_overlap_at_the_edge() {
+    let centre = [1200.0, 600.0];
+    let width = 18.0 * 17.0 + 12.0; // T30 · #4294967295
+    let mut occupied = [[0.0; 3]; crate::model::btt::MAX];
+    for i in 0..occupied.len() {
+        occupied[i] = course_label_position(centre, width, &occupied[..i]);
+        assert!(occupied[i][0].abs() + width / 2.0 <= 952.0);
+        assert!(occupied[i][1].abs() <= 510.0);
+        assert!(occupied[..i].iter().all(|&at| !label_overlaps(occupied[i], at)));
+    }
+    assert_eq!(occupied[0], [952.0 - width / 2.0, 510.0, width]);
 }

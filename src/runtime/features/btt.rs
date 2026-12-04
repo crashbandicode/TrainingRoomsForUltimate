@@ -31,6 +31,7 @@ use crate::runtime::diag_log::diagnostic;
 use super::btt_terrain::{CourseCheck, LiveTerrain};
 use crate::runtime::features::{btt_camera, notices};
 use crate::runtime::game::natives;
+use crate::runtime::ui::view::{PathHud, TargetHud};
 use crate::runtime::{published, scene};
 
 /// The mode's state is game-owned. The writer exchanges fixed snapshots and requests through the mailboxes below.
@@ -46,13 +47,13 @@ static COURSE_REVISION: AtomicU32 = AtomicU32::new(0);
 static COURSE_REFRESH: AtomicBool = AtomicBool::new(false);
 static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
 static COURSE_FENCE: CourseFence = CourseFence::new();
-
 // The exclusive edit fence protects a single result until the next placement edit.
 static PATH_EDIT_RESULT: AtomicU32 = AtomicU32::new(0);
 const EDIT_STATUS: u32 = 3;
 const EDIT_PENDING: u32 = 1;
 const EDIT_APPLIED: u32 = 2;
 const EDIT_REJECTED: u32 = 3;
+
 #[derive(Clone, Copy)]
 enum CourseAction {
     Load(FixedPath<48>),
@@ -63,7 +64,6 @@ enum CourseAction {
 enum CourseEdit {
     Toggle(CourseSelection),
     Options(CourseOptions),
-}
     Path(PathEdit, PathOrigin),
 }
 
@@ -79,6 +79,7 @@ impl PathOrigin {
     fn current(self) -> bool {
         active_course() == (self.rules, self.mask) && course_revision() == self.revision
     }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CourseEpoch {
@@ -97,7 +98,6 @@ struct CourseRequest {
     action: CourseAction,
 }
 
-#[derive(Clone, Copy)]
 impl CourseRequest {
     fn path(&self) -> Option<(&PathEdit, PathOrigin)> {
         match &self.action {
@@ -107,6 +107,7 @@ impl CourseRequest {
     }
 }
 
+#[derive(Clone, Copy)]
 enum CourseChange {
     Load(Hot),
     Rules { handle: RuleHandle, prior: RuleHandle, mask: u32 },
@@ -151,7 +152,6 @@ fn post_course(stage: i32, action: CourseAction) -> bool {
     false
 }
 
-pub(super) fn retire_course_requests() {
 pub(super) fn post_path_edit(stage_id: i32, edit: PathEdit) -> Option<u32> {
     let epoch = course_epoch();
     if stage_id < 0 || stage_id != stage() || !crate::runtime::ui::facts::fact_practice_enabled()
@@ -176,6 +176,7 @@ pub(super) fn path_edit_result(ticket: u32) -> Option<bool> {
     if result == ticket | EDIT_PENDING { None } else { Some(result == ticket | EDIT_APPLIED) }
 }
 
+pub(super) fn retire_course_requests() {
     COURSE_EPOCH.fetch_add(1, Ordering::AcqRel);
 }
 
@@ -287,8 +288,8 @@ fn commit_hot_load(mode: &mut Btt, fighter: Option<usize>) -> bool {
     if epoch != course_epoch() { return false; }
     let handle = hot.rules;
     if handle == RuleHandle::ANY || handle == mode.course_rules() && mode.paths_current() {
-        mode.commit_hot_load();
         mode.terrain_load = None;
+        mode.commit_hot_load();
         return sync_course_geometry(mode);
     }
     let Some(bank) = RULES.try_lock() else {
@@ -298,19 +299,18 @@ fn commit_hot_load(mode: &mut Btt, fighter: Option<usize>) -> bool {
     let Some((compiled, signature)) = bank.geometry(handle) else {
         diagnostic(format_args!("[Btt] cached layout rule handle {handle:?} is missing"));
         mode.cancel_hot_load();
-        let ready = mode.paths_current();
         mode.terrain_load = None;
+        let ready = mode.paths_current();
         publish_course_rules(mode, None);
         return ready;
     };
-    mode.commit_hot_load();
     mode.terrain_load = None;
+    mode.commit_hot_load();
     mode.adopt_paths(handle, compiled, signature);
     publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
     mode.paths_current()
 }
 
-fn complete_course_request() {
 fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, fighter: Option<usize>, stage: i32) -> CourseCheck {
     if !hot.moving { return CourseCheck::Accept; }
     let epoch = (epoch.layout, epoch.scene);
@@ -336,11 +336,11 @@ fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, fighter: 
     load.check
 }
 
+fn complete_course_request() {
     COURSE_FENCE.complete();
     wake_course_menu();
 }
 
-fn wake_course_menu() {
 fn finish_course_request(request: CourseRequest, applied: bool) {
     if let Some((_, origin)) = request.path() {
         PATH_EDIT_RESULT.store(origin.ticket | if applied { EDIT_APPLIED } else { EDIT_REJECTED }, Ordering::Release);
@@ -351,6 +351,7 @@ fn finish_course_request(request: CourseRequest, applied: bool) {
     }
 }
 
+fn wake_course_menu() {
     if OPEN.load(Ordering::Acquire) && course_snapshot_ready() && COURSE_REFRESH.swap(false, Ordering::AcqRel) {
         crate::runtime::ui::worker::wake();
     }
@@ -503,17 +504,64 @@ pub fn precision_summary() -> Option<Summary> {
     live.options.counters.then_some(live.attempt.summary())
 }
 
-pub fn target_numbers() -> [Option<([f32; 2], u32)>; btt::MAX] {
-    if !precision_visible() { return [None; btt::MAX]; }
-    let Some(mode) = BTT.try_lock() else { return [None; btt::MAX]; };
-    let Some(live) = PRECISION.get().and_then(Mutex::try_lock) else { return [None; btt::MAX]; };
-    if mode.attempt_change().is_some() || !matches!(mode.phase(), Phase::Ready | Phase::Running) {
-        return [None; btt::MAX];
+#[derive(Clone, Copy)]
+pub(crate) struct TargetPictures {
+    pub(crate) looks: [eggs::Look; LOOKS],
+    pub(crate) hud: TargetHud,
+}
+
+impl TargetPictures {
+    pub(crate) const EMPTY: Self = Self { looks: [None; LOOKS], hud: TargetHud::EMPTY };
+}
+
+fn target_numbers(mode: &Btt, looks: &[eggs::Look; LOOKS]) -> TargetHud {
+    let mut hud = TargetHud::EMPTY;
+    let assignments = (precision_visible() && mode.attempt_change().is_none()
+        && matches!(mode.phase(), Phase::Ready | Phase::Running))
+        .then(|| PRECISION.get().and_then(Mutex::try_lock)).flatten();
+    let visible = (0..mode.layout().len()).filter(|&slot| mode.target_visible(slot));
+    for (slot, picture) in visible.zip(looks) {
+        let Some((centre, _)) = *picture else { break };
+        let bit = 1 << slot;
+        if mode.moving_slot(slot) { hud.moving |= bit; }
+        if mode.precision_target(slot) {
+            if let Some(number) = assignments.as_ref().and_then(|live| live.attempt.requirement(slot)) {
+                hud.numbered |= bit;
+                hud.numbers[slot] = number.number;
+            }
+        }
+        if (hud.moving | hud.numbered) & bit != 0 { hud.centres[slot] = centre; }
     }
-    core::array::from_fn(|i| {
-        if !mode.precision_target(i) { return None; }
-        Some((mode.target_position(i), live.attempt.requirement(i)?.number))
-    })
+    for (index, point) in mode.wrong_markers() {
+        hud.flashing |= 1 << index;
+        hud.impacts[index] = point;
+    }
+    hud
+}
+
+pub(crate) struct CourseHud {
+    pub(crate) targets: TargetHud,
+    pub(crate) paths: Option<PathHud>,
+}
+
+impl CourseHud {
+    pub(crate) const EMPTY: Self = Self { targets: TargetHud::EMPTY, paths: None };
+}
+
+fn path_hud(mode: &Btt) -> Option<PathHud> {
+    if mode.phase() != Phase::Placing { return None; }
+    let mut hud = PathHud {
+        selected: mode.selected_path_slot(),
+        panel: mode.path_panel(),
+        vertices_left: mode.path_draft().map(|(_, draft)| btt::motion::MAX_PATH_VERTICES - 1 - draft.via().len()),
+        dots: [([0.0; 2], false); btt::PATH_DOTS],
+        count: 0,
+    };
+    mode.visit_path_dots(|point, selected| {
+        hud.dots[hud.count] = (point, selected);
+        hud.count += 1;
+    });
+    (hud.panel.is_some() || hud.vertices_left.is_some() || hud.count != 0).then_some(hud)
 }
 
 static PROJECTILES: AtomicBool = AtomicBool::new(true);
@@ -533,6 +581,26 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The mode's phase (`Phase as u8`, 0 Off), for the poll and the chords before they take the lock.
 static PHASE: AtomicU8 = AtomicU8::new(0);
+static PATH_STEP: AtomicBool = AtomicBool::new(false);
+static PATH_MODAL: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn path_step_pending() -> bool { placing() && PATH_STEP.load(Ordering::Acquire) }
+
+pub(super) fn path_modal() -> bool { placing() && PATH_MODAL.load(Ordering::Acquire) }
+
+/// Called once before drawing each ordinary, foreground Training/room HUD frame.
+pub(crate) fn advance_path_preview() {
+    if !path_modal() || !on() { return; }
+    if let Some(mut mode) = BTT.try_lock() {
+        mode.advance_path_preview();
+    }
+}
+
+fn publish_path_input(mode: &Btt) {
+    PATH_STEP.store(mode.path_waits_for_frame(), Ordering::Release);
+    PATH_MODAL.store(mode.path_panel().is_some(), Ordering::Release);
+}
+
 /// Odd generations are active attempts. Both phase publishers hold the mode lock.
 static POST_SIM_ATTEMPT: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "diag")]
@@ -579,26 +647,6 @@ pub fn publish(snapshot: &Snapshot) {
     STREAK_SETTING.store(eggs::choice(snapshot, "btt_hit_streak") == 1, Ordering::Release);
     START_SAVE.store(eggs::choice(snapshot, "btt_start_save") == 1, Ordering::Release);
     PROJECTILES.store(snapshot.get("btt_projectiles").is_none_or(|r| r.get(1) == Some(&1)), Ordering::Release);
-}
-
-static PATH_STEP: AtomicBool = AtomicBool::new(false);
-static PATH_MODAL: AtomicBool = AtomicBool::new(false);
-
-pub(super) fn path_step_pending() -> bool { placing() && PATH_STEP.load(Ordering::Acquire) }
-
-pub(super) fn path_modal() -> bool { placing() && PATH_MODAL.load(Ordering::Acquire) }
-
-/// Called once before drawing each ordinary, foreground Training/room HUD frame.
-pub(crate) fn advance_path_preview() {
-    if !path_modal() || !on() { return; }
-    if let Some(mut mode) = BTT.try_lock() {
-        mode.advance_path_preview();
-    }
-}
-
-fn publish_path_input(mode: &Btt) {
-    PATH_STEP.store(mode.path_waits_for_frame(), Ordering::Release);
-    PATH_MODAL.store(mode.path_panel().is_some(), Ordering::Release);
 }
 
 /// Break the Targets is the running game.
@@ -762,6 +810,11 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         let _ = commit_hot_load(&mut mode, None);
     }
     let _ = sync_course_geometry(&mut mode);
+    if mode.path_draft().is_some() {
+        let stage = mode.stage_id();
+        mode.sample_path_cursor(false, |from, to| super::btt_terrain::mapped(stage, from, to), &mut post_path_edit);
+    }
+    publish_path_input(&mode);
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !starting() {
@@ -793,7 +846,8 @@ fn dispatch(mode: &mut Btt, init: bool) {
 }
 
 /// The layout tick supplies the camera and reads the input-driven editor in one pass.
-pub fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>) -> Option<[crate::model::eggs::Look; LOOKS]> {
+pub(crate) fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>,
+    paths: Option<&mut Option<PathHud>>) -> Option<TargetPictures> {
     if !active || !running() {
         return None;
     }
@@ -801,28 +855,25 @@ pub fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>) -> Opt
     let mut mode = BTT.lock();
     if !mode.paths_current() { return None; }
     mode.see(seen);
-    mode.editor_pictures()
+    let looks = mode.editor_pictures()?;
+    if let Some(paths) = paths { *paths = path_hud(&mode); }
+    Some(TargetPictures { hud: target_numbers(&mode, &looks), looks })
 }
 
 /// Read active targets and break animations after the stock simulation step.
-pub fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> [crate::model::eggs::Look; LOOKS] {
+pub(crate) fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> TargetPictures {
     if !running() {
-        return [None; LOOKS];
+        return TargetPictures::EMPTY;
     }
-    BTT.try_lock().map_or([None; LOOKS], |mut mode| {
-    if mode.path_draft().is_some() {
-        let stage = mode.stage_id();
-        mode.sample_path_cursor(false, |from, to| super::btt_terrain::mapped(stage, from, to), &mut post_path_edit);
-    }
-    publish_path_input(&mode);
-        if !mode.paths_current() { return [None; LOOKS]; }
+    BTT.try_lock().map_or(TargetPictures::EMPTY, |mut mode| {
+        if !mode.paths_current() { return TargetPictures::EMPTY; }
         let pictures = mode.sample_simulation_pictures();
         #[cfg(feature = "diag")]
         if let (Some((frames, key)), Some((at, look))) = (mode.path_sample(), pictures[0]) {
             crate::runtime::diag_reload::path_event(4, key, at, u64::from(frames),
                 (u64::from(sample_id) << 32) | look.picture as u64);
         }
-        pictures
+        TargetPictures { hud: target_numbers(&mode, &pictures), looks: pictures }
     })
 }
 
@@ -886,6 +937,36 @@ fn apply_course_changes(mode: &mut Btt, stage: i32, fighter: Option<usize>) {
                 }
             }
         }
+        let path = request.path().filter(|(edit, origin)| origin.current()
+            && mode.path_edit_matches(edit, origin.rules, origin.mask));
+        if path.is_some_and(|(edit, _)| !mode.path_edit_anchor_settled(edit.slot)) { return; }
+
+        // Keep the old layout if the writer owns the immutable revision.
+        let Some(bank) = RULES.try_lock() else { return; };
+        let handle = change.rules();
+        let applied = bank.geometry(handle).is_some_and(|(compiled, signature)| {
+            if request.epoch != course_epoch() || DEPARTED.load(Ordering::Acquire) { return false; }
+            match change {
+                CourseChange::Load(hot) => {
+                    mode.terrain_load = None;
+                    mode.apply_used_layout(hot);
+                }
+                CourseChange::Rules { handle, prior, mask } => {
+                    if (mode.course_rules(), mode.allowed_path_slots()) != (prior, mask) { return false; }
+                    mode.replace_course_rules(handle);
+                }
+                CourseChange::Path(handle) => {
+                    let Some((edit, _)) = path else { return false; };
+                    mode.apply_path_edit(edit, handle);
+                }
+            }
+            mode.adopt_paths(handle, compiled, signature);
+            if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
+                mode.close_menu(true, false);
+            }
+            publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
+            true
+        });
         ready.pop_front();
         finish_course_request(request, applied);
         // Dispatch this file's accepted use/binding before another Load can replace it.
@@ -926,7 +1007,7 @@ unsafe fn score_attempt(
     #[cfg(feature = "diag")]
     let before = precision.as_deref().map(|run| run.attempt.summary());
     let red = mode.red_mask();
-    let mut wrong = false;
+    let mut wrong = 0u32;
     let broken = mode.pass_indexed_with_key(tick, |i, spot, key| {
         if red >> i & 1 == 0 {
             return hit(i, spot, key, Contact::Ordinary);
@@ -936,39 +1017,9 @@ unsafe fn score_attempt(
             true if tick => {
                 let run = precision.as_deref_mut()?;
                 let (selected, decision) = run.frame.resolve(&mut run.attempt, i);
-                wrong |= decision == Verdict::Wrong;
+                if decision == Verdict::Wrong { wrong |= 1 << i; }
                 selected.and_then(|(source, depth)| hit(i, spot, key, Contact::Selected(source, depth)))
             }
-        let path = request.path().filter(|(edit, origin)| origin.current()
-            && mode.path_edit_matches(edit, origin.rules, origin.mask));
-        if path.is_some_and(|(edit, _)| !mode.path_edit_anchor_settled(edit.slot)) { return; }
-
-        // Keep the old layout if the writer owns the immutable revision.
-        let Some(bank) = RULES.try_lock() else { return; };
-        let handle = change.rules();
-        let applied = bank.geometry(handle).is_some_and(|(compiled, signature)| {
-            if request.epoch != course_epoch() || DEPARTED.load(Ordering::Acquire) { return false; }
-            match change {
-                CourseChange::Load(hot) => {
-                    mode.terrain_load = None;
-                    mode.apply_used_layout(hot);
-                }
-                CourseChange::Rules { handle, prior, mask } => {
-                    if (mode.course_rules(), mode.allowed_path_slots()) != (prior, mask) { return false; }
-                    mode.replace_course_rules(handle);
-                }
-                CourseChange::Path(handle) => {
-                    let Some((edit, _)) = path else { return false; };
-                    mode.apply_path_edit(edit, handle);
-                }
-            }
-            mode.adopt_paths(handle, compiled, signature);
-            if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
-                mode.close_menu(true, false);
-            }
-            publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
-            true
-        });
             _ => None,
         }
     });
@@ -1055,6 +1106,14 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         dispatch(&mut mode, true);
         if on && paths_current && course_snapshot_ready() && !super::states::buff_hold() {
             let tick = mode.keeper(at) && !owners.covers_strip();
+            if tick && mode.phase() == Phase::Placing {
+                mode.settle_path_edit(path_edit_result);
+                if mode.path_draft().is_some() {
+                    let terrain = LiveTerrain::new(at, stage);
+                    mode.sample_path_cursor(true, |from, to| terrain.segment(from, to), &mut post_path_edit);
+                }
+                publish_path_input(&mode);
+            }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
                 super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
             } else {
@@ -1106,14 +1165,6 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     }
     if let Some(text) = mode.notice() {
         HUD.publish(text);
-            if tick && mode.phase() == Phase::Placing {
-                mode.settle_path_edit(path_edit_result);
-                if mode.path_draft().is_some() {
-                    let terrain = LiveTerrain::new(at, stage);
-                    mode.sample_path_cursor(true, |from, to| terrain.segment(from, to), &mut post_path_edit);
-                }
-                publish_path_input(&mode);
-            }
         // For the Eden rows: a line per change, and while Running (its clock changes every frame) every tenth, or on a break.
         #[cfg(feature = "diag")]
         if phase != Phase::Running || broken > 0 || DIAG.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
@@ -1178,6 +1229,13 @@ fn service_course_requests(root: &Path) -> bool {
                     }
                 }
             }
+            CourseAction::Edit(CourseEdit::Path(edit, origin)) => {
+                if origin.current() {
+                    RULES.lock().revise_path(origin.rules, origin.mask, &edit).map(CourseChange::Path)
+                } else {
+                    None
+                }
+            }
             CourseAction::Edit(edit) => {
                 let (current, allowed) = {
                     let ready = COURSE_REPLIES.lock();
@@ -1192,6 +1250,7 @@ fn service_course_requests(root: &Path) -> bool {
                     match edit {
                         CourseEdit::Toggle(selection) => rules.toggle(selection),
                         CourseEdit::Options(options) => rules.options = options,
+                        CourseEdit::Path(..) => return None,
                     }
                     if !rules.fits_record() {
                         notices::post(HEADER, "Course rules exceed 4 KiB", 120, DEFAULT_COLOR);
@@ -1229,13 +1288,6 @@ fn request_course_roots(sweep: &mut CourseSweep) {
     let max_roots = btt::COURSE_MODE_RULE_ROOTS + 2 * HOT + CourseFence::CAPACITY + 1;
     if RULES.lock().len() <= 2 * max_roots { return; }
 
-            CourseAction::Edit(CourseEdit::Path(edit, origin)) => {
-                if origin.current() {
-                    RULES.lock().revise_path(origin.rules, origin.mask, &edit).map(CourseChange::Path)
-                } else {
-                    None
-                }
-            }
     // The game can adopt these replies after publishing its own roots. Pin
     // them before requesting the snapshot. The published hot five stays fixed
     // until this writer finishes or cancels the sweep on its next poll.
@@ -1250,7 +1302,6 @@ fn request_course_roots(sweep: &mut CourseSweep) {
 
 fn reclaim_course_rules(sweep: &mut CourseSweep) {
     let Some(replies) = sweep.replies.take() else { return };
-                        CourseEdit::Path(..) => return None,
     // Let the ordinary edit/load work resume this poll even if the game
     // changed scenes or could not acknowledge in time.
     COURSE_ROOT_REQUEST.store(0, Ordering::Release);

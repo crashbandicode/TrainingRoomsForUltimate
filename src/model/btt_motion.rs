@@ -146,6 +146,45 @@ impl<const N: usize> MotionPath<N> {
     }
 }
 
+impl MotionPath<MAX_PATH_VERTICES> {
+    fn authored_position(&self, anchor: [f32; 2], distance: u32) -> [f32; 2] {
+        if distance == 0 {
+            return anchor;
+        }
+        let (from, to, progress, span) = self.span_at(distance);
+        let start = if from == 0 {
+            anchor
+        } else {
+            tenth_world(self.knots[from])
+        };
+        if progress == 0 {
+            return start;
+        }
+        // The arc length is fixed-point. Interpolate on the authored segment
+        // so a knot clipped to a solid boundary stays on that boundary.
+        let end = tenth_world(self.knots[to]);
+        let fraction = f64::from(progress) / f64::from(span);
+        core::array::from_fn(|axis| {
+            let a = f64::from(start[axis]);
+            (a + (f64::from(end[axis]) - a) * fraction) as f32
+        })
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(super) fn visit_dots(&self, anchor: [f32; 2], budget: u32, mut visit: impl FnMut([f32; 2])) {
+        let length = self.length();
+        if length == 0 {
+            visit(anchor);
+            return;
+        }
+        let intervals = length.div_ceil(4 * SUBUNITS as u32).min(budget - 1);
+        for i in 0..=intervals {
+            let distance = u64::from(i) * u64::from(length) / u64::from(intervals);
+            visit(self.authored_position(anchor, distance as u32));
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct CompiledPaths {
     paths: [MotionPath<MAX_PATH_VERTICES>; MAX_MOVING_PATHS],
@@ -226,6 +265,25 @@ impl CompiledPaths {
         self.by_slot.get(slot).filter(|&&i| i != NO_PATH).map(|&i| usize::from(i))
     }
 
+    /// Authored span for bounded stage validation, with the original anchor.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn segment(&self, slot: usize, anchor: [f32; 2], span: usize) -> Option<[[f32; 2]; 2]> {
+        let path = &self.paths[self.index(slot)?];
+        (span + 1 < usize::from(path.len)).then(|| {
+            let from = if span == 0 { anchor } else { tenth_world(path.knots[span]) };
+            [from, tenth_world(path.knots[span + 1])]
+        })
+    }
+
+    pub(crate) fn path_edit(&self, slot: usize, anchor: [f32; 2]) -> Option<PathEdit> {
+        let path = &self.paths[self.index(slot)?];
+        let mut via = [[0; 2]; MAX_VIA];
+        let len = usize::from(path.len) - 1;
+        via[..len].copy_from_slice(&path.knots[1..=len]);
+        Some(PathEdit { slot: slot as u8, anchor, via, len: len as u8, speed: path.speed,
+            back_and_forth: path.back_and_forth })
+    }
+
     /// One sample per moving slot for the whole keeper interval.
     pub(crate) fn sample(&self, anchors: &[[f32; 2]], allowed: u32, tick: u32) -> [[f32; 2]; MAX_MOVING_PATHS] {
         let mut poses = [[0.0; 2]; MAX_MOVING_PATHS];
@@ -248,45 +306,12 @@ impl CompiledPaths {
             return anchor;
         };
         let distance = path.distance(tick);
-        if distance == 0 {
-            return anchor;
-        }
-        let (from, to, progress, span) = path.span_at(distance);
-        let start = if from == 0 {
-            anchor
-        } else {
-            tenth_world(path.knots[from])
-        };
-        if progress == 0 {
-            return start;
-        }
-        // The arc length is fixed-point. Interpolate on the authored segment
-        // so a knot clipped to a solid boundary stays on that boundary.
-        let end = tenth_world(path.knots[to]);
-        let fraction = f64::from(progress) / f64::from(span);
-        core::array::from_fn(|axis| {
-    /// Authored span for bounded stage validation, with the original anchor.
+        path.authored_position(anchor, distance)
+    }
+
     #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn segment(&self, slot: usize, anchor: [f32; 2], span: usize) -> Option<[[f32; 2]; 2]> {
-        let path = &self.paths[self.index(slot)?];
-        (span + 1 < usize::from(path.len)).then(|| {
-            let from = if span == 0 { anchor } else { tenth_world(path.knots[span]) };
-            [from, tenth_world(path.knots[span + 1])]
-        })
-    }
-
-    pub(crate) fn path_edit(&self, slot: usize, anchor: [f32; 2]) -> Option<PathEdit> {
-        let path = &self.paths[self.index(slot)?];
-        let mut via = [[0; 2]; MAX_VIA];
-        let len = usize::from(path.len) - 1;
-        via[..len].copy_from_slice(&path.knots[1..=len]);
-        Some(PathEdit { slot: slot as u8, anchor, via, len: len as u8, speed: path.speed,
-            back_and_forth: path.back_and_forth })
-    }
-
-            let a = f64::from(start[axis]);
-            (a + (f64::from(end[axis]) - a) * fraction) as f32
-        })
+    pub(super) fn route(&self, slot: usize) -> Option<&MotionPath<MAX_PATH_VERTICES>> {
+        self.index(slot).map(|index| &self.paths[index])
     }
 
     pub(crate) fn signature(&self, allowed_slots: u32) -> u64 {
@@ -436,6 +461,19 @@ impl PathDraft {
         &self.via[..self.len]
     }
 
+    /// The draft has no published route yet. Bound its measure to its accepted vertices.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(super) fn render_path(&self) -> Option<MotionPath<MAX_PATH_VERTICES>> {
+        let len = self.len + 1;
+        let mut knots = [[0; 2]; MAX_PATH_VERTICES];
+        knots[1..len].copy_from_slice(self.via());
+        let anchor = self.anchor.map(fixed_anchor);
+        let points = core::iter::once(Some([anchor[0]?, anchor[1]?])).chain(
+            self.via().iter().map(|&[x, y]| Some([fixed_tenth(x)?, fixed_tenth(y)?])),
+        );
+        MotionPath::compile(knots, len, 0, false, points)
+    }
+
     pub fn sample(
         &mut self,
         cursor: [f32; 2],
@@ -546,6 +584,22 @@ mod tests {
     }
 
     #[test]
+    fn draft_dots_include_the_anchor_and_latest_accepted_end() {
+        let anchor = [0.0, 0.0];
+        let mut draft = PathDraft::new(anchor);
+        let mut dots = Vec::new();
+        draft.render_path().unwrap().visit_dots(anchor, 6, |point| dots.push(point));
+        assert_eq!(dots, [anchor]);
+
+        assert_eq!(draft.sample([12.0, 0.0], |_, to| Some(to), |_, _| true), DraftSample::Accepted);
+        assert_eq!(draft.sample([12.0, 8.0], |_, to| Some(to), |_, _| true), DraftSample::Accepted);
+        assert_eq!(draft.sample([30.0, 8.0], |_, to| Some(to), |_, _| false), DraftSample::Blocked);
+        dots.clear();
+        draft.render_path().unwrap().visit_dots(anchor, 6, |point| dots.push(point));
+        assert_eq!(dots, [anchor, [4.0, 0.0], [8.0, 0.0], [12.0, 0.0], [12.0, 4.0], [12.0, 8.0]]);
+    }
+
+    #[test]
     fn compiled_polyline_carries_across_bends_and_reversal_or_stops() {
         let anchor = [0.0, 0.0];
         let via = [[30, 40], [30, 40], [30, 65]];
@@ -583,22 +637,6 @@ mod tests {
         for (speed, end) in [(512, 120), (1024, 60), (2048, 30)] {
             let paths = [route(0, &points, speed, true)];
             let a = CompiledPaths::compile(&[anchor], &paths).unwrap();
-    #[test]
-    fn draft_dots_include_the_anchor_and_latest_accepted_end() {
-        let anchor = [0.0, 0.0];
-        let mut draft = PathDraft::new(anchor);
-        let mut dots = Vec::new();
-        draft.render_path().unwrap().visit_dots(anchor, 6, |point| dots.push(point));
-        assert_eq!(dots, [anchor]);
-
-        assert_eq!(draft.sample([12.0, 0.0], |_, to| Some(to), |_, _| true), DraftSample::Accepted);
-        assert_eq!(draft.sample([12.0, 8.0], |_, to| Some(to), |_, _| true), DraftSample::Accepted);
-        assert_eq!(draft.sample([30.0, 8.0], |_, to| Some(to), |_, _| false), DraftSample::Blocked);
-        dots.clear();
-        draft.render_path().unwrap().visit_dots(anchor, 6, |point| dots.push(point));
-        assert_eq!(dots, [anchor, [4.0, 0.0], [8.0, 0.0], [12.0, 0.0], [12.0, 4.0], [12.0, 8.0]]);
-    }
-
             let b = CompiledPaths::compile(&[anchor], &paths).unwrap();
             assert_eq!(a.position(0, anchor, end - 1)[0], 60.0 - world(speed as i32));
             assert_eq!(a.position(0, anchor, end), [60.0, 0.0]);
