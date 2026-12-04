@@ -312,7 +312,7 @@ lib_unit_tests! {
         let compiled = motion::CompiledPaths::compile(editor.mode.layout(), &paths).unwrap();
         editor.mode.replace_course_rules(old_handle);
         editor.mode.adopt_paths(old_handle, &compiled, compiled.signature(u32::MAX));
-        editor.mode.adopt([Some(hot_layout("moving", &current, old_handle)), None, None, None, None], false);
+        editor.mode.adopt([Some(hot_layout("moving", &current, old_handle)), None, None, None, None], SaveReceipt::Listed);
         editor.mode.begin_path(PathEntry::Trace, 6, false);
         assert!(editor.mode.path_draft().is_none(), "a seventh moving target remains unavailable");
         let slot = 5;

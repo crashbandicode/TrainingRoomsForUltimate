@@ -135,7 +135,7 @@ macro_rules! ray_predicate {
     ($reason:ident, $from:expr, $to:expr, $detail:expr) => {{
         #[cfg(all(feature = "diag", target_os = "switch"))]
         {
-            use crate::runtime::diag_reload::{pack_floats, path_event};
+            use crate::runtime::{pack_floats, path_event};
             path_event(40, RayPredicate::$reason as u64, $from, pack_floats($to), pack_floats($detail));
         }
     }};
@@ -627,7 +627,7 @@ lib_unit_tests! {
     fn btt_terrain_point_platform_classification_uses_the_exact_segment() {
         let platform = Met { ends: [[2., 4.], [4., 6.]], stand: true, through: true };
         let upper = Met { ends: [[2., 8.], [4., 8.]], stand: true, through: true };
-        let mut column = Column(|[x, from], to| {
+        let mut column = Column(|[x, from]: Point, to: f32| {
             Ok([upper, platform].into_iter().find(|line| {
                 (2.0..=4.0).contains(&x)
                     && line.height(x).is_some_and(|y| (to..=from).contains(&y))

@@ -186,20 +186,6 @@ pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
     to
 }
 
-/// A contact on a verified main component, including its vertices.
-pub fn on_main_boundary(main: &[Segment], point: Point) -> bool {
-    if !(3..=OUTLINE_MAX_SEGMENTS).contains(&main.len()) {
-        return false;
-    }
-    let point = point.map(f64::from);
-    main.iter().any(|&[a, b]| {
-        let a = a.map(f64::from);
-        let b = b.map(f64::from);
-        let cross = cursor_cross(cursor_delta(b, a), cursor_delta(point, a));
-        cursor_on_edge(point, a, b, cross)
-    })
-}
-
 /// The boundary itself is outside the strict solid interior.
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) fn inside_main(main: &[Segment], point: Point) -> bool {
@@ -240,7 +226,7 @@ fn cursor_cross(a: [f64; 2], b: [f64; 2]) -> f64 {
 #[cfg(test)]
 mod cursor_clip_tests {
     lib_unit_tests! {
-    use super::{on_main_boundary, stop_cursor, Outline, Point};
+    use super::{stop_cursor, Outline, Point};
 
     fn shape(points: &[Point]) -> Outline {
         let mut outline = Outline::new();
@@ -260,19 +246,6 @@ mod cursor_clip_tests {
         assert_eq!(stop_cursor(body.segments(), [-8.0, -2.0], [8.0, -2.0]), [-4.0, -2.0]);
         assert_eq!(stop_cursor(body.segments(), [8.0, -2.0], [-8.0, -2.0]), [4.0, -2.0]);
         assert_eq!(stop_cursor(body.segments(), [0.0, -8.0], [0.0, 2.0]), [0.0, -4.0]);
-    }
-
-    #[test]
-    fn main_boundary_distinguishes_wall_contact_from_nearby_air_and_solid() {
-        let body = box_stage();
-        let main = body.segments();
-        let wall = stop_cursor(main, [-8.0, -2.0], [8.0, -2.0]);
-        assert!(on_main_boundary(main, wall));
-        assert!(on_main_boundary(main, [-4.0, 0.0]));
-        assert!(!on_main_boundary(main, [-4.01, -2.0]));
-        assert!(!on_main_boundary(main, [-3.99, -2.0]));
-        assert!(!on_main_boundary(main, [-4.0, -4.01]));
-        assert!(!on_main_boundary(&[], wall));
     }
 
     #[test]

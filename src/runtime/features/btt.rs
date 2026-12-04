@@ -660,7 +660,7 @@ static READ: AtomicBool = AtomicBool::new(false);
 /// The game thread's asks, in order; four is more than a player can ask for in one poll of the writer.
 static ASKS: Mailbox<(CourseEpoch, Ask), 4> = Mailbox::new();
 /// What the writer last listed (stage, its hot five, whether it answers a Save), and the last generation the game thread took.
-static RESULT: Published<(i32, Five, bool)> = Published::new((NONE, [None; HOT], false));
+static RESULT: Published<(i32, Five, btt::SaveReceipt)> = Published::new((NONE, [None; HOT], btt::SaveReceipt::Listed));
 static SEEN: AtomicU32 = AtomicU32::new(0);
 static HUD: Published<crate::model::storage::FixedPath<96>> = Published::new(crate::model::storage::FixedPath::new());
 
@@ -1154,18 +1154,17 @@ unsafe fn score_attempt(
 #[inline(never)]
 unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: CourseEpoch) {
     let terrain = LiveTerrain::new(at, stage);
+    let mut refused_save = false;
     ASKS.resolve_held(|(epoch, ask)| {
         if *epoch != save_at || save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
             *ask = Ask::Discard;
             return;
         }
-        let omitted = ask.check_save(|point| terrain.point(point));
+        ask.check_save(|point| terrain.point(point));
         if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
             *ask = Ask::Discard;
-        } else if omitted != 0 {
-            let text = if matches!(ask, Ask::Discard) { "No layout saved · all targets were refused" }
-                else { "Refused targets left out of saved layout" }; // restriction: btt-placement-terrain
-            notices::post(HEADER, text, 120, DEFAULT_COLOR);
+        } else {
+            refused_save |= matches!(ask, Ask::Discard);
         }
     });
     if save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
@@ -1177,6 +1176,7 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
                 crate::model::btt_terrain::PointCheck::Unread
             }
         });
+        if refused_save { mode.refused_save(); }
     } else {
         mode.discard_placements();
     }
@@ -1492,12 +1492,13 @@ fn reclaim_course_rules(sweep: &mut CourseSweep) {
 /// The writer thread, every poll: the game thread's asks (a Save makes a new file, a Load uses one, a Delete removes one), then,
 /// when anything changed or was asked for, this stage's hot five for the game thread.
 pub(super) fn service(sweep: &mut CourseSweep) {
-    let (root, mut asked, mut saved) = (Path::new(ROOT), false, false);
+    use btt::SaveReceipt;
+    let (root, mut asked, mut saved) = (Path::new(ROOT), false, SaveReceipt::Listed);
     ASKS.drain(|(epoch, ask)| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple, handle, allowed, 0)
-                if epoch == save_epoch() && !DEPARTED.load(Ordering::Acquire) => {
+            Ask::Save(stage, n, at, purple, handle, allowed, omitted)
+                if !ask.save_needs_check() && epoch == save_epoch() && !DEPARTED.load(Ordering::Acquire) => {
                 let course = {
                     let bank = RULES.lock();
                     bank.get(handle).zip(bank.authored_paths(handle)).map(|(precision, paths)| {
@@ -1509,7 +1510,10 @@ pub(super) fn service(sweep: &mut CourseSweep) {
                 course.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|(precision, paths)| {
                     btt::save_new_with_paths(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
                         START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),
-                        (precision, paths)).map(|_| saved = true)
+                        (precision, paths)).map(|_| {
+                        if omitted != 0 { saved = SaveReceipt::Omitted; }
+                        else if saved == SaveReceipt::Listed { saved = SaveReceipt::Saved; }
+                    })
                 })
             }
             Ask::Save(..) | Ask::Discard => Ok(()),
@@ -1538,7 +1542,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
         #[cfg(feature = "diag")]
         {
             let first = rows.first().map_or("", |r| r.1.name.as_str());
-            diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={saved} first=\"{first}\"", rows.len()));
+            diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={} first=\"{first}\"", rows.len(), saved != SaveReceipt::Listed));
         }
         #[cfg(not(feature = "diag"))]
         let _ = skipped;
@@ -1548,7 +1552,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
 
 // Keep the five-layout snapshots off the call path that loads a saved recording.
 #[inline(never)]
-fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: bool, sweep: &mut CourseSweep) {
+fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: btt::SaveReceipt, sweep: &mut CourseSweep) {
     let five = {
         let mut bank = RULES.lock();
         btt::five_with_rules(rows, hot, |layout| bank.intern_layout(layout))
