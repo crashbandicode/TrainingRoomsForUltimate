@@ -85,7 +85,7 @@ mod btt {
         }
     }
 }
-use btt::motion;
+use btt::{motion, PlacementStep};
 #[derive(Clone, Copy, Debug)]
 HOT
 #[derive(Clone, Copy, Debug)]
@@ -197,6 +197,10 @@ mod egg_zone {
     pub fn with_main<T>(_: i32, _: Option<[f32; 2]>, _: impl FnOnce(()) -> T) -> Option<T> { None }
 }
 mod model {
+    pub mod game_speed {
+        #[derive(PartialEq)]
+        pub enum Speed { X1, OneFrame }
+    }
     pub mod hw_evidence { pub enum BttPath { SelectedBreak, AnyBreak } }
     pub mod edge_juggle {
         pub mod perfect {
@@ -399,17 +403,11 @@ fn main() {
     assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]));
     assert!(!b.path_edit_matches(&edit, b.rules, b.allowed_paths));
     close_options::check();
+    b.phase = Phase::Placing;
     step_load::check(&mut b);
 }
 
 use step_load::publish_path_input;
-
-mod model {
-    pub mod game_speed {
-        #[derive(PartialEq)]
-        pub enum Speed { X1, OneFrame }
-    }
-}
 
 mod game_speed {
     use super::{AtomicBool, Ordering, model::game_speed::Speed};
