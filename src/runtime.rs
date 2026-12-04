@@ -14,6 +14,8 @@ mod cut_file;
 pub(crate) mod diag_log;
 #[cfg(feature = "diag")]
 mod diag_reload;
+#[cfg(feature = "diag")]
+pub(crate) use diag_reload::{pack_floats, path_event};
 mod deluxe_overlay;
 mod deluxe_row;
 pub(crate) mod export;

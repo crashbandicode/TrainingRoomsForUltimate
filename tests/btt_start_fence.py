@@ -87,6 +87,7 @@ use btt::motion;
 HOT
 #[derive(Clone, Copy, Debug)]
 ASK
+CHECK_SAVE_CONST
 impl Ask {
     SAVE_NEEDS_CHECK
 }
@@ -590,6 +591,7 @@ mod close_options {
         ("HOT", item(btt, "pub struct Hot").replace('#[cfg(target_os = "switch")]', "")
                  .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
+        ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
         ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),

@@ -674,7 +674,7 @@ fn layout_save_makes_a_new_file_never_overwrites() {
             other => panic!("a new file each time: {other:?}"),
         }
     }
-    s.btt.adopt(three(), true);
+    s.btt.adopt(three(), SaveReceipt::Saved);
     assert_eq!(s.text(), "Saved: Layout 3 · Battlefield");
     s.idle(130);
     assert_eq!(s.text(), "3/30   1/3 Layout 3 · Battlefield: 1", "the new file is chosen, first of the five");
@@ -700,7 +700,7 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     assert!(before_undo.save_needs_check() && after_undo.save_needs_check());
 
     let loaded = hot("held-course", "Held course", &[[60.0, -8.0]]);
-    s.btt.adopt(five_of(&[loaded]), false);
+    s.btt.adopt(five_of(&[loaded]), SaveReceipt::Listed);
     held(&mut s, 0, 0, false, true);
     assert!(s.btt.pending_hot().is_some());
     assert!(s.btt.take_ask().is_none());
@@ -708,10 +708,12 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     let classify = |point| if point == second { PointCheck::OnPlatform } else { PointCheck::Legal };
     assert_eq!(before_undo.check_save(classify), 1);
     assert_eq!(after_undo.check_save(classify), 0);
-    for saved in [before_undo, after_undo] {
+    for (saved, omitted) in [(before_undo, 1), (after_undo, 0)] {
         assert!(!saved.save_needs_check());
         match saved {
-            Ask::Save(10, 1, at, 0, RuleHandle::ANY, _, 0) => assert_eq!(at[0], first),
+            Ask::Save(10, 1, at, 0, RuleHandle::ANY, _, actual) => {
+                assert_eq!((at[0], actual), (first, omitted));
+            }
             other => panic!("held save: {other:?}"),
         }
     }
@@ -723,6 +725,15 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
 }
 
 #[test]
+fn a_saved_layout_with_refusals_names_the_omission_in_the_btt_strip() {
+    let mut s = Sim::placing();
+    s.btt.adopt(three(), SaveReceipt::Omitted);
+    assert_eq!(s.text(), "Saved · refused targets left out · Layout 3 · Battlefield");
+    s.idle(130);
+    assert_eq!(s.text(), "0/30   1/3 Layout 3 · Battlefield: 1");
+}
+
+#[test]
 fn an_entirely_unread_held_save_has_nothing_to_write() {
     let mut s = Sim::placing();
     s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, |_, _, to| to);
@@ -730,6 +741,8 @@ fn an_entirely_unread_held_save_has_nothing_to_write() {
     let mut ask = s.btt.take_ask().unwrap();
     assert_eq!(ask.check_save(|_| PointCheck::Unread), 1);
     assert!(matches!(ask, Ask::Discard));
+    s.btt.refused_save();
+    assert_eq!(s.text(), "No layout saved · all targets were refused");
     s.btt.close_menu(false, false);
     assert!(!s.btt.placement_pending());
     s.btt.check_placements(|_| panic!("cancelled placements cannot be checked"));
@@ -741,7 +754,7 @@ fn an_entirely_unread_held_save_has_nothing_to_write() {
 fn layout_load_puts_the_targets_back() {
     let mut s = Sim::placing();
     s.place_at(0.0, 15.0);
-    s.btt.adopt(three(), false);
+    s.btt.adopt(three(), SaveReceipt::Listed);
     s.tap(&[ZL, DPAD_RIGHT]);
     s.tap(&[ZL, DPAD_RIGHT]);
     assert_eq!(s.text(), "1/30   2/3 Ledge trap: 2");
@@ -751,7 +764,7 @@ fn layout_load_puts_the_targets_back() {
     assert_eq!(s.btt.phase(), Phase::Placing, "still in Placing, to edit or start");
     // The writer's answer: the used file is now the newest; the choice stays on it.
     let f = *s.btt.five();
-    s.btt.adopt(five_of(&[f[1].unwrap(), f[0].unwrap(), f[2].unwrap()]), false);
+    s.btt.adopt(five_of(&[f[1].unwrap(), f[0].unwrap(), f[2].unwrap()]), SaveReceipt::Listed);
     s.idle(130);
     assert_eq!(s.text(), "2/30   1/3 Ledge trap: 2");
     s.tap(&[PLUS]);
@@ -775,7 +788,7 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.layout().len()), ("No saved layouts on this stage yet".to_owned(), 1));
     s.tap(&[ZL, Y]);
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
-    s.btt.adopt(three(), false);
+    s.btt.adopt(three(), SaveReceipt::Listed);
     s.idle(130);
     assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  R trace  ZR options", "nothing chosen yet");
     let mut seen = vec![];
@@ -799,7 +812,7 @@ fn layout_chords_step_the_hot_five() {
     assert!(s.btt.five().iter().all(Option::is_none));
     // Outside Placing the save-state chords are not ours: nothing is asked, and the controller stays the game's.
     let mut r = ready_with_three();
-    r.btt.adopt(three(), false);
+    r.btt.adopt(three(), SaveReceipt::Listed);
     let pad = Pad { held: bits(&[ZL, DPAD_DOWN]), pressed: bits(&[ZL, DPAD_DOWN]), save: true, ..Pad::default() };
     assert!(!r.btt.feed(pad), "not hidden from the game");
     assert!(r.btt.take_ask().is_none());
@@ -1336,6 +1349,10 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
 #[test]
 fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_writes() {
     let source = include_str!("../runtime/features/btt.rs");
+    let step = source.split_once("fn publish_path_input(").unwrap().1
+        .split_once("static POST_SIM_ATTEMPT").unwrap().0;
+    assert!(step.contains("mode.placement_pending() || ASKS.has_held()"));
+    assert!(step.contains("PATH_STEP.store("));
     let check = source.split_once("unsafe fn check_placements_live(").unwrap().1
         .split_once("unsafe fn pass(").unwrap().0;
     let save = check.find("ask.check_save(|point| terrain.point(point))").unwrap();
@@ -1350,7 +1367,8 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
     assert!(pass.find("BTT.try_lock()").unwrap() < native && native < load && load < trace);
 
     let writer = source.split_once("pub(super) fn service(").unwrap().1;
-    assert!(writer.find("if epoch == save_epoch()").unwrap() < writer.find("btt::save_new_with_paths").unwrap());
+    assert!(writer.find("if !ask.save_needs_check() && epoch == save_epoch()").unwrap()
+        < writer.find("btt::save_new_with_paths").unwrap());
     assert!(writer.contains("Ask::Save(..) | Ask::Discard => Ok(())"));
 }
 
@@ -1508,7 +1526,7 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
         options: CourseOptions { flash: true, counters: false, random: false },
     };
     first.rules = bank.intern(&precision);
-    sim.btt.adopt(five_of(&[first]), false);
+    sim.btt.adopt(five_of(&[first]), SaveReceipt::Listed);
     assert_eq!(sim.btt.course_rules(), RuleHandle::ANY, "adopting hot files is no load");
     sim.chord(false);
     assert_eq!(sim.btt.course_rules(), first.rules);
@@ -1553,7 +1571,7 @@ fn reclaiming_course_rules_keeps_all_durable_roots_and_drops_old_edits() {
     sim.btt.replace_course_rules(active);
     let mut saved = hot("saved", "Saved", &[[1.0, 15.0]]);
     saved.rules = adopted;
-    sim.btt.adopt(five_of(&[saved]), false);
+    sim.btt.adopt(five_of(&[saved]), SaveReceipt::Listed);
 
     let game = sim.btt.course_rule_roots();
     assert!(game.contains(&kept));

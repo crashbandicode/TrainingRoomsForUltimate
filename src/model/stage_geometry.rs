@@ -186,13 +186,6 @@ pub fn classify(stage: &mut impl Probe, blast: [f32; 4], at: Point) -> Result<Pl
     classify_below(stage, [x, y], bottom, above)
 }
 
-/// The top of enclosing solid terrain, ignoring pass-through floors. A point exactly on a floor stays put.
-pub fn placement_surface(stage: &mut impl Probe, [left, right, top, bottom]: [f32; 4], [x, y]: Point) -> Option<f32> {
-    if !(left <= x && x <= right && bottom <= y && y <= top) { return None; }
-    let (line, height) = nearest_above(stage, x, y, top).ok()??;
-    line.solid_floor().then_some(height)
-}
-
 fn nearest_above(stage: &mut impl Probe, x: f32, y: f32, top: f32) -> Result<Option<(Met, f32)>, Unread> {
     let mut above: Option<(Met, f32)> = None;
     column(stage, x, top, y, false, |line, height| {

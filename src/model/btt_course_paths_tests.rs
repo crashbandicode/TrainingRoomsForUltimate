@@ -76,14 +76,14 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     let (compiled, signature, _) = bank.geometry(old_rule).unwrap();
     mode.adopt_paths(old_rule, compiled, signature);
     mode.close_menu(true, true);
-    mode.adopt(five_with_rules(&[("chosen".to_owned(), selected)], 1, |lay| bank.intern_layout(lay)), false);
+    mode.adopt(five_with_rules(&[("chosen".to_owned(), selected)], 1, |lay| bank.intern_layout(lay)), SaveReceipt::Listed);
 
     mode.feed_cursor(Pad { load: true, ..Pad::default() }, |_, _, to| to);
     assert_eq!(mode.pending_hot().unwrap().id.as_str(), "chosen");
     assert_eq!(mode.layout(), old.targets.as_slice());
     assert_eq!(mode.course_rules(), old_rule);
     assert!(mode.take_ask().is_none());
-    mode.adopt([None; HOT], false);
+    mode.adopt([None; HOT], SaveReceipt::Listed);
     let roots = mode.course_rule_roots();
     assert!(roots.contains(&old_rule));
     assert!(roots.contains(&selected_rule));

@@ -139,6 +139,8 @@ pub type Five = [Option<Hot>; HOT];
 /// use of a file (Load), Delete.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
+    // The final byte is the queued count marked with CHECK_SAVE, or the
+    // number of points excluded after verification.
     Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32, u8),
     Use(i32, FixedPath<48>, u64),
     Delete(FixedPath<48>),
@@ -146,10 +148,15 @@ pub enum Ask {
     Discard,
 }
 
+const CHECK_SAVE: u8 = 0x80;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SaveReceipt { Listed, Saved, Omitted }
+
 impl Ask {
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn save_needs_check(&self) -> bool {
-        matches!(*self, Self::Save(_, _, _, _, _, _, queued) if queued != 0)
+        matches!(*self, Self::Save(_, _, _, _, _, _, queued) if queued & CHECK_SAVE != 0)
     }
 
     /// Certify the pending suffix of the snapshot captured at the Save chord.
@@ -158,7 +165,8 @@ impl Ask {
     pub(crate) fn check_save(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) -> u8 {
         let Self::Save(_, count, at, purple, _, _, queued) = self else { return 0; };
         let original = usize::from(*count);
-        let settled = original - usize::from(*queued);
+        if *queued & CHECK_SAVE == 0 { return 0; }
+        let settled = original - usize::from(*queued & !CHECK_SAVE);
         let mut kept = settled;
         let original_purple = *purple;
         *purple &= (1 << settled) - 1;
@@ -171,7 +179,7 @@ impl Ask {
             }
         }
         let omitted = (original - kept) as u8;
-        *queued = 0;
+        *queued = omitted;
         *count = kept as u8;
         if kept == 0 { *self = Self::Discard; }
         omitted
@@ -1490,14 +1498,20 @@ impl Btt {
 
     /// The writer thread listed this stage's layouts: its hot five. The chosen layout stays chosen while it is in the five;
     /// `saved` answers a Save, whose new file is the first of the five and is chosen.
-    pub fn adopt(&mut self, five: Five, saved: bool) {
+    pub fn adopt(&mut self, five: Five, receipt: SaveReceipt) {
+        let saved = receipt != SaveReceipt::Listed;
         let chosen = self.pick.and_then(|p| self.five[p]).map(|h| h.id);
         self.five = five;
         let same = chosen.and_then(|id| five.iter().position(|h| h.is_some_and(|h| h.id.as_str() == id.as_str())));
         let count = self.count();
         self.pick = if saved { Some(0) } else { same.or(self.pick.map(|p| p.min(count.saturating_sub(1)))) }.filter(|p| *p < count);
         if let Some(first) = five[0].filter(|_| saved) {
-            self.say(false, format_args!("Saved: {}", first.name.as_str()));
+            if receipt == SaveReceipt::Omitted {
+                // restriction: btt-placement-terrain
+                self.say(false, format_args!("Saved · refused targets left out · {}", first.name.as_str()));
+            } else {
+                self.say(false, format_args!("Saved: {}", first.name.as_str()));
+            }
         }
     }
 
@@ -1775,6 +1789,12 @@ impl Btt {
 
     pub(crate) fn placement_pending(&self) -> bool { self.queued != 0 || self.start_queued }
 
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn refused_save(&mut self) {
+        // restriction: btt-placement-terrain
+        self.say(false, format_args!("No layout saved · all targets were refused"));
+    }
+
     fn start_placed(&mut self, preserve_notice: bool) {
         if self.red() == 0 {
             if !preserve_notice { self.say(false, format_args!("Place at least one red target")); }
@@ -1821,7 +1841,8 @@ impl Btt {
         } else {
             // Rounding can put a certified point in solid terrain or change a path's first span.
             let purple = self.purple as u32 | self.queued_purple;
-            self.ask = Some(Ask::Save(self.stage, count as u8, self.at, purple, self.rules, self.allowed_paths, self.queued));
+            let queued = if self.queued == 0 { 0 } else { self.queued | CHECK_SAVE };
+            self.ask = Some(Ask::Save(self.stage, count as u8, self.at, purple, self.rules, self.allowed_paths, queued));
         }
     }
 
