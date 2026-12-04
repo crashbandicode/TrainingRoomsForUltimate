@@ -205,6 +205,8 @@ pub struct Sample {
     pub overlay: bool,
     /// The input display is drawn, so the scroll may open.
     pub strip: bool,
+    /// Buttons of an active placement gesture for this poll.
+    pub gesture: u16,
 }
 
 impl Sample {
@@ -215,6 +217,7 @@ impl Sample {
             gamecube: style == STYLE_GAMECUBE,
             overlay: false,
             strip: false,
+            gesture: 0,
         }
     }
 
@@ -225,6 +228,14 @@ impl Sample {
 
     pub const fn with_strip(self, strip: bool) -> Self {
         Self { strip, ..self }
+    }
+
+    pub const fn with_gesture(self, gesture: u16) -> Self {
+        Self { gesture, ..self }
+    }
+
+    fn allows_shortcut(self, chord: Chord) -> bool {
+        chord.0 & !self.gesture != 0
     }
 }
 
@@ -286,7 +297,7 @@ pub fn passes_row(chord: Chord, sample: Sample, rc8_row: bool) -> bool {
 /// the chord was pressed. An empty chord never passes; extra buttons do not disqualify.
 pub fn passes(chord: Chord, sample: Sample) -> bool {
     let set = chord.0;
-    if set == 0 || set & sample.pressed == 0 {
+    if !sample.allows_shortcut(chord) || set & sample.pressed == 0 {
         return false;
     }
     (0..BUTTONS as u8).any(|h| {
@@ -520,7 +531,12 @@ impl Detector {
                 passed |= request.bit();
             }
         }
-        let open = chords.shortcuts.passes(|b| sample.held & (1 << b) != 0, |b| sample.pressed & (1 << b) != 0);
+        let [first, second] = chords.shortcuts.slots().map(|chord| {
+            if sample.allows_shortcut(chord) { chord } else { Chord::NONE }
+        });
+        let open = MenuShortcuts::new(first, second).passes(
+            |b| sample.held & (1 << b) != 0, |b| sample.pressed & (1 << b) != 0,
+        );
         if fired == 0 && !open {
             self.scroll_event = self.scroll.poll(sample, false, sample.strip);
             fired |= self.scroll.hidden();
