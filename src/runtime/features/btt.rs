@@ -881,12 +881,12 @@ fn dispatch(mode: &mut Btt, init: bool) {
 }
 
 /// The layout tick supplies the camera and reads the input-driven editor in one pass.
-pub(crate) fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>,
+pub(crate) fn editor_pictures(active: bool, read_camera_view: impl FnOnce() -> Option<View>,
     paths: Option<&mut Option<PathHud>>) -> Option<TargetPictures> {
     if !active || !running() {
         return None;
     }
-    let seen = view();
+    let seen = read_camera_view();
     let mut mode = BTT.lock();
     if !mode.paths_current() { return None; }
     mode.see(seen);
