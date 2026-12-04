@@ -803,7 +803,13 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
         else { mode.feed_cursor(pad, |id, from, to| {
-            super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to)
+            let clipped = super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to);
+            #[cfg(feature = "diag")]
+            if clipped != to {
+                use crate::runtime::diag_reload::{pack_floats, path_event};
+                path_event(23, id as u64, from, pack_floats(to), pack_floats(clipped));
+            }
+            clipped
         }) };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
