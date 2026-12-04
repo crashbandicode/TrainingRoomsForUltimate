@@ -1450,13 +1450,20 @@ impl Panes {
             self.trace_text(p::IDX_BUFF_OVERLAY_LABEL + slot, frame_label.units(), [offset, -405.0, 440.0],
                 [1.68, 1.52], TEXT);
         }
-        text(p::IDX_BUFF_OVERLAY_LABEL + 5, -745.0, -268.0, 390.0, TEXT, format_args!("Trace editor"));
+        // restriction: trace-pose
+        let title = if view.pose_refused { "Pose unavailable here" }
+            else if view.truncated { "Trace memory full" }
+            else { "Trace editor" };
+        text(p::IDX_BUFF_OVERLAY_LABEL + 5, -745.0, -268.0, 390.0, TEXT, format_args!("{title}"));
         text(p::IDX_BUFF_OVERLAY_LABEL + 4, 657.0, -268.0, 440.0, TEXT, format_args!("Player 1 · {}", if view.playing { "Playing" } else { "Paused" }));
         self.draw_trace_step_icons();
-        // restriction: trace-pose
-        let hints = if view.pose_refused { "Pose unavailable here. B back" }
-            else if view.truncated { "Trace memory full. Left/Right frame   Up/Down hitbox   A choose   B back" }
-            else { "Left/Right frame   Up/Down hitbox   A choose   X preview   B back" };
+        let hints = if view.playing { "X/B pause" }
+            else if view.selection.clear_armed() { "Y again clear all   B back" }
+            else if view.selection.editing() {
+                "Left/Right frame   L/R selected   A remove   Up/Down frame hitbox   Y clear all   B back"
+            } else {
+                "Left/Right frame   Up/Down hitbox   A choose   L/R selected   Y clear all   X preview   B back"
+            };
         text(IDX_HINT, 0.0, -500.0, 1750.0, TEXT_DIM, format_args!("{hints}"));
         let midpoint = |a: [f32; 3], b: [f32; 3]| core::array::from_fn(|i| a[i].midpoint(b[i]));
         let mut centers = [[f32::NAN; 2]; TRACE_HITS];
@@ -1495,7 +1502,7 @@ impl Panes {
                     (u64::from(shape.key.ordinal) << 32) | (u64::from(shape.key.slot) << 16) | u64::from(shape.id));
                 focus = true;
                 let color = if selected.is_some() { green } else { TEXT };
-                let caption = if selected.is_some() { "Selected hitbox" } else { "A choose hitbox" };
+                let caption = if selected.is_some() { "A remove hitbox" } else { "A choose hitbox" };
                 let extent = [shape.pill.0, shape.pill.1].into_iter()
                     .flat_map(|end| [-shape.pill.2, shape.pill.2].map(|dy| [end[0], end[1] + dy, end[2]]))
                     .filter_map(|point| hitbox::trace_point(point))
@@ -1526,8 +1533,22 @@ impl Panes {
         if !focus {
             self.hide(IDX_GREEN);
             self.hide(p::IDX_BUFF_OVERLAY_LABEL + 2);
-            self.hide(p::IDX_BUFF_OVERLAY_LABEL + 7);
             for i in 24..28 { self.hide(IDX_TILE_STRIPE + i); }
+            let heading = p::IDX_BUFF_OVERLAY_LABEL + 7;
+            if view.selection.editing() {
+                let mut label = Text::<64>::new();
+                match view.selected_edit() {
+                    Some((total, Some((index, entry)))) => {
+                        let _ = write!(label, "Selected {index}/{total} · Hitbox #{}", entry.number);
+                        write_trace_source(&mut label, entry.key.kind, entry.key.slot);
+                    }
+                    Some((_, None)) => { let _ = label.write_str("No selected hitboxes"); }
+                    None => { let _ = label.write_str("Updating selection"); }
+                }
+                self.label(heading, label.units(), -650.0, -405.0, 545.0, green);
+            } else {
+                self.hide(heading);
+            }
         }
     }
 

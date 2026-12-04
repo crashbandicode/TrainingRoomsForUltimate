@@ -119,8 +119,21 @@ fn unavailable_projectiles_leave_melee_and_placement_usable() {
 }
 
 #[test]
+fn any_hit_is_a_course_option_and_can_restore_the_selection_mode() {
+    let mut m = menu();
+    let requirement = row("btt_requirement");
+    m.cycle(requirement, false);
+    assert_eq!(m.value(requirement), RowValue::Choice(Some(2)), "Any hit is available from the default");
+    let off = m.take_outbox().course_options.expect("write the course option");
+    assert_eq!(serde_json::to_value(off).unwrap()["any_hit"], true);
+    m.cycle(requirement, true);
+    assert_eq!(m.value(requirement), RowValue::Choice(Some(0)));
+    assert_eq!(m.take_outbox().course_options, Some(crate::model::btt::CourseOptions::default()));
+}
+
+#[test]
 fn precision_options_follow_the_loaded_course() {
-    let options = crate::model::btt::CourseOptions { random: true, flash: false, counters: true };
+    let options = crate::model::btt::CourseOptions { random: true, flash: false, counters: true, any_hit: false };
     let mut menu = Menu::new(Settings::factory(), Env { course_options: options, ..Env::default() });
     assert_eq!(menu.value(row("btt_accuracy")), RowValue::Choice(Some(1)));
     assert_eq!(menu.value(row("btt_requirement")), RowValue::Choice(Some(1)));

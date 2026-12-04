@@ -211,7 +211,8 @@ impl Precision {
 struct Mutex;
 impl Mutex { fn try_lock(&self) -> Option<&mut Precision> { None } }
 static PRECISION: std::sync::OnceLock<Mutex> = std::sync::OnceLock::new();
-struct Definition { selections: [u8; 0] }
+struct Definition;
+impl Definition { fn required_hits(&self) -> &[u8] { &[] } }
 fn with_course_definition<T>(read: impl FnOnce(Option<(&Definition, u64)>) -> T) -> T {
     assert!(WRITER_BUSY.load(Ordering::Acquire));
     read(None)
@@ -541,7 +542,7 @@ mod close_options {
     }
 
     pub fn check() {
-        let options = CourseOptions { flash: true, counters: false, random: true };
+        let options = CourseOptions { flash: true, counters: false, random: true, any_hit: false };
         expect_post(options, 0);
 
         // A close retained the old opening while Training left and returned to the same stage.
@@ -584,7 +585,7 @@ mod close_options {
         ("COURSE_EPOCH_STRUCT", "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n" + item(runtime, "struct CourseEpoch")),
         ("COURSE_EPOCH_ROOT_FN", item(runtime, "fn course_epoch(").replace("super::practice", "practice")),
         ("COURSE_EPOCH_FN", item(runtime, "fn course_epoch(")),
-        ("COURSE_OPTIONS", item(btt, "pub struct CourseOptions")),
+        ("COURSE_OPTIONS", "\n".join(line for line in item(btt, "pub struct CourseOptions").splitlines() if "#[serde" not in line)),
         ("MENU_GENERATION_FN", item(runtime, "pub(crate) fn menu_generation(")),
         ("POST_COURSE_FN", item(runtime, "fn post_course(")),
         ("SET_COURSE_OPTIONS_FN", item(runtime, "pub fn set_course_options(")),

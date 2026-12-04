@@ -278,7 +278,7 @@ fn precision_file_keeps_legacy_signature_and_round_trips_phase_ordinals() {
     }"#).unwrap();
     let legacy = old.selections[0].key;
     let mut options = DefaultHasher::new();
-    old.options.hash(&mut options);
+    (true, true, true).hash(&mut options); // The three fields hashed by the published build.
     let mut entry = DefaultHasher::new();
     (legacy.kind, legacy.motion, legacy.slot, legacy.part, legacy.line, 7_u32).hash(&mut entry);
     assert_eq!(old.signature(), options.finish().wrapping_add(entry.finish()));
@@ -329,7 +329,7 @@ fn precision_course_round_trips_through_save_use_rename_duplicate_and_hot_five()
     let root = scratch.join("root");
     let precision = CoursePrecision {
         selections: vec![numbered(0, 0x1234567890), numbered(7, 0x1001234567890)],
-        options: CourseOptions { flash: true, counters: true, random: true },
+        options: CourseOptions { flash: true, counters: true, random: true, any_hit: false },
     };
     let id = save_new_with_precision(&root, 10, "Battlefield", &[[0.0, 15.0], [20.0, 15.0]], 2,
         Some("0000000000000001".into()), &precision).unwrap();
@@ -394,7 +394,7 @@ fn precision_course_toggle_keeps_saved_numbers_and_interned_rules_immutable() {
     let second = numbered(1, 20);
     let third = numbered(6, 30);
     rules.toggle(first);
-    assert_eq!(rules.options, CourseOptions { flash: true, counters: true, random: false });
+    assert_eq!(rules.options, CourseOptions { flash: true, counters: true, random: false, any_hit: false });
     let mut bank = CourseRuleBank::new();
     let original = bank.intern(&rules);
     rules.toggle(second);
@@ -419,7 +419,7 @@ const START_SAVE: &str = "0000000000000001";
 fn fixture_precision() -> CoursePrecision {
     CoursePrecision {
         selections: vec![numbered(7, 0x1234_5678)],
-        options: CourseOptions { flash: true, counters: true, random: true },
+        options: CourseOptions { flash: true, counters: true, random: true, any_hit: false },
     }
 }
 
@@ -429,6 +429,27 @@ fn fixture_paths() -> Vec<SavedPath> {
         SavedPath { slot: 1, via: vec![[190, 150], [160, 180]], speed: 1024, back_and_forth: false },
         SavedPath { slot: 2, via: vec![[19, 65]], speed: 2048, back_and_forth: true },
     ]
+}
+
+#[test]
+fn any_hit_layout_keeps_inactive_rules_through_save_and_load() {
+    let mut value: serde_json::Value = serde_json::from_slice(MOVING_V4).unwrap();
+    value["precision"]["options"]["any_hit"] = true.into();
+    let mut layout: Layout = serde_json::from_value(value).unwrap();
+    let root = dir("any-hit-with-choices");
+    let store = library(&root);
+    let id = store.save_new(&layout).unwrap();
+    let saved = store.load(&id).unwrap();
+    assert_eq!(saved.schema_version, 4);
+    assert_eq!(saved.precision.selections, fixture_precision().selections);
+    assert_eq!(serde_json::to_value(&saved.precision.options).unwrap()["any_hit"], true);
+    let mut bank = CourseRuleBank::new();
+    let off = bank.intern_layout(&saved).unwrap();
+    assert!(!bank.geometry(off).unwrap().2, "ordinary scoring must not request trace hit identity");
+    layout.precision.options = fixture_precision().options;
+    let on = bank.intern_layout(&layout).unwrap();
+    assert!(bank.geometry(on).unwrap().2);
+    assert_eq!(bank.get(off).unwrap().selections, bank.get(on).unwrap().selections);
 }
 
 #[test]
