@@ -236,7 +236,9 @@ fn crash0900_r3_every_lifecycle_exit_raises_the_generation() {
     let roster = std::fs::read_to_string(format!("{root}/src/runtime/roster/character_roster.rs")).unwrap();
     let scene = roster.split("pub fn scene_changed(mode: game_mode::Mode) {").nth(1).expect("scene_changed");
     assert!(scene[..200].contains("crate::model::lra_reset::lifecycle_exit();"), "scene change raises it first");
+    assert!(scene.split("body_bank::scene_changed()").next().unwrap().contains("diag_log::retire_evidence();"));
     let departure = roster.split("if practice_departure {").nth(1).expect("the P1 departure block");
+    assert!(departure.split("sources::scene_changed()").next().unwrap().contains("diag_log::retire_evidence();"));
     assert!(departure[..400].contains("crate::model::lra_reset::lifecycle_exit();"), "P1 entry destruction raises it");
 }
 

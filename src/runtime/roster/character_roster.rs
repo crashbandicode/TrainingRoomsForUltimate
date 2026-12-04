@@ -255,6 +255,14 @@ impl Selection {
     }
 }
 
+fn resolve_form_palette(role: Role, look: FighterLook, inherited: u8) -> Option<u8> {
+    let costume = look.requested_costume(inherited)?;
+    if let (None, Some(form)) = (look.costume(), look.fighter.form()) {
+        crate::runtime::diag_log::form_palette(matches!(role, Role::Cpu), look.kind(), form.index(), inherited, costume);
+    }
+    Some(costume)
+}
+
 /// Placement excludes all swaps. The preceding palette phase admits only its own request.
 fn state_blocks_roster(restores_costume: bool) -> bool {
     training::save_states::is_loading() || (training::save_states::costume_pending() && !restores_costume)
@@ -1099,6 +1107,7 @@ pub fn scene_changed(mode: game_mode::Mode) {
     EDITOR_RETURN.lock().scene_changed();
     // CRASH-0900 review R3: a deferred L+R+A reset never outlives its scene.
     crate::model::lra_reset::lifecycle_exit();
+    crate::runtime::diag_log::retire_evidence();
     body_bank::scene_changed();
     mii_saved_alpha::scene_changed();
     body_bank::adopt_scene_generation();
@@ -1618,9 +1627,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     } else if original_slot || ordinary_replacement {
         original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)
     } else if let Selection::Direct(look) = request.selection {
-        look.requested_costume(inherited)
+        resolve_form_palette(role, look, inherited)
     } else {
-        target.requested_costume(inherited)
+        resolve_form_palette(role, FighterLook::relative(target), inherited)
     };
     let saved_costume = request.requester == Requester::SavedCostume;
     let same_body = ready_forms(entry, owner) == Some((forms, target.kind()));
@@ -1827,6 +1836,7 @@ pub unsafe fn on_destroy(entry: *const u8) {
         // Native Training -> CSS -> Training retains the same mode tuple. The
         // actual P1 entry destructor is also a scene boundary for plugin intent.
         crate::model::lra_reset::lifecycle_exit();
+        crate::runtime::diag_log::retire_evidence();
         sources::scene_changed();
         mii_hud_portrait::scene_changed();
         crate::runtime::roster::kirby_hats::practice_departed(lobby::is_waiting_scene());

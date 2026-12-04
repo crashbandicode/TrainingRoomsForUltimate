@@ -45,6 +45,9 @@ pub mod developer_reload;
 pub mod deluxe_overlay;
 #[path = "model/cut_file.rs"]
 pub mod cut_file;
+#[cfg(any(test, target_os = "switch"))]
+#[path = "model/hw_evidence.rs"]
+pub(crate) mod hw_evidence;
 #[path = "model/diag_ring.rs"]
 pub mod diag_ring;
 #[path = "model/factory.rs"]
