@@ -358,6 +358,37 @@ fn four_box_provisional_a_and_held_save_certify_the_exact_span() {
 }
 
 #[test]
+fn later_proof_cannot_authorize_an_earlier_unbound_a_in_a_held_save() {
+    let mut s = Sim::placing();
+    let press = Pad { held: bit(A), pressed: bit(A), ..Pad::default() };
+    let first = s.btt.cursor().unwrap();
+    s.btt.feed_cursor_with(press, true, |_, _, _| None);
+    assert!(s.btt.placement_pending());
+
+    let later = [first[0] + 40.0, first[1]];
+    s.btt.resolve_cursor_move(|_| Some(later), |_, _| panic!("no stick travel"));
+    s.btt.feed_cursor_with(Pad::default(), false, |_, _, _| None);
+    assert_eq!(painted_cursor(&s.btt), Some(later));
+    s.btt.feed_cursor_with(Pad { save: true, ..press }, false, |_, _, _| None);
+
+    let scope = s.btt.placement_scope();
+    let check = |point, from| {
+        if point == first {
+            assert_eq!(from, None, "unproved A cannot inherit a later certificate");
+            PointCheck::Unread
+        } else {
+            assert_eq!((point, from), (later, Some(later)));
+            PointCheck::Legal
+        }
+    };
+    let mut save = s.btt.take_ask().unwrap();
+    assert_eq!(save.check_save_with(scope, check), 1);
+    assert!(matches!(save, Ask::Save(_, 1, points, ..) if points[0] == later));
+    s.btt.check_placements_with(scope, check);
+    assert_eq!(s.btt.layout(), &[later]);
+}
+
+#[test]
 fn four_box_a_requires_a_new_cast_even_one_float_step_from_the_cursor_proof() {
     use crate::model::btt_terrain::{four_boxes, placement};
     let mut btt = four_box_queue_center();
@@ -1848,7 +1879,7 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
     let native = pass.find("check_placements_live(&mut mode").unwrap();
     let movement = pass.find("move_cursor_live(&mut mode, at, stage, save_at)").unwrap();
     assert!(pass[..movement].contains("&& owns_terrain_pass(at, stage)"));
-    assert!(movement < native);
+    assert!(native < movement);
     assert!(!poll.contains("move_cursor_live("));
     let owner = source.split_once("fn owns_terrain_pass(").unwrap().1
         .split_once("fn certify_loaded_terrain(").unwrap().0;

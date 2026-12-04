@@ -19,19 +19,19 @@ The native ray uses single-precision ranking. It can hide an unlisted solid extr
 <a id="btt-placement-bounds"></a>
 ## Break the Targets placement bounds (2026-12-04)
 
-The operator's decisions at 16:55:56Z, 17:04:50Z and 17:23:19Z apply in Training and Local Wireless waiting-room practice.
+The operator's decisions at 16:55:56Z, 17:04:50Z, 17:23:19Z and 17:36:53Z apply in Training and Local Wireless waiting-room practice.
 
 | Decision | Behaviour |
 | --- | --- |
 | Solid terrain | Placement and path drawing use the same cursor movement. The cursor stops at the first solid face. A diagonal push slides along its finite boundary. Open air under the stage remains accessible by going around the body. |
 | Cursor checks | Input uses the cached main outline and the last four solid faces found during this placement session. The main outline covers only the connected body. The admitted Player 1 fighter pass certifies each new span with live terrain reads, including when the outline is warm. During running play the HUD draws the latest certified point. |
 | Waiting-room parity | In Training and the active local waiting room the admitted fighter pass attempts to warm the main outline. The same live movement check works when the outline is unavailable. |
-| Placing with A | The fighter pass certifies the exact queued point from witnessed air. A solid clip refuses that point, and an unproven point is unreadable. The existing 0.001-world-unit inward-depth rule applies to solid contact. Previously saved static anchors retain their positions on Load. |
+| Placing with A and held Save | A chain of certified spans from witnessed air clears the terrain check at the exact reached point. The chain belongs to the placement session, stage and outline epoch. A point without a current chain needs an independent air witness. A clip refuses the requested point. The 0.001-world-unit inward-depth rule applies to solid contact. Previously saved static anchors retain their positions on Load. |
 | Pass-through platforms | The cursor and traced paths may cross them. A target's disc or center may overlap the face, including its ends. This withdraws the earlier proposed radius rule and removes the exact-face placement refusal. |
 | Off-screen cursor | An outward arrow on the padded view edge replaces the crosshair while the logical cursor is outside the camera view. Placement still uses the logical point inside the blast lines. |
 
 **One Frame limit.** While paused, the provisional crosshair can briefly enter an undiscovered disconnected solid. The next fighter pass moves it back to the certified position.
-A queues the exact point shown and keeps a target only after the placement check verifies it.
+A queues the exact point shown. The fighter pass checks the entire span to a provisional point from the last certified origin, or uses the independent air witness if the chain is unavailable.
 
 [Technical notes](TECHNICAL.md#break-the-targets-terrain)
 

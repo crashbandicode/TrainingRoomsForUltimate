@@ -1281,7 +1281,7 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
     let check = |point, chain_from| {
         use crate::model::btt_terrain::PointCheck;
         if !current() || outline != super::egg_zone::epoch() { return PointCheck::Unread; }
-        let checked = terrain.placement(point, chain_from);
+        let checked = terrain.certify_placement_point(point, chain_from);
         if current() && outline == super::egg_zone::epoch() { checked } else { PointCheck::Unread }
     };
     let mut refused_save = false;
