@@ -1480,7 +1480,9 @@ impl Btt {
         let &anchor = self.layout().get(slot)?;
         if !self.paths_current() { return None; }
         let source = motion::source_path_slot(self.allowed_paths, slot)?;
-        self.paths.path_edit(source, anchor).map(|edit| motion::PathEdit { slot: slot as u8, ..edit })
+        let mut edit = self.paths.path_edit(source, anchor)?;
+        edit.slot = slot as u8;
+        Some(edit)
     }
 
     #[cfg(any(test, target_os = "switch"))]
