@@ -13857,7 +13857,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "f71726e0f9b821f889f299dd13b0c998b2db70094afdbf8f298f452b4802d22a",
+   "dest_sha256": "bb3f4aa9f617bbbed0933be24e4838840cf40bd436a580131c8744dc013dcc80",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16060,6 +16060,16 @@
      "old": "        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)\n    } else if let Selection::Direct(look) = request.selection {\n        look.requested_costume(inherited)\n    } else {\n        target.requested_costume(inherited)\n    };\n    let saved_costume = request.requester == Requester::SavedCostume;\n",
      "new": "        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)\n    } else if let Selection::Direct(look) = request.selection {\n        resolve_form_palette(role, look, inherited)\n    } else {\n        resolve_form_palette(role, FighterLook::relative(target), inherited)\n    };\n    let saved_costume = request.requester == Requester::SavedCostume;\n",
      "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
+    },
+    {
+     "old": "/// to the native scene teardown; never clear its flags or force its state ahead.\npub fn scene_changed(mode: game_mode::Mode) {\n    crate::runtime::diag_log::retire_evidence();\n    EDITOR_RETURN.lock().scene_changed();\n    // CRASH-0900 review R3: a deferred L+R+A reset never outlives its scene.\n    crate::model::lra_reset::lifecycle_exit();\n    body_bank::scene_changed();\n    mii_saved_alpha::scene_changed();\n",
+     "new": "/// to the native scene teardown; never clear its flags or force its state ahead.\npub fn scene_changed(mode: game_mode::Mode) {\n    EDITOR_RETURN.lock().scene_changed();\n    // CRASH-0900 review R3: a deferred L+R+A reset never outlives its scene.\n    crate::model::lra_reset::lifecycle_exit();\n    crate::runtime::diag_log::retire_evidence();\n    body_bank::scene_changed();\n    mii_saved_alpha::scene_changed();\n",
+     "reason": "Preserve reset-generation ordering and retire unconsumed evidence on same-mode Training departure as well."
+    },
+    {
+     "old": "        // actual P1 entry destructor is also a scene boundary for plugin intent.\n        crate::model::lra_reset::lifecycle_exit();\n        sources::scene_changed();\n        mii_hud_portrait::scene_changed();\n",
+     "new": "        // actual P1 entry destructor is also a scene boundary for plugin intent.\n        crate::model::lra_reset::lifecycle_exit();\n        crate::runtime::diag_log::retire_evidence();\n        sources::scene_changed();\n        mii_hud_portrait::scene_changed();\n",
+     "reason": "Preserve reset-generation ordering and retire unconsumed evidence on same-mode Training departure as well."
     }
    ]
   },
