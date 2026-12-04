@@ -216,7 +216,8 @@ pub unsafe fn on_poll(controller: usize) {
     }
     // Start/Stop uses the game's pause apply for Control or a non-CPU operator. Only that native
     // transaction writes operation flags. This pulse is a real Plus edge, after the TR chord stage.
-    if super::cpu_level::poll_drill(sample.held == 0 && sample.pressed == 0) {
+    let quiet = sample.held == 0 && sample.pressed == 0 && handback & chords::bit::PLUS_MASK == 0;
+    if super::cpu_level::poll_drill(quiet) {
         for offset in [field::CURRENT_BUTTONS, field::JUST_DOWN] {
             let at = (controller + offset) as *mut u32;
             at.write_volatile(at.read_volatile() | chords::bit::PLUS);
