@@ -30,9 +30,9 @@
 
 | Action | Controls | Eden clip |
 | --- | --- | --- |
-| Place targets | Stick or D-pad moves. A places. X chooses the next colour. |  |
-| Undo | Release B to remove the last disc and path. Y twice clears all. |  |
-| Race | Plus readies the course. Opening a menu keeps it ready. Gameplay starts the clock. |  |
+| Place targets | Stick/D-pad moves. A places. X cycles colours. Edge arrow points to off-screen crosshair. |  |
+| Undo | Release B removes the last disc and path. Y twice clears all. |  |
+| Race | Plus readies. Menus keep the course ready. Gameplay starts the clock. |  |
 | Finish | Break every red. Retry or a purple break returns moving discs to their anchors. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7322626028ef3b649aad149b0956c3f3de1d72e6" autoplay muted loop playsinline controls></video> [Clip](../media/btt-race-retry.mp4) |
 | Keep a layout | Save while placing. ZL + Left/Right picks. Load recalls. ZL + Y twice deletes. |  |
 | Run settings → Start from save state | On remembers the bound save. Missing save? Load keeps the current binding. |  |
@@ -52,7 +52,7 @@
 | Menu trace | Choose **Paths → Trace target path**. A starts, A keeps, B cancels. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/69c5b1940ee58bf47a971c6b603e4d6b8712ba20" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
 | Chords | Save, Load and layout chords win. Other placement actions cancel a held trace. |  |
 | Limits | 30 targets, six paths, 24 points per path including anchor. Counter shows points left. |  |
-| Terrain | Solids stop the cursor. Retreat from edges or cross pass-through platforms. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2fef49f75f9fb97d9d5d337cc29463940749b307" autoplay muted loop playsinline controls></video> [Clip](../media/btt-terrain.mp4) |
+| Terrain | Stops at solids. Diagonal input slides. Pass-through platforms allow movement, placement and tracing. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2fef49f75f9fb97d9d5d337cc29463940749b307" autoplay muted loop playsinline controls></video> [Clip](../media/btt-terrain.mp4) |
 | One Frame | Step with **ZL** (Pro) or **L trigger** (GameCube) when prompted. |  |
 | Validation | Unverified traces keep the previous path. Shortcuts and loaded paths also get checked. |  |
 
