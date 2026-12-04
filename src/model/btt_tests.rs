@@ -148,6 +148,72 @@ fn btt_snap_ready_preserves_physical_pro_and_gamecube_pad() {
     }
 }
 
+fn snap_ready_poll(
+    mode: &mut Btt, style: u32, physical: u32, previous: u32,
+    movement: [f32; 2], attack: [f32; 2], owned: bool,
+) {
+    let sample = chords::Sample::of(style, physical, physical & !previous);
+    mode.set_path_pad_style(sample.gamecube);
+    // Same producer order as the live poll. A lost outer owner calls interrupt_input
+    // and returns before this pipeline; Ready's attack stick is sampled separately.
+    let pad = Pad { stick: movement, held: sample.held, pressed: sample.pressed, ..Pad::default() };
+    let pad = mode.placement_chord_pad(pad, owned);
+    let pad = mode.path_input(pad, &mut |_, _| panic!("Ready does not submit a path"));
+    assert!(!mode.feed_snap_cursor(
+        pad, attack, false,
+        |_, _, _| panic!("Ready does not check a pen step"),
+        |_, _| panic!("Ready does not project a placement cursor"),
+    ));
+}
+
+#[test]
+fn btt_snap_ready_handback_does_not_synthesize_left_stick_neutral() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (style, shoulder) in [(5, raw::L), (STYLE_GAMECUBE, raw::REAL_DIGITAL_R)] {
+        for (movement, attack) in [([0.75, 0.], [0.; 2]), ([0.75, 0.], [0., -0.75])] {
+            let mut sim = ready_with_three();
+            sim.btt.interrupt_input();
+            snap_ready_poll(&mut sim.btt, style, shoulder, shoulder, movement, attack, true);
+            assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+            snap_ready_poll(&mut sim.btt, style, 0, shoulder, movement, attack, false);
+            assert_eq!(
+                (sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0),
+                "releasing the real shoulder does not make either held stick fresh on style {style}",
+            );
+            snap_ready_poll(&mut sim.btt, style, 0, 0, [0.; 2], [0.; 2], false);
+            assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+            snap_ready_poll(&mut sim.btt, style, 0, 0, movement, [0.; 2], false);
+            assert_eq!(sim.btt.phase(), Phase::Running, "a distinct left tilt after true neutral starts the race");
+        }
+    }
+}
+
+#[test]
+fn btt_snap_ready_owned_shoulder_does_not_erase_held_plus() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (style, shoulder) in [(5, raw::L), (STYLE_GAMECUBE, raw::REAL_DIGITAL_R)] {
+        let mut sim = ready_with_three();
+        sim.btt.interrupt_input();
+        let chord = shoulder | raw::PLUS;
+        let movement = [0.75, 0.];
+        let attack = [0., -0.75];
+        snap_ready_poll(&mut sim.btt, style, chord, chord, [0.; 2], [0.; 2], true);
+        snap_ready_poll(&mut sim.btt, style, chord, chord, movement, attack, true);
+        assert_eq!(
+            (sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0),
+            "while physical Plus is held a fresh right-stick tilt cannot start Ready on style {style}",
+        );
+        snap_ready_poll(&mut sim.btt, style, raw::PLUS, chord, movement, attack, false);
+        assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+        snap_ready_poll(&mut sim.btt, style, 0, raw::PLUS, movement, attack, false);
+        assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+        snap_ready_poll(&mut sim.btt, style, 0, 0, [0.; 2], [0.; 2], false);
+        assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+        snap_ready_poll(&mut sim.btt, style, 0, 0, [0.; 2], attack, false);
+        assert_eq!(sim.btt.phase(), Phase::Running, "a distinct right tilt after true neutral starts the race");
+    }
+}
+
 #[test]
 fn an_owned_snap_chord_never_releases_an_undo_or_options_tap() {
     use crate::model::chords::logical::{L, R, ZR};
