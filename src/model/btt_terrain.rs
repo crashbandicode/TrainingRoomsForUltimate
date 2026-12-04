@@ -1036,7 +1036,7 @@ lib_unit_tests! {
             [0., 1.], [0., 1.], [0., 1.], [1., 0.],
             [0.732_434_2, -0.680_837_87], [0.547_131_24, -0.837_046_8],
         ];
-        let v = |[x, y]| Vec2 { x, y };
+        let v = |[x, y]: Point| Vec2 { x, y };
         Line {
             id: index + 1,
             ends: outline[index].map(v),
