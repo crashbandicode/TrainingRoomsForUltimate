@@ -1,9 +1,9 @@
 //! Solid stage certification for authored, center-line target motion.
 
 use super::btt::motion::{CompiledPaths, SegmentCheck};
-use super::edge_juggle::perfect::{inside_main, stop_cursor_with, Point, Segment};
+use super::edge_juggle::perfect::{inside_main, project_cursor, stop_cursor_with, Point, Segment};
 use super::stage_geometry::Unread;
-use super::tech::{surface::{segment_projection, Line}, Vec2};
+use super::tech::surface::Line;
 
 /// For a point inside the closed outline, its depth is the shortest distance
 /// to a boundary segment. A segment's capsule is convex, so containing both
@@ -322,7 +322,7 @@ pub(crate) fn contact_for_span(
         <= MAX_INWARD_DEPTH * MAX_INWARD_DEPTH;
     Ok(Some(RayContact {
         t,
-        ends,
+        ends: if outward_left { ends } else { [ends[1], ends[0]] },
         corner,
         before,
         after,
@@ -446,11 +446,18 @@ fn in_blast([[left, bottom], [right, top]]: [Point; 2], [x, y]: Point) -> bool {
     (left..=right).contains(&x) && (bottom..=top).contains(&y)
 }
 
-/// Placement and path drawing both admit pass-through platforms.
-pub(crate) fn point(
-    blast: [Point; 2],
-    at: Point,
-    mapped_point: SegmentCheck,
+#[cfg(test)]
+fn point(
+    blast: [Point; 2], at: Point, mapped_point: SegmentCheck,
+    solid: impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
+) -> PointCheck {
+    placement(blast, at, None, mapped_point, solid)
+}
+
+/// A chain begins at a native air witness. Its owner verifies stage, outline
+/// epoch and placement session before providing the saved origin here.
+pub(crate) fn placement(
+    blast: [Point; 2], at: Point, chain_from: Option<Point>, mapped_span: SegmentCheck,
     mut solid: impl FnMut(Point, Point) -> Result<Option<RayContact>, Unread>,
 ) -> PointCheck {
     if !at.into_iter().all(f32::is_finite) {
@@ -461,8 +468,19 @@ pub(crate) fn point(
     }
     // The closed outline can immediately reject its deep interior. It
     // does not establish exterior space around disconnected solid bodies.
-    if mapped_point == SegmentCheck::Unread {
+    if matches!(mapped_span, SegmentCheck::Unread | SegmentCheck::Clipped(_)) {
         return PointCheck::InsideSolid;
+    }
+    if let Some(from) = chain_from {
+        if !in_blast(blast, from) { return PointCheck::Unread; }
+        if from == at { return PointCheck::Legal; }
+        // Certify the exact queued centre. A clipped or redirected point
+        // belongs to the cursor only and cannot authorize the old centre.
+        return match scan(from, at, 2, &mut solid, None) {
+            Ok(SegmentCheck::Clear) => PointCheck::Legal,
+            Ok(SegmentCheck::Clipped(_)) => PointCheck::InsideSolid,
+            _ => PointCheck::Unread,
+        };
     }
     match point_clear(at, blast, &mut solid) {
         Ok(true) => {}
@@ -566,27 +584,32 @@ pub(crate) fn cursor_air_origin(blast: [Point; 2], at: Point, cast: &mut SolidCa
 /// Follow a requested step from the last certified position. If the trace
 /// enters a face, project the requested endpoint along the finite face using
 /// the Tech picker projection, then certify that short tangential leg too.
-pub(crate) fn cursor_step_from_air(
+fn cursor_step_from_air(
     blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
 ) -> Option<Point> {
+    cursor_trace_step(blast, from, to, cast).map(|(point, _)| point)
+}
+
+pub(crate) fn cursor_trace_step(
+    blast: [Point; 2], from: Point, to: Point, cast: &mut SolidCast<'_>,
+) -> Option<(Point, Option<Segment>)> {
     if !in_blast(blast, from) || !in_blast(blast, to) { return None; }
-    if from == to { return Some(from); }
+    if from == to { return Some((from, None)); }
     let mut face = None;
     let stop = match scan(from, to, 2, cast, Some(&mut face)).ok()? {
-        SegmentCheck::Clear => return Some(to),
+        SegmentCheck::Clear => return Some((to, None)),
         SegmentCheck::Clipped(stop) => stop,
         _ => return None,
     };
     let ends = face?;
-    let vec = |[x, y]: Point| Vec2 { x, y };
-    let Some(t) = segment_projection(ends.map(vec), vec(to)) else { return Some(stop); };
-    let along = core::array::from_fn(|i| ends[0][i] + (ends[1][i] - ends[0][i]) * t);
-    if along == stop || !in_blast(blast, along) { return Some(stop); }
-    Some(match scan(stop, along, 2, cast, Some(&mut None)) {
+    let Some(along) = project_cursor(ends, to) else { return Some((stop, face)); };
+    if along == stop || !in_blast(blast, along) { return Some((stop, face)); }
+    let at = match scan(stop, along, 2, cast, Some(&mut None)) {
         Ok(SegmentCheck::Clear) => along,
         Ok(SegmentCheck::Clipped(stop)) => stop,
         _ => stop,
-    })
+    };
+    Some((at, face))
 }
 
 /// A real-pass query. No sample is certified from one blocked or ambiguous
@@ -730,8 +753,49 @@ fn contact_point(from: Point, to: Point, hit: RayContact) -> Point {
 }
 
 #[cfg(test)]
+pub(crate) fn four_boxes(
+    from: Point, to: Point,
+) -> Result<Option<RayContact>, Unread> {
+    use crate::model::tech::{surface::Line, Vec2};
+    let boxes = [
+        [[-1., 3.], [1., 4.]], [[-1., -4.], [1., -3.]],
+        [[3., -1.], [4., 1.]], [[-4., -1.], [-3., 1.]],
+    ];
+    let mut nearest = None;
+    for (index, [low, high]) in boxes.into_iter().enumerate() {
+        for axis in 0..2 {
+            let travel = to[axis] - from[axis];
+            if travel == 0. { continue; }
+            let other = 1 - axis;
+            for (side, bound) in [low, high].into_iter().enumerate() {
+                let t = (bound[axis] - from[axis]) / travel;
+                let along = from[other] + (to[other] - from[other]) * t;
+                if !(0.0..=1.0).contains(&t) || !(low[other]..high[other]).contains(&along)
+                    || nearest.is_some_and(|(old, _)| old <= t) { continue; }
+                let make = |xy: [f32; 2]| Vec2 { x: xy[0], y: xy[1] };
+                let mut a = low;
+                let mut b = high;
+                a[axis] = bound[axis];
+                b[axis] = bound[axis];
+                let mut normal = [0., 0.];
+                normal[axis] = if side == 0 { -1. } else { 1. };
+                let line = Line { id: index * 4 + axis * 2 + side + 1, ends: [make(a), make(b)],
+                    normal: make(normal), floor: axis == 1 && side == 1, wall: axis == 0, passable: false };
+                nearest = Some((t, line));
+            }
+        }
+    }
+    match nearest {
+        Some((_, line)) => contact_for_span(from, to, line, |_, _| {
+            panic!("these fixture rays only hit the interiors of the box faces")
+        }),
+        None => Ok(None),
+    }
+}
+
+#[cfg(test)]
 lib_unit_tests! {
-    use crate::model::btt::SavedPath;
+    use crate::model::{btt::SavedPath, tech::Vec2};
 
     const BODY: [Segment; 4] = [
         [[2.0, -2.0], [4.0, -2.0]],
@@ -784,6 +848,18 @@ lib_unit_tests! {
             }
         }
         Ok(nearest)
+    }
+
+    #[test]
+    fn four_box_placement_preserves_only_the_exact_certified_point_or_clear_span() {
+        let blast = [[-10., -10.], [10., 10.]];
+        let query = |at, from| placement(blast, at, from, SegmentCheck::Pending, four_boxes);
+        assert_eq!(query([0., 0.], None), PointCheck::InsideSolid);
+        assert_eq!(query([0., 0.], Some([1., 1.])), PointCheck::Legal);
+        assert_eq!(placement(blast, [0., 0.], Some([0., 0.]), SegmentCheck::Pending,
+            |_, _| panic!("the exact checked point needs no fresh axial witness")), PointCheck::Legal);
+        assert_eq!(query([3.5, 0.], Some([0., 0.])), PointCheck::InsideSolid);
+        assert_eq!(query([11., 0.], Some([11., 0.])), PointCheck::OutsideBlast);
     }
 
     #[test]

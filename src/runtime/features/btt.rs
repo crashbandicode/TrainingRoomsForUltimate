@@ -979,8 +979,12 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let save_at = save_epoch();
+    mode.cursor_epoch(super::egg_zone::epoch());
+    let provisional = super::game_speed::one_frame()
+        && super::game_speed::current() == crate::model::game_speed::Speed::OneFrame;
     if mode.pending_hot().is_some() {
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
+            mode.set_cursor_provisional(provisional);
             publish_path_input(&mode, true);
             return mode.phase() == Phase::Placing;
         }
@@ -1001,7 +1005,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         mode.interrupt_input();
         false
     } else {
-        mode.feed_cursor_with(pad, attack_stick, stop_trace_pen)
+        mode.feed_cursor_with(pad, attack_stick, provisional, stop_trace_pen)
     };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
@@ -1301,42 +1305,65 @@ unsafe fn score_attempt(
 /// Called only during the admitted P1 placement pass.
 #[inline(never)]
 unsafe fn move_cursor_live(mode: &mut Btt, at: usize, stage: i32, save_at: CourseEpoch) {
-    let current = || save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire);
+    let outline = super::egg_zone::epoch();
+    mode.cursor_epoch(outline);
+    let current = || save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire)
+        && outline == super::egg_zone::epoch();
     if !current() { return; }
     let terrain = LiveTerrain::new(at, stage);
     mode.resolve_cursor_move(
-        |point| terrain.cursor_origin(point).filter(|_| current()),
-        |from, to| terrain.cursor_step(from, to).filter(|_| current()),
+        |point| terrain.cursor_origin(point).filter(|&at| {
+            current() && super::btt_terrain::mapped(stage, at, at) != crate::model::btt::motion::SegmentCheck::Unread
+        }),
+        |from, to| {
+            let to = stop_trace_pen(stage, from, to).unwrap_or(to);
+            let (at, face) = terrain.cursor_step(from, to).filter(|_| current())?;
+            // A native slide can redirect toward a second face in the
+            // cached main body. Only publish the native solution if both
+            // checks agree. Keep the new face for the next input either way.
+            let at = if at != to && stop_trace_pen(stage, from, at).is_some_and(|checked| checked != at) {
+                from
+            } else {
+                at
+            };
+            Some((at, face))
+        },
     );
-    if !current() { mode.discard_placements(); }
+    if !current() {
+        mode.clear_cursor_move();
+        if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) { mode.discard_placements(); }
+    }
 }
 
 /// Resolve held snapshots and pending targets on the admitted P1 pass.
 #[inline(never)]
 unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: CourseEpoch) {
+    let outline = super::egg_zone::epoch();
+    mode.cursor_epoch(outline);
+    let scope = mode.placement_scope();
     let terrain = LiveTerrain::new(at, stage);
+    let current = || save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire);
+    let check = |point, chain_from| {
+        use crate::model::btt_terrain::PointCheck;
+        if !current() || outline != super::egg_zone::epoch() { return PointCheck::Unread; }
+        let checked = terrain.certify_placement_point(point, chain_from);
+        if current() && outline == super::egg_zone::epoch() { checked } else { PointCheck::Unread }
+    };
     let mut refused_save = false;
     ASKS.resolve_held(|(epoch, ask)| {
-        if *epoch != save_at || save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+        if *epoch != save_at || !current() {
             *ask = Ask::Discard;
             return;
         }
-        ask.check_save(|point| terrain.point(point));
-        if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+        ask.check_save_with(scope, check);
+        if !current() {
             *ask = Ask::Discard;
         } else {
             refused_save |= matches!(ask, Ask::Discard);
         }
     });
-    if save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
-        mode.check_placements(|point| {
-            let check = terrain.point(point);
-            if save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
-                check
-            } else {
-                crate::model::btt_terrain::PointCheck::Unread
-            }
-        });
+    if current() {
+        mode.check_placements_with(scope, check);
         if refused_save { mode.refused_save(); }
     } else {
         mode.discard_placements();
@@ -1351,7 +1378,6 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
 /// `at` is a live fighter's accessor.
 unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
     let owners = published::input_owners();
-    let native = btt::own_camera(facts);
     let stage = natives::stage_id();
     let editing = on() && (placing() || starting());
     let blast = if editing && stage >= 0 && !super::states::is_loading() {
@@ -1359,7 +1385,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     } else {
         None
     };
-    if native && editing {
+    if blast.is_some() && btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage)) {
         super::egg_zone::prepare_body(at, stage);
     }
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
@@ -1368,6 +1394,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     let save_at = save_epoch();
     let on = on();
     let mut broken = 0;
+    mode.cursor_epoch(super::egg_zone::epoch());
     mode.sense(blast, top[1]);
     {
         let was_placing = mode.phase() == Phase::Placing;
@@ -1385,17 +1412,18 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             mode.adopt(five, saved);
         }
         if !on || starting() {
+            mode.clear_cursor_move();
             mode.discard_placements();
             discard_held_saves();
         } else if mode.phase() == Phase::Placing && !owners.covers_strip() && !super::states::buff_hold()
             && (mode.cursor_move_pending() || mode.placement_pending() || ASKS.has_held())
             && owns_terrain_pass(at, stage)
         {
-            if mode.cursor_move_pending() {
-                move_cursor_live(&mut mode, at, stage, save_at);
-            }
             if mode.placement_pending() || ASKS.has_held() {
                 check_placements_live(&mut mode, at, stage, save_at);
+            }
+            if mode.cursor_move_pending() {
+                move_cursor_live(&mut mode, at, stage, save_at);
             }
         }
         publish_path_input(&mode, false);
@@ -1507,7 +1535,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         // For the Eden rows: a line per change, and while Running (its clock changes every frame) every tenth, or on a break.
         #[cfg(feature = "diag")]
         if phase != Phase::Running || broken > 0 || DIAG.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
-            let (n, cursor) = (mode.layout().len(), mode.cursor());
+            let (n, cursor) = (mode.layout().len(), mode.draw_cursor());
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
         }
     }
@@ -1674,7 +1702,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
     ASKS.drain(|(epoch, ask)| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple, handle, allowed, omitted)
+            Ask::Save(stage, n, at, purple, handle, allowed, omitted, _)
                 if !ask.save_needs_check() && epoch == save_epoch() && !DEPARTED.load(Ordering::Acquire) => {
                 let course = {
                     let bank = RULES.lock();

@@ -63,7 +63,7 @@ pub fn request() {
     REQUEST.store(epoch(), Ordering::Release);
 }
 
-fn epoch() -> u32 {
+pub(super) fn epoch() -> u32 {
     EPOCH.load(Ordering::Acquire)
 }
 

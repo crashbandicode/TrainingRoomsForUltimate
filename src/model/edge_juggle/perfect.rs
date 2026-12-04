@@ -103,23 +103,75 @@ impl Default for Outline {
 /// Clip at the first solid entry, then project the remaining input onto
 /// that face, using the same finite-segment projection as the Tech picker.
 pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
-    use crate::model::tech::{surface::segment_projection, Vec2};
     if main.len() < 3 { return from; }
     let hit = stop_cursor_with(main, from, to, None);
     if hit == to && !cursor_inside(main, to.map(f64::from)) { return to; }
-    let vec = |[x, y]: Point| Vec2 { x, y };
-    let project = |edge: Segment, point| {
-        let t = segment_projection(edge.map(vec), vec(point))?;
-        Some(core::array::from_fn(|i| edge[0][i] + (edge[1][i] - edge[0][i]) * t))
-    };
     let distance2 = |a: Point, b: Point| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
     // At a shared vertex choose the face that follows the requested motion.
     let nearest = main.iter().filter_map(|&edge| {
-        let at = project(edge, hit)?;
-        let drag = project(edge, to)?;
+        let at = project_cursor(edge, hit)?;
+        let drag = project_cursor(edge, to)?;
         Some((distance2(hit, at), distance2(to, drag), drag))
     }).min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
     nearest.map_or(hit, |(_, _, drag)| stop_cursor_with(main, from, drag, None))
+}
+
+pub(crate) fn project_cursor(edge: Segment, point: Point) -> Option<Point> {
+    use crate::model::tech::{surface::segment_projection, Vec2};
+    let vec = |[x, y]: Point| Vec2 { x, y };
+    let t = segment_projection(edge.map(vec), vec(point))?;
+    Some(core::array::from_fn(|i| edge[0][i] + (edge[1][i] - edge[0][i]) * t))
+}
+
+/// The last four solid faces found by a fighter-pass cast. The endpoints
+/// are ordered so the air is on the left. Zero-length slots cannot block.
+#[derive(Clone, Copy)]
+pub(crate) struct CursorLines([Segment; 4]);
+
+impl CursorLines {
+    pub(crate) const EMPTY: Self = Self([[[0.; 2]; 2]; 4]);
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn remember(&mut self, face: Segment) {
+        let last = self.0.iter().position(|line| *line == face).unwrap_or(self.0.len() - 1);
+        self.0[..=last].rotate_right(1);
+        self.0[0] = face;
+    }
+
+    pub(crate) fn clip(&self, from: Point, to: Point) -> Point {
+        let Some((_, face)) = self.entry(from, to) else { return to; };
+        let along = project_cursor(face, to).unwrap_or(from);
+        let Some((t, blocking)) = self.entry(from, along) else { return along; };
+        let [a, b] = blocking.map(|p| p.map(f64::from));
+        let edge = cursor_delta(b, a);
+        let origin = from.map(f64::from);
+        let motion = cursor_delta(along.map(f64::from), origin);
+        let at = |t: f64| core::array::from_fn(|i| (origin[i] + motion[i] * t) as f32);
+        let clear = |p: Point| cursor_cross(edge, cursor_delta(p.map(f64::from), a)) >= 0.0;
+        if clear(at(t)) { return at(t); }
+        // Rounding on a slope can put the intersection behind its face.
+        let (mut open, mut solid) = (0.0, t);
+        for _ in 0..f32::MANTISSA_DIGITS {
+            let middle = f64::midpoint(open, solid);
+            if clear(at(middle)) { open = middle; } else { solid = middle; }
+        }
+        at(open)
+    }
+
+    fn entry(&self, from: Point, to: Point) -> Option<(f64, Segment)> {
+        let origin = from.map(f64::from);
+        let motion = cursor_delta(to.map(f64::from), origin);
+        self.0.iter().filter_map(|&face| {
+            let [a, b] = face.map(|p| p.map(f64::from));
+            let edge = cursor_delta(b, a);
+            let det = cursor_cross(motion, edge);
+            if det <= 0.0 { return None; }
+            let offset = cursor_delta(a, origin);
+            let t = cursor_cross(offset, edge) / det;
+            let u = cursor_cross(offset, motion) / det;
+            ((0.0..1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, face))
+        }).min_by(|a, b| a.0.total_cmp(&b.0))
+    }
 }
 
 type InteriorInterval = fn(&[Segment], [f64; 2], [f64; 2]) -> bool;
@@ -265,6 +317,20 @@ mod cursor_clip_tests {
 
     fn box_stage() -> Outline {
         shape(&[[-4.0, 0.0], [4.0, 0.0], [4.0, -4.0], [-4.0, -4.0]])
+    }
+
+    #[test]
+    fn discovered_wall_blocks_inward_motion_only_on_its_finite_span() {
+        let mut seen = super::CursorLines::EMPTY;
+        let wall = [[5., -2.], [5., 2.]]; // Air is to the left.
+        assert_eq!(seen.clip([4., 0.], [7., 1.]), [7., 1.]);
+        seen.remember(wall);
+        assert_eq!(seen.clip([4., 0.], [7., 1.]), [5., 1.]);
+        assert_eq!(seen.clip([5., 1.], [7., 2.]), [5., 2.]);
+        assert_eq!(seen.clip([5., 1.], [4., 1.]), [4., 1.]);
+        assert_eq!(seen.clip([4., 3.], [7., 3.]), [7., 3.]);
+        seen.remember([[8., 1.5], [4., 1.5]]);
+        assert_eq!(seen.clip([5., 1.], [7., 2.]), [5., 1.5]);
     }
 
     #[test]

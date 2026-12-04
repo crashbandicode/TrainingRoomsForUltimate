@@ -72,17 +72,18 @@ impl LiveTerrain {
         .as_ref()
     }
 
-    pub(super) fn point(&self, at: Point) -> PointCheck {
-        if states::is_loading() {
+    pub(super) fn certify_placement_point(&self, at: Point, chain_from: Option<Point>) -> PointCheck {
+        if states::is_loading() || !unsafe { super::tech_surfaces::guarded() } {
             return PointCheck::Unread;
         }
         let Some(native) = self.native() else {
             return PointCheck::Unread;
         };
-        geometry::point(
+        geometry::placement(
             native.blast,
             at,
-            mapped(self.stage, at, at),
+            chain_from,
+            mapped(self.stage, chain_from.unwrap_or(at), at),
             |a, b| native.solid(a, b),
         )
     }
@@ -98,22 +99,22 @@ impl LiveTerrain {
         result
     }
 
-    pub(super) fn cursor_step(&self, from: Point, to: Point) -> Option<Point> {
+    pub(super) fn cursor_step(&self, from: Point, to: Point) -> Option<(Point, Option<[Point; 2]>)> {
         let result = if states::is_loading() {
             None
         } else {
-            self.native().and_then(|native| geometry::cursor_step_from_air(native.blast, from, to, &mut |a, b| native.solid(a, b)))
+            self.native().and_then(|native| geometry::cursor_trace_step(native.blast, from, to, &mut |a, b| native.solid(a, b)))
         };
         #[cfg(feature = "diag")]
         self.observe_cursor(match result {
-            Some(at) if at == to => 3,
+            Some((at, _)) if at == to => 3,
             Some(_) => 4,
             None => 2,
-        }, from, to, result);
+        }, from, to, result.map(|(at, _)| at));
         result
     }
 
-    // Event 45 is emitted only for a queued, cache-missing cursor move.
+    // Event 45 reports the origin or span checked on the primary fighter pass.
     // 0/1: no proven origin / witnessed origin. 2/3/4: unread / clear / stopped or slid.
     #[cfg(feature = "diag")]
     fn observe_cursor(&self, kind: u64, from: Point, to: Point, result: Option<Point>) {
