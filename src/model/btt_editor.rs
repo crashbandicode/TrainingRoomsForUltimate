@@ -6,17 +6,6 @@ use super::super::chords::logical::{R, ZR};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PathEntry { Trace, Options }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PathPanel {
-    pub slot: u8,
-    pub row: u8,
-    pub speed: u32,
-    pub back_and_forth: bool,
-    pub can_undo: bool,
-    pub has_path: bool,
-    pub preview: bool,
-}
-
 struct Drawing {
     slot: u8,
     draft: PathDraft,

@@ -26,7 +26,19 @@ use super::trace_hit::TraceKey;
 
 #[path = "btt_editor.rs"]
 mod editor;
-pub use editor::{PathEntry, PathPanel};
+pub use editor::PathEntry;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathPanel {
+    pub slot: u8,
+    pub row: u8,
+    pub speed: u32,
+    pub back_and_forth: bool,
+    pub can_undo: bool,
+    pub has_path: bool,
+    pub preview: bool,
+}
+
 
 #[path = "btt_motion.rs"]
 pub mod motion;
