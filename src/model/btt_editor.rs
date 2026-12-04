@@ -215,6 +215,12 @@ impl Btt {
     }
 
     #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_step_admitted(&self, p: Pad, taken: u16, native_step_pressed: bool) -> bool {
+        self.phase == Phase::Placing && native_step_pressed
+            && (taken | self.placement_input.inherited(p.held)) & bit(ZL) == 0
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn placement_step_taken(&self, stepping: bool) -> u16 {
         if !stepping {
             return 0;

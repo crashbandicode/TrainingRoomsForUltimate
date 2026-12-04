@@ -50,7 +50,7 @@ def main():
     native_geometry = (ROOT / "src/runtime/features/stage_geometry.rs").read_text()
     speed = (ROOT / "src/model/lobby_speed.rs").read_text()
     chords = (ROOT / "src/runtime/features/chords.rs").read_text()
-    chord_step = chords[chords.index("    let step_hidden ="):chords.index("    crate::runtime::features::game_speed::frame_step_poll(")]
+    chord_step = chords[chords.index("    let (step_hidden, step_take) ="):chords.index("    crate::runtime::features::game_speed::frame_step_poll(")]
     solid_edge = item(native_geometry, "pub(super) unsafe fn solid_edge(")
     select = poll[poll.index("    if mode.pending_hot().is_some()"):poll.index("    let _ = sync_course_geometry(")]
     dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    publish_path_input(")]
@@ -174,6 +174,7 @@ impl Btt {
         Pad { pressed: pad.pressed & !taken, ..pad }
     }
     fn eligible_placement_chord(&self, _: Pad, binding: u16) -> bool { binding != 0 }
+    fn placement_step_admitted(&self, _: Pad, _: u16, pressed: bool) -> bool { pressed }
     fn placement_step_taken(&self, stepping: bool) -> u16 { if stepping { u16::MAX } else { 0 } }
     fn placement_buttons(&mut self, pad: Pad, taken: u16) -> Pad {
         Pad { held: pad.held & !taken, pressed: pad.pressed & !taken, ..pad }
@@ -352,7 +353,7 @@ struct Sample { held: u16, pressed: u16, gamecube: bool }
 fn poll(mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     poll_result(mode, held, pressed, load).0
 }
-fn poll_result(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> (bool, u16) {
+fn poll_result(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> (bool, u16, bool) {
     let before_game = mode.game_button_mask(0);
     let sample = Sample { held, pressed, gamecube: false };
     let stick = [0.0; 2];
@@ -363,11 +364,11 @@ fn poll_result(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> (bool
     let provisional = false;
     let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
     let placement_taken = 0;
-    let native_step_free = true;
+    let native_step_pressed = true;
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
-    (hide, mode.game_button_mask(before_game))
+    (hide, mode.game_button_mask(before_game), stepping)
 }
 fn assert_clock_held(b: &mut Btt, state: u32) {
     poll(b, 1, 1, false);
@@ -731,6 +732,7 @@ mod step_load {
         STEP_BUTTONS
         STEP_MASK
         STEP_TAKE
+        STEP_ROUTING
         STEP_INPUT
     }
 
@@ -739,7 +741,10 @@ mod step_load {
         let just_down = current;
         let step_take = lobby_speed::step_take(style, hold_open, owned);
         let chord_bits = u32::MAX;
+        let handback = 0;
+        let pending_step = path_step_pending() && step_take == 0;
         CHORD_STEP
+        assert_eq!(step_take, lobby_speed::step_take(style, hold_open, owned));
         (pressed, held)
     }
 
@@ -956,8 +961,9 @@ mod close_options {
         ("STEP_BUTTONS", next(line for line in speed.splitlines() if line.startswith("pub const STEP_BUTTONS:"))),
         ("STEP_MASK", item(speed, "pub const fn step_mask(")),
         ("STEP_TAKE", item(speed, "pub const fn step_take(")),
+        ("STEP_ROUTING", item(speed, "pub const fn step_routing(")),
         ("STEP_INPUT", item(speed, "pub const fn step_input(")),
-        ("CHORD_STEP", chord_step.replace("btt::path_step_pending()", "path_step_pending()")),
+        ("CHORD_STEP", chord_step),
     ])
     probe = "\n".join(replacements.get(line.strip(), line) for line in probe.splitlines())
     with tempfile.TemporaryDirectory() as tmp:

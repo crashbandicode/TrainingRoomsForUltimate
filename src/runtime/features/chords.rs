@@ -145,7 +145,10 @@ pub unsafe fn on_poll(controller: usize) {
     let placement_taken = if reentry || hold != HoldEvent::Idle || scroll.0 != crate::model::strip_scroll::ScrollEvent::Idle
         || crate::model::state::quick_reset::QuickReset::chord_held(current)
     { u16::MAX } else { 0 };
-    let (btt_hidden, handback) = unsafe { btt::poll(controller, sample, keys, owns_btt_input, placement_taken, step_take == 0) };
+    let native_step_pressed = lobby_speed::step_input(style, current, just_down, step_take).0;
+    let (btt_hidden, handback, pending_step) = unsafe {
+        btt::poll(controller, sample, keys, owns_btt_input, placement_taken, native_step_pressed)
+    };
     let handback = chords::physical_mask(style, handback);
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;
     WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);
@@ -161,11 +164,9 @@ pub unsafe fn on_poll(controller: usize) {
     crate::runtime::features::input_display::on_scroll(scroll.0, scroll.1);
     crate::runtime::features::game_speed::training_apply();
     // rc.15: the lobby's 1 Frame step, the native button without what this poll keeps from the game.
-    let step_hidden = if btt::path_step_pending() && !hold_open {
-        // A step may certify an unmapped span. Its mapping still belongs to placement.
-        chord_bits & !lobby_speed::step_mask(style)
-    } else { chord_bits };
-    let (pressed, held) = lobby_speed::step_input(style, current, just_down, step_take | step_hidden);
+    // Only the actual fresh certification press bypasses placement's mapper mask.
+    let (step_hidden, step_take) = lobby_speed::step_routing(style, step_take, chord_bits, handback, pending_step);
+    let (pressed, held) = lobby_speed::step_input(style, current, just_down, step_hidden);
     crate::runtime::features::game_speed::frame_step_poll(pressed, held, hold_open || block);
     if display {
         crate::runtime::ui::worker::request_input_display_toggle();
