@@ -1,6 +1,6 @@
 # Practice games
 
-On Fighters & Stages, A opens a game’s settings.
+On Fighters & Stages, A opens game settings.
 
 ## Eggs-ercise
 
@@ -34,7 +34,7 @@ On Fighters & Stages, A opens a game’s settings.
 | Row | Use |
 | --- | --- |
 | Start / Stop | Placing targets, Ready, Running or Finished. No reds? Opens placement. |
-| Place targets | [Placement, snap, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
+| Place targets | [Placement, snap, removal, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
 | Paths ▸ | [Path controls](#paths) |
 | Hitboxes ▸ | [Hitbox controls](#hitboxes) |
 | Saved layouts | This stage’s layouts. Five most recently used first. |
