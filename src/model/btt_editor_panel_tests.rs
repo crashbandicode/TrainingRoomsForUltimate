@@ -133,6 +133,19 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn menu_target_choice_supersedes_an_armed_options_shoulder() {
+        let mut mode = placed();
+        let shoulder = Pad { held: bit(ZR), pressed: bit(ZR), ..Pad::default() };
+        mode.path_input(shoulder, &mut |_, _| panic!("holding shoulder posted an edit"));
+        mode.choose_path_entry(PathEntry::Trace);
+        let pass = mode.path_input(Pad::default(), &mut |_, _| panic!("releasing shoulder posted an edit"));
+        mode.feed_cursor(pass, |_, _, to| to);
+        assert!(mode.path_panel().is_none());
+        tap(&mut mode, A);
+        assert!(mode.path_draft().is_some());
+    }
+
+    #[test]
     fn a_layout_chord_wins_over_options_but_preview_owns_its_inputs() {
         let mut mode = placed();
         tap(&mut mode, ZR);
