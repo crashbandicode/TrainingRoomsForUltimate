@@ -65,6 +65,8 @@ pub struct Env {
     /// Optional native projectile boundary passed its guards.
     pub btt_projectiles_ready: bool,
     pub course_options: super::btt::CourseOptions,
+    /// Retained identities, including choices suspended by Any hit.
+    pub course_has_choices: bool,
     pub course_label: super::storage::FixedPath<72>,
     pub course_revision: Option<u32>,
     /// rc.14: how many Stage Builder stages the save holds (extra tiles after the catalog on the stage grids).
@@ -91,6 +93,7 @@ impl Default for Env {
             waiting_room: false,
             btt_projectiles_ready: true,
             course_options: super::btt::CourseOptions::default(),
+            course_has_choices: false,
             course_label: super::storage::FixedPath::new(),
             course_revision: None,
             custom_stages: 0,
@@ -711,7 +714,8 @@ impl Menu {
         self.focus().map(group_of).unwrap_or(usize::from(table::SAVES_MACROS)) as u8
     }
 
-    pub fn bind_course(&mut self, revision: u32, options: super::btt::CourseOptions, label: super::storage::FixedPath<72>) {
+    pub fn bind_course(&mut self, revision: u32, options: super::btt::CourseOptions, label: super::storage::FixedPath<72>, has_choices: bool) {
+        self.env.course_has_choices = has_choices;
         self.env.course_revision = Some(revision);
         self.env.course_label = label;
         self.env.course_options = options;

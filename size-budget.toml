@@ -3533,7 +3533,7 @@ approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 228799
+ceiling = 228810
 date = "2026-12-04"
-reason = "Any hit keeps saved choices while using ordinary scoring, and Review can browse, remove or clear those choices within the existing file limits (+280 normalized lines)."
+reason = "Any hit keeps saved choices while using ordinary scoring, and Review can browse, remove or clear those choices within the existing file limits. The grouped menu reads retained choices from the same course snapshot (+291 normalized lines)."
 approved_by = "tr-primary-4, 2026-12-04 14:01:32Z measured fix-lane budget ruling."
