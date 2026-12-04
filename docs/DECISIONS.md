@@ -8,7 +8,7 @@
 
 > Not needed rejecting those is overkill.
 
-The operator approved up to **0.001 world units of inward depth**, measured perpendicular to a solid face at every point on the leg, provided the target can still be hit the same way. That is one hundredth of the 0.1-unit editor grid and at most 0.007 pixel in the measured Fixed views on Battlefield, Final Destination, Big Battlefield and Training. The disc radius is 4 units and each break-helper sphere has radius 1.725.
+The operator approved up to **0.001 world units of inward depth**, measured perpendicular to a solid face at every point on the leg. The operator requested ordinary gameplay footage of the target reaching the endpoint and being hit there. That is one hundredth of the 0.1-unit editor grid and at most 0.007 pixel in the measured Fixed views on Battlefield, Final Destination, Big Battlefield and Training. The disc radius is 4 units and each break-helper sphere has radius 1.725.
 
 ### Known limit
 
