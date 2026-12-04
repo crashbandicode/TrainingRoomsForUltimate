@@ -210,12 +210,12 @@ fn sync_course_geometry(mode: &mut Btt) -> bool {
             publish_course_rules(mode, None);
             return false;
         };
-        let Some((compiled, signature)) = bank.geometry(handle) else {
+        let Some((compiled, signature, trace_keys)) = bank.geometry(handle) else {
             publish_course_rules(mode, None);
             return false;
         };
         mode.adopt_paths(handle, compiled, signature);
-        Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty()))
+        Some(trace_keys)
     };
     publish_course_rules(mode, keys);
     mode.paths_current()
@@ -233,7 +233,7 @@ fn commit_hot_load(mode: &mut Btt) -> bool {
         publish_course_rules(mode, None);
         return false;
     };
-    let Some((compiled, signature)) = bank.geometry(handle) else {
+    let Some((compiled, signature, trace_keys)) = bank.geometry(handle) else {
         diagnostic(format_args!("[Btt] cached layout rule handle {handle:?} is missing"));
         mode.cancel_hot_load();
         let ready = mode.paths_current();
@@ -242,7 +242,7 @@ fn commit_hot_load(mode: &mut Btt) -> bool {
     };
     mode.commit_hot_load();
     mode.adopt_paths(handle, compiled, signature);
-    publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
+    publish_course_rules(mode, Some(trace_keys));
     mode.paths_current()
 }
 
@@ -726,7 +726,7 @@ fn apply_course_changes(mode: &mut Btt, stage: i32) {
             // the bank. A reply can publish only a complete course revision.
             let Some(bank) = RULES.try_lock() else { return };
             let handle = change.rules();
-            if let Some((compiled, signature)) = bank.geometry(handle) {
+            if let Some((compiled, signature, trace_keys)) = bank.geometry(handle) {
                 match change {
                     CourseChange::Load(hot) => mode.apply(hot),
                     CourseChange::Rules(rules, _) => mode.replace_course_rules(rules),
@@ -735,7 +735,7 @@ fn apply_course_changes(mode: &mut Btt, stage: i32) {
                 if matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
                     mode.close_menu(true, false);
                 }
-                publish_course_rules(mode, Some(bank.get(handle).is_some_and(|rules| !rules.selections.is_empty())));
+                publish_course_rules(mode, Some(trace_keys));
             }
         }
         ready.pop_front();

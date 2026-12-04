@@ -126,12 +126,10 @@ GEOMETRY_STATE
 CONTACT_READY
 static WRITER_BUSY: AtomicBool = AtomicBool::new(false);
 struct Rules;
-struct Definition { selections: [u8; 0] }
 static RULES: Rules = Rules;
 impl Rules {
     fn try_lock(&self) -> Option<&Self> { (!WRITER_BUSY.load(Ordering::Acquire)).then_some(self) }
-    fn geometry(&self, _: RuleHandle) -> Option<(&motion::CompiledPaths, u64)> { Some((&motion::CompiledPaths, 0)) }
-    fn get(&self, _: RuleHandle) -> Option<Definition> { Some(Definition { selections: [] }) }
+    fn geometry(&self, _: RuleHandle) -> Option<(&motion::CompiledPaths, u64, bool)> { Some((&motion::CompiledPaths, 0, false)) }
 }
 fn publish_course_rules(mode: &Btt, _: Option<bool>) {
     let state = if !mode.paths_current() || mode.pending_hot().is_some() { GEOMETRY_UNREADY }
@@ -183,6 +181,7 @@ impl Precision {
 struct Mutex;
 impl Mutex { fn try_lock(&self) -> Option<&mut Precision> { None } }
 static PRECISION: std::sync::OnceLock<Mutex> = std::sync::OnceLock::new();
+struct Definition { selections: [u8; 0] }
 fn with_course_definition<T>(read: impl FnOnce(Option<(&Definition, u64)>) -> T) -> T {
     assert!(WRITER_BUSY.load(Ordering::Acquire));
     read(None)

@@ -49,7 +49,7 @@ fn precision_edit_uses_only_retained_moving_slots_and_reuses_its_cached_save_geo
     let signature = bank.geometry(old).unwrap().0.signature(1);
     layout.precision.options.random = true;
     let masked = bank.revise_precision(old, 1, &layout.precision).unwrap();
-    let (compiled, actual_signature) = bank.geometry(masked).unwrap();
+    let (compiled, actual_signature, _) = bank.geometry(masked).unwrap();
     assert_eq!(actual_signature, signature);
     assert!(compiled.contains(0));
     assert!(!compiled.contains(1));
@@ -73,7 +73,7 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     let mut mode = Btt::IDLE;
     mode.enter(10);
     mode.apply(hot_layout("old", &old, old_rule));
-    let (compiled, signature) = bank.geometry(old_rule).unwrap();
+    let (compiled, signature, _) = bank.geometry(old_rule).unwrap();
     mode.adopt_paths(old_rule, compiled, signature);
     mode.close_menu(true, true);
     mode.adopt(five_with_rules(&[("chosen".to_owned(), selected)], 1, |lay| bank.intern_layout(lay)), false);
@@ -89,7 +89,7 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     assert!(roots.contains(&selected_rule));
     bank.retain_live(|id| roots.contains(&id));
 
-    let (compiled, signature) = bank.geometry(selected_rule).unwrap();
+    let (compiled, signature, _) = bank.geometry(selected_rule).unwrap();
     mode.commit_hot_load();
     assert!(!mode.paths_current());
     assert!(matches!(mode.take_ask(), Some(Ask::Use(10, id)) if id.as_str() == "chosen"));
@@ -111,7 +111,7 @@ fn motion_admission_reflects_retained_slots_and_the_diagnostic_spike() {
     let moving = course(10, [0.0; 2], vec![path(1, [500, 120])]);
     let mut bank = CourseRuleBank::new();
     let rule = bank.intern_layout(&moving).unwrap();
-    let (compiled, signature) = bank.geometry(rule).unwrap();
+    let (compiled, signature, _) = bank.geometry(rule).unwrap();
 
     mode.enter(10);
     mode.apply(hot_layout("moving", &moving, rule));
