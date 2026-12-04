@@ -63,6 +63,19 @@ These Eden recordings from 2026-12-03 show fighter previews and changes in Train
 | Player 1 previews Pyra and picks Mythra | 2a8eeffcd | XPS: `r040-forms-docs-xps/aegis`, 0.35–12.1 s | [Open the clip](media/training-aegis-forms.mp4) |
 | CPU cycles Squirtle and Ivysaur before picking Charizard | 2a8eeffcd | XPS: `r040-forms-docs-xps/pokemon-trainer`, 0.35–13.25 s | [Open the clip](media/training-pokemon-trainer-forms.mp4) |
 
+## Ice Climbers Solo and direct picks
+
+Native Eden run `ic-solo-nana-29e4e615-yoga` on 2026-12-04 UTC, release `29e4e615`. These cuts retain the full 1280×720 recording at its original speed.
+
+| Clip | Native take | Retained frames | Distinct FPS | SHA-256 (first 16) |
+| --- | --- | ---: | ---: | --- |
+| [Solo marks on both lead previews for Player and CPU](media/training-ice-climbers-cycle-solo-mark.mp4) | `a1-editor-both-roles` | 725 | 60.01 | `d90f346be06f6382` |
+| [Ranked Solo Nana through a KO and respawn, then the CPU cycle](media/training-ice-climbers-cycle-solo-ko.mp4) | `a2-cycle-ko-respawn` + `a2-after-respawn` | 698 | 59.40 | `154df7bad87c7787` |
+| [Clearing Solo restores each role's pair](media/training-ice-climbers-cycle-pair.mp4) | `a3-solo-off-pair` | 778 | 59.62 | `bae575c616f5e11a` |
+| [Numbered Save and Load keep both active Solo leads](media/training-ice-climbers-cycle-save.mp4) | `a4-numbered-save-load` | 539 | 59.67 | `31bacbfc94ed2810` |
+| [Direct Nana pick loads the pair with the cycle mark set or clear](media/training-ice-climbers-direct-pair.mp4) | `b-marked` + `b-unmarked` | 850 | 60.00 | `95fbc34862115a3a` |
+| [Waiting-room CPU loads the Nana-led pair while the registered fighter stays Simon](media/training-ice-climbers-room-pair.mp4) | `waiting-nana-established` | 543 | 60.00 | `b92758d8d891a602` |
+
 ## README menu tour
 
 ![Menu pages, sections and rows](media/readme-tour-key.png)
