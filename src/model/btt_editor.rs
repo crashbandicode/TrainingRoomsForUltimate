@@ -284,7 +284,7 @@ impl Btt {
 
     /// Return the ordinary placement inputs that are still owned by the crosshair.
     pub fn path_input(&mut self, p: Pad, submit: &mut impl FnMut(i32, PathEdit) -> Option<u32>) -> Pad {
-        if self.phase != Phase::Placing { return p; }
+        if self.phase != Phase::Placing || self.start_queued { return p; }
         let pressed = |button| p.pressed & bit(button) != 0;
         let layout_chord = p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0;
         let layout_action = p.save || p.load || layout_chord;

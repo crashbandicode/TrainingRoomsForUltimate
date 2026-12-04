@@ -352,9 +352,13 @@ fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, certify: 
     certify(hot, load)
 }
 
-/// Only P1's primary fighter pass can certify a load against live stage geometry.
+/// Only P1's primary fighter pass owns live terrain certification.
+fn owns_terrain_pass(fighter: usize, stage: i32) -> bool {
+    stage >= 0 && unsafe { natives::module_accessor(0) } == Some(fighter)
+}
+
 fn certify_loaded_terrain(fighter: usize, stage: i32, hot: &Hot, load: &mut btt::TerrainLoad) -> CourseCheck {
-    if stage < 0 || unsafe { natives::module_accessor(0) } != Some(fighter) { return CourseCheck::Pending; }
+    if !owns_terrain_pass(fighter, stage) { return CourseCheck::Pending; }
     let terrain = unsafe { LiveTerrain::new(fighter, stage) };
     let batch = {
         let Some(bank) = RULES.try_lock() else { return CourseCheck::Pending; };
@@ -1244,7 +1248,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             mode.discard_placements();
             discard_held_saves();
         } else if mode.phase() == Phase::Placing && !owners.covers_strip() && !super::states::buff_hold()
-            && (mode.placement_pending() || ASKS.has_held())
+            && (mode.placement_pending() || ASKS.has_held()) && owns_terrain_pass(at, stage)
         {
             check_placements_live(&mut mode, at, stage, save_at);
         }

@@ -1727,7 +1727,9 @@ impl Btt {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
         match self.phase {
-            Phase::Placing => self.placing(p, was, stop_pen),
+            // A Plus waiting for native placement certification already owns
+            // this course. Later polls cannot make more placement edits.
+            Phase::Placing if !self.start_queued => self.placing(p, was, stop_pen),
             Phase::Ready => {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
                 self.still |= !tilt;
@@ -1772,7 +1774,8 @@ impl Btt {
             self.say(false, format_args!("{}", if self.kind { "Next: purple, don't break" } else { "Next: red" }));
         }
         if pressed(PLUS) {
-            if self.queued != 0 {
+            // A Load admitted in this same poll supplies the course for Start.
+            if self.queued != 0 || p.load && self.five[pick].is_some() {
                 self.start_queued = true;
             } else {
                 self.start_placed(false);
@@ -1853,7 +1856,9 @@ impl Btt {
         self.start_queued = false;
     }
 
-    pub(crate) fn placement_pending(&self) -> bool { self.queued != 0 || self.start_queued }
+    pub(crate) fn placement_pending(&self) -> bool {
+        self.queued != 0 || self.start_queued && self.pending_hot.is_none()
+    }
 
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn refused_save(&mut self) {
@@ -1894,7 +1899,7 @@ impl Btt {
             }
         }
         if let Some(why) = last_refusal { self.say(false, format_args!("{why}")); }
-        if core::mem::take(&mut self.start_queued) {
+        if self.pending_hot.is_none() && core::mem::take(&mut self.start_queued) {
             self.start_placed(last_refusal.is_some());
         }
     }
@@ -1933,7 +1938,11 @@ impl Btt {
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn commit_hot_load(&mut self) {
         if let Some(hot) = self.pending_hot.take() {
+            let start = self.start_queued;
             self.apply_used_layout(hot);
+            if start {
+                self.start_placed(false);
+            }
         }
     }
 
