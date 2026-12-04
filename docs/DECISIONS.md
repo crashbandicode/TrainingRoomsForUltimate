@@ -47,6 +47,8 @@ The pictures are schematics, not game screens. Estimated price: 590–920 lines,
 
 In native Training, release builds can write one `form.palette` or `ic.refresh` line per variant to `ultimate/TrainingRooms/events.log`. A line from the console shows execution reached that point without a crash. Picture and sound need separate observation. This release-logging exception covers these two paths. Event streams and gameplay traces stay in diagnostic builds.
 
+The first console lines were collected on 2026-12-04 UTC from v0.4.1 build `c4416ea0`.
+
 <a id="saved-setups-design"></a>
 ## Saved drill set-ups and replay scenario marks (2026-11-28): decided (operator): A on all five; phases 1, 2 and 3 built
 
