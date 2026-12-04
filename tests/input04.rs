@@ -496,20 +496,21 @@ fn what_a_wizard_took_reaches_the_detector_inside_the_polls_one_lock() {
     let runtime = include_str!("../src/runtime/features/chords.rs");
     let poll = runtime.split_once("pub unsafe fn on_poll").unwrap().1.split_once("\n}\n").unwrap().0;
     let took = poll.find("let took = if reentry { 0 } else { WIZARD_TOOK.load(Ordering::Relaxed) as u16 };").expect("nothing is carried over a re-entry");
+    let choose = poll.find("let chord_sample = if btt::placing() { btt_sample } else { sample };").expect("other wizards retain the ordinary physical sample");
     let lock = poll.find("STATE.lock()").unwrap();
     let own = poll.find("detector.own(took);").expect("the detector owns what the last poll's wizard took");
-    let owned = poll.find("detector.poll_owned(set, sample, block, wizard)").unwrap();
+    let owned = poll.find("detector.poll_owned(set, chord_sample, block, wizard)").unwrap();
     let placing = poll.find("let other_placing = placing ||").expect("the other placement wizards contribute ownership");
     let hide = poll.find("let hide = other_placing ||").expect("the final decision includes the placement wizards");
     let store = poll.find("WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);").expect("only a poll the wizard took is recorded");
-    assert!(took < lock && lock < own && own < owned && owned < placing && placing < hide && hide < store);
+    assert!(took < choose && choose < lock && lock < own && own < owned && owned < placing && placing < hide && hide < store);
     assert_eq!(poll.matches("STATE.lock()").count(), 1);
 }
 
 #[test]
 fn wizard_ownership_is_bound_before_native_mapping_and_combined_with_placing() {
     let runtime = include_str!("../src/runtime/features/chords.rs");
-    assert!(runtime.contains("detector.poll_owned(set, sample, block, wizard)"));
+    assert!(runtime.contains("detector.poll_owned(set, chord_sample, block, wizard)"));
     assert!(runtime.contains("let chord_bits = chord_bits | if hide && wizard"), "placing must preserve retained Plus ownership");
     assert!(runtime.contains("if chord_bits & chords::bit::PLUS_MASK != 0"));
     assert!(runtime.contains("for &offset in &field::BUTTONS[2..]"), "later native UI must not see a restored consumed Plus");
