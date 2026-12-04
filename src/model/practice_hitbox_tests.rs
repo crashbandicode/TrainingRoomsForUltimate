@@ -46,6 +46,51 @@ fn practice_games_share_hitbox_choices() {
 }
 
 #[test]
+fn weak_selected_cpu_hit_cannot_borrow_power_from_another_damaging_slot() {
+    let mut weak = body(1);
+    weak.pill.3 = 9.0;
+    let strong = body(2);
+    let rules = CoursePrecision {
+        selections: vec![CourseSelection { key: weak.key, number: 7 }], options: CourseOptions::default(),
+    };
+    let mut run = Attempt::new(2);
+    run.start(0, false, 1, 0, |_| unreachable!());
+    let mut frame = ScoringFrame::new(2);
+    frame.begin();
+    for hit in [weak, strong] {
+        let native = ContactTarget::Defender { object: hit.object, slot: hit.key.slot };
+        frame.candidate(&run, &rules, hit, (eggs::STRONG, false), [(0, native)], |_, _, _| {});
+    }
+    frame.observe(&mut run, 1, 1, true);
+    assert_eq!(frame.resolve(&mut run, 0), (None, Verdict::Wrong));
+    assert_eq!(run.summary(), Summary { valid: 0, wrong: 1 });
+}
+
+#[test]
+fn projectiles_off_cpu_contacts_keep_each_body_hits_own_power() {
+    // Both fighter objects belong to entry 0 (the Ice Climbers). A simultaneous
+    // stronger article is excluded regardless of the order of native contacts.
+    for fighter in [5, 6] {
+        for (rule, base_power, expected) in [
+            (eggs::STRONG, 9.0, false), (eggs::STRONG, 14.0, true), (eggs::ANY, 0.0, false), (eggs::ANY, 9.0, true),
+        ] {
+            for projectile_first in [false, true] {
+                let mut attempt = Attempt::new(2);
+                attempt.start(0, false, 1, 0, |_| unreachable!());
+                let mut frame = ScoringFrame::new(2);
+                let mut contacts = [(fighter, true, base_power), (0x1000_1234, false, 24.0)];
+                if projectile_first { contacts.reverse(); }
+                for (object, player_body, power) in contacts {
+                    frame.native_body_contact(object, player_body.then_some((false, power)), rule);
+                }
+                frame.observe(&mut attempt, 1, 1, true);
+                assert_eq!(frame.resolve(&mut attempt, 0).0.map(|source| source.0), expected.then_some(fighter));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_replacement_egg_draws_once_and_keeps_attempt_totals() {
     let key = body(1).key;
     let mut run = Attempt::new(2);

@@ -6,7 +6,7 @@
 //! they leave a request in an atomic or a mailbox and take this stage's hot five from a published copy (`hos_lock::Published`,
 //! read without waiting). The Saved layouts screen also posts Load here so applying positions and rules stays ordered.
 
-use std::{collections::VecDeque, fmt::Write, path::Path, sync::OnceLock};
+use std::{collections::VecDeque, fmt::Write, path::Path};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 use hos_lock::{Mailbox, Mutex, Published};
@@ -16,10 +16,10 @@ pub use crate::model::btt::LOOKS;
 use crate::model::btt::{self, Ask, AttemptChange, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
     Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
 use crate::model::btt::motion::PathEdit;
-use crate::model::btt_precision::{Attempt, ContactTarget, NumberedRule, ScoringFrame, Summary, Verdict};
+use crate::model::btt_precision::{ContactTarget, NumberedRule, Summary, Verdict};
 use crate::model::chords::{field, Sample};
 use crate::model::hitbox_choice::CourseEdit;
-use crate::model::cpu::rng::Rng;
+use super::target_precision::{self, PrecisionRun, PRECISION};
 use crate::model::eggs;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::Game;
@@ -395,24 +395,15 @@ fn wake_course_menu() {
 }
 
 pub fn selected_number(key: TraceKey) -> Option<u32> {
-    with_course_rules(|rules| rules.and_then(|(rules, _)| {
-        rules.iter().find(|entry| entry.key.matches(key)).map(|entry| entry.number)
-    }))
-}
-
-pub fn trace_selected(key: TraceKey) -> bool {
-    selected_number(key).is_some()
+    with_course_rules(|rules| crate::model::hitbox_choice::selected_number(rules?.0, key))
 }
 
 pub fn trace_keys_needed() -> bool {
     reading() && ACTIVE_TRACE_KEYS.load(Ordering::Acquire)
 }
 
-// Each candidate contributes at most one part and one interval bucket.
-const PRECISION_PARTS: usize = POST_SIM_HITS + crate::model::hitbox::SLOTS as usize;
-
 #[cfg(feature = "diag")]
-struct AssignmentNumbers<'a>(&'a Attempt, usize);
+struct AssignmentNumbers<'a>(&'a crate::model::btt_precision::Attempt, usize);
 
 #[cfg(feature = "diag")]
 impl core::fmt::Display for AssignmentNumbers<'_> {
@@ -429,33 +420,13 @@ impl core::fmt::Display for AssignmentNumbers<'_> {
     }
 }
 
-struct PrecisionRun {
-    attempt: Attempt,
-    frame: ScoringFrame,
-    rng: Rng,
-    tick: u32,
-    signature: u64,
-    options: CourseOptions,
-}
-
 impl PrecisionRun {
-    fn new() -> Self {
-        let seed = Rng::seed_from(crate::runtime::clock::uptime_ms(), 0xcfb5_a63c_9d42_86d0);
-        Self {
-            attempt: Attempt::new(PRECISION_PARTS),
-            frame: ScoringFrame::new(PRECISION_PARTS),
-            rng: Rng::new(seed),
-            tick: 0,
-            signature: 0,
-            options: CourseOptions::default(),
-        }
-    }
-
     fn prepare_attempt(&mut self, mode: &mut Btt, definition: &CoursePrecision, signature: u64) {
         let Some(change) = mode.attempt_change() else { return; };
         let rules = definition.required_hits();
         let signature = if rules.is_empty() { 0 } else { signature };
-        let fresh = change == AttemptChange::Fresh || self.signature != signature;
+        let from_eggs = self.leave_eggs();
+        let fresh = change == AttemptChange::Fresh || self.signature != signature || from_eggs;
         if fresh {
             self.attempt.start(self.rng.next_u64(), definition.options.random, mode.red_mask(), rules.len(), |i| {
                 NumberedRule { key: rules[i].key, number: rules[i].number }
@@ -491,7 +462,7 @@ impl PrecisionRun {
     unsafe fn gather_precision(&mut self, mode: &Btt, at: usize, rule: u8, aerial: bool, definition: &CoursePrecision, projectiles: (&[TraceHit], bool)) {
         self.tick = self.tick.wrapping_add(1);
         self.frame.begin();
-        let mut observe = |candidate: TraceHit| {
+        let observe = |candidate: TraceHit| {
             let targets = (0..mode.layout().len()).filter(|&i| mode.precision_target(i))
                 .map(|i| (i, ContactTarget::Disc(mode.next_target_position(i))));
             self.frame.candidate(&self.attempt, definition, candidate, (rule, aerial), targets, |_i, _depth, _approved| {
@@ -520,15 +491,10 @@ impl PrecisionRun {
                 }
             });
         };
-        let body_complete = super::hitbox::visit_btt_body_hits(at, &mut observe);
-        projectiles.0.iter().copied().for_each(observe);
+        let body_complete = target_precision::visit_candidates(at, projectiles.0, observe);
         self.frame.observe(&mut self.attempt, self.tick, super::hitbox::trace_tick(), body_complete && projectiles.1);
     }
 }
-
-/// Allocated by the existing Start menu action. Hold after BTT; workers only
-/// initialize the workspace, and game/layout callbacks take both without waiting.
-static PRECISION: OnceLock<Mutex<Box<PrecisionRun>>> = OnceLock::new();
 
 fn precision_visible() -> bool {
     on() && running() && !starting() && course_snapshot_ready()
@@ -810,7 +776,7 @@ pub(crate) fn menu_generation() -> u32 {
 /// Start (the menu worker, `practice::start`): Place targets or an empty
 /// layout opens Placing. An existing layout opens Ready.
 pub(super) fn start(place: bool, activation: u64, entry: Option<btt::PathEntry>) {
-    PRECISION.get_or_init(|| Mutex::new(Box::new(PrecisionRun::new())));
+    target_precision::prepare();
     STREAK_RUN.store(STREAK_SETTING.load(Ordering::Acquire), Ordering::Release);
     PROJECTILES_RUN.store(PROJECTILES.load(Ordering::Acquire), Ordering::Release);
     let place = if place { super::practice::STARTING } else { 0 };

@@ -79,8 +79,8 @@ fn eggs_rows_and_help() {
     let g = usize::from(rows[0].group);
     assert_eq!((GROUPS[g].title, GROUPS[g].page, GROUPS[g].advanced, GROUPS[g].sub), ("Eggs-ercise", Page::FightersStages, false, true));
     assert_eq!(GROUPS[usize::from(crate::model::menu::table::GAMES)].title, "Practice games");
-    assert!(ROWS.iter().filter(|r| usize::from(r.group) == g).map(|r| r.title).eq(["Start", "Eggs-ercise", "Breaks on", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"]));
-    assert!(ROWS.iter().filter(|r| usize::from(r.group) == g).skip(1).map(|r| r.id).eq([ROW, ROW_BREAK, ROW_TARGET, ROW_SPEED, ROW_AREA, "eggsercise_zone", "eggsercise_paths", "eggsercise_expiry", "eggsercise_hit_streak", ROW_PRACTICE_CPU]), "the settings follow Start, in order");
+    assert!(ROWS.iter().filter(|r| usize::from(r.group) == g).map(|r| r.title).eq(["Start", "Eggs-ercise", "Breaks on", "Hitboxes", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"]));
+    assert!(ROWS.iter().filter(|r| usize::from(r.group) == g).skip(1).map(|r| r.id).eq([ROW, ROW_BREAK, "eggsercise_hitboxes", ROW_TARGET, ROW_SPEED, ROW_AREA, "eggsercise_zone", "eggsercise_paths", "eggsercise_expiry", "eggsercise_hit_streak", ROW_PRACTICE_CPU]), "the settings follow Start, in order");
     let values = |r: &crate::model::menu::table::Row| match r.control {
         Control::Dropdown(v) => v.to_vec(),
         _ => panic!("{} is not a dropdown", r.title),
@@ -95,7 +95,7 @@ fn eggs_rows_and_help() {
         ("1 minute: break as many as you can. 10 or 20 targets: fastest.", "Free practice: no timer.")
     );
     // rc.15 (docs/DECISIONS.md): projectiles count as Breaks on allows (SPEC V2.3 superseded).
-    assert_eq!(rows[1].help_lines(), ("Which of your hits break a target, projectiles included.", "12%+: only attacks that deal 12% or more."));
+    assert_eq!(rows[1].help_lines(), ("Which attacks can break an egg. Hitboxes sets projectile use.", "12%+: only attacks that deal 12% or more."));
     // §2.3b's speed row, renamed by V2.2.
     assert_eq!((rows[2].title, values(rows[2])), ("Target", vec!["Disc", "CPU"]));
     assert_eq!(rows[2].help_lines(), ("Disc: a target appears. CPU: the CPU is the target.", "The CPU flies like the disc and is reset after each hit."));
@@ -615,6 +615,24 @@ fn started_cpu(mode: u8, rule: u8, seed: u32) -> Run {
     run
 }
 
+#[test]
+fn native_cpu_contact_uses_collision_time_aerial_and_power() {
+    // The CPU pass sees P1 grounded and only the scaled damage it received.
+    // The qualifying native slot was aerial and had 14% base power at contact.
+    for rule in [AERIALS, STRONG] {
+        let mut run = started_cpu(FREE, rule, 7);
+        pass(&mut run, &[], false);
+        run.cpu_pass(0.0, false);
+        run.cpu_pass(0.0, false);
+        let serial = run.target_id();
+        run.cpu_pass_contact(9.0, true, NO_HULL, || Recovery::Unknown, |target| {
+            assert_eq!(target, serial);
+            counts(rule, true, 14.0)
+        });
+        assert_eq!(run.score, 1, "the collision-time rule already qualified this target");
+    }
+}
+
 /// V2.1 (D1 c), flying since the operator's 11-15 order: with the CPU as the target no disc is drawn; the CPU is placed
 /// afresh at 0% on the target's spot and follows its flight to rest on the ground, where it is held; a hit the game
 /// registers on it (its damage rises) that the rule lets count breaks the target (the game's own hitlag and knockback
@@ -1085,6 +1103,36 @@ fn eggs_timer_end() {
         run.step(tick, 0.0, &[], true, 8);
     }
     assert_eq!(notice(&run), "Time! 0 eggs (best 0)", "another fighter has its own best");
+}
+
+#[test]
+fn eggs_precision_keeps_bests_for_each_choice_and_the_ordinary_run() {
+    let mut run = started(TIMED, ANY, 7);
+    for (group, score, best) in [(0, 8, 8), (71, 4, 4), (72, 6, 6), (71, 1, 4), (0, 2, 8)] {
+        restart(&mut run, 7);
+        run.set_best_group(group);
+        run.frames = 1;
+        run.score = score;
+        assert_eq!(pass(&mut run, &[], false), Some(END_FRAMES));
+        assert_eq!(notice(&run), format!("Time! {score} eggs (best {best})"));
+    }
+}
+
+#[test]
+fn rejected_disc_contact_keeps_the_same_egg_and_accepted_projectile_credits_it_once() {
+    let mut run = started(FREE, ANY, 5);
+    pass(&mut run, &[], false);
+    let egg = run.target_id();
+    let overlap = [hit(run.egg_at().unwrap(), 12.0)];
+    let step = || Pass { tick: true, y: 0.0, hits: &overlap, air: false, kind: 1 };
+    run.pass_contact(step(), |serial, _| { assert_eq!(serial, egg); None }, NO_HULL);
+    assert_eq!((run.target_id(), run.score, run.event()), (egg, 0, TargetEvent::None));
+    let (_, depth) = run.pass_contact(step(), |serial, _| {
+        assert_eq!(serial, egg);
+        Some((false, Some(1.0)))
+    }, NO_HULL);
+    assert_eq!((depth, run.score, run.melee()), (Some(1.0), 1, false));
+    assert_ne!(egg, run.target_id());
 }
 
 fn eggs_rule_aerials() {

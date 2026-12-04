@@ -13,7 +13,8 @@ On Fighters & Stages, A opens a game’s settings.
 | --- | --- | --- |
 | Start, Stop | | Starts and closes the menu. [A target hit](../media/tut-eggs-hit.mp4) |
 | Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
-| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which hits break targets, including projectiles. |
+| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which attacks may break a target. Hitbox and projectile settings also apply. |
+| Hitboxes ▸ | Opens hitbox settings | Record a move and choose the parts that count. [Eggs hitbox guide](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
 | Target | **Disc**, CPU | CPU flies like a disc. [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | Slow is ½×. Fast is 1½×. |
 | Spawn area | **In view**, Whole stage, Off stage | Equal chance per checked area. |
@@ -50,11 +51,13 @@ On Fighters & Stages, A opens a game’s settings.
 
 ### Hitboxes
 
+Eggs-ercise and Break the Targets share this page. Open it from the game whose choices you want to change.
+
 | Row | Use |
 | --- | --- |
 | Record Trace | Record chord toggles Player 1 capture. |
 | Review Trace | Session trace required. L/R browses choices. A removes the highlighted choice. Y twice clears all. |
-| Target requirements | **Any selected**, Random per target, Any hit. Any hit keeps choices. Random numbers each red. |
+| Target requirements | **Any selected**, Random per target, Any hit. Any hit keeps choices. Random shows the required number on each egg or red target. |
 | Projectiles break targets | Off, **On**. Includes Thunder’s bolt. |
 | Wrong hit flash | Off, On. Flashes at contact. |
 | Accuracy tracking | Off, On. Shows valid/wrong hits and precision. |

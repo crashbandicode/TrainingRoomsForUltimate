@@ -410,6 +410,16 @@ impl ScoringFrame {
         }
     }
 
+    /// Projectiles Off with no key restriction: each native damage event
+    /// supplies its own issuer and slot, including an entry-0 partner fighter.
+    pub fn native_body_contact(
+        &mut self, object: u32, hit: Option<(bool, f32)>, rule: u8,
+    ) {
+        if hit.is_some_and(|(aerial, power)| power.is_finite() && power > 0.0 && eggs::counts(rule, aerial, power)) {
+            self.overlap(0, None, object, 0.0, true);
+        }
+    }
+
     pub fn track(&mut self, part: Part, clock: IssuerClock, interval: u16) -> Option<usize> {
         let clock = clock.verified();
         let part = if let Some(i) = self.active.iter().position(|seen| seen.part == part) {

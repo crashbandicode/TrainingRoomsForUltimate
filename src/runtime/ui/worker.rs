@@ -198,6 +198,19 @@ pub fn request_egg_zone(stage: i32, bins: [u8; 4]) -> bool {
     true
 }
 
+fn commit_egg_choice(edit: crate::model::hitbox_choice::CourseEdit) {
+    use crate::model::settings::Snapshot;
+    let mut stored = SETTINGS.lock();
+    let Some(settings) = stored.as_mut() else { return };
+    let mut rules = settings.menu.egg_precision();
+    edit.apply(&mut rules);
+    let Ok(value) = serde_json::to_value(&rules) else { return };
+    if settings.menu.set_kept(Snapshot::EGG_PRECISION_KEY, value).is_ok() {
+        crate::runtime::features::hitbox_choice::publish(&settings.menu);
+        writer::request_settings();
+    }
+}
+
 fn flush_egg_zone() {
     let pending = EGG_ZONE_WRITE.load(Ordering::Acquire);
     if pending == 0 {
@@ -250,26 +263,9 @@ fn console_mode() -> ConsoleMode {
 
 /// What the menu needs to know about the install now (SPEC-core-02 `Env`).
 fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::storage::FixedPath<72>, bool)> {
-    use core::fmt::Write;
-    let mut course_label = crate::model::storage::FixedPath::new();
-    crate::runtime::features::btt::with_course_rules(|course| {
+    crate::runtime::features::hitbox_choice::with_rules(crate::model::practice_games::Game::Btt, |course| {
         let (rules, options) = course?;
-        match rules {
-            [] => { let _ = course_label.write_str("Any hit"); }
-            [first, rest @ ..] => {
-                let key = first.key;
-                let source = if key.kind < 0 { "Article" } else if key.kind >= 0x4000_0000 { "Item" } else { "Body" };
-                let _ = write!(course_label, "#{} · {source} · ", first.number);
-                if let Some(name) = crate::model::move_names::Normal::of(key.motion).name() {
-                    let _ = course_label.write_str(name);
-                } else {
-                    let _ = write!(course_label, "motion {:x}", key.motion);
-                }
-                let _ = write!(course_label, " · slot {}", key.slot);
-                if !rest.is_empty() { let _ = write!(course_label, " (+{})", rest.len()); }
-            }
-        }
-        Some((options, course_label, !rules.is_empty()))
+        Some((options, crate::model::menu::choice_label(rules), !rules.is_empty()))
     })
 }
 
@@ -426,6 +422,7 @@ fn run() {
         crate::runtime::macros::port::worker_events();
         // An accepted wizard Apply precedes inputs for the next menu opening.
         flush_egg_zone();
+        crate::runtime::features::hitbox_choice::service(commit_egg_choice);
         // Drain the work behind a wake that came before this pass.
         sync_input_generation(&mut session);
         if let Some(menu) = session.menu.as_mut() {
@@ -1801,14 +1798,15 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
     if let Some(action) = outbox.target_trace {
         use crate::runtime::features::target_trace;
         if super::facts::fact_practice_enabled() {
-            if action == Editor::RecordTrace && target_trace::arm() {
+            let owner = menu.hitbox_game();
+            if action == Editor::RecordTrace && target_trace::arm(owner) {
                 let chord = crate::model::menu::chord::Chord::from_row(menu.settings().menu.get("input_record").unwrap_or(&[]));
                 notices::post_body("Trace armed", crate::model::notify::Body::copied(&format!("{chord} starts and stops recording")), 240, DEFAULT_COLOR);
             } else if action == Editor::RecordTrace {
                 // restriction: trace-arm
-                notices::post("Break the Targets", "Trace recorder unavailable", 120, DEFAULT_COLOR);
-            } else if !target_trace::available() || !target_trace::review() {
-                notices::post("Break the Targets", "Record a trace first", 120, DEFAULT_COLOR);
+                notices::post(owner.title(), "Trace recorder unavailable", 120, DEFAULT_COLOR);
+            } else if !target_trace::available() || !target_trace::review(owner) {
+                notices::post(owner.title(), "Record a trace first", 120, DEFAULT_COLOR);
             }
         }
     }
