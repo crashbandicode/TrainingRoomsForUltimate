@@ -149,7 +149,7 @@ pub unsafe fn on_poll(controller: usize) {
     let handback = chords::physical_mask(style, handback);
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;
     WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);
-    let chord_bits = chord_bits | handback | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 };
+    let chord_bits = chord_bits | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 } | handback;
     // rc.12: a Save or Load press the chords stood down says why (an owner or the speed hold: logged only).
     if let Some((action, why)) = refused {
         crate::runtime::features::notices::save_state_refused(action, why);

@@ -94,10 +94,12 @@ impl ButtonHandback {
         self.held |= physical;
     }
 
+    #[cfg(any(test, target_os = "switch"))]
     fn inherited(&self, physical: u16) -> u16 {
         self.held | (self.returning & physical)
     }
 
+    #[cfg(any(test, target_os = "switch"))]
     fn observe(&mut self, physical: u16, taken: u16) -> u16 {
         let withheld = self.inherited(physical) | taken;
         self.held = withheld & physical;
@@ -168,6 +170,7 @@ impl Btt {
     }
 
     /// Sample the physical pad even when another input owner will handle it.
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn placement_buttons(&mut self, p: Pad, taken: u16) -> Pad {
         if self.phase != Phase::Placing {
             return p;
