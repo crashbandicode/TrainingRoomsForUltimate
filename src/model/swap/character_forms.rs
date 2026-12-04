@@ -453,7 +453,7 @@ mod tests {
         let mut menu = BASE_MENU;
         menu.solo_popo_player_cycle = OnOff::ON;
         let direct = |kind, form, inherited| {
-            let fighter = TrioFighter::from_pick_value(kind, form).unwrap();
+            let fighter = TrioFighter::from_pick_value(kind, form + 1).unwrap();
             FighterLook::relative(fighter).requested_costume(inherited).unwrap()
         };
         let female = direct(PIKACHU, 2, 0);
