@@ -12,20 +12,28 @@ Rules (each diagnostic reports its rule name and the body line):
   preview     The matching WebP is animated, loops, is 480 px wide, lasts 4–6 seconds
               at an average of at least 10 frames/sec, and is at most 1,000,000 bytes.
               The PNG fallback must contain one fully transparent pixel.
-  shape       A one-line italic caption, a one-sentence intro, one canonical New table
-              (1–6 rows), the Download/Install/requirements line, and 1–2 testing
-              sentences precede one closed "Tests, file and known limits" details block.
-              ATX headings may be used between the visible prose and table blocks.
-  replaced    A replaced pre-release has 2–4 New rows and a visible "Replaced by [tag](URL)."
-  budget      At most 200 visible words (150 when replaced), at most 900 overall. Count
+  shape       An italic caption, 1–2 intro sentences (at most 40 words), the Forgejo
+              Download and requirements line, a visible ### Install with one Step table,
+              and 1–2 testing sentences, in order. Exact, closed Changelog and Tests,
+              file and known limits details follow in that order. A single New table
+              begins the Changelog. The tests block contains the supporting details.
+  replaced    Name the replacement in one visible "Replaced by [tag](Forgejo URL)."
+              line after the install table. Use --replaced for superseded pre-releases.
+  budget      At most 250 visible words (200 when replaced), at most 900 overall. Count
               visible labels, headings and captions, excluding URLs, image alt text
-              and formatting. The closed details summary still counts as visible.
+              and formatting. Both closed details summaries count as visible.
   readable    At most 15 words per table cell, 60 characters per italic caption, and
               two sentences per paragraph or individual list item.
   link        Markdown and HTML link destinations must be absolute HTTP(S) URLs.
+  forge       Keep project links on Forgejo. Only the exact second lead line may use
+              crashbandicode.github.io, and github.com/crashbandicode is not allowed
+              elsewhere. Check project source URLs against their Git ref and file,
+              and Markdown fragments against Forgejo heading slugs and explicit IDs.
+              Use Forgejo release URLs for downloads and release pages. Release assets
+              are checked at publication because this tool runs offline before tagging.
 
-The encoding check reads container metadata and verifies the PNG pixel. Which moment
-the animation shows, which rows have available clips, and the test claims require review.
+The encoding check reads container metadata and verifies the PNG pixel. Review the
+preview content, release-specific install steps, changelog coverage and test claims.
 """
 
 import argparse
@@ -35,16 +43,23 @@ from pathlib import Path
 import re
 import struct
 import subprocess
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import zlib
 
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from docs_check import CODE_SPAN, mask_blocks, mask_inline_code, parse_destination, parse_links
+from docs_check import (CODE_SPAN, anchors_of, line_of, line_starts, mask_blocks,
+                        mask_inline_code, parse_destination, parse_links)
 
 
-FORGE_MEDIA = "https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/"
+FORGE = "https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/"
+FORGE_HOST = "git.syntaxbyexample.com"
+PROJECT_PATH = "/intpa/TrainingRoomsForUltimate/"
+FORGE_MEDIA = FORGE + "media/blob/"
+SOURCE_URL = re.compile(r"src/(branch/main|tag/v[\w.-]+|commit/[0-9a-f]{40})(?:/(.+))?")
+RELEASE_URL = re.compile(r"releases/(?:tag/v[\w.+-]+|download/v[\w.+-]+/[^/]+)")
+BARE_URL = re.compile(r'''https?://[^\s<>"'\x60\]]+''', re.I)
 PAGES = "https://crashbandicode.github.io/TrainingRoomsForUltimate/"
 PAGES_MEDIA = PAGES + "docs/media/"
 VIDEO = re.compile(rf'<video src="{re.escape(FORGE_MEDIA)}([0-9a-f]{{40}})" autoplay controls></video>')
@@ -53,10 +68,21 @@ PICTURE = re.compile(
     rf'<picture><source media="\(min-width: 1px\)" srcset="{re.escape(PAGES_MEDIA)}previews/\1\.webp">'
     rf'<img src="{re.escape(PAGES_MEDIA)}previews/blank\.png" alt="Watch: [^"<>\r\n]+"></picture></a>'
 )
+CHANGELOG = '<details><summary>Changelog</summary>'
 DETAILS = '<details><summary>Tests, file and known limits</summary>'
 DETAILS_TAG = re.compile(r"</?(?:details|summary)(?=[\s/>])", re.I)
 OTHER_VIDEO = re.compile(r"</?video(?=[\s/>])", re.I)
 TABLE_HEADER = "| New | What you can do |"
+INSTALL_HEADER = "| Step | What to do |"
+DOWNLOAD_LINE = re.compile(
+    rf"\[Download \x60libtraining_rooms\.nro\x60\]\({re.escape(FORGE)}"
+    r"releases/download/(?P<tag>v[\w.+-]+)/libtraining_rooms\.nro\) · "
+    rf"\S.*\]\({re.escape(FORGE)}src/branch/main/docs/guide/"
+    r"getting-started\.md#requirements\)[.!]?(?: .+)?"
+)
+REPLACEMENT = re.compile(
+    rf"Replaced by \[(v[\w.+-]+)\]\({re.escape(FORGE)}releases/tag/\1\)\."
+)
 TABLE_DIVIDER = "| --- | --- |"
 DIVIDER_CELL = re.compile(r":?-{3,}:?")
 CAPTION = re.compile(r"\*(?![\s*])(.+?)(?<!\s)\*")
@@ -150,7 +176,7 @@ def git(root, *args):
     return subprocess.run(
         ["git", "-C", str(root), *args], capture_output=True, text=True,
         timeout=15, check=True,
-    ).stdout.strip()
+    ).stdout.rstrip("\n")
 
 
 def check_clip(root, stem, blob):
@@ -307,6 +333,68 @@ def absolute(url):
     return parsed.scheme in ("http", "https") and bool(parsed.hostname) and not re.search(r"[\s\\]", url)
 
 
+def bare_urls(text, destinations):
+    # Markdown renderers also link plain URLs and angle-bracket autolinks.
+    starts = line_starts(text)
+    known = {}
+    for line, target in destinations:
+        known.setdefault(line, set()).add(target)
+    for match in BARE_URL.finditer(text):
+        line = line_of(starts, match.start())
+        url = match[0].rstrip(".,;:!?)")
+        if url and not any(target.startswith(url) for target in known.get(line, ())):
+            yield line, url
+
+
+def verify_source(root, ref, path, fragment, release_tag, replaced):
+    if ref == "branch/main":
+        ref = "refs/remotes/origin/main"
+        try:
+            git(root, "rev-parse", "--verify", f"{ref}^{{commit}}")
+        except subprocess.CalledProcessError:
+            ref = "refs/heads/main"
+    elif ref.startswith("tag/"):
+        if path and (not replaced or ref[4:] != release_tag):
+            raise ValueError("only a replaced pre-release may pin a source file to its own tag")
+        ref = f"refs/tags/{ref[4:]}"
+    else:
+        ref = ref.removeprefix("commit/")
+
+    commit = git(root, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    if path:
+        if (not path.startswith("docs/") or any(part in ("", ".", "..") for part in path.split("/"))
+                or re.search(r"[\\:\x00-\x1f]", path)):
+            raise ValueError("source links must name a file under docs/")
+        if git(root, "cat-file", "-t", f"{commit}:{path}") != "blob":
+            raise ValueError("source link must name a file")
+    if fragment and (not path or not path.endswith(".md") or
+                     fragment not in anchors_of(git(root, "show", f"{commit}:{path}"))):
+        raise ValueError(f"anchor #{fragment} is missing at that ref")
+
+
+def verify_forge(root, url, release_tag, replaced):
+    parts = urlsplit(unescape(url))
+    host = parts.hostname.rstrip(".")
+    path = unquote(parts.path)
+    if (host == "crashbandicode.github.io"
+            or host in ("github.com", "www.github.com") and path.strip("/").split("/")[0].casefold() == "crashbandicode"):
+        raise ValueError("use a Forgejo URL for project links")
+    if host != FORGE_HOST or not (
+        path.casefold().startswith(PROJECT_PATH.casefold())
+        or path.casefold() == PROJECT_PATH.rstrip("/").casefold()
+    ):
+        return
+    if not url.startswith(FORGE) or parts.query:
+        raise ValueError("use the canonical HTTPS Forgejo URL")
+    route = path.removeprefix(PROJECT_PATH)
+    if RELEASE_URL.fullmatch(route) and not parts.fragment:
+        return
+    source = SOURCE_URL.fullmatch(route)
+    if not source:
+        raise ValueError("use a Forgejo source, release tag or release download URL")
+    verify_source(root, source[1], source[2], unquote(parts.fragment), release_tag, replaced)
+
+
 def prose_blocks(lines, tables):
     """Return the start line and text of every non-heading, non-table block."""
     result = []
@@ -328,6 +416,74 @@ def prose_blocks(lines, tables):
     if pieces:
         result.append((start, " ".join(pieces)))
     return result
+
+
+def check_details(lines, plain):
+    markers = (CHANGELOG, "</details>", DETAILS, "</details>")
+    tags = [index for index, line in enumerate(lines) if line in markers]
+    if tuple(lines[index] for index in tags) != markers or len(DETAILS_TAG.findall(plain)) != 8:
+        raise ValueError("use exactly the closed Changelog and Tests, file and known limits blocks, in that order")
+    change, change_end, tests, tests_end = tags
+    if (not change or any(lines[index].strip() for index in
+                          (change - 1, change + 1, change_end - 1, tests - 1, tests + 1, tests_end - 1))
+            or change_end + 2 != tests or not any(line.strip() for line in lines[tests + 1:tests_end])
+            or any(line.strip() for line in lines[tests_end + 1:])):
+        raise ValueError("surround the details blocks and their nonempty Markdown contents with blank lines")
+    return change, change_end
+
+
+def check_shape(lines, plain, tables, replaced, fail):
+    try:
+        change, change_end = check_details(lines, plain)
+    except ValueError as error:
+        fail("shape", 0, str(error))
+        return
+    visible_tables = [index for index in tables if index < change]
+    change_tables = [index for index in tables if change < index < change_end]
+    for found, heading, location in (
+        (visible_tables, INSTALL_HEADER, 0),
+        (change_tables, TABLE_HEADER, change + 2),
+    ):
+        if (len(found) != 1 or lines[found[0]] != heading or lines[found[0] + 1] != TABLE_DIVIDER
+                or tables[found[0]] <= found[0] + 2):
+            fail("shape", location, f"use one nonempty {heading} table with its canonical divider")
+            return
+        for index in range(found[0] + 2, tables[found[0]]):
+            cells = table_cells(lines[index])
+            if len(cells) != 2 or not all(map(words, cells)):
+                fail("shape", index, "each install or changelog row needs two nonempty cells")
+
+    new = change_tables[0]
+    if new != change + 2 or tables[new] > change_end:
+        fail("shape", change, "start the Changelog with the New table")
+    install = visible_tables[0]
+    install_heading = install - 2
+    if (install_heading < 7 or lines[install_heading] != "### Install"
+            or lines[install - 1].strip() or lines[install_heading - 1].strip()):
+        fail("shape", install, "put ### Install and a blank line before the Step table")
+        return
+
+    before_install = prose_blocks(lines[5:install_heading], {})
+    if len(before_install) != 2:
+        fail("shape", 5, "put the intro and Download line before ### Install")
+    else:
+        (intro_index, intro), (download_index, download) = before_install
+        if not 1 <= sentence_count(intro) <= 2 or words(intro) > 40:
+            fail("shape", intro_index + 5, "introduce the release in one or two sentences and at most 40 words")
+        if (not DOWNLOAD_LINE.fullmatch(download)
+                or lines[download_index + 5] != download):
+            fail("shape", download_index + 5, "use one Forgejo Download line and link to the guide requirements")
+
+    end = tables[install]
+    test_blocks = prose_blocks(lines[end:change], {})
+    marked = [(index, block) for index, block in test_blocks if block.startswith("Replaced by ")]
+    if replaced and (len(marked) != 1 or not REPLACEMENT.fullmatch(marked[0][1])):
+        fail("replaced", end, "include one visible line: Replaced by [tag](matching Forgejo release URL).")
+    if not replaced and marked:
+        fail("replaced", end + marked[0][0], "pass --replaced for a release with a Replaced by line")
+    context = [block for index, block in test_blocks if (index, block) not in marked]
+    if not 1 <= sum(map(sentence_count, context)) <= 2:
+        fail("shape", end, "give testing context after the install table in one or two sentences")
 
 
 def validate(text, root, replaced=False):
@@ -372,40 +528,27 @@ def validate(text, root, replaced=False):
     for number, target in sorted(destinations):
         if not absolute(target):
             fail("link", number - 1, f"use an absolute HTTP(S) URL for {target!r}")
+    release_tag = re.search(
+        rf"\[Download \x60libtraining_rooms\.nro\x60\]\({re.escape(FORGE)}releases/download/([^/]+)/",
+        plain,
+    )
+    for number, target in sorted(destinations | set(bare_urls(mask_inline_code(plain), destinations))):
+        if (number == 1 and video) or (number == 2 and picture) or not absolute(target):
+            continue
+        try:
+            verify_forge(root, target, release_tag[1] if release_tag else None, replaced)
+        except ValueError as error:
+            fail("forge", number - 1, f"{target}: {error}")
+        except (OSError, subprocess.SubprocessError):
+            fail("forge", number - 1, f"{target}: the source ref or file does not exist in this repository")
     for number, snippet in parsed.bad:
         fail("link", number - 1, f"malformed Markdown link {snippet!r}")
     for number, label in parsed.refs:
         if label and label not in parsed.defs:
             fail("link", number - 1, f"undefined Markdown reference {label!r}")
 
-    starts = [index for index, line in enumerate(clean_lines) if line == DETAILS]
-    closes = [index for index, line in enumerate(clean_lines) if line == "</details>"]
-    details = starts[0] if starts else len(lines)
-    details_tags = DETAILS_TAG.findall(mask_inline_code(plain))
-    if (len(starts) != 1 or len(closes) != 1 or len(details_tags) != 4 or not closes
-            or details >= closes[0] or not any(line.strip() for line in clean_lines[details + 1:closes[0]])
-            or any(line.strip() for line in clean_lines[closes[0] + 1:])):
-        fail("shape", details, "finish with one nonempty, closed Tests, file and known limits details block")
-    elif not (details and not lines[details - 1].strip() and not lines[details + 1].strip()
-              and not lines[closes[0] - 1].strip()):
-        fail("shape", details, "put blank lines before the details block and around its Markdown contents")
-
     tables = table_rows(clean_lines)
-    new = [index for index in tables if clean_lines[index] == TABLE_HEADER]
-    first_table = new[0] if new else details
-    if (len(new) != 1 or first_table >= details or clean_lines[first_table + 1] != TABLE_DIVIDER
-            or sum(index < details for index in tables) != 1):
-        fail("shape", first_table, "use one canonical New table outside details")
-    if len(new) == 1:
-        end = tables[first_table]
-        minimum, maximum = (2, 4) if replaced else (1, 6)
-        if not minimum <= end - first_table - 2 <= maximum:
-            fail("replaced" if replaced else "shape", first_table, f"the New table needs {minimum}–{maximum} rows")
-        for index in range(first_table + 2, end):
-            cells = table_cells(clean_lines[index])
-            if len(cells) != 2 or not all(map(words, cells)):
-                fail("shape", index, "each New row needs two nonempty cells")
-
+    check_shape(clean_lines, mask_inline_code(plain), tables, replaced, fail)
     for begin, end in tables.items():
         for index in (begin, *range(begin + 2, end)):
             for cell in table_cells(clean_lines[index]):
@@ -413,42 +556,18 @@ def validate(text, root, replaced=False):
                 if count > 15:
                     fail("readable", index, f"table cell has {count} words (at most 15)")
 
-    lead_caption = next((index for index in range(2, first_table) if clean_lines[index].strip()), None)
-    if (lead_caption != 3 or len(lines) <= 4 or lines[2].strip() or lines[4].strip()
+    if (len(lines) < 5 or lines[2].strip() or lines[4].strip()
             or not CAPTION.fullmatch(lines[3])):
         fail("shape", 2, "place an italic, single-line caption between blank lines immediately after the lead")
     for index, line in enumerate(clean_lines):
         if (caption := CAPTION.fullmatch(line.strip())) and len(shown(caption[1])) > 60:
             fail("readable", index, "caption has more than 60 visible characters")
-
-    blocks = prose_blocks(["", "", *clean_lines[2:]], tables)
-    for index, block in blocks:
+    for index, block in prose_blocks(["", "", *clean_lines[2:]], tables):
         if sentence_count(block) > 2:
             fail("readable", index, "paragraph or list item has more than two sentences")
-    intro = [(index, block) for index, block in blocks if index < first_table]
-    if len(intro) != 1 or sentence_count(intro[0][1]) != 1:
-        fail("shape", intro[0][0] if intro else 4, "follow the caption with one sentence introducing the release")
-
-    after_table = [(index, block) for index, block in blocks if first_table < index < details]
-    replacement = re.compile(r"Replaced by \[v\d+\.\d+\.\d+(?:[-.][\w.-]+)?\]\((https?://[^\s)]+)\)\.")
-    marked = [(index, block) for index, block in after_table if block.startswith("Replaced by ")]
-    if replaced and (len(marked) != 1 or not replacement.fullmatch(marked[0][1])):
-        fail("replaced", first_table, "include one visible line: Replaced by [vX.Y.Z](absolute release URL).")
-    elif not replaced and marked:
-        fail("replaced", marked[0][0], "pass --replaced for a release with a Replaced by line")
-    rest = [(index, block) for index, block in after_table if (index, block) not in marked]
-    download_install = re.compile(
-        r"\[Download \x60libtraining_rooms\.nro\x60\]\(https?://[^\s)]+\)\s+·\s+"
-        r"\[Install\]\(https?://[^\s)]+/getting-started\.html#installing\)\s+·\s+\S.*"
-    )
-    if (not rest or not download_install.fullmatch(rest[0][1])
-            or len(clean_lines[rest[0][0]].strip()) != len(rest[0][1])):
-        fail("shape", rest[0][0] if rest else first_table, "use one Download · Install · requirements line")
-    if not 1 <= sum(sentence_count(block) for _, block in rest[1:]) <= 2:
-        fail("shape", rest[1][0] if len(rest) > 1 else details, "give testing context in one or two sentences")
 
     visible, total = word_counts(text)
-    limit = 150 if replaced else 200
+    limit = 200 if replaced else 250
     if visible > limit:
         fail("budget", 0, f"{visible} visible words (at most {limit})")
     if total > 900:
