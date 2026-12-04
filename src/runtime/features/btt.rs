@@ -962,7 +962,7 @@ pub fn idle() -> bool {
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16) -> bool {
+pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_free: bool) -> bool {
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8
         || !owns_input && phase != Phase::Ready as u8 && phase != Phase::Placing as u8
@@ -1006,7 +1006,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     let save = placement_taken != u16::MAX && mode.eligible_placement_chord(buttons, save_binding);
     let load = placement_taken != u16::MAX && mode.eligible_placement_chord(buttons, load_binding);
     let layout_taken = if save { save_binding } else { 0 } | if load { load_binding } else { 0 };
-    let stepping = provisional && path_step_pending() && sample.held & step != 0 && layout_taken & step == 0;
+    let stepping = native_step_free && provisional && path_step_pending() && sample.held & step != 0;
     let step_taken = mode.placement_step_taken(stepping);
     let taken = placement_taken | layout_taken | step_taken;
     let pad = mode.placement_buttons(Pad {

@@ -422,15 +422,15 @@ impl Btt {
             // This poll is the handback, including the actual close/finish press.
             self.placement_input.hand_back(p.held);
             self.retire_placement_gestures(u16::MAX, false);
+        } else if owner != PathInput::Placement || matches!(routed, PathPad::Editor) {
+            // A modal path editor can move its pointer, but it cannot release
+            // placement gestures. A held trace still owns its physical R.
+            self.retire_placement_gestures(!bit(R), false);
         }
         match routed {
-            PathPad::Editor => {
-                // The placement gestures cannot release here; an active
-                // trace still owns its physical R during a pending stroke.
-                self.retire_placement_gestures(!bit(R), false);
-                Self::admit_buttons(Pad { stick: [0.; 2], save: false, load: false, ..p }, 0)
-            }
-            PathPad::FinalStroke => Self::admit_buttons(p, 0),
+            PathPad::Editor => Self::admit_buttons(Pad { stick: [0.; 2], save: false, load: false, ..p }, 0),
+            // Finish at the movement this poll contributed, including D-pad.
+            PathPad::FinalStroke => Self::admit_buttons(p, DPAD),
             PathPad::Placement if returning => {
                 // Carry only an explicit layout command through the handback.
                 let allowed = if p.held & bit(ZL) != 0 && p.pressed & (DPAD | bit(Y)) != 0 {

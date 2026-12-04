@@ -151,7 +151,7 @@ pub unsafe fn on_poll(controller: usize) {
     let placement_taken = if reentry || hold != HoldEvent::Idle || scroll.0 != crate::model::strip_scroll::ScrollEvent::Idle
         || crate::model::state::quick_reset::QuickReset::chord_held(current)
     { u16::MAX } else { 0 };
-    let btt_hidden = unsafe { btt::poll(controller, btt_sample, keys, owns_btt_input, placement_taken) };
+    let btt_hidden = unsafe { btt::poll(controller, btt_sample, keys, owns_btt_input, placement_taken, step_take == 0) };
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;
     WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);
     let chord_bits = chord_bits | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 };

@@ -355,6 +355,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let provisional = false;
     let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
     let placement_taken = 0;
+    let native_step_free = true;
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
