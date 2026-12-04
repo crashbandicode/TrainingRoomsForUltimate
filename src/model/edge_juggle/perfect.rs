@@ -194,6 +194,7 @@ type InteriorInterval = fn(&[Segment], [f64; 2], [f64; 2]) -> bool;
 
 /// Classify each open interval of the leg between consecutive boundary
 /// crossings. A route validator may allow a whole shallow interior interval.
+#[cfg(any(test, target_os = "switch"))]
 pub(crate) fn stop_cursor_with(
     main: &[Segment], from: Point, to: Point,
     allow_inside: Option<InteriorInterval>,
