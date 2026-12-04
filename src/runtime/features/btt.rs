@@ -817,7 +817,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         dispatch(&mut mode, true);
     }
     if mode.pending_hot().is_none() {
-        apply_course_changes(&mut mode, stage(), |_, _| CourseCheck::Pending);
+        apply_course_changes(&mut mode, stage(), false, |_, _| CourseCheck::Pending);
     }
     let layout_before = mode.placement_revision();
     mode.set_path_pad_style(sample.gamecube);
@@ -961,7 +961,7 @@ pub fn reset() {
     }
 }
 
-fn apply_course_changes(mode: &mut Btt, stage: i32, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {
+fn apply_course_changes(mode: &mut Btt, stage: i32, fighter_pass: bool, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {
     loop {
         let Some(mut ready) = COURSE_REPLIES.try_lock() else { return; };
         let Some(&(request, change)) = ready.front() else { return; };
@@ -970,7 +970,7 @@ fn apply_course_changes(mode: &mut Btt, stage: i32, certify: impl Fn(&Hot, &mut 
             finish_course_request(request, false);
             continue;
         }
-        if fighter.is_none() && !matches!(change, CourseChange::Path(_)) { return; }
+        if !fighter_pass && !matches!(change, CourseChange::Path(_)) { return; }
 
         if let CourseChange::Load(hot) = change {
             if hot.moving {
@@ -1138,7 +1138,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             dispatch(&mut mode, true);
         }
         if mode.pending_hot().is_none() {
-            apply_course_changes(&mut mode, stage, certify);
+            apply_course_changes(&mut mode, stage, true, certify);
         }
         let paths_current = sync_course_geometry(&mut mode);
         let start = (paths_current && course_snapshot_ready()).then(take_start).flatten();

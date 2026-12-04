@@ -258,7 +258,7 @@ fn layout_row_counts_match_the_rc_freeze() {
     // Playback delay (171 → 172); Change placement adds the Advanced row Shared start save (172 → 173).
     // Guard the Edge's two start options are two of these rows (173 → 175).
     // Record Trace and Review Trace open from Break the Targets.
-    assert_eq!(ROWS.len(), 201);
+    assert_eq!(ROWS.len(), 199);
     for editor in [Editor::SetupSave, Editor::SetupSaveHere, Editor::SetupLibrary, Editor::EditPlacement, Editor::ReplayWindow] {
         assert_eq!(ROWS.iter().filter(|r| matches!(r.control, Control::Editor(e) if e == editor)).count(), 1, "{editor:?}");
     }

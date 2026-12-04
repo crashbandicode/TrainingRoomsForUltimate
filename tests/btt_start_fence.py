@@ -158,7 +158,7 @@ fn check_loaded_terrain(_: &mut Btt, hot: &Hot, _: CourseEpoch, _: impl Fn(&Hot,
     else if TERRAIN_REJECT.load(Ordering::Acquire) { CourseCheck::Reject }
     else { CourseCheck::Pending }
 }
-fn apply_course_changes(_: &mut Btt, _: i32, _: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {}
+fn apply_course_changes(_: &mut Btt, _: i32, _: bool, _: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {}
 fn path_edit_result(_: u32) -> Option<bool> { None }
 fn post_path_edit(_: i32, _: ()) -> Option<u32> { None }
 fn stage() -> i32 { 10 }
