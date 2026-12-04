@@ -754,6 +754,69 @@ fn one_frame_prompts_for_plain_placement_then_its_held_save() {
 }
 
 #[test]
+fn cold_cursor_step_uses_the_visible_one_frame_a_and_save_point() {
+    let mut s = Sim::placing();
+    let at = [3.0, 18.0];
+    s.btt.cursor = at;
+    let pad = Pad { stick: [0.5, 0.0], pressed: bit(A), held: bit(A), ..Pad::default() };
+    s.btt.feed_cursor_with(pad, |_, _, _| None);
+    s.btt.feed_cursor_with(Pad { stick: [0.0, 0.5], save: true, ..Pad::default() }, |_, _, _| {
+        panic!("no cached step may overtake the queued right movement")
+    });
+    assert!(s.btt.cursor_move_pending());
+    assert_eq!(s.btt.cursor(), Some(at));
+    assert!(s.btt.layout().is_empty());
+    let mut save = s.btt.take_ask().unwrap();
+    assert!(save.save_needs_check());
+
+    s.btt.resolve_cursor_move(|seen| { assert_eq!(seen, at); Some(seen) }, |from, to| {
+        assert_eq!((from, to), (at, [4.0, 18.0]));
+        Some(to)
+    });
+    assert_eq!(s.btt.cursor(), Some([4.0, 18.0]));
+    assert!(!s.btt.cursor_move_pending());
+    s.btt.resolve_cursor_move(|_| panic!("no replay"), |_, _| panic!("no backlog"));
+    save.check_save(|point| { assert_eq!(point, at); PointCheck::Legal });
+    s.btt.check_placements(|point| { assert_eq!(point, at); PointCheck::Legal });
+    assert_eq!(s.btt.layout(), &[at]);
+    match save {
+        Ask::Save(_, 1, saved, ..) => assert_eq!(saved[0], at),
+        other => panic!("held Save lost its chord-time point: {other:?}"),
+    }
+}
+
+#[test]
+fn cold_cursor_origin_is_reproved_after_reset_stage_change_and_reentry() {
+    let mut s = Sim::placing();
+    let request = Pad { stick: [0.5, 0.0], ..Pad::default() };
+    let queue = |btt: &mut Btt| { btt.feed_cursor_with(request, |_, _, _| None); };
+    let accept = |btt: &mut Btt| btt.resolve_cursor_move(Some, |_, to| Some(to));
+
+    queue(&mut s.btt);
+    accept(&mut s.btt);
+    queue(&mut s.btt);
+    s.btt.resolve_cursor_move(|_| panic!("previous witnessed origin is still current"), |_, to| Some(to));
+    for retire in [Btt::reset as fn(&mut Btt), |btt| { btt.enter(11); }, |btt| {
+        btt.close_menu(false, false);
+        btt.close_menu(true, true);
+    }] {
+        queue(&mut s.btt);
+        retire(&mut s.btt);
+        assert!(!s.btt.cursor_move_pending());
+        queue(&mut s.btt);
+        let mut proved = false;
+        s.btt.resolve_cursor_move(|from| { proved = true; Some(from) }, |_, to| Some(to));
+        assert!(proved);
+    }
+
+    let at = s.btt.cursor();
+    s.btt.reset();
+    queue(&mut s.btt);
+    s.btt.resolve_cursor_move(|_| None, |_, _| panic!("an unproved start cannot move"));
+    assert_eq!(s.btt.cursor(), at);
+}
+
+#[test]
 fn a_later_load_cannot_retarget_a_start_accepted_while_placement_is_held() {
     let mut s = Sim::placing();
     let start_layout = [[-10.0, 15.0], [11.0, 15.0]];
@@ -1449,6 +1512,7 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
         .split_once("static POST_SIM_ATTEMPT").unwrap().0;
     assert!(step.contains("let held_save = ASKS.has_held()"));
     assert!(step.contains("mode.placement_pending() || held_save"));
+    assert!(step.contains("terrain_pending || mode.cursor_move_pending()"));
     assert!(step.contains("super::game_speed::current() == crate::model::game_speed::Speed::OneFrame"));
     assert!(step.contains("PATH_STEP.store(if permit { STEP_NEEDED | prompt }"));
     let hud = source.split_once("pub fn hud()").unwrap().1.split_once("pub fn stage()").unwrap().0;
@@ -1465,7 +1529,10 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
     let pass = source.split_once("unsafe fn pass(").unwrap().1
         .split_once("fn load_course_for_play(").unwrap().0;
     let native = pass.find("check_placements_live(&mut mode").unwrap();
-    assert!(pass[..native].contains("&& owns_terrain_pass(at, stage)"));
+    let movement = pass.find("move_cursor_live(&mut mode, at, stage, save_at)").unwrap();
+    assert!(pass[..movement].contains("&& owns_terrain_pass(at, stage)"));
+    assert!(movement < native);
+    assert!(!poll.contains("move_cursor_live("));
     let owner = source.split_once("fn owns_terrain_pass(").unwrap().1
         .split_once("fn certify_loaded_terrain(").unwrap().0;
     assert!(owner.contains("natives::module_accessor(0)"));
