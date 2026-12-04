@@ -58,7 +58,8 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | + New sequence | Opens the numbered picker | Combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades. |
-| Crop | Opens the clip editor | Whole links for a combo, whole steps for a drill. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
+| Crop a combo | Opens the clip editor | Move the end handle by whole links and save the shorter combo. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2b719846dc4c6636a9c06b9137d670ca805cb683" autoplay muted loop playsinline controls></video> [Clip](../media/tut-crop-combo-links.mp4) |
+| Crop a drill | Opens the clip editor | Set the start and end on whole steps. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f4b3b9315f6ff0cd1b97d7c7307503e8bea101be" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
 | X on an input drill | A recorded take is required | Previews it on Player 1; B or X stops. |
 
 ## Replays
@@ -74,7 +75,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | <a id="ask-before-switching-fighter"></a>Ask before switching fighter | **On**, Off | On: a file from another fighter asks first. Off: yours stays. |
 | The question on a clip | Four choices | [None](../media/tut-fq-none.mp4), [Just P1](../media/tut-fq-just-p1.mp4), [Just CPU](../media/tut-fq-just-cpu.mp4), [Both](../media/tut-fq-both.mp4) |
 | <a id="change-placement"></a>Change placement | Opens the placement picker | Places both fighters of the active macro's start save. |
-| <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). [Clip](../media/tut-clip-playhead.mp4) |
+| <a id="replay-window"></a>Replay window | Opens the capture list | Opens a capture in the [clip editor](#clip-editor-keys). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4f075e4b98e26812c7ac8e91753dbbd8497843a4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-replay-window-open.mp4) |
 | <a id="replay-capture"></a>Replay capture | On, Off | On: saving a replay also captures its inputs. The choice is saved. |
 | A replay's own screen | Inputs from, Plays on, Play back | Also Make macro…, Make combo…, Make drill… and Delete. |
 
@@ -91,7 +92,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | X, A, B | Preview (X or B stops), save a copy, close. |
 | ZR | A tap: playback on Player 1 or CPU. |
 | D-pad Up/Down | Two-fighter capture: whose inputs you keep. [Clip](../media/tut-replay-choose-side.mp4) *rc.17, 2026-12-01* |
-| <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4); **B cancels** while shown. |
+| <a id="fighter-toggle"></a>ZL+L, ZL+R | Recorded fighter on [Player 1](../media/tut-toggle-p1.mp4) or [CPU](../media/tut-toggle-cpu.mp4). **B cancels** a queued switch; most start instantly. |
 | <a id="scenario-marks"></a>Plus / Minus | Replays: next or previous [scenario mark](../guide/recording.md#scenario-marks), wrapping. [Clip](../media/tut-scenario-marks.mp4) [Close-up](../media/tut-scenario-marks-zoom.mp4) *rc.17, 2026-12-01* |
 | <a id="drill-set-up"></a>ZL/ZR+A (GameCube: Z+A) | Replays: [drill set-up](../guide/saved-setups.md#make-a-set-up-from-a-replay) from this frame. [Clip](../media/tut-ledge-trap-from-replay.mp4) *rc.17, 2026-12-01* |
 | <a id="moves-while-you-scrub-preview-build"></a>Scrubbing | In starts at the target's spot; [poses](../media/tut-clip-scrub-home.mp4) need matching fighters. |
@@ -107,7 +108,7 @@ Playback and grading settings.
 | --- | --- | --- |
 | <a id="trim-trailing-neutral"></a>Trim trailing neutral | Start, **End**, Both, Off | Removes idle frames from those sides of a new take. |
 | <a id="place-fighters-before-record"></a>Place fighters before Record | On, **Off** | On: Record first opens the placement picker. |
-| <a id="hitstun-timing"></a>Hitstun timing | **As Hitstun Ends**, As Hitstop Ends, As Hitstop Begins | When playback starts after the CPU is hit. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/0c7a33b501bd074e2fe1fcf3fc920daa123742b9" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-hitstun-timing.mp4) |
+| <a id="hitstun-timing"></a>Hitstun timing | **As Hitstun Ends**, As Hitstop Ends, As Hitstop Begins | When playback starts after the CPU is hit. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f95fd1f01a2c4ca556d212d6a7a5c16e664448a4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-hitstun-timing-three.mp4) |
 | <a id="mash-interrupts-playback"></a>Mash interrupts playback | **On**, Off | On: Mash stops CPU playback, except during [Parry practice](../guide/parry-practice.md). <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/2af5cb699f793423755a53b4f52cef141cc6d29c" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mash-interrupts.mp4) |
 | <a id="loop"></a>Loop | ∞, **1**, 2, 3, 5, 10 | How many times the active macro plays. X cycles it in MACROS. |
 | <a id="settings-override-playback"></a>Settings override playback | On, **Off** | Off: playback wins over the DI, SDI, air-dodge, tech and throw settings. |
