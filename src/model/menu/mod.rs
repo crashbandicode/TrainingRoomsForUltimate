@@ -71,7 +71,6 @@ pub struct Env {
     pub custom_stages: u16,
     /// The practice game the menu can stop.
     pub running: Option<Game>,
-    pub eggs_finished: bool,
     pub session_status: super::practice_games::SessionStatus,
 }
 
@@ -96,7 +95,6 @@ impl Default for Env {
             course_revision: None,
             custom_stages: 0,
             running: None,
-            eggs_finished: false,
             session_status: super::practice_games::SessionStatus::Running,
         }
     }
@@ -982,8 +980,8 @@ impl Menu {
         self.env.running
     }
 
-    pub fn finished(&self, game: Game) -> bool {
-        game == Game::Eggs && self.env.eggs_finished && self.running() == Some(game)
+    pub fn session_status(&self, game: Game) -> Option<super::practice_games::SessionStatus> {
+        (self.running() == Some(game)).then_some(self.env.session_status)
     }
 
     /// The visible rows of sub group `group` (a game's sub-screen), in table order.

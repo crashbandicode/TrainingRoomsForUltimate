@@ -147,6 +147,18 @@ pub fn finish(game: Game) {
     }
 }
 
+/// A session stays stoppable while the player is setting it up or viewing its result.
+pub fn session_status(game: Game) -> crate::model::practice_games::SessionStatus {
+    use crate::model::practice_games::SessionStatus;
+    match game {
+        Game::Btt => super::btt::session_status(),
+        Game::Eggs if super::hitbox::eggs_finished() => SessionStatus::Finished,
+        Game::Tech if super::tech::starting() || super::tech::placing() || super::tech::wizard_active() => SessionStatus::Preparing,
+        Game::GuardEdge | Game::Juggler | Game::LedgeTrap if super::edge_juggle::wizard_active() => SessionStatus::Preparing,
+        _ => SessionStatus::Running,
+    }
+}
+
 /// The game the menu can stop, including an Eggs-ercise result that can still be restarted.
 pub fn running() -> Option<Game> {
     let game = active()?;

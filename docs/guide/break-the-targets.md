@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | Place targets | Stick or D-pad moves. A places. X chooses the next colour. |  |
 | Undo | Release B to remove the last disc and path. Y twice clears all. |  |
-| Race | Plus readies the course. The first gameplay input starts the clock. |  |
+| Race | Plus readies the course. Opening a menu keeps it ready. Gameplay starts the clock. |  |
 | Finish | Break every red. Retry or a purple break returns moving discs to their anchors. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7322626028ef3b649aad149b0956c3f3de1d72e6" autoplay muted loop playsinline controls></video> [Clip](../media/btt-race-retry.mp4) |
 | Keep a layout | Save while placing. ZL + Left/Right picks. Load recalls. ZL + Y twice deletes. |  |
 | Start from save state | On remembers the bound save. Missing save? Load uses the current slot. |  |

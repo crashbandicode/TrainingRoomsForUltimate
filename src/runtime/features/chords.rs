@@ -114,11 +114,9 @@ pub unsafe fn on_poll(controller: usize) {
                 diagnostic(format_args!("[TrainingRooms] chords_passed bits={passed:#x}"));
             }
         }
-        #[cfg(not(feature = "diag"))]
-        let _ = passed;
-        (!block && !wizard && chords::plus_shortcut_accepted(set, sample), chords::physical_mask(style, detector.hidden()), hold, scroll, display, refused, keys, block, recorder_refused, closed)
+        (!block && !wizard && chords::plus_shortcut_accepted(set, sample), chords::physical_mask(style, detector.hidden()), hold, scroll, display, refused, keys, block, recorder_refused, closed, passed & Request::OpenMenu.bit() != 0)
     };
-    let (accepted, chord_bits, hold, scroll, display, refused, keys, block, recorder_refused, closed) = accepted;
+    let (accepted, chord_bits, hold, scroll, display, refused, keys, block, recorder_refused, closed, opening_menu) = accepted;
     let btt_placing = keys.is_some();
     // The re-entry's close is the first thing after the lock is let go: the old pop-up goes before any notice this poll posts.
     if closed {
@@ -131,7 +129,12 @@ pub unsafe fn on_poll(controller: usize) {
     // Placing keeps all of P1's controller from the game (the cursor has it); Ready waits for its first input.
     // SAFETY: controller is the live Controller of this poll.
     let placing = unsafe { super::record_place::poll(controller, sample, block) };
-    let hide = placing || !block && unsafe { super::egg_zone::poll(controller, sample) || super::tech::poll(controller, sample) || super::edge_juggle::poll(controller, sample) || btt::poll(controller, sample, keys) };
+    let hide = placing || !block && unsafe {
+        super::egg_zone::poll(controller, sample) || super::tech::poll(controller, sample)
+            || super::edge_juggle::poll(controller, sample)
+            // The shortcut's opening edge belongs to the menu before its ownership bit is published.
+            || if opening_menu { btt_placing } else { btt::poll(controller, sample, keys) }
+    };
     WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);
     let chord_bits = chord_bits | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 };
     // rc.12: a Save or Load press the chords stood down says why (an owner or the speed hold: logged only).

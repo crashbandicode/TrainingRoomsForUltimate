@@ -274,6 +274,7 @@ fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::stor
 }
 
 fn env() -> Env {
+    let running = crate::runtime::features::practice::running();
     let revision = crate::runtime::features::btt::course_revision();
     let course = course_info();
     let course_revision = course.map(|_| revision);
@@ -299,8 +300,8 @@ fn env() -> Env {
         // rc.14: the save's Stage Builder stages are tiles after the catalog on both stage grids.
         custom_stages: crate::runtime::lobby::custom_stages::published()
             .map_or(0, |p| u16::try_from(p.customs.len()).unwrap_or(u16::MAX)),
-        running: crate::runtime::features::practice::running(),
-        eggs_finished: crate::runtime::features::hitbox::eggs_finished(),
+        running,
+        session_status: running.map_or(crate::model::practice_games::SessionStatus::Running, crate::runtime::features::practice::session_status),
         ..Env::default()
     }
 }

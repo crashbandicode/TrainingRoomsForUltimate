@@ -791,6 +791,18 @@ pub(super) fn post_sim_attempt() -> Option<u32> {
         .then_some(attempt)
 }
 
+/// The phase published by the game thread, for the practice menu.
+pub(super) fn session_status() -> crate::model::practice_games::SessionStatus {
+    use crate::model::practice_games::SessionStatus;
+    match PHASE.load(Ordering::Acquire) {
+        p if p == Phase::Placing as u8 => SessionStatus::PlacingTargets,
+        p if p == Phase::Ready as u8 => SessionStatus::Ready,
+        p if p == Phase::Running as u8 => SessionStatus::Running,
+        p if p == Phase::Done as u8 => SessionStatus::Finished,
+        _ => SessionStatus::Preparing,
+    }
+}
+
 /// A practice game is running (Placing, Ready, Running or Done): Hide CPU's rule reads it beside `eggs_running()` (V2.6).
 pub fn running() -> bool {
     !DEPARTED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) != Phase::Off as u8

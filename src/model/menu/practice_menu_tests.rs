@@ -403,7 +403,7 @@ fn stop_ends_the_game_and_the_menu_stays_open() {
 fn finished_eggs_can_be_stopped_from_the_menu() {
     let mut m = Menu::new(
         Settings::factory(),
-        Env { running: Some(Game::Eggs), eggs_finished: true, ..Env::default() },
+        Env { running: Some(Game::Eggs), session_status: crate::model::practice_games::SessionStatus::Finished, ..Env::default() },
     );
     on_list(&mut m, Game::Eggs);
     let list = frame(&m);
