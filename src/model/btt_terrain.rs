@@ -705,16 +705,7 @@ fn scan(
     let forward = cast(from, to).inspect_err(|_| {
         ray_predicate!(ForwardRayUnread, from, to, [0.; 2]);
     })?;
-    if let Some(behind) = forward.filter(|hit| hit.t < 0.0) {
-        // A certified cursor can leave a face the native ray still reports
-        // behind it. Confirm the same endpoint pair in the other direction.
-        if face.is_some() && behind.before && !behind.after
-            && cast(to, from).is_ok_and(|hit| {
-                confirms_beyond_end(to, from, hit.filter(|hit| hit.t > 1.0), behind)
-            })
-        {
-            return Ok(SegmentCheck::Clear);
-        }
+    if forward.is_some_and(|hit| hit.t < 0.0) {
         ray_predicate!(ForwardRayUnread, from, to, [0.; 2]);
         return Err(Unread);
     }
