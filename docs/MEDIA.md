@@ -18,6 +18,16 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 | --- | --- | --- | --- | --- |
 | [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | [break-the-targets-trace-selector.mp4](media/break-the-targets-trace-selector.mp4) | 0–4.9 s | [break-the-targets-trace-selector.webp](media/previews/break-the-targets-trace-selector.webp) | 480×270, 12 fps, 150,090 B, SHA-256 `47a5217246ea34e9` |
 | [v0.2.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0) | [tut-match-make-macro.mp4](media/tut-match-make-macro.mp4) | 4.4–9.9 s | [tut-match-make-macro.webp](media/previews/tut-match-make-macro.webp) | 480×270, 12 fps, 897,570 B, SHA-256 `93e6cac4d97d6592` |
+| [v0.2.0-rc.17](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.17) | [tut-saved-setups-load.mp4](media/tut-saved-setups-load.mp4) | 21–26.7 s | [tut-saved-setups-load.webp](media/previews/tut-saved-setups-load.webp) | 480×270, 12 fps, 691,126 B, SHA-256 `c52f999dd4cc1a8c` |
+| [v0.2.0-rc.16](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.16) | [tut-ledge-trap-setup-play.mp4](media/tut-ledge-trap-setup-play.mp4) | 5.5–9.9 s | [tut-ledge-trap-setup-play.webp](media/previews/tut-ledge-trap-setup-play.webp) | 480×270, 12 fps, 956,680 B, SHA-256 `127be10825b07ac9` |
+| [v0.2.0-rc.15](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15) | [rc15-crop-editor.mp4](media/rc15-crop-editor.mp4) | 0–4.6 s | [rc15-crop-editor.webp](media/previews/rc15-crop-editor.webp) | 480×270, 12 fps, 248,844 B, SHA-256 `7a83c26dc86ccbc3` |
+| [v0.2.0-rc.13](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.13) | [rc13-projectile-hitboxes.mp4](media/rc13-projectile-hitboxes.mp4) | 0.5–6.4 s | [rc13-projectile-hitboxes.webp](media/previews/rc13-projectile-hitboxes.webp) | 480×270, 12 fps, 717,516 B, SHA-256 `c09ee767449a57be` |
+| [v0.2.0-rc.12](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.12) | [rc12-loop.mp4](media/rc12-loop.mp4) | 11–16.95 s | [rc12-loop.webp](media/previews/rc12-loop.webp) | 480×270, 12 fps, 924,008 B, SHA-256 `bb78383bdaa6609b` |
+| [v0.2.0-rc.3.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.3.1) | [rc7-respawn-on.mp4](media/rc7-respawn-on.mp4) | 5.2–9.6 s | [rc7-respawn-on.webp](media/previews/rc7-respawn-on.webp) | 480×270, 12 fps, 901,078 B, SHA-256 `9d62eddd58cd9bff` |
+| [v0.2.0-rc.3](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.3) | [tut-input-display-whole.mp4](media/tut-input-display-whole.mp4) | 0–5.9 s | [tut-input-display-whole.webp](media/previews/tut-input-display-whole.webp) | 480×270, 12 fps, 905,592 B, SHA-256 `97857635c63c82dc` |
+| [v0.2.0-rc.2](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.2) | [rc11-solo-popo.mp4](media/rc11-solo-popo.mp4) | 5.5–10.95 s | [rc11-solo-popo.webp](media/previews/rc11-solo-popo.webp) | 480×270, 12 fps, 961,662 B, SHA-256 `592ae7f6c4e27d6f` |
+| [v0.2.0-rc.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.1) | [rc13-grab-boxes.mp4](media/rc13-grab-boxes.mp4) | 1–6.5 s | [rc13-grab-boxes.webp](media/previews/rc13-grab-boxes.webp) | 480×270, 12 fps, 653,928 B, SHA-256 `f19a1c5914a760ff` |
+| [v0.1.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.1.0) | [rc10-record-play-cpu.mp4](media/rc10-record-play-cpu.mp4) | 4.2–9.85 s | [rc10-record-play-cpu.webp](media/previews/rc10-record-play-cpu.webp) | 480×270, 12 fps, 607,598 B, SHA-256 `f6e37da94e6b4920` |
 
 ## Thunder examples
 
@@ -398,7 +408,7 @@ The P1 control take used rc.17 `aa6a5ad0`, whole frames at 1x and native recordi
 
 ### rc.15 install 4 clips (2026-11-25)
 
-Of the 19 clips recorded for [install 4](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15#trim-recordings-and-edit-clips), nine were clean and ten showed a test banner.
+Of the 19 clips recorded for [install 4](EVIDENCE.md#evidence-rc15-installs--install-4-a945b0c1), nine were clean and ten showed a test banner.
 
 - **Run/build:** Eden runs `i4-media-qp-yoga-01` (the Quick Play capture) and `i4-media-yoga-01` (Training), the
   installed build `a945b0c1` with the card's 21 plugins; Eden only, not checked on the console.
@@ -1872,7 +1882,7 @@ Lockout", then "Recording".
 
 In rc.8 (`8607526b`, merged into `eca14e4b`), the Record chord began refusing an AI-driven Player 1. The rc.10
 evidence take was `rc10-pilot-refusals.gif` (outside git). That refusal was retired on 2026-11-25; see
-[recording while an AI plays](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15#record-while-an-ai-controls-player-1).
+[recording while an AI plays](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/src/commit/0544fa582281c7ab902cb66e373c61c481368a3b/docs/RELEASE-NOTES.md#release-notes-rc15--record-works-while-an-ai-plays-player-1).
 
 Retired from the README (each carried the bar):
 - `mii-editor.gif` and `mii-editor-list.gif` (2026-11-05): `rc7-mii-editor.gif` shows the editor, the new row and the
