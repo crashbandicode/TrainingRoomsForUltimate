@@ -17,6 +17,7 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 
 | Release | Source MP4 | Source time | Preview | Encoded |
 | --- | --- | --- | --- | --- |
+| [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [btt-moving-race.mp4](media/btt-moving-race.mp4) | 2.65–8.05 s | [btt-moving-race.webp](media/previews/btt-moving-race.webp) | 480×270, 12 fps, 931,406 B, SHA-256 `0257e35fc57e634f` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [path-editor.mp4](media/path-editor.mp4) | 2.4–7.9 s | [path-editor.webp](media/previews/path-editor.webp) | 480×270, 12 fps, 875,174 B, SHA-256 `46d33b427be844fa` |
 | [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | [break-the-targets-trace-selector.mp4](media/break-the-targets-trace-selector.mp4) | 0–4.9 s | [break-the-targets-trace-selector.webp](media/previews/break-the-targets-trace-selector.webp) | 480×270, 12 fps, 150,090 B, SHA-256 `47a5217246ea34e9` |
 | [v0.2.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0) | [tut-match-make-macro.mp4](media/tut-match-make-macro.mp4) | 4.4–9.9 s | [tut-match-make-macro.webp](media/previews/tut-match-make-macro.webp) | 480×270, 12 fps, 897,570 B, SHA-256 `93e6cac4d97d6592` |
@@ -31,6 +32,23 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 | [v0.2.0-rc.2](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.2) | [rc11-solo-popo.mp4](media/rc11-solo-popo.mp4) | 5.5–10.95 s | [rc11-solo-popo.webp](media/previews/rc11-solo-popo.webp) | 480×270, 12 fps, 961,662 B, SHA-256 `592ae7f6c4e27d6f` |
 | [v0.2.0-rc.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.1) | [rc13-grab-boxes.mp4](media/rc13-grab-boxes.mp4) | 1–6.5 s | [rc13-grab-boxes.webp](media/previews/rc13-grab-boxes.webp) | 480×270, 12 fps, 653,928 B, SHA-256 `f19a1c5914a760ff` |
 | [v0.1.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.1.0) | [rc10-record-play-cpu.mp4](media/rc10-record-play-cpu.mp4) | 4.2–9.85 s | [rc10-record-play-cpu.webp](media/previews/rc10-record-play-cpu.webp) | 480×270, 12 fps, 607,598 B, SHA-256 `f6e37da94e6b4920` |
+
+## Moving target demonstrations
+
+Filmed on December 4, 2026 in Battlefield Training with the published v0.5.0 (release `60855ca8`). Each guide clip is one continuous, whole-frame 1280×720 take at original speed. The take measurements come from the built-in Eden recorder. Game FPS is the median sampled from the running guest.
+
+| Clip | Host and run | Encoder | Take (s) | Frames | Drops | Output FPS | Sampled game FPS (median) | What the frames show |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [btt-moving-race.mp4](media/btt-moving-race.mp4) | Yoga, `btt-action-a-yoga-1 / out-a1-v9-hud` | h264_vaapi | 21.68 | 1,301 | 0 | 60.00 | 60.00 | Six numbered discs travel in Preview. Mario chases and breaks all five reds in 16.08 seconds. The purple stays intact. |
+| [btt-trace-long.mp4](media/btt-trace-long.mp4) | Yoga, `btt-action-b-yoga-1 / a2-trace-long` | h264_vaapi | 15.68 | 941 | 0 | 60.00 | 60.00 | Place a red disc, draw a wide arch while the points counter decreases, then release and watch T1 follow the dots. |
+| [btt-speed.mp4](media/btt-speed.mp4) | Yoga, `btt-action-b-yoga-1 / btt-speed-capture` | h264_vaapi | 17.50 | 1,034 | 0 | 59.09 | 59.99 | Each target shows its speed setting. In Preview the three travel the same distance at different speeds. Even the slowest reaches the far end and turns. |
+| [btt-back-and-forth.mp4](media/btt-back-and-forth.mp4) | Yoga, `btt-action-b-yoga-1 / btt-back-and-forth-capture` | h264_vaapi | 13.53 | 811 | 0 | 59.93 | 60.00 | Two targets travel together. At the far end T2 stops while T1 crosses back to the left. |
+| [btt-undo-remove.mp4](media/btt-undo-remove.mp4) | Yoga, `btt-action-b-yoga-1 / undo, out-parent-edit-2` | h264_vaapi | 18.33 | 1,100 | 0 | 60.00 | 59.99 | T1 travels along the replacement route. Undo restores the high arc. Remove leaves the same red disc at its anchor. |
+| [btt-terrain.mp4](media/btt-terrain.mp4) | Yoga, `btt-action-b-yoga-1 / a6-terrain, floor and platform` | h264_vaapi | 19.63 | 1,177 | 0 | 59.95 | 60.00 | The crosshair stops at the solid stage floor. A second path crosses the left platform, and T2 follows it in Preview. |
+| [btt-race-retry.mp4](media/btt-race-retry.mp4) | Yoga, `btt-action-a-yoga-1 / a7-retry-purple, take 5` | h264_vaapi | 13.40 | 768 | 0 | 57.31 | 59.94 | The dots disappear at the start. Mario moves past T1 and T2. Retry returns them to their anchors, then breaking the purple disc resets them again. |
+| [btt-menu-trace.mp4](media/btt-menu-trace.mp4) | Yoga, `btt-action-b-yoga-1 / menutrace, out-parent-edit-2` | h264_vaapi | 19.70 | 1,181 | 0 | 59.95 | 60.00 | Open Trace target path, press A to draw and keep a long arch, then press B to back out of the chooser. |
+
+The Speed clip uses 0.45–12.25 s of its 17.50 s take (692 guide frames). Back and forth uses 0.45–10.15 s (581 guide frames). Draw and Terrain use the entire 1920×1080 captures scaled to 1280×720.
 
 ## Thunder examples
 
