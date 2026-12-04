@@ -33,8 +33,8 @@ On Fighters & Stages, A opens a game’s settings.
 
 | Row | Use |
 | --- | --- |
-| Start / Stop | Placing targets, Ready or Running. Start opens placement without reds. |
-| Place targets | [Placement controls](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
+| Start / Stop | Placing targets, Ready or Running. Without reds, Start opens placement. |
+| Place targets | [Placement and edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
 | Paths ▸ | [Path controls](#paths) |
 | Hitboxes ▸ | [Hitbox controls](#hitboxes) |
 | Saved layouts | This stage’s layouts. Five most recently used first. |
@@ -45,7 +45,7 @@ On Fighters & Stages, A opens a game’s settings.
 | Row | Use |
 | --- | --- |
 | Trace target path | Aim, then A starts and A keeps. [Trace controls](../guide/break-the-targets.md#trace-a-path) |
-| Target options | Aim. A opens [Target N](../guide/break-the-targets.md#target-options-and-preview). 1× is one stage unit per tick. |
+| Target options | Aim. A opens [Target N](../guide/break-the-targets.md#target-options-and-preview). 1× moves one stage unit/tick. |
 | Preview course | Paths play from anchors. No timer/scoring. B returns to placement. |
 
 ### Hitboxes
