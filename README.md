@@ -1,6 +1,6 @@
 # TrainingRooms for Ultimate
 Practise matchups, edit recordings and play training games in Super Smash Bros. Ultimate.<br>
-[Download v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) · [Player guide](docs/README.md) · [Release details · December 3, 2026](docs/CURRENT-RELEASE.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
+Stable release: [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) · [Player guide](docs/README.md) · [Docs with playing clips](https://crashbandicode.github.io/TrainingRoomsForUltimate/)
 
 ## Notable features
 
@@ -109,5 +109,5 @@ Give Kirby a [lineup of copy abilities](docs/guide/fighter-cycles.md#kirby-hats)
 | ![Saved combos in the recording library](docs/media/readme-tour-recording.png) | [Recording](docs/menu/recording.md) · Keep a combo, edit a take or practise a sequence. |
 | ![Mirroring and damage beneath Save States](docs/media/readme-tour-saves.png) | [Saves](docs/menu/saves.md) · Set the damage, positions and [character buffs](docs/menu/saves.md#character-buffs) you return to. |
 
-Smash Ultimate 13.0.5 on Switch or emulator: [Downloads](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) · [Install guide](docs/guide/getting-started.md#installing) · [Release notes](docs/RELEASE-NOTES.md#release-notes-v020)<br>
+Smash Ultimate 13.0.5 on Switch or emulator: [Downloads and release notes](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) · [Install guide](docs/guide/getting-started.md#installing)<br>
 [MIT License](LICENSE) · Made with the assistance of AI · [Technical notes](docs/TECHNICAL.md) · [Build from source](docs/BUILD.md) (`cargo skyline build --release`)
