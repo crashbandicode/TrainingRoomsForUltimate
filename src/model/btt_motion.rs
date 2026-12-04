@@ -136,18 +136,26 @@ impl CompiledPaths {
         signatures: [0; MAX_MOVING_PATHS],
     };
 
-    #[cfg(any(test, target_os = "switch"))]
+    #[cfg(test)]
     pub(crate) fn compile(anchors: &[[f32; 2]], paths: &[SavedPath]) -> Option<Self> {
-        let mut compiled = Self::EMPTY;
+        let mut result = Self::EMPTY;
+        result.compile_into_empty(anchors, paths)?;
+        Some(result)
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(super) fn compile_into_empty(&mut self, anchors: &[[f32; 2]], paths: &[SavedPath]) -> Option<()> {
         inspect_paths(anchors, paths, |i, slot, anchor, path, distance_at| {
-            let mut knots = [[0; 2]; MAX_PATH_VERTICES];
+            let route = &mut self.paths[i];
             let len = path.via.len() + 1;
-            knots[1..len].copy_from_slice(&path.via);
-            compiled.paths[i] = MotionPath { knots, distance_at, speed: path.speed, len: len as u8, back_and_forth: path.back_and_forth };
-            compiled.by_slot[slot] = i as u8;
-            compiled.signatures[i] = route_signature(anchor, path);
-        })?;
-        Some(compiled)
+            route.knots[1..len].copy_from_slice(&path.via);
+            route.len = len as u8;
+            route.speed = path.speed;
+            route.back_and_forth = path.back_and_forth;
+            route.distance_at = distance_at;
+            self.by_slot[slot] = i as u8;
+            self.signatures[i] = route_signature(anchor, path);
+        })
     }
 
     pub(crate) fn validate(anchors: &[[f32; 2]], paths: &[SavedPath]) -> bool {
@@ -155,14 +163,12 @@ impl CompiledPaths {
     }
 
     #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn filtered(&self, allowed_slots: u32) -> Self {
-        let mut filtered = *self;
-        for (slot, index) in filtered.by_slot.iter_mut().enumerate() {
+    pub(super) fn retain_slots(&mut self, allowed_slots: u32) {
+        for (slot, index) in self.by_slot.iter_mut().enumerate() {
             if allowed_slots & (1 << slot) == 0 {
                 *index = NO_PATH;
             }
         }
-        filtered
     }
 
     pub(crate) fn contains(&self, slot: usize) -> bool {
