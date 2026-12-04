@@ -39,3 +39,8 @@ fn the_external_link_script_reports_every_status_it_knows() {
 fn the_docs_have_no_broken_link_anchor_orphan_or_stale_release() {
     python("docs_check.py");
 }
+
+#[test]
+fn the_hardware_evidence_tool_checks_the_frozen_log_format() {
+    python("test_hw_evidence.py");
+}
