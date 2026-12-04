@@ -106,18 +106,26 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
 }
 
 #[test]
-fn busy_course_definition_fences_every_scorer_before_contact_admission() {
-    let runtime = include_str!("../runtime/features/btt.rs");
-    let (_, after) = runtime.split_once("unsafe fn score_attempt(").unwrap();
-    let (score, pass) = after.split_once("unsafe fn pass(").unwrap();
-    let admission = score.find("if !mode.paths_current() || !course_snapshot_ready() { return 0; }").unwrap();
-    let gather = score.find(".gather_precision(").unwrap();
-    let final_admission = score.find(".filter(|_| course_snapshot_ready()) else { return 0; };").unwrap();
-    let unqualified_contact = score.find("if red >> i & 1 == 0").unwrap();
-    assert!(admission < gather && gather < final_admission && final_admission < unqualified_contact);
-    assert!(score.contains("let Some(restricted) = with_course_definition("));
-    assert!(pass.find("if on && paths_current && course_snapshot_ready()").unwrap()
-        < pass.find("take_btt_projectiles(").unwrap());
+fn motion_admission_reflects_retained_slots_and_the_diagnostic_spike() {
+    let mut mode = Btt::IDLE;
+    let moving = course(10, [0.0; 2], vec![path(1, [500, 120])]);
+    let mut bank = CourseRuleBank::new();
+    let rule = bank.intern_layout(&moving).unwrap();
+    let (compiled, signature) = bank.geometry(rule).unwrap();
+
+    mode.enter(10);
+    mode.apply(hot_layout("moving", &moving, rule));
+    mode.adopt_paths(rule, compiled, signature);
+    assert!(mode.has_moving_paths());
+    mode.n = 1;
+    mode.truncate_paths();
+    assert!(!mode.has_moving_paths());
+
+    let mut spike = Btt::IDLE;
+    spike.enter(10);
+    spike.close_menu(true, true);
+    assert!(spike.start_path_spike([0.0; 2]));
+    assert!(spike.has_moving_paths());
 }
 
 #[test]

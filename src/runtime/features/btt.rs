@@ -38,7 +38,10 @@ static BTT: Mutex<Btt> = Mutex::new(Btt::IDLE);
 static RULES: Mutex<CourseRuleBank> = Mutex::new(CourseRuleBank::new());
 // The rule handle and the still-eligible anchor slots are one writer snapshot.
 static ACTIVE_COURSE: AtomicU64 = AtomicU64::new((u32::MAX as u64) << 32);
-static COURSE_GEOMETRY_READY: AtomicBool = AtomicBool::new(true);
+const GEOMETRY_UNREADY: u8 = 0;
+const GEOMETRY_STATIC: u8 = 1;
+const GEOMETRY_MOVING: u8 = 2;
+static COURSE_GEOMETRY: AtomicU8 = AtomicU8::new(GEOMETRY_STATIC);
 static ACTIVE_TRACE_KEYS: AtomicBool = AtomicBool::new(false);
 static COURSE_REVISION: AtomicU32 = AtomicU32::new(0);
 static COURSE_REFRESH: AtomicBool = AtomicBool::new(false);
@@ -136,7 +139,15 @@ fn active_course() -> (RuleHandle, u32) {
 }
 
 fn course_snapshot_ready() -> bool {
-    !COURSE_FENCE.pending() && COURSE_GEOMETRY_READY.load(Ordering::Acquire)
+    !COURSE_FENCE.pending() && COURSE_GEOMETRY.load(Ordering::Acquire) != GEOMETRY_UNREADY
+}
+
+fn course_contact_ready() -> bool {
+    match COURSE_GEOMETRY.load(Ordering::Acquire) {
+        GEOMETRY_STATIC => true,
+        GEOMETRY_MOVING => !COURSE_FENCE.pending(),
+        _ => false,
+    }
 }
 
 pub(super) fn with_course_definition<R>(read: impl FnOnce(Option<(&CoursePrecision, u64)>) -> R) -> R {
@@ -161,14 +172,15 @@ pub fn course_revision() -> u32 {
 
 fn publish_course_rules(mode: &Btt, trace_keys: Option<bool>) {
     let pending = mode.pending_hot().map(|hot| hot.rules);
-    let ready = mode.paths_current() && pending.is_none();
+    let geometry = if !mode.paths_current() || pending.is_some() { GEOMETRY_UNREADY }
+        else if mode.has_moving_paths() { GEOMETRY_MOVING } else { GEOMETRY_STATIC };
     let handle = pending.unwrap_or_else(|| mode.course_rules());
     let allowed = if pending.is_some() { u32::MAX } else { mode.allowed_path_slots() };
     let value = u64::from(handle.0) | (u64::from(allowed) << 32);
     let changed = ACTIVE_COURSE.load(Ordering::Acquire) != value;
-    if !changed && trace_keys.is_none() && COURSE_GEOMETRY_READY.load(Ordering::Acquire) == ready { return; }
-    if !ready {
-        COURSE_GEOMETRY_READY.store(false, Ordering::Release);
+    if !changed && trace_keys.is_none() && COURSE_GEOMETRY.load(Ordering::Acquire) == geometry { return; }
+    if changed || geometry == GEOMETRY_UNREADY {
+        COURSE_GEOMETRY.store(GEOMETRY_UNREADY, Ordering::Release);
     }
     if let Some(keys) = trace_keys {
         ACTIVE_TRACE_KEYS.store(keys, Ordering::Release);
@@ -178,8 +190,8 @@ fn publish_course_rules(mode: &Btt, trace_keys: Option<bool>) {
         COURSE_REVISION.fetch_add(1, Ordering::Release);
         COURSE_REFRESH.store(true, Ordering::Release);
     }
-    if ready {
-        COURSE_GEOMETRY_READY.store(true, Ordering::Release);
+    if geometry != GEOMETRY_UNREADY {
+        COURSE_GEOMETRY.store(geometry, Ordering::Release);
         wake_course_menu();
     }
 }
@@ -530,7 +542,7 @@ fn take_start() -> Option<bool> {
 /// Snapshot on the game thread. A concurrent layout/menu write can defer one frame.
 pub(crate) fn lockon_targets() -> Option<[Option<crate::model::lockon::Target>; btt::MAX]> {
     let mode = BTT.try_lock()?;
-    if !mode.paths_current() || !course_snapshot_ready() { return None; }
+    if !course_contact_ready() { return None; }
     let targets = mode.lockon_targets(false);
     #[cfg(feature = "diag")]
     if let (Some((frames, key)), Some(target)) = (mode.path_sample(), targets[0]) {
@@ -558,7 +570,7 @@ fn set_phase(phase: Phase) {
 pub(super) fn post_sim_attempt() -> Option<u32> {
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Acquire);
     (attempt & 1 != 0 && !DEPARTED.load(Ordering::Acquire) && on() && projectiles() && super::btt_projectiles::ready() && !starting()
-        && course_snapshot_ready() && !super::states::buff_hold() && !published::input_owners().covers_strip())
+        && course_contact_ready() && !super::states::buff_hold() && !published::input_owners().covers_strip())
         .then_some(attempt)
 }
 
@@ -623,6 +635,11 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
 /// Post in input order, under the game-owned mode lock; no worker takes it. A run's start (`init`: a Start, Plus from Placing,
 /// a loaded layout; not a purple break or Done) enters Ready by its course restore when that is on, else asks for the buffs.
 fn dispatch(mode: &mut Btt, init: bool) {
+    if mode.pending_hot().is_some() {
+        // Keep a simultaneous start behind the selected layout's binding.
+        publish_course_roots(mode);
+        return;
+    }
     if let Some(ask) = mode.take_ask() {
         if !ASKS.post((course_epoch(), ask)) {
             diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
@@ -736,14 +753,14 @@ unsafe fn score_attempt(
     projectiles: (&[TraceHit], bool),
     mut hit: impl FnMut(usize, [f32; 2], u64, Contact) -> Option<[f32; 2]>,
 ) -> u8 {
-    if !mode.paths_current() || !course_snapshot_ready() { return 0; }
+    if !mode.paths_current() || mode.pending_hot().is_some() { return 0; }
     if !matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
         return mode.pass_indexed_with_key(tick, |i, spot, key| hit(i, spot, key, Contact::Ordinary));
     }
 
     let mut precision = PRECISION.get().and_then(Mutex::try_lock);
     let live = mode.phase() == Phase::Running;
-    let Some(restricted) = with_course_definition(|course| {
+    let restricted = with_course_definition(|course| {
         let (definition, signature) = course?;
         let restricted = !definition.selections.is_empty();
         if let Some(run) = precision.as_deref_mut() {
@@ -754,19 +771,21 @@ unsafe fn score_attempt(
             precision.as_deref_mut()?.gather_precision(mode, at, rule, aerial, definition, projectiles);
         }
         Some(restricted)
-    }).filter(|_| course_snapshot_ready()) else { return 0; };
+    }).filter(|_| course_snapshot_ready());
+    // Static purple contacts are still valid while precision or the clock waits.
+    if restricted.is_none() && mode.has_moving_paths() { return 0; }
 
     #[cfg(feature = "diag")]
     let before = precision.as_deref().map(|run| run.attempt.summary());
     let red = mode.red_mask();
     let mut wrong = false;
-    let broken = mode.pass_indexed_with_key(tick, |i, spot, key| {
+    let broken = mode.pass_indexed_with_key(tick && restricted.is_some(), |i, spot, key| {
         if red >> i & 1 == 0 {
             return hit(i, spot, key, Contact::Ordinary);
         }
         match restricted {
-            false => hit(i, spot, key, Contact::Ordinary),
-            true if tick => {
+            Some(false) => hit(i, spot, key, Contact::Ordinary),
+            Some(true) if tick => {
                 let run = precision.as_deref_mut()?;
                 let (selected, decision) = run.frame.resolve(&mut run.attempt, i);
                 wrong |= decision == Verdict::Wrong;
@@ -850,7 +869,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             crate::model::stage_geometry::placement_surface(&mut super::stage_geometry::RayProbe::new(at)?, blast, point)
         });
         dispatch(&mut mode, true);
-        if on && paths_current && course_snapshot_ready() && !super::states::buff_hold() {
+        if on && paths_current && course_contact_ready() && !super::states::buff_hold() {
             let tick = mode.keeper(at) && !owners.covers_strip();
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
                 super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)

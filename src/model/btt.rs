@@ -1005,6 +1005,13 @@ impl Btt {
 
     pub fn paths_current(&self) -> bool { self.paths_handle == self.rules }
 
+    #[cfg(any(test, target_os = "switch"))]
+    pub fn has_moving_paths(&self) -> bool {
+        #[cfg(any(test, feature = "diag"))]
+        if self.path.is_some() { return true; }
+        self.path_signature != 0
+    }
+
     pub fn allowed_path_slots(&self) -> u32 { self.allowed_paths }
 
     /// The writer compiled the geometry for this immutable course. Install it once,
