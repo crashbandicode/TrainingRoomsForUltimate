@@ -147,7 +147,7 @@ pub(super) const EDGE: u8 = 26;
 pub(super) const JUGGLE: u8 = 27;
 pub(super) const TRAP: u8 = 28;
 const BTT_PATHS: u8 = 29;
-pub(super) const BTT_HITBOXES: u8 = 30;
+pub(super) const TARGET_HITBOXES: u8 = 30;
 pub(super) const BTT_RUN: u8 = 31;
 
 /// The sub-screen group of a practice game (rc.15 practice menu).
@@ -298,6 +298,11 @@ const fn r(group: u8, title: &'static str, id: &'static str, control: Control, h
     Row { group, title, id, control, vis: Vis::Always, advanced: false, help }
 }
 
+const fn hitboxes(group: u8, id: &'static str) -> Row {
+    r(group, "Hitboxes", id, Control::SubRows(TARGET_HITBOXES),
+      "Record a trace, set which hits count and adjust scoring.\nMore rows appear when a trace or saved hitbox choices exist.")
+}
+
 const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, range_id: &'static str, help: &'static str) -> Row {
     r(group, title, id, Control::MultiSelectRange { first: 0, step, range_id }, help)
 }
@@ -305,7 +310,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 203] = [
+pub static ROWS: [Row; 204] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -556,7 +561,8 @@ pub static ROWS: [Row; 203] = [
     r(EGGS, "Eggs-ercise", "eggsercise", Control::Dropdown(&o::EGGSERCISE),
       "1 minute: break as many as you can. 10 or 20 targets: fastest.\nFree practice: no timer."),
     r(EGGS, "Breaks on", "eggsercise_break", Control::Dropdown(&o::EGGS_BREAK),
-      "Which of your hits break a target, projectiles included.\n12%+: only attacks that deal 12% or more."),
+      "Which attacks can break an egg. Hitboxes sets projectile use.\n12%+: only attacks that deal 12% or more."),
+    hitboxes(EGGS, "eggsercise_hitboxes"),
     r(EGGS, "Target", "eggsercise_target", Control::Dropdown(&o::EGGS_TARGET),
       "Disc: a target appears. CPU: the CPU is the target.\nThe CPU flies like the disc and is reset after each hit."),
     r(EGGS, "Target speed", "eggsercise_speed", Control::Dropdown(&o::EGGS_SPEED),
@@ -580,8 +586,7 @@ pub static ROWS: [Row; 203] = [
       "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, X red / purple, B removes the last, + starts"),
     r(BTT, "Paths", "btt_paths", Control::SubRows(BTT_PATHS),
       "Draw a target path, change its settings or preview the course.\nR and ZR also work over a target in the placing view."),
-    r(BTT, "Hitboxes", "btt_hitboxes", Control::SubRows(BTT_HITBOXES),
-      "Record a trace, set which hits count and adjust scoring.\nMore rows appear when a trace or saved hitbox choices exist."),
+    hitboxes(BTT, "btt_hitboxes"),
     r(BTT, "Saved layouts", "btt_layouts", Control::Editor(Editor::Layouts),
       "This stage's saved layouts, the five used last first.\nPlacing: ZL + Left/Right picks, ZL + Down saves, ZL + Up loads."),
     r(BTT, "Run settings", "btt_run_settings", Control::SubRows(BTT_RUN),
@@ -592,17 +597,17 @@ pub static ROWS: [Row; 203] = [
       "Point at a placed target and press A to open its options.\nSet speed or direction, undo, remove the path or preview."),
     r(BTT_PATHS, "Preview course", "btt_preview_course", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Preview)),
       "Open the placing view and preview all moving targets.\nB ends the preview and returns to placement."),
-    r(BTT_HITBOXES, "Record Trace", "btt_record_trace", Control::Editor(Editor::RecordTrace),
+    r(TARGET_HITBOXES, "Record Trace", "btt_record_trace", Control::Editor(Editor::RecordTrace),
       "Press your Record chord, then perform the move as Player 1.\nPress Record again to review the hitboxes."),
-    Row { vis: Vis::Trace, ..r(BTT_HITBOXES, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
+    Row { vis: Vis::Trace, ..r(TARGET_HITBOXES, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
       "Step through the trace to choose hitboxes.\nL/R browses selections. A removes one. Y twice clears all.") },
-    Row { vis: Vis::TraceOrChoices, ..r(BTT_HITBOXES, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target", "Any hit"]),
+    Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target", "Any hit"]),
       "Any hit lets ordinary hits break targets and keeps your choices.\nAny selected or Random per target uses them again.") },
-    r(BTT_HITBOXES, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),
-      "Break the Targets: your projectiles break targets while On.\nOff: only your fighter's attacks. Eggs-ercise uses Breaks on."),
-    Row { vis: Vis::TraceOrChoices, ..r(BTT_HITBOXES, "Wrong hit flash", "btt_wrong_flash", Control::Dropdown(&o::BTT),
+    r(TARGET_HITBOXES, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),
+      "On includes your projectiles among the hits that can count.\nOff uses only your fighter's own attacks."),
+    Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Wrong hit flash", "btt_wrong_flash", Control::Dropdown(&o::BTT),
       "Flash the target red on a wrong hit.\nThe target stays up until the required hit connects.") },
-    Row { vis: Vis::TraceOrChoices, ..r(BTT_HITBOXES, "Accuracy tracking", "btt_accuracy", Control::Dropdown(&o::BTT),
+    Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Accuracy tracking", "btt_accuracy", Control::Dropdown(&o::BTT),
       "Show valid hits, wrong hits and precision for this run.\nRetry clears the counters.") },
     r(BTT_RUN, "Start from save state", "btt_start_save", Control::Dropdown(&o::BTT),
       "On: runs begin by loading your save state. A layout saved\nwhile On keeps that save and binds it again when loaded."),

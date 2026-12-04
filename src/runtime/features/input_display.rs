@@ -260,12 +260,17 @@ unsafe fn guarded_read(at: usize) -> Option<u64> {
 
 #[skyline::hook(offset = crate::model::sites_hitbox::SPACING_HIT_HANDLER_OFFSET, inline)]
 unsafe fn spacing_hit(ctx: &mut InlineCtx) {
-    if !GRADER_LIVE.load(Ordering::Relaxed) {
-        return;
-    }
+    let grader = GRADER_LIVE.load(Ordering::Relaxed);
+    let egg = super::hitbox::egg_native_needed();
+    if !grader && !egg { return; }
     let _scope = HookScope::enter_hook(HookId::SpacingHit);
     let module = ctx.registers[19].x() as usize;
     let entry = ctx.registers[20].x() as usize;
+    if egg {
+        // The guarded hit prologue loads this event's attack slot into w26.
+        super::hitbox::egg_native_hit(module, entry, ctx.registers[26].w() as u8);
+    }
+    if !grader { return; }
     let read = |at| unsafe { guarded_read(at) };
     if let Some((lane, grade)) =
         crate::model::spacing::hook(true, read, |id| unsafe { attacker_owner(id) }, module, entry, [LANES.get(0), LANES.get(1)])

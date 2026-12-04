@@ -107,6 +107,21 @@ impl TargetHud {
         flashing: 0,
     };
 
+    pub(crate) fn egg(number: Option<([f32; 2], u32)>, impact: Option<[f32; 2]>) -> Self {
+        let mut hud = Self::EMPTY;
+        if let Some((world, n)) = number {
+            hud.looks[0] = Some((world, crate::model::panes::EGG_WHOLE));
+            hud.whole_slots = 1;
+            hud.numbered = 1;
+            hud.numbers[0] = n;
+        }
+        if let Some(world) = impact {
+            hud.flashing = 1;
+            hud.impacts[0] = world;
+        }
+        hud
+    }
+
     pub(crate) fn visible(&self) -> bool { self.moving | self.numbered != 0 || self.flashing != 0 }
 
     pub(crate) fn has_moving(&self) -> bool { self.moving != 0 }
@@ -1432,7 +1447,7 @@ impl Panes {
     pub(crate) unsafe fn draw_trace(&self, view: &crate::runtime::features::target_trace::TraceView) {
         use core::fmt::Write;
         use crate::model::target_trace::{callout, PANEL_TOP, TRACE_CALLOUT_HEIGHT, TRACE_CALLOUT_WIDTH};
-        use crate::runtime::features::{btt, hitbox};
+        use crate::runtime::features::hitbox;
         let text = |index, x, y, width, color, args: core::fmt::Arguments<'_>| {
             let mut line = Text::<160>::new();
             let _ = line.write_fmt(args);
@@ -1496,7 +1511,7 @@ impl Panes {
         for (at, shape) in view.shapes().take(TRACE_HITS).enumerate() {
             let [x, y] = centers[at];
             if !x.is_finite() || !y.is_finite() { continue; }
-            let selected = btt::selected_number(shape.key);
+            let selected = view.selected_number(shape.key);
             let number = selected.unwrap_or(u32::from(shape.id));
             let mut digits = Text::<16>::new();
             let _ = write!(digits, "{number}");

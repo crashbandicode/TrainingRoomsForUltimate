@@ -33,7 +33,7 @@ use crate::model::cpu::role::LOBBY_CPU_ENTRY;
 use crate::model::crosshair::Marks;
 use crate::model::eggs::{self, Recovery, Run, TargetEvent, HEADER, NOTICE_ID};
 use crate::model::egg_zone::{Side, Zone};
-use crate::runtime::features::btt;
+use crate::runtime::features::{btt, hitbox_choice, target_precision};
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::guard::GuardOutcome;
 use crate::model::hitbox::{self, layout, AttackReader, Cell, Counts, FighterGenerations, FighterLife, FrameFacts, Indices, SetTable, Sphere, StatusIds};
@@ -136,6 +136,11 @@ static RUN: Mutex<EggState> = Mutex::new(EggState {
 static EGG_ARMED: AtomicBool = AtomicBool::new(false);
 static EGG_FINISHED: AtomicBool = AtomicBool::new(false);
 static EGG_GENERATION: AtomicU32 = AtomicU32::new(0);
+// Even tickets name successive egg targets; the BTT running tickets are odd.
+static EGG_POST_TARGET: AtomicU32 = AtomicU32::new(0);
+// An unobserved CPU hit invalidates a wrong verdict for its simulation pass.
+// A later confirmed selected contact can still win, just as for disc geometry.
+static MISSED_CPU_SAMPLE: AtomicU64 = AtomicU64::new(u64::MAX);
 
 fn lockon_key(serial: u32) -> u64 {
     (u64::from(EGG_GENERATION.load(Ordering::Relaxed)) << 32) | u64::from(serial)
@@ -149,6 +154,31 @@ pub(crate) fn lockon_egg() -> Option<Option<crate::model::lockon::Target>> {
     Some(egg.map(|at| crate::model::lockon::Target { key, at }))
 }
 
+fn filtered_cpu_contacts() -> bool {
+    hitbox_choice::egg_rules_needed() || !hitbox_choice::eggs_projectiles()
+}
+
+fn egg_keys_needed() -> bool {
+    super::practice::is(Game::Eggs) && hitbox_choice::egg_rules_needed() && !eggs_finished()
+}
+
+fn egg_post_sim_attempt() -> Option<u32> {
+    (egg_keys_needed() && hitbox_choice::eggs_projectiles() && !EGG_START.load(Ordering::Acquire)
+        && !super::states::buff_hold() && !crate::runtime::published::input_owners().covers_strip()
+        && !super::egg_zone::wizard_active())
+        // A BTT running attempt has its low bit set. Both games share the same post-sim buffer.
+        .then(|| EGG_POST_TARGET.load(Ordering::Acquire))
+}
+
+pub(crate) fn egg_precision_feedback() -> Option<target_precision::EggFeedback> {
+    if !super::practice::is(Game::Eggs) || !hitbox_choice::egg_rules_needed()
+        || !crate::runtime::ui::facts::fact_practice_enabled() || EGG_START.load(Ordering::Acquire) { return None; }
+    let state = RUN.try_lock()?;
+    let run = &state.run;
+    let at = run.egg_at().filter(|_| run.running() && !run.recovering());
+    target_precision::PRECISION.get()?.try_lock()?.feedback(EGG_GENERATION.load(Ordering::Acquire), run.target_id(), at)
+}
+
 fn seed() -> u32 {
     // SAFETY: `GetSystemTick` has no preconditions.
     unsafe { skyline::nn::os::GetSystemTick() as u32 }
@@ -156,6 +186,10 @@ fn seed() -> u32 {
 
 /// Start (the menu worker, `practice::start`; an atomic only).
 pub fn eggs_start() {
+    hitbox_choice::latch_eggs();
+    if hitbox_choice::egg_rules_needed() || egg_cpu_target() && !hitbox_choice::eggs_projectiles() {
+        target_precision::prepare();
+    }
     EGG_START.store(true, Ordering::Release);
 }
 
@@ -196,12 +230,14 @@ pub fn eggs_finished() -> bool {
 pub fn eggs_reset() {
     let mut state = RUN.lock();
     state.run.reset(seed());
+    state.run.set_best_group(hitbox_choice::egg_best_group());
     state.cpu_streak_dirty = false;
     if state.streak.enabled() {
         state.streak.restart(true);
     }
     EGG_FINISHED.store(false, Ordering::Release);
     EGG_GENERATION.fetch_add(1, Ordering::Relaxed);
+    EGG_POST_TARGET.fetch_add(2, Ordering::Release);
 }
 
 /// Player 1's pass (entry 0, Ice Climbers' Nana too) steps the run: the clock, the egg, its pills against the egg. It runs
@@ -218,13 +254,16 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
     // The fighter object's own entry field, as the reset hub reads it: not a game call.
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
     let EggState { run, streak, cpu_streak_dirty } = &mut *state;
+    let previous_target = run.target_id();
     let plan = run.plan(rows, seed, entry, scene::facts);
     if seed.is_some() {
+        run.set_best_group(hitbox_choice::egg_best_group());
         run.set_areas(bytes[4]);
         run.configure(bytes[6], bytes[7]);
         *cpu_streak_dirty = false;
         streak.restart(bytes[5] == 1 && Run::running(run));
         EGG_GENERATION.fetch_add(1, Ordering::Relaxed);
+        EGG_POST_TARGET.fetch_add(2, Ordering::Release);
     }
     // V2.6: the CPU is hidden while a practice game runs and `CPU during a game` says Hide, unless it is the target
     // (`eggs::hides_cpu`). The CPU's body, its tag and its panel follow this one request (`cpu::hide::step`).
@@ -324,30 +363,70 @@ unsafe fn eggs_pass(fighter: usize) -> Option<()> {
     // rc.15: Player 1's articles break the target too, as `Breaks on` allows (docs/DECISIONS.md).
     let rule = run.rule();
     let grader = super::input_display::grader_live();
-    let (length, depth) = run.pass(
-        eggs::Pass { tick, y: top[1], hits, air: aerial, kind },
-        |egg| {
-            if held {
-                return None;
+    let pass = eggs::Pass { tick, y: top[1], hits, air: aerial, kind };
+    let projectiles = hitbox_choice::eggs_projectiles();
+    let (length, depth) = if hitbox_choice::egg_rules_needed() {
+        let generation = EGG_GENERATION.load(Ordering::Acquire);
+        let cpu = run.cpu_target();
+        let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
+        let (count, complete) = if tick && !cpu {
+            egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(at, attempt, &mut post_sim))
+                .unwrap_or((0, !projectiles))
+        } else { (0, false) };
+        for hit in &post_sim[..count] {
+            if let Some((_, body)) = owner { streak.projectile(body, hit.object, || true); }
+        }
+        let fighter_id = natives::battle_object_id(at);
+        hitbox_choice::with_egg_run(|rules| {
+            let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
+            let result = run.pass_contact(pass, |serial, position| {
+                if !tick { return None; }
+                let rules = rules?;
+                let tracker = tracker.as_mut()?;
+                tracker.prepare_egg(generation, serial, rules);
+                // A target created inside this pass did not exist when the preceding sample was taken.
+                let articles = if serial == previous_target { (&post_sim[..count], complete) } else { (&[][..], !projectiles) };
+                tracker.egg_frame(at, rules, (rule, aerial), Some(position), articles);
+                let contact = tracker.resolve_egg(position);
+                tracker.finish_egg_frame();
+                let (object, depth) = contact?;
+                source = Some(object);
+                Some((object == fighter_id, Some(depth)))
+            }, &egg_clearance);
+            if run.running() && run.egg_at().is_some() {
+                if let Some((tracker, rules)) = tracker.as_mut().zip(rules) {
+                    tracker.prepare_egg(generation, run.target_id(), rules);
+                }
             }
-            let helper = super::lockon::hit(at, 0, target, rule, aerial, true).map(|(source, _)| source);
-            source = helper;
-            eggs::other_break(grader, helper.is_some(), |deepest| {
-                let (projectile, depth) = super::btt_projectiles::hit(
-                    at,
-                    egg,
-                    rule,
-                    aerial,
-                    true,
-                    if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First },
-                    false,
-                )?;
-                source = helper.or(Some(projectile));
-                Some(depth)
-            })
-        },
-        &egg_clearance,
-    );
+            result
+        })
+    } else {
+        run.pass(
+            pass,
+            |egg| {
+                if held {
+                    return None;
+                }
+                let helper = super::lockon::hit(at, 0, target, rule, aerial, projectiles).map(|(source, _)| source);
+                source = helper;
+                eggs::other_break(grader, helper.is_some(), |deepest| {
+                    let (projectile, depth) = super::btt_projectiles::hit(
+                        at,
+                        egg,
+                        rule,
+                        aerial,
+                        projectiles,
+                        if deepest { crate::model::btt::Search::Deepest } else { crate::model::btt::Search::First },
+                        false,
+                    )?;
+                    source = helper.or(Some(projectile));
+                    Some(depth)
+                })
+            },
+            &egg_clearance,
+        )
+    };
+    if run.target_id() != previous_target { EGG_POST_TARGET.fetch_add(2, Ordering::Release); }
     if let Some(depth) = depth {
         super::input_display::target_grade(depth);
     }
@@ -487,6 +566,85 @@ unsafe fn eggs_floors(run: &mut eggs::Run, at: usize) {
     }
 }
 
+/// Use the native fighter-entry work id for secondary bodies, as the normal
+/// Eggs pass does. A projectile can never borrow its owner's entry here.
+unsafe fn egg_player_body(source: u32, p1: usize) -> Option<usize> {
+    if natives::battle_object_id(p1) == source { return Some(p1); }
+    if source >> 28 != 0 || !state_natives::object_is_active(source) { return None; }
+    let at = state_natives::object_accessor(source);
+    (trace_source(at)?.object == source && natives::is_fighter(at)
+        && (ENTRY_WORK_READY.load(Ordering::Acquire) || ensure_ready())
+        && natives::get_int(at, ENTRY_WORK.load(Ordering::Acquire)) == 0).then_some(at)
+}
+
+/// The native damage handler is also used by the spacing grader. Keep every
+/// game read for this consumer inside the ruled CPU practice scene and target.
+pub(super) fn egg_native_needed() -> bool {
+    super::practice::is(Game::Eggs) && egg_cpu_target() && filtered_cpu_contacts()
+        && !eggs_finished() && trace_scene_live()
+}
+
+pub(super) unsafe fn egg_native_hit(module: usize, entry: usize, slot: u8) -> Option<()> {
+    let primary = [1, LOBBY_CPU_ENTRY][usize::from(scene::current()? == Scene::Lobby)];
+    let cpu = natives::module_accessor(primary)?;
+    (trace_fields::child(cpu, sites_hitbox::damage_record::MODULE)? == module).then_some(())?;
+    if crate::runtime::published::input_owners().covers_strip() || super::egg_zone::wizard_active()
+        || super::states::buff_hold() { return None; }
+    let generation = EGG_GENERATION.load(Ordering::Acquire);
+    if capture_egg_cpu_contact(entry, slot, generation).is_none() {
+        let stamp = (u64::from(generation) << 32) | u64::from(trace_tick());
+        MISSED_CPU_SAMPLE.store(stamp, Ordering::Release);
+    }
+    Some(())
+}
+
+unsafe fn capture_egg_cpu_contact(entry: usize, slot: u8, generation: u32) -> Option<()> {
+    let state = RUN.try_lock()?;
+    let run = &state.run;
+    (run.cpu_target() && run.running() && run.egg_at().is_some()).then_some(())?;
+    let attacker = trace_fields::read::<u32>(entry, 0x24)?;
+    let p1 = natives::module_accessor(0)?;
+    hitbox_choice::with_egg_run(|rules| {
+        let rules = rules?;
+        let mut live = target_precision::PRECISION.get()?.try_lock()?;
+        live.prepare_egg(generation, run.target_id(), rules);
+        live.begin_native_hit();
+        if rules.required_hits().is_empty() {
+            let hit = egg_player_body(attacker, p1).and_then(|at| {
+                let (data, _) = trace_slot(at, trace_table(at)?, i32::from(slot))?;
+                let power = trace_fields::read(data, layout::POWER)?;
+                Some((natives::status_kind(at) == eggs::ATTACK_AIR, power))
+            });
+            live.frame.native_body_contact(attacker, hit, run.rule());
+        } else {
+            let root = natives::battle_object_id(p1);
+            let body = root == attacker;
+            let issuer = if body {
+                p1
+            } else {
+                if !hitbox_choice::eggs_projectiles() || !matches!(attacker >> 28, 1 | 4) { return Some(()); }
+                if !state_natives::object_is_active(attacker) { return None; }
+                let at = state_natives::object_accessor(attacker);
+                (trace_source(at)?.object == attacker).then_some(())?;
+                super::btt_projectiles::owns_trace_issuer(root, attacker, at)?;
+                at
+            };
+            let mut sample = None;
+            trace_object(issuer, body, &mut |hit, _| {
+                if hit.key.slot == slot { sample = Some(hit); }
+            });
+            let breaks_on = (run.rule(), natives::status_kind(p1) == eggs::ATTACK_AIR);
+            live.native_key(rules, breaks_on, attacker, slot, sample);
+            #[cfg(feature = "diag")]
+            crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+                "[EggsTrace] native target={} attacker={attacker:#x} slot={slot} key={:?} power={:?}",
+                run.target_id(), sample.map(|hit| hit.key), sample.map(|hit| hit.pill.3),
+            ));
+        }
+        Some(())
+    })
+}
+
 /// The CPU target's pass (V2.1; the practice CPU's own frame, only while a run has it as the target): put it where the run
 /// asks, on the target's flight (the operator, 11-15), its speed cleared; afresh, at 0% and in the game's own fall (in the
 /// air) or standing (at rest), as a save state's load places a fighter; and standing once the flight comes to rest.
@@ -504,15 +662,46 @@ unsafe fn eggs_cpu(
     let (damage, stopped) = (natives::damage(at, 0), natives::is_stop(at));
     #[cfg(feature = "diag")]
     let score = run.score;
+    let previous_target = run.target_id();
     let moved = if crate::runtime::published::input_owners().covers_strip()
         || super::egg_zone::wizard_active() || super::states::is_loading() || super::states::buff_hold()
     {
         return Some(());
     } else {
-        run.cpu_pass_in(damage, stopped, &egg_clearance, || {
-            natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1))
-        })
+        let recovery = || natives::module_accessor(0).map_or(Recovery::Unknown, |p1| egg_recovery(p1));
+        if filtered_cpu_contacts() {
+            let generation = EGG_GENERATION.load(Ordering::Acquire);
+            let position = run.egg_at();
+            let projectiles = hitbox_choice::eggs_projectiles();
+            let mut post_sim = [TraceHit::EMPTY; trace_hit::POST_SIM_HITS];
+            hitbox_choice::with_egg_run(|rules| {
+                let mut tracker = target_precision::PRECISION.get().and_then(Mutex::try_lock);
+                let observed = if let Some(((live, rules), owner)) = tracker.as_mut().zip(rules).zip(natives::module_accessor(0)) {
+                    live.prepare_egg(generation, run.target_id(), rules);
+                    let (count, complete) = egg_post_sim_attempt().and_then(|attempt| take_btt_projectiles(owner, attempt, &mut post_sim))
+                        .unwrap_or((0, !projectiles));
+                    let missed = MISSED_CPU_SAMPLE.swap(u64::MAX, Ordering::AcqRel);
+                    let lost = missed != u64::MAX && missed >> 32 == u64::from(generation)
+                        && trace_tick().wrapping_sub(missed as u32) <= 1;
+                    live.egg_frame(owner, rules, (eggs::ANY, false), None, (&post_sim[..count], complete && !lost));
+                    true
+                } else { false };
+                let moved = run.cpu_pass_contact(damage, stopped, &egg_clearance, recovery, |_| {
+                    observed && tracker.as_mut().zip(position).is_some_and(|(live, at)| live.resolve_egg(at).is_some())
+                });
+                if let Some(live) = tracker.as_mut() {
+                    live.finish_egg_frame();
+                    if let Some(rules) = rules.filter(|_| run.running() && run.egg_at().is_some()) {
+                        live.prepare_egg(generation, run.target_id(), rules);
+                    }
+                }
+                moved
+            })
+        } else {
+            run.cpu_pass_in(damage, stopped, &egg_clearance, recovery)
+        }
     };
+    if run.target_id() != previous_target { EGG_POST_TARGET.fetch_add(2, Ordering::Release); }
     let event = run.event();
     let before = streak.counts();
     let source = if streak.enabled() && matches!(event, TargetEvent::Hit | TargetEvent::Pending)
@@ -622,7 +811,7 @@ static TRACE_TICK: AtomicU32 = AtomicU32::new(0);
 pub(crate) fn trace_tick() -> u32 { TRACE_TICK.load(Ordering::Relaxed) }
 
 fn trace_needed() -> bool {
-    (super::target_trace::wants_sample() || super::btt::trace_keys_needed())
+    (super::target_trace::wants_sample() || super::btt::trace_keys_needed() || egg_keys_needed())
         && trace_scene_live()
 }
 
@@ -631,7 +820,8 @@ fn trace_scene_live() -> bool {
 }
 
 fn projectile_receipts_needed() -> bool {
-    super::btt::projectile_receipts_needed() && super::btt_projectiles::ready() && trace_scene_live()
+    (super::btt::projectile_receipts_needed() || egg_keys_needed() && hitbox_choice::eggs_projectiles())
+        && super::btt_projectiles::ready() && trace_scene_live()
 }
 
 /// Bind every live reader to a validated native object and the current restore epoch.
@@ -778,7 +968,7 @@ unsafe fn visit_trace_slots(owner: usize, include_body: bool, mut visit: impl Fn
 
 /// Copy from the preceding overlay only after proving this is the live P1.
 pub(super) unsafe fn take_btt_projectiles(owner: usize, attempt: u32, out: &mut [TraceHit]) -> Option<(usize, bool)> {
-    if !trace_scene_live() || super::btt::post_sim_attempt() != Some(attempt)
+    if !trace_scene_live() || super::btt::post_sim_attempt().or_else(egg_post_sim_attempt) != Some(attempt)
         || natives::module_accessor(0) != Some(owner)
     {
         return None;
@@ -868,7 +1058,7 @@ fn trace_phase_end(phase: &str, complete: bool) {
 unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SETS]) {
     if scene::current().is_none() { return; }
     let keyed = trace_needed();
-    let attempt = super::btt::post_sim_attempt().filter(|_| projectile_receipts_needed());
+    let attempt = super::btt::post_sim_attempt().or_else(egg_post_sim_attempt).filter(|_| projectile_receipts_needed());
     if !keyed && attempt.is_none() {
         if !projectile_receipts_needed() {
             if let Some(mut writes) = TRACE_WRITES.get().and_then(Mutex::try_lock) {
@@ -1424,7 +1614,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
             super::target_trace::with_view(|v| {
                 let steps = orbs::trace_outline_steps(v.shapes().count());
                 for shape in v.shapes() {
-                    let selected = btt::trace_selected(shape.key);
+                    let selected = v.selected_number(shape.key).is_some();
                     // The cap texture itself has 30% opacity at its centre.
                     let (color, edge) = if selected { ([0, 219, 39, 255], [0, 111, 20, 255]) }
                         else { ([250, 27, 41, 255], [148, 6, 22, 255]) };

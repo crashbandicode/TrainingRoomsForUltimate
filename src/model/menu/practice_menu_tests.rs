@@ -311,7 +311,7 @@ fn a_game_row_opens_its_sub_screen_on_start() {
 /// Today's rows of each game, labels, controls and order, from `c212bc50`'s table: Start, then these.
 #[test]
 fn each_sub_screen_has_start_first_then_todays_rows() {
-    let eggs = ["Start", "Eggs-ercise", "Breaks on", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"];
+    let eggs = ["Start", "Eggs-ercise", "Breaks on", "Hitboxes", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"];
     let btt = ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"];
     let tech = [
         "Start", "Tech practice", "Tech wizard", "Surface", "Tech point", "Damage", "Damage range", "Launch speed",
@@ -338,6 +338,67 @@ fn each_sub_screen_has_start_first_then_todays_rows() {
     assert!(matches!(control("tech_wizard", table::game_group(Game::Tech)), Some(Control::Editor(Editor::TechWizard))));
 }
 
+
+#[test]
+fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
+    for waiting_room in [false, true] {
+        let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[
+            {"key":{"kind":8,"motion":12345,"slot":2,"part":1,"line":26,"ordinal":1},"number":7}],
+            "options":{"flash":true,"counters":true,"random":true}}}}"#).settings;
+        let mut menu = Menu::new(settings, Env { waiting_room, btt_trace_available: true, ..Env::default() });
+        let mut group_seen = None;
+        for (game, entry) in [(Game::Eggs, "eggsercise_hitboxes"), (Game::Btt, "btt_hitboxes")] {
+            on_list(&mut menu, game);
+            menu.press(Button::A);
+            focus_btt_subrow(&mut menu, entry);
+            menu.press(Button::A);
+            let Some(Screen::Rows { group, cursor: 0 }) = menu.screen().copied() else { panic!("Hitboxes did not open") };
+            assert_eq!(*group_seen.get_or_insert(group), group, "one shared page");
+            assert!(frame(&menu).crumb.string_lossy().ends_with(&format!("{}  >  Hitboxes", game.title())));
+            let rows: Vec<_> = menu.sub_rows(group).map(|row| ROWS[row].title).collect();
+            assert_eq!(rows, ["Record Trace", "Review Trace", "Target requirements", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+            focus_btt_subrow(&mut menu, "btt_requirement");
+            let requirement = menu.sub_rows(group).find(|&r| ROWS[r].id == "btt_requirement").unwrap();
+            if game == Game::Eggs {
+                assert!(menu.hitbox_label().starts_with("#7"));
+                assert_eq!(menu.value(requirement), RowValue::Choice(Some(1)));
+                menu.press(Button::Right);
+                assert_eq!(menu.hitbox_label(), "Any hit");
+                assert!(menu.settings().menu.egg_precision().options.any_hit);
+                assert_eq!(menu.settings().menu.egg_precision().selections[0].number, 7);
+                assert!(menu.outbox().course_options.is_none());
+            } else {
+                assert_eq!(menu.value(requirement), RowValue::Choice(Some(0)));
+                assert!(!menu.hitbox_label().contains("#7"));
+            }
+            focus_btt_subrow(&mut menu, "btt_projectiles");
+            let row = menu.sub_rows(group).find(|&row| ROWS[row].id == "btt_projectiles").unwrap();
+            assert_eq!(menu.value(row), RowValue::Choice(Some(1)), "{game:?} has its own default");
+            if game == Game::Eggs {
+                menu.press(Button::Left);
+                assert_eq!(menu.value(row), RowValue::Choice(Some(0)));
+                assert_eq!(menu.settings().menu.get("btt_projectiles"), Some(&[0, 1][..]));
+                assert_eq!(menu.settings().menu.get("eggsercise_projectiles"), Some(&[1, 0][..]));
+            }
+            menu.press(Button::B);
+            assert_eq!(menu.help_row().unwrap().id, entry);
+            menu.press(Button::B);
+            assert_eq!(menu.help_row().unwrap().title, game.title());
+        }
+        for (id, action) in [("btt_record_trace", Editor::RecordTrace), ("btt_review_trace", Editor::ReviewTrace)] {
+            let mut menu = Menu::new(Settings::factory(), Env { waiting_room, btt_trace_available: true, ..Env::default() });
+            on_list(&mut menu, Game::Eggs);
+            menu.press(Button::A);
+            focus_btt_subrow(&mut menu, "eggsercise_hitboxes");
+            menu.press(Button::A);
+            focus_btt_subrow(&mut menu, id);
+            menu.press(Button::A);
+            let out = menu.take_outbox();
+            assert!(menu.is_closed());
+            assert_eq!((menu.hitbox_game(), out.target_trace, out.start), (Game::Eggs, Some(action), None));
+        }
+    }
+}
 
 #[test]
 fn btt_groups_are_reachable_from_practice_games() {
@@ -933,7 +994,7 @@ fn sub_screen_keys_match_the_page() {
     m.press(Button::Right);
     assert_eq!(m.get("eggsercise_break"), &[0, 1, 0]);
     let f = frame(&m);
-    assert_eq!(f.help[0].string_lossy(), "Which of your hits break a target, projectiles included.");
+    assert_eq!(f.help[0].string_lossy(), "Which attacks can break an egg. Hitboxes sets projectile use.");
     assert_eq!(f.rows[2].value.string_lossy(), "<  Aerials  >");
     m.press(Button::Y);
     assert_eq!(m.get("eggsercise_break"), &[1, 0, 0]);

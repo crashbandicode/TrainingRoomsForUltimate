@@ -13,6 +13,10 @@ pub struct CourseSelection {
     pub number: u32,
 }
 
+pub fn selected_number(entries: &[CourseSelection], key: TraceKey) -> Option<u32> {
+    entries.iter().find(|entry| entry.key.matches(key)).map(|entry| entry.number)
+}
+
 fn read_course_key<'de, D: Deserializer<'de>>(input: D) -> Result<TraceKey, D::Error> {
     TraceKey::deserialize(input).map(TraceKey::selection)
 }
@@ -90,6 +94,19 @@ impl CoursePrecision {
             }
             self.selections.push(selection);
         }
+    }
+
+    /// Eggs bests compare playable requirements. The display number and feedback settings do not affect scoring.
+    pub fn egg_best_group(&self, projectiles: bool) -> u64 {
+        let keys = self.required_hits();
+        if keys.is_empty() && projectiles { return 0; }
+        let mut mode = DefaultHasher::new();
+        (projectiles, !keys.is_empty() && self.options.random).hash(&mut mode);
+        keys.iter().fold(mode.finish(), |sum, choice| {
+            let mut key = DefaultHasher::new();
+            choice.key.hash(&mut key);
+            sum.wrapping_add(key.finish())
+        }).max(1)
     }
 
     /// Rules in a different order still describe the same course. Random

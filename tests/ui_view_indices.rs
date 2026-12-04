@@ -708,3 +708,13 @@ fn broken_slots_and_burst_pictures_never_shift_a_later_target_label() {
     assert_eq!(targets.label(0), None);
     assert_eq!(targets.label(29), Some(([18.0, 9.0], true, Some(4))));
 }
+
+#[test]
+fn numbered_egg_and_wrong_impact_feed_the_existing_precision_panes() {
+    let hud = view::TargetHud::egg(Some(([4.0, 8.0], 7)), Some([-1.0, 2.0]));
+    assert!(hud.visible());
+    assert_eq!(hud.label(0), Some(([4.0, 8.0], false, Some(7))));
+    assert_eq!(hud.label(1), None);
+    assert_eq!(hud.impacts().collect::<Vec<_>>(), [[-1.0, 2.0]]);
+    assert!(!view::TargetHud::egg(None, None).visible());
+}
