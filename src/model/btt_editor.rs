@@ -96,8 +96,6 @@ impl Btt {
     pub fn set_path_pad_style(&mut self, gamecube: bool) { self.editor.gamecube = gamecube; }
 
     pub(super) fn write_path_notice(&self, out: &mut impl Write) -> Option<fmt::Result> {
-        let trace = if self.editor.gamecube { "Z" } else { "R" };
-        let options = if self.editor.gamecube { "R trigger" } else { "ZR" };
         if self.editor.choose.is_some() {
             return Some(out.write_str("Point at a target · A choose · B back"));
         }
@@ -108,10 +106,15 @@ impl Btt {
                 else if self.path_waits_for_frame() { write!(out, "T{} · Step to check the path", d.slot + 1) }
                 else { write!(out, "T{} · {left} points left · {finish} to keep", d.slot + 1) });
         }
-        if self.editor.panel.is_none() && self.nearest_path_slot().is_some() {
-            return Some(write!(out, "A place  B undo  + start  ·  {trace} trace  {options} options"));
-        }
         None
+    }
+
+    pub(super) fn write_place_controls(&self, out: &mut impl Write) -> fmt::Result {
+        out.write_str("A place  B undo  + start")?;
+        if self.editor.panel.is_none() && self.nearest_path_slot().is_some() {
+            out.write_str(if self.editor.gamecube { "  ·  Z trace  R trigger options" } else { "  ·  R trace  ZR options" })?;
+        }
+        Ok(())
     }
 
     pub fn stage_id(&self) -> i32 { self.stage }

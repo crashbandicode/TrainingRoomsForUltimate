@@ -63,6 +63,7 @@ struct RuleHandle(u32);
 impl RuleHandle { const ANY: Self = Self(0); }
 const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
 mod btt {
+    pub type TerrainLoad = ();
     pub mod motion {
         #[derive(Clone, Copy)]
         pub struct CompiledPaths;
@@ -152,12 +153,12 @@ SNAPSHOT_READY
 #[derive(Clone, Copy)]
 enum CourseCheck { Pending, Reject, Accept }
 static TERRAIN_REJECT: AtomicBool = AtomicBool::new(false);
-fn check_loaded_terrain(_: &mut Btt, hot: &Hot, _: CourseEpoch, _: Option<usize>, _: i32) -> CourseCheck {
+fn check_loaded_terrain(_: &mut Btt, hot: &Hot, _: CourseEpoch, _: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) -> CourseCheck {
     if !hot.moving { CourseCheck::Accept }
     else if TERRAIN_REJECT.load(Ordering::Acquire) { CourseCheck::Reject }
     else { CourseCheck::Pending }
 }
-fn apply_course_changes(_: &mut Btt, _: i32, _: Option<usize>) {}
+fn apply_course_changes(_: &mut Btt, _: i32, _: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {}
 fn path_edit_result(_: u32) -> Option<bool> { None }
 fn post_path_edit(_: i32, _: ()) -> Option<u32> { None }
 fn stage() -> i32 { 10 }

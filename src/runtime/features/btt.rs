@@ -289,10 +289,10 @@ fn sync_course_geometry(mode: &mut Btt) -> bool {
 
 /// Finish an input-owned chord in place. If the writer owns the bank, keep
 /// both the old published course and the exact selected hot entry until retry.
-fn commit_hot_load(mode: &mut Btt, fighter: Option<usize>) -> bool {
+fn commit_hot_load(mode: &mut Btt, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) -> bool {
     let Some(hot) = mode.pending_hot().copied() else { return true; };
     let epoch = course_epoch();
-    match check_loaded_terrain(mode, &hot, epoch, fighter, stage()) {
+    match check_loaded_terrain(mode, &hot, epoch, certify) {
         CourseCheck::Pending => {
             publish_course_rules(mode, None);
             return false;
@@ -331,7 +331,7 @@ fn commit_hot_load(mode: &mut Btt, fighter: Option<usize>) -> bool {
     mode.paths_current()
 }
 
-fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, fighter: Option<usize>, stage: i32) -> CourseCheck {
+fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) -> CourseCheck {
     if !hot.moving { return CourseCheck::Accept; }
     let epoch = (epoch.layout, epoch.scene);
     if mode.terrain_load.as_ref().is_none_or(|load| (load.epoch, load.stamp) != (epoch, hot.stamp)) {
@@ -341,10 +341,12 @@ fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, fighter: 
     }
     let load = mode.terrain_load.as_mut().unwrap();
     if load.check != CourseCheck::Pending { return load.check; }
-    if stage < 0 { return CourseCheck::Pending; }
-    // The fighter pass supplied a live entry-0 accessor. Only its primary body certifies the stage.
-    let Some(fighter) = fighter.filter(|&at| unsafe { natives::module_accessor(0) } == Some(at))
-        else { return CourseCheck::Pending; };
+    certify(hot, load)
+}
+
+/// Only P1's primary fighter pass can certify a load against live stage geometry.
+fn certify_loaded_terrain(fighter: usize, stage: i32, hot: &Hot, load: &mut btt::TerrainLoad) -> CourseCheck {
+    if stage < 0 || unsafe { natives::module_accessor(0) } != Some(fighter) { return CourseCheck::Pending; }
     let terrain = unsafe { LiveTerrain::new(fighter, stage) };
     let batch = {
         let Some(bank) = RULES.try_lock() else { return CourseCheck::Pending; };
@@ -811,11 +813,11 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
     if mode.pending_hot().is_some() {
-        if !commit_hot_load(&mut mode, None) { return mode.phase() == Phase::Placing; }
+        if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) { return mode.phase() == Phase::Placing; }
         dispatch(&mut mode, true);
     }
     if mode.pending_hot().is_none() {
-        apply_course_changes(&mut mode, stage(), None);
+        apply_course_changes(&mut mode, stage(), |_, _| CourseCheck::Pending);
     }
     let layout_before = mode.placement_revision();
     mode.set_path_pad_style(sample.gamecube);
@@ -839,7 +841,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         retire_course_requests();
     }
     if mode.pending_hot().is_some() {
-        let _ = commit_hot_load(&mut mode, None);
+        let _ = commit_hot_load(&mut mode, |_, _| CourseCheck::Pending);
     }
     let _ = sync_course_geometry(&mut mode);
     if mode.path_draft().is_some() {
@@ -959,7 +961,7 @@ pub fn reset() {
     }
 }
 
-fn apply_course_changes(mode: &mut Btt, stage: i32, fighter: Option<usize>) {
+fn apply_course_changes(mode: &mut Btt, stage: i32, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {
     loop {
         let Some(mut ready) = COURSE_REPLIES.try_lock() else { return; };
         let Some(&(request, change)) = ready.front() else { return; };
@@ -973,7 +975,7 @@ fn apply_course_changes(mode: &mut Btt, stage: i32, fighter: Option<usize>) {
         if let CourseChange::Load(hot) = change {
             if hot.moving {
                 drop(ready);
-                let check = check_loaded_terrain(mode, &hot, request.epoch, fighter, stage);
+                let check = check_loaded_terrain(mode, &hot, request.epoch, &certify);
                 if check == CourseCheck::Pending { return; }
                 let Some(replies) = COURSE_REPLIES.try_lock() else { return; };
                 ready = replies;
@@ -1131,11 +1133,12 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         if let Some((_, five, saved)) = RESULT.read_if_newer(&SEEN).filter(|r| r.0 == stage) {
             mode.adopt(five, saved);
         }
-        if mode.pending_hot().is_some() && commit_hot_load(&mut mode, Some(at)) {
+        let certify = |hot: &Hot, load: &mut btt::TerrainLoad| certify_loaded_terrain(at, stage, hot, load);
+        if mode.pending_hot().is_some() && commit_hot_load(&mut mode, certify) {
             dispatch(&mut mode, true);
         }
         if mode.pending_hot().is_none() {
-            apply_course_changes(&mut mode, stage, Some(at));
+            apply_course_changes(&mut mode, stage, certify);
         }
         let paths_current = sync_course_geometry(&mut mode);
         let start = (paths_current && course_snapshot_ready()).then(take_start).flatten();

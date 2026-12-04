@@ -1342,6 +1342,11 @@ fn no_lock_a_game_hook_waits_on_is_held_by_a_plugin_thread() {
             .collect();
         println!("SHARED-LOCKS {build} {}", problems.len());
         if !problems.is_empty() {
+            for (lock, waits) in &shared.game_waits {
+                if shared.plugin_holds.contains_key(lock) {
+                    println!("Blocking sites for {}: {waits:?}", lock_name(&ctx, *lock));
+                }
+            }
             failures.push(format!(
                 "{build} build: locks a game entry waits on that a plugin thread can hold ({}):\n{}",
                 problems.len(),
