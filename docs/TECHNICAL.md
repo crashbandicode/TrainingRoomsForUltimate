@@ -528,7 +528,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 | --- | --- |
 | Training starts | Each role starts with the fighters its preload settings allow |
 | During practice | Eligible groups build in the background within the Ready Fighters limit. |
-| Historical timing | [rc.6 Eden measurements](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.12#fighters-load-hot) timed ready switches at 50–70 ms. |
+| Historical timing | [rc.6 Eden measurements](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/src/commit/0544fa582281c7ab902cb66e373c61c481368a3b/docs/RELEASE-NOTES.md#release-notes-rc6--fighters-load-hot) timed ready switches at 50–70 ms. |
 | A cycle changes in Training | Preloading starts for eligible newcomers; they are not necessarily ready on that frame |
 | Fighters leave a cycle | Retired groups are freed when you next open the pause menu. |
 | Memory pressure | Newcomers needing their room force immediate release and a brief pause. |
@@ -833,7 +833,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 
 | Release | Details |
 | --- | --- |
-| [Stable release v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | Build identification, changes and known issues. |
+| [Stable release v0.4.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.1) | Build identification, changes and known issues. |
 
 ## Build
 
