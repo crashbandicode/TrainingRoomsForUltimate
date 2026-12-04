@@ -461,12 +461,12 @@ fn hitbox_rows_follow_the_take_and_retained_choices() {
         assert_eq!(m.sub_rows(group).map(|r| ROWS[r].id).collect::<Vec<_>>(), expected);
     }
     focus_btt_subrow(&mut m, "btt_projectiles");
-    m.bind_course(1, CourseOptions::default(), Default::default(), true);
+    m.bind_course(1, CourseOptions::default(), crate::model::storage::FixedPath::new(), true);
     assert_eq!(m.help_row().unwrap().id, "btt_projectiles", "loading choices preserves the focused row");
     focus_btt_subrow(&mut m, "btt_requirement");
     m.press(Button::A);
     assert!(matches!(m.screen(), Some(Screen::List { .. })));
-    m.bind_course(2, CourseOptions::default(), Default::default(), false);
+    m.bind_course(2, CourseOptions::default(), crate::model::storage::FixedPath::new(), false);
     assert_eq!(m.help_row().unwrap().id, "btt_record_trace", "the retired popup returns to Hitboxes");
     assert!(matches!(m.screen(), Some(Screen::Rows { .. })));
 }
