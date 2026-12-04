@@ -10,8 +10,11 @@ import unittest
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_body_check import (DETAILS, FORGE_MEDIA, PAGES, PAGES_MEDIA,
+from release_body_check import (CHANGELOG, DETAILS, FORGE, FORGE_MEDIA, PAGES_MEDIA,
                                 sentence_count, validate, word_counts)
+
+
+DOCS = FORGE + "src/branch/main/docs/"
 
 
 def git(root, *args):
@@ -66,9 +69,15 @@ class ReleaseBodyCheck(unittest.TestCase):
         self.preview.write_bytes(animation())
         self.blank.write_bytes(png())
         git(self.root, "init", "--quiet", "--object-format=sha1")
-        git(self.root, "add", "docs/media/example.mp4")
+        self.guide = self.root / "docs/guide/getting-started.md"
+        self.guide.parent.mkdir()
+        self.guide.write_text('## Requirements\n\n## Installing\n\n## Setup & safety\n\n<a id="old-setup"></a>\n')
+        git(self.root, "add", "docs/media/example.mp4", "docs/guide/getting-started.md")
         git(self.root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "fixture")
         self.blob = git(self.root, "rev-parse", "HEAD:docs/media/example.mp4")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "tag", "v0.4.0")
+        git(self.root, "tag", "v0.3.0")
         self.body = (
             f'<video src="{FORGE_MEDIA}{self.blob}" autoplay controls></video>\n'
             f'<a href="{PAGES_MEDIA}example.mp4"><picture><source media="(min-width: 1px)" '
@@ -76,13 +85,19 @@ class ReleaseBodyCheck(unittest.TestCase):
             'alt="Watch: player chooses a hitbox"></picture></a>\n\n'
             '*Pick any eligible hitbox.*\n\n'
             'Version v0.4.0 adds hitbox selection.\n\n'
+            f'[Download \x60libtraining_rooms.nro\x60]({FORGE}releases/download/v0.4.0/libtraining_rooms.nro) · '
+            f'Needs [Smash 13.0.5]({DOCS}guide/getting-started.md#requirements).\n\n'
+            '### Install\n\n'
+            '| Step | What to do |\n'
+            '| --- | --- |\n'
+            '| Copy | Put the NRO in the Skyline plugins folder. |\n\n'
+            'The developer played build 2a8eeffc on Switch. Villager was checked in Eden.\n\n'
+            f'{CHANGELOG}\n\n'
             '| New | What you can do |\n'
             '| --- | --- |\n'
-            f'| Hitbox chooser | [Watch the cursor]({PAGES_MEDIA}example.mp4). |\n'
+            f'| Hitbox chooser | [Watch the cursor]({DOCS}media/example.mp4). |\n'
             '| Placement cursor | Place targets on solid stage. |\n\n'
-            '[Download \x60libtraining_rooms.nro\x60](https://example.com/libtraining_rooms.nro) · '
-            f'[Install]({PAGES}docs/guide/getting-started.html#installing) · Requires Smash 13.0.5.\n\n'
-            'The developer played build 2a8eeffc on Switch. Villager was checked in Eden.\n\n'
+            '</details>\n\n'
             f'{DETAILS}\n\n'
             '| Test | Result |\n'
             '| --- | --- |\n'
@@ -98,7 +113,7 @@ class ReleaseBodyCheck(unittest.TestCase):
     def test_valid_body(self):
         self.assertEqual(validate(self.body, self.root), [])
         anchored = self.body.replace("| Hitbox chooser", '| <a id="selector"></a>Hitbox chooser')
-        headed = anchored.replace("| New |", "## Feature guide\n\n| New |")
+        headed = anchored.replace("| Test |", "## Test results\n\n| Test |")
         self.assertEqual(validate(headed, self.root), [])
         separate = self.body.replace("on Switch. Villager", "on Switch.\n\nVillager")
         self.assertEqual(validate(separate, self.root), [])
@@ -170,24 +185,29 @@ class ReleaseBodyCheck(unittest.TestCase):
     def test_body_shape(self):
         cases = [
             ("caption", self.body.replace("*Pick any eligible hitbox.*", "Pick any eligible hitbox.")),
-            ("intro", self.body.replace("adds hitbox selection.", "adds hitbox selection. Play now.")),
-            ("header", self.body.replace("| New |", "| Change |")),
+            ("intro", self.body.replace("adds hitbox selection.", "adds hitbox selection. Play now. Try it.")),
+            ("long intro", self.body.replace("adds hitbox selection.", "adds hitbox selection" + " word" * 41 + ".")),
+            ("download", self.body.replace("[Download", "[Get")),
+            ("requirements anchor", self.body.replace("#requirements", "#installing")),
+            ("requirements wrap", self.body.replace(" · Needs", " ·\nNeeds")),
+            ("install heading", self.body.replace("### Install", "### Copy")),
+            ("install header", self.body.replace("| Step |", "| Action |")),
+            ("install outside", self.body.replace("### Install", CHANGELOG + "\n\n### Install")),
+            ("testing", self.body.replace("The developer played build 2a8eeffc on Switch. Villager was checked in Eden.\n", "")),
+            ("changelog header", self.body.replace("| New |", "| Change |")),
             ("divider", self.body.replace("| --- | --- |", "| :--- | --- |", 1)),
-            ("empty table", self.body.replace("| Placement cursor | Place targets on solid stage. |\n", "").
-             replace(f"| Hitbox chooser | [Watch the cursor]({PAGES_MEDIA}example.mp4). |\n", "")),
-            ("second table", self.body.replace(DETAILS, "| New | What you can do |\n| --- | --- |\n\n" + DETAILS)),
-            ("row count", self.body.replace("|\n\n[Download", "|\n" + "| Item | Description |\n" * 5 + "\n[Download")),
+            ("empty changelog table", self.body.replace(f"| Hitbox chooser | [Watch the cursor]({DOCS}media/example.mp4). |\n", "").
+             replace("| Placement cursor | Place targets on solid stage. |\n", "")),
+            ("extra changelog table", self.body.replace("| Placement cursor | Place targets on solid stage. |",
+             "| Placement cursor | Place targets on solid stage. |\n\n| New | What you can do |\n| --- | --- |\n| Extra | Table |")),
             ("blank row", self.body.replace("Place targets on solid stage.", "")),
             ("extra column", self.body.replace("Place targets on solid stage. |", "Place targets on solid stage. | No |")),
-            ("download", self.body.replace("[Download", "[Get")),
-            ("install", self.body.replace("#installing", "#updates")),
-            ("requirements", self.body.replace(" · Requires Smash 13.0.5.", "")),
-            ("install wrap", self.body.replace(" · Requires Smash 13.0.5.", " ·\nRequires Smash 13.0.5.")),
-            ("testing", self.body.replace("The developer played build 2a8eeffc on Switch. Villager was checked in Eden.\n", "")),
             ("summary", self.body.replace("Tests, file and known limits", "More")),
+            ("missing changelog", self.body.replace(CHANGELOG, "")),
+            ("wrong opening order", self.body.replace(CHANGELOG, DETAILS)),
             ("nested details", self.body.replace("A limitation", DETAILS + "\nA limitation")),
             ("details open", self.body.replace("<details>", "<details open>")),
-            ("details start", self.body.replace(f"{DETAILS}\n\n", f"{DETAILS}\n")),
+            ("details blank", self.body.replace(f"{DETAILS}\n\n", f"{DETAILS}\n")),
             ("details end", self.body.replace("</details>", "")),
             ("after details", self.body + "\nMore paragraphs.\n"),
         ]
@@ -197,15 +217,14 @@ class ReleaseBodyCheck(unittest.TestCase):
 
     def test_replaced(self):
         self.assert_rule(self.body, "replaced", "one visible line", replaced=True)
-        line = "Replaced by [v0.4.0](https://example.com/releases/tag/v0.4.0)."
-        replaced = self.body.replace(DETAILS, line + "\n\n" + DETAILS)
+        line = f"Replaced by [v0.5.0]({FORGE}releases/tag/v0.5.0)."
+        replaced = self.body.replace(CHANGELOG, line + "\n\n" + CHANGELOG)
         self.assertEqual(validate(replaced, self.root, replaced=True), [])
         self.assert_rule(replaced, "replaced", "pass --replaced")
-        self.assert_rule(replaced.replace(line, "Superseded."), "replaced", replaced=True)
-        self.assert_rule(replaced.replace("| Placement cursor | Place targets on solid stage. |\n", ""),
-                         "replaced", "2–4 rows", replaced=True)
-        self.assert_rule(replaced.replace("|\n\n[Download", "|\n" + "| Item | Description |\n" * 3 + "\n[Download"),
-                         "replaced", "2–4 rows", replaced=True)
+        self.assert_rule(replaced.replace("releases/tag/v0.5.0", "releases/tag/v0.6.0"),
+                         "replaced", replaced=True)
+        inside = self.body.replace(DETAILS + "\n\n", DETAILS + "\n\n" + line + "\n\n")
+        self.assert_rule(inside, "replaced", "one visible line", replaced=True)
 
     def test_links(self):
         for link in ["[guide](./guide.md)", "[guide](#installing)", "[guide](//example.com/guide)",
@@ -217,6 +236,51 @@ class ReleaseBodyCheck(unittest.TestCase):
                 self.assert_rule(self.body.replace("A limitation is covered in the guide.", link), "link")
         absolute = self.body.replace("A limitation is covered in the guide.", "[Guide][ref]\n\n[ref]: https://example.com/guide")
         self.assertEqual(validate(absolute, self.root), [])
+
+    def test_forge_links(self):
+        detail = "A limitation is covered in the guide."
+        for destination in [
+            f"[Guide]({PAGES_MEDIA}example.mp4)",
+            "[Mirror](https://github.com/CrashBandicode/TrainingRoomsForUltimate)",
+            "<https://github.com/crashbandicode>",
+            "See https://crashbandicode.github.io/guide.",
+            '<a href="https://github.com/crashbandicode/TrainingRoomsForUltimate">Mirror</a>',
+            "[Guide][ref]\n\n[ref]: https://crashbandicode.github.io/guide",
+            f"[Missing file]({DOCS}guide/missing.md#installing)",
+            f"[Missing heading]({DOCS}guide/getting-started.md#no-such-heading)",
+            f"[Directory]({DOCS}guide)",
+            f"[Web route]({FORGE}raw/branch/main/docs/media/example.mp4)",
+        ]:
+            with self.subTest(link=destination):
+                broken = self.body.replace(detail, destination)
+                self.assert_rule(broken, "forge")
+        repeated_lead = self.body.replace(detail, self.body.splitlines()[1])
+        self.assert_rule(repeated_lead, "forge", "Forgejo URL")
+
+        for ends in ("#setup-safety", "#old-setup", ""):
+            absolute = f"[Guide]({DOCS}guide/getting-started.md{ends})"
+            self.assertEqual(validate(self.body.replace(detail, absolute), self.root), [])
+        upstream = "[Atmosphère](https://github.com/Atmosphere-NX/Atmosphere)"
+        self.assertEqual(validate(self.body.replace(detail, upstream), self.root), [])
+
+        # A new working-tree heading is not evidence that main exposes the anchor.
+        self.guide.write_text("## Installing\n\n## New heading\n")
+        broken = self.body.replace(detail, f"[Guide]({DOCS}guide/getting-started.md#new-heading)")
+        self.assert_rule(broken, "forge", "anchor #new-heading")
+
+    def test_forge_history_refs(self):
+        link = f"[Guide]({FORGE}src/tag/v0.4.0/docs/guide/getting-started.md#old-setup)"
+        body = self.body.replace("A limitation is covered in the guide.", link)
+        self.assert_rule(body, "forge", "replaced pre-release")
+        replaced = body.replace(CHANGELOG, f"Replaced by [v0.5.0]({FORGE}releases/tag/v0.5.0).\n\n" + CHANGELOG)
+        self.assertEqual(validate(replaced, self.root, replaced=True), [])
+        self.assert_rule(replaced.replace("/src/tag/v0.4.0", "/src/tag/v0.3.0"),
+                         "forge", "own tag", replaced=True)
+        self.assert_rule(replaced.replace("#old-setup", "#missing"), "forge", "anchor #missing", replaced=True)
+        commit = git(self.root, "rev-parse", "HEAD")
+        archive = body.replace("/src/tag/v0.4.0", f"/src/commit/{commit}")
+        self.assertEqual(validate(archive, self.root), [])
+        self.assert_rule(archive.replace(commit, "f" * 40), "forge", "source ref")
 
     def test_readability_limits(self):
         cap = self.body.replace("Pick any eligible hitbox.", "w" * 60)
@@ -240,13 +304,13 @@ class ReleaseBodyCheck(unittest.TestCase):
 
     def test_word_budgets(self):
         base_open, base_total = word_counts(self.body)
-        for allowed in (200, 201):
-            expanded = self.body.replace("adds hitbox selection.", "adds hitbox selection" + " word" * (allowed - base_open) + ".")
+        for allowed in (250, 251):
+            expanded = self.body.replace("checked in Eden.", "checked in Eden" + " word" * (allowed - base_open) + ".")
             self.assertEqual(word_counts(expanded)[0], allowed)
-            if allowed == 200:
+            if allowed == 250:
                 self.assertEqual(validate(expanded, self.root), [])
             else:
-                self.assert_rule(expanded, "budget", "201 visible words")
+                self.assert_rule(expanded, "budget", "251 visible words")
         for allowed in (900, 901):
             expanded = self.body.replace("A limitation", "word " * (allowed - base_total) + "A limitation")
             self.assertEqual(word_counts(expanded)[1], allowed)
@@ -255,14 +319,14 @@ class ReleaseBodyCheck(unittest.TestCase):
             else:
                 self.assert_rule(expanded, "budget", "901 words overall")
 
-        replaced = self.body.replace(DETAILS, "Replaced by [v0.4.0](https://example.com/release).\n\n" + DETAILS)
-        for allowed in (150, 151):
-            expanded = replaced.replace("adds hitbox selection", "word " * (allowed - word_counts(replaced)[0]) + "adds hitbox selection")
+        replaced = self.body.replace(CHANGELOG, f"Replaced by [v0.5.0]({FORGE}releases/tag/v0.5.0).\n\n" + CHANGELOG)
+        for allowed in (200, 201):
+            expanded = replaced.replace("checked in Eden.", "checked in Eden" + " word" * (allowed - word_counts(replaced)[0]) + ".")
             self.assertEqual(word_counts(expanded)[0], allowed)
-            if allowed == 150:
+            if allowed == 200:
                 self.assertEqual(validate(expanded, self.root, replaced=True), [])
             else:
-                self.assert_rule(expanded, "budget", "151 visible words", replaced=True)
+                self.assert_rule(expanded, "budget", "201 visible words", replaced=True)
 
     def test_counts_for_old_bodies(self):
         text = (
