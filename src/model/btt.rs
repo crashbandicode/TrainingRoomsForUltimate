@@ -1095,8 +1095,10 @@ pub struct Btt {
     bursts: Bursts,
     layout_pending: bool,
     cursor: [f32; 2],
-    cursor_verified: bool,
-    cursor_move: Option<[f32; 2]>,
+    cursor_certified: Option<[f32; 2]>,
+    cursor_provisional: bool,
+    cursor_move: Option<[[f32; 2]; 2]>,
+    cursor_lines: super::edge_juggle::perfect::CursorLines,
     /// The clock in game frames, and the frames left of Done.
     frames: u32,
     left: u16,
@@ -1160,8 +1162,10 @@ impl Btt {
         bursts: [None; 2],
         layout_pending: false,
         cursor: [0.0; 2],
-        cursor_verified: false,
+        cursor_certified: None,
+        cursor_provisional: false,
         cursor_move: None,
+        cursor_lines: super::edge_juggle::perfect::CursorLines::EMPTY,
         frames: 0,
         left: 0,
         was: 0,
@@ -1455,7 +1459,7 @@ impl Btt {
             wizard_step: if self.phase == Phase::Placing { "targets" } else { "" },
             wizard_selection: self.pick.map_or("", |_| "saved_layout"),
             wizard_value: self.pick.map(|index| index as u32),
-            wizard_point: self.cursor(),
+            wizard_point: self.draw_cursor(),
             score: Some(self.broken.count_ones()),
             target_count: Some(self.red().count_ones()),
             attempt_frames: Some(self.frames),
@@ -1472,6 +1476,15 @@ impl Btt {
 
     /// What to draw: each unbroken target, the break animations, the cursor (the pools of `panes::EGG_POOLS`).
     pub fn look(&self) -> [Option<([f32; 2], EggLook)>; LOOKS] {
+        self.look_with_cursor(self.cursor())
+    }
+
+    pub(crate) fn draw_cursor(&self) -> Option<[f32; 2]> {
+        if self.phase != Phase::Placing { return None; }
+        if self.cursor_provisional { Some(self.cursor) } else { self.cursor_certified }
+    }
+
+    fn look_with_cursor(&self, at: Option<[f32; 2]>) -> [Option<([f32; 2], EggLook)>; LOOKS] {
         let mut pointer = EGG_WHOLE;
         pointer.picture = EggPicture::Cursor;
         pointer.purple = self.kind;
@@ -1483,7 +1496,7 @@ impl Btt {
             (self.target_position(i), EggLook { purple, wrong, ..EGG_WHOLE })
         });
         let bursts = self.bursts.into_iter().flatten().map(eggs::burst);
-        let cursor = self.cursor().filter(|_| self.preview_tick().is_none()).map(|c| (c, pointer));
+        let cursor = at.filter(|_| self.preview_tick().is_none()).map(|c| (c, pointer));
         let mut out = [None; LOOKS];
         for (slot, pic) in out.iter_mut().zip(whole.chain(bursts).chain(cursor)) {
             *slot = Some(pic);
@@ -1495,7 +1508,7 @@ impl Btt {
     /// visible until the first active-target sample, when the world board takes over.
     pub fn editor_pictures(&self) -> Option<[eggs::Look; LOOKS]> {
         match self.phase {
-            Phase::Placing | Phase::Ready => Some(self.look()),
+            Phase::Placing | Phase::Ready => Some(self.look_with_cursor(self.draw_cursor())),
             Phase::Running | Phase::Done if self.layout_pending => {
                 let mut pictures = [None; LOOKS];
                 for (i, (slot, &at)) in pictures.iter_mut().zip(self.layout()).enumerate() {
@@ -1692,6 +1705,7 @@ impl Btt {
 
     /// The menu closed: Off stops; Place targets, or no targets, opens Placing; otherwise Ready, every target back.
     pub fn close_menu(&mut self, on: bool, place: bool) {
+        self.clear_cursor_move();
         self.clear_path_editor();
         self.discard_placements();
         (self.was, self.rep, self.clean, self.msg) = (0, 0, false, (FixedPath::new(), 0));
@@ -1712,6 +1726,7 @@ impl Btt {
     /// The reset hub ran (an L+R+A reset, or a new Training scene): a run starts over, Placing stays. A new stage
     /// goes through `enter` instead.
     pub fn reset(&mut self) {
+        self.clear_cursor_move();
         self.discard_placements();
         if matches!(self.phase, Phase::Ready | Phase::Running | Phase::Done) {
             self.ready(AttemptChange::Retry);
@@ -1729,20 +1744,40 @@ impl Btt {
     }
 
     pub fn feed_cursor(&mut self, p: Pad, stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
-        self.feed_cursor_with(p, |stage, from, to| Some(stop_pen(stage, from, to)))
+        self.feed_cursor_inner(p, None, |stage, from, to| Some(stop_pen(stage, from, to)))
     }
 
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn feed_cursor_with(
         &mut self,
         p: Pad,
-        stop_pen: impl FnOnce(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        provisional: bool,
+        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+    ) -> bool {
+        self.set_cursor_provisional(provisional);
+        self.feed_cursor_inner(p, Some(provisional), stop_pen)
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn set_cursor_provisional(&mut self, provisional: bool) {
+        if !provisional && self.cursor_provisional {
+            self.cursor = self.cursor_certified.unwrap_or(self.cursor);
+        }
+        self.cursor_provisional = provisional;
+    }
+
+    fn feed_cursor_inner(
+        &mut self,
+        p: Pad,
+        provisional: Option<bool>,
+        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
     ) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
         match self.phase {
             // A Plus waiting for native placement certification already owns
             // this course. Later polls cannot make more placement edits.
-            Phase::Placing if !self.start_queued => self.placing(p, was, stop_pen),
+            Phase::Placing if !self.start_queued => self.placing(p, was, provisional, stop_pen),
             Phase::Ready => {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
                 self.still |= !tilt;
@@ -1760,7 +1795,8 @@ impl Btt {
         &mut self,
         p: Pad,
         was: u16,
-        stop_pen: impl FnOnce(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        provisional: Option<bool>,
+        mut stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
     ) {
         let down = |k: u8| p.held & bit(k) != 0;
         let pressed = |k: u8| p.pressed & bit(k) != 0;
@@ -1770,14 +1806,26 @@ impl Btt {
         let from = self.cursor;
         let proposed = core::array::from_fn(|i| from[i] + tilt[i] + unit[i]);
         let to = clamp_to_blast(proposed, self.blast);
-        if to != from && self.cursor_move.is_none() {
-            if let Some(at) = stop_pen(self.stage, from, to) {
-                if at != from {
-                    self.cursor = at;
-                    self.cursor_verified = false;
+        if to != from && (self.cursor_move.is_none() || provisional == Some(true)) {
+            let mapped = stop_pen(self.stage, from, to);
+            let next = mapped.unwrap_or(to);
+            if let Some(provisional) = provisional {
+                let mut known = self.cursor_lines.clip(from, next);
+                if mapped.is_some() && known != next {
+                    // A remembered face can redirect motion back across the
+                    // main outline. Publish only a point both checks allow.
+                    known = stop_pen(self.stage, from, known)
+                        .filter(|&checked| self.cursor_lines.clip(from, checked) == checked)
+                        .unwrap_or(from);
+                }
+                let next = known;
+                if provisional { self.cursor = next; }
+                if next != from {
+                    let seed = self.cursor_move.map_or(from, |leg| leg[0]);
+                    self.cursor_move = Some([seed, next]);
                 }
             } else {
-                self.cursor_move = Some(core::array::from_fn(|i| tilt[i] + unit[i]));
+                self.cursor = next;
             }
         }
         // B removes the last target on release, if nothing else was pressed while it was held.
@@ -1787,7 +1835,7 @@ impl Btt {
         if !self.start_queued && was & bit(B) != 0 && !held_b && self.clean {
             self.undo_placement();
         }
-        if pressed(A) && !zl && !self.start_queued {
+        if pressed(A) && !zl && !self.start_queued && (provisional.is_none() || self.draw_cursor().is_some()) {
             self.put();
         }
         if pressed(X) && !zl {
@@ -1834,32 +1882,37 @@ impl Btt {
 
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn cursor_move_pending(&self) -> bool {
-        self.cursor_move.is_some()
+        self.phase == Phase::Placing && (self.cursor_move.is_some() || self.cursor_certified.is_none())
     }
 
-    fn clear_cursor_move(&mut self) {
+    pub(crate) fn clear_cursor_move(&mut self) {
         self.cursor_move = None;
-        self.cursor_verified = false;
+        self.cursor_certified = None;
+        self.cursor_provisional = false;
+        self.cursor_lines = super::edge_juggle::perfect::CursorLines::EMPTY;
     }
 
-    /// Resolve at most one requested delta. A held or repeated poll never
-    /// advances the visible cursor or moves the point recorded by A/Save.
+    /// One live primary pass publishes a checked point and remembers a solid
+    /// face when it blocked travel. Input-owned A and Save have already copied
+    /// the point they saw when their chord arrived.
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn resolve_cursor_move(
         &mut self,
         prove: impl FnOnce([f32; 2]) -> Option<[f32; 2]>,
-        step: impl FnOnce([f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        step: impl FnOnce([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[[f32; 2]; 2]>)>,
     ) {
-        let Some(d) = self.cursor_move.take() else { return; };
-        let from = if self.cursor_verified {
-            self.cursor
-        } else {
-            let Some(air) = prove(self.cursor) else { return; };
-            air
+        let requested = self.cursor_move.take();
+        let seed = requested.map_or(self.cursor, |leg| leg[0]);
+        let Some(from) = self.cursor_certified.or_else(|| prove(seed)) else {
+            self.cursor = seed;
+            return;
         };
-        let to = clamp_to_blast(core::array::from_fn(|i| from[i] + d[i]), self.blast);
-        self.cursor = if from == to { from } else { step(from, to).unwrap_or(from) };
-        self.cursor_verified = true;
+        let to = requested.map_or(from, |leg| self.cursor_lines.clip(from, leg[1]));
+        let (at, face) = if from == to { (from, None) } else { step(from, to).unwrap_or((from, None)) };
+        let at = if self.cursor_lines.clip(from, at) == at { at } else { from };
+        if let Some(face) = face { self.cursor_lines.remember(face); }
+        self.cursor = at;
+        self.cursor_certified = Some(at);
     }
 
     fn none(&mut self) {
@@ -1899,7 +1952,6 @@ impl Btt {
     }
 
     pub(crate) fn discard_placements(&mut self) {
-        self.clear_cursor_move();
         for slot in self.n..self.n + usize::from(self.queued) {
             self.settled_path_anchor(slot, None);
         }
@@ -2149,6 +2201,12 @@ impl Btt {
 /// showed the camera local to the console). Elsewhere the game's own camera and the fallback box.
 pub const fn own_camera(facts: super::scene::Facts) -> bool {
     super::scene::is_training(facts)
+}
+
+/// Native Training and an active local waiting room can read the same
+/// current outline from their canonical P1 pass.
+pub const fn warm_placement_outline(facts: super::scene::Facts, editing: bool, primary: bool) -> bool {
+    editing && primary && super::scene::is_training(facts)
 }
 
 /// Placement alone owns the zoomed-out view; all exits restore the saved native mode.

@@ -87,6 +87,149 @@ impl Sim {
     }
 }
 
+
+const CURSOR_MAIN: [[[f32; 2]; 2]; 4] = [
+    [[12., 8.], [18., 8.]],
+    [[18., 8.], [18., 32.]],
+    [[18., 32.], [12., 32.]],
+    [[12., 32.], [12., 8.]],
+];
+// The witnessed face points upward, with open air to its left.
+const ISLAND_LEFT: [[f32; 2]; 2] = [[0.75, 8.], [0.75, 32.]];
+
+fn main_cursor(_: i32, from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
+    Some(crate::model::edge_juggle::perfect::stop_cursor(&CURSOR_MAIN, from, to))
+}
+
+fn painted_cursor(btt: &Btt) -> Option<[f32; 2]> {
+    btt.editor_pictures()?.into_iter().flatten()
+        .find_map(|(at, look)| (look.picture == EggPicture::Cursor).then_some(at))
+}
+
+fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
+    let start = btt.cursor().unwrap();
+    assert!(btt.cursor_move_pending(), "the first running frame needs an air witness");
+    btt.resolve_cursor_move(|point| {
+        assert_eq!(point, start);
+        Some(point)
+    }, |_, _| panic!("neutral input has no travel to certify"));
+    assert_eq!(painted_cursor(btt), Some(start));
+    start
+}
+
+#[test]
+fn warm_main_does_not_draw_a_cursor_inside_the_disconnected_solid() {
+    let mut s = Sim::placing();
+    assert_eq!(painted_cursor(&s.btt), None, "no running cursor drawn before the first pass");
+    let start = witness_open_cursor(&mut s.btt);
+    let wall = ISLAND_LEFT[0][0];
+    let contact = [wall, start[1]];
+    let candidate = [start[0] + 2., start[1]];
+    assert_eq!(crate::model::btt_terrain::mapped(&CURSOR_MAIN, start, candidate), SegmentCheck::Clear);
+    assert!(candidate[0] > wall && candidate[1] > 8. && candidate[1] < 32.);
+
+    s.btt.feed_cursor_with(Pad { stick: [1., 0.], ..Pad::default() }, false, main_cursor);
+    assert_eq!(painted_cursor(&s.btt), Some(start), "HUD between poll and pass");
+    s.btt.resolve_cursor_move(|_| panic!("the open origin was already proved"), |from, to| {
+        assert_eq!([from, to], [start, candidate]);
+        Some((contact, Some(ISLAND_LEFT)))
+    });
+    assert_eq!(painted_cursor(&s.btt), Some(contact), "HUD after the native hit");
+
+    let mut previous = contact;
+    for _ in 0..3 {
+        let expected = [wall, previous[1] + 1.];
+        s.btt.feed_cursor_with(Pad { stick: [1., 0.5], ..Pad::default() }, false, main_cursor);
+        assert_eq!(painted_cursor(&s.btt), Some(previous), "HUD before each diagonal pass");
+        s.btt.resolve_cursor_move(|_| panic!("the contact was already proved"), |from, to| {
+            assert_eq!([from, to], [previous, expected], "the discovered wall redirects input before the cast");
+            Some((to, None))
+        });
+        assert_eq!(painted_cursor(&s.btt), Some(expected), "HUD after each diagonal pass");
+        previous = expected;
+    }
+}
+
+#[test]
+fn one_frame_crosshair_rolls_back_an_unknown_disconnected_hit_on_the_step() {
+    let mut s = Sim::placing();
+    let start = witness_open_cursor(&mut s.btt);
+    let wall = ISLAND_LEFT[0][0];
+    let contact = [wall, start[1]];
+    let press_a = Pad { pressed: bit(A), held: bit(A), ..Pad::default() };
+
+    let shove = Pad { stick: [1., 0.], ..Pad::default() };
+    s.btt.feed_cursor_with(shove, true, main_cursor);
+    assert_eq!(painted_cursor(&s.btt), Some([start[0] + 2., start[1]]));
+    s.btt.feed_cursor_with(shove, true, main_cursor);
+    let provisional = [start[0] + 4., start[1]];
+    assert_eq!(painted_cursor(&s.btt), Some(provisional), "held input stays responsive without a pass");
+    s.btt.feed_cursor_with(press_a, true, main_cursor);
+    assert!(s.btt.placement_pending());
+    assert!(s.btt.layout().is_empty(), "A cannot accept a provisional point while paused");
+
+    s.btt.resolve_cursor_move(|_| panic!("the open origin was already proved"), |from, to| {
+        assert_eq!([from, to], [start, provisional]);
+        Some((contact, Some(ISLAND_LEFT)))
+    });
+    assert_eq!(painted_cursor(&s.btt), Some(contact));
+    s.btt.check_placements(|at| {
+        assert_eq!(at, provisional, "the A request retains the input-time point");
+        PointCheck::InsideSolid
+    });
+    assert!(s.btt.layout().is_empty());
+    assert!(s.text().contains("Inside stage"));
+
+    s.btt.feed_cursor_with(Pad { stick: [1., 0.5], ..Pad::default() }, true, main_cursor);
+    assert_eq!(painted_cursor(&s.btt), Some([wall, start[1] + 1.]),
+        "the paused crosshair can slide but cannot cross a known line");
+}
+
+#[test]
+fn one_frame_crosshair_respects_the_warm_main_without_a_fighter_pass() {
+    let mut s = Sim::placing();
+    s.btt.cursor[0] = 10.;
+    let start = witness_open_cursor(&mut s.btt);
+    for rise in [1., 2., 3.] {
+        s.btt.feed_cursor_with(Pad { stick: [1., 0.5], ..Pad::default() }, true, main_cursor);
+        assert_eq!(painted_cursor(&s.btt), Some([12., start[1] + rise]));
+    }
+}
+
+#[test]
+fn local_waiting_room_warms_the_outline_only_on_its_admitted_placement_pass() {
+    use crate::model::scene::Facts;
+
+    let room = Facts { lobby_active: true, waiting_room: true, ..Facts::default() };
+    assert!(warm_placement_outline(room, true, true));
+    assert!(!own_camera(room), "outline warming does not grant Training camera ownership");
+    assert!(!warm_placement_outline(room, false, true));
+    assert!(!warm_placement_outline(room, true, false));
+    assert!(!warm_placement_outline(Facts { waiting_room: false, ..room }, true, true));
+    assert!(!warm_placement_outline(Facts { lobby_active: false, ..room }, true, true));
+    assert!(!warm_placement_outline(Facts { busy: true, ..room }, true, true));
+    let training = Facts { native_training: true, ..Facts::default() };
+    assert!(warm_placement_outline(training, true, true));
+
+    let mut s = Sim::placing();
+    let open = witness_open_cursor(&mut s.btt);
+    let air = [open[0] - 2., open[1]];
+    s.btt.feed_cursor_with(Pad { stick: [-1., 0.], ..Pad::default() }, false, |_, _, _| None);
+    assert_eq!(painted_cursor(&s.btt), Some(open));
+    s.btt.resolve_cursor_move(|_| panic!("the initial open position should remain authoritative"), |from, to| {
+        assert_eq!([from, to], [open, air]);
+        Some((to, None))
+    });
+    assert_eq!(painted_cursor(&s.btt), Some(air));
+    s.btt.feed_cursor_with(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, false, |_, _, _| None);
+    assert!(s.btt.layout().is_empty());
+    s.btt.check_placements(|at| {
+        assert_eq!(at, air);
+        PointCheck::Legal
+    });
+    assert_eq!(s.btt.layout(), &[air]);
+}
+
 #[test]
 fn precision_lifecycle_distinguishes_fresh_start_and_retry() {
     let mut s = Sim::placing();
@@ -754,31 +897,31 @@ fn one_frame_prompts_for_plain_placement_then_its_held_save() {
 #[test]
 fn cold_cursor_step_uses_the_visible_one_frame_a_and_save_point() {
     let mut s = Sim::placing();
-    let at = [3.0, 18.0];
-    s.btt.cursor = at;
+    let at = witness_open_cursor(&mut s.btt);
+    let a_point = [at[0] + 1., at[1]];
+    let requested = [a_point[0], a_point[1] + 1.];
     let pad = Pad { stick: [0.5, 0.0], pressed: bit(A), held: bit(A), ..Pad::default() };
-    s.btt.feed_cursor_with(pad, |_, _, _| None);
-    s.btt.feed_cursor_with(Pad { stick: [0.0, 0.5], save: true, ..Pad::default() }, |_, _, _| {
-        panic!("no cached step may overtake the queued right movement")
-    });
+    s.btt.feed_cursor_with(pad, true, |_, _, _| None);
+    assert_eq!(painted_cursor(&s.btt), Some(a_point));
+    s.btt.feed_cursor_with(Pad { stick: [0.0, 0.5], save: true, ..Pad::default() }, true, |_, _, _| None);
     assert!(s.btt.cursor_move_pending());
-    assert_eq!(s.btt.cursor(), Some(at));
+    assert_eq!(painted_cursor(&s.btt), Some(requested));
     assert!(s.btt.layout().is_empty());
     let mut save = s.btt.take_ask().unwrap();
     assert!(save.save_needs_check());
 
-    s.btt.resolve_cursor_move(|seen| { assert_eq!(seen, at); Some(seen) }, |from, to| {
-        assert_eq!((from, to), (at, [4.0, 18.0]));
-        Some(to)
+    s.btt.resolve_cursor_move(|_| panic!("the previous witness is still current"), |from, to| {
+        assert_eq!((from, to), (at, requested));
+        Some((to, None))
     });
-    assert_eq!(s.btt.cursor(), Some([4.0, 18.0]));
+    assert_eq!(painted_cursor(&s.btt), Some(requested));
     assert!(!s.btt.cursor_move_pending());
     s.btt.resolve_cursor_move(|_| panic!("no replay"), |_, _| panic!("no backlog"));
-    save.check_save(|point| { assert_eq!(point, at); PointCheck::Legal });
-    s.btt.check_placements(|point| { assert_eq!(point, at); PointCheck::Legal });
-    assert_eq!(s.btt.layout(), &[at]);
+    save.check_save(|point| { assert_eq!(point, a_point); PointCheck::Legal });
+    s.btt.check_placements(|point| { assert_eq!(point, a_point); PointCheck::Legal });
+    assert_eq!(s.btt.layout(), &[a_point]);
     match save {
-        Ask::Save(_, 1, saved, ..) => assert_eq!(saved[0], at),
+        Ask::Save(_, 1, saved, ..) => assert_eq!(saved[0], a_point),
         other => panic!("held Save lost its chord-time point: {other:?}"),
     }
 }
@@ -787,30 +930,25 @@ fn cold_cursor_step_uses_the_visible_one_frame_a_and_save_point() {
 fn cold_cursor_origin_is_reproved_after_reset_stage_change_and_reentry() {
     let mut s = Sim::placing();
     let request = Pad { stick: [0.5, 0.0], ..Pad::default() };
-    let queue = |btt: &mut Btt| { btt.feed_cursor_with(request, |_, _, _| None); };
-    let accept = |btt: &mut Btt| btt.resolve_cursor_move(Some, |_, to| Some(to));
+    let queue = |btt: &mut Btt| { btt.feed_cursor_with(request, false, |_, _, _| None); };
 
+    witness_open_cursor(&mut s.btt);
     queue(&mut s.btt);
-    accept(&mut s.btt);
-    queue(&mut s.btt);
-    s.btt.resolve_cursor_move(|_| panic!("previous witnessed origin is still current"), |_, to| Some(to));
+    s.btt.resolve_cursor_move(|_| panic!("previous witnessed origin is still current"), |_, to| Some((to, None)));
     for retire in [Btt::reset as fn(&mut Btt), |btt| { btt.enter(11); }, |btt| {
         btt.close_menu(false, false);
         btt.close_menu(true, true);
     }] {
         queue(&mut s.btt);
         retire(&mut s.btt);
-        assert!(!s.btt.cursor_move_pending());
-        queue(&mut s.btt);
-        let mut proved = false;
-        s.btt.resolve_cursor_move(|from| { proved = true; Some(from) }, |_, to| Some(to));
-        assert!(proved);
+        witness_open_cursor(&mut s.btt);
     }
 
     let at = s.btt.cursor();
     s.btt.reset();
     queue(&mut s.btt);
     s.btt.resolve_cursor_move(|_| None, |_, _| panic!("an unproved start cannot move"));
+    assert_eq!(painted_cursor(&s.btt), None);
     assert_eq!(s.btt.cursor(), at);
 }
 
@@ -1526,6 +1664,10 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
 
     let pass = source.split_once("unsafe fn pass(").unwrap().1
         .split_once("fn load_course_for_play(").unwrap().0;
+    let warm = pass.find("btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage))").unwrap();
+    let prepare = pass.find("super::egg_zone::prepare_body(at, stage)").unwrap();
+    assert!(warm < prepare && pass[warm..prepare].contains('{'));
+    assert!(pass[..warm].trim_end().ends_with("if blast.is_some() &&"));
     let native = pass.find("check_placements_live(&mut mode").unwrap();
     let movement = pass.find("move_cursor_live(&mut mode, at, stage, save_at)").unwrap();
     assert!(pass[..movement].contains("&& owns_terrain_pass(at, stage)"));
