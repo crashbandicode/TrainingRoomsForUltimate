@@ -34,7 +34,7 @@ On Fighters & Stages, A opens a game’s settings.
 | Row | Use |
 | --- | --- |
 | Start / Stop | Placing targets, Ready or Running. Without reds, Start opens placement. |
-| Place targets | [Placement and edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
+| Place targets | [Placement, snap, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
 | Paths ▸ | [Path controls](#paths) |
 | Hitboxes ▸ | [Hitbox controls](#hitboxes) |
 | Saved layouts | This stage’s layouts. Five most recently used first. |
