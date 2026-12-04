@@ -64,5 +64,6 @@ pub(crate) fn with_rules<R>(owner: Game, read: impl FnOnce(Option<(&[CourseSelec
 }
 
 pub(crate) fn selected_number(owner: Game, key: TraceKey) -> Option<u32> {
+    if owner == Game::Btt { return btt::selected_number(key); }
     with_rules(owner, |rules| crate::model::hitbox_choice::selected_number(rules?.0, key))
 }

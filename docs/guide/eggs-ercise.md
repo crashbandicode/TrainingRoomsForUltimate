@@ -27,15 +27,21 @@
 
 ## Choose which hitbox breaks an egg
 
-In the v0.5.1 pre-release, open **Eggs-ercise → Hitboxes → Record Trace**. Press your Record chord, perform the move as Player 1, then press the chord again. The editor shows the move's hitboxes one frame at a time.
+Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move.
 
-| In the trace editor | Control |
-| --- | --- |
-| Find the part of the move you want, such as the tip of a blade | Left/Right steps through frames. Up/Down moves between numbered hitboxes on the frame. |
-| Select it | Press A on that hitbox. Its number identifies the selection. |
-| Check or change the list | L/R browses your selections. A removes the highlighted choice. Y twice clears the list. |
-| Go back and play | B returns from the paused editor. Choose **Start** on the Eggs-ercise page. **Review Trace** reopens the recorded move. |
-
-**Any selected** accepts any hitbox you picked. **Random per target** gives each new egg one required hitbox and shows its number beside it. **Any hit** suspends the selection and keeps the list for later. **Breaks on** still applies, and **Projectiles break targets** controls whether your projectiles count.
-
-A wrong hit leaves the egg in play. **Wrong hit flash** marks the contact and **Accuracy tracking** shows valid hits, wrong hits and precision. Both turn on with the first choice in a fresh setup. Eggs-ercise keeps its choices and projectile setting separately from Break the Targets. The numbered list persists in settings and saved defaults. The recording lasts for the current practice session.
+| Action | Control or result |
+|---|---|
+| Record your move | Press the Record chord, perform the move, then press the chord again. |
+| Find the hitbox | Left/Right steps through frames. Up/Down browses numbered hitboxes. |
+| Select a hitbox | Press A when its number is highlighted. |
+| Edit the list | L/R browses selections. A removes one. Y twice clears the list. |
+| Play or review | B goes back. Choose **Start** to play or **Review Trace** to edit. |
+| Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. |
+| Random per target | Each egg shows the number of its required hitbox. |
+| Any hit | Suspends the list and keeps your choices. |
+| Projectiles break targets | Allows eligible projectiles from Player 1. |
+| Wrong hit flash | A wrong strike flashes at contact. The egg stays in play. |
+| Accuracy tracking | Shows valid hits, wrong hits and precision. |
+| First selection | Turns on flash and accuracy in a fresh setup. |
+| Saved settings | Eggs keeps its own numbered choices, options and saved defaults. |
+| Recording | Available until you leave the practice session. |
