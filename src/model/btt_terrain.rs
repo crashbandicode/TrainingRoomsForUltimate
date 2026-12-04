@@ -1001,37 +1001,55 @@ lib_unit_tests! {
         }
     }
 
-    // Battlefield COL_00_Floor01, adjoining the lower left vertical wall.
-    // The release receipt recorded the solid coordinates but not the ray returns.
-    fn battlefield_retreat_l3() -> Line {
-        let v = |x, y| Vec2 { x, y };
+    // Native Battlefield COL_00_Floor01, in copied asset order. The top
+    // has three separate collinear faces; include its short edges too.
+    fn battlefield_cursor_vertices() -> [Point; 10] {
+        [
+            [41.416_157, -40.118_07], [-41.396_2, -40.098_976],
+            [-64.394_71, -25.111], [-79.985_6, -8.318_714],
+            [-79.985_6, 0.000_259_507_94], [-74.985_6, 0.000_259_507_94],
+            [74.989_3, 0.000_259_507_94], [79.989_3, 0.000_259_507_94],
+            [79.989_3, -8.318_714], [64.387_29, -25.103_106],
+        ]
+    }
+
+    fn battlefield_cursor_outline() -> [Segment; 10] {
+        let points = battlefield_cursor_vertices();
+        core::array::from_fn(|i| [points[i], points[(i + 1) % points.len()]])
+    }
+
+    fn battlefield_cursor_face(index: usize) -> Line {
+        let outline = battlefield_cursor_outline();
+        let normals = [
+            [-0.000_230_552_09, -1.], [-0.545_985_3, -0.837_794_8],
+            [-0.732_835_77, -0.680_405_56], [-1., 0.],
+            [0., 1.], [0., 1.], [0., 1.], [1., 0.],
+            [0.732_434_2, -0.680_837_87], [0.547_131_24, -0.837_046_8],
+        ];
+        let v = |[x, y]| Vec2 { x, y };
         Line {
-            ends: [v(-64.394_71, -25.111), v(-79.985_6, -8.318_714)],
-            normal: v(-0.732_835_77, -0.680_405_56),
-            floor: false, wall: false, ..edge(0)
+            id: index + 1,
+            ends: outline[index].map(v),
+            normal: v(normals[index]),
+            floor: (4..=6).contains(&index),
+            wall: index == 3 || index == 7,
+            passable: false,
         }
     }
 
-    #[test]
-    fn battlefield_underside_contact_allows_the_recorded_outward_stick() {
+    fn battlefield_cursor_cast(a: Point, b: Point, face: Line) -> Result<Option<RayContact>, Unread> {
+        contact_for_span(a, b, face, |_, _| panic!("the modeled cast hits a finite face interior"))
+    }
+
+    const BATTLEFIELD_CURSOR_BLAST: [Point; 2] = [[-240., -140.], [240., 192.]];
+
+    fn replay_battlefield_outward_stick(start: Point, end: Point, stick: Point) {
         use crate::model::btt::{Btt, Pad};
 
-        let start = [-78.922_16, -9.464_111];
-        let end = [-80.602_16, -10.749_461];
-        let blast = [[-240., -140.], [240., 192.]];
-        let slope = battlefield_retreat_l3();
-        let vertices = [
-            [41.416_157, -40.118_07], [-41.396_2, -40.098_976],
-            world(slope.ends[0]), world(slope.ends[1]), [-79.985_6, 0.000_259_507_94],
-            [-74.985_6, 0.000_259_507_94], [74.989_3, 0.000_259_507_94],
-            [79.989_3, 0.000_259_507_94], [79.989_3, -8.318_714], [64.387_29, -25.103_106],
-        ];
-        let outline: [Segment; 10] = core::array::from_fn(|i| {
-            [vertices[i], vertices[(i + 1) % vertices.len()]]
-        });
-        let cast = |a, b| contact_for_span(a, b, slope, |_, _| {
-            panic!("the retreat's extension hits the interior of L3")
-        });
+        let blast = BATTLEFIELD_CURSOR_BLAST;
+        let slope = battlefield_cursor_face(2);
+        let outline = battlefield_cursor_outline();
+        let cast = |a, b| battlefield_cursor_cast(a, b, slope);
         let forward = cast(start, end).unwrap().unwrap();
         let reverse = cast(end, start).unwrap().unwrap();
         assert!(forward.before && !forward.after && (NATIVE_START..0.0).contains(&forward.t));
@@ -1051,8 +1069,8 @@ lib_unit_tests! {
             let clip = |_, from, to| warm.then(|| {
                 crate::model::edge_juggle::perfect::stop_cursor(&outline, from, to)
             });
-            // One poll of the stick leased for 147 ms in the native receipt.
-            let pad = Pad { stick: [-0.84, -0.642_674_74], ..Pad::default() };
+            // One poll of each stick leased for 147 ms in the native receipts.
+            let pad = Pad { stick, ..Pad::default() };
             mode.feed_snap_cursor(pad, [0.; 2], false, clip, |_, _| {
                 panic!("the retreat did not hold a snap shoulder")
             });
@@ -1065,15 +1083,137 @@ lib_unit_tests! {
                     cast(a, b)
                 })
             });
-            assert_eq!(mode.draw_cursor(), Some(end), "outward retreat, warm={warm}");
+            assert_eq!(mode.draw_cursor(), Some(end), "outward retreat, warm={warm}, stick={stick:?}");
         }
+    }
+
+    #[test]
+    fn battlefield_underside_contact_allows_the_recorded_outward_stick() {
+        replay_battlefield_outward_stick(
+            [-78.922_16, -9.464_111], [-80.602_16, -10.749_461], [-0.84, -0.642_674_74],
+        );
+    }
+
+    #[test]
+    fn battlefield_underside_xps_replays_all_three_observed_npad_strokes() {
+        let start = [-78.920_61, -9.465_778];
+        // XPS Npad active samples, prior to each observed release to zero.
+        // Model the normalized float axes from these sampled integer words.
+        for (raw, end) in [
+            ([-26_023_i16, -19_910], [-80.508_97, -10.681_025_5]),
+            ([0, -32_767], [start[0], -11.465_778]),
+            ([-32_767, 0], [-80.920_61, start[1]]),
+        ] {
+            let stick = raw.map(|axis| f32::from(axis) / f32::from(i16::MAX));
+            replay_battlefield_outward_stick(start, end, stick);
+        }
+    }
+
+    #[test]
+    fn battlefield_outward_retreat_on_all_finite_faces_and_near_both_ends() {
+        use crate::model::btt::{Pad, placing_motion};
+        use crate::model::edge_juggle::perfect::{CursorLines, stop_cursor};
+
+        let outline = battlefield_cursor_outline();
+        for (index, ends) in outline.into_iter().enumerate() {
+            let face = battlefield_cursor_face(index);
+            let [a, b] = ends.map(wide);
+            let edge = delta(b, a);
+            assert_eq!(signed_edge(face).unwrap(), edge, "copied face {index} must point air-left");
+            let length = edge[0].hypot(edge[1]);
+            let tangent = edge.map(|axis| axis / length);
+            let outward = [-tangent[1], tangent[0]];
+            let normal = wide(world(face.normal));
+            let dot = |x: Wide, y: Wide| x[0] * y[0] + x[1] * y[1];
+            assert!(dot(normal, outward) > 0.9999, "asset normal {index}");
+
+            let mut remembered = CursorLines::EMPTY;
+            remembered.remember(ends);
+            for fraction in [0.05_f64, 0.5, 0.95] {
+                // Seed the air side, as the rounded live contact does. Keep
+                // enough separation to survive f32 rounding at either lip.
+                let from: Point = core::array::from_fn(|i| {
+                    (a[i] + fraction * edge[i] + 0.000_008 * outward[i]) as f32
+                });
+                for side in [-0.6_f64, 0.0, 0.6] {
+                    let label = || format!("face={index} fraction={fraction} tangent={side}");
+                    let stick = core::array::from_fn(|i| (0.8 * (outward[i] + side * tangent[i])) as f32);
+                    let pad = Pad { stick, ..Pad::default() };
+                    let motion = placing_motion(&pad, 0, &mut 0);
+                    let to: Point = core::array::from_fn(|i| from[i] + motion[i]);
+                    let travel = delta(wide(to), wide(from));
+                    assert!(dot(outward, travel) > 0.0, "{}", label());
+                    if side != 0.0 {
+                        assert!(dot(tangent, travel) * side > 0.5, "{}", label());
+                    }
+                    assert_eq!(stop_cursor(&outline, from, to), to, "{}", label());
+                    assert_eq!(remembered.clip(from, to), to, "{}", label());
+
+                    let cast = |x, y| battlefield_cursor_cast(x, y, face);
+                    let before = cast(from, to).unwrap().unwrap();
+                    let after = cast(to, from).unwrap().unwrap();
+                    assert!(before.before && !before.after && (NATIVE_START..0.0).contains(&before.t), "{}", label());
+                    assert!(after.after && !after.before && (1.0..=NATIVE_END).contains(&after.t), "{}", label());
+                    let resolved = cursor_trace_step(BATTLEFIELD_CURSOR_BLAST, from, to, &mut |x, y| {
+                        assert!([x, y] == [from, to] || [x, y] == [to, from]);
+                        cast(x, y)
+                    });
+                    assert_eq!(resolved.map(|(point, _)| point), Some(to), "{}", label());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn battlefield_outward_retreat_stops_for_a_distinct_solid_in_the_span() {
+        let start = [-78.922_16, -9.464_111];
+        let end = [-80.602_16, -10.749_461];
+        let slope = battlefield_cursor_face(2);
+        let blast = BATTLEFIELD_CURSOR_BLAST;
+
+        // A thin disconnected rectangle across the segment. Starting and
+        // ending points are outside its east and west walls respectively.
+        let east = -80.2;
+        let west = -80.4;
+        let wall = |x, normal, id| Line {
+            id,
+            ends: [Vec2 { x, y: -11. }, Vec2 { x, y: -9. }],
+            normal: Vec2 { x: normal, y: 0. },
+            floor: false, wall: true, ..slope
+        };
+        let enter_forward = wall(east, 1., 20);
+        let enter_reverse = wall(west, -1., 21);
+        assert!(start[0] > east && end[0] < west);
+        let from_right = battlefield_cursor_cast(start, end, enter_forward).unwrap().unwrap();
+        let from_left = battlefield_cursor_cast(end, start, enter_reverse).unwrap().unwrap();
+        assert!(in_span(from_right) && from_right.after && !from_right.before);
+        assert!(in_span(from_left) && from_left.after && !from_left.before);
+        assert!(!same_surface(from_right, from_left));
+
+        // Model the outward face winning the forward ranking at native t<0,
+        // but the reverse ray encountering the actual obstruction first.
+        let mut queried = false;
+        let mut cast = |a, b| {
+            if [a, b] == [start, end] { return battlefield_cursor_cast(a, b, slope); }
+            if [a, b] == [end, start] { queried = true; return Ok(Some(from_left)); }
+            panic!("unexpected changed cast {a:?} to {b:?}");
+        };
+        let resolved = cursor_trace_step(blast, start, end, &mut cast);
+        assert!(queried, "the copied slope cannot decide whether the outward span is clear");
+        assert!(resolved.is_none_or(|(at, _)| at[0] >= east), "crossed disconnected solid: {resolved:?}");
+
+        // A direct ordinary entering contact must also stop or slide.
+        let mut cast = |a, b| battlefield_cursor_cast(a, b, enter_forward);
+        let (at, face) = cursor_trace_step(blast, start, end, &mut cast).unwrap();
+        assert!(at[0] >= east && at != end);
+        assert_eq!(face, Some(from_right.ends));
     }
 
     #[test]
     fn battlefield_underside_signed_retreat_keeps_ambiguous_casts_strict() {
         let start = [-78.922_16, -9.464_111];
         let end = [-80.602_16, -10.749_461];
-        let slope = battlefield_retreat_l3();
+        let slope = battlefield_cursor_face(2);
         let blast = [[-240., -140.], [240., 192.]];
         let contact = |a, b| contact_for_span(a, b, slope, |_, _| unreachable!());
 
