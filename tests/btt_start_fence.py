@@ -22,6 +22,11 @@ def main():
     btt = (ROOT / "src/model/btt.rs").read_text()
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
+    native_geometry = (ROOT / "src/runtime/features/stage_geometry.rs").read_text()
+    speed = (ROOT / "src/model/lobby_speed.rs").read_text()
+    chords = (ROOT / "src/runtime/features/chords.rs").read_text()
+    chord_step = chords[chords.index("    let step_hidden ="):chords.index("    crate::runtime::features::game_speed::frame_step_poll(")]
+    solid_edge = item(native_geometry, "pub(super) unsafe fn solid_edge(")
     select = poll[poll.index("    if mode.pending_hot().is_some()"):poll.index("    let _ = sync_course_geometry(")]
     dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    hide")]
     functions = "\n".join(item(btt, name) for name in (
@@ -30,7 +35,7 @@ def main():
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
         "pub(crate) fn apply_used_layout(", "pub(crate) fn placement_revision(",
-        "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
+        "pub(crate) fn path_edit_matches(", "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
         "pub(crate) fn adopt_paths(", "fn moving_slot(",
         "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
         "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn sampled_position(", "pub fn target_key(", "pub(crate) const fn is_moving_target_key(",
@@ -67,6 +72,7 @@ mod btt {
     pub mod motion {
         #[derive(Clone, Copy)]
         pub struct CompiledPaths;
+        pub struct PathEdit { pub slot: u8, pub anchor: [f32; 2] }
         impl CompiledPaths {
             pub fn contains(&self, _: usize) -> bool { false }
             pub fn index(&self, _: usize) -> Option<usize> { None }
@@ -97,6 +103,8 @@ impl Btt {
     // This fence fixture drives Load and Start without entering a target panel.
     fn clear_path_editor(&mut self) {}
     fn preview_tick(&self) -> Option<u32> { None }
+    fn path_waits_for_frame(&self) -> bool { false }
+    fn path_panel(&self) -> Option<u8> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
     fn settle_path_edit(&mut self, _: impl FnMut(u32) -> Option<bool>) {}
     fn path_input(&mut self, pad: Pad, _: &mut impl FnMut(i32, ()) -> Option<u32>) -> Pad { pad }
@@ -357,7 +365,116 @@ fn main() {
     assert_eq!(*actual_id, FixedPath("second-course"));
     assert_eq!((*use_epoch, *race_epoch), (course_epoch(), course_epoch()));
     drop(asks);
+    // Release submitted a path, then Plus arrived before the writer replied.
+    COURSE.cancel();
+    ASKS.0.lock().unwrap().clear();
+    b.phase = Phase::Placing;
+    let edit = motion::PathEdit { slot: 0, anchor: b.at[0] };
+    assert!(COURSE_FENCE.begin_edit());
+    poll(&mut b, bit(PLUS), bit(PLUS), false);
+    assert_eq!(b.phase, Phase::Ready);
+    assert!(ASKS.0.lock().unwrap().is_empty(), "start escaped before the accepted edit");
+    assert!(b.path_edit_matches(&edit, b.rules, b.allowed_paths), "Plus discarded the submitted path");
+    b.restart(AttemptChange::Fresh); // accepted edit refreshes the still-held Ready course
+    COURSE_FENCE.complete_edit();
+    dispatch(&mut b, true);
+    dispatch(&mut b, true);
+    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]));
+    assert!(!b.path_edit_matches(&edit, b.rules, b.allowed_paths));
     close_options::check();
+    step_load::check(&mut b);
+}
+
+use step_load::publish_path_input;
+
+mod step_load {
+    use super::{AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, course_epoch, stage};
+    use std::{collections::VecDeque, sync::{Mutex, MutexGuard}};
+
+    static PATH_STEP: AtomicBool = AtomicBool::new(false);
+    static PATH_MODAL: AtomicBool = AtomicBool::new(false);
+    static DEPARTED: AtomicBool = AtomicBool::new(false);
+    static PHASE: AtomicU8 = AtomicU8::new(Phase::Placing as u8);
+    struct CourseRequest { stage: i32, epoch: CourseEpoch }
+    enum CourseChange { Load(Hot), Rules }
+    struct Replies(Mutex<VecDeque<(CourseRequest, CourseChange)>>);
+    impl Replies {
+        fn try_lock(&self) -> Option<MutexGuard<'_, VecDeque<(CourseRequest, CourseChange)>>> {
+            self.0.try_lock().ok()
+        }
+    }
+    static COURSE_REPLIES: Replies = Replies(Mutex::new(VecDeque::new()));
+
+    PLACING_FN
+    PATH_STEP_FN
+    PUBLISH_PATH_INPUT_FN
+
+    mod lobby_speed {
+        STEP_BUTTONS
+        STEP_MASK
+        STEP_TAKE
+        STEP_INPUT
+    }
+
+    fn step(style: u32, owned: u32, hold_open: bool) -> (bool, bool) {
+        let current = lobby_speed::step_mask(style);
+        let just_down = current;
+        let step_take = lobby_speed::step_take(style, hold_open, owned);
+        let chord_bits = u32::MAX;
+        CHORD_STEP
+        (pressed, held)
+    }
+
+    pub(super) fn check(b: &mut Btt) {
+        let mut hot = b.five[0].unwrap();
+        hot.moving = true;
+        let check = |expected| {
+            for style in [5, 7] {
+                assert_eq!(step(style, 0, false), (expected, expected));
+                assert_eq!(step(style, lobby_speed::step_mask(style), false), (false, false));
+                assert_eq!(step(style, 0, true), (false, false));
+            }
+        };
+        check(false);
+
+        // The chord owns the exact held load. Native certification needs another real pass.
+        b.pending_hot = Some(hot);
+        publish_path_input(b);
+        check(true);
+        b.pending_hot = None;
+        publish_path_input(b);
+        check(false);
+
+        // Menu work permits a step only for the current ready moving load.
+        assert!(COURSE_FENCE.begin());
+        let request = || CourseRequest { stage: stage(), epoch: course_epoch() };
+        COURSE_REPLIES.0.lock().unwrap().push_back((request(), CourseChange::Rules));
+        check(false);
+        COURSE_REPLIES.0.lock().unwrap().pop_front();
+        hot.moving = false;
+        COURSE_REPLIES.0.lock().unwrap().push_back((request(), CourseChange::Load(hot)));
+        check(false);
+        COURSE_REPLIES.0.lock().unwrap().pop_front();
+        hot.moving = true;
+        let mut wrong_stage = request();
+        wrong_stage.stage += 1;
+        COURSE_REPLIES.0.lock().unwrap().push_back((wrong_stage, CourseChange::Load(hot)));
+        check(false);
+        COURSE_REPLIES.0.lock().unwrap().pop_front();
+        COURSE_REPLIES.0.lock().unwrap().push_back((request(), CourseChange::Load(hot)));
+        check(true);
+        {
+            let _writer = COURSE_REPLIES.0.lock().unwrap();
+            check(false);
+        }
+        DEPARTED.store(true, Ordering::Release);
+        check(false);
+        DEPARTED.store(false, Ordering::Release);
+        super::practice::SCENE.fetch_add(1, Ordering::AcqRel);
+        check(false);
+        COURSE_REPLIES.0.lock().unwrap().pop_front();
+        COURSE_FENCE.complete();
+    }
 }
 
 mod runtime {
@@ -471,6 +588,14 @@ mod close_options {
         ("MENU_GENERATION_FN", item(runtime, "pub(crate) fn menu_generation(")),
         ("POST_COURSE_FN", item(runtime, "fn post_course(")),
         ("SET_COURSE_OPTIONS_FN", item(runtime, "pub fn set_course_options(")),
+        ("PLACING_FN", item(runtime, "pub fn placing(")),
+        ("PATH_STEP_FN", item(runtime, "pub(super) fn path_step_pending(")),
+        ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),
+        ("STEP_BUTTONS", next(line for line in speed.splitlines() if line.startswith("pub const STEP_BUTTONS:"))),
+        ("STEP_MASK", item(speed, "pub const fn step_mask(")),
+        ("STEP_TAKE", item(speed, "pub const fn step_take(")),
+        ("STEP_INPUT", item(speed, "pub const fn step_input(")),
+        ("CHORD_STEP", chord_step.replace("btt::path_step_pending()", "path_step_pending()")),
     ])
     probe = "\n".join(replacements.get(line.strip(), line) for line in probe.splitlines())
     with tempfile.TemporaryDirectory() as tmp:
@@ -478,7 +603,12 @@ mod close_options {
         (d / "probe.rs").write_text(probe)
         subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "-Awarnings",
                         d / "probe.rs", "-o", d / "probe"], check=True)
-        return subprocess.run([d / "probe"]).returncode
+        subprocess.run([d / "probe"], check=True)
+        required = "if !super::tech_surfaces::guarded() {\n            return Err(Unread);"
+        assert 0 <= solid_edge.find(required) < solid_edge.index("cast(self.cast"), (
+            "a failed Tech surface guard must prevent the solid-edge cast and borrowed line reads"
+        )
+    return 0
 
 
 if __name__ == "__main__":

@@ -3521,3 +3521,11 @@ ceiling = 228488
 date = "2026-12-04"
 reason = "The traced-path editor, target options, preview, stage validation, course drawing and hardware evidence bring the reviewed tree to 228488 normalized lines. The increase over the prior ceiling is 2287 lines, including the bounded pose and request storage and the fighter-owned terrain check."
 approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-04 ruling to size this entry to the measured implementation."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228519
+date = "2026-12-04"
+reason = "The moving-path review adds 31 measured normalized lines for input precedence, settled trace anchors, the start fence, held-load stepping and guarded terrain reads."
+approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-4's 2026-12-04 measured feature budget."
