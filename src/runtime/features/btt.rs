@@ -878,8 +878,8 @@ fn dispatch(mode: &mut Btt, init: bool) {
             diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
         }
     }
-    // Keep a simultaneous start behind the selected layout's binding.
-    let reload = mode.pending_hot().is_none() && mode.take_reload() && on();
+    // Dispatch Start once the selected layout and its last submitted edit are adopted.
+    let reload = mode.pending_hot().is_none() && course_snapshot_ready() && mode.take_reload() && on();
     if reload && START_SAVE.load(Ordering::Acquire) {
         let ticket = COURSE.queue();
         if !ASKS.post((course_epoch(), Ask::Race(ticket))) {
