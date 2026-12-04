@@ -152,7 +152,35 @@ pub enum Ask {
 const CHECK_SAVE: u8 = 0x80;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SaveReceipt { Listed, Saved, Omitted }
+pub enum SaveReceipt {
+    Listed,
+    Saved,
+    Omitted,
+    SavedUnnamed,
+    OmittedUnnamed,
+    BatchSaved,
+    BatchOmitted,
+}
+
+impl SaveReceipt {
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn after_save(self, omitted: bool) -> Self {
+        match self {
+            Self::Listed => if omitted { Self::Omitted } else { Self::Saved },
+            Self::Saved | Self::SavedUnnamed | Self::BatchSaved if !omitted => Self::BatchSaved,
+            _ => Self::BatchOmitted,
+        }
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn without_name(self) -> Self {
+        match self {
+            Self::Saved => Self::SavedUnnamed,
+            Self::Omitted => Self::OmittedUnnamed,
+            _ => self,
+        }
+    }
+}
 
 impl Ask {
     #[cfg(any(test, target_os = "switch"))]
@@ -1507,12 +1535,26 @@ impl Btt {
         let same = chosen.and_then(|id| five.iter().position(|h| h.is_some_and(|h| h.id.as_str() == id.as_str())));
         let count = self.count();
         self.pick = if saved { Some(0) } else { same.or(self.pick.map(|p| p.min(count.saturating_sub(1)))) }.filter(|p| *p < count);
-        if let Some(first) = five[0].filter(|_| saved) {
-            if receipt == SaveReceipt::Omitted {
-                // restriction: btt-placement-terrain
-                self.say(false, format_args!("Saved · refused targets left out · {}", first.name.as_str()));
-            } else {
+        // restriction: btt-placement-terrain
+        match (receipt, five[0].as_ref()) {
+            (SaveReceipt::Listed, _) => {}
+            (SaveReceipt::Saved, Some(first)) => {
                 self.say(false, format_args!("Saved: {}", first.name.as_str()));
+            }
+            (SaveReceipt::Omitted, Some(first)) => {
+                self.say(false, format_args!("Saved · refused targets left out · {}", first.name.as_str()));
+            }
+            (SaveReceipt::Saved | SaveReceipt::SavedUnnamed, _) => {
+                self.say(false, format_args!("Layout saved"));
+            }
+            (SaveReceipt::Omitted | SaveReceipt::OmittedUnnamed, _) => {
+                self.say(false, format_args!("Saved · refused targets left out"));
+            }
+            (SaveReceipt::BatchSaved, _) => {
+                self.say(false, format_args!("Layouts saved"));
+            }
+            (SaveReceipt::BatchOmitted, _) => {
+                self.say(false, format_args!("Layouts saved · refused targets left out"));
             }
         }
     }
