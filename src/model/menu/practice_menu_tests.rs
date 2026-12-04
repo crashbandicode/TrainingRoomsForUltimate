@@ -419,6 +419,25 @@ fn finished_eggs_can_be_stopped_from_the_menu() {
 }
 
 #[test]
+fn btt_menu_keeps_stop_but_reports_the_course_phase() {
+    use crate::model::practice_games::SessionStatus;
+    for (status, value) in [(SessionStatus::PlacingTargets, "Placing targets  >"), (SessionStatus::Ready, "Ready  >"),
+                            (SessionStatus::Running, "Running  >"), (SessionStatus::Finished, "Finished  >")] {
+        let mut m = Menu::new(Settings::factory(), Env { running: Some(Game::Btt), session_status: status, ..Env::default() });
+        on_list(&mut m, Game::Btt);
+        let f = frame(&m);
+        assert_eq!(f.rows[usize::from(f.focus.unwrap())].value.string_lossy(), value);
+        m.press(Button::A);
+        let f = frame(&m);
+        assert_eq!(f.rows[0].label.string_lossy(), "Stop");
+        assert_eq!(f.rows[0].value.string_lossy(), value);
+        assert_eq!(f.help[0].string_lossy().contains("is running"), status == SessionStatus::Running);
+        m.press(Button::A);
+        assert!(m.take_stop());
+    }
+}
+
+#[test]
 fn running_shows_in_green_on_the_list_and_stop_on_the_sub_screen() {
     let mut m = running(Game::Eggs);
     on_list(&mut m, Game::Eggs);
