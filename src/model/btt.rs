@@ -1623,11 +1623,12 @@ impl Btt {
             Phase::Placing => self.placing(p, was, stop),
             Phase::Ready => {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
-                self.still |= !tilt;
-                if p.pressed & !(bit(PLUS) | bit(MINUS)) != 0 || tilt && self.still {
+                let pause = (p.held | p.pressed) & (bit(PLUS) | bit(MINUS)) != 0;
+                if !pause && (p.pressed != 0 || tilt && self.still) {
                     self.msg.1 = 0;
                     (self.phase, self.layout_pending) = (Phase::Running, true);
                 }
+                self.still = !tilt;
             }
             _ => {}
         }
