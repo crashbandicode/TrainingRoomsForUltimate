@@ -1366,18 +1366,19 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
             let ((a, ea), (b, eb)) = (end(orb.centre)?, end(orb.tail)?);
             orbs::plan_pill([a, b], [ea, eb], half, color)
         };
+        let mut draw_line = |[a, b]: [[f32; 2]; 2], width, color| {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let length = dx.hypot(dy);
+            if length > 0.0 && length.is_finite() {
+                if let Some(band) = used.take_band() {
+                    let center = [a[0].midpoint(b[0]), a[1].midpoint(b[1])];
+                    write_pane(cache.panes[p::CAPS + band], center, [length, width], dy.atan2(dx).to_degrees(), color);
+                }
+            }
+        };
         if zone_wizard {
             if let Some(view) = view() {
-                let samples = super::egg_zone::draw(layout as usize, view, |[a, b], width, color| {
-                    let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-                    let length = dx.hypot(dy);
-                    if length > 0.0 && length.is_finite() {
-                        if let Some(band) = used.take_band() {
-                            let center = [a[0].midpoint(b[0]), a[1].midpoint(b[1])];
-                            write_pane(cache.panes[p::CAPS + band], center, [length, width], dy.atan2(dx).to_degrees(), color);
-                        }
-                    }
-                });
+                let samples = super::egg_zone::draw(layout as usize, view, &mut draw_line);
                 for (slot, spot) in own.iter_mut().zip(samples) {
                     *slot = spot.map(|spot| (spot, p::EGG_WHOLE));
                 }
@@ -1390,8 +1391,11 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         looks = own.map(|look| {
             let ([x, y], look) = look?;
             if annotations && editor.is_some() && look.picture == p::EggPicture::Cursor {
-                if let Some(marker) = project_to_canvas([x, y, 0.0], half).and_then(orbs::cursor_edge_picture) {
-                    return Some((marker, look));
+                if let Some(arrow) = project_to_canvas([x, y, 0.0], half).and_then(orbs::cursor_arrow) {
+                    for arm in arrow {
+                        draw_line(arm, 7.0, [255; 4]);
+                    }
+                    return None;
                 }
             }
             [dot.centre, dot.tail] = [[x, y, 0.0]; 2];
