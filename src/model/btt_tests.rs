@@ -232,6 +232,33 @@ fn btt_snap_pro_neutral_hold_release_a_and_free_motion_use_exact_world_points() 
 }
 
 #[test]
+fn snap_free_aim_can_cross_rejected_projection_to_reach_the_next_face() {
+    use crate::model::tech::{surface::{Line, Surfaces}, Vec2};
+    let mut surfaces = Surfaces::EMPTY;
+    let v = |x, y| Vec2 { x, y };
+    for (id, ends, normal) in [
+        (1, [v(0., 11.), v(2., 15.)], v(-2., 1.)),
+        (2, [v(-10., 10.), v(-10., 20.)], v(1., 0.)),
+    ] {
+        assert!(surfaces.push(Line { id, ends, normal, floor: id == 1, wall: id == 2, passable: false }));
+    }
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let range = [-20., 0., 25., 0.];
+    for i in 0..7 {
+        let p = Pad { held: bit(L), stick: [-0.5, 0.], ..Pad::default() };
+        let mut free_input = None;
+        sim.btt.feed_snap_cursor(p, false, |_, _, _| unreachable!(), |aim, motion| {
+            free_input = Some(aim);
+            crate::model::btt_terrain::snap_surface(&surfaces, aim, motion, range)
+        });
+        assert_eq!(free_input, Some([-(i as f32), 15.]), "free aim must advance even while the nearest projection is outside the camera");
+        sim.btt.resolve_snap_cursor(|_, _| true);
+    }
+    assert_eq!(painted_cursor(&sim.btt), Some([-10., 15.]));
+}
+
+#[test]
 fn btt_snap_gamecube_right_trigger_tap_opens_target_options() {
     use chords::{bit as raw, STYLE_GAMECUBE};
     let mut sim = Sim::placing();
