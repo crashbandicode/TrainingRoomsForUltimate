@@ -190,6 +190,7 @@ impl Btt {
     }
 
     pub fn choose_path_entry(&mut self, action: PathEntry) {
+        self.clean = false;
         self.editor.choose = Some(action);
         self.editor.option_press = None;
         self.editor.panel = None;

@@ -963,12 +963,15 @@ pub fn idle() -> bool {
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
 pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>, owns_input: bool) -> bool {
-    if !running() || !owns_input && PHASE.load(Ordering::Acquire) != Phase::Ready as u8 {
+    let phase = PHASE.load(Ordering::Acquire);
+    if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8
+        || !owns_input && phase != Phase::Ready as u8 && phase != Phase::Placing as u8
+    {
         return false;
     }
     let mut mode = BTT.lock();
     if !owns_input || !on() || !running() || starting() {
-        mode.interrupt_ready_input();
+        mode.interrupt_input();
         return false;
     }
     let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
@@ -995,7 +998,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold())
     {
-        mode.interrupt_ready_input();
+        mode.interrupt_input();
         false
     } else {
         mode.feed_cursor_with(pad, attack_stick, stop_trace_pen)
