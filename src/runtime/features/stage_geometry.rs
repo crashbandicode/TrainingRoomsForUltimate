@@ -89,6 +89,10 @@ impl FloorRay {
     /// Copy a solid contact on an arbitrary span while the native line is live.
     /// The native hit position is biased toward the origin.
     pub(super) unsafe fn solid_edge(&self, from: Point, to: Point) -> Result<Option<Line>, Unread> {
+        // This reads more than the floor ray's placement contract.
+        if !super::tech_surfaces::guarded() {
+            return Err(Unread);
+        }
         let delta = [to[0] - from[0], to[1] - from[1]];
         if !from.into_iter().chain(to).chain(delta).all(f32::is_finite) || from == to {
             return Err(Unread);

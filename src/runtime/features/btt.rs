@@ -609,7 +609,15 @@ static PHASE: AtomicU8 = AtomicU8::new(0);
 static PATH_STEP: AtomicBool = AtomicBool::new(false);
 static PATH_MODAL: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn path_step_pending() -> bool { placing() && PATH_STEP.load(Ordering::Acquire) }
+pub(super) fn path_step_pending() -> bool {
+    if !placing() { return false; }
+    if PATH_STEP.load(Ordering::Acquire) { return true; }
+    if !COURSE_FENCE.pending() { return false; }
+    COURSE_REPLIES.try_lock().is_some_and(|ready| {
+        matches!(ready.front(), Some((request, CourseChange::Load(hot)))
+            if hot.moving && request.stage == stage() && request.epoch == course_epoch())
+    })
+}
 
 pub(super) fn path_modal() -> bool { placing() && PATH_MODAL.load(Ordering::Acquire) }
 
@@ -625,7 +633,8 @@ pub(crate) fn advance_path_preview() {
 }
 
 fn publish_path_input(mode: &Btt) {
-    PATH_STEP.store(mode.path_waits_for_frame(), Ordering::Release);
+    let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving);
+    PATH_STEP.store(mode.path_waits_for_frame() || terrain_pending, Ordering::Release);
     PATH_MODAL.store(mode.path_panel().is_some(), Ordering::Release);
 }
 
@@ -813,7 +822,10 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
     if mode.pending_hot().is_some() {
-        if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) { return mode.phase() == Phase::Placing; }
+        if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
+            publish_path_input(&mode);
+            return mode.phase() == Phase::Placing;
+        }
         dispatch(&mut mode, true);
     }
     if mode.pending_hot().is_none() {
@@ -940,6 +952,7 @@ pub(super) fn retire_scene() {
 fn retire_departed_mode(mode: &mut Btt, outside_practice: bool) -> bool {
     if !(DEPARTED.load(Ordering::Acquire) || outside_practice && mode.phase() != Phase::Off) { return false; }
     mode.close_menu(false, false);
+    publish_path_input(mode);
     let _ = mode.take_ask();
     mode.take_reload();
     if mode.streak.enabled() { mode.streak.restart(false); }
