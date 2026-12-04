@@ -1035,6 +1035,8 @@ fn too_close(targets: &[[f32; 2]], [x, y]: [f32; 2]) -> bool {
     targets.iter().any(|&[tx, ty]| (tx - x).hypot(ty - y) < APART)
 }
 
+const UNVERIFIED_POSITION: &str = "Cannot verify this position · target not placed";
+
 #[cfg(any(test, target_os = "switch"))]
 fn point_refusal(check: PointCheck) -> Option<&'static str> {
     // restriction: btt-placement-terrain
@@ -1043,7 +1045,7 @@ fn point_refusal(check: PointCheck) -> Option<&'static str> {
         // restriction: btt-placement-terrain
         PointCheck::InsideSolid => Some("Inside stage · target not placed"),
         PointCheck::OutsideBlast => Some("Outside blast lines · target not placed"),
-        PointCheck::Unread => Some("Cannot verify this position · target not placed"), // restriction: btt-placement-terrain
+        PointCheck::Unread => Some(UNVERIFIED_POSITION), // restriction: btt-placement-terrain
     }
 }
 
@@ -1835,8 +1837,12 @@ impl Btt {
         if !self.start_queued && was & bit(B) != 0 && !held_b && self.clean {
             self.undo_placement();
         }
-        if pressed(A) && !zl && !self.start_queued && (provisional.is_none() || self.draw_cursor().is_some()) {
-            self.put();
+        if pressed(A) && !zl && !self.start_queued {
+            if provisional.is_none() || self.draw_cursor().is_some() {
+                self.put();
+            } else {
+                self.say(false, format_args!("{UNVERIFIED_POSITION}")); // restriction: btt-placement-terrain
+            }
         }
         if pressed(X) && !zl {
             self.kind = !self.kind;
