@@ -20,6 +20,8 @@
 | <a id='your-defaults'></a>Set your defaults | Outside Recording, X saves defaults on main pages; Y restores the focused setting. |
 | Reset one page | Choose **Reset page to defaults**, then confirm with A. |
 
+### Controls during practice games
+
 | Running a [practice game](../menu/practice-games.md) | What happens |
 |---|---|
 | Choose Start | The menu closes; starting another game ends the first. |
