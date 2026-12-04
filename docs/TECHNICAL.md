@@ -1,6 +1,6 @@
 # Technical notes
 
-How TrainingRooms works in Training and waiting rooms; see [Media](MEDIA.md) for clip provenance and [release history](CURRENT-RELEASE.md#earlier-releases) for earlier builds.
+How TrainingRooms works in Training and waiting rooms; see [Media](MEDIA.md) for clip provenance and [release history](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases) for earlier builds.
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/4ec5bff51d1c512e252fbb8e6788fc6adc32cdcc" autoplay muted loop playsinline controls></video>
 
@@ -24,7 +24,7 @@ How TrainingRooms works in Training and waiting rooms; see [Media](MEDIA.md) for
 
 ![The first-boot import, file by file: what is copied from the fork's folder, what is regenerated and what is left](decisions/S1-import-details.png)
 
-For the plugins and their install path, see [Getting started](guide/getting-started.md#installing).
+For the plugins and their install path, see [Install](guide/getting-started.md#installing).
 
 | Detail | Decision record |
 | --- | --- |
@@ -50,7 +50,7 @@ flowchart LR
 | Move between pages or edit a value | [Menu navigation](guide/using-the-menu.md) |
 | Look up an action's factory binding | [Button chords](menu/display-and-controls.md#button-chords) |
 | Find a control that cannot be rebound | [Fixed controls](guide/controls.md#fixed-buttons) |
-| Identify the running build | [Read the menu footer](CURRENT-RELEASE.md#which-build-is-mine) |
+| Identify the running build | [Read the menu footer](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#file) |
 
 Build tag in the menu footer <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f35a747760aa9795cefaa3aef17e370d05655af9" autoplay muted loop playsinline controls></video> [Open the clip](media/rc11-footer-tag.mp4) · [Capture record, 2026-11-12](MEDIA.md)
 
@@ -528,7 +528,7 @@ For the current priority rule, see [Settings override playback](menu/recording.m
 | --- | --- |
 | Training starts | Each role starts with the fighters its preload settings allow |
 | During practice | Eligible groups build in the background within the Ready Fighters limit. |
-| Historical timing | [rc.6 Eden measurements](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/src/commit/f2378a22adf98748f0e7445062c0626686eef932/docs/RELEASE-NOTES.md#release-notes-rc6--fighters-load-hot) timed ready switches at 50–70 ms. |
+| Historical timing | [rc.6 Eden measurements](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.12#fighters-load-hot) timed ready switches at 50–70 ms. |
 | A cycle changes in Training | Preloading starts for eligible newcomers; they are not necessarily ready on that frame |
 | Fighters leave a cycle | Retired groups are freed when you next open the pause menu. |
 | Memory pressure | Newcomers needing their room force immediate release and a brief pause. |
@@ -833,7 +833,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 
 | Release | Details |
 | --- | --- |
-| [Current release](CURRENT-RELEASE.md) | Build identification, v0.4.0 changes and known issues. |
+| [Stable release v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | Build identification, changes and known issues. |
 
 ## Build
 
