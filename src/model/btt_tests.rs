@@ -671,6 +671,151 @@ fn btt_native_step_handback_requires_a_fresh_edge_in_both_readers() {
 const SNAP_TEST_Y: f32 = 10.312_501;
 
 #[test]
+fn btt_live_placement_gesture_ownership_table() {
+    use crate::model::{
+        btt::motion::SegmentCheck,
+        chords::{bit as raw, ChordSet, Detector, Request, STYLE_GAMECUBE},
+        game_speed::{Dir, HoldEvent},
+        menu::chord::Chord,
+        menu_shortcuts::MenuShortcuts,
+        strip_scroll::ScrollEvent,
+    };
+
+    // Route physical samples in the same order as the native poll. The model's
+    // actual trace and placement accept the pad; the fixture supplies open air
+    // and an axis-aligned snap surface to the fighter pass.
+    let poll = |mode: &mut Btt, detector: &mut Detector, binds: &ChordSet,
+                style, held, was: &mut u32, surface_axis: usize| {
+        let sample = chords::Sample::of(style, held, held & !*was);
+        *was = held;
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let sample = sample.with_gesture(mode.placement_gesture(pad, sample.gamecube));
+        let requests = detector.poll_owned(binds, sample, false, false);
+        let hold = detector.hold_event();
+        let (save, load) = detector.take_placing();
+        let display = detector.consume(Request::InputDisplay);
+        let plus_shortcut = chords::plus_shortcut_accepted(binds, sample);
+        let menu = requests & Request::OpenMenu.bit() != 0;
+        let taken = if menu || hold != HoldEvent::Idle || detector.scroll_event() != ScrollEvent::Idle {
+            u16::MAX
+        } else { 0 };
+        mode.set_path_pad_style(sample.gamecube);
+        let save = taken != u16::MAX && save && mode.eligible_placement_chord(pad, binds.save_state.0);
+        let load = taken != u16::MAX && load && mode.eligible_placement_chord(pad, binds.load_state.0);
+        let layout_taken = if save { binds.save_state.0 } else { 0 } | if load { binds.load_state.0 } else { 0 };
+        let pad = mode.placement_buttons(Pad { save, load, ..pad }, taken | layout_taken);
+        if !menu {
+            let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+            mode.feed_snap_cursor(pad, [0.; 2], false, |_, _, to| Some(to), |from, motion| {
+                let aim = [from[0] + motion[0], from[1] + motion[1]];
+                let mut projected = aim;
+                projected[surface_axis] = 10.;
+                Some((aim, Some(projected)))
+            });
+            mode.sample_path_cursor(false, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+            if !mode.resolve_snap_cursor(|_, _| true) && mode.cursor_move_pending() {
+                mode.resolve_cursor_move(Some, |_, to| Some((to, None)));
+            }
+            mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+        }
+        (hold, requests, display, plus_shortcut)
+    };
+
+    let board = |target| {
+        let mut sim = Sim::placing();
+        let anchor = witness_open_cursor(&mut sim.btt);
+        if target {
+            sim.tap(&[A]);
+            sim.btt.check_placements(|_| PointCheck::Legal);
+            assert_eq!(sim.btt.layout(), [anchor]);
+        }
+        sim.btt.placement_buttons(Pad::default(), 0);
+        (sim.btt, anchor)
+    };
+    let quiet = (HoldEvent::Idle, 0, false, false);
+    let factory = ChordSet::factory();
+    for (style, pen, snap, snap_logical, layout) in [
+        (5, raw::R, raw::L, L, raw::ZL),
+        (STYLE_GAMECUBE, raw::ZR, raw::R, chords::logical::ZR, raw::L),
+    ] {
+        for (direction, sign) in [(raw::DPAD_UP, 1), (raw::DPAD_DOWN, -1)] {
+            let (mut mode, anchor) = board(true);
+            let (mut detector, mut was) = (Detector::new(), 0);
+            assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+            assert!(mode.path_draft().is_some(), "pen acquired on style {style}");
+            for tick in 0..24 {
+                assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | direction, &mut was, 0),
+                    quiet, "factory speed/display during trace, style={style} direction={direction} tick={tick}");
+            }
+            let (_, route) = mode.path_draft().unwrap();
+            let endpoint = route.via().last().expect("the held direction must draw");
+            let dy = endpoint[1] - (anchor[1] * 10.).round() as i32;
+            assert!(dy * sign > 10, "the trace must travel through D-pad repeat, style={style} direction={direction} dy={dy}");
+        }
+
+        for (direction, logical_dir, axis, sign) in [
+            (raw::DPAD_LEFT, DPAD_LEFT, 0, -1.), (raw::DPAD_RIGHT, DPAD_RIGHT, 0, 1.),
+            (raw::DPAD_DOWN, DPAD_DOWN, 1, -1.), (raw::DPAD_UP, DPAD_UP, 1, 1.),
+        ] {
+            let chord = Chord(bits(&[snap_logical, logical_dir]));
+            let binds = ChordSet {
+                game_speed: chord, input_record: chord,
+                shortcuts: MenuShortcuts::new(chord, Chord::NONE),
+                ..factory
+            };
+            let (mut mode, anchor) = board(false);
+            let (mut detector, mut was) = (Detector::new(), 0);
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap, &mut was, 1 - axis), quiet);
+            for tick in 0..24 {
+                assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | direction, &mut was, 1 - axis),
+                    quiet, "configured speed/record/menu during snap, style={style} direction={direction} tick={tick}");
+            }
+            let point = painted_cursor(&mode).expect("the snapped cursor must be visible");
+            assert_eq!(point[1 - axis], 10., "native snap owns the perpendicular axis");
+            assert!((point[axis] - anchor[axis]) * sign > 1., "snap must travel through repeat, style={style} direction={direction}");
+        }
+
+        let (mut mode, _) = board(false);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+        assert!(mode.path_draft().is_none());
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | raw::DPAD_UP, &mut was, 0).0,
+            HoldEvent::Opened, "the factory speed shortcut still works away from a target, style={style}");
+
+        let (mut mode, anchor) = board(true);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        let binds = ChordSet { game_speed: Chord(bits(&[Y, DPAD_UP])), ..factory };
+        assert_eq!(poll(&mut mode, &mut detector, &binds, style, raw::Y | raw::DPAD_UP, &mut was, 0).0,
+            HoldEvent::Opened, "speed acquired first");
+        assert_eq!(poll(&mut mode, &mut detector, &binds, style, raw::Y | pen | raw::DPAD_RIGHT, &mut was, 0).0,
+            HoldEvent::Step(Dir::Right), "a later pen cannot take a direction from the open speed popup");
+        assert_eq!(painted_cursor(&mode), Some(anchor));
+        assert!(mode.path_draft().is_none());
+
+        let (mut mode, anchor) = board(true);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0);
+        assert!(mode.path_draft().is_some());
+        let outcome = poll(&mut mode, &mut detector, &factory, style, pen | layout | raw::DPAD_DOWN, &mut was, 0);
+        assert_eq!(outcome.0, HoldEvent::Idle);
+        assert_ne!(outcome.1 & Request::SaveState.bit(), 0);
+        assert!(matches!(mode.take_ask(), Some(Ask::Save(10, 1, points, ..)) if points[0] == anchor),
+            "an explicit layout button still saves the exact target, style={style}");
+    }
+
+    let (mut mode, _) = board(true);
+    let (mut detector, mut was) = (Detector::new(), 0);
+    let binds = ChordSet {
+        shortcuts: MenuShortcuts::new(Chord(bits(&[R, DPAD_LEFT])), Chord(bits(&[R, DPAD_LEFT, PLUS]))),
+        ..factory
+    };
+    assert_eq!(poll(&mut mode, &mut detector, &binds, 5, raw::R, &mut was, 0), quiet);
+    let result = poll(&mut mode, &mut detector, &binds, 5, raw::R | raw::DPAD_LEFT | raw::PLUS, &mut was, 0);
+    assert_ne!(result.1 & Request::OpenMenu.bit(), 0, "the explicit extra button keeps the configured shortcut eligible");
+    assert!(result.3, "the native Plus shortcut entrance also recognizes the explicit binding");
+}
+
+#[test]
 fn btt_snap_ready_preserves_physical_pro_and_gamecube_pad() {
     use chords::{bit as raw, STYLE_GAMECUBE};
     for (style, shoulder) in [(5, raw::L), (STYLE_GAMECUBE, raw::REAL_DIGITAL_R)] {
