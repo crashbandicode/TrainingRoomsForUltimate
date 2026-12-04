@@ -8,15 +8,15 @@ From CPU, press R three times.
 
 *Cycle Player: Link, Samus, Yoshi, Mario. rc.17, 2026-11-30.* [Open the clip](../media/tut-fighter-cycle-three.mp4)
 
-Pick fighters and set their [cycle order](../guide/fighter-cycles.md).
+See [Fighter cycles](../guide/fighter-cycles.md).
 
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | <a id="player-swapping"></a>Player Swapping | On, **Off** | Enables Cycle Player. Manual fighter picks work either way. |
-| Player Character | Any fighter | A chooses the form shown. Close the menu to apply the pick. |
-| CPU Character | Any fighter | Choose the CPU’s fighter and form in the same grid. |
+| Player Character | Any fighter | A picks the shown form. Close to apply. |
+| CPU Character | Any fighter | Pick the CPU fighter and form. |
 | <a id="character-cycles"></a>Character Cycles | **All**, or your own order | The order the cycle chords step through, per role. ZR switches role. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bca6f494f2f914709de37012e74c86ec555be46f" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-cycle-switch.mp4) |
-| <a id="solo-popo-original-ice-climbers"></a>Solo lead (original Ice Climbers) | On, **Off** | On: play the original lead climber alone. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/53670adf8c30100715caf91c66260e880a11bf96" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
+| <a id="solo-popo-original-ice-climbers"></a>Solo lead (original Ice Climbers) | On, **Off** | On keeps Player 1's starting lead alone. [Cycle Solo](../guide/fighter-cycles.md#solo-popo) is separate. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/53670adf8c30100715caf91c66260e880a11bf96" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-solo-popo.mp4) |
 
 ### Fighter forms
 
@@ -36,7 +36,7 @@ In Training or waiting-room practice, X previews and A picks.
 | Hero | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/67e38b0300a4722e88d92159cded1273c4c429c5" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-hero-forms.mp4) | Luminary → Erdrick → Solo → Eight. The game names each one Hero. |
 | Steve | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bc9a66c313c6bafcb66118907803c587af66af70" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`fb082b06c`*<br>[Open the clip](../media/training-steve-forms.mp4) | Steve → Alex → Zombie → Enderman |
 | Villager | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7caafde150d5590aa1b6381d4546fe6611e242e2" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`9616903e8`*<br>[Open the clip](../media/training-villager-forms.mp4) | Boy → Girl |
-| Ice Climbers | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3a5f910e8c39ff3b12c3a078ec9dd6f4f77501e2" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`786b43d4`*<br>[Open the clip](../media/training-ice-climbers-forms.mp4) | Popo leads → Nana leads. |
+| Ice Climbers | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/3a5f910e8c39ff3b12c3a078ec9dd6f4f77501e2" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`786b43d4`*<br>[Open the clip](../media/training-ice-climbers-forms.mp4)<br><video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/725a43664cee501e87d420cd6f91f8c849140b3a" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;04&nbsp;·&nbsp;`29e4e615`*<br>[Open the clip](../media/training-ice-climbers-direct-pair.mp4) | Popo leads → Nana leads. From a different starting fighter, both climbers load. |
 | Pikachu | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c1ebd2e434ca93aa7b8b69cab94006313df2a295" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`c4197808`*<br>[Open the clip](../media/training-pikachu-forms.mp4) | Pikachu (M) → Pikachu (F). (F) wears the Selene hat. |
 | Pyra / Mythra | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e818ebf98da996626e88a2b62357adc7fbdb3fed" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-aegis-forms.mp4) | Pyra → Mythra |
 | Pokémon Trainer | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/087e0cc702bf2d97821c050560ccd34b1c5b258d" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;03&nbsp;·&nbsp;`2a8eeffcd`*<br>[Open the clip](../media/training-pokemon-trainer-forms.mp4) | Squirtle → Ivysaur → Charizard |
@@ -45,7 +45,7 @@ In Training or waiting-room practice, X previews and A picks.
 
 | What to check | How the picker works |
 | --- | --- |
-| Tile preview | X wraps to the first form. Previews use stock portraits and names. |
+| Tile preview | X wraps. Previews use stock portraits and names. |
 | Costume colour | Pikachu selects c00 or c06. Others keep colour position, capped at the last. |
 | Other fighter grids | X and A also work in cycles and practice-game picks. |
 | Buffs and Kirby Hats | Costume forms share a buffs card and Kirby hat. |
@@ -77,7 +77,7 @@ Change the stage now, or set up practice in the waiting room ([Stages](../guide/
 | Setting | Values (default in bold) | What it does |
 | --- | --- | --- |
 | <a id="change-stage"></a>Change Stage | 117 game stages, plus Stage Builder stages | Y cycles available forms. A changes stage and closes the menu. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/afe6bc6e8801e38a325100bfed0fac9086280716" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-change-stage.mp4) |
-| <a id="lobby-practice"></a>Lobby Practice | **On**, Off | On: practice runs in the waiting room too. Off: only in Training. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ecaa99248dfc36086acb86b44280fec9c7be9e57" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-practice.mp4) |
+| <a id="lobby-practice"></a>Lobby Practice | **On**, Off | On adds waiting-room practice. Off limits practice to Training. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ecaa99248dfc36086acb86b44280fec9c7be9e57" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-practice.mp4)<br><video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1226b09beabe25fe0b871483eafd92d14daa37ea" autoplay muted loop playsinline controls></video><br>*2026&#8209;12&#8209;04&nbsp;·&nbsp;`29e4e615`*<br>[Open the clip](../media/training-ice-climbers-room-pair.mp4) |
 | <a id="lobby-stages"></a>Lobby Stages | **Waiting Room only**, All, or your own order | Set the rotation order. X switches to Direct for one fixed stage. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/e9f940e46cbd61bc1e9405c5cf353ab49dba1306" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-lobby-stages.mp4) |
 | <a id="training-stage-rotation"></a>Training Stage Rotation | On, **Off** | On: Training moves through the Lobby Stages order. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/bfee93788060b154c10636c647576a60c768985b" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-stage-rotation.mp4) |
 | <a id="stage-hazards"></a>Stage Hazards | On, **Off** | On: hazards are active. It applies as a stage loads. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/77e2fa9453bd37550c216c7fd582d813a94dbc54" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-stage-hazards.mp4) |

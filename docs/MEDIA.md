@@ -63,6 +63,19 @@ These Eden recordings from 2026-12-03 show fighter previews and changes in Train
 | Player 1 previews Pyra and picks Mythra | 2a8eeffcd | XPS: `r040-forms-docs-xps/aegis`, 0.35–12.1 s | [Open the clip](media/training-aegis-forms.mp4) |
 | CPU cycles Squirtle and Ivysaur before picking Charizard | 2a8eeffcd | XPS: `r040-forms-docs-xps/pokemon-trainer`, 0.35–13.25 s | [Open the clip](media/training-pokemon-trainer-forms.mp4) |
 
+## Ice Climbers Solo and direct picks
+
+Native Eden run `ic-solo-nana-29e4e615-yoga` on 2026-12-04 UTC, release `29e4e615`. These cuts retain the full 1280×720 recording at its original speed.
+
+| Clip | Native take | Retained frames | Distinct FPS | SHA-256 (first 16) |
+| --- | --- | ---: | ---: | --- |
+| [Solo marks on both lead previews for Player and CPU](media/training-ice-climbers-cycle-solo-mark.mp4) | `a1-editor-both-roles` | 725 | 60.01 | `d90f346be06f6382` |
+| [Ranked Solo Nana through a KO and respawn, then the CPU cycle](media/training-ice-climbers-cycle-solo-ko.mp4) | `a2-cycle-ko-respawn` + `a2-after-respawn` | 698 | 59.40 | `154df7bad87c7787` |
+| [Clearing Solo restores each role's pair](media/training-ice-climbers-cycle-pair.mp4) | `a3-solo-off-pair` | 778 | 59.62 | `bae575c616f5e11a` |
+| [Numbered Save and Load keep both active Solo leads](media/training-ice-climbers-cycle-save.mp4) | `a4-numbered-save-load` | 539 | 59.67 | `31bacbfc94ed2810` |
+| [Direct Nana pick loads the pair with the cycle mark set or clear](media/training-ice-climbers-direct-pair.mp4) | `b-marked` + `b-unmarked` | 850 | 60.00 | `95fbc34862115a3a` |
+| [Waiting-room CPU loads the Nana-led pair while the registered fighter stays Simon](media/training-ice-climbers-room-pair.mp4) | `waiting-nana-established` | 543 | 60.00 | `b92758d8d891a602` |
+
 ## README menu tour
 
 ![Menu pages, sections and rows](media/readme-tour-key.png)
@@ -149,7 +162,7 @@ yellow `BRIDGE LIVE` mark and, when visible, the top input lane. The other rows 
 | `tut-spacing-grader.mp4` (retired) | Spacing grader on: one jab hits and the strip tags it Good | `t25-spacing-grader` of run `tut-cc71537c-yoga-4`, 0.3–6.0 s | 2,182,109 | `45c52d205a7a3589` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-kirby-hat.mp4` | Kirby as Player 1 gets Mario's cap from hold B + left-stick click; one hat | `t32-kirby-hat` of the same run, 0.8–10.0 s | 3,793,315 | `7771d3b17eea8633` | [Fighter cycles](guide/fighter-cycles.md), [Extras](menu/fighters-and-stages.md#extras) |
 | `tut-stage-change.mp4` | [Shows](#take-tut-stage-changemp4) | `t33-stage-change` of the same run, 0.3–12.0 s | 6,532,251 | `2ef8e6dc3f63a8d6` | [README](../README.md), [Stages](guide/stages.md), [Stages menu](menu/fighters-and-stages.md#stages) |
-| `tut-input-drill-record.mp4` | Drills › Record drill…; Kirby red while four moves are recorded; the list then shows the new Drill 2 first (a Drill 1 from the rehearsal is already there) | `g10-drill-record` of run `film2-b9f4125a-yoga-1` (rc.16, whole frame), 0.5–22.0 s | 4,161,169 | `c362cafd3569298b` | [Recording](guide/recording.md#input-drills) |
+| `tut-input-drill-record.mp4` | Mario records three dashes, opens the new drill, then runs it, misses once, and finishes with a clean 1/1 | `input-drill-clean` of run `input-drill-v041-surface` (v0.4.1 `c4416ea0`, 2026-12-04, native Training, whole frame), 0.000–30.533 s, 916 frames at 30.00 FPS | 13,242,661 | `4fc3d217b3c716d9` | [Recording guide](guide/recording.md#input-drills), [Recording menu](menu/recording.md#input-drills) |
 | `tut-one-frame.mp4` | [Shows](#take-tut-one-framemp4) | [Film, cut](#take-tut-one-framemp4) | 3,650,029 | `a1c6e5e0b26345b1` | [Game speed](guide/game-speed.md#advance-one-frame) |
 | `tut-hitbox-windboxes.mp4` (retired) | [Shows](#take-tut-hitbox-windboxesmp4) | `t19-hitbox-windboxes` of the same run, 8.5–20.5 s | 4,854,247 | `fec8c3c7867e1ba0` | none: the file was retired on 2026-11-27 (`6cf86ff1`); the row describes that last take |
 | `tut-mii-pick.mp4` | [Shows](#take-tut-mii-pickmp4) | `t34-mii-pick` of the same run, 6–22 s | 4,670,765 | `eb1a5e950691f406` | [Mii Fighters](guide/mii.md) |

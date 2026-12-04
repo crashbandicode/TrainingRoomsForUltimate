@@ -3501,6 +3501,14 @@ approved_by = "Operator 2026-12-03 order for moving Break the Targets targets an
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
+ceiling = 225352
+date = "2026-12-04"
+reason = "Fix the two Switch reports from 2026-12-03: the S indicator disappears on Nana leads, and a Player Character pick of Nana leads can select Solo. The badge uses the fighter kind. A direct lead pick keeps its pair independently of the numbered Solo setting until that preference changes."
+approved_by = "tr-primary-4, 2026-12-04, up to 225352 under the operator’s 2026-12-03 rule: as long as memory stays efficient I don’t mind as much about loc as long as we aren’t wasteful."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
 ceiling = 226201
 date = "2026-12-04"
 reason = "Moving-target course core adds 924 measured normalized implementation lines for bounded path sampling, layout schema 4, keeper poses and complete course-revision adoption. Prior ceiling 225277."
