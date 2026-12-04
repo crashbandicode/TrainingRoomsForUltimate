@@ -113,6 +113,7 @@ pub enum Phase {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pad {
     pub stick: [f32; 2],
+    pub attack_stick: [f32; 2],
     pub held: u16,
     pub pressed: u16,
     pub save: bool,

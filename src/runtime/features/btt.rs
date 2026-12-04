@@ -830,6 +830,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         return false;
     }
     let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
+    let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
@@ -846,7 +847,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let layout_before = mode.placement_revision();
     mode.set_path_pad_style(sample.gamecube);
     mode.settle_path_edit(path_edit_result);
-    let pad = Pad { stick, held: sample.held, pressed: sample.pressed, save, load };
+    let pad = Pad { stick, attack_stick, held: sample.held, pressed: sample.pressed, save, load };
     let pad = mode.path_input(pad, &mut post_path_edit);
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
