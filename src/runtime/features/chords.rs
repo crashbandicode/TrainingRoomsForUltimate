@@ -85,7 +85,7 @@ pub unsafe fn on_poll(controller: usize) {
     let wizard = super::tech::wizard_active() || super::edge_juggle::wizard_active() || super::egg_zone::wizard_active() || super::record_place::wizard_active();
     let drill_running = super::edge_juggle::running();
     let block = blocked();
-    let (sample, placement_stick) = if !block && !wizard && !reentry {
+    let (sample, placement_stick) = if !block && !wizard {
         // SAFETY: same live P1 Controller whose raw buttons we just sampled.
         unsafe { btt::with_placement_gesture(controller, sample) }
     } else {
