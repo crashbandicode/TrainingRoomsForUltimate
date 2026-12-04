@@ -54,7 +54,7 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | --- | --- | --- |
 | + Save last combo… | | Keeps the frame strip's last combo and makes it the drill. |
 | Made from | A made combo | Names the macro it came from. |
-| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless Player 1 take; Record starts and stops it. [Clip](../media/tut-input-drill-record.mp4) |
+| <a id="input-drills"></a>DRILLS > + Record drill… | | Arms a hitless P1 take. Record starts/stops. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1017f53c20945d1ffdae9644864928df1e5d2f19" autoplay muted loop playsinline controls></video><br> *Record, run, 1/1. v0.4.1, 2026-12-04.*<br> [Open the clip](../media/tut-input-drill-record.mp4) |
 | + New sequence | Opens the numbered picker | Combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades. |
