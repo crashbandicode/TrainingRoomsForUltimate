@@ -1,13 +1,17 @@
 # Decisions for the operator
 
 <a id="btt-moving-targets"></a>
-## Break the Targets: moving targets on a traced path (2026-12-03): open, the build starts on the defaults
+## Break the Targets: moving targets on a traced path (2026-12-03): decided (operator): the defaults; v0.5.0
 
 > can we add a special type of target that follows a traced path and can be given the option to go back and forth and a speed? The path would follow a dotted line and the target itself would be numbered so you know which one you're changing the speed for and a preview mode. It would be compatible with the hitbox work we did as well. This would be 0.5.0
 
+Shown the choices below, the operator answered:
+
+> defaults are fine
+
 A placed red or purple target gets a path. Every chosen-hitbox feature works on a target that moves.
 
-| Choice | Default | Alternative |
+| Choice | Decided | Alternative not taken |
 | --- | --- | --- |
 | Tracing | Hold R over a placed target and draw with the crosshair. Release R to keep the line. | Drop waypoints one by one in a path editor. |
 | Back and forth off | The target stops at the end of its line. | Loop: jump back to the start. |
@@ -26,7 +30,7 @@ A placed red or purple target gets a path. Every chosen-hitbox feature works on 
 
 ![Race: a moving red target shows its number and its required hitbox](decisions/btt-paths-04-race.png)
 
-The pictures are schematics, not game screens. Estimated price: 590–920 lines, 8–17 KiB of NRO, up to 5.5 KiB of BSS, no new hook. Nothing is built or measured yet. The first step is one hard-wired moving target, broken where it is drawn, in Training and in a waiting room.
+The pictures are schematics, not game screens. Estimated price: 590–920 lines, 8–17 KiB of NRO, up to 5.5 KiB of BSS, no new hook. The feature is not built or measured yet. A path's speed is stored as a number in the course file, so more steps need no new file format.
 
 ## Release pages and hardware evidence (2026-12-03): decided (operator)
 
