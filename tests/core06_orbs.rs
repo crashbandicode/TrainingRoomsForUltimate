@@ -1391,13 +1391,16 @@ fn paused_editor_polls_update_pictures_without_advancing_the_world_sample() {
 
     let mut mode = Btt::IDLE;
     mode.close_menu(true, true);
+    // The paused input poll publishes provisional movement; the running
+    // display waits for the primary pass to certify its first point.
+    mode.feed_cursor_with(Pad::default(), true, |_, _, to| Some(to));
     let before = mode.editor_pictures().unwrap();
     let cursor = |pictures: [model::eggs::Look; model::btt::LOOKS]| {
         pictures.into_iter().flatten().find_map(|(point, look)| {
             (look.picture == EggPicture::Cursor).then_some(point)
         })
     };
-    assert!(mode.feed(Pad { stick: [1.0, 0.0], ..Pad::default() }));
+    assert!(mode.feed_cursor_with(Pad { stick: [1.0, 0.0], ..Pad::default() }, true, |_, _, to| Some(to)));
     let moved = mode.editor_pictures().unwrap();
     assert!(cursor(moved).unwrap()[0] > cursor(before).unwrap()[0]);
 
