@@ -30,7 +30,7 @@ These are kinds of move, not fighter-specific move names.
 
 | When sharing | What the reader does |
 |---|---|
-| Sharing named grab, throw or getup keys | These keys are [not backward compatible](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15#combo-reader) with `a945b0c1` or earlier shipped installs. |
+| Sharing named grab, throw or getup keys | These keys are [not backward compatible](https://github.com/crashbandicode/TrainingRoomsForUltimate/blob/main/docs/RELEASE-NOTES.md#release-notes-rc15--combo-reader-through-a945b0c1) with `a945b0c1` or earlier shipped installs. |
 | Older file with `other` and a move description | Still reads; renaming preserves it, cropping writes the named keys. |
 | Final Smash | Use `other` with `final_smash` in the description, not directly in `from` or `to`. |
 
