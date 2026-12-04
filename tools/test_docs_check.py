@@ -40,35 +40,37 @@ FORGE_SLUGS = [
     ("2026-11-03: RC archive working-buffer residency", "2026-11-03-rc-archive-working-buffer-residency"),
 ]
 
-CURRENT = "# Current release\n\nCurrent release: rc.14\n"
+FORGE_RELEASES = "https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/"
+STABLE_LINK = f"[v0.4.0]({FORGE_RELEASES}v0.4.0)"
+STABLE = f"Stable release: {STABLE_LINK}"
+PRE_RELEASE = f"Pre-release: [v0.4.1]({FORGE_RELEASES}v0.4.1)"
 
 CLEAN = {
-    "Cargo.toml": '[package]\nname = "training_rooms"\nversion = "0.2.0-rc.14"\n',
-    "Cargo.lock": '# generated\n\n[[package]]\nname = "other"\nversion = "1.0.0"\n\n[[package]]\nname = "training_rooms"\nversion = "0.2.0-rc.14"\ndependencies = []\n',
+    "Cargo.toml": '[package]\nname = "training_rooms"\nversion = "0.4.0"\n',
+    "Cargo.lock": '# generated\n\n[[package]]\nname = "other"\nversion = "1.0.0"\n\n[[package]]\nname = "training_rooms"\nversion = "0.4.0"\ndependencies = []\n',
     "README.md": (
-        "# Project\n\nIntro. **Current release: [rc.14](docs/CURRENT-RELEASE.md)**, untested.\n\n## Install\n\n"
+        f"# Project\n\n{STABLE} · [Player guide](docs/README.md)\n\n## Install\n\n"
         "See [the docs](docs/README.md) and ![a picture](docs/media/pic.gif).\n"
     ),
     "docs/README.md": (
-        "# Docs\n\n- [Current release](CURRENT-RELEASE.md)\n- [Getting started](guide/getting-started.md)\n"
-        "- [Technical](TECHNICAL.md)\n- [Old notes](RELEASE-NOTES.md)\n"
+        f"# Docs\n\n- Stable release {STABLE_LINK}\n- [Getting started](guide/getting-started.md)\n"
+        "- [Technical](TECHNICAL.md)\n- [Evidence](EVIDENCE.md)\n"
     ),
-    "docs/CURRENT-RELEASE.md": CURRENT,
     "docs/guide/getting-started.md": (
-        "# Getting started\n\nThe footer reads `0.2.0-rc.14 · rc14 1a2b3c4d`: that is rc.14.\n\n"
+        f"# Getting started\n\nInstall {STABLE_LINK} for Smash Ultimate 13.0.5.\n\n"
         "## Which build\n\nSee [Technical](../TECHNICAL.md#status) and [this page](#which-build).\n"
     ),
-    "docs/TECHNICAL.md": "# Technical\n\n## Status\n\nThe current release is rc.14, as the footer shows.\n\n## Other\n\nText.\n",
-    "docs/RELEASE-NOTES.md": "# rc.9\n\nThe newest build is rc.9.\n",
+    "docs/TECHNICAL.md": f"# Technical\n\n## Status\n\nThe stable release is {STABLE_LINK}.\n\n## Other\n\nText.\n",
+    "docs/EVIDENCE.md": "# rc.9\n\nThe newest build is rc.9.\n",
     "docs/media/pic.gif": "GIF",
 }
 
 def cfg(**changes):
     """A config with no allowance and no notice pages: the real lists name pages the small fixtures do not have.
     No word budget either: the fixtures of the other rules add a sentence to a guide page (`Budgets` turns it on)."""
-    base = dict(historical=[("docs/RELEASE-NOTES.md", "a past release")], orphan_ok=[], claim_ok=[], must_name=d.MUST_NAME,
+    base = dict(historical=[("docs/EVIDENCE.md", "a past release")], orphan_ok=[], claim_ok=[], must_name=d.MUST_NAME,
                 notice_ok=[], notice_pages=[], notice_columns={}, wall_pending={}, budget_words=[], budget_pending={},
-                budget_visuals={}, visual_pending={}, wall_pages=["docs/menu/*.md", "docs/guide/*.md"], newest_section={},
+                budget_visuals={}, visual_pending={}, wall_pages=["docs/menu/*.md", "docs/guide/*.md"],
                 test_status_pages=[])
     return d.Config(**dict(base, **changes))
 
@@ -276,70 +278,125 @@ class Orphans(unittest.TestCase):
 
 
 class Versions(unittest.TestCase):
-    def test_the_current_page_needs_one_machine_line(self):
-        self.assertEqual(rules(**{d.CURRENT_PAGE: "# Current release\n\nrc.14 is current.\n"}), ["version-line"])
-        self.assertEqual(rules(**{d.CURRENT_PAGE: CURRENT + "\nCurrent release: rc.15\n"}), ["version-line"])
-        self.assertIn("version-line", rules(**{d.CURRENT_PAGE: None}))
+    def test_the_readme_needs_one_top_stable_declaration(self):
+        readme = CLEAN["README.md"]
+        with self.subTest(case="missing"):
+            self.assertEqual(rules(**{"README.md": readme.replace(STABLE, "")}), ["version-line"])
+        with self.subTest(case="duplicate below top"):
+            self.assertEqual(rules(**{"README.md": readme + f"\n{STABLE}\n"}), ["version-line"])
+        with self.subTest(case="one declaration below top"):
+            self.assertEqual(rules(**{"README.md": readme.replace(STABLE, "") + f"\n{STABLE}\n"}), ["version-line"])
 
-    def test_a_line_inside_a_code_block_is_not_the_machine_line(self):
-        self.assertEqual(rules(**{d.CURRENT_PAGE: "# C\n\n```\nCurrent release: rc.14\n```\n"}), ["version-line"])
+    def test_a_declaration_inside_code_or_a_comment_does_not_count(self):
+        readme = CLEAN["README.md"].replace(STABLE + " · ", "")
+        for line in (f"```md\n{STABLE}\n```", f"<!--\n{STABLE}\n-->", f"`{STABLE}`"):
+            with self.subTest(line=line):
+                self.assertEqual(rules(**{"README.md": readme + f"\n{line}\n"}), ["version-line"])
+                self.assertEqual(rules(**{"README.md": CLEAN["README.md"] + f"\n{line}\n"}), [])
 
-    def test_the_readme_top_must_name_the_release_and_link_the_page(self):
-        top = "# Project\n\nIntro only.\n\n## Install\n\nSee [docs](docs/README.md) rc.14 ![a](docs/media/pic.gif)\n"
-        self.assertEqual(rules(**{"README.md": top}), ["version-name"])
-        named = "# Project\n\nIntro: rc.14, no link.\n\n## Install\n\nSee [docs](docs/README.md).\n"
-        got = problems({}, **{"README.md": named})
-        self.assertEqual([r for r, _, _ in got], ["version-name"])
-        self.assertIn("does not link", got[0][2])
+    def test_stable_declaration_requires_a_plain_version_and_matching_direct_tag(self):
+        for invalid in (
+            f"Stable release: [0.4.0]({FORGE_RELEASES}v0.4.0)",
+            f"Stable release: [v0.4.0-rc.2]({FORGE_RELEASES}v0.4.0-rc.2)",
+            f"Stable release: [v0.4.0]({FORGE_RELEASES}v0.4.1)",
+            f"Stable release: [v0.4.0]({FORGE_RELEASES}v0.4.0#file)",
+            "Stable release: [v0.4.0](https://another.invalid/releases/tag/v0.4.0)",
+            "Stable release: [v0.4.0](docs/README.md)",
+        ):
+            with self.subTest(declaration=invalid):
+                self.assertEqual(rules(**{"README.md": CLEAN["README.md"].replace(STABLE, invalid)}), ["version-line"])
 
-    def test_a_later_release_in_the_readme_top_is_not_the_current_one(self):
-        top = CLEAN["README.md"].replace("rc.14", "rc.13")
-        self.assertEqual(rules(**{"README.md": top}), ["version-name", "version-stale"])
-        quiet = top.replace("**Current release: [rc.13]", "**[rc.13]")
-        self.assertEqual(rules(**{"README.md": quiet}), ["version-name"])
+    def test_entry_points_name_the_stable_version_next_to_its_direct_link(self):
+        for place in ("docs/README.md", "docs/guide/getting-started.md", "docs/TECHNICAL.md"):
+            for replacement in (
+                "v0.4.0", f"[v0.4.0]({FORGE_RELEASES}v0.4.1)",
+                f"[v0.4.0]({FORGE_RELEASES}v0.4.0#file)",
+                f"[release]({FORGE_RELEASES}v0.4.0)", f"`{STABLE_LINK}`",
+                f"v0.4.0\n\n[Release]({FORGE_RELEASES}v0.4.0)",
+            ):
+                with self.subTest(place=place, replacement=replacement):
+                    self.assertIn("version-name", rules(**{place: CLEAN[place].replace(STABLE_LINK, replacement)}))
 
-    def test_the_status_section_must_name_the_release(self):
-        self.assertEqual(rules(**{"docs/TECHNICAL.md": "# Technical\n\n## Status\n\nNothing here.\n\n## Other\n\nrc.14 in another section.\n"}), ["version-name"])
-        # no Status section at all: the link to #status breaks too
-        self.assertEqual(rules(**{"docs/TECHNICAL.md": "# Technical\n\nrc.14\n"}), ["link-anchor", "version-name"])
+    def test_the_stable_link_must_be_in_the_status_section(self):
+        tech = "# Technical\n\n## Status\n\nNothing here.\n\n## Other\n\n" + STABLE_LINK
+        self.assertEqual(rules(**{"docs/TECHNICAL.md": tech}), ["version-name"])
+        self.assertEqual(rules(**{"docs/TECHNICAL.md": "# Technical\n\n" + STABLE_LINK}), ["link-anchor", "version-name"])
 
-    def test_a_page_that_calls_an_older_release_the_newest_fails(self):
-        for sentence in ("The newest build is rc.13.", "The latest release is **rc.13**.", "This release, rc.13, adds a row.",
-                         "The current build is [rc.13](https://example.invalid/v0.2.0-rc.13).", "It is currently rc13."):
-            with self.subTest(sentence):
-                text = CLEAN["docs/guide/getting-started.md"] + f"\n{sentence}\n"
-                self.assertEqual(rules(**{"docs/guide/getting-started.md": text}), ["version-stale"])
+    def test_a_pre_release_can_share_the_top_line_or_use_its_own_line(self):
+        for separator in (" · ", "\n", "\n\n"):
+            with self.subTest(separator=separator):
+                readme = CLEAN["README.md"].replace(" · [Player guide](docs/README.md)",
+                    " · [Player guide](docs/README.md)" + separator + PRE_RELEASE)
+                self.assertEqual(rules(**{"README.md": readme}), [])
+
+    def test_a_pre_release_declaration_must_be_unique_top_and_strictly_newer(self):
+        readme = CLEAN["README.md"]
+        for variant in (
+            readme + f"\n{PRE_RELEASE}\n",
+            readme.replace(STABLE, f"{STABLE} · {PRE_RELEASE}") + f"\n{PRE_RELEASE}\n",
+            readme.replace(STABLE, f"{STABLE} · {PRE_RELEASE.replace('0.4.1', '0.4.0')}"),
+            readme.replace(STABLE, f"{STABLE} · {PRE_RELEASE.replace('0.4.1', '0.3.9')}"),
+            readme.replace(STABLE, f"{STABLE} · {PRE_RELEASE.replace(FORGE_RELEASES, 'https://example.invalid/')}"),
+        ):
+            with self.subTest(readme=variant):
+                self.assertEqual(rules(**{"README.md": variant}), ["version-line"])
+
+    def test_a_page_that_claims_another_release_is_current_fails(self):
+        for sentence in (
+            "The newest build is rc.13.", "The latest release is **rc.13**.", "This release, rc.13, adds a row.",
+            "The current build is [rc.13](https://example.invalid/v0.2.0-rc.13).", "It is currently rc13.",
+            "The latest release is 0.2.0-rc.17.", "It is currently v0.3.0.", "The latest release is 0.3.0.",
+            "The current stable release is v0.3.0.", "The newest build is v0.4.1.",
+        ):
+            with self.subTest(sentence=sentence):
+                rel = "docs/guide/getting-started.md"
+                self.assertEqual(rules(**{rel: CLEAN[rel] + f"\n{sentence}\n"}), ["version-stale"])
 
     def test_the_stale_claim_in_a_table_row_or_a_list_item_fails(self):
         for text in ("\n| Build | State |\n| --- | --- |\n| Newest | rc.12 |\n", "\n- The latest is rc.12.\n- Fine.\n"):
-            with self.subTest(text):
+            with self.subTest(text=text):
                 self.assertEqual(rules(**{"docs/TECHNICAL.md": CLEAN["docs/TECHNICAL.md"] + text}), ["version-stale"])
 
-    def test_the_current_release_in_a_claim_passes(self):
-        text = CLEAN["docs/TECHNICAL.md"] + "\nThe newest build is rc.14, and the latest notes are [rc.14](CURRENT-RELEASE.md).\n"
-        self.assertEqual(problems({}, **{"docs/TECHNICAL.md": text}), [])
+    def test_only_the_named_pre_release_is_allowed_and_it_needs_explicit_wording(self):
+        readme = CLEAN["README.md"].replace(STABLE, f"{STABLE} · {PRE_RELEASE}")
+        tech = CLEAN["docs/TECHNICAL.md"]
+        for line in ("The latest pre-release is v0.4.1.", "The newest build is 0.4.1 (pre-release)."):
+            with self.subTest(line=line):
+                self.assertEqual(rules(**{"README.md": readme, "docs/TECHNICAL.md": tech + f"\n{line}\n"}), [])
+        for line in (
+            "The latest release is v0.4.1.", "The latest pre-release is v0.4.2.", "The latest pre-release is 0.4.2.",
+            "The latest stable release is v0.4.1 (pre-release).", "The newest build is 0.4.1.",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(rules(**{"README.md": readme, "docs/TECHNICAL.md": tech + f"\n{line}\n"}), ["version-stale"])
+        self.assertEqual(rules(**{"docs/TECHNICAL.md": tech + "\nThe latest pre-release is v0.4.1.\n"}), ["version-stale"])
 
-    def test_the_crate_version_must_name_the_current_release(self):
-        """The footer starts with the crate version and the tag is v0.2.0-rc.N: Cargo.toml and Cargo.lock follow CURRENT-RELEASE."""
-        behind = '[package]\nname = "training_rooms"\nversion = "0.2.0-rc.13"\n'
-        got = problems({}, **{"Cargo.toml": behind, "Cargo.lock": CLEAN["Cargo.lock"].replace("rc.14", "rc.13")})
-        self.assertEqual([(r, p) for r, p, _ in got], [("version-cargo", "Cargo.toml")])
-        self.assertIn("0.2.0-rc.13", got[0][2])
-        self.assertIn("rc.14", got[0][2])
-        ahead = CLEAN["Cargo.toml"].replace("rc.14", "rc.15")
-        self.assertEqual(rules(**{"Cargo.toml": ahead, "Cargo.lock": CLEAN["Cargo.lock"].replace("rc.14", "rc.15")}), ["version-cargo"])
+    def test_the_stable_release_in_a_claim_passes_with_or_without_v(self):
+        for line in ("The latest release is v0.4.0.", "The current version is 0.4.0, the footer's first word."):
+            with self.subTest(line=line):
+                self.assertEqual(rules(**{"docs/TECHNICAL.md": CLEAN["docs/TECHNICAL.md"] + f"\n{line}\n"}), [])
 
-    def test_the_lock_file_must_agree_with_cargo_toml(self):
-        got = problems({}, **{"Cargo.lock": CLEAN["Cargo.lock"].replace("training_rooms\"\nversion = \"0.2.0-rc.14", "training_rooms\"\nversion = \"0.2.0-rc.6")})
-        self.assertEqual([(r, p) for r, p, _ in got], [("version-cargo", "Cargo.lock")])
-        no_lock = {"Cargo.lock": None}
-        self.assertEqual(problems({}, **no_lock), [])
+    def test_cargo_must_name_the_stable_version_or_the_named_pre_release(self):
+        for version in ("0.4.0-rc.17", "0.3.9", "0.4.1"):
+            with self.subTest(version=version):
+                got = problems({}, **{path: CLEAN[path].replace("0.4.0", version) for path in ("Cargo.toml", "Cargo.lock")})
+                self.assertEqual([(r, p) for r, p, _ in got], [("version-cargo", "Cargo.toml")])
+        readme = CLEAN["README.md"].replace(STABLE, f"{STABLE} · {PRE_RELEASE}")
+        self.assertEqual(problems({"README.md": readme}, **{
+            path: CLEAN[path].replace("0.4.0", "0.4.1") for path in ("Cargo.toml", "Cargo.lock")
+        }), [])
 
-    def test_the_crate_version_may_be_named_in_a_claim_sentence_only_as_the_current_release(self):
-        text = CLEAN["docs/TECHNICAL.md"] + "\nThe version is currently 0.2.0-rc.14 in every build.\n"
-        self.assertEqual(problems({}, **{"docs/TECHNICAL.md": text}), [])
-        old = CLEAN["docs/TECHNICAL.md"] + "\nThe version is currently 0.2.0-rc.6 in every build.\n"
-        self.assertEqual(rules(**{"docs/TECHNICAL.md": old}), ["version-stale"])
+    def test_cargo_lock_needs_the_root_package_at_the_cargo_toml_version(self):
+        for lock in (CLEAN["Cargo.lock"].replace("0.4.0", "0.4.1"),
+                     CLEAN["Cargo.lock"].replace("training_rooms", "a_different_package"), "package = 7", None):
+            with self.subTest(lock=lock):
+                got = problems({}, **{"Cargo.lock": lock})
+                self.assertEqual([(r, p) for r, p, _ in got], [("version-cargo", "Cargo.lock")])
+
+    def test_cargo_version_is_the_package_field_not_a_dependency_or_lock_header(self):
+        manifest = '[dependencies.example]\nversion = "1.9.0"\n\n' + CLEAN["Cargo.toml"]
+        lock = 'version = 4\n\n' + CLEAN["Cargo.lock"]
+        self.assertEqual(problems({}, **{"Cargo.toml": manifest, "Cargo.lock": lock}), [])
 
     def test_a_caption_that_names_the_build_of_a_clip_is_not_a_claim(self):
         text = CLEAN["docs/guide/getting-started.md"] + "\n*Eden, rc.13 (untested on hardware).*\n"
@@ -350,9 +407,8 @@ class Versions(unittest.TestCase):
         self.assertEqual(problems({}, **{"docs/TECHNICAL.md": text}), [])
 
     def test_a_listed_historical_page_may_name_its_own_release(self):
-        self.assertEqual(problems({}), [])  # RELEASE-NOTES.md says "The newest build is rc.9." and is listed
-        unlisted = cfg(historical=[])
-        got = problems({}, config=unlisted)
+        self.assertEqual(problems({}), [])
+        got = problems({}, config=cfg(historical=[]))
         self.assertIn("version-stale", [r for r, _, _ in got])
 
     def test_a_folder_of_player_pages_is_not_excluded_by_the_default_list(self):
@@ -370,65 +426,6 @@ class Versions(unittest.TestCase):
     def test_a_bare_version_of_another_program_is_not_a_release(self):
         text = CLEAN["docs/TECHNICAL.md"] + "\nThe latest Smash is 13.0.5, and the newest FX Control is 0.3.1.\n"
         self.assertEqual(problems({}, **{"docs/TECHNICAL.md": text}), [])
-        tagged = CLEAN["docs/TECHNICAL.md"] + "\nThe latest release is v0.1.0.\n"
-        self.assertEqual(rules(**{"docs/TECHNICAL.md": tagged}), ["version-stale"])
-
-
-# The same tree as CLEAN, released as v0.2.0: no rc suffix in the line, the crate version, the footer or the tag.
-FINAL = dict(CLEAN, **{
-    "Cargo.toml": CLEAN["Cargo.toml"].replace("0.2.0-rc.14", "0.2.0"),
-    "Cargo.lock": CLEAN["Cargo.lock"].replace("0.2.0-rc.14", "0.2.0"),
-    "README.md": CLEAN["README.md"].replace("[rc.14]", "[v0.2.0]"),
-    "docs/CURRENT-RELEASE.md": "# Current release\n\nCurrent release: v0.2.0\n",
-    "docs/guide/getting-started.md": CLEAN["docs/guide/getting-started.md"].replace(
-        "`0.2.0-rc.14 · rc14 1a2b3c4d`: that is rc.14", "`0.2.0 · release 1a2b3c4d`: that is 0.2.0"),
-    "docs/TECHNICAL.md": CLEAN["docs/TECHNICAL.md"].replace("is rc.14", "is v0.2.0"),
-})
-
-
-def final_rules(**changes):
-    return sorted({rule for rule, _, _ in problems(dict(FINAL, **changes))})
-
-
-class FinalRelease(unittest.TestCase):
-    """A release with no rc suffix: `Current release: vX.Y.Z`, crate version X.Y.Z (ordered 2026-12-01 for v0.2.0)."""
-
-    def test_the_released_tree_is_clean(self):
-        self.assertEqual(problems(FINAL), [])
-        self.assertEqual(d.release_names("Current release: v0.2.0, the footer 0.2.0 ·, not 0.2.0-rc.17", "v0.2.0"),
-                         {"v0.2.0", "rc.17"})
-
-    def test_the_line_names_v_and_three_numbers(self):
-        for line in ("Current release: 0.2.0", "Current release: v0.2.0-rc.17", "Current release: v0.2"):
-            with self.subTest(line):
-                self.assertEqual(final_rules(**{d.CURRENT_PAGE: f"# Current release\n\n{line}\n"}), ["version-line"])
-
-    def test_the_crate_version_must_be_the_release_without_a_suffix(self):
-        for crate in ("0.2.0-rc.17", "0.2.1"):
-            with self.subTest(crate):
-                got = problems(dict(FINAL, **{"Cargo.toml": FINAL["Cargo.toml"].replace('"0.2.0"', f'"{crate}"'),
-                                              "Cargo.lock": FINAL["Cargo.lock"].replace('"0.2.0"', f'"{crate}"')}))
-                self.assertEqual([(r, p) for r, p, _ in got], [("version-cargo", "Cargo.toml")])
-                self.assertIn("must read 0.2.0 ", got[0][2])
-
-    def test_a_candidate_of_the_same_version_does_not_name_the_release(self):
-        top = FINAL["README.md"].replace("[v0.2.0]", "[0.2.0-rc.17]")
-        self.assertEqual(final_rules(**{"README.md": top}), ["version-name", "version-stale"])
-        quiet = FINAL["README.md"].replace("**Current release: [v0.2.0]", "**[rc.17]")
-        self.assertEqual(final_rules(**{"README.md": quiet}), ["version-name"])
-
-    def test_a_claim_that_names_a_candidate_or_another_release_is_stale(self):
-        for sentence in ("The newest build is rc.17.", "The latest release is 0.2.0-rc.17.", "It is currently v0.1.0."):
-            with self.subTest(sentence):
-                text = FINAL["docs/guide/getting-started.md"] + f"\n{sentence}\n"
-                self.assertEqual(final_rules(**{"docs/guide/getting-started.md": text}), ["version-stale"])
-
-    def test_the_release_in_a_claim_passes_with_or_without_its_v(self):
-        for sentence in ("The newest build is v0.2.0.", "The current version is 0.2.0, the footer's first word.",
-                         "The latest Smash is 13.0.5."):
-            with self.subTest(sentence):
-                text = FINAL["docs/TECHNICAL.md"] + f"\n{sentence}\n"
-                self.assertEqual(problems(dict(FINAL, **{"docs/TECHNICAL.md": text})), [])
 
 
 SRC = '''
@@ -681,7 +678,7 @@ class NoticeTexts(unittest.TestCase):
 
     def test_a_historical_page_may_quote_a_notice_that_is_gone(self):
         text = '# Notes\n\nThe notice read "Long gone".\n'
-        self.assertEqual(notice_problems("docs/RELEASE-NOTES.md", text), [])
+        self.assertEqual(notice_problems("docs/EVIDENCE.md", text), [])
 
     def test_a_tree_without_rust_source_reports_every_quoted_text(self):
         files = dict(CLEAN, **{NOTICE_PAGE: '# T\n\n"Wait for the swap to finish".\n', "docs/README.md": CLEAN["docs/README.md"] + "- [t](guide/troubleshooting.md)\n"})
@@ -813,98 +810,49 @@ class Reports(unittest.TestCase):
     def test_external_links_lists_targets_and_bare_urls_once(self):
         text = "[a](https://one.invalid/x) and https://one.invalid/x and https://two.invalid/y.\n\n`https://code.invalid/z`\n"
         root = build(dict(CLEAN, **{"README.md": CLEAN["README.md"] + "\n" + text}))
-        urls = sorted(u for u, _, _ in d.external_links(root))
-        self.assertEqual(urls, ["https://one.invalid/x", "https://two.invalid/y"])
+        urls = sorted(u for u, page, _ in d.external_links(root) if page == "README.md")
+        self.assertEqual(urls, [FORGE_RELEASES + "v0.4.0", "https://one.invalid/x", "https://two.invalid/y"])
 
 
 VISUAL = "![a](docs/media/pic.gif)<br>\n*Caption.*\n\n"
 ROWS = "| A | B |\n| --- | --- |\n"
-GOOD_README = ("# Project\n\n**Current release: [rc.14](docs/CURRENT-RELEASE.md)**, untested.\n\n## Install\n\n"
-               "![a picture](docs/media/pic.gif)\n\nSee [the docs](docs/README.md).\n")
+GOOD_README = (
+    f"# Project\n\n{STABLE}\n\n## Install\n\n"
+    "![a picture](docs/media/pic.gif)\n\nSee [the docs](docs/README.md).\n"
+)
 
 
-def release_problems(files, **config):
-    """wall and budget problems of the README, the status page and the release notes under the real page lists."""
-    on = dict(wall_pages=d.WALL_PAGES, budget_words=d.BUDGET_WORDS, budget_visuals=d.BUDGET_VISUALS,
-              newest_section=d.NEWEST_SECTION)
-    found = problems(dict({"README.md": GOOD_README}, **files), config=cfg(**dict(on, **config)))
-    held = ("README.md", "docs/CURRENT-RELEASE.md", "docs/RELEASE-NOTES.md")
-    return [(r, p, t) for r, p, t in found if r in ("wall", "budget") and p in held]
-
-
-def notes(newest, older="One.\n"):
-    visual = "![a](media/pic.gif)<br>\n*Caption.*\n\n"
-    return f"# Release notes\n\n## rc.9 · new\n\n{visual}{newest}\n<a id=\"old\"></a>\n\n## rc.8 · old\n\n{older}"
+def release_problems(readme):
+    """Wall and budget problems of the README under the real page lists."""
+    config = cfg(wall_pages=d.WALL_PAGES, budget_words=d.BUDGET_WORDS, budget_visuals=d.BUDGET_VISUALS)
+    found = problems({"README.md": readme}, config=config)
+    return [(r, p, t) for r, p, t in found if r in ("wall", "budget") and p == "README.md"]
 
 
 class ReleasePages(unittest.TestCase):
-    """Operator 2026-11-29 (through tr-primary-3 23:35:05Z): the README, the status page and the newest release
-    section were outside the gate, and the rc.17 notes grew to 6,228 words unflagged."""
+    """Keep the README under the repository's docs limits."""
 
-    def test_the_real_lists_name_the_three_pages(self):
+    def test_the_real_lists_hold_the_readme(self):
         self.assertIn(("README.md", 600), d.BUDGET_WORDS)
-        self.assertIn(("docs/CURRENT-RELEASE.md", 800), d.BUDGET_WORDS)
-        self.assertEqual(d.NEWEST_SECTION, {"docs/RELEASE-NOTES.md": 800})
-        for page in ("README.md", "docs/CURRENT-RELEASE.md"):
-            self.assertIn(page, d.WALL_PAGES)
-            self.assertEqual(d.BUDGET_VISUALS[page], "sections")
+        self.assertIn("README.md", d.WALL_PAGES)
+        self.assertEqual(d.BUDGET_VISUALS["README.md"], "sections")
 
     def test_the_clean_tree_passes(self):
-        self.assertEqual(release_problems({}), [])
+        self.assertEqual(release_problems(GOOD_README), [])
 
     def test_the_readme_over_600_words_fails(self):
         table = ROWS + "".join(f"| Row {n} | x |\n" for n in range(150))
-        got = release_problems({"README.md": GOOD_README + "\n" + table})
+        got = release_problems(GOOD_README + "\n" + table)
         self.assertEqual([(r, p) for r, p, _ in got], [("budget", "README.md")])
         self.assertIn("words (at most 600)", got[0][2])
 
-    def test_the_status_page_is_held_to_800_words_walls_cells_and_visuals(self):
-        table = ROWS + "".join(f"| Row {n} | x |\n" for n in range(200))
-        got = release_problems({"docs/CURRENT-RELEASE.md": CURRENT + "\n" + table})
-        self.assertEqual([(r, p) for r, p, _ in got], [("budget", "docs/CURRENT-RELEASE.md")])
-        self.assertIn("words (at most 800)", got[0][2])
-        got = release_problems({"docs/CURRENT-RELEASE.md": CURRENT + "\n## Tested\n\nOne. Two. Three.\n"})
+    def test_the_readme_is_held_to_walls_cells_and_opening_visuals(self):
+        got = release_problems(GOOD_README + "\n## More\n\nOne. Two. Three.\n")
         self.assertEqual(sorted({r for r, _, _ in got}), ["budget", "wall"])
         self.assertTrue(any("does not open with a clip or picture" in t for _, _, t in got))
-        good = CURRENT + "\n## Tested\n\n![a](media/pic.gif)<br>\n*Caption.*\n\n" + ROWS + "| a | b |\n"
-        self.assertEqual(release_problems({"docs/CURRENT-RELEASE.md": good}), [])
-        got = release_problems({"docs/CURRENT-RELEASE.md": good + f"| a | {'word ' * 16}|\n"})
-        self.assertEqual([("a table cell of 16 words" in t) for _, _, t in got], [True])
-
-    def test_only_the_newest_release_section_is_held(self):
-        long_table = ROWS + "".join(f"| Row {n} | x |\n" for n in range(170))
-        self.assertEqual(release_problems({"docs/RELEASE-NOTES.md": notes("One.\n", older=long_table + "\nOne. Two. Three.\n")}), [])
-        got = release_problems({"docs/RELEASE-NOTES.md": notes(long_table)})
-        self.assertEqual([(r, p) for r, p, _ in got], [("budget", "docs/RELEASE-NOTES.md")])
-        self.assertIn("the newest release section has", got[0][2])
-        self.assertIn("words (at most 800)", got[0][2])
-
-    def test_the_newest_release_section_has_no_walls_long_cells_or_long_captions(self):
-        got = release_problems({"docs/RELEASE-NOTES.md": notes("### Changed\n\nOne. Two. Three.\n")})
-        self.assertEqual(sorted({r for r, _, _ in got}), ["budget", "wall"])
-        self.assertTrue(any("3 sentences of prose" in t for _, _, t in got))
-        got = release_problems({"docs/RELEASE-NOTES.md": notes(ROWS + f"| a | {'word ' * 16}|\n")})
-        self.assertEqual([("a table cell of 16 words" in t) for _, _, t in got], [True])
-        got = release_problems({"docs/RELEASE-NOTES.md": notes(f"![b](media/pic.gif)<br>\n*{'x' * 61}*\n")})
-        self.assertEqual([("a caption of 61 characters" in t) for _, _, t in got], [True])
-
-    def test_the_newest_release_section_opens_with_a_visual(self):
-        text = "# Release notes\n\n## rc.9 · new\n\nOne.\n\n## rc.8 · old\n\nOne.\n"
-        got = release_problems({"docs/RELEASE-NOTES.md": text})
-        self.assertEqual([(r, "does not open with a clip or picture" in t) for r, _, t in got], [("budget", True)])
-
-    def test_a_problem_in_the_newest_section_names_its_line_in_the_file(self):
-        text = notes("### Changed\n\nOne.\n\n" + ROWS + f"| a | {'word ' * 16}|\n")
-        root = build(dict(CLEAN, **{"README.md": GOOD_README, "docs/RELEASE-NOTES.md": text}))
-        on = cfg(wall_pages=d.WALL_PAGES, budget_words=d.BUDGET_WORDS, budget_visuals=d.BUDGET_VISUALS,
-                 newest_section=d.NEWEST_SECTION)
-        lines = [p.line for p in d.check(root, on) if p.rule == "budget" and p.path == "docs/RELEASE-NOTES.md"]
-        self.assertEqual(lines, [text.split("\n").index(f"| a | {'word ' * 16}|") + 1])
-
-    def test_notes_with_no_release_section_have_nothing_to_hold(self):
-        self.assertEqual(d.newest_section("# Notes\n\nText.\n"), (1, ""))
-        first, section = d.newest_section("# N\n\n```\n## not a heading\n```\n\n## A\n\nx\n\n## B\n\ny\n")
-        self.assertEqual((first, section), (7, "## A\n\nx\n"))
+        good = GOOD_README + "\n## More\n\n" + VISUAL + ROWS + "| a | b |\n"
+        self.assertEqual(release_problems(good), [])
+        self.assertTrue(any("a table cell of 16 words" in t for _, _, t in release_problems(good + f"| a | {'word ' * 16}|\n")))
 
 
 def status_problems(page, text, **config):
@@ -936,8 +884,8 @@ class TestStatus(unittest.TestCase):
         self.assertEqual([p for _, p, _ in status_problems("README.md", readme)], ["README.md"])
 
     def test_record_pages_may_say_what_was_tested(self):
-        notes = CLEAN["docs/RELEASE-NOTES.md"] + "\n| Lists | no | not run; host tests only |\n"
-        self.assertEqual(status_problems("docs/RELEASE-NOTES.md", notes), [])
+        evidence = CLEAN["docs/EVIDENCE.md"] + "\n| Lists | no | not run; host tests only |\n"
+        self.assertEqual(status_problems("docs/EVIDENCE.md", evidence), [])
         self.assertEqual(status_problems("docs/TEST-PROVENANCE.md", "# Runs\n\nShown in Eden: yes (rc.16), reviewed.\n"), [])
 
     def test_player_wording_and_code_are_not_test_notes(self):

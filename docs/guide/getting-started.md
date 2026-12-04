@@ -1,5 +1,23 @@
 # Getting started
-Install [TrainingRooms v0.4.0](../CURRENT-RELEASE.md) for Smash Ultimate 13.0.5, then try one change in Training.
+Install [TrainingRooms v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) for Smash Ultimate 13.0.5, then try one change in Training.
+
+<a id="installing"></a>
+
+## Install
+
+Check the [requirements](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#what-you-need) before installing.
+
+| Step | What to do |
+| --- | --- |
+| 1. Open | Close Smash, then open `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`. |
+| 2. Verify | Match the downloaded NRO’s SHA-256 to `manifest.json` and `SHA256SUMS.txt` before copying. |
+| Receipts | Keep both receipt files on your computer. |
+| 3. Copy | Put `libtraining_rooms.nro` from the verified published build there, replacing the previous copy. |
+| 4. Remove | Delete Training Modpack’s `libtraining_modpack.nro` before opening Smash. Run only one training plugin. |
+| 5. Optional | Delete `libnro_hook.nro` and `libparam_hook.nro` unless another mod of yours needs them. |
+| Before step 5 | If you use them, first update [FX Control 0.3.1](https://git.syntaxbyexample.com/intpa/ssbu-fx-control/releases/tag/v0.3.1), [tile cursor 0.2.2](https://git.syntaxbyexample.com/intpa/ssbu-tile-cursor/releases/tag/v0.2.2) and [dispatcher-backoff 0.1.2](https://git.syntaxbyexample.com/intpa/ssbu-dispatcher-backoff/releases/tag/v0.1.2). |
+| Update | Replace only `libtraining_rooms.nro`; settings, recordings and set-ups stay in `sd:/ultimate/TrainingRooms/`. |
+| Uninstall | Remove only that file and keep the saved data. |
 
 ## Your first practice
 
@@ -9,15 +27,13 @@ Install [TrainingRooms v0.4.0](../CURRENT-RELEASE.md) for Smash Ultimate 13.0.5,
 
 | Step | What to do |
 |---|---|
-| <a id='installing'></a>1. Install | Check [requirements](../CURRENT-RELEASE.md#what-you-need) and follow the [install steps](../CURRENT-RELEASE.md#install). |
-| 2. Open Training | Follow the first-practice reminders, then [open the menu](using-the-menu.md#opening-and-closing). |
-| 3. Try a tool | [Save a position](save-states.md), [slow a move down](game-speed.md) or [set a CPU response](cpu-behaviour.md). |
+| 1. Open Training | Follow the first-practice reminders, then [open the menu](using-the-menu.md#opening-and-closing). |
+| 2. Try a tool | [Save a position](save-states.md), [slow a move down](game-speed.md) or [set a CPU response](cpu-behaviour.md). |
 
 ### Installation and settings help
 
 | Looking for | Where to look |
 |---|---|
-| <a id='which-build-you-have'></a>Your build | Read your [version](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#file) in the TrainingRooms menu footer. |
-| Settings when updating | Replace the plugin, not `sd:/ultimate/TrainingRooms/`, which holds your data. |
+| <a id='which-build-you-have'></a>Your build | Match the [version](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#file) to the TrainingRooms menu footer. |
 | An install that didn't load | [Check the install line](troubleshooting.md). |
 | A particular setting | [Menu pages and guides](../README.md). |
