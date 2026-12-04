@@ -1535,25 +1535,27 @@ impl Btt {
         let same = chosen.and_then(|id| five.iter().position(|h| h.is_some_and(|h| h.id.as_str() == id.as_str())));
         let count = self.count();
         self.pick = if saved { Some(0) } else { same.or(self.pick.map(|p| p.min(count.saturating_sub(1)))) }.filter(|p| *p < count);
-        // restriction: btt-placement-terrain
         match (receipt, five[0].as_ref()) {
             (SaveReceipt::Listed, _) => {}
             (SaveReceipt::Saved, Some(first)) => {
                 self.say(false, format_args!("Saved: {}", first.name.as_str()));
             }
             (SaveReceipt::Omitted, Some(first)) => {
+                // restriction: btt-placement-terrain
                 self.say(false, format_args!("Saved · refused targets left out · {}", first.name.as_str()));
             }
             (SaveReceipt::Saved | SaveReceipt::SavedUnnamed, _) => {
                 self.say(false, format_args!("Layout saved"));
             }
             (SaveReceipt::Omitted | SaveReceipt::OmittedUnnamed, _) => {
+                // restriction: btt-placement-terrain
                 self.say(false, format_args!("Saved · refused targets left out"));
             }
             (SaveReceipt::BatchSaved, _) => {
                 self.say(false, format_args!("Layouts saved"));
             }
             (SaveReceipt::BatchOmitted, _) => {
+                // restriction: btt-placement-terrain
                 self.say(false, format_args!("Layouts saved · refused targets left out"));
             }
         }
