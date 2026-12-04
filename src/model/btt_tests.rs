@@ -1650,7 +1650,8 @@ fn btt_path_spike_requires_an_explicit_empty_start() {
         assert_eq!(mode.pass_indexed_with_key(tick, |slot, at, key| {
             assert_eq!((slot, at), (0, static_at));
             assert_eq!(key, (u64::from(at[0].to_bits()) << 32) | u64::from(at[1].to_bits()));
-            false
+            assert!(!Btt::is_moving_target_key(key));
+            None
         }), 0);
     }
     let committed = mode.lockon_targets(false)[0].unwrap();
@@ -1698,7 +1699,7 @@ fn btt_path_spike_keeper_holds_the_committed_sample_and_retry_rekeys() {
         assert!(keeper);
         assert_eq!(mode.pass_indexed_with_key(keeper, |slot, at, key| {
             assert_eq!((slot, at, key), (0, expected, first.key));
-            false
+            None
         }), 0);
         for _ in 0..2 {
             mode.feed(Pad::default());
@@ -1753,6 +1754,32 @@ fn btt_path_spike_scores_the_sample_and_bursts_at_the_same_centre() {
     assert_eq!(mode.phase(), Phase::Done);
     assert_eq!(mode.practice_fields().score, Some(1));
     assert!(mode.lockon_targets(true).iter().all(Option::is_none));
+}
+
+#[test]
+fn btt_path_helper_break_bursts_at_the_assigned_interval_without_rewinding_the_keeper() {
+    let mut mode = Sim::placing().btt;
+    let anchor = [-28.0, 6.0];
+    assert!(mode.start_path_spike(anchor));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+
+    for _ in 0..136 {
+        assert_eq!(mode.pass_indexed_with_key(true, |_, _, _| None), 0);
+    }
+    let assigned = mode.lockon_targets(false)[0].unwrap();
+    assert_eq!(assigned.at, [-24.5, 6.0]);
+    assert!(Btt::is_moving_target_key(assigned.key));
+    assert_eq!(mode.pass_indexed_with_key(true, |slot, sampled, key| {
+        assert_eq!((slot, sampled, key), (0, [-24.0, 6.0], assigned.key));
+        Some(assigned.at)
+    }), 1);
+
+    assert_eq!(mode.target_position(0), [-24.0, 6.0]);
+    assert_eq!(mode.path_sample(), Some((137, assigned.key)));
+    assert_eq!(mode.layout(), &[anchor]);
+    assert_eq!(mode.practice_fields().score, Some(1));
+    let (at, look) = mode.sample_simulation_pictures()[0].unwrap();
+    assert_eq!((at, look.picture), (assigned.at, EggPicture::Cracked));
 }
 
 #[test]

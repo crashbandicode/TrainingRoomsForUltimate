@@ -28,6 +28,10 @@ use super::trace_hit::TraceKey;
 #[path = "btt_motion.rs"]
 mod motion;
 
+// A negative nonfinite x cannot be a static XY key.
+#[cfg(any(test, feature = "diag"))]
+const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
+
 pub const ROW: &str = "btt";
 pub const ROW_PLACE: &str = "btt_place";
 pub const ROW_LAYOUTS: &str = "btt_layouts";
@@ -770,11 +774,13 @@ impl Btt {
     pub fn target_key(&self, _slot: usize, [x, y]: [f32; 2]) -> u64 {
         #[cfg(any(test, feature = "diag"))]
         if self.path.is_some() && _slot == motion::SPIKE_SLOT {
-            // These high bits encode an infinite or NaN x, outside finite static XY.
-            return 0xff80_0000_0000_0000 | (u64::from(self.path_generation) << 8) | _slot as u64;
+            return MOVING_KEY_TAG | (u64::from(self.path_generation) << 8) | _slot as u64;
         }
         (u64::from(x.to_bits()) << 32) | u64::from(y.to_bits())
     }
+
+    #[cfg(any(test, feature = "diag"))]
+    pub(crate) const fn is_moving_target_key(key: u64) -> bool { key & MOVING_KEY_TAG == MOVING_KEY_TAG }
 
     pub fn course_rules(&self) -> RuleHandle { self.rules }
 
@@ -1266,11 +1272,11 @@ impl Btt {
     }
 
     pub fn pass_indexed(&mut self, tick: bool, mut hit: impl FnMut(usize, [f32; 2]) -> bool) -> u8 {
-        self.pass_indexed_with_key(tick, |slot, at, _| hit(slot, at))
+        self.pass_indexed_with_key(tick, |slot, at, _| hit(slot, at).then_some(at))
     }
 
-    /// Score the committed sample and supply its native helper identity.
-    pub fn pass_indexed_with_key(&mut self, tick: bool, mut hit: impl FnMut(usize, [f32; 2], u64) -> bool) -> u8 {
+    /// Score the committed sample. A hit returns the centre where its break occurred.
+    pub fn pass_indexed_with_key(&mut self, tick: bool, mut hit: impl FnMut(usize, [f32; 2], u64) -> Option<[f32; 2]>) -> u8 {
         let was = self.broken;
         eggs::age(&mut self.bursts, tick);
         if tick && matches!(self.phase, Phase::Ready | Phase::Running) { self.msg.1 = self.msg.1.saturating_sub(1); }
@@ -1282,15 +1288,15 @@ impl Btt {
                         continue;
                     }
                     let at = self.target_position(i);
-                    if hit(i, at, self.target_key(i, at)) {
+                    if let Some(impact) = hit(i, at, self.target_key(i, at)) {
                         if self.purple >> i & 1 != 0 {
                             self.restart(AttemptChange::Retry);
-                            self.bursts[0] = Some((at, 0));
+                            self.bursts[0] = Some((impact, 0));
                             self.say(false, format_args!("Purple target broken: start over"));
                             return 1;
                         }
                         self.broken |= 1 << i;
-                        self.bursts = [Some((at, 0)), self.bursts[0]];
+                        self.bursts = [Some((impact, 0)), self.bursts[0]];
                     }
                 }
                 if self.broken & self.red() == self.red() {

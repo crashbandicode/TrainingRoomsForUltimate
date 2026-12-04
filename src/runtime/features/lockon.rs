@@ -68,12 +68,12 @@ pub fn set_usable(usable: bool) {
 /// Player 1's game-thread pass, with a live fighter accessor.
 pub unsafe fn hit(
     owner: usize, slot: usize, key: u64, rule: u8, aerial: bool, projectiles: bool,
-) -> Option<u32> {
+) -> Option<(u32, Option<[f32; 2]>)> {
     if !USABLE.load(Ordering::Acquire) || super::states::is_loading() {
         return None;
     }
     let mut tracker = LIVE.0.try_borrow_mut().ok()?;
-    let item = tracker.item_mut(lra_reset::GENERATION.load(Ordering::Acquire), slot, key)?;
+    let (item, placed_at) = tracker.item_mut(lra_reset::GENERATION.load(Ordering::Acquire), slot, key)?;
     item.live().then_some(())?;
     let at = item.accessor as usize;
     let damage = game::natives::damage(at, 0);
@@ -102,11 +102,13 @@ pub unsafe fn hit(
     };
     eggs::counts(rule, aerial, power).then_some(())?;
     #[cfg(feature = "diag")]
+    let placed_at = placed_at.filter(|_| slot != 0 && btt::Btt::is_moving_target_key(key));
+    #[cfg(feature = "diag")]
     if crate::runtime::diag_reload::path_requested() {
-        crate::runtime::diag_reload::path_event(9, u64::from(item.id), helper_center(item.accessor),
-            key, u64::from(source));
+        crate::runtime::diag_reload::path_event(9, u64::from(item.id),
+            placed_at.unwrap_or_else(|| helper_center(item.accessor)), key, u64::from(source));
     }
-    Some(source)
+    Some((source, placed_at))
 }
 
 pub(super) fn damage_source_ready() -> bool {

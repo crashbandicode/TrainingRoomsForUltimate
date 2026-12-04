@@ -52,6 +52,8 @@ pub trait ItemHost {
 struct Owned<T> {
     key: u64,
     item: T,
+    #[cfg(any(test, feature = "diag"))]
+    placed_at: [f32; 2],
 }
 
 pub struct Tracker<T, const N: usize> {
@@ -81,12 +83,17 @@ impl<T: Copy, const N: usize> Tracker<T, N> {
         self.items.each_ref().map(|slot| slot.as_ref().map_or(0, |owned| id(&owned.item)))
     }
 
-    pub fn item_mut(&mut self, scene: u32, slot: usize, key: u64) -> Option<&mut T> {
+    /// The current item and the centre assigned to it before the simulated interval.
+    pub fn item_mut(&mut self, scene: u32, slot: usize, key: u64) -> Option<(&mut T, Option<[f32; 2]>)> {
         if scene != self.scene {
             return None;
         }
         let item = self.items.get_mut(slot)?.as_mut().filter(|item| item.key == key)?;
-        Some(&mut item.item)
+        #[cfg(any(test, feature = "diag"))]
+        let placed_at = Some(item.placed_at);
+        #[cfg(not(any(test, feature = "diag")))]
+        let placed_at = None;
+        Some((&mut item.item, placed_at))
     }
 
     pub fn update(
@@ -118,6 +125,8 @@ impl<T: Copy, const N: usize> Tracker<T, N> {
                 *slot = Some(Owned {
                     key: target.key,
                     item,
+                    #[cfg(any(test, feature = "diag"))]
+                    placed_at: target.at,
                 });
             }
         }
