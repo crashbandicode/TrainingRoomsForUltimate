@@ -1117,6 +1117,7 @@ fn too_close(targets: &[[f32; 2]], [x, y]: [f32; 2]) -> bool {
     targets.iter().any(|&[tx, ty]| (tx - x).hypot(ty - y) < APART)
 }
 
+// restriction: btt-placement-terrain
 const UNVERIFIED_POSITION: &str = "Cannot verify this position · target not placed";
 
 #[cfg(any(test, target_os = "switch"))]
