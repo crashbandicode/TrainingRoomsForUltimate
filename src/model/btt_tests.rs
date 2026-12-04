@@ -253,6 +253,160 @@ fn local_waiting_room_warms_the_outline_only_on_its_admitted_placement_pass() {
     assert_eq!(s.btt.layout(), &[air]);
 }
 
+
+const FOUR_BOX_BLAST: [[f32; 2]; 2] = [[-10., -10.], [10., 10.]];
+
+fn four_box_placement(at: [f32; 2], from: Option<[f32; 2]>) -> PointCheck {
+    use crate::model::btt_terrain::{four_boxes, placement};
+    placement(FOUR_BOX_BLAST, at, from, motion::SegmentCheck::Pending, four_boxes)
+}
+
+fn four_box_editor() -> Btt {
+    let mut btt = Sim::placing().btt;
+    btt.sense(Some(FOUR_BOX_BLAST), 0.);
+    btt.cursor_epoch(7);
+    btt.cursor = [1., 1.];
+    btt
+}
+
+fn four_box_move(btt: &mut Btt, stick: [f32; 2]) {
+    use crate::model::btt_terrain::{cursor_trace_step, four_boxes};
+    btt.feed_cursor_with(Pad { stick, ..Pad::default() }, false, |_, _, _| None);
+    btt.resolve_cursor_move(|_| panic!("the diagonal begins at the certified point"), |from, to| {
+        cursor_trace_step(FOUR_BOX_BLAST, from, to, &mut four_boxes)
+    });
+}
+
+fn four_box_press_a_and_save(btt: &mut Btt, paused: bool, stick: [f32; 2]) {
+    btt.feed_cursor_with(Pad { held: bit(A), pressed: bit(A), save: true, stick, ..Pad::default() },
+        paused, |_, _, _| None);
+    assert!(btt.placement_pending());
+    assert!(btt.layout().is_empty(), "A only queues before the live placement check");
+}
+
+fn four_box_queue_center() -> Btt {
+    let mut btt = four_box_editor();
+    assert_eq!(witness_open_cursor(&mut btt), [1., 1.]);
+    four_box_move(&mut btt, [-0.5, -0.5]);
+    assert_eq!(painted_cursor(&btt), Some([0., 0.]));
+    four_box_press_a_and_save(&mut btt, false, [0., 0.]);
+    btt
+}
+
+#[test]
+fn four_box_chain_certifies_the_reached_point_at_a() {
+    assert_eq!(four_box_placement([0., 0.], None), PointCheck::InsideSolid, "all four axial probes are blocked");
+    let mut btt = four_box_queue_center();
+    let scope = btt.placement_scope();
+    btt.check_placements_with(scope, |point, from| {
+        assert_eq!(point, [0., 0.]);
+        assert_eq!(from, Some(point), "the exact reached point owns the fighter-pass proof");
+        four_box_placement(point, from)
+    });
+    assert_eq!(btt.layout(), &[[0., 0.]]);
+}
+
+#[test]
+fn four_box_chain_certifies_the_held_save_at_the_exact_reached_point() {
+    let mut btt = four_box_queue_center();
+    let mut save = btt.take_ask().unwrap();
+    assert!(save.save_needs_check());
+    four_box_move(&mut btt, [0.5, 0.5]);
+    assert_eq!(painted_cursor(&btt), Some([1., 1.]), "the cursor may move after the Save snapshot");
+    assert_eq!(save.check_save_with(btt.placement_scope(), |point, from| {
+        assert_eq!(point, [0., 0.]);
+        assert_eq!(from, Some(point), "Save owns its exact A-time proof in the same session");
+        four_box_placement(point, from)
+    }), 0);
+    assert!(matches!(save, Ask::Save(_, 1, targets, ..) if targets[0] == [0., 0.]));
+}
+
+#[test]
+fn four_box_same_point_without_a_chain_is_refused() {
+    let mut btt = four_box_editor();
+    btt.cursor = [0., 0.];
+    four_box_press_a_and_save(&mut btt, true, [0., 0.]);
+    let scope = btt.placement_scope();
+    let check = |at, from| {
+        assert_eq!(at, [0., 0.]);
+        assert_eq!(from, None);
+        four_box_placement(at, from)
+    };
+    let mut save = btt.take_ask().unwrap();
+    assert_eq!(save.check_save_with(scope, check), 1);
+    assert!(matches!(save, Ask::Discard));
+    btt.check_placements_with(scope, check);
+    assert!(btt.layout().is_empty());
+}
+
+#[test]
+fn four_box_provisional_a_and_held_save_certify_the_exact_span() {
+    let mut btt = four_box_editor();
+    witness_open_cursor(&mut btt);
+    four_box_press_a_and_save(&mut btt, true, [-0.5, -0.5]);
+    assert_eq!(painted_cursor(&btt), Some([0., 0.]));
+    let scope = btt.placement_scope();
+    let check = |at, from| {
+        assert_eq!(at, [0., 0.]);
+        assert_eq!(from, Some([1., 1.]), "provisional A owns a leg from the last certified point");
+        four_box_placement(at, from)
+    };
+    let mut save = btt.take_ask().unwrap();
+    assert_eq!(save.check_save_with(scope, check), 0);
+    btt.check_placements_with(scope, check);
+    assert_eq!(btt.layout(), &[[0., 0.]]);
+}
+
+#[test]
+fn four_box_a_requires_a_new_cast_even_one_float_step_from_the_cursor_proof() {
+    use crate::model::btt_terrain::{four_boxes, placement};
+    let mut btt = four_box_queue_center();
+    let scope = btt.placement_scope();
+    btt.check_placements_with(scope, four_box_placement);
+    let proof = btt.layout()[0];
+    assert_eq!(proof, [0., 0.]);
+    // This starts within the precision of ordinary pad motion, but is not the exact point.
+    let near = [f32::EPSILON, 0.];
+    let mut casts = 0;
+    let outcome = placement(FOUR_BOX_BLAST, near, Some(proof), motion::SegmentCheck::Pending, |from, to| {
+        assert!([from, to] == [proof, near] || [from, to] == [near, proof]);
+        casts += 1;
+        four_boxes(from, to)
+    });
+    assert_eq!(outcome, PointCheck::Legal);
+    assert!(casts > 0, "coordinate proximity is not a placement certificate");
+}
+
+#[test]
+fn four_box_jumps_make_held_save_reprove_its_old_point() {
+    fn jump_load(btt: &mut Btt) {
+        let incoming = hot("incoming", "Incoming", &[[8., 8.]]);
+        btt.adopt(five_of(&[incoming]), SaveReceipt::Listed);
+        btt.feed_cursor_with(Pad { load: true, ..Pad::default() }, false, |_, _, _| None);
+        btt.commit_hot_load();
+        assert_eq!(btt.layout(), &[[8., 8.]]);
+    }
+
+    for reset in [Btt::reset as fn(&mut Btt), |btt| { btt.enter(11); },
+        |btt| { btt.close_menu(false, false); btt.close_menu(true, true); },
+        |btt| btt.cursor_epoch(8), jump_load]
+    {
+        let mut btt = four_box_queue_center();
+        let mut save = btt.take_ask().unwrap();
+        reset(&mut btt);
+        let scope = btt.placement_scope();
+        let check = |at, from| {
+            assert_eq!(at, [0., 0.]);
+            assert_eq!(from, None, "a jump invalidates the old point's scoped proof");
+            four_box_placement(at, from)
+        };
+        assert_eq!(save.check_save_with(scope, check), 1);
+        assert!(matches!(save, Ask::Discard));
+        btt.check_placements_with(scope, check);
+        assert!(!btt.layout().contains(&[0., 0.]));
+    }
+}
+
 #[test]
 fn precision_lifecycle_distinguishes_fresh_start_and_retry() {
     let mut s = Sim::placing();
@@ -831,7 +985,7 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     for _ in 0..2 {
         s.chord(true);
         match s.btt.take_ask() {
-            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _, 0)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
+            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _, 0, _)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
             other => panic!("a new file each time: {other:?}"),
         }
     }
@@ -872,7 +1026,7 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     for (saved, omitted) in [(before_undo, 1), (after_undo, 0)] {
         assert!(!saved.save_needs_check());
         match saved {
-            Ask::Save(10, 1, at, 0, RuleHandle::ANY, _, actual) => {
+            Ask::Save(10, 1, at, 0, RuleHandle::ANY, _, actual, _) => {
                 assert_eq!((at[0], actual), (first, omitted));
             }
             other => panic!("held save: {other:?}"),
@@ -1681,8 +1835,8 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
         < poll.rfind("publish_path_input(&mode, true)").unwrap());
     let check = source.split_once("unsafe fn check_placements_live(").unwrap().1
         .split_once("unsafe fn pass(").unwrap().0;
-    let save = check.find("ask.check_save(|point| terrain.point(point))").unwrap();
-    let live = check.find("mode.check_placements(").unwrap();
+    let save = check.find("ask.check_save_with(scope, check)").unwrap();
+    let live = check.find("mode.check_placements_with(").unwrap();
     assert!(check.find("*epoch != save_at").unwrap() < save && save < live);
 
     let pass = source.split_once("unsafe fn pass(").unwrap().1
@@ -1868,7 +2022,7 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
     sim.chord(false);
     assert_eq!(sim.btt.course_rules(), first.rules);
     sim.chord(true);
-    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _, 0)) if rules == first.rules));
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _, 0, _)) if rules == first.rules));
     sim.tap(&[PLUS]);
     sim.btt.reset();
     assert_eq!(sim.btt.course_rules(), first.rules);
