@@ -3541,7 +3541,7 @@ approved_by = "tr-primary-4, 2026-12-04 15:32:57Z and 17:59:03Z, measured combin
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 232019
+ceiling = 232275
 date = "2026-12-04"
-reason = "Shared trace choices and Eggs-ercise contact scoring and separately admitted damage readers add 914 measured normalized lines over 231105. The release adds 16384 file bytes and 16 raw BSS bytes, retaining 423 reserved BSS pages."
-approved_by = "tr-primary-4, 2026-12-04 23:05:51Z, measured Eggs-ercise branch ceiling."
+reason = "Measured feature branch after merging target placement and routing its HUD through the active game. Against placement 0604b5b48, Eggs adds 16384 NRO bytes and 16 raw BSS bytes with the same 423 reserved pages."
+approved_by = "tr-primary-4, 2026-12-04 23:05:51Z, record the measured feature-branch total while the Eggs byte and page prices hold."
