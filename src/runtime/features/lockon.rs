@@ -196,6 +196,9 @@ impl ItemHost for NativeItems {
                 native::item_remove(self.manager, id);
                 return None;
             }
+            // The factory enables VANISH, which also enables Sandbag's on-hit item lottery and streamers.
+            // The tracker retires its own helpers when their targets go away.
+            WorkModule::off_flag(accessor, *ITEM_INSTANCE_WORK_FLAG_VANISH);
             WorkModule::on_flag(accessor, *ITEM_SANDBAG_INSTANCE_WORK_FLAG_NO_POCKET);
             WorkModule::on_flag(accessor, *ITEM_SANDBAG_INSTANCE_WORK_FLAG_NO_LANDING_SMOKE);
             WorkModule::on_flag(accessor, *ITEM_INSTANCE_WORK_FLAG_DISABLE_AUTO_GRAVITY_MOVE);
