@@ -278,7 +278,7 @@ fn btt_paused_hud_renders_first_and_held_input_transitions() {
 
     // The native layout draws this same model formatter on each render.
     let draw = include_str!("../runtime/features/hud_draw.rs");
-    assert!(draw.contains("let btt = crate::runtime::features::btt::hud();"));
+    assert!(draw.contains("owner.btt(super::btt::hud)"));
     let runtime = include_str!("../runtime/features/btt.rs");
     let (_, hud) = runtime.split_once("pub fn hud()").unwrap();
     let (hud, _) = hud.split_once("\n}").unwrap();
