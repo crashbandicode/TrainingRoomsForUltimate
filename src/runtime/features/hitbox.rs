@@ -1321,7 +1321,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         if cache.layout == layout as usize && cache.registrations == registrations && cache.container != 0 {
             let shown = cache.shown;
             write_tick(&mut cache, [orbs::pane_tick(0, shown[0]), orbs::pane_tick(0, shown[1])]);
-            write_eggs(&mut cache, &[]);
+            write_eggs(&mut cache, &[], #[cfg(feature = "diag")] None);
         }
         return;
     }
@@ -1476,7 +1476,10 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     let n = used.caps / 2;
     let shown = cache.shown;
     write_tick(&mut cache, [orbs::pane_tick(used.caps, shown[0]), orbs::pane_tick(used.bands, shown[1])]);
-    write_eggs(&mut cache, &looks);
+    #[cfg(feature = "diag")]
+    let written = (annotations && btt::running() && crate::runtime::diag_reload::path_observing())
+        .then(|| (board.as_ref().and_then(|s| s.board.frame_number()).unwrap_or(0), own.as_slice()));
+    write_eggs(&mut cache, &looks, #[cfg(feature = "diag")] written);
     #[cfg(feature = "diag")]
     if active && btt::running() && crate::runtime::diag_reload::path_observing() {
         if let (Some(sample), Some((world, look)), Some((pill, _))) = (&board, own[3], looks[3]) {
@@ -1525,11 +1528,13 @@ unsafe fn write_pane(target: usize, at: [f32; 2], size: [f32; 2], rot: f32, colo
 /// spot): centred on it, `size × look.scale` across, unturned, in the texture's own colours at pane alpha `look.alpha`,
 /// on the next free pane of `look.picture`'s pool (a pool's extra pictures are not drawn). The panes that showed last
 /// frame and not this one hide.
-unsafe fn write_eggs(cache: &mut OrbPanes, eggs: &[Option<(orbs::Pill, EggLook)>]) {
+unsafe fn write_eggs(cache: &mut OrbPanes, eggs: &[Option<(orbs::Pill, EggLook)>],
+    #[cfg(feature = "diag")] observed: Option<(u32, &[crate::model::eggs::Look])>) {
     use crate::model::panes::{self as p, EGG_POOLS};
     use crate::runtime::ui::pane;
     let mut used = [0; 3];
-    for (pill, look) in eggs.iter().flatten().copied() {
+    for (_index, picture) in eggs.iter().enumerate() {
+        let Some((pill, look)) = *picture else { continue };
         let pool = look.picture as usize;
         let (first, count) = EGG_POOLS[pool];
         let slot = first + used[pool];
@@ -1540,6 +1545,14 @@ unsafe fn write_eggs(cache: &mut OrbPanes, eggs: &[Option<(orbs::Pill, EggLook)>
                 else { [255; 4] };
             write_pane(target, pill.band, size, 0.0, color);
             pane::set_alpha(target as *mut _, look.alpha);
+            #[cfg(feature = "diag")]
+            if let Some((frame, world)) = observed.filter(|_| _index >= 3) {
+                if let Some((point, _)) = world[_index] {
+                    use crate::runtime::diag_reload::{pack_floats, path_event};
+                    path_event(27, u64::from(frame), point, ((_index as u64 - 3) << 32) | pool as u64,
+                        pack_floats(pill.band));
+                }
+            }
             used[pool] += 1;
         }
     }
