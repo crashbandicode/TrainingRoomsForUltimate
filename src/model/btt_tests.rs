@@ -773,6 +773,11 @@ fn btt_live_placement_gesture_ownership_table() {
             let point = painted_cursor(&mode).expect("the snapped cursor must be visible");
             assert_eq!(point[1 - axis], 10., "native snap owns the perpendicular axis");
             assert!((point[axis] - anchor[axis]) * sign > 1., "snap must travel through repeat, style={style} direction={direction}");
+            // An unrelated fresh face button is not part of any of these
+            // bindings and must not hand their shoulder and direction back.
+            poll(&mut mode, &mut detector, &binds, style, snap, &mut was, 1 - axis);
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | direction | raw::Y,
+                &mut was, 1 - axis), quiet, "an extra physical Y is not in the configured chord, style={style} direction={direction}");
         }
 
         let (mut mode, _) = board(false);
@@ -813,6 +818,28 @@ fn btt_live_placement_gesture_ownership_table() {
     let result = poll(&mut mode, &mut detector, &binds, 5, raw::R | raw::DPAD_LEFT | raw::PLUS, &mut was, 0);
     assert_ne!(result.1 & Request::OpenMenu.bit(), 0, "the explicit extra button keeps the configured shortcut eligible");
     assert!(result.3, "the native Plus shortcut entrance also recognizes the explicit binding");
+}
+
+#[test]
+fn btt_live_gesture_menu_open_uses_the_detector_during_placement() {
+    use crate::model::{adapter::{Adapter, Style}, chords::bit as raw, menu::{chord::Chord, input::Button}};
+
+    let runtime = include_str!("../runtime/ui/input.rs");
+    assert!(runtime.contains("let raw_open = allowed && !crate::runtime::features::btt::placing();"));
+    assert!(runtime.contains("adapter.poll(buttons, style, open || popup, raw_open, shortcuts)"));
+    assert!(runtime.contains("chord_open && allowed && !open"));
+
+    let configured = [Chord(bits(&[R, DPAD_UP])), Chord::NONE];
+    let mut adapter = Adapter::new();
+    assert!(adapter.poll(raw::R | raw::DPAD_UP, Style::Pro, false, true, configured).open,
+        "the raw adapter can open that shortcut outside placement");
+
+    let mut adapter = Adapter::new();
+    assert!(!adapter.poll(raw::R | raw::DPAD_UP, Style::Pro, false, false, configured).open);
+    adapter.poll(0, Style::Pro, true, false, configured);
+    let step = adapter.poll(raw::DPAD_UP, Style::Pro, true, false, configured);
+    assert!(step.presses().any(|button| button == Button::Up),
+        "the already-open menu continues to own navigation while Placing");
 }
 
 #[test]
