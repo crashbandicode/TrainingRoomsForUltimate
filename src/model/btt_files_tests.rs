@@ -589,9 +589,10 @@ fn layout_checks_each_raw_limit_and_the_complete_v4_write() {
     store.overwrite("sized", &record).unwrap();
     let original = std::fs::read(&file).unwrap();
     assert_eq!(original.len(), 12288);
+    let longer_name = format!("{}!", record.name);
     assert_eq!(load_for_use(&root, "sized", Some(10)).unwrap(), (record, LayoutUse::OrderUnchanged));
-    assert!(matches!(use_file(&root, "sized", Some("Extended moving layout")),
-        Err(StoreError::FileTooLarge { max: 12288, .. })));
+    assert!(matches!(use_file(&root, "sized", Some(&longer_name)),
+        Err(StoreError::FileTooLarge { bytes: 12290, max: 12288 })));
     assert_eq!(std::fs::read(&file).unwrap(), original);
 
     let mut precision = fixture_precision();
