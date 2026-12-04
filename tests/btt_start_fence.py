@@ -72,7 +72,7 @@ def main():
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 PHASE
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 PAD
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ATTEMPT_CHANGE
@@ -168,7 +168,12 @@ impl Btt {
     fn path_draft(&self) -> Option<u8> { None }
     fn path_panel(&self) -> Option<u8> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
-    fn placement_chord_pad(&mut self, pad: Pad, owned: bool) -> Pad { assert!(!owned); pad }
+    fn resume_placement_input(&mut self) {}
+    fn eligible_placement_chord(&self, _: Pad, binding: u16) -> bool { binding != 0 }
+    fn placement_step_taken(&self, stepping: bool) -> u16 { if stepping { u16::MAX } else { 0 } }
+    fn placement_buttons(&mut self, pad: Pad, taken: u16) -> Pad {
+        Pad { held: pad.held & !taken, pressed: pad.pressed & !taken, ..pad }
+    }
     fn settle_path_edit(&mut self, _: impl FnMut(u32) -> Option<bool>) {}
     fn path_input(&mut self, pad: Pad, _: &mut impl FnMut(i32, ()) -> Option<u32>) -> Pad { pad }
     fn wrong_feedback(&mut self, _: u32, _: u32) {}
@@ -344,10 +349,13 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let sample = Sample { held, pressed, gamecube: false };
     let stick = [0.0; 2];
     let attack_stick = [0.0; 2];
-    let save = false;
+    let save_binding = 0;
+    let load_binding = if load { 1 << 6 } else { 0 };
     let save_at = save_epoch();
     let provisional = false;
-    let snap_owned = false;
+    let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+    let placement_taken = 0;
+    let native_step_free = true;
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
@@ -903,7 +911,7 @@ mod close_options {
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),
         ("SNAP_CHECK", item(btt, "pub(crate) fn snap_point_check(")),
-        ("SELECT", select.replace("super::tech", "tech").replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
+        ("SELECT", select.replace("crate::model::chords::logical::ZL", "6").replace("path_step_pending()", "step_load::path_step_pending()").replace("super::tech", "tech").replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
         ("COURSE_IMPL", item(btt, "impl CourseStart {")),
         ("COURSE_FENCE_IMPL", item(btt, "impl CourseFence {")),
         ("RETIRE_FN", item(runtime, "pub(super) fn retire_course_requests()").removeprefix("pub(super) ")),

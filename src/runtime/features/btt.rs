@@ -962,7 +962,7 @@ pub fn idle() -> bool {
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>, owns_input: bool, snap_owned: bool) -> bool {
+pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_free: bool) -> bool {
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8
         || !owns_input && phase != Phase::Ready as u8 && phase != Phase::Placing as u8
@@ -970,19 +970,25 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         return false;
     }
     let mut mode = BTT.lock();
+    let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
     if !owns_input || !on() || !running() || starting() {
-        mode.interrupt_input();
+        if mode.phase() == Phase::Placing {
+            mode.placement_buttons(buttons, u16::MAX);
+        } else {
+            mode.interrupt_input();
+        }
         return false;
     }
     let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
-    let (save, load) = keys.unwrap_or_default();
+    let (save_binding, load_binding) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let save_at = save_epoch();
     mode.cursor_epoch(super::egg_zone::epoch());
     let provisional = super::game_speed::one_frame()
         && super::game_speed::current() == crate::model::game_speed::Speed::OneFrame;
     if mode.pending_hot().is_some() {
+        mode.placement_buttons(buttons, u16::MAX);
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
             mode.set_cursor_provisional(provisional);
             publish_path_input(&mode, true);
@@ -996,8 +1002,19 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let layout_before = mode.placement_revision();
     mode.set_path_pad_style(sample.gamecube);
     mode.settle_path_edit(path_edit_result);
-    let pad = Pad { stick, held: sample.held, pressed: sample.pressed, save, load };
-    let pad = mode.placement_chord_pad(pad, snap_owned);
+    let step = 1 << crate::model::chords::logical::ZL;
+    let save = placement_taken != u16::MAX && mode.eligible_placement_chord(buttons, save_binding);
+    let load = placement_taken != u16::MAX && mode.eligible_placement_chord(buttons, load_binding);
+    let layout_taken = if save { save_binding } else { 0 } | if load { load_binding } else { 0 };
+    let stepping = native_step_free && provisional && path_step_pending() && sample.held & step != 0;
+    let step_taken = mode.placement_step_taken(stepping);
+    let taken = placement_taken | layout_taken | step_taken;
+    let pad = mode.placement_buttons(Pad {
+        stick, save: save && step_taken == 0, load: load && step_taken == 0, ..buttons
+    }, taken);
+    let pad = if taken == u16::MAX && mode.phase() == Phase::Placing {
+        Pad { stick: [0.; 2], ..pad }
+    } else { pad };
     let pad = mode.path_input(pad, &mut post_path_edit);
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
@@ -1016,6 +1033,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         retire_course_requests();
     }
     if mode.pending_hot().is_some() {
+        mode.placement_buttons(buttons, u16::MAX);
         let _ = commit_hot_load(&mut mode, |_, _| CourseCheck::Pending);
     }
     let _ = sync_course_geometry(&mut mode);
