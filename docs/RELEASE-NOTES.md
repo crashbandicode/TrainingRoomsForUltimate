@@ -14,7 +14,7 @@
 
 *The placement cursor stops at solid stage.* [Open the clip](media/btt-row-solid-stage-cursor.mp4)
 
-See the [v0.4.0 release document](CURRENT-RELEASE.md) for the download, changes, installation, test results and known limits.
+See the [v0.4.0 release page](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) for the download, changes, test results and known limits.
 
 <a id="release-notes-v030"></a>
 
@@ -70,8 +70,6 @@ v0.2.0 is rc.17 with one frame strip fix and new guides; it has run in Eden only
 | Every ARCropolis fork change on one page | [ARCropolis fork](ARCROPOLIS-FORK.md) |
 | New clips: macro options, replays, scenario marks, scrollback, ready fighters | [Recording](menu/recording.md), [Fighters & Stages](menu/fighters-and-stages.md) |
 
-<a id="v0-2-0-what-you-need"></a>
-
 ### v0.2.0: what you need
 
 | Thing | Upstream | Our fork | What the fork changes |
@@ -101,8 +99,6 @@ Runs: [Test provenance](TEST-PROVENANCE.md#v020-test-runs).
 | --- | --- |
 | File | `libtraining_rooms.nro`; its size and SHA-256 are in `manifest.json` and `SHA256SUMS.txt` |
 | Tag, footer | `v0.2.0`; the footer reads `0.2.0 · release` and the build's commit |
-
-<a id="v0-2-0-known-limits"></a>
 
 ### v0.2.0: known limits
 

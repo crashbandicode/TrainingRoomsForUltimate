@@ -24,7 +24,7 @@ How TrainingRooms works in Training and waiting rooms; see [Media](MEDIA.md) for
 
 ![The first-boot import, file by file: what is copied from the fork's folder, what is regenerated and what is left](decisions/S1-import-details.png)
 
-For the plugins and their install path, see [Getting started](guide/getting-started.md#installing).
+For the plugins and their install path, see [Install](CURRENT-RELEASE.md#install).
 
 | Detail | Decision record |
 | --- | --- |
@@ -50,7 +50,7 @@ flowchart LR
 | Move between pages or edit a value | [Menu navigation](guide/using-the-menu.md) |
 | Look up an action's factory binding | [Button chords](menu/display-and-controls.md#button-chords) |
 | Find a control that cannot be rebound | [Fixed controls](guide/controls.md#fixed-buttons) |
-| Identify the running build | [Read the menu footer](CURRENT-RELEASE.md#which-build-is-mine) |
+| Identify the running build | [Read the menu footer](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0#file) |
 
 Build tag in the menu footer <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/f35a747760aa9795cefaa3aef17e370d05655af9" autoplay muted loop playsinline controls></video> [Open the clip](media/rc11-footer-tag.mp4) · [Capture record, 2026-11-12](MEDIA.md)
 
