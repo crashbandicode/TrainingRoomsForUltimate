@@ -34,6 +34,34 @@ On 2026-12-04 the operator added **Any hit** to Target requirements. It keeps th
 
 The pictures are schematics, not game screens. Estimated price: 590–920 lines, 8–17 KiB of NRO, up to 5.5 KiB of BSS, no new hook. Built for v0.5.0. The release adds 52 KiB of NRO and 640 bytes of raw BSS, with the same 423 reserved BSS pages and no new hooks. A path's speed is stored as a number in the course file, so more steps need no new file format.
 
+## Break the Targets menu groups (2026-12-04): decided (operator)
+
+> also the menu seems a bit long and could probably use some organization or simplification any thoughts?
+
+> yes do the grouped menu in the corrected v0.5.0
+
+> six rows is fine
+
+The six-row layout was approved at 14:06Z. Paths adds a menu route to the course-wide preview in the [moving-targets decision](#btt-moving-targets).
+
+| Top row | Opens or shows |
+| --- | --- |
+| Start / Stop | Placing targets, Ready or Running |
+| Place targets | The placement view |
+| Paths ▸ | Trace target path, Target options, Preview course |
+| Hitboxes ▸ | Record Trace, Review Trace, Target requirements, Projectiles break targets, Wrong hit flash, Accuracy tracking |
+| Saved layouts | The stage’s layout list |
+| Run settings ▸ | Start from save state, Hit streak, CPU during a game |
+
+Record Trace and Projectiles break targets are always shown. Review Trace needs a session take. Target requirements, Wrong hit flash and Accuracy tracking also appear when the course holds hitbox choices from a saved layout. Those rows stay visible with choices retained under Any hit.
+
+The placement shortcuts still open their original controls. The stage’s layout list still opens directly and CPU during a game shares its setting with Eggs-ercise.
+
+![Six rows on the Break the Targets menu](decisions/btt-menu-groups.png)<br>
+*Break the Targets menu. Eden, 2026-12-04, build 9ae9e298.*
+
+Full 1920×1080 frame at 1.06 s in `menu-groups`, from the Surface run `btt-menu-groups-surface-4` using Eden’s built-in H.264 NVENC recorder.
+
 ## Release pages and hardware evidence (2026-12-03): decided (operator)
 
 - **Release pages.** Put release notes on the release pages. The docs link directly to the latest stable release. Stable means booted on hardware, including builds whose gameplay code is unchanged since a console test. Features the operator has yet to boot ship as a pre-release.
