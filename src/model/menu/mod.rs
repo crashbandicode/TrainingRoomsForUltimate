@@ -72,6 +72,7 @@ pub struct Env {
     /// The practice game the menu can stop.
     pub running: Option<Game>,
     pub eggs_finished: bool,
+    pub session_status: super::practice_games::SessionStatus,
 }
 
 impl Default for Env {
@@ -96,6 +97,7 @@ impl Default for Env {
             custom_stages: 0,
             running: None,
             eggs_finished: false,
+            session_status: super::practice_games::SessionStatus::Running,
         }
     }
 }
