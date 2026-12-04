@@ -1470,7 +1470,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         return;
     }
     let _scope = HookScope::enter_hook(HookId::HitboxOrbs);
-    RUN.lock().run.see(active, || view());
+    owner.eggs(|| RUN.lock().run.see(active, || view()));
     let board = scene.and_then(read_overlay_sample);
     let (eggs_orbs, targets_in_play) = board.as_ref().map_or(([None; 3], btt::TargetPictures::EMPTY), |s| s.pictures);
     // Resolve the editor handoff while this sample is held, so the first Running
