@@ -674,9 +674,70 @@ static STAGE: AtomicI32 = AtomicI32::new(NONE);
 static READ: AtomicBool = AtomicBool::new(false);
 /// The game thread's asks, in order; four is more than a player can ask for in one poll of the writer.
 static ASKS: Mailbox<(CourseEpoch, Ask), 4> = Mailbox::new();
-/// What the writer last listed (stage, its hot five, whether it answers a Save), and the last generation the game thread took.
-static RESULT: Published<(i32, Five, btt::SaveReceipt)> = Published::new((NONE, [None; HOT], btt::SaveReceipt::Listed));
+/// Latest catalog and the last catalog the game thread took.
+static RESULT: Published<(i32, Five, CatalogReceipt)> = Published::new((NONE, [None; HOT], CatalogReceipt::EMPTY));
 static SEEN: AtomicU32 = AtomicU32::new(0);
+
+/// A catalog replacement can carry unread Saves without changing the new list's order.
+#[derive(Clone, Copy)]
+struct CatalogReceipt {
+    catalog: u32,
+    latest_save: u32,
+    prior_save: u32,
+    latest_omission: u32,
+    direct: btt::SaveReceipt,
+}
+
+impl CatalogReceipt {
+    const EMPTY: Self = Self { catalog: 0, latest_save: 0, prior_save: 0, latest_omission: 0, direct: btt::SaveReceipt::Listed };
+
+    fn after(serial: u32, seen: u32) -> bool {
+        serial.wrapping_sub(seen) as i32 > 0
+    }
+
+    fn publish(self, seen: u32, same_stage: bool, direct: btt::SaveReceipt) -> Self {
+        use btt::SaveReceipt::{BatchOmitted, BatchSaved, Listed, Omitted, OmittedUnnamed};
+        let carry = |serial| if same_stage && Self::after(serial, seen) { serial } else { seen };
+        let mut next = Self {
+            catalog: self.catalog.wrapping_add(1), direct,
+            latest_save: carry(self.latest_save),
+            prior_save: carry(self.prior_save),
+            latest_omission: carry(self.latest_omission),
+        };
+        if direct != Listed {
+            next.prior_save = if matches!(direct, BatchSaved | BatchOmitted) { next.catalog } else { next.latest_save };
+            next.latest_save = next.catalog;
+            if matches!(direct, Omitted | OmittedUnnamed | BatchOmitted) {
+                next.latest_omission = next.catalog;
+            }
+        }
+        next
+    }
+
+    fn since(self, seen: u32) -> btt::SaveReceipt {
+        use btt::SaveReceipt::{BatchOmitted, BatchSaved, Listed, OmittedUnnamed, SavedUnnamed};
+        if !Self::after(self.latest_save, seen) { return Listed; }
+        let omitted = Self::after(self.latest_omission, seen);
+        if Self::after(self.prior_save, seen) {
+            return if omitted { BatchOmitted } else { BatchSaved };
+        }
+        // Only the original publication verified the saved file at the hot head.
+        if self.latest_save == self.catalog { return self.direct; }
+        if omitted { OmittedUnnamed } else { SavedUnnamed }
+    }
+}
+
+fn read_hot_five(stage: i32) -> Option<(Five, btt::SaveReceipt)> {
+    let seen = SEEN.load(Ordering::Relaxed);
+    if RESULT.generation() == seen { return None; }
+    let (listed_stage, five, receipt) = RESULT.read();
+    if !CatalogReceipt::after(receipt.catalog, seen) { return None; }
+    // Published can switch slots between checking its generation and copying.
+    // Acknowledge the serial in the copy so a carried notice is delivered once.
+    SEEN.store(receipt.catalog, Ordering::Release);
+    if listed_stage != stage { return None; }
+    Some((five, receipt.since(seen)))
+}
 static HUD: Published<crate::model::storage::FixedPath<96>> = Published::new(crate::model::storage::FixedPath::new());
 
 /// The game-thread's one-line HUD copy; the layout tick never waits on the mode.
@@ -1241,7 +1302,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             STAGE.store(stage, Ordering::Release);
             READ.store(true, Ordering::Release);
         }
-        if let Some((_, five, saved)) = RESULT.read_if_newer(&SEEN).filter(|r| r.0 == stage) {
+        if let Some((five, saved)) = read_hot_five(stage) {
             mode.adopt(five, saved);
         }
         if !on || starting() {
@@ -1579,6 +1640,7 @@ pub(super) fn service(sweep: &mut CourseSweep) {
 fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: btt::SaveReceipt,
     newest_saved: Option<&str>, sweep: &mut CourseSweep,
 ) {
+    let (previous_stage, _, previous) = RESULT.read();
     let five = {
         let mut bank = RULES.lock();
         btt::five_with_rules(rows, hot, |layout| bank.intern_layout(layout))
@@ -1587,7 +1649,9 @@ fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, save
     sweep.current_hot = five.each_ref().map(|slot| slot.as_ref().map(|entry| entry.rules));
     // A later Use or Delete can change the hot head before this publication.
     let named_save = five[0].as_ref().is_some_and(|first| newest_saved == Some(first.id.as_str()));
-    RESULT.publish((stage, five, if named_save { saved } else { saved.without_name() }));
+    let direct = if named_save { saved } else { saved.without_name() };
+    let receipt = previous.publish(SEEN.load(Ordering::Acquire), previous_stage == stage, direct);
+    RESULT.publish((stage, five, receipt));
 }
 
 #[derive(Clone, Copy)]
