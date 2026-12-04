@@ -121,29 +121,10 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 
 
 
-// The old source has no Ready button owner. On the candidate use its inherent production method.
-trait LegacyReadyButtonOwner {
-    fn ready_buttons(&mut self, pad: Pad, _taken: u16) -> Pad { pad }
-}
-impl LegacyReadyButtonOwner for Btt {}
-
 #[test]
 fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
     use crate::model::{chords::{self, bit as raw}, lobby_speed::StepKeep};
 
-    let native = include_str!("../runtime/features/chords.rs");
-    let keep_selection = native.split_once("let btt_plus_keep = ").unwrap().1
-        .split_once("let took = ").unwrap().0;
-    let old_selection = "if reentry { 0 } else { BTT_PLUS_KEPT.load(Ordering::Relaxed) };";
-    let ready_uses_modal_mark = if keep_selection.trim() == old_selection {
-        false
-    } else {
-        assert!(keep_selection.contains("if btt::ready_for_input() { modal_plus_keep } else { 0 }"));
-        assert!(native.contains("let modal_plus_keep = if reentry { 0 } else { PLUS_KEPT.load(Ordering::Relaxed) };"));
-        true
-    };
-    assert!(native.contains("if modal || accepted || btt_placing || btt_plus_keep != 0"));
-    assert!(native.contains("BTT_PLUS_KEPT.store(if btt_placing || btt_plus_keep != 0 { kept } else { 0 }, Ordering::Relaxed)"));
     let refresh = |previous: u32, current: u32| [current, previous, current & !previous, previous & !current];
     let pause = |[current, _, just_down, _]: [u32; 4]| current & just_down & raw::PLUS != 0;
     let mut sim = ready_with_three();
@@ -155,7 +136,8 @@ fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
     assert_eq!(modal_mark, raw::PLUS);
     assert!(!pause(masked));
     let held_return = refresh(masked[0], raw::PLUS);
-    let ready_mark = if ready_uses_modal_mark { modal_mark } else { 0 };
+    assert_eq!(chords::btt_plus_keep(false, 0, modal_mark), 0);
+    let ready_mark = chords::btt_plus_keep(sim.btt.phase() == Phase::Ready, 0, modal_mark);
     let (held, edge) = StepKeep(ready_mark).seen(held_return);
     let sample = chords::Sample::of(5, held, edge);
     let (carry, stock) = if ready_mark != 0 {
@@ -177,8 +159,6 @@ fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
 #[test]
 fn btt_ready_button_handback_requires_real_repress_and_observes_both_axes() {
     use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
-    let runtime = include_str!("../runtime/features/btt.rs");
-    assert!(runtime.contains("mode.interrupt_input()"));
     let left = [0.75, -0.25];
     let right = [0.25, -0.75];
     for style in [5, STYLE_GAMECUBE] {

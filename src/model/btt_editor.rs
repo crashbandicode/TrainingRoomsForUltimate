@@ -178,6 +178,14 @@ impl Btt {
         Self::admit_buttons(p, !withheld)
     }
 
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn ready_buttons(&mut self, p: Pad, taken: u16) -> Pad {
+        if self.phase != Phase::Ready { return p; }
+        let withheld = self.placement_input.observe(p.held, taken);
+        // Ready still needs physical held Plus/Minus and both actual sticks.
+        Pad { pressed: p.pressed & !withheld, ..p }
+    }
+
     pub(super) fn resume_placement_input(&mut self) {
         if self.phase == Phase::Placing {
             self.placement_input.return_control();
