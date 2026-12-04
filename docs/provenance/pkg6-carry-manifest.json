@@ -13857,7 +13857,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "31e08c74c7405e893aa1511d496603647886854eee95e8eeda89d286ce225f68",
+   "dest_sha256": "f71726e0f9b821f889f299dd13b0c998b2db70094afdbf8f298f452b4802d22a",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16045,6 +16045,21 @@
      "old": "        {\n            return;\n        }\n        state.presented.rebuild(state.loaded, entry as usize, live)\n    };\n    REBUILT[role as usize].store(false, Ordering::Release);\n    let Rebuild::Republish((_, published, kind)) = rebuild else { return; };\n    if published != owner {\n        return;\n    }\n    {\n        mii_hud_portrait::represent(entry, owner, kind);\n        // WP-P shadow readback after the native reset republish (the L+R+A class).\n        crate::runtime::roster::presentation::shadow_readback(BASE.load(Ordering::Acquire), owner, kind, false, \"native reset\");\n    }\n}\n\n#[repr(C)]\n",
      "new": "        {\n            return;\n        }\n        state.presented.rebuild(state.loaded, entry as usize, owner, live)\n    };\n    REBUILT[role as usize].store(false, Ordering::Release);\n    let Rebuild::Republish((_, _, kind)) = rebuild else { return; };\n    if TrioFighter::supports_form(kind) {\n        // The native listener reads the live owner's E+0x19 for this slot.\n        refresh_hud(entry, owner, kind);\n    } else {\n        mii_hud_portrait::represent(entry, owner, kind);\n    }\n    // WP-P shadow readback after the native reset republish (the L+R+A class).\n    crate::runtime::roster::presentation::shadow_readback(BASE.load(Ordering::Acquire), owner, kind, false, \"native reset\");\n}\n\n#[repr(C)]\n",
      "reason": "Refresh a verified Training role's live costume using existing event1d after native reset restores the cached CSS palette."
+    },
+    {
+     "old": "        Self::Direct(FighterLook::relative(fighter))\n    }\n}\n\n",
+     "new": "        Self::Direct(FighterLook::relative(fighter))\n    }\n}\n\nfn resolve_form_palette(role: Role, look: FighterLook, inherited: u8) -> Option<u8> {\n    let costume = look.requested_costume(inherited)?;\n    if let (None, Some(form)) = (look.costume(), look.fighter.form()) {\n        crate::runtime::diag_log::form_palette(matches!(role, Role::Cpu), look.kind(), form.index(), inherited, costume);\n    }\n    Some(costume)\n}\n\n",
+     "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
+    },
+    {
+     "old": "/// to the native scene teardown; never clear its flags or force its state ahead.\npub fn scene_changed(mode: game_mode::Mode) {\n    EDITOR_RETURN.lock().scene_changed();\n    // CRASH-0900 review R3: a deferred L+R+A reset never outlives its scene.\n",
+     "new": "/// to the native scene teardown; never clear its flags or force its state ahead.\npub fn scene_changed(mode: game_mode::Mode) {\n    crate::runtime::diag_log::retire_evidence();\n    EDITOR_RETURN.lock().scene_changed();\n    // CRASH-0900 review R3: a deferred L+R+A reset never outlives its scene.\n",
+     "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
+    },
+    {
+     "old": "        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)\n    } else if let Selection::Direct(look) = request.selection {\n        look.requested_costume(inherited)\n    } else {\n        target.requested_costume(inherited)\n    };\n    let saved_costume = request.requester == Requester::SavedCostume;\n",
+     "new": "        original_pick(role).map(|(_, colour)| colour).filter(|&colour| colour <= 7)\n    } else if let Selection::Direct(look) = request.selection {\n        resolve_form_palette(role, look, inherited)\n    } else {\n        resolve_form_palette(role, FighterLook::relative(target), inherited)\n    };\n    let saved_costume = request.requester == Requester::SavedCostume;\n",
+     "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
     }
    ]
   },
@@ -26011,7 +26026,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "f705cd91aad605285696cf0d0a31523a092b3784fe308ca9d9aa35fda0598dbc",
+   "dest_sha256": "164196705fc4cda9e64d574e835c0335fecea885585abc3a3cf7bdf7fcd8f80a",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -27359,6 +27374,16 @@
      "old": "    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
      "new": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
      "reason": "Keep the live owned costume when only the Ice Climbers partner count changes; stage the byte before the existing reload and palette receipts."
+    },
+    {
+     "old": "                let inherited = expected.descriptor[0x41];\n                let colour = if let Some(value) = restore {\n                    value.requested_costume(inherited)\n                } else if let Some(look) = request.direct_choice() {\n                    look.requested_costume(inherited)\n                } else {\n                    step.cursor.and_then(|_| menu.cpu_roster.choice(kind))\n                        .and_then(|fighter| fighter.requested_costume(inherited))\n                };\n                if let Some(colour) = colour {\n",
+     "new": "                let inherited = expected.descriptor[0x41];\n                let colour = if let Some(value) = restore {\n                    value.costume.or_else(|| resolve_form_palette(Role::Cpu, FighterLook::relative(value.fighter), inherited))\n                } else if let Some(look) = request.direct_choice() {\n                    resolve_form_palette(Role::Cpu, look, inherited)\n                } else {\n                    step.cursor.and_then(|_| menu.cpu_roster.choice(kind))\n                        .and_then(|fighter| resolve_form_palette(Role::Cpu, FighterLook::relative(fighter), inherited))\n                };\n                if let Some(colour) = colour {\n",
+     "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
+    },
+    {
+     "old": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];\n",
+     "new": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n        if restore.is_none() && !current.layout.waiting() {\n            crate::runtime::diag_log::ic_refresh(true, descriptor_kind(&descriptor), descriptor[0x41], descriptor[0x28] == 1);\n        }\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];\n",
+     "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
     }
    ]
   },
@@ -28362,7 +28387,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "d474f7c7fa538b3cb8435728e79eadc22fd57b3b0ffe899c2d9bdce2b644aeee",
+   "dest_sha256": "309e3242bec37a5c7ac5fc9a2dfc2124dfb4ab4f6ff1992718c2603b7cbde2bd",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -29655,6 +29680,16 @@
      "old": "    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
      "new": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];",
      "reason": "Keep the live owned costume when only the Ice Climbers partner count changes; stage the byte before the existing reload and palette receipts."
+    },
+    {
+     "old": "                let inherited = expected.descriptor[0x41];\n                let colour = if let Some(value) = restore {\n                    value.requested_costume(inherited)\n                } else if let Some(look) = request.direct_choice() {\n                    look.requested_costume(inherited)\n                } else {\n                    step.cursor.and_then(|_| menu.player_roster.choice(kind))\n                        .and_then(|fighter| fighter.requested_costume(inherited))\n                };\n                if let Some(colour) = colour {\n",
+     "new": "                let inherited = expected.descriptor[0x41];\n                let colour = if let Some(value) = restore {\n                    value.costume.or_else(|| resolve_form_palette(Role::Player, FighterLook::relative(value.fighter), inherited))\n                } else if let Some(look) = request.direct_choice() {\n                    resolve_form_palette(Role::Player, look, inherited)\n                } else {\n                    step.cursor.and_then(|_| menu.player_roster.choice(kind))\n                        .and_then(|fighter| resolve_form_palette(Role::Player, FighterLook::relative(fighter), inherited))\n                };\n                if let Some(colour) = colour {\n",
+     "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
+    },
+    {
+     "old": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];\n",
+     "new": "    if request.refresh_partners() {\n        descriptor[0x41] = current.descriptor[0x41];\n        if restore.is_none() && !current.layout.waiting() {\n            crate::runtime::diag_log::ic_refresh(false, descriptor_kind(&descriptor), descriptor[0x41], descriptor[0x28] == 1);\n        }\n    }\n    let colour_change = descriptor[0x41] != current.descriptor[0x41];\n",
+     "reason": "Record the first native Training relative palette resolution or managed partner refresh and retire pending evidence on scene change."
     }
    ]
   },
