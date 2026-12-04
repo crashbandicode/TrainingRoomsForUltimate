@@ -30,13 +30,13 @@
 | Goal | What to do |
 |---|---|
 | <a id='practise-a-combo-or-cut-a-take'></a><a id='combos'></a><a id='getting-a-combo'></a>Drill recent hits | **Combos & Sequences → + Save last combo…**; name it and retry. |
-| Drill an existing file | In the Player view, select the combo and choose **Drill**. |
+| Drill an existing file | In Player view, choose the combo’s **Drill**. |
 | Turn a take into a drill | **Make combo**: linked hits become a combo; contactless inputs become a drill. |
 | Nothing was saved | A lone hit or idle take saves nothing. |
 | <a id='how-a-combo-is-graded'></a>Read the grade | Match the move and timed inputs; the [strip's TRUE verdict](frame-strip.md#link) isn't required. |
-| <a id='input-drills'></a>Practise movement | **DRILLS → + Record drill…**; Record starts and stops it. [Clip](../media/tut-input-drill-record.mp4) |
+| <a id='input-drills'></a>Practise movement | **DRILLS → + Record drill…**. Record starts/stops. <video src="../media/tut-input-drill-record.mp4" autoplay muted loop playsinline controls></video><br> *Record, run, 1/1. v0.4.1, 2026-12-04.*<br> [Open the clip](../media/tut-input-drill-record.mp4) |
 | Preview an input drill | X plays its take on Player 1; B stops. |
-| <a id='sequences-and-the-one-drill'></a>Chain hit combos into a drill | **+ New sequence** numbers hit combos; a drop takes you back to the first. |
+| <a id='sequences-and-the-one-drill'></a>Chain hit combos into a drill | **+ New sequence** numbers hit combos. A drop restarts at the first. |
 | Share a combo | [Copy its JSON file](combos.md) without sharing the rest of your library. |
 
 ## Crop
