@@ -595,7 +595,7 @@ pub static ROWS: [Row; 203] = [
     r(BTT_HITBOXES, "Record Trace", "btt_record_trace", Control::Editor(Editor::RecordTrace),
       "Press your Record chord, then perform the move as Player 1.\nPress Record again to review the hitboxes."),
     Row { vis: Vis::Trace, ..r(BTT_HITBOXES, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
-      "Step through the trace to choose hitboxes.\nL/R steps through your selections. A removes one. Y twice clears all.") },
+      "Step through the trace to choose hitboxes.\nL/R browses selections. A removes one. Y twice clears all.") },
     Row { vis: Vis::TraceOrChoices, ..r(BTT_HITBOXES, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target", "Any hit"]),
       "Any hit lets ordinary hits break targets and keeps your choices.\nAny selected or Random per target uses them again.") },
     r(BTT_HITBOXES, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),

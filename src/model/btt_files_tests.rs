@@ -455,7 +455,7 @@ fn any_hit_layout_keeps_inactive_rules_through_save_and_load() {
     let saved = store.load(&id).unwrap();
     assert_eq!(saved.schema_version, 4);
     assert_eq!(saved.precision.selections, fixture_precision().selections);
-    assert_eq!(serde_json::to_value(&saved.precision.options).unwrap()["any"], true);
+    assert_eq!(serde_json::to_value(saved.precision.options).unwrap()["any"], true);
     let mut bank = CourseRuleBank::new();
     let off = bank.intern_layout(&saved).unwrap();
     assert!(!bank.geometry(off).unwrap().2, "ordinary scoring must not request trace hit identity");
