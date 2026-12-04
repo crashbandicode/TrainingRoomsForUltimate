@@ -1018,9 +1018,7 @@ fn sub_screen_keys_match_the_page() {
     let mut m = running(Game::Btt);
     on_list(&mut m, Game::Eggs);
     m.press(Button::A);
-    for _ in 0..4 {
-        m.press(Button::Down);
-    }
+    focus_btt_subrow(&mut m, "eggsercise_speed");
     assert_eq!(frame(&m).help[1].string_lossy(), "Targets stay still");
 }
 
