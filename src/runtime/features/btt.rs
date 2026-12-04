@@ -19,7 +19,7 @@ use crate::model::btt::motion::PathEdit;
 use crate::model::btt_precision::{Attempt, IssuerClock, NumberedRule, Part, ScoringFrame, Summary, Verdict};
 use crate::model::chords::{field, Sample};
 use crate::model::cpu::rng::Rng;
-use crate::model::eggs::{self, View};
+use crate::model::eggs;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::Game;
 use crate::model::settings::Snapshot;
@@ -99,6 +99,13 @@ struct CourseEpoch {
 
 fn course_epoch() -> CourseEpoch {
     CourseEpoch { layout: COURSE_EPOCH.load(Ordering::Acquire), scene: super::practice::btt_scene_generation() }
+}
+
+/// Save is a historical input snapshot. Edits of its original layout do not
+/// revoke it, but leaving this practice activation does.
+fn save_epoch() -> CourseEpoch {
+    let (activation, _) = super::practice::activation();
+    CourseEpoch { layout: activation as u32, scene: (activation >> 32) as u32 }
 }
 
 #[derive(Clone, Copy)]
@@ -300,6 +307,7 @@ fn sync_course_geometry(mode: &mut Btt) -> bool {
 /// Finish an input-owned chord in place. If the writer owns the bank, keep
 /// both the old published course and the exact selected hot entry until retry.
 fn commit_hot_load(mode: &mut Btt, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) -> bool {
+    if ASKS.has_held() || mode.placement_pending() { return false; }
     let Some(hot) = mode.pending_hot().copied() else { return true; };
     let epoch = course_epoch();
     match check_loaded_terrain(mode, &hot, epoch, certify) {
@@ -354,9 +362,13 @@ fn check_loaded_terrain(mode: &mut Btt, hot: &Hot, epoch: CourseEpoch, certify: 
     certify(hot, load)
 }
 
-/// Only P1's primary fighter pass can certify a load against live stage geometry.
+/// Only P1's primary fighter pass owns live terrain certification.
+fn owns_terrain_pass(fighter: usize, stage: i32) -> bool {
+    stage >= 0 && unsafe { natives::module_accessor(0) } == Some(fighter)
+}
+
 fn certify_loaded_terrain(fighter: usize, stage: i32, hot: &Hot, load: &mut btt::TerrainLoad) -> CourseCheck {
-    if stage < 0 || unsafe { natives::module_accessor(0) } != Some(fighter) { return CourseCheck::Pending; }
+    if !owns_terrain_pass(fighter, stage) { return CourseCheck::Pending; }
     let terrain = unsafe { LiveTerrain::new(fighter, stage) };
     let batch = {
         let Some(bank) = RULES.try_lock() else { return CourseCheck::Pending; };
@@ -617,12 +629,14 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// The mode's phase (`Phase as u8`, 0 Off), for the poll and the chords before they take the lock.
 static PHASE: AtomicU8 = AtomicU8::new(0);
-static PATH_STEP: AtomicBool = AtomicBool::new(false);
+// High bit permits a step; the low bits supply an optional One Frame strip prompt.
+const STEP_NEEDED: u8 = 1 << 7;
+static PATH_STEP: AtomicU8 = AtomicU8::new(0);
 static PATH_MODAL: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn path_step_pending() -> bool {
     if !placing() { return false; }
-    if PATH_STEP.load(Ordering::Acquire) { return true; }
+    if PATH_STEP.load(Ordering::Acquire) & STEP_NEEDED != 0 { return true; }
     if !COURSE_FENCE.pending() { return false; }
     COURSE_REPLIES.try_lock().is_some_and(|ready| {
         matches!(ready.front(), Some((request, CourseChange::Load(hot)))
@@ -643,9 +657,19 @@ pub(crate) fn advance_path_preview() {
     }
 }
 
-fn publish_path_input(mode: &Btt) {
-    let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving);
-    PATH_STEP.store(mode.path_waits_for_frame() || terrain_pending, Ordering::Release);
+fn publish_path_input(mode: &Btt, from_poll: bool) {
+    let held_save = ASKS.has_held();
+    let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving)
+        || mode.placement_pending() || held_save;
+    let permit = mode.path_waits_for_frame() || terrain_pending;
+    let step = mode.placement_step(held_save);
+    let show = step != btt::PlacementStep::None && if from_poll {
+        super::game_speed::one_frame() && super::game_speed::current() == crate::model::game_speed::Speed::OneFrame
+    } else {
+        PATH_STEP.load(Ordering::Relaxed) & !STEP_NEEDED != 0
+    };
+    let prompt = if show { step as u8 } else { 0 };
+    PATH_STEP.store(if permit { STEP_NEEDED | prompt } else { 0 }, Ordering::Release);
     PATH_MODAL.store(mode.preview_tick().is_some() || mode.path_panel().is_some(), Ordering::Release);
 }
 
@@ -661,14 +685,82 @@ static STAGE: AtomicI32 = AtomicI32::new(NONE);
 static READ: AtomicBool = AtomicBool::new(false);
 /// The game thread's asks, in order; four is more than a player can ask for in one poll of the writer.
 static ASKS: Mailbox<(CourseEpoch, Ask), 4> = Mailbox::new();
-/// What the writer last listed (stage, its hot five, whether it answers a Save), and the last generation the game thread took.
-static RESULT: Published<(i32, Five, bool)> = Published::new((NONE, [None; HOT], false));
+/// Latest catalog and the last catalog the game thread took.
+static RESULT: Published<(i32, Five, CatalogReceipt)> = Published::new((NONE, [None; HOT], CatalogReceipt::EMPTY));
 static SEEN: AtomicU32 = AtomicU32::new(0);
+
+/// A catalog replacement can carry unread Saves without changing the new list's order.
+#[derive(Clone, Copy)]
+struct CatalogReceipt {
+    catalog: u32,
+    latest_save: u32,
+    prior_save: u32,
+    latest_omission: u32,
+    direct: btt::SaveReceipt,
+}
+
+impl CatalogReceipt {
+    const EMPTY: Self = Self { catalog: 0, latest_save: 0, prior_save: 0, latest_omission: 0, direct: btt::SaveReceipt::Listed };
+
+    fn after(serial: u32, seen: u32) -> bool {
+        serial.wrapping_sub(seen) as i32 > 0
+    }
+
+    fn publish(self, seen: u32, same_stage: bool, direct: btt::SaveReceipt) -> Self {
+        use btt::SaveReceipt::{BatchOmitted, BatchSaved, Listed, Omitted, OmittedUnnamed};
+        let carry = |serial| if same_stage && Self::after(serial, seen) { serial } else { seen };
+        let mut next = Self {
+            catalog: self.catalog.wrapping_add(1), direct,
+            latest_save: carry(self.latest_save),
+            prior_save: carry(self.prior_save),
+            latest_omission: carry(self.latest_omission),
+        };
+        if direct != Listed {
+            next.prior_save = if matches!(direct, BatchSaved | BatchOmitted) { next.catalog } else { next.latest_save };
+            next.latest_save = next.catalog;
+            if matches!(direct, Omitted | OmittedUnnamed | BatchOmitted) {
+                next.latest_omission = next.catalog;
+            }
+        }
+        next
+    }
+
+    fn since(self, seen: u32) -> btt::SaveReceipt {
+        use btt::SaveReceipt::{BatchOmitted, BatchSaved, Listed, OmittedUnnamed, SavedUnnamed};
+        if !Self::after(self.latest_save, seen) { return Listed; }
+        let omitted = Self::after(self.latest_omission, seen);
+        if Self::after(self.prior_save, seen) {
+            return if omitted { BatchOmitted } else { BatchSaved };
+        }
+        // Only the original publication verified the saved file at the hot head.
+        if self.latest_save == self.catalog { return self.direct; }
+        if omitted { OmittedUnnamed } else { SavedUnnamed }
+    }
+}
+
+fn read_hot_five(stage: i32) -> Option<(Five, btt::SaveReceipt)> {
+    let seen = SEEN.load(Ordering::Relaxed);
+    if RESULT.generation() == seen { return None; }
+    let (listed_stage, five, receipt) = RESULT.read();
+    if !CatalogReceipt::after(receipt.catalog, seen) { return None; }
+    // Published can switch slots between checking its generation and copying.
+    // Acknowledge the serial in the copy so a carried notice is delivered once.
+    SEEN.store(receipt.catalog, Ordering::Release);
+    if listed_stage != stage { return None; }
+    Some((five, receipt.since(seen)))
+}
 static HUD: Published<crate::model::storage::FixedPath<96>> = Published::new(crate::model::storage::FixedPath::new());
 
 /// The game-thread's one-line HUD copy; the layout tick never waits on the mode.
 pub fn hud() -> crate::model::storage::FixedPath<96> {
     if DEPARTED.load(Ordering::Acquire) { return crate::model::storage::FixedPath::new(); }
+    if placing() {
+        if let Some(prompt) = btt::PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED) {
+            let mut text = FixedPath::new();
+            let _ = text.write_str(prompt);
+            return text;
+        }
+    }
     HUD.read()
 }
 
@@ -788,6 +880,10 @@ pub fn placing() -> bool {
 
 /// Publish the phase and placing bit while the BTT lock is held.
 fn set_phase(phase: Phase) {
+    if phase != Phase::Placing && PHASE.load(Ordering::Relaxed) == Phase::Placing as u8 {
+        discard_held_saves();
+        PATH_STEP.store(0, Ordering::Release);
+    }
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Relaxed);
     if (attempt & 1 != 0) != (phase == Phase::Running) {
         POST_SIM_ATTEMPT.store(attempt.wrapping_add(1), Ordering::Release);
@@ -846,12 +942,14 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let mut mode = BTT.lock();
+    let save_at = save_epoch();
+    if !on() || !running() || starting() { return false; }
     if mode.pending_hot().is_some() {
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
-            publish_path_input(&mode);
+            publish_path_input(&mode, true);
             return mode.phase() == Phase::Placing;
         }
-        dispatch(&mut mode, true);
+        dispatch(&mut mode, true, save_at);
     }
     if mode.pending_hot().is_none() {
         apply_course_changes(&mut mode, stage(), false, |_, _| CourseCheck::Pending);
@@ -864,15 +962,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
-        else { mode.feed_cursor(pad, |id, from, to| {
-            let clipped = super::egg_zone::with_main(id, Some(from), |main| crate::model::edge_juggle::perfect::stop_cursor(main, from, to)).unwrap_or(to);
-            #[cfg(feature = "diag")]
-            if clipped != to {
-                use crate::runtime::diag_reload::{pack_floats, path_event};
-                path_event(23, id as u64, from, pack_floats(to), pack_floats(clipped));
-            }
-            clipped
-        }) };
+        else { mode.feed_cursor(pad, stop_trace_pen) };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
         retire_course_requests();
@@ -885,21 +975,47 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
         let stage = mode.stage_id();
         mode.sample_path_cursor(false, |from, to| super::btt_terrain::mapped(stage, from, to), &mut post_path_edit);
     }
-    publish_path_input(&mode);
+    dispatch(&mut mode, true, save_at);
+    publish_path_input(&mode, true);
     set_phase(mode.phase());
     // Input-owned changes (cursor, count, phase) are published here: no fighter pass runs while the game is held.
     if !starting() {
         capture.submit(|| mode.practice_fields());
     }
-    dispatch(&mut mode, true);
     hide
+}
+
+// Input can only clip the active pen against the cached outline. The live
+// fighter pass must still certify every candidate that might be saved.
+fn stop_trace_pen(stage: i32, from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
+    let clipped = super::egg_zone::with_main(stage, Some(from), |main| {
+        crate::model::edge_juggle::perfect::stop_cursor(main, from, to)
+    }).unwrap_or(to);
+    #[cfg(feature = "diag")]
+    if clipped != to {
+        use crate::runtime::diag_reload::{pack_floats, path_event};
+        path_event(23, stage as u64, from, pack_floats(to), pack_floats(clipped));
+    }
+    clipped
 }
 
 /// Post in input order, under the game-owned mode lock; no worker takes it. A run's start (`init`: a Start, Plus from Placing,
 /// a loaded layout; not a purple break or Done) enters Ready by its course restore when that is on, else asks for the buffs.
-fn dispatch(mode: &mut Btt, init: bool) {
+fn dispatch(mode: &mut Btt, init: bool, save_at: CourseEpoch) {
     if let Some(ask) = mode.take_ask() {
-        if !ASKS.post((course_epoch(), ask)) {
+        let posted = if ask.save_needs_check() {
+            let posted = ASKS.post_held((save_at, ask));
+            // Scene retirement does not take BTT. Cover a departure between
+            // its mailbox scan and this reservation becoming readable.
+            if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+                discard_held_saves();
+            }
+            posted
+        } else {
+            let epoch = if matches!(ask, Ask::Save(..)) { save_at } else { course_epoch() };
+            ASKS.post((epoch, ask))
+        };
+        if !posted {
             diagnostic(format_args!("[Btt] layout ask dropped {ask:?}: the writer is behind"));
         }
     }
@@ -917,16 +1033,14 @@ fn dispatch(mode: &mut Btt, init: bool) {
     publish_course_roots(mode);
 }
 
-/// The layout tick supplies the camera and reads the input-driven editor in one pass.
-pub(crate) fn editor_pictures(active: bool, read_camera_view: impl FnOnce() -> Option<View>,
+/// The layout tick reads the input-driven editor.
+pub(crate) fn editor_pictures(active: bool,
     paths: Option<&mut Option<PathHud>>) -> Option<TargetPictures> {
     if !active || !running() {
         return None;
     }
-    let seen = read_camera_view();
-    let mut mode = BTT.lock();
+    let mode = BTT.lock();
     if !mode.paths_current() { return None; }
-    mode.see(seen);
     let looks = mode.editor_pictures()?;
     #[cfg(feature = "diag")]
     if mode.phase() == Phase::Placing && crate::runtime::diag_reload::path_observing() {
@@ -967,9 +1081,14 @@ pub(crate) fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> Targe
     })
 }
 
+fn discard_held_saves() {
+    ASKS.resolve_held(|(_, ask)| *ask = Ask::Discard);
+}
+
 /// Native scene departure is independent of an entry lease or a fighter frame.
 pub(super) fn retire_scene() {
     DEPARTED.store(true, Ordering::Release);
+    discard_held_saves();
     published::WIZARDS.set_up(Kind::BttPlacing, false);
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
 }
@@ -977,7 +1096,7 @@ pub(super) fn retire_scene() {
 fn retire_departed_mode(mode: &mut Btt, outside_practice: bool) -> bool {
     if !(DEPARTED.load(Ordering::Acquire) || outside_practice && mode.phase() != Phase::Off) { return false; }
     mode.close_menu(false, false);
-    publish_path_input(mode);
+    publish_path_input(mode, false);
     let _ = mode.take_ask();
     mode.take_reload();
     if mode.streak.enabled() { mode.streak.restart(false); }
@@ -994,12 +1113,15 @@ pub fn reset() {
     let mut mode = BTT.lock();
     if !retire_departed_mode(&mut mode, false) {
         mode.reset();
+        discard_held_saves();
+        publish_path_input(&mode, false);
         set_phase(mode.phase());
         super::hitbox::expire_trace_receipts();
     }
 }
 
 fn apply_course_changes(mode: &mut Btt, stage: i32, fighter_pass: bool, certify: impl Fn(&Hot, &mut btt::TerrainLoad) -> CourseCheck) {
+    if ASKS.has_held() || mode.placement_pending() { return; }
     loop {
         let Some(mut ready) = COURSE_REPLIES.try_lock() else { return; };
         let Some(&(request, change)) = ready.front() else { return; };
@@ -1136,6 +1258,38 @@ unsafe fn score_attempt(
     broken
 }
 
+/// Called only during the admitted P1 placement pass.
+#[inline(never)]
+unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: CourseEpoch) {
+    let terrain = LiveTerrain::new(at, stage);
+    let mut refused_save = false;
+    ASKS.resolve_held(|(epoch, ask)| {
+        if *epoch != save_at || save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+            *ask = Ask::Discard;
+            return;
+        }
+        ask.check_save(|point| terrain.point(point));
+        if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) {
+            *ask = Ask::Discard;
+        } else {
+            refused_save |= matches!(ask, Ask::Discard);
+        }
+    });
+    if save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
+        mode.check_placements(|point| {
+            let check = terrain.point(point);
+            if save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
+                check
+            } else {
+                crate::model::btt_terrain::PointCheck::Unread
+            }
+        });
+        if refused_save { mode.refused_save(); }
+    } else {
+        mode.discard_placements();
+    }
+}
+
 /// P1's pass (`at`: the fighter's accessor, `top` its top joint; entry 0, Ice Climbers' Nana too; the game thread), after the fighter
 /// pass's reads: the stage, the layout file, the menu close, the run, the notice and the camera. `hit(spot)` says whether a live hit
 /// of P1's breaks a target there (the caller's pills and rule); the number of breaks is returned (the hitlag).
@@ -1144,23 +1298,28 @@ unsafe fn score_attempt(
 /// `at` is a live fighter's accessor.
 unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
     let owners = published::input_owners();
-    // The mode's camera and the stage's range (the normal placing box) where `btt::own_camera` says; elsewhere the game's own
-    // camera and the fallback box.
     let native = btt::own_camera(facts);
-    let range = native.then(|| natives::camera_limit_range()).flatten();
     let stage = natives::stage_id();
-    if native && on() && (placing() || starting()) {
+    let editing = on() && (placing() || starting());
+    let blast = if editing && stage >= 0 && !super::states::is_loading() {
+        super::egg_zone::blast()
+    } else {
+        None
+    };
+    if native && editing {
         super::egg_zone::prepare_body(at, stage);
     }
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
     let Some(mut mode) = BTT.try_lock() else { return 0; };
     retire_departed_mode(&mut mode, false);
+    let save_at = save_epoch();
     let on = on();
     let mut broken = 0;
-    mode.sense(range, top[1]);
+    mode.sense(blast, top[1]);
     {
         let was_placing = mode.phase() == Phase::Placing;
         if stage >= 0 && mode.enter(stage) {
+            discard_held_saves();
             super::hitbox::expire_trace_receipts();
             COURSE.cancel();
             retire_course_requests();
@@ -1168,12 +1327,21 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             STAGE.store(stage, Ordering::Release);
             READ.store(true, Ordering::Release);
         }
-        if let Some((_, five, saved)) = RESULT.read_if_newer(&SEEN).filter(|r| r.0 == stage) {
+        if let Some((five, saved)) = read_hot_five(stage) {
             mode.adopt(five, saved);
         }
+        if !on || starting() {
+            mode.discard_placements();
+            discard_held_saves();
+        } else if mode.phase() == Phase::Placing && !owners.covers_strip() && !super::states::buff_hold()
+            && (mode.placement_pending() || ASKS.has_held()) && owns_terrain_pass(at, stage)
+        {
+            check_placements_live(&mut mode, at, stage, save_at);
+        }
+        publish_path_input(&mode, false);
         let certify = |hot: &Hot, load: &mut btt::TerrainLoad| certify_loaded_terrain(at, stage, hot, load);
         if mode.pending_hot().is_some() && commit_hot_load(&mut mode, certify) {
-            dispatch(&mut mode, true);
+            dispatch(&mut mode, true, save_at);
         }
         if mode.pending_hot().is_none() {
             apply_course_changes(&mut mode, stage, true, certify);
@@ -1199,14 +1367,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                 let _ = sync_course_geometry(&mut mode);
             }
         }
-        mode.check_placements(|point| {
-            if !native || super::egg_zone::with_main(stage, None, |main| crate::model::edge_juggle::perfect::on_main_boundary(main, point)) == Some(true) {
-                return None;
-            }
-            let blast = super::tech_surfaces::blast_bounds()?;
-            crate::model::stage_geometry::placement_surface(&mut super::stage_geometry::RayProbe::new(at)?, blast, point)
-        });
-        dispatch(&mut mode, true);
+        dispatch(&mut mode, true, save_at);
         if on && !super::states::buff_hold() && paths_current && course_contact_ready() {
             let tick = mode.keeper(at) && !owners.covers_strip();
             if tick && mode.phase() == Phase::Placing {
@@ -1215,7 +1376,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                     let terrain = LiveTerrain::new(at, stage);
                     mode.sample_path_cursor(true, |from, to| terrain.segment(from, to), &mut post_path_edit);
                 }
-                publish_path_input(&mode);
+                publish_path_input(&mode, false);
             }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
                 super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
@@ -1285,8 +1446,12 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
         }
     }
-    dispatch(&mut mode, false);
+    dispatch(&mut mode, false, save_at);
     drop(mode);
+    #[cfg(feature = "diag")]
+    if let Some(blast) = blast.filter(|_| phase == Phase::Placing) {
+        super::hitbox::observe_placement_extent(stage, blast);
+    }
     // Placement alone owns Fixed; Start, Off and UI/scene ownership restore the saved native mode.
     btt_camera::request(btt::BTT_PLACEMENT_OWNER, btt::wants_camera(phase, owners.covers_strip(), facts));
     broken
@@ -1438,11 +1603,14 @@ fn reclaim_course_rules(sweep: &mut CourseSweep) {
 /// The writer thread, every poll: the game thread's asks (a Save makes a new file, a Load uses one, a Delete removes one), then,
 /// when anything changed or was asked for, this stage's hot five for the game thread.
 pub(super) fn service(sweep: &mut CourseSweep) {
-    let (root, mut asked, mut saved) = (Path::new(ROOT), false, false);
+    use btt::SaveReceipt;
+    let (root, mut asked, mut saved) = (Path::new(ROOT), false, SaveReceipt::Listed);
+    let mut newest_saved = None;
     ASKS.drain(|(epoch, ask)| {
         asked = true;
         let done = match ask {
-            Ask::Save(stage, n, at, purple, handle, allowed) => {
+            Ask::Save(stage, n, at, purple, handle, allowed, omitted)
+                if !ask.save_needs_check() && epoch == save_epoch() && !DEPARTED.load(Ordering::Acquire) => {
                 let course = {
                     let bank = RULES.lock();
                     bank.get(handle).zip(bank.authored_paths(handle)).map(|(precision, paths)| {
@@ -1454,9 +1622,13 @@ pub(super) fn service(sweep: &mut CourseSweep) {
                 course.ok_or_else(|| StoreError::Io(std::io::Error::other("target rule handle missing"))).and_then(|(precision, paths)| {
                     btt::save_new_with_paths(root, stage, &stage_label(stage), &at[..usize::from(n)], u64::from(purple),
                         START_SAVE.load(Ordering::Acquire).then(|| crate::engine::rr_host::bound_id(root)).flatten(),
-                        (precision, paths)).map(|_| saved = true)
+                        (precision, paths)).map(|id| {
+                        newest_saved = Some(id);
+                        saved = saved.after_save(omitted != 0);
+                    })
                 })
             }
+            Ask::Save(..) | Ask::Discard => Ok(()),
             Ask::Use(stage, id, stamp) => load_course_for_play(root, id.as_str(), stage, stamp, epoch).map(|_| ()),
             Ask::Delete(id) => btt::delete(root, id.as_str()),
             Ask::Race(ticket) => { COURSE.advance(ticket); Ok(()) }
@@ -1478,11 +1650,11 @@ pub(super) fn service(sweep: &mut CourseSweep) {
     if rebuild {
         let (all, skipped) = btt::all(root);
         let (rows, hot) = btt::listed(&all, stage);
-        publish_hot_five(&rows, hot, stage, saved, sweep);
+        publish_hot_five(&rows, hot, stage, saved, newest_saved.as_deref(), sweep);
         #[cfg(feature = "diag")]
         {
             let first = rows.first().map_or("", |r| r.1.name.as_str());
-            diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={saved} first=\"{first}\"", rows.len()));
+            diagnostic(format_args!("[Btt] layouts stage={stage} files={} hot={hot} skipped={skipped} saved={} first=\"{first}\"", rows.len(), saved != SaveReceipt::Listed));
         }
         #[cfg(not(feature = "diag"))]
         let _ = skipped;
@@ -1492,14 +1664,21 @@ pub(super) fn service(sweep: &mut CourseSweep) {
 
 // Keep the five-layout snapshots off the call path that loads a saved recording.
 #[inline(never)]
-fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: bool, sweep: &mut CourseSweep) {
+fn publish_hot_five(rows: &[(String, btt::Layout)], hot: usize, stage: i32, saved: btt::SaveReceipt,
+    newest_saved: Option<&str>, sweep: &mut CourseSweep,
+) {
+    let (previous_stage, _, previous) = RESULT.read();
     let five = {
         let mut bank = RULES.lock();
         btt::five_with_rules(rows, hot, |layout| bank.intern_layout(layout))
     };
     sweep.previous_hot = sweep.current_hot;
     sweep.current_hot = five.each_ref().map(|slot| slot.as_ref().map(|entry| entry.rules));
-    RESULT.publish((stage, five, saved));
+    // A later Use or Delete can change the hot head before this publication.
+    let named_save = five[0].as_ref().is_some_and(|first| newest_saved == Some(first.id.as_str()));
+    let direct = if named_save { saved } else { saved.without_name() };
+    let receipt = previous.publish(SEEN.load(Ordering::Acquire), previous_stage == stage, direct);
+    RESULT.publish((stage, five, receipt));
 }
 
 #[derive(Clone, Copy)]

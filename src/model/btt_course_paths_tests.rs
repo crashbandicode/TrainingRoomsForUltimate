@@ -76,14 +76,14 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     let (compiled, signature, _) = bank.geometry(old_rule).unwrap();
     mode.adopt_paths(old_rule, compiled, signature);
     mode.close_menu(true, true);
-    mode.adopt(five_with_rules(&[("chosen".to_owned(), selected)], 1, |lay| bank.intern_layout(lay)), false);
+    mode.adopt(five_with_rules(&[("chosen".to_owned(), selected)], 1, |lay| bank.intern_layout(lay)), SaveReceipt::Listed);
 
     mode.feed_cursor(Pad { load: true, ..Pad::default() }, |_, _, to| to);
     assert_eq!(mode.pending_hot().unwrap().id.as_str(), "chosen");
     assert_eq!(mode.layout(), old.targets.as_slice());
     assert_eq!(mode.course_rules(), old_rule);
     assert!(mode.take_ask().is_none());
-    mode.adopt([None; HOT], false);
+    mode.adopt([None; HOT], SaveReceipt::Listed);
     let roots = mode.course_rule_roots();
     assert!(roots.contains(&old_rule));
     assert!(roots.contains(&selected_rule));
@@ -175,13 +175,14 @@ fn retracing_the_same_slot_after_remove_and_readd_restores_its_eligibility() {
 
     mode.cursor = original.anchor;
     mode.feed(Pad { held: bit(B), pressed: bit(B), ..Pad::default() });
-    mode.feed(Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
-    assert_eq!(mode.layout(), layout.targets.as_slice(), "the released B and new A can share an input poll");
+    mode.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, |_, _, to| to);
+    assert_eq!(mode.layout(), &layout.targets[..1], "the replacement A waits for a real frame");
     assert_eq!(mode.placement_revision(), revision.wrapping_add(2));
     assert!(mode.path_edit(1).is_none(), "the previous target's path stays detached");
     assert!(!mode.path_edit_anchor_settled(original.slot));
-    mode.check_placements(|_| None);
+    mode.check_placements(|_| PointCheck::Legal);
     assert!(mode.path_edit_anchor_settled(original.slot));
+    assert_eq!(mode.layout(), layout.targets.as_slice(), "released B and new A can share a poll");
 
     let mask = mode.allowed_path_slots();
     assert_eq!(bank.revise_path(rules, mask, &original), Some(rules), "identical authored geometry reuses the bank entry");

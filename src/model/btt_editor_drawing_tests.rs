@@ -21,6 +21,7 @@ lib_unit_tests! {
             let pad = Pad { held, pressed, stick: [x, 0.], ..Pad::default() };
             let pad = self.mode.path_input(pad, &mut |_, _| panic!("poll posted a trace"));
             assert!(self.mode.feed_cursor(pad, |_, _, to| to));
+
             self.mode.sample_path_cursor(false, |_, _| panic!("poll verified terrain"), &mut |_, _| {
                 panic!("poll posted a trace")
             });
@@ -111,27 +112,40 @@ lib_unit_tests! {
     }
 
     #[test]
-    fn simplification_certifies_the_settled_anchor_after_one_frame_placement() {
-        let mut editor = Editor::new();
+    fn a_pending_trace_follows_its_exact_anchor_when_an_earlier_target_is_refused() {
+        let mut mode = Btt::IDLE;
+        mode.enter(10);
+        mode.close_menu(true, true);
+        let at = mode.cursor().unwrap();
+        let refused = [at[0] - 30.0, at[1]];
+        for point in [refused, at] {
+            mode.cursor = point;
+            mode.feed_cursor(Pad { pressed: bit(A), held: bit(A), ..Pad::default() }, |_, _, to| to);
+            mode.feed_cursor(Pad::default(), |_, _, to| to);
+        }
+        let mut editor = Editor { mode, at, edits: Vec::new() };
         let (one, two) = (editor.x(1.0), editor.x(2.0));
         editor.poll(bit(R), bit(R), 0.5);
-        editor.mode.check_placements(|[_, y]| Some(y + 0.9));
-        let settled = editor.mode.layout()[0];
-        assert_ne!(settled, editor.at);
+        editor.step(|_, _| panic!("the unverified anchor cannot draw a path"));
+        editor.mode.check_placements(|point| {
+            if point == refused { PointCheck::InsideSolid } else { PointCheck::Legal }
+        });
+        assert_eq!(editor.mode.layout(), [at]);
         editor.step(clear);
         editor.poll(0, 0, 0.5);
         let mut checked_shortcut = false;
         editor.step(|from, to| {
-            if [from, to] == [settled, two] {
+            if [from, to] == [at, two] {
                 checked_shortcut = true;
                 SegmentCheck::Clipped(from)
             } else {
                 SegmentCheck::Clear
             }
         });
-        assert!(checked_shortcut, "simplification must test the actual settled first segment");
+        assert!(checked_shortcut, "simplification checks the settled target's actual first span");
         assert_eq!(editor.saved(), [one, two].map(|point| point.map(|v| (v * 10.0).round() as i32)));
-        assert_eq!(editor.edits[0].anchor, settled);
+        assert_eq!(editor.edits[0].slot, 0);
+        assert_eq!(editor.edits[0].anchor, at);
     }
 
     #[test]
@@ -153,6 +167,195 @@ lib_unit_tests! {
         assert!(editor.mode.path_draft().is_none());
         assert!(editor.edits.is_empty());
         assert_eq!(editor.mode.layout(), [editor.at]);
+    }
+
+
+    #[test]
+    fn unread_required_leg_keeps_the_prefix_for_release_and_undo() {
+        let mut editor = Editor::new();
+        let anchor = editor.at;
+        let original = SavedPath { slot: 0, via: vec![editor.via(4.0)], speed: 512, back_and_forth: false };
+        let mode = &mut editor.mode;
+        let compiled = motion::CompiledPaths::compile(mode.layout(), core::slice::from_ref(&original)).unwrap();
+        let old_handle = RuleHandle(12);
+        mode.replace_course_rules(old_handle);
+        mode.adopt_paths(old_handle, &compiled, compiled.signature(u32::MAX));
+        let previous = mode.original_path(0);
+
+        editor.poll(bit(R), bit(R), 0.5);
+        editor.step(clear);
+        editor.poll(bit(R), 0, 0.5);
+        editor.step(|a, b| {
+            assert_eq!([a, b], [[anchor[0] + 1.0, anchor[1]], [anchor[0] + 2.0, anchor[1]]]);
+            SegmentCheck::Unread
+        });
+        assert_eq!(editor.points(), [editor.via(1.0)]);
+        assert!(!editor.mode.path_waits_for_frame());
+        let mut notice = String::new();
+        editor.mode.write_notice(&mut notice).unwrap();
+        assert_eq!(notice, "Cannot verify past here · 22 points left · release R to keep");
+        assert!(editor.edits.is_empty());
+        editor.step(|_, _| panic!("a stationary rejected point was retried"));
+
+        editor.poll(0, 0, 0.0);
+        assert!(editor.edits.is_empty(), "only a real frame may post the edit");
+        editor.step(|_, _| panic!("release in place must not accept or retry the rejected span"));
+        assert_eq!(editor.saved(), [editor.via(1.0)]);
+        assert_eq!(editor.mode.original_path(0), previous, "writer has yet to accept the edit");
+        let edit = editor.edits[0];
+        let route = SavedPath { slot: 0, via: editor.saved().to_vec(), speed: edit.speed, back_and_forth: edit.back_and_forth };
+        let new_handle = RuleHandle(13);
+        let compiled = motion::CompiledPaths::compile(editor.mode.layout(), &[route]).unwrap();
+        editor.mode.apply_path_edit(&edit, new_handle);
+        editor.mode.adopt_paths(new_handle, &compiled, compiled.signature(u32::MAX));
+        editor.mode.settle_path_edit(|ticket| { assert_eq!(ticket, 1); Some(true) });
+        assert_eq!(editor.mode.original_path(0).via[0], editor.via(1.0));
+
+        editor.mode.choose_path_entry(PathEntry::Options);
+        editor.poll(bit(R), 0, -0.5);
+        editor.poll(bit(A), bit(A), 0.0);
+        editor.poll(bit(DPAD_DOWN), bit(DPAD_DOWN), 0.0);
+        editor.poll(bit(DPAD_DOWN), bit(DPAD_DOWN), 0.0);
+        let mut undo = None;
+        editor.mode.path_input(Pad { pressed: bit(A), held: bit(A), ..Pad::default() },
+            &mut |stage, edit| { assert_eq!(stage, 10); undo = Some(edit); Some(2) });
+        assert_eq!(undo, Some(previous));
+    }
+
+    #[test]
+    fn can_retreat_from_unread_quantized_leg_on_the_next_real_frame() {
+        let mut editor = Editor::new();
+        editor.poll(bit(R), bit(R), 0.5);
+        editor.step(clear);
+        editor.poll(bit(R), 0, 0.5);
+        let (last, raw, wall, rounded) = (editor.x(1.0), editor.x(2.0), editor.x(1.36), editor.x(1.4));
+        editor.step(|from, to| {
+            assert_eq!(from, last);
+            if to == raw { SegmentCheck::Clipped(wall) }
+            else { assert!((to[0] - rounded[0]).abs() < 0.001); SegmentCheck::Unread }
+        });
+        assert_eq!(editor.points(), [editor.via(1.0)]);
+        editor.poll(bit(R), 0, -0.75);
+        assert_eq!(editor.points(), [editor.via(1.0)], "polling cannot certify the retreat");
+        assert!(editor.mode.path_waits_for_frame());
+        let retreat = editor.x(0.5);
+        editor.step(|from, to| { assert_eq!([from, to], [last, retreat]); SegmentCheck::Clear });
+        let mut notice = String::new();
+        editor.mode.write_notice(&mut notice).unwrap();
+        assert!(notice.contains("21 points left") && !notice.contains("Cannot verify past here"), "{notice}");
+        editor.poll(0, 0, 0.0);
+        editor.step(|_, _| panic!("release in place rechecked the verified retreat"));
+        assert_eq!(editor.saved(), [editor.via(1.0), editor.via(0.5)]);
+    }
+
+
+    #[test]
+    fn unread_release_with_no_distinct_followup_keeps_the_old_route() {
+        let mut editor = Editor::new();
+        let original = SavedPath { slot: 0, via: vec![editor.via(4.0)], speed: 512, back_and_forth: false };
+        let mode = &mut editor.mode;
+        let compiled = motion::CompiledPaths::compile(mode.layout(), &[original]).unwrap();
+        let handle = RuleHandle(12);
+        mode.replace_course_rules(handle);
+        mode.adopt_paths(handle, &compiled, compiled.signature(u32::MAX));
+        let old = mode.original_path(0);
+
+        editor.poll(bit(R), bit(R), 0.0);
+        editor.poll(0, 0, 0.5);
+        assert!(editor.mode.path_waits_for_frame());
+        editor.step(|_, _| SegmentCheck::Unread);
+        assert!(editor.mode.path_draft().is_none());
+        assert!(editor.edits.is_empty());
+        assert_eq!(editor.mode.original_path(0), old);
+        let mut notice = String::new();
+        editor.mode.write_notice(&mut notice).unwrap();
+        assert_eq!(notice, "Cannot verify this segment · previous path kept");
+    }
+
+    #[test]
+    fn keeping_a_prefix_does_not_reset_the_twenty_four_vertex_limit() {
+        let mut editor = Editor::new();
+        editor.poll(bit(R), bit(R), 0.5);
+        editor.step(clear);
+        editor.poll(bit(R), 0, 0.5);
+        editor.step(|_, _| SegmentCheck::Unread);
+        assert_eq!(editor.points(), [editor.via(1.0)]);
+        for dx in [-0.75, 0.5, -0.5].into_iter().chain([0.5, -0.5].into_iter().cycle().take(24)) {
+            editor.poll(bit(R), 0, dx);
+            editor.step(clear);
+        }
+        assert_eq!(editor.points().len(), motion::MAX_PATH_VERTICES - 1);
+        let mut notice = String::new();
+        editor.mode.write_notice(&mut notice).unwrap();
+        assert!(notice.contains("Path full"), "{notice}");
+        editor.poll(0, 0, 0.0);
+        editor.step(clear);
+        assert_eq!(editor.saved().len(), motion::MAX_PATH_VERTICES - 1);
+    }
+
+
+    #[test]
+    fn keeping_a_prefix_on_the_sixth_moving_target_still_allows_the_normal_load() {
+        let mut editor = Editor::new();
+        editor.mode.n = 7;
+        for slot in 0..7 {
+            editor.mode.at[slot] = editor.x(slot as f32 * 10.0);
+        }
+        let paths: Vec<_> = (0..motion::MAX_MOVING_PATHS).map(|slot| {
+            SavedPath { slot: slot as u8, via: vec![editor.via(slot as f32 * 10.0 + 4.0)],
+                speed: 1024, back_and_forth: true }
+        }).collect();
+        let current = Layout { schema_version: 3, name: "Six moving targets".into(), stage: 10, used: 1,
+            targets: editor.mode.layout().to_vec(), purple: vec![], start_save: None,
+            precision: CoursePrecision::default(), paths: Some(paths.clone()) };
+        let old_handle = RuleHandle(12);
+        let compiled = motion::CompiledPaths::compile(editor.mode.layout(), &paths).unwrap();
+        editor.mode.replace_course_rules(old_handle);
+        editor.mode.adopt_paths(old_handle, &compiled, compiled.signature(u32::MAX));
+        editor.mode.adopt([Some(hot_layout("moving", &current, old_handle)), None, None, None, None], SaveReceipt::Listed);
+        editor.mode.begin_path(PathEntry::Trace, 6, false);
+        assert!(editor.mode.path_draft().is_none(), "a seventh moving target remains unavailable");
+        let slot = 5;
+        editor.mode.cursor = editor.mode.at[slot];
+        editor.mode.begin_path(PathEntry::Trace, slot as u8, false);
+        editor.poll(bit(R), 0, 0.5);
+        editor.step(clear);
+        editor.poll(bit(R), 0, 0.5);
+        editor.step(|_, _| SegmentCheck::Unread);
+        assert_eq!(editor.points(), [editor.via(51.0)]);
+
+        let load = Pad { load: true, ..Pad::default() };
+        let pass = editor.mode.path_input(load, &mut |_, _| panic!("Load posted a partial path edit"));
+        assert!(pass.load);
+        editor.mode.feed_cursor(pass, |_, _, to| to);
+        assert!(editor.mode.path_draft().is_none());
+        assert_eq!(editor.mode.pending_hot().unwrap().id.as_str(), "moving");
+        assert_eq!(editor.mode.course_rules(), old_handle);
+        assert_eq!(editor.mode.path_edit(slot).unwrap().via[0], paths[slot].via[0]);
+    }
+
+
+    #[test]
+    fn latched_trace_saves_the_prefix_when_a_release_point_is_unread() {
+        let mut editor = Editor::new();
+        editor.mode.choose_path_entry(PathEntry::Trace);
+        editor.poll(bit(A), bit(A), 0.0);
+        editor.poll(0, 0, 0.5);
+        editor.step(clear);
+        editor.poll(0, 0, 0.5);
+        editor.step(|_, _| SegmentCheck::Unread);
+        let mut notice = String::new();
+        editor.mode.write_notice(&mut notice).unwrap();
+        assert_eq!(notice, "Cannot verify past here · 22 points left · press A to keep");
+        editor.poll(bit(A), bit(A), 0.5);
+        assert!(editor.mode.path_waits_for_frame());
+        assert!(editor.edits.is_empty(), "One Frame held the final sample");
+        let (last, wanted) = (editor.x(1.0), editor.x(3.0));
+        editor.step(|from, to| {
+            assert_eq!([from, to], [last, wanted]);
+            SegmentCheck::Unread
+        });
+        assert_eq!(editor.saved(), [editor.via(1.0)]);
     }
 
     #[test]

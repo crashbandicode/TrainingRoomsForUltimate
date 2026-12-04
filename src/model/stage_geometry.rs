@@ -145,7 +145,7 @@ fn past(height: f32, to: f32, down: bool) -> f32 {
 }
 
 /// The lines of one column from `from` toward `to`, nearest first, until `each` says stop.
-fn column(
+pub(super) fn column(
     stage: &mut impl Probe, x: f32, from: f32, to: f32, platforms: bool, mut each: impl FnMut(Met, f32) -> bool,
 ) -> Result<(), Unread> {
     let down = to < from;
@@ -184,13 +184,6 @@ pub fn classify(stage: &mut impl Probe, blast: [f32; 4], at: Point) -> Result<Pl
     }
     let above = nearest_above(stage, x, y, top)?;
     classify_below(stage, [x, y], bottom, above)
-}
-
-/// The top of enclosing solid terrain, ignoring pass-through floors. A point exactly on a floor stays put.
-pub fn placement_surface(stage: &mut impl Probe, [left, right, top, bottom]: [f32; 4], [x, y]: Point) -> Option<f32> {
-    if !(left <= x && x <= right && bottom <= y && y <= top) { return None; }
-    let (line, height) = nearest_above(stage, x, y, top).ok()??;
-    line.solid_floor().then_some(height)
 }
 
 fn nearest_above(stage: &mut impl Probe, x: f32, y: f32, top: f32) -> Result<Option<(Met, f32)>, Unread> {

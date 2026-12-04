@@ -1284,7 +1284,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     let trace = super::target_trace::visible();
     let annotations = !zone_wizard && !edge_wizard && !record_wizard && !tech && !trace;
     let paths = course.as_mut().filter(|_| annotations).map(|course| &mut course.paths);
-    let editor = btt::editor_pictures(active, || view(), paths);
+    let editor = btt::editor_pictures(active, paths);
     let targets_in_play = editor.unwrap_or_else(|| if btt::running() { targets_in_play } else { btt::TargetPictures::EMPTY });
     let marks = targets_in_play.looks;
     let mut own = [None; 3 + btt::LOOKS];
@@ -1389,6 +1389,11 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         dot.radius = eggs::RADIUS;
         looks = own.map(|look| {
             let ([x, y], look) = look?;
+            if annotations && editor.is_some() && look.picture == p::EggPicture::Cursor {
+                if let Some(marker) = project_to_canvas([x, y, 0.0], half).and_then(orbs::cursor_edge_picture) {
+                    return Some((marker, look));
+                }
+            }
             [dot.centre, dot.tail] = [[x, y, 0.0]; 2];
             Some((plan(&dot, [255; 4])?, look))
         });
@@ -1508,6 +1513,17 @@ unsafe fn view() -> Option<eggs::View> {
         let limit = natives::camera_limit_range();
         eggs::View(scale, a, eggs::range(limit), eggs::vertical(limit))
     })
+}
+
+/// Capture the settled Fixed projection and the same bounds the tracing pass admitted.
+#[cfg(feature = "diag")]
+pub(super) unsafe fn observe_placement_extent(stage: i32, blast: [[f32; 2]; 2]) {
+    use crate::runtime::diag_reload::{pack_floats, path_event, path_observing};
+    if !path_observing() { return; }
+    if let Some(eggs::View(scale, origin, _, _)) = view() {
+        path_event(43, stage as u64, origin, pack_floats(scale), pack_floats(blast[0]));
+        path_event(44, stage as u64, blast[1], pack_floats(orbs::CANVAS_HALF), u64::from(super::btt_camera::holding()));
+    }
 }
 
 /// Show one cap or band picture (`target`, 0 when the layout lacks it) at `at`, `size` (width, height), turned by `rot`.

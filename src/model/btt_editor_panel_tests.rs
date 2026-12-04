@@ -147,6 +147,8 @@ lib_unit_tests! {
         tap(&mut mode, B);
         assert!(mode.layout().is_empty());
         tap(&mut mode, A);
+        assert!(mode.layout().is_empty(), "a newly queued target cannot enter Options before validation");
+        mode.check_placements(|_| PointCheck::Legal);
         tap(&mut mode, ZR);
         assert!(!mode.path_panel().unwrap().can_undo);
     }

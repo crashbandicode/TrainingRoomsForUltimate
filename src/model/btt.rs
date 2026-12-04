@@ -14,9 +14,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+#[cfg(any(test, target_os = "switch"))]
+use super::btt_terrain::PointCheck;
 use super::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, MINUS, PLUS, X, Y, ZL};
-use super::eggs::{self, Bursts, View, END_FRAMES, RADIUS};
-use super::hitbox_orbs::CANVAS_HALF;
+use super::eggs::{self, Bursts, END_FRAMES, RADIUS};
 use super::panes::{EggLook, EggPicture, EGG_WHOLE};
 use super::practice_games::{record_time, result_tick};
 use super::recording_menu::{hot_five, ordered};
@@ -61,8 +62,6 @@ pub const LOOKS: usize = MAX + 3;
 /// The cursor's units a frame at full tilt, and the stick's dead zone (which is also what starts a run).
 const SPEED: f32 = 2.0;
 const DEAD: f32 = 0.3;
-/// Layout ticks the placing box must stay the same, after the one that changed it, before the camera counts as settled.
-const CALM: u8 = 2;
 /// Frames a question stands (a second) or a message shows.
 const ASK: u16 = 60;
 const SHOW: u16 = 120;
@@ -141,10 +140,99 @@ pub type Five = [Option<Hot>; HOT];
 /// use of a file (Load), Delete.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
-    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32),
+    // The final byte is the queued count marked with CHECK_SAVE, or the
+    // number of points excluded after verification.
+    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32, u8),
     Use(i32, FixedPath<48>, u64),
     Delete(FixedPath<48>),
     Race(u32),
+    Discard,
+}
+
+const CHECK_SAVE: u8 = 0x80;
+
+#[cfg(any(test, target_os = "switch"))]
+#[derive(Clone, Copy, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum PlacementStep {
+    None,
+    Target,
+    Save,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl PlacementStep {
+    pub(crate) fn notice(code: u8) -> Option<&'static str> {
+        match code {
+            code if code == Self::Target as u8 => Some("Step to place target"),
+            code if code == Self::Save as u8 => Some("Step to check targets and save layout"),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SaveReceipt {
+    Listed,
+    Saved,
+    Omitted,
+    SavedUnnamed,
+    OmittedUnnamed,
+    BatchSaved,
+    BatchOmitted,
+}
+
+impl SaveReceipt {
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn after_save(self, omitted: bool) -> Self {
+        match self {
+            Self::Listed => if omitted { Self::Omitted } else { Self::Saved },
+            Self::Saved | Self::SavedUnnamed | Self::BatchSaved if !omitted => Self::BatchSaved,
+            _ => Self::BatchOmitted,
+        }
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn without_name(self) -> Self {
+        match self {
+            Self::Saved => Self::SavedUnnamed,
+            Self::Omitted => Self::OmittedUnnamed,
+            _ => self,
+        }
+    }
+}
+
+impl Ask {
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn save_needs_check(&self) -> bool {
+        matches!(*self, Self::Save(_, _, _, _, _, _, queued) if queued & CHECK_SAVE != 0)
+    }
+
+    /// Certify the pending suffix of the snapshot captured at the Save chord.
+    /// Earlier confirmed and loaded positions are left at their original coordinates.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn check_save(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) -> u8 {
+        let Self::Save(_, count, at, purple, _, _, queued) = self else { return 0; };
+        let original = usize::from(*count);
+        if *queued & CHECK_SAVE == 0 { return 0; }
+        let settled = original - usize::from(*queued & !CHECK_SAVE);
+        let mut kept = settled;
+        let original_purple = *purple;
+        *purple &= (1 << settled) - 1;
+        for slot in settled..original {
+            let point = at[slot];
+            if check(point) == PointCheck::Legal && !too_close(&at[..kept], point) {
+                at[kept] = point;
+                *purple |= ((original_purple >> slot) & 1) << kept;
+                kept += 1;
+            }
+        }
+        let omitted = (original - kept) as u8;
+        *queued = omitted;
+        *count = kept as u8;
+        if kept == 0 { *self = Self::Discard; }
+        omitted
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -551,21 +639,12 @@ impl CourseStart {
     pub fn cancel(&self) { self.0.fetch_and(!7, std::sync::atomic::Ordering::AcqRel); }
 }
 
-/// The placing box `[x, y]` in the fighters' plane: the stage's camera range `[l, r, t, b]` cut to what the camera shows (`view`)
-/// less a target's radius, from 10 under the ground up to the range's top. No stage read: ±90 and 0 to 80 above the ground.
-pub fn bounds(range: Option<[f32; 4]>, view: Option<View>, ground: f32) -> [[f32; 2]; 2] {
-    let mut b = match range {
-        Some([l, r, t, _]) => [[l, r], [ground - 10.0, t]],
-        None => [[-90.0, 90.0], [ground, ground + 80.0]],
-    };
-    if let Some(View(s, o, _, _)) = view {
-        for (i, r) in b.iter_mut().enumerate() {
-            *r = [r[0].max((-CANVAS_HALF[i] - o[i]) / s[i] + RADIUS), r[1].min((CANVAS_HALF[i] - o[i]) / s[i] - RADIUS)];
-            r[1] = r[1].max(r[0]);
-        }
-    }
-    b
+/// Constrain the center to the same world rectangle used by path tracing.
+fn clamp_to_blast(at: [f32; 2], blast: Option<[[f32; 2]; 2]>) -> [f32; 2] {
+    let Some([min, max]) = blast else { return at };
+    core::array::from_fn(|axis| at[axis].clamp(min[axis], max[axis]))
 }
+
 /// A moving slot's path. Its anchor is the corresponding entry in `Layout::targets`.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub(crate) struct SavedPath {
@@ -985,6 +1064,23 @@ fn placing_parts(p: &Pad, was: u16, repeat_age: &mut u8) -> ([f32; 2], [f32; 2])
     (tilt, unit)
 }
 
+fn too_close(targets: &[[f32; 2]], [x, y]: [f32; 2]) -> bool {
+    targets.iter().any(|&[tx, ty]| (tx - x).hypot(ty - y) < APART)
+}
+
+#[cfg(any(test, target_os = "switch"))]
+fn point_refusal(check: PointCheck) -> Option<&'static str> {
+    // restriction: btt-placement-terrain
+    match check {
+        PointCheck::Legal => None,
+        // restriction: btt-placement-terrain
+        PointCheck::InsideSolid => Some("Inside stage · target not placed"),
+        PointCheck::OnPlatform => Some("On a platform · target not placed"),
+        PointCheck::OutsideBlast => Some("Outside blast lines · target not placed"),
+        PointCheck::Unread => Some("Cannot verify this position · target not placed"), // restriction: btt-placement-terrain
+    }
+}
+
 /// The layout's identity for the session's best: its target positions to half a unit, in no order.
 fn key(at: &[[f32; 2]], purple: u64) -> u64 {
     let h = |v: f32, m: u64| ((v * 2.0).round() as i64 as u64).wrapping_mul(m);
@@ -1023,7 +1119,9 @@ pub struct Btt {
     purple: u64,
     rules: RuleHandle,
     kind: bool,
-    unchecked: u8,
+    queued: u8,
+    queued_purple: u32,
+    start_queued: bool,
     placement_revision: u32,
     #[cfg(target_os = "switch")]
     pub(crate) terrain_load: Option<TerrainLoad>,
@@ -1048,15 +1146,9 @@ pub struct Btt {
     pending_hot: Option<Hot>,
     ask: Option<Ask>,
     stage: i32,
-    /// What the passes and the layout tick last saw: the stage's camera range, P1's height, the camera's map; and the ground
-    /// (P1's height when Placing opened).
-    range: Option<[f32; 4]>,
-    view: Option<View>,
+    /// The current stage blast bounds and P1's height for the initial cursor.
+    blast: Option<[[f32; 2]; 2]>,
     here: f32,
-    ground: f32,
-    /// The placing box the last layout tick's view gave, and for how many ticks running it has stayed the same (`see`).
-    seen: [[f32; 2]; 2],
-    calm: u8,
     kept: [KeptLayout; KEPT],
     /// The session's best per layout (its key, frames), and the one of the run just done.
     best: [Option<(u64, u32)>; BESTS],
@@ -1101,7 +1193,9 @@ impl Btt {
         purple: 0,
         rules: RuleHandle::ANY,
         kind: false,
-        unchecked: 0,
+        queued: 0,
+        queued_purple: 0,
+        start_queued: false,
         placement_revision: 0,
         #[cfg(target_os = "switch")]
         terrain_load: None,
@@ -1121,12 +1215,8 @@ impl Btt {
         pending_hot: None,
         ask: None,
         stage: i32::MIN,
-        range: None,
-        view: None,
+        blast: None,
         here: 0.0,
-        ground: 0.0,
-        seen: [[0.0; 2]; 2],
-        calm: 0,
         kept: [KeptLayout::EMPTY; KEPT],
         best: [None; BESTS],
         course_signature: 0,
@@ -1287,7 +1377,7 @@ impl Btt {
 
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn path_edit_anchor_settled(&self, slot: u8) -> bool {
-        usize::from(slot) < self.n - usize::from(self.unchecked)
+        usize::from(slot) < self.n
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -1343,7 +1433,7 @@ impl Btt {
     pub(crate) fn course_rule_roots(&self) -> [RuleHandle; COURSE_MODE_RULE_ROOTS] {
         let mut roots = [RuleHandle::ANY; COURSE_MODE_RULE_ROOTS];
         roots[0] = self.rules;
-        if let Some(Ask::Save(_, _, _, _, rules, _)) = self.ask {
+        if let Some(Ask::Save(_, _, _, _, rules, _, _)) = self.ask {
             roots[1] = rules;
         }
         for (out, entry) in roots[2..2 + KEPT].iter_mut().zip(&self.kept) {
@@ -1513,29 +1603,45 @@ impl Btt {
 
     /// The writer thread listed this stage's layouts: its hot five. The chosen layout stays chosen while it is in the five;
     /// `saved` answers a Save, whose new file is the first of the five and is chosen.
-    pub fn adopt(&mut self, five: Five, saved: bool) {
+    pub fn adopt(&mut self, five: Five, receipt: SaveReceipt) {
+        let saved = receipt != SaveReceipt::Listed;
         let chosen = self.pick.and_then(|p| self.five[p]).map(|h| h.id);
         self.five = five;
         let same = chosen.and_then(|id| five.iter().position(|h| h.is_some_and(|h| h.id.as_str() == id.as_str())));
         let count = self.count();
         self.pick = if saved { Some(0) } else { same.or(self.pick.map(|p| p.min(count.saturating_sub(1)))) }.filter(|p| *p < count);
-        if let Some(first) = five[0].filter(|_| saved) {
-            self.say(false, format_args!("Saved: {}", first.name.as_str()));
+        match (receipt, five[0].as_ref()) {
+            (SaveReceipt::Listed, _) => {}
+            (SaveReceipt::Saved, Some(first)) => {
+                self.say(false, format_args!("Saved: {}", first.name.as_str()));
+            }
+            (SaveReceipt::Omitted, Some(first)) => {
+                // restriction: btt-placement-terrain
+                self.say(false, format_args!("Saved · refused targets left out · {}", first.name.as_str()));
+            }
+            (SaveReceipt::Saved | SaveReceipt::SavedUnnamed, _) => {
+                self.say(false, format_args!("Layout saved"));
+            }
+            (SaveReceipt::Omitted | SaveReceipt::OmittedUnnamed, _) => {
+                // restriction: btt-placement-terrain
+                self.say(false, format_args!("Saved · refused targets left out"));
+            }
+            (SaveReceipt::BatchSaved, _) => {
+                self.say(false, format_args!("Layouts saved"));
+            }
+            (SaveReceipt::BatchOmitted, _) => {
+                // restriction: btt-placement-terrain
+                self.say(false, format_args!("Layouts saved · refused targets left out"));
+            }
         }
     }
 
-    /// Every pass: the stage's camera range and P1's height. Every layout tick: the camera's map.
-    pub fn sense(&mut self, range: Option<[f32; 4]>, here: f32) {
-        (self.range, self.here) = (range, here);
-    }
-
-    /// The camera has settled once the placing box its view gives stays the same, to half a unit, for `CALM` ticks running: a
-    /// camera on its way to the fixed view gives a new box every tick (Eden rc14-int3-rr2-f1).
-    pub fn see(&mut self, view: Option<View>) {
-        self.view = view;
-        let b = bounds(self.range, view, self.ground);
-        let same = b.iter().flatten().zip(self.seen.iter().flatten()).all(|(a, z)| (a - z).abs() < 0.5);
-        (self.seen, self.calm) = (b, if same { self.calm.saturating_add(1) } else { 0 });
+    /// Facts from the live fighter pass, also used by input while simulation is held.
+    pub fn sense(&mut self, blast: Option<[[f32; 2]; 2]>, here: f32) {
+        self.blast = blast;
+        if here.is_finite() {
+            self.here = here;
+        }
     }
 
     /// Explicit diagnostic fixture for a fresh, empty placement. It belongs only
@@ -1578,10 +1684,8 @@ impl Btt {
     fn start(&mut self) {
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
-        self.ground = self.here;
-        let [x, y] = bounds(self.range, self.view, self.ground);
         (self.phase, self.broken, self.bursts) = (Phase::Placing, 0, [None; 2]);
-        self.cursor = [(x[0] + x[1]) / 2.0, (self.ground + 15.0).clamp(y[0], y[1])];
+        self.cursor = clamp_to_blast([0.0, self.here + 15.0], self.blast);
         self.attempt_change = None;
         self.wrong_flash = 0;
     }
@@ -1620,7 +1724,7 @@ impl Btt {
             self.kept.rotate_left(1);
             KEPT - 1
         });
-        self.unchecked = 0;
+        self.discard_placements();
         self.kept[i] = KeptLayout { stage: self.stage, at: self.at, n: self.n, purple: self.purple, rules: self.rules, allowed_paths: self.allowed_paths };
         let KeptLayout { at, n, purple, rules, allowed_paths, .. } = self.kept.iter().find(|k| k.stage == stage)
             .copied().unwrap_or(KeptLayout::EMPTY);
@@ -1639,6 +1743,7 @@ impl Btt {
     /// The menu closed: Off stops; Place targets, or no targets, opens Placing; otherwise Ready, every target back.
     pub fn close_menu(&mut self, on: bool, place: bool) {
         self.clear_path_editor();
+        self.discard_placements();
         (self.was, self.rep, self.clean, self.msg) = (0, 0, false, (FixedPath::new(), 0));
         match (on, place || self.red() == 0) {
             (false, _) => {
@@ -1657,6 +1762,7 @@ impl Btt {
     /// The reset hub ran (an L+R+A reset, or a new Training scene): a run starts over, Placing stays. A new stage
     /// goes through `enter` instead.
     pub fn reset(&mut self) {
+        self.discard_placements();
         if matches!(self.phase, Phase::Ready | Phase::Running | Phase::Done) {
             self.ready(AttemptChange::Retry);
         }
@@ -1667,15 +1773,18 @@ impl Btt {
     #[cfg(test)]
     pub fn feed(&mut self, p: Pad) -> bool {
         let hidden = self.feed_cursor(p, |_, _, to| to);
+        self.check_placements(|_| PointCheck::Legal);
         self.commit_hot_load();
         hidden
     }
 
-    pub fn feed_cursor(&mut self, p: Pad, stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
+    pub fn feed_cursor(&mut self, p: Pad, stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
         let hide = self.phase == Phase::Placing;
         match self.phase {
-            Phase::Placing => self.placing(p, was, stop),
+            // A Plus waiting for native placement certification already owns
+            // this course. Later polls cannot make more placement edits.
+            Phase::Placing if !self.start_queued => self.placing(p, was, stop_pen),
             Phase::Ready => {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
                 let pause = (p.held | p.pressed) & (bit(PLUS) | bit(MINUS)) != 0;
@@ -1690,36 +1799,30 @@ impl Btt {
         hide
     }
 
-    fn placing(&mut self, p: Pad, was: u16, stop: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
-        let b = bounds(self.range, self.view, self.ground);
+    fn placing(&mut self, p: Pad, was: u16, stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
         let down = |k: u8| p.held & bit(k) != 0;
         let pressed = |k: u8| p.pressed & bit(k) != 0;
         let (zl, held_b, pick, count) = (down(ZL), down(B), self.pick.unwrap_or(0), self.count());
         self.msg.1 = self.msg.1.saturating_sub(1);
         let (tilt, unit) = placing_parts(&p, was, &mut self.rep);
-        // A camera change alone never moves the cursor: it is kept in the box when it moves, and once the camera has settled, so
-        // it never stays off screen either (btt-5, 11-15; Eden rc14-int3-rr2-f1 dragged an untouched cursor 100 units up).
-        let clamp = tilt.iter().chain(&unit).any(|v| *v != 0.0) || self.calm >= CALM;
         let from = self.cursor;
-        for (i, range) in b.into_iter().enumerate() {
-            let at = self.cursor[i] + tilt[i] + unit[i];
-            self.cursor[i] = if clamp { at.clamp(range[0], range[1]) } else { at };
-        }
-        if self.cursor != from {
-            self.cursor = stop(self.stage, from, self.cursor);
-        }
+        let proposed = core::array::from_fn(|i| from[i] + tilt[i] + unit[i]);
+        let to = clamp_to_blast(proposed, self.blast);
+        // Only the active pen uses the cached outline. A normal crosshair can
+        // move freely, including inside the stage, before a placement request.
+        self.cursor = if to != from && self.path_draft().is_some() {
+            stop_pen(self.stage, from, to)
+        } else {
+            to
+        };
         // B removes the last target on release, if nothing else was pressed while it was held.
         if pressed(B) || held_b && p.pressed != 0 {
             self.clean = p.pressed == bit(B);
         }
-        if was & bit(B) != 0 && !held_b && self.clean {
-            if self.n != 0 { self.placement_revision = self.placement_revision.wrapping_add(1); }
-            self.unchecked = self.unchecked.saturating_sub(1);
-            self.n = self.n.saturating_sub(1);
-            self.purple &= !(1u64 << self.n);
-            self.truncate_paths();
+        if !self.start_queued && was & bit(B) != 0 && !held_b && self.clean {
+            self.undo_placement();
         }
-        if pressed(A) && !zl {
+        if pressed(A) && !zl && !self.start_queued {
             self.put();
         }
         if pressed(X) && !zl {
@@ -1727,11 +1830,11 @@ impl Btt {
             self.say(false, format_args!("{}", if self.kind { "Next: purple, don't break" } else { "Next: red" }));
         }
         if pressed(PLUS) {
-            if self.red() == 0 {
-                self.say(false, format_args!("Place at least one red target"));
+            // A Load admitted in this same poll supplies the course for Start.
+            if self.queued != 0 || p.load && self.five[pick].is_some() {
+                self.start_queued = true;
             } else {
-                self.msg.1 = 0;
-                self.restart(AttemptChange::Fresh);
+                self.start_placed(false);
             }
         }
         // The saved layouts: ZL + Y twice deletes the chosen one, ZL + Left / Right step through the hot five, and the Save and
@@ -1741,8 +1844,9 @@ impl Btt {
             Some(h) if pressed(Y) && zl && self.say(true, format_args!("ZL + Y again to delete {}", h.name.as_str())) => self.erase(h),
             None if pressed(Y) && zl => self.none(),
             _ if pressed(Y) && !zl && self.say(true, format_args!("Y again to clear all")) => {
-                if self.n != 0 { self.placement_revision = self.placement_revision.wrapping_add(1); }
-                (self.n, self.purple, self.unchecked) = (0, 0, 0);
+                if self.n != 0 || self.placement_pending() { self.placement_revision = self.placement_revision.wrapping_add(1); }
+                self.discard_placements();
+                (self.n, self.purple) = (0, 0);
                 self.truncate_paths();
             }
             _ => {}
@@ -1767,44 +1871,106 @@ impl Btt {
         self.say(false, format_args!("No saved layouts on this stage yet"));
     }
 
-    /// A places a target at the cursor: not a 31st, not on another.
+    /// A queues this exact cursor point for the next primary fighter pass.
     fn put(&mut self) {
-        let c = self.cursor;
-        let near = |t: &[f32; 2]| (t[0] - c[0]).hypot(t[1] - c[1]) < APART;
-        if self.n == MAX {
+        let slot = self.n + usize::from(self.queued);
+        if slot == MAX {
             self.say(false, format_args!("{MAX} targets: B removes the last"));
-        } else if self.layout().iter().any(near) {
+        } else if too_close(self.layout(), self.cursor) {
             self.say(false, format_args!("Too close to another target"));
         } else {
-            self.purple = (self.purple & !(1u64 << self.n)) | (u64::from(self.kind) << self.n);
-            self.unchecked += 1;
+            self.at[slot] = self.cursor;
+            if self.kind { self.queued_purple |= 1 << slot; }
+            self.queued += 1;
             self.placement_revision = self.placement_revision.wrapping_add(1);
-            (self.at[self.n], self.n, self.msg.1) = (c, self.n + 1, 0);
+            self.msg.1 = 0;
         }
     }
 
-    /// Only targets placed since the last fighter pass need a live ray. Loaded courses bypass this tail.
-    pub fn check_placements(&mut self, mut surface: impl FnMut([f32; 2]) -> Option<f32>) {
-        let count = core::mem::take(&mut self.unchecked) as usize;
-        for at in &mut self.at[self.n - count..self.n] {
-            if let Some(y) = surface(*at) {
-                at[1] = y + 0.1;
+    fn undo_placement(&mut self) {
+        if self.queued != 0 {
+            self.queued -= 1;
+            let last = self.n + usize::from(self.queued);
+            self.queued_purple &= !(1 << last);
+            self.settled_path_anchor(last, None);
+        } else if self.n != 0 {
+            self.n -= 1;
+            self.purple &= !(1 << self.n);
+            self.truncate_paths();
+        } else {
+            return;
+        }
+        self.placement_revision = self.placement_revision.wrapping_add(1);
+    }
+
+    pub(crate) fn discard_placements(&mut self) {
+        for slot in self.n..self.n + usize::from(self.queued) {
+            self.settled_path_anchor(slot, None);
+        }
+        self.queued = 0;
+        self.queued_purple = 0;
+        self.start_queued = false;
+    }
+
+    pub(crate) fn placement_pending(&self) -> bool {
+        self.queued != 0 || self.start_queued && self.pending_hot.is_none()
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn refused_save(&mut self) {
+        // restriction: btt-placement-terrain
+        self.say(false, format_args!("No layout saved · all targets were refused"));
+    }
+
+    fn start_placed(&mut self, preserve_notice: bool) {
+        if self.red() == 0 {
+            if !preserve_notice { self.say(false, format_args!("Place at least one red target")); }
+        } else {
+            if !preserve_notice { self.msg.1 = 0; }
+            self.restart(AttemptChange::Fresh);
+        }
+    }
+
+    /// Only the admitted P1 pass checks queued placements. Save/load own their
+    /// independent input-time snapshots. Never mutate a loaded anchor.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn check_placements(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) {
+        let count = usize::from(core::mem::take(&mut self.queued));
+        let purple = u64::from(core::mem::take(&mut self.queued_purple));
+        let mut last_refusal = None;
+        for slot in self.n..self.n + count {
+            let point = self.at[slot];
+            if let Some(why) = point_refusal(check(point)) {
+                last_refusal = Some(why);
+                self.settled_path_anchor(slot, None);
+            } else if too_close(self.layout(), point) {
+                last_refusal = Some("Too close to another target");
+                self.settled_path_anchor(slot, None);
+            } else {
+                let kept = self.n;
+                self.at[kept] = point;
+                self.purple |= ((purple >> slot) & 1) << kept;
+                self.n += 1;
+                self.settled_path_anchor(slot, Some(kept));
             }
         }
+        if let Some(why) = last_refusal { self.say(false, format_args!("{why}")); }
+        if self.pending_hot.is_none() && core::mem::take(&mut self.start_queued) {
+            self.start_placed(last_refusal.is_some());
+        }
     }
 
-    /// Save the input-time layout, to a tenth, as a new file. A held game's pending placements settle on the next
-    /// fighter pass, without rewriting a snapshot already handed to the writer. Its answer chooses the file (`adopt`).
+    /// Save the input-time layout as a new file. The queued tail settles on the
+    /// next fighter pass; later edits do not alter the snapshot.
     fn save(&mut self) {
-        if self.n == 0 {
+        let count = self.n + usize::from(self.queued);
+        if count == 0 {
             self.say(false, format_args!("Place at least one target"));
         } else {
-            let mut at = [[0.0; 2]; MAX];
-            for (slot, &anchor) in self.layout().iter().enumerate() {
-                // A path starts at this exact anchor; rounding it would change the first span after loading.
-                at[slot] = if self.moving_slot(slot) { anchor } else { anchor.map(|v| (v * 10.0).round() / 10.0) };
-            }
-            self.ask = Some(Ask::Save(self.stage, self.n as u8, at, self.purple as u32, self.rules, self.allowed_paths));
+            // Rounding can put a certified point in solid terrain or change a path's first span.
+            let purple = self.purple as u32 | self.queued_purple;
+            let queued = if self.queued == 0 { 0 } else { self.queued | CHECK_SAVE };
+            self.ask = Some(Ask::Save(self.stage, count as u8, self.at, purple, self.rules, self.allowed_paths, queued));
         }
     }
 
@@ -1828,7 +1994,11 @@ impl Btt {
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn commit_hot_load(&mut self) {
         if let Some(hot) = self.pending_hot.take() {
+            let start = self.start_queued;
             self.apply_used_layout(hot);
+            if start {
+                self.start_placed(false);
+            }
         }
     }
 
@@ -1840,7 +2010,10 @@ impl Btt {
 
     #[cfg(target_os = "switch")]
     pub(crate) fn cancel_hot_load(&mut self) {
-        self.pending_hot = None;
+        if self.pending_hot.take().is_some() {
+            // A simultaneous Start belongs to this layout, even when Load fails.
+            self.start_queued = false;
+        }
     }
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
@@ -1848,7 +2021,7 @@ impl Btt {
         self.clear_path_editor();
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
-        self.unchecked = 0;
+        self.discard_placements();
         (self.at, self.n, self.purple) = (h.at, usize::from(h.n).min(MAX), h.purple);
         self.allowed_paths = u32::MAX;
         self.path_signature = self.paths.signature(self.allowed_paths);
@@ -1923,6 +2096,20 @@ impl Btt {
         self.top = record_time(&mut self.best, k, self.frames);
     }
 
+    /// A pending target or Save can request a step without an active path editor.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_step(&self, held_save: bool) -> PlacementStep {
+        if self.phase != Phase::Placing || self.path_draft().is_some() {
+            PlacementStep::None
+        } else if held_save {
+            PlacementStep::Save
+        } else if self.placement_pending() {
+            PlacementStep::Target
+        } else {
+            PlacementStep::None
+        }
+    }
+
     /// The notice's text when it changed since the last call (a standing notice: until the next change).
     pub fn notice(&mut self) -> Option<FixedPath<96>> {
         let mut text = FixedPath::<96>::new();
@@ -1970,7 +2157,7 @@ impl Btt {
     }
 }
 
-/// Where the mode takes the game's camera (the fixed view) and reads the stage's camera range (the normal placing box): wherever
+/// Where the mode takes the game's camera for the fixed placement view: wherever
 /// the practice is live, native Training or an active waiting-room practice (`scene::is_training`; rc.14, 11-15: the LDN pass
 /// showed the camera local to the console). Elsewhere the game's own camera and the fallback box.
 pub const fn own_camera(facts: super::scene::Facts) -> bool {
