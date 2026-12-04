@@ -103,17 +103,29 @@ impl Default for Outline {
 /// Clip at the first solid entry, then project the remaining input onto
 /// that face, using the same finite-segment projection as the Tech picker.
 pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
-    if main.len() < 3 { return from; }
-    let hit = stop_cursor_with(main, from, to, None);
-    if hit == to && !cursor_inside(main, to.map(f64::from)) { return to; }
+    stop_cursor_with_face(main, from, to).0
+}
+
+/// Returns the face actually reached, directed so open air is on its left.
+pub(crate) fn stop_cursor_with_face(
+    main: &[Segment], from: Point, to: Point,
+) -> (Point, Option<Segment>) {
+    if main.len() < 3 { return (from, None); }
+    let mut entered = None;
+    let hit = stop_cursor_recording(main, from, to, None, Some(&mut entered));
+    if hit == to && !cursor_inside(main, to.map(f64::from)) { return (to, None); }
     let distance2 = |a: Point, b: Point| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
     // At a shared vertex choose the face that follows the requested motion.
     let nearest = main.iter().filter_map(|&edge| {
         let at = project_cursor(edge, hit)?;
         let drag = project_cursor(edge, to)?;
-        Some((distance2(hit, at), distance2(to, drag), drag))
+        Some((distance2(hit, at), distance2(to, drag), drag, edge))
     }).min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-    nearest.map_or(hit, |(_, _, drag)| stop_cursor_with(main, from, drag, None))
+    let Some((_, _, drag, projected)) = nearest else { return (hit, entered); };
+    let mut stopped = None;
+    let at = stop_cursor_recording(main, from, drag, None, Some(&mut stopped));
+    let entered = entered.filter(|&face| face == projected || face == [projected[1], projected[0]]);
+    (at, stopped.or(if at == drag { entered } else { None }))
 }
 
 pub(crate) fn project_cursor(edge: Segment, point: Point) -> Option<Point> {
@@ -139,23 +151,27 @@ impl CursorLines {
     }
 
     pub(crate) fn clip(&self, from: Point, to: Point) -> Point {
-        let Some((_, face)) = self.entry(from, to) else { return to; };
+        self.clip_with_face(from, to).0
+    }
+
+    pub(crate) fn clip_with_face(&self, from: Point, to: Point) -> (Point, Option<Segment>) {
+        let Some((_, face)) = self.entry(from, to) else { return (to, None); };
         let along = project_cursor(face, to).unwrap_or(from);
-        let Some((t, blocking)) = self.entry(from, along) else { return along; };
+        let Some((t, blocking)) = self.entry(from, along) else { return (along, Some(face)); };
         let [a, b] = blocking.map(|p| p.map(f64::from));
         let edge = cursor_delta(b, a);
         let origin = from.map(f64::from);
         let motion = cursor_delta(along.map(f64::from), origin);
         let at = |t: f64| core::array::from_fn(|i| (origin[i] + motion[i] * t) as f32);
         let clear = |p: Point| cursor_cross(edge, cursor_delta(p.map(f64::from), a)) >= 0.0;
-        if clear(at(t)) { return at(t); }
+        if clear(at(t)) { return (at(t), Some(blocking)); }
         // Rounding on a slope can put the intersection behind its face.
         let (mut open, mut solid) = (0.0, t);
         for _ in 0..f32::MANTISSA_DIGITS {
             let middle = f64::midpoint(open, solid);
             if clear(at(middle)) { open = middle; } else { solid = middle; }
         }
-        at(open)
+        (at(open), Some(blocking))
     }
 
     fn entry(&self, from: Point, to: Point) -> Option<(f64, Segment)> {
@@ -178,9 +194,17 @@ type InteriorInterval = fn(&[Segment], [f64; 2], [f64; 2]) -> bool;
 
 /// Classify each open interval of the leg between consecutive boundary
 /// crossings. A route validator may allow a whole shallow interior interval.
+#[cfg(any(test, target_os = "switch"))]
 pub(crate) fn stop_cursor_with(
     main: &[Segment], from: Point, to: Point,
     allow_inside: Option<InteriorInterval>,
+) -> Point {
+    stop_cursor_recording(main, from, to, allow_inside, None)
+}
+
+fn stop_cursor_recording(
+    main: &[Segment], from: Point, to: Point, allow_inside: Option<InteriorInterval>,
+    mut entered: Option<&mut Option<Segment>>,
 ) -> Point {
     if !to.into_iter().all(f32::is_finite) {
         return from;
@@ -230,6 +254,21 @@ pub(crate) fn stop_cursor_with(
         let middle = f64::midpoint(start, end);
         let inside = cursor_inside(main, point(middle));
         if inside && !allow_inside.map_or(was_inside, |within| within(main, point(start), point(end))) {
+            if let Some(entered) = entered.as_deref_mut() {
+                // The sorted event is the boundary crossed into the solid.
+                // A unique face is required; a shared vertex remains unknown.
+                let mut faces = main.iter().filter_map(|&[a, b]| {
+                    let edge = cursor_delta(b.map(f64::from), a.map(f64::from));
+                    let det = cursor_cross(motion, edge);
+                    if det == 0.0 { return None; }
+                    let offset = cursor_delta(a.map(f64::from), origin);
+                    let t = cursor_cross(offset, edge) / det;
+                    let u = cursor_cross(offset, motion) / det;
+                    (t == start && (0.0..=1.0).contains(&u))
+                        .then_some(if det > 0.0 { [a, b] } else { [b, a] })
+                });
+                *entered = faces.next().filter(|_| faces.next().is_none());
+            }
             let cursor_at = |t| point(t).map(|coordinate| coordinate as f32);
             let hit = cursor_at(start);
             if !cursor_inside(main, hit.map(f64::from)) {

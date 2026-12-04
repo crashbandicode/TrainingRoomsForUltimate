@@ -205,7 +205,7 @@ lib_unit_tests! {
         let route = SavedPath { slot: 0, via: editor.saved().to_vec(), speed: edit.speed, back_and_forth: edit.back_and_forth };
         let new_handle = RuleHandle(13);
         let compiled = motion::CompiledPaths::compile(editor.mode.layout(), &[route]).unwrap();
-        editor.mode.apply_path_edit(&edit, new_handle);
+        editor.mode.apply_path_edit(new_handle);
         editor.mode.adopt_paths(new_handle, &compiled, compiled.signature(u32::MAX));
         editor.mode.settle_path_edit(|ticket| { assert_eq!(ticket, 1); Some(true) });
         assert_eq!(editor.mode.original_path(0).via[0], editor.via(1.0));
