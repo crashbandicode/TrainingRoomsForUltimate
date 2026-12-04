@@ -35,7 +35,7 @@ On Fighters & Stages, A opens a game’s settings.
 | --- | --- | --- |
 | Start, Stop | | Start opens placement if there are no red targets. |
 | Record Trace | Player 1 | Use your Record chord to start and stop. |
-| Review Trace | Last trace | A toggles the highlighted hitbox. |
+| Review Trace | Last trace | A toggles a frame hitbox. L/R browses selections. A removes one. Y twice clears all. |
 | Projectiles break targets | Off, **On** | Includes Thunder’s bolt. |
 | Place targets | 30 discs, six paths, 24 points per path | A places. B removes the last disc and path. X switches colours. Plus starts. |
 | Trace target path | A to start, A to keep | Aim first. Hold R (Pro) or Z (GameCube) to trace. |
@@ -47,7 +47,7 @@ On Fighters & Stages, A opens a game’s settings.
 | Purple targets | Purple bands, dark rings | Breaking one restarts the course. |
 | Start from save state | **Off**, On | Loads the bound save at Start, failure and finish. |
 | Course saved with On | | Remembers the save. If missing, Load keeps the current binding. |
-| Target requirements | **Any selected**, Random per target | Random assigns each red a hitbox number. |
+| Target requirements | **Any selected**, Random per target, Any hit | Any hit keeps your choices for later. Random assigns each red a hitbox number. |
 | Wrong hit flash | Off, On | Flashes at the contact point. |
 | Accuracy tracking | Off, On | Counts valid hits, wrong hits and precision. |
 | Hit streak | **Off**, On | As in Eggs-ercise. |

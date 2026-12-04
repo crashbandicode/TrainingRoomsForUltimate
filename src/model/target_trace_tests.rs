@@ -323,4 +323,63 @@ fn resolves_a_full_hit_budget_and_reserves_original_body_slots() {
     }
     assert_eq!(take.hitboxes(8191).next().unwrap().0, 3);
 }
+
+fn review_entries() -> [crate::model::btt::CourseSelection; 2] {
+    use crate::model::btt::CourseSelection;
+    [
+        CourseSelection { key: pill(1, 0, 98).key.selection(), number: 0 },
+        CourseSelection { key: pill(2, 3, 99).key.selection(), number: 14 },
+    ]
+}
+
+#[test]
+fn review_selected_browsing_and_removal_work_on_an_empty_frame() {
+    let mut take = TraceTake::new(2, 1).unwrap();
+    assert!(take.push(Some(pose(0.0, 1)), 1, 0.0, &[pill(1, 0, 98)]));
+    assert!(take.push(None, 0, 0.0, &[]));
+    assert!(take.finish());
+    let mut frame = TraceCursor::default();
+    frame.seek(&take, 1);
+    assert!(frame.focused_keys(&take).is_none());
+
+    let entries = review_entries();
+    let mut review = ReviewSelection::default();
+    assert!(!review.editing());
+    review.browse(&entries, 1);
+    assert!(review.editing());
+    assert_eq!(review.focused(&entries), Some(entries[0]));
+    review.browse(&entries, 1);
+    assert_eq!(review.focused(&entries), Some(entries[1]));
+    assert_eq!(review.remove(&entries), Some(entries[1].key));
+    assert_eq!(review.focused(&entries[..1]), Some(entries[0]));
+    review.browse(&entries, 1);
+    assert_eq!(review.focused(&entries), Some(entries[0]));
+    review.browse(&entries, -1);
+    assert_eq!(review.focused(&entries), Some(entries[1]));
+    review.frame_focus();
+    assert_eq!(review.focused(&entries), None);
+    assert_eq!((frame.frame, frame.focus), (1, None));
+}
+
+#[test]
+fn review_clear_all_needs_two_presses_and_cancels_on_other_actions() {
+    let entries = review_entries();
+    let mut review = ReviewSelection::default();
+
+    assert!(!review.clear(&[]));
+    assert!(!review.clear_armed());
+    assert!(!review.clear(&entries));
+    assert!(review.clear_armed());
+    review.interrupt_clear();
+    assert!(!review.clear_armed());
+    assert!(!review.clear(&entries));
+    review.browse(&entries, -1);
+    assert!(!review.clear_armed());
+    assert_eq!(review.focused(&entries), Some(entries[1]));
+
+    assert!(!review.clear(&entries));
+    assert!(review.clear(&entries));
+    assert!(!review.clear_armed());
+    assert!(!review.clear(&[]));
+}
 }
