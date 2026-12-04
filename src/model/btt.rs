@@ -2020,6 +2020,11 @@ impl Btt {
             } else {
                 self.start_placed(false);
             }
+            if self.start_queued || self.phase == Phase::Ready {
+                // Place owns the accepted Start press until its physical up,
+                // including when the fighter pass enters Ready later.
+                self.placement_input.hand_back(p.held);
+            }
         }
         // The saved layouts: ZL + Y twice deletes the chosen one, ZL + Left / Right step through the hot five, and the Save and
         // Load chords save a new file or load the chosen one.
