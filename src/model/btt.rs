@@ -228,6 +228,13 @@ struct CourseGeometry {
 type CoursePaths = std::sync::Arc<CourseGeometry>;
 
 #[cfg(any(test, target_os = "switch"))]
+impl CourseGeometry {
+    fn new(authored: Vec<SavedPath>, anchors: [[u32; 2]; motion::MAX_MOVING_PATHS]) -> CoursePaths {
+        CoursePaths::new(Self { authored, anchors, compiled: motion::CompiledPaths::EMPTY, signature: 0 })
+    }
+}
+
+#[cfg(any(test, target_os = "switch"))]
 struct CourseDefinition {
     id: RuleHandle,
     precision: CoursePrecision,
@@ -265,9 +272,11 @@ impl CourseRuleBank {
         let paths = match self.find_paths(paths, &anchors) {
             Some(geometry) => geometry,
             None => {
-                let compiled = motion::CompiledPaths::compile(&layout.targets, paths)?;
-                let signature = compiled.signature(u32::MAX);
-                CoursePaths::new(CourseGeometry { authored: paths.to_vec(), anchors, compiled, signature })
+                let mut owned = CourseGeometry::new(paths.to_vec(), anchors);
+                let geometry = CoursePaths::get_mut(&mut owned)?;
+                geometry.compiled.compile_into_empty(&layout.targets, paths)?;
+                geometry.signature = geometry.compiled.signature(u32::MAX);
+                owned
             }
         };
         Some(self.intern_definition(&layout.precision, Some(paths)))
@@ -291,9 +300,12 @@ impl CourseRuleBank {
                 }
                 if authored.is_empty() { None } else {
                     Some(self.find_paths(&authored, &anchors).unwrap_or_else(|| {
-                        let compiled = paths.compiled.filtered(mask);
-                        let signature = compiled.signature(u32::MAX);
-                        CoursePaths::new(CourseGeometry { authored, anchors, compiled, signature })
+                        let mut owned = CourseGeometry::new(authored, anchors);
+                        let geometry = CoursePaths::get_mut(&mut owned).expect("new course geometry is exclusive");
+                        geometry.compiled = paths.compiled;
+                        geometry.compiled.retain_slots(mask);
+                        geometry.signature = geometry.compiled.signature(u32::MAX);
+                        owned
                     }))
                 }
             }
