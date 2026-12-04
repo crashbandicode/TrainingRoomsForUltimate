@@ -165,7 +165,9 @@ fn placement_dots_share_the_budget_and_keep_both_ends_off_the_race() {
     let mut dots = Vec::new();
     mode.visit_path_dots(|point, _| dots.push(point));
     assert_eq!(dots.len(), PATH_DOTS);
-    for route in dots.chunks_exact(PATH_DOTS / motion::MAX_MOVING_PATHS) {
+    let (routes, remainder) = dots.as_chunks::<{ PATH_DOTS / motion::MAX_MOVING_PATHS }>();
+    assert!(remainder.is_empty());
+    for route in routes {
         assert_eq!((route[0], route[15]), ([0.0; 2], [120.0; 2]));
         assert_eq!(route[1], [16.0, 0.0]);
         assert_eq!(route[14], [120.0, 104.0]);
