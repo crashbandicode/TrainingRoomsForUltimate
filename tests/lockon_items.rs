@@ -300,6 +300,6 @@ fn btt_target_helpers_disable_the_native_sandbag_lottery_on_the_owned_item() {
     let create = runtime.split_once("fn create_target_item").unwrap().1.split_once("fn place_target_item").unwrap().0;
     let configure = create.split_once("let accessor = Item::item_module_accessor(item)").unwrap().1
         .split_once("Some(Handle").unwrap().0;
-    assert!(configure.contains("WorkModule::off_flag(accessor, *ITEM_INSTANCE_WORK_FLAG_VANISH)"),
+    assert!(configure.contains("native::work_off_flag(accessor as usize, *ITEM_INSTANCE_WORK_FLAG_VANISH)"),
         "the hidden target can run the stock item lottery and its confetti");
 }
