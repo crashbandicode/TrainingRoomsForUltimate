@@ -2827,7 +2827,7 @@ The console’s `events.log` was collected on December 4, 2026 UTC. Picture and 
 
 | Feature | Eden evidence | Nintendo Switch evidence |
 | --- | --- | --- |
-| #115 [Moving-target editing and preview](guide/break-the-targets.md#trace-a-path) | Pending. Planned native Training takes cover shoulder and menu controls, solid terrain, undo, limits, and preview at each speed. Waiting-room parity and return to an active match have separate checks. | Pending. Planned console smoke covers tracing T2, changing speed and watching preview reverse and stop. |
-| #116 [Moving-target contact and saved courses](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) | Pending. The 13 guide rows are planned as separate Training takes for contact, labels, accuracy, trace and persistence. Waiting-room scoring has separate checks. | Pending. Planned console smoke covers a selected hitbox, Retry, and one save and load. |
+| #115 [Moving-target editing and preview](guide/break-the-targets.md#trace-a-path) | 2026-12-04, `c9793af9e`: native Training shoulder controls, undo, floor and slope clipping, six moving paths, 24 vertices, 30 targets. In local wireless the practising player authored and previewed a route. Both windows entered a stock match with zero path callbacks. | Pending. Planned console smoke covers tracing T2, changing speed and watching preview reverse and stop. |
+| #116 [Moving-target contact and saved courses](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) | 2026-12-04, `bd19805ba`: selected Pikachu Jab and the later of two overlapping Samus up-smash writes broke moving reds. Local waiting-room Save, Load, scoring and Retry passed on `c9793af9e`. | Pending. Planned console smoke covers a selected hitbox, Retry, and one save and load. |
 
-Record each accepted take with its build, date and proving run. Use its matching clip in the guide.
+The guide links each native take beside its control or scoring rule.
