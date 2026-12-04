@@ -142,9 +142,7 @@ pub type Five = [Option<Hot>; HOT];
 pub enum Ask {
     // The final byte is the queued count marked with CHECK_SAVE, or the
     // number of points excluded after verification.
-    // The placement proof binds the pending points to their cursor proof until
-    // the pass settles this chord-time snapshot. Zero means no chain.
-    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32, u8, PlacementProof),
+    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32, u8),
     Use(i32, FixedPath<48>, u64),
     Delete(FixedPath<48>),
     Race(u32),
@@ -154,9 +152,9 @@ pub enum Ask {
 const CHECK_SAVE: u8 = 0x80;
 
 /// Authority for exact queued coordinates under one cursor witness.
-/// The mask indexes the immutable chord-time points in the Ask or live batch.
+/// The mask indexes the immutable chord-time points in the live batch.
 #[derive(Clone, Copy, Debug)]
-pub struct PlacementProof {
+struct PlacementProof {
     origin: [f32; 2],
     stamp: u32,
     slots: u32,
@@ -242,34 +240,23 @@ impl SaveReceipt {
 impl Ask {
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn save_needs_check(&self) -> bool {
-        matches!(*self, Self::Save(_, _, _, _, _, _, queued, _) if queued & CHECK_SAVE != 0)
+        matches!(*self, Self::Save(_, _, _, _, _, _, queued) if queued & CHECK_SAVE != 0)
     }
 
     /// Certify the pending suffix of the snapshot captured at the Save chord.
     /// Earlier confirmed and loaded positions are left at their original coordinates.
-    #[cfg(test)]
-    pub(crate) fn check_save(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) -> u8 {
-        self.check_save_with(PlacementScope { stage: -1, stamp: 0 }, |point, _| check(point))
-    }
-
     #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn check_save_with(
-        &mut self,
-        scope: PlacementScope,
-        mut check: impl FnMut([f32; 2], Option<[f32; 2]>) -> PointCheck,
-    ) -> u8 {
-        let Self::Save(stage, count, at, purple, _, _, queued, proof) = self else { return 0; };
+    pub(crate) fn check_save(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) -> u8 {
+        let Self::Save(_, count, at, purple, _, _, queued) = self else { return 0; };
         let original = usize::from(*count);
         if *queued & CHECK_SAVE == 0 { return 0; }
         let settled = original - usize::from(*queued & !CHECK_SAVE);
-        let proof = core::mem::replace(proof, PlacementProof::EMPTY);
         let mut kept = settled;
         let original_purple = *purple;
         *purple &= (1 << settled) - 1;
         for slot in settled..original {
             let point = at[slot];
-            let from = if *stage == scope.stage { proof.origin_for(scope.stamp, slot) } else { None };
-            if check(point, from) == PointCheck::Legal && !too_close(&at[..kept], point) {
+            if check(point) == PointCheck::Legal && !too_close(&at[..kept], point) {
                 at[kept] = point;
                 *purple |= ((original_purple >> slot) & 1) << kept;
                 kept += 1;
@@ -2180,7 +2167,7 @@ impl Btt {
             let purple = self.purple as u32 | self.queued_purple;
             let queued = if self.queued == 0 { 0 } else { self.queued | CHECK_SAVE };
             self.ask = Some(Ask::Save(self.stage, count as u8, self.at, purple, self.rules,
-                self.allowed_paths, queued, self.queued_proof));
+                self.allowed_paths, queued));
         }
     }
 

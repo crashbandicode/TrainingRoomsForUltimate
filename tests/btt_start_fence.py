@@ -35,8 +35,9 @@ def main():
     assert "mode.cursor_epoch(super::egg_zone::epoch())" in fighter_pass, "the fighter must check the same outline epoch"
     assert fighter_pass.index("check_placements_live(") < fighter_pass.index("move_cursor_live("), "settle chord-time proof before moving"
     placement = item(runtime, "unsafe fn check_placements_live(")
-    assert "ask.check_save_with(scope, check)" in placement and "mode.check_placements_with(scope, check)" in placement
-    assert "terrain.certify_placement_point(point, chain_from)" in placement, "A and held Save must share chain-aware admission"
+    assert "ask.check_save(|point| check(point, None));" in placement, "held Save must use an independent axial witness"
+    assert "mode.check_placements_with(scope, check)" in placement, "live A must retain its scoped proof"
+    assert "terrain.certify_placement_point(point, chain_from)" in placement, "both callers share guarded admission"
     check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
     admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
     placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
@@ -397,7 +398,19 @@ fn check_refused_hot_start(mode: &mut Btt) {
     mode.phase = Phase::Placing;
 }
 
+fn menu_fade_keeps_the_flat_panes_until_release() {
+    let point = Some([1200.0, 0.0]);
+    let (foreground, editing, trace, capture) = (true, false, false, false);
+    for (visible, closing, expected) in [(true, true, None), (false, true, None), (false, false, point)] {
+        let border = point;
+        let closing = AtomicBool::new(closing);
+        BORDER_GATE
+        assert_eq!(border, expected, "visible={visible} closing={closing:?}");
+    }
+}
+
 fn main() {
+    menu_fade_keeps_the_flat_panes_until_release();
     let id = FixedPath("new-course");
     let mut saved = [[0.0; 2]; MAX];
     saved[..2].copy_from_slice(&[[70.0, 0.0], [80.0, 0.0]]);
@@ -638,7 +651,7 @@ mod placing_navigation {
             assert_eq!(pass(mode), None, "editor entered before placement and Save certification");
             mode.check_placements(|_| PointCheck::Legal);
             assert_eq!(mode.layout(), &[[-30.0, 12.0], [20.0, 31.0]]);
-            let Ask::Save(_, 2, saved, _, _, _, _, _) = snapshot else { panic!("lost held Save"); };
+            let Ask::Save(_, 2, saved, ..) = snapshot else { panic!("lost held Save"); };
             assert_eq!(&saved[..2], mode.layout());
             assert_eq!(pass(mode), None, "held Save lost its ordering");
             super::discard_held_saves();
@@ -857,7 +870,10 @@ mod close_options {
 """
     geometry = runtime[runtime.index("const GEOMETRY_UNREADY:"):
                        runtime.index(";", runtime.index("static COURSE_GEOMETRY:")) + 1]
+    tick = (ROOT / "src/runtime/ui/tick.rs").read_text()
+    border_gate = tick.split("let border = border.filter(", 1)[1].split(";", 1)[0]
     replacements = dict([
+        ("BORDER_GATE", "let border = border.filter(" + border_gate.replace("CLOSING.load", "closing.load") + ";"),
         ("PHASE", item(btt, "pub enum Phase")),
         ("PAD", item(btt, "pub struct Pad")),
         ("ATTEMPT_CHANGE", item(btt, "pub enum AttemptChange")),
@@ -865,7 +881,7 @@ mod close_options {
                  .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
         ("PLACEMENT_SCOPE", item(btt, "pub(crate) struct PlacementScope")),
-        ("PLACEMENT_PROOF", item(btt, "pub struct PlacementProof")),
+        ("PLACEMENT_PROOF", item(btt, "struct PlacementProof")),
         ("PLACEMENT_PROOF_IMPL", item(btt, "impl PlacementProof").replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
         ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
