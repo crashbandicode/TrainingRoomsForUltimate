@@ -1169,6 +1169,8 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                     mode.streak.projectile(body, hit.object, || true);
                 }
             }
+            #[cfg(feature = "diag")]
+            let timer = if tick { crate::runtime::diag_reload::path_timer() } else { None };
             let mut sources = [None; btt::MAX];
             broken = score_attempt(&mut mode, at, tick, rule, aerial, (post_sim, projectile_complete), |slot, spot, key, contact| {
                 let scored = hit(slot, spot, key, contact, post_sim);
@@ -1180,6 +1182,10 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                 }
                 scored.map(|(_, impact)| impact)
             });
+            #[cfg(feature = "diag")]
+            if let Some(start) = timer {
+                crate::runtime::diag_reload::path_elapsed(start, 30, mode.phase() as u64, mode.layout().len() as u64);
+            }
             #[cfg(feature = "diag")]
             if crate::runtime::diag_reload::path_observing() {
                 for slot in 0..mode.layout().len() {
