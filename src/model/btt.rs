@@ -1085,6 +1085,24 @@ fn point_refusal(check: PointCheck) -> Option<&'static str> {
     }
 }
 
+/// A snap can leave the previous air chain. Admit its exact center through
+/// the chain first, then independently certify that center when necessary.
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn snap_point_check(
+    point: [f32; 2],
+    origin: Option<[f32; 2]>,
+    mut check: impl FnMut([f32; 2], Option<[f32; 2]>) -> PointCheck,
+) -> PointCheck {
+    let chain = check(point, origin);
+    if chain == PointCheck::Legal || origin.is_none() {
+        chain
+    } else {
+        check(point, None)
+    }
+}
+
+type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])> + 'a;
+
 /// The layout's identity for the session's best: its target positions to half a unit, in no order.
 fn key(at: &[[f32; 2]], purple: u64) -> u64 {
     let h = |v: f32, m: u64| ((v * 2.0).round() as i64 as u64).wrapping_mul(m);
@@ -1125,6 +1143,7 @@ pub struct Btt {
     kind: bool,
     queued: u8,
     queued_purple: u32,
+    queued_snap: u32,
     queued_proof: PlacementProof,
     start_queued: bool,
     placement_revision: u32,
@@ -1140,6 +1159,10 @@ pub struct Btt {
     cursor_epoch: u32,
     cursor_provisional: bool,
     cursor_move: Option<[[f32; 2]; 2]>,
+    /// Free aim while the hold owns input. The displayed point is the projection.
+    snap_aim: Option<[f32; 2]>,
+    /// The existing movement slot holds a projection pending native certification.
+    snap_pending: bool,
     cursor_lines: super::edge_juggle::perfect::CursorLines,
     /// The clock in game frames, and the frames left of Done.
     frames: u32,
@@ -1196,6 +1219,7 @@ impl Btt {
         kind: false,
         queued: 0,
         queued_purple: 0,
+        queued_snap: 0,
         queued_proof: PlacementProof::EMPTY,
         start_queued: false,
         placement_revision: 0,
@@ -1211,6 +1235,8 @@ impl Btt {
         cursor_epoch: 0,
         cursor_provisional: false,
         cursor_move: None,
+        snap_aim: None,
+        snap_pending: false,
         cursor_lines: super::edge_juggle::perfect::CursorLines::EMPTY,
         frames: 0,
         left: 0,
@@ -1692,8 +1718,8 @@ impl Btt {
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
         (self.phase, self.broken, self.bursts) = (Phase::Placing, 0, [None; 2]);
-        self.cursor = clamp_to_blast([0.0, self.here + 15.0], self.blast);
         self.clear_cursor_move();
+        self.cursor = clamp_to_blast([0.0, self.here + 15.0], self.blast);
         self.attempt_change = None;
         self.wrong_flash = 0;
     }
@@ -1790,10 +1816,10 @@ impl Btt {
     }
 
     pub fn feed_cursor(&mut self, p: Pad, stop_pen: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) -> bool {
-        self.feed_cursor_inner(p, None, |stage, from, to| Some(stop_pen(stage, from, to)))
+        self.feed_cursor_inner(p, None, None, |stage, from, to| Some(stop_pen(stage, from, to)))
     }
 
-    #[cfg(any(test, target_os = "switch"))]
+    #[cfg(test)]
     pub(crate) fn feed_cursor_with(
         &mut self,
         p: Pad,
@@ -1801,7 +1827,19 @@ impl Btt {
         stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
     ) -> bool {
         self.set_cursor_provisional(provisional);
-        self.feed_cursor_inner(p, Some(provisional), stop_pen)
+        self.feed_cursor_inner(p, Some(provisional), None, stop_pen)
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn feed_snap_cursor(
+        &mut self,
+        p: Pad,
+        provisional: bool,
+        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
+        mut project: impl FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])>,
+    ) -> bool {
+        self.set_cursor_provisional(provisional);
+        self.feed_cursor_inner(p, Some(provisional), Some(&mut project), stop_pen)
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -1816,6 +1854,7 @@ impl Btt {
         &mut self,
         p: Pad,
         provisional: Option<bool>,
+        snap: Option<&mut SnapProject<'_>>,
         stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
     ) -> bool {
         let was = core::mem::replace(&mut self.was, p.held);
@@ -1823,7 +1862,7 @@ impl Btt {
         match self.phase {
             // A Plus waiting for native placement certification already owns
             // this course. Later polls cannot make more placement edits.
-            Phase::Placing if !self.start_queued => self.placing(p, was, provisional, stop_pen),
+            Phase::Placing if !self.start_queued => self.placing(p, was, provisional, snap, stop_pen),
             Phase::Ready => {
                 let tilt = p.stick.iter().any(|v| v.abs() >= DEAD);
                 self.still |= !tilt;
@@ -1842,6 +1881,7 @@ impl Btt {
         p: Pad,
         was: u16,
         provisional: Option<bool>,
+        snap: Option<&mut SnapProject<'_>>,
         mut stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
     ) {
         let down = |k: u8| p.held & bit(k) != 0;
@@ -1852,7 +1892,9 @@ impl Btt {
         let from = self.cursor;
         let proposed = core::array::from_fn(|i| from[i] + tilt[i] + unit[i]);
         let to = clamp_to_blast(proposed, self.blast);
-        if to != from && (self.cursor_move.is_none() || provisional == Some(true)) {
+        let motion = [tilt[0] + unit[0], tilt[1] + unit[1]];
+        let snapped = snap.is_some_and(|project| self.snap_motion(p, motion, provisional == Some(true), project));
+        if !snapped && to != from && (self.cursor_move.is_none() || provisional == Some(true)) {
             let mapped = stop_pen(self.stage, from, to);
             let next = mapped.unwrap_or(to);
             if let Some(provisional) = provisional {
@@ -1882,8 +1924,10 @@ impl Btt {
             self.undo_placement();
         }
         if pressed(A) && !zl && !self.start_queued {
-            if provisional.is_none() || self.draw_cursor().is_some() {
-                self.put();
+            if let Some([_, at]) = self.cursor_move.filter(|_| self.snap_pending) {
+                self.put(at, true);
+            } else if provisional.is_none() || self.draw_cursor().is_some() {
+                self.put(self.cursor, false);
             } else {
                 self.say(false, format_args!("{UNVERIFIED_POSITION}")); // restriction: btt-placement-terrain
             }
@@ -1930,6 +1974,30 @@ impl Btt {
         }
     }
 
+    fn snap_motion(&mut self, p: Pad, motion: [f32; 2], provisional: bool, project: &mut SnapProject<'_>) -> bool {
+        if !self.snap_held(p, motion, self.snap_aim.is_some()) {
+            self.snap_aim = None;
+            // Release retains the latest point, including one awaiting the next pass.
+            return self.snap_pending;
+        }
+
+        let aim = *self.snap_aim.get_or_insert(self.cursor);
+        let Some((free, at)) = project(aim, motion) else { return self.snap_pending; };
+        if self.blast.is_none() || !at.into_iter().all(f32::is_finite) || clamp_to_blast(at, self.blast) != at {
+            return self.snap_pending;
+        }
+        self.snap_aim = Some(free);
+        self.snap_pending = self.cursor_certified != Some(at);
+        self.cursor_move = self.snap_pending.then_some([self.cursor_certified.unwrap_or(self.cursor), at]);
+        if provisional { self.cursor = at; }
+        true
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn snap_session(&self) -> u32 {
+        self.cursor_proof
+    }
+
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn cursor_move_pending(&self) -> bool {
         self.phase == Phase::Placing && (self.cursor_move.is_some() || self.cursor_certified.is_none())
@@ -1949,9 +2017,17 @@ impl Btt {
     }
 
     pub(crate) fn clear_cursor_move(&mut self) {
+        if self.snap_pending && self.cursor_provisional {
+            if let Some([from, _]) = self.cursor_move {
+                self.cursor = self.cursor_certified.unwrap_or(from);
+            }
+        }
         self.cursor_proof = self.cursor_proof.wrapping_add(1).max(1);
         self.queued_proof = PlacementProof::EMPTY;
         self.cursor_move = None;
+        self.snap_aim = None;
+        self.snap_pending = false;
+        self.queued_snap = 0;
         self.cursor_certified = None;
         self.cursor_provisional = false;
         self.cursor_lines = super::edge_juggle::perfect::CursorLines::EMPTY;
@@ -1980,19 +2056,39 @@ impl Btt {
         self.cursor_certified = Some(at);
     }
 
+    /// A projection owns this pass even when native certification refuses it.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn resolve_snap_cursor(
+        &mut self,
+        check: impl FnOnce(Option<[f32; 2]>, [f32; 2]) -> bool,
+    ) -> bool {
+        if !core::mem::take(&mut self.snap_pending) { return false; }
+        if let Some([from, at]) = self.cursor_move.take() {
+            let proved = self.cursor_certified;
+            if check(proved, at) {
+                self.cursor = at;
+                self.cursor_certified = Some(at);
+            } else {
+                self.cursor = proved.unwrap_or(from);
+            }
+        }
+        true
+    }
+
     fn none(&mut self) {
         self.say(false, format_args!("No saved layouts on this stage yet"));
     }
 
     /// A queues this exact cursor point for the next primary fighter pass.
-    fn put(&mut self) {
+    fn put(&mut self, at: [f32; 2], snapped: bool) {
         let slot = self.n + usize::from(self.queued);
         if slot == MAX {
             self.say(false, format_args!("{MAX} targets: B removes the last"));
-        } else if too_close(self.layout(), self.cursor) {
+        } else if too_close(self.layout(), at) {
             self.say(false, format_args!("Too close to another target"));
         } else {
-            self.at[slot] = self.cursor;
+            self.at[slot] = at;
+            if snapped { self.queued_snap |= 1 << slot; }
             if self.kind { self.queued_purple |= 1 << slot; }
             if let Some(origin) = self.cursor_certified {
                 self.queued_proof.bind(self.cursor_proof, origin, slot);
@@ -2008,6 +2104,7 @@ impl Btt {
             self.queued -= 1;
             let last = self.n + usize::from(self.queued);
             self.queued_purple &= !(1 << last);
+            self.queued_snap &= !(1 << last);
             self.queued_proof.slots &= !(1 << last);
             self.settled_path_anchor(last, None);
         } else if self.n != 0 {
@@ -2026,6 +2123,7 @@ impl Btt {
         }
         self.queued = 0;
         self.queued_purple = 0;
+        self.queued_snap = 0;
         self.queued_proof = PlacementProof::EMPTY;
         self.start_queued = false;
     }
@@ -2064,12 +2162,18 @@ impl Btt {
     ) {
         let count = usize::from(core::mem::take(&mut self.queued));
         let purple = u64::from(core::mem::take(&mut self.queued_purple));
+        let snapped = core::mem::take(&mut self.queued_snap);
         let proof = core::mem::replace(&mut self.queued_proof, PlacementProof::EMPTY);
         let mut last_refusal = None;
         for slot in self.n..self.n + count {
             let point = self.at[slot];
             let chain_from = if self.stage == scope.stage { proof.origin_for(scope.stamp, slot) } else { None };
-            if let Some(why) = point_refusal(check(point, chain_from)) {
+            let result = if snapped & (1 << slot) != 0 {
+                snap_point_check(point, chain_from, &mut check)
+            } else {
+                check(point, chain_from)
+            };
+            if let Some(why) = point_refusal(result) {
                 last_refusal = Some(why);
                 self.settled_path_anchor(slot, None);
             } else if too_close(self.layout(), point) {

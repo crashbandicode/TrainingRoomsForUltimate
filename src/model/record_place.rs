@@ -2567,8 +2567,14 @@ mod tests {
         // are both done, for this stage, form and Training session, with no Training reset since.
         let floors = tech.split("pub(super) unsafe fn floors(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(floors.contains("VIEW.try_lock()?") && !floors.contains(".lock()"));
-        assert!(floors.contains("RESET.fetch_and(!RESET_OUTLINE") && floors.contains("stale || view.surfaces.epoch() != Some(epoch)"));
-        assert!(floors.find("view.discovery.walked(&view.surfaces)").unwrap() < floors.find("Some(SurfaceKind::Floor)").unwrap());
+        assert!(floors.contains("bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range)"));
+        let bind = tech.split_once("fn bind_surface_walk(").unwrap().1.split_once("\n}").unwrap().0;
+        assert!(bind.contains("RESET.fetch_and(!RESET_OUTLINE") && bind.contains("Surfaces::bind(&mut view.surfaces, epoch)"));
+        let walk = tech.split_once("fn advance_surface_walk(").unwrap().1.split_once("\n}").unwrap().0;
+        assert!(walk.find("view.discovery.walked(&view.surfaces)").unwrap() < walk.find("Found::Done").unwrap());
+        let completed = floors.find("if *found != Found::Done").unwrap();
+        assert!(floors.find("*found = advance_surface_walk(").unwrap() < completed);
+        assert!(completed < floors.find("Some(SurfaceKind::Floor)").unwrap());
         // The walk's native calls stay Tech practice's own: the picker stops at its gate, before anything else.
         let gate = floors.find("if !super::tech_adapter::tech_ready() {\n        return Some(0);").unwrap();
         assert!(gate < floors.find("VIEW.try_lock()").unwrap());
