@@ -70,6 +70,8 @@ Ordinary placement and drawing share this mover. A checks the exact queued cente
 
 Both native Training and active Local Wireless waiting-room practice attempt to warm the outline on the canonical Player 1 fighter pass while placing. The reader requires the current stage and guarded blast bounds. It can leave the cache unavailable while loading, on contention or when it cannot copy the closed main outline. The live certification path runs regardless of cache availability. In either practice scene the local game camera projects the drawn cursor point. Outside the view, four existing opaque menu rectangles draw the shared gold outward arrow with a dark outline at the screen edge. Placement keeps its world coordinates and blast-line limits.
 
+While snapping, ordinary stick and D-pad input move the underlying aim. Tech practice's shared nearest-point calculation projects that aim onto the closest finite targetable surface in its completed stationary scan. This uses the existing guarded surface discovery on Break the Targets' admitted Player 1 fighter pass. Controller input reads the completed stage/form snapshot. Releasing snap keeps the projected world point as the origin for subsequent free movement and placement. The current scene, cursor and A witnesses still control which world points the editor draws and keeps. [Surface snap decision](DECISIONS.md#btt-placement-snap)
+
 [Placement decisions](DECISIONS.md#btt-placement-bounds)
 
 ### Hitboxes and grab boxes

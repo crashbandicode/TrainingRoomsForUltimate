@@ -96,7 +96,12 @@ impl Btt {
         }
     }
 
-    pub fn set_path_pad_style(&mut self, gamecube: bool) { self.editor.gamecube = gamecube; }
+    pub fn set_path_pad_style(&mut self, gamecube: bool) {
+        if self.editor.gamecube != gamecube {
+            self.snap_aim = None;
+        }
+        self.editor.gamecube = gamecube;
+    }
 
     pub(super) fn write_path_notice(&self, out: &mut impl Write) -> Option<fmt::Result> {
         if self.editor.choose.is_some() {
@@ -115,10 +120,27 @@ impl Btt {
 
     pub(super) fn write_place_controls(&self, out: &mut impl Write) -> fmt::Result {
         out.write_str("A place  B undo  + start")?;
+        out.write_str(if self.editor.gamecube { "  ·  R + stick snap" } else { "  ·  L + stick snap" })?;
         if self.editor.panel.is_none() && self.nearest_path_slot().is_some() {
             out.write_str(if self.editor.gamecube { "  ·  Z trace  R trigger options" } else { "  ·  R trace  ZR options" })?;
         }
         Ok(())
+    }
+
+    pub(super) fn snap_held(&mut self, p: Pad, motion: [f32; 2], armed: bool) -> bool {
+        if self.editor.panel.is_some() || self.editor.choose.is_some() || self.editor.drawing.is_some()
+            || self.editor.waiting.is_some() || p.save || p.load || p.held & (bit(ZL) | bit(B)) != 0
+            || p.pressed & (bit(X) | bit(Y) | bit(PLUS)) != 0 {
+            return false;
+        }
+        if !self.editor.gamecube {
+            return p.held & bit(super::super::chords::logical::L) != 0;
+        }
+        if p.held & bit(ZR) == 0 || !(armed || motion != [0.0; 2] || p.pressed & bit(A) != 0) {
+            return false;
+        }
+        self.editor.option_press = None;
+        true
     }
 
     pub fn stage_id(&self) -> i32 { self.stage }

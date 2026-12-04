@@ -516,12 +516,11 @@ pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Optio
         return None;
     }
     let epoch = view.surfaces.epoch()?;
-    let (free, spot) = picker::project_hover(&view.surfaces, Vec2 { x: free[0], y: free[1] }, delta, view.range?, None);
-    let point = spot?.point();
+    let snapped = crate::model::btt_terrain::snap_surface(&view.surfaces, free, delta, view.range?)?;
     if RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0 || !super::cpu::cached_tech_player_matches(epoch.training) {
         return None;
     }
-    Some(([free.x, free.y], [point.x, point.y]))
+    Some(snapped)
 }
 
 /// Initialize from the CPU resolver's complete status array, in `tech_init::STATUS_IDS` order.

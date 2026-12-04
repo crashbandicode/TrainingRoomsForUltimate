@@ -941,7 +941,12 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
-        else { mode.feed_cursor_with(pad, provisional, stop_trace_pen) };
+        else {
+            let session = mode.snap_session();
+            mode.feed_snap_cursor(pad, provisional, stop_trace_pen, |free, delta| {
+                super::tech::snap_hover(session, free, delta)
+            })
+        };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
         retire_course_requests();
@@ -1246,7 +1251,13 @@ unsafe fn move_cursor_live(mode: &mut Btt, at: usize, stage: i32, save_at: Cours
         && outline == super::egg_zone::epoch();
     if !current() { return; }
     let terrain = LiveTerrain::new(at, stage);
-    mode.resolve_cursor_move(
+    let snapped = mode.resolve_snap_cursor(|origin, point| {
+        btt::snap_point_check(point, origin, |at, from| {
+            if current() { terrain.certify_placement_point(at, from) }
+            else { crate::model::btt_terrain::PointCheck::Unread }
+        }) == crate::model::btt_terrain::PointCheck::Legal && current()
+    });
+    if !snapped { mode.resolve_cursor_move(
         |point| terrain.cursor_origin(point).filter(|&at| {
             current() && super::btt_terrain::mapped(stage, at, at) != crate::model::btt::motion::SegmentCheck::Unread
         }),
@@ -1263,7 +1274,7 @@ unsafe fn move_cursor_live(mode: &mut Btt, at: usize, stage: i32, save_at: Cours
             };
             Some((at, face))
         },
-    );
+    ); }
     if !current() {
         mode.clear_cursor_move();
         if save_at != save_epoch() || DEPARTED.load(Ordering::Acquire) { mode.discard_placements(); }
@@ -1351,9 +1362,11 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             mode.discard_placements();
             discard_held_saves();
         } else if mode.phase() == Phase::Placing && !owners.covers_strip() && !super::states::buff_hold()
-            && (mode.cursor_move_pending() || mode.placement_pending() || ASKS.has_held())
             && owns_terrain_pass(at, stage)
         {
+            if !super::states::is_loading() && save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
+                super::tech::snap_scan(at, stage, mode.snap_session());
+            }
             if mode.placement_pending() || ASKS.has_held() {
                 check_placements_live(&mut mode, at, stage, save_at);
             }

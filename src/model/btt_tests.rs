@@ -119,35 +119,6 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 }
 
 
-/* SNAP_RED_COMPAT_BEGIN
-   Keep the tests executable against the pre-snap baseline. Remove this block on the candidate. */
-trait PreSnapBaseline {
-    fn feed_snap_cursor(
-        &mut self,
-        pad: Pad,
-        provisional: bool,
-        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
-        project: impl FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])>,
-    ) -> bool;
-
-    fn resolve_snap_cursor(&mut self, check: impl FnMut(Option<[f32; 2]>, [f32; 2]) -> bool);
-}
-
-impl PreSnapBaseline for Btt {
-    fn feed_snap_cursor(
-        &mut self,
-        pad: Pad,
-        provisional: bool,
-        stop_pen: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>,
-        _project: impl FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])>,
-    ) -> bool {
-        self.feed_cursor_with(pad, provisional, stop_pen)
-    }
-
-    fn resolve_snap_cursor(&mut self, _check: impl FnMut(Option<[f32; 2]>, [f32; 2]) -> bool) {}
-}
-/* SNAP_RED_COMPAT_END */
-
 const SNAP_TEST_Y: f32 = 10.312_501;
 
 struct SnapPad {
@@ -195,13 +166,12 @@ impl SnapPad {
     }
 
     fn settle(btt: &mut Btt) {
-        if btt.cursor_move_pending() {
-            btt.resolve_cursor_move(Some, |_, to| Some((to, None)));
-        }
-        btt.resolve_snap_cursor(|_, to| {
+        if !btt.resolve_snap_cursor(|_, to| {
             assert_eq!(to[1].to_bits(), SNAP_TEST_Y.to_bits());
             true
-        });
+        }) && btt.cursor_move_pending() {
+            btt.resolve_cursor_move(Some, |_, to| Some((to, None)));
+        }
     }
 }
 
@@ -276,11 +246,15 @@ fn btt_snap_gamecube_a_can_engage_snap_without_a_direction() {
     let mut pad = SnapPad::new(STYLE_GAMECUBE);
     pad.poll(&mut sim.btt, raw::R, [0.; 2], false);
     pad.poll(&mut sim.btt, raw::R | raw::A, [0.; 2], false);
-    SnapPad::settle(&mut sim.btt);
-    sim.btt.check_placements(|at| {
+    let scope = sim.btt.placement_scope();
+    let mut checked_origins = Vec::new();
+    sim.btt.check_placements_with(scope, |at, origin| {
         assert_eq!(at.map(f32::to_bits), [0., SNAP_TEST_Y].map(f32::to_bits));
-        PointCheck::Legal
+        checked_origins.push(origin);
+        if origin.is_some() { PointCheck::InsideSolid } else { PointCheck::Legal }
     });
+    assert_eq!(checked_origins, [Some([0., 15.]), None], "A certifies its pending snap before the cursor moves");
+    SnapPad::settle(&mut sim.btt);
     assert_eq!(sim.btt.layout(), &[[0., SNAP_TEST_Y]]);
 }
 
@@ -318,12 +292,34 @@ fn btt_snap_one_frame_holds_the_candidate_until_the_real_placement_check() {
     pad.poll(&mut sim.btt, raw::L | raw::A, [0.; 2], true);
     assert!(sim.btt.placement_pending());
     assert!(sim.btt.layout().is_empty());
-    SnapPad::settle(&mut sim.btt);
     sim.btt.check_placements(|at| {
         assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
         PointCheck::Legal
     });
+    SnapPad::settle(&mut sim.btt);
     assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
+}
+
+#[test]
+fn btt_snap_epoch_retires_pending_projection_and_placement_authority() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    let session = sim.btt.snap_session();
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.5, 0.], true);
+    assert!(sim.btt.placement_pending());
+
+    sim.btt.cursor_epoch(19);
+    assert_ne!(sim.btt.snap_session(), session);
+    assert!(!sim.btt.resolve_snap_cursor(|_, _| panic!("old projection has no authority in the new epoch")));
+    let scope = sim.btt.placement_scope();
+    sim.btt.check_placements_with(scope, |at, from| {
+        assert_eq!(at, [1., SNAP_TEST_Y], "the old A is still bound to its original point");
+        assert_eq!(from, None, "old A must obtain an independent witness in the new epoch");
+        PointCheck::Unread
+    });
+    assert!(sim.btt.layout().is_empty());
 }
 
 #[test]
@@ -2061,7 +2057,11 @@ fn btt_snap_borrows_the_completed_tech_walk_and_picker() {
     assert!(hover.contains("VIEW.try_lock()"));
     assert!(hover.contains("RESET_OUTLINE"));
     assert!(hover.contains("view.discovery.walked(&view.surfaces)"));
-    assert!(hover.contains("picker::project_hover("));
+    assert!(hover.contains("btt_terrain::snap_surface("));
+    let terrain = include_str!("btt_terrain.rs");
+    let proof = terrain.split_once("fn snap_surface(").unwrap().1
+        .split_once("fn signed_edge(").unwrap().0;
+    assert!(proof.contains("picker::project_hover(") && proof.contains("shallow_side("));
     assert!(!hover.contains("natives::") && !hover.contains("NativeSource"));
 
     let picker = include_str!("tech/picker.rs");
