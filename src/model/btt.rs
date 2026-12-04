@@ -158,15 +158,28 @@ fn read_course_key<'de, D: Deserializer<'de>>(input: D) -> Result<TraceKey, D::E
     TraceKey::deserialize(input).map(TraceKey::selection)
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(default)]
 pub struct CourseOptions {
     pub flash: bool,
     pub counters: bool,
     pub random: bool,
     /// Opt out without destroying the selected identities. Old files omit this field.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(rename = "any")]
     pub any_hit: bool,
+}
+
+impl Serialize for CourseOptions {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut options = serializer.serialize_struct("CourseOptions", 3)?;
+        options.serialize_field("flash", &self.flash)?;
+        options.serialize_field("counters", &self.counters)?;
+        // Replace the legacy field while suspended so even a full 4 KiB course can opt out.
+        if self.any_hit { options.serialize_field("any", &true)?; }
+        else { options.serialize_field("random", &self.random)?; }
+        options.end()
+    }
 }
 
 impl Hash for CourseOptions {
