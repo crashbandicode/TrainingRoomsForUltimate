@@ -22,6 +22,11 @@ def main():
     btt = (ROOT / "src/model/btt.rs").read_text()
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
+    fighter_pass = item(runtime, "unsafe fn pass(")
+    check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
+    admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
+    placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
+    placement_owner = item(runtime, "fn owns_terrain_pass(") if "fn owns_terrain_pass(" in runtime else ""
     native_geometry = (ROOT / "src/runtime/features/stage_geometry.rs").read_text()
     speed = (ROOT / "src/model/lobby_speed.rs").read_text()
     chords = (ROOT / "src/runtime/features/chords.rs").read_text()
@@ -123,6 +128,7 @@ impl Btt {
     // controls this probe sends. Cursor, camera and other controls are absent.
     fn placing(&mut self, p: Pad, _: u16, _: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
         let pressed = |x: u8| p.pressed & bit(x) != 0;
+        let pick = 0;
         PLUS_BRANCH
         if p.load { self.load(0); }
     }
@@ -315,6 +321,10 @@ fn main() {
         ask: None, pending_hot: None, allowed_paths: u32::MAX, paths_handle: RuleHandle::ANY,
         paths: motion::CompiledPaths, path_signature: 0, path_generation: 0, poses: [[[0.0; 2]; 6]; 2],
     };
+    if matches!(std::env::var("BTT_START_FENCE_CASE").as_deref(), Ok("nana")) {
+        check_primary_placement_admission(&mut b);
+        return;
+    }
     // Native terrain may take several admitted passes. A rejection keeps
     // the exact active layout and cannot queue the candidate's save binding.
     poll(&mut b, 0, 0, true);
@@ -371,6 +381,30 @@ fn main() {
     next.id = FixedPath("second-course");
     next.rules = RuleHandle(8);
     next.stamp = 14;
+    next.n = 1;
+
+    // Separate polls while simulation is held: an admitted Plus owns the
+    // original two-red layout and its current binding, not this later Load.
+    b.at[2] = [25.0, 18.0];
+    b.queued = 1;
+    poll(&mut b, bit(PLUS), bit(PLUS), false);
+    poll(&mut b, 0, 0, false);
+    assert!(b.start_queued && b.phase == Phase::Placing);
+    poll(&mut b, 0, 0, true);
+    assert!(b.pending_hot().is_none(), "later Load cannot queue over a held Start");
+    assert!(ASKS.0.lock().unwrap().is_empty());
+    b.n += usize::from(core::mem::take(&mut b.queued));
+    b.start_queued = false;
+    b.start_placed(false);
+    dispatch(&mut b, true, save_epoch());
+    assert_eq!((b.n, b.red_mask().count_ones(), b.rules, b.phase), (3, 3, RuleHandle(7), Phase::Ready));
+    assert!(matches!(ASKS.0.lock().unwrap().as_slice(), [(_, Ask::Race(_))]),
+        "Start retains the existing binding, so there is no later Ask::Use");
+    COURSE.cancel();
+    ASKS.0.lock().unwrap().clear();
+    b.phase = Phase::Placing;
+
+    // A Load and Plus admitted in a single poll still bind then start.
     WRITER_BUSY.store(true, Ordering::Release);
     poll(&mut b, bit(PLUS), bit(PLUS), true);
     assert!(b.pending_hot().is_some());
@@ -405,6 +439,48 @@ fn main() {
     close_options::check();
     b.phase = Phase::Placing;
     step_load::check(&mut b);
+    check_primary_placement_admission(&mut b);
+}
+
+const POPO: usize = 0x20_000;
+const NANA: usize = 0x30_000;
+mod natives {
+    pub unsafe fn module_accessor(entry: u32) -> Option<usize> {
+        (entry == 0).then_some(super::POPO)
+    }
+}
+PLACEMENT_OWNER
+struct Owners;
+impl Owners {
+    fn covers_strip(&self) -> bool { false }
+}
+
+fn check_primary_placement_admission(mode: &mut Btt) {
+    mode.phase = Phase::Placing;
+    mode.queued = 1;
+    mode.start_queued = true;
+    assert!(ASKS.post_held((save_epoch(), Ask::Discard)));
+    let stage = stage();
+    let owners = Owners;
+    let mut certified = 0;
+    let mut dispatched = 0;
+    let mut pass = |mode: &mut Btt, at| {
+        PLACEMENT_ADMISSION
+            certified += 1;
+            mode.queued = 0;
+            mode.start_queued = false;
+            if ASKS.has_held() {
+                discard_held_saves();
+                dispatched += 1;
+            }
+        }
+        (certified, dispatched)
+    };
+    assert_eq!(pass(mode, NANA), (0, 0), "partner must leave the held batch untouched");
+    assert!(mode.start_queued && mode.queued == 1 && ASKS.has_held());
+    assert_eq!(pass(mode, POPO), (1, 1), "only the primary may certify and release Save");
+    assert_eq!(pass(mode, POPO), (1, 1), "same work cannot be certified twice");
+    assert!(!mode.placement_pending() && !ASKS.has_held());
 }
 
 use step_load::publish_path_input;
@@ -647,6 +723,8 @@ mod close_options {
         ("SET_COURSE_OPTIONS_FN", item(runtime, "pub fn set_course_options(")),
         ("PLACING_FN", item(runtime, "pub fn placing(")),
         ("PATH_STEP_FN", item(runtime, "pub(super) fn path_step_pending(")),
+        ("PLACEMENT_OWNER", placement_owner),
+        ("PLACEMENT_ADMISSION", "        if " + placement_admission.replace("super::states", "states") + " {"),
         ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),
         ("STEP_BUTTONS", next(line for line in speed.splitlines() if line.startswith("pub const STEP_BUTTONS:"))),
         ("STEP_MASK", item(speed, "pub const fn step_mask(")),

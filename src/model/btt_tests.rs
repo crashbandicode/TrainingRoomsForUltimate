@@ -757,6 +757,58 @@ fn one_frame_prompts_for_plain_placement_then_its_held_save() {
 }
 
 #[test]
+fn a_later_load_cannot_retarget_a_start_accepted_while_placement_is_held() {
+    let mut s = Sim::placing();
+    let start_layout = [[-10.0, 15.0], [11.0, 15.0]];
+    s.place_at(start_layout[0][0], start_layout[0][1]);
+    let later = hot("other-course", "Other course", &[[50.0, 18.0]]);
+    s.btt.adopt(five_of(&[later]), SaveReceipt::Listed);
+
+    s.btt.cursor = start_layout[1];
+    let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, |_, _, to| to);
+    poll(&mut s, Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
+    poll(&mut s, Pad::default());
+    poll(&mut s, Pad { held: bit(PLUS), pressed: bit(PLUS), ..Pad::default() });
+    assert_eq!(s.btt.phase(), Phase::Placing);
+    assert!(s.btt.start_queued);
+    poll(&mut s, Pad::default());
+    poll(&mut s, Pad { held: bit(ZL) | bit(DPAD_UP), load: true, ..Pad::default() });
+    assert!(s.btt.pending_hot().is_none(), "the later Load cannot pass an accepted Start");
+
+    s.btt.check_placements(|_| PointCheck::Legal);
+    s.btt.commit_hot_load();
+    assert_eq!(s.btt.phase(), Phase::Ready);
+    assert_eq!(s.btt.layout(), &start_layout);
+    assert_eq!(s.btt.red_mask().count_ones(), 2);
+    assert_eq!(s.btt.course_rules(), RuleHandle::ANY);
+    assert!(s.btt.take_ask().is_none(), "no later binding may precede this Start");
+}
+
+#[test]
+fn simultaneous_load_and_start_use_the_loaded_red_count_after_a_held_a() {
+    for loaded_red in [false, true] {
+        let mut s = Sim::placing();
+        let mut other = hot("other-course", "Other course", &[[50.0, 18.0]]);
+        other.purple = u64::from(!loaded_red);
+        s.btt.adopt(five_of(&[other]), SaveReceipt::Listed);
+        s.btt.cursor = [-11.0, 18.0];
+        let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, |_, _, to| to);
+        poll(&mut s, Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
+        poll(&mut s, Pad::default());
+        poll(&mut s, Pad { held: bit(PLUS), pressed: bit(PLUS), load: true, ..Pad::default() });
+        assert!(s.btt.pending_hot().is_some());
+        s.btt.check_placements(|_| if loaded_red { PointCheck::InsideSolid } else { PointCheck::Legal });
+        assert_eq!(s.btt.phase(), Phase::Placing, "never start from the outgoing course");
+        s.btt.commit_hot_load();
+        assert_eq!(s.btt.layout(), &[[50.0, 18.0]]);
+        assert_eq!(s.btt.red_mask().count_ones(), u32::from(loaded_red));
+        assert_eq!(s.btt.phase(), if loaded_red { Phase::Ready } else { Phase::Placing });
+        assert_eq!(s.btt.take_reload(), loaded_red);
+        assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "other-course"));
+    }
+}
+
+#[test]
 fn a_newer_complete_save_does_not_get_an_older_partial_saves_warning() {
     let mut s = Sim::placing();
     // The writer completed the partial save first, then made Layout 3 newest.
@@ -1416,6 +1468,10 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
     let pass = source.split_once("unsafe fn pass(").unwrap().1
         .split_once("fn load_course_for_play(").unwrap().0;
     let native = pass.find("check_placements_live(&mut mode").unwrap();
+    assert!(pass[..native].contains("&& owns_terrain_pass(at, stage)"));
+    let owner = source.split_once("fn owns_terrain_pass(").unwrap().1
+        .split_once("fn certify_loaded_terrain(").unwrap().0;
+    assert!(owner.contains("natives::module_accessor(0)"));
     let load = pass.find("commit_hot_load(&mut mode").unwrap();
     let trace = pass.find("mode.sample_path_cursor(true").unwrap();
     assert!(pass.find("BTT.try_lock()").unwrap() < native && native < load && load < trace);
