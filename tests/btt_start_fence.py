@@ -22,13 +22,16 @@ def main():
     btt = (ROOT / "src/model/btt.rs").read_text()
     runtime = (ROOT / "src/runtime/features/btt.rs").read_text()
     poll = item(runtime, "pub unsafe fn poll(")
-    select = poll[poll.index("let hide = "):poll.index("    publish_course_rules(")]
-    dispatch = poll[poll.index("    dispatch("):poll.rindex("    hide")]
+    select = poll[poll.index("    if mode.pending_hot().is_some()"):poll.index("    let _ = sync_course_geometry(")]
+    dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    hide")]
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
-        "pub fn take_reload(", "pub fn feed(", "fn load(&mut self, pick:", "pub fn apply(",
+        "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
+        "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
+        "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
+        "pub(crate) fn adopt_paths(", "fn moving_slot(",
         "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
-        "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn position_at(", "pub fn target_key(",
+        "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn sampled_position(", "pub fn target_key(",
     ))
     probe = r"""
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -53,8 +56,23 @@ struct FixedPath<const N: usize>(&'static str);
 impl<const N: usize> FixedPath<N> {
     fn as_str(&self) -> &str { self.0 }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct RuleHandle(u32);
+impl RuleHandle { const ANY: Self = Self(0); }
+const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
+mod btt {
+    pub mod motion {
+        #[derive(Clone, Copy)]
+        pub struct CompiledPaths;
+        impl CompiledPaths {
+            pub fn contains(&self, _: usize) -> bool { false }
+            pub fn index(&self, _: usize) -> Option<usize> { None }
+            pub fn sample(&self, _: &[[f32; 2]], _: u32, _: u32) -> [[f32; 2]; 6] { [[0.0; 2]; 6] }
+            pub fn signature(&self, _: u32) -> u64 { 0 }
+        }
+    }
+}
+use btt::motion;
 #[derive(Clone, Copy, Debug)]
 HOT
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +83,8 @@ struct Btt {
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, unchecked: u8, rules: RuleHandle,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
+    pending_hot: Option<Hot>, allowed_paths: u32, paths_handle: RuleHandle, paths: motion::CompiledPaths,
+    path_signature: u64, path_generation: u32, poses: [[[f32; 2]; 6]; 2],
 }
 impl Btt {
     fn done(&mut self) { self.phase = Phase::Done; }
@@ -72,7 +92,7 @@ impl Btt {
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
     // The production Plus branch and hot-five Load call are the only placement
     // controls this probe sends. Cursor, camera and other controls are absent.
-    fn placing(&mut self, p: Pad, _: u16) {
+    fn placing(&mut self, p: Pad, _: u16, _: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
         let pressed = |x: u8| p.pressed & bit(x) != 0;
         PLUS_BRANCH
         if p.load { self.load(0); }
@@ -84,9 +104,11 @@ const DEFAULT_COLOR: [u8; 4] = [0; 4];
 fn diagnostic(_: std::fmt::Arguments) {}
 mod notices { pub fn post(_: &str, _: &str, _: u16, _: [u8; 4]) {} }
 fn on() -> bool { true }
-struct Queue(std::sync::Mutex<Vec<Ask>>);
+COURSE_EPOCH_STRUCT
+COURSE_EPOCH_ROOT_FN
+struct Queue(std::sync::Mutex<Vec<(CourseEpoch, Ask)>>);
 impl Queue {
-    fn post(&self, ask: Ask) -> bool { self.0.lock().unwrap().push(ask); true }
+    fn post(&self, ask: (CourseEpoch, Ask)) -> bool { self.0.lock().unwrap().push(ask); true }
 }
 static ASKS: Queue = Queue(std::sync::Mutex::new(Vec::new()));
 struct CourseStart(AtomicU32);
@@ -98,6 +120,25 @@ static COURSE_FENCE: CourseFence = CourseFence::new();
 static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
 RETIRE_FN
 fn publish_course_roots(_: &Btt) {}
+static GEOMETRY_READY: AtomicBool = AtomicBool::new(true);
+static WRITER_BUSY: AtomicBool = AtomicBool::new(false);
+struct Rules;
+struct Definition { selections: [u8; 0] }
+static RULES: Rules = Rules;
+impl Rules {
+    fn try_lock(&self) -> Option<&Self> { (!WRITER_BUSY.load(Ordering::Acquire)).then_some(self) }
+    fn geometry(&self, _: RuleHandle) -> Option<(&motion::CompiledPaths, u64)> { Some((&motion::CompiledPaths, 0)) }
+    fn get(&self, _: RuleHandle) -> Option<Definition> { Some(Definition { selections: [] }) }
+}
+fn publish_course_rules(mode: &Btt, _: Option<bool>) {
+    GEOMETRY_READY.store(mode.paths_current() && mode.pending_hot().is_none(), Ordering::Release);
+}
+fn sync_course_geometry(mode: &mut Btt) -> bool {
+    publish_course_rules(mode, None);
+    mode.paths_current()
+}
+fn course_snapshot_ready() -> bool { !COURSE_FENCE.pending() && GEOMETRY_READY.load(Ordering::Acquire) }
+COMMIT_HOT
 static START_SAVE: AtomicBool = AtomicBool::new(true);
 enum Game { Btt }
 mod hitbox { pub fn target_buff_roles(_: super::Game) {} }
@@ -105,15 +146,26 @@ mod states {
     pub fn buff_hold() -> bool { false }
     pub fn request_buffs(_: ()) { panic!("the course restore must take precedence over buffs"); }
 }
+mod egg_zone {
+    pub fn with_main<T>(_: i32, _: Option<[f32; 2]>, _: impl FnOnce(()) -> T) -> Option<T> { None }
+}
+mod model {
+    pub mod edge_juggle {
+        pub mod perfect {
+            pub fn stop_cursor(_: (), _: [f32; 2], to: [f32; 2]) -> [f32; 2] { to }
+        }
+    }
+}
 DISPATCH_FN
 struct Sample { held: u16, pressed: u16 }
-fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) {
+fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let sample = Sample { held, pressed };
     let stick = [0.0; 2];
     let save = false;
     SELECT
+    let _ = sync_course_geometry(&mut mode);
     DISPATCH
-    let _ = hide;
+    hide
 }
 fn assert_clock_held(b: &mut Btt, state: u32) {
     poll(b, 1, 1, false);
@@ -131,20 +183,31 @@ fn main() {
         attempt_change: None, wrong_flash: 0, unchecked: 1, rules: RuleHandle(0),
         course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, at: saved, purple: 0, rules: RuleHandle(7) })],
-        ask: None,
+        ask: None, pending_hot: None, allowed_paths: u32::MAX, paths_handle: RuleHandle::ANY,
+        paths: motion::CompiledPaths, path_signature: 0, path_generation: 0, poses: [[[0.0; 2]; 6]; 2],
     };
+    WRITER_BUSY.store(true, Ordering::Release);
     poll(&mut b, 0, 0, true);
+    assert_eq!((b.n, b.unchecked, b.rules.0), (1, 1, 0));
+    assert!(b.pending_hot().is_some());
+    assert!(!course_snapshot_ready());
+    poll(&mut b, bit(PLUS), bit(PLUS), false);
+    assert_eq!(b.phase, Phase::Placing, "while the writer is busy, the preceding layout stays in Placement");
+    WRITER_BUSY.store(false, Ordering::Release);
+    poll(&mut b, 0, 0, false);
     assert_eq!((&b.at[..b.n], b.unchecked, b.rules.0), (&saved[..2], 0, 7));
+    assert!(course_snapshot_ready());
     assert_eq!(COURSE_EPOCH.load(Ordering::Acquire), 1);
     poll(&mut b, bit(PLUS), bit(PLUS), false);
     assert_eq!(b.phase, Phase::Ready);
     assert_eq!(b.attempt_change, Some(AttemptChange::Fresh));
     let ticket = {
         let asks = ASKS.0.lock().unwrap();
-        let [Ask::Use(10, actual_id), Ask::Race(ticket)] = asks.as_slice() else {
+        let [(use_epoch, Ask::Use(10, actual_id)), (race_epoch, Ask::Race(ticket))] = asks.as_slice() else {
             panic!("layout binding must precede the race: {asks:?}");
         };
         assert_eq!(*actual_id, id);
+        assert_eq!((*use_epoch, *race_epoch), (course_epoch(), course_epoch()));
         *ticket
     };
 
@@ -177,7 +240,8 @@ mod practice {
 }
 
 mod close_options {
-    use super::{AtomicU32, CourseFence, Ordering};
+    use super::{AtomicU32, CourseEpoch, CourseFence, Ordering};
+    COURSE_EPOCH_FN
     use std::sync::Mutex;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,7 +251,7 @@ mod close_options {
     #[derive(Debug)]
     enum CourseAction { Edit(CourseEdit) }
     #[derive(Debug)]
-    struct CourseRequest { stage: i32, epoch: u32, action: CourseAction }
+    struct CourseRequest { stage: i32, epoch: CourseEpoch, action: CourseAction }
     struct Requests(Mutex<Vec<CourseRequest>>);
 
     static COURSE_REQUESTS: Requests = Requests(Mutex::new(Vec::new()));
@@ -214,7 +278,7 @@ mod close_options {
         let mut posted = COURSE_REQUESTS.0.lock().unwrap();
         let [CourseRequest { stage, epoch: actual, action: CourseAction::Edit(CourseEdit::Options(actual_options)) }] =
             posted.as_slice() else { panic!("expected one course options request, got {posted:?}"); };
-        assert_eq!((*stage, *actual, *actual_options), (10, epoch, options));
+        assert_eq!((*stage, actual.layout, actual.scene, *actual_options), (10, epoch, super::practice::btt_scene_generation(), options));
         assert!(COURSE_FENCE.pending());
         posted.clear();
         complete_course_request();
@@ -247,12 +311,16 @@ mod close_options {
         ("ASK", item(btt, "pub enum Ask")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),
-        ("SELECT", select.replace("super::states", "states")),
+        ("SELECT", select.replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
         ("COURSE_IMPL", item(btt, "impl CourseStart {")),
         ("COURSE_FENCE_IMPL", item(btt, "impl CourseFence {")),
         ("RETIRE_FN", item(runtime, "pub(super) fn retire_course_requests()").removeprefix("pub(super) ")),
         ("DISPATCH_FN", item(runtime, "fn dispatch(").replace("super::states", "states").replace("super::hitbox", "hitbox")),
         ("DISPATCH", dispatch),
+        ("COMMIT_HOT", item(runtime, "fn commit_hot_load(")),
+        ("COURSE_EPOCH_STRUCT", "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n" + item(runtime, "struct CourseEpoch")),
+        ("COURSE_EPOCH_ROOT_FN", item(runtime, "fn course_epoch(").replace("super::practice", "practice")),
+        ("COURSE_EPOCH_FN", item(runtime, "fn course_epoch(")),
         ("COURSE_OPTIONS", item(btt, "pub struct CourseOptions")),
         ("MENU_GENERATION_FN", item(runtime, "pub(crate) fn menu_generation(")),
         ("POST_COURSE_FN", item(runtime, "fn post_course(")),

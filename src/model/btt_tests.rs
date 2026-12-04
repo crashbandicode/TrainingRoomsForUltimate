@@ -625,7 +625,7 @@ fn btt_layout_per_stage() {
 /// A saved layout as the writer publishes it: file `id`, `name`, its targets.
 fn hot(id: &str, name: &str, at: &[[f32; 2]]) -> Hot {
     let layout = Layout { schema_version: 1, name: name.into(), stage: 10, used: 1, targets: at.to_vec(),
-        purple: vec![], start_save: None, precision: CoursePrecision::default() };
+        purple: vec![], start_save: None, precision: CoursePrecision::default(), paths: None };
     five(&[(id.into(), layout)], 1)[0].expect("one")
 }
 
@@ -659,7 +659,7 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     for _ in 0..2 {
         s.chord(true);
         match s.btt.take_ask() {
-            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
+            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
             other => panic!("a new file each time: {other:?}"),
         }
     }
@@ -692,11 +692,11 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     assert_eq!(s.btt.layout(), &[[60.0, -8.0]]);
 
     match before_undo {
-        Some(Ask::Save(10, 2, at, 0, RuleHandle::ANY)) => assert_eq!(at[..2], [first, second]),
+        Some(Ask::Save(10, 2, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..2], [first, second]),
         other => panic!("first held save: {other:?}"),
     }
     match after_undo {
-        Some(Ask::Save(10, 1, at, 0, RuleHandle::ANY)) => assert_eq!(at[0], first),
+        Some(Ask::Save(10, 1, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[0], first),
         other => panic!("second held save: {other:?}"),
     }
 }
@@ -1284,7 +1284,7 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
         assert!(body.contains("dispatch(&mut mode, "));
     }
     let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("pub fn editor_pictures(").unwrap().0;
-    assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post(Ask::Race(ticket))").unwrap());
+    assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post((course_epoch(), Ask::Race(ticket)))").unwrap());
     assert!(dispatch.contains("let reload = mode.take_reload() && on();") && dispatch.contains("if reload && START_SAVE.load"));
     let gate = CourseStart::new();
     let old = gate.queue();
@@ -1306,17 +1306,18 @@ fn course_save_wiring_records_and_rebinds_after_use() {
     assert!(save.find("START_SAVE.load(Ordering::Acquire)").unwrap() < save.find("rr_host::bound_id(root)").unwrap());
     assert!(save.contains(".then(||"));
     let use_arm = service.split_once("Ask::Use(").unwrap().1.split_once("Ask::Delete(").unwrap().0;
-    assert!(use_arm.contains("load_course_for_play(root, id.as_str(), stage)"));
+    assert!(use_arm.contains("load_course_for_play(root, id.as_str(), stage, epoch)"));
     let worker_load = source.split_once("fn load_course_for_play(").unwrap().1.split_once("fn note_load_order(").unwrap().0;
-    let load = worker_load.find("btt::load_for_use(root, id, Some(stage))?").unwrap();
+    let load = worker_load.find("btt::load_for_use(root, id, Some(course_stage))?").unwrap();
     let bind = worker_load.find("rr_host::bind_named(root, save)").unwrap();
-    assert!(load < bind && bind < worker_load.find("Ok(layout)").unwrap());
+    let epoch = worker_load.find("stage() == course_stage && course_epoch() == epoch").unwrap();
+    assert!(load < epoch && epoch < bind && bind < worker_load.find("Ok(layout)").unwrap());
     assert!(worker_load.contains("layout.start_save.as_deref()"));
     assert!(!worker_load.contains(".load("));
 
     let menu_load = source.split_once("CourseAction::Load(id) =>").unwrap().1.split_once("CourseAction::Edit(edit)").unwrap().0;
-    let snapshot = menu_load.find("load_course_for_play(root, file, request.stage)").unwrap();
-    let rules = menu_load.find("intern(&layout.precision)").unwrap();
+    let snapshot = menu_load.find("load_course_for_play(root, file, request.stage, request.epoch)").unwrap();
+    let rules = menu_load.find("intern_layout(&layout)").unwrap();
     let geometry = menu_load.find("hot_layout(file, &layout, rules)").unwrap();
     assert!(snapshot < rules && rules < geometry);
 
@@ -1330,14 +1331,14 @@ fn course_save_wiring_records_and_rebinds_after_use() {
 fn layout_at_file_limit() -> Layout {
     let mut layout = Layout {
         schema_version: 3, name: "N".to_owned(), stage: 10, used: 9, targets: vec![[0.0, 15.0]],
-        purple: Vec::new(), start_save: None,
+        purple: Vec::new(), start_save: None, paths: None,
         precision: CoursePrecision {
             selections: Vec::new(),
             options: CourseOptions { flash: true, counters: true, random: false },
         },
     };
     let size = |layout: &Layout| serde_json::to_vec(layout).unwrap().len();
-    let max = Layout::MAX_FILE_BYTES as usize;
+    let max = Layout::LEGACY_FILE_BYTES as usize;
     for number in 0.. {
         layout.precision.selections.push(CourseSelection {
             key: TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x12ab_0000_0000 + u64::from(number), ordinal: 0 },
@@ -1373,7 +1374,9 @@ fn loading_a_full_course_preserves_the_file_when_its_use_stamp_grows() {
     assert_eq!(library(root.path()).load(&id).unwrap(), layout);
 
     let invalid = root.join(DIR).join("oversized.json");
-    std::fs::write(&invalid, [b' '; Layout::MAX_FILE_BYTES as usize + 1]).unwrap();
+    let mut oversized = original;
+    oversized.push(b' ');
+    std::fs::write(&invalid, oversized).unwrap();
     assert!(matches!(use_file(root.path(), "oversized", None), Err(StoreError::FileTooLarge { .. })));
 }
 
@@ -1447,7 +1450,7 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
     sim.chord(false);
     assert_eq!(sim.btt.course_rules(), first.rules);
     sim.chord(true);
-    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules)) if rules == first.rules));
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _)) if rules == first.rules));
     sim.tap(&[PLUS]);
     sim.btt.reset();
     assert_eq!(sim.btt.course_rules(), first.rules);
@@ -1586,9 +1589,11 @@ fn precision_course_queue_holds_through_each_accepted_edit() {
 
     let runtime = include_str!("../runtime/features/btt.rs");
     let publisher = runtime.split_once("fn publish_course_rules(").unwrap().1.split_once("pub fn selected_number(").unwrap().0;
-    assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);\n        wake_course_menu();"));
+    assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);"));
     assert!(publisher.contains("COURSE_FENCE.complete();\n    wake_course_menu();"));
-    assert!(publisher.contains("OPEN.load(Ordering::Acquire) && !COURSE_FENCE.pending()"));
+    assert!(publisher.contains("OPEN.load(Ordering::Acquire) && course_snapshot_ready()"));
+    let snapshot = runtime.split_once("fn course_snapshot_ready()").unwrap().1.split_once("pub(super) fn with_course_definition(").unwrap().0;
+    assert!(snapshot.contains("!COURSE_FENCE.pending() && COURSE_GEOMETRY_READY.load("));
 }
 
 /// The cases of this module in one table.

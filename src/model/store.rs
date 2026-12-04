@@ -116,8 +116,10 @@ pub trait Record: Serialize + DeserializeOwned {
     /// header is readable but outside this set is reported as
     /// `UnsupportedVersion` rather than as corruption.
     const SCHEMA_VERSIONS: &'static [u32];
-    /// Largest file `load` and `list` will read.
+    /// Largest file `load` and `list` will read, across all supported versions.
     const MAX_FILE_BYTES: u64;
+    /// Raw byte limit for a decoded record's specific schema.
+    fn file_byte_limit(&self) -> u64 { Self::MAX_FILE_BYTES }
     /// Serialize to the temporary file instead of building a JSON-sized save buffer.
     const STREAM_WRITE: bool = false;
     /// A record with a file of its own beside the record's (a macro's positions): before the record is written under
@@ -670,6 +672,7 @@ fn check_len(bytes: u64, max: u64) -> Result<(), StoreError> {
 fn decode<R: Record>(id: &str, data: &[u8]) -> Result<R, R::Error> {
     match serde_json::from_slice::<R>(data) {
         Ok(mut rec) => {
+            check_len(data.len() as u64, rec.file_byte_limit()).map_err(lift::<R>)?;
             rec.adopt(id);
             rec.validate()?;
             Ok(rec)

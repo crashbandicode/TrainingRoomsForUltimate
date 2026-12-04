@@ -101,7 +101,6 @@ pub unsafe fn hit(
         0.0
     };
     eggs::counts(rule, aerial, power).then_some(())?;
-    #[cfg(feature = "diag")]
     let placed_at = placed_at.filter(|_| slot != 0 && btt::Btt::is_moving_target_key(key));
     #[cfg(feature = "diag")]
     if crate::runtime::diag_reload::path_requested() {

@@ -3497,3 +3497,11 @@ ceiling = 225277
 date = "2026-12-04"
 reason = "Moving targets add 40 normalized implementation lines for the spike and 10 for crediting a native helper hit at its assigned interval position. The rustfmt-sloc4 total is 225227 + 40 + 10 = 225277."
 approved_by = "Operator 2026-12-03 order for moving Break the Targets targets and tr-primary-4 2026-12-04 01:31:38Z merge-budget ruling for the measured spike. Budget is the feature’s measured normalized delta on the v0.4.1 base."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 226201
+date = "2026-12-04"
+reason = "Moving-target course core adds 924 measured normalized implementation lines for bounded path sampling, layout schema 4, keeper poses and complete course-revision adoption. Prior ceiling 225277."
+approved_by = "Operator 2026-12-03 moving-target order and tr-primary-4 2026-12-04 01:31:38Z merge-budget ruling for the measured feature delta."
