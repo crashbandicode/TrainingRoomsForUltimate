@@ -1285,7 +1285,7 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
     }
     let dispatch = source.split_once("fn dispatch(").unwrap().1.split_once("fn editor_pictures(").unwrap().0;
     assert!(dispatch.find("mode.take_ask()").unwrap() < dispatch.find("ASKS.post((course_epoch(), Ask::Race(ticket)))").unwrap());
-    assert!(dispatch.contains("let reload = mode.take_reload() && on();") && dispatch.contains("if reload && START_SAVE.load"));
+    assert!(dispatch.contains("mode.pending_hot().is_none() && mode.take_reload() && on()") && dispatch.contains("if reload && START_SAVE.load"));
     let gate = CourseStart::new();
     let old = gate.queue();
     gate.cancel();
@@ -1539,7 +1539,13 @@ fn course_rule_sweep_never_acquires_the_game_owned_lock_on_the_writer() {
     let reclaim = writer.split_once("fn reclaim_course_rules(").unwrap().1.split_once("pub(super) fn service(").unwrap().0;
     assert!(reclaim.find("COURSE_ROOT_REQUEST.store(0,").unwrap() < reclaim.find("COURSE_ROOT_READY.drain(").unwrap());
     assert!(reclaim.contains("generation == sweep.generation"));
-    assert!(reclaim.contains("RESULT.read()"));
+    for roots in ["previous_hot", "current_hot"] {
+        assert!(reclaim.contains(&format!("sweep.{roots}.contains(&Some(handle))")));
+    }
+    let publish = writer.split_once("fn publish_hot_five(").unwrap().1;
+    let retire = publish.find("sweep.previous_hot = sweep.current_hot;").unwrap();
+    let keep = publish.find("sweep.current_hot = five.each_ref()").unwrap();
+    assert!(retire < keep && keep < publish.find("RESULT.publish(").unwrap());
     let service = writer.split_once("pub(super) fn service(").unwrap().1;
     assert!(service.find("ASKS.drain(").unwrap() < service.find("reclaim_course_rules(sweep)").unwrap());
     assert!(service.find("reclaim_course_rules(sweep)").unwrap() < service.find("service_course_requests(root)").unwrap());
@@ -1599,8 +1605,6 @@ fn precision_course_queue_holds_through_each_accepted_edit() {
     assert!(publisher.contains("COURSE_REFRESH.store(true, Ordering::Release);"));
     assert!(publisher.contains("COURSE_FENCE.complete();\n    wake_course_menu();"));
     assert!(publisher.contains("OPEN.load(Ordering::Acquire) && course_snapshot_ready()"));
-    let snapshot = runtime.split_once("fn course_snapshot_ready()").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(snapshot.contains("!COURSE_FENCE.pending() && COURSE_GEOMETRY_READY.load("));
 }
 
 /// The cases of this module in one table.

@@ -256,6 +256,18 @@ pub(crate) struct TerrainLoad {
 }
 
 #[cfg(any(test, target_os = "switch"))]
+impl CourseGeometry {
+    fn build(authored: Vec<SavedPath>, anchors: [[u32; 2]; motion::MAX_MOVING_PATHS],
+        fill: impl FnOnce(&mut motion::CompiledPaths, &[SavedPath]) -> Option<()>) -> Option<CoursePaths> {
+        let mut owned = CoursePaths::new(Self { authored, anchors, compiled: motion::CompiledPaths::EMPTY, signature: 0 });
+        let geometry = CoursePaths::get_mut(&mut owned)?;
+        fill(&mut geometry.compiled, &geometry.authored)?;
+        geometry.signature = geometry.compiled.signature(u32::MAX);
+        Some(owned)
+    }
+}
+
+#[cfg(any(test, target_os = "switch"))]
 struct CourseDefinition {
     id: RuleHandle,
     precision: CoursePrecision,
@@ -290,17 +302,10 @@ impl CourseRuleBank {
         for (out, path) in anchors.iter_mut().zip(paths) {
             *out = layout.targets.get(usize::from(path.slot))?.map(f32::to_bits);
         }
-        let paths = self.compile_paths(&layout.targets, paths, anchors)?;
+        let paths = self.find_paths(paths, &anchors).or_else(|| {
+            CourseGeometry::build(paths.to_vec(), anchors, |compiled, paths| compiled.compile_into_empty(&layout.targets, paths))
+        })?;
         Some(self.intern_definition(&layout.precision, Some(paths)))
-    }
-
-    fn compile_paths(&self, targets: &[[f32; 2]], paths: &[SavedPath], anchors: [[u32; 2]; motion::MAX_MOVING_PATHS])
-        -> Option<CoursePaths>
-    {
-        if let Some(paths) = self.find_paths(paths, &anchors) { return Some(paths); }
-        let compiled = motion::CompiledPaths::compile(targets, paths)?;
-        let signature = compiled.signature(u32::MAX);
-        Some(CoursePaths::new(CourseGeometry { authored: paths.to_vec(), anchors, compiled, signature }))
     }
 
     /// Edit a single slot in the exact immutable revision the editor saw.
@@ -351,7 +356,9 @@ impl CourseRuleBank {
             for (out, path) in anchors.iter_mut().zip(&authored) {
                 *out = targets[usize::from(path.slot)].map(f32::to_bits);
             }
-            Some(self.compile_paths(&targets, &authored, anchors)?)
+            Some(self.find_paths(&authored, &anchors).or_else(|| {
+                CourseGeometry::build(authored, anchors, |compiled, paths| compiled.compile_into_empty(&targets, paths))
+            })?)
         };
         let precision = self.get(current)?.clone();
         Some(self.intern_definition(&precision, paths))
@@ -374,11 +381,13 @@ impl CourseRuleBank {
                     authored.push(path.clone());
                 }
                 if authored.is_empty() { None } else {
-                    Some(self.find_paths(&authored, &anchors).unwrap_or_else(|| {
-                        let compiled = paths.compiled.filtered(mask);
-                        let signature = compiled.signature(u32::MAX);
-                        CoursePaths::new(CourseGeometry { authored, anchors, compiled, signature })
-                    }))
+                    Some(self.find_paths(&authored, &anchors).or_else(|| {
+                        CourseGeometry::build(authored, anchors, |compiled, _| {
+                            *compiled = paths.compiled;
+                            compiled.retain_slots(mask);
+                            Some(())
+                        })
+                    })?)
                 }
             }
             None => None,
@@ -437,10 +446,11 @@ impl CourseRuleBank {
         self.view(rules).map(|(rules, _)| rules)
     }
 
-    pub(crate) fn geometry(&self, rules: RuleHandle) -> Option<(&motion::CompiledPaths, u64)> {
-        if rules == RuleHandle::ANY { return Some((&motion::CompiledPaths::EMPTY, 0)); }
+    pub(crate) fn geometry(&self, rules: RuleHandle) -> Option<(&motion::CompiledPaths, u64, bool)> {
+        if rules == RuleHandle::ANY { return Some((&motion::CompiledPaths::EMPTY, 0, false)); }
         let entry = &self.entries[self.index(rules).ok()?];
-        Some(entry.paths.as_ref().map_or((&motion::CompiledPaths::EMPTY, 0), |paths| (&paths.compiled, paths.signature)))
+        let (compiled, signature) = entry.paths.as_ref().map_or((&motion::CompiledPaths::EMPTY, 0), |paths| (&paths.compiled, paths.signature));
+        Some((compiled, signature, !entry.precision.selections.is_empty()))
     }
 
     pub(crate) fn authored_paths(&self, rules: RuleHandle) -> Option<&[SavedPath]> {
@@ -532,10 +542,26 @@ pub(crate) struct SavedPath {
     pub(crate) back_and_forth: bool,
 }
 
+fn invalid_saved_paths<E: serde::de::Error>() -> E {
+    E::custom("invalid target paths")
+}
+
+fn order_saved_paths(paths: &mut [SavedPath]) -> Option<()> {
+    if paths.len() > motion::MAX_MOVING_PATHS { return None; }
+    for i in 1..paths.len() {
+        let mut at = i;
+        while at != 0 && paths[at - 1].slot > paths[at].slot {
+            paths.swap(at - 1, at);
+            at -= 1;
+        }
+    }
+    Some(())
+}
+
 fn read_saved_paths<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<SavedPath>>, D::Error> {
     // A present value must be an array. In particular, null cannot stand in for an absent field.
     let mut paths = Vec::<SavedPath>::deserialize(deserializer)?;
-    paths.sort_unstable_by_key(|path| path.slot);
+    order_saved_paths(&mut paths).ok_or_else(invalid_saved_paths::<D::Error>)?;
     Ok(Some(paths))
 }
 
@@ -579,6 +605,40 @@ impl Layout {
         self.start_save.hash(&mut state);
         state.finish()
     }
+
+    fn validated_bytes(&self) -> Result<Vec<u8>, StoreError> {
+        let name = self.name.trim();
+        let named = !name.is_empty() && name.chars().count() <= NAME_CHARS && !name.chars().any(char::is_control);
+        let targets = (1..=MAX).contains(&self.targets.len()) && self.targets.iter().flatten().all(|v| v.is_finite());
+        if !Self::SCHEMA_VERSIONS.contains(&self.schema_version) || !named || self.stage < 0 || !targets
+            || self.purple.iter().any(|&i| usize::from(i) >= self.targets.len())
+            || self.schema_version < 3 && !self.precision.is_default()
+        {
+            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a target layout")));
+        }
+        let paths_valid = match (self.schema_version, self.paths.as_deref()) {
+            (4, Some(paths)) => !paths.is_empty() && motion::CompiledPaths::validate(&self.targets, paths),
+            (4, None) | (_, Some(_)) => false,
+            (_, None) => true,
+        };
+        if !paths_valid {
+            return Err(StoreError::Parse(invalid_saved_paths()));
+        }
+        let max = self.file_byte_limit();
+        let encoded = serde_json::to_vec(self)?;
+        let bytes = encoded.len() as u64;
+        if bytes > max { return Err(StoreError::FileTooLarge { bytes, max }); }
+        if self.schema_version == 4 {
+            let bytes = serde_json::to_vec(&self.precision)?.len() as u64;
+            if bytes > Self::LEGACY_FILE_BYTES {
+                return Err(StoreError::FileTooLarge { bytes, max: Self::LEGACY_FILE_BYTES });
+            }
+        }
+        if !self.precision.valid() {
+            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("invalid target precision rules")));
+        }
+        Ok(encoded)
+    }
 }
 
 /// A name's most characters (the keyboard's, as Recording's Rename).
@@ -595,36 +655,11 @@ impl Record for Layout {
     }
 
     fn validate(&self) -> Result<(), StoreError> {
-        let name = self.name.trim();
-        let named = !name.is_empty() && name.chars().count() <= NAME_CHARS && !name.chars().any(char::is_control);
-        let targets = (1..=MAX).contains(&self.targets.len()) && self.targets.iter().flatten().all(|v| v.is_finite());
-        if !Self::SCHEMA_VERSIONS.contains(&self.schema_version) || !named || self.stage < 0 || !targets
-            || self.purple.iter().any(|&i| usize::from(i) >= self.targets.len())
-            || self.schema_version < 3 && !self.precision.is_default()
-        {
-            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("not a target layout")));
-        }
-        let paths_valid = match (self.schema_version, self.paths.as_deref()) {
-            (4, Some(paths)) => !paths.is_empty() && motion::CompiledPaths::validate(&self.targets, paths),
-            (4, None) | (_, Some(_)) => false,
-            (_, None) => true,
-        };
-        if !paths_valid {
-            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("invalid target paths")));
-        }
-        let max = self.file_byte_limit();
-        let bytes = serde_json::to_vec(self)?.len() as u64;
-        if bytes > max { return Err(StoreError::FileTooLarge { bytes, max }); }
-        if self.schema_version == 4 {
-            let bytes = serde_json::to_vec(&self.precision)?.len() as u64;
-            if bytes > Self::LEGACY_FILE_BYTES {
-                return Err(StoreError::FileTooLarge { bytes, max: Self::LEGACY_FILE_BYTES });
-            }
-        }
-        if !self.precision.valid() {
-            return Err(StoreError::Parse(<serde_json::Error as serde::de::Error>::custom("invalid target precision rules")));
-        }
-        Ok(())
+        self.validated_bytes().map(drop)
+    }
+
+    fn encode(&self) -> Result<Option<Vec<u8>>, StoreError> {
+        self.validated_bytes().map(Some)
     }
 
     fn name(&self) -> &str {
@@ -657,9 +692,9 @@ pub fn all(root: &Path) -> (Vec<(String, Layout)>, usize) {
 /// This stage's layouts in Recording's order (`recording_menu::hot_five` and `ordered`): the five used last, newest
 /// first, then the rest by name; and how many of them are the hot five.
 pub fn listed(all: &[(String, Layout)], stage: i32) -> (Vec<(String, Layout)>, usize) {
-    let mine: Vec<(String, Layout)> = all.iter().filter(|e| e.1.stage == stage).cloned().collect();
+    let mine: Vec<_> = all.iter().filter(|e| e.1.stage == stage).collect();
     let hot = hot_five(mine.iter().map(|e| (e.0.as_str(), e.1.used)));
-    (ordered(&mine, &hot, |e| &e.0, |e| &e.1.name).into_iter().cloned().collect(), hot.len())
+    (ordered(&mine, &hot, |e| &e.0, |e| &e.1.name).into_iter().copied().cloned().collect(), hot.len())
 }
 
 /// The game thread's copy of the hot five (the first `hot` of `listed`), in fixed storage.
@@ -715,35 +750,37 @@ fn next_use(all: &[(String, Layout)], existing: u64) -> u64 {
 pub(crate) fn save_new_with_precision(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64,
     start_save: Option<String>, precision: &CoursePrecision,
 ) -> Result<String, StoreError> {
-    save_new_with_paths(root, stage, stage_name, targets, purple, start_save, (precision, &[]))
+    save_new_with_paths(root, stage, stage_name, targets, purple, start_save, (precision.clone(), Vec::new()))
 }
 
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) fn save_new_with_paths(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64,
-    start_save: Option<String>, definition: (&CoursePrecision, &[SavedPath]),
+    start_save: Option<String>, (precision, mut paths): (CoursePrecision, Vec<SavedPath>),
 ) -> Result<String, StoreError> {
     let _mutation = LAYOUT_WRITES.lock();
-    save_new_locked(root, stage, stage_name, targets, purple, start_save, definition)
+    let purple = marked_targets(targets.len(), purple).collect();
+    let paths = if paths.is_empty() { None } else {
+        order_saved_paths(&mut paths).ok_or_else(|| StoreError::Parse(invalid_saved_paths()))?;
+        Some(paths)
+    };
+    write_new_locked(root, stage_name, Layout {
+        schema_version: 1, name: String::new(), stage, used: 0, targets: targets.to_vec(), purple, start_save,
+        precision, paths,
+    })
 }
 
-fn save_new_locked(root: &Path, stage: i32, stage_name: &str, targets: &[[f32; 2]], purple: u64,
-    start_save: Option<String>, (precision, paths): (&CoursePrecision, &[SavedPath]),
-) -> Result<String, StoreError> {
+fn marked_targets(n: usize, mask: u64) -> impl Iterator<Item = u8> {
+    (0..n.min(MAX)).filter(move |i| mask >> i & 1 != 0).map(|i| i as u8)
+}
+
+fn write_new_locked(root: &Path, stage_name: &str, mut layout: Layout) -> Result<String, StoreError> {
     let (all, _) = all(root);
-    let names = all.iter().filter(|e| e.1.stage == stage).map(|e| e.1.name.as_str());
-    let name = lowest_free(|n| format!("Layout {n} · {stage_name}"), names);
-    let purple: Vec<u8> = (0..targets.len().min(MAX)).filter(|i| purple >> i & 1 != 0).map(|i| i as u8).collect();
-    let paths = (!paths.is_empty()).then(|| {
-        let mut paths = paths.to_vec();
-        paths.sort_unstable_by_key(|path| path.slot);
-        paths
-    });
-    let schema_version = if paths.is_some() { 4 } else if !precision.is_default() { 3 }
-        else if purple.is_empty() && start_save.is_none() { 1 } else { 2 };
-    library(root).save_new(&Layout {
-        schema_version, name, stage, used: next_use(&all, 0), targets: targets.to_vec(), purple, start_save,
-        precision: precision.clone(), paths,
-    })
+    let names = all.iter().filter(|e| e.1.stage == layout.stage).map(|e| e.1.name.as_str());
+    layout.name = lowest_free(|n| format!("Layout {n} · {stage_name}"), names);
+    layout.used = next_use(&all, 0);
+    layout.schema_version = if layout.paths.is_some() { 4 } else if !layout.precision.is_default() { 3 }
+        else if layout.purple.is_empty() && layout.start_save.is_none() { 1 } else { 2 };
+    library(root).save_new(&layout)
 }
 
 #[cfg(test)]
@@ -817,10 +854,11 @@ fn update_use(lib: &Store<Layout>, id: &str, layout: &mut Layout, keep_on_limit:
 /// Duplicate: a copy of `id` as a new file, `Layout N · <stage>`, used last. The copy's id.
 pub fn duplicate(root: &Path, id: &str, stage_name: &str) -> Result<String, StoreError> {
     let _mutation = LAYOUT_WRITES.lock();
-    let layout = library(root).load(id)?;
+    let mut layout = library(root).load(id)?;
     let purple = layout.purple.iter().fold(0u64, |mask, &i| mask | 1u64 << i);
-    save_new_locked(root, layout.stage, stage_name, &layout.targets, purple, layout.start_save,
-        (&layout.precision, layout.paths.as_deref().unwrap_or_default()))
+    layout.purple.clear();
+    layout.purple.extend(marked_targets(layout.targets.len(), purple));
+    write_new_locked(root, stage_name, layout)
 }
 
 /// Delete a saved course without racing a worker's outstanding use stamp.
@@ -1168,6 +1206,13 @@ impl Btt {
     }
 
     pub fn paths_current(&self) -> bool { self.paths_handle == self.rules }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub fn has_moving_paths(&self) -> bool {
+        #[cfg(any(test, feature = "diag"))]
+        if self.path.is_some() { return true; }
+        self.path_signature != 0
+    }
 
     pub fn allowed_path_slots(&self) -> u32 { self.allowed_paths }
 

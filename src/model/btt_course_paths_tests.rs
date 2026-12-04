@@ -49,7 +49,7 @@ fn precision_edit_uses_only_retained_moving_slots_and_reuses_its_cached_save_geo
     let signature = bank.geometry(old).unwrap().0.signature(1);
     layout.precision.options.random = true;
     let masked = bank.revise_precision(old, 1, &layout.precision).unwrap();
-    let (compiled, actual_signature) = bank.geometry(masked).unwrap();
+    let (compiled, actual_signature, _) = bank.geometry(masked).unwrap();
     assert_eq!(actual_signature, signature);
     assert!(compiled.contains(0));
     assert!(!compiled.contains(1));
@@ -73,7 +73,7 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     let mut mode = Btt::IDLE;
     mode.enter(10);
     mode.apply(hot_layout("old", &old, old_rule));
-    let (compiled, signature) = bank.geometry(old_rule).unwrap();
+    let (compiled, signature, _) = bank.geometry(old_rule).unwrap();
     mode.adopt_paths(old_rule, compiled, signature);
     mode.close_menu(true, true);
     mode.adopt(five_with_rules(&[("chosen".to_owned(), selected)], 1, |lay| bank.intern_layout(lay)), false);
@@ -89,7 +89,7 @@ fn delayed_hot_chord_retains_current_course_and_roots_exact_selection_until_adop
     assert!(roots.contains(&selected_rule));
     bank.retain_live(|id| roots.contains(&id));
 
-    let (compiled, signature) = bank.geometry(selected_rule).unwrap();
+    let (compiled, signature, _) = bank.geometry(selected_rule).unwrap();
     mode.commit_hot_load();
     assert!(!mode.paths_current());
     assert!(matches!(mode.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "chosen"));
@@ -114,7 +114,7 @@ fn single_path_edit_keeps_other_geometry_precision_and_placement() {
     let mut mode = Btt::IDLE;
     mode.enter(10);
     mode.apply(hot_layout("edit", &layout, initial));
-    let (compiled, signature) = bank.geometry(initial).unwrap();
+    let (compiled, signature, _) = bank.geometry(initial).unwrap();
     mode.adopt_paths(initial, compiled, signature);
     mode.close_menu(true, true);
 
@@ -137,7 +137,7 @@ fn single_path_edit_keeps_other_geometry_precision_and_placement() {
     let edited = bank.revise_path(initial, mask, &changed).unwrap();
     assert_ne!(edited, initial);
     assert_eq!(mode.path_edit(0), Some(original), "the writer cannot apply game geometry");
-    let (compiled, signature) = bank.geometry(edited).unwrap();
+    let (compiled, signature, _) = bank.geometry(edited).unwrap();
     mode.apply_path_edit(&changed, edited);
     mode.adopt_paths(edited, compiled, signature);
     assert_eq!(mode.layout(), layout.targets.as_slice());
@@ -150,7 +150,7 @@ fn single_path_edit_keeps_other_geometry_precision_and_placement() {
 
     let remove = motion::PathEdit { len: 0, ..changed };
     let removed = bank.revise_path(edited, mask, &remove).unwrap();
-    let (compiled, signature) = bank.geometry(removed).unwrap();
+    let (compiled, signature, _) = bank.geometry(removed).unwrap();
     mode.apply_path_edit(&remove, removed);
     mode.adopt_paths(removed, compiled, signature);
     assert!(mode.path_edit(0).is_none());
@@ -166,7 +166,7 @@ fn retracing_the_same_slot_after_remove_and_readd_restores_its_eligibility() {
     let mut mode = Btt::IDLE;
     mode.enter(10);
     mode.apply(hot_layout("reused", &layout, rules));
-    let (compiled, signature) = bank.geometry(rules).unwrap();
+    let (compiled, signature, _) = bank.geometry(rules).unwrap();
     mode.adopt_paths(rules, compiled, signature);
     mode.close_menu(true, true);
     let original = mode.path_edit(1).unwrap();
@@ -186,7 +186,7 @@ fn retracing_the_same_slot_after_remove_and_readd_restores_its_eligibility() {
     let mask = mode.allowed_path_slots();
     assert_eq!(bank.revise_path(rules, mask, &original), Some(rules), "identical authored geometry reuses the bank entry");
     mode.apply_path_edit(&original, rules);
-    let (compiled, signature) = bank.geometry(rules).unwrap();
+    let (compiled, signature, _) = bank.geometry(rules).unwrap();
     mode.adopt_paths(rules, compiled, signature);
     assert_eq!(mode.path_edit(1), Some(original));
     assert_eq!(mode.path_signature, signature);
@@ -234,18 +234,45 @@ fn candidate_load_does_not_stamp_a_file_and_use_requires_the_accepted_binding() 
 }
 
 #[test]
-fn busy_course_definition_fences_every_scorer_before_contact_admission() {
+fn busy_moving_course_fences_projectile_sampling_and_all_contacts() {
     let runtime = include_str!("../runtime/features/btt.rs");
     let (_, after) = runtime.split_once("unsafe fn score_attempt(").unwrap();
     let (score, pass) = after.split_once("unsafe fn pass(").unwrap();
-    let admission = score.find("if !mode.paths_current() || !course_snapshot_ready() { return 0; }").unwrap();
+    let definition = score.find("let restricted = with_course_definition(").unwrap();
     let gather = score.find(".gather_precision(").unwrap();
-    let final_admission = score.find(".filter(|_| course_snapshot_ready()) else { return 0; };").unwrap();
-    let unqualified_contact = score.find("if red >> i & 1 == 0").unwrap();
-    assert!(admission < gather && gather < final_admission && final_admission < unqualified_contact);
-    assert!(score.contains("let Some(restricted) = with_course_definition("));
-    assert!(pass.find("if on && paths_current && course_snapshot_ready()").unwrap()
+    let read_again = score.find("}).filter(|_| course_snapshot_ready());").unwrap();
+    let moving_fence = score.find("if restricted.is_none() && mode.has_moving_paths() { return 0; }").unwrap();
+    let score_contacts = score.find("let broken = mode.pass_indexed_with_key(").unwrap();
+    assert!(definition < gather && gather < read_again && read_again < moving_fence && moving_fence < score_contacts);
+
+    let (_, contact_ready) = runtime.split_once("fn course_contact_ready()").unwrap();
+    let (contact_ready, _) = contact_ready.split_once("\n}").unwrap();
+    assert!(contact_ready.contains("GEOMETRY_MOVING => !COURSE_FENCE.pending()"));
+    assert!(pass.find("&& paths_current && course_contact_ready()").unwrap()
         < pass.find("take_btt_projectiles(").unwrap());
+}
+
+#[test]
+fn motion_admission_reflects_retained_slots_and_the_diagnostic_spike() {
+    let mut mode = Btt::IDLE;
+    let moving = course(10, [0.0; 2], vec![path(1, [500, 120])]);
+    let mut bank = CourseRuleBank::new();
+    let rule = bank.intern_layout(&moving).unwrap();
+    let (compiled, signature, _) = bank.geometry(rule).unwrap();
+
+    mode.enter(10);
+    mode.apply(hot_layout("moving", &moving, rule));
+    mode.adopt_paths(rule, compiled, signature);
+    assert!(mode.has_moving_paths());
+    mode.n = 1;
+    mode.truncate_paths();
+    assert!(!mode.has_moving_paths());
+
+    let mut spike = Btt::IDLE;
+    spike.enter(10);
+    spike.close_menu(true, true);
+    assert!(spike.start_path_spike([0.0; 2]));
+    assert!(spike.has_moving_paths());
 }
 
 #[test]
@@ -258,7 +285,7 @@ fn concurrent_layout_mutations_preserve_paths_and_allocate_unique_names_and_use_
     let root = scratch.join("root");
     let layout = course(10, [0.0401, 0.0], vec![path(0, [100, 0]), path(1, [500, 120])]);
     let create = || save_new_with_paths(&root, layout.stage, "Battlefield", &layout.targets, 2,
-        None, (&layout.precision, layout.paths.as_deref().unwrap()));
+        None, (layout.precision.clone(), layout.paths.clone().unwrap()));
     let original = create().unwrap();
 
     let started = Barrier::new(10);
