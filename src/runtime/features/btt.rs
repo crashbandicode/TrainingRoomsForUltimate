@@ -956,6 +956,19 @@ pub fn idle() -> bool {
         && !(COURSE_FENCE.pending() && crate::runtime::ui::facts::fact_practice_enabled())
 }
 
+/// The placement gesture may claim a direction before new shortcuts are considered.
+/// # Safety
+/// `controller` is the live P1 Controller for this poll.
+pub(super) unsafe fn with_placement_gesture(controller: usize, sample: Sample) -> (Sample, Option<[f32; 2]>) {
+    if !placing() || !on() || starting() {
+        return (sample, None);
+    }
+    let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
+    let pad = Pad { stick, held: sample.held, pressed: sample.pressed, ..Pad::default() };
+    let gesture = BTT.lock().placement_gesture(pad, sample.gamecube);
+    (sample.with_gesture(gesture), Some(stick))
+}
+
 /// One P1 poll (`chords::on_poll`, the game's input thread, before the game maps the controller): while Placing the cursor
 /// takes the stick and the buttons; in Ready the first input starts the clock. `keys` is the Save and Load chords' passing,
 /// asked of the detector only while Placing. Return whether to hide the whole controller and the
@@ -963,7 +976,7 @@ pub fn idle() -> bool {
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_pressed: bool) -> (bool, u16, bool) {
+pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8 {
         return (false, 0, false);
@@ -983,7 +996,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
         }
         return (false, mode.game_button_mask(before_game), false);
     }
-    let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
+    let stick = placement_stick.unwrap_or_else(|| [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile()));
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let (save_binding, load_binding) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
