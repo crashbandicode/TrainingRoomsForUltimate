@@ -76,6 +76,9 @@ pub(super) struct CoursePanes {
 #[cfg(any(test, target_os = "switch"))]
 impl CoursePanes {
     pub(super) const EMPTY: Self = Self { dots: 0, impacts: 0, lines: 0 };
+
+    #[cfg(all(feature = "diag", target_os = "switch"))]
+    pub(super) fn visible_dots(&self) -> usize { self.dots }
 }
 
 /// The target pane and its annotations come from the same simulation or editor sample.

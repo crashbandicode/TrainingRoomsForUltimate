@@ -219,7 +219,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     }
     #[cfg(feature = "diag")]
     if let (Some(start), Some(hud)) = (course_timer, course_hud) {
-        let drawn = hud.paths.as_ref().map_or(0, |paths| paths.dots().len()) as u64;
+        let drawn = course_panes.visible_dots() as u64;
         let moving = u64::from(hud.targets.moving.count_ones());
         crate::runtime::diag_reload::path_elapsed(start, 31, u64::from(mode), drawn | (moving << 32));
     }
