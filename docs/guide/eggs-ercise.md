@@ -44,4 +44,5 @@ Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move.
 | Accuracy tracking | Shows valid hits, wrong hits and precision. |
 | First selection | Turns on flash and accuracy in a fresh setup. |
 | Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |
+| Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |
 | Recording | Available until you leave the practice session. |
