@@ -27,6 +27,38 @@ impl Source for Stage {
     fn next(&mut self, line: Line, _: usize) -> Option<(usize, usize)> { Some(((line.id+1)%self.lines.len(),1)) }
 }
 #[test]
+fn shared_hover_moves_freely_and_selects_any_targetable_face() {
+    let mut stage = Stage::fixture();
+    let mut surfaces = stage.walk();
+    for (id, y) in [(4, 10.), (5, 20.)] {
+        assert!(surfaces.push(Line { passable: true, ..line(id, v(-20., y), v(20., y), v(0., 1.)) }));
+    }
+    let range = [-60., 60., 35., -30.];
+    let mut free = v(0., 0.);
+    // The raw cursor accumulates motion rather than restarting at each snapped point.
+    for (delta, expect_free, expect_hover) in [
+        ([0., 4.], v(0., 4.), v(0., 0.)),
+        ([0., 2.], v(0., 6.), v(0., 10.)),
+        ([4., 6.], v(4., 12.), v(4., 10.)),
+        ([0., 5.], v(4., 17.), v(4., 20.)),
+    ] {
+        let (next, hover) = picker::project_hover(&surfaces, free, delta, range, None);
+        assert_eq!(next, expect_free);
+        assert_eq!(hover.unwrap().point(), expect_hover);
+        free = next;
+    }
+    for (free, kind, expected) in [
+        (v(47., -8.), Kind::Wall, v(40., -8.)),
+        (v(0., -24.), Kind::Ceiling, v(0., -20.)),
+    ] {
+        let (_, hover) = picker::project_hover(&surfaces, free, [0.; 2], range, None);
+        let hover = hover.unwrap();
+        assert_eq!(hover.line.kind(), Some(kind));
+        assert_eq!(hover.point(), expected);
+    }
+}
+
+#[test]
 fn surface_kind_floor_wall_ceiling_slopes() {
     let mut s = Stage::fixture();
     assert_eq!(s.lines.iter().map(|l| l.kind()).collect::<Vec<_>>(), vec![Some(Kind::Floor),Some(Kind::Wall),Some(Kind::Ceiling),Some(Kind::Wall)]);
