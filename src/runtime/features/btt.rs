@@ -646,7 +646,7 @@ pub(crate) fn advance_path_preview() {
 fn publish_path_input(mode: &Btt) {
     let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving);
     PATH_STEP.store(mode.path_waits_for_frame() || terrain_pending, Ordering::Release);
-    PATH_MODAL.store(mode.path_panel().is_some(), Ordering::Release);
+    PATH_MODAL.store(mode.preview_tick().is_some() || mode.path_panel().is_some(), Ordering::Release);
 }
 
 /// Odd generations are active attempts. Both phase publishers hold the mode lock.
@@ -741,6 +741,7 @@ pub(super) fn start(place: bool, activation: u64, entry: Option<btt::PathEntry>)
     let editor = match entry {
         Some(btt::PathEntry::Trace) => 0x40,
         Some(btt::PathEntry::Options) => 0x80,
+        Some(btt::PathEntry::Preview) => 0xc0,
         None => 0,
     };
     START.store(activation | place | editor, Ordering::Release);
@@ -762,6 +763,7 @@ fn take_start() -> Option<(bool, Option<btt::PathEntry>)> {
     let entry = match request & 0xc0 {
         0x40 => Some(btt::PathEntry::Trace),
         0x80 => Some(btt::PathEntry::Options),
+        0xc0 => Some(btt::PathEntry::Preview),
         _ => None,
     };
     Some((request & super::practice::STARTING != 0, entry))

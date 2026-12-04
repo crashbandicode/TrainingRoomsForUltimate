@@ -312,7 +312,7 @@ fn a_game_row_opens_its_sub_screen_on_start() {
 #[test]
 fn each_sub_screen_has_start_first_then_todays_rows() {
     let eggs = ["Start", "Eggs-ercise", "Breaks on", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"];
-    let btt = ["Start", "Record Trace", "Review Trace", "Projectiles break targets", "Place targets", "Trace target path", "Target options", "Saved layouts", "Start from save state", "Target requirements", "Wrong hit flash", "Accuracy tracking", "Hit streak", "CPU during a game"];
+    let btt = ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"];
     let tech = [
         "Start", "Tech practice", "Tech wizard", "Surface", "Tech point", "Damage", "Damage range", "Launch speed",
         "Launch speed range", "Hit damage", "Hit damage range", "Angle", "Angle range", "Start position", "Start range",
@@ -433,6 +433,72 @@ fn btt_actions_preserve_practice_routes() {
                 assert_eq!(m.help_row().unwrap().id, "btt_layouts");
             }
         }
+    }
+}
+
+#[test]
+fn hitbox_rows_follow_the_take_and_retained_choices() {
+    use crate::model::btt::CourseOptions;
+    let all = ["btt_record_trace", "btt_review_trace", "btt_requirement", "btt_projectiles", "btt_wrong_flash", "btt_accuracy"];
+    let retained = ["btt_record_trace", "btt_requirement", "btt_projectiles", "btt_wrong_flash", "btt_accuracy"];
+    let fresh = ["btt_record_trace", "btt_projectiles"];
+    let mut m = menu();
+    for (take, choices, any_hit, expected) in [
+        (false, false, false, &fresh[..]),
+        (true, false, false, &all[..]),
+        (true, true, false, &all[..]),
+        (false, true, false, &retained[..]),
+        (false, true, true, &retained[..]),
+        (false, false, true, &fresh[..]),
+    ] {
+        m.reopen(Settings::factory(), Env { btt_trace_available: take, course_has_choices: choices,
+            course_options: CourseOptions { any_hit, ..CourseOptions::default() }, ..Env::default() });
+        on_list(&mut m, Game::Btt);
+        m.press(Button::A);
+        focus_btt_subrow(&mut m, "btt_hitboxes");
+        m.press(Button::A);
+        let Some(Screen::Rows { group, .. }) = m.screen().copied() else { panic!("Hitboxes did not open") };
+        assert_eq!(m.sub_rows(group).map(|r| ROWS[r].id).collect::<Vec<_>>(), expected);
+    }
+    focus_btt_subrow(&mut m, "btt_projectiles");
+    m.bind_course(1, CourseOptions::default(), Default::default(), true);
+    assert_eq!(m.help_row().unwrap().id, "btt_projectiles", "loading choices preserves the focused row");
+    focus_btt_subrow(&mut m, "btt_requirement");
+    m.press(Button::A);
+    assert!(matches!(m.screen(), Some(Screen::List { .. })));
+    m.bind_course(2, CourseOptions::default(), Default::default(), false);
+    assert_eq!(m.help_row().unwrap().id, "btt_record_trace", "the retired popup returns to Hitboxes");
+    assert!(matches!(m.screen(), Some(Screen::Rows { .. })));
+}
+
+#[test]
+fn grouped_settings_use_the_existing_keys() {
+    let saved = settings::parse(r#"{"menu":{"btt_projectiles":[1,0],"btt_start_save":[0,1],"btt_hit_streak":[0,1],"practice_cpu":[0,1]}}"#).settings;
+    let mut m = Menu::new(saved.clone(), Env::default());
+    on_list(&mut m, Game::Btt);
+    m.press(Button::A);
+    for (parent, keys) in [
+        ("btt_hitboxes", &["btt_projectiles"][..]),
+        ("btt_run_settings", &["btt_start_save", "btt_hit_streak", "practice_cpu"][..]),
+    ] {
+        focus_btt_subrow(&mut m, parent);
+        m.press(Button::A);
+        for key in keys {
+            focus_btt_subrow(&mut m, key);
+            assert_eq!(Some(m.get(key)), saved.menu.get(key));
+            m.press(Button::Right);
+            assert_ne!(Some(m.get(key)), saved.menu.get(key));
+        }
+        m.press(Button::B);
+    }
+    let committed = m.commit_onto(&saved);
+    for (id, fields) in [
+        ("btt_projectiles", &[0, 1][..]),
+        ("btt_start_save", &[1, 0][..]),
+        ("btt_hit_streak", &[1, 0][..]),
+        ("practice_cpu", &[1, 0][..]),
+    ] {
+        assert_eq!(committed.menu.get(id), Some(fields));
     }
 }
 
@@ -629,7 +695,7 @@ fn mode_rows_have_no_off_and_a_stored_off_reads_as_the_first_mode() {
 
 #[test]
 fn cpu_during_a_game_is_one_setting_in_two_screens() {
-    let (in_eggs, in_btt) = (row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::game_group(Game::Btt)));
+    let (in_eggs, in_btt) = (row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::BTT_RUN));
     assert_eq!((ROWS[in_eggs].id, ROWS[in_btt].id), ("practice_cpu", "practice_cpu"));
     let mut m = menu();
     m.cycle(in_eggs, true);
@@ -1194,7 +1260,7 @@ fn case_table() {
 #[test]
 fn grey_rules_read_the_running_game() {
     let speed = row("Target speed", table::game_group(Game::Eggs));
-    let cpu = [row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::game_group(Game::Btt))];
+    let cpu = [row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::BTT_RUN)];
     let mut m = menu();
     // The rows of other games no longer grey anything.
     m.put("btt", &[0, 1]);
