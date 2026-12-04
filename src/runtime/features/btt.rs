@@ -623,6 +623,8 @@ static PROJECTILES_RUN: AtomicBool = AtomicBool::new(true);
 // One worker publishes the activation (with the transient STARTING bit reused
 // for Place). An earlier scene's worker result cannot arm the new scene.
 static START: AtomicU64 = AtomicU64::new(0);
+// Editor navigation belongs to the current placement activation, including its held Saves.
+static PLACING_ENTRY: AtomicU64 = AtomicU64::new(0);
 static MENU_GENERATION: AtomicU32 = AtomicU32::new(0);
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 /// The menu is open: the pass keeps the layout's stage and file current for the Saved layouts screen even with the row Off.
@@ -829,14 +831,45 @@ pub(super) fn start(place: bool, activation: u64, entry: Option<btt::PathEntry>)
     let place = if place { super::practice::STARTING } else { 0 };
     // Only BTT uses this request word. Two unused bits of its game byte travel
     // with the same scene/activation CAS as Place and never enter ACTIVE.
+    START.store(activation | place | entry.map_or(0, entry_bits), Ordering::Release);
+}
+
+fn entry_bits(entry: btt::PathEntry) -> u64 {
     const { assert!(Game::Btt.code() & 0xc0 == 0) };
-    let editor = match entry {
-        Some(btt::PathEntry::Trace) => 0x40,
-        Some(btt::PathEntry::Options) => 0x80,
-        Some(btt::PathEntry::Preview) => 0xc0,
-        None => 0,
-    };
-    START.store(activation | place | editor, Ordering::Release);
+    match entry {
+        btt::PathEntry::Trace => 0x40,
+        btt::PathEntry::Options => 0x80,
+        btt::PathEntry::Preview => 0xc0,
+    }
+}
+
+fn request_entry(request: u64) -> Option<btt::PathEntry> {
+    match request & 0xc0 {
+        0x40 => Some(btt::PathEntry::Trace),
+        0x80 => Some(btt::PathEntry::Options),
+        0xc0 => Some(btt::PathEntry::Preview),
+        _ => None,
+    }
+}
+
+/// Bind navigation to the existing activation. A real Start still retires its predecessor.
+pub(super) fn open_placing_entry(scene: u32, entry: btt::PathEntry) -> bool {
+    let (activation, game) = super::practice::activation();
+    if game != Some(Game::Btt) || activation & super::practice::STARTING != 0
+        || (activation >> 32) as u32 != scene || starting() || !placing()
+    {
+        return false;
+    }
+    PLACING_ENTRY.store(activation | entry_bits(entry), Ordering::Release);
+    true
+}
+
+fn take_placing_entry() -> Option<btt::PathEntry> {
+    let request = PLACING_ENTRY.load(Ordering::Acquire);
+    if request == 0 { return None; }
+    PLACING_ENTRY.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire).ok()?;
+    if !super::practice::is_btt_start(request & !0xc0) { return None; }
+    request_entry(request)
 }
 
 /// A Start is on its way to the next pass.
@@ -852,13 +885,7 @@ fn pending_start() -> Option<u64> {
 fn take_start() -> Option<(bool, Option<btt::PathEntry>)> {
     let request = pending_start()?;
     START.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire).ok()?;
-    let entry = match request & 0xc0 {
-        0x40 => Some(btt::PathEntry::Trace),
-        0x80 => Some(btt::PathEntry::Options),
-        0xc0 => Some(btt::PathEntry::Preview),
-        _ => None,
-    };
-    Some((request & super::practice::STARTING != 0, entry))
+    Some((request & super::practice::STARTING != 0, request_entry(request)))
 }
 
 /// Snapshot on the game thread. A concurrent layout/menu write can defer one frame.
@@ -882,6 +909,7 @@ pub fn placing() -> bool {
 fn set_phase(phase: Phase) {
     if phase != Phase::Placing && PHASE.load(Ordering::Relaxed) == Phase::Placing as u8 {
         discard_held_saves();
+        PLACING_ENTRY.store(0, Ordering::Release);
         PATH_STEP.store(0, Ordering::Release);
     }
     let attempt = POST_SIM_ATTEMPT.load(Ordering::Relaxed);
@@ -934,17 +962,20 @@ pub fn idle() -> bool {
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>) -> bool {
-    if !running() {
+pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>, owns_input: bool) -> bool {
+    if !running() || !owns_input && PHASE.load(Ordering::Acquire) != Phase::Ready as u8 {
+        return false;
+    }
+    let mut mode = BTT.lock();
+    if !owns_input || !on() || !running() || starting() {
+        mode.interrupt_ready_input();
         return false;
     }
     let stick = [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let (save, load) = keys.unwrap_or_default();
     let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
-    let mut mode = BTT.lock();
     let save_at = save_epoch();
-    if !on() || !running() || starting() { return false; }
     if mode.pending_hot().is_some() {
         if !commit_hot_load(&mut mode, |_, _| CourseCheck::Pending) {
             publish_path_input(&mode, true);
@@ -962,8 +993,13 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     let pad = mode.path_input(pad, &mut post_path_edit);
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
-        && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold()) { false }
-        else { mode.feed_cursor(pad, attack_stick, stop_trace_pen) };
+        && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold())
+    {
+        mode.interrupt_ready_input();
+        false
+    } else {
+        mode.feed_cursor(pad, attack_stick, stop_trace_pen)
+    };
     if mode.pending_hot().is_some() || layout_before != mode.placement_revision() {
         // A chord or a placement edit supersedes requests for the preceding layout.
         retire_course_requests();
@@ -1320,6 +1356,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     {
         let was_placing = mode.phase() == Phase::Placing;
         if stage >= 0 && mode.enter(stage) {
+            PLACING_ENTRY.store(0, Ordering::Release);
             discard_held_saves();
             super::hitbox::expire_trace_receipts();
             COURSE.cancel();
@@ -1367,6 +1404,11 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             {
                 let _ = sync_course_geometry(&mut mode);
             }
+        }
+        if on && mode.phase() == Phase::Placing && paths_current && course_snapshot_ready()
+            && !mode.placement_pending() && !ASKS.has_held()
+        {
+            if let Some(entry) = take_placing_entry() { mode.choose_path_entry(entry); }
         }
         dispatch(&mut mode, true, save_at);
         if on && !super::states::buff_hold() && paths_current && course_contact_ready() {

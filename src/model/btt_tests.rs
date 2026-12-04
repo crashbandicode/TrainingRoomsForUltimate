@@ -509,6 +509,22 @@ fn btt_cursor_stays_free_when_blast_bounds_are_unreadable() {
     assert_eq!(s.btt.cursor(), Some([20.0, 13.0]));
 }
 
+#[test]
+fn btt_ready_requires_a_fresh_stick_after_input_ownership_returns() {
+    for (movement, attack) in [([1.0, 0.0], [0.0; 2]), ([0.0; 2], [1.0, 0.0])] {
+        let mut s = ready_with_three();
+        s.btt.feed(Pad::default());
+        s.btt.interrupt_ready_input();
+        let tilted = Pad { stick: movement, ..Pad::default() };
+        s.btt.feed_cursor(tilted, attack, |_, _, to| to);
+        assert_eq!(s.btt.phase(), Phase::Ready, "a held stick on handback is not a fresh edge");
+        assert_eq!(s.btt.frames, 0);
+        s.btt.feed(Pad::default());
+        s.btt.feed_cursor(tilted, attack, |_, _, to| to);
+        assert_eq!(s.btt.phase(), Phase::Running, "a fresh tilt after gameplay neutral starts Ready");
+    }
+}
+
 /// Row 28: X with no targets is refused; with one or more it goes to Ready at 0:00.00; the clock starts on the first input,
 /// not before.
 fn btt_ready_waits_for_input() {

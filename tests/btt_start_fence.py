@@ -27,6 +27,10 @@ def main():
     admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
     placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
     placement_owner = item(runtime, "fn owns_terrain_pass(") if "fn owns_terrain_pass(" in runtime else ""
+    practice = (ROOT / "src/runtime/features/practice.rs").read_text()
+    menu_start = item(practice, "pub fn start(game:")
+    menu_navigation = menu_start[menu_start.index("    let scene ="):menu_start.index("    // A running game's")]
+    editor_admission = item(fighter_pass, "if on && mode.phase() == Phase::Placing && paths_current")
     native_geometry = (ROOT / "src/runtime/features/stage_geometry.rs").read_text()
     speed = (ROOT / "src/model/lobby_speed.rs").read_text()
     chords = (ROOT / "src/runtime/features/chords.rs").read_text()
@@ -36,8 +40,9 @@ def main():
     dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    publish_path_input(")]
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
+        "pub(crate) fn interrupt_ready_input(",
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
-        "pub(crate) fn check_placements(",
+        "pub(crate) fn check_placements(", "fn save(&mut self)",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
@@ -103,7 +108,9 @@ impl Ask {
 }
 enum PointCheck { Legal }
 fn point_refusal(_: PointCheck) -> Option<&'static str> { None }
-fn too_close(_: &[[f32; 2]], _: [f32; 2]) -> bool { unreachable!() }
+RADIUS_CONST
+APART_CONST
+TOO_CLOSE_FN
 struct Btt {
     phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, neutral_sticks: u8,
@@ -120,7 +127,7 @@ impl Btt {
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
     // This fence fixture drives Load and Start without entering a target panel.
     fn clear_path_editor(&mut self) {}
-    fn settled_path_anchor(&mut self, _: usize, _: Option<usize>) { unreachable!() }
+    fn settled_path_anchor(&mut self, _: usize, _: Option<usize>) {} // fixture has no open editor
     fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn preview_tick(&self) -> Option<u32> { None }
     fn path_waits_for_frame(&self) -> bool { false }
@@ -382,6 +389,7 @@ fn main() {
     };
     if matches!(std::env::var("BTT_START_FENCE_CASE").as_deref(), Ok("nana")) {
         check_primary_placement_admission(&mut b);
+    placing_navigation::check(&mut b);
         return;
     }
     // Native terrain may take several admitted passes. A rejection keeps
@@ -545,6 +553,77 @@ fn check_primary_placement_admission(mode: &mut Btt) {
     assert_eq!(pass(mode, POPO), (1, 1), "only the primary may certify and release Save");
     assert_eq!(pass(mode, POPO), (1, 1), "same work cannot be certified twice");
     assert!(!mode.placement_pending() && !ASKS.has_held());
+}
+
+// A menu close in One Frame must leave both the placement queue and the input-time Save
+// in the same activation until the lead fighter certifies them.
+mod placing_navigation {
+    use super::{ASKS, Ask, Btt, Ordering, Phase, PointCheck, save_epoch};
+    use std::sync::atomic::AtomicU64;
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum PathEntry { Trace, Options, Preview }
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum Game { Btt }
+    impl Game { pub const fn code(self) -> u8 { 1 } }
+    mod practice {
+        use super::*;
+        pub const STARTING: u64 = 0x100;
+        pub static ACTIVE: AtomicU64 = AtomicU64::new(0);
+        pub fn activation() -> (u64, Option<Game>) { (ACTIVE.load(Ordering::Acquire), Some(Game::Btt)) }
+        pub fn is_btt_start(word: u64) -> bool { word & !STARTING == activation().0 }
+    }
+    struct How { btt_menu_scene: Option<u32>, btt_path_entry: Option<PathEntry> }
+    static PLACING_ENTRY: AtomicU64 = AtomicU64::new(0);
+    fn placing() -> bool { true }
+    fn starting() -> bool { false }
+    fn btt_scene_generation() -> u32 { (practice::activation().0 >> 32) as u32 }
+    ENTRY_BITS
+    REQUEST_ENTRY
+    OPEN_ENTRY
+    TAKE_ENTRY
+    fn menu(game: Game, how: How) {
+        MENU_NAVIGATION
+        // A normal new Start increments the activation and invalidates old held Saves.
+        practice::ACTIVE.fetch_add(0x200, Ordering::AcqRel);
+    }
+    fn course_snapshot_ready() -> bool { true }
+    pub fn check(mode: &mut Btt) {
+        let original = (7u64 << 32) | 0x201;
+        for entry in [PathEntry::Preview, PathEntry::Trace, PathEntry::Options] {
+            practice::ACTIVE.store(original, Ordering::Release);
+            mode.phase = Phase::Placing;
+            mode.n = 1;
+            mode.at[0] = [-30.0, 12.0];
+            mode.at[1] = [20.0, 31.0];
+            mode.queued = 1;
+            mode.start_queued = false;
+            mode.save();
+            let snapshot = mode.take_ask().unwrap();
+            assert!(snapshot.save_needs_check());
+            assert!(ASKS.post_held((save_epoch(), snapshot)));
+            menu(Game::Btt, How { btt_menu_scene: Some(7), btt_path_entry: Some(entry) });
+            assert_eq!(practice::activation().0, original, "Paths retired the held Save activation");
+            let mut opened = None;
+            let mut pass = |mode: &Btt| {
+                let on = true;
+                let paths_current = true;
+                EDITOR_ADMISSION
+                opened.take()
+            };
+            assert_eq!(pass(mode), None, "editor entered before placement and Save certification");
+            mode.check_placements(|_| PointCheck::Legal);
+            assert_eq!(mode.layout(), &[[-30.0, 12.0], [20.0, 31.0]]);
+            let Ask::Save(_, 2, saved, _, _, _, _) = snapshot else { panic!("lost held Save"); };
+            assert_eq!(&saved[..2], mode.layout());
+            assert_eq!(pass(mode), None, "held Save lost its ordering");
+            super::discard_held_saves();
+            assert_eq!(pass(mode), Some(entry));
+            assert_eq!(pass(mode), None);
+            menu(Game::Btt, How { btt_menu_scene: Some(7), btt_path_entry: Some(entry) });
+            menu(Game::Btt, How { btt_menu_scene: Some(7), btt_path_entry: None });
+            assert_eq!(take_placing_entry(), None, "a retired activation delivered its old editor");
+        }
+    }
 }
 
 use step_load::publish_path_input;
@@ -787,6 +866,15 @@ mod close_options {
         ("SET_COURSE_OPTIONS_FN", item(runtime, "pub fn set_course_options(")),
         ("PLACING_FN", item(runtime, "pub fn placing(")),
         ("PATH_STEP_FN", item(runtime, "pub(super) fn path_step_pending(")),
+        ("RADIUS_CONST", next(line for line in (ROOT / "src/model/eggs.rs").read_text().splitlines() if "const RADIUS:" in line)),
+        ("APART_CONST", next(line for line in btt.splitlines() if "const APART:" in line)),
+        ("TOO_CLOSE_FN", item(btt, "fn too_close(")),
+        ("ENTRY_BITS", item(runtime, "fn entry_bits(").replace("btt::PathEntry", "PathEntry")),
+        ("REQUEST_ENTRY", item(runtime, "fn request_entry(").replace("btt::PathEntry", "PathEntry")),
+        ("OPEN_ENTRY", item(runtime, "pub(super) fn open_placing_entry(").replace("super::practice", "practice").replace("btt::PathEntry", "PathEntry")),
+        ("TAKE_ENTRY", item(runtime, "fn take_placing_entry(").replace("super::practice", "practice").replace("btt::PathEntry", "PathEntry")),
+        ("MENU_NAVIGATION", menu_navigation.replace("super::btt::open_placing_entry", "open_placing_entry")),
+        ("EDITOR_ADMISSION", editor_admission.replace("mode.choose_path_entry(entry)", "opened = Some(entry)")),
         ("PLACEMENT_OWNER", placement_owner),
         ("PLACEMENT_ADMISSION", "        if " + placement_admission.replace("super::states", "states") + " {"),
         ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),

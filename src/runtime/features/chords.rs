@@ -129,12 +129,15 @@ pub unsafe fn on_poll(controller: usize) {
     // Placing keeps all of P1's controller from the game (the cursor has it); Ready waits for its first input.
     // SAFETY: controller is the live Controller of this poll.
     let placing = unsafe { super::record_place::poll(controller, sample, block) };
-    let hide = placing || !block && unsafe {
+    let other_placing = placing || !block && unsafe {
         super::egg_zone::poll(controller, sample) || super::tech::poll(controller, sample)
             || super::edge_juggle::poll(controller, sample)
-            // The shortcut's opening edge belongs to the menu before its ownership bit is published.
-            || if opening_menu { btt_placing } else { btt::poll(controller, sample, keys) }
     };
+    // The opening edge belongs to the menu before its ownership bit is published.
+    // Report lost ownership to Ready even on polls that never feed the race.
+    let owns_btt_input = !other_placing && !block && !opening_menu;
+    let btt_hidden = unsafe { btt::poll(controller, sample, keys, owns_btt_input) };
+    let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;
     WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);
     let chord_bits = chord_bits | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 };
     // rc.12: a Save or Load press the chords stood down says why (an owner or the speed hold: logged only).
