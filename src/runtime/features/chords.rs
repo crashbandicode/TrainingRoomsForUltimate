@@ -64,7 +64,6 @@ pub unsafe fn on_poll(controller: usize) {
     // P1's poll with no Training controller to read (`input_delay::note`) only records the gap.
     if controller == 0 {
         PLUS_KEPT.store(0, Ordering::Relaxed);
-        BTT_PLUS_KEPT.store(0, Ordering::Relaxed);
         return;
     }
     let read = |offset: usize| ((controller + offset) as *const u32).read_volatile();
@@ -72,25 +71,16 @@ pub unsafe fn on_poll(controller: usize) {
     // rc.15: a step button this stage keeps out of the current set is still held, and no new press (`StepKeep`).
     let step_keep = lobby_speed::StepKeep(if reentry { 0 } else { STEP_KEPT.load(Ordering::Relaxed) });
     let modal_plus_keep = if reentry { 0 } else { PLUS_KEPT.load(Ordering::Relaxed) };
-    // A menu can take the first Plus down while BTT is already Ready. Carry
-    // that native pause mark through handback until the physical button is up.
-    let btt_plus_keep = if reentry { 0 } else {
-        chords::btt_plus_keep(btt::ready_for_input(), BTT_PLUS_KEPT.load(Ordering::Relaxed), modal_plus_keep)
-    };
+    // PLUS_KEPT records the physical hold when native current was cleared.
+    // BTT's ButtonHandback decides whether that hold is still withheld.
+    let recover_plus = if btt::running() { modal_plus_keep } else { 0 };
     let took = if reentry { 0 } else { WIZARD_TOOK.load(Ordering::Relaxed) as u16 };
     let buttons = field::BUTTONS.map(read);
-    let (current, just_down) = lobby_speed::StepKeep(step_keep.0 | btt_plus_keep).seen(buttons);
+    let (current, just_down) = lobby_speed::StepKeep(step_keep.0 | recover_plus).seen(buttons);
     // rc.9 C4: an Online Deluxe page with rows takes D-pad Up/Down and ZR + Left/Right; the D-pad rows stand down.
     let sample = Sample::of(style, current, just_down)
         .with_overlay(crate::runtime::deluxe_overlay::rows_page_visible())
         .with_strip(crate::runtime::features::input_display::sampling());
-    let btt_sample = if btt::running() {
-        // The menu's Plus mark exists even when the placement-only one was
-        // never set. Recover physical input before making an ownership decision.
-        let (held, pressed) = lobby_speed::StepKeep(step_keep.0 | modal_plus_keep | btt_plus_keep).seen(buttons);
-        Sample { overlay: sample.overlay, strip: sample.strip, ..Sample::of(style, held, pressed) }
-    } else { sample };
-    let chord_sample = if btt::placing() { btt_sample } else { sample };
     let modal = published::input_owners().contains(Owners::MENU) || recorder::replay_editor_occupied();
     let wizard = super::tech::wizard_active() || super::edge_juggle::wizard_active() || super::egg_zone::wizard_active() || super::record_place::wizard_active();
     let drill_running = super::edge_juggle::running();
@@ -110,7 +100,7 @@ pub unsafe fn on_poll(controller: usize) {
         let block = blocked();
         let State { chords: set, detector, .. } = &mut *state;
         detector.own(took);
-        let passed = detector.poll_owned(set, chord_sample, block, wizard);
+        let passed = detector.poll_owned(set, sample, block, wizard);
         let recorder_refused = drill_running
             && detector.take_drill_recording_conflicts(super::recording_host::capturing());
         // Break the Targets: while Placing the Save and Load chords are the layout's and the other chords stand down.
@@ -130,7 +120,7 @@ pub unsafe fn on_poll(controller: usize) {
                 diagnostic(format_args!("[TrainingRooms] chords_passed bits={passed:#x}"));
             }
         }
-        (!block && !wizard && chords::plus_shortcut_accepted(set, chord_sample), chords::physical_mask(style, detector.hidden()), hold, scroll, display, refused, keys, block, recorder_refused, closed, passed & Request::OpenMenu.bit() != 0)
+        (!block && !wizard && chords::plus_shortcut_accepted(set, sample), chords::physical_mask(style, detector.hidden()), hold, scroll, display, refused, keys, block, recorder_refused, closed, passed & Request::OpenMenu.bit() != 0)
     };
     let (accepted, chord_bits, hold, scroll, display, refused, keys, block, recorder_refused, closed, opening_menu) = accepted;
     let btt_placing = keys.is_some();
@@ -155,10 +145,11 @@ pub unsafe fn on_poll(controller: usize) {
     let placement_taken = if reentry || hold != HoldEvent::Idle || scroll.0 != crate::model::strip_scroll::ScrollEvent::Idle
         || crate::model::state::quick_reset::QuickReset::chord_held(current)
     { u16::MAX } else { 0 };
-    let btt_hidden = unsafe { btt::poll(controller, btt_sample, keys, owns_btt_input, placement_taken, step_take == 0) };
+    let (btt_hidden, handback) = unsafe { btt::poll(controller, sample, keys, owns_btt_input, placement_taken, step_take == 0) };
+    let handback = chords::physical_mask(style, handback);
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;
     WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);
-    let chord_bits = chord_bits | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 };
+    let chord_bits = chord_bits | handback | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 };
     // rc.12: a Save or Load press the chords stood down says why (an owner or the speed hold: logged only).
     if let Some((action, why)) = refused {
         crate::runtime::features::notices::save_state_refused(action, why);
@@ -189,7 +180,9 @@ pub unsafe fn on_poll(controller: usize) {
             ((controller + offset) as *mut u32).write_volatile(now);
         }
     }
-    if modal || accepted || btt_placing || btt_plus_keep != 0 {
+    // Stock pause reads after mapping is restored. Persist the same
+    // handback decision for its raw Plus, through the physical up poll.
+    if modal || accepted || btt_placing || handback & chords::bit::PLUS_MASK != 0 {
         let found = field::BUTTONS.map(read);
         let (kept, left) = chords::modal_plus(modal_plus_keep, found);
         for (offset, (was, now)) in field::BUTTONS.into_iter().zip(found.into_iter().zip(left)) {
@@ -198,7 +191,6 @@ pub unsafe fn on_poll(controller: usize) {
             }
         }
         PLUS_KEPT.store(kept, Ordering::Relaxed);
-        BTT_PLUS_KEPT.store(if btt_placing || btt_plus_keep != 0 { kept } else { 0 }, Ordering::Relaxed);
     } else {
         if chord_bits & chords::bit::PLUS_MASK != 0 {
             for &offset in &field::BUTTONS[2..] {
@@ -207,7 +199,6 @@ pub unsafe fn on_poll(controller: usize) {
             }
         }
         PLUS_KEPT.store(0, Ordering::Relaxed);
-        BTT_PLUS_KEPT.store(0, Ordering::Relaxed);
     }
     // A chord's buttons do not reach the game while they are held (the Play chord's ZR was a 10-frame shield): they are
     // cleared for this mapping call only and put back when it returns (`after_mapping`), so the controller's own
@@ -225,7 +216,8 @@ pub unsafe fn on_poll(controller: usize) {
     }
     // Start/Stop uses the game's pause apply for Control or a non-CPU operator. Only that native
     // transaction writes operation flags. This pulse is a real Plus edge, after the TR chord stage.
-    if super::cpu_level::poll_drill(sample.held == 0 && sample.pressed == 0) {
+    let quiet = sample.held == 0 && sample.pressed == 0 && handback & chords::bit::PLUS_MASK == 0;
+    if super::cpu_level::poll_drill(quiet) {
         for offset in [field::CURRENT_BUTTONS, field::JUST_DOWN] {
             let at = (controller + offset) as *mut u32;
             at.write_volatile(at.read_volatile() | chords::bit::PLUS);
@@ -238,7 +230,6 @@ static STEP_KEPT: AtomicU32 = AtomicU32::new(0);
 
 /// The Plus bits the modal clear kept on the last poll (P1's poll only).
 static PLUS_KEPT: AtomicU32 = AtomicU32::new(0);
-static BTT_PLUS_KEPT: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn plus_kept() -> u32 {
     PLUS_KEPT.load(Ordering::Relaxed)

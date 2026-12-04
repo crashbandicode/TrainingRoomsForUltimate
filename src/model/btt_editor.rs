@@ -90,7 +90,7 @@ impl ButtonHandback {
 
     pub(super) fn return_control(&mut self) { self.returning = u16::MAX; }
 
-    fn hand_back(&mut self, physical: u16) {
+    pub(super) fn hand_back(&mut self, physical: u16) {
         self.held |= physical;
     }
 
@@ -175,7 +175,25 @@ impl Btt {
         let returning = self.placement_input.returning == u16::MAX;
         let withheld = self.placement_input.observe(p.held, taken);
         self.retire_placement_gestures(withheld, returning || p.pressed & taken != 0);
+        if self.start_queued {
+            // The fighter pass can enter Ready after any pending Place poll.
+            self.placement_input.hand_back(p.held);
+        }
         Self::admit_buttons(p, !withheld)
+    }
+
+    /// Take a snapshot with zero before routing, then include it in the
+    /// result to keep an inherited button's real release out of the game.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn game_button_mask(&self, before: u16) -> u16 {
+        before | self.placement_input.held
+    }
+
+    #[cfg(target_os = "switch")]
+    pub(crate) fn continue_game_button_handback(&mut self, held: u16) {
+        if !matches!(self.phase, Phase::Placing | Phase::Ready) {
+            self.placement_input.observe(held, 0);
+        }
     }
 
     #[cfg(any(test, target_os = "switch"))]
