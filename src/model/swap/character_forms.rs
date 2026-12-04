@@ -444,6 +444,29 @@ mod tests {
         }
     }
 
+    fn direct_nana_pick_over_a_non_climber_original_starts_with_both_actors() {
+        use crate::engine::compat::menu::{OnOff, BASE_MENU};
+        use crate::engine::swap::trio::{FighterLook, TrioFighter};
+        const PIKACHU: u32 = 0x08;
+        const HERO: u32 = 0x53;
+        const ICE_CLIMBERS: u32 = 0x4b;
+        let mut menu = BASE_MENU;
+        menu.solo_popo_player_cycle = OnOff::ON;
+        let direct = |kind, form, inherited| {
+            let fighter = TrioFighter::from_pick_value(kind, form).unwrap();
+            FighterLook::relative(fighter).requested_costume(inherited).unwrap()
+        };
+        let female = direct(PIKACHU, 2, 0);
+        let hero = direct(HERO, 2, female);
+        let second_hero = direct(HERO, 3, hero);
+        let nana = direct(ICE_CLIMBERS, 2, second_hero);
+        assert_eq!([female, hero, second_hero, nana], [6, 5, 6, 6]);
+
+        let direct_forms = configured_forms(&menu, false, Some(PIKACHU), ICE_CLIMBERS, false);
+        assert_eq!(direct_forms, Forms::starting(ICE_CLIMBERS));
+        assert_eq!(configured_forms(&menu, false, Some(PIKACHU), ICE_CLIMBERS, true), Forms::solo_popo());
+    }
+
     fn cpu_flip(value: crate::engine::compat::menu::OnOff) -> crate::engine::compat::menu::OnOff {
         if value == crate::engine::compat::menu::OnOff::ON { crate::engine::compat::menu::OnOff::OFF } else { crate::engine::compat::menu::OnOff::ON }
     }
@@ -512,6 +535,7 @@ mod tests {
             ("native_ice_climbers_keep_both_bodies_active", native_ice_climbers_keep_both_bodies_active as fn()),
             ("player_visits_original_zero_and_cpu_returns_when_original_is_known", player_visits_original_zero_and_cpu_returns_when_original_is_known as fn()),
             ("solo_preference_follows_the_slot_not_just_the_kind", solo_preference_follows_the_slot_not_just_the_kind as fn()),
+            ("direct_nana_pick_over_a_non_climber_original_starts_with_both_actors", direct_nana_pick_over_a_non_climber_original_starts_with_both_actors as fn()),
             ("costume_group_publications_refresh_the_live_card_after_native_reset", costume_group_publications_refresh_the_live_card_after_native_reset as fn()),
             ("css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired", css_dr_mario_to_exact_gunner_republishes_on_every_reset_until_retired as fn()),
         ]);
