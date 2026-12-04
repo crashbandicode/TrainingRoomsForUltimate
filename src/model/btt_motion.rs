@@ -33,25 +33,6 @@ impl<const N: usize> MotionPath<N> {
         back_and_forth: false,
     };
 
-    #[cfg(any(test, feature = "diag", target_os = "switch"))]
-    fn compile(
-        knots: [[i32; 2]; N],
-        len: usize,
-        speed: u32,
-        back_and_forth: bool,
-        fixed: impl IntoIterator<Item = Option<[i32; 2]>>,
-    ) -> Option<Self> {
-        let mut distance_at = [0; N];
-        measure(fixed, |i, distance| distance_at[i] = distance)?;
-        Some(Self {
-            knots,
-            distance_at,
-            speed,
-            len: len as u8,
-            back_and_forth,
-        })
-    }
-
     fn length(&self) -> u32 {
         self.distance_at
             .get(usize::from(self.len).wrapping_sub(1))
@@ -106,8 +87,12 @@ impl<const N: usize> MotionPath<N> {
 
     #[cfg(any(test, feature = "diag"))]
     pub(super) fn new(offsets: [[i32; 2]; N], speed: u32) -> Self {
-        Self::compile(offsets, N, speed, true, offsets.into_iter().map(Some))
-            .expect("bounded diagnostic path")
+        let mut path = Self { knots: offsets, len: N as u8, speed, back_and_forth: true, ..Self::EMPTY };
+        if let Some((&start, via)) = offsets.split_first() {
+            measure(start, via.iter().copied().map(Some), |i, at| path.distance_at[i] = at)
+                .expect("bounded diagnostic path");
+        }
+        path
     }
 
     #[cfg(any(test, feature = "diag"))]
@@ -154,33 +139,19 @@ impl CompiledPaths {
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn compile(anchors: &[[f32; 2]], paths: &[SavedPath]) -> Option<Self> {
         let mut compiled = Self::EMPTY;
-        inspect_paths(anchors, paths, |i, slot, anchor, path| {
+        inspect_paths(anchors, paths, |i, slot, anchor, path, distance_at| {
             let mut knots = [[0; 2]; MAX_PATH_VERTICES];
             let len = path.via.len() + 1;
             knots[1..len].copy_from_slice(&path.via);
-            let motion = MotionPath::compile(
-                knots,
-                len,
-                path.speed,
-                path.back_and_forth,
-                fixed_points(anchor, path),
-            )?;
-            if motion.length() == 0 {
-                return None;
-            }
-            compiled.paths[i] = motion;
+            compiled.paths[i] = MotionPath { knots, distance_at, speed: path.speed, len: len as u8, back_and_forth: path.back_and_forth };
             compiled.by_slot[slot] = i as u8;
             compiled.signatures[i] = route_signature(anchor, path);
-            Some(())
         })?;
         Some(compiled)
     }
 
     pub(crate) fn validate(anchors: &[[f32; 2]], paths: &[SavedPath]) -> bool {
-        inspect_paths(anchors, paths, |_, _, anchor, path| {
-            (measure(fixed_points(anchor, path), |_, _| {})? != 0).then_some(())
-        })
-        .is_some()
+        inspect_paths(anchors, paths, |_, _, _, _, _| {}).is_some()
     }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -236,7 +207,7 @@ impl CompiledPaths {
 fn inspect_paths(
     anchors: &[[f32; 2]],
     paths: &[SavedPath],
-    mut visit: impl FnMut(usize, usize, [f32; 2], &SavedPath) -> Option<()>,
+    mut visit: impl FnMut(usize, usize, [f32; 2], &SavedPath, [u32; MAX_PATH_VERTICES]),
 ) -> Option<()> {
     if paths.len() > MAX_MOVING_PATHS {
         return None;
@@ -253,31 +224,20 @@ fn inspect_paths(
             return None;
         }
         seen |= 1 << slot;
-        visit(i, slot, anchor, path)?;
+        let mut distance_at = [0; MAX_PATH_VERTICES];
+        let start = [fixed_anchor(anchor[0])?, fixed_anchor(anchor[1])?];
+        let points = path.via.iter().map(|&[x, y]| Some([fixed_tenth(x)?, fixed_tenth(y)?]));
+        if measure(start, points, |i, at| distance_at[i] = at)? == 0 { return None; }
+        visit(i, slot, anchor, path, distance_at);
     }
     Some(())
 }
 
-fn fixed_points(anchor: [f32; 2], path: &SavedPath) -> impl Iterator<Item = Option<[i32; 2]>> + '_ {
-    let first = fixed_anchor(anchor[0])
-        .zip(fixed_anchor(anchor[1]))
-        .map(|(x, y)| [x, y]);
-    core::iter::once(first).chain(
-        path.via
-            .iter()
-            .map(|&[x, y]| Some([fixed_tenth(x)?, fixed_tenth(y)?])),
-    )
-}
-
 fn measure(
-    points: impl IntoIterator<Item = Option<[i32; 2]>>,
+    mut previous: [i32; 2],
+    points: impl Iterator<Item = Option<[i32; 2]>>,
     mut visit: impl FnMut(usize, u32),
 ) -> Option<u32> {
-    let mut points = points.into_iter();
-    let Some(first) = points.next() else {
-        return Some(0);
-    };
-    let mut previous = first?;
     let mut total = 0u32;
     for (i, point) in points.enumerate() {
         let next = point?;
@@ -543,7 +503,7 @@ mod tests {
     #[test]
     fn arc_length_accepts_the_largest_span_and_rejects_a_root_of_two_to_the_32() {
         let start = [i32::MIN; 2];
-        let distance = |end| measure([Some(start), Some(end)], |_, _| {});
+        let distance = |end| measure(start, core::iter::once(Some(end)), |_, _| {});
         assert_eq!(distance([i32::MAX, i32::MIN]), Some(u32::MAX));
         assert_eq!(distance([i32::MAX; 2]), None);
     }
