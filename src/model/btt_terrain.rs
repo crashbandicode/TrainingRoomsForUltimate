@@ -587,6 +587,46 @@ lib_unit_tests! {
         assert!(vertex.after && !vertex.before);
     }
 
+    // Battlefield's mapped L3 endpoints are published to three decimals.
+    // These fixtures model native line returns, which the release take did not record.
+    fn battlefield_l3(from: Point, to: Point) -> Result<Option<RayContact>, Unread> {
+        let line = Line {
+            ends: [Vec2 { x: -79.986, y: -8.319 }, Vec2 { x: -64.395, y: -25.111 }],
+            normal: Vec2 { x: -0.733, y: -0.681 },
+            floor: false, wall: false, ..edge(0)
+        };
+        contact(from, to, line, |_, _| panic!("A6 hit the interior of L3"))
+    }
+
+    #[test]
+    fn battlefield_l3_tenth_rounding_moves_the_two_observed_ends_to_opposite_sides() {
+        let from = [-84.0, -9.989_74];
+        let end: Point = [-78.434_135, -9.989_74];
+        let rounded = end.map(|v| (v * 10.0).round() / 10.0);
+        assert_eq!(rounded, [-78.4, -10.0]);
+        let hit = battlefield_l3(from, rounded).unwrap().unwrap();
+        assert!(hit.t > 0.0 && hit.t < 1.0 && hit.after && !hit.before && hit.corner.is_none());
+
+        let other: Point = [-79.362_59, -8.989_74];
+        let rounded = other.map(|v| (v * 10.0).round() / 10.0);
+        assert_eq!(rounded, [-79.4, -9.0]);
+        assert!(battlefield_l3([-84.0, other[1]], rounded).unwrap().is_none());
+    }
+
+    #[test]
+    fn battlefield_l3_reverse_ray_return_behind_the_origin_yields_unread() {
+        let blast = [[-240., -140.], [240., 190.]];
+        let start = [-84., -8.989_74];
+        let air = [-79.4, -9.0];
+        assert_eq!(native(blast, start, air, |_, _| Ok(None)), SegmentCheck::Clear);
+        // Some native queries can return an edge just behind the ray origin.
+        // Feed that return only on the reversed span, after the forward miss.
+        assert!(battlefield_l3(air, start).is_err());
+        assert_eq!(native(blast, start, air, |a, b| {
+            if a == air && b == start { battlefield_l3(a, b) } else { Ok(None) }
+        }), SegmentCheck::Unread);
+    }
+
     struct Column<F>(F);
 
     impl<F: FnMut(Point, f32) -> Result<Option<Met>, Unread>> Probe for Column<F> {
