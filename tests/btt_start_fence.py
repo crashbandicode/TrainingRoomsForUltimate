@@ -131,9 +131,9 @@ impl Ask {
 #[derive(PartialEq)]
 enum PointCheck { Legal }
 SNAP_CHECK
-type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])> + 'a;
+type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> + 'a;
 mod tech {
-    pub fn snap_hover(_:u32, _:[f32;2], _:[f32;2]) -> Option<([f32;2],[f32;2])> { unreachable!() }
+    pub fn snap_hover(_:u32, _:[f32;2], _:[f32;2]) -> Option<([f32;2],Option<[f32;2]>)> { unreachable!() }
 }
 fn point_refusal(_: PointCheck) -> Option<&'static str> { None }
 RADIUS_CONST
@@ -168,6 +168,7 @@ impl Btt {
     fn path_draft(&self) -> Option<u8> { None }
     fn path_panel(&self) -> Option<u8> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
+    fn placement_chord_pad(&mut self, pad: Pad, owned: bool) -> Pad { assert!(!owned); pad }
     fn settle_path_edit(&mut self, _: impl FnMut(u32) -> Option<bool>) {}
     fn path_input(&mut self, pad: Pad, _: &mut impl FnMut(i32, ()) -> Option<u32>) -> Pad { pad }
     fn wrong_feedback(&mut self, _: u32, _: u32) {}
@@ -250,7 +251,6 @@ mod egg_zone {
     pub fn with_main<T>(_: i32, _: Option<T>, _: impl FnOnce(&[[[f32; 2]; 2]]) -> T) -> Option<T> { None }
 }
 mod model {
-    pub mod chords { pub mod logical { pub const L:u8=4; pub const ZR:u8=7; } }
     pub mod game_speed {
         #[derive(PartialEq)]
         pub enum Speed { X1, OneFrame }

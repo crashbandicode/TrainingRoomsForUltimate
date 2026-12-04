@@ -508,7 +508,7 @@ pub(super) unsafe fn snap_scan(p1: usize, stage: i32, session: u32) {
 }
 
 /// The controller poll sees copied geometry and the current cached receipt only.
-pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> {
     let view = VIEW.try_lock()?;
     if session == 0 || view.snap_session != session || RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0
         || !view.discovery.walked(&view.surfaces)
@@ -516,7 +516,7 @@ pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Optio
         return None;
     }
     let epoch = view.surfaces.epoch()?;
-    let snapped = crate::model::btt_terrain::snap_surface(&view.surfaces, free, delta, view.range?)?;
+    let snapped = crate::model::btt_terrain::snap_surface(&view.surfaces, free, delta, view.range?);
     if RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0 || !super::cpu::cached_tech_player_matches(epoch.training) {
         return None;
     }

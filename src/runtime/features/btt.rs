@@ -997,11 +997,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(bool, bool)>
     mode.set_path_pad_style(sample.gamecube);
     mode.settle_path_edit(path_edit_result);
     let pad = Pad { stick, held: sample.held, pressed: sample.pressed, save, load };
-    use crate::model::chords::logical::{L, ZR};
-    let shoulder = if sample.gamecube { ZR } else { L };
-    let pad = if snap_owned && pad.held & (1 << shoulder) != 0 {
-        Pad { save, load, ..Pad::default() }
-    } else { pad };
+    let pad = mode.placement_chord_pad(pad, snap_owned);
     let pad = mode.path_input(pad, &mut post_path_edit);
     // A course restore or the buffs of a run's start hold Ready: the first input cannot start the clock yet.
     let hide = if mode.phase() == Phase::Ready
