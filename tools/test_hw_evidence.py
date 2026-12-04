@@ -88,9 +88,9 @@ class HardwareEvidence(unittest.TestCase):
         result = self.run_tool(self.log("events.log", rows))
         self.assertEqual(result.returncode, 0)
         self.assert_report(result, [
-            "| btt.path_preview |  | Moving-target course preview (v0.5.0) | 28a9025a | 1 | 38420 |",
-            "| btt.path_break | rule=any | Moving red target scoring (v0.5.0) | 28a9025a | 1 | 38420 |",
-            "| btt.path_break | rule=selected | Moving red target scoring (v0.5.0) | 28a9025a | 1 | 38420 |",
+            "| btt.path_preview |  | #115 | 28a9025a | 1 | 38420 |",
+            "| btt.path_break | rule=any | #116 | 28a9025a | 1 | 38420 |",
+            "| btt.path_break | rule=selected | #116 | 28a9025a | 1 | 38420 |",
         ], "Files read 1, records 3, groups 3, malformed 0, unmapped 0.", "28a9025a")
         self.assert_malformed([rows[0][:-1] + b" rule=any\n", rows[1].replace(b" rule=any", b""), rows[2].replace(b"selected", b"purple")])
 

@@ -1,27 +1,27 @@
 # Practice games
 
-On Fighters & Stages, A on a game opens its screen: Start first, then the settings below.
+On Fighters & Stages, A opens a game’s settings.
 
 ## Eggs-ercise
 
 <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/d146fc36a0ab8dacc74690ea1c4e9dd700ddb96d" autoplay muted loop playsinline controls></video>
 *A opens Eggs-ercise; Start begins it, Stop ends it.* [Open the clip](../media/tut-practice-start-stop.mp4)
 
-Break the targets that appear ([guide](../guide/eggs-ercise.md)).
+[Eggs-ercise guide](../guide/eggs-ercise.md)
 
-| Setting | Values (default in bold) | What it does |
+| Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Start, Stop | | Starts the game and closes the menu. Stop ends it. [A target hit](../media/tut-eggs-hit.mp4) |
-| Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | The goal or the time limit. |
-| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which of your hits break a target, projectiles included. |
-| Target | **Disc**, CPU | CPU flies like a disc. With [Hide CPU](cpu.md#hide-cpu) on, a disc replaces it. |
-| Target speed | **Normal**, Slow, Fast | Slow is half speed. Fast is one and a half times as fast. |
-| Spawn area | **In view**, Whole stage, Off stage | Each checked area has the same chance. |
-| Off-stage zone… | Opens the zone editor | The edges of this stage's off-stage area. |
-| Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Each checked flight path has the same chance. |
-| Target expiry | **Off**, 1 to 10 seconds | Replaces an unhit target after that time. |
-| Hit streak | **Off**, On | Shows your streak and session best. A whiff resets it. |
-| CPU during a game | **Hide**, Show | Hides the opponent during Eggs-ercise unless it is the target. |
+| Start, Stop | | Starts and closes the menu. [A target hit](../media/tut-eggs-hit.mp4) |
+| Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
+| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which hits break targets, including projectiles. |
+| Target | **Disc**, CPU | CPU flies like a disc. [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
+| Target speed | **Normal**, Slow, Fast | Slow is ½×. Fast is 1½×. |
+| Spawn area | **In view**, Whole stage, Off stage | Equal chance per checked area. |
+| Off-stage zone… | Opens the zone editor | Set the stage’s off-stage bounds. |
+| Moving paths | Axe, Galaxian, Boomerang, Homing Missile, **Pop up** | Equal chance per checked path. |
+| Target expiry | **Off**, 1 to 10 seconds | Replace an unhit target after a delay. |
+| Hit streak | **Off**, On | Streak and session best. Whiffs reset. |
+| CPU during a game | **Hide**, Show | Hides the opponent unless it is the target. |
 
 ## Break the Targets
 
@@ -29,25 +29,29 @@ Break the targets that appear ([guide](../guide/eggs-ercise.md)).
 
 *The run ends with the purple target still standing.* [Open the clip](../media/tut-btt-purple.mp4)
 
-Place up to 30 targets, break red against the clock and avoid purple ([guide](../guide/break-the-targets.md)).
+[Break the Targets guide](../guide/break-the-targets.md)
 
-| Setting | Values (default in bold) | What it does |
+| Setting | Values (default bold) | Use |
 | --- | --- | --- |
-| Start, Stop | | With no red targets on this stage, Start opens placement. [Clip](../media/tut-btt-place-start-stop.mp4) |
-| Record Trace | Player 1 | Start and stop with your Record chord. |
+| Start, Stop | | Start opens placement if there are no red targets. |
+| Record Trace | Player 1 | Use your Record chord to start and stop. |
 | Review Trace | Last trace | A toggles the highlighted hitbox. |
-| Projectiles break targets | Off, **On** | Includes Pikachu’s Thunder bolt. |
-| Place targets | Opens the placing view | A places, B undoes, X switches red / purple, Plus starts. |
-| Saved layouts | Opens this stage's layouts | The five used last come first. |
-| Purple targets | Purple bands, dark rings | Breaking one starts the run over. |
-| Start from save state | **Off**, On | On loads your [Load save state](saves.md) at Start, failure and finish. |
-| Target requirements | **Any selected**, Random per target | Random numbers the red targets. |
-| Wrong hit flash | Off, On | Flashes the target when a wrong hitbox touches it. |
-| Accuracy tracking | Off, On | Shows valid hits, wrong hits and precision. |
-| Course saved with On | | Remembers the bound save; loading the course binds it again. |
-| Deleted course save | | Load stays on its current save. |
+| Projectiles break targets | Off, **On** | Includes Thunder’s bolt. |
+| Place targets | 30 discs, six paths, 24 points per path | A places. B removes the last disc and path. X switches colours. Plus starts. |
+| Trace target path | A to start, A to keep | Aim first. Hold R (Pro) or Z (GameCube) to trace. |
+| Target options | Aim and press A | Shortcut: ZR (Pro) or R trigger (GameCube). |
+| Path speed | ½×, **1×**, 2× | Half, one or two stage units per tick. |
+| Back and forth | **On**, Off | On reverses at each end. Off stops at the far end. |
+| Preview course | All paths from their anchors | Clock and scoring off. B returns. |
+| Saved layouts | Current stage | Five most recent first. |
+| Purple targets | Purple bands, dark rings | Breaking one restarts the course. |
+| Start from save state | **Off**, On | Loads the bound save at Start, failure and finish. |
+| Course saved with On | | Remembers the save. If missing, Load keeps the current binding. |
+| Target requirements | **Any selected**, Random per target | Random assigns each red a hitbox number. |
+| Wrong hit flash | Off, On | Flashes at the contact point. |
+| Accuracy tracking | Off, On | Counts valid hits, wrong hits and precision. |
 | Hit streak | **Off**, On | As in Eggs-ercise. |
-| CPU during a game | **Hide**, Show | The same setting as in Eggs-ercise. |
+| CPU during a game | **Hide**, Show | As in Eggs-ercise. |
 
 ## Tech practice
 
@@ -57,7 +61,7 @@ Place up to 30 targets, break red against the clock and avoid purple ([guide](..
 
 Tech a launch at a chosen or random surface; Set uses the low end of a range ([guide](../guide/tech-practice.md)).
 
-| Setting | Values (default in bold) | What it does |
+| Setting | Values (default bold) | Use |
 | --- | --- | --- |
 | Start, Stop | | Start launches practice. Tech wizard and Tech point open separate setup views. |
 | Tech practice | **20 attempts**, 10 attempts, 1 minute, 3 minutes, Free practice | How long a session lasts. |
@@ -84,7 +88,7 @@ Tech a launch at a chosen or random surface; Set uses the low end of a range ([g
 
 Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out.md), [Parry practice](../guide/parry-practice.md)).
 
-| Setting | Values (default in bold) | What it does |
+| Setting | Values (default bold) | Use |
 | --- | --- | --- |
 | <a id="mash-out"></a>Mash out: Start, Stop | | It runs until Stop. |
 | Mash out: Fighter and move | A fighter and its move, or Random; **Mario · Grab, Standing** | The capture to escape. |
@@ -101,7 +105,7 @@ Escape a capture, or parry the CPU's recorded move ([Mash out](../guide/mash-out
 
 Keep the CPU off stage, or in the air ([Guard the Edge](../guide/guard-the-edge.md), [Juggler](../guide/juggler.md)).
 
-| Setting | Values (default in bold) | What it does |
+| Setting | Values (default bold) | Use |
 | --- | --- | --- |
 | <a id="guard-the-edge"></a><a id="juggler"></a>Start, Stop | | Reuses your set-up on the floor it was made on. Otherwise the set-up opens. |
 | CPU fighter and mode | **Current CPU**, or a fighter; **CPU 9**, CPU 1 to 8, Perfect, Hero's Zoom | The CPU's fighter and how it recovers or escapes. |
