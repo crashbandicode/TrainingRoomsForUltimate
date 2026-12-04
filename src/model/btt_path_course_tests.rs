@@ -81,7 +81,7 @@ fn removed_slot_stays_static_on_reuse_and_stays_removed_in_kept_layout_and_save(
     assert!(!mode.moving_slot(2));
     assert_eq!(mode.target_position(2), mode.at[2]);
     mode.save();
-    let Some(Ask::Save(_, _, _, _, handle, mask, 0)) = mode.take_ask() else { panic!("missing save") };
+    let Some(Ask::Save(_, _, _, _, handle, mask, 0, _)) = mode.take_ask() else { panic!("missing save") };
     assert_eq!(handle, RuleHandle(7));
     assert_eq!(mask & 0b110, 0b010);
     let best = mode.best_key();
@@ -109,7 +109,7 @@ fn saving_retains_exact_moving_and_static_coordinates() {
     mode.replace_course_rules(RuleHandle(2));
     mode.adopt_paths(RuleHandle(2), &compiled, compiled.signature(u32::MAX));
     mode.save();
-    let Some(Ask::Save(_, 2, at, _, _, _, 0)) = mode.take_ask() else { panic!("missing save") };
+    let Some(Ask::Save(_, 2, at, _, _, _, 0, _)) = mode.take_ask() else { panic!("missing save") };
     assert_eq!(at[0].map(f32::to_bits), non_tenth.map(f32::to_bits));
     // Rounding across a solid edge can undo the live certificate.
     assert_eq!(at[1].map(f32::to_bits), static_point.map(f32::to_bits));

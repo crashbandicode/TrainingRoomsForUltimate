@@ -31,6 +31,12 @@ def main():
     assert "mode.draw_cursor()" in fighter_pass, "native cursor diagnostics must observe the same publication as HUD"
     assert "move_cursor_live(&mut mode, at, stage, save_at)" in fighter_pass, "only the admitted fighter pass may retry a cursor step"
     assert "move_cursor_live(" not in poll, "the poll must not read native terrain"
+    assert "mode.cursor_epoch(super::egg_zone::epoch())" in poll, "input must revoke stale proof before the chord"
+    assert "mode.cursor_epoch(super::egg_zone::epoch())" in fighter_pass, "the fighter must check the same outline epoch"
+    assert fighter_pass.index("check_placements_live(") < fighter_pass.index("move_cursor_live("), "settle chord-time proof before moving"
+    placement = item(runtime, "unsafe fn check_placements_live(")
+    assert "ask.check_save_with(scope, check)" in placement and "mode.check_placements_with(scope, check)" in placement
+    assert "terrain.placement(point, chain_from)" in placement, "A and held Save must share chain-aware admission"
     check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
     admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
     placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
@@ -45,7 +51,7 @@ def main():
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
-        "pub(crate) fn check_placements(",
+        "pub(crate) fn check_placements(", "pub(crate) fn check_placements_with(",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
         "pub fn take_reload(", "pub(crate) fn feed_cursor_with(", "fn feed_cursor_inner(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
@@ -105,6 +111,9 @@ HOT
 #[derive(Clone, Copy, Debug)]
 ASK
 CHECK_SAVE_CONST
+#[derive(Clone, Copy)]
+PLACEMENT_SCOPE
+PLACEMENT_SCOPE_IMPL
 impl Ask {
     SAVE_NEEDS_CHECK
 }
@@ -117,6 +126,7 @@ struct Btt {
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, queued_purple: u32, start_queued: bool, rules: RuleHandle,
     placement_revision: u32, terrain_load: Option<()>,
+    cursor_proof: u32, queued_chain: u32,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
     pending_hot: Option<Hot>, allowed_paths: u32, paths_handle: RuleHandle, paths: motion::CompiledPaths,
     path_signature: u64, path_generation: u32, poses: [[[f32; 2]; 6]; 2],
@@ -130,6 +140,7 @@ impl Btt {
     fn settled_path_anchor(&mut self, _: usize, _: Option<usize>) { unreachable!() }
     fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn clear_cursor_move(&mut self) {}
+    fn placement_scope(&self) -> PlacementScope { PlacementScope { stamp: 0, origin: None } }
     fn set_cursor_provisional(&mut self, _: bool) {}
     fn cursor_move_pending(&self) -> bool { false }
     fn preview_tick(&self) -> Option<u32> { None }
@@ -383,7 +394,7 @@ fn main() {
         bursts: [None; 2], frames: 0, left: 0, still: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
         attempt_change: None, wrong_flash: 0, queued: 0, queued_purple: 0, start_queued: false, rules: RuleHandle(0),
-        placement_revision: 0, terrain_load: None, course_signature: 1, assignment_signature: 2,
+        placement_revision: 0, terrain_load: None, cursor_proof: 0, queued_chain: 0, course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
             at: saved, purple: 0, rules: RuleHandle(7) })],
         ask: None, pending_hot: None, allowed_paths: u32::MAX, paths_handle: RuleHandle::ANY,
@@ -769,6 +780,8 @@ mod close_options {
         ("HOT", item(btt, "pub struct Hot").replace('#[cfg(target_os = "switch")]', "")
                  .replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("ASK", item(btt, "pub enum Ask")),
+        ("PLACEMENT_SCOPE", item(btt, "pub(crate) struct PlacementScope")),
+        ("PLACEMENT_SCOPE_IMPL", item(btt, "impl PlacementScope")),
         ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
         ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
         ("STEP_NEEDED", next(line for line in runtime.splitlines() if line.startswith("const STEP_NEEDED:"))),

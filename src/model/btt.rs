@@ -142,7 +142,9 @@ pub type Five = [Option<Hot>; HOT];
 pub enum Ask {
     // The final byte is the queued count marked with CHECK_SAVE, or the
     // number of points excluded after verification.
-    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32, u8),
+    // The final word binds the pending points to their cursor proof until
+    // the pass settles this chord-time snapshot. Zero means no chain.
+    Save(i32, u8, [[f32; 2]; MAX], u32, RuleHandle, u32, u8, u32),
     Use(i32, FixedPath<48>, u64),
     Delete(FixedPath<48>),
     Race(u32),
@@ -150,6 +152,20 @@ pub enum Ask {
 }
 
 const CHECK_SAVE: u8 = 0x80;
+
+#[cfg(any(test, target_os = "switch"))]
+#[derive(Clone, Copy)]
+pub(crate) struct PlacementScope {
+    stamp: u32,
+    origin: Option<[f32; 2]>,
+}
+
+#[cfg(any(test, target_os = "switch"))]
+impl PlacementScope {
+    fn origin_for(self, stamp: u32) -> Option<[f32; 2]> {
+        if stamp != 0 && stamp == self.stamp { self.origin } else { None }
+    }
+}
 
 #[cfg(any(test, target_os = "switch"))]
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -205,23 +221,33 @@ impl SaveReceipt {
 impl Ask {
     #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn save_needs_check(&self) -> bool {
-        matches!(*self, Self::Save(_, _, _, _, _, _, queued) if queued & CHECK_SAVE != 0)
+        matches!(*self, Self::Save(_, _, _, _, _, _, queued, _) if queued & CHECK_SAVE != 0)
     }
 
     /// Certify the pending suffix of the snapshot captured at the Save chord.
     /// Earlier confirmed and loaded positions are left at their original coordinates.
-    #[cfg(any(test, target_os = "switch"))]
+    #[cfg(test)]
     pub(crate) fn check_save(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) -> u8 {
-        let Self::Save(_, count, at, purple, _, _, queued) = self else { return 0; };
+        self.check_save_with(PlacementScope { stamp: 0, origin: None }, |point, _| check(point))
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn check_save_with(
+        &mut self,
+        scope: PlacementScope,
+        mut check: impl FnMut([f32; 2], Option<[f32; 2]>) -> PointCheck,
+    ) -> u8 {
+        let Self::Save(_, count, at, purple, _, _, queued, stamp) = self else { return 0; };
         let original = usize::from(*count);
         if *queued & CHECK_SAVE == 0 { return 0; }
         let settled = original - usize::from(*queued & !CHECK_SAVE);
+        let origin = scope.origin_for(core::mem::take(stamp));
         let mut kept = settled;
         let original_purple = *purple;
         *purple &= (1 << settled) - 1;
         for slot in settled..original {
             let point = at[slot];
-            if check(point) == PointCheck::Legal && !too_close(&at[..kept], point) {
+            if check(point, origin) == PointCheck::Legal && !too_close(&at[..kept], point) {
                 at[kept] = point;
                 *purple |= ((original_purple >> slot) & 1) << kept;
                 kept += 1;
@@ -1089,6 +1115,7 @@ pub struct Btt {
     kind: bool,
     queued: u8,
     queued_purple: u32,
+    queued_chain: u32,
     start_queued: bool,
     placement_revision: u32,
     #[cfg(target_os = "switch")]
@@ -1098,6 +1125,9 @@ pub struct Btt {
     layout_pending: bool,
     cursor: [f32; 2],
     cursor_certified: Option<[f32; 2]>,
+    cursor_proof: u32,
+    #[cfg(any(test, target_os = "switch"))]
+    cursor_epoch: u32,
     cursor_provisional: bool,
     cursor_move: Option<[[f32; 2]; 2]>,
     cursor_lines: super::edge_juggle::perfect::CursorLines,
@@ -1156,6 +1186,7 @@ impl Btt {
         kind: false,
         queued: 0,
         queued_purple: 0,
+        queued_chain: 0,
         start_queued: false,
         placement_revision: 0,
         #[cfg(target_os = "switch")]
@@ -1165,6 +1196,9 @@ impl Btt {
         layout_pending: false,
         cursor: [0.0; 2],
         cursor_certified: None,
+        cursor_proof: 1,
+        #[cfg(any(test, target_os = "switch"))]
+        cursor_epoch: 0,
         cursor_provisional: false,
         cursor_move: None,
         cursor_lines: super::edge_juggle::perfect::CursorLines::EMPTY,
@@ -1387,7 +1421,7 @@ impl Btt {
     pub(crate) fn course_rule_roots(&self) -> [RuleHandle; COURSE_MODE_RULE_ROOTS] {
         let mut roots = [RuleHandle::ANY; COURSE_MODE_RULE_ROOTS];
         roots[0] = self.rules;
-        if let Some(Ask::Save(_, _, _, _, rules, _, _)) = self.ask {
+        if let Some(Ask::Save(_, _, _, _, rules, ..)) = self.ask {
             roots[1] = rules;
         }
         for (out, entry) in roots[2..2 + KEPT].iter_mut().zip(&self.kept) {
@@ -1891,7 +1925,26 @@ impl Btt {
         self.phase == Phase::Placing && (self.cursor_move.is_some() || self.cursor_certified.is_none())
     }
 
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn cursor_epoch(&mut self, epoch: u32) {
+        if self.cursor_epoch != epoch {
+            self.cursor_epoch = epoch;
+            self.clear_cursor_move();
+        }
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn placement_scope(&self) -> PlacementScope {
+        PlacementScope { stamp: self.cursor_proof, origin: self.cursor_certified }
+    }
+
+    fn revoke_placement_proof(&mut self) {
+        self.cursor_proof = self.cursor_proof.wrapping_add(1).max(1);
+        self.queued_chain = 0;
+    }
+
     pub(crate) fn clear_cursor_move(&mut self) {
+        self.revoke_placement_proof();
         self.cursor_move = None;
         self.cursor_certified = None;
         self.cursor_provisional = false;
@@ -1917,6 +1970,7 @@ impl Btt {
         let (at, face) = if from == to { (from, None) } else { step(from, to).unwrap_or((from, None)) };
         let at = if self.cursor_lines.clip(from, at) == at { at } else { from };
         if let Some(face) = face { self.cursor_lines.remember(face); }
+        if self.cursor_certified != Some(at) { self.revoke_placement_proof(); }
         self.cursor = at;
         self.cursor_certified = Some(at);
     }
@@ -1935,6 +1989,7 @@ impl Btt {
         } else {
             self.at[slot] = self.cursor;
             if self.kind { self.queued_purple |= 1 << slot; }
+            if self.cursor_certified.is_some() { self.queued_chain |= 1 << slot; }
             self.queued += 1;
             self.placement_revision = self.placement_revision.wrapping_add(1);
             self.msg.1 = 0;
@@ -1946,6 +2001,7 @@ impl Btt {
             self.queued -= 1;
             let last = self.n + usize::from(self.queued);
             self.queued_purple &= !(1 << last);
+            self.queued_chain &= !(1 << last);
             self.settled_path_anchor(last, None);
         } else if self.n != 0 {
             self.n -= 1;
@@ -1963,6 +2019,7 @@ impl Btt {
         }
         self.queued = 0;
         self.queued_purple = 0;
+        self.queued_chain = 0;
         self.start_queued = false;
     }
 
@@ -1987,14 +2044,26 @@ impl Btt {
 
     /// Only the admitted P1 pass checks queued placements. Save/load own their
     /// independent input-time snapshots. Never mutate a loaded anchor.
-    #[cfg(any(test, target_os = "switch"))]
+    #[cfg(test)]
     pub(crate) fn check_placements(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) {
+        self.check_placements_with(self.placement_scope(), |point, _| check(point));
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn check_placements_with(
+        &mut self,
+        scope: PlacementScope,
+        mut check: impl FnMut([f32; 2], Option<[f32; 2]>) -> PointCheck,
+    ) {
         let count = usize::from(core::mem::take(&mut self.queued));
         let purple = u64::from(core::mem::take(&mut self.queued_purple));
+        let chain = core::mem::take(&mut self.queued_chain);
+        let origin = scope.origin_for(self.cursor_proof);
         let mut last_refusal = None;
         for slot in self.n..self.n + count {
             let point = self.at[slot];
-            if let Some(why) = point_refusal(check(point)) {
+            let chain_from = if chain & (1 << slot) != 0 { origin } else { None };
+            if let Some(why) = point_refusal(check(point, chain_from)) {
                 last_refusal = Some(why);
                 self.settled_path_anchor(slot, None);
             } else if too_close(self.layout(), point) {
@@ -2024,7 +2093,11 @@ impl Btt {
             // Rounding can put a certified point in solid terrain or change a path's first span.
             let purple = self.purple as u32 | self.queued_purple;
             let queued = if self.queued == 0 { 0 } else { self.queued | CHECK_SAVE };
-            self.ask = Some(Ask::Save(self.stage, count as u8, self.at, purple, self.rules, self.allowed_paths, queued));
+            let pending_mask = ((1 << count) - 1) & !((1 << self.n) - 1);
+            // All pending slots in an admitted interval share one origin.
+            // Revocation clears the mask so earlier slots still need an axial proof.
+            let stamp = if pending_mask != 0 && self.queued_chain == pending_mask { self.cursor_proof } else { 0 };
+            self.ask = Some(Ask::Save(self.stage, count as u8, self.at, purple, self.rules, self.allowed_paths, queued, stamp));
         }
     }
 
@@ -2072,6 +2145,7 @@ impl Btt {
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
     pub fn apply(&mut self, h: Hot) {
+        self.clear_cursor_move();
         self.clear_path_editor();
         #[cfg(any(test, feature = "diag"))]
         self.discard_path_spike();
