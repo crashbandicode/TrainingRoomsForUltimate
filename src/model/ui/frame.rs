@@ -650,7 +650,7 @@ pub fn write_value(menu: &Menu, row: usize, out: &mut Text<72>) {
             let _ = match r.control {
                 Control::Info(Info::PermanentShortcut) => out.write_str("B + D-pad Up"),
                 Control::Info(Info::PilotControl) => out.write_str("CPU pilot plugin"),
-                Control::Editor(Editor::ReviewTrace) => named(out, menu.env().course_label.as_str()),
+                Control::Editor(Editor::ReviewTrace) => named(out, if menu.env().course_options.any_hit { "Any hit" } else { menu.env().course_label.as_str() }),
                 Control::Editor(Editor::ComboTarget) => named(out, menu.env().combo_target.as_str()),
                 Control::Editor(Editor::ComboName) => named(out, menu.env().combo_draft.as_str()),
                 // Mash out's saved fighter and move: "Steve · Empty minecart", "Mario · Grab (Dash)", "-" when invalid.

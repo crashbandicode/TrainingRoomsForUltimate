@@ -850,7 +850,6 @@ impl Menu {
 
     fn course_flag<'a>(options: &'a mut super::btt::CourseOptions, id: &str) -> Option<&'a mut bool> {
         match id {
-            "btt_requirement" => Some(&mut options.random),
             "btt_wrong_flash" => Some(&mut options.flash),
             "btt_accuracy" => Some(&mut options.counters),
             _ => None,
@@ -859,6 +858,9 @@ impl Menu {
 
     fn get(&self, id: &str) -> &[u8] {
         let mut options = self.env.course_options;
+        if id == "btt_requirement" {
+            return if options.any_hit { &[0, 0, 1] } else if options.random { &[0, 1, 0] } else { &[1, 0, 0] };
+        }
         if let Some(flag) = Self::course_flag(&mut options, id) {
             return if *flag { &[0, 1] } else { &[1, 0] };
         }
@@ -1133,6 +1135,15 @@ impl Menu {
     /// Replace a row; notes the change, and the re-rolls it causes (Q18 A, B11).
     fn put(&mut self, id: &str, elements: &[u8]) {
         let unchanged = self.get(id) == elements;
+        if id == "btt_requirement" {
+            if !unchanged {
+                let options = &mut self.env.course_options;
+                options.any_hit = elements.get(2) == Some(&1);
+                options.random = elements.get(1) == Some(&1);
+                self.outbox.course_options = Some(*options);
+            }
+            return;
+        }
         if let Some(flag) = Self::course_flag(&mut self.env.course_options, id) {
             if !unchanged {
                 *flag = elements.get(1) == Some(&1);

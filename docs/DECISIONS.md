@@ -11,6 +11,8 @@ Shown the choices below, the operator answered:
 
 A placed red or purple target gets a path. Every chosen-hitbox feature works on a target that moves.
 
+On 2026-12-04 the operator added **Any hit** to Target requirements. It keeps the selected hitboxes for the next time the player chooses Any selected or Random per target. Review Trace also lets the player remove individual saved choices or clear the list with a second Y press. Each saved layout keeps its requirement setting.
+
 | Choice | Decided | Alternative not taken |
 | --- | --- | --- |
 | Tracing | Hold R over a placed target and draw with the crosshair. Release R to keep the line. | Drop waypoints one by one in a path editor. |

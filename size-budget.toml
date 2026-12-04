@@ -3537,3 +3537,11 @@ ceiling = 228594
 date = "2026-12-04"
 reason = "Show published practice phases, give pause its whole input poll, and disable the stock hit lottery on owned target helpers."
 approved_by = "tr-primary-4 2026-12-04 14:01:32Z, measured +75 for the practice phase, pause and owned-helper fixes."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 228785
+date = "2026-12-04"
+reason = "Any hit keeps saved choices while using ordinary scoring, and Review can browse, remove or clear those choices (+266 normalized lines)."
+approved_by = "tr-primary-4, 2026-12-04 14:01:32Z measured fix-lane budget ruling."

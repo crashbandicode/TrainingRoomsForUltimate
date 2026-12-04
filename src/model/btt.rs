@@ -158,12 +158,23 @@ fn read_course_key<'de, D: Deserializer<'de>>(input: D) -> Result<TraceKey, D::E
     TraceKey::deserialize(input).map(TraceKey::selection)
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct CourseOptions {
     pub flash: bool,
     pub counters: bool,
     pub random: bool,
+    /// Opt out without destroying the selected identities. Old files omit this field.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub any_hit: bool,
+}
+
+impl Hash for CourseOptions {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Keep the exact three legacy bytes for existing best-time keys.
+        (self.flash, self.counters, self.random).hash(state);
+        if self.any_hit { true.hash(state); }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -175,10 +186,19 @@ pub struct CoursePrecision {
 
 pub(crate) static ANY_PRECISION: CoursePrecision = CoursePrecision {
     selections: Vec::new(),
-    options: CourseOptions { flash: false, counters: false, random: false },
+    options: CourseOptions { flash: false, counters: false, random: false, any_hit: false },
 };
 
 impl CoursePrecision {
+    pub(crate) fn required_hits(&self) -> &[CourseSelection] {
+        if self.options.any_hit { &[] } else { &self.selections }
+    }
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn remove_selected(&mut self, key: TraceKey) {
+        self.selections.retain(|entry| entry.key != key);
+    }
+
     fn is_default(&self) -> bool {
         self == &ANY_PRECISION
     }
@@ -450,7 +470,7 @@ impl CourseRuleBank {
         if rules == RuleHandle::ANY { return Some((&motion::CompiledPaths::EMPTY, 0, false)); }
         let entry = &self.entries[self.index(rules).ok()?];
         let (compiled, signature) = entry.paths.as_ref().map_or((&motion::CompiledPaths::EMPTY, 0), |paths| (&paths.compiled, paths.signature));
-        Some((compiled, signature, !entry.precision.selections.is_empty()))
+        Some((compiled, signature, !entry.precision.required_hits().is_empty()))
     }
 
     pub(crate) fn authored_paths(&self, rules: RuleHandle) -> Option<&[SavedPath]> {
@@ -1028,12 +1048,23 @@ pub struct Btt {
     /// The session's best per layout (its key, frames), and the one of the run just done.
     best: [Option<(u64, u32)>; BESTS],
     course_signature: u64,
+    // Set when the immutable course is adopted for the attempt.
+    requirement_hud: RequirementHud,
     assignment_signature: u64,
     top: u32,
     pub(crate) streak: super::hit_streak::Streak,
     shown: FixedPath<96>,
     /// The clock keeper (`keeper`) and its rivals' passes since its last.
     owner: (usize, u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RequirementHud {
+    Empty,
+    AnyHit,
+    Single(u32),
+    AnySelected,
+    Random,
 }
 
 impl Btt {
@@ -1086,6 +1117,7 @@ impl Btt {
         kept: [KeptLayout::EMPTY; KEPT],
         best: [None; BESTS],
         course_signature: 0,
+        requirement_hud: RequirementHud::Empty,
         assignment_signature: 0,
         top: 0,
         streak: super::hit_streak::Streak::EMPTY,
@@ -1100,6 +1132,16 @@ impl Btt {
     pub fn attempt_change(&self) -> Option<AttemptChange> { self.attempt_change }
 
     pub fn attempt_ready(&mut self) { self.attempt_change = None; }
+
+    pub fn show_requirements(&mut self, course: &CoursePrecision) {
+        self.requirement_hud = match course.required_hits() {
+            [] if course.options.any_hit => RequirementHud::AnyHit,
+            [] => RequirementHud::Empty,
+            _ if course.options.random => RequirementHud::Random,
+            [hit] => RequirementHud::Single(hit.number),
+            _ => RequirementHud::AnySelected,
+        };
+    }
 
     pub fn red_mask(&self) -> u32 { self.red() as u32 }
 
@@ -1894,6 +1936,15 @@ impl Btt {
             }
             Phase::Ready | Phase::Running => {
                 write!(out, "{got}/{n} {m}:{s:02}.{c:02}")?;
+                if self.attempt_change.is_none() {
+                    match self.requirement_hud {
+                        RequirementHud::Empty => {}
+                        RequirementHud::AnyHit => out.write_str(" · Any hit")?,
+                        RequirementHud::Single(number) => write!(out, " · #{number}")?,
+                        RequirementHud::AnySelected => out.write_str(" · Any selected")?,
+                        RequirementHud::Random => out.write_str(" · Random per target")?,
+                    }
+                }
                 self.streak.write(out)
             }
             Phase::Done => {
