@@ -13,7 +13,7 @@ On Fighters & Stages, A opens a game’s settings.
 | --- | --- | --- |
 | Start, Stop | | Starts and closes the menu. [A target hit](../media/tut-eggs-hit.mp4) |
 | Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
-| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which attacks qualify. |
+| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
 | Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
 | Target | **Disc**, CPU | CPU flies like a disc. [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | Slow is ½×. Fast is 1½×. |
@@ -51,17 +51,17 @@ On Fighters & Stages, A opens a game’s settings.
 
 ### Hitboxes
 
-Open Hitboxes from either game to edit its choices.
+Open each game’s Hitboxes to edit its choices.
 
 | Row | Use |
 | --- | --- |
-| Record Trace | Record chord starts/stops capture. |
-| Review Trace | L/R browses selections, A removes one, Y twice clears all. |
+| Record Trace | Record chord toggles Player 1 capture. |
+| Review Trace | Trace required. L/R browses. A removes focused choice. Y twice clears. |
 | Target requirements | **Any selected**, Random per target (#N), Any hit (keep choices). |
 | Projectiles break targets | Off, **On**. |
-| Wrong hit flash | Flash at contact. |
-| Accuracy tracking | Valid hits, wrong hits and precision. |
-| Requirements, flash, accuracy | Shown with a trace or retained choices. |
+| Wrong hit flash | Off, On. Flashes at wrong hits. |
+| Accuracy tracking | Off, On. Valid/wrong hits and precision. |
+| Requirements, flash, accuracy | Need a trace or retained choices. |
 
 ### Run settings
 
