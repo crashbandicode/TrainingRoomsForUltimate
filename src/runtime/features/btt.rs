@@ -751,19 +751,20 @@ fn read_hot_five(stage: i32) -> Option<(Five, btt::SaveReceipt)> {
     if listed_stage != stage { return None; }
     Some((five, receipt.since(seen)))
 }
-static HUD: Published<crate::model::storage::FixedPath<96>> = Published::new(crate::model::storage::FixedPath::new());
-
-/// The game-thread's one-line HUD copy; the layout tick never waits on the mode.
+/// The layout reads only plugin-owned state. It never waits for the input
+/// poll or the fighter pass, and never follows a game pointer to format text.
 pub fn hud() -> crate::model::storage::FixedPath<96> {
-    if DEPARTED.load(Ordering::Acquire) { return crate::model::storage::FixedPath::new(); }
-    if placing() {
+    let mut text = FixedPath::new();
+    if !running() { return text; }
+    let Some(mode) = BTT.try_lock() else { return text; };
+    if mode.phase() == Phase::Placing {
         if let Some(prompt) = btt::PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED) {
-            let mut text = FixedPath::new();
             let _ = text.write_str(prompt);
             return text;
         }
     }
-    HUD.read()
+    let _ = mode.write_notice(&mut text);
+    text
 }
 
 /// The stage in play, `i32::MIN` before the first.
@@ -1189,7 +1190,6 @@ fn retire_departed_mode(mode: &mut Btt, outside_practice: bool) -> bool {
     mode.take_reload();
     if mode.streak.enabled() { mode.streak.restart(false); }
     set_phase(Phase::Off);
-    HUD.publish(crate::model::storage::FixedPath::new());
     super::hitbox::expire_trace_receipts();
     DEPARTED.store(false, Ordering::Release);
     true
@@ -1580,10 +1580,9 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     if on {
         capture.submit(|| mode.practice_fields());
     }
+    #[cfg(feature = "diag")]
     if let Some(text) = mode.notice() {
-        HUD.publish(text);
         // For the Eden rows: a line per change, and while Running (its clock changes every frame) every tenth, or on a break.
-        #[cfg(feature = "diag")]
         if phase != Phase::Running || broken > 0 || DIAG.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
             let (n, cursor) = (mode.layout().len(), mode.draw_cursor());
             diagnostic(format_args!("[Btt] phase={phase:?} n={n} cursor={cursor:?} p1={top:?} text=\"{}\"", text.as_str()));
