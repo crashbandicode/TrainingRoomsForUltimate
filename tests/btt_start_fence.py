@@ -28,6 +28,7 @@ def main():
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
         "pub fn take_reload(", "pub fn feed(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn replace_course_rules(", "pub fn set_attempt_signatures(", "pub fn pass_indexed(",
+        "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn position_at(", "pub fn target_key(",
     ))
     probe = r"""
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};

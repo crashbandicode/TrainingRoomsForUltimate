@@ -619,7 +619,7 @@ pub(super) fn trace_projectile_receipts(epoch: u32, out: &mut [TraceSource]) -> 
 }
 static TRACE_TICK: AtomicU32 = AtomicU32::new(0);
 
-pub(super) fn trace_tick() -> u32 { TRACE_TICK.load(Ordering::Relaxed) }
+pub(crate) fn trace_tick() -> u32 { TRACE_TICK.load(Ordering::Relaxed) }
 
 fn trace_needed() -> bool {
     (super::target_trace::wants_sample() || super::btt::trace_keys_needed())
@@ -1464,6 +1464,13 @@ pub unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8]) {
     let shown = cache.shown;
     write_tick(&mut cache, [orbs::pane_tick(used.caps, shown[0]), orbs::pane_tick(used.bands, shown[1])]);
     write_eggs(&mut cache, &looks);
+    #[cfg(feature = "diag")]
+    if active && btt::running() && crate::runtime::diag_reload::path_requested() {
+        if let (Some(sample), Some((world, look)), Some((pill, _))) = (&board, own[3], looks[3]) {
+            crate::runtime::diag_reload::path_event(5, u64::from(sample.board.frame_number().unwrap_or(0)),
+                world, look.picture as u64, crate::runtime::diag_reload::pack_floats(pill.band));
+        }
+    }
     // Release builds say it too, once: more orbs than panes means a fighter's spheres were cut (review HB-2).
     static OVER_SAID: AtomicBool = AtomicBool::new(false);
     if over != 0 && !OVER_SAID.swap(true, Ordering::Relaxed) {
@@ -1876,7 +1883,7 @@ unsafe fn sample_overlay() {
     HELD.store(store.table.held_spheres(), Ordering::Relaxed);
     *pictures = if active {
         let eggs = RUN.try_lock().map_or([None; 3], |state| state.run.pictures());
-        (eggs, btt::overlay_pictures())
+        (eggs, btt::overlay_pictures(#[cfg(feature = "diag")] sample_id))
     } else {
         ([None; 3], [None; btt::LOOKS])
     };

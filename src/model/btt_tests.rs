@@ -1630,4 +1630,150 @@ fn case_table() {
         ("btt_fired_bullet_survives_an_empty_current_ring", btt_fired_bullet_survives_an_empty_current_ring as fn()),
     ]);
 }
+
+#[test]
+fn btt_path_spike_requires_an_explicit_empty_start() {
+    let mut mode = Btt::IDLE;
+    let anchor = [-0.0f32, 15.125];
+    assert!(!mode.start_path_spike(anchor));
+    mode.enter(10);
+    mode.close_menu(true, true);
+    assert!(mode.layout().is_empty());
+    assert!(!mode.start_path_spike([f32::NAN, 0.0]));
+
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    assert!(!mode.start_path_spike(anchor));
+    mode.feed(Pad { pressed: bits(&[PLUS]), ..Pad::default() });
+    let static_at = mode.layout()[0];
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    for tick in [false, true, true] {
+        assert_eq!(mode.pass_indexed_with_key(tick, |slot, at, key| {
+            assert_eq!((slot, at), (0, static_at));
+            assert_eq!(key, (u64::from(at[0].to_bits()) << 32) | u64::from(at[1].to_bits()));
+            false
+        }), 0);
+    }
+    let committed = mode.lockon_targets(false)[0].unwrap();
+    let next = mode.lockon_targets(true)[0].unwrap();
+    assert_eq!((next.key, next.at), (committed.key, static_at));
+
+    mode.enter(11);
+    assert!(mode.start_path_spike(anchor));
+    assert_eq!(mode.phase(), Phase::Ready);
+    assert_eq!(mode.attempt_change(), Some(AttemptChange::Fresh));
+    assert_eq!(mode.course_rules(), RuleHandle::ANY);
+    assert_eq!(mode.red_mask(), 1);
+    assert_eq!(mode.layout()[0].map(f32::to_bits), anchor.map(f32::to_bits));
+    assert_eq!(mode.target_position(0).map(f32::to_bits), anchor.map(f32::to_bits));
+    assert!(mode.lockon_targets(false).iter().all(Option::is_none));
+
+    mode.enter(10);
+    assert_eq!(mode.layout(), &[static_at]);
+    mode.enter(11);
+    assert!(mode.layout().is_empty());
+    assert!(mode.start_path_spike(anchor));
+    mode.close_menu(false, false);
+    assert_eq!(mode.phase(), Phase::Off);
+    assert!(mode.layout().is_empty());
+}
+
+#[test]
+fn btt_path_spike_keeper_holds_the_committed_sample_and_retry_rekeys() {
+    let mut mode = Sim::placing().btt;
+    let anchor = [-16.0, 15.125];
+    assert!(mode.start_path_spike(anchor));
+    mode.attempt_ready();
+    mode.pass(true, |_| panic!("Ready cannot score"));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+
+    let first = mode.lockon_targets(true)[0].unwrap();
+    assert_eq!(first.at, anchor);
+    assert_eq!(mode.path_sample(), Some((0, first.key)));
+    for tick in 0..=66 {
+        let next = mode.lockon_targets(true)[0].unwrap();
+        let x = if tick <= 64 { tick } else { 128 - tick };
+        let expected = [anchor[0] + x as f32 * 0.5, anchor[1]];
+        assert_eq!((next.key, next.at), (first.key, expected));
+        let keeper = mode.keeper(11);
+        assert!(keeper);
+        assert_eq!(mode.pass_indexed_with_key(keeper, |slot, at, key| {
+            assert_eq!((slot, at, key), (0, expected, first.key));
+            false
+        }), 0);
+        for _ in 0..2 {
+            mode.feed(Pad::default());
+            let keeper = mode.keeper(22);
+            assert!(!keeper);
+            mode.pass(keeper, |at| {
+                assert_eq!(at, expected);
+                false
+            });
+            let picture = mode.sample_simulation_pictures()[0].unwrap();
+            assert_eq!((picture.0, picture.1.picture), (expected, EggPicture::Whole));
+            assert_eq!(mode.lockon_targets(false)[0].unwrap().at, expected);
+            assert_eq!(mode.practice_fields().attempt_frames, Some(tick + 1));
+            assert_eq!(mode.path_sample(), Some((tick + 1, first.key)));
+        }
+    }
+    assert_eq!(mode.layout(), &[anchor]);
+    mode.reset();
+    assert_eq!(mode.phase(), Phase::Ready);
+    assert_eq!(mode.editor_pictures().unwrap()[0].unwrap().0, anchor);
+    assert_eq!(mode.practice_fields().attempt_frames, Some(0));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    let retry = mode.lockon_targets(false)[0].unwrap();
+    assert_eq!(retry.at, anchor);
+    assert_ne!(retry.key, first.key);
+}
+
+#[test]
+fn btt_path_spike_scores_the_sample_and_bursts_at_the_same_centre() {
+    let mut mode = Sim::placing().btt;
+    let anchor = [-16.0, 15.0];
+    assert!(mode.start_path_spike(anchor));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+    for _ in 0..17 {
+        mode.pass(true, |_| false);
+    }
+
+    let old = [anchor[0], anchor[1], 0.0];
+    let miss = Hit(old, old, 1.0, 1.0);
+    assert_eq!(mode.pass(false, |at| eggs::breaks(eggs::ANY, false, &miss, at)), 0);
+
+    let drawn = mode.sample_simulation_pictures()[0].unwrap().0;
+    assert_eq!(drawn, [-8.0, 15.0]);
+    let p = [drawn[0], drawn[1], 0.0];
+    let hit = Hit(p, p, 1.0, 1.0);
+    assert_eq!(mode.pass(false, |at| {
+        assert_eq!(at, drawn);
+        eggs::breaks(eggs::ANY, false, &hit, at)
+    }), 1);
+    let burst = mode.sample_simulation_pictures()[0].unwrap();
+    assert_eq!((burst.0, burst.1.picture), (drawn, EggPicture::Cracked));
+    assert_eq!(mode.phase(), Phase::Done);
+    assert_eq!(mode.practice_fields().score, Some(1));
+    assert!(mode.lockon_targets(true).iter().all(Option::is_none));
+}
+
+#[test]
+fn btt_path_spike_does_not_sweep_the_disc_between_samples() {
+    use super::motion::MotionPath;
+
+    let mut mode = Sim::placing().btt;
+    assert!(mode.start_path_spike([0.0, 15.0]));
+    mode.path = Some(MotionPath::new([[0, 0], [20 * 1024, 0]], 20 * 1024));
+    mode.feed(Pad { pressed: bits(&[A]), ..Pad::default() });
+
+    let middle = [10.0, 15.0, 0.0];
+    let endpoint = [20.0, 15.0, 0.0];
+    let miss = Hit(middle, middle, 1.0, 1.0);
+    let hit = Hit(endpoint, endpoint, 1.0, 1.0);
+    for expected in [[0.0, 15.0], [20.0, 15.0], [0.0, 15.0]] {
+        assert_eq!(mode.pass(true, |at| {
+            assert_eq!(at, expected);
+            assert_eq!(eggs::breaks(eggs::ANY, false, &hit, at), at[0] == 20.0);
+            eggs::breaks(eggs::ANY, false, &miss, at)
+        }), 0);
+    }
+}
 }

@@ -261,9 +261,9 @@ impl PrecisionRun {
             let slot = self.frame.track(part, clock, candidate.rehit);
             if !eggs::counts(rule, aerial, candidate.pill.3) { return; }
             let approved_on_any = definition.selections.iter().any(|selected| selected.key.matches(candidate.key));
-            for (i, &spot) in mode.layout().iter().enumerate() {
+            for i in 0..mode.layout().len() {
                 if !mode.precision_target(i) { continue; }
-                let Some(depth) = eggs::depth(&candidate.pill, spot) else { continue; };
+                let Some(depth) = eggs::depth(&candidate.pill, mode.next_target_position(i)) else { continue; };
                 let approved = Attempt::accepts(&self.attempt, i, candidate.key, |_| approved_on_any);
                 self.frame.overlap(i, slot, candidate.object, depth, approved);
                 #[cfg(feature = "diag")]
@@ -311,7 +311,7 @@ pub fn target_numbers() -> [Option<([f32; 2], u32)>; btt::MAX] {
     }
     core::array::from_fn(|i| {
         if !mode.precision_target(i) { return None; }
-        Some((mode.layout()[i], live.attempt.requirement(i)?.number))
+        Some((mode.target_position(i), live.attempt.requirement(i)?.number))
     })
 }
 
@@ -439,12 +439,13 @@ fn take_start() -> Option<bool> {
 
 /// Snapshot on the game thread. A concurrent layout/menu write can defer one frame.
 pub(crate) fn lockon_targets() -> Option<[Option<crate::model::lockon::Target>; btt::MAX]> {
-    let spots = BTT.try_lock()?.lockon_spots();
-    Some(spots.map(|spot| spot.map(|at| crate::model::lockon::Target { key: lockon_key(at), at })))
-}
-
-fn lockon_key([x, y]: [f32; 2]) -> u64 {
-    (u64::from(x.to_bits()) << 32) | u64::from(y.to_bits())
+    let mode = BTT.try_lock()?;
+    let targets = mode.lockon_targets(false);
+    #[cfg(feature = "diag")]
+    if let (Some((frames, key)), Some(target)) = (mode.path_sample(), targets[0]) {
+        crate::runtime::diag_reload::path_event(10, key, target.at, u64::from(frames), 0);
+    }
+    Some(targets)
 }
 
 /// Placing: the save-state chords are the layout's and P1's controller is the cursor's (the chords' poll asks).
@@ -552,11 +553,19 @@ pub fn editor_pictures(active: bool, view: impl FnOnce() -> Option<View>) -> Opt
 }
 
 /// Read active targets and break animations after the stock simulation step.
-pub fn overlay_pictures() -> [crate::model::eggs::Look; LOOKS] {
+pub fn overlay_pictures(#[cfg(feature = "diag")] sample_id: u32) -> [crate::model::eggs::Look; LOOKS] {
     if !running() {
         return [None; LOOKS];
     }
-    BTT.try_lock().map_or([None; LOOKS], |mut mode| mode.sample_simulation_pictures())
+    BTT.try_lock().map_or([None; LOOKS], |mut mode| {
+        let pictures = mode.sample_simulation_pictures();
+        #[cfg(feature = "diag")]
+        if let (Some((frames, key)), Some((at, look))) = (mode.path_sample(), pictures[0]) {
+            crate::runtime::diag_reload::path_event(4, key, at, u64::from(frames),
+                (u64::from(sample_id) << 32) | look.picture as u64);
+        }
+        pictures
+    })
 }
 
 /// Native scene departure is independent of an entry lease or a fighter frame.
@@ -615,10 +624,10 @@ unsafe fn score_attempt(
     rule: u8,
     aerial: bool,
     projectiles: (&[TraceHit], bool),
-    mut hit: impl FnMut(usize, [f32; 2], Contact) -> Option<u32>,
+    mut hit: impl FnMut(usize, [f32; 2], u64, Contact) -> Option<u32>,
 ) -> u8 {
     if !matches!(mode.phase(), Phase::Ready | Phase::Running | Phase::Done) {
-        return mode.pass_indexed(tick, |i, spot| hit(i, spot, Contact::Ordinary).is_some());
+        return mode.pass_indexed_with_key(tick, |i, spot, key| hit(i, spot, key, Contact::Ordinary).is_some());
     }
 
     let mut precision = PRECISION.get().and_then(Mutex::try_lock);
@@ -639,17 +648,17 @@ unsafe fn score_attempt(
     let before = precision.as_deref().map(|run| run.attempt.summary());
     let red = mode.red_mask();
     let mut wrong = false;
-    let broken = mode.pass_indexed(tick && restricted.is_some(), |i, spot| {
+    let broken = mode.pass_indexed_with_key(tick && restricted.is_some(), |i, spot, key| {
         if red >> i & 1 == 0 {
-            return hit(i, spot, Contact::Ordinary).is_some();
+            return hit(i, spot, key, Contact::Ordinary).is_some();
         }
         match restricted {
-            Some(false) => hit(i, spot, Contact::Ordinary).is_some(),
+            Some(false) => hit(i, spot, key, Contact::Ordinary).is_some(),
             Some(true) if tick => {
                 let Some(run) = precision.as_deref_mut() else { return false; };
                 let (selected, decision) = run.frame.resolve(&mut run.attempt, i);
                 wrong |= decision == Verdict::Wrong;
-                selected.is_some_and(|(source, depth)| hit(i, spot, Contact::Selected(source, depth)).is_some())
+                selected.is_some_and(|(source, depth)| hit(i, spot, key, Contact::Selected(source, depth)).is_some())
             }
             _ => false,
         }
@@ -672,7 +681,7 @@ unsafe fn score_attempt(
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], Contact, &[TraceHit]) -> Option<u32>) -> u8 {
+unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<u32>) -> u8 {
     let owners = published::input_owners();
     // The mode's camera and the stage's range (the normal placing box) where `btt::own_camera` says; elsewhere the game's own
     // camera and the fallback box.
@@ -709,6 +718,12 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
         }
         if start.is_some() || !on && mode.phase() != Phase::Off {
             mode.close_menu(on, start.unwrap_or_default());
+            #[cfg(feature = "diag")]
+            if start == Some(false) && crate::runtime::diag_reload::path_requested()
+                && mode.start_path_spike([top[0] + 8.0, top[1] + 6.0])
+            {
+                publish_course_rules(mode.course_rules());
+            }
         }
         mode.check_placements(|point| {
             if !native || super::egg_zone::with_main(stage, None, |main| crate::model::edge_juggle::perfect::on_main_boundary(main, point)) == Some(true) {
@@ -741,13 +756,20 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                 }
             }
             let mut sources = [None; btt::MAX];
-            broken = score_attempt(&mut mode, at, tick, rule, aerial, (post_sim, projectile_complete), |slot, spot, contact| {
-                let source = hit(slot, spot, contact, post_sim);
+            broken = score_attempt(&mut mode, at, tick, rule, aerial, (post_sim, projectile_complete), |slot, spot, key, contact| {
+                let source = hit(slot, spot, key, contact, post_sim);
+                #[cfg(feature = "diag")]
+                crate::runtime::diag_reload::path_event(8, key, spot, source.map_or(u64::MAX, u64::from), slot as u64);
                 if owner.is_some() {
                     sources[slot] = source;
                 }
                 source
             });
+            #[cfg(feature = "diag")]
+            if let Some((frames, key)) = mode.path_sample() {
+                crate::runtime::diag_reload::path_event(1, key, mode.target_position(0), u64::from(frames),
+                    mode.phase() as u64 | (u64::from(tick) << 8) | (u64::from(broken) << 16));
+            }
             if let Some((owner, body)) = owner {
                 for source in sources.into_iter().flatten() {
                     mode.streak.hit(owner, source);
@@ -1008,7 +1030,16 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     let mut melee = false;
     let grader = super::input_display::grader_live();
     let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(facts, at, top, &hits[..n], rule, aerial, |slot, spot, contact, post_sim| {
+    let broke = pass(facts, at, top, &hits[..n], rule, aerial, |slot, spot, key, contact, post_sim| {
+        #[cfg(feature = "diag")]
+        if crate::runtime::diag_reload::path_requested() {
+            use crate::runtime::diag_reload::{pack_floats, path_event};
+            path_event(2, key, spot, n as u64, u64::from(rule));
+            for (index, h) in hits[..n].iter().enumerate() {
+                path_event(3, (u64::from(fighter_id) << 32) | index as u64, [h.0[0], h.0[1]],
+                    pack_floats([h.1[0], h.1[1]]), pack_floats([h.2, h.3]));
+            }
+        }
         match contact {
             Contact::Selected(source, depth) => {
                 melee |= source == fighter_id;
@@ -1022,7 +1053,7 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
             super::input_display::target_grade(depth);
             Some(fighter_id)
         } else {
-            let helper = super::lockon::hit(at, slot + 1, lockon_key(spot), rule, aerial, projectiles());
+            let helper = super::lockon::hit(at, slot + 1, key, rule, aerial, projectiles());
             let mut source = helper;
             let depth = eggs::other_break(grader, helper.is_some(), |deepest| {
                 let stock = super::btt_projectiles::hit(
