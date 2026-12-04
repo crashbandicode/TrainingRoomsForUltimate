@@ -1348,7 +1348,7 @@ fn service_course_requests(root: &Path) -> bool {
                 bank.get(current).cloned().and_then(|mut rules| {
                     match edit {
                         CourseEdit::Toggle(selection) => rules.toggle(selection),
-                        CourseEdit::Remove(key) => rules.selections.retain(|rule| rule.key != key),
+                        CourseEdit::Remove(key) => rules.remove_selected(key),
                         CourseEdit::Clear => rules.selections.clear(),
                         CourseEdit::Options(options) => rules.options = options,
                     }

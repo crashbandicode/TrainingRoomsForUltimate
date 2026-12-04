@@ -310,6 +310,18 @@ fn precision_file_keeps_legacy_signature_and_round_trips_phase_ordinals() {
 }
 
 #[test]
+fn selected_list_removes_only_the_named_entry_even_when_a_legacy_wildcard_matches() {
+    let wildcard = numbered(7, 1);
+    let first = numbered_phase(8, 1, 1);
+    let second = numbered_phase(9, 1, 2);
+    let mut course = CoursePrecision { selections: vec![wildcard, first, second], ..Default::default() };
+    assert!(course.valid());
+    course.remove_selected(first.key);
+    course.remove_selected(first.key);
+    assert_eq!(course.selections, [wildcard, second]);
+}
+
+#[test]
 fn precision_course_toggle_can_remove_legacy_wildcard_and_stamped_selections() {
     let line = 0x1234_5678;
     let stamp = (3 << 48) | line;

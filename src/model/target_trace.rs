@@ -403,13 +403,11 @@ impl ReviewSelection {
             self.selected = None;
             return;
         }
-        let next = match self.index(len) {
-            Some(0) if direction < 0 => len - 1,
-            Some(index) if direction < 0 => index - 1,
-            Some(index) => (index + 1) % len,
-            None if direction < 0 => len - 1,
-            None => 0,
-        };
+        let forward = direction > 0;
+        let next = self.index(len).map_or_else(
+            || if forward { 0 } else { len - 1 },
+            |index| super::menu::stepped(index, len, forward),
+        );
         self.selected = core::num::NonZeroUsize::new(next + 1);
     }
 
