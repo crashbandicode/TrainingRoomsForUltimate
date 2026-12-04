@@ -3489,3 +3489,11 @@ ceiling = 225227
 date = "2026-12-03"
 reason = "Native Training records the first relative palette resolution per form and partner-count refresh per composition on the heartbeat (+212 normalized lines)."
 approved_by = "tr-primary-4, 2026-12-04 evidence ruling; measure release growth against one 4 KiB page and 96 B BSS."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 225352
+date = "2026-12-04"
+reason = "Fix the two Switch reports from 2026-12-03: the S indicator disappears on Nana leads, and a Player Character pick of Nana leads can select Solo. The badge uses the fighter kind. A direct lead pick keeps its pair independently of the numbered Solo setting until that preference changes."
+approved_by = "tr-primary-4, 2026-12-04, up to 225352 under the operator’s 2026-12-03 rule: as long as memory stays efficient I don’t mind as much about loc as long as we aren’t wasteful."
