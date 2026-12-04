@@ -353,10 +353,11 @@ impl CourseRuleBank {
         self.view(rules).map(|(rules, _)| rules)
     }
 
-    pub(crate) fn geometry(&self, rules: RuleHandle) -> Option<(&motion::CompiledPaths, u64)> {
-        if rules == RuleHandle::ANY { return Some((&motion::CompiledPaths::EMPTY, 0)); }
+    pub(crate) fn geometry(&self, rules: RuleHandle) -> Option<(&motion::CompiledPaths, u64, bool)> {
+        if rules == RuleHandle::ANY { return Some((&motion::CompiledPaths::EMPTY, 0, false)); }
         let entry = &self.entries[self.index(rules).ok()?];
-        Some(entry.paths.as_ref().map_or((&motion::CompiledPaths::EMPTY, 0), |paths| (&paths.compiled, paths.signature)))
+        let (compiled, signature) = entry.paths.as_ref().map_or((&motion::CompiledPaths::EMPTY, 0), |paths| (&paths.compiled, paths.signature));
+        Some((compiled, signature, !entry.precision.selections.is_empty()))
     }
 
     pub(crate) fn authored_paths(&self, rules: RuleHandle) -> Option<&[SavedPath]> {
