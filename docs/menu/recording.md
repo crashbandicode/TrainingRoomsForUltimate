@@ -59,7 +59,8 @@ In Player view, the Combo helper grades combos, input drills and sequences ([Com
 | + New sequence | Opens the numbered picker | Combos drilled one after another. |
 | Edit combos | A sequence | Reorders its combos. |
 | Drill, Drill sequence | A selects | Makes this the file the helper grades. |
-| Crop | Opens the clip editor | Whole links for a combo, whole steps for a drill. <video src="../media/rc15-input-drill.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
+| Crop a combo | Opens the clip editor | Move the end handle by whole links and save the shorter combo. <video src="../media/tut-crop-combo-links.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-crop-combo-links.mp4) |
+| Crop a drill | Opens the clip editor | Set the start and end on whole steps. <video src="../media/rc15-input-drill.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc15-input-drill.mp4) |
 | X on an input drill | A recorded take is required | Previews it on Player 1; B or X stops. |
 
 ## Replays
@@ -108,7 +109,7 @@ Playback and grading settings.
 | --- | --- | --- |
 | <a id="trim-trailing-neutral"></a>Trim trailing neutral | Start, **End**, Both, Off | Removes idle frames from those sides of a new take. |
 | <a id="place-fighters-before-record"></a>Place fighters before Record | On, **Off** | On: Record first opens the placement picker. |
-| <a id="hitstun-timing"></a>Hitstun timing | **As Hitstun Ends**, As Hitstop Ends, As Hitstop Begins | When playback starts after the CPU is hit. <video src="../media/rc12-hitstun-timing.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc12-hitstun-timing.mp4) |
+| <a id="hitstun-timing"></a>Hitstun timing | **As Hitstun Ends**, As Hitstop Ends, As Hitstop Begins | When playback starts after the CPU is hit. <video src="../media/tut-hitstun-timing-three.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/tut-hitstun-timing-three.mp4) |
 | <a id="mash-interrupts-playback"></a>Mash interrupts playback | **On**, Off | On: Mash stops CPU playback, except during [Parry practice](../guide/parry-practice.md). <video src="../media/rc11-mash-interrupts.mp4" autoplay muted loop playsinline controls></video> [Open the clip](../media/rc11-mash-interrupts.mp4) |
 | <a id="loop"></a>Loop | ∞, **1**, 2, 3, 5, 10 | How many times the active macro plays. X cycles it in MACROS. |
 | <a id="settings-override-playback"></a>Settings override playback | On, **Off** | Off: playback wins over the DI, SDI, air-dodge, tech and throw settings. |
