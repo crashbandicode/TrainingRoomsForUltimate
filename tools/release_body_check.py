@@ -5,9 +5,10 @@ Use --counts-only to report visible and total words in an older body without val
 Exit 0 means clean; exit 1 means the body or a required file failed a check.
 
 Rules (each diagnostic reports its rule name and the body line):
-  lead        The first two lines are the exact Forgejo video and GitHub picture markup,
-              with one shared clip name and no other video embeds.
-  clip        The Pages MP4 exists as a regular blob in HEAD under docs/media/. Its blob
+  lead        The first two lines are the exact Forgejo video and picture markup,
+              with one shared clip name and no other video embeds. The clip and both
+              picture files exist on main, and the clip matches the video blob.
+  clip        The linked MP4 exists as a regular blob in HEAD under docs/media/. Its blob
               ID is the video src ID and its working-tree copy, when present, matches.
   preview     The matching WebP is animated, loops, is 480 px wide, lasts 4–6 seconds
               at an average of at least 10 frames/sec, and is at most 1,000,000 bytes.
@@ -25,9 +26,9 @@ Rules (each diagnostic reports its rule name and the body line):
   readable    At most 15 words per table cell, 60 characters per italic caption, and
               two sentences per paragraph or individual list item.
   link        Markdown and HTML link destinations must be absolute HTTP(S) URLs.
-  forge       Keep project links on Forgejo. Only the exact second lead line may use
-              crashbandicode.github.io, and github.com/crashbandicode is not allowed
-              elsewhere. Check project source URLs against their Git ref and file,
+  forge       Keep project links on Forgejo. Neither crashbandicode.github.io nor
+              github.com/crashbandicode may appear anywhere in the release text.
+              Check project source URLs against their Git ref and file,
               and Markdown fragments against Forgejo heading slugs and explicit IDs.
               Use Forgejo release URLs for downloads and release pages. Release assets
               are checked at publication because this tool runs offline before tagging.
@@ -60,13 +61,17 @@ FORGE_MEDIA = FORGE + "media/blob/"
 SOURCE_URL = re.compile(r"src/(branch/main|tag/v[\w.-]+|commit/[0-9a-f]{40})(?:/(.+))?")
 RELEASE_URL = re.compile(r"releases/(?:tag/v[\w.+-]+|download/v[\w.+-]+/[^/]+)")
 BARE_URL = re.compile(r'''https?://[^\s<>"'\x60\]]+''', re.I)
-PAGES = "https://crashbandicode.github.io/TrainingRoomsForUltimate/"
-PAGES_MEDIA = PAGES + "docs/media/"
+MAIN_MEDIA = FORGE + "src/branch/main/docs/media/"
+MAIN_PREVIEWS = FORGE + "raw/branch/main/docs/media/previews/"
+RAW_PREVIEW = re.compile(r"raw/branch/main/(docs/media/previews/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\.webp|blank\.png))")
+FORBIDDEN_ADDRESS = re.compile(
+    r"(?<![\w.-])(?:crashbandicode\.github\.io|github\.com/crashbandicode)(?![\w.-])", re.I
+)
 VIDEO = re.compile(rf'<video src="{re.escape(FORGE_MEDIA)}([0-9a-f]{{40}})" autoplay controls></video>')
 PICTURE = re.compile(
-    rf'<a href="{re.escape(PAGES_MEDIA)}([A-Za-z0-9_-][A-Za-z0-9_.-]*)\.mp4">'
-    rf'<picture><source media="\(min-width: 1px\)" srcset="{re.escape(PAGES_MEDIA)}previews/\1\.webp">'
-    rf'<img src="{re.escape(PAGES_MEDIA)}previews/blank\.png" alt="Watch: [^"<>\r\n]+"></picture></a>'
+    rf'<a href="{re.escape(MAIN_MEDIA)}([A-Za-z0-9_-][A-Za-z0-9_.-]*)\.mp4">'
+    rf'<picture><source media="\(min-width: 1px\)" srcset="{re.escape(MAIN_PREVIEWS)}\1\.webp">'
+    rf'<img src="{re.escape(MAIN_PREVIEWS)}blank\.png" alt="Watch: [^"<>\r\n]+"></picture></a>'
 )
 CHANGELOG = '<details><summary>Changelog</summary>'
 DETAILS = '<details><summary>Tests, file and known limits</summary>'
@@ -179,14 +184,37 @@ def git(root, *args):
     ).stdout.rstrip("\n")
 
 
+def main_commit(root):
+    try:
+        return git(root, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
+    except subprocess.CalledProcessError:
+        return git(root, "rev-parse", "--verify", "refs/heads/main^{commit}")
+
+
+def file_blob(root, ref, path):
+    entry = git(root, "ls-tree", ref, "--", path)
+    match = re.fullmatch(rf"100(?:644|755) blob ([0-9a-f]{{40}})\t{re.escape(path)}", entry)
+    return match[1] if match else None
+
+
+def check_main_picture(root, stem, blob):
+    main = main_commit(root)
+    clip = f"docs/media/{stem}.mp4"
+    for path in (clip, f"docs/media/previews/{stem}.webp", "docs/media/previews/blank.png"):
+        found = file_blob(root, main, path)
+        if found is None:
+            raise ValueError(f"{path} is missing as a regular file on main")
+        if path == clip and blob and found != blob:
+            raise ValueError(f"{path} on main has blob {found}, not {blob}")
+
+
 def check_clip(root, stem, blob):
     rel = f"docs/media/{stem}.mp4"
-    entry = git(root, "ls-tree", "HEAD", "--", rel)
-    match = re.fullmatch(rf"100(?:644|755) blob ([0-9a-f]{{40}})\t{re.escape(rel)}", entry)
-    if not match:
+    found = file_blob(root, "HEAD", rel)
+    if not found:
         raise ValueError(f"{rel} is not a committed MP4 file in HEAD")
-    if match[1] != blob:
-        raise ValueError(f"the lead MP4 {rel} has blob {match[1]}, not {blob}")
+    if found != blob:
+        raise ValueError(f"the lead MP4 {rel} has blob {found}, not {blob}")
     path = root / rel
     if path.is_symlink() or (path.exists() and (
         not path.is_file() or git(root, "hash-object", "--no-filters", "--", rel) != blob
@@ -348,11 +376,7 @@ def bare_urls(text, destinations):
 
 def verify_source(root, ref, path, fragment, release_tag, replaced):
     if ref == "branch/main":
-        ref = "refs/remotes/origin/main"
-        try:
-            git(root, "rev-parse", "--verify", f"{ref}^{{commit}}")
-        except subprocess.CalledProcessError:
-            ref = "refs/heads/main"
+        ref = main_commit(root)
     elif ref.startswith("tag/"):
         if path and (not replaced or ref[4:] != release_tag):
             raise ValueError("only a replaced pre-release may pin a source file to its own tag")
@@ -388,6 +412,10 @@ def verify_forge(root, url, release_tag, replaced):
         raise ValueError("use the canonical HTTPS Forgejo URL")
     route = path.removeprefix(PROJECT_PATH)
     if RELEASE_URL.fullmatch(route) and not parts.fragment:
+        return
+    if (preview := RAW_PREVIEW.fullmatch(route)) and not parts.fragment:
+        if file_blob(root, main_commit(root), preview[1]) is None:
+            raise ValueError(f"{preview[1]} is missing as a regular file on main")
         return
     source = SOURCE_URL.fullmatch(route)
     if not source:
@@ -498,7 +526,7 @@ def validate(text, root, replaced=False):
     if not video:
         fail("lead", 0, "first line must be the empty Forgejo video with autoplay and controls")
     if not picture:
-        fail("lead", 1, "second line must be the Pages clip, matching WebP and exact blank image markup")
+        fail("lead", 1, "second line must use the Forgejo clip, matching WebP and exact blank image URLs")
     plain = mask_blocks(text)
     clean_lines = plain.splitlines()
     for index, line in enumerate(mask_inline_code(plain).splitlines()[1:], 1):
@@ -506,6 +534,12 @@ def validate(text, root, replaced=False):
             fail("lead", index, "only the lead line may embed a video")
     if picture:
         stem = picture[1]
+        try:
+            check_main_picture(root, stem, video[1] if video else None)
+        except ValueError as error:
+            fail("lead", 1, str(error))
+        except (OSError, subprocess.SubprocessError):
+            fail("lead", 1, "cannot verify picture files at main")
         if video:
             try:
                 check_clip(root, stem, video[1])
@@ -533,7 +567,7 @@ def validate(text, root, replaced=False):
         plain,
     )
     for number, target in sorted(destinations | set(bare_urls(mask_inline_code(plain), destinations))):
-        if (number == 1 and video) or (number == 2 and picture) or not absolute(target):
+        if (number == 1 and video) or not absolute(target):
             continue
         try:
             verify_forge(root, target, release_tag[1] if release_tag else None, replaced)
@@ -541,6 +575,10 @@ def validate(text, root, replaced=False):
             fail("forge", number - 1, f"{target}: {error}")
         except (OSError, subprocess.SubprocessError):
             fail("forge", number - 1, f"{target}: the source ref or file does not exist in this repository")
+    forge_lines = {line for rule, line, _ in problems if rule == "forge"}
+    for number, line in enumerate(lines, 1):
+        if number not in forge_lines and FORBIDDEN_ADDRESS.search(unquote(unescape(line))):
+            fail("forge", number - 1, "use a Forgejo URL for project links")
     for number, snippet in parsed.bad:
         fail("link", number - 1, f"malformed Markdown link {snippet!r}")
     for number, label in parsed.refs:

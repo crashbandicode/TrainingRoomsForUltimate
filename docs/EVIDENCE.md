@@ -236,7 +236,7 @@ Visual issue in this take: after the first handle action, the helper HUD redraws
 | Installed file and Eden results | [Fixed build](#evidence-rc15-installs--fixed-build) |
 
 Through 2026-11-27. These receipts support [the rc.15 release notes](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15). For the shipped build, see
-[stable release v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0). Three claims are kept apart:
+[stable release v0.4.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.1). Three claims are kept apart:
 
 - **Installed:** the plugin file on the card was read back and matched the build. This is a deployment check.
 - **Tested in Eden:** a named run gave a verdict for a row, on the build named with it.
@@ -401,7 +401,7 @@ each gate's own; they were not compared test by test here.
 | 2026-11-26 about 11:53 | install 5 | Moving an Off stage fighter into the ground left it grounded as the crosshair moved away. | Still present in install 6. The [preview smoke test](#evidence-rc15-installs--smoke-tests-on-the-release-file) observed the fighter lift again. |
 | 2026-11-26 about 11:53 | install 5 | Guard the Edge: the fighter sometimes starts slightly off the chosen spot, and not the same way each round. With one off-stage spot over ten rounds, the first two were in one place, the third slightly lower, the fourth higher again. | The [Eden comparison](#evidence-rc15-installs--guard-the-edge-release-points) found different first inputs and camera framing, not different release coordinates. It did not measure the operator's console rounds. |
 | 2026-11-26 12:29 | install 6 | The game crashed right after A on the title screen; the operator guessed it is intermittent. | No TrainingRooms frame is in the crash, and its owner is not established. The game's resource inflate thread faulted in the game's own copy into a fresh block, for a stock file; ARCropolis only forwards that call. The block's first page could not be written, and what left the heap in that state is not known (inbox 13:35:17Z, tr-primary-2; `artifacts/phase23/hw-crash-20261126-1229Z/SUMMARY.md`). A May 25 report predating TrainingRooms has the same signature. Under investigation by another lane; no fix was tested. Not listed as a TrainingRooms issue. |
-| 2026-11-26 about 12:41 | install 6 | Scrubbing showed positions, not moves. A recorded/current fighter choice was requested for each side. | Both followed install 6: [preview results](#evidence-rc15-installs--smoke-tests-on-the-release-file), [fixed editor](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.2.0-rc.15#tested-on). Uneven movement wasn't diagnosed. |
+| 2026-11-26 about 12:41 | install 6 | Scrubbing showed positions, not moves. A recorded/current fighter choice was requested for each side. | Both followed install 6: [preview results](#evidence-rc15-installs--smoke-tests-on-the-release-file), [fixed editor](#evidence-rc15-installs--fixed-build). Uneven movement wasn't diagnosed. |
 
 <a id="evidence-rc15-installs--guard-the-edge-release-points"></a>
 
