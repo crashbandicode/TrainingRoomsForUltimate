@@ -103,15 +103,20 @@ pub(super) unsafe fn retains_trace_source(source: trace_hit::Source) -> bool {
 pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Option<()> {
     if !READY.load(Ordering::Acquire) { return None; }
     let owner = hitbox::trace_combat_owner(at)?;
-    if owner == root { return Some(()); }
-    if !matches!(owner >> 28, 1 | 4) || owner == issuer || !state_natives::object_is_active(owner) {
-        return None;
+    if owner != root {
+        if !matches!(owner >> 28, 1 | 4) || owner == issuer || !state_natives::object_is_active(owner) {
+            return None;
+        }
+        let parent = state_natives::object_accessor(owner);
+        if !btt::pointer_ok(parent) || !fields::object(parent) || natives::battle_object_id(parent) != owner
+            || hitbox::trace_combat_owner(parent)? != root
+        {
+            return None;
+        }
     }
-    let parent = state_natives::object_accessor(owner);
-    if !btt::pointer_ok(parent) || !fields::object(parent) || natives::battle_object_id(parent) != owner {
-        return None;
-    }
-    (hitbox::trace_combat_owner(parent)? == root).then_some(())
+    #[cfg(feature = "diag")]
+    crate::runtime::diag_reload::path_event(34, u64::from(issuer), [0.0; 2], u64::from(owner), u64::from(root));
+    Some(())
 }
 
 /// The pool and ring keep their original order. The command receipts then
