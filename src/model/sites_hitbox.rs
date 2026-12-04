@@ -133,3 +133,28 @@ pub fn grader_usable(usable: impl Fn(&Site) -> bool) -> bool {
     GRADER_ROWS.iter().all(|(name, _)| SITES.iter().find(|site| site.name == *name).is_some_and(&usable))
         && GRADER_NEEDS.iter().all(|name| SITES.iter().find(|site| site.name == *name).is_some_and(&usable))
 }
+
+
+/// Independent consumers of the one native damage-contact hook.
+#[derive(Clone, Copy)]
+pub struct DamageReaders {
+    pub grader: bool,
+    pub eggs: bool,
+}
+
+impl DamageReaders {
+    pub fn admit(display_on: bool, hitbox_on: bool, usable: &impl Fn(&Site) -> bool) -> Self {
+        let shared = ["spacing_hit_handler", "spacing_hit_entry"].iter()
+            .all(|name| SITES.iter().find(|site| site.name == *name).is_some_and(usable));
+        // Hitbox already owns the damage-record layout, slot/attacker fields and
+        // primary actor readers. The grader's hurt-shape and hit-pair rows are optional.
+        Self { grader: display_on && grader_usable(usable), eggs: hitbox_on && shared }
+    }
+
+    pub fn any(self) -> bool { self.grader || self.eggs }
+
+    pub fn dispatch(self, grade: impl FnOnce(), egg: impl FnOnce()) {
+        if self.eggs { egg(); }
+        if self.grader { grade(); }
+    }
+}

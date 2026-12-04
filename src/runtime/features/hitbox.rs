@@ -569,12 +569,19 @@ unsafe fn eggs_floors(run: &mut eggs::Run, at: usize) {
     }
 }
 
+/// Secondary bodies and articles need a separate ID-to-accessor getter. The
+/// primary fighter remains available from the already admitted fighter manager.
+unsafe fn optional_actor_accessor(id: u32) -> Option<usize> {
+    if !game::granted(crate::model::sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET) { return None; }
+    Some(state_natives::object_accessor(id))
+}
+
 /// Use the native fighter-entry work id for secondary bodies, as the normal
 /// Eggs pass does. A projectile can never borrow its owner's entry here.
 unsafe fn egg_player_body(source: u32, p1: usize) -> Option<usize> {
     if natives::battle_object_id(p1) == source { return Some(p1); }
     if source >> 28 != 0 || !state_natives::object_is_active(source) { return None; }
-    let at = state_natives::object_accessor(source);
+    let at = optional_actor_accessor(source)?;
     (trace_source(at)?.object == source && natives::is_fighter(at)
         && (ENTRY_WORK_READY.load(Ordering::Acquire) || ensure_ready())
         && natives::get_int(at, ENTRY_WORK.load(Ordering::Acquire)) == 0).then_some(at)
@@ -584,10 +591,11 @@ unsafe fn egg_player_body(source: u32, p1: usize) -> Option<usize> {
 /// game read for this consumer inside the ruled CPU practice scene and target.
 pub(super) fn egg_native_needed() -> bool {
     super::practice::is(Game::Eggs) && egg_cpu_target() && filtered_cpu_contacts()
-        && !eggs_finished() && trace_scene_live()
+        && !eggs_finished()
 }
 
 pub(super) unsafe fn egg_native_hit(module: usize, entry: usize, slot: u8) -> Option<()> {
+    if !INSTALLED.load(Ordering::Acquire) || !egg_native_needed() || !trace_scene_live() { return None; }
     let primary = [1, LOBBY_CPU_ENTRY][usize::from(scene::current()? == Scene::Lobby)];
     let cpu = natives::module_accessor(primary)?;
     (trace_fields::child(cpu, sites_hitbox::damage_record::MODULE)? == module).then_some(())?;
@@ -626,7 +634,7 @@ unsafe fn capture_egg_cpu_contact(entry: usize, slot: u8, generation: u32) -> Op
             } else {
                 if !hitbox_choice::eggs_projectiles() || !matches!(attacker >> 28, 1 | 4) { return Some(()); }
                 if !state_natives::object_is_active(attacker) { return None; }
-                let at = state_natives::object_accessor(attacker);
+                let at = optional_actor_accessor(attacker)?;
                 (trace_source(at)?.object == attacker).then_some(())?;
                 super::btt_projectiles::owns_trace_issuer(root, attacker, at)?;
                 at
