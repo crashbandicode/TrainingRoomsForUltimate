@@ -26,6 +26,7 @@ def main():
     dispatch = poll[poll.rindex("\n    dispatch("):poll.rindex("\n    hide")]
     functions = "\n".join(item(btt, name) for name in (
         "pub fn phase(", "fn red(", "fn ready(", "fn restart(", "pub fn take_ask(",
+        "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
         "pub fn take_reload(", "pub fn feed_cursor(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
         "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
@@ -34,7 +35,7 @@ def main():
         "pub fn pass_indexed_with_key(", "pub fn target_position(", "fn sampled_position(", "pub fn target_key(",
     ))
     probe = r"""
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 PHASE
 PAD
@@ -90,6 +91,7 @@ impl Btt {
     fn done(&mut self) { self.phase = Phase::Done; }
     fn none(&mut self) {}
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
+    fn wrong_feedback(&mut self, _: u32, _: bool) {}
     // The production Plus branch and hot-five Load call are the only placement
     // controls this probe sends. Cursor, camera and other controls are absent.
     fn placing(&mut self, p: Pad, _: u16, _: fn(i32, [f32; 2], [f32; 2]) -> [f32; 2]) {
@@ -120,7 +122,8 @@ static COURSE_FENCE: CourseFence = CourseFence::new();
 static COURSE_EPOCH: AtomicU32 = AtomicU32::new(0);
 RETIRE_FN
 fn publish_course_roots(_: &Btt) {}
-static GEOMETRY_READY: AtomicBool = AtomicBool::new(true);
+GEOMETRY_STATE
+CONTACT_READY
 static WRITER_BUSY: AtomicBool = AtomicBool::new(false);
 struct Rules;
 struct Definition { selections: [u8; 0] }
@@ -131,13 +134,15 @@ impl Rules {
     fn get(&self, _: RuleHandle) -> Option<Definition> { Some(Definition { selections: [] }) }
 }
 fn publish_course_rules(mode: &Btt, _: Option<bool>) {
-    GEOMETRY_READY.store(mode.paths_current() && mode.pending_hot().is_none(), Ordering::Release);
+    let state = if !mode.paths_current() || mode.pending_hot().is_some() { GEOMETRY_UNREADY }
+        else if mode.has_moving_paths() { GEOMETRY_MOVING } else { GEOMETRY_STATIC };
+    COURSE_GEOMETRY.store(state, Ordering::Release);
 }
 fn sync_course_geometry(mode: &mut Btt) -> bool {
     publish_course_rules(mode, None);
     mode.paths_current()
 }
-fn course_snapshot_ready() -> bool { !COURSE_FENCE.pending() && GEOMETRY_READY.load(Ordering::Acquire) }
+SNAPSHOT_READY
 COMMIT_HOT
 static START_SAVE: AtomicBool = AtomicBool::new(true);
 enum Game { Btt }
@@ -157,6 +162,79 @@ mod model {
     }
 }
 DISPATCH_FN
+
+#[derive(Clone, Copy)]
+enum Contact { Ordinary, Selected(u32, f32) }
+#[derive(PartialEq)]
+enum Verdict { Wrong }
+struct TraceHit;
+struct Attempt;
+impl Attempt { fn flash_mask(&self) -> u32 { 0 } }
+struct Frame;
+impl Frame {
+    fn resolve(&mut self, _: &mut Attempt, _: usize) -> (Option<(u32, f32)>, Verdict) { unreachable!() }
+}
+struct Options { flash: bool }
+struct Precision { options: Options, attempt: Attempt, frame: Frame }
+impl Precision {
+    fn prepare_attempt(&mut self, _: &mut Btt, _: &Definition, _: u64) { unreachable!() }
+    fn gather_precision(&mut self, _: &mut Btt, _: usize, _: u8, _: bool, _: &Definition, _: (&[TraceHit], bool)) { unreachable!() }
+}
+struct Mutex;
+impl Mutex { fn try_lock(&self) -> Option<&mut Precision> { None } }
+static PRECISION: std::sync::OnceLock<Mutex> = std::sync::OnceLock::new();
+fn with_course_definition<T>(read: impl FnOnce(Option<(&Definition, u64)>) -> T) -> T {
+    assert!(WRITER_BUSY.load(Ordering::Acquire));
+    read(None)
+}
+SCORE_ATTEMPT
+
+fn score_with_writer_held(b: &mut Btt, id: FixedPath<48>) {
+    let score = |b: &mut Btt, contact: bool, slots: &mut Vec<usize>| unsafe {
+        score_attempt(b, 0, true, 0, false, (&[], false), |slot, spot, _, kind| {
+            assert!(matches!(kind, Contact::Ordinary));
+            slots.push(slot);
+            contact.then_some(spot)
+        })
+    };
+    assert!(COURSE_FENCE.begin());
+    for (geometry, contact) in [(GEOMETRY_UNREADY, false), (GEOMETRY_STATIC, true), (GEOMETRY_MOVING, false)] {
+        COURSE_GEOMETRY.store(geometry, Ordering::Release);
+        assert_eq!(course_contact_ready(), contact);
+        assert!(!course_snapshot_ready());
+    }
+    COURSE_FENCE.complete();
+    assert!(course_contact_ready(), "current moving geometry resumes when the course fence clears");
+    COURSE_GEOMETRY.store(GEOMETRY_STATIC, Ordering::Release);
+    WRITER_BUSY.store(true, Ordering::Release);
+    b.purple = 2;
+    b.attempt_change = None;
+    let mut slots = Vec::new();
+    assert_eq!(score(b, false, &mut slots), 0);
+    assert_eq!(slots, [1], "a static ordinary purple must still be checked with the writer held");
+    assert_eq!((b.phase, b.frames, b.broken), (Phase::Running, 1, 0));
+
+    slots.clear();
+    b.path_signature = 1;
+    assert_eq!(score(b, true, &mut slots), 0);
+    assert!(slots.is_empty(), "a moving course cannot score with precision held");
+    assert_eq!(b.frames, 1);
+    b.path_signature = 0;
+    b.paths_handle = RuleHandle(90);
+    assert_eq!(score(b, true, &mut slots), 0);
+    assert!(slots.is_empty(), "a course must not use the preceding geometry");
+    b.paths_handle = b.rules;
+    b.pending_hot = Some(Hot { id, name: FixedPath("pending"), n: 1, at: b.at, purple: 0, rules: RuleHandle(91) });
+    assert_eq!(score(b, true, &mut slots), 0);
+    assert!(slots.is_empty(), "a pending hot selection must suppress the preceding course");
+    b.pending_hot = None;
+    assert_eq!(score(b, true, &mut slots), 1);
+    assert_eq!((b.phase, b.attempt_change), (Phase::Ready, Some(AttemptChange::Retry)));
+    b.phase = Phase::Running;
+    b.reload = false;
+    WRITER_BUSY.store(false, Ordering::Release);
+}
+
 struct Sample { held: u16, pressed: u16 }
 fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let sample = Sample { held, pressed };
@@ -222,6 +300,27 @@ fn main() {
     poll(&mut b, 1, 1, false);
     b.pass_indexed(true, |_, _| false);
     assert_eq!((COURSE.state() & CourseStart::MASK, b.phase, b.frames), (0, Phase::Running, 1));
+    score_with_writer_held(&mut b, id);
+    ASKS.0.lock().unwrap().clear();
+    b.phase = Phase::Placing;
+    let next = b.five[0].as_mut().unwrap();
+    next.id = FixedPath("second-course");
+    next.rules = RuleHandle(8);
+    WRITER_BUSY.store(true, Ordering::Release);
+    poll(&mut b, bit(PLUS), bit(PLUS), true);
+    assert!(b.pending_hot().is_some());
+    assert_eq!(COURSE.state() & CourseStart::MASK, 0, "same-poll Load and Plus started the old bound save");
+    assert!(ASKS.0.lock().unwrap().is_empty(), "no worker request may leave before the layout is committed");
+    WRITER_BUSY.store(false, Ordering::Release);
+    poll(&mut b, 0, 0, false);
+    assert_eq!(b.rules, RuleHandle(8));
+    let asks = ASKS.0.lock().unwrap();
+    let [(use_epoch, Ask::Use(10, actual_id)), (race_epoch, Ask::Race(_))] = asks.as_slice() else {
+        panic!("the retained start must follow the new layout binding: {asks:?}");
+    };
+    assert_eq!(*actual_id, FixedPath("second-course"));
+    assert_eq!((*use_epoch, *race_epoch), (course_epoch(), course_epoch()));
+    drop(asks);
     close_options::check();
 }
 
@@ -303,6 +402,8 @@ mod close_options {
     }
 }
 """
+    geometry = runtime[runtime.index("const GEOMETRY_UNREADY:"):
+                       runtime.index(";", runtime.index("static COURSE_GEOMETRY:")) + 1]
     replacements = dict([
         ("PHASE", item(btt, "pub enum Phase")),
         ("PAD", item(btt, "pub struct Pad")),
@@ -318,6 +419,10 @@ mod close_options {
         ("DISPATCH_FN", item(runtime, "fn dispatch(").replace("super::states", "states").replace("super::hitbox", "hitbox")),
         ("DISPATCH", dispatch),
         ("COMMIT_HOT", item(runtime, "fn commit_hot_load(")),
+        ("SCORE_ATTEMPT", item(runtime, "unsafe fn score_attempt(")),
+        ("GEOMETRY_STATE", geometry),
+        ("CONTACT_READY", item(runtime, "fn course_contact_ready(")),
+        ("SNAPSHOT_READY", item(runtime, "fn course_snapshot_ready(")),
         ("COURSE_EPOCH_STRUCT", "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n" + item(runtime, "struct CourseEpoch")),
         ("COURSE_EPOCH_ROOT_FN", item(runtime, "fn course_epoch(").replace("super::practice", "practice")),
         ("COURSE_EPOCH_FN", item(runtime, "fn course_epoch(")),
