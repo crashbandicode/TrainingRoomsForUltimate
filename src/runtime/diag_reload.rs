@@ -103,7 +103,35 @@ fn poll_cycle() {
     crate::runtime::roster::character_roster::body_bank::set_diag_cycle(bits);
 }
 
+/// An opt-in profile only seeds the course when Start opens an empty layout.
+static PATH_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn path_requested() -> bool {
+    PATH_REQUESTED.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Breakpoint for an Eden records point. Hooks pass only integers, no log writer.
+#[inline(never)]
+#[no_mangle]
+pub extern "C" fn btt_path_sample(event: u64, epoch: u64, object: u64, xy: u64, a: u64, b: u64) {
+    std::hint::black_box((event, epoch, object, xy, a, b));
+}
+
+pub fn pack_floats([x, y]: [f32; 2]) -> u64 {
+    (u64::from(x.to_bits()) << 32) | u64::from(y.to_bits())
+}
+
+pub fn path_event(event: u64, object: u64, [x, y]: [f32; 2], a: u64, b: u64) {
+    if path_requested() {
+        let xy = pack_floats([x, y]);
+        btt_path_sample(event, u64::from(crate::runtime::features::hitbox::trace_tick()), object, xy, a, b);
+    }
+}
+
 fn poll() {
+    if !path_requested() && request("diag-btt-path.req").is_some() {
+        PATH_REQUESTED.store(true, std::sync::atomic::Ordering::Release);
+    }
     poll_item_request();
     poll_egg_request();
     poll_pause_dump();

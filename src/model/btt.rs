@@ -24,6 +24,10 @@ use super::storage::FixedPath;
 use super::store::{lowest_free, Record, Store, StoreError};
 use super::trace_hit::TraceKey;
 
+#[cfg(any(test, feature = "diag"))]
+#[path = "btt_motion.rs"]
+mod motion;
+
 pub const ROW: &str = "btt";
 pub const ROW_PLACE: &str = "btt_place";
 pub const ROW_LAYOUTS: &str = "btt_layouts";
@@ -618,6 +622,10 @@ pub struct Btt {
     /// The current layout, which of its targets this run has broken, and the cursor.
     at: [[f32; 2]; MAX],
     n: usize,
+    #[cfg(any(test, feature = "diag"))]
+    path: Option<motion::MotionPath<2>>,
+    #[cfg(any(test, feature = "diag"))]
+    path_generation: u32,
     broken: u64,
     attempt_change: Option<AttemptChange>,
     wrong_flash: u32,
@@ -671,6 +679,10 @@ impl Btt {
         phase: Phase::Off,
         at: [[0.0; 2]; MAX],
         n: 0,
+        #[cfg(any(test, feature = "diag"))]
+        path: None,
+        #[cfg(any(test, feature = "diag"))]
+        path_generation: 0,
         broken: 0,
         attempt_change: None,
         wrong_flash: 0,
@@ -735,6 +747,35 @@ impl Btt {
         &self.at[..self.n]
     }
 
+    /// The sample committed by the last keeper pass, or the anchor before the first one.
+    pub fn target_position(&self, slot: usize) -> [f32; 2] {
+        self.position_at(slot, self.frames.saturating_sub(1))
+    }
+
+    /// The pose the next accepted keeper pass will score.
+    pub fn next_target_position(&self, slot: usize) -> [f32; 2] {
+        self.position_at(slot, self.frames)
+    }
+
+    fn position_at(&self, slot: usize, _tick: u32) -> [f32; 2] {
+        let anchor = self.at[slot];
+        #[cfg(any(test, feature = "diag"))]
+        if let Some(path) = self.path.as_ref().filter(|_| slot == motion::SPIKE_SLOT) {
+            return path.position(anchor, _tick);
+        }
+        anchor
+    }
+
+    /// Moving helpers retain their identity over a run and retire on a new attempt.
+    pub fn target_key(&self, _slot: usize, [x, y]: [f32; 2]) -> u64 {
+        #[cfg(any(test, feature = "diag"))]
+        if self.path.is_some() && _slot == motion::SPIKE_SLOT {
+            // These high bits encode an infinite or NaN x, outside finite static XY.
+            return 0xff80_0000_0000_0000 | (u64::from(self.path_generation) << 8) | _slot as u64;
+        }
+        (u64::from(x.to_bits()) << 32) | u64::from(y.to_bits())
+    }
+
     pub fn course_rules(&self) -> RuleHandle { self.rules }
 
     #[cfg(any(test, target_os = "switch"))]
@@ -764,7 +805,11 @@ impl Btt {
     }
 
     fn best_key(&self) -> u64 {
-        key(self.layout(), self.purple) ^ self.course_signature.rotate_left(17) ^ self.assignment_signature.rotate_left(39)
+        let layout = key(self.layout(), self.purple);
+        // The fixed diagnostic course has its own session best at the same anchor.
+        #[cfg(any(test, feature = "diag"))]
+        let layout = if self.path.is_some() { layout ^ 0xa9ac_7d21_558e_5cc3 } else { layout };
+        layout ^ self.course_signature.rotate_left(17) ^ self.assignment_signature.rotate_left(39)
     }
 
     fn red(&self) -> u64 {
@@ -778,9 +823,20 @@ impl Btt {
     /// Each breakable slot keeps its index as other targets are broken.
     pub fn lockon_spots(&self) -> [Option<[f32; 2]>; MAX] {
         core::array::from_fn(|i| {
-            (self.phase == Phase::Running && i < self.n && self.broken >> i & 1 == 0)
-                .then_some(self.at[i])
+            self.lockon_slot_live(i).then(|| self.target_position(i))
         })
+    }
+
+    /// Native helpers can use the committed pose or the pose for the next interval.
+    pub fn lockon_targets(&self, next: bool) -> [Option<super::lockon::Target>; MAX] {
+        core::array::from_fn(|slot| self.lockon_slot_live(slot).then(|| {
+            let at = if next { self.next_target_position(slot) } else { self.target_position(slot) };
+            super::lockon::Target { key: self.target_key(slot, at), at }
+        }))
+    }
+
+    fn lockon_slot_live(&self, slot: usize) -> bool {
+        self.phase == Phase::Running && slot < self.n && self.broken >> slot & 1 == 0
     }
 
     pub fn practice_fields(&self) -> super::practice_state::Fields {
@@ -821,7 +877,7 @@ impl Btt {
         let whole = live.map(|i| {
             let purple = self.purple >> i & 1 != 0;
             let wrong = self.phase == Phase::Running && !purple && self.wrong_flash >> i & 1 != 0;
-            (self.at[i], EggLook { purple, wrong, ..EGG_WHOLE })
+            (self.target_position(i), EggLook { purple, wrong, ..EGG_WHOLE })
         });
         let bursts = self.bursts.into_iter().flatten().map(eggs::burst);
         let cursor = self.cursor().map(|c| (c, pointer));
@@ -917,7 +973,44 @@ impl Btt {
         (self.seen, self.calm) = (b, if same { self.calm.saturating_add(1) } else { 0 });
     }
 
+    /// Explicit diagnostic fixture for a fresh, empty placement. It belongs only
+    /// to this session and follows the ordinary Ready and Retry lifecycle.
+    #[cfg(any(test, feature = "diag"))]
+    pub fn start_path_spike(&mut self, anchor: [f32; 2]) -> bool {
+        if self.phase != Phase::Placing || self.n != 0 || !anchor.into_iter().all(f32::is_finite) {
+            return false;
+        }
+        self.at[motion::SPIKE_SLOT] = anchor;
+        self.n = 1;
+        self.purple = 0;
+        self.replace_course_rules(RuleHandle::ANY);
+        self.path = Some(motion::MotionPath::new(motion::SPIKE_PATH, motion::SPIKE_SPEED));
+        self.restart(AttemptChange::Fresh);
+        true
+    }
+
+    /// Keeper frame count and helper identity for the diagnostic trace.
+    #[cfg(any(test, feature = "diag"))]
+    pub fn path_sample(&self) -> Option<(u32, u64)> {
+        self.path.as_ref().map(|_| {
+            let slot = motion::SPIKE_SLOT;
+            (self.frames, self.target_key(slot, self.at[slot]))
+        })
+    }
+
+    #[cfg(any(test, feature = "diag"))]
+    fn discard_path_spike(&mut self) {
+        if self.path.take().is_some() {
+            self.n = 0;
+            self.broken = 0;
+            self.bursts = [None; 2];
+            self.layout_pending = false;
+        }
+    }
+
     fn start(&mut self) {
+        #[cfg(any(test, feature = "diag"))]
+        self.discard_path_spike();
         self.ground = self.here;
         let [x, y] = bounds(self.range, self.view, self.ground);
         (self.phase, self.broken, self.bursts) = (Phase::Placing, 0, [None; 2]);
@@ -927,6 +1020,10 @@ impl Btt {
     }
 
     fn ready(&mut self, change: AttemptChange) {
+        #[cfg(any(test, feature = "diag"))]
+        if self.path.is_some() {
+            self.path_generation = self.path_generation.wrapping_add(1);
+        }
         if self.attempt_change != Some(AttemptChange::Fresh) {
             self.attempt_change = Some(change);
         }
@@ -949,6 +1046,8 @@ impl Btt {
         if stage == self.stage {
             return false;
         }
+        #[cfg(any(test, feature = "diag"))]
+        self.discard_path_spike();
         let old = self.kept.iter().position(|k| k.stage == self.stage);
         let i = old.unwrap_or_else(|| {
             self.kept.rotate_left(1);
@@ -973,6 +1072,8 @@ impl Btt {
         (self.was, self.rep, self.clean, self.msg) = (0, 0, false, (FixedPath::new(), 0));
         match (on, place || self.red() == 0) {
             (false, _) => {
+                #[cfg(any(test, feature = "diag"))]
+                self.discard_path_spike();
                 self.phase = Phase::Off;
                 self.attempt_change = None;
                 self.wrong_flash = 0;
@@ -1138,6 +1239,8 @@ impl Btt {
 
     /// A saved layout becomes the layout, still Placing, to edit or start (the chord, or Load on the Saved layouts screen).
     pub fn apply(&mut self, h: Hot) {
+        #[cfg(any(test, feature = "diag"))]
+        self.discard_path_spike();
         self.unchecked = 0;
         (self.at, self.n, self.purple) = (h.at, usize::from(h.n).min(MAX), h.purple);
         self.replace_course_rules(h.rules);
@@ -1163,6 +1266,11 @@ impl Btt {
     }
 
     pub fn pass_indexed(&mut self, tick: bool, mut hit: impl FnMut(usize, [f32; 2]) -> bool) -> u8 {
+        self.pass_indexed_with_key(tick, |slot, at, _| hit(slot, at))
+    }
+
+    /// Score the committed sample and supply its native helper identity.
+    pub fn pass_indexed_with_key(&mut self, tick: bool, mut hit: impl FnMut(usize, [f32; 2], u64) -> bool) -> u8 {
         let was = self.broken;
         eggs::age(&mut self.bursts, tick);
         if tick && matches!(self.phase, Phase::Ready | Phase::Running) { self.msg.1 = self.msg.1.saturating_sub(1); }
@@ -1170,16 +1278,19 @@ impl Btt {
             Phase::Running => {
                 self.frames += u32::from(tick);
                 for i in 0..self.n {
-                    if self.broken >> i & 1 == 0 && hit(i, self.at[i]) {
+                    if self.broken >> i & 1 != 0 {
+                        continue;
+                    }
+                    let at = self.target_position(i);
+                    if hit(i, at, self.target_key(i, at)) {
                         if self.purple >> i & 1 != 0 {
-                            let at = self.at[i];
                             self.restart(AttemptChange::Retry);
                             self.bursts[0] = Some((at, 0));
                             self.say(false, format_args!("Purple target broken: start over"));
                             return 1;
                         }
                         self.broken |= 1 << i;
-                        self.bursts = [Some((self.at[i], 0)), self.bursts[0]];
+                        self.bursts = [Some((at, 0)), self.bursts[0]];
                     }
                 }
                 if self.broken & self.red() == self.red() {
