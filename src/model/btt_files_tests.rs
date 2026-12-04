@@ -446,7 +446,8 @@ fn fixture_paths() -> Vec<SavedPath> {
 #[test]
 fn any_hit_layout_keeps_inactive_rules_through_save_and_load() {
     let mut value: serde_json::Value = serde_json::from_slice(MOVING_V4).unwrap();
-    value["precision"]["options"]["any_hit"] = true.into();
+    value["precision"]["options"].as_object_mut().unwrap().remove("random");
+    value["precision"]["options"]["any"] = true.into();
     let mut layout: Layout = serde_json::from_value(value).unwrap();
     let root = dir("any-hit-with-choices");
     let store = library(&root);
@@ -454,7 +455,7 @@ fn any_hit_layout_keeps_inactive_rules_through_save_and_load() {
     let saved = store.load(&id).unwrap();
     assert_eq!(saved.schema_version, 4);
     assert_eq!(saved.precision.selections, fixture_precision().selections);
-    assert_eq!(serde_json::to_value(&saved.precision.options).unwrap()["any_hit"], true);
+    assert_eq!(serde_json::to_value(&saved.precision.options).unwrap()["any"], true);
     let mut bank = CourseRuleBank::new();
     let off = bank.intern_layout(&saved).unwrap();
     assert!(!bank.geometry(off).unwrap().2, "ordinary scoring must not request trace hit identity");
@@ -462,6 +463,25 @@ fn any_hit_layout_keeps_inactive_rules_through_save_and_load() {
     let on = bank.intern_layout(&layout).unwrap();
     assert!(bank.geometry(on).unwrap().2);
     assert_eq!(bank.get(off).unwrap().selections, bank.get(on).unwrap().selections);
+}
+
+#[test]
+fn any_hit_fits_a_previously_full_precision_record() {
+    let mut layout: Layout = serde_json::from_slice(MOVING_V4).unwrap();
+    let template = layout.precision.selections[0];
+    layout.precision.selections = (0..45).map(|i| CourseSelection {
+        key: TraceKey { line: if i < 42 { 1_000_000_000 + u64::from(i) } else { 10 + u64::from(i) }, ..template.key },
+        number: i,
+    }).collect();
+    layout.validate().unwrap();
+    let bytes = serde_json::to_vec(&layout.precision).unwrap().len();
+    assert_eq!(bytes, 4087);
+    layout.precision.options.random = false;
+    layout.precision.options.any_hit = true;
+    let encoded = layout.validated_bytes().unwrap();
+    let loaded: Layout = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(loaded, layout);
+    assert!(serde_json::to_vec(&loaded.precision).unwrap().len() <= bytes);
 }
 
 #[test]
