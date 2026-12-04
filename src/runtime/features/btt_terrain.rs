@@ -82,6 +82,7 @@ impl LiveTerrain {
         geometry::point(
             native.blast,
             at,
+            mapped(self.stage, at, at),
             |a, b| native.solid(a, b),
             &mut &native.ray,
         )
