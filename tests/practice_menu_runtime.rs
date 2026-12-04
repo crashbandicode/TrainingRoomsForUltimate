@@ -937,7 +937,8 @@ fn every_wizard_is_lowered_by_the_menu_and_by_its_own_frame() {
     assert!(reset.contains("WIZARDS.set_up(Kind::TechPlacing, false)"), "an interrupted placing view closes");
     let poll = item(&btt, "pub unsafe fn poll(");
     let pass = item(&btt, "unsafe fn pass(");
-    assert!(pass.contains("!on && mode.phase() != Phase::Off") && pass.contains("mode.close_menu(on, start.unwrap_or_default())"), "the stopped game leaves Placing");
+    let stopped = pass.split_once("if !on && mode.phase() != Phase::Off {").unwrap().1.split_once("} else").unwrap().0;
+    assert!(stopped.contains("mode.close_menu(false, false)"), "the stopped game leaves Placing before an editor start is considered");
     assert!(item(&btt, "fn retire_departed_mode(").contains("mode.close_menu(false, false)"), "leaving practice stops Placing");
     assert!(item(&btt, "pub fn reading()").contains("running()") && item(&btt, "pub fn idle()").contains("!reading()"), "a published phase keeps the pass that lowers it");
     let paired = |body: &str| ["phase", "mode.phase()"].iter().any(|value| {
