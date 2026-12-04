@@ -73,7 +73,7 @@ fn removed_slot_stays_static_on_reuse_and_stays_removed_in_kept_layout_and_save(
     mode.feed(Pad::default());
     assert_eq!(mode.n, 2);
     mode.cursor = [48.0, 24.0];
-    mode.put();
+    mode.put(mode.cursor, false);
     assert_eq!(mode.n, 2, "the replacement remains outside the active layout until confirmed");
     mode.check_placements(|_| PointCheck::Legal);
     assert_eq!(mode.n, 3);

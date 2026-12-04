@@ -25,7 +25,7 @@ def main():
     fighter_pass = item(runtime, "unsafe fn pass(")
     placing = item(btt, "fn placing(")
     assert "format_args!(\"{UNVERIFIED_POSITION}\")" in placing, "an early A must report its refusal"
-    assert "mode.feed_cursor_with(pad, attack_stick, provisional, stop_trace_pen)" in poll, "only One Frame may publish an unverified step"
+    assert "mode.feed_snap_cursor(pad, attack_stick, provisional, stop_trace_pen," in poll, "only One Frame may publish an unverified step"
     warm = fighter_pass.index("btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage))")
     assert warm < fighter_pass.index("super::egg_zone::prepare_body(at, stage)")
     assert "mode.draw_cursor()" in fighter_pass, "native cursor diagnostics must observe the same publication as HUD"
@@ -38,6 +38,7 @@ def main():
     assert "ask.check_save(|point| check(point, None));" in placement, "held Save must use an independent axial witness"
     assert "mode.check_placements_with(scope, check)" in placement, "live A must retain its scoped proof"
     assert "terrain.certify_placement_point(point, chain_from)" in placement, "both callers share guarded admission"
+    check_work = item(fighter_pass, "if mode.placement_pending() || ASKS.has_held() {")
     check_placements = fighter_pass.index("check_placements_live(&mut mode, at, stage, save_at)")
     admission_start = fighter_pass.rindex("} else if ", 0, check_placements) + len("} else if ")
     placement_admission = fighter_pass[admission_start:fighter_pass.index("{", admission_start)].strip()
@@ -59,7 +60,7 @@ def main():
         "pub(crate) fn placement_pending(", "pub(crate) fn placement_step(", "fn start_placed(",
         "pub(crate) fn check_placements(", "pub(crate) fn check_placements_with(", "fn save(&mut self)",
         "pub fn red_mask(", "pub fn attempt_change(", "pub fn has_moving_paths(",
-        "pub fn take_reload(", "pub(crate) fn feed_cursor_with(", "fn feed_cursor_inner(", "fn load(&mut self, pick:", "pub fn apply(",
+        "pub fn take_reload(", "pub(crate) fn feed_snap_cursor(", "fn feed_cursor_inner(", "fn load(&mut self, pick:", "pub fn apply(",
         "pub(crate) fn pending_hot(", "pub(crate) fn commit_hot_load(", "pub(crate) fn cancel_hot_load(",
         "pub(crate) fn apply_used_layout(", "pub(crate) fn placement_revision(",
         "pub(crate) fn path_edit_matches(", "pub fn layout(", "pub fn course_rules(", "pub fn allowed_path_slots(", "pub fn paths_current(",
@@ -71,6 +72,7 @@ def main():
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 PHASE
+#[derive(Default)]
 PAD
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ATTEMPT_CHANGE
@@ -126,7 +128,13 @@ PLACEMENT_PROOF_IMPL
 impl Ask {
     SAVE_NEEDS_CHECK
 }
+#[derive(PartialEq)]
 enum PointCheck { Legal }
+SNAP_CHECK
+type SnapProject<'a> = dyn FnMut([f32; 2], [f32; 2]) -> Option<([f32; 2], [f32; 2])> + 'a;
+mod tech {
+    pub fn snap_hover(_:u32, _:[f32;2], _:[f32;2]) -> Option<([f32;2],[f32;2])> { unreachable!() }
+}
 fn point_refusal(_: PointCheck) -> Option<&'static str> { None }
 RADIUS_CONST
 APART_CONST
@@ -137,7 +145,7 @@ struct Btt {
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, queued_purple: u32, start_queued: bool, rules: RuleHandle,
     placement_revision: u32, terrain_load: Option<()>,
-    queued_proof: PlacementProof,
+    queued_proof: PlacementProof, queued_snap:u32,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
     pending_hot: Option<Hot>, allowed_paths: u32, paths_handle: RuleHandle, paths: motion::CompiledPaths,
     path_signature: u64, path_generation: u32, poses: [[[f32; 2]; 6]; 2],
@@ -152,6 +160,7 @@ impl Btt {
     fn discard_placements(&mut self) { self.queued = 0; self.start_queued = false; }
     fn clear_cursor_move(&mut self) {}
     fn placement_scope(&self) -> PlacementScope { PlacementScope { stage: self.stage, stamp: 0 } }
+    fn snap_session(&self) -> u32 { 1 }
     fn set_cursor_provisional(&mut self, _: bool) {}
     fn cursor_move_pending(&self) -> bool { false }
     fn preview_tick(&self) -> Option<u32> { None }
@@ -164,7 +173,7 @@ impl Btt {
     fn wrong_feedback(&mut self, _: u32, _: u32) {}
     // The production Plus branch and hot-five Load call are the only placement
     // controls this probe sends. Cursor, camera and other controls are absent.
-    fn placing(&mut self, p: Pad, _: u16, _: Option<bool>, _: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>) {
+    fn placing(&mut self, p: Pad, _: u16, _: Option<bool>, _: Option<&mut SnapProject<'_>>, _: impl FnMut(i32, [f32; 2], [f32; 2]) -> Option<[f32; 2]>) {
         let pressed = |x: u8| p.pressed & bit(x) != 0;
         let pick = 0;
         PLUS_BRANCH
@@ -241,6 +250,7 @@ mod egg_zone {
     pub fn with_main<T>(_: i32, _: Option<T>, _: impl FnOnce(&[[[f32; 2]; 2]]) -> T) -> Option<T> { None }
 }
 mod model {
+    pub mod chords { pub mod logical { pub const L:u8=4; pub const ZR:u8=7; } }
     pub mod game_speed {
         #[derive(PartialEq)]
         pub enum Speed { X1, OneFrame }
@@ -337,6 +347,7 @@ fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let save = false;
     let save_at = save_epoch();
     let provisional = false;
+    let snap_owned = false;
     SELECT
     let _ = sync_course_geometry(&mut mode);
     DISPATCH
@@ -419,7 +430,7 @@ fn main() {
         bursts: [None; 2], frames: 0, left: 0, neutral_sticks: 0, clean: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
         attempt_change: None, wrong_flash: 0, queued: 0, queued_purple: 0, start_queued: false, rules: RuleHandle(0),
-        placement_revision: 0, terrain_load: None, queued_proof: PlacementProof::EMPTY, course_signature: 1, assignment_signature: 2,
+        placement_revision: 0, terrain_load: None, queued_proof: PlacementProof::EMPTY, queued_snap:0, course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
             at: saved, purple: 0, rules: RuleHandle(7) })],
         ask: None, pending_hot: None, allowed_paths: u32::MAX, paths_handle: RuleHandle::ANY,
@@ -576,12 +587,14 @@ fn check_primary_placement_admission(mode: &mut Btt) {
     let mut dispatched = 0;
     let mut pass = |mode: &mut Btt, at| {
         PLACEMENT_ADMISSION
-            certified += 1;
-            mode.queued = 0;
-            mode.start_queued = false;
-            if ASKS.has_held() {
-                discard_held_saves();
-                dispatched += 1;
+            CHECK_WORK
+                certified += 1;
+                mode.queued = 0;
+                mode.start_queued = false;
+                if ASKS.has_held() {
+                    discard_held_saves();
+                    dispatched += 1;
+                }
             }
         }
         (certified, dispatched)
@@ -889,7 +902,8 @@ mod close_options {
         ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
         ("FUNCTIONS", functions),
-        ("SELECT", select.replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
+        ("SNAP_CHECK", item(btt, "pub(crate) fn snap_point_check(")),
+        ("SELECT", select.replace("super::tech", "tech").replace("super::states", "states").replace("super::egg_zone", "egg_zone")),
         ("COURSE_IMPL", item(btt, "impl CourseStart {")),
         ("COURSE_FENCE_IMPL", item(btt, "impl CourseFence {")),
         ("RETIRE_FN", item(runtime, "pub(super) fn retire_course_requests()").removeprefix("pub(super) ")),
@@ -920,6 +934,7 @@ mod close_options {
         ("MENU_NAVIGATION", menu_navigation.replace("super::btt::open_placing_entry", "open_placing_entry")),
         ("EDITOR_ADMISSION", editor_admission.replace("mode.choose_path_entry(entry)", "opened = Some(entry)")),
         ("PLACEMENT_OWNER", placement_owner),
+        ("CHECK_WORK", check_work[:check_work.index("{") + 1]),
         ("PLACEMENT_ADMISSION", "        if " + placement_admission.replace("super::states", "states") + " {"),
         ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),
         ("STEP_BUTTONS", next(line for line in speed.splitlines() if line.startswith("pub const STEP_BUTTONS:"))),

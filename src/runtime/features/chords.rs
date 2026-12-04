@@ -136,7 +136,10 @@ pub unsafe fn on_poll(controller: usize) {
     // The opening edge belongs to the menu before its ownership bit is published.
     // Report lost ownership to Ready even on polls that never feed the race.
     let owns_btt_input = !other_placing && !block && !opening_menu;
-    let btt_hidden = unsafe { btt::poll(controller, sample, keys, owns_btt_input) };
+    let snap_owned = hold != HoldEvent::Idle || scroll.0 != crate::model::strip_scroll::ScrollEvent::Idle
+        || accepted || PENDING.load(Ordering::Acquire)
+        || crate::model::state::quick_reset::QuickReset::chord_held(current);
+    let btt_hidden = unsafe { btt::poll(controller, sample, keys, owns_btt_input, snap_owned) };
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;
     WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);
     let chord_bits = chord_bits | if hide && wizard { u32::MAX } else if hide { !chords::bit::PLUS_MASK } else { 0 };
