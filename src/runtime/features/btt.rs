@@ -905,6 +905,10 @@ pub fn placing() -> bool {
     !DEPARTED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) == Phase::Placing as u8
 }
 
+pub(super) fn ready_for_input() -> bool {
+    !DEPARTED.load(Ordering::Acquire) && PHASE.load(Ordering::Acquire) == Phase::Ready as u8
+}
+
 /// Publish the phase and placing bit while the BTT lock is held.
 fn set_phase(phase: Phase) {
     if phase != Phase::Placing && PHASE.load(Ordering::Relaxed) == Phase::Placing as u8 {
@@ -975,6 +979,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
         if mode.phase() == Phase::Placing {
             mode.placement_buttons(buttons, u16::MAX);
         } else {
+            mode.ready_buttons(buttons, u16::MAX);
             mode.interrupt_input();
         }
         return false;
@@ -1020,9 +1025,11 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     let hide = if mode.phase() == Phase::Ready
         && (COURSE.state() & CourseStart::MASK != 0 || !course_snapshot_ready() || !mode.paths_current() || super::states::buff_hold())
     {
+        mode.ready_buttons(buttons, u16::MAX);
         mode.interrupt_input();
         false
     } else {
+        let pad = mode.ready_buttons(pad, 0);
         let session = mode.snap_session();
         mode.feed_snap_cursor(pad, attack_stick, provisional, stop_trace_pen, |free, delta| {
             super::tech::snap_hover(session, free, delta)

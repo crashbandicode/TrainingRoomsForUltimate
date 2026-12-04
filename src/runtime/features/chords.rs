@@ -71,7 +71,12 @@ pub unsafe fn on_poll(controller: usize) {
     let style = read(field::STYLE);
     // rc.15: a step button this stage keeps out of the current set is still held, and no new press (`StepKeep`).
     let step_keep = lobby_speed::StepKeep(if reentry { 0 } else { STEP_KEPT.load(Ordering::Relaxed) });
-    let btt_plus_keep = if reentry { 0 } else { BTT_PLUS_KEPT.load(Ordering::Relaxed) };
+    let modal_plus_keep = if reentry { 0 } else { PLUS_KEPT.load(Ordering::Relaxed) };
+    // A menu can take the first Plus down while BTT is already Ready. Carry
+    // that native pause mark through handback until the physical button is up.
+    let btt_plus_keep = if reentry { 0 } else {
+        chords::btt_plus_keep(btt::ready_for_input(), BTT_PLUS_KEPT.load(Ordering::Relaxed), modal_plus_keep)
+    };
     let took = if reentry { 0 } else { WIZARD_TOOK.load(Ordering::Relaxed) as u16 };
     let buttons = field::BUTTONS.map(read);
     let (current, just_down) = lobby_speed::StepKeep(step_keep.0 | btt_plus_keep).seen(buttons);
@@ -82,8 +87,7 @@ pub unsafe fn on_poll(controller: usize) {
     let btt_sample = if btt::running() {
         // The menu's Plus mark exists even when the placement-only one was
         // never set. Recover physical input before making an ownership decision.
-        let kept = if reentry { 0 } else { PLUS_KEPT.load(Ordering::Relaxed) };
-        let (held, pressed) = lobby_speed::StepKeep(step_keep.0 | kept | btt_plus_keep).seen(buttons);
+        let (held, pressed) = lobby_speed::StepKeep(step_keep.0 | modal_plus_keep | btt_plus_keep).seen(buttons);
         Sample { overlay: sample.overlay, strip: sample.strip, ..Sample::of(style, held, pressed) }
     } else { sample };
     let chord_sample = if btt::placing() { btt_sample } else { sample };
@@ -187,7 +191,7 @@ pub unsafe fn on_poll(controller: usize) {
     }
     if modal || accepted || btt_placing || btt_plus_keep != 0 {
         let found = field::BUTTONS.map(read);
-        let (kept, left) = chords::modal_plus(if reentry { 0 } else { PLUS_KEPT.load(Ordering::Relaxed) }, found);
+        let (kept, left) = chords::modal_plus(modal_plus_keep, found);
         for (offset, (was, now)) in field::BUTTONS.into_iter().zip(found.into_iter().zip(left)) {
             if was != now {
                 ((controller + offset) as *mut u32).write_volatile(now);
