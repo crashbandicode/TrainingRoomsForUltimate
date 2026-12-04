@@ -598,6 +598,11 @@ impl Detector {
     }
 }
 
+/// BTT may already be Ready when the menu owns the first physical Plus press.
+pub const fn btt_plus_keep(ready: bool, prior_btt: u32, modal: u32) -> u32 {
+    prior_btt | if ready { modal } else { 0 }
+}
+
 /// The modal clear of Plus with the frame-step guard's mark: Plus leaves the current set and both edge sets, and a
 /// Plus that was down stays in the previous set as the mark (`lobby_speed::StepKeep::keep`), so a poll repeated
 /// before the game refreshes the controller still reads it as held. Returns what is kept and the four sets to leave.

@@ -120,6 +120,75 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 
 
 
+
+#[test]
+fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
+    use crate::model::{chords::{self, bit as raw}, lobby_speed::StepKeep};
+
+    let refresh = |previous: u32, current: u32| [current, previous, current & !previous, previous & !current];
+    let pause = |[current, _, just_down, _]: [u32; 4]| current & just_down & raw::PLUS != 0;
+    let mut sim = ready_with_three();
+    sim.btt.interrupt_input();
+    assert_eq!(sim.btt.phase(), Phase::Ready);
+
+    // Plus is first pressed while the menu owns input, so its placement-only mark is still zero.
+    let (modal_mark, masked) = chords::modal_plus(0, refresh(0, raw::PLUS));
+    assert_eq!(modal_mark, raw::PLUS);
+    assert!(!pause(masked));
+    let held_return = refresh(masked[0], raw::PLUS);
+    assert_eq!(chords::btt_plus_keep(false, 0, modal_mark), 0);
+    let ready_mark = chords::btt_plus_keep(sim.btt.phase() == Phase::Ready, 0, modal_mark);
+    let (held, edge) = StepKeep(ready_mark).seen(held_return);
+    let sample = chords::Sample::of(5, held, edge);
+    let (carry, stock) = if ready_mark != 0 {
+        chords::modal_plus(modal_mark, held_return)
+    } else {
+        (0, held_return) // Nonmodal Ready, no accepted shortcut, no placing and no BTT Plus mark.
+    };
+    sim.btt.feed_cursor(Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    assert_eq!(sim.btt.phase(), Phase::Ready, "Ready still needs the actual held pause bit");
+    // Remain held on a repoll, then release. A subsequent physical press must reach stock pause.
+    let (_, repeated) = chords::modal_plus(carry, [stock[0], stock[1], 0, 0]);
+    let (released_mark, released) = chords::modal_plus(carry, [0, raw::PLUS, 0, raw::PLUS]);
+    assert!(!pause(repeated) && !pause(released));
+    assert_eq!(released_mark, 0);
+    assert!(pause(refresh(0, raw::PLUS)), "a separate real Plus press must reach stock pause");
+    assert!(!pause(stock), "stock saw a rebuilt Plus edge during owned Ready handback: raw {held_return:?}, stock {stock:?}");
+}
+
+#[test]
+fn btt_ready_button_handback_requires_real_repress_and_observes_both_axes() {
+    use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
+    let left = [0.75, -0.25];
+    let right = [0.25, -0.75];
+    for style in [5, STYLE_GAMECUBE] {
+        let mut sim = ready_with_three();
+        let mode = &mut sim.btt;
+        let raw_sample = chords::Sample::of(style, raw::A, raw::A);
+        let held = Pad { held: raw_sample.held, pressed: raw_sample.pressed, stick: left, ..Pad::default() };
+        mode.ready_buttons(held, u16::MAX);
+        mode.interrupt_input();
+        let returned = mode.ready_buttons(held, 0);
+        assert_eq!(returned.stick.map(f32::to_bits), left.map(f32::to_bits));
+        assert_eq!(returned.held, raw_sample.held);
+        mode.feed_cursor(returned, right, |_, _, to| to);
+        assert_eq!(mode.neutral_sticks, 0, "both physical axes must be visible on handback");
+        let on_return = mode.phase();
+        let repeated = mode.ready_buttons(Pad { pressed: 0, ..held }, 0);
+        mode.feed_cursor(repeated, right, |_, _, to| to);
+        let on_repeat = mode.phase();
+        let released = mode.ready_buttons(Pad { stick: left, ..Pad::default() }, 0);
+        mode.feed_cursor(released, right, |_, _, to| to);
+        let on_release = mode.phase();
+        let fresh = mode.ready_buttons(held, 0);
+        assert_eq!(fresh.pressed, raw_sample.pressed, "the real new edge is still present");
+        mode.feed_cursor(fresh, right, |_, _, to| to);
+        assert_eq!(mode.phase(), Phase::Running);
+        assert_eq!((on_return, on_repeat, on_release), (Phase::Ready, Phase::Ready, Phase::Ready),
+            "an inherited A began the race before the physical release/repress, style {style}");
+    }
+}
+
 #[test]
 fn btt_placement_button_ownership_matrix() {
     use crate::model::{btt::{motion::SegmentCheck, PathEntry}, chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed};

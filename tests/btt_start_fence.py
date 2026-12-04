@@ -169,6 +169,9 @@ impl Btt {
     fn path_panel(&self) -> Option<u8> { None }
     fn set_path_pad_style(&mut self, _: bool) {}
     fn resume_placement_input(&mut self) {}
+    fn ready_buttons(&mut self, pad: Pad, taken: u16) -> Pad {
+        Pad { pressed: pad.pressed & !taken, ..pad }
+    }
     fn eligible_placement_chord(&self, _: Pad, binding: u16) -> bool { binding != 0 }
     fn placement_step_taken(&self, stepping: bool) -> u16 { if stepping { u16::MAX } else { 0 } }
     fn placement_buttons(&mut self, pad: Pad, taken: u16) -> Pad {
