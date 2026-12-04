@@ -2659,6 +2659,9 @@ impl Camera {
 #[path = "btt_tests.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "btt_hover_remove_tests.rs"]
+mod btt_hover_remove_tests;
+#[cfg(test)]
 #[path = "btt_path_course_tests.rs"]
 mod path_course_tests;
 #[cfg(test)]
