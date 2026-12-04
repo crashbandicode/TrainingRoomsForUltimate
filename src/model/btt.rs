@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+#[cfg(any(test, target_os = "switch"))]
 use super::btt_terrain::PointCheck;
 use super::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, PLUS, X, Y, ZL};
 use super::eggs::{self, Bursts, END_FRAMES, RADIUS};
@@ -986,6 +987,7 @@ fn too_close(targets: &[[f32; 2]], [x, y]: [f32; 2]) -> bool {
     targets.iter().any(|&[tx, ty]| (tx - x).hypot(ty - y) < APART)
 }
 
+#[cfg(any(test, target_os = "switch"))]
 fn point_refusal(check: PointCheck) -> Option<&'static str> {
     // restriction: btt-placement-terrain
     match check {
@@ -1806,6 +1808,7 @@ impl Btt {
 
     /// Only the admitted P1 pass checks queued placements. Save/load own their
     /// independent input-time snapshots. Never mutate a loaded anchor.
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn check_placements(&mut self, mut check: impl FnMut([f32; 2]) -> PointCheck) {
         let count = usize::from(core::mem::take(&mut self.queued));
         let purple = u64::from(core::mem::take(&mut self.queued_purple));
