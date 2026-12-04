@@ -269,6 +269,7 @@ struct Sample { held: u16, pressed: u16, gamecube: bool }
 fn poll(mut mode: &mut Btt, held: u16, pressed: u16, load: bool) -> bool {
     let sample = Sample { held, pressed, gamecube: false };
     let stick = [0.0; 2];
+    let attack_stick = [0.0; 2];
     let save = false;
     SELECT
     let _ = sync_course_geometry(&mut mode);
