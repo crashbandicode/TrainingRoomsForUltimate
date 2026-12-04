@@ -16,6 +16,21 @@ The plugin checks the solid face returned by the guarded native ray and the geom
 
 The native ray uses single-precision ranking. It can hide an unlisted solid extremely close to the path, especially when the path and the solid are nearly parallel. The operator accepted that residual ambiguity. Unreadable native data still stops certification, and releasing the button keeps the verified prefix.
 
+<a id="btt-placement-bounds"></a>
+## Break the Targets placement bounds (2026-12-04)
+
+The operator's decisions at 16:55:56Z and 17:04:50Z apply in Training and Local Wireless waiting-room practice.
+
+| Decision | Behaviour |
+| --- | --- |
+| Solid terrain | Placement and path drawing use the same cursor movement. The cursor stops at the first solid face. A diagonal push slides along its finite boundary. Open air under the stage remains accessible by going around the body. |
+| Missing stage outline | The fighter pass establishes an open-air origin and certifies each step from the last proven position. A missing cache can defer a step while its live evidence arrives. An unverified step holds the last proven position. Local Wireless waiting practice uses this live path because the Training camera path prepares the outline. |
+| Placing with A | The fighter pass certifies the exact queued point from witnessed air. A solid clip refuses that point, and an unproven point is unreadable. The existing 0.001-world-unit inward-depth rule applies to solid contact. Previously saved static anchors retain their positions on Load. |
+| Pass-through platforms | The cursor and traced paths may cross them. A target's disc or center may overlap the face, including its ends. This withdraws the earlier proposed radius rule and removes the exact-face placement refusal. |
+| Off-screen cursor | An outward arrow on the padded view edge replaces the crosshair while the logical cursor is outside the camera view. Placement still uses the logical point inside the blast lines. |
+
+[Technical notes](TECHNICAL.md#break-the-targets-terrain)
+
 <a id="btt-moving-targets"></a>
 ## Break the Targets: moving targets on a traced path (2026-12-03): decided (operator): the defaults; v0.5.0
 
