@@ -458,7 +458,7 @@ fn layout_v4_round_trips_rename_duplicate_and_recency_in_slot_order() {
     let mut paths = fixture_paths();
     paths.reverse();
     let rules = fixture_precision();
-    let id = save_new_with_paths(&root, 10, "Battlefield", &PATH_ANCHORS, 2, Some(START_SAVE.into()), (&rules, &paths)).unwrap();
+    let id = save_new_with_paths(&root, 10, "Battlefield", &PATH_ANCHORS, 2, Some(START_SAVE.into()), (rules.clone(), paths)).unwrap();
     let store = library(&root);
     let file = root.join(DIR).join(format!("{id}.json"));
     assert_eq!(std::fs::read(&file).unwrap(), MOVING_V4);
@@ -484,6 +484,15 @@ fn layout_v4_round_trips_rename_duplicate_and_recency_in_slot_order() {
     let (rows, hot) = listed(&all(&root).0, 10);
     assert_eq!(hot, 2);
     assert_eq!((rows[0].0.as_str(), rows[1].1.name.as_str()), (copy.as_str(), "Moving paths"));
+
+    let mut noncanonical = store.load(&copy).unwrap();
+    noncanonical.purple = vec![1, 0, 1];
+    store.overwrite(&copy, &noncanonical).unwrap();
+    let next = duplicate(&root, &copy, "Battlefield").unwrap();
+    let canonical = store.load(&next).unwrap();
+    assert_eq!(canonical.purple, [0, 1]);
+    assert_eq!(canonical.paths, noncanonical.paths);
+    assert_eq!(store.load(&copy).unwrap().purple, [1, 0, 1]);
 }
 
 #[test]
@@ -554,12 +563,36 @@ fn layout_v4_validates_paths_through_the_store() {
     seventh["slot"] = json!(6);
     many["paths"].as_array_mut().unwrap().push(seventh);
     assert!(!accepts(&many));
+    let targets: Vec<[f32; 2]> = serde_json::from_value(many["targets"].take()).unwrap();
+    let paths = serde_json::from_value(many["paths"].take()).unwrap();
+    assert!(matches!(save_new_with_paths(&root, 10, "Battlefield", &targets, 0, None,
+        (ANY_PRECISION.clone(), paths)), Err(StoreError::Parse(_))));
 
     let mut invalid_paths = fixture_paths();
     invalid_paths[0].speed = 1025;
     assert!(save_new_with_paths(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None,
-        (&ANY_PRECISION, &invalid_paths)).is_err());
+        (ANY_PRECISION.clone(), invalid_paths)).is_err());
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+}
+
+#[test]
+fn static_save_respects_an_occupied_layout_id_even_when_its_file_is_skipped() {
+    let root = dir("occupied-moving-layout-id");
+    let id = save_new(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None).unwrap();
+    let file = root.join(DIR).join(format!("{id}.json"));
+    let mut future: serde_json::Value = serde_json::from_slice(MOVING_V4).unwrap();
+    future["schema_version"] = 5.into();
+    let original = serde_json::to_vec(&future).unwrap();
+    std::fs::write(&file, &original).unwrap();
+    assert_eq!(all(&root), (vec![], 1));
+
+    let next = save_new(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None).unwrap();
+    assert_eq!(next, format!("{id}-2"));
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    let (listed, skipped) = all(&root);
+    assert_eq!(skipped, 1);
+    assert_eq!(listed[0].0, next);
+    assert_eq!(listed[0].1.schema_version, 1);
 }
 
 #[test]
@@ -598,7 +631,7 @@ fn layout_checks_each_raw_limit_and_the_complete_v4_write() {
     let mut precision = fixture_precision();
     precision.selections = (0..70).map(|i| numbered(i, u64::from(i) + 1)).collect();
     assert!(matches!(save_new_with_paths(&root, 10, "Battlefield", &PATH_ANCHORS, 0, None,
-        (&precision, &fixture_paths())), Err(StoreError::FileTooLarge { max: 4096, .. })));
+        (precision, fixture_paths())), Err(StoreError::FileTooLarge { max: 4096, .. })));
     assert_eq!(all(&root).0.len(), 1);
 }
 
