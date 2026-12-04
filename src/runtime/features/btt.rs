@@ -698,7 +698,7 @@ fn read_hot_five(stage: i32) -> Option<(Five, btt::SaveReceipt)> {
 /// poll or the fighter pass, and never follows a game pointer to format text.
 pub fn hud() -> crate::model::storage::FixedPath<96> {
     let mut text = FixedPath::new();
-    if !running() { return text; }
+    if DEPARTED.load(Ordering::Acquire) { return text; }
     let Some(mode) = BTT.try_lock() else { return text; };
     if mode.phase() == Phase::Placing {
         if let Some(prompt) = btt::PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED) {

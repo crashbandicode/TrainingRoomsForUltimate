@@ -1458,7 +1458,7 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
-pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>) {
+pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>) {
     use crate::model::panes as p;
     use crate::runtime::ui::{pane, tick};
     if !INSTALLED.load(Ordering::Acquire) {
@@ -1482,11 +1482,12 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
     let trace = super::target_trace::visible();
     let annotations = !zone_wizard && !edge_wizard && !record_wizard && !tech && !trace;
     let paths = course.as_mut().filter(|_| annotations).map(|course| &mut course.paths);
-    let editor = btt::editor_pictures(active, paths);
-    let targets_in_play = editor.unwrap_or_else(|| if btt::running() { targets_in_play } else { btt::TargetPictures::EMPTY });
+    let targets_in_play = owner.btt(|| {
+        btt::editor_pictures(active, paths).unwrap_or_else(|| if btt::running() { targets_in_play } else { btt::TargetPictures::EMPTY })
+    }).unwrap_or(btt::TargetPictures::EMPTY);
     let marks = targets_in_play.looks;
     let mut own = [None; 3 + btt::LOOKS];
-    own[..3].copy_from_slice(&eggs_orbs);
+    owner.eggs(|| own[..3].copy_from_slice(&eggs_orbs));
     let grader = super::input_display::grader_live();
     // The break volume supplies the geometry for both the hurt disc and the grade zones.
     let hurt_on = SETTING.load(Ordering::Acquire) && legend::shows(SHOWN.load(Ordering::Acquire), hitbox::KIND_HURT);

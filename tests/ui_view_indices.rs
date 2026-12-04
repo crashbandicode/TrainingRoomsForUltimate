@@ -718,3 +718,36 @@ fn numbered_egg_and_wrong_impact_feed_the_existing_precision_panes() {
     assert_eq!(hud.impacts().collect::<Vec<_>>(), [[-1.0, 2.0]]);
     assert!(!view::TargetHud::egg(None, None).visible());
 }
+
+#[test]
+fn target_hud_switches_owners_before_another_fighter_pass() {
+    use model::practice_games::{Game, TargetHudOwner};
+    use std::cell::Cell;
+
+    for (before, after) in [(Game::Eggs, Game::Btt), (Game::Btt, Game::Eggs)] {
+        for one_frame in [false, true] {
+            let mut step = model::lobby_speed::FrameStep::default();
+            let entry = model::lobby_speed::EntryNow {
+                armed: one_frame, in_practice: true, waiting_area: one_frame,
+                paused: 0, current_n: 1, target_n: 1,
+            };
+            step.poll(false, false, false);
+            assert_eq!(model::lobby_speed::entry_holds(entry, step.take()), one_frame);
+            // The game last advanced by a fighter remains unchanged across this layout tick.
+            let last_fighter_game = before;
+            let owner = TargetHudOwner::from_active(Some(after));
+            let (egg_reads, btt_reads, preview) = (Cell::new(0), Cell::new(0), Cell::new(0));
+            owner.eggs(|| egg_reads.set(egg_reads.get() + 1));
+            owner.btt(|| btt_reads.set(btt_reads.get() + 1));
+            owner.btt(|| preview.set(preview.get() + 1));
+            let expected = match after { Game::Btt => (0, 1, 1), _ => (1, 0, 0) };
+            assert_eq!((egg_reads.get(), btt_reads.get(), preview.get()), expected,
+                "from {last_fighter_game:?} to {after:?}, One Frame {one_frame}");
+        }
+    }
+    for active in [None, Some(Game::Tech)] {
+        let owner = TargetHudOwner::from_active(active);
+        assert_eq!(owner.eggs(|| 1), None);
+        assert_eq!(owner.btt(|| 1), None);
+    }
+}

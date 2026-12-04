@@ -51,7 +51,7 @@ static CONTAINERS: Mutex<Containers> =
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; the call is made on the UI job thread inside the tick.
-pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], _: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>) {
+pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, _: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>) {
     let waiting = name == INFO_WAITING;
     let active = if waiting {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
@@ -139,13 +139,13 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], _: Option<&mut super
     } else {
         None
     };
-    let btt = crate::runtime::features::btt::hud();
+    let btt = owner.btt(super::btt::hud);
     let playing = if crate::engine::rr_host::playback_indicator_enabled() {
         crate::engine::rr_host::playback_roles()
     } else {
         [false; 2]
     };
-    let row = (!menu_open).then(|| hud_row::hud_row(crate::engine::rr_host::capture_take(), playing, btt.as_str())).flatten();
+    let row = (!menu_open).then(|| hud_row::hud_row(crate::engine::rr_host::capture_take(), playing, btt.as_ref().map_or("", |text| text.as_str()))).flatten();
     let chip = row.as_ref().map(|row| hud_row::hud_row_box(row, strip_shown, card.is_some()));
     write_notice(
         notice,
