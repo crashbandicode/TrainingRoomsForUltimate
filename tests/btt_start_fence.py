@@ -89,7 +89,7 @@ HOT
 ASK
 struct Btt {
     phase: Phase, stage: i32, n: usize, purple: u64, broken: u64, at: [[f32; 2]; MAX],
-    bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, still: bool,
+    bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, neutral_sticks: u8,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, unchecked: u8, rules: RuleHandle,
     placement_revision: u32, terrain_load: Option<()>,
@@ -287,7 +287,7 @@ fn main() {
     saved[..2].copy_from_slice(&[[70.0, 0.0], [80.0, 0.0]]);
     let mut b = Btt {
         phase: Phase::Placing, stage: 10, n: 1, purple: 0, broken: 0, at: [[0.0; 2]; MAX],
-        bursts: [None; 2], frames: 0, left: 0, still: false, reload: false, was: 0,
+        bursts: [None; 2], frames: 0, left: 0, neutral_sticks: 0, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
         attempt_change: None, wrong_flash: 0, unchecked: 1, rules: RuleHandle(0),
         placement_revision: 0, terrain_load: None, course_signature: 1, assignment_signature: 2,
