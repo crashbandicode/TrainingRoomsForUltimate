@@ -120,12 +120,6 @@ fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
 
 
 
-// Test-only dispatch on the old tree. The inherent production method supersedes this trait on the candidate.
-trait LegacyPlacementButtonOwner {
-    fn placement_buttons(&mut self, pad: Pad, _taken: u16) -> Pad { pad }
-}
-impl LegacyPlacementButtonOwner for Btt {}
-
 #[test]
 fn btt_placement_button_ownership_matrix() {
     use crate::model::{btt::{motion::SegmentCheck, PathEntry}, chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed};
@@ -133,6 +127,7 @@ fn btt_placement_button_ownership_matrix() {
     #[derive(Clone, Copy, Debug)]
     enum Route {
         Menu,
+        FirstMenuReturn,
         Preview,
         TargetPanel,
         ChooserBefore,
@@ -163,7 +158,6 @@ fn btt_placement_button_ownership_matrix() {
             let aim = [from[0] + delta[0], from[1] + delta[1]];
             Some((aim, Some([aim[0], SNAP_TEST_Y])))
         });
-        if btt.pending_hot().is_some() { btt.commit_hot_load(); }
         if !one_frame {
             btt.check_placements(|_| PointCheck::Legal);
             if btt.phase() == Phase::Placing { SnapPad::settle(btt); }
@@ -172,7 +166,7 @@ fn btt_placement_button_ownership_matrix() {
     }
 
     let routes = [
-        Route::Menu, Route::Preview, Route::TargetPanel, Route::ChooserBefore, Route::ChooserAfter,
+        Route::Menu, Route::FirstMenuReturn, Route::Preview, Route::TargetPanel, Route::ChooserBefore, Route::ChooserAfter,
         Route::LatchedA, Route::LatchedB, Route::HeldRelease, Route::HeldA, Route::HeldB,
         Route::Load, Route::Chord, Route::StepPrompt,
     ];
@@ -215,14 +209,16 @@ fn btt_placement_button_ownership_matrix() {
                     let neutral = [0.0; 2];
                     let mut inherited = button;
                     match route {
-                        Route::Menu => {
+                        Route::Menu | Route::FirstMenuReturn => {
                             let mut detector = chords::Detector::new();
                             detector.poll(
                                 &chords::ChordSet::factory(),
                                 chords::Sample::of(style, raw::B | raw::DPAD_UP, raw::DPAD_UP), false,
                             );
                             assert!(detector.consume(chords::Request::OpenMenu), "{case}");
-                            send(mode, button, button, u16::MAX, false, neutral);
+                            let menu_down = if matches!(route, Route::FirstMenuReturn) { raw::B } else { raw::B | button };
+                            send(mode, menu_down, menu_down, u16::MAX, false, neutral);
+                            inherited |= raw::B;
                         }
                         Route::Preview => {
                             mode.choose_path_entry(PathEntry::Preview);
@@ -282,23 +278,38 @@ fn btt_placement_button_ownership_matrix() {
                         }
                         Route::Load => {
                             mode.adopt(five_of(&[hot("owner-load.json", "Ownership load", &initial)]), SaveReceipt::Listed);
-                            send(mode, button, button, u16::MAX, true, neutral);
+                            send(mode, 0, 0, 0, true, neutral);
+                            assert!(mode.pending_hot().is_some(), "{case}");
+                            send(mode, button, button, u16::MAX, false, neutral);
+                            mode.commit_hot_load();
                             assert!(matches!(mode.take_ask(), Some(Ask::Use(..))), "{case}");
                         }
                         Route::Chord => {
                             let mut detector = chords::Detector::new();
-                            let bindings = chords::ChordSet::factory();
-                            let chord = trace | raw::DPAD_UP;
+                            let mut bindings = chords::ChordSet::factory();
+                            let anchor = if button == trace { raw::Y } else { trace };
+                            let chord = anchor | raw::DPAD_UP;
+                            bindings.game_speed = crate::model::menu::chord::Chord(chords::logical_set(style, chord));
                             detector.poll(&bindings, chords::Sample::of(style, chord, raw::DPAD_UP), false);
                             assert_eq!(detector.hold_event(), crate::model::game_speed::HoldEvent::Opened, "{case}");
                             send(mode, chord | button, button, u16::MAX, false, neutral);
                             detector.poll(&bindings, chords::Sample::of(style, button, 0), false);
+                            assert_eq!(detector.hold_event(), crate::model::game_speed::HoldEvent::Closed, "{case}");
+                            send(mode, button, 0, u16::MAX, false, neutral);
                         }
                         Route::StepPrompt => {
                             let step_raw = lobby_speed::step_mask(style);
                             assert_ne!(step_raw, 0, "{case}");
                             assert_eq!(lobby_speed::step_input(style, step_raw, step_raw, 0), (true, true), "{case}");
-                            send(mode, step_raw | button, button, u16::MAX, false, neutral);
+                            for _ in 0..8 { send(mode, 0, 0, 0, false, [-1.0, 0.0]); }
+                            send(mode, raw::A, raw::A, 0, false, neutral);
+                            send(mode, 0, 0, 0, false, neutral);
+                            assert!(mode.placement_step(false) == PlacementStep::Target, "target-step prompt missing: {case}");
+                            assert_eq!(mode.layout(), initial.as_slice(), "{case}");
+                            send(mode, step_raw | button, step_raw | button, u16::MAX, false, neutral);
+                            mode.check_placements(|_| PointCheck::Unread);
+                            assert!(!mode.placement_pending(), "{case}");
+                            assert!(mode.placement_step(false) == PlacementStep::None, "target-step prompt still shown: {case}");
                         }
                     }
                     assert_eq!(mode.phase(), Phase::Placing, "handoff phase: {case}");
@@ -318,7 +329,9 @@ fn btt_placement_button_ownership_matrix() {
                         assert!(mode.path_draft().is_none() && mode.path_panel().is_none(), "{case}");
                     }
 
-                    if button == raw::A {
+                    if matches!(route, Route::StepPrompt) && button != raw::A {
+                        for _ in 0..8 { send(mode, 0, 0, 0, false, [1.0, 0.0]); }
+                    } else if button == raw::A && !matches!(route, Route::StepPrompt) {
                         // Make the positive control unambiguous by moving away from both existing targets.
                         for _ in 0..8 { send(mode, 0, 0, 0, false, [-1.0, 0.0]); }
                     }
@@ -372,7 +385,7 @@ fn btt_snap_ready_preserves_physical_pro_and_gamecube_pad() {
         };
 
         assert_eq!(sim.btt.phase(), Phase::Ready);
-        let got = sim.btt.placement_chord_pad(expected, true);
+        let got = sim.btt.placement_buttons(expected, u16::MAX);
         assert_eq!(
             (got.stick.map(f32::to_bits), got.held, got.pressed, got.save, got.load),
             (expected.stick.map(f32::to_bits), expected.held, expected.pressed, expected.save, expected.load),
@@ -390,7 +403,7 @@ fn snap_ready_poll(
     // Same producer order as the live poll. A lost outer owner calls interrupt_input
     // and returns before this pipeline; Ready's attack stick is sampled separately.
     let pad = Pad { stick: movement, held: sample.held, pressed: sample.pressed, ..Pad::default() };
-    let pad = mode.placement_chord_pad(pad, owned);
+    let pad = mode.placement_buttons(pad, if owned { u16::MAX } else { 0 });
     let pad = mode.path_input(pad, &mut |_, _| panic!("Ready does not submit a path"));
     assert!(!mode.feed_snap_cursor(
         pad, attack, false,
@@ -455,7 +468,7 @@ fn an_owned_snap_chord_never_releases_an_undo_or_options_tap() {
     sim.place_at(16., 15.);
     let original = sim.btt.layout().to_vec();
     let poll = |btt: &mut Btt, held, pressed, owned| {
-        let p = btt.placement_chord_pad(Pad { held, pressed, ..Pad::default() }, owned);
+        let p = btt.placement_buttons(Pad { held, pressed, ..Pad::default() }, if owned { u16::MAX } else { 0 });
         let p = btt.path_input(p, &mut |_, _| unreachable!());
         btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
     };
