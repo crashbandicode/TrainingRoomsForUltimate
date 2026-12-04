@@ -137,7 +137,10 @@ impl Btt {
         let shifted = |other: u8| (other != slot).then_some(other - u8::from(other > slot));
         self.editor.presets.copy_within(usize::from(slot) + 1.., usize::from(slot));
         self.editor.presets[MAX - 1] = DEFAULT_PRESET;
-        self.editor.undo = self.editor.undo.and_then(|edit| shifted(edit.slot).map(|slot| PathEdit { slot, ..edit }));
+        if let Some(edit) = self.editor.undo.as_mut() {
+            if let Some(new_slot) = shifted(edit.slot) { edit.slot = new_slot; }
+            else { self.editor.undo = None; }
+        }
         self.editor.option_press = self.editor.option_press.and_then(shifted);
         if let Some(draw) = self.editor.drawing.as_ref() {
             self.settled_path_anchor(usize::from(draw.slot), shifted(draw.slot).map(usize::from));

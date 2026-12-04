@@ -265,8 +265,9 @@ fn motion_admission_reflects_retained_slots_and_the_diagnostic_spike() {
     mode.apply(hot_layout("moving", &moving, rule));
     mode.adopt_paths(rule, compiled, signature);
     assert!(mode.has_moving_paths());
-    mode.n = 1;
-    mode.truncate_paths();
+    mode.cursor = mode.at[1];
+    mode.remove_placement();
+    assert_eq!(mode.n, 1);
     assert!(!mode.has_moving_paths());
 
     let mut spike = Btt::IDLE;
