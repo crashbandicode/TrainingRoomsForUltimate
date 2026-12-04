@@ -3485,7 +3485,7 @@ approved_by = "tr-primary-4, 2026-12-03 Ice Climbers and Pikachu brief, under th
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 225226
+ceiling = 225227
 date = "2026-12-03"
-reason = "Native Training records the first relative palette resolution per form and partner-count refresh per composition on the heartbeat (+211 normalized lines)."
+reason = "Native Training records the first relative palette resolution per form and partner-count refresh per composition on the heartbeat (+212 normalized lines)."
 approved_by = "tr-primary-4, 2026-12-04 evidence ruling; measure release growth against one 4 KiB page and 96 B BSS."
