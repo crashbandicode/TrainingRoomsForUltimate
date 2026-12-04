@@ -3533,7 +3533,7 @@ approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 229024
+ceiling = 229117
 date = "2026-12-04"
-reason = "505 measured lines add blast-bound editing and the shared off-screen marker, certified placement and ordered Save snapshots, a retained verified trace prefix and opaque route dots. The One Frame placement and held Save prompts share the step-permit byte."
+reason = "598 measured lines add blast-bound editing and the shared off-screen marker, certified placement and ordered Save snapshots, a retained verified trace prefix and opaque route dots. The One Frame placement and held Save prompts share the step-permit byte. The author-review changes bind Start to the accepted course, require the primary accessor for certification and carry partial-Save receipts across catalog refreshes."
 approved_by = "tr-primary-4, 2026-12-04 14:01:56Z, approved the measured terrain branch and adjustments up to 600 lines over 228519."
