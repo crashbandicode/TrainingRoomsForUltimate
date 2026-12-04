@@ -2726,7 +2726,7 @@ fn plus_is_consumed_in_placing_through_release() {
     use crate::model::chords::{self, bit, logical_set, Sample};
     let source = include_str!("../runtime/features/chords.rs");
     assert!(source.contains("if modal || accepted || btt_placing"));
-    assert!(source.contains("|| btt_plus_keep != 0"));
+    assert!(source.contains("|| handback & chords::bit::PLUS_MASK != 0"));
     let sample = Sample::of(5, bit::PLUS, bit::PLUS);
     assert_ne!(sample.pressed & (1 << PLUS), 0);
     assert_eq!(chords::Detector::new().take_placing(), (false, false));
