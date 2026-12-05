@@ -3545,3 +3545,11 @@ ceiling = 232292
 date = "2026-12-04"
 reason = "TrainingRooms v0.5.1 integrates Eggs-ercise hitbox selection, shared HUD ownership, Battlefield underside escape, hovered target removal and paused placement feedback. The combined implementation measures 232292 normalized lines, 1187 above the integrated baseline."
 approved_by = "Operator 2026-12-04 combined v0.5.1 order and tr-primary-4 ruling at 22:41:21Z for one measured union entry."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232401
+date = "2026-12-05"
+reason = "Show the pending course action in One Frame using the existing Step indication. The step-cue branch measures 232401 normalized implementation lines."
+approved_by = "tr-primary-4, 2026-12-05 00:50:13Z, step cue price and measured branch ceiling."
