@@ -12,6 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use crate::engine::mii::replay::ReplayMiis;
+use crate::model::store::{create_record_dir, RECORDING_ROOT};
 
 use {crate::engine::macros::InputFrame, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::ReplayTrack, crate::engine::macros::SkippedFile, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES, crate::engine::macros::MAX_GAME_VERSION_BYTES};
 
@@ -333,7 +334,7 @@ impl CaptureArchive {
             )));
         }
 
-        fs::create_dir_all(&self.dir)?;
+        create_record_dir(&self.dir)?;
         let temporary = write_capture_temp(&self.dir, &id, &header_bytes, session)?;
 
         match file_type_if_exists(&destination) {
@@ -350,7 +351,7 @@ impl CaptureArchive {
                 )?;
                 Ok(CaptureSaveOutcome { id, created: false })
             }
-            Ok(None) => match fs::rename(&temporary, &destination) {
+            Ok(None) => match RECORDING_ROOT.watch_write(&destination, fs::rename(&temporary, &destination)) {
                 Ok(()) => Ok(CaptureSaveOutcome { id, created: true }),
                 Err(err) => {
                     let _ = fs::remove_file(&temporary);
@@ -737,7 +738,7 @@ fn write_capture_temp(
         let file = match OpenOptions::new().write(true).create(true).create_new(true).truncate(false).open(&path) {
             Ok(file) => file,
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(err),
+            Err(err) => return RECORDING_ROOT.watch_write(&path, Err(err)),
         };
 
         let result = (|| {
@@ -755,7 +756,7 @@ fn write_capture_temp(
         })();
         if let Err(err) = result {
             let _ = fs::remove_file(&path);
-            return Err(err);
+            return RECORDING_ROOT.watch_write(&path, Err(err));
         }
         return Ok(path);
     }
