@@ -1193,6 +1193,62 @@ lib_unit_tests! {
         }
     }
 
+    fn assert_battlefield_face_slide(index: usize, start: Point, stick: Point, direction: f64) {
+        use crate::model::btt::{Btt, Pad};
+        use crate::model::edge_juggle::perfect::stop_cursor_with_face;
+
+        let outline = battlefield_cursor_outline();
+        let ends = outline[index];
+        let face = battlefield_cursor_face(index);
+        let [a, b] = ends.map(wide);
+        let edge = delta(b, a);
+        for warm in [true, false] {
+            let mut mode = Btt::IDLE;
+            mode.sense(Some(BATTLEFIELD_CURSOR_BLAST), 0.0);
+            mode.enter(0);
+            mode.close_menu(true, true);
+            mode.resolve_cursor_move_with_rest(|_| Some((start, Some(ends))), |_, _, _| unreachable!());
+            mode.feed_snap_cursor_with_faces(Pad { stick, ..Pad::default() }, [0.; 2], false,
+                |_, x, y| warm.then(|| stop_cursor_with_face(&outline, x, y)), |_, _| unreachable!());
+            mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, rest| {
+                cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, from, to, rest, &mut |x, y| {
+                    let [det, t, u] = battlefield_native_parameters(x, y, ends);
+                    if det == 0. || !(NATIVE_START..=NATIVE_END).contains(&f64::from(t)) || !(0.0..=1.0).contains(&u) {
+                        return Ok(None);
+                    }
+                    battlefield_cursor_cast(x, y, face)
+                })
+            });
+            let at = mode.draw_cursor().unwrap();
+            let travel = delta(wide(at), wide(start));
+            assert!(direction * (travel[0] * edge[0] + travel[1] * edge[1]) > 0.,
+                "face {index}, {start:?} -> {at:?}, stick {stick:?}, warm {warm}");
+            assert!(depth_within_cap(ends, true, at));
+        }
+    }
+
+    #[test]
+    fn battlefield_face_slide_trial_underside() {
+        assert_battlefield_face_slide(0, [-34.13354, -40.10065], [-0.84, 0.36023], 1.);
+    }
+
+    #[test]
+    fn battlefield_face_slide_both_directions_on_every_face() {
+        for (index, ends) in battlefield_cursor_outline().into_iter().enumerate() {
+            let [a, b] = ends.map(wide);
+            let edge = delta(b, a);
+            let tangent = edge.map(|x| x / edge[0].hypot(edge[1]));
+            for fraction in [0.05, 0.50, 0.95] {
+                let start = core::array::from_fn(|i| (a[i] + fraction * edge[i]) as f32);
+                for sign in [-1., 1.] {
+                    let inward = [tangent[1], -tangent[0]];
+                    let stick = core::array::from_fn(|i| (0.36 * inward[i] + sign * 0.84 * tangent[i]) as f32);
+                    assert_battlefield_face_slide(index, start, stick, sign);
+                }
+            }
+        }
+    }
+
     #[test]
     fn battlefield_outward_retreat_on_all_finite_faces_and_near_both_ends() {
         use crate::model::btt::{Pad, placing_motion};
