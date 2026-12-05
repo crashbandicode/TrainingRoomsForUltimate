@@ -95,17 +95,66 @@ pub(crate) fn update_text(
     update: impl FnOnce(&str) -> String,
 ) -> io::Result<()> {
     super::store::replace_with(path, |tmp| {
-        let mut read = read_capped(path, max);
-        if read == FileRead::Missing {
-            read = read_capped(&with_suffix(path, ".bak"), max);
-        }
+        let read = source_for_update(path, max, read_capped)?;
         let original = match &read {
             FileRead::Bytes(bytes) => std::str::from_utf8(bytes).unwrap_or(fallback),
-            FileRead::Rejected(Reject::Unreadable) => return Err(io::Error::other("cannot read INI before updating it")),
             _ => fallback,
         };
         super::store::write_synced(tmp, update(original).as_bytes())
     })
+}
+
+fn source_for_update(
+    path: &Path,
+    max: usize,
+    read: impl FnOnce(&Path, usize) -> FileRead,
+) -> io::Result<FileRead> {
+    // Pinned Skyline open() loses NotFound; try_exists() preserves its typed result.
+    let backup;
+    let source = if path.try_exists()? {
+        path
+    } else {
+        backup = with_suffix(path, ".bak");
+        if !backup.try_exists()? {
+            return Ok(FileRead::Missing);
+        }
+        &backup
+    };
+    match read(source, max) {
+        FileRead::Missing | FileRead::Rejected(Reject::Unreadable) => Err(io::Error::other("INI read failed")),
+        content => Ok(content),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    lib_unit_tests! {
+    use super::*;
+
+    #[test]
+    fn ini_update_distinguishes_missing_files_from_skyline_open_errors() {
+        let scratch = crate::test_scratch::Scratch::new("tr-ini-open-error");
+        let path = scratch.join("settings.ini");
+        let backup = scratch.join("settings.ini.bak");
+        let read = |file: &Path, max| {
+            if file == path.as_path() || !file.is_file() {
+                // An open of an absent file on Skyline reports Other (514), not NotFound.
+                FileRead::Rejected(Reject::Unreadable)
+            } else {
+                read_capped(file, max)
+            }
+        };
+
+        assert_eq!(source_for_update(&path, 64, read).unwrap(), FileRead::Missing);
+        fs::write(&backup, b"retained").unwrap();
+        assert_eq!(source_for_update(&path, 64, read).unwrap(), FileRead::Bytes(b"retained".to_vec()));
+
+        fs::write(&path, b"current").unwrap();
+        assert!(source_for_update(&path, 64, read).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"current");
+        assert_eq!(fs::read(&backup).unwrap(), b"retained");
+    }
+    }
 }
 
 /// Why the chord editor refuses a chord (SPEC-input-04 question 6 (b), the recommendation: refuse the
