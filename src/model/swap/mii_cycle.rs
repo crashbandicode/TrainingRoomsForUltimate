@@ -23,6 +23,23 @@ pub enum Live {
     },
 }
 
+impl Live {
+    /// A direct pick may reuse the original bank and have no numbered cursor.
+    /// Only its live original member can occupy slot zero. The owner separately
+    /// verifies the descriptor and, for a saved Mii, its exact configuration.
+    pub fn from_owner(identity: Identity, cursor: Option<usize>, original_kind: u32, original_receipt: bool) -> Self {
+        let kind = match identity {
+            Identity::Fighter(kind) => kind,
+            Identity::Saved(saved) => saved.class.kind(),
+        };
+        if cursor.is_none() && original_receipt && Forms::starting(original_kind).same_group(kind) {
+            Self::Original
+        } else {
+            Self::Numbered { identity, cursor }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     /// Restore the caller's immutable original, including its saved configuration.

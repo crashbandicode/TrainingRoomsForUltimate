@@ -9892,7 +9892,7 @@
    "dest": "src/model/swap/mii_cycle.rs",
    "crate": "consts",
    "src_sha256": "c413a3b1fe5ea1eadc36be20913a55a780bcbac58bf81dded0f0c278d4eb0fe2",
-   "dest_sha256": "b39b45b78ec3d76b781da7da1c33fb339aa6119c7a9344dad3d25504e59dd6ea",
+   "dest_sha256": "85f0c5c1be929c3653cb274d0f70a42d926b92606df0aafbaa9bb9a57b5fdc34",
    "edits": [
     {
      "old": "    let mut choices = Vec::with_capacity(ordered.len());\n",
@@ -10120,6 +10120,11 @@
      "old": "        let original = Identity::Fighter(0);\n        let ordered = roster(&[6, 0x48, 8]);\n        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, 0x48).unwrap();\n        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, 0x48).unwrap();\n        assert!(player_request.current(7, None));\n        assert!(cpu_request.current(7, None));\n",
      "new": "        let original = Identity::Fighter(0);\n        let ordered = roster(&[6, 0x48, 8]);\n        use crate::engine::mii::ordinary_player::Requester;\n        use crate::model::trio::{FighterLook, TrioFighter};\n        let look = FighterLook::relative(TrioFighter::from_kind(0x48).unwrap());\n        let player_request = crate::engine::mii::ordinary_player::Request::direct(7, look, Requester::User).unwrap();\n        let cpu_request = crate::engine::mii::ordinary_cpu::Request::direct(7, look).unwrap();\n        assert!(player_request.current(7, None));\n        assert!(cpu_request.current(7, None));\n",
      "reason": "Carry the exact restore and drill palette beside the fighter choice, using the request owner for temporary admission."
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "        /// Zero-based position in the last resolved cycle; only a hint after edits.\n        cursor: Option<usize>,\n    },\n}\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n",
+     "new": "        /// Zero-based position in the last resolved cycle; only a hint after edits.\n        cursor: Option<usize>,\n    },\n}\n\nimpl Live {\n    /// A direct pick may reuse the original bank and have no numbered cursor.\n    /// Only its live original member can occupy slot zero. The owner separately\n    /// verifies the descriptor and, for a saved Mii, its exact configuration.\n    pub fn from_owner(identity: Identity, cursor: Option<usize>, original_kind: u32, original_receipt: bool) -> Self {\n        let kind = match identity {\n            Identity::Fighter(kind) => kind,\n            Identity::Saved(saved) => saved.class.kind(),\n        };\n        if cursor.is_none() && original_receipt && Forms::starting(original_kind).same_group(kind) {\n            Self::Original\n        } else {\n            Self::Numbered { identity, cursor }\n        }\n    }\n}\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n"
     }
    ]
   },
@@ -26161,7 +26166,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "811a59ea60efebc2d32499f1b1c2060d4674e3cbe50f1bc7565302deeb6d9f86",
+   "dest_sha256": "32f3136e52fccfa8bad523b0f20637047694fce6e625b0ebf9c45f679441034e",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -27569,6 +27574,26 @@
      "reason": "Keep explicit lead picks independent of cycle Solo while preserving the original, saved and numbered compositions.",
      "old": "    bank:bool,\n    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n}\nimpl Prepared {\n    /// The cell native activates at Ready and the logical target this transaction settles on.\n",
      "new": "    bank:bool,\n    /// Who asked: the CPU Character receipt and the persisted choice follow it (`cpu_receipt`).\n    requester:Requester,\n    partner_preference:Option<bool>,\n}\nimpl Prepared {\n    /// The cell native activates at Ready and the logical target this transaction settles on.\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "            }\n        }\n    } else {\n        let identity=active.map_or(Identity::Fighter(logical_kind(&expected)),\n            |c|Identity::Saved(c.canonical()));\n        let current=if live.cursor.is_none() && live.target==Target::ORIGINAL {Live::Original}\n            else {Live::Numbered{identity,cursor:live.cursor}};\n        // P-CYCLE: the cycle the menu numbers (`cycle_members` with this owner's admission), not the unfiltered roster.\n        mii_cycle::next_qualified_cpu(&crate::engine::swap::cycle_members::cycle_members(menu.cpu_roster,admitted),\n            &catalog,&menu::mii_preferences(),\n",
+     "new": "            }\n        }\n    } else {\n        let current=cycle_live(live,origin_saved,origin.original_kind,live_kind(entry,expected.binding.owner,&expected.descriptor));\n        // P-CYCLE: the cycle the menu numbers (`cycle_members` with this owner's admission), not the unfiltered roster.\n        mii_cycle::next_qualified_cpu(&crate::engine::swap::cycle_members::cycle_members(menu.cpu_roster,admitted),\n            &catalog,&menu::mii_preferences(),\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "    super::body_bank::cached_kind(expected.binding.entry,expected.binding.owner,&expected.descriptor)\n        .unwrap_or_else(||descriptor_kind(&expected.descriptor))\n}\n/// The bank module disproved this owner's operation after native settlement.\nfn bank_failed(entry:*const u8,owner:u32)->bool {super::body_bank::failed(entry,owner)}\n/// Native loader idle with no pending/active change: nothing remains to force.\n",
+     "new": "    super::body_bank::cached_kind(expected.binding.entry,expected.binding.owner,&expected.descriptor)\n        .unwrap_or_else(||descriptor_kind(&expected.descriptor))\n}\nfn cycle_live(destination:Destination,origin_saved:Option<Configuration>,original_kind:u32,kind:u32)->Live {\n    let identity=destination.target.publish(origin_saved).map_or(Identity::Fighter(kind),|c|Identity::Saved(c.canonical()));\n    Live::from_owner(identity,destination.cursor,original_kind,destination.target==Target::ORIGINAL)\n}\n/// The bank module disproved this owner's operation after native settlement.\nfn bank_failed(entry:*const u8,owner:u32)->bool {super::body_bank::failed(entry,owner)}\n/// Native loader idle with no pending/active change: nothing remains to force.\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "        if s.departed || !s.menu_valid || s.capture || s.busy() || s.request.is_some() {return None;}\n        let o=s.owner.as_ref()?;\n        if o.origin.binding.epoch!=epoch() {return None;}\n        let identity=o.live.target.publish(o.origin_saved).map_or(\n            Identity::Fighter(unsafe {logical_kind(&o.expected)}),|c|Identity::Saved(c.canonical()));\n        let live=if o.live.cursor.is_none() && o.live.target==Target::ORIGINAL {Live::Original}\n            else {Live::Numbered {identity,cursor:o.live.cursor}};\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            live,Arc::clone(s.catalog.as_ref()?),o.origin_saved)\n    };\n",
+     "new": "        if s.departed || !s.menu_valid || s.capture || s.busy() || s.request.is_some() {return None;}\n        let o=s.owner.as_ref()?;\n        if o.origin.binding.epoch!=epoch() {return None;}\n        let live=cycle_live(o.live,o.origin_saved,o.origin.original_kind,unsafe {logical_kind(&o.expected)});\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            live,Arc::clone(s.catalog.as_ref()?),o.origin_saved)\n    };\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog),false)=(s.owner.as_ref(),s.catalog.as_ref(),s.departed) else {return None;};\n        let identity=o.live.target.publish(o.origin_saved).map_or(\n            Identity::Fighter(logical_kind(&o.expected)),|c|Identity::Saved(c.canonical()));\n        let live=if o.live.cursor.is_none() && o.live.target==Target::ORIGINAL {Live::Original}\n            else {Live::Numbered {identity,cursor:o.live.cursor}};\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.live.cursor)\n    };\n",
+     "new": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog),false)=(s.owner.as_ref(),s.catalog.as_ref(),s.departed) else {return None;};\n        let live=cycle_live(o.live,o.origin_saved,o.origin.original_kind,logical_kind(&o.expected));\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.live.cursor)\n    };\n"
     }
    ]
   },
@@ -28572,7 +28597,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "63849f0d79d1f699f2efd6c49339b9ac54f66970083391d5446a23483e1f78af",
+   "dest_sha256": "0b1aa2460927db966f1eee23f1052d264c61c823f6b1f0efa2c61d0a2cf1e7b2",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -29915,6 +29940,31 @@
      "reason": "Keep explicit lead picks independent of cycle Solo while preserving the original, saved and numbered compositions.",
      "old": "    destination:mii_cycle::Step,\n    same_class:Option<SameClass>,\n    requester:Requester,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n    /// terminal refusal releases INSTALL and retires authority.\n",
      "new": "    destination:mii_cycle::Step,\n    same_class:Option<SameClass>,\n    requester:Requester,\n    partner_preference:Option<bool>,\n    /// Physical same-entry bank build (laid out by the planner; the target at its\n    /// own cell, `ReloadTarget`). Completion is the normal phase-6 proof; a\n    /// terminal refusal releases INSTALL and retires authority.\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "            }\n        }\n    } else {\n        let identity=active.map_or(Identity::Fighter(logical_kind(&expected)),\n            |c|Identity::Saved(c.canonical()));\n        let live=if at_origin(&origin,&expected,active,origin_saved,cursor) {\n            Live::Original\n        } else {Live::Numbered{identity,cursor}};\n        // P1-CYCLE: the cycle the menu numbers (`cycle_members` with this owner's admission), not the unfiltered roster.\n        mii_cycle::next_qualified_player_with_original_group(&crate::engine::swap::cycle_members::cycle_members(menu.player_roster,admitted),&catalog,&menu::mii_preferences(),\n            origin_saved.map_or(Identity::Fighter(origin.original_kind),|c|Identity::Saved(c.canonical())),live,\n",
+     "new": "            }\n        }\n    } else {\n        let live=cycle_live(&origin,&expected,active,origin_saved,cursor,live_kind(entry,&expected.descriptor));\n        // P1-CYCLE: the cycle the menu numbers (`cycle_members` with this owner's admission), not the unfiltered roster.\n        mii_cycle::next_qualified_player_with_original_group(&crate::engine::swap::cycle_members::cycle_members(menu.player_roster,admitted),&catalog,&menu::mii_preferences(),\n            origin_saved.map_or(Identity::Fighter(origin.original_kind),|c|Identity::Saved(c.canonical())),live,\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "                    layout:crate::engine::mii::identity::GroupLayout::of(&expected.descriptor),\n                    bodies:[(0,0);crate::engine::mii::identity::BODIES]}).is_ok()\n            && crate::engine::swap::body_bank::original_bankable(origin.original_kind)\n            && crate::runtime::roster::cycle_preload_config::snapshot().original_bank_enabled()))\n}\n/// The Player cycle's Mii admission (`cycle_members::player_admission`) from the owner's state: qualified as `begin`\n/// serves the cycle (menu valid, capture finished, this epoch, a catalog), and the captured saved original is a Mii\n",
+     "new": "                    layout:crate::engine::mii::identity::GroupLayout::of(&expected.descriptor),\n                    bodies:[(0,0);crate::engine::mii::identity::BODIES]}).is_ok()\n            && crate::engine::swap::body_bank::original_bankable(origin.original_kind)\n            && crate::runtime::roster::cycle_preload_config::snapshot().original_bank_enabled()));\n    Live::from_owner(identity,cursor,origin.original_kind,original_receipt)\n}\n/// The Player cycle's Mii admission (`cycle_members::player_admission`) from the owner's state: qualified as `begin`\n/// serves the cycle (menu valid, capture finished, this epoch, a catalog), and the captured saved original is a Mii\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "    super::body_bank::cached_kind(expected.binding.entry,0,&expected.descriptor)\n        .unwrap_or_else(||descriptor_kind(&expected.descriptor))\n}\n/// The live body is the immutable original: cursor None, only the origin's own\n/// saved configuration, and either the origin descriptor itself, the Ice Climbers\n/// kind rule, or (original bank on, EXCLUSIONS row 4) an owned ready bank whose\n/// live member is the origin's ordinary kind although the window words differ\n/// from the canonical origin descriptor. Value-only; never follows a pointer.\nunsafe fn at_origin(origin:&native::Snapshot,expected:&native::Snapshot,active:Option<Configuration>,\n    origin_saved:Option<Configuration>,cursor:Option<usize>)->bool {\n    cursor.is_none() && active==origin_saved && (expected.descriptor==origin.descriptor\n        || expected.descriptor==crate::engine::swap::entry_window::original_request(origin.descriptor,origin.original_kind)\n        || (origin.original_kind==0x4b && descriptor_kind(&expected.descriptor)==0x4b)\n        || (origin_saved.is_none() && logical_kind(expected)==origin.original_kind\n            // WORKAROUND-DECISIONS row 8 (operator-approved root fix): the banked original is\n            // recognised by its exact descriptor \u2014 every byte equal to the canonical origin except\n            // the exchanged group words \u2014 not by kind alone.\n",
+     "new": "    super::body_bank::cached_kind(expected.binding.entry,0,&expected.descriptor)\n        .unwrap_or_else(||descriptor_kind(&expected.descriptor))\n}\n/// The original slot needs its own saved configuration and a matching descriptor\n/// or qualified original bank. A reused descriptor alone cannot identify the\n/// active member; the native request supplies its ready kind, and planners use the mirror.\nfn cycle_live(origin:&native::Snapshot,expected:&native::Snapshot,active:Option<Configuration>,\n    origin_saved:Option<Configuration>,cursor:Option<usize>,kind:u32)->Live {\n    let identity=active.map_or(Identity::Fighter(kind),|c|Identity::Saved(c.canonical()));\n    let original_receipt=cursor.is_none() && active==origin_saved && (expected.descriptor==origin.descriptor\n        || expected.descriptor==crate::engine::swap::entry_window::original_request(origin.descriptor,origin.original_kind)\n        || (origin.original_kind==0x4b && descriptor_kind(&expected.descriptor)==0x4b)\n        || (origin_saved.is_none() && kind==origin.original_kind\n            // WORKAROUND-DECISIONS row 8 (operator-approved root fix): the banked original is\n            // recognised by its exact descriptor \u2014 every byte equal to the canonical origin except\n            // the exchanged group words \u2014 not by kind alone.\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "        if !s.menu_valid || s.capture || s.busy() || s.request.is_some() {return None;}\n        let o=s.owner.as_ref()?;\n        if o.origin.binding.epoch!=epoch() {return None;}\n        let identity=o.active.map_or(Identity::Fighter(unsafe {logical_kind(&o.expected)}),|c|Identity::Saved(c.canonical()));\n        let live=if unsafe {at_origin(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor)} {Live::Original}\n            else {Live::Numbered {identity,cursor:o.cursor}};\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            live,Arc::clone(s.catalog.as_ref()?),o.origin_saved)\n    };\n",
+     "new": "        if !s.menu_valid || s.capture || s.busy() || s.request.is_some() {return None;}\n        let o=s.owner.as_ref()?;\n        if o.origin.binding.epoch!=epoch() {return None;}\n        let live=cycle_live(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor,unsafe {logical_kind(&o.expected)});\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            live,Arc::clone(s.catalog.as_ref()?),o.origin_saved)\n    };\n"
+    },
+    {
+     "reason": "Derive the roster cycle position from the active bank member for Training and waiting rooms.",
+     "old": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog))=(s.owner.as_ref(),s.catalog.as_ref()) else {return None;};\n        let identity=o.active.map_or(Identity::Fighter(logical_kind(&o.expected)),|c|Identity::Saved(c.canonical()));\n        let live=if at_origin(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor) {Live::Original}\n            else {Live::Numbered {identity,cursor:o.cursor}};\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.cursor)\n    };\n",
+     "new": "    let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={\n        let s=STATE.lock();\n        let (Some(o),Some(catalog))=(s.owner.as_ref(),s.catalog.as_ref()) else {return None;};\n        let live=cycle_live(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor,logical_kind(&o.expected));\n        (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),\n            o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.cursor)\n    };\n"
     }
    ]
   },
