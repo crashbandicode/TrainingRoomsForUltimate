@@ -135,6 +135,30 @@ pub(crate) fn project_cursor(edge: Segment, point: Point) -> Option<Point> {
     Some(core::array::from_fn(|i| edge[0][i] + (edge[1][i] - edge[0][i]) * t))
 }
 
+/// For an inward stick on the certified resting face, keep its tangent.
+pub(crate) fn slide_on_face([a, b]: Segment, from: Point, to: Point) -> Option<Point> {
+    let origin = a.map(f64::from);
+    let edge = cursor_delta(b.map(f64::from), origin);
+    let motion = cursor_delta(to.map(f64::from), from.map(f64::from));
+    if cursor_cross(edge, motion) >= 0.0 { return None; }
+    let dot = |u: [f64; 2], v: [f64; 2]| u[0] * v[0] + u[1] * v[1];
+    let tangent = dot(edge, motion);
+    if tangent == 0.0 { return Some(from); }
+    if (from == a && tangent < 0.0) || (from == b && tangent > 0.0) { return None; }
+    let t = dot(edge, cursor_delta(to.map(f64::from), origin)) / dot(edge, edge);
+    if t <= 0.0 { return Some(a); }
+    if t >= 1.0 { return Some(b); }
+    let mut at = core::array::from_fn(|i| (origin[i] + t * edge[i]) as f32);
+    // Round the projected world coordinate to the open side. The cached
+    // polygon and the native pass both receive this same representable leg.
+    if cursor_cross(edge, cursor_delta(at.map(f64::from), origin)) < 0.0 {
+        let normal = [-edge[1], edge[0]];
+        let axis = usize::from(normal[1].abs() > normal[0].abs());
+        at[axis] = if normal[axis] > 0.0 { at[axis].next_up() } else { at[axis].next_down() };
+    }
+    Some(at)
+}
+
 /// The last four solid faces found by a fighter-pass cast. The endpoints
 /// are ordered so the air is on the left. Zero-length slots cannot block.
 #[derive(Clone, Copy)]
