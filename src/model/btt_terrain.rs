@@ -1285,6 +1285,33 @@ lib_unit_tests! {
     }
 
     #[test]
+    fn battlefield_face_slide_strict_departure_can_end_inside_the_certified_sliver() {
+        use crate::model::btt::{Pad, placing_motion};
+        let ends = battlefield_cursor_outline()[1];
+        let face = battlefield_cursor_face(1);
+        let from = [-45.169392, -37.64001];
+        let stick = [0.5445666, -0.3548914];
+        let motion = placing_motion(&Pad { stick, ..Pad::default() }, 0, &mut 0);
+        let to = core::array::from_fn(|i| from[i] + motion[i]);
+        let [a, b] = ends.map(wide);
+        let edge = delta(b, a);
+        let side = |point| cross(edge, delta(wide(point), a));
+        assert!(side(from) < side(to) && side(to) < 0. && depth_within_cap(ends, true, from));
+        let mut cast = |x, y, omit| {
+            let [det, t, u] = battlefield_native_parameters(x, y, ends);
+            let window = NATIVE_START as f32..=NATIVE_END as f32;
+            if det.abs() < f32::EPSILON || !window.contains(&t) || !window.contains(&u) || omit == Some(ends) {
+                return Ok(None);
+            }
+            battlefield_cursor_cast(x, y, face)
+        };
+        assert!(matches!(cast(from, to, None), Ok(None)));
+        assert!(cast(to, from, None).is_err(), "the reverse raw face reconstructs behind its origin");
+        let result = cursor_step_with_face(BATTLEFIELD_CURSOR_BLAST, from, to, Some(ends), &mut cast);
+        assert_eq!(result, Some((to, None)));
+    }
+
+    #[test]
     fn battlefield_face_slide_open_span_checks_reverse_and_redirected_legs() {
         let floor = [[0., 0.], [4., 0.]];
         let from = [1., 0.000_01];
