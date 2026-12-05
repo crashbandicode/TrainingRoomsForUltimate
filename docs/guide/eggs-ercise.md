@@ -29,20 +29,20 @@
 
 Open **Eggs-ercise → Hitboxes → Record Trace** to choose part of a move.
 
-| Action | Control or result |
-|---|---|
-| Record your move | Press Record, perform the move as Player 1, then press Record again. |
-| Find the hitbox | Left/Right steps through frames. Up/Down browses numbered hitboxes. |
-| Select a hitbox | Press A when its number is highlighted. |
-| Edit the list | L/R browses choices. A removes the focused choice. Y twice clears. |
-| Play or review | B pauses playback or returns when paused. **Start** plays. **Review Trace** edits. |
-| Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. |
-| Random per target | Each egg shows the number of its required hitbox. |
-| Any hit | Allows ordinary hits and keeps your choices. |
-| Projectiles break targets | Allows eligible projectiles from Player 1. |
-| Wrong hit flash | Wrong hits leave the egg in play. The optional flash marks contact. |
-| Accuracy tracking | Shows valid hits, wrong hits and precision. |
-| First selection | Turns on flash and accuracy in a fresh setup. |
-| Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |
-| Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |
-| Recording | Available until you leave the practice session. |
+| Action | Control or result | Clip |
+|---|---|---|
+| Record your move | Press Record, perform the move as Player 1, then press Record again. |  |
+| Find the hitbox | Left/Right steps through frames. Up/Down browses numbered hitboxes. |  |
+| Select a hitbox | Press A when its number is highlighted. |  |
+| Edit the list | L/R browses choices. A removes the focused choice. Y twice clears. |  |
+| Play or review | B pauses playback or returns when paused. **Start** plays. **Review Trace** edits. |  |
+| Any selected | Any chosen hitbox breaks the egg if **Breaks on** also allows it. | <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/1787e9028c2693a7907b4d02b742890b6acaf819" autoplay muted loop playsinline controls></video> [Clip](../media/eggs-hitbox-disc.mp4) |
+| Random per target | Each egg shows the number of its required hitbox. |  |
+| Any hit | Allows ordinary hits and keeps your choices. |  |
+| Projectiles break targets | Allows eligible projectiles from Player 1. |  |
+| Wrong hit flash | Wrong hits leave the egg in play. The optional flash marks contact. |  |
+| Accuracy tracking | Shows valid hits, wrong hits and precision. |  |
+| First selection | Turns on flash and accuracy in a fresh setup. |  |
+| Saved settings | Eggs keeps separate choices, projectile settings and saved defaults. |  |
+| Session best | Fighter, goal, chosen hitboxes, requirement and projectile setting determine which scores compete. |  |
+| Recording | Available until you leave the practice session. |  |
