@@ -16,7 +16,7 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 
 | Release | Source MP4 | Source time | Preview | Encoded |
 | --- | --- | --- | --- | --- |
-| [v0.5.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.1) | [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | 0.33–6.08 s | [eggs-hitbox-disc.webp](media/previews/eggs-hitbox-disc.webp) | 480×270, 12 fps, 935,458 B, SHA-256 `564a75108022e014` |
+| [v0.5.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.1) | [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | 7.46–13.21 s | [eggs-hitbox-disc.webp](media/previews/eggs-hitbox-disc.webp) | 480×270, 12 fps, 935,458 B, SHA-256 `564a75108022e014` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [btt-moving-race.mp4](media/btt-moving-race.mp4) | 2.65–8.05 s | [btt-moving-race.webp](media/previews/btt-moving-race.webp) | 480×270, 12 fps, 931,406 B, SHA-256 `0257e35fc57e634f` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [path-editor.mp4](media/path-editor.mp4) | 2.4–7.9 s | [path-editor.webp](media/previews/path-editor.webp) | 480×270, 12 fps, 875,174 B, SHA-256 `46d33b427be844fa` |
 | [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | [break-the-targets-trace-selector.mp4](media/break-the-targets-trace-selector.mp4) | 0–4.9 s | [break-the-targets-trace-selector.webp](media/previews/break-the-targets-trace-selector.webp) | 480×270, 12 fps, 150,090 B, SHA-256 `47a5217246ea34e9` |
@@ -68,7 +68,7 @@ The remaining Break the Targets clips and the Eggs-ercise clip use the final v0.
 | [path-save.mp4](media/path-save.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 39.37 | 2362 | 0 | 60.00 | 60.01 | Restore two paths, their speeds and directions, the bound save and a recorded choice. |
 | [btt-snap-surface.mp4](media/btt-snap-surface.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 10.13 | 608 | 0 | 60.00 | 60.01 | Snap to Battlefield surfaces, place the target on a platform and keep it in Ready. |
 | [btt-hover-remove.mp4](media/btt-hover-remove.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 13.05 | 783 | 0 | 60.00 | 60.03 | B removes the hovered middle target, preserves its neighbor’s path, then undoes in open space. |
-| [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | XPS, `v051-egg-doc-xps3` | h264_vaapi (hardware) | 8.35 | 498 | 0 | 59.64 | 60.00 | The outer jab flashes while the disc stays. The selected jab breaks it. |
+| [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | XPS, `v051-egg-doc-xps3` | h264_vaapi (hardware) | 15.48 | 916 | 0 | 59.16 | 60.00 | Record and select a jab hitbox. The wrong hit flashes and the selected hit scores. |
 
 ## Thunder examples
 
