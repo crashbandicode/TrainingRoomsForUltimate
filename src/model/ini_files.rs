@@ -129,7 +129,5 @@ pub use super::store::write_replace as write_atomic;
 /// A `.bak` without its file means a crash inside the swap above: put it back.
 pub fn restore_orphaned_backup(path: &Path) {
     let backup = with_suffix(path, ".bak");
-    if backup.exists() && !path.exists() {
-        let _ = fs::rename(backup, path);
-    }
+    let _ = super::store::restore_backup(&backup, path);
 }
