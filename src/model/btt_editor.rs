@@ -210,7 +210,7 @@ impl Btt {
         before | self.placement_input.held
     }
 
-    #[cfg(target_os = "switch")]
+    #[cfg(any(test, target_os = "switch"))]
     pub(crate) fn continue_game_button_handback(&mut self, held: u16) {
         if !matches!(self.phase, Phase::Placing | Phase::Ready) {
             self.placement_input.observe(held, 0);
@@ -223,6 +223,21 @@ impl Btt {
         let withheld = self.placement_input.observe(p.held, taken);
         // Ready still needs physical held Plus/Minus and both actual sticks.
         Pad { pressed: p.pressed & !withheld, ..p }
+    }
+
+    /// Foreign controls stay quarantined from BTT through their release.
+    /// Stock Pause is itself a native consumer: its controls must reach it.
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn suspend_input(&mut self, pad: Pad, stock_pause_owner: bool) -> u16 {
+        let before = self.game_button_mask(0);
+        self.continue_game_button_handback(pad.held);
+        if self.phase == Phase::Placing {
+            self.placement_buttons(pad, u16::MAX);
+        } else {
+            self.ready_buttons(pad, u16::MAX);
+            self.interrupt_input();
+        }
+        if self.phase == Phase::Ready && stock_pause_owner { 0 } else { self.game_button_mask(before) }
     }
 
     pub(super) fn resume_placement_input(&mut self) {

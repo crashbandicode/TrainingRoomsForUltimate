@@ -912,6 +912,9 @@ pub(super) unsafe fn with_placement_gesture(controller: usize, sample: Sample) -
     (BTT.lock().placement_shortcuts(sample, stick.unwrap_or_default()), stick)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PollOwner { Btt, StockPause, Other }
+
 /// One P1 poll (`chords::on_poll`, the game's input thread, before the game maps the controller): while Placing the cursor
 /// takes the stick and the buttons; in Ready the first input starts the clock. `keys` is the Save and Load chords' passing,
 /// asked of the detector only while Placing. Return whether to hide the whole controller and the
@@ -919,26 +922,18 @@ pub(super) unsafe fn with_placement_gesture(controller: usize, sample: Sample) -
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
+pub(super) unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owner: PollOwner, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8 {
         return (false, 0, false);
     }
     let mut mode = BTT.lock();
-    let before_game = mode.game_button_mask(0);
-    // Another fresh input can start Ready while a different button is
-    // still withheld. Carry the latter through Running until its real up.
-    mode.continue_game_button_handback(sample.held);
     let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
-    if !owns_input || !on() || !running() || starting() {
-        if mode.phase() == Phase::Placing {
-            mode.placement_buttons(buttons, u16::MAX);
-        } else {
-            mode.ready_buttons(buttons, u16::MAX);
-            mode.interrupt_input();
-        }
-        return (false, mode.game_button_mask(before_game), false);
+    if owner != PollOwner::Btt || !on() || !running() || starting() {
+        return (false, mode.suspend_input(buttons, owner == PollOwner::StockPause), false);
     }
+    let before_game = mode.game_button_mask(0);
+    mode.continue_game_button_handback(sample.held);
     let stick = placement_stick.unwrap_or_else(|| [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile()));
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let (save_binding, load_binding) = keys.unwrap_or_default();
