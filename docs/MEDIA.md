@@ -69,6 +69,8 @@ The remaining Break the Targets clips and the Eggs-ercise clip use the final v0.
 | [btt-snap-surface.mp4](media/btt-snap-surface.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 10.13 | 608 | 0 | 60.00 | 60.01 | Snap to Battlefield surfaces, place the target on a platform and keep it in Ready. |
 | [btt-hover-remove.mp4](media/btt-hover-remove.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 13.05 | 783 | 0 | 60.00 | 60.03 | B removes the hovered middle target, preserves its neighbor’s path, then undoes in open space. |
 | [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | XPS, `v051-egg-doc-xps3` | h264_vaapi (hardware) | 15.48 | 916 | 0 | 59.16 | 60.00 | Record and select a jab hitbox. The wrong hit flashes and the selected hit scores. |
+| [btt-ready-pause.mp4](media/btt-ready-pause.mp4) | Yoga, `v051-guide-pause-yoga` | h264_vaapi (hardware) | 7.49 | 449 | 0 | 59.96 | 60.00 | Plus opens stock Pause. Plus closes it with the course still Ready at zero. |
+| [btt-one-frame-step.mp4](media/btt-one-frame-step.mp4) | Yoga, `v051-guide-pause-yoga` | h264_vaapi (hardware) | 7.70 | 461 | 0 | 59.91 | 60.02 | A step opens pending Preview. B returns to Placement with both targets visible. |
 
 ## Thunder examples
 
