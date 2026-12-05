@@ -1,7 +1,7 @@
 {% raw %}
 # Practice games
 
-On Fighters & Stages, A opens a game’s settings.
+On Fighters & Stages, A opens game settings.
 
 ## Eggs-ercise
 
@@ -14,7 +14,8 @@ On Fighters & Stages, A opens a game’s settings.
 | --- | --- | --- |
 | Start, Stop | | Starts and closes the menu. [A target hit](../media/tut-eggs-hit.mp4) |
 | Eggs-ercise | **1 minute**, 10 targets, 20 targets, Free practice | Goal or time limit. |
-| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Which hits break targets, including projectiles. |
+| Breaks on | **Any attack**, Aerials, Hits of 12%+ | Filters attacks. |
+| Hitboxes ▸ |  | [Choose the move parts that count](../guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) |
 | Target | **Disc**, CPU | CPU flies like a disc. [Hide CPU](cpu.md#hide-cpu) substitutes a disc. |
 | Target speed | **Normal**, Slow, Fast | Slow is ½×. Fast is 1½×. |
 | Spawn area | **In view**, Whole stage, Off stage | Equal chance per checked area. |
@@ -32,27 +33,50 @@ On Fighters & Stages, A opens a game’s settings.
 
 [Break the Targets guide](../guide/break-the-targets.md)
 
-| Setting | Values (default bold) | Use |
-| --- | --- | --- |
-| Start, Stop | | Start opens placement if there are no red targets. |
-| Record Trace | Player 1 | Use your Record chord to start and stop. |
-| Review Trace | Last trace | A toggles the highlighted hitbox. |
-| Projectiles break targets | Off, **On** | Includes Thunder’s bolt. |
-| Place targets | 30 discs, six paths, 24 points per path | A places. B removes the last disc and path. X switches colours. Plus starts. |
-| Trace target path | A to start, A to keep | Aim first. Hold R (Pro) or Z (GameCube) to trace. |
-| Target options | Aim and press A | Shortcut: ZR (Pro) or R trigger (GameCube). |
-| Path speed | ½×, **1×**, 2× | Half, one or two stage units per tick. |
-| Back and forth | **On**, Off | On reverses at each end. Off stops at the far end. |
-| Preview course | All paths from their anchors | Clock and scoring off. B returns. |
-| Saved layouts | Current stage | Five most recent first. |
-| Purple targets | Purple bands, dark rings | Breaking one restarts the course. |
-| Start from save state | **Off**, On | Loads the bound save at Start, failure and finish. |
-| Course saved with On | | Remembers the save. If missing, Load keeps the current binding. |
-| Target requirements | **Any selected**, Random per target | Random assigns each red a hitbox number. |
-| Wrong hit flash | Off, On | Flashes at the contact point. |
-| Accuracy tracking | Off, On | Counts valid hits, wrong hits and precision. |
-| Hit streak | **Off**, On | As in Eggs-ercise. |
-| CPU during a game | **Hide**, Show | As in Eggs-ercise. |
+| Row | Use |
+| --- | --- |
+| Start / Stop | Placing targets, Ready, Running or Finished. No reds? Opens placement. |
+| Place targets | [Placement, snap, removal, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
+| Paths ▸ | [Path controls](#paths) |
+| Hitboxes ▸ | [Hitbox controls](#hitboxes) |
+| Saved layouts | Current stage. Five most recently used first. <video src="../media/path-save.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
+| Run settings ▸ | [Run controls](#run-settings) |
+
+### Paths
+
+| Row | Use |
+| --- | --- |
+| Trace target path | Aim. A starts. A keeps. [Trace controls](../guide/break-the-targets.md#trace-a-path) <video src="../media/btt-menu-trace.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
+| Target options | Aim. A opens [Target N](../guide/break-the-targets.md#target-options-and-preview). 1× moves one stage unit/tick. |
+| Preview course | Paths play from anchors. No timer/scoring. B returns to placement. |
+
+### Hitboxes
+
+Open each game’s Hitboxes to edit its choices.
+
+| Row | Use |
+| --- | --- |
+| Record Trace | Record chord toggles Player 1 capture. |
+| Review Trace | Trace required. L/R browses. A removes focused choice. Y twice clears. <video src="../media/path-review.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
+| Target requirements | **Any selected**, Random per target (#N), Any hit (keep choices). |
+| Projectiles break targets | Off, **On**. <video src="../media/path-projectile.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-projectile.mp4) |
+| Wrong hit flash | Off, On. Flashes at wrong hits. |
+| Accuracy tracking | Off, On. Valid/wrong hits and precision. |
+| Requirements, flash, accuracy | Need a trace or retained choices. |
+
+### Run settings
+
+| Row | Use |
+| --- | --- |
+| Start from save state | **Off**, On. Loads bound save at Start, failure and finish. <video src="../media/path-save.mp4" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
+| Hit streak | **Off**, On. Shows streak and session best. Whiffs reset. |
+| CPU during a game | **Hide**, Show. Shares the [Eggs-ercise setting](#eggs-ercise). |
+
+Layouts saved with Start from save state on bind the save on Load if available, otherwise keeping the current binding.
+
+### Course rules
+
+Purple-banded targets with dark rings restart the course when broken.
 
 ## Tech practice
 

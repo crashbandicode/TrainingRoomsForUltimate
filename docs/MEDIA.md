@@ -17,6 +17,7 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 
 | Release | Source MP4 | Source time | Preview | Encoded |
 | --- | --- | --- | --- | --- |
+| [v0.5.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.1) | [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | 7.46–13.21 s | [eggs-hitbox-disc.webp](media/previews/eggs-hitbox-disc.webp) | 480×270, 12 fps, 935,458 B, SHA-256 `564a75108022e014` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [btt-moving-race.mp4](media/btt-moving-race.mp4) | 2.65–8.05 s | [btt-moving-race.webp](media/previews/btt-moving-race.webp) | 480×270, 12 fps, 931,406 B, SHA-256 `0257e35fc57e634f` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [path-editor.mp4](media/path-editor.mp4) | 2.4–7.9 s | [path-editor.webp](media/previews/path-editor.webp) | 480×270, 12 fps, 875,174 B, SHA-256 `46d33b427be844fa` |
 | [v0.4.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.4.0) | [break-the-targets-trace-selector.mp4](media/break-the-targets-trace-selector.mp4) | 0–4.9 s | [break-the-targets-trace-selector.webp](media/previews/break-the-targets-trace-selector.webp) | 480×270, 12 fps, 150,090 B, SHA-256 `47a5217246ea34e9` |
@@ -49,6 +50,28 @@ Filmed on December 4, 2026 in Battlefield Training with the published v0.5.0 (re
 | [btt-menu-trace.mp4](media/btt-menu-trace.mp4) | Yoga, `btt-action-b-yoga-1 / menutrace, out-parent-edit-2` | h264_vaapi | 19.70 | 1,181 | 0 | 59.95 | 60.00 | Open Trace target path, press A to draw and keep a long arch, then press B to back out of the chooser. |
 
 The Speed clip uses 0.45–12.25 s of its 17.50 s take (692 guide frames). Back and forth uses 0.45–10.15 s (581 guide frames). Draw and Terrain use the entire 1920×1080 captures scaled to 1280×720.
+
+## Grouped Break the Targets menu
+
+Eden’s built-in MP4 recorder filmed these whole-frame clips in Battlefield Training. The first seven clips use candidate 336bbac8f.
+The remaining Break the Targets clips and the Eggs-ercise clip use the final v0.5.1 file (release ceea2a54). Cuts preserve the recorded speed.
+
+| Clip | Host and run | Encoder | Clip (s) | Frames | Recorder drops | Output FPS | Median game FPS | What the frames show |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [path-record.mp4](media/path-record.mp4) | Yoga, `v050-r1-yoga` | h264_vaapi | 22.52 | 1348 | 0 | 59.87 | 60.01 | Record a Jab in Hitboxes, choose #0 and score on a moving red. |
+| [path-find.mp4](media/path-find.mp4) | Yoga, `v050-r1-yoga` | h264_vaapi | 22.69 | 1361 | 0 | 59.99 | 59.98 | Step to an active hitbox, change focus, open Place targets and score with it. |
+| [path-select.mp4](media/path-select.mp4) | Yoga, `v050-r1-yoga` | h264_vaapi | 31.17 | 1866 | 0 | 59.87 | 60.00 | Remove Thunder’s body hitbox, keep Jab, then show Wrong 1 and Valid 1. |
+| [path-occurrence.mp4](media/path-occurrence.mp4) | XPS, `v050-r2-xps` | h264_vaapi | 27.97 | 1644 | 0 | 58.78 | 60.02 | Select slot 2’s later occurrence. Earlier contacts fail and the chosen hit scores. |
+| [btt-menu-trace.mp4](media/btt-menu-trace.mp4) | XPS, `v050-r2-xps` | h264_vaapi | 23.65 | 953 | 0 | 40.30 | 40.02 | Choose Trace target path in Paths, keep an arch, exit, and preview its red. |
+| [path-thunder.mp4](media/path-thunder.mp4) | XPS, `v050-r3-xps` | h264_vaapi | 23.32 | 1346 | 0 | 57.73 | 60.00 | Select Thunder’s early spike. The late bolt leaves the red standing, then the spike scores. |
+| [path-projectile.mp4](media/path-projectile.mp4) | XPS and Surface, `v050-r3-xps + v050-r3b-surface` | h264_nvenc; h264_vaapi | 33.45 | 1578 | 0 | 47.18 | 52.94 | On lets Jolt and Thunder’s child bolt score. Off blocks both and still allows Jab. |
+| [path-review.mp4](media/path-review.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 21.83 | 1295 | 0 | 59.31 | 60.00 | Open the same Hitbox #2 after Preview and after a scored race. |
+| [path-save.mp4](media/path-save.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 39.37 | 2362 | 0 | 60.00 | 60.01 | Restore two paths, their speeds and directions, the bound save and a recorded choice. |
+| [btt-snap-surface.mp4](media/btt-snap-surface.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 10.13 | 608 | 0 | 60.00 | 60.01 | Snap to Battlefield surfaces, place the target on a platform and keep it in Ready. |
+| [btt-hover-remove.mp4](media/btt-hover-remove.mp4) | Yoga, `v051-menu-doc-yoga` | h264_vaapi (hardware) | 13.05 | 783 | 0 | 60.00 | 60.03 | B removes the hovered middle target, preserves its neighbor’s path, then undoes in open space. |
+| [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | XPS, `v051-egg-doc-xps3` | h264_vaapi (hardware) | 15.48 | 916 | 0 | 59.16 | 60.00 | Record and select a jab hitbox. The wrong hit flashes and the selected hit scores. |
+| [btt-ready-pause.mp4](media/btt-ready-pause.mp4) | Yoga, `v051-guide-pause-yoga` | h264_vaapi (hardware) | 7.49 | 449 | 0 | 59.96 | 60.00 | Plus opens stock Pause. Plus closes it with the course still Ready at zero. |
+| [btt-one-frame-step.mp4](media/btt-one-frame-step.mp4) | Yoga, `v051-guide-pause-yoga` | h264_vaapi (hardware) | 7.70 | 461 | 0 | 59.91 | 60.02 | A step opens pending Preview. B returns to Placement with both targets visible. |
 
 ## Thunder examples
 
