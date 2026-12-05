@@ -2323,7 +2323,7 @@ fn paused_course_requests_name_the_action_and_ready_honors_step_handback() {
         (Some(PathEntry::Trace), "Step to open Trace"),
         (Some(PathEntry::Options), "Step to open Target options"),
         (Some(PathEntry::Preview), "Step to preview course"),
-        (None, "Step to ready course"),
+        (None, "Step to start course"),
     ] {
         assert_eq!(PlacementStep::notice(PlacementStep::start(entry) as u8), Some(text));
     }

@@ -227,7 +227,7 @@ impl PlacementStep {
             code if code == Self::Options as u8 => Some("Step to open Target options"),
             code if code == Self::Trace as u8 => Some("Step to open Trace"),
             code if code == Self::Load as u8 => Some("Step to load layout"),
-            code if code == Self::Start as u8 => Some("Step to ready course"),
+            code if code == Self::Start as u8 => Some("Step to start course"),
             code if code == Self::Place as u8 => Some("Step to place targets"),
             code if code == Self::Restore as u8 => Some("Step to restore starting state"),
             code if code == Self::Buffs as u8 => Some("Step to apply buffs"),
