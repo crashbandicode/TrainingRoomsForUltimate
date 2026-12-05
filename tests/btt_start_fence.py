@@ -125,6 +125,7 @@ HOT
 #[derive(Clone, Copy, Debug)]
 ASK
 CHECK_SAVE_CONST
+CLAMP_TO_BLAST
 #[derive(Clone, Copy)]
 PLACEMENT_SCOPE
 #[derive(Clone, Copy, Debug)]
@@ -156,6 +157,7 @@ struct Btt {
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, neutral_sticks: u8, clean: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, queued_purple: u32, start_queued: bool, rules: RuleHandle,
+    here: f32, cursor: [f32; 2], blast: Option<[[f32; 2]; 2]>, rep: u8,
     placement_revision: u32, terrain_load: Option<()>,
     queued_proof: PlacementProof, queued_snap:u32,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
@@ -163,6 +165,8 @@ struct Btt {
     path_signature: u64, path_generation: u32, poses: [[[f32; 2]; 6]; 2],
 }
 impl Btt {
+    CLOSE_MENU_FN
+    START_MODEL_FN
     fn done(&mut self) { self.phase = Phase::Done; }
     fn none(&mut self) {}
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
@@ -461,6 +465,7 @@ fn main() {
         bursts: [None; 2], frames: 0, left: 0, neutral_sticks: 0, clean: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
         attempt_change: None, wrong_flash: 0, queued: 0, queued_purple: 0, start_queued: false, rules: RuleHandle(0),
+        here: 0., cursor: [0.; 2], blast: None, rep: 0,
         placement_revision: 0, terrain_load: None, queued_proof: PlacementProof::EMPTY, queued_snap:0, course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
             at: saved, purple: 0, rules: RuleHandle(7) })],
@@ -709,13 +714,21 @@ mod placing_navigation {
         check("Plus behind queued target", mode, Some("Step to start course"));
         mode.discard_placements();
         check("settled", mode, None);
-        mode.phase = Phase::Off;
-        START.store(activation, Ordering::Release);
-        check("fresh menu Start before its first pass", mode, Some("Step to start course"));
-        START.store(activation | practice::STARTING, Ordering::Release);
-        check("Place targets before its first pass", mode, Some("Step to place targets"));
-        assert_eq!(take_start(), Some((true, None)), "the admitted pass opens Placement");
-        assert_eq!(super::step_load::step_notice(mode), None, "the consumed Start cue cannot persist");
+        for (red, place, cue, expected) in [
+            (0, false, "Step to start course", Phase::Placing),
+            (1, false, "Step to start course", Phase::Ready),
+            (1, true, "Step to place targets", Phase::Placing),
+        ] {
+            mode.phase = Phase::Off;
+            mode.n = red;
+            START.store(activation | if place { practice::STARTING } else { 0 }, Ordering::Release);
+            check("fresh menu request before fighter pass", mode, Some(cue));
+            let (open_placing, entry) = take_start().unwrap();
+            assert_eq!(entry, None);
+            mode.close_menu(true, open_placing);
+            assert_eq!(mode.phase(), expected, "fighter pass applied menu request");
+            assert_eq!(super::step_load::step_notice(mode), None, "consumed request still displayed");
+        }
         mode.phase = Phase::Ready;
         let ticket = COURSE.queue();
         check("writer fetching bound state", mode, None);
@@ -1012,6 +1025,9 @@ mod close_options {
         ("PLACEMENT_PROOF", item(btt, "struct PlacementProof")),
         ("PLACEMENT_PROOF_IMPL", item(btt, "impl PlacementProof").replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
+        ("CLOSE_MENU_FN", item(btt, "pub fn close_menu(").replace("FixedPath::new()", "()")),
+        ("START_MODEL_FN", item(btt, "fn start(&mut self)")),
+        ("CLAMP_TO_BLAST", item(btt, "fn clamp_to_blast(")),
         ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
         ("PLACEMENT_STEP_NOTICE", item(btt, "impl PlacementStep")),
         ("STEP_NEEDED", next(line for line in runtime.splitlines() if line.startswith("const STEP_NEEDED:"))),
