@@ -132,7 +132,7 @@ Press A for Start and [game settings](practice-games.md).
 | Setting | Values | What it does |
 | --- | --- | --- |
 | <a id="eggs-ercise"></a>Eggs-ercise | Start, Stop | Break the targets that appear, against the clock or freely. [Guide](../guide/eggs-ercise.md) |
-| Break the Targets | Start, Stop | Place targets, then break them all against the clock. [Guide](../guide/break-the-targets.md) |
+| Break the Targets | Start, Stop | Place targets, then break the reds against the clock. [Settings](practice-games.md#break-the-targets) [Guide](../guide/break-the-targets.md) |
 | <a id="stage-tech-practice"></a>Tech practice | Start, Stop | Practice techs at a chosen or random stage surface. [Guide](../guide/tech-practice.md) |
 | Mash out | Start, Stop | Practice escaping a capture. [Guide](../guide/mash-out.md) |
 | Parry practice | Start, Stop | Parry the CPU's recorded move, in sets of ten or freely. [Guide](../guide/parry-practice.md) |

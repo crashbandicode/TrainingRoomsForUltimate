@@ -40,6 +40,27 @@ pub use focus_list::FocusList;
 /// reads (`RecordingScreens::loops`), not the old two-value setting stored under this id.
 pub const LOOP_ROW: &str = "playback_loop";
 
+pub fn choice_label(rules: &[super::btt::CourseSelection]) -> super::storage::FixedPath<72> {
+    use core::fmt::Write;
+    let mut course_label = super::storage::FixedPath::new();
+    match rules {
+        [] => { let _ = course_label.write_str("Any hit"); }
+        [first, rest @ ..] => {
+            let key = first.key;
+            let source = if key.kind < 0 { "Article" } else if key.kind >= 0x4000_0000 { "Item" } else { "Body" };
+            let _ = write!(course_label, "#{} · {source} · ", first.number);
+            if let Some(name) = crate::model::move_names::Normal::of(key.motion).name() {
+                let _ = course_label.write_str(name);
+            } else {
+                let _ = write!(course_label, "motion {:x}", key.motion);
+            }
+            let _ = write!(course_label, " · slot {}", key.slot);
+            if !rest.is_empty() { let _ = write!(course_label, " (+{})", rest.len()); }
+        }
+    }
+    course_label
+}
+
 /// Everything the menu needs to know about the install and the console.
 #[derive(Clone, Copy, Debug)]
 pub struct Env {
@@ -65,13 +86,16 @@ pub struct Env {
     /// Optional native projectile boundary passed its guards.
     pub btt_projectiles_ready: bool,
     pub course_options: super::btt::CourseOptions,
+    /// Retained identities, including choices suspended by Any hit.
+    pub course_has_choices: bool,
+    pub btt_trace_available: bool,
     pub course_label: super::storage::FixedPath<72>,
     pub course_revision: Option<u32>,
     /// rc.14: how many Stage Builder stages the save holds (extra tiles after the catalog on the stage grids).
     pub custom_stages: u16,
     /// The practice game the menu can stop.
     pub running: Option<Game>,
-    pub eggs_finished: bool,
+    pub session_status: super::practice_games::SessionStatus,
 }
 
 impl Default for Env {
@@ -91,11 +115,13 @@ impl Default for Env {
             waiting_room: false,
             btt_projectiles_ready: true,
             course_options: super::btt::CourseOptions::default(),
+            course_has_choices: false,
+            btt_trace_available: false,
             course_label: super::storage::FixedPath::new(),
             course_revision: None,
             custom_stages: 0,
             running: None,
-            eggs_finished: false,
+            session_status: super::practice_games::SessionStatus::Running,
         }
     }
 }
@@ -455,6 +481,8 @@ pub(crate) fn jumped(cursor: usize, len: usize, forward: bool) -> usize {
 pub struct Menu {
     settings: Settings,
     env: Env,
+    egg_rules: super::btt::CoursePrecision,
+    egg_label: super::storage::FixedPath<72>,
     page: Page,
     /// The focused entry of each page.
     cursor: [usize; 6],
@@ -547,6 +575,8 @@ impl Menu {
 
     pub fn new(settings: Settings, env: Env) -> Menu {
         let mut menu = Menu {
+            egg_rules: settings.menu.egg_precision(),
+            egg_label: super::storage::FixedPath::new(),
             settings,
             env,
             page: Page::Cpu,
@@ -577,6 +607,7 @@ impl Menu {
     /// Open again on freshly committed settings (the fork's `open_settings_for_player`): the stack and
     /// the pending requests are dropped, the page is the one last used, cursors stay.
     pub fn reopen(&mut self, settings: Settings, env: Env) {
+        self.egg_rules = settings.menu.egg_precision();
         self.settings = settings;
         self.env = env;
         self.stack.clear();
@@ -670,6 +701,7 @@ impl Menu {
     }
 
     fn sync(&mut self) {
+        self.egg_label = choice_label(&self.egg_rules.selections);
         let saved = self.settings.last_page().and_then(Page::from_id).filter(|page| self.page_in_ring(*page));
         self.page = saved.unwrap_or(Page::Cpu);
         self.normalize_delay_rows();
@@ -711,7 +743,21 @@ impl Menu {
         self.focus().map(group_of).unwrap_or(usize::from(table::SAVES_MACROS)) as u8
     }
 
-    pub fn bind_course(&mut self, revision: u32, options: super::btt::CourseOptions, label: super::storage::FixedPath<72>) {
+    pub fn bind_course(&mut self, revision: u32, options: super::btt::CourseOptions, label: super::storage::FixedPath<72>, has_choices: bool) {
+        if self.env.course_has_choices != has_choices {
+            let group = table::TARGET_HITBOXES;
+            let hitboxes = self.stack.iter().enumerate().find_map(|(at, screen)| match *screen {
+                Screen::Rows { group: current, cursor } if current == group && self.hitbox_game() == Game::Btt => Some((at, cursor)),
+                _ => None,
+            });
+            let row = hitboxes.and_then(|(_, cursor)| self.sub_row(group, cursor));
+            self.env.course_has_choices = has_choices;
+            if let Some((at, _)) = hitboxes {
+                let cursor = self.sub_rows(group).position(|shown| Some(shown) == row);
+                if cursor.is_none() { self.stack.truncate(at + 1); }
+                self.stack[at] = Screen::Rows { group, cursor: cursor.unwrap_or(0) };
+            }
+        }
         self.env.course_revision = Some(revision);
         self.env.course_label = label;
         self.env.course_options = options;
@@ -727,7 +773,11 @@ impl Menu {
     }
 
     fn row_visible(&self, row: &Row) -> bool {
-        row.visible(self.env.pilot_present)
+        match row.vis {
+            table::Vis::Trace => self.env.btt_trace_available,
+            table::Vis::TraceOrChoices => self.env.btt_trace_available || if self.hitbox_game() == Game::Eggs { !self.egg_rules.selections.is_empty() } else { self.env.course_has_choices },
+            _ => row.visible(self.env.pilot_present),
+        }
     }
 
     fn group_visible(&self, group: usize) -> bool {
@@ -848,9 +898,27 @@ impl Menu {
 
     // ---- reading values ----------------------------------------------------------------------
 
+    /// Both practice pages open the same row definitions. The game on the stack owns the values.
+    pub fn hitbox_game(&self) -> Game {
+        if self.row_groups().next() == Some(game_group(Game::Eggs)) { Game::Eggs } else { Game::Btt }
+    }
+
+    fn hitbox_key<'a>(&self, id: &'a str) -> &'a str {
+        if id == "btt_projectiles" && self.hitbox_game() == Game::Eggs { "eggsercise_projectiles" } else { id }
+    }
+
+    fn hitbox_options(&self) -> super::btt::CourseOptions {
+        if self.hitbox_game() == Game::Eggs { self.egg_rules.options } else { self.env.course_options }
+    }
+
+    pub fn hitbox_label(&self) -> &str {
+        if self.hitbox_options().any_hit { "Any hit" }
+        else if self.hitbox_game() == Game::Eggs { self.egg_label.as_str() }
+        else { self.env.course_label.as_str() }
+    }
+
     fn course_flag<'a>(options: &'a mut super::btt::CourseOptions, id: &str) -> Option<&'a mut bool> {
         match id {
-            "btt_requirement" => Some(&mut options.random),
             "btt_wrong_flash" => Some(&mut options.flash),
             "btt_accuracy" => Some(&mut options.counters),
             _ => None,
@@ -858,11 +926,18 @@ impl Menu {
     }
 
     fn get(&self, id: &str) -> &[u8] {
-        let mut options = self.env.course_options;
-        if let Some(flag) = Self::course_flag(&mut options, id) {
-            return if *flag { &[0, 1] } else { &[1, 0] };
+        if let Some(value) = Self::hitbox_value(self.hitbox_options(), id) { return value; }
+        self.settings.menu.get(self.hitbox_key(id)).unwrap_or(&[])
+    }
+
+    fn hitbox_value(mut options: super::btt::CourseOptions, id: &str) -> Option<&'static [u8]> {
+        if id == "btt_requirement" {
+            return Some(if options.any_hit { &[0, 0, 1] } else if options.random { &[0, 1, 0] } else { &[1, 0, 0] });
         }
-        self.settings.menu.get(id).unwrap_or(&[])
+        if let Some(flag) = Self::course_flag(&mut options, id) {
+            return Some(if *flag { &[0, 1] } else { &[1, 0] });
+        }
+        None
     }
 
     fn toggle_by_id(&self, id: &str) -> bool {
@@ -971,7 +1046,7 @@ impl Menu {
                 SITUATIONS.iter().filter(|(_, id)| self.get(id).iter().any(|v| *v != 0)).count(),
             ),
             Control::Editor(Editor::ShortcutSlot(slot)) => RowValue::Chord(self.env.shortcuts[usize::from(slot & 1)]),
-            Control::Editor(_) | Control::Info(_) | Control::Game(_) | Control::Start(_) => RowValue::None,
+            Control::Editor(_) | Control::Info(_) | Control::Game(_) | Control::SubRows(_) | Control::Start(_) => RowValue::None,
         }
     }
 
@@ -980,13 +1055,20 @@ impl Menu {
         self.env.running
     }
 
-    pub fn finished(&self, game: Game) -> bool {
-        game == Game::Eggs && self.env.eggs_finished && self.running() == Some(game)
+    pub fn session_status(&self, game: Game) -> Option<super::practice_games::SessionStatus> {
+        (self.running() == Some(game)).then_some(self.env.session_status)
     }
 
     /// The visible rows of sub group `group` (a game's sub-screen), in table order.
     pub fn sub_rows(&self, group: u8) -> impl Iterator<Item = usize> + '_ {
         ROWS.iter().enumerate().filter(move |(_, row)| row.group == group && self.row_visible(row)).map(|(i, _)| i)
+    }
+
+    pub fn row_groups(&self) -> impl Iterator<Item = u8> + '_ {
+        self.stack.iter().filter_map(|screen| match screen {
+            Screen::Rows { group, .. } => Some(*group),
+            _ => None,
+        })
     }
 
     fn sub_row(&self, group: u8, cursor: usize) -> Option<usize> {
@@ -1132,17 +1214,28 @@ impl Menu {
 
     /// Replace a row; notes the change, and the re-rolls it causes (Q18 A, B11).
     fn put(&mut self, id: &str, elements: &[u8]) {
-        let unchanged = self.get(id) == elements;
-        if let Some(flag) = Self::course_flag(&mut self.env.course_options, id) {
-            if !unchanged {
-                *flag = elements.get(1) == Some(&1);
-                self.outbox.course_options = Some(self.env.course_options);
-            }
+        if self.get(id) == elements { return; }
+        let mut options = self.hitbox_options();
+        if id == "btt_requirement" {
+            options.any_hit = elements.get(2) == Some(&1);
+            options.random = elements.get(1) == Some(&1);
+        } else if let Some(flag) = Self::course_flag(&mut options, id) {
+            *flag = elements.get(1) == Some(&1);
+        } else {
+            let id = self.hitbox_key(id);
+            if self.settings.menu.set(id, elements).is_ok() { self.note_setting(id); }
             return;
         }
-        if unchanged || self.settings.menu.set(id, elements).is_err() {
-            return;
+        if self.hitbox_game() == Game::Eggs {
+            self.egg_rules.options = options;
+            self.set_kept(settings::Snapshot::EGG_PRECISION_KEY, serde_json::json!(&self.egg_rules));
+        } else {
+            self.env.course_options = options;
+            self.outbox.course_options = Some(options);
         }
+    }
+
+    fn note_setting(&mut self, id: &str) {
         self.outbox.changed = true;
         self.note_edit(id);
         for (reroll_id, bit) in REROLL_IDS {
@@ -1587,6 +1680,7 @@ impl Menu {
             Control::Info(_) => self.ignored = true,
             // Q4: the sub-screen opens on its first row, Start.
             Control::Game(game) => self.stack.push(Screen::Rows { group: game_group(game), cursor: 0 }),
+            Control::SubRows(group) => self.stack.push(Screen::Rows { group, cursor: 0 }),
             // Stop ends the running game and the menu stays open; Start closes it and the close starts the game (Q1).
             Control::Start(game) if self.env.running == Some(game) => {
                 (self.outbox.stop, self.env.running) = (true, None);
@@ -1776,6 +1870,14 @@ impl Menu {
     /// overrides, chords); a focused-row reset restores that complete value. True when a value changed.
     fn reset_setting(&mut self, row: &Row) -> bool {
         let mut changed = false;
+        if row.id == "eggsercise_hitboxes" {
+            changed |= self.reset_row("eggsercise_projectiles");
+            if self.reset_kept(settings::Snapshot::EGG_PRECISION_KEY) {
+                self.egg_rules = self.settings.menu.egg_precision();
+                self.egg_label = choice_label(&self.egg_rules.selections);
+                changed = true;
+            }
+        }
         if let Some(rows) = super::edge_juggle::reaction_rows(row.id) {
             changed |= self.reset_row(rows.frames);
         }
@@ -1826,6 +1928,15 @@ impl Menu {
         if id.is_empty() {
             return false;
         }
+        let id = self.hitbox_key(id);
+        if self.hitbox_game() == Game::Eggs && Self::hitbox_value(self.egg_rules.options, id).is_some() {
+            let defaults = self.settings.defaults.egg_precision();
+            if let Some(value) = Self::hitbox_value(defaults.options, id) {
+                let changed = self.get(id) != value;
+                self.put(id, value);
+                return changed;
+            }
+        }
         if let Some(saved) = self.settings.defaults.get(id).map(<[u8]>::to_vec) {
             let changed = saved != self.get(id);
             self.put(id, &saved);
@@ -1843,6 +1954,7 @@ impl Menu {
 
     /// Factory JSON of a kept key. A missing key already means this. `None` when this menu does not own it.
     fn kept_page_default(id: &str) -> Option<serde_json::Value> {
+        if id == settings::Snapshot::EGG_PRECISION_KEY { return Some(serde_json::json!(super::btt::CoursePrecision::default())); }
         if id == "lobby_stage_order" {
             // `custom_stages::StageOrder::default()` (the Waiting Room alone; its test pins this form).
             return Some(serde_json::json!({"all": false, "entries": [{"stage": 311}]}));

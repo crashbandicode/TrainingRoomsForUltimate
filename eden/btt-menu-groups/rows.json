@@ -1,0 +1,170 @@
+{
+  "game_id": "01006A800016E000",
+  "start": "frontend",
+  "early_stop": false,
+  "target": {
+    "plugin": {
+      "tree": "/home/intpa/tr-fixes-20261113/wt-btt-menu-groups",
+      "commit": "057f5ca67206383b5a8aeb189e602ef13063b558",
+      "nro_sha256": "20a51e75e6f178f91d974e727c34aa34ede5634bb71266b0e830effdfdb91619"
+    },
+    "settings": "settings.json"
+  },
+  "setup": [
+    {
+      "state": "Full-card private muted frontend",
+      "via": "hook",
+      "ref": "steps.py:prepare"
+    },
+    {
+      "state": "Pikachu on Battlefield in native Training",
+      "via": "hook",
+      "ref": "steps.py:train"
+    }
+  ],
+  "segments": {
+    "record-start": {
+      "file": "segments/record-start.edenmacro.json",
+      "sha256": "4a0cc791556821fa33ce878460b33de77381da8455ab39a8a5daa94e09d6f742",
+      "cap": 6,
+      "binding": "input_record",
+      "recipe": [
+        {
+          "buttons": "zr+down",
+          "frames": 8,
+          "gap_frames": 4
+        }
+      ]
+    },
+    "attack-jab": {
+      "file": "segments/attack-jab.edenmacro.json",
+      "sha256": "4fb7a25a72c3230604ea969a9401dd3ec4c038d77b46960f4bd17238587450b6",
+      "cap": 6
+    },
+    "record-stop": {
+      "file": "segments/record-stop.edenmacro.json",
+      "sha256": "7416fb5791ea6378cb1ea4892089932ea67657f2c20b646e8f15c47977cab698",
+      "cap": 6,
+      "binding": "input_record",
+      "recipe": [
+        {
+          "buttons": "zr+down",
+          "frames": 8,
+          "gap_frames": 4
+        }
+      ]
+    }
+  },
+  "gates": {
+    "frontend-ready": {
+      "library": "frontend-ready"
+    }
+  },
+  "rows": [
+    {
+      "id": "boot",
+      "on": "a",
+      "role": "setup",
+      "start": "frontend",
+      "end": "title",
+      "budget_min": 10,
+      "reads": [],
+      "steps": [
+        {
+          "run": "steps.py:prepare",
+          "args": {},
+          "check": true
+        },
+        {
+          "run": "routes:load_game",
+          "args": {
+            "cap": 420
+          },
+          "check": true
+        },
+        {
+          "run": "routes:bridge_on",
+          "args": {},
+          "check": true
+        }
+      ],
+      "on_failure": "stop"
+    },
+    {
+      "id": "training",
+      "on": "a",
+      "role": "setup",
+      "start": "title",
+      "end": "training",
+      "budget_min": 6,
+      "reads": [],
+      "steps": [
+        {
+          "run": "steps.py:train",
+          "args": {},
+          "check": true
+        }
+      ],
+      "on_failure": "stop"
+    },
+    {
+      "id": "menu-groups",
+      "on": "a",
+      "role": "test",
+      "start": "training",
+      "end": "grouped-menu",
+      "budget_min": 4,
+      "reads": [],
+      "steps": [
+        {
+          "run": "film:fullscreen",
+          "args": {},
+          "check": true
+        },
+        {
+          "run": "steps.py:groups",
+          "args": {},
+          "check": true
+        }
+      ],
+      "on_failure": "stop",
+      "outcome": "visual"
+    },
+    {
+      "id": "record-trace",
+      "on": "a",
+      "role": "test",
+      "start": "grouped-menu",
+      "end": "recorded",
+      "budget_min": 4,
+      "reads": [],
+      "steps": [
+        {
+          "run": "steps.py:trace",
+          "args": {},
+          "check": true
+        }
+      ],
+      "on_failure": "stop",
+      "outcome": "visual"
+    },
+    {
+      "id": "preview-and-run",
+      "on": "a",
+      "role": "test",
+      "start": "recorded",
+      "end": "running",
+      "budget_min": 4,
+      "reads": [],
+      "steps": [
+        {
+          "run": "steps.py:race",
+          "args": {},
+          "check": true
+        }
+      ],
+      "on_failure": "stop",
+      "outcome": "visual"
+    }
+  ]
+}

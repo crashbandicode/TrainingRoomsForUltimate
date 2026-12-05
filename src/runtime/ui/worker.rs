@@ -198,6 +198,19 @@ pub fn request_egg_zone(stage: i32, bins: [u8; 4]) -> bool {
     true
 }
 
+fn commit_egg_choice(edit: crate::model::hitbox_choice::CourseEdit) {
+    use crate::model::settings::Snapshot;
+    let mut stored = SETTINGS.lock();
+    let Some(settings) = stored.as_mut() else { return };
+    let mut rules = settings.menu.egg_precision();
+    edit.apply(&mut rules);
+    let Ok(value) = serde_json::to_value(&rules) else { return };
+    if settings.menu.set_kept(Snapshot::EGG_PRECISION_KEY, value).is_ok() {
+        crate::runtime::features::hitbox_choice::publish(&settings.menu);
+        writer::request_settings();
+    }
+}
+
 fn flush_egg_zone() {
     let pending = EGG_ZONE_WRITE.load(Ordering::Acquire);
     if pending == 0 {
@@ -249,35 +262,19 @@ fn console_mode() -> ConsoleMode {
 }
 
 /// What the menu needs to know about the install now (SPEC-core-02 `Env`).
-fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::storage::FixedPath<72>)> {
-    use core::fmt::Write;
-    let mut course_label = crate::model::storage::FixedPath::new();
-    crate::runtime::features::btt::with_course_rules(|course| {
+fn course_info() -> Option<(crate::model::btt::CourseOptions, crate::model::storage::FixedPath<72>, bool)> {
+    crate::runtime::features::hitbox_choice::with_rules(crate::model::practice_games::Game::Btt, |course| {
         let (rules, options) = course?;
-        match rules {
-            [] => { let _ = course_label.write_str("Any hit"); }
-            [first, rest @ ..] => {
-                let key = first.key;
-                let source = if key.kind < 0 { "Article" } else if key.kind >= 0x4000_0000 { "Item" } else { "Body" };
-                let _ = write!(course_label, "#{} · {source} · ", first.number);
-                if let Some(name) = crate::model::move_names::Normal::of(key.motion).name() {
-                    let _ = course_label.write_str(name);
-                } else {
-                    let _ = write!(course_label, "motion {:x}", key.motion);
-                }
-                let _ = write!(course_label, " · slot {}", key.slot);
-                if !rest.is_empty() { let _ = write!(course_label, " (+{})", rest.len()); }
-            }
-        }
-        Some((options, course_label))
+        Some((options, crate::model::menu::choice_label(rules), !rules.is_empty()))
     })
 }
 
 fn env() -> Env {
+    let running = crate::runtime::features::practice::running();
     let revision = crate::runtime::features::btt::course_revision();
     let course = course_info();
     let course_revision = course.map(|_| revision);
-    let (course_options, course_label) = course.unwrap_or_else(|| (Default::default(), crate::model::storage::FixedPath::new()));
+    let (course_options, course_label, course_has_choices) = course.unwrap_or_else(|| (Default::default(), crate::model::storage::FixedPath::new(), false));
     Env {
         developer_page: published::developer_page(),
         pilot_present: crate::runtime::ui::state::PILOT_PRESENT.load(Ordering::Acquire),
@@ -293,14 +290,16 @@ fn env() -> Env {
         build_tag: crate::model::frame::BUILD_TAG,
         waiting_room: crate::runtime::scene::lobby_active(),
         course_options,
+        course_has_choices,
+        btt_trace_available: crate::runtime::features::target_trace::available(),
         course_label,
         course_revision,
         btt_projectiles_ready: crate::runtime::features::btt_projectiles::ready(),
         // rc.14: the save's Stage Builder stages are tiles after the catalog on both stage grids.
         custom_stages: crate::runtime::lobby::custom_stages::published()
             .map_or(0, |p| u16::try_from(p.customs.len()).unwrap_or(u16::MAX)),
-        running: crate::runtime::features::practice::running(),
-        eggs_finished: crate::runtime::features::hitbox::eggs_finished(),
+        running,
+        session_status: running.map_or(crate::model::practice_games::SessionStatus::Running, crate::runtime::features::practice::session_status),
         ..Env::default()
     }
 }
@@ -423,13 +422,14 @@ fn run() {
         crate::runtime::macros::port::worker_events();
         // An accepted wizard Apply precedes inputs for the next menu opening.
         flush_egg_zone();
+        crate::runtime::features::target_trace::service_egg_edits(commit_egg_choice);
         // Drain the work behind a wake that came before this pass.
         sync_input_generation(&mut session);
         if let Some(menu) = session.menu.as_mut() {
             let revision = crate::runtime::features::btt::course_revision();
             if menu.env().course_revision != Some(revision) {
-                if let Some((options, label)) = course_info() {
-                    menu.bind_course(revision, options, label);
+                if let Some((options, label, has_choices)) = course_info() {
+                    menu.bind_course(revision, options, label, has_choices);
                     publish_frame(&session);
                 }
             }
@@ -1798,14 +1798,15 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
     if let Some(action) = outbox.target_trace {
         use crate::runtime::features::target_trace;
         if super::facts::fact_practice_enabled() {
-            if action == Editor::RecordTrace && target_trace::arm() {
+            let owner = menu.hitbox_game();
+            if action == Editor::RecordTrace && target_trace::arm(owner) {
                 let chord = crate::model::menu::chord::Chord::from_row(menu.settings().menu.get("input_record").unwrap_or(&[]));
                 notices::post_body("Trace armed", crate::model::notify::Body::copied(&format!("{chord} starts and stops recording")), 240, DEFAULT_COLOR);
             } else if action == Editor::RecordTrace {
                 // restriction: trace-arm
-                notices::post("Break the Targets", "Trace recorder unavailable", 120, DEFAULT_COLOR);
-            } else if !target_trace::available() || !target_trace::review() {
-                notices::post("Break the Targets", "Record a trace first", 120, DEFAULT_COLOR);
+                notices::post(owner.title(), "Trace recorder unavailable", 120, DEFAULT_COLOR);
+            } else if !target_trace::available() || !target_trace::review(owner) {
+                notices::post(owner.title(), "Record a trace first", 120, DEFAULT_COLOR);
             }
         }
     }

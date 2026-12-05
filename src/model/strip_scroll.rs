@@ -46,7 +46,8 @@ impl Scroll {
             _ => None,
         };
         if !self.open {
-            if let Some(dir) = pressed.filter(|_| !blocked && may_open && sample.held & HOLD_BUTTON != 0) {
+            let opening = Chord(HOLD_BUTTON | (sample.pressed & STEP_BUTTONS));
+            if let Some(dir) = pressed.filter(|_| !blocked && may_open && sample.held & HOLD_BUTTON != 0 && sample.allows_shortcut(opening)) {
                 self.open = true;
                 self.dir = Some(dir);
                 self.held = 0;

@@ -60,8 +60,10 @@ fn crumb(menu: &Menu, screen: &Screen, out: &mut Text<120>) {
         Screen::External(editor) => write!(out, "  >  {editor:?}"),
         Screen::ConfirmReset => write!(out, "  >  {RESET_LABEL}"),
         // A game's sub-screen sits under the Practice games list: the page, the list, the game.
-        Screen::Rows { group, .. } => {
-            write!(out, "  >  {}  >  {}", GROUPS[usize::from(super::menu::table::GAMES)].title, GROUPS[usize::from(*group)].title)
+        Screen::Rows { .. } => {
+            write!(out, "  >  {}", GROUPS[usize::from(super::menu::table::GAMES)].title).and_then(|()| {
+                menu.row_groups().try_for_each(|group| write!(out, "  >  {}", GROUPS[usize::from(group)].title))
+            })
         }
         Screen::Grid { .. } => Ok(()),
         _ => Ok(()),

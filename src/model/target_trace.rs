@@ -382,6 +382,60 @@ impl TraceCursor {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ReviewSelection {
+    selected: Option<core::num::NonZeroUsize>,
+    clear_armed: bool,
+}
+
+impl ReviewSelection {
+    pub(crate) fn editing(&self) -> bool { self.selected.is_some() }
+
+    pub(crate) fn index(&self, len: usize) -> Option<usize> {
+        if len == 0 { return None; }
+        self.selected.map(|index| (index.get() - 1).min(len - 1))
+    }
+
+    pub(crate) fn browse(&mut self, entries: &[super::btt::CourseSelection], direction: i32) {
+        self.interrupt_clear();
+        let len = entries.len();
+        if len == 0 {
+            self.selected = None;
+            return;
+        }
+        let forward = direction > 0;
+        let next = self.index(len).map_or_else(
+            || if forward { 0 } else { len - 1 },
+            |index| super::menu::stepped(index, len, forward),
+        );
+        self.selected = core::num::NonZeroUsize::new(next + 1);
+    }
+
+    pub(crate) fn focused(&self, entries: &[super::btt::CourseSelection]) -> Option<super::btt::CourseSelection> {
+        self.index(entries.len()).map(|index| entries[index])
+    }
+
+    pub(crate) fn remove(&mut self, entries: &[super::btt::CourseSelection]) -> Option<TraceKey> {
+        self.interrupt_clear();
+        self.focused(entries).map(|entry| entry.key)
+    }
+
+    pub(crate) fn frame_focus(&mut self) {
+        self.selected = None;
+        self.interrupt_clear();
+    }
+
+    pub(crate) fn clear_armed(&self) -> bool { self.clear_armed }
+
+    pub(crate) fn interrupt_clear(&mut self) { self.clear_armed = false; }
+
+    pub(crate) fn clear(&mut self, entries: &[super::btt::CourseSelection]) -> bool {
+        let confirm = self.clear_armed && !entries.is_empty();
+        self.clear_armed = !entries.is_empty() && !confirm;
+        confirm
+    }
+}
+
 #[cfg(test)]
 #[path = "target_trace_tests.rs"]
 mod tests;

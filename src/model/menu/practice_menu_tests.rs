@@ -311,8 +311,8 @@ fn a_game_row_opens_its_sub_screen_on_start() {
 /// Today's rows of each game, labels, controls and order, from `c212bc50`'s table: Start, then these.
 #[test]
 fn each_sub_screen_has_start_first_then_todays_rows() {
-    let eggs = ["Start", "Eggs-ercise", "Breaks on", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"];
-    let btt = ["Start", "Record Trace", "Review Trace", "Projectiles break targets", "Place targets", "Trace target path", "Target options", "Saved layouts", "Start from save state", "Target requirements", "Wrong hit flash", "Accuracy tracking", "Hit streak", "CPU during a game"];
+    let eggs = ["Start", "Eggs-ercise", "Breaks on", "Hitboxes", "Target", "Target speed", "Spawn area", "Off-stage zone…", "Moving paths", "Target expiry", "Hit streak", "CPU during a game"];
+    let btt = ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"];
     let tech = [
         "Start", "Tech practice", "Tech wizard", "Surface", "Tech point", "Damage", "Damage range", "Launch speed",
         "Launch speed range", "Hit damage", "Hit damage range", "Angle", "Angle range", "Start position", "Start range",
@@ -336,6 +336,231 @@ fn each_sub_screen_has_start_first_then_todays_rows() {
     assert!(matches!(control("eggsercise_break", table::game_group(Game::Eggs)), Some(Control::Dropdown(["Any attack", "Aerials", "Hits of 12%+"]))));
     assert!(matches!(control("btt_place", table::game_group(Game::Btt)), Some(Control::Editor(Editor::PlaceTargets))));
     assert!(matches!(control("tech_wizard", table::game_group(Game::Tech)), Some(Control::Editor(Editor::TechWizard))));
+}
+
+
+#[test]
+fn practice_games_share_hitbox_menu_and_route_choices_to_the_owner() {
+    for waiting_room in [false, true] {
+        let settings = settings::parse(r#"{"menu":{"eggsercise_precision":{"selections":[
+            {"key":{"kind":8,"motion":12345,"slot":2,"part":1,"line":26,"ordinal":1},"number":7}],
+            "options":{"flash":true,"counters":true,"random":true}}}}"#).settings;
+        let mut menu = Menu::new(settings, Env { waiting_room, btt_trace_available: true, ..Env::default() });
+        let mut group_seen = None;
+        for (game, entry) in [(Game::Eggs, "eggsercise_hitboxes"), (Game::Btt, "btt_hitboxes")] {
+            on_list(&mut menu, game);
+            menu.press(Button::A);
+            focus_btt_subrow(&mut menu, entry);
+            menu.press(Button::A);
+            let Some(Screen::Rows { group, cursor: 0 }) = menu.screen().copied() else { panic!("Hitboxes did not open") };
+            assert_eq!(*group_seen.get_or_insert(group), group, "one shared page");
+            assert!(frame(&menu).crumb.string_lossy().ends_with(&format!("{}  >  Hitboxes", game.title())));
+            let rows: Vec<_> = menu.sub_rows(group).map(|row| ROWS[row].title).collect();
+            assert_eq!(rows, ["Record Trace", "Review Trace", "Target requirements", "Projectiles break targets", "Wrong hit flash", "Accuracy tracking"]);
+            focus_btt_subrow(&mut menu, "btt_requirement");
+            let requirement = menu.sub_rows(group).find(|&r| ROWS[r].id == "btt_requirement").unwrap();
+            if game == Game::Eggs {
+                assert!(menu.hitbox_label().starts_with("#7"));
+                assert_eq!(menu.value(requirement), RowValue::Choice(Some(1)));
+                menu.press(Button::Right);
+                assert_eq!(menu.hitbox_label(), "Any hit");
+                assert!(menu.settings().menu.egg_precision().options.any_hit);
+                assert_eq!(menu.settings().menu.egg_precision().selections[0].number, 7);
+                assert!(menu.outbox().course_options.is_none());
+            } else {
+                assert_eq!(menu.value(requirement), RowValue::Choice(Some(0)));
+                assert!(!menu.hitbox_label().contains("#7"));
+            }
+            focus_btt_subrow(&mut menu, "btt_projectiles");
+            let row = menu.sub_rows(group).find(|&row| ROWS[row].id == "btt_projectiles").unwrap();
+            assert_eq!(menu.value(row), RowValue::Choice(Some(1)), "{game:?} has its own default");
+            if game == Game::Eggs {
+                menu.press(Button::Left);
+                assert_eq!(menu.value(row), RowValue::Choice(Some(0)));
+                assert_eq!(menu.settings().menu.get("btt_projectiles"), Some(&[0, 1][..]));
+                assert_eq!(menu.settings().menu.get("eggsercise_projectiles"), Some(&[1, 0][..]));
+            }
+            menu.press(Button::B);
+            assert_eq!(menu.help_row().unwrap().id, entry);
+            menu.press(Button::B);
+            assert_eq!(menu.help_row().unwrap().title, game.title());
+        }
+        for (id, action) in [("btt_record_trace", Editor::RecordTrace), ("btt_review_trace", Editor::ReviewTrace)] {
+            let mut menu = Menu::new(Settings::factory(), Env { waiting_room, btt_trace_available: true, ..Env::default() });
+            on_list(&mut menu, Game::Eggs);
+            menu.press(Button::A);
+            focus_btt_subrow(&mut menu, "eggsercise_hitboxes");
+            menu.press(Button::A);
+            focus_btt_subrow(&mut menu, id);
+            menu.press(Button::A);
+            let out = menu.take_outbox();
+            assert!(menu.is_closed());
+            assert_eq!((menu.hitbox_game(), out.target_trace, out.start), (Game::Eggs, Some(action), None));
+        }
+    }
+}
+
+#[test]
+fn btt_groups_are_reachable_from_practice_games() {
+    use crate::model::bridge_state::list_view;
+    for waiting_room in [false, true] {
+        let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
+        on_list(&mut m, Game::Btt);
+        m.press(Button::A);
+        let group = table::game_group(Game::Btt);
+        assert_eq!(titles(group), ["Start", "Place targets", "Paths", "Hitboxes", "Saved layouts", "Run settings"]);
+        assert_eq!(list_view(&m).count, 6);
+        for (id, visible) in [
+            ("btt_paths", &["btt_trace_path", "btt_path_options", "btt_preview_course"][..]),
+            ("btt_hitboxes", &["btt_record_trace", "btt_projectiles"][..]),
+            ("btt_run_settings", &["btt_start_save", "btt_hit_streak", "practice_cpu"][..]),
+        ] {
+            focus_btt_subrow(&mut m, id);
+            assert_eq!(list_view(&m).value, ">");
+            m.press(Button::A);
+            let Some(Screen::Rows { group, cursor: 0 }) = m.screen().copied() else { panic!("open {id}") };
+            assert_eq!(m.sub_rows(group).map(|r| ROWS[r].id).collect::<Vec<_>>(), visible);
+            assert_eq!(list_view(&m).count, visible.len());
+            m.press(Button::B);
+            assert_eq!(m.help_row().unwrap().id, id);
+        }
+    }
+}
+
+fn focus_btt_subrow(m: &mut Menu, id: &str) {
+    let Some(Screen::Rows { group, .. }) = m.screen().copied() else { panic!("no rows") };
+    for _ in 0..m.sub_rows(group).count() {
+        if m.help_row().is_some_and(|r| r.id == id) {
+            return;
+        }
+        m.press(Button::Down);
+    }
+    panic!("{id} is not in the current list");
+}
+
+#[test]
+fn btt_groups_keep_back_cursor_help_and_page_keys() {
+    let mut m = opened(Game::Btt);
+    focus_btt_subrow(&mut m, "btt_run_settings");
+    m.press(Button::A);
+    let f = frame(&m);
+    assert_eq!(f.crumb.string_lossy(), "Fighters & Stages  >  Practice games  >  Break the Targets  >  Run settings");
+    assert_eq!(f.help[0].string_lossy(), m.help_row().unwrap().help_lines().0);
+    assert!(f.hint.string_lossy().contains("B"));
+    m.press(Button::A);
+    assert!(matches!(m.screen(), Some(Screen::List { .. })));
+    m.press(Button::B);
+    assert_eq!(m.help_row().unwrap().id, "btt_start_save");
+    m.press(Button::B);
+    assert_eq!(m.help_row().unwrap().id, "btt_run_settings");
+    m.press(Button::B);
+    assert_eq!(m.help_row().unwrap().title, "Break the Targets");
+    for button in [Button::L, Button::R] {
+        let mut control = opened(Game::Btt);
+        control.press(button);
+        let mut m = opened(Game::Btt);
+        focus_btt_subrow(&mut m, "btt_paths");
+        m.press(Button::A);
+        m.press(button);
+        assert_eq!((m.page(), m.screen()), (control.page(), None));
+    }
+}
+
+#[test]
+fn btt_actions_preserve_practice_routes() {
+    for waiting_room in [false, true] {
+        for (parent, id) in [
+            ("", "btt_place"), ("", "btt_layouts"), ("btt_paths", "btt_trace_path"),
+            ("btt_paths", "btt_path_options"), ("btt_hitboxes", "btt_record_trace"),
+            ("btt_paths", "btt_preview_course"),
+        ] {
+            let mut m = Menu::new(Settings::factory(), Env { waiting_room, ..Env::default() });
+            on_list(&mut m, Game::Btt);
+            m.press(Button::A);
+            let mut direct = Menu::new(Settings::factory(), *m.env());
+            let row = ROWS.iter().position(|r| r.id == id).unwrap_or_else(|| panic!("missing {id}"));
+            if !parent.is_empty() {
+                focus_btt_subrow(&mut m, parent);
+                m.press(Button::A);
+            }
+            focus_btt_subrow(&mut m, id);
+            m.press(Button::A);
+            direct.activate(row);
+            assert_eq!(m.take_outbox(), direct.take_outbox(), "{id}");
+            assert_eq!(m.is_closed(), direct.is_closed(), "{id}");
+            if id == "btt_layouts" {
+                assert_eq!(m.screen(), Some(&Screen::External(Editor::Layouts)));
+                m.press(Button::B);
+                assert_eq!(m.help_row().unwrap().id, "btt_layouts");
+            }
+        }
+    }
+}
+
+#[test]
+fn hitbox_rows_follow_the_take_and_retained_choices() {
+    use crate::model::btt::CourseOptions;
+    let all = ["btt_record_trace", "btt_review_trace", "btt_requirement", "btt_projectiles", "btt_wrong_flash", "btt_accuracy"];
+    let retained = ["btt_record_trace", "btt_requirement", "btt_projectiles", "btt_wrong_flash", "btt_accuracy"];
+    let fresh = ["btt_record_trace", "btt_projectiles"];
+    let mut m = menu();
+    for (take, choices, any_hit, expected) in [
+        (false, false, false, &fresh[..]),
+        (true, false, false, &all[..]),
+        (true, true, false, &all[..]),
+        (false, true, false, &retained[..]),
+        (false, true, true, &retained[..]),
+        (false, false, true, &fresh[..]),
+    ] {
+        m.reopen(Settings::factory(), Env { btt_trace_available: take, course_has_choices: choices,
+            course_options: CourseOptions { any_hit, ..CourseOptions::default() }, ..Env::default() });
+        on_list(&mut m, Game::Btt);
+        m.press(Button::A);
+        focus_btt_subrow(&mut m, "btt_hitboxes");
+        m.press(Button::A);
+        let Some(Screen::Rows { group, .. }) = m.screen().copied() else { panic!("Hitboxes did not open") };
+        assert_eq!(m.sub_rows(group).map(|r| ROWS[r].id).collect::<Vec<_>>(), expected);
+    }
+    focus_btt_subrow(&mut m, "btt_projectiles");
+    m.bind_course(1, CourseOptions::default(), crate::model::storage::FixedPath::new(), true);
+    assert_eq!(m.help_row().unwrap().id, "btt_projectiles", "loading choices preserves the focused row");
+    focus_btt_subrow(&mut m, "btt_requirement");
+    m.press(Button::A);
+    assert!(matches!(m.screen(), Some(Screen::List { .. })));
+    m.bind_course(2, CourseOptions::default(), crate::model::storage::FixedPath::new(), false);
+    assert_eq!(m.help_row().unwrap().id, "btt_record_trace", "the retired popup returns to Hitboxes");
+    assert!(matches!(m.screen(), Some(Screen::Rows { .. })));
+}
+
+#[test]
+fn grouped_settings_use_the_existing_keys() {
+    let saved = settings::parse(r#"{"menu":{"btt_projectiles":[1,0],"btt_start_save":[0,1],"btt_hit_streak":[0,1],"practice_cpu":[0,1]}}"#).settings;
+    let mut m = Menu::new(saved.clone(), Env::default());
+    on_list(&mut m, Game::Btt);
+    m.press(Button::A);
+    for (parent, keys) in [
+        ("btt_hitboxes", &["btt_projectiles"][..]),
+        ("btt_run_settings", &["btt_start_save", "btt_hit_streak", "practice_cpu"][..]),
+    ] {
+        focus_btt_subrow(&mut m, parent);
+        m.press(Button::A);
+        for key in keys {
+            focus_btt_subrow(&mut m, key);
+            assert_eq!(Some(m.get(key)), saved.menu.get(key));
+            m.press(Button::Right);
+            assert_ne!(Some(m.get(key)), saved.menu.get(key));
+        }
+        m.press(Button::B);
+    }
+    let committed = m.commit_onto(&saved);
+    for (id, fields) in [
+        ("btt_projectiles", &[0, 1][..]),
+        ("btt_start_save", &[1, 0][..]),
+        ("btt_hit_streak", &[1, 0][..]),
+        ("practice_cpu", &[1, 0][..]),
+    ] {
+        assert_eq!(committed.menu.get(id), Some(fields));
+    }
 }
 
 #[test]
@@ -403,7 +628,7 @@ fn stop_ends_the_game_and_the_menu_stays_open() {
 fn finished_eggs_can_be_stopped_from_the_menu() {
     let mut m = Menu::new(
         Settings::factory(),
-        Env { running: Some(Game::Eggs), eggs_finished: true, ..Env::default() },
+        Env { running: Some(Game::Eggs), session_status: crate::model::practice_games::SessionStatus::Finished, ..Env::default() },
     );
     on_list(&mut m, Game::Eggs);
     let list = frame(&m);
@@ -416,6 +641,25 @@ fn finished_eggs_can_be_stopped_from_the_menu() {
     m.press(Button::A);
     assert!(m.take_stop());
     assert_eq!(frame(&m).rows[0].label.string_lossy(), "Start");
+}
+
+#[test]
+fn btt_menu_keeps_stop_but_reports_the_course_phase() {
+    use crate::model::practice_games::SessionStatus;
+    for (status, value) in [(SessionStatus::PlacingTargets, "Placing targets  >"), (SessionStatus::Ready, "Ready  >"),
+                            (SessionStatus::Running, "Running  >"), (SessionStatus::Finished, "Finished  >")] {
+        let mut m = Menu::new(Settings::factory(), Env { running: Some(Game::Btt), session_status: status, ..Env::default() });
+        on_list(&mut m, Game::Btt);
+        let f = frame(&m);
+        assert_eq!(f.rows[usize::from(f.focus.unwrap())].value.string_lossy(), value);
+        m.press(Button::A);
+        let f = frame(&m);
+        assert_eq!(f.rows[0].label.string_lossy(), "Stop");
+        assert_eq!(f.rows[0].value.string_lossy(), value);
+        assert_eq!(f.help[0].string_lossy().contains("is running"), status == SessionStatus::Running);
+        m.press(Button::A);
+        assert!(m.take_stop());
+    }
 }
 
 #[test]
@@ -471,7 +715,11 @@ fn a_refused_start_ends_the_game_so_the_menu_reads_start() {
     let practice = include_str!("../../runtime/features/practice.rs");
     let finish = practice.split_once("pub fn finish(game: Game)").unwrap().1.split_once("\n}").unwrap().0;
     assert!(finish.contains("word & !GAME_MASK"));
-    assert!(include_str!("../../runtime/ui/worker.rs").contains("running: crate::runtime::features::practice::running(),"));
+    let worker = include_str!("../../runtime/ui/worker.rs");
+    let env = worker.split_once("fn env() -> Env {").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(env.contains("let running = crate::runtime::features::practice::running();"));
+    assert!(env.lines().any(|line| line.trim() == "running,"));
+    assert!(env.contains("session_status: running.map_or("));
 }
 
 #[test]
@@ -512,7 +760,7 @@ fn mode_rows_have_no_off_and_a_stored_off_reads_as_the_first_mode() {
 
 #[test]
 fn cpu_during_a_game_is_one_setting_in_two_screens() {
-    let (in_eggs, in_btt) = (row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::game_group(Game::Btt)));
+    let (in_eggs, in_btt) = (row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::BTT_RUN));
     assert_eq!((ROWS[in_eggs].id, ROWS[in_btt].id), ("practice_cpu", "practice_cpu"));
     let mut m = menu();
     m.cycle(in_eggs, true);
@@ -746,7 +994,7 @@ fn sub_screen_keys_match_the_page() {
     m.press(Button::Right);
     assert_eq!(m.get("eggsercise_break"), &[0, 1, 0]);
     let f = frame(&m);
-    assert_eq!(f.help[0].string_lossy(), "Which of your hits break a target, projectiles included.");
+    assert_eq!(f.help[0].string_lossy(), "Which attacks can break an egg. Hitboxes sets projectile use.");
     assert_eq!(f.rows[2].value.string_lossy(), "<  Aerials  >");
     m.press(Button::Y);
     assert_eq!(m.get("eggsercise_break"), &[1, 0, 0]);
@@ -770,9 +1018,7 @@ fn sub_screen_keys_match_the_page() {
     let mut m = running(Game::Btt);
     on_list(&mut m, Game::Eggs);
     m.press(Button::A);
-    for _ in 0..4 {
-        m.press(Button::Down);
-    }
+    focus_btt_subrow(&mut m, "eggsercise_speed");
     assert_eq!(frame(&m).help[1].string_lossy(), "Targets stay still");
 }
 
@@ -1077,7 +1323,7 @@ fn case_table() {
 #[test]
 fn grey_rules_read_the_running_game() {
     let speed = row("Target speed", table::game_group(Game::Eggs));
-    let cpu = [row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::game_group(Game::Btt))];
+    let cpu = [row("CPU during a game", table::game_group(Game::Eggs)), row("CPU during a game", table::BTT_RUN)];
     let mut m = menu();
     // The rows of other games no longer grey anything.
     m.put("btt", &[0, 1]);

@@ -1,0 +1,113 @@
+lib_unit_tests! {
+use super::*;
+use crate::model::{btt::{CourseOptions, CoursePrecision, CourseSelection}, eggs, trace_hit::TraceHit};
+
+fn body(slot: u8) -> TraceHit {
+    TraceHit {
+        object: 5, execution: 1, motion_frame: 8.0, rehit: 0, stopped: false,
+        key: TraceKey { kind: 0, motion: 10, slot, part: 0, line: 50, ordinal: 1 },
+        pill: eggs::Hit([0.0; 3], [0.0; 3], 1.0, 14.0),
+    }
+}
+
+#[test]
+fn practice_games_share_hitbox_choices() {
+    let right = body(1);
+    let wrong = body(2);
+    let chosen = CourseSelection { key: right.key, number: 7 };
+    let rules = CoursePrecision { selections: vec![chosen], options: CourseOptions::default() };
+    for (name, target, matching) in [
+        ("course red", ContactTarget::Disc([0.0; 2]), true),
+        ("flying egg", ContactTarget::Disc([0.0; 2]), true),
+        ("CPU struck by selected slot", ContactTarget::Defender { object: 5, slot: 1 }, true),
+        ("CPU struck by other slot", ContactTarget::Defender { object: 5, slot: 2 }, false),
+    ] {
+        let mut run = Attempt::new(3);
+        run.start(13, true, 1, 1, |_| NumberedRule { key: chosen.key, number: chosen.number });
+        let mut frame = ScoringFrame::new(3);
+        for (tick, samples) in [(1, &[wrong][..]), (2, &[wrong, right][..])] {
+            frame.begin();
+            for &candidate in samples {
+                frame.candidate(&run, &rules, candidate, (eggs::ANY, false),
+                    [(0, target)], |_, _, _| {});
+            }
+            frame.observe(&mut run, tick, tick, true);
+            let (source, result) = frame.resolve(&mut run, 0);
+            if tick == 1 {
+                let overlaps = !matches!(target, ContactTarget::Defender { slot: 1, .. });
+                assert_eq!(result, if overlaps { Verdict::Wrong } else { Verdict::None }, "{name}");
+            } else {
+                assert_eq!(result, if matching { Verdict::Valid } else { Verdict::None }, "{name}");
+                assert_eq!(source.is_some(), matching, "{name}");
+            }
+        }
+        assert_eq!(run.summary().valid, u32::from(matching), "{name}");
+    }
+}
+
+#[test]
+fn weak_selected_cpu_hit_cannot_borrow_power_from_another_damaging_slot() {
+    let mut weak = body(1);
+    weak.pill.3 = 9.0;
+    let strong = body(2);
+    let rules = CoursePrecision {
+        selections: vec![CourseSelection { key: weak.key, number: 7 }], options: CourseOptions::default(),
+    };
+    let mut run = Attempt::new(2);
+    run.start(0, false, 1, 0, |_| unreachable!());
+    let mut frame = ScoringFrame::new(2);
+    frame.begin();
+    for hit in [weak, strong] {
+        let native = ContactTarget::Defender { object: hit.object, slot: hit.key.slot };
+        frame.candidate(&run, &rules, hit, (eggs::STRONG, false), [(0, native)], |_, _, _| {});
+    }
+    frame.observe(&mut run, 1, 1, true);
+    assert_eq!(frame.resolve(&mut run, 0), (None, Verdict::Wrong));
+    assert_eq!(run.summary(), Summary { valid: 0, wrong: 1 });
+}
+
+#[test]
+fn projectiles_off_cpu_contacts_keep_each_body_hits_own_power() {
+    // Both fighter objects belong to entry 0 (the Ice Climbers). A simultaneous
+    // stronger article is excluded regardless of the order of native contacts.
+    for fighter in [5, 6] {
+        for (rule, base_power, expected) in [
+            (eggs::STRONG, 9.0, false), (eggs::STRONG, 14.0, true), (eggs::ANY, 0.0, false), (eggs::ANY, 9.0, true),
+        ] {
+            for projectile_first in [false, true] {
+                let mut attempt = Attempt::new(2);
+                attempt.start(0, false, 1, 0, |_| unreachable!());
+                let mut frame = ScoringFrame::new(2);
+                let mut contacts = [(fighter, true, base_power), (0x1000_1234, false, 24.0)];
+                if projectile_first { contacts.reverse(); }
+                for (object, player_body, power) in contacts {
+                    frame.native_body_contact(object, player_body.then_some((false, power)), rule);
+                }
+                frame.observe(&mut attempt, 1, 1, true);
+                assert_eq!(frame.resolve(&mut attempt, 0).0.map(|source| source.0), expected.then_some(fighter));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_replacement_egg_draws_once_and_keeps_attempt_totals() {
+    let key = body(1).key;
+    let mut run = Attempt::new(2);
+    run.start(1, false, 1, 0, |_| unreachable!());
+    let mut draws = 0;
+    let mut deal = || {
+        draws += 1;
+        Some(NumberedRule { key, number: draws })
+    };
+    run.ensure_target(0, 17, &mut deal);
+    assert_eq!(run.requirement(0).unwrap().number, 1);
+    assert_eq!(run.contact(0, true, []), Verdict::Valid);
+    run.ensure_target(0, 17, &mut deal);
+    assert_eq!(run.contact(0, true, []), Verdict::None);
+    run.ensure_target(0, 18, &mut deal);
+    assert_eq!(run.requirement(0).unwrap().number, 2);
+    assert_eq!(run.contact(0, true, []), Verdict::Valid);
+    assert_eq!((draws, run.summary()), (2, Summary { valid: 2, wrong: 0 }));
+}
+}

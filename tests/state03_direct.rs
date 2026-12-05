@@ -433,16 +433,18 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
         "accepting Start in a Tech editor requests buffs before the attempt advances");
     // Eggs-ercise: the clock, hit scoring and the CPU target's writes.
     let eggs = include_str!("../src/runtime/features/hitbox.rs");
-    assert_eq!(eggs.matches("buff_hold()").count(), 2);
-    assert!(body(eggs, "let held =", ";").contains("buff_hold()"));
-    assert!(body(eggs, "fn eggs_cpu(", "\n}\n").contains("buff_hold()"));
+    assert!(body(eggs, "fn egg_input_held(", "\n}\n").contains("buff_hold()"));
+    for route in ["fn eggs_pass(", "fn eggs_cpu(", "fn egg_post_sim_attempt(", "fn egg_native_hit("] {
+        assert!(body(eggs, route, "\n}\n").contains("egg_input_held()"), "{route}");
+    }
     // Break the Targets: a direct entry to Ready (a Start, Plus from Placing, a loaded layout) asks unless a course restore
     // loads; a purple break or Done does not; Ready input and scoring wait.
     let btt = include_str!("../src/runtime/features/btt.rs");
     assert_eq!(btt.matches("request_buffs(").count(), 1);
     assert!(body(btt, "fn dispatch(", "\n}\n").contains("} else if reload && init {"));
     let pass = body(btt, "unsafe fn pass(", "\n}\n");
-    assert!(at(pass, "dispatch(&mut mode, true)") < at(pass, "if on &&") && pass.contains("dispatch(&mut mode, false)"));
+    assert!(pass.contains("dispatch(&mut mode, true, save_at);\n        if on && !super::states::buff_hold()")
+        && pass.contains("dispatch(&mut mode, false, save_at)"));
     assert!(body(btt, "pub unsafe fn poll(", "\n}\n").contains("buff_hold()"));
     assert!(pass.contains("if on && !super::states::buff_hold()"));
     // The lobby's quick reset is a load: it asks for nothing.

@@ -205,6 +205,10 @@ pub struct Sample {
     pub overlay: bool,
     /// The input display is drawn, so the scroll may open.
     pub strip: bool,
+    /// Buttons of an active placement gesture for this poll.
+    pub gesture: u16,
+    /// Held buttons returned by a previous input owner, unavailable to any new shortcut.
+    pub inherited: u16,
 }
 
 impl Sample {
@@ -215,6 +219,8 @@ impl Sample {
             gamecube: style == STYLE_GAMECUBE,
             overlay: false,
             strip: false,
+            gesture: 0,
+            inherited: 0,
         }
     }
 
@@ -225,6 +231,14 @@ impl Sample {
 
     pub const fn with_strip(self, strip: bool) -> Self {
         Self { strip, ..self }
+    }
+
+    pub const fn with_gesture(self, gesture: u16) -> Self {
+        Self { gesture, ..self }
+    }
+
+    pub(super) fn allows_shortcut(self, chord: Chord) -> bool {
+        chord.0 & self.inherited == 0 && chord.0 & !self.gesture != 0
     }
 }
 
@@ -286,7 +300,7 @@ pub fn passes_row(chord: Chord, sample: Sample, rc8_row: bool) -> bool {
 /// the chord was pressed. An empty chord never passes; extra buttons do not disqualify.
 pub fn passes(chord: Chord, sample: Sample) -> bool {
     let set = chord.0;
-    if set == 0 || set & sample.pressed == 0 {
+    if !sample.allows_shortcut(chord) || set & sample.pressed == 0 {
         return false;
     }
     (0..BUTTONS as u8).any(|h| {
@@ -319,7 +333,7 @@ pub enum Request {
 }
 
 impl Request {
-    const fn bit(self) -> u16 {
+    pub(crate) const fn bit(self) -> u16 {
         1u16 << self as u8
     }
 }
@@ -520,7 +534,9 @@ impl Detector {
                 passed |= request.bit();
             }
         }
-        let open = chords.shortcuts.passes(|b| sample.held & (1 << b) != 0, |b| sample.pressed & (1 << b) != 0);
+        let open = chords.shortcuts.passes_if(
+            |chord| sample.allows_shortcut(chord), |b| sample.held & (1 << b) != 0, |b| sample.pressed & (1 << b) != 0,
+        );
         if fired == 0 && !open {
             self.scroll_event = self.scroll.poll(sample, false, sample.strip);
             fired |= self.scroll.hidden();

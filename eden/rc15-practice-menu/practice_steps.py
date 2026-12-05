@@ -195,6 +195,9 @@ def focus_sub(ctx, game, title):
             raise RuntimeError(f'left the {game} sub-screen: {state}')
         if state['row'] == title:
             return state
+        if (game, title, state['row']) == ('Break the Targets', 'Projectiles break targets', 'Hitboxes'):
+            press(ctx, 'a')
+            return focus(ctx, title, depth='2')
         if state['screen'] in seen:
             raise RuntimeError('sub row absent: ' + title)
         seen.add(state['screen'])

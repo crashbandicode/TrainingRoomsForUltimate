@@ -64,6 +64,8 @@ struct ViewState {
     surfaces: Surfaces,
     /// The walk that fills `surfaces`: with it the lines say whether they are all there.
     discovery: Discovery,
+    snap_session: u32,
+    snap_status: Found,
     range: Option<[f32; 4]>,
     start: bool,
     wizard: Option<Wizard>,
@@ -76,6 +78,8 @@ static VIEW: Mutex<ViewState> = Mutex::new(ViewState {
     picker: Picker::EMPTY,
     surfaces: Surfaces::EMPTY,
     discovery: Discovery::NEW,
+    snap_session: 0,
+    snap_status: Found::More,
     range: None,
     start: false,
     wizard: None,
@@ -421,13 +425,38 @@ pub fn look(active: bool) -> [Option<([f32; 2], EggLook)>; LOOKS] {
         view.preview_blocked == Some(false),
     )
 }
-/// The stage's traced floors for the placement picker's step between floors, from the one outline Tech practice
-/// traces: no second copy is kept. The picker is open only while no practice game runs, so Tech is not walking
-/// the outline then. When it is not done for this stage, form and Training session, or a Training reset has passed
-/// since it was traced, the picker walks it here, one step a frame; Tech traces again at its next Start, as it
-/// always does. `found`: the picker's own note of how its walk went. Returns the floors written, 0 until the walk
-/// is done; `None` when the outline or the receipt is in use this frame, which is never waited for. The walk's
-/// native calls are Tech practice's: where its guards did not pass, no floor is given.
+/// Bind the one Tech walk to the native stage/form, owned fighter and scan rectangle.
+fn bind_surface_walk(view: &mut ViewState, epoch: StageEpoch, range: [f32; 4]) -> bool {
+    let stale = RESET.fetch_and(!RESET_OUTLINE, Ordering::AcqRel) & RESET_OUTLINE != 0;
+    let changed = Surfaces::bind(&mut view.surfaces, epoch);
+    if !changed && !stale && view.range == Some(range) {
+        return false;
+    }
+    if !changed {
+        view.surfaces.discard();
+    }
+    view.range = Some(range);
+    view.discovery = Discovery::NEW;
+    view.snap_session = 0;
+    view.snap_status = Found::More;
+    true
+}
+
+unsafe fn advance_surface_walk(view: &mut ViewState, p1: usize, range: [f32; 4], found: Found) -> Found {
+    if view.discovery.walked(&view.surfaces) {
+        Found::Done
+    } else if found == Found::Failed {
+        Found::Failed
+    } else {
+        match NativeSource::new(p1) {
+            Some(mut source) => view.discovery.walk_step(&mut source, range, &mut view.surfaces),
+            None => Found::Failed,
+        }
+    }
+}
+
+/// Lend the completed Tech outline to the placement picker's floor hop. An
+/// incomplete walk yields zero floors; a busy cache or receipt is never waited on.
 pub(super) unsafe fn floors(
     p1: usize,
     (stage, form): (i32, u32),
@@ -439,28 +468,14 @@ pub(super) unsafe fn floors(
         return Some(0);
     }
     let mut view = VIEW.try_lock()?;
-    let view = &mut *view;
     let Some(training) = super::cpu::tech_player_receipt().ok()? else {
         return Some(0);
     };
-    let epoch = StageEpoch { stage, form, training };
-    let stale = RESET.fetch_and(!RESET_OUTLINE, Ordering::AcqRel) & RESET_OUTLINE != 0;
-    if stale || view.surfaces.epoch() != Some(epoch) {
-        view.surfaces = Surfaces::EMPTY;
-        Surfaces::bind(&mut view.surfaces, epoch);
-        view.discovery = Discovery::NEW;
+    if bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range) {
         *found = Found::More;
     }
-    *found = if view.discovery.walked(&view.surfaces) {
-        Found::Done
-    } else if *found == Found::Failed {
-        Found::Failed
-    } else {
-        match NativeSource::new(p1) {
-            Some(mut source) => view.discovery.walk_step(&mut source, range, &mut view.surfaces),
-            None => Found::Failed,
-        }
-    };
+    view.snap_session = 0;
+    *found = advance_surface_walk(&mut view, p1, range, *found);
     if *found != Found::Done {
         return Some(0);
     }
@@ -471,6 +486,43 @@ pub(super) unsafe fn floors(
     }
     Some(count)
 }
+
+/// Step the same walk for the current BTT placement session on its admitted P1 pass.
+#[inline(never)]
+pub(super) unsafe fn snap_scan(p1: usize, stage: i32, session: u32) {
+    if !super::tech_adapter::tech_ready() {
+        return;
+    }
+    let Some(mut view) = VIEW.try_lock() else { return; };
+    let previous = core::mem::take(&mut view.snap_session);
+    let Some(training) = super::cpu::tech_player_receipt().ok().flatten() else { return; };
+    let Some(form) = natives::stage_form(stage) else { return; };
+    let Some(range) = natives::camera_limit_range().filter(|range| picker::picker_range(*range)) else { return; };
+    bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range);
+    if previous != session {
+        view.snap_status = Found::More;
+    }
+    let found = view.snap_status;
+    view.snap_status = advance_surface_walk(&mut view, p1, range, found);
+    view.snap_session = session;
+}
+
+/// The controller poll sees copied geometry and the current cached receipt only.
+pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> {
+    let view = VIEW.try_lock()?;
+    if session == 0 || view.snap_session != session || RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0
+        || !view.discovery.walked(&view.surfaces)
+    {
+        return None;
+    }
+    let epoch = view.surfaces.epoch()?;
+    let snapped = crate::model::btt_terrain::snap_surface(&view.surfaces, free, delta, view.range?);
+    if RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0 || !super::cpu::cached_tech_player_matches(epoch.training) {
+        return None;
+    }
+    Some(snapped)
+}
+
 /// Initialize from the CPU resolver's complete status array, in `tech_init::STATUS_IDS` order.
 /// # Safety
 /// Only the non-hook heartbeat may call this, after guarded game-table resolution.
@@ -626,6 +678,7 @@ pub unsafe fn frame(fighter: usize) {
             view.surfaces = Surfaces::EMPTY;
             view.discovery = Discovery::NEW;
             view.range = None;
+            view.snap_session = 0;
             view.start = false;
             view.wizard = None;
             view.wizard_config = None;
@@ -686,6 +739,7 @@ pub unsafe fn frame(fighter: usize) {
             published::WIZARDS.set_up(Kind::TechPlacing, false);
             return;
         }
+        view.snap_session = 0;
         if slot.is_none() {
             let Some(hitlag) = HITLAG.get().copied() else {
                 return;

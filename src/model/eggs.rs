@@ -297,6 +297,7 @@ type Rect = [Point; 2];
 
 /// The runtime supplies a scoped clearance check against the current stage's actual outline.
 pub type Clearance<'a> = dyn Fn(&Zone, Side, Point, Point) -> bool + 'a;
+type DiscContact<'a> = dyn FnMut(u32, Point) -> Option<(bool, Option<f32>)> + 'a;
 const NO_HULL: &Clearance<'_> = &|_, _, _, _| false;
 
 #[derive(Clone, Copy, Debug)]
@@ -340,6 +341,13 @@ pub struct Pass<'a> {
     pub hits: &'a [Hit],
     pub air: bool,
     pub kind: i32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct BestKey {
+    choices: u64,
+    fighter: u8,
+    mode: u8,
 }
 
 /// The run: armed by a menu close with the row on, until Off or the end of practice.
@@ -387,6 +395,8 @@ pub struct Run {
     /// The session's bests per fighter kind (`& 127`), and the last run's at 128, per mode (`TIMED` to `TWENTY`, from 0):
     /// the 1-minute score, and the fastest 10 and 20 as `!frames`, so the larger is the better in all three.
     best: [[u32; 3]; 129],
+    best_group: u64,
+    filtered_best: [Option<(BestKey, u32)>; 16],
     /// The stage's floors (`set_floors`), whether this run has asked for them, Player 1's spot (`sense`), and whether the last
     /// break was the fighter's own attack (not an article's: only then does it freeze, `melee`).
     floors: [Option<Floor>; FLOORS],
@@ -432,6 +442,8 @@ impl Run {
         cpu: 0,
         aloft: false,
         best: [[0; 3]; 129],
+        best_group: 0,
+        filtered_best: [None; 16],
         floors: [None; FLOORS],
         scanned: false,
         pending: false,
@@ -720,10 +732,11 @@ impl Run {
 
     /// A fresh run (the menu closed with the row on, or a reset): score 0, a full clock and no view from the previous run.
     pub fn start(&mut self, rows: [u8; 5], seed: u32) {
-        let (rng, best) = ((self.rng ^ seed) | 1, self.best);
+        let (rng, best, filtered) = ((self.rng ^ seed) | 1, self.best, self.filtered_best);
         *self = Run::IDLE;
         let frames = RUN_FRAMES * u32::from(rows[0] == TIMED);
         (self.rows, self.frames, self.rng, self.best) = (rows, frames, rng, best);
+        self.filtered_best = filtered;
         self.set_areas(1u8.checked_shl(rows[4].into()).unwrap_or(1));
     }
 
@@ -731,16 +744,16 @@ impl Run {
     /// does not call this.
     pub fn reset(&mut self, seed: u32) {
         if self.rows[0] != OFF {
-            let settings = (self.areas, self.paths, self.expiry);
+            let settings = (self.areas, self.paths, self.expiry, self.best_group);
             self.start(self.rows, seed);
             self.still = 0;
-            (self.areas, self.paths, self.expiry) = settings;
+            (self.areas, self.paths, self.expiry, self.best_group) = settings;
         }
     }
 
     fn stop(&mut self) -> Plan {
-        let (armed, rng, best) = (self.rows[0] != OFF, self.rng, self.best);
-        (*self, self.rng, self.best) = (Run::IDLE, rng, best);
+        let (armed, rng, best, filtered) = (self.rows[0] != OFF, self.rng, self.best, self.filtered_best);
+        (*self, self.rng, self.best, self.filtered_best) = (Run::IDLE, rng, best, filtered);
         [Plan::Idle, Plan::Clear][usize::from(armed)]
     }
 
@@ -1056,10 +1069,40 @@ impl Run {
         self.pass(Pass { tick, y, hits, air, kind }, breaks, NO_HULL)
     }
 
+    pub fn set_best_group(&mut self, group: u64) {
+        self.best_group = group;
+    }
+
     pub fn pass(
         &mut self,
-        Pass { tick, y, hits, air, kind }: Pass<'_>,
+        pass: Pass<'_>,
         mut breaks: impl FnMut(Point) -> Option<Option<f32>>,
+        clear: &Clearance<'_>,
+    ) -> (Option<u16>, Option<f32>) {
+        let rule = self.rows[1];
+        let (air, hits) = (pass.air, pass.hits);
+        self.pass_contact(pass, |_, egg| {
+            if let Some(depth) = deepest(rule, air, hits, egg) {
+                Some((true, Some(depth)))
+            } else {
+                breaks(egg).map(|depth| (false, depth))
+            }
+        }, clear)
+    }
+
+    pub fn pass_contact(
+        &mut self,
+        pass: Pass<'_>,
+        mut contact: impl FnMut(u32, Point) -> Option<(bool, Option<f32>)>,
+        clear: &Clearance<'_>,
+    ) -> (Option<u16>, Option<f32>) {
+        self.advance(pass, &mut contact, clear)
+    }
+
+    fn advance(
+        &mut self,
+        Pass { tick, y, air, kind, .. }: Pass<'_>,
+        contact: &mut DiscContact<'_>,
         clear: &Clearance<'_>,
     ) -> (Option<u16>, Option<f32>) {
         // The break animations run on the clock's ticks (pause freezes them); an ended run only finishes them.
@@ -1092,12 +1135,10 @@ impl Run {
         if !recovering {
             if let Some(egg) = self.egg_at() {
                 let disc = self.rows[3] == DISC;
-                let melee = if disc { deepest(self.rows[1], air, hits, egg) } else { None };
-                let additional = if melee.is_none() && disc { breaks(egg) } else { None };
-                if melee.is_some() || additional.is_some() {
+                if let Some((melee, grade)) = disc.then(|| contact(self.serial, egg)).flatten() {
                     self.bursts = [Some((egg, 0)), self.bursts[0]];
-                    self.contact(egg, melee.is_some(), self.recovery);
-                    depth = melee.or_else(|| additional.flatten());
+                    self.contact(egg, melee, self.recovery);
+                    depth = grade;
                     if self.event == TargetEvent::Hit {
                         self.empty_target();
                         self.spawn(Some(egg), clear);
@@ -1126,8 +1167,14 @@ impl Run {
                     self.event = TargetEvent::Miss;
                 }
                 let (k, m) = (kind as usize & 127, usize::from(self.rows[0] - TIMED));
-                self.best[k][m] = self.best[k][m].max(if m == 0 { self.score } else { !self.frames });
-                self.best[128][m] = self.best[k][m];
+                let value = if m == 0 { self.score } else { !self.frames };
+                self.best[128][m] = if self.best_group == 0 {
+                    self.best[k][m] = self.best[k][m].max(value);
+                    self.best[k][m]
+                } else {
+                    let key = BestKey { choices: self.best_group, fighter: k as u8, mode: m as u8 };
+                    super::practice_games::record_max(&mut self.filtered_best, key, value)
+                };
                 self.empty_target();
                 return (Some(END_FRAMES), depth);
             }
@@ -1163,18 +1210,38 @@ impl Run {
         clear: &Clearance<'_>,
         recovery_at_contact: impl FnOnce() -> Recovery,
     ) -> Option<(Point, Put)> {
+        // Ordinary CPU play uses the received damage and P1's latest fighter pass.
+        let (rule, aerial) = (self.rule(), self.air);
+        self.cpu_pass_contact(damage, stopped, clear, recovery_at_contact, |_| counts(rule, aerial, damage))
+    }
+
+    /// The provider owns Breaks on. For a native contact its issuer, status and
+    /// base power were observed together at the damaging slot.
+    pub fn cpu_pass_contact(
+        &mut self,
+        damage: f32,
+        stopped: bool,
+        clear: &Clearance<'_>,
+        recovery_at_contact: impl FnOnce() -> Recovery,
+        qualifies: impl FnOnce(u32) -> bool,
+    ) -> Option<(Point, Put)> {
         self.event = TargetEvent::None;
         self.egg.filter(|_| self.cpu_target() && !self.ended())?;
-        let fresh = match (self.cpu, damage > 0.0) {
-            (2, true) => {
-                let counts = counts(self.rows[1], self.air, damage);
-                self.cpu = 3 + u8::from(!counts);
-                if counts {
-                    let recovery = if self.area == Some(OFF_STAGE) { recovery_at_contact() } else { Recovery::Unknown };
-                    self.contact(self.egg_at()?, false, recovery);
-                }
-                return None;
+        let damaged = damage > 0.0;
+        if self.cpu == 2 && damaged {
+            let counts = qualifies(self.serial);
+            self.cpu = 3 + u8::from(!counts);
+            if counts {
+                let recovery = if self.area == Some(OFF_STAGE) { recovery_at_contact() } else { Recovery::Unknown };
+                self.contact(self.egg_at()?, false, recovery);
             }
+            return None;
+        }
+        self.place_cpu(damaged, stopped, clear)
+    }
+
+    fn place_cpu(&mut self, damaged: bool, stopped: bool, clear: &Clearance<'_>) -> Option<(Point, Put)> {
+        let fresh = match (self.cpu, damaged) {
             (3 | 4, _) if stopped => return None,
             (3, _) => {
                 // The next target, `MIN_GAP` from where this one was hit.

@@ -427,9 +427,10 @@ fn edge_wizard_marks_its_cpu_start_readably() {
     assert!(!look.contains("scale: 0.3"));
     let hitbox = src("src/runtime/features/hitbox.rs");
     let draw = item(&hitbox, "fn draw_orbs(");
-    assert!(draw.contains("orbs::edge_pointer("));
-    assert!(draw.contains("looks[4..9].iter_mut().zip(pointer)"));
-    assert!(draw.contains("size: 14.0"));
+    assert!(draw.contains("orbs::off_canvas("));
+    assert!(src("src/runtime/ui/view.rs").contains("hitbox_orbs::draw_edge_pointer("));
+    assert!(draw.contains("if let Some(at) = marks.pointer"));
+    assert!(draw.contains("pointer(at);"));
     let notice = item(&runtime, "fn post_notice(");
     assert!(notice.contains("CPU ({x:.0}, {y:.0}) · Stick or D-pad move · A next"));
 }

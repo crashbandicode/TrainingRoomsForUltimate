@@ -100,9 +100,136 @@ impl Default for Outline {
     }
 }
 
-/// Stop at the first entry into a closed solid outline. The boundary itself
-/// permits tangent travel, and an already-buried cursor can move out.
+/// Clip at the first solid entry, then project the remaining input onto
+/// that face, using the same finite-segment projection as the Tech picker.
 pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
+    stop_cursor_with_face(main, from, to).0
+}
+
+/// Returns the face actually reached, directed so open air is on its left.
+pub(crate) fn stop_cursor_with_face(
+    main: &[Segment], from: Point, to: Point,
+) -> (Point, Option<Segment>) {
+    if main.len() < 3 { return (from, None); }
+    let mut entered = None;
+    let hit = stop_cursor_recording(main, from, to, None, Some(&mut entered));
+    if hit == to && !cursor_inside(main, to.map(f64::from)) { return (to, None); }
+    let distance2 = |a: Point, b: Point| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
+    // At a shared vertex choose the face that follows the requested motion.
+    let nearest = main.iter().filter_map(|&edge| {
+        let at = project_cursor(edge, hit)?;
+        let drag = project_cursor(edge, to)?;
+        Some((distance2(hit, at), distance2(to, drag), drag, edge))
+    }).min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+    let Some((_, _, drag, projected)) = nearest else { return (hit, entered); };
+    let mut stopped = None;
+    let at = stop_cursor_recording(main, from, drag, None, Some(&mut stopped));
+    let entered = entered.filter(|&face| face == projected || face == [projected[1], projected[0]]);
+    (at, stopped.or(if at == drag { entered } else { None }))
+}
+
+pub(crate) fn project_cursor(edge: Segment, point: Point) -> Option<Point> {
+    use crate::model::tech::{surface::segment_projection, Vec2};
+    let vec = |[x, y]: Point| Vec2 { x, y };
+    let t = segment_projection(edge.map(vec), vec(point))?;
+    Some(core::array::from_fn(|i| edge[0][i] + (edge[1][i] - edge[0][i]) * t))
+}
+
+/// For an inward stick on the certified resting face, keep its tangent.
+pub(crate) fn slide_on_face([a, b]: Segment, from: Point, to: Point) -> Option<Point> {
+    let origin = a.map(f64::from);
+    let edge = cursor_delta(b.map(f64::from), origin);
+    let motion = cursor_delta(to.map(f64::from), from.map(f64::from));
+    if cursor_cross(edge, motion) >= 0.0 { return None; }
+    let dot = |u: [f64; 2], v: [f64; 2]| u[0] * v[0] + u[1] * v[1];
+    let tangent = dot(edge, motion);
+    if tangent == 0.0 { return Some(from); }
+    if (from == a && tangent < 0.0) || (from == b && tangent > 0.0) { return None; }
+    let t = dot(edge, cursor_delta(to.map(f64::from), origin)) / dot(edge, edge);
+    if t <= 0.0 { return Some(a); }
+    if t >= 1.0 { return Some(b); }
+    let mut at = core::array::from_fn(|i| (origin[i] + t * edge[i]) as f32);
+    // Round the projected world coordinate to the open side. The cached
+    // polygon and the native pass both receive this same representable leg.
+    if cursor_cross(edge, cursor_delta(at.map(f64::from), origin)) < 0.0 {
+        let normal = [-edge[1], edge[0]];
+        let axis = usize::from(normal[1].abs() > normal[0].abs());
+        at[axis] = if normal[axis] > 0.0 { at[axis].next_up() } else { at[axis].next_down() };
+    }
+    Some(at)
+}
+
+/// The last four solid faces found by a fighter-pass cast. The endpoints
+/// are ordered so the air is on the left. Zero-length slots cannot block.
+#[derive(Clone, Copy)]
+pub(crate) struct CursorLines([Segment; 4]);
+
+impl CursorLines {
+    pub(crate) const EMPTY: Self = Self([[[0.; 2]; 2]; 4]);
+
+    #[cfg(any(test, target_os = "switch"))]
+    pub(crate) fn remember(&mut self, face: Segment) {
+        let last = self.0.iter().position(|line| *line == face).unwrap_or(self.0.len() - 1);
+        self.0[..=last].rotate_right(1);
+        self.0[0] = face;
+    }
+
+    pub(crate) fn clip(&self, from: Point, to: Point) -> Point {
+        self.clip_with_face(from, to).0
+    }
+
+    pub(crate) fn clip_with_face(&self, from: Point, to: Point) -> (Point, Option<Segment>) {
+        let Some((_, face)) = self.entry(from, to) else { return (to, None); };
+        let along = project_cursor(face, to).unwrap_or(from);
+        let Some((t, blocking)) = self.entry(from, along) else { return (along, Some(face)); };
+        let [a, b] = blocking.map(|p| p.map(f64::from));
+        let edge = cursor_delta(b, a);
+        let origin = from.map(f64::from);
+        let motion = cursor_delta(along.map(f64::from), origin);
+        let at = |t: f64| core::array::from_fn(|i| (origin[i] + motion[i] * t) as f32);
+        let clear = |p: Point| cursor_cross(edge, cursor_delta(p.map(f64::from), a)) >= 0.0;
+        if clear(at(t)) { return (at(t), Some(blocking)); }
+        // Rounding on a slope can put the intersection behind its face.
+        let (mut open, mut solid) = (0.0, t);
+        for _ in 0..f32::MANTISSA_DIGITS {
+            let middle = f64::midpoint(open, solid);
+            if clear(at(middle)) { open = middle; } else { solid = middle; }
+        }
+        (at(open), Some(blocking))
+    }
+
+    fn entry(&self, from: Point, to: Point) -> Option<(f64, Segment)> {
+        let origin = from.map(f64::from);
+        let motion = cursor_delta(to.map(f64::from), origin);
+        self.0.iter().filter_map(|&face| {
+            let [a, b] = face.map(|p| p.map(f64::from));
+            let edge = cursor_delta(b, a);
+            let det = cursor_cross(motion, edge);
+            if det <= 0.0 { return None; }
+            let offset = cursor_delta(a, origin);
+            let t = cursor_cross(offset, edge) / det;
+            let u = cursor_cross(offset, motion) / det;
+            ((0.0..1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, face))
+        }).min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+}
+
+type InteriorInterval = fn(&[Segment], [f64; 2], [f64; 2]) -> bool;
+
+/// Classify each open interval of the leg between consecutive boundary
+/// crossings. A route validator may allow a whole shallow interior interval.
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn stop_cursor_with(
+    main: &[Segment], from: Point, to: Point,
+    allow_inside: Option<InteriorInterval>,
+) -> Point {
+    stop_cursor_recording(main, from, to, allow_inside, None)
+}
+
+fn stop_cursor_recording(
+    main: &[Segment], from: Point, to: Point, allow_inside: Option<InteriorInterval>,
+    mut entered: Option<&mut Option<Segment>>,
+) -> Point {
     if !to.into_iter().all(f32::is_finite) {
         return from;
     }
@@ -150,7 +277,22 @@ pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
         }
         let middle = f64::midpoint(start, end);
         let inside = cursor_inside(main, point(middle));
-        if inside && !was_inside {
+        if inside && !allow_inside.map_or(was_inside, |within| within(main, point(start), point(end))) {
+            if let Some(entered) = entered.as_deref_mut() {
+                // The sorted event is the boundary crossed into the solid.
+                // A unique face is required; a shared vertex remains unknown.
+                let mut faces = main.iter().filter_map(|&[a, b]| {
+                    let edge = cursor_delta(b.map(f64::from), a.map(f64::from));
+                    let det = cursor_cross(motion, edge);
+                    if det == 0.0 { return None; }
+                    let offset = cursor_delta(a.map(f64::from), origin);
+                    let t = cursor_cross(offset, edge) / det;
+                    let u = cursor_cross(offset, motion) / det;
+                    (t == start && (0.0..=1.0).contains(&u))
+                        .then_some(if det > 0.0 { [a, b] } else { [b, a] })
+                });
+                *entered = faces.next().filter(|_| faces.next().is_none());
+            }
             let cursor_at = |t| point(t).map(|coordinate| coordinate as f32);
             let hit = cursor_at(start);
             if !cursor_inside(main, hit.map(f64::from)) {
@@ -186,20 +328,6 @@ pub fn stop_cursor(main: &[Segment], from: Point, to: Point) -> Point {
     to
 }
 
-/// A contact on a verified main component, including its vertices.
-pub fn on_main_boundary(main: &[Segment], point: Point) -> bool {
-    if !(3..=OUTLINE_MAX_SEGMENTS).contains(&main.len()) {
-        return false;
-    }
-    let point = point.map(f64::from);
-    main.iter().any(|&[a, b]| {
-        let a = a.map(f64::from);
-        let b = b.map(f64::from);
-        let cross = cursor_cross(cursor_delta(b, a), cursor_delta(point, a));
-        cursor_on_edge(point, a, b, cross)
-    })
-}
-
 /// The boundary itself is outside the strict solid interior.
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) fn inside_main(main: &[Segment], point: Point) -> bool {
@@ -213,7 +341,7 @@ fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
         let b = b.map(f64::from);
         let edge = cursor_delta(b, a);
         let cross = cursor_cross(edge, cursor_delta(point, a));
-        if cursor_on_edge(point, a, b, cross) {
+        if on_edge(point, a, b, cross) {
             return false;
         }
         if (a[1] > point[1]) != (b[1] > point[1]) && (cross > 0.0) == (edge[1] > 0.0) {
@@ -223,7 +351,7 @@ fn cursor_inside(main: &[Segment], point: [f64; 2]) -> bool {
     inside
 }
 
-fn cursor_on_edge(point: [f64; 2], a: [f64; 2], b: [f64; 2], cross: f64) -> bool {
+pub(crate) fn on_edge(point: [f64; 2], a: [f64; 2], b: [f64; 2], cross: f64) -> bool {
     cross == 0.0
         && (a[0].min(b[0])..=a[0].max(b[0])).contains(&point[0])
         && (a[1].min(b[1])..=a[1].max(b[1])).contains(&point[1])
@@ -240,7 +368,7 @@ fn cursor_cross(a: [f64; 2], b: [f64; 2]) -> f64 {
 #[cfg(test)]
 mod cursor_clip_tests {
     lib_unit_tests! {
-    use super::{on_main_boundary, stop_cursor, Outline, Point};
+    use super::{stop_cursor, Outline, Point};
 
     fn shape(points: &[Point]) -> Outline {
         let mut outline = Outline::new();
@@ -255,24 +383,32 @@ mod cursor_clip_tests {
     }
 
     #[test]
+    fn discovered_wall_blocks_inward_motion_only_on_its_finite_span() {
+        let mut seen = super::CursorLines::EMPTY;
+        let wall = [[5., -2.], [5., 2.]]; // Air is to the left.
+        assert_eq!(seen.clip([4., 0.], [7., 1.]), [7., 1.]);
+        seen.remember(wall);
+        assert_eq!(seen.clip([4., 0.], [7., 1.]), [5., 1.]);
+        assert_eq!(seen.clip([5., 1.], [7., 2.]), [5., 2.]);
+        assert_eq!(seen.clip([5., 1.], [4., 1.]), [4., 1.]);
+        assert_eq!(seen.clip([4., 3.], [7., 3.]), [7., 3.]);
+        seen.remember([[8., 1.5], [4., 1.5]]);
+        assert_eq!(seen.clip([5., 1.], [7., 2.]), [5., 1.5]);
+    }
+
+    #[test]
+    fn cursor_drags_along_the_contacted_face() {
+        let body = box_stage();
+        assert_eq!(stop_cursor(body.segments(), [0.0, 0.0], [-2.0, -2.0]), [-2.0, 0.0]);
+        assert_eq!(stop_cursor(body.segments(), [-4.0, -1.0], [-2.0, -3.0]), [-4.0, -3.0]);
+    }
+
+    #[test]
     fn cursor_stops_at_first_solid_side_or_underside() {
         let body = box_stage();
         assert_eq!(stop_cursor(body.segments(), [-8.0, -2.0], [8.0, -2.0]), [-4.0, -2.0]);
         assert_eq!(stop_cursor(body.segments(), [8.0, -2.0], [-8.0, -2.0]), [4.0, -2.0]);
         assert_eq!(stop_cursor(body.segments(), [0.0, -8.0], [0.0, 2.0]), [0.0, -4.0]);
-    }
-
-    #[test]
-    fn main_boundary_distinguishes_wall_contact_from_nearby_air_and_solid() {
-        let body = box_stage();
-        let main = body.segments();
-        let wall = stop_cursor(main, [-8.0, -2.0], [8.0, -2.0]);
-        assert!(on_main_boundary(main, wall));
-        assert!(on_main_boundary(main, [-4.0, 0.0]));
-        assert!(!on_main_boundary(main, [-4.01, -2.0]));
-        assert!(!on_main_boundary(main, [-3.99, -2.0]));
-        assert!(!on_main_boundary(main, [-4.0, -4.01]));
-        assert!(!on_main_boundary(&[], wall));
     }
 
     #[test]
@@ -295,18 +431,22 @@ mod cursor_clip_tests {
     }
 
     #[test]
-    fn cursor_keeps_its_open_air_step_without_a_closed_outline() {
-        assert_eq!(stop_cursor(&[], [-8.0, -8.0], [8.0, 8.0]), [8.0, 8.0]);
+    fn cursor_holds_without_a_closed_outline() {
+        assert_eq!(stop_cursor(&[], [-8.0, -8.0], [8.0, 8.0]), [-8.0, -8.0]);
     }
 
     #[test]
     fn cursor_on_a_rounded_slope_cannot_enter_on_the_next_step() {
         let slope = shape(&[[0.0, 5.0], [9.0, 5.0], [9.0, 0.0], [0.0, 3.0]]);
-        let stop = stop_cursor(slope.segments(), [1.0, 1.0], [1.0, 4.0]);
+        let from = [1.0, 1.0];
+        let to = [1.0, 4.0];
+        let stop = super::stop_cursor_with(slope.segments(), from, to, None);
         assert_eq!(stop[0], 1.0);
         assert!((stop[1] - 8.0 / 3.0).abs() < 0.00001);
-        assert_eq!(stop_cursor(slope.segments(), stop, [1.0, 4.0]), stop);
-        assert_eq!(stop_cursor(slope.segments(), stop, [1.0, 1.0]), [1.0, 1.0]);
+        let drag = stop_cursor(slope.segments(), from, to);
+        assert!(drag[0] < stop[0], "vertical input has a leftward tangent on this slope");
+        assert!(!super::inside_main(slope.segments(), drag));
+        assert_eq!(stop_cursor(slope.segments(), drag, from), from);
     }
     }
 }

@@ -72,7 +72,7 @@ const fn sub(page: Page, title: &'static str) -> Group {
     Group { sub: true, ..g(page, title) }
 }
 
-pub static GROUPS: [Group; 29] = [
+pub static GROUPS: [Group; 32] = [
     g(Page::Cpu, "Reactions"),
     g(Page::Cpu, "Defence"),
     g(Page::Cpu, "Ledge & Tech"),
@@ -108,6 +108,9 @@ pub static GROUPS: [Group; 29] = [
     sub(Page::FightersStages, "Guard the Edge"),
     sub(Page::FightersStages, "Juggler"),
     sub(Page::FightersStages, "Ledge Trap"),
+    sub(Page::FightersStages, "Paths"),
+    sub(Page::FightersStages, "Hitboxes"),
+    sub(Page::FightersStages, "Run settings"),
 ];
 
 // Group indices, for the rows below.
@@ -143,6 +146,9 @@ const PARRY: u8 = 25;
 pub(super) const EDGE: u8 = 26;
 pub(super) const JUGGLE: u8 = 27;
 pub(super) const TRAP: u8 = 28;
+const BTT_PATHS: u8 = 29;
+pub(super) const TARGET_HITBOXES: u8 = 30;
+pub(super) const BTT_RUN: u8 = 31;
 
 /// The sub-screen group of a practice game (rc.15 practice menu).
 pub const fn game_group(game: Game) -> u8 {
@@ -255,6 +261,7 @@ pub enum Control {
     Info(Info),
     /// A practice game on the Practice games list: A opens its sub-screen (rc.15 practice menu).
     Game(Game),
+    SubRows(u8),
     /// The first row of a game's sub-screen: Start, or Stop while that game runs.
     Start(Game),
 }
@@ -267,6 +274,8 @@ pub enum Vis {
     PilotAbsent,
     /// Only while the standalone CPU pilot is present (Q11).
     PilotPresent,
+    Trace,
+    TraceOrChoices,
 }
 
 /// One row of the layout.
@@ -289,6 +298,11 @@ const fn r(group: u8, title: &'static str, id: &'static str, control: Control, h
     Row { group, title, id, control, vis: Vis::Always, advanced: false, help }
 }
 
+const fn hitboxes(group: u8, id: &'static str) -> Row {
+    r(group, "Hitboxes", id, Control::SubRows(TARGET_HITBOXES),
+      "Record a trace, set which hits count and adjust scoring.\nMore rows appear when a trace or saved hitbox choices exist.")
+}
+
 const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, range_id: &'static str, help: &'static str) -> Row {
     r(group, title, id, Control::MultiSelectRange { first: 0, step, range_id }, help)
 }
@@ -296,7 +310,7 @@ const fn delay(group: u8, title: &'static str, id: &'static str, step: u16, rang
 const TOGGLE: Control = Control::Toggle;
 
 /// The rows in page order, then group order, then the order they appear in (MENU-DRAFT §2).
-pub static ROWS: [Row; 199] = [
+pub static ROWS: [Row; 204] = [
     // CPU > Reactions
     r(REACT, "Mash", "mash_state", Control::MultiSelect(&o::ACTIONS),
       "Actions the CPU performs as soon as it can.\nWith several ticked it picks one at random."),
@@ -547,7 +561,8 @@ pub static ROWS: [Row; 199] = [
     r(EGGS, "Eggs-ercise", "eggsercise", Control::Dropdown(&o::EGGSERCISE),
       "1 minute: break as many as you can. 10 or 20 targets: fastest.\nFree practice: no timer."),
     r(EGGS, "Breaks on", "eggsercise_break", Control::Dropdown(&o::EGGS_BREAK),
-      "Which of your hits break a target, projectiles included.\n12%+: only attacks that deal 12% or more."),
+      "Which attacks can break an egg. Hitboxes sets projectile use.\n12%+: only attacks that deal 12% or more."),
+    hitboxes(EGGS, "eggsercise_hitboxes"),
     r(EGGS, "Target", "eggsercise_target", Control::Dropdown(&o::EGGS_TARGET),
       "Disc: a target appears. CPU: the CPU is the target.\nThe CPU flies like the disc and is reset after each hit."),
     r(EGGS, "Target speed", "eggsercise_speed", Control::Dropdown(&o::EGGS_SPEED),
@@ -567,32 +582,39 @@ pub static ROWS: [Row; 199] = [
     // Practice games > Break the Targets. Its Off / On row is Start / Stop now; the `btt` key stays in the file.
     r(BTT, "Start", "", Control::Start(Game::Btt),
       "Closes the menu and starts Break the Targets on this stage.\nWith no red targets placed here, the placing view opens first."),
-    r(BTT, "Record Trace", "btt_record_trace", Control::Editor(Editor::RecordTrace),
-      "Press your Record chord, then perform the move as Player 1.\nPress Record again to review the hitboxes."),
-    r(BTT, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
-      "Step through this session’s trace to find an active hitbox.\nA adds or removes that hitbox from the course."),
-    r(BTT, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),
-      "Break the Targets: your projectiles break targets while On.\nOff: only your fighter's attacks. Eggs-ercise uses Breaks on."),
     r(BTT, "Place targets", "btt_place", Control::Editor(Editor::PlaceTargets),
-      "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, X red / purple, B removes the last, + starts"),
-    r(BTT, "Trace target path", "btt_trace_path", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Trace)),
-      "Point at a placed target and press A to begin tracing.\nMove the crosshair, then press A again to keep the path."),
-    r(BTT, "Target options", "btt_path_options", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Options)),
-      "Point at a placed target and press A to open its options.\nSet speed or direction, undo, remove the path or preview."),
+      "Close the menu into the placing view, stage zoomed out.\nStick moves, A places, X red / purple, B remove / undo, + starts"),
+    r(BTT, "Paths", "btt_paths", Control::SubRows(BTT_PATHS),
+      "Draw a target path, change its settings or preview the course.\nR and ZR also work over a target in the placing view."),
+    hitboxes(BTT, "btt_hitboxes"),
     r(BTT, "Saved layouts", "btt_layouts", Control::Editor(Editor::Layouts),
       "This stage's saved layouts, the five used last first.\nPlacing: ZL + Left/Right picks, ZL + Down saves, ZL + Up loads."),
-    r(BTT, "Start from save state", "btt_start_save", Control::Dropdown(&o::BTT),
+    r(BTT, "Run settings", "btt_run_settings", Control::SubRows(BTT_RUN),
+      "Set how the run starts and whether to show the streak.\nChoose whether the CPU stays visible during practice games."),
+    r(BTT_PATHS, "Trace target path", "btt_trace_path", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Trace)),
+      "Point at a placed target and press A to begin tracing.\nMove the crosshair, then press A again to keep the path."),
+    r(BTT_PATHS, "Target options", "btt_path_options", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Options)),
+      "Point at a placed target and press A to open its options.\nSet speed or direction, undo, remove the path or preview."),
+    r(BTT_PATHS, "Preview course", "btt_preview_course", Control::Editor(Editor::TargetPath(super::super::btt::PathEntry::Preview)),
+      "Open the placing view and preview all moving targets.\nB ends the preview and returns to placement."),
+    r(TARGET_HITBOXES, "Record Trace", "btt_record_trace", Control::Editor(Editor::RecordTrace),
+      "Press your Record chord, then perform the move as Player 1.\nPress Record again to review the hitboxes."),
+    Row { vis: Vis::Trace, ..r(TARGET_HITBOXES, "Review Trace", "btt_review_trace", Control::Editor(Editor::ReviewTrace),
+      "Step through the trace to choose hitboxes.\nL/R browses selections. A removes one. Y twice clears all.") },
+    Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target", "Any hit"]),
+      "Any hit lets ordinary hits break targets and keeps your choices.\nAny selected or Random per target uses them again.") },
+    r(TARGET_HITBOXES, "Projectiles break targets", "btt_projectiles", Control::Dropdown(&o::BTT),
+      "On includes your projectiles among the hits that can count.\nOff uses only your fighter's own attacks."),
+    Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Wrong hit flash", "btt_wrong_flash", Control::Dropdown(&o::BTT),
+      "Flash the target red on a wrong hit.\nThe target stays up until the required hit connects.") },
+    Row { vis: Vis::TraceOrChoices, ..r(TARGET_HITBOXES, "Accuracy tracking", "btt_accuracy", Control::Dropdown(&o::BTT),
+      "Show valid hits, wrong hits and precision for this run.\nRetry clears the counters.") },
+    r(BTT_RUN, "Start from save state", "btt_start_save", Control::Dropdown(&o::BTT),
       "On: runs begin by loading your save state. A layout saved\nwhile On keeps that save and binds it again when loaded."),
-    r(BTT, "Target requirements", "btt_requirement", Control::Dropdown(&["Any selected", "Random per target"]),
-      "Allow any chosen hitbox, or assign one to each red target.\nWith no hitbox chosen, the course accepts any hit."),
-    r(BTT, "Wrong hit flash", "btt_wrong_flash", Control::Dropdown(&o::BTT),
-      "Flash the target red on a wrong hit.\nThe target stays up until the required hit connects."),
-    r(BTT, "Accuracy tracking", "btt_accuracy", Control::Dropdown(&o::BTT),
-      "Show valid hits, wrong hits and precision for this run.\nRetry clears the counters."),
-    r(BTT, "Hit streak", "btt_hit_streak", Control::Dropdown(&o::BTT),
+    r(BTT_RUN, "Hit streak", "btt_hit_streak", Control::Dropdown(&o::BTT),
       "Show your current hit streak and session best.\nA whiff resets the streak. Applies at the next Start."),
     // The same setting as in Eggs-ercise (Q3): one key, two rows.
-    r(BTT, "CPU during a game", "practice_cpu", Control::Dropdown(&o::PRACTICE_CPU),
+    r(BTT_RUN, "CPU during a game", "practice_cpu", Control::Dropdown(&o::PRACTICE_CPU),
       "Hide: the CPU is hidden while a practice game runs.\nAfterwards it's as Hide CPU says. Show: it stays."),
     // Practice games > Tech practice: today's Tech practice section, after Start and the two rows that were in Practice games.
     r(TECH, "Start", "", Control::Start(Game::Tech),
@@ -742,7 +764,7 @@ impl Row {
     /// Whether the row exists for this install.
     pub fn visible(&self, pilot_present: bool) -> bool {
         match self.vis {
-            Vis::Always => true,
+            Vis::Always | Vis::Trace | Vis::TraceOrChoices => true,
             Vis::PilotAbsent => !pilot_present,
             Vis::PilotPresent => pilot_present,
         }

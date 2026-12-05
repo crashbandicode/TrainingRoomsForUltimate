@@ -18,6 +18,7 @@ use crate::model::frame::Text;
 
 /// The crop window's rectangles: the roster grid's stripes, flat rectangles that never take a texture.
 const IDX_CROP: usize = IDX_TILE_STRIPE;
+const BORDER_FIRST: usize = IDX_TILE_STRIPE + 44;
 const _: () = assert!(CROP_RECTS <= 2 * TILES);
 #[cfg(target_os = "switch")]
 const TRACE_HITS: usize = crate::model::trace_hit::POST_SIM_HITS;
@@ -68,6 +69,7 @@ const _: () = assert!(IMPACT_FIRST + 4 * crate::model::btt::motion::MAX_MOVING_P
 
 #[cfg(any(test, target_os = "switch"))]
 pub(super) struct CoursePanes {
+    pub(super) notice_bottom: Option<f32>,
     dots: usize,
     impacts: usize,
     lines: usize,
@@ -75,7 +77,7 @@ pub(super) struct CoursePanes {
 
 #[cfg(any(test, target_os = "switch"))]
 impl CoursePanes {
-    pub(super) const EMPTY: Self = Self { dots: 0, impacts: 0, lines: 0 };
+    pub(super) const EMPTY: Self = Self { notice_bottom: None, dots: 0, impacts: 0, lines: 0 };
 
     #[cfg(all(feature = "diag", target_os = "switch"))]
     pub(super) fn visible_dots(&self) -> usize { self.dots }
@@ -105,6 +107,21 @@ impl TargetHud {
         impacts: [[0.0; 2]; crate::model::btt::motion::MAX_MOVING_PATHS],
         flashing: 0,
     };
+
+    pub(crate) fn egg(number: Option<([f32; 2], u32)>, impact: Option<[f32; 2]>) -> Self {
+        let mut hud = Self::EMPTY;
+        if let Some((world, n)) = number {
+            hud.looks[0] = Some((world, crate::model::panes::EGG_WHOLE));
+            hud.whole_slots = 1;
+            hud.numbered = 1;
+            hud.numbers[0] = n;
+        }
+        if let Some(world) = impact {
+            hud.flashing = 1;
+            hud.impacts[0] = world;
+        }
+        hud
+    }
 
     pub(crate) fn visible(&self) -> bool { self.moving | self.numbered != 0 || self.flashing != 0 }
 
@@ -201,9 +218,27 @@ impl Panes {
     /// with, which is what the menu's first full draw after a layout registration starts from. Nothing about the
     /// hidden panes is kept, so a layout resolved again while the editor is up loses nothing.
     pub unsafe fn crop_leave(&self) {
+        for &rect in &self.all[BORDER_FIRST..BORDER_FIRST + 4] {
+            if !rect.is_null() { pane::set_rot_z(rect, 0.0); }
+        }
         for i in 1..MENU_COUNT {
             self.show(i, p::spec(i).visible);
         }
+    }
+
+    /// Borrow four flat menu stripes; the hitbox bands carry a translucent texture.
+    pub(super) unsafe fn draw_border(&self, point: Option<[f32; 2]>) {
+        let mut index = BORDER_FIRST;
+        if let Some(point) = point {
+            crate::model::hitbox_orbs::draw_edge_pointer(point, |[a, b], width, color| {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                self.rect_at_linear(index, a[0].midpoint(b[0]), a[1].midpoint(b[1]), dx.hypot(dy), width, color);
+                let rect = self.all[index];
+                if !rect.is_null() { pane::set_rot_z(rect, dy.atan2(dx).to_degrees()); }
+                index += 1;
+            });
+        }
+        for i in index..BORDER_FIRST + 4 { self.hide(i); }
     }
 
     /// This tick's rectangles, back to front; an unused entry hides its pane.
@@ -1214,11 +1249,11 @@ impl Panes {
         let project = |point| projector.as_ref().and_then(|project| project(point));
         let mut dots = 0;
         if let Some(path) = path {
-            let normal = p::linear([193, 208, 226, 144]);
+            let normal = p::linear([255, 255, 255, 255]);
             let active = p::linear([255, 221, 105, 255]);
             for &(point, selected) in path.dots() {
                 if let Some([x, y]) = project(point).filter(|[x, y]| x.abs() <= 952.0 && y.abs() <= 532.0) {
-                    let (size, color) = if selected { (7.0, active) } else { (5.0, normal) };
+                    let (size, color) = if selected { (8.0, active) } else { (6.0, normal) };
                     self.rect_at_linear(PATH_DOT_FIRST + dots, x, y, size, size, color);
                     dots += 1;
                 }
@@ -1283,7 +1318,7 @@ impl Panes {
             self.hide(IDX_TILE_LABEL + slot);
         }
 
-        let lines = self.course_panel(path, summary, waiting);
+        let lines = self.course_panel(path, summary, waiting, shown.notice_bottom);
         if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
         for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
         shown.lines = lines;
@@ -1291,7 +1326,7 @@ impl Panes {
 
     #[cfg(any(test, target_os = "switch"))]
     unsafe fn course_panel(&self, path: Option<&PathHud>,
-        summary: Option<crate::model::btt_precision::Summary>, waiting: bool) -> usize {
+        summary: Option<crate::model::btt_precision::Summary>, waiting: bool, notice_bottom: Option<f32>) -> usize {
         use core::fmt::Write;
         let drop = p::strip_layout::C.scene_drop(waiting);
         if let Some(panel) = path.and_then(|path| path.panel) {
@@ -1343,8 +1378,10 @@ impl Panes {
         } else if let Some(stats) = summary {
             // Use the timer's column, to the left of the frame-data strip.
             const X: f32 = -798.0;
-            let y = 432.0 - drop;
-            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, 80.0, p::PANEL);
+            const HEIGHT: f32 = 80.0;
+            let preferred = 432.0 - drop;
+            let y = notice_bottom.map_or(preferred, |bottom| preferred.min(bottom - crate::model::notice_box::GAP - HEIGHT / 2.0));
+            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, HEIGHT, p::PANEL);
             let mut line = Text::<24>::new();
             let _ = write!(line, "Valid {}", stats.valid);
             self.label(p::IDX_BUFF_OVERLAY_LABEL, line.units(), X, y + 26.0, 252.0, TEXT);
@@ -1413,7 +1450,7 @@ impl Panes {
     pub(crate) unsafe fn draw_trace(&self, view: &crate::runtime::features::target_trace::TraceView) {
         use core::fmt::Write;
         use crate::model::target_trace::{callout, PANEL_TOP, TRACE_CALLOUT_HEIGHT, TRACE_CALLOUT_WIDTH};
-        use crate::runtime::features::{btt, hitbox};
+        use crate::runtime::features::hitbox;
         let text = |index, x, y, width, color, args: core::fmt::Arguments<'_>| {
             let mut line = Text::<160>::new();
             let _ = line.write_fmt(args);
@@ -1450,13 +1487,20 @@ impl Panes {
             self.trace_text(p::IDX_BUFF_OVERLAY_LABEL + slot, frame_label.units(), [offset, -405.0, 440.0],
                 [1.68, 1.52], TEXT);
         }
-        text(p::IDX_BUFF_OVERLAY_LABEL + 5, -745.0, -268.0, 390.0, TEXT, format_args!("Trace editor"));
+        // restriction: trace-pose
+        let title = if view.pose_refused { "Pose unavailable here" }
+            else if view.truncated { "Trace memory full" }
+            else { "Trace editor" };
+        text(p::IDX_BUFF_OVERLAY_LABEL + 5, -745.0, -268.0, 390.0, TEXT, format_args!("{title}"));
         text(p::IDX_BUFF_OVERLAY_LABEL + 4, 657.0, -268.0, 440.0, TEXT, format_args!("Player 1 · {}", if view.playing { "Playing" } else { "Paused" }));
         self.draw_trace_step_icons();
-        // restriction: trace-pose
-        let hints = if view.pose_refused { "Pose unavailable here. B back" }
-            else if view.truncated { "Trace memory full. Left/Right frame   Up/Down hitbox   A choose   B back" }
-            else { "Left/Right frame   Up/Down hitbox   A choose   X preview   B back" };
+        let hints = if view.playing { "X/B pause" }
+            else if view.selection.clear_armed() { "Y again clear all   B back" }
+            else if view.selection.editing() {
+                "Left/Right frame   L/R selected   A remove   Up/Down frame hitbox   Y clear all   B back"
+            } else {
+                "Left/Right frame   Up/Down hitbox   A choose   L/R selected   Y clear all   X preview   B back"
+            };
         text(IDX_HINT, 0.0, -500.0, 1750.0, TEXT_DIM, format_args!("{hints}"));
         let midpoint = |a: [f32; 3], b: [f32; 3]| core::array::from_fn(|i| a[i].midpoint(b[i]));
         let mut centers = [[f32::NAN; 2]; TRACE_HITS];
@@ -1470,7 +1514,7 @@ impl Panes {
         for (at, shape) in view.shapes().take(TRACE_HITS).enumerate() {
             let [x, y] = centers[at];
             if !x.is_finite() || !y.is_finite() { continue; }
-            let selected = btt::selected_number(shape.key);
+            let selected = view.selected_number(shape.key);
             let number = selected.unwrap_or(u32::from(shape.id));
             let mut digits = Text::<16>::new();
             let _ = write!(digits, "{number}");
@@ -1495,7 +1539,7 @@ impl Panes {
                     (u64::from(shape.key.ordinal) << 32) | (u64::from(shape.key.slot) << 16) | u64::from(shape.id));
                 focus = true;
                 let color = if selected.is_some() { green } else { TEXT };
-                let caption = if selected.is_some() { "Selected hitbox" } else { "A choose hitbox" };
+                let caption = if selected.is_some() { "A remove hitbox" } else { "A choose hitbox" };
                 let extent = [shape.pill.0, shape.pill.1].into_iter()
                     .flat_map(|end| [-shape.pill.2, shape.pill.2].map(|dy| [end[0], end[1] + dy, end[2]]))
                     .filter_map(|point| hitbox::trace_point(point))
@@ -1526,8 +1570,22 @@ impl Panes {
         if !focus {
             self.hide(IDX_GREEN);
             self.hide(p::IDX_BUFF_OVERLAY_LABEL + 2);
-            self.hide(p::IDX_BUFF_OVERLAY_LABEL + 7);
             for i in 24..28 { self.hide(IDX_TILE_STRIPE + i); }
+            let heading = p::IDX_BUFF_OVERLAY_LABEL + 7;
+            if view.selection.editing() {
+                let mut label = Text::<64>::new();
+                match view.selected_edit() {
+                    Some((total, Some((index, entry)))) => {
+                        let _ = write!(label, "Selected {index}/{total} · Hitbox #{}", entry.number);
+                        write_trace_source(&mut label, entry.key.kind, entry.key.slot);
+                    }
+                    Some((_, None)) => { let _ = label.write_str("No selected hitboxes"); }
+                    None => { let _ = label.write_str("Updating selection"); }
+                }
+                self.label(heading, label.units(), -650.0, -405.0, 545.0, green);
+            } else {
+                self.hide(heading);
+            }
         }
     }
 
