@@ -50,8 +50,8 @@ pub fn shortcuts() -> [Chord; 2] {
 }
 
 /// Owners that block the chords: everything but this stage's own stop-chord bit.
-fn blocked() -> bool {
-    Owners::from_bits(published::input_owners().bits() & !Owners::STOP_CHORD.bits()).any()
+fn blocking_owners() -> Owners {
+    Owners::from_bits(published::input_owners().bits() & !Owners::STOP_CHORD.bits())
 }
 
 /// Read the controller's raw button sets and run the detector (one P1 poll). `controller` is the
@@ -84,7 +84,8 @@ pub unsafe fn on_poll(controller: usize) {
     let modal = published::input_owners().contains(Owners::MENU) || recorder::replay_editor_occupied();
     let wizard = super::tech::wizard_active() || super::edge_juggle::wizard_active() || super::egg_zone::wizard_active() || super::record_place::wizard_active();
     let drill_running = super::edge_juggle::running();
-    let block = blocked();
+    let owners = blocking_owners();
+    let block = owners.any();
     let (sample, placement_stick) = if !block && !wizard {
         // SAFETY: same live P1 Controller whose raw buttons we just sampled.
         unsafe { btt::with_placement_gesture(controller, sample) }
@@ -147,13 +148,21 @@ pub unsafe fn on_poll(controller: usize) {
     };
     // The opening edge belongs to the menu before its ownership bit is published.
     // Report lost ownership to Ready even on polls that never feed the race.
-    let owns_btt_input = !other_placing && !block && !opening_menu;
+    let owner = if other_placing || opening_menu {
+        btt::PollOwner::Other
+    } else if owners == Owners::VANILLA_PAUSE {
+        btt::PollOwner::StockPause
+    } else if block {
+        btt::PollOwner::Other
+    } else {
+        btt::PollOwner::Btt
+    };
     let placement_taken = if reentry || hold != HoldEvent::Idle || scroll.0 != crate::model::strip_scroll::ScrollEvent::Idle
         || crate::model::state::quick_reset::QuickReset::chord_held(current)
     { u16::MAX } else { 0 };
     let native_step_pressed = lobby_speed::step_input(style, current, just_down, step_take).0;
     let (btt_hidden, handback, pending_step) = unsafe {
-        btt::poll(controller, sample, keys, owns_btt_input, placement_taken, native_step_pressed, placement_stick)
+        btt::poll(controller, sample, keys, owner, placement_taken, native_step_pressed, placement_stick)
     };
     let handback = chords::physical_mask(style, handback);
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;
@@ -289,7 +298,7 @@ pub unsafe fn operator_cycle(controller: usize) -> bool {
     let read = |offset: usize| ((controller + offset) as *const u32).read_volatile();
     let sample = Sample::of(read(field::STYLE), read(field::CURRENT_BUTTONS), read(field::JUST_DOWN));
     let state = STATE.lock();
-    !blocked() && Detector::operator_cycle(&state.chords, sample)
+    !blocking_owners().any() && Detector::operator_cycle(&state.chords, sample)
 }
 
 /// Some shortcut request is pending (package 6's roster cycle waits for it to be handled).

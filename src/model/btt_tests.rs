@@ -169,25 +169,6 @@ fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
     assert_eq!(mode.phase(), Phase::Ready, "a real stock-pause press must not start the race");
 }
 
-// The red checkout predates the production suspension seam. Its adapter is the
-// existing suspended Ready/Placing branch of runtime/features/btt.rs.
-trait D03BaselineSuspend {
-    fn suspend_input(&mut self, pad: Pad, stock_pause_owner: bool) -> u16;
-}
-
-impl D03BaselineSuspend for Btt {
-    fn suspend_input(&mut self, pad: Pad, _: bool) -> u16 {
-        let before = self.game_button_mask(0);
-        if self.phase() == Phase::Placing {
-            self.placement_buttons(pad, u16::MAX);
-        } else {
-            self.ready_buttons(pad, u16::MAX);
-            self.interrupt_input();
-        }
-        self.game_button_mask(before)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum D03Route {
     Ready,
