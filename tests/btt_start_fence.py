@@ -103,6 +103,7 @@ mod btt {
     #[derive(Clone, Copy, Eq, PartialEq)]
     #[repr(u8)]
     PLACEMENT_STEP
+    PLACEMENT_STEP_NOTICE
     pub type TerrainLoad = ();
     pub mod motion {
         SOURCE_PATH_SLOT
@@ -468,6 +469,10 @@ fn main() {
         check_primary_placement_admission(&mut b);
         return;
     }
+    if matches!(std::env::var("BTT_START_FENCE_CASE").as_deref(), Ok("step-cue")) {
+        placing_navigation::check_frozen_requests(&mut b);
+        return;
+    }
     // Native terrain may take several admitted passes. A rejection keeps
     // the exact active layout and cannot queue the candidate's save binding.
     poll(&mut b, 0, 0, true);
@@ -666,6 +671,34 @@ mod placing_navigation {
         practice::ACTIVE.fetch_add(0x200, Ordering::AcqRel);
     }
     fn course_snapshot_ready() -> bool { true }
+    pub(super) fn check_frozen_requests(mode: &mut Btt) {
+        let activation = (7u64 << 32) | 0x201;
+        practice::ACTIVE.store(activation, Ordering::Release);
+        super::game_speed::HELD.store(true, Ordering::Release);
+        let mut failures = Vec::new();
+        let mut check = |name, mode: &Btt, expected| {
+            super::step_load::publish_path_input(mode, true);
+            let shown = super::step_load::strip_notice();
+            if shown != expected { failures.push((name, expected, shown)); }
+        };
+        for (entry, cue) in [(PathEntry::Preview, "Step to preview course"),
+                             (PathEntry::Trace, "Step to open Trace"),
+                             (PathEntry::Options, "Step to open Target options")] {
+            menu(Game::Btt, How { btt_menu_scene: Some(7), btt_path_entry: Some(entry) });
+            check("menu entry before fighter pass", mode, Some(cue));
+            assert_eq!(take_placing_entry(), Some(entry));
+            check("consumed entry", mode, None);
+        }
+        mode.load(0);
+        check("moving hot Load", mode, Some("Step to load layout"));
+        mode.cancel_hot_load();
+        mode.queued = 1;
+        super::poll(mode, super::bit(super::PLUS), super::bit(super::PLUS), false);
+        check("Plus behind queued target", mode, Some("Step to ready course"));
+        mode.discard_placements();
+        check("settled", mode, None);
+        assert!(failures.is_empty(), "pre-step strip mismatches: {failures:?}");
+    }
     pub fn check(mode: &mut Btt) {
         let original = (7u64 << 32) | 0x201;
         for entry in [PathEntry::Preview, PathEntry::Trace, PathEntry::Options] {
@@ -757,6 +790,10 @@ mod step_load {
         CHORD_STEP
         assert_eq!(step_take, lobby_speed::step_take(style, hold_open, owned));
         (pressed, held)
+    }
+
+    pub(super) fn strip_notice() -> Option<&'static str> {
+        btt::PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED)
     }
 
     pub(super) fn check(b: &mut Btt) {
@@ -930,6 +967,7 @@ mod close_options {
         ("PLACEMENT_PROOF_IMPL", item(btt, "impl PlacementProof").replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
         ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
+        ("PLACEMENT_STEP_NOTICE", item(btt, "impl PlacementStep")),
         ("STEP_NEEDED", next(line for line in runtime.splitlines() if line.startswith("const STEP_NEEDED:"))),
         ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
@@ -986,6 +1024,7 @@ mod close_options {
         subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "-Awarnings",
                         d / "probe.rs", "-o", d / "probe"], check=True)
         subprocess.run([d / "probe"], check=True)
+        subprocess.run([d / "probe"], env={**os.environ, "BTT_START_FENCE_CASE": "step-cue"}, check=True)
         guard = item(solid_edge, "if !super::tech_surfaces::guarded()")
         assert "return Err(Unread);" in guard and solid_edge.index(guard) + len(guard) < solid_edge.index("cast(self.cast"), (
             "a failed Tech surface guard must prevent the solid-edge cast and borrowed line reads"
