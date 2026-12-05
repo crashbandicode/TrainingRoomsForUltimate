@@ -21,6 +21,7 @@
 //! value; the rows whose value is not one (the fork's rosters, hats, Mii picks and stage
 //! preferences) are generally kept verbatim. Known Character Cycle values migrate legacy rank arrays on read.
 
+use super::hitbox_choice::CoursePrecision;
 use std::fmt;
 
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -143,6 +144,7 @@ pub enum Reason {
     BadSliderRange,
     /// A stage id or its array of four normalized Off-stage zone coordinates.
     BadEggZone,
+    BadEggPrecision,
     /// `Snapshot::set` was given an id this build has no row for.
     UnknownId,
 }
@@ -161,6 +163,7 @@ impl fmt::Display for Reason {
             Reason::BadDamageRangeLength => f.write_str("damage range needs two or four elements"),
             Reason::BadSliderRange => f.write_str("slider range is not lower <= upper"),
             Reason::BadEggZone => f.write_str("expected a native stage id and four byte coordinates"),
+            Reason::BadEggPrecision => f.write_str("invalid Eggs-ercise hitbox choices"),
             Reason::UnknownId => f.write_str("no such setting"),
         }
     }
@@ -244,17 +247,24 @@ fn fighter_form_value(id: &str, index: usize, value: u8) -> bool {
     kind.is_some_and(|kind| crate::model::trio::TrioFighter::from_pick_value(kind, value).is_some())
 }
 
-fn kept_value(id: &str, value: Value) -> Value {
+fn kept_value(id: &str, value: Value) -> Result<Value, Reason> {
+    if id == Snapshot::EGG_PRECISION_KEY && !decode_egg_precision(&value).is_some_and(|rules| rules.valid()) {
+        return Err(Reason::BadEggPrecision);
+    }
     if matches!(id, "player_roster" | "cpu_roster") {
         use super::ordered_roster::{OrderedFighterRoster, CYCLE_VALUES};
         if value.as_array().is_some_and(|values| values.len() == CYCLE_VALUES) {
-            return value;
+            return Ok(value);
         }
         if let Ok(roster) = serde_json::from_value::<OrderedFighterRoster>(value.clone()) {
-            return Value::from(roster.values());
+            return Ok(Value::from(roster.values()));
         }
     }
-    value
+    Ok(value)
+}
+
+fn decode_egg_precision(value: &Value) -> Option<CoursePrecision> {
+    CoursePrecision::deserialize(value).ok()
 }
 
 /// One of the two snapshots: the current settings, or the player's saved defaults.
@@ -267,6 +277,13 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub const EGG_PRECISION_KEY: &str = "eggsercise_precision";
+
+    /// An older settings file starts with ordinary hits and no recorded selections.
+    pub fn egg_precision(&self) -> CoursePrecision {
+        self.extra.get(Self::EGG_PRECISION_KEY).and_then(decode_egg_precision).unwrap_or_default()
+    }
+
     /// Every known row at its factory value.
     pub fn factory() -> Self {
         Self { rows: DEFS.iter().map(|def| def.default.to_vec()).collect(), extra: Map::new() }
@@ -296,7 +313,7 @@ impl Snapshot {
         if def(key).is_some() {
             return Err(Reason::UnknownId);
         }
-        self.extra.insert(key.to_string(), kept_value(key, value));
+        self.extra.insert(key.to_string(), kept_value(key, value)?);
         Ok(())
     }
 
@@ -695,10 +712,10 @@ fn snapshot_from(label: &'static str, nested: Option<Nested>, issues: &mut Vec<I
                 Ok(row) => snapshot.rows[index] = row,
                 Err(reason) => issues.push(Issue { at: format!("{label}.{id}"), reason }),
             },
-            None => {
-                let value = kept_value(&id, value);
-                snapshot.extra.insert(id, value);
-            }
+            None => match kept_value(&id, value) {
+                Ok(value) => { snapshot.extra.insert(id, value); }
+                Err(reason) => issues.push(Issue { at: format!("{label}.{id}"), reason }),
+            },
         }
     }
     for id in entries.duplicates {
@@ -878,6 +895,92 @@ mod tests {
         assert_eq!(loaded.settings.menu.get("btt_hit_streak"), Some(&[1, 0][..]));
         assert_eq!(loaded.settings.defaults.get("eggsercise_hit_streak"), Some(&[1, 0][..]));
         assert_eq!(loaded.settings.defaults.get("btt_hit_streak"), Some(&[0, 1][..]));
+    }
+
+    #[test]
+    fn eggs_hitbox_invalid_rule_recovers_only_its_snapshot_field() {
+        let selection = serde_json::json!({"key":{"kind":8,"motion":33,"slot":0,"part":1,"line":26},"number":7});
+        for invalid in [
+            serde_json::json!({"selections":[selection, selection]}),
+            serde_json::json!({"options":{"any":true,"random":true}}),
+            serde_json::json!({"selections":"wrong shape"}),
+        ] {
+            let original = serde_json::json!({
+                "menu":{"eggsercise_precision":invalid, "eggsercise_projectiles":[1,0]},
+                "defaults_menu":{"eggsercise_precision":{"selections":[selection]}}
+            });
+            let load = parse(&original.to_string());
+            assert_eq!(load.issues.len(), 1);
+            assert_eq!(load.issues[0].at, "menu.eggsercise_precision");
+            assert!(load.settings.menu.extra().get("eggsercise_precision").is_none());
+            assert_eq!(load.settings.menu.get("eggsercise_projectiles"), Some(&[1,0][..]));
+            assert_eq!(load.settings.defaults.extra()["eggsercise_precision"], original["defaults_menu"]["eggsercise_precision"]);
+        }
+    }
+
+    #[test]
+    fn eggs_hitbox_downgrade_keeps_current_and_default_choices_on_rewrite() {
+        let raw = |number: u32, slot: u8, pick: [u8; 2]| serde_json::json!({
+            "eggsercise_precision": {"selections": [{"key": {"kind":8,"motion":33,"slot":slot,"part":1,"line":26,"ordinal":2},
+                "number":number}], "options":{"flash":false,"counters":true,"random":true}},
+            "eggsercise_projectiles":pick
+        });
+        let original = serde_json::json!({"menu":raw(7,0,[1,0]),"defaults_menu":raw(11,1,[0,1])});
+        // This uses the production v0.5.0 parse/edit/rewrite API and runs verbatim on that version.
+        let mut load = parse(&original.to_string());
+        assert!(load.issues.is_empty());
+        load.settings.menu.set("hud", &[0, 1]).unwrap();
+        let written: Value = serde_json::from_str(&load.settings.to_json()).unwrap();
+        for slot in ["menu", "defaults_menu"] {
+            for key in ["eggsercise_precision", "eggsercise_projectiles"] {
+                assert_eq!(written[slot][key], original[slot][key], "{slot}.{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn eggs_hitbox_settings_default_to_unrestricted_with_projectiles_on() {
+        let old = parse(r#"{"menu":{"eggsercise":[0,1,0,0,0]},"defaults_menu":{}}"#);
+        assert!(old.issues.is_empty());
+        for settings in [Settings::factory(), old.settings] {
+            for snapshot in [&settings.menu, &settings.defaults] {
+                assert_eq!(snapshot.get("eggsercise_projectiles"), Some(&[0, 1][..]));
+                assert!(snapshot.extra().get(Snapshot::EGG_PRECISION_KEY).is_none());
+                assert_eq!(snapshot.egg_precision(), CoursePrecision::default());
+            }
+        }
+    }
+
+    #[test]
+    fn eggs_hitbox_selections_and_projectiles_round_trip_independently() {
+        let rules = |number: u32, ordinal: u32| serde_json::json!({
+            "selections": [{"key":{"kind":8,"motion":12345,"slot":2,"part":1,"line":26,"ordinal":ordinal},"number":number}],
+            "options":{"flash":true,"counters":false,"any":true}
+        });
+        let current = rules(7, 1);
+        let defaults = rules(13, 2);
+        let input = serde_json::json!({
+            "menu":{"eggsercise_precision":current, "eggsercise_projectiles":[1,0], "btt_projectiles":[0,1]},
+            "defaults_menu":{"eggsercise_precision":defaults,"eggsercise_projectiles":[0,1],"btt_projectiles":[1,0]}
+        });
+        let mut loaded = parse(&input.to_string());
+        assert!(loaded.issues.is_empty());
+        // An unrelated menu edit and save pass the rule through the legacy unknown-key storage path.
+        loaded.settings.menu.set("hud", &[0, 1]).unwrap();
+        let restored = parse(&loaded.settings.to_json());
+        assert!(restored.issues.is_empty());
+        for (snapshot, expected, projectile, btt) in [
+            (&restored.settings.menu, current, [1, 0], [0, 1]),
+            (&restored.settings.defaults, defaults, [0, 1], [1, 0]),
+        ] {
+            assert_eq!(snapshot.extra()["eggsercise_precision"], expected);
+            let precision: CoursePrecision = serde_json::from_value(expected).unwrap();
+            assert_eq!(snapshot.egg_precision(), precision);
+            assert!(precision.options.any_hit);
+            assert_eq!(precision.selections.len(), 1);
+            assert_eq!(snapshot.get("eggsercise_projectiles"), Some(projectile.as_slice()));
+            assert_eq!(snapshot.get("btt_projectiles"), Some(btt.as_slice()));
+        }
     }
 
     fn a_bad_row_defaults_and_is_reported() {

@@ -93,7 +93,10 @@ pub fn on_p1_poll(holder: usize) {
     // ZL + Up / Down are jumps only where the screen showing takes them (the worker publishes it, review MN-1).
     adapter.set_jumps(state::JUMPS.load(Ordering::Acquire));
     adapter.set_backlog(worker::input_pending());
-    let step = adapter.poll(buttons, style, open || popup, allowed, shortcuts);
+    // The chord detector arbitrates menu opening with the live placement
+    // gesture. The raw menu reader still handles the open menu's controls.
+    let raw_open = allowed && !crate::runtime::features::btt::running();
+    let step = adapter.poll(buttons, style, open || popup, raw_open, shortcuts);
     if !open && !popup && step.pressed == 1 << crate::model::chords::logical::PLUS {
         crate::runtime::macros::post_editor_press(buttons, style.is_gamecube(), bit::PLUS);
     }

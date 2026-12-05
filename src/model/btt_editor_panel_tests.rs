@@ -16,7 +16,7 @@ lib_unit_tests! {
                 assert!(edit.replace(sent).is_none());
                 Some(42)
             });
-            mode.feed_cursor(pad, |_, _, to| to);
+            mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
         }
         edit
     }
@@ -52,6 +52,136 @@ lib_unit_tests! {
         assert!(tap(&mut mode, A).is_none());
         mode.settle_path_edit(|ticket| { assert_eq!(ticket, 42); Some(false) });
         assert_eq!(mode.path_panel().unwrap().speed, 1024);
+    }
+
+    #[test]
+    fn preview_back_does_not_undo_a_target_on_the_following_release() {
+        let mut mode = placed();
+        tap(&mut mode, B);
+        let place = Pad { held: bit(A), pressed: bit(A), ..Pad::default() };
+        mode.feed(place);
+        for _ in 0..6 {
+            mode.feed(Pad { stick: [1.0, 0.0], ..Pad::default() });
+        }
+        mode.feed(place);
+        let original = mode.layout().to_vec();
+        assert_eq!(original.len(), 2);
+        mode.choose_path_entry(PathEntry::Preview);
+        for (held, pressed) in [(bit(B), bit(B)), (bit(B), 0), (bit(B), 0), (bit(B), 0), (0, 0)] {
+            let pad = mode.path_input(Pad { held, pressed, ..Pad::default() }, &mut |_, _| unreachable!());
+            mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+        }
+        assert!(mode.preview_tick().is_none());
+        assert_eq!(mode.layout(), original, "the B press for Preview must own its release");
+        tap(&mut mode, B);
+        assert_eq!(mode.layout(), &original[..1], "a new placement B still undoes once");
+    }
+
+    fn held_polls(mode: &mut Btt, button: u8, advance: bool) {
+        for (held, pressed) in [(bit(button), bit(button)), (bit(button), 0), (bit(button), 0), (0, 0)] {
+            let pad = mode.path_input(Pad { held, pressed, ..Pad::default() }, &mut |_, _| unreachable!());
+            mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+            if advance {
+                mode.advance_path_preview();
+                mode.check_placements(|_| PointCheck::Legal);
+            }
+        }
+    }
+
+    #[test]
+    fn modal_buttons_own_their_held_polls_at_full_speed_and_one_frame() {
+        for advance in [true, false] {
+            for entry in [PathEntry::Preview, PathEntry::Options, PathEntry::Trace] {
+                let mut mode = placed();
+                let anchor = mode.layout()[0];
+                let b_down = Pad { held: bit(B), pressed: bit(B), ..Pad::default() };
+                mode.feed_cursor(b_down, [0.0; 2], |_, _, to| to);
+                mode.choose_path_entry(entry);
+                for held in [bit(B), 0] {
+                    let pad = mode.path_input(Pad { held, ..Pad::default() }, &mut |_, _| unreachable!());
+                    mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+                }
+                if entry == PathEntry::Options {
+                    held_polls(&mut mode, A, advance);
+                    assert!(mode.path_panel().is_some());
+                }
+                held_polls(&mut mode, B, advance);
+                assert!(mode.path_panel().is_none() && mode.preview_tick().is_none());
+                assert!(mode.editor.choose.is_none());
+                mode.check_placements(|_| PointCheck::Legal);
+                assert_eq!(mode.layout(), [anchor], "{entry:?}, fighter passes {advance}");
+                held_polls(&mut mode, B, advance);
+                assert!(mode.layout().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn covered_input_and_layout_load_cancel_an_armed_placement_undo() {
+        for load in [false, true] {
+            let mut mode = placed();
+            let mut anchor = mode.layout()[0];
+            let b_down = Pad { held: bit(B), pressed: bit(B), ..Pad::default() };
+            mode.feed_cursor(b_down, [0.0; 2], |_, _, to| to);
+            if load {
+                anchor[0] += 20.0;
+                let mut at = [[0.0; 2]; MAX];
+                at[0] = anchor;
+                mode.apply(Hot { id: FixedPath::new(), name: FixedPath::new(), n: 1,
+                    stamp: 0, at, purple: 0, rules: RuleHandle::ANY });
+            } else {
+                mode.interrupt_input();
+            }
+            for held in [bit(B), bit(B), 0] {
+                mode.feed_cursor(Pad { held, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+            }
+            assert_eq!(mode.layout(), [anchor]);
+            tap(&mut mode, B);
+            assert!(mode.layout().is_empty());
+        }
+    }
+
+    #[test]
+    fn preview_entry_matches_target_options() {
+        for with_path in [false, true] {
+            let mut menu = placed();
+            let mut panel = placed();
+            if with_path {
+                install(&mut menu, 2048);
+                install(&mut panel, 2048);
+            }
+            let count = menu.layout().len();
+            let cursor = menu.cursor();
+            menu.choose_path_entry(PathEntry::Preview);
+            tap(&mut panel, ZR);
+            tap(&mut panel, DPAD_UP);
+            tap(&mut panel, A);
+            for tick in 0..5 {
+                assert_eq!(menu.advance_path_preview(), panel.advance_path_preview());
+                assert_eq!(menu.preview_tick(), Some(tick));
+                assert_eq!(menu.target_position(0), panel.target_position(0));
+                assert_eq!(menu.frames, 0);
+                assert_eq!(menu.phase(), Phase::Placing);
+            }
+            for key in [A, PLUS, X, R, ZR] {
+                assert!(tap(&mut menu, key).is_none());
+                assert_eq!(menu.layout().len(), count);
+                assert_eq!(menu.preview_tick(), Some(4));
+            }
+            tap(&mut menu, B);
+            tap(&mut panel, B);
+            assert!(menu.preview_tick().is_none() && menu.path_panel().is_none());
+            assert_eq!(menu.cursor(), cursor);
+            assert_eq!(panel.path_panel().map(|p| (p.row, p.preview)), Some((4, false)));
+            assert_eq!(menu.target_position(0), panel.target_position(0));
+        }
+        let mut empty = Btt::IDLE;
+        empty.enter(10);
+        empty.close_menu(true, true);
+        empty.choose_path_entry(PathEntry::Preview);
+        assert_eq!(empty.preview_tick(), Some(0), "the menu preview opens without selecting a target");
+        tap(&mut empty, B);
+        assert!(empty.preview_tick().is_none());
     }
 
     #[test]
@@ -93,7 +223,7 @@ lib_unit_tests! {
         let remove = tap(&mut mode, A).unwrap();
         assert_eq!(remove.len, 0);
         assert!(!mode.path_panel().unwrap().can_undo);
-        mode.apply_path_edit(&remove, RuleHandle::ANY);
+        mode.apply_path_edit(RuleHandle::ANY);
         mode.adopt_paths(RuleHandle::ANY, &motion::CompiledPaths::EMPTY, 0);
         mode.settle_path_edit(|_| Some(true));
         assert_eq!(mode.path_panel().map(|p| (p.can_undo, p.has_path)), Some((true, false)));
@@ -104,6 +234,8 @@ lib_unit_tests! {
         tap(&mut mode, B);
         assert!(mode.layout().is_empty());
         tap(&mut mode, A);
+        assert!(mode.layout().is_empty(), "a newly queued target cannot enter Options before validation");
+        mode.check_placements(|_| PointCheck::Legal);
         tap(&mut mode, ZR);
         assert!(!mode.path_panel().unwrap().can_undo);
     }
@@ -126,7 +258,7 @@ lib_unit_tests! {
 
             let pad = Pad { held: sample.held, pressed: sample.pressed, save, load, ..Pad::default() };
             let pass = mode.path_input(pad, &mut |_, _| panic!("Save posted a path edit"));
-            mode.feed_cursor(pass, |_, _, to| to);
+            mode.feed_cursor(pass, [0.0; 2], |_, _, to| to);
             assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
             assert!(mode.path_draft().is_none());
         }
@@ -139,7 +271,7 @@ lib_unit_tests! {
         mode.path_input(shoulder, &mut |_, _| panic!("holding shoulder posted an edit"));
         mode.choose_path_entry(PathEntry::Trace);
         let pass = mode.path_input(Pad::default(), &mut |_, _| panic!("releasing shoulder posted an edit"));
-        mode.feed_cursor(pass, |_, _, to| to);
+        mode.feed_cursor(pass, [0.0; 2], |_, _, to| to);
         assert!(mode.path_panel().is_none());
         tap(&mut mode, A);
         assert!(mode.path_draft().is_some());
@@ -160,7 +292,7 @@ lib_unit_tests! {
         tap(&mut mode, A);
         let pass = mode.path_input(Pad { save: true, ..Pad::default() },
             &mut |_, _| panic!("Preview posted a path edit"));
-        mode.feed_cursor(pass, |_, _, to| to);
+        mode.feed_cursor(pass, [0.0; 2], |_, _, to| to);
         assert!(mode.take_ask().is_none());
         assert_eq!(mode.preview_tick(), Some(0));
     }
@@ -175,7 +307,7 @@ lib_unit_tests! {
         let busy = Pad { held: bit(R), pressed: bit(R), save: true, ..Default::default() };
         let passing = mode.path_input(busy, &mut |_, _| panic!("chord posted an edit"));
         assert!(passing.save && mode.path_draft().is_none());
-        mode.feed_cursor(passing, |_, _, to| to);
+        mode.feed_cursor(passing, [0.0; 2], |_, _, to| to);
         assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
     }
 }

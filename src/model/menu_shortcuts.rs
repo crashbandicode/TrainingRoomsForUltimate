@@ -230,8 +230,12 @@ impl MenuShortcuts {
 
     /// Controller mapping stays with the input owner. This only combines logical
     /// button predicates and does not allocate or retain controller state.
-    pub fn passes(self, mut held: impl FnMut(u8) -> bool, mut pressed: impl FnMut(u8) -> bool) -> bool {
-        [DEFAULT_OPEN_MENU_CONFIG, self.additional[0], self.additional[1]].iter().copied().any(|chord| {
+    pub fn passes(self, held: impl FnMut(u8) -> bool, pressed: impl FnMut(u8) -> bool) -> bool {
+        self.passes_if(|_| true, held, pressed)
+    }
+
+    pub(super) fn passes_if(self, allowed: impl Fn(Chord) -> bool, mut held: impl FnMut(u8) -> bool, mut pressed: impl FnMut(u8) -> bool) -> bool {
+        [DEFAULT_OPEN_MENU_CONFIG, self.additional[0], self.additional[1]].iter().copied().filter(|c| allowed(*c)).any(|chord| {
             let mut edge = false;
             let mut any = false;
             for button in (0..BUTTON_COUNT as u8).filter(|b| chord.contains(*b)) {

@@ -1,12 +1,15 @@
-//! Session-only Break the Targets trace. The menu worker owns allocation and transport.
+//! Session-only practice-game trace. The menu worker owns allocation and transport.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
 
 use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
 use crate::engine::macros::{MAX_FRAMES, PackedPose};
 use crate::model::eggs::Hit;
+use crate::model::hitbox_choice::{CourseEdit, CourseSelection};
+use crate::model::practice_games::Game;
+use super::hitbox_choice;
 use crate::model::scene::Scene;
-use crate::model::target_trace::{translate, PreviewBounds, TraceCursor, TracePose, TraceTake};
+use crate::model::target_trace::{translate, PreviewBounds, ReviewSelection, TraceCursor, TracePose, TraceTake};
 use crate::model::trace_hit::{TraceHit, TraceKey};
 use crate::runtime::{game::natives, lobby::training::practice, macros::replay_capture, scene, ui::{facts, worker}};
 
@@ -19,17 +22,57 @@ const PHASE: u32 = 7;
 const NONE: u32 = u32::MAX;
 const MAX_HITS: usize = 8192;
 
-#[derive(Default)]
 struct Session {
     epoch: u32,
+    owner: Game,
+    egg_edits: Vec<(u32, CourseEdit)>,
     pending: Option<TraceTake>,
     take: Option<Arc<TraceTake>>,
     cursor: TraceCursor,
+    selection: ReviewSelection,
     playing: bool,
     confirm_ready: bool,
     held: Option<(usize, [f32; 3])>,
     refused: bool,
     truncated: bool,
+}
+
+const EDIT_CAPACITY: usize = crate::model::btt::CourseFence::CAPACITY;
+static EDITS_PENDING: AtomicBool = AtomicBool::new(false);
+
+impl Session {
+    fn bind(&mut self, owner: Game) {
+        self.owner = owner;
+        if owner == Game::Eggs && self.egg_edits.capacity() == 0 {
+            self.egg_edits.reserve_exact(EDIT_CAPACITY);
+        }
+    }
+
+    fn post_edit(&mut self, edit: CourseEdit) -> bool {
+        if self.owner == Game::Btt { return super::btt::post_trace_edit(edit); }
+        if self.egg_edits.len() == EDIT_CAPACITY { return false; }
+        self.egg_edits.push((super::practice::btt_scene_generation(), edit));
+        EDITS_PENDING.store(true, Release);
+        worker::wake();
+        true
+    }
+}
+
+/// Drain the existing editor session before the worker opens another menu. Only the
+/// owning worker allocates the bounded edit buffer and persists the resulting choices.
+pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit)) {
+    if !EDITS_PENDING.swap(false, AcqRel) { return; }
+    let batch: [Option<(u32, CourseEdit)>; EDIT_CAPACITY] = {
+        let mut stored = SESSION.lock();
+        let Some(session) = stored.as_mut() else { return };
+        let mut edits = session.egg_edits.drain(..);
+        core::array::from_fn(|_| edits.next())
+    };
+    for (scene, edit) in batch.into_iter().flatten() {
+        if scene == super::practice::btt_scene_generation() && facts::fact_practice_enabled() {
+            apply(edit);
+        }
+    }
 }
 
 static SESSION: hos_lock::Mutex<Option<Session>> = hos_lock::Mutex::new(None);
@@ -79,12 +122,16 @@ fn transition(current: u32, next: u32) -> bool {
 fn worker_session(stored: &mut Option<Session>, current: u32) -> &mut Session {
     let epoch = current & !PHASE;
     if stored.as_ref().is_none_or(|session| session.epoch != epoch) {
-        *stored = Some(Session { epoch, ..Session::default() });
+        *stored = Some(Session {
+            epoch, owner: Game::Btt, egg_edits: Vec::new(),
+            pending: None, take: None, cursor: TraceCursor::default(), selection: ReviewSelection::default(),
+            playing: false, confirm_ready: false, held: None, refused: false, truncated: false,
+        });
     }
     stored.as_mut().unwrap()
 }
 
-pub(crate) fn arm() -> bool {
+pub(crate) fn arm(owner: Game) -> bool {
     let current = status();
     if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
         return false;
@@ -93,6 +140,7 @@ pub(crate) fn arm() -> bool {
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
     session.pending = Some(take);
+    session.bind(owner);
     CAPTURED.store(0, Release);
     GAPS.store(0, Release);
     FULL.store(false, Release);
@@ -241,6 +289,7 @@ fn open_review(session: &mut Session, current: u32) -> bool {
     if !transition(current, REVIEW) { return false; }
     session.cursor = TraceCursor::default();
     session.cursor.seek(take, 0);
+    session.selection = ReviewSelection::default();
     session.playing = false;
     session.confirm_ready = false;
     session.held = None;
@@ -249,13 +298,15 @@ fn open_review(session: &mut Session, current: u32) -> bool {
     true
 }
 
-pub(crate) fn review() -> bool {
+pub(crate) fn review(owner: Game) -> bool {
     let current = status();
     if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
         return false;
     }
     let mut stored = SESSION.lock();
-    open_review(worker_session(&mut stored, current), current)
+    let session = worker_session(&mut stored, current);
+    session.bind(owner);
+    open_review(session, current)
 }
 
 /// A trace entering or using Review has first use of the shared scrub hold.
@@ -379,7 +430,10 @@ fn move_cursor(session: &mut Session, delta: i32) {
 pub(crate) fn step(delta: i32) {
     if !visible() { return; }
     if let Some(session) = SESSION.lock().as_mut() {
-        if !session.playing { move_cursor(session, delta); }
+        if !session.playing {
+            session.selection.interrupt_clear();
+            move_cursor(session, delta);
+        }
     }
     service();
 }
@@ -398,18 +452,52 @@ pub(crate) fn playback_tick() -> bool {
     true
 }
 
-pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bool, held_a: bool) {
+pub(crate) struct ReviewInput {
+    pub delta: i32,
+    pub browse: i32,
+    pub selected: i32,
+    pub back: bool,
+    pub play: bool,
+    pub confirm: bool,
+    pub held_a: bool,
+    pub clear: bool,
+}
+
+enum Edit {
+    Toggle { frame: usize, raw: TraceKey, number: u16 },
+    Remove(TraceKey),
+    Clear,
+}
+
+fn selection_input(session: &mut Session, browse: i32, clear: bool) -> Option<Edit> {
+    hitbox_choice::with_rules(session.owner, |rules| {
+        let (entries, _) = rules?;
+        if browse != 0 {
+            session.selection.browse(entries, browse);
+            None
+        } else if clear {
+            session.selection.clear(entries).then_some(Edit::Clear)
+        } else {
+            session.selection.remove(entries).map(Edit::Remove)
+        }
+    })
+}
+
+pub(crate) fn input(input: ReviewInput) {
     let current = status();
     if current & PHASE != REVIEW || !visible() { return; }
-    let key = {
+    {
         let mut stored = SESSION.lock();
         let Some(session) = stored.as_mut().filter(|s| s.epoch == current & !PHASE) else { return };
-        let accept = session.confirm_ready && confirm;
-        if !held_a { session.confirm_ready = true; }
-        if session.playing {
-            if back || play { session.playing = false; }
+        let accept = session.confirm_ready && input.confirm;
+        if !input.held_a { session.confirm_ready = true; }
+        if input.back || input.play || input.delta != 0 || input.browse != 0 || input.selected != 0 || input.confirm {
+            session.selection.interrupt_clear();
+        }
+        let edit = if session.playing {
+            if input.back || input.play { session.playing = false; }
             None
-        } else if back {
+        } else if input.back {
             if transition(current, IDLE) {
                 session.held = None;
                 SLOT.close();
@@ -417,46 +505,68 @@ pub(crate) fn input(delta: i32, browse: i32, back: bool, play: bool, confirm: bo
                 BACK.store(current & !PHASE, Release);
             }
             None
-        } else if play {
+        } else if input.play {
             let at_end = session.take.as_ref().is_some_and(|take| session.cursor.frame + 1 >= take.len());
             if at_end { move_cursor(session, i32::MIN); }
+            session.selection.frame_focus();
             session.playing = true;
             None
-        } else if delta != 0 {
-            move_cursor(session, delta);
+        } else if input.delta != 0 {
+            move_cursor(session, input.delta);
             None
+        } else if input.selected != 0 || (input.clear && input.browse == 0) {
+            selection_input(session, input.selected, input.clear)
+        } else if input.browse == 0 && accept && session.selection.editing() {
+            selection_input(session, 0, false)
         } else if let Some(take) = session.take.as_ref() {
-            if browse != 0 { session.cursor.browse(take, browse); }
+            if input.browse != 0 {
+                session.selection.frame_focus();
+                session.cursor.browse(take, input.browse);
+            }
             if accept && session.held.is_some() {
                 session.cursor.focus.zip(session.cursor.focused_keys(take))
-                    .map(|(number, (raw, key))| (session.cursor.frame, raw, key, number))
+                    .map(|(number, (raw, _))| Edit::Toggle { frame: session.cursor.frame, raw, number })
             } else { None }
         } else {
             None
+        };
+        if let Some(edit) = edit.filter(|_| visible()) {
+            let queued = match edit {
+                Edit::Toggle { frame: _frame, raw, number } => {
+                    let queued = session.post_edit(CourseEdit::Toggle(CourseSelection { key: raw, number: u32::from(number) }));
+                    #[cfg(feature = "diag")]
+                    {
+                        let key = raw.selection();
+                        crate::runtime::diag_log::diagnostic(format_args!(
+                            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={} ordinal={}",
+                            raw.slot, raw.line, key.line, key.ordinal,
+                        ));
+                    }
+                    queued
+                }
+                Edit::Remove(key) => session.post_edit(CourseEdit::Remove(key)),
+                Edit::Clear => session.post_edit(CourseEdit::Clear),
+            };
+            let owner = session.owner;
+            drop(stored);
+            if !queued {
+                super::notices::post(owner.title(), "Selection did not change", 120,
+                    crate::model::notify::DEFAULT_COLOR);
+            }
         }
-    };
-    if let Some((_frame, raw, _key, number)) = key.filter(|_| visible()) {
-        let queued = super::btt::toggle_trace(raw, u32::from(number));
-        if !queued {
-            super::notices::post(crate::model::btt::HEADER, "Selection did not change", 120,
-                crate::model::notify::DEFAULT_COLOR);
-        }
-        #[cfg(feature = "diag")]
-        crate::runtime::diag_log::diagnostic(format_args!(
-            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={} ordinal={}",
-            raw.slot, raw.line, _key.line, _key.ordinal,
-        ));
     }
     service();
 }
 
 pub(crate) struct TraceView {
+    owner: Game,
     pub cursor: usize,
     pub total: usize,
     pub playing: bool,
     pub ready: bool,
     pub pose_refused: bool,
     pub truncated: bool,
+    pub selection: ReviewSelection,
     take: Arc<TraceTake>,
     root: Option<[f32; 3]>,
     focus: Option<u16>,
@@ -485,9 +595,21 @@ impl Iterator for TraceShapes<'_> {
 }
 
 impl TraceView {
+    pub(crate) fn selected_number(&self, key: TraceKey) -> Option<u32> {
+        hitbox_choice::selected_number(self.owner, key)
+    }
+
     pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
 
     pub(crate) fn slot_collision(&self, slot: u8) -> bool { self.take.slot_collision(slot) }
+
+    pub(crate) fn selected_edit(&self) -> Option<(usize, Option<(usize, crate::model::btt::CourseSelection)>)> {
+        hitbox_choice::with_rules(self.owner, |rules| {
+            let (entries, _) = rules?;
+            let item = self.selection.index(entries.len()).map(|index| (index + 1, entries[index]));
+            Some((entries.len(), item))
+        })
+    }
 
     pub(crate) fn shapes(&self) -> TraceShapes<'_> {
         let index = if self.ready { self.cursor } else { self.total };
@@ -505,9 +627,10 @@ fn view() -> Option<TraceView> {
         let take = Arc::clone(session.take.as_ref()?);
         let cursor = session.cursor.frame;
         let root = session.held.filter(|(index, _)| *index == cursor).map(|(_, root)| root);
-        TraceView { cursor, total: take.len(), playing: session.playing,
+        TraceView { owner: session.owner, cursor, total: take.len(), playing: session.playing,
             ready: root.is_some(), pose_refused: session.refused, truncated: session.truncated,
-            take, root, focus: session.cursor.focus }
+            selection: session.selection, take, root,
+            focus: if session.selection.editing() { None } else { session.cursor.focus } }
     };
     (current == status() && visible()).then_some(view)
 }

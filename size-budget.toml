@@ -3529,3 +3529,19 @@ ceiling = 228519
 date = "2026-12-04"
 reason = "The moving-path review adds 31 measured normalized lines for input precedence, settled trace anchors, the start fence, held-load stepping and guarded terrain reads."
 approved_by = "Operator moving-target size ruling (size is fine) and tr-primary-4's 2026-12-04 measured feature budget."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 231105
+date = "2026-12-04"
+reason = "Integrate p23/btt-pause-start, p23/btt-hitbox-off, p23/btt-menu-groups and p23/btt-terrain, including surface snap and shared input ownership. The corrected v0.5.0 with directional shortcut ownership measures 231105 normalized lines."
+approved_by = "tr-primary-4, 2026-12-04 15:32:57Z and 17:59:03Z, measured combined tree."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232494
+date = "2026-12-05"
+reason = "The v0.5.1 union includes Eggs-ercise hitbox selection, Battlefield surface motion, hovered-target removal, and One Frame placement and start cues, with native Pause input ownership. The integrated implementation measures 232494 normalized lines."
+approved_by = "Operator combined v0.5.1 order on 2026-12-04 and tr-primary-4 measured-union rulings at 22:41:21Z and 00:50:13Z."

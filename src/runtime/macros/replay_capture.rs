@@ -1395,7 +1395,12 @@ pub fn on_input(controller: &crate::runtime::macros::port::input::Controller) {
             Some(ClipAction::NextFighter) => (0, 1),
             _ => (0, 0),
         };
-        target_trace::input(delta, browse, p.b(), p.x(), p.a(), b.a());
+        let previous = p.l() || (gcc && p.real_digital_l());
+        let next = p.r() || (gcc && p.real_digital_r());
+        target_trace::input(target_trace::ReviewInput {
+            delta, browse, selected: i32::from(next) - i32::from(previous),
+            back: p.b(), play: p.x(), confirm: p.a(), held_a: b.a(), clear: p.y(),
+        });
         return;
     }
     let held = controller.current_buttons;

@@ -548,3 +548,26 @@ fn the_worker_sleeps_on_an_event_that_never_makes_a_waker_wait() {
     ordered(body(worker, "run"), &["WAKE.wait(Some(POLL))", "WAKE.wait(None)"]);
     assert!(worker.contains("static WAKE: hos_lock::Event"), "the worker's wake is not the event");
 }
+
+#[test]
+fn held_messages_fill_existing_slots_and_fence_ready_successors() {
+    let mailbox: hos_lock::Mailbox<u32, 4> = hos_lock::Mailbox::new();
+    assert!(mailbox.post(10));
+    assert!(mailbox.post_held(2));
+    assert!(mailbox.post_held(3));
+    assert!(mailbox.post(40));
+    assert!(!mailbox.post(50));
+    assert!(mailbox.has_held());
+    let mut got = Vec::new();
+    assert_eq!(mailbox.drain(|m| got.push(m)), 1);
+    assert_eq!(got, [10]);
+    mailbox.resolve_held(|m| {
+        if *m == 2 { assert_eq!(mailbox.drain(|_| panic!("held gap was consumed")), 0); }
+        *m *= 10;
+    });
+    assert!(!mailbox.has_held());
+    assert_eq!(mailbox.drain(|m| got.push(m)), 3);
+    assert_eq!(got, [10, 20, 30, 40]);
+    assert!(!mailbox.has_pending());
+    assert_eq!(mailbox.take_dropped(), 1);
+}

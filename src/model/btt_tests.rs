@@ -3,10 +3,13 @@
 
 lib_unit_tests! {
 use super::*;
-use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, PLUS, X, Y, ZL};
-use crate::model::eggs::{self, Hit, View};
+use crate::model::chords;
+use crate::model::chords::logical::{A, B, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, L, PLUS, R, X, Y, ZL};
+use crate::model::eggs::{self, Hit};
 use crate::model::menu::table::{Control, GROUPS, ROWS};
 use crate::model::panes::EggPicture;
+
+const TEST_BLAST: [[f32; 2]; 2] = [[-240.0, -140.0], [240.0, 190.0]];
 
 /// How many of `picture` the mode shows now.
 fn count(b: &Btt, picture: EggPicture) -> usize {
@@ -15,11 +18,6 @@ fn count(b: &Btt, picture: EggPicture) -> usize {
 
 fn bits(keys: &[u8]) -> u16 {
     keys.iter().fold(0, |set, k| set | 1 << k)
-}
-
-/// The fallback placing box on a ground at 0: x ±90, y 0 to 80.
-fn fallback() -> [[f32; 2]; 2] {
-    bounds(None, None, 0.0)
 }
 
 /// One P1 controller driving the model a poll at a time: `pressed` is the edge of `held`.
@@ -32,6 +30,7 @@ impl Sim {
     /// Stage 10, the menu closed with the mode On and Place targets chosen.
     fn placing() -> Sim {
         let mut btt = Btt::IDLE;
+        btt.sense(Some(TEST_BLAST), 0.0);
         btt.enter(10);
         btt.close_menu(true, true);
         Sim { btt, was: 0 }
@@ -89,6 +88,1743 @@ impl Sim {
     }
 }
 
+
+const CURSOR_MAIN: [[[f32; 2]; 2]; 4] = [
+    [[12., 8.], [18., 8.]],
+    [[18., 8.], [18., 32.]],
+    [[18., 32.], [12., 32.]],
+    [[12., 32.], [12., 8.]],
+];
+// The witnessed face points upward, with open air to its left.
+const ISLAND_LEFT: [[f32; 2]; 2] = [[0.75, 8.], [0.75, 32.]];
+
+fn main_cursor(_: i32, from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
+    Some(crate::model::edge_juggle::perfect::stop_cursor(&CURSOR_MAIN, from, to))
+}
+
+fn painted_cursor(btt: &Btt) -> Option<[f32; 2]> {
+    btt.editor_pictures()?.into_iter().flatten()
+        .find_map(|(at, look)| (look.picture == EggPicture::Cursor).then_some(at))
+}
+
+fn witness_open_cursor(btt: &mut Btt) -> [f32; 2] {
+    let start = btt.cursor().unwrap();
+    assert!(btt.cursor_move_pending(), "the first running frame needs an air witness");
+    btt.resolve_cursor_move(|point| {
+        assert_eq!(point, start);
+        Some(point)
+    }, |_, _| panic!("neutral input has no travel to certify"));
+    assert_eq!(painted_cursor(btt), Some(start));
+    start
+}
+
+
+
+
+#[test]
+fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
+    use crate::model::{chords::{self, bit as raw}, lobby_speed::StepKeep};
+
+    let refresh = |previous: u32, current: u32| [current, previous, current & !previous, previous & !current];
+    let pause = |[current, _, just_down, _]: [u32; 4]| current & just_down & raw::PLUS != 0;
+    let mut sim = ready_with_three();
+    let mode = &mut sim.btt;
+    let menu_press = Pad { held: bit(PLUS), pressed: bit(PLUS), ..Pad::default() };
+    mode.ready_buttons(menu_press, u16::MAX);
+    mode.interrupt_input();
+    assert_eq!(mode.phase(), Phase::Ready);
+
+    // TrainingRooms already hid this down poll from the stock controller reader.
+    let (modal_mark, masked) = chords::modal_plus(0, refresh(0, raw::PLUS));
+    assert_eq!(modal_mark, raw::PLUS);
+    assert!(!pause(masked));
+
+    let route_stock = |mode: &mut Btt, words: [u32; 4], prior: u32| {
+        let before = mode.game_button_mask(0);
+        let (held, pressed) = StepKeep(prior).seen(words);
+        let sample = chords::Sample::of(5, held, pressed);
+        let pad = mode.ready_buttons(Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() }, 0);
+        mode.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+        let game_buttons = chords::physical_mask(5, mode.game_button_mask(before));
+        if game_buttons & raw::PLUS_MASK != 0 {
+            chords::modal_plus(prior, words)
+        } else {
+            (0, words)
+        }
+    };
+
+    let held_return = refresh(masked[0], raw::PLUS);
+    let (carry, stock) = route_stock(mode, held_return, modal_mark);
+    assert_eq!(mode.phase(), Phase::Ready, "Ready still observes held physical Plus");
+    assert!(!pause(stock), "stock saw inherited Plus: raw {held_return:?}, stock {stock:?}");
+    assert_eq!(carry, raw::PLUS);
+
+    let (carry, repeated) = route_stock(mode, [stock[0], stock[1], 0, 0], carry);
+    assert!(!pause(repeated));
+    let (released_mark, released) = route_stock(mode, [0, raw::PLUS, 0, raw::PLUS], carry);
+    assert_eq!(released_mark, 0);
+    assert_eq!((released[0] | released[2] | released[3]) & raw::PLUS, 0, "inherited release reached stock");
+    let (_, fresh) = route_stock(mode, refresh(0, raw::PLUS), released_mark);
+    assert!(pause(fresh), "a separate real Plus press must reach stock pause");
+    assert_eq!(mode.phase(), Phase::Ready, "a real stock-pause press must not start the race");
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum D03Route {
+    Ready,
+    StockPause,
+    TrMenu,
+    StockPauseAndTrMenu,
+}
+
+fn d03_refresh(previous: u32, current: u32) -> [u32; 4] {
+    [current, previous, current & !previous, previous & !current]
+}
+
+struct D03NativePoll {
+    style: u32,
+    plus_kept: u32,
+    step_kept: crate::model::lobby_speed::StepKeep,
+}
+
+impl D03NativePoll {
+    fn new(style: u32) -> Self {
+        Self { style, plus_kept: 0, step_kept: Default::default() }
+    }
+
+    // Returns the temporary mapping read and the raw sets restored to the
+    // controller. Stock Plus reads the latter, including any persistent clear.
+    fn poll(&mut self, mode: &mut Btt, route: D03Route, words: [u32; 4]) -> ([u32; 4], [u32; 4]) {
+        use crate::model::{chords::bit as raw, lobby_speed::{self, StepKeep}};
+
+        let (current, down) = StepKeep(self.step_kept.0 | self.plus_kept).seen(words);
+        let sample = chords::Sample::of(self.style, current, down);
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let handback = match (mode.phase(), route) {
+            (Phase::Off, _) => 0,
+            (_, D03Route::Ready) => {
+                let before = mode.game_button_mask(0);
+                let admitted = mode.ready_buttons(pad, 0);
+                mode.feed_cursor(admitted, [0.0; 2], |_, _, to| to);
+                mode.game_button_mask(before)
+            }
+            _ => mode.suspend_input(pad, route == D03Route::StockPause),
+        };
+
+        let mapped_hidden = chords::physical_mask(self.style, handback);
+        let (_, step_take) = lobby_speed::step_routing(self.style, 0, mapped_hidden, mapped_hidden, false);
+        let (step_kept, words) = self.step_kept.keep(words, step_take);
+        self.step_kept = step_kept;
+        let modal = matches!(route, D03Route::TrMenu | D03Route::StockPauseAndTrMenu);
+        let (kept, restored) = if modal || mapped_hidden & raw::PLUS_MASK != 0 {
+            chords::modal_plus(self.plus_kept, words)
+        } else {
+            (0, words)
+        };
+        self.plus_kept = kept;
+        (restored.map(|word| word & !mapped_hidden), restored)
+    }
+}
+
+#[test]
+fn btt_ready_stock_pause_accepts_second_plus_after_physical_release() {
+    use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
+
+    let plus_down = |buttons: [u32; 4]| buttons[0] & buttons[2] & raw::PLUS != 0;
+    // The Switch input was measured at 88 ms. This host witness models the
+    // button sets for both five- and six-poll holds, with a real up poll.
+    for style in [5, STYLE_GAMECUBE] {
+        for polls in [5, 6] {
+            let sequence = |mode: &mut Btt| {
+                let mut native = D03NativePoll::new(style);
+                native.poll(mode, D03Route::Ready, [0; 4]);
+                let (_, first) = native.poll(mode, D03Route::Ready, d03_refresh(0, raw::PLUS));
+                for _ in 1..polls {
+                    native.poll(mode, D03Route::StockPause, d03_refresh(raw::PLUS, raw::PLUS));
+                }
+                let (_, release) = native.poll(mode, D03Route::StockPause, d03_refresh(raw::PLUS, 0));
+                let (_, neutral) = native.poll(mode, D03Route::StockPause, [0; 4]);
+                let mark_after_up = native.plus_kept;
+                let (second_mapped, second) = native.poll(mode, D03Route::StockPause, d03_refresh(0, raw::PLUS));
+                (first, release, neutral, mark_after_up, second_mapped, second)
+            };
+
+            let mut stopped = Btt::IDLE;
+            let (first, _, _, _, second_mapped, second) = sequence(&mut stopped);
+            assert!(plus_down(first) && plus_down(second_mapped) && plus_down(second), "stopped stock control");
+
+            let mut sim = ready_with_three();
+            let layout = sim.btt.layout().to_vec();
+            let (first, release, neutral, mark_after_up, second_mapped, second) = sequence(&mut sim.btt);
+            assert_eq!(sim.btt.phase(), Phase::Ready);
+            assert_eq!(sim.btt.layout(), layout.as_slice());
+            assert!(plus_down(first), "Ready must let stock open Pause, style={style} polls={polls}");
+            assert_eq!((neutral, mark_after_up), ([0; 4], 0), "physical up must retire the mark");
+            assert!(plus_down(second_mapped) && plus_down(second),
+                "stock lost fresh second Plus, style={style} polls={polls} release={release:?} mapped={second_mapped:?} restored={second:?}");
+            assert_eq!(release, d03_refresh(raw::PLUS, 0), "stock must see the Pause-owned release");
+        }
+    }
+}
+
+#[test]
+fn btt_ready_stock_pause_button_ownership_matrix() {
+    use crate::model::{chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed};
+
+    let common = [
+        raw::PLUS, raw::A, raw::B, raw::X, raw::Y, raw::DPAD_UP, raw::DPAD_DOWN,
+        raw::DPAD_LEFT, raw::DPAD_RIGHT, raw::L, raw::R, raw::ZR, raw::L_UP,
+        raw::L_DOWN, raw::L_LEFT, raw::L_RIGHT, raw::R_UP, raw::R_DOWN,
+        raw::R_LEFT, raw::R_RIGHT,
+    ];
+    for (style, extra) in [
+        (5, &[raw::ZL, raw::MINUS, raw::STICK_L, raw::STICK_R][..]),
+        (STYLE_GAMECUBE, &[raw::REAL_DIGITAL_L, raw::REAL_DIGITAL_R][..]),
+    ] {
+        for route in [D03Route::StockPause, D03Route::TrMenu, D03Route::StockPauseAndTrMenu] {
+            for button in common.into_iter().chain(extra.iter().copied()) {
+                let mut sim = ready_with_three();
+                let mode = &mut sim.btt;
+                let layout = mode.layout().to_vec();
+                let mut native = D03NativePoll::new(style);
+                native.poll(mode, D03Route::Ready, [0; 4]);
+                native.poll(mode, route, [0; 4]);
+
+                let logical = chords::Sample::of(style, button, button).held;
+                let first = d03_refresh(0, button);
+                let held = d03_refresh(button, button);
+                let up = d03_refresh(button, 0);
+                let samples = [
+                    native.poll(mode, route, first),
+                    native.poll(mode, route, held),
+                    native.poll(mode, route, up),
+                    native.poll(mode, route, first),
+                ];
+                for ((mapped, restored), physical) in samples.into_iter().zip([first, held, up, first]) {
+                    let stock = route == D03Route::StockPause;
+                    let expected_mapping = if !stock && logical != 0 { [0; 4] } else { physical };
+                    let kept_by_raw_reader = raw::PLUS | lobby_speed::step_mask(style);
+                    let expected_restored = if !stock && button & kept_by_raw_reader != 0 {
+                        [0, physical[0], 0, 0]
+                    } else {
+                        physical
+                    };
+                    assert_eq!((mapped, restored), (expected_mapping, expected_restored),
+                        "style={style} route={route:?} button={button:#x} physical={physical:?}");
+                }
+
+                // The owner just returned Ready while this second press was still
+                // physically down. Even a rebuilt down word cannot start the race.
+                let (mapped, restored) = native.poll(mode, D03Route::Ready, first);
+                assert_eq!(mode.phase(), Phase::Ready, "inherited press style={style} route={route:?} button={button:#x}");
+                assert_eq!(mode.layout(), layout.as_slice());
+                if logical != 0 {
+                    assert_eq!(mapped, [0; 4], "inherited button leaked back to mapping");
+                }
+                if button == raw::PLUS {
+                    assert_eq!(restored, [0, raw::PLUS, 0, 0], "the closing Plus must not reopen stock Pause");
+                }
+
+                native.poll(mode, D03Route::Ready, up);
+                let (mapped, restored) = native.poll(mode, D03Route::Ready, first);
+                assert_eq!((mapped, restored), (first, first),
+                    "a genuine new press must arrive, style={style} route={route:?} button={button:#x}");
+                if button == raw::A {
+                    assert_eq!(mode.phase(), Phase::Running, "only fresh Ready A starts the race");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn btt_ready_button_handback_requires_real_repress_and_observes_both_axes() {
+    use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
+    let left = [0.75, -0.25];
+    let right = [0.25, -0.75];
+    for style in [5, STYLE_GAMECUBE] {
+        let mut sim = ready_with_three();
+        let mode = &mut sim.btt;
+        let raw_sample = chords::Sample::of(style, raw::A, raw::A);
+        let held = Pad { held: raw_sample.held, pressed: raw_sample.pressed, stick: left, ..Pad::default() };
+        mode.ready_buttons(held, u16::MAX);
+        mode.interrupt_input();
+        let expose = |mode: &mut Btt, pad: Pad| {
+            let before = mode.game_button_mask(0);
+            let pad = mode.ready_buttons(pad, 0);
+            (pad, chords::physical_mask(style, mode.game_button_mask(before)))
+        };
+        let (returned, return_mask) = expose(mode, held);
+        assert_eq!(returned.stick.map(f32::to_bits), left.map(f32::to_bits));
+        assert_eq!(returned.held, raw_sample.held);
+        mode.feed_cursor(returned, right, |_, _, to| to);
+        assert_eq!(mode.neutral_sticks, 0, "both physical axes must be visible on handback");
+        let on_return = mode.phase();
+        let (repeated, repeat_mask) = expose(mode, Pad { pressed: 0, ..held });
+        mode.feed_cursor(repeated, right, |_, _, to| to);
+        let on_repeat = mode.phase();
+        let (released, release_mask) = expose(mode, Pad { stick: left, ..Pad::default() });
+        mode.feed_cursor(released, right, |_, _, to| to);
+        let on_release = mode.phase();
+        let (fresh, fresh_mask) = expose(mode, held);
+        assert_eq!(fresh.pressed, raw_sample.pressed, "the real new edge is still present");
+        mode.feed_cursor(fresh, right, |_, _, to| to);
+        assert_eq!(mode.phase(), Phase::Running);
+        assert_eq!((on_return, on_repeat, on_release), (Phase::Ready, Phase::Ready, Phase::Ready),
+            "an inherited A began the race before the physical release/repress, style {style}");
+        let visible = (raw::A & !return_mask, raw::A & !repeat_mask, raw::A & !release_mask);
+        assert_eq!(visible, (0, 0, 0), "native Ready saw inherited A current, down, or release: style {style}");
+        assert_eq!(raw::A & !fresh_mask, raw::A, "the new Ready A must reach the game: style {style}");
+    }
+}
+
+#[test]
+fn btt_placement_button_ownership_matrix() {
+    use crate::model::{btt::{motion::SegmentCheck, PathEntry}, chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed};
+
+    #[derive(Clone, Copy, Debug)]
+    enum Route {
+        Menu,
+        FirstMenuReturn,
+        Preview,
+        TargetPanel,
+        ChooserBefore,
+        ChooserAfter,
+        LatchedA,
+        LatchedB,
+        HeldRelease,
+        HeldA,
+        HeldB,
+        Load,
+        Chord,
+        TargetStep,
+        SaveStep,
+    }
+
+    fn poll(
+        btt: &mut Btt, sample: chords::Sample, taken: Option<u16>,
+        load: bool, one_frame: bool, stick: [f32; 2], projections: &mut u32,
+    ) -> (Pad, u16) {
+        let game_before = btt.game_button_mask(0);
+        btt.set_path_pad_style(sample.gamecube);
+        let pad = btt.placement_buttons(Pad { stick, held: sample.held, pressed: sample.pressed, load, save: false }, taken.unwrap_or(u16::MAX));
+        if taken.is_none() { return (pad, btt.game_button_mask(game_before)); }
+        let reject_path = &mut |_, _| panic!("these rows must keep the recorded path");
+        let pad = btt.path_input(pad, reject_path);
+        let pad = btt.ready_buttons(pad, 0);
+        btt.feed_snap_cursor(pad, [0.0; 2], one_frame, |_, _, to| Some(to), |from, delta| {
+            *projections += 1;
+            let aim = [from[0] + delta[0], from[1] + delta[1]];
+            Some((aim, Some([aim[0], SNAP_TEST_Y])))
+        });
+        btt.sample_path_cursor(false, |_, _| SegmentCheck::Clear, reject_path);
+        (pad, btt.game_button_mask(game_before))
+    }
+
+    fn refusal(btt: &Btt) -> Option<(&str, u16)> {
+        let (message, ticks) = (btt.msg.0.as_str(), btt.msg.1);
+        (ticks > 0 && matches!(message, "Too close to another target" | UNVERIFIED_POSITION))
+            .then_some((message, ticks))
+    }
+
+    let routes = [
+        Route::Menu, Route::FirstMenuReturn, Route::Preview, Route::TargetPanel, Route::ChooserBefore, Route::ChooserAfter,
+        Route::LatchedA, Route::LatchedB, Route::HeldRelease, Route::HeldA, Route::HeldB,
+        Route::Load, Route::Chord, Route::TargetStep, Route::SaveStep,
+    ];
+    // A step inside an existing held Draw does not transfer its physical R to the placement crosshair.
+    for (style, trace) in [(5, raw::R), (STYLE_GAMECUBE, raw::ZR)] {
+        let mut s = Sim::placing();
+        s.tap(&[A]);
+        witness_open_cursor(&mut s.btt);
+        let mode = &mut s.btt;
+        let mut projections = 0;
+        let neutral = chords::Sample::of(style, 0, 0);
+        poll(mode, neutral, Some(0), false, true, [0.0; 2], &mut projections);
+        let entry = chords::Sample::of(style, trace, trace);
+        poll(mode, entry, Some(0), false, true, [0.0; 2], &mut projections);
+        assert!(mode.path_draft().is_some());
+        let step = lobby_speed::step_mask(style);
+        let sample = chords::Sample::of(style, trace | step | raw::PLUS, step | raw::PLUS);
+        let taken = mode.placement_step_taken(true);
+        let (got, game_mask) = poll(mode, sample, Some(taken), false, true, [0.0; 2], &mut projections);
+        assert_ne!(chords::physical_mask(style, game_mask) & raw::PLUS, 0, "step owns Plus while the editor keeps its trace");
+        assert_eq!(got.held, bit(R), "the held trace keeps its owner through native Step, style {style}");
+        assert_eq!(got.pressed, 0);
+        assert!(mode.path_draft().is_some());
+        assert_eq!(mode.phase(), Phase::Placing);
+    }
+
+    for one_frame in [false, true] {
+        for (style, snap, trace, step, options) in [
+            (5, raw::L, raw::R, raw::ZL, raw::ZR),
+            (STYLE_GAMECUBE, raw::REAL_DIGITAL_R, raw::ZR, raw::REAL_DIGITAL_L, raw::REAL_DIGITAL_R),
+        ] {
+            for route in routes {
+                if matches!(route, Route::TargetStep | Route::SaveStep) && !one_frame { continue; }
+                let cases = [raw::A, raw::B, raw::X, raw::Y, raw::PLUS, snap, trace, step, options];
+                for (index, &button) in cases.iter().enumerate() {
+                    if cases[..index].contains(&button) { continue; }
+                    // A physical shoulder cannot be the input held across its own release.
+                    if matches!(route, Route::HeldRelease) && button == trace { continue; }
+                    let case = format!("{route:?}, style={style}, One Frame={one_frame}, raw={button:#x}");
+                    let mut s = Sim::placing();
+                    s.tap(&[A]);
+                    s.place_at(16.0, 15.0);
+                    s.push([-1.0, 0.0], 8);
+                    witness_open_cursor(&mut s.btt);
+                    let mode = &mut s.btt;
+                    let initial = mode.layout().to_vec();
+                    assert_eq!(initial, [[0.0, 15.0], [16.0, 15.0]], "{case}");
+                    if !matches!(route, Route::Load) {
+                        let route = SavedPath { slot: 1, via: vec![[200, 150]], speed: 1024, back_and_forth: true };
+                        let compiled = motion::CompiledPaths::compile(&initial, &[route]).unwrap();
+                        let rules = RuleHandle(12);
+                        mode.replace_course_rules(rules);
+                        mode.adopt_paths(rules, &compiled, compiled.signature(u32::MAX));
+                        assert_ne!(mode.path_signature, 0, "{case}");
+                    }
+                    let baseline_path = (mode.path_signature, mode.allowed_paths);
+                    let baseline_colour = (mode.kind, mode.purple);
+                    let hover_case = matches!(button, raw::A | raw::B);
+                    let hover = initial[0];
+                    let mut projected = 0;
+                    let neutral = [0.0; 2];
+                    let mut send = |mode: &mut Btt, held, pressed, taken, load, stick| {
+                        let sample = chords::Sample::of(style, held, pressed);
+                        let result = poll(mode, sample, taken, load, one_frame, stick, &mut projected);
+                        // Keep the closing, held and up polls adjacent at both speeds.
+                        if !one_frame && taken.is_some() && (!hover_case || stick != neutral) {
+                            mode.check_placements(|_| PointCheck::Legal);
+                            if mode.phase() == Phase::Placing { SnapPad::settle(mode); }
+                        }
+                        result
+                    };
+                    // The setup helper closes Place but bypasses the native owner poll.
+                    send(mode, 0, 0, Some(0), false, neutral);
+                    let mut inherited = button;
+                    match route {
+                        Route::Menu | Route::FirstMenuReturn => {
+                            let mut detector = chords::Detector::new();
+                            detector.poll(
+                                &chords::ChordSet::factory(),
+                                chords::Sample::of(style, raw::B | raw::DPAD_UP, raw::DPAD_UP), false,
+                            );
+                            assert!(detector.consume(chords::Request::OpenMenu), "{case}");
+                            let menu_down = if matches!(route, Route::FirstMenuReturn) { raw::B } else { raw::B | button };
+                            send(mode, menu_down, menu_down, None, false, neutral);
+                            inherited |= raw::B;
+                        }
+                        Route::Preview => {
+                            mode.choose_path_entry(PathEntry::Preview);
+                            assert!(mode.preview_tick().is_some(), "{case}");
+                            inherited |= raw::B;
+                            send(mode, inherited, inherited, Some(0), false, neutral);
+                            assert!(mode.preview_tick().is_none(), "{case}");
+                        }
+                        Route::TargetPanel | Route::ChooserAfter => {
+                            mode.choose_path_entry(PathEntry::Options);
+                            if matches!(route, Route::ChooserAfter) {
+                                // Choose a target, carry the choosing press into its panel, then close it.
+                                let choose = raw::A | (button & !raw::B);
+                                let (_, selected_mask) = send(mode, choose, choose, Some(0), false, neutral);
+                                assert_ne!(chords::physical_mask(style, selected_mask) & raw::A, 0,
+                                    "chooser selection A reached native gameplay: {case}");
+                                inherited |= raw::A;
+                            } else {
+                                send(mode, raw::A, raw::A, Some(0), false, neutral);
+                                send(mode, 0, 0, Some(0), false, neutral);
+                            }
+                            assert_eq!(mode.path_panel().map(|p| p.slot), Some(0), "{case}");
+                            inherited |= raw::B;
+                            send(mode, inherited, raw::B, Some(0), false, neutral);
+                            assert!(mode.path_panel().is_none(), "{case}");
+                        }
+                        Route::ChooserBefore => {
+                            mode.choose_path_entry(PathEntry::Trace);
+                            let mut notice = String::new();
+                            mode.write_path_notice(&mut notice).unwrap().unwrap();
+                            assert!(notice.contains("A choose"), "{case}");
+                            inherited |= raw::B;
+                            send(mode, inherited, inherited, Some(0), false, neutral);
+                            assert!(mode.path_draft().is_none(), "{case}");
+                        }
+                        Route::LatchedA | Route::LatchedB | Route::HeldRelease | Route::HeldA | Route::HeldB => {
+                            let latched = matches!(route, Route::LatchedA | Route::LatchedB);
+                            let entry = if latched {
+                                mode.choose_path_entry(PathEntry::Trace);
+                                raw::A
+                            } else {
+                                trace
+                            };
+                            send(mode, entry, entry, Some(0), false, neutral);
+                            assert!(mode.path_draft().is_some(), "{case}");
+                            if latched { send(mode, 0, 0, Some(0), false, neutral); }
+                            let ending = match route {
+                                Route::LatchedA | Route::HeldA => raw::A,
+                                Route::LatchedB | Route::HeldB => raw::B,
+                                _ => 0,
+                            };
+                            if matches!(route, Route::HeldA | Route::HeldB) { inherited |= trace; }
+                            inherited |= ending;
+                            // Keep the tested button down without giving it a second close edge.
+                            // In particular, a real R release must enter FinalStroke, not cancel via A or B.
+                            let closing_edges = if hover_case { ending } else { button | ending };
+                            send(mode, inherited, closing_edges, Some(0), false, neutral);
+                            if hover_case && matches!(route, Route::LatchedA | Route::HeldRelease) {
+                                assert!(mode.path_draft().is_some(), "the finish awaits path proof: {case}");
+                            }
+                            if mode.path_draft().is_some() {
+                                if hover_case {
+                                    // A finishing draft owns the next poll until its real proof pass.
+                                    send(mode, inherited, 0, Some(0), false, neutral);
+                                    assert_eq!(mode.layout(), initial.as_slice(), "pre-proof layout: {case}");
+                                    assert!(!mode.placement_pending() && refusal(mode).is_none(),
+                                        "placement escaped before the draft proof pass: {case}");
+                                }
+                                mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| {
+                                    panic!("finishing an empty trace cannot change a path")
+                                });
+                            }
+                            assert!(mode.path_draft().is_none(), "{case}");
+                        }
+                        Route::Load => {
+                            mode.adopt(five_of(&[hot("owner-load.json", "Ownership load", &initial)]), SaveReceipt::Listed);
+                            send(mode, 0, 0, Some(0), true, neutral);
+                            assert!(mode.pending_hot().is_some(), "{case}");
+                            send(mode, button, button, None, false, neutral);
+                            mode.commit_hot_load();
+                            assert!(matches!(mode.take_ask(), Some(Ask::Use(..))), "{case}");
+                        }
+                        Route::Chord => {
+                            let mut detector = chords::Detector::new();
+                            let mut bindings = chords::ChordSet::factory();
+                            let anchor = if button == trace { raw::Y } else { trace };
+                            let chord = anchor | raw::DPAD_UP;
+                            bindings.game_speed = crate::model::menu::chord::Chord(chords::logical_set(style, chord));
+                            detector.poll(&bindings, chords::Sample::of(style, chord, raw::DPAD_UP), false);
+                            assert_eq!(detector.hold_event(), crate::model::game_speed::HoldEvent::Opened, "{case}");
+                            send(mode, chord | button, button, Some(u16::MAX), false, neutral);
+                            detector.poll(&bindings, chords::Sample::of(style, button, 0), false);
+                            assert_eq!(detector.hold_event(), crate::model::game_speed::HoldEvent::Closed, "{case}");
+                            send(mode, button, 0, Some(u16::MAX), false, neutral);
+                        }
+                        Route::TargetStep | Route::SaveStep => {
+                            let step_raw = lobby_speed::step_mask(style);
+                            assert_ne!(step_raw, 0, "{case}");
+                            let physical = step_raw | button;
+                            let (step_edge, step_held) = lobby_speed::step_input(style, physical, physical, 0);
+                            assert!(step_edge && step_held, "native Step did not own the poll: {case}");
+                            for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
+                            send(mode, raw::A, raw::A, Some(0), false, neutral);
+                            send(mode, 0, 0, Some(0), false, neutral);
+                            if hover_case {
+                                for _ in 0..8 { send(mode, 0, 0, Some(0), false, [1.0, 0.0]); }
+                                assert_eq!(mode.cursor(), Some(hover), "Step returns over slot zero: {case}");
+                            }
+                            let mut held_save = if matches!(route, Route::SaveStep) {
+                                mode.save();
+                                let ask = mode.take_ask().expect("Save snapshot was queued");
+                                assert!(matches!(ask, Ask::Save(..)), "{case}");
+                                Some(ask)
+                            } else { None };
+                            let expected = if held_save.is_some() { PlacementStep::Save } else { PlacementStep::Target };
+                            let prompt = mode.placement_step(held_save.is_some());
+                            assert!(prompt == expected, "placement-step prompt did not match: {case}");
+                            assert_eq!(mode.layout(), initial.as_slice(), "{case}");
+                            let taken = mode.placement_step_taken(step_held && prompt != PlacementStep::None);
+                            let (got, _) = send(mode, physical, physical, Some(taken), false, neutral);
+                            assert_eq!(got.held | got.pressed, 0, "native Step leaked buttons: {case}");
+                            mode.check_placements(|_| PointCheck::Unread);
+                            if let Some(ask) = held_save.as_mut() {
+                                assert_eq!(ask.check_save(|_| PointCheck::Unread), 1, "{case}");
+                            }
+                            assert!(!mode.placement_pending(), "{case}");
+                            assert!(mode.placement_step(false) == PlacementStep::None, "target-step prompt still shown: {case}");
+                        }
+                    }
+                    assert_eq!(mode.phase(), Phase::Placing, "handoff phase: {case}");
+                    assert_eq!(mode.layout(), initial.as_slice(), "handoff anchors: {case}");
+                    assert_eq!((mode.kind, mode.purple), baseline_colour, "handoff colour: {case}");
+                    assert_eq!((mode.path_signature, mode.allowed_paths), baseline_path, "handoff path: {case}");
+                    if hover_case {
+                        assert_eq!(mode.cursor(), Some(hover), "handoff cursor: {case}");
+                        assert_eq!(mode.hovered_removal_slot(), Some(0), "handoff hover: {case}");
+                        assert!(!mode.placement_pending(), "handoff leaked A into the queue: {case}");
+                        if !matches!(route, Route::TargetStep | Route::SaveStep) {
+                            assert_eq!(refusal(mode), None, "handoff admitted A far enough to refuse it: {case}");
+                        }
+                    }
+                    let handback_revision = mode.placement_revision();
+                    let used = chords::logical_set(style, inherited);
+                    // First poll may carry an edge rebuilt from native CURRENT, followed by a held repeat and release.
+                    for (down, edge, release) in [(inherited, inherited, 0), (inherited, 0, 0), (0, 0, inherited)] {
+                        let before_refusal = refusal(mode).map_or(0, |(_, ticks)| ticks);
+                        let (got, game_mask) = send(mode, down, edge, Some(0), false, neutral);
+                        if matches!(button, raw::A | raw::PLUS) {
+                            let allowed = !chords::physical_mask(style, game_mask);
+                            let visible = (down & allowed, edge & allowed, release & allowed);
+                            assert_eq!((visible.0 | visible.1 | visible.2) & button, 0,
+                                "native gameplay saw inherited hold, press or release: {case}");
+                        }
+                        assert_eq!((got.held | got.pressed) & used, 0, "inherited input leaked: {case}");
+                        assert_eq!(mode.phase(), Phase::Placing, "{case}");
+                        assert_eq!(mode.layout(), initial.as_slice(), "{case}");
+                        assert!(!mode.placement_pending(), "{case}");
+                        assert_eq!((mode.kind, mode.purple), baseline_colour, "{case}");
+                        assert_eq!((mode.path_signature, mode.allowed_paths), baseline_path, "{case}");
+                        assert!(mode.path_draft().is_none() && mode.path_panel().is_none(), "{case}");
+                        if hover_case {
+                            assert_eq!(mode.cursor(), Some(hover), "retained input moved the cursor: {case}");
+                            assert_eq!(mode.hovered_removal_slot(), Some(0), "retained hover: {case}");
+                            assert_eq!(mode.placement_revision(), handback_revision, "retained input edited the layout: {case}");
+                            assert!(refusal(mode).is_none_or(|(_, ticks)| ticks < before_refusal),
+                                "retained input admitted A far enough to refuse it: {case}: {:?}", refusal(mode));
+                        }
+                    }
+
+                    if button == raw::A {
+                        if !one_frame { SnapPad::settle(mode); }
+                        assert_eq!(mode.cursor(), Some(hover), "fresh A hover: {case}");
+                        send(mode, raw::A, raw::A, Some(0), false, neutral);
+                        assert_eq!(refusal(mode).map(|(message, _)| message), Some("Too close to another target"),
+                            "fresh A at the same occupied point exposes an admitted press: {case}");
+                        assert_eq!(mode.layout(), initial.as_slice(), "spacing refusal kept both targets: {case}");
+                        assert!(!mode.placement_pending(), "spacing refusal never entered the queue: {case}");
+                        send(mode, 0, 0, Some(0), false, neutral);
+                        for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
+                    } else if matches!(route, Route::TargetStep | Route::SaveStep) && button != raw::B {
+                        for _ in 0..8 { send(mode, 0, 0, Some(0), false, [1.0, 0.0]); }
+                    }
+                    let aim = if style == STYLE_GAMECUBE && button == snap { [0.5, 0.0] } else { neutral };
+                    let fresh_cursor = mode.cursor().unwrap();
+                    let (got, game_mask) = send(mode, button, button, Some(0), false, aim);
+                    let physical_game = chords::physical_mask(style, game_mask);
+                    if button == raw::A {
+                        assert_eq!(physical_game & button, 0,
+                            "the real new A still has an inherited game mask: {case}");
+                    } else if button == raw::PLUS {
+                        assert_ne!(physical_game & button, 0,
+                            "the fresh Plus that readies the course belongs to Placing: {case}");
+                    }
+                    assert_ne!(got.pressed & chords::logical_set(style, button), 0, "real new press lost: {case}");
+                    if button == raw::B || (button == options && button != snap) {
+                        send(mode, 0, 0, Some(0), false, neutral);
+                    }
+                    match button {
+                        raw::A => {
+                            assert_eq!(mode.layout(), initial.as_slice(), "before the placement proof: {case}");
+                            assert_eq!(mode.queued, 1, "fresh A queues one point: {case}");
+                            assert_eq!(mode.at[initial.len()], fresh_cursor, "fresh A queued the exact cursor: {case}");
+                            mode.check_placements(|at| {
+                                assert_eq!(at, fresh_cursor, "the real point reached certification: {case}");
+                                PointCheck::Legal
+                            });
+                            assert_eq!(mode.layout(), &[initial[0], initial[1], fresh_cursor], "{case}");
+                        }
+                        raw::B => {
+                            assert_eq!(fresh_cursor, hover, "fresh B still points at the earlier target: {case}");
+                            assert_eq!(mode.layout(), &[initial[1]], "fresh B removed only the hovered target: {case}");
+                        }
+                        raw::X => assert_ne!(mode.kind, baseline_colour.0, "{case}"),
+                        raw::Y => assert_eq!(mode.msg.0.as_str(), "Y again to clear all", "{case}"),
+                        raw::PLUS => assert_eq!(mode.phase(), Phase::Ready, "{case}"),
+                        key if key == snap => assert!(projected > 0, "{case}"),
+                        key if key == trace => assert!(mode.path_draft().is_some(), "{case}"),
+                        key if key == options => assert!(mode.path_panel().is_some(), "{case}"),
+                        _ => assert_eq!(mode.layout(), initial.as_slice(), "{case}"),
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+#[test]
+fn btt_game_mask_placing_plus_does_not_pause_on_ready_handoff() {
+    use crate::model::{chords::{self, bit as raw}, lobby_speed::StepKeep};
+
+    let refresh = |previous: u32, current: u32| [current, previous, current & !previous, previous & !current];
+    let pause = |[current, _, just_down, _]: [u32; 4]| current & just_down & raw::PLUS != 0;
+    let native_poll = |mode: &mut Btt, words: [u32; 4], prior: u32, one_frame: bool| {
+        let before = mode.game_button_mask(0);
+        let placing = mode.phase() == Phase::Placing;
+        let (held, pressed) = StepKeep(prior).seen(words);
+        let sample = chords::Sample::of(5, held, pressed);
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let pad = if placing { mode.placement_buttons(pad, 0) } else { mode.ready_buttons(pad, 0) };
+        let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+        mode.feed_snap_cursor(pad, [0.0; 2], one_frame, |_, _, to| Some(to), |_, _| None);
+        let game_buttons = chords::physical_mask(5, mode.game_button_mask(before));
+        if placing || game_buttons & raw::PLUS_MASK != 0 {
+            chords::modal_plus(prior, words)
+        } else {
+            (0, words)
+        }
+    };
+
+    for delayed in [false, true] {
+        let mut sim = Sim::placing();
+        sim.tap(&[A]);
+        let mode = &mut sim.btt;
+        witness_open_cursor(mode);
+        native_poll(mode, [0; 4], 0, delayed);
+        if delayed {
+            for _ in 0..8 {
+                let movement = Pad { stick: [1.0, 0.0], ..Pad::default() };
+                mode.feed_snap_cursor(movement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+            }
+            native_poll(mode, refresh(0, raw::A), 0, true);
+            native_poll(mode, refresh(raw::A, 0), 0, true);
+            assert!(mode.placement_pending());
+            assert_eq!(mode.layout().len(), 1);
+        }
+        let (carry, masked) = native_poll(mode, refresh(0, raw::PLUS), 0, delayed);
+        assert_eq!(carry, raw::PLUS);
+        assert!(!pause(masked));
+        if delayed {
+            assert_eq!(mode.phase(), Phase::Placing);
+            mode.check_placements(|_| PointCheck::Legal);
+            assert_eq!(mode.layout().len(), 2);
+        }
+        assert_eq!(mode.phase(), Phase::Ready);
+
+        let rebuilt = refresh(masked[0], raw::PLUS);
+        let (carry, stock) = native_poll(mode, rebuilt, carry, false);
+        assert!(!pause(stock), "the Placing-owned Plus reopened stock pause in Ready: {stock:?}, delayed={delayed}");
+        assert_eq!(carry, raw::PLUS);
+        let (released_mark, released) = native_poll(mode, [0, raw::PLUS, 0, raw::PLUS], carry, false);
+        assert_eq!(released_mark, 0);
+        assert_eq!((released[0] | released[2] | released[3]) & raw::PLUS, 0);
+        let (_, stock) = native_poll(mode, refresh(0, raw::PLUS), released_mark, false);
+        assert!(pause(stock), "a fresh Ready Plus must open stock pause");
+        assert_eq!(mode.phase(), Phase::Ready);
+    }
+}
+
+
+#[test]
+fn btt_native_step_handback_requires_a_fresh_edge_in_both_readers() {
+    use crate::model::{btt::motion::SegmentCheck, chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed::{self, StepKeep}};
+
+    let compat_route = lobby_speed::step_routing;
+    let refresh = |previous: u32, held: u32| [held, previous, held & !previous, previous & !held];
+    let route = |mode: &mut Btt, style, words: [u32; 4], keep: StepKeep| {
+        let previous = mode.game_button_mask(0);
+        let (held, pressed) = keep.seen(words);
+        let sample = chords::Sample::of(style, held, pressed);
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let step_take = lobby_speed::step_take(style, false, 0);
+        let native_edge = lobby_speed::step_input(style, held, pressed, step_take).0;
+        let admitted = mode.placement_step_admitted(pad, 0, native_edge);
+        let taken = mode.placement_step_taken(admitted);
+        let pad = mode.placement_buttons(pad, taken);
+        let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+        mode.feed_snap_cursor(pad, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+        let handback = chords::physical_mask(style, mode.game_button_mask(previous));
+        let mapper_hidden = handback | !raw::PLUS_MASK;
+        let (lobby_hidden, training_take) = compat_route(style, step_take, mapper_hidden, handback, admitted);
+        let lobby = lobby_speed::step_input(style, held, pressed, lobby_hidden);
+        let (next, stock) = keep.keep(words, training_take);
+        let training = lobby_speed::step_input(style, stock[0], stock[2], 0);
+        (lobby, training, next, stock)
+    };
+
+    for (style, trace) in [(5, raw::R), (STYLE_GAMECUBE, raw::ZR)] {
+        let step = lobby_speed::step_mask(style);
+        assert_ne!(step, 0);
+        for held_save in [false, true] {
+            let mut sim = Sim::placing();
+            sim.tap(&[A]);
+            let mode = &mut sim.btt;
+            witness_open_cursor(mode);
+            mode.placement_buttons(Pad::default(), 0);
+            for _ in 0..8 {
+                let movement = Pad { stick: [1.0, 0.0], ..Pad::default() };
+                mode.feed_snap_cursor(movement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+            }
+            let placement = Pad { held: bit(A), pressed: bit(A), ..Pad::default() };
+            mode.feed_snap_cursor(placement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+            if held_save {
+                mode.save();
+                assert!(matches!(mode.take_ask(), Some(Ask::Save(..))));
+            }
+            let expected = if held_save { PlacementStep::Save } else { PlacementStep::Target };
+            assert!(mode.placement_step(held_save) == expected);
+
+            // The configured chord or menu owns the first physical ZL / GameCube L down.
+            let sample = chords::Sample::of(style, step, step);
+            mode.placement_buttons(Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() }, u16::MAX);
+            let raw_return = refresh(0, step);
+            let (lobby, training, keep, stock) = route(mode, style, raw_return, StepKeep::default());
+            let label = format!("style={style}, held_save={held_save}");
+            assert_eq!((lobby, training), ((false, false), (false, false)),
+                "inherited raw step escaped at handback {label}: {stock:?}");
+            assert_eq!(keep.0, step);
+            let (lobby, training, keep, _) = route(mode, style, [stock[0], stock[1], 0, 0], keep);
+            assert_eq!((lobby, training), ((false, false), (false, false)), "held repoll stepped: {label}");
+            let (lobby, training, keep, released) = route(mode, style, [0, step, 0, step], keep);
+            assert_eq!((lobby, training, keep.0, released[3] & step), ((false, false), (false, false), 0, 0),
+                "inherited physical release reached the stock Training reader: {label}");
+            let (lobby, training, keep, stock) = route(mode, style, refresh(0, step), keep);
+            assert_eq!((lobby, training), ((true, true), (true, true)), "genuine fresh Step lost: {label}");
+            let (lobby, training, _, _) = route(mode, style, refresh(stock[0], step), keep);
+            assert_eq!((lobby, training), ((false, false), (false, false)), "same held Step fired again: {label}");
+        }
+
+        let mut sim = Sim::placing();
+        sim.tap(&[A]);
+        let mode = &mut sim.btt;
+        witness_open_cursor(mode);
+        mode.set_path_pad_style(style == STYLE_GAMECUBE);
+        mode.placement_buttons(Pad::default(), 0);
+        let trace_sample = chords::Sample::of(style, trace, trace);
+        let pad = Pad { held: trace_sample.held, pressed: trace_sample.pressed, ..Pad::default() };
+        let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+        mode.feed_snap_cursor(pad, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+        let movement = Pad { held: trace_sample.held, stick: [1.0, 0.0], ..Pad::default() };
+        mode.feed_snap_cursor(movement, [0.0; 2], true, |_, _, to| Some(to), |_, _| None);
+        mode.sample_path_cursor(false, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+        assert!(mode.path_waits_for_frame());
+        let (lobby, training, _, _) = route(mode, style, refresh(trace, trace | step), StepKeep::default());
+        assert_eq!((lobby, training), ((true, true), (true, true)), "the real Step of an active pen was lost, style {style}");
+        mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+        assert!(mode.path_draft().is_some(), "ZL step cannot release the genuine trace owner");
+        assert!(!mode.path_waits_for_frame(), "the witnessed frame admitted the pending stroke");
+    }
+}
+
+const SNAP_TEST_Y: f32 = 10.312_501;
+
+#[test]
+fn btt_live_placement_gesture_ownership_table() {
+    use crate::model::{
+        btt::motion::SegmentCheck,
+        chords::{bit as raw, ChordSet, Detector, Request, STYLE_GAMECUBE},
+        game_speed::{Dir, HoldEvent},
+        menu::chord::Chord,
+        menu_shortcuts::MenuShortcuts,
+        strip_scroll::ScrollEvent,
+    };
+
+    // Route physical samples in the same order as the native poll. The model's
+    // actual trace and placement accept the pad; the fixture supplies open air
+    // and an axis-aligned snap surface to the fighter pass.
+    let poll = |mode: &mut Btt, detector: &mut Detector, binds: &ChordSet,
+                style, held, was: &mut u32, surface_axis: usize| {
+        let sample = chords::Sample::of(style, held, held & !*was);
+        *was = held;
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let sample = mode.placement_shortcuts(sample, pad.stick);
+        let requests = detector.poll_owned(binds, sample, false, false);
+        let hold = detector.hold_event();
+        let (save, load) = detector.take_placing();
+        let display = detector.consume(Request::InputDisplay);
+        let plus_shortcut = chords::plus_shortcut_accepted(binds, sample);
+        let menu = requests & Request::OpenMenu.bit() != 0;
+        let taken = if menu || hold != HoldEvent::Idle || detector.scroll_event() != ScrollEvent::Idle {
+            u16::MAX
+        } else { 0 };
+        mode.set_path_pad_style(sample.gamecube);
+        let save = taken != u16::MAX && save && mode.eligible_placement_chord(pad, binds.save_state.0);
+        let load = taken != u16::MAX && load && mode.eligible_placement_chord(pad, binds.load_state.0);
+        let layout_taken = if save { binds.save_state.0 } else { 0 } | if load { binds.load_state.0 } else { 0 };
+        let pad = mode.placement_buttons(Pad { save, load, ..pad }, taken | layout_taken);
+        if !menu {
+            let pad = mode.path_input(pad, &mut |_, _| unreachable!());
+            mode.feed_snap_cursor(pad, [0.; 2], false, |_, _, to| Some(to), |from, motion| {
+                let aim = [from[0] + motion[0], from[1] + motion[1]];
+                let mut projected = aim;
+                projected[surface_axis] = 10.;
+                Some((aim, Some(projected)))
+            });
+            mode.sample_path_cursor(false, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+            if !mode.resolve_snap_cursor(|_, _| true) && mode.cursor_move_pending() {
+                mode.resolve_cursor_move(Some, |_, to| Some((to, None)));
+            }
+            mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| unreachable!());
+        }
+        (hold, requests, display, plus_shortcut)
+    };
+
+    let board = |target| {
+        let mut sim = Sim::placing();
+        let anchor = witness_open_cursor(&mut sim.btt);
+        if target {
+            sim.tap(&[A]);
+            sim.btt.check_placements(|_| PointCheck::Legal);
+            assert_eq!(sim.btt.layout(), [anchor]);
+        }
+        sim.btt.placement_buttons(Pad::default(), 0);
+        (sim.btt, anchor)
+    };
+    let quiet = (HoldEvent::Idle, 0, false, false);
+    let factory = ChordSet::factory();
+    let mut handback = Vec::new();
+    for (style, pen, snap, snap_logical, layout) in [
+        (5, raw::R, raw::L, L, raw::ZL),
+        (STYLE_GAMECUBE, raw::ZR, raw::R, chords::logical::ZR, raw::L),
+    ] {
+        for (direction, sign) in [(raw::DPAD_UP, 1), (raw::DPAD_DOWN, -1)] {
+            let (mut mode, anchor) = board(true);
+            let (mut detector, mut was) = (Detector::new(), 0);
+            assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+            assert!(mode.path_draft().is_some(), "pen acquired on style {style}");
+            for tick in 0..24 {
+                assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | direction, &mut was, 0),
+                    quiet, "factory speed/display during trace, style={style} direction={direction} tick={tick}");
+            }
+            let (_, route) = mode.path_draft().unwrap();
+            let endpoint = route.via().last().expect("the held direction must draw");
+            let dy = endpoint[1] - (anchor[1] * 10.).round() as i32;
+            assert!(dy * sign > 10, "the trace must travel through D-pad repeat, style={style} direction={direction} dy={dy}");
+        }
+
+        for (direction, logical_dir, axis, sign) in [
+            (raw::DPAD_LEFT, DPAD_LEFT, 0, -1.), (raw::DPAD_RIGHT, DPAD_RIGHT, 0, 1.),
+            (raw::DPAD_DOWN, DPAD_DOWN, 1, -1.), (raw::DPAD_UP, DPAD_UP, 1, 1.),
+        ] {
+            let chord = Chord(bits(&[snap_logical, logical_dir]));
+            let binds = ChordSet {
+                game_speed: chord, input_record: chord,
+                shortcuts: MenuShortcuts::new(chord, Chord::NONE),
+                ..factory
+            };
+            let (mut mode, anchor) = board(false);
+            let (mut detector, mut was) = (Detector::new(), 0);
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap, &mut was, 1 - axis), quiet);
+            for tick in 0..24 {
+                assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | direction, &mut was, 1 - axis),
+                    quiet, "configured speed/record/menu during snap, style={style} direction={direction} tick={tick}");
+            }
+            let point = painted_cursor(&mode).expect("the snapped cursor must be visible");
+            assert_eq!(point[1 - axis], 10., "native snap owns the perpendicular axis");
+            assert!((point[axis] - anchor[axis]) * sign > 1., "snap must travel through repeat, style={style} direction={direction}");
+            // An unrelated fresh face button is not part of any of these
+            // bindings and must not hand their shoulder and direction back.
+            poll(&mut mode, &mut detector, &binds, style, snap, &mut was, 1 - axis);
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | direction | raw::Y,
+                &mut was, 1 - axis), quiet, "an extra physical Y is not in the configured chord, style={style} direction={direction}");
+            let still_held = chords::Sample::of(style, snap | raw::Y, 0);
+            let physical = Pad { held: still_held.held, ..Pad::default() };
+            assert_ne!(mode.placement_gesture(physical, still_held.gamecube) & bit(snap_logical), 0,
+                "the acquired hold still owns its shoulder after a veto, style={style}");
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | raw::Y, &mut was, 1 - axis), quiet);
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, snap | raw::Y | direction,
+                &mut was, 1 - axis), quiet, "the next direction remains owned until the genuine shoulder release");
+            assert_eq!(poll(&mut mode, &mut detector, &binds, style, 0, &mut was, 1 - axis), quiet);
+            let after_release = ChordSet { game_speed: Chord(bit(logical_dir)), ..factory };
+            assert_eq!(poll(&mut mode, &mut detector, &after_release, style, direction, &mut was, 1 - axis).0,
+                HoldEvent::Opened, "a fresh directional shortcut can claim the direction after the hold releases");
+        }
+
+        let (mut mode, _) = board(false);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+        assert!(mode.path_draft().is_none());
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | raw::DPAD_UP, &mut was, 0).0,
+            HoldEvent::Opened, "the factory speed shortcut still works away from a target, style={style}");
+
+        let (mut mode, anchor) = board(true);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        let binds = ChordSet { game_speed: Chord(bits(&[Y, DPAD_UP])), ..factory };
+        assert_eq!(poll(&mut mode, &mut detector, &binds, style, raw::Y | raw::DPAD_UP, &mut was, 0).0,
+            HoldEvent::Opened, "speed acquired first");
+        assert_eq!(poll(&mut mode, &mut detector, &binds, style, raw::Y | pen | raw::DPAD_RIGHT, &mut was, 0).0,
+            HoldEvent::Step(Dir::Right), "a later pen cannot take a direction from the open speed popup");
+        assert_eq!(painted_cursor(&mode), Some(anchor));
+        assert!(mode.path_draft().is_none());
+
+        let (mut mode, anchor) = board(true);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0);
+        assert!(mode.path_draft().is_some());
+        let outcome = poll(&mut mode, &mut detector, &factory, style, pen | layout | raw::DPAD_DOWN, &mut was, 0);
+        assert_eq!(outcome.0, HoldEvent::Idle);
+        assert_ne!(outcome.1 & Request::SaveState.bit(), 0);
+        assert!(matches!(mode.take_ask(), Some(Ask::Save(10, 1, points, ..)) if points[0] == anchor),
+            "an explicit layout button still saves the exact target, style={style}");
+
+        let (mut mode, _) = board(true);
+        let (mut detector, mut was) = (Detector::new(), 0);
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+        assert!(mode.path_draft().is_some(), "open the held trace over T1");
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | raw::B, &mut was, 0), quiet);
+        assert!(mode.path_draft().is_none(), "B actually cancels the held trace");
+        assert_eq!(mode.layout().len(), 1, "cancel keeps the target");
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen, &mut was, 0), quiet);
+        assert_ne!(mode.game_button_mask(0) & bit(R), 0, "the actual trace handback still owns R");
+        let from_trace = poll(&mut mode, &mut detector, &factory, style, pen | raw::DPAD_UP, &mut was, 0);
+        for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
+        for _ in 0..40 {
+            poll(&mut mode, &mut detector, &factory, style, raw::DPAD_RIGHT, &mut was, 0);
+        }
+        let point = painted_cursor(&mode).unwrap();
+        assert!((point[0] - mode.layout()[0][0]).abs() > RADIUS, "the new speed control is away from T1");
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0), quiet);
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, pen | raw::DPAD_UP, &mut was, 0).0,
+            HoldEvent::Opened, "fresh shoulder and Up work after trace handback, style={style}");
+
+        let menu_handback = || {
+            let (mut mode, _) = board(false);
+            let (mut detector, mut was) = (Detector::new(), raw::DPAD_UP);
+            let menu_pad = Pad { held: bit(DPAD_UP), pressed: bit(DPAD_UP), ..Pad::default() };
+            mode.placement_buttons(menu_pad, u16::MAX);
+            mode.close_menu(true, true);
+            witness_open_cursor(&mut mode);
+            assert_eq!(poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP, &mut was, 0), quiet);
+            assert_eq!(mode.game_button_mask(0) & (bit(DPAD_UP) | bit(R)), bit(DPAD_UP),
+                "the actual menu handback inherits only the already-down direction");
+            (mode, detector, was)
+        };
+        let (mut mode, mut detector, mut was) = menu_handback();
+        let from_menu = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | pen, &mut was, 0);
+        for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
+        assert_eq!(poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | pen, &mut was, 0).0,
+            HoldEvent::Opened, "fresh Up and shoulder work after menu handback, style={style}");
+        let (mut mode, mut detector, mut was) = menu_handback();
+        let from_default_menu = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | raw::B, &mut was, 0);
+        detector.consume(Request::OpenMenu);
+        for _ in 0..2 { poll(&mut mode, &mut detector, &factory, style, 0, &mut was, 0); }
+        let fresh = poll(&mut mode, &mut detector, &factory, style, raw::DPAD_UP | raw::B, &mut was, 0);
+        assert_ne!(fresh.1 & Request::OpenMenu.bit(), 0, "fresh B+Up retains the stock menu shortcut");
+        handback.push((style, from_trace, from_menu, from_default_menu));
+    }
+
+    assert_eq!(handback, [(5, quiet, quiet, quiet), (STYLE_GAMECUBE, quiet, quiet, quiet)],
+        "shortcut readers must respect inherited shoulder (trace) and direction (menu)");
+
+    let (mut mode, _) = board(true);
+    let (mut detector, mut was) = (Detector::new(), 0);
+    let binds = ChordSet {
+        shortcuts: MenuShortcuts::new(Chord(bits(&[R, DPAD_LEFT])), Chord(bits(&[R, DPAD_LEFT, PLUS]))),
+        ..factory
+    };
+    assert_eq!(poll(&mut mode, &mut detector, &binds, 5, raw::R, &mut was, 0), quiet);
+    let result = poll(&mut mode, &mut detector, &binds, 5, raw::R | raw::DPAD_LEFT | raw::PLUS, &mut was, 0);
+    assert_ne!(result.1 & Request::OpenMenu.bit(), 0, "the explicit extra button keeps the configured shortcut eligible");
+    assert!(result.3, "the native Plus shortcut entrance also recognizes the explicit binding");
+}
+
+#[test]
+fn btt_live_gesture_menu_open_uses_the_detector_during_placement() {
+    use crate::model::{adapter::{Adapter, Style}, chords::bit as raw, menu::{chord::Chord, input::Button}};
+
+    let runtime = include_str!("../runtime/ui/input.rs");
+    assert!(runtime.contains("let raw_open = allowed && !crate::runtime::features::btt::running();"));
+    assert!(runtime.contains("adapter.poll(buttons, style, open || popup, raw_open, shortcuts)"));
+    assert!(runtime.contains("chord_open && allowed && !open"));
+
+    let configured = [Chord(bits(&[R, DPAD_UP])), Chord::NONE];
+    let mut adapter = Adapter::new();
+    assert!(adapter.poll(raw::R | raw::DPAD_UP, Style::Pro, false, true, configured).open,
+        "the raw adapter can open that shortcut outside placement");
+
+    let mut adapter = Adapter::new();
+    assert!(!adapter.poll(raw::R | raw::DPAD_UP, Style::Pro, false, false, configured).open);
+    adapter.poll(0, Style::Pro, true, false, configured);
+    let step = adapter.poll(raw::DPAD_UP, Style::Pro, true, false, configured);
+    assert!(step.presses().any(|button| button == Button::Up),
+        "the already-open menu continues to own navigation while Placing");
+}
+
+#[test]
+fn btt_snap_ready_preserves_physical_pro_and_gamecube_pad() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (style, shoulder) in [(5, raw::L), (STYLE_GAMECUBE, raw::REAL_DIGITAL_R)] {
+        let mut sim = ready_with_three();
+        let physical = shoulder | raw::PLUS | raw::DPAD_UP;
+        let sample = chords::Sample::of(style, physical, raw::DPAD_UP);
+        assert_ne!(sample.held & bit(PLUS), 0);
+        sim.btt.set_path_pad_style(sample.gamecube);
+        let expected = Pad {
+            stick: [0.75, -0.5],
+            held: sample.held,
+            pressed: sample.pressed,
+            save: false,
+            load: false,
+        };
+
+        assert_eq!(sim.btt.phase(), Phase::Ready);
+        let got = sim.btt.placement_buttons(expected, u16::MAX);
+        assert_eq!(
+            (got.stick.map(f32::to_bits), got.held, got.pressed, got.save, got.load),
+            (expected.stick.map(f32::to_bits), expected.held, expected.pressed, expected.save, expected.load),
+            "a placement-only shoulder filter cannot fabricate Ready inputs for style {style}",
+        );
+    }
+}
+
+fn snap_ready_poll(
+    mode: &mut Btt, style: u32, physical: u32, previous: u32,
+    movement: [f32; 2], attack: [f32; 2], owned: bool,
+) {
+    let sample = chords::Sample::of(style, physical, physical & !previous);
+    mode.set_path_pad_style(sample.gamecube);
+    // Same producer order as the live poll. A lost outer owner calls interrupt_input
+    // and returns before this pipeline; Ready's attack stick is sampled separately.
+    let pad = Pad { stick: movement, held: sample.held, pressed: sample.pressed, ..Pad::default() };
+    let pad = mode.placement_buttons(pad, if owned { u16::MAX } else { 0 });
+    let pad = mode.path_input(pad, &mut |_, _| panic!("Ready does not submit a path"));
+    assert!(!mode.feed_snap_cursor(
+        pad, attack, false,
+        |_, _, _| panic!("Ready does not check a pen step"),
+        |_, _| panic!("Ready does not project a placement cursor"),
+    ));
+}
+
+#[test]
+fn btt_snap_ready_handback_does_not_synthesize_left_stick_neutral() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (style, shoulder) in [(5, raw::L), (STYLE_GAMECUBE, raw::REAL_DIGITAL_R)] {
+        for (movement, attack) in [([0.75, 0.], [0.; 2]), ([0.75, 0.], [0., -0.75])] {
+            let mut sim = ready_with_three();
+            sim.btt.interrupt_input();
+            snap_ready_poll(&mut sim.btt, style, shoulder, shoulder, movement, attack, true);
+            assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+            snap_ready_poll(&mut sim.btt, style, 0, shoulder, movement, attack, false);
+            assert_eq!(
+                (sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0),
+                "releasing the real shoulder does not make either held stick fresh on style {style}",
+            );
+            snap_ready_poll(&mut sim.btt, style, 0, 0, [0.; 2], [0.; 2], false);
+            assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+            snap_ready_poll(&mut sim.btt, style, 0, 0, movement, [0.; 2], false);
+            assert_eq!(sim.btt.phase(), Phase::Running, "a distinct left tilt after true neutral starts the race");
+        }
+    }
+}
+
+#[test]
+fn btt_snap_ready_owned_shoulder_does_not_erase_held_plus() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (style, shoulder) in [(5, raw::L), (STYLE_GAMECUBE, raw::REAL_DIGITAL_R)] {
+        let mut sim = ready_with_three();
+        sim.btt.interrupt_input();
+        let chord = shoulder | raw::PLUS;
+        let movement = [0.75, 0.];
+        let attack = [0., -0.75];
+        snap_ready_poll(&mut sim.btt, style, chord, chord, [0.; 2], [0.; 2], true);
+        snap_ready_poll(&mut sim.btt, style, chord, chord, movement, attack, true);
+        assert_eq!(
+            (sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0),
+            "while physical Plus is held a fresh right-stick tilt cannot start Ready on style {style}",
+        );
+        snap_ready_poll(&mut sim.btt, style, raw::PLUS, chord, movement, attack, false);
+        assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+        snap_ready_poll(&mut sim.btt, style, 0, raw::PLUS, movement, attack, false);
+        assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+        snap_ready_poll(&mut sim.btt, style, 0, 0, [0.; 2], [0.; 2], false);
+        assert_eq!((sim.btt.phase(), sim.btt.frames), (Phase::Ready, 0));
+        snap_ready_poll(&mut sim.btt, style, 0, 0, [0.; 2], attack, false);
+        assert_eq!(sim.btt.phase(), Phase::Running, "a distinct right tilt after true neutral starts the race");
+    }
+}
+
+#[test]
+fn an_owned_snap_chord_never_releases_an_undo_or_options_tap() {
+    use crate::model::chords::logical::{L, R, ZR};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    sim.place_at(16., 15.);
+    let original = sim.btt.layout().to_vec();
+    let poll = |btt: &mut Btt, held, pressed, owned| {
+        let p = btt.placement_buttons(Pad { held, pressed, ..Pad::default() }, if owned { u16::MAX } else { 0 });
+        let p = btt.path_input(p, &mut |_, _| unreachable!());
+        btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
+    };
+    poll(&mut sim.btt, bit(B), bit(B), false);
+    let reset = bit(L) | bit(R) | bit(A);
+    poll(&mut sim.btt, bit(B) | reset, reset, true);
+    assert_eq!(sim.btt.layout(), original.as_slice(), "held B is not a release");
+    poll(&mut sim.btt, 0, 0, false);
+    assert_eq!(sim.btt.layout(), original.as_slice(), "a chord cancelled the clean tap");
+    sim.btt.set_path_pad_style(true);
+    poll(&mut sim.btt, bit(ZR), bit(ZR), false);
+    poll(&mut sim.btt, bit(ZR) | reset, reset, true);
+    assert!(sim.btt.path_panel().is_none(), "R is still held");
+    poll(&mut sim.btt, 0, 0, false);
+    assert!(sim.btt.path_panel().is_none(), "the chord cancelled the options tap");
+}
+
+struct SnapPad {
+    style: u32,
+    was: u32,
+    detector: chords::Detector,
+    binds: chords::ChordSet,
+    surfaces: crate::model::tech::surface::Surfaces,
+    projected: usize,
+    available: bool,
+}
+
+impl SnapPad {
+    fn new(style: u32) -> Self {
+        use crate::model::tech::{surface::{Line, Surfaces}, Vec2};
+        let mut surfaces = Surfaces::EMPTY;
+        assert!(surfaces.push(Line {
+            id: 11,
+            ends: [Vec2 { x: -32., y: SNAP_TEST_Y }, Vec2 { x: 32., y: SNAP_TEST_Y }],
+            normal: Vec2 { x: 0., y: 1. },
+            floor: true,
+            wall: false,
+            passable: true,
+        }));
+        Self { style, was: 0, detector: chords::Detector::new(), binds: chords::ChordSet::factory(),
+            surfaces, projected: 0, available: true }
+    }
+
+    fn poll(&mut self, btt: &mut Btt, raw: u32, stick: [f32; 2], provisional: bool) {
+        use crate::model::tech::{picker::Spot, Vec2};
+        let sample = chords::Sample::of(self.style, raw, raw & !self.was);
+        self.was = raw;
+        btt.set_path_pad_style(sample.gamecube);
+        self.detector.poll_owned(&self.binds, sample, false, false);
+        let (save, load) = self.detector.take_placing();
+        let pad = Pad { stick, held: sample.held, pressed: sample.pressed, save, load };
+        let pad = btt.path_input(pad, &mut |_, _| panic!("snap must not submit a path"));
+        let surfaces = &self.surfaces;
+        let projected = &mut self.projected;
+        assert!(btt.feed_snap_cursor(pad, [0.0; 2], provisional, |_, _, _| None, |from, motion| {
+            *projected += 1;
+            if !self.available { return None; }
+            let free = [from[0] + motion[0], from[1] + motion[1]];
+            let point = Spot::nearest(surfaces, Vec2 { x: free[0], y: free[1] }, None)?.point();
+            Some((free, Some([point.x, point.y])))
+        }));
+    }
+
+    fn settle(btt: &mut Btt) {
+        if !btt.resolve_snap_cursor(|_, to| {
+            assert_eq!(to[1].to_bits(), SNAP_TEST_Y.to_bits());
+            true
+        }) && btt.cursor_move_pending() {
+            btt.resolve_cursor_move(Some, |_, to| Some((to, None)));
+        }
+    }
+}
+
+#[test]
+fn btt_snap_pro_neutral_hold_release_a_and_free_motion_use_exact_world_points() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    let mut pad = SnapPad::new(5);
+    assert_eq!(witness_open_cursor(&mut sim.btt), [0., 15.]);
+
+    pad.poll(&mut sim.btt, raw::L, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([0., SNAP_TEST_Y]), "neutral Pro L immediately selects the surface");
+    pad.poll(&mut sim.btt, raw::L, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]), "release keeps the surface point");
+    pad.poll(&mut sim.btt, raw::A, [0.; 2], false);
+    sim.btt.check_placements(|at| {
+        assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
+        PointCheck::Legal
+    });
+    assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
+
+    pad.poll(&mut sim.btt, 0, [0., 0.5], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y + 1.]), "free motion starts at the released point");
+}
+
+#[test]
+fn snap_free_aim_can_cross_rejected_projection_to_reach_the_next_face() {
+    use crate::model::tech::{surface::{Line, Surfaces}, Vec2};
+    let mut surfaces = Surfaces::EMPTY;
+    let v = |x, y| Vec2 { x, y };
+    for (id, ends, normal) in [
+        (1, [v(0., 11.), v(2., 15.)], v(-2., 1.)),
+        (2, [v(-10., 10.), v(-10., 20.)], v(1., 0.)),
+    ] {
+        assert!(surfaces.push(Line { id, ends, normal, floor: id == 1, wall: id == 2, passable: false }));
+    }
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let range = [-20., 0., 25., 0.];
+    for i in 0..7 {
+        let p = Pad { held: bit(L), stick: [-0.5, 0.], ..Pad::default() };
+        let mut free_input = None;
+        sim.btt.feed_snap_cursor(p, [0.0; 2], false, |_, _, _| unreachable!(), |aim, motion| {
+            free_input = Some(aim);
+            Some(crate::model::btt_terrain::snap_surface(&surfaces, aim, motion, range))
+        });
+        assert_eq!(free_input, Some([-(i as f32), 15.]), "free aim must advance even while the nearest projection is outside the camera");
+        sim.btt.resolve_snap_cursor(|_, _| true);
+    }
+    assert_eq!(painted_cursor(&sim.btt), Some([-10., 15.]));
+}
+
+#[test]
+fn btt_snap_gamecube_right_trigger_tap_opens_target_options() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(STYLE_GAMECUBE);
+    pad.poll(&mut sim.btt, raw::REAL_DIGITAL_R, [0.; 2], false);
+    assert_eq!(pad.projected, 0);
+    assert!(sim.text().contains("R + stick snap"));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    assert_eq!(sim.btt.path_panel().map(|panel| panel.slot), Some(0));
+    assert_eq!(painted_cursor(&sim.btt), Some([0., 15.]));
+}
+
+#[test]
+fn btt_snap_gamecube_right_trigger_analog_or_dpad_cancels_target_options() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    for (extra, stick, x) in [(0, [0.5, 0.], 1.), (raw::DPAD_LEFT, [0.; 2], -1.)] {
+        let mut sim = Sim::placing();
+        sim.tap(&[A]);
+        witness_open_cursor(&mut sim.btt);
+        let mut pad = SnapPad::new(STYLE_GAMECUBE);
+        pad.poll(&mut sim.btt, raw::R, [0.; 2], false);
+        pad.poll(&mut sim.btt, raw::R | extra, stick, false);
+        SnapPad::settle(&mut sim.btt);
+        assert_eq!(painted_cursor(&sim.btt), Some([x, SNAP_TEST_Y]), "either control must engage snap");
+        pad.poll(&mut sim.btt, raw::R, [0.; 2], false);
+        SnapPad::settle(&mut sim.btt);
+        assert_eq!(painted_cursor(&sim.btt), Some([x, SNAP_TEST_Y]), "neutral hold remains on the face");
+        pad.poll(&mut sim.btt, 0, [0.; 2], false);
+        assert!(sim.btt.path_panel().is_none(), "movement owns the previous shoulder tap");
+        assert_eq!(painted_cursor(&sim.btt), Some([x, SNAP_TEST_Y]));
+    }
+}
+
+#[test]
+fn btt_snap_gamecube_trigger_arms_during_dpad_repeat_idle() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(STYLE_GAMECUBE);
+    pad.poll(&mut sim.btt, raw::DPAD_LEFT, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([-1., 15.]));
+    pad.poll(&mut sim.btt, raw::DPAD_LEFT | raw::R, [0.; 2], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([-1., SNAP_TEST_Y]));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    assert!(sim.btt.path_panel().is_none());
+}
+
+#[test]
+fn btt_snap_busy_or_cold_projection_never_substitutes_free_motion_or_a() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    pad.available = false;
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([0., 15.]));
+    assert!(!sim.btt.placement_pending());
+    assert!(sim.text().contains(UNVERIFIED_POSITION));
+
+    pad.available = true;
+    pad.poll(&mut sim.btt, raw::L, [0.5, 0.], false);
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+
+    pad.available = false;
+    pad.poll(&mut sim.btt, raw::L | raw::A, [1., 1.], false);
+    sim.btt.check_placements(|at| {
+        assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
+        PointCheck::Legal
+    });
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+    assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
+}
+
+#[test]
+fn btt_snap_gamecube_a_can_engage_snap_without_a_direction() {
+    use chords::{bit as raw, STYLE_GAMECUBE};
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(STYLE_GAMECUBE);
+    pad.poll(&mut sim.btt, raw::R, [0.; 2], false);
+    pad.poll(&mut sim.btt, raw::R | raw::A, [0.; 2], false);
+    let scope = sim.btt.placement_scope();
+    let mut checked_origins = Vec::new();
+    sim.btt.check_placements_with(scope, |at, origin| {
+        assert_eq!(at.map(f32::to_bits), [0., SNAP_TEST_Y].map(f32::to_bits));
+        checked_origins.push(origin);
+        if origin.is_some() { PointCheck::InsideSolid } else { PointCheck::Legal }
+    });
+    assert_eq!(checked_origins, [Some([0., 15.]), None], "A certifies its pending snap before the cursor moves");
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(sim.btt.layout(), &[[0., SNAP_TEST_Y]]);
+}
+
+#[test]
+fn btt_snap_pro_configured_save_and_load_own_their_polls() {
+    use chords::bit as raw;
+    use crate::model::menu::chord::Chord;
+    let mut sim = Sim::placing();
+    sim.tap(&[A]);
+    witness_open_cursor(&mut sim.btt);
+    sim.btt.adopt(five_of(&[hot("snap-load.json", "Load witness", &[[20., 18.]])]), SaveReceipt::Listed);
+    let mut pad = SnapPad::new(5);
+    pad.binds.save_state = Chord(bits(&[L, DPAD_DOWN]));
+    pad.binds.load_state = Chord(bits(&[L, DPAD_UP]));
+
+    pad.poll(&mut sim.btt, raw::L | raw::DPAD_DOWN, [0.; 2], false);
+    assert_eq!(pad.projected, 0, "Save's D-pad direction cannot become snap movement");
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, at, ..)) if at[0] == [0., 15.]));
+    pad.poll(&mut sim.btt, 0, [0.; 2], false);
+    pad.poll(&mut sim.btt, raw::L | raw::DPAD_UP, [0.; 2], false);
+    assert_eq!(pad.projected, 0, "Load's D-pad direction cannot become snap movement");
+    assert!(sim.btt.pending_hot().is_some());
+    sim.btt.commit_hot_load();
+    assert_eq!(sim.btt.layout(), &[[20., 18.]]);
+}
+
+#[test]
+fn btt_snap_one_frame_holds_the_candidate_until_the_real_placement_check() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    pad.poll(&mut sim.btt, raw::L, [0.5, 0.], true);
+    assert_eq!(painted_cursor(&sim.btt), Some([1., SNAP_TEST_Y]));
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.; 2], true);
+    assert!(sim.btt.placement_pending());
+    assert!(sim.btt.layout().is_empty());
+    sim.btt.check_placements(|at| {
+        assert_eq!(at.map(f32::to_bits), [1., SNAP_TEST_Y].map(f32::to_bits));
+        PointCheck::Legal
+    });
+    SnapPad::settle(&mut sim.btt);
+    assert_eq!(sim.btt.layout(), &[[1., SNAP_TEST_Y]]);
+}
+
+#[test]
+fn btt_snap_epoch_retires_pending_projection_and_placement_authority() {
+    use chords::bit as raw;
+    let mut sim = Sim::placing();
+    witness_open_cursor(&mut sim.btt);
+    let mut pad = SnapPad::new(5);
+    let session = sim.btt.snap_session();
+    pad.poll(&mut sim.btt, raw::L | raw::A, [0.5, 0.], true);
+    assert!(sim.btt.placement_pending());
+
+    sim.btt.cursor_epoch(19);
+    assert_ne!(sim.btt.snap_session(), session);
+    assert!(!sim.btt.resolve_snap_cursor(|_, _| panic!("old projection has no authority in the new epoch")));
+    let scope = sim.btt.placement_scope();
+    sim.btt.check_placements_with(scope, |at, from| {
+        assert_eq!(at, [1., SNAP_TEST_Y], "the old A is still bound to its original point");
+        assert_eq!(from, None, "old A must obtain an independent witness in the new epoch");
+        PointCheck::Unread
+    });
+    assert!(sim.btt.layout().is_empty());
+}
+
+#[test]
+fn a_before_the_first_running_cursor_proof_reports_refusal_and_is_not_replayed() {
+    let mut s = Sim::placing();
+    assert_eq!(painted_cursor(&s.btt), None);
+    let press = Pad { pressed: bit(A), held: bit(A), ..Pad::default() };
+    s.btt.feed_cursor_with(press, [0.0; 2], false, |_, _, _| None);
+    assert_eq!(s.text(), "Cannot verify this position · target not placed");
+    assert!(!s.btt.placement_pending());
+
+    let point = witness_open_cursor(&mut s.btt);
+    s.btt.feed_cursor_with(Pad { held: bit(A), ..Pad::default() }, [0.0; 2], false, |_, _, _| None);
+    s.btt.check_placements(|_| panic!("the refused A must not survive certification"));
+    assert!(s.btt.layout().is_empty());
+    assert!(s.btt.take_ask().is_none());
+
+    s.btt.feed_cursor_with(Pad::default(), [0.0; 2], false, |_, _, _| None);
+    s.btt.feed_cursor_with(press, [0.0; 2], false, |_, _, _| None);
+    s.btt.check_placements(|at| {
+        assert_eq!(at, point);
+        PointCheck::Legal
+    });
+    assert_eq!(s.btt.layout(), &[point]);
+}
+
+#[test]
+fn warm_main_does_not_draw_a_cursor_inside_the_disconnected_solid() {
+    let mut s = Sim::placing();
+    assert_eq!(painted_cursor(&s.btt), None, "no running cursor drawn before the first pass");
+    let start = witness_open_cursor(&mut s.btt);
+    let wall = ISLAND_LEFT[0][0];
+    let contact = [wall, start[1]];
+    let candidate = [start[0] + 2., start[1]];
+    assert_eq!(crate::model::btt_terrain::mapped(&CURSOR_MAIN, start, candidate), motion::SegmentCheck::Clear);
+    assert!(candidate[0] > wall && candidate[1] > 8. && candidate[1] < 32.);
+
+    s.btt.feed_cursor_with(Pad { stick: [1., 0.], ..Pad::default() }, [0.0; 2], false, main_cursor);
+    assert_eq!(painted_cursor(&s.btt), Some(start), "HUD between poll and pass");
+    s.btt.resolve_cursor_move(|_| panic!("the open origin was already proved"), |from, to| {
+        assert_eq!([from, to], [start, candidate]);
+        Some((contact, Some(ISLAND_LEFT)))
+    });
+    assert_eq!(painted_cursor(&s.btt), Some(contact), "HUD after the native hit");
+
+    let mut previous = contact;
+    for _ in 0..3 {
+        let expected = [wall, previous[1] + 1.];
+        s.btt.feed_cursor_with(Pad { stick: [1., 0.5], ..Pad::default() }, [0.0; 2], false, main_cursor);
+        assert_eq!(painted_cursor(&s.btt), Some(previous), "HUD before each diagonal pass");
+        s.btt.resolve_cursor_move(|_| panic!("the contact was already proved"), |from, to| {
+            assert_eq!([from, to], [previous, expected], "the discovered wall redirects input before the cast");
+            Some((to, None))
+        });
+        assert_eq!(painted_cursor(&s.btt), Some(expected), "HUD after each diagonal pass");
+        previous = expected;
+    }
+}
+
+#[test]
+fn one_frame_crosshair_rolls_back_an_unknown_disconnected_hit_on_the_step() {
+    let mut s = Sim::placing();
+    let start = witness_open_cursor(&mut s.btt);
+    let wall = ISLAND_LEFT[0][0];
+    let contact = [wall, start[1]];
+    let press_a = Pad { pressed: bit(A), held: bit(A), ..Pad::default() };
+
+    let shove = Pad { stick: [1., 0.], ..Pad::default() };
+    s.btt.feed_cursor_with(shove, [0.0; 2], true, main_cursor);
+    assert_eq!(painted_cursor(&s.btt), Some([start[0] + 2., start[1]]));
+    s.btt.feed_cursor_with(shove, [0.0; 2], true, main_cursor);
+    let provisional = [start[0] + 4., start[1]];
+    assert_eq!(painted_cursor(&s.btt), Some(provisional), "held input stays responsive without a pass");
+    s.btt.feed_cursor_with(press_a, [0.0; 2], true, main_cursor);
+    assert!(s.btt.placement_pending());
+    assert!(s.btt.layout().is_empty(), "A cannot accept a provisional point while paused");
+
+    s.btt.resolve_cursor_move(|_| panic!("the open origin was already proved"), |from, to| {
+        assert_eq!([from, to], [start, provisional]);
+        Some((contact, Some(ISLAND_LEFT)))
+    });
+    assert_eq!(painted_cursor(&s.btt), Some(contact));
+    s.btt.check_placements(|at| {
+        assert_eq!(at, provisional, "the A request retains the input-time point");
+        PointCheck::InsideSolid
+    });
+    assert!(s.btt.layout().is_empty());
+    assert!(s.text().contains("Inside stage"));
+
+    s.btt.feed_cursor_with(Pad { stick: [1., 0.5], ..Pad::default() }, [0.0; 2], true, main_cursor);
+    assert_eq!(painted_cursor(&s.btt), Some([wall, start[1] + 1.]),
+        "the paused crosshair can slide but cannot cross a known line");
+}
+
+#[test]
+fn one_frame_crosshair_respects_the_warm_main_without_a_fighter_pass() {
+    let mut s = Sim::placing();
+    s.btt.cursor[0] = 10.;
+    let start = witness_open_cursor(&mut s.btt);
+    for rise in [1., 2., 3.] {
+        s.btt.feed_cursor_with(Pad { stick: [1., 0.5], ..Pad::default() }, [0.0; 2], true, main_cursor);
+        assert_eq!(painted_cursor(&s.btt), Some([12., start[1] + rise]));
+    }
+}
+
+#[test]
+fn local_waiting_room_warms_the_outline_only_on_its_admitted_placement_pass() {
+    use crate::model::scene::Facts;
+
+    let room = Facts { lobby_active: true, waiting_room: true, ..Facts::default() };
+    assert!(warm_placement_outline(room, true, true));
+    assert!(!warm_placement_outline(room, false, true));
+    assert!(!warm_placement_outline(room, true, false));
+    assert!(!warm_placement_outline(Facts { waiting_room: false, ..room }, true, true));
+    assert!(!warm_placement_outline(Facts { lobby_active: false, ..room }, true, true));
+    assert!(!warm_placement_outline(Facts { busy: true, ..room }, true, true));
+    let training = Facts { native_training: true, ..Facts::default() };
+    assert!(warm_placement_outline(training, true, true));
+
+    let mut s = Sim::placing();
+    let open = witness_open_cursor(&mut s.btt);
+    let air = [open[0] - 2., open[1]];
+    s.btt.feed_cursor_with(Pad { stick: [-1., 0.], ..Pad::default() }, [0.0; 2], false, |_, _, _| None);
+    assert_eq!(painted_cursor(&s.btt), Some(open));
+    s.btt.resolve_cursor_move(|_| panic!("the initial open position should remain authoritative"), |from, to| {
+        assert_eq!([from, to], [open, air]);
+        Some((to, None))
+    });
+    assert_eq!(painted_cursor(&s.btt), Some(air));
+    s.btt.feed_cursor_with(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, [0.0; 2], false, |_, _, _| None);
+    assert!(s.btt.layout().is_empty());
+    s.btt.check_placements(|at| {
+        assert_eq!(at, air);
+        PointCheck::Legal
+    });
+    assert_eq!(s.btt.layout(), &[air]);
+}
+
+
+const FOUR_BOX_BLAST: [[f32; 2]; 2] = [[-10., -10.], [10., 10.]];
+
+fn four_box_placement(at: [f32; 2], from: Option<[f32; 2]>) -> PointCheck {
+    use crate::model::btt_terrain::{four_boxes, placement};
+    placement(FOUR_BOX_BLAST, at, from, motion::SegmentCheck::Pending, four_boxes)
+}
+
+fn four_box_editor() -> Btt {
+    let mut btt = Sim::placing().btt;
+    btt.sense(Some(FOUR_BOX_BLAST), 0.);
+    btt.cursor_epoch(7);
+    btt.cursor = [1., 1.];
+    btt
+}
+
+fn four_box_move(btt: &mut Btt, stick: [f32; 2]) {
+    use crate::model::btt_terrain::{cursor_trace_step, four_boxes};
+    btt.feed_cursor_with(Pad { stick, ..Pad::default() }, [0.0; 2], false, |_, _, _| None);
+    btt.resolve_cursor_move(|_| panic!("the diagonal begins at the certified point"), |from, to| {
+        cursor_trace_step(FOUR_BOX_BLAST, from, to, &mut four_boxes)
+    });
+}
+
+fn four_box_press_a_and_save(btt: &mut Btt, paused: bool, stick: [f32; 2]) {
+    btt.feed_cursor_with(Pad { held: bit(A), pressed: bit(A), stick, ..Pad::default() },
+        [0.0; 2], paused, |_, _, _| None);
+    assert!(btt.placement_pending());
+    assert!(btt.layout().is_empty(), "A only queues before the live placement check");
+    btt.feed_cursor_with(Pad { save: true, ..Pad::default() }, [0.0; 2], paused, |_, _, _| None);
+}
+
+fn four_box_queue_center() -> Btt {
+    let mut btt = four_box_editor();
+    assert_eq!(witness_open_cursor(&mut btt), [1., 1.]);
+    four_box_move(&mut btt, [-0.5, -0.5]);
+    assert_eq!(painted_cursor(&btt), Some([0., 0.]));
+    four_box_press_a_and_save(&mut btt, false, [0., 0.]);
+    btt
+}
+
+#[test]
+fn four_box_chain_certifies_the_reached_point_at_a() {
+    assert_eq!(four_box_placement([0., 0.], None), PointCheck::InsideSolid, "all four axial probes are blocked");
+    let mut btt = four_box_queue_center();
+    let scope = btt.placement_scope();
+    btt.check_placements_with(scope, |point, from| {
+        assert_eq!(point, [0., 0.]);
+        assert_eq!(from, Some(point), "the exact reached point owns the fighter-pass proof");
+        four_box_placement(point, from)
+    });
+    assert_eq!(btt.layout(), &[[0., 0.]]);
+}
+
+#[test]
+fn four_box_held_save_omits_the_unsettled_point_then_saves_after_step() {
+    let mut btt = four_box_editor();
+    assert_eq!(witness_open_cursor(&mut btt), [1., 1.]);
+    four_box_press_a_and_save(&mut btt, true, [-0.5, -0.5]);
+    assert_eq!(painted_cursor(&btt), Some([0., 0.]));
+
+    let mut held = btt.take_ask().unwrap();
+    assert!(held.save_needs_check());
+    assert_eq!(held.check_save(|point| {
+        assert_eq!(point, [0., 0.]);
+        four_box_placement(point, None)
+    }), 1, "held Save omits the unsettled point when the axial witness cannot reach it");
+    assert!(matches!(held, Ask::Discard));
+
+    let scope = btt.placement_scope();
+    btt.check_placements_with(scope, |point, from| {
+        assert_eq!((point, from), ([0., 0.], Some([1., 1.])));
+        four_box_placement(point, from)
+    });
+    four_box_move(&mut btt, [0., 0.]);
+    assert_eq!(painted_cursor(&btt), Some([0., 0.]));
+    assert_eq!(btt.layout(), &[[0., 0.]]);
+
+    btt.feed_cursor_with(Pad { save: true, ..Pad::default() }, [0.0; 2], false, |_, _, _| None);
+    let mut retry = btt.take_ask().unwrap();
+    assert!(!retry.save_needs_check());
+    assert_eq!(retry.check_save(|_| panic!("the next Save owns a confirmed target")), 0);
+    assert!(matches!(retry, Ask::Save(_, 1, points, ..) if points[0] == [0., 0.]));
+}
+
+#[test]
+fn four_box_same_point_without_a_chain_is_refused() {
+    let mut btt = four_box_editor();
+    btt.cursor = [0., 0.];
+    four_box_press_a_and_save(&mut btt, true, [0., 0.]);
+    let scope = btt.placement_scope();
+    let check = |at, from| {
+        assert_eq!(at, [0., 0.]);
+        assert_eq!(from, None);
+        four_box_placement(at, from)
+    };
+    let mut save = btt.take_ask().unwrap();
+    assert_eq!(save.check_save(|point| check(point, None)), 1);
+    assert!(matches!(save, Ask::Discard));
+    btt.check_placements_with(scope, check);
+    assert!(btt.layout().is_empty());
+}
+
+#[test]
+fn later_proof_cannot_authorize_an_earlier_unbound_a() {
+    let mut s = Sim::placing();
+    let press = Pad { held: bit(A), pressed: bit(A), ..Pad::default() };
+    let first = s.btt.cursor().unwrap();
+    s.btt.feed_cursor_with(press, [0.0; 2], true, |_, _, _| None);
+    assert!(s.btt.placement_pending());
+
+    let later = [first[0] + 40.0, first[1]];
+    s.btt.resolve_cursor_move(|_| Some(later), |_, _| panic!("no stick travel"));
+    s.btt.feed_cursor_with(Pad::default(), [0.0; 2], false, |_, _, _| None);
+    assert_eq!(painted_cursor(&s.btt), Some(later));
+    s.btt.feed_cursor_with(press, [0.0; 2], false, |_, _, _| None);
+
+    let scope = s.btt.placement_scope();
+    let check = |point, from| {
+        if point == first {
+            assert_eq!(from, None, "unproved A cannot inherit a later certificate");
+            PointCheck::Unread
+        } else {
+            assert_eq!((point, from), (later, Some(later)));
+            PointCheck::Legal
+        }
+    };
+    s.btt.check_placements_with(scope, check);
+    assert_eq!(s.btt.layout(), &[later]);
+}
+
+#[test]
+fn four_box_a_requires_a_new_cast_even_one_float_step_from_the_cursor_proof() {
+    use crate::model::btt_terrain::{four_boxes, placement};
+    let mut btt = four_box_queue_center();
+    let scope = btt.placement_scope();
+    btt.check_placements_with(scope, four_box_placement);
+    let proof = btt.layout()[0];
+    assert_eq!(proof, [0., 0.]);
+    // This starts within the precision of ordinary pad motion, but is not the exact point.
+    let near = [f32::EPSILON, 0.];
+    let mut casts = 0;
+    let outcome = placement(FOUR_BOX_BLAST, near, Some(proof), motion::SegmentCheck::Pending, |from, to| {
+        assert!([from, to] == [proof, near] || [from, to] == [near, proof]);
+        casts += 1;
+        four_boxes(from, to)
+    });
+    assert_eq!(outcome, PointCheck::Legal);
+    assert!(casts > 0, "coordinate proximity is not a placement certificate");
+}
+
+#[test]
+fn four_box_new_outline_epoch_requires_fresh_proof_for_queued_a() {
+    let mut btt = four_box_queue_center();
+    btt.cursor_epoch(8);
+    let scope = btt.placement_scope();
+    btt.check_placements_with(scope, |point, from| {
+        assert_eq!(point, [0., 0.]);
+        assert_eq!(from, None, "the old outline's proof cannot cross an epoch");
+        four_box_placement(point, from)
+    });
+    assert!(btt.layout().is_empty());
+}
+
 #[test]
 fn precision_lifecycle_distinguishes_fresh_start_and_retry() {
     let mut s = Sim::placing();
@@ -107,6 +1843,28 @@ fn precision_lifecycle_distinguishes_fresh_start_and_retry() {
     assert_eq!(s.btt.attempt_change(), Some(AttemptChange::Fresh));
     s.btt.close_menu(false, false);
     assert_eq!(s.btt.attempt_change(), None);
+}
+
+#[test]
+fn requirement_hud_follows_the_adopted_course() {
+    let mut sim = Sim::placing();
+    sim.btt.n = 2;
+    sim.tap(&[PLUS]);
+    sim.btt.attempt_ready();
+    sim.tap(&[A]);
+    let mut course = CoursePrecision::default();
+    course.toggle(CourseSelection {
+        key: TraceKey { kind: 8, motion: 1, slot: 0, part: 0, line: 1, ordinal: 1 }, number: 7,
+    });
+    sim.btt.show_requirements(&course);
+    assert!(sim.text().contains(" · #7"));
+    course.options.any_hit = true;
+    sim.btt.show_requirements(&course);
+    assert!(sim.text().contains(" · Any hit"));
+    assert!(!sim.text().contains("#7"));
+    course.options.any_hit = false;
+    sim.btt.show_requirements(&course);
+    assert!(sim.text().contains(" · #7"));
 }
 
 #[test]
@@ -130,45 +1888,70 @@ fn wrong_hit_feedback_only_tints_a_live_red_target() {
 }
 
 
-/// Pending placements settle in place when the held game next runs a P1 pass.
-fn placement_snaps_a_target_above_solid_stage() {
-    use crate::model::stage_geometry::{placement_surface, Copied, Met};
-    let blast = [-240.0, 240.0, 190.0, -140.0];
-    let lines = [
-        Met { ends: [[-68.0, 0.0], [68.0, 0.0]], stand: true, through: false },
-        Met { ends: [[20.0, 24.0], [50.0, 24.0]], stand: true, through: true },
-    ];
+/// An input-only queue retains exact coordinates and color until a real placement pass.
+fn placement_certifies_each_held_target_in_order_without_snapping() {
+    use crate::model::btt_terrain::PointCheck;
     let mut s = Sim::placing();
-    s.btt.sense(Some(blast), 0.0);
-    s.btt.cursor = [0.0, -8.0];
-    assert_eq!(placement_surface(&mut Copied(&lines), blast, s.btt.cursor), Some(0.0));
-    s.tap(&[A]);
-    assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
-    s.btt.check_placements(|at| placement_surface(&mut Copied(&lines), blast, at));
-    pass(&mut s.btt, &[]);
-    assert_eq!(s.btt.layout(), &[[0.0, 0.1]]);
-    assert_eq!(s.btt.msg.1, 0, "settling a target should not post a notice");
+    s.btt.sense(Some(TEST_BLAST), 0.0);
+    let points = [[-50.0, -8.0], [-30.0, 8.0], [-10.0, 24.0], [10.0, 15.0], [30.0, 8.0], [50.0, 8.0]];
+    for (index, point) in points.into_iter().enumerate() {
+        let pressed = bit(A) | if index == 3 { bit(X) } else { 0 };
+        s.btt.cursor = point;
+        s.btt.feed_cursor(Pad { pressed, held: pressed, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+        s.btt.feed_cursor(Pad::default(), [0.0; 2], |_, _, to| to);
 
-    s.tap(&[B]);
-    // Undo discards only the last; start can precede the next fighter pass.
-    for at in [[0.0, -8.0], [0.0, 8.0], [40.0, 24.0], [60.0, 15.0]] {
-        if at[0] == 40.0 { s.tap(&[X]); }
-        s.btt.cursor = at;
-        s.tap(&[A]);
     }
+    assert!(s.btt.layout().is_empty());
+    assert_eq!(count(&s.btt, EggPicture::Whole), 0);
+    assert!(s.btt.placement_pending());
 
-    s.tap(&[B]);
-    s.tap(&[PLUS]);
-    s.tap(&[A]); // Start and the first gameplay input both precede the next simulation frame.
-    s.btt.check_placements(|point| placement_surface(&mut Copied(&lines), blast, point));
-    assert_eq!(s.btt.layout(), &[[0.0, 0.1], [0.0, 8.0], [40.0, 24.0]]);
+    // B wins over the newest pending point. Plus must wait for the live check.
+    for bit in [bit(B), 0, bit(PLUS), 0] {
+        s.btt.feed_cursor(Pad { pressed: bit, held: bit, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    }
+    assert_eq!(s.btt.phase(), Phase::Placing);
+    let mut queried = Vec::new();
+    s.btt.check_placements(|at| {
+        queried.push(at);
+        match queried.len() {
+            1 => PointCheck::InsideSolid,
+            2 | 3 | 5 => PointCheck::Legal,
+            4 => PointCheck::Unread,
+            _ => panic!("unexpected placement check"),
+        }
+    });
+    assert_eq!(queried, points[..5]);
+    assert_eq!(s.btt.layout(), [points[1], points[2], points[4]]);
     assert_eq!(s.btt.purple, 0b100);
-    assert_eq!(s.btt.msg.1, 0, "settling a target should not post a notice");
-    s.btt.check_placements(|_| panic!("a settled course was checked twice"));
+    assert_eq!(s.btt.phase(), Phase::Ready);
+    assert!(!s.btt.placement_pending());
+    s.btt.check_placements(|_| panic!("settled target checked twice"));
 
     s.btt.apply(hot("saved", "Saved inside stage", &[[0.0, -8.0]]));
     s.btt.check_placements(|_| panic!("loaded courses must keep their positions"));
     assert_eq!(s.btt.layout(), &[[0.0, -8.0]]);
+}
+
+#[test]
+fn an_illegal_placement_refuses_only_that_point_and_leaves_the_cursor_free() {
+    use crate::model::btt_terrain::PointCheck;
+    for (why, notice) in [
+        (PointCheck::InsideSolid, "Inside stage"),
+        (PointCheck::OutsideBlast, "Outside blast lines"),
+        (PointCheck::Unread, "Cannot verify this position"),
+    ] {
+        let mut s = Sim::placing();
+        s.place_at(-20.0, 15.0);
+        let anchor = s.btt.layout()[0];
+        s.btt.cursor = [20.0, 15.0];
+        s.btt.feed_cursor(Pad { pressed: bit(A), held: bit(A), ..Pad::default() }, [0.0; 2], |_, _, to| to);
+        s.btt.check_placements(|_| why);
+        assert_eq!(s.btt.layout(), [anchor]);
+        assert!(s.text().contains(notice), "{}", s.text());
+        let pad = Pad { stick: [0.5, 0.0], ..Pad::default() };
+        s.btt.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+        assert_eq!(s.btt.cursor(), Some([21.0, 15.0]));
+    }
 }
 
 fn hit_at(at: [f32; 2]) -> Hit {
@@ -246,7 +2029,7 @@ fn btt_rows_and_help() {
     );
     assert_eq!(
         ROWS[place].help_lines(),
-        ("Close the menu into the placing view, stage zoomed out.", "Stick moves, A places, X red / purple, B removes the last, + starts")
+        ("Close the menu into the placing view, stage zoomed out.", "Stick moves, A places, X red / purple, B remove / undo, + starts")
     );
     assert_eq!(
         ROWS[layouts].help_lines(),
@@ -261,9 +2044,12 @@ fn btt_rows_and_help() {
 }
 
 #[test]
-fn start_from_save_row_is_after_layouts_and_defaults_off() {
+fn start_from_save_is_first_in_run_settings_and_defaults_off() {
     let layouts = ROWS.iter().position(|row| row.id == ROW_LAYOUTS).unwrap();
-    let row = &ROWS[layouts + 1];
+    let run_settings = &ROWS[layouts + 1];
+    assert_eq!(run_settings.id, "btt_run_settings");
+    let Control::SubRows(group) = run_settings.control else { panic!("expected Run settings submenu") };
+    let row = ROWS.iter().find(|row| row.group == group).unwrap();
     assert_eq!(row.id, "btt_start_save");
     assert_eq!(row.title, "Start from save state");
     assert_eq!(row.help_lines(), ("On: runs begin by loading your save state. A layout saved",
@@ -278,7 +2064,7 @@ fn start_from_save_row_is_after_layouts_and_defaults_off() {
 fn btt_placing_inputs() {
     let mut s = Sim::placing();
     assert_eq!((s.btt.phase(), s.btt.cursor()), (Phase::Placing, Some([0.0, 15.0])), "the stage centre, one fighter up");
-    assert_eq!(s.text(), "0/30   A place  B undo  + start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start  ·  L + stick snap");
     assert!(s.frame(&[], [0.0; 2]), "Placing keeps P1's controller from the game");
     s.tap(&[A]);
     assert_eq!(s.btt.layout(), [[0.0, 15.0]]);
@@ -289,7 +2075,7 @@ fn btt_placing_inputs() {
     s.push([1.0, 0.0], 6);
     assert_eq!(s.btt.cursor(), Some([12.0, 15.0]));
     s.tap(&[A]);
-    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned()));
+    assert_eq!((s.btt.layout().len(), s.text()), (2, "2/30   A place  B remove  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned()));
     for (x, y) in [(-80.0, 15.0), (-40.0, 15.0), (40.0, 15.0), (80.0, 15.0), (-80.0, 55.0), (-40.0, 55.0), (0.0, 55.0), (40.0, 55.0)] {
         s.place_at(x, y);
     }
@@ -352,7 +2138,7 @@ fn btt_overlap_rule_is_strict_at_apart() {
         (s.btt.layout().len() == 2, s.text())
     };
     let refused = "Too close to another target".to_owned();
-    let placed = "2/30   A place  B undo  + start  ·  R trace  ZR options".to_owned();
+    let placed = "2/30   A place  B remove  + start  ·  L + stick snap  ·  R trace  ZR options".to_owned();
     assert_eq!(second(7, 0), (false, refused.clone()), "7.0 apart, along x");
     assert_eq!(second(8, 0), (true, placed.clone()), "exactly 8.0 apart, along x: accepted");
     assert_eq!(second(0, 7), (false, refused.clone()), "7.0 apart, along y");
@@ -378,99 +2164,98 @@ fn btt_overlap_rule_is_strict_at_apart() {
     assert_eq!(s.btt.layout(), [[0.0, 15.0], [8.0, 15.0], [16.0, 15.0]]);
 }
 
-/// Row 27: the cursor stays in the placing box at full tilt in every direction; no stage read: ±90 and 0 to 80 above the
-/// ground; with the stage's camera range it is cut to what the camera shows.
-fn btt_cursor_clamp() {
-    assert_eq!(fallback(), [[-90.0, 90.0], [0.0, 80.0]]);
-    assert_eq!(bounds(None, None, 12.0)[1], [12.0, 92.0], "above the ground");
-    // Battlefield in the fixed camera (Eden d2-btt-cam-1): 6.89 x and 6.80 y canvas units a world unit, world (0, 0) at
-    // canvas (0, -172.26); its camera range [-170, 170, 130, -80]. On screen: x ±139.3, y -54.1 to 104.7.
-    let view = View([6.89, 6.80], [0.0, -172.26], [-170.0, 170.0], None);
-    let range = Some([-170.0, 170.0, 130.0, -80.0]);
-    let b = bounds(range, Some(view), 0.0);
-    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.1 && (a[1] - b[1]).abs() < 0.1;
-    assert!(near(b[0], [-135.3, 135.3]), "the view less a target's radius, inside the range: {:?}", b[0]);
-    assert!(near(b[1], [-10.0, 100.7]), "10 under the ground up to the view's top: {:?}", b[1]);
-    // A view wider than the range leaves the range.
-    let wide = bounds(Some([-100.0, 100.0, 60.0, -80.0]), Some(View([2.0, 2.0], [0.0, 0.0], [-100.0, 100.0], None)), 0.0);
-    assert_eq!(wide, [[-100.0, 100.0], [-10.0, 60.0]]);
-    for (range, view) in [(None, None), (range, Some(view))] {
-        let (mut s, b) = (Sim::placing(), bounds(range, view, 0.0));
-        s.btt.sense(range, 0.0);
-        s.btt.see(view);
-        s.btt.close_menu(true, true);
-        for stick in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0]] {
-            s.push(stick, 300);
-            let [x, y] = s.btt.cursor().unwrap();
-            assert!(x >= b[0][0] && x <= b[0][1] && y >= b[1][0] && y <= b[1][1], "{stick:?} left the box: {x} {y}");
-        }
-    }
-}
-/// Battlefield's fixed camera (`btt_cursor_clamp`), and a view of the same camera moving: its canvas origin `lift` canvas units
-/// lower, so the placing box it gives starts high above the ground (Eden rc14-int3-rr2-f1: the mode took the camera and the
-/// cursor, untouched, went from (-47, 15) to (-40.1, 117.6)).
-fn fixed_view() -> View {
-    View([6.89, 6.80], [0.0, -172.26], [-170.0, 170.0], None)
+#[test]
+fn placement_can_put_a_target_in_visible_offstage_air_from_a_platform_start() {
+    let mut sim = Sim::placing();
+    sim.btt.sense(Some(TEST_BLAST), 24.129);
+    sim.btt.close_menu(true, true);
+    sim.push([-1.0, 0.0], 52);
+    sim.push([0.0, -1.0], 48);
+    let at = sim.btt.cursor().unwrap();
+    assert!(at[0] < -80.0 && at[1] < -45.0, "open air left of Battlefield: {at:?}");
+    sim.tap(&[A]);
+    assert_eq!(sim.btt.layout(), [at]);
 }
 
-fn moving_view(lift: f32) -> View {
-    View([6.89, 6.80], [0.0, -172.26 - lift], [-170.0, 170.0], None)
-}
-
-/// Placing on Battlefield with the fixed camera settled (three layout ticks of the same view): the cursor's start.
-fn placing_settled() -> (Sim, [f32; 2]) {
+/// The center can reach each real blast boundary. Camera projection and
+/// fighter height do not reduce the movement rectangle.
+fn btt_cursor_clamps_only_to_blast_bounds() {
     let mut s = Sim::placing();
-    s.btt.sense(Some([-170.0, 170.0, 130.0, -80.0]), 0.0);
-    for _ in 0..3 {
-        s.btt.see(Some(fixed_view()));
+    let blast = [[-231.0, -140.0], [240.0, 190.0]];
+    s.btt.sense(Some(blast), 0.0);
+    for (stick, axis, stop) in [
+        ([1.0, 0.0], 0, 240.0),
+        ([-1.0, 0.0], 0, -231.0),
+        ([0.0, 1.0], 1, 190.0),
+        ([0.0, -1.0], 1, -140.0),
+    ] {
+        s.push(stick, 300);
+        assert_eq!(s.btt.cursor().unwrap()[axis], stop);
     }
-    s.btt.close_menu(true, true);
-    let start = s.btt.cursor().unwrap();
-    (s, start)
+    s.push([1.0, 1.0], 300);
+    assert_eq!(s.btt.cursor(), Some(blast[1]));
+    s.push([-1.0, -1.0], 300);
+    assert_eq!(s.btt.cursor(), Some(blast[0]));
 }
 
-/// A camera change alone never moves the cursor from a spot inside the settled view: through a camera that moves (a new view
-/// every layout tick, boxes that leave the start out) and back to the settled one, polls with no input keep the start.
-fn btt_cursor_stays_through_a_camera_change() {
-    let (mut s, start) = placing_settled();
-    assert_eq!(start, [0.0, 15.0]);
-    for k in 0..8 {
-        s.btt.see(Some(moving_view(900.0 - 40.0 * k as f32)));
-        s.idle(1);
-        assert_eq!(s.btt.cursor(), Some(start), "the camera moving (tick {k}) dragged the cursor");
+fn btt_placement_cursor_uses_the_same_solid_boundary_while_held() {
+    let mut s = Sim::placing();
+    s.btt.cursor = [-85.0, -8.0];
+    for _ in 0..8 {
+        s.btt.feed_cursor(Pad { stick: [1.0, 0.0], ..Pad::default() }, [0.0; 2], |_, _, to| [to[0].min(-80.0), to[1]]);
     }
-    for _ in 0..4 {
-        s.btt.see(Some(fixed_view()));
-        s.idle(1);
-    }
-    assert_eq!(s.btt.cursor(), Some(start), "inside the settled box: never moved");
+    assert_eq!(s.btt.cursor(), Some([-80.0, -8.0]));
+    s.btt.feed_cursor(Pad { stick: [-1.0, 0.0], ..Pad::default() }, [0.0; 2], |_, from, _| from);
+    assert_eq!(s.btt.cursor(), Some([-80.0, -8.0]), "hold when the outline is unavailable");
+    assert!(s.btt.layout().is_empty());
 }
 
-/// The cursor never stays off screen: a start the settled view leaves out is not moved while the camera changes, and is clamped
-/// into the box once the camera has settled (the same view three ticks running); the stick still clamps at once.
-fn btt_cursor_off_screen_is_clamped_once_settled() {
-    let (mut s, start) = placing_settled();
-    let range = Some([-170.0, 170.0, 130.0, -80.0]);
-    let far = moving_view(900.0);
-    let b = bounds(range, Some(far), 0.0);
-    assert!(start[1] < b[1][0], "the far view leaves the start out: {start:?} {b:?}");
+#[test]
+fn btt_active_pen_uses_the_same_solid_boundary() {
+    let mut s = Sim::placing();
+    s.tap(&[A]);
+    let mut submit = |_, _| panic!("holding the pen does not save a path");
+    let pad = Pad { held: bit(R), pressed: bit(R), ..Pad::default() };
+    let pad = s.btt.path_input(pad, &mut submit);
+    s.btt.feed_cursor(pad, [0.0; 2], |_, _, to| to);
+    assert!(s.btt.path_draft().is_some());
     for _ in 0..2 {
-        s.btt.see(Some(far));
-        s.idle(1);
-        assert_eq!(s.btt.cursor(), Some(start), "not before the camera has settled");
+        let pad = Pad { held: bit(R), stick: [1.0, 0.0], ..Pad::default() };
+        let pad = s.btt.path_input(pad, &mut submit);
+        s.btt.feed_cursor(pad, [0.0; 2], |_, from, to| {
+            assert_eq!(to[0], from[0] + 2.0);
+            [1.0, to[1]]
+        });
+        assert_eq!(s.btt.cursor(), Some([1.0, 15.0]));
     }
-    s.btt.see(Some(far));
-    s.idle(1);
-    let [x, y] = s.btt.cursor().unwrap();
-    assert_eq!((x, y), (start[0], b[1][0]), "clamped once settled: onto the box's bottom edge, x kept");
-    s.btt.see(Some(far));
-    s.idle(3);
-    assert_eq!(s.btt.cursor(), Some([x, y]), "settled: no further change");
-    // A new camera move, then the stick: a moved cursor is clamped into the box of the moment, as before.
-    s.btt.see(Some(moving_view(400.0)));
-    s.push([0.0, -1.0], 200);
-    let now = bounds(range, Some(moving_view(400.0)), 0.0);
-    assert_eq!(s.btt.cursor().unwrap()[1], now[1][0], "the stick clamps at once");
+}
+
+fn btt_cursor_stays_free_when_blast_bounds_are_unreadable() {
+    let mut s = Sim::placing();
+    s.btt.sense(None, 40.0);
+    s.push([1.0, 0.0], 10);
+    assert_eq!(s.btt.cursor(), Some([20.0, 15.0]));
+    s.btt.sense(Some(TEST_BLAST), 80.0);
+    s.idle(10);
+    assert_eq!(s.btt.cursor(), Some([20.0, 15.0]));
+    s.push([0.0, -1.0], 1);
+    assert_eq!(s.btt.cursor(), Some([20.0, 13.0]));
+}
+
+#[test]
+fn btt_ready_requires_a_fresh_stick_after_input_ownership_returns() {
+    for (movement, attack) in [([1.0, 0.0], [0.0; 2]), ([0.0; 2], [1.0, 0.0])] {
+        let mut s = ready_with_three();
+        s.btt.feed(Pad::default());
+        s.btt.interrupt_input();
+        let tilted = Pad { stick: movement, ..Pad::default() };
+        s.btt.feed_cursor(tilted, attack, |_, _, to| to);
+        assert_eq!(s.btt.phase(), Phase::Ready, "a held stick on handback is not a fresh edge");
+        assert_eq!(s.btt.frames, 0);
+        s.btt.feed(Pad::default());
+        s.btt.feed_cursor(tilted, attack, |_, _, to| to);
+        assert_eq!(s.btt.phase(), Phase::Running, "a fresh tilt after gameplay neutral starts Ready");
+    }
 }
 
 /// Row 28: X with no targets is refused; with one or more it goes to Ready at 0:00.00; the clock starts on the first input,
@@ -490,10 +2275,43 @@ fn btt_ready_waits_for_input() {
         s.frame(&[], [0.0; 2]);
     }
     assert_eq!((s.btt.phase(), s.text()), (Phase::Ready, "0/3 0:00.00".to_owned()), "the clock waits");
+    // A right-stick attack after Retry does not move P1.
+    for direction in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+        let mut retry = ready_with_three();
+        retry.tap(&[A]);
+        retry.btt.reset();
+        retry.btt.feed_cursor(Pad { held: bit(PLUS), ..Pad::default() }, direction, |_, _, to| to);
+        retry.btt.feed_cursor(Pad::default(), direction, |_, _, to| to);
+        assert_eq!(retry.btt.phase(), Phase::Ready, "the right stick was already held through pause");
+        retry.btt.feed(Pad::default());
+        retry.btt.feed_cursor(Pad::default(), direction, |_, _, to| to);
+        assert_eq!(retry.btt.phase(), Phase::Running, "a fresh right-stick attack starts the clock without left-stick travel");
+        assert_eq!(pass(&mut retry.btt, &[hit_at([-20.0, 15.0])]), [[-20.0, 15.0]]);
+    }
+    let mut retry = ready_with_three();
+    let movement = Pad { stick: [1.0, 0.0], ..Pad::default() };
+    retry.btt.feed_cursor(Pad { held: bit(PLUS), ..movement }, [0.0; 2], |_, _, to| to);
+    retry.btt.feed_cursor(movement, [0.0; 2], |_, _, to| to);
+    assert_eq!(retry.btt.phase(), Phase::Ready, "held movement through pause");
+    retry.btt.feed_cursor(movement, [1.0, 0.0], |_, _, to| to);
+    assert_eq!(retry.btt.phase(), Phase::Running, "the other stick has its own fresh edge");
     // A stick inside the dead zone is not an input; a button is.
     s.frame(&[], [0.1, 0.1]);
     assert_eq!(s.btt.phase(), Phase::Ready);
-    s.frame(&[PLUS], [0.0; 2]);
+    s.tap(&[PLUS]);
+    pass(&mut s.btt, &[]);
+    assert_eq!((s.btt.phase(), s.text()), (Phase::Ready, "0/3 0:00.00".to_owned()), "opening Training pause");
+    s.frame(&[PLUS, A], [1.0, 0.0]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "native pause owns the button and stick on its opening poll");
+    s.frame(&[], [1.0, 0.0]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "holding that stick through pause is no new input");
+    s.frame(&[], [0.0; 2]);
+    s.frame(&[PLUS, A], [0.0; 2]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "native pause owns a simultaneous fighter button");
+    s.frame(&[], [0.0; 2]);
+    s.tap(&[crate::model::chords::logical::MINUS]);
+    assert_eq!(s.btt.phase(), Phase::Ready, "opening the TrainingRooms menu");
+    s.tap(&[A]);
     assert_eq!(s.btt.phase(), Phase::Running);
     for _ in 0..60 {
         pass(&mut s.btt, &[]);
@@ -659,11 +2477,11 @@ fn layout_save_makes_a_new_file_never_overwrites() {
     for _ in 0..2 {
         s.chord(true);
         match s.btt.take_ask() {
-            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
+            Some(Ask::Save(10, 3, at, 0, RuleHandle::ANY, _, 0)) => assert_eq!(at[..3], [[-20.0, 15.0], [0.0, 15.0], [20.0, 15.0]]),
             other => panic!("a new file each time: {other:?}"),
         }
     }
-    s.btt.adopt(three(), true);
+    s.btt.adopt(three(), SaveReceipt::Saved);
     assert_eq!(s.text(), "Saved: Layout 3 · Battlefield");
     s.idle(130);
     assert_eq!(s.text(), "3/30   1/3 Layout 3 · Battlefield: 1", "the new file is chosen, first of the five");
@@ -671,34 +2489,249 @@ fn layout_save_makes_a_new_file_never_overwrites() {
 
 fn held_save_snapshots_survive_undo_and_load_in_input_order() {
     let mut s = Sim::placing();
-    s.btt.sense(Some([-240.0, 240.0, 190.0, -140.0]), 0.0);
-    let first = [0.0, -8.0];
-    let second = [20.0, -8.0];
+    let first = [0.03, 18.01];
+    let second = [22.01, 18.01];
+    let held = |s: &mut Sim, held, pressed, save, load| {
+        s.btt.feed_cursor(Pad { held, pressed, save, load, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    };
     for point in [first, second] {
         s.btt.cursor = point;
-        s.tap(&[A]);
+        held(&mut s, bit(A), bit(A), false, false);
+        held(&mut s, 0, 0, false, false);
     }
-    s.chord(true);
-    let before_undo = s.btt.take_ask();
-    s.tap(&[B]);
-    s.chord(true);
-    let after_undo = s.btt.take_ask();
+    held(&mut s, 0, 0, true, false);
+    let mut before_undo = s.btt.take_ask().unwrap();
+    held(&mut s, bit(B), bit(B), false, false);
+    held(&mut s, 0, 0, true, false);
+    let mut after_undo = s.btt.take_ask().unwrap();
+    assert!(before_undo.save_needs_check() && after_undo.save_needs_check());
 
     let loaded = hot("held-course", "Held course", &[[60.0, -8.0]]);
-    s.btt.adopt(five_of(&[loaded]), false);
-    s.chord(false);
+    s.btt.adopt(five_of(&[loaded]), SaveReceipt::Listed);
+    held(&mut s, 0, 0, false, true);
+    assert!(s.btt.pending_hot().is_some());
+    assert!(s.btt.take_ask().is_none());
+    assert!(s.btt.layout().is_empty(), "A and Save cannot publish unverified points");
+    let classify = |point| if point == second { PointCheck::InsideSolid } else { PointCheck::Legal };
+    assert_eq!(before_undo.check_save(classify), 1);
+    assert_eq!(after_undo.check_save(classify), 0);
+    for (saved, omitted) in [(before_undo, 1), (after_undo, 0)] {
+        assert!(!saved.save_needs_check());
+        match saved {
+            Ask::Save(10, 1, at, 0, RuleHandle::ANY, _, actual) => {
+                assert_eq!((at[0], actual), (first, omitted));
+            }
+            other => panic!("held save: {other:?}"),
+        }
+    }
+    s.btt.check_placements(classify);
+    s.btt.commit_hot_load();
     assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "held-course"));
-    s.btt.check_placements(|_| panic!("loading retires the previous layout's pending placements"));
+    s.btt.check_placements(|_| panic!("loaded courses keep their original positions"));
     assert_eq!(s.btt.layout(), &[[60.0, -8.0]]);
+}
 
-    match before_undo {
-        Some(Ask::Save(10, 2, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[..2], [first, second]),
-        other => panic!("first held save: {other:?}"),
+#[test]
+fn a_saved_layout_with_refusals_names_the_omission_in_the_btt_strip() {
+    let mut s = Sim::placing();
+    s.btt.adopt(three(), SaveReceipt::Omitted);
+    assert_eq!(s.text(), "Saved · refused targets left out · Layout 3 · Battlefield");
+    s.idle(130);
+    assert_eq!(s.text(), "0/30   1/3 Layout 3 · Battlefield: 1");
+}
+
+#[test]
+fn paused_course_requests_name_the_action_and_ready_honors_step_handback() {
+    for (entry, text) in [
+        (Some(PathEntry::Trace), "Step to open Trace"),
+        (Some(PathEntry::Options), "Step to open Target options"),
+        (Some(PathEntry::Preview), "Step to preview course"),
+        (None, "Step to start course"),
+    ] {
+        assert_eq!(PlacementStep::notice(PlacementStep::start(entry) as u8), Some(text));
     }
-    match after_undo {
-        Some(Ask::Save(10, 1, at, 0, RuleHandle::ANY, _)) => assert_eq!(at[0], first),
-        other => panic!("second held save: {other:?}"),
+    let mut mode = Btt::IDLE;
+    mode.phase = Phase::Ready;
+    let step = Pad { held: bit(ZL), pressed: bit(ZL), ..Pad::default() };
+    mode.ready_buttons(step, u16::MAX);
+    assert!(!mode.placement_step_admitted(step, 0, true), "a held menu button is still owned");
+    mode.ready_buttons(Pad::default(), 0);
+    assert!(mode.placement_step_admitted(step, 0, true));
+    let pad = mode.ready_buttons(step, mode.placement_step_taken(true));
+    assert_eq!(pad.pressed, 0, "the finishing step cannot start the race");
+}
+
+#[test]
+fn one_frame_prompts_for_plain_placement_then_its_held_save() {
+    let mut s = Sim::placing();
+    let text = |btt: &Btt, held_save| PlacementStep::notice(btt.placement_step(held_save) as u8);
+    assert_eq!(text(&s.btt, false), None);
+    s.btt.cursor = [3.0, 18.0];
+    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    assert!(s.btt.path_draft().is_none());
+    assert_eq!(text(&s.btt, false), Some("Step to place target"));
+    assert_eq!(s.btt.layout().len(), 0);
+    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    let mut ask = s.btt.take_ask().unwrap();
+    assert!(ask.save_needs_check());
+    assert_eq!(text(&s.btt, true), Some("Step to check targets and save layout"));
+    assert_eq!(s.btt.layout().len(), 0);
+
+    assert_eq!(ask.check_save(|_| PointCheck::Legal), 0);
+    s.btt.check_placements(|_| PointCheck::Legal);
+    assert_eq!(text(&s.btt, false), None);
+    assert_eq!(s.btt.layout(), &[[3.0, 18.0]]);
+    assert!(s.text().starts_with("1/30"));
+}
+
+#[test]
+fn cold_cursor_step_uses_the_visible_one_frame_a_and_save_point() {
+    let mut s = Sim::placing();
+    let at = witness_open_cursor(&mut s.btt);
+    let a_point = [at[0] + 1., at[1]];
+    let requested = [a_point[0], a_point[1] + 1.];
+    let pad = Pad { stick: [0.5, 0.0], pressed: bit(A), held: bit(A), ..Pad::default() };
+    s.btt.feed_cursor_with(pad, [0.0; 2], true, |_, _, _| None);
+    assert_eq!(painted_cursor(&s.btt), Some(a_point));
+    s.btt.feed_cursor_with(Pad { stick: [0.0, 0.5], save: true, ..Pad::default() }, [0.0; 2], true, |_, _, _| None);
+    assert!(s.btt.cursor_move_pending());
+    assert_eq!(painted_cursor(&s.btt), Some(requested));
+    assert!(s.btt.layout().is_empty());
+    let mut save = s.btt.take_ask().unwrap();
+    assert!(save.save_needs_check());
+
+    s.btt.resolve_cursor_move(|_| panic!("the previous witness is still current"), |from, to| {
+        assert_eq!((from, to), (at, requested));
+        Some((to, None))
+    });
+    assert_eq!(painted_cursor(&s.btt), Some(requested));
+    assert!(!s.btt.cursor_move_pending());
+    s.btt.resolve_cursor_move(|_| panic!("no replay"), |_, _| panic!("no backlog"));
+    save.check_save(|point| { assert_eq!(point, a_point); PointCheck::Legal });
+    s.btt.check_placements(|point| { assert_eq!(point, a_point); PointCheck::Legal });
+    assert_eq!(s.btt.layout(), &[a_point]);
+    match save {
+        Ask::Save(_, 1, saved, ..) => assert_eq!(saved[0], a_point),
+        other => panic!("held Save lost its chord-time point: {other:?}"),
     }
+}
+
+#[test]
+fn cold_cursor_origin_is_reproved_after_reset_stage_change_and_reentry() {
+    let mut s = Sim::placing();
+    let request = Pad { stick: [0.5, 0.0], ..Pad::default() };
+    let queue = |btt: &mut Btt| { btt.feed_cursor_with(request, [0.0; 2], false, |_, _, _| None); };
+
+    witness_open_cursor(&mut s.btt);
+    queue(&mut s.btt);
+    s.btt.resolve_cursor_move(|_| panic!("previous witnessed origin is still current"), |_, to| Some((to, None)));
+    for retire in [Btt::reset as fn(&mut Btt), |btt| { btt.enter(11); }, |btt| {
+        btt.close_menu(false, false);
+        btt.close_menu(true, true);
+    }] {
+        queue(&mut s.btt);
+        retire(&mut s.btt);
+        witness_open_cursor(&mut s.btt);
+    }
+
+    let at = s.btt.cursor();
+    s.btt.reset();
+    queue(&mut s.btt);
+    s.btt.resolve_cursor_move(|_| None, |_, _| panic!("an unproved start cannot move"));
+    assert_eq!(painted_cursor(&s.btt), None);
+    assert_eq!(s.btt.cursor(), at);
+}
+
+#[test]
+fn a_later_load_cannot_retarget_a_start_accepted_while_placement_is_held() {
+    let mut s = Sim::placing();
+    let start_layout = [[-10.0, 15.0], [11.0, 15.0]];
+    s.place_at(start_layout[0][0], start_layout[0][1]);
+    let later = hot("other-course", "Other course", &[[50.0, 18.0]]);
+    s.btt.adopt(five_of(&[later]), SaveReceipt::Listed);
+
+    s.btt.cursor = start_layout[1];
+    let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
+    poll(&mut s, Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
+    poll(&mut s, Pad::default());
+    poll(&mut s, Pad { held: bit(PLUS), pressed: bit(PLUS), ..Pad::default() });
+    assert_eq!(s.btt.phase(), Phase::Placing);
+    assert!(s.btt.start_queued);
+    poll(&mut s, Pad::default());
+    poll(&mut s, Pad { held: bit(ZL) | bit(DPAD_UP), load: true, ..Pad::default() });
+    assert!(s.btt.pending_hot().is_none(), "the later Load cannot pass an accepted Start");
+
+    s.btt.check_placements(|_| PointCheck::Legal);
+    s.btt.commit_hot_load();
+    assert_eq!(s.btt.phase(), Phase::Ready);
+    assert_eq!(s.btt.layout(), &start_layout);
+    assert_eq!(s.btt.red_mask().count_ones(), 2);
+    assert_eq!(s.btt.course_rules(), RuleHandle::ANY);
+    assert!(s.btt.take_ask().is_none(), "no later binding may precede this Start");
+}
+
+#[test]
+fn simultaneous_load_and_start_use_the_loaded_red_count_after_a_held_a() {
+    for loaded_red in [false, true] {
+        let mut s = Sim::placing();
+        let mut other = hot("other-course", "Other course", &[[50.0, 18.0]]);
+        other.purple = u64::from(!loaded_red);
+        s.btt.adopt(five_of(&[other]), SaveReceipt::Listed);
+        s.btt.cursor = [-11.0, 18.0];
+        let poll = |s: &mut Sim, p| s.btt.feed_cursor(p, [0.0; 2], |_, _, to| to);
+        poll(&mut s, Pad { held: bit(A), pressed: bit(A), ..Pad::default() });
+        poll(&mut s, Pad::default());
+        poll(&mut s, Pad { held: bit(PLUS), pressed: bit(PLUS), load: true, ..Pad::default() });
+        assert!(s.btt.pending_hot().is_some());
+        s.btt.check_placements(|_| if loaded_red { PointCheck::InsideSolid } else { PointCheck::Legal });
+        assert_eq!(s.btt.phase(), Phase::Placing, "never start from the outgoing course");
+        s.btt.commit_hot_load();
+        assert_eq!(s.btt.layout(), &[[50.0, 18.0]]);
+        assert_eq!(s.btt.red_mask().count_ones(), u32::from(loaded_red));
+        assert_eq!(s.btt.phase(), if loaded_red { Phase::Ready } else { Phase::Placing });
+        assert_eq!(s.btt.take_reload(), loaded_red);
+        assert!(matches!(s.btt.take_ask(), Some(Ask::Use(10, id, _)) if id.as_str() == "other-course"));
+    }
+}
+
+#[test]
+fn a_newer_complete_save_does_not_get_an_older_partial_saves_warning() {
+    let mut s = Sim::placing();
+    // The writer completed the partial save first, then made Layout 3 newest.
+    let receipt = SaveReceipt::Listed.after_save(true).after_save(false);
+    s.btt.adopt(three(), receipt);
+    assert_eq!(s.text(), "Layouts saved · refused targets left out");
+    s.idle(130);
+    assert_eq!(s.text(), "0/30   1/3 Layout 3 · Battlefield: 1");
+}
+
+#[test]
+fn a_single_save_can_only_name_its_own_layout() {
+    let mut s = Sim::placing();
+    // A later Use or a removed file can leave a different layout first.
+    let receipt = SaveReceipt::Listed.after_save(true).without_name();
+    s.btt.adopt(three(), receipt);
+    assert_eq!(s.text(), "Saved · refused targets left out");
+}
+
+#[test]
+fn an_entirely_unread_held_save_has_nothing_to_write() {
+    let mut s = Sim::placing();
+    s.btt.feed_cursor(Pad { held: bit(A), pressed: bit(A), ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    s.btt.feed_cursor(Pad { save: true, ..Pad::default() }, [0.0; 2], |_, _, to| to);
+    let mut ask = s.btt.take_ask().unwrap();
+    assert_eq!(ask.check_save(|_| PointCheck::Unread), 1);
+    assert!(matches!(ask, Ask::Discard));
+    s.btt.refused_save();
+    assert_eq!(s.text(), "No layout saved · all targets were refused");
+    // The independent successful Save has no omissions of its own. Discarding
+    // a wholly refused request must not add a result to the writer batch.
+    s.btt.adopt(three(), SaveReceipt::Listed.after_save(false));
+    assert_eq!(s.text(), "Saved: Layout 3 · Battlefield");
+    s.btt.close_menu(false, false);
+    assert!(!s.btt.placement_pending());
+    s.btt.check_placements(|_| panic!("cancelled placements cannot be checked"));
+    assert!(s.btt.layout().is_empty());
 }
 
 /// Row 42 (btt-5): the Load chord puts the chosen layout's targets back, still Placing, and uses its file (the writer moves
@@ -706,7 +2739,7 @@ fn held_save_snapshots_survive_undo_and_load_in_input_order() {
 fn layout_load_puts_the_targets_back() {
     let mut s = Sim::placing();
     s.place_at(0.0, 15.0);
-    s.btt.adopt(three(), false);
+    s.btt.adopt(three(), SaveReceipt::Listed);
     s.tap(&[ZL, DPAD_RIGHT]);
     s.tap(&[ZL, DPAD_RIGHT]);
     assert_eq!(s.text(), "1/30   2/3 Ledge trap: 2");
@@ -716,7 +2749,7 @@ fn layout_load_puts_the_targets_back() {
     assert_eq!(s.btt.phase(), Phase::Placing, "still in Placing, to edit or start");
     // The writer's answer: the used file is now the newest; the choice stays on it.
     let f = *s.btt.five();
-    s.btt.adopt(five_of(&[f[1].unwrap(), f[0].unwrap(), f[2].unwrap()]), false);
+    s.btt.adopt(five_of(&[f[1].unwrap(), f[0].unwrap(), f[2].unwrap()]), SaveReceipt::Listed);
     s.idle(130);
     assert_eq!(s.text(), "2/30   1/3 Ledge trap: 2");
     s.tap(&[PLUS]);
@@ -740,9 +2773,9 @@ fn layout_chords_step_the_hot_five() {
     assert_eq!((s.text(), s.btt.layout().len()), ("No saved layouts on this stage yet".to_owned(), 1));
     s.tap(&[ZL, Y]);
     assert_eq!((s.text(), s.btt.take_ask().is_none()), ("No saved layouts on this stage yet".to_owned(), true));
-    s.btt.adopt(three(), false);
+    s.btt.adopt(three(), SaveReceipt::Listed);
     s.idle(130);
-    assert_eq!(s.text(), "1/30   A place  B undo  + start  ·  R trace  ZR options", "nothing chosen yet");
+    assert_eq!(s.text(), "1/30   A place  B remove  + start  ·  L + stick snap  ·  R trace  ZR options", "nothing chosen yet");
     let mut seen = vec![];
     for k in [DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
         s.tap(&[ZL, k]);
@@ -764,7 +2797,7 @@ fn layout_chords_step_the_hot_five() {
     assert!(s.btt.five().iter().all(Option::is_none));
     // Outside Placing the save-state chords are not ours: nothing is asked, and the controller stays the game's.
     let mut r = ready_with_three();
-    r.btt.adopt(three(), false);
+    r.btt.adopt(three(), SaveReceipt::Listed);
     let pad = Pad { held: bits(&[ZL, DPAD_DOWN]), pressed: bits(&[ZL, DPAD_DOWN]), save: true, ..Pad::default() };
     assert!(!r.btt.feed(pad), "not hidden from the game");
     assert!(r.btt.take_ask().is_none());
@@ -947,7 +2980,7 @@ fn btt_compact_hud_geometry() {
 
 fn btt_compact_hud_text() {
     let mut s = Sim::placing();
-    assert_eq!(s.text(), "0/30   A place  B undo  + start");
+    assert_eq!(s.text(), "0/30   A place  B undo  + start  ·  L + stick snap");
     s.tap(&[A]);
     s.tap(&[PLUS]);
     assert_eq!(s.text(), "0/1 0:00.00");
@@ -1232,7 +3265,7 @@ fn thirty_targets_and_undo_clear_kinds() {
         s.tap(&[A]);
         assert_eq!(s.btt.layout().len(), (i + 1).min(30));
     }
-    assert_eq!(s.text(), "30 targets: B removes the last");
+    assert_eq!(s.text(), "30 targets: B removes a target");
     assert!(s.btt.look().iter().flatten().all(|(_, look)| !look.purple));
 }
 
@@ -1265,7 +3298,7 @@ fn plus_is_consumed_in_placing_through_release() {
     use crate::model::chords::{self, bit, logical_set, Sample};
     let source = include_str!("../runtime/features/chords.rs");
     assert!(source.contains("if modal || accepted || btt_placing"));
-    assert!(source.contains("|| btt_plus_keep != 0"));
+    assert!(source.contains("|| handback & chords::bit::PLUS_MASK != 0"));
     let sample = Sample::of(5, bit::PLUS, bit::PLUS);
     assert_ne!(sample.pressed & (1 << PLUS), 0);
     assert_eq!(chords::Detector::new().take_placing(), (false, false));
@@ -1296,6 +3329,88 @@ fn reload_wiring_orders_layout_asks_before_race_loads() {
     assert_eq!(gate.state(), new + 3);
     gate.finish(new + 3);
     assert_eq!(gate.state() & CourseStart::MASK, 0);
+}
+
+#[test]
+fn btt_snap_borrows_the_completed_tech_walk_and_picker() {
+    let btt = include_str!("../runtime/features/btt.rs");
+    let poll = btt.split_once("pub unsafe fn poll(").unwrap().1
+        .split_once("fn stop_trace_pen(").unwrap().0;
+    let pass = btt.split_once("unsafe fn pass(").unwrap().1
+        .split_once("fn load_course_for_play(").unwrap().0;
+    let scan = pass.find("tech::snap_scan(").expect("the admitted fighter pass must step the snap walk");
+    assert!(pass[..scan].contains("owns_terrain_pass(at, stage)"));
+    assert!(pass[..scan].contains("Phase::Placing"));
+    assert!(!poll.contains("tech::snap_scan("));
+    assert!(poll.contains("tech::snap_hover("));
+
+    let tech = include_str!("../runtime/features/tech.rs");
+    let floors = tech.split_once("unsafe fn floors(").unwrap().1
+        .split_once("unsafe fn snap_scan(").unwrap().0;
+    let scan = tech.split_once("unsafe fn snap_scan(").unwrap().1
+        .split_once("fn snap_hover(").unwrap().0;
+    assert!(floors.contains("advance_surface_walk(") && scan.contains("advance_surface_walk("));
+    let hover = tech.split_once("fn snap_hover(").unwrap().1
+        .split_once("pub unsafe fn init(").unwrap().0;
+    assert!(hover.contains("VIEW.try_lock()"));
+    assert!(hover.contains("RESET_OUTLINE"));
+    assert!(hover.contains("view.discovery.walked(&view.surfaces)"));
+    assert!(hover.contains("btt_terrain::snap_surface("));
+    let terrain = include_str!("btt_terrain.rs");
+    let proof = terrain.split_once("fn snap_surface(").unwrap().1
+        .split_once("fn signed_edge(").unwrap().0;
+    assert!(proof.contains("picker::project_hover(") && proof.contains("shallow_side("));
+    assert!(!hover.contains("natives::") && !hover.contains("NativeSource"));
+
+    let picker = include_str!("tech/picker.rs");
+    let feed = picker.split_once("pub fn feed(").unwrap().1
+        .split_once("pub fn placing_motion(").unwrap().0;
+    assert!(feed.contains("project_hover("));
+}
+
+#[test]
+fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_writes() {
+    let source = include_str!("../runtime/features/btt.rs");
+    let step = source.split_once("fn publish_step(").unwrap().1
+        .split_once("static POST_SIM_ATTEMPT").unwrap().0;
+    assert!(step.contains("let held_save = ASKS.has_held()"));
+    assert!(step.contains("mode.placement_pending() || held_save"));
+    assert!(step.contains("terrain_pending || mode.cursor_move_pending()"));
+    assert!(step.contains("super::game_speed::current() == crate::model::game_speed::Speed::OneFrame"));
+    assert!(step.contains("PATH_STEP.store(if permit { STEP_NEEDED | prompt }"));
+    let hud = source.split_once("pub fn hud()").unwrap().1.split_once("pub fn stage()").unwrap().0;
+    assert!(hud.contains("step_notice(&mode)"));
+    let poll = source.split_once("pub unsafe fn poll(").unwrap().1.split_once("fn stop_trace_pen(").unwrap().0;
+    assert!(poll.rfind("dispatch(&mut mode, true, save_at)").unwrap()
+        < poll.rfind("publish_path_input(&mode, true)").unwrap());
+    let check = source.split_once("unsafe fn check_placements_live(").unwrap().1
+        .split_once("unsafe fn pass(").unwrap().0;
+    let save = check.find("ask.check_save(|point| check(point, None))").unwrap();
+    let live = check.find("mode.check_placements_with(").unwrap();
+    assert!(check.find("*epoch != save_at").unwrap() < save && save < live);
+
+    let pass = source.split_once("unsafe fn pass(").unwrap().1
+        .split_once("fn load_course_for_play(").unwrap().0;
+    let warm = pass.find("btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage))").unwrap();
+    let prepare = pass.find("super::egg_zone::prepare_body(at, stage)").unwrap();
+    assert!(warm < prepare && pass[warm..prepare].contains('{'));
+    assert!(pass[..warm].trim_end().ends_with("if blast.is_some() &&"));
+    let native = pass.find("check_placements_live(&mut mode").unwrap();
+    let movement = pass.find("move_cursor_live(&mut mode, at, stage, save_at)").unwrap();
+    assert!(pass[..movement].contains("&& owns_terrain_pass(at, stage)"));
+    assert!(native < movement);
+    assert!(!poll.contains("move_cursor_live("));
+    let owner = source.split_once("fn owns_terrain_pass(").unwrap().1
+        .split_once("fn certify_loaded_terrain(").unwrap().0;
+    assert!(owner.contains("natives::module_accessor(0)"));
+    let load = pass.find("commit_hot_load(&mut mode").unwrap();
+    let trace = pass.find("mode.sample_path_cursor(true").unwrap();
+    assert!(pass.find("BTT.try_lock()").unwrap() < native && native < load && load < trace);
+
+    let writer = source.split_once("pub(super) fn service(").unwrap().1;
+    assert!(writer.find("if !ask.save_needs_check() && epoch == save_epoch()").unwrap()
+        < writer.find("btt::save_new_with_paths").unwrap());
+    assert!(writer.contains("Ask::Save(..) | Ask::Discard => Ok(())"));
 }
 
 #[test]
@@ -1341,7 +3456,7 @@ fn layout_at_file_limit() -> Layout {
         purple: Vec::new(), start_save: None, paths: None,
         precision: CoursePrecision {
             selections: Vec::new(),
-            options: CourseOptions { flash: true, counters: true, random: false },
+            options: CourseOptions { flash: true, counters: true, random: false, any_hit: false },
         },
     };
     let size = |layout: &Layout| serde_json::to_vec(layout).unwrap().len();
@@ -1449,15 +3564,15 @@ fn precision_course_handles_follow_load_save_retry_and_stage_return() {
             key: crate::model::trace_hit::TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x5678, ordinal: 0 },
             number: 1,
         }],
-        options: CourseOptions { flash: true, counters: false, random: false },
+        options: CourseOptions { flash: true, counters: false, random: false, any_hit: false },
     };
     first.rules = bank.intern(&precision);
-    sim.btt.adopt(five_of(&[first]), false);
+    sim.btt.adopt(five_of(&[first]), SaveReceipt::Listed);
     assert_eq!(sim.btt.course_rules(), RuleHandle::ANY, "adopting hot files is no load");
     sim.chord(false);
     assert_eq!(sim.btt.course_rules(), first.rules);
     sim.chord(true);
-    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _)) if rules == first.rules));
+    assert!(matches!(sim.btt.take_ask(), Some(Ask::Save(10, 1, _, 0, rules, _, 0)) if rules == first.rules));
     sim.tap(&[PLUS]);
     sim.btt.reset();
     assert_eq!(sim.btt.course_rules(), first.rules);
@@ -1497,7 +3612,7 @@ fn reclaiming_course_rules_keeps_all_durable_roots_and_drops_old_edits() {
     sim.btt.replace_course_rules(active);
     let mut saved = hot("saved", "Saved", &[[1.0, 15.0]]);
     saved.rules = adopted;
-    sim.btt.adopt(five_of(&[saved]), false);
+    sim.btt.adopt(five_of(&[saved]), SaveReceipt::Listed);
 
     let game = sim.btt.course_rule_roots();
     assert!(game.contains(&kept));
@@ -1561,7 +3676,7 @@ fn precision_course_best_uses_rules_options_and_attempt_assignments() {
             key: crate::model::trace_hit::TraceKey { kind: 8, motion: 0x1234, slot: 1, part: 0, line: 0x5678, ordinal: 0 },
             number: 1,
         }],
-        options: CourseOptions { flash: true, counters: true, random: true },
+        options: CourseOptions { flash: true, counters: true, random: true, any_hit: false },
     };
     let mut changed = rules.clone();
     changed.options.flash = false;
@@ -1614,9 +3729,9 @@ fn case_table() {
         ("btt_rows_and_help", btt_rows_and_help as fn()),
         ("btt_placing_inputs", btt_placing_inputs as fn()),
         ("btt_overlap_rule_is_strict_at_apart", btt_overlap_rule_is_strict_at_apart as fn()),
-        ("btt_cursor_clamp", btt_cursor_clamp as fn()),
-        ("btt_cursor_stays_through_a_camera_change", btt_cursor_stays_through_a_camera_change as fn()),
-        ("btt_cursor_off_screen_is_clamped_once_settled", btt_cursor_off_screen_is_clamped_once_settled as fn()),
+        ("btt_cursor_clamps_only_to_blast_bounds", btt_cursor_clamps_only_to_blast_bounds as fn()),
+        ("btt_placement_cursor_uses_the_same_solid_boundary_while_held", btt_placement_cursor_uses_the_same_solid_boundary_while_held as fn()),
+        ("btt_cursor_stays_free_when_blast_bounds_are_unreadable", btt_cursor_stays_free_when_blast_bounds_are_unreadable as fn()),
         ("btt_ready_waits_for_input", btt_ready_waits_for_input as fn()),
         ("btt_run_and_best", btt_run_and_best as fn()),
         ("btt_restart", btt_restart as fn()),
@@ -1635,7 +3750,7 @@ fn case_table() {
         ("btt_best_pool_retains_sixteen_fifo_layouts", btt_best_pool_retains_sixteen_fifo_layouts as fn()),
         ("btt_compact_hud_geometry", btt_compact_hud_geometry as fn()),
         ("btt_compact_hud_text", btt_compact_hud_text as fn()),
-        ("placement_snaps_a_target_above_solid_stage", placement_snaps_a_target_above_solid_stage as fn()),
+        ("placement_certifies_each_held_target_in_order_without_snapping", placement_certifies_each_held_target_in_order_without_snapping as fn()),
         ("btt_placing_motion_matches_original_bytes", btt_placing_motion_matches_original_bytes as fn()),
         ("btt_projectiles_use_owned_native_hits", btt_projectiles_use_owned_native_hits as fn()),
         ("projectile_grade_needs_owner", projectile_grade_needs_owner as fn()),

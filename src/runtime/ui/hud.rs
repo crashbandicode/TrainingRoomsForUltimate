@@ -6,11 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use skyline::nn::ui2d::Layout;
 
+use crate::model::practice_games::TargetHudOwner;
 use crate::runtime::features::btt::CourseHud;
 
 /// `layout` is the layout being ticked, `name` its name bytes (e.g. `info_training`).
 /// The foreground BTT renderer can supply annotations for the sample it draws.
-pub(crate) type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8], course: Option<&mut CourseHud>);
+pub(crate) type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, course: Option<&mut CourseHud>, border: &mut Option<[f32; 2]>);
 
 const SLOTS: usize = 8;
 static DRAWS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
@@ -25,15 +26,17 @@ pub(crate) fn register(draw: HudDraw) -> bool {
     false
 }
 
-pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], mut course: Option<&mut CourseHud>) {
+pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, mut course: Option<&mut CourseHud>) -> Option<[f32; 2]> {
+    let mut border = None;
     for slot in &DRAWS {
         let value = slot.load(Ordering::Acquire);
         if value != 0 {
             // SAFETY: only `register` stores a non-zero value, and it stores a `HudDraw`.
             let draw: HudDraw = core::mem::transmute::<usize, HudDraw>(value);
-            draw(layout, name, course.as_deref_mut());
+            draw(layout, name, owner, course.as_deref_mut(), &mut border);
         }
     }
+    border
 }
 /// The game's HUD layouts the menu hides while it shows (SPEC-core-05 §2: "The game HUD is also hidden while the
 /// plugin menu is open"): their root panes go invisible for the menu and visible again after it. The `hud` setting

@@ -1,6 +1,7 @@
 //! The features' hooks (the rules are in `model`): package 1's three, and package 2's CPU behaviours.
 
 pub mod btt;
+mod target_precision;
 mod btt_terrain;
 pub(crate) mod lockon;
 pub mod btt_projectiles;
@@ -13,6 +14,7 @@ pub mod cpu_level;
 pub mod game_speed;
 pub mod hide_cpu;
 pub mod hitbox;
+pub(crate) mod hitbox_choice;
 pub mod hud_draw;
 pub mod input_delay;
 pub mod input_display;

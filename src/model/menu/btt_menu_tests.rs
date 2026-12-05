@@ -60,7 +60,7 @@ fn place_targets_closes_the_menu_with_a_request() {
     assert!(out.place_targets && out.start == Some(Game::Btt) && !out.changed);
     assert!(!m.take_outbox().place_targets, "taken once");
     use crate::model::btt::PathEntry;
-    for (key, entry) in [("btt_trace_path", PathEntry::Trace), ("btt_path_options", PathEntry::Options)] {
+    for (key, entry) in [("btt_trace_path", PathEntry::Trace), ("btt_path_options", PathEntry::Options), ("btt_preview_course", PathEntry::Preview)] {
         let mut m = menu();
         m.activate(row(key));
         let out = m.take_outbox();
@@ -119,8 +119,33 @@ fn unavailable_projectiles_leave_melee_and_placement_usable() {
 }
 
 #[test]
+fn any_hit_is_a_course_option_and_can_restore_the_selection_mode() {
+    let mut m = menu();
+    let requirement = row("btt_requirement");
+    m.cycle(requirement, false);
+    assert_eq!(m.value(requirement), RowValue::Choice(Some(2)), "Any hit is available from the default");
+    let off = m.take_outbox().course_options.expect("write the course option");
+    assert_eq!(serde_json::to_value(off).unwrap()["any"], true);
+    m.cycle(requirement, true);
+    assert_eq!(m.value(requirement), RowValue::Choice(Some(0)));
+    assert_eq!(m.take_outbox().course_options, Some(crate::model::btt::CourseOptions::default()));
+}
+
+#[test]
+fn retained_choice_visibility_tracks_course_adoption_while_any_hit_is_active() {
+    let mut menu = menu();
+    assert!(!menu.env().course_has_choices);
+    let options = crate::model::btt::CourseOptions { any_hit: true, ..Default::default() };
+    menu.bind_course(1, options, crate::model::storage::FixedPath::new(), true);
+    assert!(menu.env().course_has_choices);
+    assert_eq!(menu.value(row("btt_requirement")), RowValue::Choice(Some(2)));
+    menu.bind_course(2, options, crate::model::storage::FixedPath::new(), false);
+    assert!(!menu.env().course_has_choices);
+}
+
+#[test]
 fn precision_options_follow_the_loaded_course() {
-    let options = crate::model::btt::CourseOptions { random: true, flash: false, counters: true };
+    let options = crate::model::btt::CourseOptions { random: true, flash: false, counters: true, any_hit: false };
     let mut menu = Menu::new(Settings::factory(), Env { course_options: options, ..Env::default() });
     assert_eq!(menu.value(row("btt_accuracy")), RowValue::Choice(Some(1)));
     assert_eq!(menu.value(row("btt_requirement")), RowValue::Choice(Some(1)));

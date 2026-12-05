@@ -1,5 +1,70 @@
 # Decisions for the operator
 
+## Eggs-ercise hitbox selection (2026-12-04)
+
+The operator requested specific move parts for Eggs-ercise and assigned the change to v0.5.1. The pre-release design uses the same trace recorder, editor, selected list, contact rules and precision display as Break the Targets. Each game's settings identify its own selections.
+
+| Decision in this candidate | Player-visible effect |
+| --- | --- |
+| Put Hitboxes after Breaks on | Record and review a move from the Eggs page. The existing aerial and damage rules still apply. |
+| Keep the requirement for each egg until it breaks or expires | A wrong hit leaves the target moving. Random per target shows the chosen number at the egg. Flash and accuracy use the existing precision controls. |
+| Save the numbered keys, requirement and feedback options in Eggs settings | Saved defaults include the choices and independent projectile switch. The raw take lasts for the session. Named drill setups belong to Guard the Edge, Juggler and Ledge Trap. |
+| Use the same rules in Training and the practice-enabled waiting room | The hidden Sandbag helps native lock-on moves aim at a disc in Training. The waiting room uses the target geometry. Ordinary online matches do not run the practice game. |
+| Compare results within the active ruleset | Fighter, goal, selected keys, requirement and projectile eligibility determine the Eggs best. The flash and accuracy display switches do not affect it. |
+
+Runtime and hardware validation are pending for this pre-release.
+
+## Break the Targets terrain contact (2026-12-04)
+
+> I mean but what does being a hair inside the stage look like? If it's virtually indistinguishable and still allows the player to hit it just the same I would allow it. WOuld be useful to see though
+
+> thousandth of a unit doesn't sound like a problem to me. I don't know what the benefit of being that strict is in general could you elaborate? what else is being rejected?
+
+> Not needed rejecting those is overkill.
+
+The operator approved up to **0.001 world units of inward depth**, measured perpendicular to a solid face at every point on the leg. The operator requested ordinary gameplay footage of the target reaching the endpoint and being hit there. That is one hundredth of the 0.1-unit editor grid and at most 0.007 pixel in the measured Fixed views on Battlefield, Final Destination, Big Battlefield and Training. The disc radius is 4 units and each break-helper sphere has radius 1.725.
+
+### Known limit
+
+The plugin checks the solid face returned by the guarded native ray and the geometry it already holds for the span. Each interior interval of the copied outline must fit within the depth limit of a real boundary segment. A leg may graze a surface for a longer distance while remaining within that depth.
+
+The native ray uses single-precision ranking. It can hide an unlisted solid extremely close to the path, especially when the path and the solid are nearly parallel. The operator accepted that residual ambiguity. Unreadable native data still stops certification, and releasing the button keeps the verified prefix.
+
+<a id="btt-placement-bounds"></a>
+## Break the Targets placement bounds (2026-12-04)
+
+The operator's decisions at 16:55:56Z, 17:04:50Z, 17:23:19Z, 17:36:53Z and 18:06:40Z apply in Training and Local Wireless waiting-room practice.
+
+| Decision | Behaviour |
+| --- | --- |
+| Solid terrain | Placement and path drawing use the same cursor movement. The cursor stops at the first solid face. A diagonal push slides along its finite boundary. Open air under the stage remains accessible by going around the body. |
+| Cursor checks | Input uses the cached main outline and the last four solid faces found during this placement session. The main outline covers only the connected body. The admitted Player 1 fighter pass certifies each new span with live terrain reads, including when the outline is warm. During running play the HUD draws the latest certified point. |
+| Waiting-room parity | In Training and the active local waiting room the admitted fighter pass attempts to warm the main outline. The same live movement check works when the outline is unavailable. |
+| Placing with A | A chain of certified spans from witnessed air clears the terrain check at the exact reached point. The chain belongs to the placement session, stage and outline epoch. A point without a current chain needs an independent air witness. A clip refuses the requested point. The 0.001-world-unit inward-depth rule applies to solid contact. Previously saved static anchors retain their positions on Load. |
+| Pass-through platforms | The cursor and traced paths may cross them. A target's disc or center may overlap the face, including its ends. This withdraws the earlier proposed radius rule and removes the exact-face placement refusal. |
+| Off-screen cursor | An outward arrow on the padded view edge replaces the crosshair while the logical cursor is outside the camera view. Placement still uses the logical point inside the blast lines. |
+
+**One Frame limit.** While paused, the provisional crosshair can briefly enter an undiscovered disconnected solid. The next fighter pass moves it back to the certified position.
+A queues the exact point shown. The fighter pass checks the entire span to a provisional point from the last certified origin, or uses the independent air witness if the chain is unavailable.
+
+**Held Save limit.** Saving before the next fighter pass omits a queued center without an axial air witness, or refuses the save if no targets remain. Step once, then save the confirmed target.
+The demonstrated case uses a synthetic four-box fixture. The 18:06:40Z decision judged a second certificate in the mailbox unnecessary for the stock stages tested.
+
+[Technical notes](TECHNICAL.md#break-the-targets-terrain)
+
+<a id="btt-placement-snap"></a>
+## Break the Targets surface snap (2026-12-04)
+
+The 19:07:21Z decision sets the controls for ordinary placement in Training and solo Local Wireless waiting-room practice. Pro Controller L engages snap. On GameCube, hold the physical R trigger and move the stick or D-pad to engage it. Pressing A with the trigger held also engages snap and places at the snapped point. A stationary trigger tap over a target opens Target N on release. Moving while holding the trigger cancels that tap. No hold timer is involved. A shortcut that already owns the pad keeps it through release.
+
+The 20:07:11Z decision gives all placement actions one rule when another control returns the pad. Each button already down must be physically released before it can act again. This includes B used to close a panel or cancel a trace, and Plus held while closing the menu. The same owner withholds that held button from the game through its release. A fresh Plus in Placing starts the course. A fresh Plus in Ready opens the stock Training pause menu.
+
+The 20:45:18Z decision gives a live pen or snap gesture its shoulder and movement directions. Directional shortcuts made from those inputs wait until the gesture ends. On Pro, R plus D-pad Up can open Game speed away from a target. Over a target the same upward stroke draws the path. Layout selection, Save, Load and reset keep their usual priority when they require another button.
+
+The cursor chooses from the same stationary targetable surface set and nearest-point calculation as Tech practice. Stick and D-pad move the aim freely to select among floors, walls, ceilings and pass-through platforms in range. Releasing the hold without steering keeps the exact projected world point. Ordinary A can then place there. The exact Battlefield L11 example is the shared hardware and Eden acceptance row.
+
+[Technical notes](TECHNICAL.md#break-the-targets-terrain)
+
 <a id="btt-moving-targets"></a>
 ## Break the Targets: moving targets on a traced path (2026-12-03): decided (operator): the defaults; v0.5.0
 
@@ -10,6 +75,8 @@ Shown the choices below, the operator answered:
 > defaults are fine
 
 A placed red or purple target gets a path. Every chosen-hitbox feature works on a target that moves.
+
+On 2026-12-04 the operator added **Any hit** to Target requirements. It keeps the selected hitboxes for the next time the player chooses Any selected or Random per target. Review Trace also lets the player remove individual saved choices or clear the list with a second Y press. Each saved layout keeps its requirement setting.
 
 | Choice | Decided | Alternative not taken |
 | --- | --- | --- |
@@ -31,6 +98,34 @@ A placed red or purple target gets a path. Every chosen-hitbox feature works on 
 ![Race: a moving red target shows its number and its required hitbox](decisions/btt-paths-04-race.png)
 
 The pictures are schematics, not game screens. Estimated price: 590–920 lines, 8–17 KiB of NRO, up to 5.5 KiB of BSS, no new hook. Built for v0.5.0. The release adds 52 KiB of NRO and 640 bytes of raw BSS, with the same 423 reserved BSS pages and no new hooks. A path's speed is stored as a number in the course file, so more steps need no new file format.
+
+## Break the Targets menu groups (2026-12-04): decided (operator)
+
+> also the menu seems a bit long and could probably use some organization or simplification any thoughts?
+
+> yes do the grouped menu in the corrected v0.5.0
+
+> six rows is fine
+
+The six-row layout was approved at 14:06Z. Paths adds a menu route to the course-wide preview in the [moving-targets decision](#btt-moving-targets).
+
+| Top row | Opens or shows |
+| --- | --- |
+| Start / Stop | Placing targets, Ready or Running |
+| Place targets | The placement view |
+| Paths ▸ | Trace target path, Target options, Preview course |
+| Hitboxes ▸ | Record Trace, Review Trace, Target requirements, Projectiles break targets, Wrong hit flash, Accuracy tracking |
+| Saved layouts | The stage’s layout list |
+| Run settings ▸ | Start from save state, Hit streak, CPU during a game |
+
+Record Trace and Projectiles break targets are always shown. Review Trace needs a session take. Target requirements, Wrong hit flash and Accuracy tracking also appear when the course holds hitbox choices from a saved layout. Those rows stay visible with choices retained under Any hit.
+
+The placement shortcuts still open their original controls. The stage’s layout list still opens directly and CPU during a game shares its setting with Eggs-ercise.
+
+![Six rows on the Break the Targets menu](decisions/btt-menu-groups.png)<br>
+*Break the Targets menu. Eden, 2026-12-04, build 9ae9e298.*
+
+Full 1920×1080 frame at 1.06 s in `menu-groups`, from the Surface run `btt-menu-groups-surface-4` using Eden’s built-in H.264 NVENC recorder.
 
 ## Release pages and hardware evidence (2026-12-03): decided (operator)
 

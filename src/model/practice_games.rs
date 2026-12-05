@@ -4,6 +4,19 @@
 //! its mode now; the key and the stored length are unchanged, and the Off an older file stored reads as the first mode.
 //! Also the games' bounded results (`best_time`, `record_time`, `result_tick`).
 
+/// The activity shown for the practice session the menu can stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionStatus { Preparing, PlacingTargets, Ready, Running, Finished }
+
+impl SessionStatus {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Preparing => "Preparing", Self::PlacingTargets => "Placing targets", Self::Ready => "Ready",
+            Self::Running => "Running", Self::Finished => "Finished",
+        }
+    }
+}
+
 /// The practice games, in the order of the Practice games list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Game {
@@ -15,6 +28,29 @@ pub enum Game {
     GuardEdge,
     Juggler,
     LedgeTrap,
+}
+
+/// The target game that owns this layout tick. Start and Stop publish the game
+/// immediately, even while One Frame holds every fighter callback.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TargetHudOwner { Other, Eggs, Btt }
+
+impl TargetHudOwner {
+    pub const fn from_active(game: Option<Game>) -> Self {
+        match game {
+            Some(Game::Eggs) => Self::Eggs,
+            Some(Game::Btt) => Self::Btt,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn eggs<T>(self, read: impl FnOnce() -> T) -> Option<T> {
+        (self == Self::Eggs).then(read)
+    }
+
+    pub fn btt<T>(self, read: impl FnOnce() -> T) -> Option<T> {
+        (self == Self::Btt).then(read)
+    }
 }
 
 impl Game {

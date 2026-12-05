@@ -6650,7 +6650,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "4f8141b80af6ab6d07309321c5bbf4a938c70019026958c57202be3912e6a4bd",
+   "dest_sha256": "5ef47ba3668a77cc6e59df01f6b66b331a50db94d1c0d9a79dcc333b614fc76f",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -8071,6 +8071,11 @@
      "reason": "The periodic worker services Target Trace once. A synchronous held Clip Editor play publishes the release to its existing block, preserving acknowledgement and trace ownership without putting a second block constructor on the Setup action stack.",
      "old": "\n/// The worker: what the open editor's selected handle shows goes to the fighters (`scrub_track`), and what they did\n/// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.\nfn scrub_service() {\n    use crate::engine::macro_ui::scrub_track::{Block, SLOT};\n    if target_trace::service() { return; }\n    let mut editor = EDITOR.lock().unwrap();\n    let Some(editor) = editor.as_mut() else {\n        SLOT.close();\n",
      "new": "\n/// The worker: what the open editor's selected handle shows goes to the fighters (`scrub_track`), and what they did\n/// with it comes back for the key line. With no editor nothing is asked, and the block is freed once no body is held.\n#[inline(never)]\nfn scrub_service() {\n    use crate::engine::macro_ui::scrub_track::{Block, SLOT};\n    let mut editor = EDITOR.lock().unwrap();\n    let Some(editor) = editor.as_mut() else {\n        SLOT.close();\n"
+    },
+    {
+     "reason": "In BTT Review, route L/R to the saved selections and Y to confirmed clear using the existing editor input dispatch.",
+     "old": "            Some(ClipAction::NextFighter) => (0, 1),\n            _ => (0, 0),\n        };\n        target_trace::input(delta, browse, p.b(), p.x(), p.a(), b.a());\n        return;\n    }\n    let held = controller.current_buttons;\n",
+     "new": "            Some(ClipAction::NextFighter) => (0, 1),\n            _ => (0, 0),\n        };\n        let previous = p.l() || (gcc && p.real_digital_l());\n        let next = p.r() || (gcc && p.real_digital_r());\n        target_trace::input(target_trace::ReviewInput {\n            delta, browse, selected: i32::from(next) - i32::from(previous),\n            back: p.b(), play: p.x(), confirm: p.a(), held_a: b.a(), clear: p.y(),\n        });\n        return;\n    }\n    let held = controller.current_buttons;\n"
     }
    ]
   },

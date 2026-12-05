@@ -1,6 +1,6 @@
-//! Attempt-local scoring, feedback and frozen random requirements for Break the Targets.
+//! Attempt-local scoring, feedback and frozen random requirements for the two target practice games.
 
-use super::{btt::MAX, cpu::rng::Rng, trace_hit::TraceKey};
+use super::{btt::{CoursePrecision, MAX}, cpu::rng::Rng, eggs, trace_hit::{TraceHit, TraceKey}};
 
 pub const FLASH_TICKS: u32 = 30;
 
@@ -68,6 +68,7 @@ impl Summary {
 #[derive(Clone, Copy, Default)]
 struct Target {
     rule: Option<NumberedRule>,
+    serial: Option<u32>,
     flash: Option<u32>,
 }
 
@@ -170,6 +171,7 @@ impl Attempt {
         let mut rng = Rng::new(seed);
         let mut signature = 0;
         for (i, target) in self.targets.iter_mut().enumerate() {
+            target.serial = None;
             target.rule = count.filter(|_| red_mask >> i & 1 != 0).map(|n| {
                 let rule = rule_at(rng.below(n) as usize);
                 signature = add_rule(signature, i, rule);
@@ -187,6 +189,19 @@ impl Attempt {
         self.summary = Summary::default();
         for target in &mut self.targets {
             target.flash = None;
+        }
+    }
+
+    /// Replace one target in an ongoing attempt. Motion of the same target keeps its
+    /// number, contact history and feedback. Its replacement starts with a fresh slot.
+    pub fn ensure_target(&mut self, index: usize, serial: u32, rule: impl FnOnce() -> Option<NumberedRule>) {
+        if !self.is_red(index) || self.targets[index].serial == Some(serial) { return; }
+        self.targets[index] = Target { serial: Some(serial), rule: rule(), flash: None };
+        let bit = 1 << index;
+        self.broken &= !bit;
+        for part in &mut self.parts {
+            part.contacted &= !bit;
+            part.last_wrong[index] = f32::NAN;
         }
     }
 
@@ -324,6 +339,24 @@ struct SlotContacts {
     wrong: u32,
 }
 
+/// A drawn target accepts a capsule overlap. A native CPU accepts the attack
+/// slot that its damage transaction identified, even beyond the drawn disc.
+#[derive(Clone, Copy)]
+pub enum ContactTarget {
+    Disc([f32; 2]),
+    Defender { object: u32, slot: u8 },
+}
+
+impl ContactTarget {
+    fn depth(self, hit: &TraceHit) -> Option<f32> {
+        match self {
+            Self::Disc(position) => eggs::depth(&hit.pill, position),
+            // Only the verdict is used for a native receiver. Its own hit handler grades spacing.
+            Self::Defender { object, slot } => (object == hit.object && slot == hit.key.slot).then_some(0.0),
+        }
+    }
+}
+
 /// Preallocated per-pass contact evidence. A checked stamp represents all
 /// eligible active parts, including sources whose volumes miss every target.
 pub struct ScoringFrame {
@@ -350,6 +383,41 @@ impl ScoringFrame {
         self.slots.clear();
         self.best.fill(None);
         self.overflow = false;
+    }
+
+    /// Track every eligible issuer, including misses. A single sample can cover
+    /// many placed targets, or one flying target with a native contact receipt.
+    pub fn candidate(
+        &mut self, attempt: &Attempt, definition: &CoursePrecision, candidate: TraceHit,
+        (breaks_on, aerial): (u8, bool), targets: impl IntoIterator<Item = (usize, ContactTarget)>,
+        mut observed: impl FnMut(usize, Option<f32>, bool),
+    ) {
+        let part = Part { object: candidate.object, part: candidate.key.part };
+        let clock = IssuerClock {
+            execution: candidate.execution, frame: candidate.motion_frame, stopped: candidate.stopped,
+        };
+        let slot = self.track(part, clock, candidate.rehit);
+        if !eggs::counts(breaks_on, aerial, candidate.pill.3) { return; }
+        let rules = definition.required_hits();
+        let selected = rules.is_empty() || rules.iter().any(|entry| entry.key.matches(candidate.key));
+        for (index, target) in targets {
+            let depth = target.depth(&candidate);
+            let accepted = depth.is_some() && attempt.accepts(index, candidate.key, |_| selected);
+            observed(index, depth, accepted);
+            if let Some(depth) = depth {
+                self.overlap(index, slot, candidate.object, depth, accepted);
+            }
+        }
+    }
+
+    /// Projectiles Off with no key restriction: each native damage event
+    /// supplies its own issuer and slot, including an entry-0 partner fighter.
+    pub fn native_body_contact(
+        &mut self, object: u32, hit: Option<(bool, f32)>, rule: u8,
+    ) {
+        if hit.is_some_and(|(aerial, power)| power.is_finite() && power > 0.0 && eggs::counts(rule, aerial, power)) {
+            self.overlap(0, None, object, 0.0, true);
+        }
     }
 
     pub fn track(&mut self, part: Part, clock: IssuerClock, interval: u16) -> Option<usize> {
@@ -447,3 +515,7 @@ fn add_rule(signature: u64, target: usize, rule: NumberedRule) -> u64 {
 #[cfg(test)]
 #[path = "btt_precision_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "practice_hitbox_tests.rs"]
+mod practice_hitbox_tests;

@@ -184,7 +184,7 @@ fn plus_passthrough_and_suppression() {
     d.poll(&with_plus, plus, false);
     assert!(d.is_pending(Request::OpenMenu));
     let runtime = include_str!("../src/runtime/features/chords.rs");
-    assert!(runtime.contains("if modal || accepted || btt_placing || btt_plus_keep != 0 {") && runtime.contains("chords::modal_plus("));
+    assert!(runtime.contains("if modal || accepted || btt_placing || handback & chords::bit::PLUS_MASK != 0 {") && runtime.contains("chords::modal_plus("));
     // The modal clear keeps a mark in previous, but no current or edge bit.
     assert_eq!(model::chords::modal_plus(0, [bit::PLUS, 0, bit::PLUS, 0]),
                (bit::PLUS, [0, bit::PLUS, 0, 0]));
@@ -499,9 +499,10 @@ fn what_a_wizard_took_reaches_the_detector_inside_the_polls_one_lock() {
     let lock = poll.find("STATE.lock()").unwrap();
     let own = poll.find("detector.own(took);").expect("the detector owns what the last poll's wizard took");
     let owned = poll.find("detector.poll_owned(set, sample, block, wizard)").unwrap();
-    let hide = poll.find("let hide = placing ||").unwrap();
+    let placing = poll.find("let other_placing = placing ||").expect("the other placement wizards contribute ownership");
+    let hide = poll.find("let hide = other_placing ||").expect("the final decision includes the placement wizards");
     let store = poll.find("WIZARD_TOOK.store(if hide && wizard { u32::from(sample.held) } else { 0 }, Ordering::Relaxed);").expect("only a poll the wizard took is recorded");
-    assert!(took < lock && lock < own && own < owned && owned < hide && hide < store);
+    assert!(took < lock && lock < own && own < owned && owned < placing && placing < hide && hide < store);
     assert_eq!(poll.matches("STATE.lock()").count(), 1);
 }
 

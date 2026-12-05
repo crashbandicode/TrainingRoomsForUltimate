@@ -250,6 +250,11 @@ pub(super) fn tech_player_receipt() -> Result<Option<FrameReceipt>, ()> {
     role_adapter::try_player_receipt(|| CPU.try_lock(), try_role_scene().map_err(|_| ()))
 }
 
+/// Check the lifetime of a copied Tech outline from input without observing native state.
+pub(super) fn cached_tech_player_matches(receipt: FrameReceipt) -> bool {
+    CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu| cpu.roles.current(receipt)))
+}
+
 /// Create the state (boot, before any hook is installed).
 pub fn init(settings: CpuSettings, seed: u64) {
     *CPU.lock() = Some(Cpu::new(settings, seed));

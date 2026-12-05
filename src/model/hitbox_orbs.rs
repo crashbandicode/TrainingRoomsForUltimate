@@ -692,13 +692,15 @@ pub fn pane_tick(drawn: usize, shown: usize) -> Option<PaneTick> {
 /// The layout canvas (`panes`): 1920 x 1080, origin at the centre, y up.
 pub const CANVAS_HALF: [f32; 2] = [960.0, 540.0];
 
-/// Five dots pointing toward an off-canvas start, kept clear of the canvas edges.
-pub fn edge_pointer(point: [f32; 2]) -> Option<[[f32; 2]; 5]> {
-    if !point.into_iter().all(f32::is_finite)
-        || (point[0].abs() <= CANVAS_HALF[0] && point[1].abs() <= CANVAS_HALF[1])
-    {
-        return None;
-    }
+/// A finite projected point outside the layout canvas needs a border arrow.
+pub fn off_canvas(point: [f32; 2]) -> bool {
+    point.into_iter().all(f32::is_finite)
+        && (point[0].abs() > CANVAS_HALF[0] || point[1].abs() > CANVAS_HALF[1])
+}
+
+/// Draw the outward chevron for an off-screen practice point, dark silhouette first.
+pub fn draw_edge_pointer(point: [f32; 2], mut line: impl FnMut([[f32; 2]; 2], f32, [u8; 4])) -> bool {
+    if !off_canvas(point) { return false; }
     let bounds = [CANVAS_HALF[0] - 40.0, CANVAS_HALF[1] - 90.0];
     let tip = [point[0].clamp(-bounds[0], bounds[0]), point[1].clamp(-bounds[1], bounds[1])];
     let delta = [point[0] - tip[0], point[1] - tip[1]];
@@ -711,7 +713,14 @@ pub fn edge_pointer(point: [f32; 2]) -> Option<[[f32; 2]; 5]> {
         tip[0] - along * dir[0] + across * perp[0],
         tip[1] - along * dir[1] + across * perp[1],
     ];
-    Some([tip, arm(14.0, 10.0), arm(14.0, -10.0), arm(28.0, 20.0), arm(28.0, -20.0)])
+    // The backing extends beyond both ends of each gold stroke, including the tip.
+    for across in [-32.0, 32.0] {
+        line([arm(56.0, across * (56.0 / 52.0)), arm(-4.0, across * (-4.0 / 52.0))], 24.0, [8, 8, 8, 255]);
+    }
+    for across in [-32.0, 32.0] {
+        line([arm(52.0, across), tip], 12.0, super::panes::linear([255, 221, 105, 255]));
+    }
+    true
 }
 
 /// The half screen size the game's `world_to_screen` falls back to when its size words are 0 (`main+0x44728b8`,

@@ -87,6 +87,9 @@ pub fn start(game: Game, how: How) {
     if game == Game::Btt && scene != start_scene {
         return;
     }
+    if game == Game::Btt && how.btt_path_entry.is_some_and(|entry| super::btt::open_placing_entry(start_scene, entry)) {
+        return;
+    }
     // A running game's settings apply at its next Start: each game latches its own here or when the Start reaches it.
     super::btt::COURSE.cancel();
     super::states::cancel_buffs();
@@ -144,6 +147,18 @@ pub fn finish(game: Game) {
     let word = ACTIVE.load(Ordering::Acquire);
     if word as u8 == game.code() {
         let _ = ACTIVE.compare_exchange(word, word & !GAME_MASK, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+/// A session stays stoppable while the player is setting it up or viewing its result.
+pub fn session_status(game: Game) -> crate::model::practice_games::SessionStatus {
+    use crate::model::practice_games::SessionStatus;
+    match game {
+        Game::Btt => super::btt::session_status(),
+        Game::Eggs if super::hitbox::eggs_finished() => SessionStatus::Finished,
+        Game::Tech if super::tech::starting() || super::tech::placing() || super::tech::wizard_active() => SessionStatus::Preparing,
+        Game::GuardEdge | Game::Juggler | Game::LedgeTrap if super::edge_juggle::wizard_active() => SessionStatus::Preparing,
+        _ => SessionStatus::Running,
     }
 }
 

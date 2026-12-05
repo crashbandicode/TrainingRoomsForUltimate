@@ -15,6 +15,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering::{AcqRel, Acqu
 const EMPTY: u8 = 0;
 const WRITING: u8 = 1;
 const FULL: u8 = 2;
+const HELD: u8 = 3;
 
 pub struct Mailbox<T: Copy, const N: usize> {
     slots: [UnsafeCell<MaybeUninit<(u64, T)>>; N],
@@ -27,8 +28,9 @@ pub struct Mailbox<T: Copy, const N: usize> {
     high_water: AtomicU32,
 }
 
-// SAFETY: a slot's cell is written only by the poster that moved it to WRITING, and read only by the one consumer while it is FULL;
-// FULL is published with Release and observed with Acquire, and only the consumer moves a FULL slot back to EMPTY.
+// SAFETY: a slot's cell is mutated only by the thread that claimed it for WRITING. The
+// consumer reads only FULL slots and alone returns them to EMPTY. Both HELD and FULL
+// publish initialized data with Release, paired with Acquire on the next owner.
 unsafe impl<T: Copy + Send, const N: usize> Sync for Mailbox<T, N> {}
 
 impl<T: Copy, const N: usize> Default for Mailbox<T, N> {
@@ -51,13 +53,23 @@ impl<T: Copy, const N: usize> Mailbox<T, N> {
 
     /// Post `message` (any thread). Never waits; returns false and counts a drop when every slot is full.
     pub fn post(&self, message: T) -> bool {
+        self.post_with_state(message, FULL)
+    }
+
+    /// Reserve the message's place in input order. A held message and its successors
+    /// cannot be delivered until its producer calls `resolve_held`.
+    pub fn post_held(&self, message: T) -> bool {
+        self.post_with_state(message, HELD)
+    }
+
+    fn post_with_state(&self, message: T, ready: u8) -> bool {
         for (i, state) in self.state.iter().enumerate() {
             if state.compare_exchange(EMPTY, WRITING, Acquire, Relaxed).is_ok() {
                 // The number is taken after the claim: a full mailbox uses none, so the consumer never waits on a gap that cannot fill.
                 let seq = self.seq.fetch_add(1, AcqRel);
-                // SAFETY: the slot is ours between WRITING and FULL.
+                // SAFETY: the slot is ours until publication.
                 unsafe { (*self.slots[i].get()).write((seq, message)) };
-                state.store(FULL, Release);
+                state.store(ready, Release);
                 // Waiting now, this one included. A drain in progress has not stored `next` yet, so this can be high by what it
                 // is delivering: an upper bound, capped at N. Raised only when it grows; nothing here waits.
                 let waiting = (seq + 1).saturating_sub(self.next.load(Relaxed)).min(N as u64) as u32;
@@ -71,8 +83,27 @@ impl<T: Copy, const N: usize> Mailbox<T, N> {
         false
     }
 
-    /// The consumer: hand the posted messages to `f` in posting order. A message whose predecessor is still being written stays in
-    /// its slot until a later drain (never waits). Returns how many were delivered.
+    /// Resolve held messages in place. The producer owns their contents through
+    /// this call. A cancelled message can be replaced with a consumer no-op.
+    /// Serialize calls if two resolvers could publish conflicting outcomes.
+    pub fn resolve_held(&self, mut resolve: impl FnMut(&mut T)) {
+        for (i, state) in self.state.iter().enumerate() {
+            if state.compare_exchange(HELD, WRITING, Acquire, Relaxed).is_ok() {
+                // SAFETY: only the resolver can write this initialized slot.
+                resolve(unsafe { &mut (*self.slots[i].get()).assume_init_mut().1 });
+                state.store(FULL, Release);
+            }
+        }
+    }
+
+    /// Whether a posted message still needs its producer to resolve it.
+    pub fn has_held(&self) -> bool {
+        self.state.iter().any(|state| state.load(Acquire) == HELD)
+    }
+
+    /// The consumer: hand ready messages to `f` in posting order. A message whose
+    /// predecessor is being written or held stays queued until a later drain.
+    /// Never waits. Returns how many were delivered.
     pub fn drain(&self, f: impl FnMut(T)) -> usize {
         let mut scratch = [(0, 0); N];
         self.drain_with_scratch(&mut scratch, f)

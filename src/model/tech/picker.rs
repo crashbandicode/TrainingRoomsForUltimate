@@ -51,6 +51,30 @@ impl Spot {
             .is_some_and(|now| self.line.stationary(now))
     }
 }
+/// Camera bounds shared by the Tech picker and the BTT surface preview.
+pub fn picker_range(range: [f32; 4]) -> bool {
+    range.into_iter().all(f32::is_finite) && range[0] < range[1] && range[3] < range[2]
+}
+
+/// Move the free point before finding its nearest targetable surface.
+pub fn project_hover(
+    surfaces: &Surfaces,
+    cursor: Vec2,
+    motion: [f32; 2],
+    range: [f32; 4],
+    kind: Option<Kind>,
+) -> (Vec2, Option<Spot>) {
+    let free = Vec2 {
+        x: (cursor.x + motion[0]).clamp(range[0], range[1]),
+        y: (cursor.y + motion[1]).clamp(range[3], range[2]),
+    };
+    let spot = Spot::nearest(surfaces, free, kind).filter(|spot| {
+        let p = spot.point();
+        p.x >= range[0] && p.x <= range[1] && p.y >= range[3] && p.y <= range[2]
+    });
+    (free, spot)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     None,
@@ -128,16 +152,11 @@ impl Picker {
         range: [f32; 4],
         kind: Option<Kind>,
     ) -> Pick {
-        if !range.into_iter().all(f32::is_finite) || range[0] >= range[1] || range[3] >= range[2] {
+        if !picker_range(range) {
             return Pick::None;
         }
         let motion = self.placing_motion(&pad);
-        self.cursor.x = (self.cursor.x + motion[0]).clamp(range[0], range[1]);
-        self.cursor.y = (self.cursor.y + motion[1]).clamp(range[3], range[2]);
-        self.hovered = Spot::nearest(surfaces, self.cursor, kind).filter(|spot| {
-            let p = spot.point();
-            p.x >= range[0] && p.x <= range[1] && p.y >= range[3] && p.y <= range[2]
-        });
+        (self.cursor, self.hovered) = project_hover(surfaces, self.cursor, motion, range, kind);
         if pad.held & (1 << ZL) != 0 {
             return Pick::None;
         }

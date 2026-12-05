@@ -90,6 +90,13 @@ pub const fn step_take(style: u32, hold_open: bool, owned: u32) -> u32 {
     step_mask(style) & if hold_open { u32::MAX } else { owned }
 }
 
+/// Which step bits to hide from the lobby reader and the post-mapping Training reader.
+pub const fn step_routing(style: u32, taken: u32, mapped: u32, handback: u32, admitted: bool) -> (u32, u32) {
+    let step = step_mask(style);
+    let exempt = if admitted { step } else { 0 };
+    (taken | (mapped | handback) & !exempt, taken | (handback & step) & !exempt)
+}
+
 /// The step bits the last poll took out of the controller's current set while they were down. The game's reader
 /// (`FUN_0177e8f0`: Training's step at `.1556a78`/`.1556ae0`, a press is `just_down & current`, a hold `current`) runs
 /// after the mapping call, so the bits are not put back; the pause check (`.1558e20`) is the same reader, kept from
