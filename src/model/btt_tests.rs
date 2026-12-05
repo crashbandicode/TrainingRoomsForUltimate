@@ -169,6 +169,182 @@ fn btt_ready_native_plus_handback_never_pauses_from_the_inherited_hold() {
     assert_eq!(mode.phase(), Phase::Ready, "a real stock-pause press must not start the race");
 }
 
+// The red checkout predates the production suspension seam. Its adapter is the
+// existing suspended Ready/Placing branch of runtime/features/btt.rs.
+trait D03BaselineSuspend {
+    fn suspend_input(&mut self, pad: Pad, stock_pause_owner: bool) -> u16;
+}
+
+impl D03BaselineSuspend for Btt {
+    fn suspend_input(&mut self, pad: Pad, _: bool) -> u16 {
+        let before = self.game_button_mask(0);
+        if self.phase() == Phase::Placing {
+            self.placement_buttons(pad, u16::MAX);
+        } else {
+            self.ready_buttons(pad, u16::MAX);
+            self.interrupt_input();
+        }
+        self.game_button_mask(before)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum D03Route {
+    Ready,
+    StockPause,
+    TrMenu,
+    StockPauseAndTrMenu,
+}
+
+fn d03_refresh(previous: u32, current: u32) -> [u32; 4] {
+    [current, previous, current & !previous, previous & !current]
+}
+
+struct D03NativePoll {
+    style: u32,
+    plus_kept: u32,
+}
+
+impl D03NativePoll {
+    fn new(style: u32) -> Self {
+        Self { style, plus_kept: 0 }
+    }
+
+    // Returns the temporary mapping read and the raw sets restored to the
+    // controller. Stock Plus reads the latter, including any persistent clear.
+    fn poll(&mut self, mode: &mut Btt, route: D03Route, words: [u32; 4]) -> ([u32; 4], [u32; 4]) {
+        use crate::model::{chords::bit as raw, lobby_speed::StepKeep};
+
+        let (current, down) = StepKeep(self.plus_kept).seen(words);
+        let sample = chords::Sample::of(self.style, current, down);
+        let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
+        let handback = match (mode.phase(), route) {
+            (Phase::Off, _) => 0,
+            (_, D03Route::Ready) => {
+                let before = mode.game_button_mask(0);
+                let admitted = mode.ready_buttons(pad, 0);
+                mode.feed_cursor(admitted, [0.0; 2], |_, _, to| to);
+                mode.game_button_mask(before)
+            }
+            _ => mode.suspend_input(pad, route == D03Route::StockPause),
+        };
+
+        let mapped_hidden = chords::physical_mask(self.style, handback);
+        let modal = matches!(route, D03Route::TrMenu | D03Route::StockPauseAndTrMenu);
+        let (kept, restored) = if modal || mapped_hidden & raw::PLUS_MASK != 0 {
+            chords::modal_plus(self.plus_kept, words)
+        } else {
+            (0, words)
+        };
+        self.plus_kept = kept;
+        (restored.map(|word| word & !mapped_hidden), restored)
+    }
+}
+
+#[test]
+fn btt_ready_stock_pause_accepts_second_plus_after_physical_release() {
+    use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
+
+    let plus_down = |buttons: [u32; 4]| buttons[0] & buttons[2] & raw::PLUS != 0;
+    // The Switch input was measured at 88 ms. This host witness models the
+    // button sets for both five- and six-poll holds, with a real up poll.
+    for style in [5, STYLE_GAMECUBE] {
+        for polls in [5, 6] {
+            let sequence = |mode: &mut Btt| {
+                let mut native = D03NativePoll::new(style);
+                let (_, first) = native.poll(mode, D03Route::Ready, d03_refresh(0, raw::PLUS));
+                for _ in 1..polls {
+                    native.poll(mode, D03Route::StockPause, d03_refresh(raw::PLUS, raw::PLUS));
+                }
+                let (_, release) = native.poll(mode, D03Route::StockPause, d03_refresh(raw::PLUS, 0));
+                let (_, neutral) = native.poll(mode, D03Route::StockPause, [0; 4]);
+                let mark_after_up = native.plus_kept;
+                let (second_mapped, second) = native.poll(mode, D03Route::StockPause, d03_refresh(0, raw::PLUS));
+                (first, release, neutral, mark_after_up, second_mapped, second)
+            };
+
+            let (first, _, _, _, second_mapped, second) = sequence(&mut Btt::IDLE);
+            assert!(plus_down(first) && plus_down(second_mapped) && plus_down(second), "stopped stock control");
+
+            let mut sim = ready_with_three();
+            let layout = sim.btt.layout().to_vec();
+            let (first, release, neutral, mark_after_up, second_mapped, second) = sequence(&mut sim.btt);
+            assert_eq!(sim.btt.phase(), Phase::Ready);
+            assert_eq!(sim.btt.layout(), layout.as_slice());
+            assert!(plus_down(first), "Ready must let stock open Pause, style={style} polls={polls}");
+            assert_eq!((neutral, mark_after_up), ([0; 4], 0), "physical up must retire the mark");
+            assert!(plus_down(second_mapped) && plus_down(second),
+                "stock lost fresh second Plus, style={style} polls={polls} release={release:?} mapped={second_mapped:?} restored={second:?}");
+            assert_eq!(release, d03_refresh(raw::PLUS, 0), "stock must see the Pause-owned release");
+        }
+    }
+}
+
+#[test]
+fn btt_ready_stock_pause_button_ownership_matrix() {
+    use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
+
+    let common = [
+        raw::PLUS, raw::A, raw::B, raw::X, raw::Y, raw::DPAD_UP, raw::DPAD_DOWN,
+        raw::DPAD_LEFT, raw::DPAD_RIGHT, raw::L, raw::R, raw::ZR, raw::L_UP,
+        raw::L_DOWN, raw::L_LEFT, raw::L_RIGHT, raw::R_UP, raw::R_DOWN,
+        raw::R_LEFT, raw::R_RIGHT,
+    ];
+    for (style, extra) in [
+        (5, &[raw::ZL, raw::MINUS, raw::STICK_L, raw::STICK_R][..]),
+        (STYLE_GAMECUBE, &[raw::REAL_DIGITAL_L, raw::REAL_DIGITAL_R][..]),
+    ] {
+        for route in [D03Route::StockPause, D03Route::TrMenu, D03Route::StockPauseAndTrMenu] {
+            for button in common.into_iter().chain(extra.iter().copied()) {
+                let mut sim = ready_with_three();
+                let mode = &mut sim.btt;
+                let layout = mode.layout().to_vec();
+                let mut native = D03NativePoll::new(style);
+                native.poll(mode, D03Route::Ready, [0; 4]);
+                native.poll(mode, route, [0; 4]);
+
+                let logical = chords::Sample::of(style, button, button).held;
+                let first = d03_refresh(0, button);
+                let held = d03_refresh(button, button);
+                let up = d03_refresh(button, 0);
+                let samples = [
+                    native.poll(mode, route, first),
+                    native.poll(mode, route, held),
+                    native.poll(mode, route, up),
+                    native.poll(mode, route, first),
+                ];
+                for ((mapped, restored), physical) in samples.into_iter().zip([first, held, up, first]) {
+                    let stock = route == D03Route::StockPause;
+                    let expected_mapping = if !stock && logical != 0 { [0; 4] } else { physical };
+                    let expected_restored = if !stock && button == raw::PLUS { [0; 4] } else { physical };
+                    assert_eq!((mapped, restored), (expected_mapping, expected_restored),
+                        "style={style} route={route:?} button={button:#x} physical={physical:?}");
+                }
+
+                // The owner just returned Ready while this second press was still
+                // physically down. Even a rebuilt down word cannot start the race.
+                let (mapped, restored) = native.poll(mode, D03Route::Ready, first);
+                assert_eq!(mode.phase(), Phase::Ready, "inherited press style={style} route={route:?} button={button:#x}");
+                assert_eq!(mode.layout(), layout.as_slice());
+                if logical != 0 {
+                    assert_eq!(mapped, [0; 4], "inherited button leaked back to mapping");
+                }
+                if button == raw::PLUS {
+                    assert_eq!(restored, [0; 4], "the closing Plus must not reopen stock Pause");
+                }
+
+                native.poll(mode, D03Route::Ready, up);
+                let (mapped, restored) = native.poll(mode, D03Route::Ready, first);
+                assert_eq!((mapped, restored), (first, first),
+                    "a genuine new press must arrive, style={style} route={route:?} button={button:#x}");
+                if button == raw::A {
+                    assert_eq!(mode.phase(), Phase::Running, "only fresh Ready A starts the race");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn btt_ready_button_handback_requires_real_repress_and_observes_both_axes() {
     use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
