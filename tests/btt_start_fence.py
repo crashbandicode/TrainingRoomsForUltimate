@@ -100,9 +100,11 @@ struct RuleHandle(u32);
 impl RuleHandle { const ANY: Self = Self(0); }
 const MOVING_KEY_TAG: u64 = 0xff80_0000_0000_0000;
 mod btt {
+    pub use super::placing_navigation::PathEntry;
     #[derive(Clone, Copy, Eq, PartialEq)]
     #[repr(u8)]
     PLACEMENT_STEP
+    PLACEMENT_STEP_NOTICE
     pub type TerrainLoad = ();
     pub mod motion {
         SOURCE_PATH_SLOT
@@ -123,6 +125,7 @@ HOT
 #[derive(Clone, Copy, Debug)]
 ASK
 CHECK_SAVE_CONST
+CLAMP_TO_BLAST
 #[derive(Clone, Copy)]
 PLACEMENT_SCOPE
 #[derive(Clone, Copy, Debug)]
@@ -154,6 +157,7 @@ struct Btt {
     bursts: [Option<([f32; 2], u16)>; 2], frames: u32, left: u16, neutral_sticks: u8, clean: bool,
     reload: bool, was: u16, layout_pending: bool, msg: ((), u16), streak: Streak,
     attempt_change: Option<AttemptChange>, wrong_flash: u32, queued: u8, queued_purple: u32, start_queued: bool, rules: RuleHandle,
+    here: f32, cursor: [f32; 2], blast: Option<[[f32; 2]; 2]>, rep: u8,
     placement_revision: u32, terrain_load: Option<()>,
     queued_proof: PlacementProof, queued_snap:u32,
     course_signature: u64, assignment_signature: u64, five: [Option<Hot>; 1], ask: Option<Ask>,
@@ -161,6 +165,8 @@ struct Btt {
     path_signature: u64, path_generation: u32, poses: [[[f32; 2]; 6]; 2],
 }
 impl Btt {
+    CLOSE_MENU_FN
+    START_MODEL_FN
     fn done(&mut self) { self.phase = Phase::Done; }
     fn none(&mut self) {}
     fn say(&mut self, _: bool, _: std::fmt::Arguments) {}
@@ -264,7 +270,8 @@ static START_SAVE: AtomicBool = AtomicBool::new(true);
 enum Game { Btt }
 mod hitbox { pub fn target_buff_roles(_: super::Game) {} }
 mod states {
-    pub fn buff_hold() -> bool { false }
+    pub(super) static BUFF: super::AtomicBool = super::AtomicBool::new(false);
+    pub fn buff_hold() -> bool { BUFF.load(super::Ordering::Acquire) }
     pub fn request_buffs(_: ()) { panic!("the course restore must take precedence over buffs"); }
 }
 mod egg_zone {
@@ -458,6 +465,7 @@ fn main() {
         bursts: [None; 2], frames: 0, left: 0, neutral_sticks: 0, clean: false, reload: false, was: 0,
         layout_pending: false, msg: ((), 0), streak: Streak,
         attempt_change: None, wrong_flash: 0, queued: 0, queued_purple: 0, start_queued: false, rules: RuleHandle(0),
+        here: 0., cursor: [0.; 2], blast: None, rep: 0,
         placement_revision: 0, terrain_load: None, queued_proof: PlacementProof::EMPTY, queued_snap:0, course_signature: 1, assignment_signature: 2,
         five: [Some(Hot { id, name: FixedPath("New course"), n: 2, moving: true, stamp: 13,
             at: saved, purple: 0, rules: RuleHandle(7) })],
@@ -466,6 +474,10 @@ fn main() {
     };
     if matches!(std::env::var("BTT_START_FENCE_CASE").as_deref(), Ok("nana")) {
         check_primary_placement_admission(&mut b);
+        return;
+    }
+    if matches!(std::env::var("BTT_START_FENCE_CASE").as_deref(), Ok("step-cue")) {
+        placing_navigation::check_frozen_requests(&mut b);
         return;
     }
     // Native terrain may take several admitted passes. A rejection keeps
@@ -637,24 +649,28 @@ fn check_primary_placement_admission(mode: &mut Btt) {
 // A menu close in One Frame must leave both the placement queue and the input-time Save
 // in the same activation until the lead fighter certifies them.
 mod placing_navigation {
-    use super::{ASKS, Ask, Btt, Ordering, Phase, PointCheck, save_epoch};
+    use super::{ASKS, Ask, Btt, COURSE, Ordering, Phase, PlacementStep, PointCheck, save_epoch};
     use std::sync::atomic::AtomicU64;
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum PathEntry { Trace, Options, Preview }
     #[derive(Clone, Copy, PartialEq)]
     pub enum Game { Btt }
     impl Game { pub const fn code(self) -> u8 { 1 } }
-    mod practice {
+    pub(super) mod practice {
         use super::*;
         pub const STARTING: u64 = 0x100;
         pub static ACTIVE: AtomicU64 = AtomicU64::new(0);
         pub fn activation() -> (u64, Option<Game>) { (ACTIVE.load(Ordering::Acquire), Some(Game::Btt)) }
-        pub fn is_btt_start(word: u64) -> bool { word & !STARTING == activation().0 }
+        pub fn is_btt_start(word: u64) -> bool { word as u8 == Game::Btt.code() && word & !STARTING == activation().0 }
     }
     struct How { btt_menu_scene: Option<u32>, btt_path_entry: Option<PathEntry> }
-    static PLACING_ENTRY: AtomicU64 = AtomicU64::new(0);
+    pub(super) static PLACING_ENTRY: AtomicU64 = AtomicU64::new(0);
+    static START: AtomicU64 = AtomicU64::new(0);
+    PENDING_START
+    START_STEP
+    TAKE_START
     fn placing() -> bool { true }
-    fn starting() -> bool { false }
+    fn starting() -> bool { pending_start().is_some() }
     fn btt_scene_generation() -> u32 { (practice::activation().0 >> 32) as u32 }
     ENTRY_BITS
     REQUEST_ENTRY
@@ -666,6 +682,72 @@ mod placing_navigation {
         practice::ACTIVE.fetch_add(0x200, Ordering::AcqRel);
     }
     fn course_snapshot_ready() -> bool { true }
+    pub(super) fn check_frozen_requests(mode: &mut Btt) {
+        let activation = (7u64 << 32) | 0x201;
+        practice::ACTIVE.store(activation, Ordering::Release);
+        super::game_speed::HELD.store(true, Ordering::Release);
+        let mut failures = Vec::new();
+        let mut check = |name, mode: &Btt, expected| {
+            super::step_load::publish_path_input(mode, true);
+            let shown = super::step_load::step_notice(mode);
+            if shown != expected { failures.push((name, expected, shown)); }
+        };
+        for (entry, cue) in [(PathEntry::Preview, "Step to preview course"),
+                             (PathEntry::Trace, "Step to open Trace"),
+                             (PathEntry::Options, "Step to open Target options")] {
+            menu(Game::Btt, How { btt_menu_scene: Some(7), btt_path_entry: Some(entry) });
+            check("menu entry before fighter pass", mode, Some(cue));
+            assert_eq!(take_placing_entry(), Some(entry));
+            check("consumed entry", mode, None);
+        }
+        menu(Game::Btt, How { btt_menu_scene: Some(7), btt_path_entry: Some(PathEntry::Preview) });
+        check("Preview before retirement", mode, Some("Step to preview course"));
+        practice::ACTIVE.fetch_add(0x200, Ordering::AcqRel);
+        assert_eq!(super::step_load::step_notice(mode), None, "render retired pending Preview before another poll");
+        assert_eq!(take_placing_entry(), None);
+        practice::ACTIVE.store(activation, Ordering::Release);
+        mode.load(0);
+        check("moving hot Load", mode, Some("Step to load layout"));
+        mode.cancel_hot_load();
+        mode.queued = 1;
+        super::poll(mode, super::bit(super::PLUS), super::bit(super::PLUS), false);
+        check("Plus behind queued target", mode, Some("Step to start course"));
+        mode.discard_placements();
+        check("settled", mode, None);
+        for (red, place, cue, expected) in [
+            (0, false, "Step to start course", Phase::Placing),
+            (1, false, "Step to start course", Phase::Ready),
+            (1, true, "Step to place targets", Phase::Placing),
+        ] {
+            mode.phase = Phase::Off;
+            mode.n = red;
+            START.store(activation | if place { practice::STARTING } else { 0 }, Ordering::Release);
+            check("fresh menu request before fighter pass", mode, Some(cue));
+            let (open_placing, entry) = take_start().unwrap();
+            assert_eq!(entry, None);
+            mode.close_menu(true, open_placing);
+            assert_eq!(mode.phase(), expected, "fighter pass applied menu request");
+            assert_eq!(super::step_load::step_notice(mode), None, "consumed request still displayed");
+        }
+        mode.phase = Phase::Ready;
+        let ticket = COURSE.queue();
+        check("writer fetching bound state", mode, None);
+        assert!(COURSE.advance(ticket));
+        check("writer rebinding state", mode, None);
+        assert!(COURSE.advance(ticket + 1));
+        check("Ready waiting for a fighter to restore", mode, Some("Step to restore starting state"));
+        assert!(COURSE.advance(ticket + 2));
+        check("Ready during restore", mode, Some("Step to restore starting state"));
+        COURSE.finish(ticket + 3);
+        super::states::BUFF.store(true, Ordering::Release);
+        check("Ready waiting for selected buffs", mode, Some("Step to apply buffs"));
+        super::game_speed::HELD.store(false, Ordering::Release);
+        check("ordinary speed with buffs", mode, None);
+        super::states::BUFF.store(false, Ordering::Release);
+        super::game_speed::HELD.store(true, Ordering::Release);
+        check("Ready waiting only for gameplay input", mode, None);
+        assert!(failures.is_empty(), "pre-step strip mismatches: {failures:?}");
+    }
     pub fn check(mode: &mut Btt) {
         let original = (7u64 << 32) | 0x201;
         for entry in [PathEntry::Preview, PathEntry::Trace, PathEntry::Options] {
@@ -720,13 +802,18 @@ mod step_load {
     use super::{ASKS, Ask, AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, btt, course_epoch, discard_held_saves, save_epoch, stage};
     use std::{collections::VecDeque, sync::{Mutex, MutexGuard}};
 
+    use super::{COURSE, CourseStart, PlacementStep, placing_navigation::{PLACING_ENTRY, pending_start, request_entry, start_step}};
+    REPLY_STEP
+    READY_STEP
+    REQUESTED_STEP
+    PUBLISH_STEP
     STEP_NEEDED
     static PATH_STEP: AtomicU8 = AtomicU8::new(0);
     static PATH_MODAL: AtomicBool = AtomicBool::new(false);
     static DEPARTED: AtomicBool = AtomicBool::new(false);
     static PHASE: AtomicU8 = AtomicU8::new(Phase::Placing as u8);
     struct CourseRequest { stage: i32, epoch: CourseEpoch }
-    enum CourseChange { Load(Hot), Rules }
+    enum CourseChange { Load(Hot), Rules {}, Path(()) }
     struct Replies(Mutex<VecDeque<(CourseRequest, CourseChange)>>);
     impl Replies {
         fn try_lock(&self) -> Option<MutexGuard<'_, VecDeque<(CourseRequest, CourseChange)>>> {
@@ -758,6 +845,8 @@ mod step_load {
         assert_eq!(step_take, lobby_speed::step_take(style, hold_open, owned));
         (pressed, held)
     }
+
+    STEP_NOTICE
 
     pub(super) fn check(b: &mut Btt) {
         let mut hot = b.five[0].unwrap();
@@ -799,16 +888,23 @@ mod step_load {
         publish_path_input(b, false);
         check(false);
 
-        // Menu work permits a step only for the current ready moving load.
+        // Static and moving menu loads and rule edits are adopted on a fighter pass.
+        // A pending writer result or a retired reply does not grant a Step.
         assert!(COURSE_FENCE.begin());
         let request = || CourseRequest { stage: stage(), epoch: course_epoch() };
-        COURSE_REPLIES.0.lock().unwrap().push_back((request(), CourseChange::Rules));
-        check(false);
+        COURSE_REPLIES.0.lock().unwrap().push_back((request(), CourseChange::Rules {}));
+        check(true);
+        publish_path_input(b, true);
+        assert_eq!(step_notice(b), Some("Step to apply target requirements"));
         COURSE_REPLIES.0.lock().unwrap().pop_front();
         hot.moving = false;
         COURSE_REPLIES.0.lock().unwrap().push_back((request(), CourseChange::Load(hot)));
-        check(false);
+        check(true);
+        publish_path_input(b, true);
+        assert_eq!(step_notice(b), Some("Step to load layout"));
         COURSE_REPLIES.0.lock().unwrap().pop_front();
+        publish_path_input(b, true);
+        assert_eq!(step_notice(b), None);
         hot.moving = true;
         let mut wrong_stage = request();
         wrong_stage.stage += 1;
@@ -929,7 +1025,11 @@ mod close_options {
         ("PLACEMENT_PROOF", item(btt, "struct PlacementProof")),
         ("PLACEMENT_PROOF_IMPL", item(btt, "impl PlacementProof").replace('#[cfg(any(test, target_os = "switch"))]', "")),
         ("CHECK_SAVE_CONST", next(line for line in btt.splitlines() if line.startswith("const CHECK_SAVE:"))),
+        ("CLOSE_MENU_FN", item(btt, "pub fn close_menu(").replace("FixedPath::new()", "()")),
+        ("START_MODEL_FN", item(btt, "fn start(&mut self)")),
+        ("CLAMP_TO_BLAST", item(btt, "fn clamp_to_blast(")),
         ("PLACEMENT_STEP", item(btt, "pub(crate) enum PlacementStep")),
+        ("PLACEMENT_STEP_NOTICE", item(btt, "impl PlacementStep")),
         ("STEP_NEEDED", next(line for line in runtime.splitlines() if line.startswith("const STEP_NEEDED:"))),
         ("SAVE_NEEDS_CHECK", item(btt, "pub(crate) fn save_needs_check(")),
         ("PLUS_BRANCH", item(btt, "if pressed(PLUS)")),
@@ -963,7 +1063,7 @@ mod close_options {
         ("APART_CONST", next(line for line in btt.splitlines() if "const APART:" in line)),
         ("TOO_CLOSE_FN", item(btt, "fn too_close(")),
         ("ENTRY_BITS", item(runtime, "fn entry_bits(").replace("btt::PathEntry", "PathEntry")),
-        ("REQUEST_ENTRY", item(runtime, "fn request_entry(").replace("btt::PathEntry", "PathEntry")),
+        ("REQUEST_ENTRY", "pub(super) " + item(runtime, "fn request_entry(").replace("btt::PathEntry", "PathEntry")),
         ("OPEN_ENTRY", item(runtime, "pub(super) fn open_placing_entry(").replace("super::practice", "practice").replace("btt::PathEntry", "PathEntry")),
         ("TAKE_ENTRY", item(runtime, "fn take_placing_entry(").replace("super::practice", "practice").replace("btt::PathEntry", "PathEntry")),
         ("MENU_NAVIGATION", menu_navigation.replace("super::btt::open_placing_entry", "open_placing_entry")),
@@ -971,6 +1071,14 @@ mod close_options {
         ("PLACEMENT_OWNER", placement_owner),
         ("CHECK_WORK", check_work[:check_work.index("{") + 1]),
         ("PLACEMENT_ADMISSION", "        if " + placement_admission.replace("super::states", "states") + " {"),
+        ("REPLY_STEP", item(runtime, "fn reply_step(")),
+        ("READY_STEP", item(runtime, "fn ready_step(")),
+        ("REQUESTED_STEP", item(runtime, "fn requested_step(").replace("super::practice::is_btt_start", "super::placing_navigation::practice::is_btt_start")),
+        ("PUBLISH_STEP", item(runtime, "fn publish_step(")),
+        ("STEP_NOTICE", "pub(super) " + item(runtime, "fn step_notice(")),
+        ("TAKE_START", item(runtime, "fn take_start(").replace("super::practice", "practice").replace("btt::PathEntry", "PathEntry")),
+        ("START_STEP", "pub(super) " + item(runtime, "fn start_step(").replace("super::practice", "practice")),
+        ("PENDING_START", "pub(super) " + item(runtime, "fn pending_start(").replace("super::practice", "practice")),
         ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),
         ("STEP_BUTTONS", next(line for line in speed.splitlines() if line.startswith("pub const STEP_BUTTONS:"))),
         ("STEP_MASK", item(speed, "pub const fn step_mask(")),
@@ -986,6 +1094,7 @@ mod close_options {
         subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "-Awarnings",
                         d / "probe.rs", "-o", d / "probe"], check=True)
         subprocess.run([d / "probe"], check=True)
+        subprocess.run([d / "probe"], env={**os.environ, "BTT_START_FENCE_CASE": "step-cue"}, check=True)
         guard = item(solid_edge, "if !super::tech_surfaces::guarded()")
         assert "return Err(Unread);" in guard and solid_edge.index(guard) + len(guard) < solid_edge.index("cast(self.cast"), (
             "a failed Tech surface guard must prevent the solid-edge cast and borrowed line reads"
