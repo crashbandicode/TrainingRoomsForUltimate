@@ -2,6 +2,7 @@
 //! Native entries are borrowed only at their own loader callback. Requests,
 //! leases and epochs contain values; every game accessor is resolved afresh.
 use super::native_source_capacity::managed as capacity;
+use crate::engine::preload::give_back::ReportedMarks;
 use super::{aligned, finish_install, native_source, read, InstallToken};
 use super::{ready_forms, INSTALL};
 use super::mii_ordinary_player::native as coexist;
@@ -165,6 +166,7 @@ struct State {
     /// rc.14 mem-headroom F2: the created helper slots (one bit per slot) a cycle group held for memory needs the room of
     /// (`give_back::choose`); the next pause retires them ([`pause_opening`]).
     give_back: Option<(SceneEpoch, u8)>,
+    reported_give_back: ReportedMarks,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -182,6 +184,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     capacities: [const { Capacity::NEW }; crate::engine::preload::cycle_preload_capacity::ALL_EXTRA_SLOTS.len()],
     creation_hold: None,
     give_back: None,
+    reported_give_back: ReportedMarks::EMPTY,
 });
 /// P-HOT §3.5.1 (operator decisions "B" and "1"): entry 3 borrowed by the fifth Kirby hat while one CPU is visible.
 /// F9 reads `current()` (a borrowed entry 3 holds no CPU rotation fighter) and ends the borrow with
@@ -328,10 +331,10 @@ pub(super) fn give_back_for(owner: u32, group: usize, shortfall: u64) {
     }
     let marked = choose(&candidates[..count], shortfall);
     let epoch = state.book.epoch();
-    let before = state.give_back.filter(|(marked_in, _)| *marked_in == epoch).map_or(0, |(_, marked)| marked);
+    let changed = state.reported_give_back.changed(owner, group, marked);
     state.give_back = (marked != 0).then_some((epoch, marked));
     drop(state);
-    if marked != before {
+    if changed {
         crate::engine::compat::logging::diagnostic(format_args!(
             "[GroupSwap] give-back owner={} group={} shortfall={} marked={:#b} created={:x?} helpers={}; the next pause retires them",
             owner, group, shortfall, marked, kinds, count));
@@ -1658,6 +1661,7 @@ pub fn scene_changed() {
         // Keep the old reservation until both actual native boundaries arrive.
         state.creation_hold = None;
         state.give_back = None;
+        state.reported_give_back = ReportedMarks::EMPTY;
     }
     state
         .book
