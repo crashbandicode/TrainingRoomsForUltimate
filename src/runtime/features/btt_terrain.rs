@@ -107,12 +107,10 @@ impl LiveTerrain {
     }
 
     pub(super) fn cursor_step(&self, from: Point, to: Point, resting: Option<Segment>) -> Option<(Point, Option<Segment>)> {
-        let omit = geometry::departing_face(from, to, resting);
         let result = if states::is_loading() {
             None
         } else {
-            self.native().and_then(|native| geometry::cursor_trace_step(native.blast, from, to, &mut |a, b| {
-                let omit = omit.filter(|_| geometry::departure_span(from, to, a, b));
+            self.native().and_then(|native| geometry::cursor_step_with_face(native.blast, from, to, resting, &mut |a, b, omit| {
                 native.solid_except(a, b, omit)
             }))
         };

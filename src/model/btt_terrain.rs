@@ -247,8 +247,10 @@ pub(crate) fn solid_face(line: Line) -> Option<Segment> {
     Some(if delta(wide(b), wide(a)) == edge { [a, b] } else { [b, a] })
 }
 
-pub(crate) fn departing_face(from: Point, to: Point, resting: Option<Segment>) -> Option<Segment> {
-    resting.filter(|&[a, b]| cross(delta(wide(b), wide(a)), delta(wide(to), wide(from))) > 0.0)
+/// From a certified contact, a segment ending on the open side cannot enter
+/// this face. A different surface at or beyond its endpoint still participates.
+fn open_resting_face(to: Point, resting: Option<Segment>) -> Option<Segment> {
+    resting.filter(|&[a, b]| cross(delta(wide(b), wide(a)), delta(wide(to), wide(a))) >= 0.0)
 }
 
 /// A redirected slide is a different leg. Only the original straight span
@@ -642,9 +644,18 @@ fn cursor_step_from_air(
 pub(crate) fn cursor_trace_with_rest(
     blast: [Point; 2], from: Point, to: Point, resting: Option<Segment>, cast: &mut SolidCast<'_>,
 ) -> Option<(Point, Option<Segment>)> {
-    let omit = departing_face(from, to, resting);
+    cursor_step_with_face(blast, from, to, resting, &mut |a, b, omit| {
+        cast(a, b).map(|hit| hit.filter(|hit| omit != Some(hit.ends)))
+    })
+}
+
+pub(crate) fn cursor_step_with_face(
+    blast: [Point; 2], from: Point, to: Point, resting: Option<Segment>,
+    cast: &mut dyn FnMut(Point, Point, Option<Segment>) -> Result<Option<RayContact>, Unread>,
+) -> Option<(Point, Option<Segment>)> {
+    let open = open_resting_face(to, resting);
     cursor_trace_step(blast, from, to, &mut |a, b| {
-        cast(a, b).map(|hit| hit.filter(|hit| omit != Some(hit.ends) || !departure_span(from, to, a, b)))
+        cast(a, b, open.filter(|_| departure_span(from, to, a, b)))
     })
 }
 
@@ -1213,11 +1224,12 @@ lib_unit_tests! {
             mode.feed_snap_cursor_with_faces(Pad { stick, ..Pad::default() }, [0.; 2], false,
                 |_, x, y| { let m = warm.then(|| stop_cursor_with_face(&outline, x, y)); mapped = Some((x,y,m)); m }, |_, _| unreachable!());
             mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, rest| {
-                let result = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, from, to, rest, &mut |x, y| {
+                let result = cursor_step_with_face(BATTLEFIELD_CURSOR_BLAST, from, to, rest, &mut |x, y, omit| {
                     let [det, t, u] = battlefield_native_parameters(x, y, ends);
                     if det == 0. || !(NATIVE_START..=NATIVE_END).contains(&f64::from(t)) || !(0.0..=1.0).contains(&u) {
                         return Ok(None);
                     }
+                    if omit == Some(ends) { return Ok(None); }
                     contact_for_span(x, y, face, |_, end| {
                         let adjacent = (index + if end == 0 { outline.len() - 1 } else { 1 }) % outline.len();
                         Some(battlefield_cursor_face(adjacent))
@@ -1270,6 +1282,27 @@ lib_unit_tests! {
                 assert_eq!(poll(), [5.6, 1.], "leave the finite floor around its convex end");
             }
         }
+    }
+
+    #[test]
+    fn battlefield_face_slide_open_span_checks_reverse_and_redirected_legs() {
+        let floor = [[0., 0.], [4., 0.]];
+        let from = [1., 0.000_01];
+        let to = [3., 0.];
+        assert_eq!(open_resting_face(to, Some(floor)), Some(floor));
+        assert_eq!(open_resting_face([3., -f32::MIN_POSITIVE], Some(floor)), None);
+        assert!(!departure_span(from, to, from, [2., 1.]));
+        let mut reverse = false;
+        let result = cursor_step_with_face(BLAST, from, to, Some(floor), &mut |a, b, omit| {
+            if [a, b] == [from, to] {
+                assert_eq!(omit, Some(floor));
+                return Ok(None); // the raw ray returned this same resting face
+            }
+            reverse |= [a, b] == [to, from];
+            fixture(a, b) // a different wall crosses the projected leg at x=2
+        });
+        assert!(reverse);
+        assert!(result.is_none_or(|(at, _)| at[0] <= 2.));
     }
 
     #[test]
