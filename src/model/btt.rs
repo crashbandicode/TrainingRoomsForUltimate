@@ -197,14 +197,39 @@ pub(crate) enum PlacementStep {
     None,
     Target,
     Save,
+    Preview,
+    Options,
+    Trace,
+    Load,
+    Start,
+    Restore,
+    Buffs,
+    Rules,
 }
 
 #[cfg(any(test, target_os = "switch"))]
 impl PlacementStep {
+    pub(crate) fn start(entry: Option<PathEntry>) -> Self {
+        match entry {
+            Some(PathEntry::Preview) => Self::Preview,
+            Some(PathEntry::Trace) => Self::Trace,
+            Some(PathEntry::Options) => Self::Options,
+            None => Self::Start,
+        }
+    }
+
     pub(crate) fn notice(code: u8) -> Option<&'static str> {
         match code {
             code if code == Self::Target as u8 => Some("Step to place target"),
             code if code == Self::Save as u8 => Some("Step to check targets and save layout"),
+            code if code == Self::Preview as u8 => Some("Step to preview course"),
+            code if code == Self::Options as u8 => Some("Step to open Target options"),
+            code if code == Self::Trace as u8 => Some("Step to open Trace"),
+            code if code == Self::Load as u8 => Some("Step to load layout"),
+            code if code == Self::Start as u8 => Some("Step to ready course"),
+            code if code == Self::Restore as u8 => Some("Step to restore starting state"),
+            code if code == Self::Buffs as u8 => Some("Step to apply buffs"),
+            code if code == Self::Rules as u8 => Some("Step to apply target requirements"),
             _ => None,
         }
     }
@@ -2424,7 +2449,11 @@ impl Btt {
             PlacementStep::None
         } else if held_save {
             PlacementStep::Save
-        } else if self.placement_pending() {
+        } else if self.pending_hot().is_some_and(|hot| hot.moving) {
+            PlacementStep::Load
+        } else if self.start_queued && self.pending_hot().is_none() {
+            PlacementStep::Start
+        } else if self.queued != 0 {
             PlacementStep::Target
         } else {
             PlacementStep::None

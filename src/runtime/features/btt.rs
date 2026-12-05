@@ -14,7 +14,7 @@ use hos_lock::{Mailbox, Mutex, Published};
 pub(super) use crate::model::btt::CourseStart;
 pub use crate::model::btt::LOOKS;
 use crate::model::btt::{self, Ask, AttemptChange, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
-    Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
+    Five, Hot, Pad, Phase, PlacementStep, RuleHandle, HEADER, HOT};
 use crate::model::btt::motion::PathEdit;
 use crate::model::btt_precision::{ContactTarget, NumberedRule, Summary, Verdict};
 use crate::model::chords::{field, Sample};
@@ -580,17 +580,39 @@ const STEP_NEEDED: u8 = 1 << 7;
 static PATH_STEP: AtomicU8 = AtomicU8::new(0);
 static PATH_MODAL: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn path_step_pending() -> bool {
-    if !placing() { return false; }
-    if PATH_STEP.load(Ordering::Acquire) & STEP_NEEDED != 0 { return true; }
-    if !COURSE_FENCE.pending() { return false; }
-    COURSE_REPLIES.try_lock().is_some_and(|ready| {
-        matches!(ready.front(), Some((request, CourseChange::Load(hot)))
-            if hot.moving && request.stage == stage() && request.epoch == course_epoch())
-    })
+/// A received Load or rule edit waits for the fighter pass even on a static course.
+fn reply_step() -> PlacementStep {
+    if !COURSE_FENCE.pending() { return PlacementStep::None; }
+    let Some(replies) = COURSE_REPLIES.try_lock() else { return PlacementStep::None; };
+    match replies.front() {
+        Some((request, change)) if request.stage == stage() && request.epoch == course_epoch() => match change {
+            CourseChange::Load(_) => PlacementStep::Load,
+            CourseChange::Rules { .. } => PlacementStep::Rules,
+            CourseChange::Path(_) => PlacementStep::None,
+        },
+        _ => PlacementStep::None,
+    }
 }
 
-pub(super) fn path_modal() -> bool { placing() && PATH_MODAL.load(Ordering::Acquire) }
+fn ready_step() -> PlacementStep {
+    if matches!(COURSE.state() & CourseStart::MASK, CourseStart::SYNCED | CourseStart::RESTORING) {
+        PlacementStep::Restore
+    } else if super::states::buff_hold() {
+        PlacementStep::Buffs
+    } else {
+        PlacementStep::None
+    }
+}
+
+pub(super) fn path_step_pending() -> bool {
+    if DEPARTED.load(Ordering::Acquire) { return false; }
+    if PHASE.load(Ordering::Acquire) == Phase::Ready as u8 {
+        return ready_step() != PlacementStep::None || reply_step() != PlacementStep::None;
+    }
+    placing() && (PATH_STEP.load(Ordering::Acquire) & STEP_NEEDED != 0 || reply_step() != PlacementStep::None)
+}
+
+pub(super) fn path_modal() -> bool { placing() && PATH_MODAL.load(Ordering::Acquire) && !starting() }
 
 /// Called once before drawing each ordinary, foreground Training/room HUD frame.
 pub(crate) fn advance_path_preview() {
@@ -603,20 +625,45 @@ pub(crate) fn advance_path_preview() {
     }
 }
 
-fn publish_path_input(mode: &Btt, from_poll: bool) {
-    let held_save = ASKS.has_held();
-    let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving)
-        || mode.placement_pending() || held_save;
-    let permit = mode.path_waits_for_frame() || terrain_pending || mode.cursor_move_pending();
-    let step = mode.placement_step(held_save);
-    let show = step != btt::PlacementStep::None && if from_poll {
+fn requested_step(mode: &Btt, held_save: bool) -> PlacementStep {
+    if let Some(word) = pending_start() { return PlacementStep::start(request_entry(word)); }
+    if mode.phase() == Phase::Placing {
+        let step = mode.placement_step(held_save);
+        if step != PlacementStep::None { return step; }
+        let word = PLACING_ENTRY.load(Ordering::Acquire);
+        if word != 0 && super::practice::is_btt_start(word & !0xc0) {
+            return PlacementStep::start(request_entry(word));
+        }
+    }
+    let reply = reply_step();
+    if mode.phase() == Phase::Ready && reply == PlacementStep::None { ready_step() } else { reply }
+}
+
+fn publish_step(step: PlacementStep, permit: bool, from_poll: bool) {
+    let show = step != PlacementStep::None && if from_poll {
         super::game_speed::one_frame() && super::game_speed::current() == crate::model::game_speed::Speed::OneFrame
     } else {
         PATH_STEP.load(Ordering::Relaxed) & !STEP_NEEDED != 0
     };
     let prompt = if show { step as u8 } else { 0 };
     PATH_STEP.store(if permit { STEP_NEEDED | prompt } else { 0 }, Ordering::Release);
+}
+
+fn publish_path_input(mode: &Btt, from_poll: bool) {
+    let held_save = ASKS.has_held();
+    let terrain_pending = mode.pending_hot().is_some_and(|hot| hot.moving)
+        || mode.placement_pending() || held_save;
+    let step = requested_step(mode, held_save);
+    let permit = mode.path_waits_for_frame() || terrain_pending || mode.cursor_move_pending() || step != PlacementStep::None;
+    publish_step(step, permit, from_poll);
     PATH_MODAL.store(mode.preview_tick().is_some() || mode.path_panel().is_some(), Ordering::Release);
+}
+
+// Render only the still-owned request. The input thread sampled the native speed.
+fn step_notice(mode: &Btt) -> Option<&'static str> {
+    let code = PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED;
+    if code == 0 || requested_step(mode, ASKS.has_held()) as u8 != code { return None; }
+    PlacementStep::notice(code)
 }
 
 /// Odd generations are active attempts. Both phase publishers hold the mode lock.
@@ -701,11 +748,9 @@ pub fn hud() -> crate::model::storage::FixedPath<96> {
     let mut text = FixedPath::new();
     if DEPARTED.load(Ordering::Acquire) { return text; }
     let Some(mode) = BTT.try_lock() else { return text; };
-    if mode.phase() == Phase::Placing {
-        if let Some(prompt) = btt::PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED) {
-            let _ = text.write_str(prompt);
-            return text;
-        }
+    if let Some(prompt) = step_notice(&mode) {
+        let _ = text.write_str(prompt);
+        return text;
     }
     let _ = mode.write_notice(&mut text);
     text
@@ -921,23 +966,29 @@ pub(super) unsafe fn with_placement_gesture(controller: usize, sample: Sample) -
 /// `controller` is the live `Controller` the poll passed.
 pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owns_input: bool, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
     let phase = PHASE.load(Ordering::Acquire);
-    if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8 {
-        return (false, 0, false);
+    if DEPARTED.load(Ordering::Acquire) { return (false, 0, false); }
+    let start = pending_start();
+    if let Some(word) = start {
+        publish_step(PlacementStep::start(request_entry(word)), true, true);
     }
+    if phase == Phase::Off as u8 { return (false, 0, false); }
     let mut mode = BTT.lock();
     let before_game = mode.game_button_mask(0);
     // Another fresh input can start Ready while a different button is
     // still withheld. Carry the latter through Running until its real up.
     mode.continue_game_button_handback(sample.held);
     let buttons = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
-    if !owns_input || !on() || !running() || starting() {
+    if !owns_input || !on() || !running() || start.is_some() {
+        let stepping = owns_input && start.is_some() &&
+            mode.placement_step_admitted(buttons, placement_taken, native_step_pressed) &&
+            PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED != 0;
         if mode.phase() == Phase::Placing {
             mode.placement_buttons(buttons, u16::MAX);
         } else {
             mode.ready_buttons(buttons, u16::MAX);
             mode.interrupt_input();
         }
-        return (false, mode.game_button_mask(before_game), false);
+        return (false, mode.game_button_mask(before_game), stepping);
     }
     let stick = placement_stick.unwrap_or_else(|| [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile()));
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
@@ -989,7 +1040,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
         mode.interrupt_input();
         false
     } else {
-        let pad = mode.ready_buttons(pad, 0);
+        let pad = mode.ready_buttons(pad, step_taken);
         let session = mode.snap_session();
         mode.feed_snap_cursor_with_faces(pad, attack_stick, provisional, stop_trace_pen, |free, delta| {
             super::tech::snap_hover(session, free, delta)

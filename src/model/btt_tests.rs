@@ -3127,7 +3127,7 @@ fn btt_snap_borrows_the_completed_tech_walk_and_picker() {
 #[test]
 fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_writes() {
     let source = include_str!("../runtime/features/btt.rs");
-    let step = source.split_once("fn publish_path_input(").unwrap().1
+    let step = source.split_once("fn publish_step(").unwrap().1
         .split_once("static POST_SIM_ATTEMPT").unwrap().0;
     assert!(step.contains("let held_save = ASKS.has_held()"));
     assert!(step.contains("mode.placement_pending() || held_save"));
@@ -3135,7 +3135,7 @@ fn held_save_wiring_checks_original_snapshots_before_load_and_fences_stale_write
     assert!(step.contains("super::game_speed::current() == crate::model::game_speed::Speed::OneFrame"));
     assert!(step.contains("PATH_STEP.store(if permit { STEP_NEEDED | prompt }"));
     let hud = source.split_once("pub fn hud()").unwrap().1.split_once("pub fn stage()").unwrap().0;
-    assert!(hud.contains("PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED)"));
+    assert!(hud.contains("step_notice(&mode)"));
     let poll = source.split_once("pub unsafe fn poll(").unwrap().1.split_once("fn stop_trace_pen(").unwrap().0;
     assert!(poll.rfind("dispatch(&mut mode, true, save_at)").unwrap()
         < poll.rfind("publish_path_input(&mode, true)").unwrap());
