@@ -240,21 +240,23 @@ fn btt_placement_button_ownership_matrix() {
         let game_before = btt.game_button_mask(0);
         btt.set_path_pad_style(sample.gamecube);
         let pad = btt.placement_buttons(Pad { stick, held: sample.held, pressed: sample.pressed, load, save: false }, taken.unwrap_or(u16::MAX));
-        if taken.is_none() {
-            btt.interrupt_input();
-            return (pad, btt.game_button_mask(game_before));
-        }
-        let pad = btt.path_input(pad, &mut |_, _| panic!("these rows must keep the recorded path"));
+        if taken.is_none() { return (pad, btt.game_button_mask(game_before)); }
+        let reject_path = &mut |_, _| panic!("these rows must keep the recorded path");
+        let pad = btt.path_input(pad, reject_path);
+        let pad = btt.ready_buttons(pad, 0);
         btt.feed_snap_cursor(pad, [0.0; 2], one_frame, |_, _, to| Some(to), |from, delta| {
             *projections += 1;
             let aim = [from[0] + delta[0], from[1] + delta[1]];
             Some((aim, Some([aim[0], SNAP_TEST_Y])))
         });
-        if !one_frame {
-            btt.check_placements(|_| PointCheck::Legal);
-            if btt.phase() == Phase::Placing { SnapPad::settle(btt); }
-        }
+        btt.sample_path_cursor(false, |_, _| SegmentCheck::Clear, reject_path);
         (pad, btt.game_button_mask(game_before))
+    }
+
+    fn refusal(btt: &Btt) -> Option<(&str, u16)> {
+        let (message, ticks) = (btt.msg.0.as_str(), btt.msg.1);
+        (ticks > 0 && matches!(message, "Too close to another target" | UNVERIFIED_POSITION))
+            .then_some((message, ticks))
     }
 
     let routes = [
@@ -316,12 +318,20 @@ fn btt_placement_button_ownership_matrix() {
                     }
                     let baseline_path = (mode.path_signature, mode.allowed_paths);
                     let baseline_colour = (mode.kind, mode.purple);
+                    let hover_case = matches!(button, raw::A | raw::B);
+                    let hover = initial[0];
                     let mut projected = 0;
+                    let neutral = [0.0; 2];
                     let mut send = |mode: &mut Btt, held, pressed, taken, load, stick| {
                         let sample = chords::Sample::of(style, held, pressed);
-                        poll(mode, sample, taken, load, one_frame, stick, &mut projected)
+                        let result = poll(mode, sample, taken, load, one_frame, stick, &mut projected);
+                        // Keep the closing, held and up polls adjacent at both speeds.
+                        if !one_frame && taken.is_some() && (!hover_case || stick != neutral) {
+                            mode.check_placements(|_| PointCheck::Legal);
+                            if mode.phase() == Phase::Placing { SnapPad::settle(mode); }
+                        }
+                        result
                     };
-                    let neutral = [0.0; 2];
                     // The setup helper closes Place but bypasses the native owner poll.
                     send(mode, 0, 0, Some(0), false, neutral);
                     let mut inherited = button;
@@ -389,10 +399,25 @@ fn btt_placement_button_ownership_matrix() {
                             };
                             if matches!(route, Route::HeldA | Route::HeldB) { inherited |= trace; }
                             inherited |= ending;
-                            send(mode, inherited, button | ending, Some(0), false, neutral);
-                            mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| {
-                                panic!("finishing an empty trace cannot change a path")
-                            });
+                            // Keep the tested button down without giving it a second close edge.
+                            // In particular, a real R release must enter FinalStroke, not cancel via A or B.
+                            let closing_edges = if hover_case { ending } else { button | ending };
+                            send(mode, inherited, closing_edges, Some(0), false, neutral);
+                            if hover_case && matches!(route, Route::LatchedA | Route::HeldRelease) {
+                                assert!(mode.path_draft().is_some(), "the finish awaits path proof: {case}");
+                            }
+                            if mode.path_draft().is_some() {
+                                if hover_case {
+                                    // A finishing draft owns the next poll until its real proof pass.
+                                    send(mode, inherited, 0, Some(0), false, neutral);
+                                    assert_eq!(mode.layout(), initial.as_slice(), "pre-proof layout: {case}");
+                                    assert!(!mode.placement_pending() && refusal(mode).is_none(),
+                                        "placement escaped before the draft proof pass: {case}");
+                                }
+                                mode.sample_path_cursor(true, |_, _| SegmentCheck::Clear, &mut |_, _| {
+                                    panic!("finishing an empty trace cannot change a path")
+                                });
+                            }
                             assert!(mode.path_draft().is_none(), "{case}");
                         }
                         Route::Load => {
@@ -425,6 +450,10 @@ fn btt_placement_button_ownership_matrix() {
                             for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
                             send(mode, raw::A, raw::A, Some(0), false, neutral);
                             send(mode, 0, 0, Some(0), false, neutral);
+                            if hover_case {
+                                for _ in 0..8 { send(mode, 0, 0, Some(0), false, [1.0, 0.0]); }
+                                assert_eq!(mode.cursor(), Some(hover), "Step returns over slot zero: {case}");
+                            }
                             let mut held_save = if matches!(route, Route::SaveStep) {
                                 mode.save();
                                 let ask = mode.take_ask().expect("Save snapshot was queued");
@@ -450,9 +479,19 @@ fn btt_placement_button_ownership_matrix() {
                     assert_eq!(mode.layout(), initial.as_slice(), "handoff anchors: {case}");
                     assert_eq!((mode.kind, mode.purple), baseline_colour, "handoff colour: {case}");
                     assert_eq!((mode.path_signature, mode.allowed_paths), baseline_path, "handoff path: {case}");
+                    if hover_case {
+                        assert_eq!(mode.cursor(), Some(hover), "handoff cursor: {case}");
+                        assert_eq!(mode.hovered_removal_slot(), Some(0), "handoff hover: {case}");
+                        assert!(!mode.placement_pending(), "handoff leaked A into the queue: {case}");
+                        if !matches!(route, Route::TargetStep | Route::SaveStep) {
+                            assert_eq!(refusal(mode), None, "handoff admitted A far enough to refuse it: {case}");
+                        }
+                    }
+                    let handback_revision = mode.placement_revision();
                     let used = chords::logical_set(style, inherited);
                     // First poll may carry an edge rebuilt from native CURRENT, followed by a held repeat and release.
                     for (down, edge, release) in [(inherited, inherited, 0), (inherited, 0, 0), (0, 0, inherited)] {
+                        let before_refusal = refusal(mode).map_or(0, |(_, ticks)| ticks);
                         let (got, game_mask) = send(mode, down, edge, Some(0), false, neutral);
                         if matches!(button, raw::A | raw::PLUS) {
                             let allowed = !chords::physical_mask(style, game_mask);
@@ -467,19 +506,30 @@ fn btt_placement_button_ownership_matrix() {
                         assert_eq!((mode.kind, mode.purple), baseline_colour, "{case}");
                         assert_eq!((mode.path_signature, mode.allowed_paths), baseline_path, "{case}");
                         assert!(mode.path_draft().is_none() && mode.path_panel().is_none(), "{case}");
+                        if hover_case {
+                            assert_eq!(mode.cursor(), Some(hover), "retained input moved the cursor: {case}");
+                            assert_eq!(mode.hovered_removal_slot(), Some(0), "retained hover: {case}");
+                            assert_eq!(mode.placement_revision(), handback_revision, "retained input edited the layout: {case}");
+                            assert!(refusal(mode).is_none_or(|(_, ticks)| ticks < before_refusal),
+                                "retained input admitted A far enough to refuse it: {case}: {:?}", refusal(mode));
+                        }
                     }
 
-                    if matches!(route, Route::TargetStep | Route::SaveStep) && button != raw::A {
-                        for _ in 0..8 { send(mode, 0, 0, Some(0), false, [1.0, 0.0]); }
-                    } else if button == raw::A && !matches!(route, Route::TargetStep | Route::SaveStep) {
-                        // Make the positive control unambiguous by moving away from both existing targets.
+                    if button == raw::A {
+                        if !one_frame { SnapPad::settle(mode); }
+                        assert_eq!(mode.cursor(), Some(hover), "fresh A hover: {case}");
+                        send(mode, raw::A, raw::A, Some(0), false, neutral);
+                        assert_eq!(refusal(mode).map(|(message, _)| message), Some("Too close to another target"),
+                            "fresh A at the same occupied point exposes an admitted press: {case}");
+                        assert_eq!(mode.layout(), initial.as_slice(), "spacing refusal kept both targets: {case}");
+                        assert!(!mode.placement_pending(), "spacing refusal never entered the queue: {case}");
+                        send(mode, 0, 0, Some(0), false, neutral);
                         for _ in 0..8 { send(mode, 0, 0, Some(0), false, [-1.0, 0.0]); }
+                    } else if matches!(route, Route::TargetStep | Route::SaveStep) && button != raw::B {
+                        for _ in 0..8 { send(mode, 0, 0, Some(0), false, [1.0, 0.0]); }
                     }
                     let aim = if style == STYLE_GAMECUBE && button == snap { [0.5, 0.0] } else { neutral };
-                    // The two fixture targets are 16 units apart. Near the first
-                    // one a fresh B keeps the second; elsewhere the first survives.
-                    let [dx, dy] = [mode.cursor[0] - initial[0][0], mode.cursor[1] - initial[0][1]];
-                    let b_survivor = initial[usize::from(dx * dx + dy * dy <= RADIUS * RADIUS)];
+                    let fresh_cursor = mode.cursor().unwrap();
                     let (got, game_mask) = send(mode, button, button, Some(0), false, aim);
                     let physical_game = chords::physical_mask(style, game_mask);
                     if button == raw::A {
@@ -495,14 +545,19 @@ fn btt_placement_button_ownership_matrix() {
                     }
                     match button {
                         raw::A => {
-                            if one_frame {
-                                assert_eq!(mode.layout(), initial.as_slice(), "{case}");
-                                assert!(mode.placement_pending(), "{case}");
-                                mode.check_placements(|_| PointCheck::Legal);
-                            }
-                            assert_eq!(mode.layout().len(), 3, "{case}");
+                            assert_eq!(mode.layout(), initial.as_slice(), "before the placement proof: {case}");
+                            assert_eq!(mode.queued, 1, "fresh A queues one point: {case}");
+                            assert_eq!(mode.at[initial.len()], fresh_cursor, "fresh A queued the exact cursor: {case}");
+                            mode.check_placements(|at| {
+                                assert_eq!(at, fresh_cursor, "the real point reached certification: {case}");
+                                PointCheck::Legal
+                            });
+                            assert_eq!(mode.layout(), &[initial[0], initial[1], fresh_cursor], "{case}");
                         }
-                        raw::B => assert_eq!(mode.layout(), &[b_survivor], "{case}"),
+                        raw::B => {
+                            assert_eq!(fresh_cursor, hover, "fresh B still points at the earlier target: {case}");
+                            assert_eq!(mode.layout(), &[initial[1]], "fresh B removed only the hovered target: {case}");
+                        }
                         raw::X => assert_ne!(mode.kind, baseline_colour.0, "{case}"),
                         raw::Y => assert_eq!(mode.msg.0.as_str(), "Y again to clear all", "{case}"),
                         raw::PLUS => assert_eq!(mode.phase(), Phase::Ready, "{case}"),
