@@ -218,12 +218,9 @@ fn write_shortcuts(shortcuts: MenuShortcuts) -> io::Result<()> {
 fn write_replay_capture(enabled: bool) -> io::Result<()> {
     let path = path_for(capture_settings::FILE_NAME)?;
     let path = Path::new(path.as_str());
-    // Preserve comments and other keys in the existing file.
-    let original = match ini_files::read_capped(path, capture_settings::MAX_BYTES) {
-        FileRead::Bytes(bytes) => String::from_utf8(bytes).unwrap_or_default(),
-        _ => String::new(),
-    };
-    ini_files::write_atomic(path, CaptureSettings::to_ini_text(&original, enabled).as_bytes())?;
+    ini_files::update_text(path, capture_settings::MAX_BYTES, "", |text| {
+        CaptureSettings::to_ini_text(text, enabled)
+    })?;
     diagnostic(format_args!("[TrainingRooms] replay_capture.ini written by the writer thread enabled={enabled}"));
     Ok(())
 }

@@ -289,6 +289,22 @@ fn ini_written_only_on_confirmed_change() {
 }
 
 #[test]
+fn shortcut_retry_keeps_the_previous_document_from_backup() {
+    let dir = temp_dir("retry-orphaned-ini");
+    let path = dir.join("button_config.ini");
+    let backup = dir.join("button_config.ini.bak");
+    fs::write(&backup, "# my notes\n[menu]\nshortcut_1=Minus\nshortcut_2=disabled\nunknown=1\n").unwrap();
+
+    let changed = DEFAULT_SHORTCUTS.with_slot(1, c(&[logical::ZL, logical::R]));
+    ini_files::write_shortcuts(&path, changed).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+
+    assert!(saved.contains("# my notes\n") && saved.contains("unknown=1\n"));
+    assert_eq!(MenuShortcuts::parse(&saved), changed);
+    assert!(!backup.exists());
+}
+
+#[test]
 fn ini_write_failure_keeps_the_old_file() {
     struct RestorePermissions(std::path::PathBuf, fs::Permissions);
     impl Drop for RestorePermissions {
