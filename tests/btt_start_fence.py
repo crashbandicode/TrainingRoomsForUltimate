@@ -663,6 +663,7 @@ mod placing_navigation {
     static START: AtomicU64 = AtomicU64::new(0);
     PENDING_START
     START_STEP
+    TAKE_START
     fn placing() -> bool { true }
     fn starting() -> bool { pending_start().is_some() }
     fn btt_scene_generation() -> u32 { (practice::activation().0 >> 32) as u32 }
@@ -705,15 +706,16 @@ mod placing_navigation {
         mode.cancel_hot_load();
         mode.queued = 1;
         super::poll(mode, super::bit(super::PLUS), super::bit(super::PLUS), false);
-        check("Plus behind queued target", mode, Some("Step to ready course"));
+        check("Plus behind queued target", mode, Some("Step to start course"));
         mode.discard_placements();
         check("settled", mode, None);
         mode.phase = Phase::Off;
         START.store(activation, Ordering::Release);
-        check("fresh menu Start before its first pass", mode, Some("Step to ready course"));
+        check("fresh menu Start before its first pass", mode, Some("Step to start course"));
         START.store(activation | practice::STARTING, Ordering::Release);
         check("Place targets before its first pass", mode, Some("Step to place targets"));
-        START.store(0, Ordering::Release);
+        assert_eq!(take_start(), Some((true, None)), "the admitted pass opens Placement");
+        assert_eq!(super::step_load::step_notice(mode), None, "the consumed Start cue cannot persist");
         mode.phase = Phase::Ready;
         let ticket = COURSE.queue();
         check("writer fetching bound state", mode, None);
@@ -1058,6 +1060,7 @@ mod close_options {
         ("REQUESTED_STEP", item(runtime, "fn requested_step(").replace("super::practice::is_btt_start", "super::placing_navigation::practice::is_btt_start")),
         ("PUBLISH_STEP", item(runtime, "fn publish_step(")),
         ("STEP_NOTICE", "pub(super) " + item(runtime, "fn step_notice(")),
+        ("TAKE_START", item(runtime, "fn take_start(").replace("super::practice", "practice").replace("btt::PathEntry", "PathEntry")),
         ("START_STEP", "pub(super) " + item(runtime, "fn start_step(").replace("super::practice", "practice")),
         ("PENDING_START", "pub(super) " + item(runtime, "fn pending_start(").replace("super::practice", "practice")),
         ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),
