@@ -3541,7 +3541,7 @@ approved_by = "tr-primary-4, 2026-12-04 15:32:57Z and 17:59:03Z, measured combin
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 232465
+ceiling = 232494
 date = "2026-12-05"
-reason = "The v0.5.1 union includes Eggs-ercise hitbox selection, Battlefield surface motion, hovered-target removal, and One Frame placement and start cues. The integrated implementation measures 232465 normalized lines."
+reason = "The v0.5.1 union includes Eggs-ercise hitbox selection, Battlefield surface motion, hovered-target removal, and One Frame placement and start cues, with native Pause input ownership. The integrated implementation measures 232494 normalized lines."
 approved_by = "Operator combined v0.5.1 order on 2026-12-04 and tr-primary-4 measured-union rulings at 22:41:21Z and 00:50:13Z."
