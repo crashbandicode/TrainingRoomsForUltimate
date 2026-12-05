@@ -52,7 +52,7 @@ The Speed clip uses 0.45–12.25 s of its 17.50 s take (692 guide frames). Back 
 
 ## Grouped Break the Targets menu
 
-Eden’s built-in MP4 recorder filmed these whole-frame clips in Battlefield Training with Pikachu and Link. The first seven clips use candidate 336bbac8f.
+Eden’s built-in MP4 recorder filmed these whole-frame clips in Battlefield Training. The first seven clips use candidate 336bbac8f.
 The remaining Break the Targets clips and the Eggs-ercise clip use the final v0.5.1 file (release ceea2a54). Cuts preserve the recorded speed.
 
 | Clip | Host and run | Encoder | Clip (s) | Frames | Recorder drops | Output FPS | Median game FPS | What the frames show |
