@@ -1318,7 +1318,7 @@ impl Panes {
             self.hide(IDX_TILE_LABEL + slot);
         }
 
-        let lines = self.course_panel(path, summary, waiting);
+        let lines = self.course_panel(path, summary, waiting, shown.notice_bottom);
         if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
         for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
         shown.lines = lines;
@@ -1326,7 +1326,7 @@ impl Panes {
 
     #[cfg(any(test, target_os = "switch"))]
     unsafe fn course_panel(&self, path: Option<&PathHud>,
-        summary: Option<crate::model::btt_precision::Summary>, waiting: bool) -> usize {
+        summary: Option<crate::model::btt_precision::Summary>, waiting: bool, notice_bottom: Option<f32>) -> usize {
         use core::fmt::Write;
         let drop = p::strip_layout::C.scene_drop(waiting);
         if let Some(panel) = path.and_then(|path| path.panel) {
@@ -1378,8 +1378,10 @@ impl Panes {
         } else if let Some(stats) = summary {
             // Use the timer's column, to the left of the frame-data strip.
             const X: f32 = -798.0;
-            let y = 432.0 - drop;
-            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, 80.0, p::PANEL);
+            const HEIGHT: f32 = 80.0;
+            let preferred = 432.0 - drop;
+            let y = notice_bottom.map_or(preferred, |bottom| preferred.min(bottom - crate::model::notice_box::GAP - HEIGHT / 2.0));
+            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, HEIGHT, p::PANEL);
             let mut line = Text::<24>::new();
             let _ = write!(line, "Valid {}", stats.valid);
             self.label(p::IDX_BUFF_OVERLAY_LABEL, line.units(), X, y + 26.0, 252.0, TEXT);
