@@ -626,7 +626,8 @@ pub(crate) fn advance_path_preview() {
 }
 
 fn requested_step(mode: &Btt, held_save: bool) -> PlacementStep {
-    if let Some(word) = pending_start() { return PlacementStep::start(request_entry(word)); }
+    if let Some(word) = pending_start() { return start_step(word); }
+    if !matches!(mode.phase(), Phase::Placing | Phase::Ready) { return PlacementStep::None; }
     if mode.phase() == Phase::Placing {
         let step = mode.placement_step(held_save);
         if step != PlacementStep::None { return step; }
@@ -869,7 +870,13 @@ pub fn starting() -> bool {
 
 fn pending_start() -> Option<u64> {
     let request = START.load(Ordering::Acquire);
-    super::practice::is_btt_start(request & !0xc0).then_some(request)
+    (request != 0 && super::practice::is_btt_start(request & !0xc0)).then_some(request)
+}
+
+fn start_step(word: u64) -> PlacementStep {
+    let entry = request_entry(word);
+    if entry.is_none() && word & super::practice::STARTING != 0 { PlacementStep::Place }
+    else { PlacementStep::start(entry) }
 }
 
 fn take_start() -> Option<(bool, Option<btt::PathEntry>)> {
@@ -968,9 +975,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) { return (false, 0, false); }
     let start = pending_start();
-    if let Some(word) = start {
-        publish_step(PlacementStep::start(request_entry(word)), true, true);
-    }
+    if let Some(word) = start { publish_step(start_step(word), true, true); }
     if phase == Phase::Off as u8 { return (false, 0, false); }
     let mut mode = BTT.lock();
     let before_game = mode.game_button_mask(0);
