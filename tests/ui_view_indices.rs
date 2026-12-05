@@ -563,6 +563,29 @@ fn tiles_under_the_open_buff_card_draw_no_name_and_no_cursor() {
 }
 
 #[test]
+fn accuracy_panel_clears_the_visible_score_notice_in_both_practice_layouts() {
+    use model::{btt_precision::Summary, notice_box};
+    let mut panes = absent();
+    let mut panel: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    panes.all[p::IDX_BUFF_OVERLAY_PANEL] = &mut panel.pane;
+    for waiting in [false, true] {
+        let drop = p::strip_layout::C.scene_drop(waiting);
+        for text in ["Eggs 0", "Score\nSecond line"] {
+            let mut heading = [0; notice_box::HEADER_UNITS];
+            let mut body: Vec<_> = text.encode_utf16().collect();
+            let len = body.len();
+            let (notice, _, _) = notice_box::layout("Eggs-ercise", &mut heading, &mut body, len);
+            let bottom = notice.plate[1] - notice.plate[3] / 2.0 - drop;
+            let mut shown = view::CoursePanes::EMPTY;
+            shown.notice_bottom = Some(bottom);
+            unsafe { panes.draw_precision(&mut shown, &view::TargetHud::EMPTY, None, Some(Summary::default()), waiting) };
+            let top = panel.pane.pos_y + panel.pane.size_y / 2.0;
+            assert!(top + notice_box::GAP <= bottom, "waiting={waiting}: counter top {top}, notice bottom {bottom}");
+        }
+    }
+}
+
+#[test]
 fn precision_hud_layers_numbers_and_counters_and_releases_every_pane() {
     use model::{btt::MAX, btt_precision::Summary};
     use nn::ui2d::{Picture, TextBox};

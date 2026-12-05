@@ -69,6 +69,7 @@ const _: () = assert!(IMPACT_FIRST + 4 * crate::model::btt::motion::MAX_MOVING_P
 
 #[cfg(any(test, target_os = "switch"))]
 pub(super) struct CoursePanes {
+    pub(super) notice_bottom: Option<f32>,
     dots: usize,
     impacts: usize,
     lines: usize,
@@ -76,7 +77,7 @@ pub(super) struct CoursePanes {
 
 #[cfg(any(test, target_os = "switch"))]
 impl CoursePanes {
-    pub(super) const EMPTY: Self = Self { dots: 0, impacts: 0, lines: 0 };
+    pub(super) const EMPTY: Self = Self { notice_bottom: None, dots: 0, impacts: 0, lines: 0 };
 
     #[cfg(all(feature = "diag", target_os = "switch"))]
     pub(super) fn visible_dots(&self) -> usize { self.dots }
