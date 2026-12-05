@@ -258,11 +258,12 @@ pub fn service() {
         super::state_effects::refresh_aura_points(&live.states.buffs);
     }
     let root = Path::new(crate::model::storage::ROOT);
-    if !root.is_dir() {
+    if !crate::model::store::RECORDING_ROOT.ready(|| {
+        if root.is_dir() { return true; }
         let _ = std::fs::create_dir_all(root);
-        if !root.is_dir() {
-            return;
-        }
+        root.is_dir()
+    }) {
+        return;
     }
     take_mismatch_answer();
     let player = rr_host::live_pose(0).saved();

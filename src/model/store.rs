@@ -697,6 +697,17 @@ fn decode<R: Record>(id: &str, data: &[u8]) -> Result<R, R::Error> {
     }
 }
 
+/// Recording worker's root check. The worker calls this once per service tick.
+pub struct RecordingRoot;
+
+impl RecordingRoot {
+    pub fn ready(&self, probe: impl FnOnce() -> bool) -> bool {
+        probe()
+    }
+}
+
+pub static RECORDING_ROOT: RecordingRoot = RecordingRoot;
+
 /// Write `bytes` to `path` so a reader or an interrupted write never sees a partial file: the bytes go
 /// to `<path>.tmp`, are synced, then replace the target (through a `.bak` where rename cannot
 /// replace). The old file is retired only after the new one is in place; on any failure it stays.
@@ -959,6 +970,20 @@ mod tests {
         fn new() -> Self {
             Self(crate::test_scratch::Scratch::new("training_rooms-store"))
         }
+    }
+
+    #[test]
+    fn recording_root_checks_once_across_worker_ticks() {
+        let dir = TempDir::new();
+        let cache = RecordingRoot;
+        let mut stat_calls = 0;
+        for _ in 0..32 {
+            assert!(cache.ready(|| {
+                stat_calls += 1;
+                dir.0.is_dir()
+            }));
+        }
+        assert_eq!(stat_calls, 1);
     }
 
     fn note(name: &str) -> Note {
