@@ -199,6 +199,8 @@ fn btt_hover_remove_one_frame_cue_and_release_without_fighter_step() {
 
 #[test]
 fn btt_paused_hud_renders_first_and_held_input_transitions() {
+    use crate::model::chords::logical::{R, ZR};
+
     fn input(mode: &mut Btt, held: u16, pressed: u16, stick: [f32; 2]) {
         let pad = mode.placement_buttons(Pad { held, pressed, stick, ..Pad::default() }, 0);
         let reject = &mut |_, _| panic!("a paused render cannot submit this draft");
@@ -276,7 +278,7 @@ fn btt_paused_hud_renders_first_and_held_input_transitions() {
 
     // The native layout draws this same model formatter on each render.
     let draw = include_str!("../runtime/features/hud_draw.rs");
-    assert!(draw.contains("let btt = crate::runtime::features::btt::hud();"));
+    assert!(draw.contains("owner.btt(super::btt::hud)"));
     let runtime = include_str!("../runtime/features/btt.rs");
     let (_, hud) = runtime.split_once("pub fn hud()").unwrap();
     let (hud, _) = hud.split_once("\n}").unwrap();

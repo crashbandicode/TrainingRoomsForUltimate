@@ -1,10 +1,13 @@
-//! Session-only Break the Targets trace. The menu worker owns allocation and transport.
+//! Session-only practice-game trace. The menu worker owns allocation and transport.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
 
 use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
 use crate::engine::macros::{MAX_FRAMES, PackedPose};
 use crate::model::eggs::Hit;
+use crate::model::hitbox_choice::{CourseEdit, CourseSelection};
+use crate::model::practice_games::Game;
+use super::hitbox_choice;
 use crate::model::scene::Scene;
 use crate::model::target_trace::{translate, PreviewBounds, ReviewSelection, TraceCursor, TracePose, TraceTake};
 use crate::model::trace_hit::{TraceHit, TraceKey};
@@ -19,9 +22,10 @@ const PHASE: u32 = 7;
 const NONE: u32 = u32::MAX;
 const MAX_HITS: usize = 8192;
 
-#[derive(Default)]
 struct Session {
     epoch: u32,
+    owner: Game,
+    egg_edits: Vec<(u32, CourseEdit)>,
     pending: Option<TraceTake>,
     take: Option<Arc<TraceTake>>,
     cursor: TraceCursor,
@@ -31,6 +35,44 @@ struct Session {
     held: Option<(usize, [f32; 3])>,
     refused: bool,
     truncated: bool,
+}
+
+const EDIT_CAPACITY: usize = crate::model::btt::CourseFence::CAPACITY;
+static EDITS_PENDING: AtomicBool = AtomicBool::new(false);
+
+impl Session {
+    fn bind(&mut self, owner: Game) {
+        self.owner = owner;
+        if owner == Game::Eggs && self.egg_edits.capacity() == 0 {
+            self.egg_edits.reserve_exact(EDIT_CAPACITY);
+        }
+    }
+
+    fn post_edit(&mut self, edit: CourseEdit) -> bool {
+        if self.owner == Game::Btt { return super::btt::post_trace_edit(edit); }
+        if self.egg_edits.len() == EDIT_CAPACITY { return false; }
+        self.egg_edits.push((super::practice::btt_scene_generation(), edit));
+        EDITS_PENDING.store(true, Release);
+        worker::wake();
+        true
+    }
+}
+
+/// Drain the existing editor session before the worker opens another menu. Only the
+/// owning worker allocates the bounded edit buffer and persists the resulting choices.
+pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit)) {
+    if !EDITS_PENDING.swap(false, AcqRel) { return; }
+    let batch: [Option<(u32, CourseEdit)>; EDIT_CAPACITY] = {
+        let mut stored = SESSION.lock();
+        let Some(session) = stored.as_mut() else { return };
+        let mut edits = session.egg_edits.drain(..);
+        core::array::from_fn(|_| edits.next())
+    };
+    for (scene, edit) in batch.into_iter().flatten() {
+        if scene == super::practice::btt_scene_generation() && facts::fact_practice_enabled() {
+            apply(edit);
+        }
+    }
 }
 
 static SESSION: hos_lock::Mutex<Option<Session>> = hos_lock::Mutex::new(None);
@@ -80,12 +122,16 @@ fn transition(current: u32, next: u32) -> bool {
 fn worker_session(stored: &mut Option<Session>, current: u32) -> &mut Session {
     let epoch = current & !PHASE;
     if stored.as_ref().is_none_or(|session| session.epoch != epoch) {
-        *stored = Some(Session { epoch, ..Session::default() });
+        *stored = Some(Session {
+            epoch, owner: Game::Btt, egg_edits: Vec::new(),
+            pending: None, take: None, cursor: TraceCursor::default(), selection: ReviewSelection::default(),
+            playing: false, confirm_ready: false, held: None, refused: false, truncated: false,
+        });
     }
     stored.as_mut().unwrap()
 }
 
-pub(crate) fn arm() -> bool {
+pub(crate) fn arm(owner: Game) -> bool {
     let current = status();
     if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
         return false;
@@ -94,6 +140,7 @@ pub(crate) fn arm() -> bool {
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
     session.pending = Some(take);
+    session.bind(owner);
     CAPTURED.store(0, Release);
     GAPS.store(0, Release);
     FULL.store(false, Release);
@@ -251,13 +298,15 @@ fn open_review(session: &mut Session, current: u32) -> bool {
     true
 }
 
-pub(crate) fn review() -> bool {
+pub(crate) fn review(owner: Game) -> bool {
     let current = status();
     if current & PHASE != IDLE || !replay_capture::capture_ready() || replay_capture::editor_open() {
         return false;
     }
     let mut stored = SESSION.lock();
-    open_review(worker_session(&mut stored, current), current)
+    let session = worker_session(&mut stored, current);
+    session.bind(owner);
+    open_review(session, current)
 }
 
 /// A trace entering or using Review has first use of the shared scrub hold.
@@ -421,7 +470,7 @@ enum Edit {
 }
 
 fn selection_input(session: &mut Session, browse: i32, clear: bool) -> Option<Edit> {
-    super::btt::with_course_rules(|rules| {
+    hitbox_choice::with_rules(session.owner, |rules| {
         let (entries, _) = rules?;
         if browse != 0 {
             session.selection.browse(entries, browse);
@@ -437,7 +486,7 @@ fn selection_input(session: &mut Session, browse: i32, clear: bool) -> Option<Ed
 pub(crate) fn input(input: ReviewInput) {
     let current = status();
     if current & PHASE != REVIEW || !visible() { return; }
-    let edit = {
+    {
         let mut stored = SESSION.lock();
         let Some(session) = stored.as_mut().filter(|s| s.epoch == current & !PHASE) else { return };
         let accept = session.confirm_ready && input.confirm;
@@ -445,7 +494,7 @@ pub(crate) fn input(input: ReviewInput) {
         if input.back || input.play || input.delta != 0 || input.browse != 0 || input.selected != 0 || input.confirm {
             session.selection.interrupt_clear();
         }
-        if session.playing {
+        let edit = if session.playing {
             if input.back || input.play { session.playing = false; }
             None
         } else if input.back {
@@ -480,34 +529,37 @@ pub(crate) fn input(input: ReviewInput) {
             } else { None }
         } else {
             None
-        }
-    };
-    if let Some(edit) = edit.filter(|_| visible()) {
-        let queued = match edit {
-            Edit::Toggle { frame: _frame, raw, number } => {
-                let queued = super::btt::toggle_trace(raw, u32::from(number));
-                #[cfg(feature = "diag")]
-                {
-                    let key = raw.selection();
-                    crate::runtime::diag_log::diagnostic(format_args!(
-                        "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={} ordinal={}",
-                        raw.slot, raw.line, key.line, key.ordinal,
-                    ));
-                }
-                queued
-            }
-            Edit::Remove(key) => super::btt::remove_trace(key),
-            Edit::Clear => super::btt::clear_trace(),
         };
-        if !queued {
-            super::notices::post(crate::model::btt::HEADER, "Selection did not change", 120,
-                crate::model::notify::DEFAULT_COLOR);
+        if let Some(edit) = edit.filter(|_| visible()) {
+            let queued = match edit {
+                Edit::Toggle { frame: _frame, raw, number } => {
+                    let queued = session.post_edit(CourseEdit::Toggle(CourseSelection { key: raw, number: u32::from(number) }));
+                    #[cfg(feature = "diag")]
+                    {
+                        let key = raw.selection();
+                        crate::runtime::diag_log::diagnostic(format_args!(
+                            "[TargetTrace] choose cursor={_frame} queued={queued} number={number} slot={} line={} selected_line={} ordinal={}",
+                            raw.slot, raw.line, key.line, key.ordinal,
+                        ));
+                    }
+                    queued
+                }
+                Edit::Remove(key) => session.post_edit(CourseEdit::Remove(key)),
+                Edit::Clear => session.post_edit(CourseEdit::Clear),
+            };
+            let owner = session.owner;
+            drop(stored);
+            if !queued {
+                super::notices::post(owner.title(), "Selection did not change", 120,
+                    crate::model::notify::DEFAULT_COLOR);
+            }
         }
     }
     service();
 }
 
 pub(crate) struct TraceView {
+    owner: Game,
     pub cursor: usize,
     pub total: usize,
     pub playing: bool,
@@ -543,12 +595,16 @@ impl Iterator for TraceShapes<'_> {
 }
 
 impl TraceView {
+    pub(crate) fn selected_number(&self, key: TraceKey) -> Option<u32> {
+        hitbox_choice::selected_number(self.owner, key)
+    }
+
     pub(crate) fn frame(&self, index: usize) -> Option<bool> { self.take.activity(index) }
 
     pub(crate) fn slot_collision(&self, slot: u8) -> bool { self.take.slot_collision(slot) }
 
     pub(crate) fn selected_edit(&self) -> Option<(usize, Option<(usize, crate::model::btt::CourseSelection)>)> {
-        super::btt::with_course_rules(|rules| {
+        hitbox_choice::with_rules(self.owner, |rules| {
             let (entries, _) = rules?;
             let item = self.selection.index(entries.len()).map(|index| (index + 1, entries[index]));
             Some((entries.len(), item))
@@ -571,7 +627,7 @@ fn view() -> Option<TraceView> {
         let take = Arc::clone(session.take.as_ref()?);
         let cursor = session.cursor.frame;
         let root = session.held.filter(|(index, _)| *index == cursor).map(|(_, root)| root);
-        TraceView { cursor, total: take.len(), playing: session.playing,
+        TraceView { owner: session.owner, cursor, total: take.len(), playing: session.playing,
             ready: root.is_some(), pose_refused: session.refused, truncated: session.truncated,
             selection: session.selection, take, root,
             focus: if session.selection.editing() { None } else { session.cursor.focus } }

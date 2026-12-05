@@ -39,6 +39,7 @@ static AIM_ON: AtomicBool = AtomicBool::new(false);
 static KIND_ON: AtomicBool = AtomicBool::new(false);
 static GRADER_LIVE: AtomicBool = AtomicBool::new(false);
 static FIGHTER_READ: AtomicBool = AtomicBool::new(false);
+static EGG_CONTACT_READ: AtomicBool = AtomicBool::new(false);
 static OWNER_ON: AtomicBool = AtomicBool::new(false);
 static LANES: Lanes = Lanes::new();
 static GRADER: Grader = Grader::new();
@@ -221,10 +222,11 @@ unsafe fn lane_player() -> bool {
     !natives::is_operation_cpu(i32::from(crate::runtime::features::cpu::primary_entry_now()))
 }
 
-/// Set up the spacing grader at boot and return whether its hook was installed.
-pub fn set_grader_read(on: bool) -> bool {
-    FIGHTER_READ.store(on, Ordering::Release);
-    if !on {
+/// Install the shared site once if either guarded consumer will use it.
+pub fn install_damage_hook(readers: crate::model::sites_hitbox::DamageReaders) -> bool {
+    FIGHTER_READ.store(readers.grader, Ordering::Release);
+    EGG_CONTACT_READ.store(readers.eggs, Ordering::Release);
+    if !readers.any() {
         return false;
     }
     skyline::install_hook!(spacing_hit);
@@ -260,12 +262,22 @@ unsafe fn guarded_read(at: usize) -> Option<u64> {
 
 #[skyline::hook(offset = crate::model::sites_hitbox::SPACING_HIT_HANDLER_OFFSET, inline)]
 unsafe fn spacing_hit(ctx: &mut InlineCtx) {
-    if !GRADER_LIVE.load(Ordering::Relaxed) {
-        return;
-    }
+    let readers = crate::model::sites_hitbox::DamageReaders {
+        grader: FIGHTER_READ.load(Ordering::Acquire),
+        eggs: EGG_CONTACT_READ.load(Ordering::Acquire),
+    };
+    if !(readers.grader && grader_live() || readers.eggs && super::hitbox::egg_native_needed()) { return; }
     let _scope = HookScope::enter_hook(HookId::SpacingHit);
     let module = ctx.registers[19].x() as usize;
     let entry = ctx.registers[20].x() as usize;
+    crate::model::sites_hitbox::DamageReaders::dispatch(readers, || grade_native_hit(module, entry), || {
+        // The guarded prologue loads this collision's ATTACK slot into w26.
+        super::hitbox::egg_native_hit(module, entry, ctx.registers[26].w() as u8);
+    });
+}
+
+unsafe fn grade_native_hit(module: usize, entry: usize) {
+    if !GRADER_LIVE.load(Ordering::Relaxed) { return; }
     let read = |at| unsafe { guarded_read(at) };
     if let Some((lane, grade)) =
         crate::model::spacing::hook(true, read, |id| unsafe { attacker_owner(id) }, module, entry, [LANES.get(0), LANES.get(1)])

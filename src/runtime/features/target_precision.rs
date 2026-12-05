@@ -1,0 +1,137 @@
+//! Worker-allocated scoring workspace shared by the two target games.
+use std::sync::OnceLock;
+use hos_lock::Mutex;
+use crate::model::{
+    btt::{CourseOptions, CoursePrecision},
+    btt_precision::{Attempt, ContactTarget, NumberedRule, ScoringFrame, Summary, Verdict},
+    cpu::rng::Rng,
+    trace_hit::{TraceHit, POST_SIM_HITS},
+};
+
+const MAX_PARTS: usize = POST_SIM_HITS + crate::model::hitbox::SLOTS as usize;
+
+pub(super) static PRECISION: OnceLock<Mutex<Box<PrecisionRun>>> = OnceLock::new();
+
+pub(super) fn prepare() {
+    PRECISION.get_or_init(|| Mutex::new(Box::new(PrecisionRun {
+        attempt: Attempt::new(MAX_PARTS), frame: ScoringFrame::new(MAX_PARTS),
+        rng: Rng::new(Rng::seed_from(crate::runtime::clock::uptime_ms(), 0xcfb5_a63c_9d42_86d0)),
+        tick: 0, signature: 0, options: CourseOptions::default(), egg_generation: None,
+        egg_serial: None, impact: None, native_tick: None, native_complete: true,
+    })));
+}
+
+pub(super) struct PrecisionRun {
+    pub(super) attempt: Attempt,
+    pub(super) frame: ScoringFrame,
+    pub(super) rng: Rng,
+    pub(super) tick: u32,
+    pub(super) signature: u64,
+    pub(super) options: CourseOptions,
+    egg_generation: Option<u32>,
+    egg_serial: Option<u32>,
+    impact: Option<[f32; 2]>,
+    native_tick: Option<u32>,
+    native_complete: bool,
+}
+
+/// Current P1 body, then the matching preceding post-simulation projectile sample.
+pub(super) unsafe fn visit_candidates(at: usize, projectiles: &[TraceHit], mut visit: impl FnMut(TraceHit)) -> bool {
+    let complete = super::hitbox::visit_btt_body_hits(at, &mut visit);
+    projectiles.iter().copied().for_each(visit);
+    complete
+}
+
+impl PrecisionRun {
+    pub(super) fn leave_eggs(&mut self) -> bool { self.egg_generation.take().is_some() }
+
+    pub(super) fn prepare_egg(&mut self, generation: u32, serial: u32, rules: &CoursePrecision) {
+        if self.egg_generation != Some(generation) {
+            self.attempt.start(0, false, 1, 0, |_| unreachable!());
+            self.egg_generation = Some(generation);
+            self.egg_serial = None;
+            self.options = rules.options;
+        }
+        if self.egg_serial != Some(serial) {
+            self.finish_egg_frame();
+            self.impact = None;
+            self.egg_serial = Some(serial);
+            let selections = rules.required_hits();
+            self.attempt.ensure_target(0, serial, || {
+                if !rules.options.random || selections.is_empty() { return None; }
+                let picked = selections[self.rng.below(selections.len() as u32) as usize];
+                Some(NumberedRule { key: picked.key, number: picked.number })
+            });
+        }
+    }
+
+    pub(super) unsafe fn egg_frame(
+        &mut self, at: usize, rules: &CoursePrecision, breaks_on: (u8, bool),
+        position: Option<[f32; 2]>, projectiles: (&[TraceHit], bool),
+    ) {
+        self.tick = self.tick.wrapping_add(1);
+        // Native CPU contacts have already been submitted at the collision. For
+        // that target this pass adds only currently active parts and their clocks.
+        let sample = super::hitbox::trace_tick();
+        if self.native_tick.is_some_and(|captured| sample.wrapping_sub(captured) > 1) {
+            self.finish_egg_frame();
+        }
+        let target = position.map(|at| (0, ContactTarget::Disc(at)));
+        let complete = rules.required_hits().is_empty() || visit_candidates(at, projectiles.0, |candidate| {
+            self.frame.candidate(&self.attempt, rules, candidate, breaks_on, target, |_, _, _| {});
+        });
+        self.frame.observe(&mut self.attempt, self.tick, sample,
+            complete && projectiles.1 && self.native_complete);
+    }
+
+    /// Bind the exact native attack slot before the article can be destroyed or
+    /// the next ATTACK command can reuse its slot. The CPU pass owns the damage transition.
+    pub(super) fn begin_native_hit(&mut self) {
+        let sample = super::hitbox::trace_tick();
+        if self.native_tick.is_some_and(|previous| previous != sample) { self.finish_egg_frame(); }
+        self.native_tick = Some(sample);
+    }
+
+    pub(super) fn native_key(
+        &mut self, rules: &CoursePrecision, breaks_on: (u8, bool), object: u32, slot: u8, hit: Option<TraceHit>,
+    ) {
+        if let Some(hit) = hit {
+            self.frame.candidate(&self.attempt, rules, hit, breaks_on,
+                [(0, ContactTarget::Defender { object, slot })], |_, _, _| {});
+        } else {
+            self.native_complete = false;
+        }
+    }
+
+    pub(super) fn resolve_egg(&mut self, position: [f32; 2]) -> Option<(u32, f32)> {
+        let (source, verdict) = self.frame.resolve(&mut self.attempt, 0);
+        #[cfg(feature = "diag")]
+        if verdict != Verdict::None {
+            let summary = self.attempt.summary();
+            crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+                "[EggsTrace] generation={:?} target={:?} verdict={verdict:?} hits={} wrong={} at={position:?}",
+                self.egg_generation, self.egg_serial, summary.valid, summary.wrong,
+            ));
+        }
+        if verdict == Verdict::Wrong { self.impact = Some(position); }
+        source
+    }
+
+    pub(super) fn finish_egg_frame(&mut self) {
+        self.frame.begin();
+        self.native_tick = None;
+        self.native_complete = true;
+    }
+
+    pub(super) fn feedback(
+        &self, generation: u32, serial: u32, position: Option<[f32; 2]>,
+    ) -> Option<EggFeedback> {
+        if self.egg_generation != Some(generation) { return None; }
+        let current = self.egg_serial == Some(serial);
+        let number = position.filter(|_| current).zip(self.attempt.requirement(0).map(|rule| rule.number));
+        let impact = self.impact.filter(|_| current && self.options.flash && self.attempt.flashing(0));
+        Some((number, impact, self.options.counters.then(|| self.attempt.summary())))
+    }
+}
+
+pub(crate) type EggFeedback = (Option<([f32; 2], u32)>, Option<[f32; 2]>, Option<Summary>);

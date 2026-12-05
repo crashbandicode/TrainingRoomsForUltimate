@@ -563,6 +563,29 @@ fn tiles_under_the_open_buff_card_draw_no_name_and_no_cursor() {
 }
 
 #[test]
+fn accuracy_panel_clears_the_visible_score_notice_in_both_practice_layouts() {
+    use model::{btt_precision::Summary, notice_box};
+    let mut panes = absent();
+    let mut panel: nn::ui2d::Picture = unsafe { core::mem::zeroed() };
+    panes.all[p::IDX_BUFF_OVERLAY_PANEL] = &mut panel.pane;
+    for waiting in [false, true] {
+        let drop = p::strip_layout::C.scene_drop(waiting);
+        for text in ["Eggs 0", "Score\nSecond line"] {
+            let mut heading = [0; notice_box::HEADER_UNITS];
+            let mut body: Vec<_> = text.encode_utf16().collect();
+            let len = body.len();
+            let (notice, _, _) = notice_box::layout("Eggs-ercise", &mut heading, &mut body, len);
+            let bottom = notice.plate[1] - notice.plate[3] / 2.0 - drop;
+            let mut shown = view::CoursePanes::EMPTY;
+            shown.notice_bottom = Some(bottom);
+            unsafe { panes.draw_precision(&mut shown, &view::TargetHud::EMPTY, None, Some(Summary::default()), waiting) };
+            let top = panel.pane.pos_y + panel.pane.size_y / 2.0;
+            assert!(top + notice_box::GAP <= bottom, "waiting={waiting}: counter top {top}, notice bottom {bottom}");
+        }
+    }
+}
+
+#[test]
 fn precision_hud_layers_numbers_and_counters_and_releases_every_pane() {
     use model::{btt::MAX, btt_precision::Summary};
     use nn::ui2d::{Picture, TextBox};
@@ -707,4 +730,68 @@ fn broken_slots_and_burst_pictures_never_shift_a_later_target_label() {
     targets.looks[2] = Some(([44.0, 2.0], p::EggLook { picture: p::EggPicture::Cracked, ..p::EGG_WHOLE }));
     assert_eq!(targets.label(0), None);
     assert_eq!(targets.label(29), Some(([18.0, 9.0], true, Some(4))));
+}
+
+#[test]
+fn numbered_egg_and_wrong_impact_feed_the_existing_precision_panes() {
+    let hud = view::TargetHud::egg(Some(([4.0, 8.0], 7)), Some([-1.0, 2.0]));
+    assert!(hud.visible());
+    assert_eq!(hud.label(0), Some(([4.0, 8.0], false, Some(7))));
+    assert_eq!(hud.label(1), None);
+    assert_eq!(hud.impacts().collect::<Vec<_>>(), [[-1.0, 2.0]]);
+    assert!(!view::TargetHud::egg(None, None).visible());
+}
+
+#[test]
+fn target_hud_switches_owners_before_another_fighter_pass() {
+    use model::practice_games::{Game, TargetHudOwner};
+    use std::cell::Cell;
+
+    for (before, after) in [(Game::Eggs, Game::Btt), (Game::Btt, Game::Eggs)] {
+        for one_frame in [false, true] {
+            let mut step = model::lobby_speed::FrameStep::default();
+            let entry = model::lobby_speed::EntryNow {
+                armed: one_frame, in_practice: true, waiting_area: one_frame,
+                paused: 0, current_n: 1, target_n: 1,
+            };
+            step.poll(false, false, false);
+            assert_eq!(model::lobby_speed::entry_holds(entry, step.take()), one_frame);
+            // The game last advanced by a fighter remains unchanged across this layout tick.
+            let last_fighter_game = before;
+            let owner = TargetHudOwner::from_active(Some(after));
+            let (egg_reads, btt_reads, preview) = (Cell::new(0), Cell::new(0), Cell::new(0));
+            owner.eggs(|| egg_reads.set(egg_reads.get() + 1));
+            owner.btt(|| btt_reads.set(btt_reads.get() + 1));
+            owner.btt(|| preview.set(preview.get() + 1));
+            let expected = match after { Game::Btt => (0, 1, 1), _ => (1, 0, 0) };
+            assert_eq!((egg_reads.get(), btt_reads.get(), preview.get()), expected,
+                "from {last_fighter_game:?} to {after:?}, One Frame {one_frame}");
+        }
+    }
+    for active in [None, Some(Game::Tech)] {
+        let owner = TargetHudOwner::from_active(active);
+        assert_eq!(owner.eggs(|| 1), None);
+        assert_eq!(owner.btt(|| 1), None);
+    }
+}
+
+#[test]
+fn a_still_running_egg_only_observes_the_owning_layout() {
+    use model::{eggs, practice_games::{Game, TargetHudOwner}};
+    let mut run = eggs::Run::IDLE;
+    run.start([eggs::FREE, eggs::ANY, 0, eggs::DISC, 0], 7);
+    assert!(run.running());
+    for (game, active, expected) in [
+        (Some(Game::Btt), true, 0), (None, true, 0), (Some(Game::Tech), true, 0),
+        (Some(Game::Eggs), false, 0), (Some(Game::Eggs), true, 1),
+    ] {
+        let mut reads = 0;
+        TargetHudOwner::from_active(game).eggs(|| run.see(active, || {
+            reads += 1;
+            None
+        }));
+        assert_eq!(reads, expected, "view read in {game:?}, active {active}");
+    }
+    assert!(include_str!("../src/runtime/features/hitbox.rs")
+        .contains("owner.eggs(|| RUN.lock().run.see(active, || view()))"));
 }

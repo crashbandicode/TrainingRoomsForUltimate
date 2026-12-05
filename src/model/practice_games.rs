@@ -30,6 +30,29 @@ pub enum Game {
     LedgeTrap,
 }
 
+/// The target game that owns this layout tick. Start and Stop publish the game
+/// immediately, even while One Frame holds every fighter callback.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TargetHudOwner { Other, Eggs, Btt }
+
+impl TargetHudOwner {
+    pub const fn from_active(game: Option<Game>) -> Self {
+        match game {
+            Some(Game::Eggs) => Self::Eggs,
+            Some(Game::Btt) => Self::Btt,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn eggs<T>(self, read: impl FnOnce() -> T) -> Option<T> {
+        (self == Self::Eggs).then(read)
+    }
+
+    pub fn btt<T>(self, read: impl FnOnce() -> T) -> Option<T> {
+        (self == Self::Btt).then(read)
+    }
+}
+
 impl Game {
     pub const ALL: [Game; 8] = [
         Game::Eggs, Game::Btt, Game::Tech, Game::Mashout, Game::Parry, Game::GuardEdge, Game::Juggler, Game::LedgeTrap,
