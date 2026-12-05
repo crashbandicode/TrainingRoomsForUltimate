@@ -321,7 +321,8 @@ fn the_popup_close_window_still_blocks_the_chords() {
     assert!(!rig.chords_blocked());
     let chords = include_str!("../src/runtime/features/chords.rs");
     assert!(
-        body(chords, "blocked").contains("Owners::from_bits(published::input_owners().bits() & !Owners::STOP_CHORD.bits()).any()"),
+        body(chords, "blocking_owners").contains("Owners::from_bits(published::input_owners().bits() & !Owners::STOP_CHORD.bits())")
+            && chords.contains("let block = owners.any();"),
         "chords::blocked() changed"
     );
 }
