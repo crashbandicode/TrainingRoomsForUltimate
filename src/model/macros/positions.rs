@@ -288,9 +288,9 @@ pub(super) fn invalidate(dir: &Path, id: &str) -> io::Result<()> {
     let _ = fs::remove_file(crate::model::store::with_suffix(&file, ".tmp"));
     #[cfg(test)]
     if FAIL_UNLINK.with(|fail| fail.get()) { return Err(io::ErrorKind::PermissionDenied.into()); }
-    match fs::remove_file(file) {
+    match fs::remove_file(&file) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
+        result => crate::model::store::RECORDING_ROOT.watch_write(&file, result),
     }
 }
 
