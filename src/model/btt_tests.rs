@@ -203,19 +203,20 @@ fn d03_refresh(previous: u32, current: u32) -> [u32; 4] {
 struct D03NativePoll {
     style: u32,
     plus_kept: u32,
+    step_kept: crate::model::lobby_speed::StepKeep,
 }
 
 impl D03NativePoll {
     fn new(style: u32) -> Self {
-        Self { style, plus_kept: 0 }
+        Self { style, plus_kept: 0, step_kept: Default::default() }
     }
 
     // Returns the temporary mapping read and the raw sets restored to the
     // controller. Stock Plus reads the latter, including any persistent clear.
     fn poll(&mut self, mode: &mut Btt, route: D03Route, words: [u32; 4]) -> ([u32; 4], [u32; 4]) {
-        use crate::model::{chords::bit as raw, lobby_speed::StepKeep};
+        use crate::model::{chords::bit as raw, lobby_speed::{self, StepKeep}};
 
-        let (current, down) = StepKeep(self.plus_kept).seen(words);
+        let (current, down) = StepKeep(self.step_kept.0 | self.plus_kept).seen(words);
         let sample = chords::Sample::of(self.style, current, down);
         let pad = Pad { held: sample.held, pressed: sample.pressed, ..Pad::default() };
         let handback = match (mode.phase(), route) {
@@ -230,6 +231,9 @@ impl D03NativePoll {
         };
 
         let mapped_hidden = chords::physical_mask(self.style, handback);
+        let (_, step_take) = lobby_speed::step_routing(self.style, 0, mapped_hidden, mapped_hidden, false);
+        let (step_kept, words) = self.step_kept.keep(words, step_take);
+        self.step_kept = step_kept;
         let modal = matches!(route, D03Route::TrMenu | D03Route::StockPauseAndTrMenu);
         let (kept, restored) = if modal || mapped_hidden & raw::PLUS_MASK != 0 {
             chords::modal_plus(self.plus_kept, words)
@@ -252,6 +256,7 @@ fn btt_ready_stock_pause_accepts_second_plus_after_physical_release() {
         for polls in [5, 6] {
             let sequence = |mode: &mut Btt| {
                 let mut native = D03NativePoll::new(style);
+                native.poll(mode, D03Route::Ready, [0; 4]);
                 let (_, first) = native.poll(mode, D03Route::Ready, d03_refresh(0, raw::PLUS));
                 for _ in 1..polls {
                     native.poll(mode, D03Route::StockPause, d03_refresh(raw::PLUS, raw::PLUS));
@@ -263,7 +268,8 @@ fn btt_ready_stock_pause_accepts_second_plus_after_physical_release() {
                 (first, release, neutral, mark_after_up, second_mapped, second)
             };
 
-            let (first, _, _, _, second_mapped, second) = sequence(&mut Btt::IDLE);
+            let mut stopped = Btt::IDLE;
+            let (first, _, _, _, second_mapped, second) = sequence(&mut stopped);
             assert!(plus_down(first) && plus_down(second_mapped) && plus_down(second), "stopped stock control");
 
             let mut sim = ready_with_three();
@@ -282,7 +288,7 @@ fn btt_ready_stock_pause_accepts_second_plus_after_physical_release() {
 
 #[test]
 fn btt_ready_stock_pause_button_ownership_matrix() {
-    use crate::model::chords::{bit as raw, STYLE_GAMECUBE};
+    use crate::model::{chords::{bit as raw, STYLE_GAMECUBE}, lobby_speed};
 
     let common = [
         raw::PLUS, raw::A, raw::B, raw::X, raw::Y, raw::DPAD_UP, raw::DPAD_DOWN,
@@ -316,7 +322,12 @@ fn btt_ready_stock_pause_button_ownership_matrix() {
                 for ((mapped, restored), physical) in samples.into_iter().zip([first, held, up, first]) {
                     let stock = route == D03Route::StockPause;
                     let expected_mapping = if !stock && logical != 0 { [0; 4] } else { physical };
-                    let expected_restored = if !stock && button == raw::PLUS { [0; 4] } else { physical };
+                    let kept_by_raw_reader = raw::PLUS | lobby_speed::step_mask(style);
+                    let expected_restored = if !stock && button & kept_by_raw_reader != 0 {
+                        [0, physical[0], 0, 0]
+                    } else {
+                        physical
+                    };
                     assert_eq!((mapped, restored), (expected_mapping, expected_restored),
                         "style={style} route={route:?} button={button:#x} physical={physical:?}");
                 }
@@ -330,7 +341,7 @@ fn btt_ready_stock_pause_button_ownership_matrix() {
                     assert_eq!(mapped, [0; 4], "inherited button leaked back to mapping");
                 }
                 if button == raw::PLUS {
-                    assert_eq!(restored, [0; 4], "the closing Plus must not reopen stock Pause");
+                    assert_eq!(restored, [0, raw::PLUS, 0, 0], "the closing Plus must not reopen stock Pause");
                 }
 
                 native.poll(mode, D03Route::Ready, up);
