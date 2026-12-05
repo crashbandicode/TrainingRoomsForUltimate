@@ -3548,7 +3548,7 @@ approved_by = "Operator combined v0.5.1 order on 2026-12-04 and tr-primary-4 mea
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 232543
+ceiling = 232570
 date = "2026-12-05"
-reason = "The recording worker remembers a verified card directory until a write there fails. The change adds 49 measured normalized implementation lines."
+reason = "The recording worker remembers a verified card directory until a write there fails. Recording and replay write recovery bring the change to 76 measured normalized implementation lines."
 approved_by = "tr-primary-4, 2026-12-05 recording-root-once order to record the measured ceiling on this separate branch."

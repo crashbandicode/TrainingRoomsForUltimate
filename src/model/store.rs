@@ -371,6 +371,7 @@ impl<R: Record> Store<R> {
         let path = self.file(id, "json");
         let exists = RECORDING_ROOT.watch_write(&path, path.try_exists()).map_err(|err| lift::<R>(err.into()))?;
         if !exists {
+            RECORDING_ROOT.target_missing(&path);
             return Err(lift::<R>(StoreError::NotFound(id.to_owned())));
         }
         self.write_atomic(id, rec, bytes, false)
@@ -755,6 +756,15 @@ impl<'a> RecordingRoot<'a> {
         });
     }
 
+    // A missing record and a missing parent both report false from try_exists.
+    fn target_missing(&self, path: &Path) {
+        self.with_state(|dir, confirmed| {
+            if path.starts_with(dir) && !dir.is_dir() {
+                confirmed.store(false, Ordering::Relaxed);
+            }
+        });
+    }
+
     pub(crate) fn watch_write<T>(&self, path: &Path, result: io::Result<T>) -> io::Result<T> {
         result.inspect_err(|_| self.write_failed(path))
     }
@@ -1074,6 +1084,21 @@ mod tests {
         for _ in 0..32 { assert!(tick()); }
         assert_eq!(calls, 3);
         assert!(root.is_dir());
+    }
+
+    #[test]
+    fn recording_root_keeps_an_invalidation_during_its_probe() {
+        let tmp = TempDir::new();
+        let cache = RecordingRoot::new(tmp.0.to_str().unwrap());
+        assert!(cache.ready(|| {
+            cache.write_failed(&tmp.0);
+            true
+        }));
+        let mut count = 0;
+        for _ in 0..2 {
+            assert!(cache.ready(|| { count += 1; true }));
+        }
+        assert_eq!(count, 1);
     }
 
     #[test]
