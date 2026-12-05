@@ -3568,3 +3568,11 @@ ceiling = 232584
 date = "2026-12-05"
 reason = "Each fighter bank group remembers its last reported helper mask. The separate evidence state adds nine measured normalized lines."
 approved_by = "tr-primary-4, 2026-12-05 21:25:18Z, v0.5.2 measured ceiling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232636
+date = "2026-12-05"
+reason = "Return file transaction errors to the caller and retain failed settings and INI writes for the next writer pass. The merged implementation adds 52 normalized lines."
+approved_by = "tr-primary-4, 2026-12-05 23:20:09Z, settings-writer-survives measured ceiling."

@@ -10,11 +10,10 @@
 //! * `settings.json`: the menu's settings on close, `request_settings`. The writer thread serializes the live
 //!   settings, so a flag stored while a close is in flight is the one that reaches the file.
 //!
-//! A failed write keeps the change in memory for the session and says so with a notice (SPEC-input-04 question 6
-//! (c)); the old file is untouched.
-//!
-//! NOT YET SWITCH-RUN beyond the Eden stand-in.
+//! On a failed write the writer keeps the newest pending value per file and retries on its next
+//! pass. A failed value gives one notice, even if several attempts are needed.
 
+use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -25,6 +24,7 @@ use crate::model::capture_settings::{self, CaptureSettings};
 use crate::model::ini_files::{self, FileRead};
 use crate::model::menu_shortcuts::{self, MenuShortcuts};
 use crate::model::storage::{self, FixedPath};
+use crate::model::pending_write;
 use crate::runtime::diag_log::diagnostic;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::runtime::features::notices;
@@ -37,7 +37,7 @@ static SHORTCUTS: Mutex<Option<MenuShortcuts>> = Mutex::new(None);
 /// the newest preference whichever row (the menu, or the Deluxe Plugins page) changed it last.
 static REPLAY_CAPTURE_DUE: AtomicBool = AtomicBool::new(false);
 static SETTINGS_DUE: AtomicBool = AtomicBool::new(false);
-/// The thread is between its sleep and the end of a pass's writes.
+/// A writer pass is active or a failed write is waiting for its next attempt.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// No settings, shortcut or capture write is due or being written (the bridge's fixture restore waits for this).
@@ -112,8 +112,11 @@ pub fn load_replay_capture() {
 
 fn run() {
     let mut course_sweep = super::btt::CourseSweep::default();
+    let mut pending_settings = None;
+    let mut pending_capture = None;
+    let mut pending_shortcuts = None;
     loop {
-        BUSY.store(false, Ordering::Release);
+        BUSY.store(pending_settings.is_some() || pending_capture.is_some() || pending_shortcuts.is_some(), Ordering::Release);
         std::thread::sleep(POLL);
         BUSY.store(true, Ordering::Release);
         #[cfg(feature = "diag")]
@@ -121,30 +124,32 @@ fn run() {
         // rc.14 Break the Targets: the saved layouts' reads and writes (tt_files).
         super::btt::service(&mut course_sweep);
         let shortcuts = SHORTCUTS.lock().take();
-        if let Some(shortcuts) = shortcuts {
-            write_shortcuts(shortcuts);
+        if let Err(error) = pending_write::service(&mut pending_shortcuts, shortcuts, |value| write_shortcuts(*value)) {
+            report_failure("button_config.ini", "Menu shortcuts", error);
         }
-        if REPLAY_CAPTURE_DUE.swap(false, Ordering::AcqRel) {
-            write_replay_capture(replay_capture());
+        let capture = REPLAY_CAPTURE_DUE.swap(false, Ordering::AcqRel).then(replay_capture);
+        if let Err(error) = pending_write::service(&mut pending_capture, capture, |value| write_replay_capture(*value)) {
+            report_failure("replay_capture.ini", "Replay capture", error);
         }
         let due = SETTINGS_DUE.swap(false, Ordering::AcqRel);
         let intro = notices::intro_store_due();
         let pair = crate::runtime::lobby::lobby_persist::store_due();
-        if due || intro || pair.is_some() {
-            match crate::runtime::ui::worker::settings_json_for_write(intro, pair) {
-                Some(json) => {
-                    if intro {
-                        notices::clear_intro_store();
-                    }
-                    crate::runtime::lobby::lobby_persist::clear_store(pair);
-                    write_settings(&json);
+        let newest = if due || intro || pair.is_some() {
+            let json = crate::runtime::ui::worker::settings_json_for_write(intro, pair);
+            if json.is_some() {
+                if intro {
+                    notices::clear_intro_store();
                 }
-                None => {
-                    if due {
-                        SETTINGS_DUE.store(true, Ordering::Release);
-                    }
-                }
+                crate::runtime::lobby::lobby_persist::clear_store(pair);
+            } else if due {
+                SETTINGS_DUE.store(true, Ordering::Release);
             }
+            json
+        } else {
+            None
+        };
+        if let Err(error) = pending_write::service(&mut pending_settings, newest, |json| write_settings(json)) {
+            report_failure("settings.json", "Settings", error);
         }
     }
 }
@@ -194,43 +199,38 @@ fn diag_requests() {
     }
 }
 
-fn write_shortcuts(shortcuts: MenuShortcuts) {
-    let Some(path) = FixedPath::<128>::in_root(menu_shortcuts::FILE_NAME) else { return };
-    match ini_files::write_shortcuts(Path::new(path.as_str()), shortcuts) {
-        Ok(()) => diagnostic(format_args!("[TrainingRooms] button_config.ini written by the writer thread")),
-        Err(error) => {
-            // The change stays in memory for the session (SPEC-input-04 question 6 (c)); say so once.
-            diagnostic(format_args!("[TrainingRooms] button_config.ini not written: {error}; kept for this session"));
-            notices::post("Menu shortcuts", "Could not save button_config.ini", 120, DEFAULT_COLOR);
-        }
-    }
+fn path_for(name: &str) -> io::Result<FixedPath<128>> {
+    FixedPath::in_root(name).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))
 }
 
-fn write_replay_capture(enabled: bool) {
-    let Some(path) = FixedPath::<128>::in_root(capture_settings::FILE_NAME) else { return };
+fn report_failure(name: &str, title: &'static str, error: io::Error) {
+    diagnostic(format_args!("[TrainingRooms] {name} not written: {error}; retry pending"));
+    notices::post(title, "Save pending; retrying", 120, DEFAULT_COLOR);
+}
+
+fn write_shortcuts(shortcuts: MenuShortcuts) -> io::Result<()> {
+    let path = path_for(menu_shortcuts::FILE_NAME)?;
+    ini_files::write_shortcuts(Path::new(path.as_str()), shortcuts)?;
+    diagnostic(format_args!("[TrainingRooms] button_config.ini written by the writer thread"));
+    Ok(())
+}
+
+fn write_replay_capture(enabled: bool) -> io::Result<()> {
+    let path = path_for(capture_settings::FILE_NAME)?;
     let path = Path::new(path.as_str());
-    // The file's own text is kept (comments, other lines); an unreadable or oversized file is replaced by a
-    // document with the toggle alone, as a missing one.
+    // Preserve comments and other keys in the existing file.
     let original = match ini_files::read_capped(path, capture_settings::MAX_BYTES) {
         FileRead::Bytes(bytes) => String::from_utf8(bytes).unwrap_or_default(),
         _ => String::new(),
     };
-    match ini_files::write_atomic(path, CaptureSettings::to_ini_text(&original, enabled).as_bytes()) {
-        Ok(()) => diagnostic(format_args!("[TrainingRooms] replay_capture.ini written by the writer thread enabled={enabled}")),
-        Err(error) => {
-            diagnostic(format_args!("[TrainingRooms] replay_capture.ini not written: {error}; kept for this session"));
-            notices::post("Replay capture", "Could not save replay_capture.ini", 120, DEFAULT_COLOR);
-        }
-    }
+    ini_files::write_atomic(path, CaptureSettings::to_ini_text(&original, enabled).as_bytes())?;
+    diagnostic(format_args!("[TrainingRooms] replay_capture.ini written by the writer thread enabled={enabled}"));
+    Ok(())
 }
 
-fn write_settings(json: &str) {
-    let Some(path) = FixedPath::<128>::in_root(storage::file::SETTINGS) else { return };
-    match ini_files::write_atomic(Path::new(path.as_str()), json.as_bytes()) {
-        Ok(()) => diagnostic(format_args!("[TrainingRooms] settings.json written by the writer thread")),
-        Err(error) => {
-            diagnostic(format_args!("[TrainingRooms] settings.json not written: {error}; kept for this session"));
-            notices::post("Settings", "Could not save settings.json", 120, DEFAULT_COLOR);
-        }
-    }
+fn write_settings(json: &str) -> io::Result<()> {
+    let path = path_for(storage::file::SETTINGS)?;
+    ini_files::write_atomic(Path::new(path.as_str()), json.as_bytes())?;
+    diagnostic(format_args!("[TrainingRooms] settings.json written by the writer thread"));
+    Ok(())
 }
