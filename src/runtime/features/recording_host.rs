@@ -259,9 +259,10 @@ pub fn service() {
     }
     let root = Path::new(crate::model::storage::ROOT);
     if !crate::model::store::RECORDING_ROOT.ready(|| {
-        if root.is_dir() { return true; }
-        let _ = std::fs::create_dir_all(root);
-        root.is_dir()
+        root.is_dir() || {
+            let _ = std::fs::create_dir_all(root);
+            root.is_dir()
+        }
     }) {
         return;
     }

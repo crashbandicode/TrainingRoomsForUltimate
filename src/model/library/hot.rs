@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{check_combo_ids, check_ids, id_ok, Drill, Error, Kind, LoopCount, Role, Use};
 use crate::model::recording_menu::hot_five;
-use crate::model::store::{catalog_generation, index_generation, note_index_write, recording_write_guard, write_replace};
+use crate::model::store::{catalog_generation, create_record_dir, index_generation, note_index_write, recording_write_guard, write_replace, RECORDING_ROOT};
 
 const MAX_INDEX_BYTES: usize = 1024 * 1024;
 
@@ -209,7 +209,9 @@ impl RecordingIndex {
     /// Apply an index-only intent to the latest contents under the same lock as menu writeback.
     pub fn update(root: &Path, edit: impl FnOnce(&mut Self) -> Result<bool, Error>) -> Result<bool, Error> {
         let _guard = recording_write_guard(root);
-        let mut index = Self::load(root)?;
+        let mut index = Self::load(root).inspect_err(|err| {
+            if matches!(err, Error::Io(_)) { RECORDING_ROOT.write_failed(root); }
+        })?;
         let changed = edit(&mut index)?;
         if changed {
             index.write_locked(root)?;
@@ -221,7 +223,7 @@ impl RecordingIndex {
     fn write_locked(&self, root: &Path) -> Result<(), Error> {
         let mut bytes = serde_json::to_vec_pretty(self)?;
         bytes.push(b'\n');
-        fs::create_dir_all(root)?;
+        create_record_dir(root)?;
         write_replace(&root.join(INDEX_FILE), &bytes)?;
         note_index_write(root);
         Ok(())
