@@ -30,6 +30,7 @@ use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io::{self, BufRe
     path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering}};
 use smash_match_data::{archive::{self, ArchiveWriter}, model::*, validate::{self, StreamChecker}, WriteOptions};
 use crate::engine::mii::replay::{ReplayMiis, MAX_ENCODED_LEN};
+use crate::model::store::{create_record_dir, RECORDING_ROOT};
 use {crate::engine::macros::capture_archive::{decode_file_id, encode_file_id, validate_game_version,
     validate_replay_id, validate_replay_name, MAX_CAPTURE_TRACKS}, crate::engine::macros::live_frame::{LiveFrame, LiveInput, LiveSession}, crate::engine::macros::CaptureArchive, crate::engine::macros::CaptureSaveOutcome, crate::engine::macros::ReplayFrame, crate::engine::macros::ReplaySession, crate::engine::macros::ReplayTrack, crate::engine::macros::SavedCapture, crate::engine::macros::StartState, crate::engine::macros::MAX_FRAMES};
 
@@ -48,6 +49,13 @@ const PHASE_NOTE: &str = "State(Before) is the proposed pre-fighter-callback pha
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 fn bad(message: impl ToString) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message.to_string()) }
+fn archive_write_error(error: archive::ArchiveError) -> io::Error {
+    if let archive::ArchiveError::Io { path, .. } = &error {
+        RECORDING_ROOT.write_failed(path);
+    }
+    bad(error)
+}
+
 fn check_header(header: &CaptureHeader) -> io::Result<()> {
     if let Some(issue) = validate::validate_header(header).into_iter().find(|i| i.is_error()) {
         return Err(bad(format!("shared header: {issue:?}")));
@@ -157,16 +165,17 @@ impl SharedCaptureArchive {
         let longest = validate_session(session)?;
         let id = encode_file_id(replay_id);
         let final_dir = self.root.join(format!("{id}.smd"));
-        if exists(&final_dir)? {
+        if publication_path_exists(&final_dir)? {
             same_identity(&self.load(&id)?, replay_id, replay_name, game_version, miis)?;
             return Ok(CaptureSaveOutcome { id, created: false });
         }
         // A pre-existing legacy capture remains authoritative for its identity.
-        if exists(&self.root.join(format!("{id}.tmrc")))? {
+        let legacy = self.root.join(format!("{id}.tmrc"));
+        if publication_path_exists(&legacy)? {
             same_identity(&CaptureArchive::new(&self.root).load(&id)?, replay_id, replay_name, game_version, miis)?;
             return Ok(CaptureSaveOutcome { id, created: false });
         }
-        fs::create_dir_all(&self.root)?;
+        create_record_dir(&self.root)?;
         let staging = self.create_staging(&id)?;
         let entries: Vec<u8> = session.tracks.iter().map(|t| t.entry as u8).collect();
         let h = header(&id, replay_name, game_version, &entries);
@@ -174,13 +183,13 @@ impl SharedCaptureArchive {
         let mut checker = StreamChecker::new(&h);
         let mut projector = Projector::new(&h)?;
         let mut writer = ArchiveWriter::create(&staging, Manifest::new(h),
-            &WriteOptions { flush_each_event: false, overwrite: false }).map_err(bad)?;
+            &WriteOptions { flush_each_event: false, overwrite: false }).map_err(archive_write_error)?;
         let mut seq = 0;
         let mut emit = |body| -> io::Result<()> {
             let event = Event { seq, clocks: Clocks::NONE, body };
             projector.consume(&event)?;
             check_event(&mut checker, &event)?;
-            writer.write_event(&event).map_err(bad)?;
+            writer.write_event(&event).map_err(archive_write_error)?;
             seq += 1;
             Ok(())
         };
@@ -241,8 +250,8 @@ impl SharedCaptureArchive {
         let end = Event { seq: preceding, clocks: Clocks::NONE, body: EventBody::End { events: preceding } };
         projector.consume(&end)?;
         check_event(&mut checker, &end)?;
-        writer.write_event(&end).map_err(bad)?;
-        writer.flush().map_err(bad)?;
+        writer.write_event(&end).map_err(archive_write_error)?;
+        writer.flush().map_err(archive_write_error)?;
         let mut manifest = writer.manifest().clone();
         manifest.completion = if session.truncated { Completion::truncated("Training native capture was truncated") } else { Completion::complete() };
         manifest.completion.events = Some(writer.events_written());
@@ -252,11 +261,13 @@ impl SharedCaptureArchive {
         drop(writer);
         // Sync through a write-capable handle without truncation. Buffer flush
         // alone is not a durability barrier on every host filesystem.
-        OpenOptions::new().write(true).truncate(false).open(staging.join(TIMELINE_FILE))?.sync_all()?;
+        let synced = OpenOptions::new().write(true).truncate(false)
+            .open(staging.join(TIMELINE_FILE)).and_then(|file| file.sync_all());
         // Only this exclusive staging directory's own open manifest is removed.
         // Switch cannot replace an existing destination with rename.
-        fs::remove_file(staging.join(MANIFEST_FILE))?;
-        archive::write_manifest(&staging, &manifest).map_err(bad)?;
+        let cleared_manifest = synced.and_then(|()| fs::remove_file(staging.join(MANIFEST_FILE)));
+        RECORDING_ROOT.watch_write(&staging, cleared_manifest)?;
+        archive::write_manifest(&staging, &manifest).map_err(archive_write_error)?;
         let (mut projected, projected_miis) = projector.finish(session.truncated)?;
         // The identity read with the capture goes into the editor cache's header; the timeline has no field for it.
         for track in &mut projected.tracks {
@@ -269,10 +280,10 @@ impl SharedCaptureArchive {
         prescan(&staging.join(TIMELINE_FILE))?;
         bounded_file(&staging.join(MANIFEST_FILE), MAX_MANIFEST)?;
         // Caller serializes publication. Never replace a concurrently appearing path.
-        if exists(&final_dir)? || exists(&self.root.join(format!("{id}.tmrc")))? {
+        if publication_path_exists(&final_dir)? || publication_path_exists(&legacy)? {
             return Err(bad("capture destination appeared during publication"));
         }
-        fs::rename(&staging, &final_dir)?;
+        RECORDING_ROOT.watch_write(&final_dir, fs::rename(&staging, &final_dir))?;
         Ok(CaptureSaveOutcome { id, created: true })
     }
 
@@ -283,7 +294,7 @@ impl SharedCaptureArchive {
             match fs::create_dir(&path) {
                 Ok(()) => return Ok(path),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
+                Err(e) => return RECORDING_ROOT.watch_write(&path, Err(e)),
             }
         }
         Err(io::Error::new(io::ErrorKind::AlreadyExists, "staging retry limit reached"))
@@ -338,8 +349,13 @@ impl SharedCaptureArchive {
     }
 }
 
-fn exists(path: &Path) -> io::Result<bool> {
-    match fs::symlink_metadata(path) { Ok(_) => Ok(true), Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false), Err(e) => Err(e) }
+// A filesystem error here can stop publication before mkdir; an absent destination is ordinary.
+fn publication_path_exists(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => RECORDING_ROOT.watch_write(path, Err(err)),
+    }
 }
 fn bounded_file(path: &Path, limit: u64) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
@@ -573,6 +589,52 @@ mod tests {
             frame([-0.0, f32::from_bits(1), 0.49999997 / 120.0, 2.0]),
             frame([-2.0, -0.5 / 120.0, 0.5 / 120.0, f32::from_bits(0x80000001)]),
         ] }], truncated: false, first_counter: Some(123), breaks: Vec::new() }
+    }
+
+    fn replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data() {
+        use crate::model::store::RECORDING_ROOT;
+
+        let scratch = Fixture::new();
+        let root = scratch.0.join("TrainingRooms");
+        let displaced = scratch.0.join("displaced");
+        fs::create_dir(&root).unwrap();
+        let archive = SharedCaptureArchive::new(root.join("replay_captures"));
+        let capture = session();
+
+        RECORDING_ROOT.with_test_root(&root, || {
+            let mut checks = 0;
+            let mut probe = || {
+                checks += 1;
+                root.is_dir()
+            };
+            assert!(RECORDING_ROOT.ready(&mut probe));
+            assert!(archive.save_with_stage("native-id", "Native title", "13.0.5", &capture, None, None).unwrap().created);
+
+            let mut invalid = capture.clone();
+            invalid.tracks.clear();
+            let Err(error) = archive.save_with_stage("invalid", "Native title", "13.0.5", &invalid, None, None) else { panic!("invalid session must fail"); };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(RECORDING_ROOT.ready(|| panic!("invalid capture must preserve root readiness")));
+
+            let Err(error) = archive.save_with_stage("native-id", "Conflicting title", "13.0.5", &capture, None, None) else { panic!("conflicting metadata must fail"); };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), "capture identity mismatch");
+            assert!(RECORDING_ROOT.ready(|| panic!("conflicting metadata must preserve root readiness")));
+
+            fs::rename(&root, &displaced).unwrap();
+            fs::write(&root, b"blocks directory access").unwrap();
+            let result = archive.save_with_stage("another-id", "Another title", "13.0.5", &capture, None, None);
+            assert!(result.is_err(), "the live save must fail against the replaced root");
+            assert_eq!(fs::read(&root).unwrap(), b"blocks directory access");
+            fs::remove_file(&root).unwrap();
+            fs::rename(&displaced, &root).unwrap();
+
+            assert!(RECORDING_ROOT.ready(&mut probe));
+            assert!(RECORDING_ROOT.ready(&mut probe));
+            assert_eq!(checks, 2, "the failed write must cause exactly one root recheck");
+            assert!(archive.save_with_stage("another-id", "Another title", "13.0.5", &capture, None, None).unwrap().created);
+            assert!(!archive.save_with_stage("native-id", "Native title", "13.0.5", &capture, None, None).unwrap().created);
+        });
     }
 
     fn bytes_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -875,6 +937,7 @@ mod tests {
             ("a_written_capture_keeps_each_entrys_fighter_identity", a_written_capture_keeps_each_entrys_fighter_identity as fn()),
             ("a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole", a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole as fn()),
             ("replay_miis_publish_with_the_canonical_timeline_and_cache", replay_miis_publish_with_the_canonical_timeline_and_cache as fn()),
+            ("replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data", replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data as fn()),
             ("partial_capture_and_identity_transitions_survive_one_pass", partial_capture_and_identity_transitions_survive_one_pass as fn()),
         ]);
     }
