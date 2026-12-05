@@ -2318,6 +2318,27 @@ fn a_saved_layout_with_refusals_names_the_omission_in_the_btt_strip() {
 }
 
 #[test]
+fn paused_course_requests_name_the_action_and_ready_honors_step_handback() {
+    for (entry, text) in [
+        (Some(PathEntry::Trace), "Step to open Trace"),
+        (Some(PathEntry::Options), "Step to open Target options"),
+        (Some(PathEntry::Preview), "Step to preview course"),
+        (None, "Step to ready course"),
+    ] {
+        assert_eq!(PlacementStep::notice(PlacementStep::start(entry) as u8), Some(text));
+    }
+    let mut mode = Btt::IDLE;
+    mode.phase = Phase::Ready;
+    let step = Pad { held: bit(ZL), pressed: bit(ZL), ..Pad::default() };
+    mode.ready_buttons(step, u16::MAX);
+    assert!(!mode.placement_step_admitted(step, 0, true), "a held menu button is still owned");
+    mode.ready_buttons(Pad::default(), 0);
+    assert!(mode.placement_step_admitted(step, 0, true));
+    let pad = mode.ready_buttons(step, mode.placement_step_taken(true));
+    assert_eq!(pad.pressed, 0, "the finishing step cannot start the race");
+}
+
+#[test]
 fn one_frame_prompts_for_plain_placement_then_its_held_save() {
     let mut s = Sim::placing();
     let text = |btt: &Btt, held_save| PlacementStep::notice(btt.placement_step(held_save) as u8);

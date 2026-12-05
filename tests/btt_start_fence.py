@@ -644,7 +644,7 @@ fn check_primary_placement_admission(mode: &mut Btt) {
 // A menu close in One Frame must leave both the placement queue and the input-time Save
 // in the same activation until the lead fighter certifies them.
 mod placing_navigation {
-    use super::{ASKS, Ask, Btt, COURSE, Ordering, Phase, PointCheck, save_epoch};
+    use super::{ASKS, Ask, Btt, COURSE, Ordering, Phase, PlacementStep, PointCheck, save_epoch};
     use std::sync::atomic::AtomicU64;
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum PathEntry { Trace, Options, Preview }
@@ -662,6 +662,7 @@ mod placing_navigation {
     pub(super) static PLACING_ENTRY: AtomicU64 = AtomicU64::new(0);
     static START: AtomicU64 = AtomicU64::new(0);
     PENDING_START
+    START_STEP
     fn placing() -> bool { true }
     fn starting() -> bool { pending_start().is_some() }
     fn btt_scene_generation() -> u32 { (practice::activation().0 >> 32) as u32 }
@@ -710,6 +711,8 @@ mod placing_navigation {
         mode.phase = Phase::Off;
         START.store(activation, Ordering::Release);
         check("fresh menu Start before its first pass", mode, Some("Step to ready course"));
+        START.store(activation | practice::STARTING, Ordering::Release);
+        check("Place targets before its first pass", mode, Some("Step to place targets"));
         START.store(0, Ordering::Release);
         mode.phase = Phase::Ready;
         let ticket = COURSE.queue();
@@ -784,7 +787,7 @@ mod step_load {
     use super::{ASKS, Ask, AtomicBool, AtomicU8, Btt, COURSE_FENCE, CourseEpoch, Hot, Ordering, Phase, btt, course_epoch, discard_held_saves, save_epoch, stage};
     use std::{collections::VecDeque, sync::{Mutex, MutexGuard}};
 
-    use super::{COURSE, CourseStart, PlacementStep, placing_navigation::{PLACING_ENTRY, pending_start, request_entry}};
+    use super::{COURSE, CourseStart, PlacementStep, placing_navigation::{PLACING_ENTRY, pending_start, request_entry, start_step}};
     REPLY_STEP
     READY_STEP
     REQUESTED_STEP
@@ -1055,6 +1058,7 @@ mod close_options {
         ("REQUESTED_STEP", item(runtime, "fn requested_step(").replace("super::practice::is_btt_start", "super::placing_navigation::practice::is_btt_start")),
         ("PUBLISH_STEP", item(runtime, "fn publish_step(")),
         ("STEP_NOTICE", "pub(super) " + item(runtime, "fn step_notice(")),
+        ("START_STEP", "pub(super) " + item(runtime, "fn start_step(").replace("super::practice", "practice")),
         ("PENDING_START", "pub(super) " + item(runtime, "fn pending_start(").replace("super::practice", "practice")),
         ("PUBLISH_PATH_INPUT_FN", "pub(super) " + item(runtime, "fn publish_path_input(")),
         ("STEP_BUTTONS", next(line for line in speed.splitlines() if line.startswith("pub const STEP_BUTTONS:"))),
