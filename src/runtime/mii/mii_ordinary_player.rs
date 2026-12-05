@@ -175,9 +175,7 @@ pub(super) unsafe fn foreground(resolve:bool)->Option<Option<crate::runtime::ros
     let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={
         let s=STATE.lock();
         let (Some(o),Some(catalog))=(s.owner.as_ref(),s.catalog.as_ref()) else {return None;};
-        let identity=o.active.map_or(Identity::Fighter(logical_kind(&o.expected)),|c|Identity::Saved(c.canonical()));
-        let live=if at_origin(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor) {Live::Original}
-            else {Live::Numbered {identity,cursor:o.cursor}};
+        let live=cycle_live(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor,logical_kind(&o.expected));
         (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),
             o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.cursor)
     };
@@ -204,9 +202,7 @@ pub(super) fn preload_targets(menu:&TrainingModpackMenu)->Option<[Option<crate::
         if !s.menu_valid || s.capture || s.busy() || s.request.is_some() {return None;}
         let o=s.owner.as_ref()?;
         if o.origin.binding.epoch!=epoch() {return None;}
-        let identity=o.active.map_or(Identity::Fighter(unsafe {logical_kind(&o.expected)}),|c|Identity::Saved(c.canonical()));
-        let live=if unsafe {at_origin(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor)} {Live::Original}
-            else {Live::Numbered {identity,cursor:o.cursor}};
+        let live=cycle_live(&o.origin,&o.expected,o.active,o.origin_saved,o.cursor,unsafe {logical_kind(&o.expected)});
         (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),
             live,Arc::clone(s.catalog.as_ref()?),o.origin_saved)
     };
@@ -507,17 +503,16 @@ unsafe fn logical_kind(expected:&native::Snapshot)->u32 {
     super::body_bank::cached_kind(expected.binding.entry,0,&expected.descriptor)
         .unwrap_or_else(||descriptor_kind(&expected.descriptor))
 }
-/// The live body is the immutable original: cursor None, only the origin's own
-/// saved configuration, and either the origin descriptor itself, the Ice Climbers
-/// kind rule, or (original bank on, EXCLUSIONS row 4) an owned ready bank whose
-/// live member is the origin's ordinary kind although the window words differ
-/// from the canonical origin descriptor. Value-only; never follows a pointer.
-unsafe fn at_origin(origin:&native::Snapshot,expected:&native::Snapshot,active:Option<Configuration>,
-    origin_saved:Option<Configuration>,cursor:Option<usize>)->bool {
-    cursor.is_none() && active==origin_saved && (expected.descriptor==origin.descriptor
+/// The original slot needs its own saved configuration and a matching descriptor
+/// or qualified original bank. A reused descriptor alone cannot identify the
+/// active member; the native request supplies its ready kind, and planners use the mirror.
+fn cycle_live(origin:&native::Snapshot,expected:&native::Snapshot,active:Option<Configuration>,
+    origin_saved:Option<Configuration>,cursor:Option<usize>,kind:u32)->Live {
+    let identity=active.map_or(Identity::Fighter(kind),|c|Identity::Saved(c.canonical()));
+    let original_receipt=cursor.is_none() && active==origin_saved && (expected.descriptor==origin.descriptor
         || expected.descriptor==crate::engine::swap::entry_window::original_request(origin.descriptor,origin.original_kind)
         || (origin.original_kind==0x4b && descriptor_kind(&expected.descriptor)==0x4b)
-        || (origin_saved.is_none() && logical_kind(expected)==origin.original_kind
+        || (origin_saved.is_none() && kind==origin.original_kind
             // WORKAROUND-DECISIONS row 8 (operator-approved root fix): the banked original is
             // recognised by its exact descriptor — every byte equal to the canonical origin except
             // the exchanged group words — not by kind alone.
@@ -526,7 +521,8 @@ unsafe fn at_origin(origin:&native::Snapshot,expected:&native::Snapshot,active:O
                     layout:crate::engine::mii::identity::GroupLayout::of(&expected.descriptor),
                     bodies:[(0,0);crate::engine::mii::identity::BODIES]}).is_ok()
             && crate::engine::swap::body_bank::original_bankable(origin.original_kind)
-            && crate::runtime::roster::cycle_preload_config::snapshot().original_bank_enabled()))
+            && crate::runtime::roster::cycle_preload_config::snapshot().original_bank_enabled()));
+    Live::from_owner(identity,cursor,origin.original_kind,original_receipt)
 }
 /// The Player cycle's Mii admission (`cycle_members::player_admission`) from the owner's state: qualified as `begin`
 /// serves the cycle (menu valid, capture finished, this epoch, a catalog), and the captured saved original is a Mii
@@ -863,11 +859,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             }
         }
     } else {
-        let identity=active.map_or(Identity::Fighter(logical_kind(&expected)),
-            |c|Identity::Saved(c.canonical()));
-        let live=if at_origin(&origin,&expected,active,origin_saved,cursor) {
-            Live::Original
-        } else {Live::Numbered{identity,cursor}};
+        let live=cycle_live(&origin,&expected,active,origin_saved,cursor,live_kind(entry,&expected.descriptor));
         // P1-CYCLE: the cycle the menu numbers (`cycle_members` with this owner's admission), not the unfiltered roster.
         mii_cycle::next_qualified_player_with_original_group(&crate::engine::swap::cycle_members::cycle_members(menu.player_roster,admitted),&catalog,&menu::mii_preferences(),
             origin_saved.map_or(Identity::Fighter(origin.original_kind),|c|Identity::Saved(c.canonical())),live,

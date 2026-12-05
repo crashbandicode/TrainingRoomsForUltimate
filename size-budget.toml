@@ -3552,3 +3552,11 @@ ceiling = 232570
 date = "2026-12-05"
 reason = "The recording worker remembers a verified card directory until a write there fails. Recording and replay write recovery bring the change to 76 measured normalized implementation lines."
 approved_by = "tr-primary-4, 2026-12-05 recording-root-once order to record the measured ceiling on this separate branch."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232575
+date = "2026-12-05"
+reason = "Both roster owners derive cycle position from the active member of the fighter bank. The merged model and adapter changes add five normalized implementation lines."
+approved_by = "tr-primary-4, 2026-12-05 19:47:08Z, roster-first-press measured ceiling."

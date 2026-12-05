@@ -232,6 +232,57 @@ fn first_and_repeated_full_roster_qualified_walks_allocate_nothing() {
     }
 }
 
+fn first_press(role: Role, ordered: &[TrioFighter], original: u32, active: u32) -> Step {
+    // A direct pick reused a member of the original bank. Its descriptor is still
+    // the original receipt and its committed numbered cursor is empty.
+    let live = Live::from_owner(Identity::Fighter(active), None, original, true);
+    let catalog = catalog();
+    let prefs = Preferences::default();
+    let origin = Identity::Fighter(original);
+    match role {
+        Role::Player => next_qualified_player_with_original_group(ordered, &catalog, &prefs, origin, live, None, Some),
+        Role::Cpu => next_qualified_cpu(ordered, &catalog, &prefs, origin, live, None, Some),
+    }.unwrap().0
+}
+
+#[test]
+fn roster_first_press_all() {
+    use crate::engine::swap::ordered_roster::OrderedFighterRoster;
+    let all = OrderedFighterRoster::all().fighters();
+    assert_eq!(first_press(Role::Player, &all, 8, 0), Step { target: Target::Fighter(1), cursor: Some(1) });
+}
+
+#[test]
+fn roster_first_press_numbered() {
+    let order = [TrioFighter::MARIO, TrioFighter::KIRBY];
+    assert_eq!(first_press(Role::Player, &order, 8, 0), Step { target: Target::Fighter(6), cursor: Some(1) });
+}
+
+#[test]
+fn roster_first_press_cpu() {
+    let order = [TrioFighter::from_kind(2).unwrap(), TrioFighter::MARIO];
+    assert_eq!(first_press(Role::Cpu, &order, 5, 2), Step { target: Target::Fighter(0), cursor: Some(1) });
+}
+
+#[test]
+fn roster_first_press_waiting_room() {
+    use crate::engine::mii::backend::Layout as Scene;
+    let order = [TrioFighter::MARIO, TrioFighter::KIRBY];
+    for scene in [Scene::Training, Scene::Ldn, Scene::Quickplay] {
+        for owner in scene.visible() {
+            let role = [Role::Player, Role::Cpu][scene.logical(owner).unwrap()];
+            assert_eq!(first_press(role, &order, 8, 0), Step { target: Target::Fighter(6), cursor: Some(1) });
+        }
+    }
+}
+
+#[test]
+fn roster_first_press_only_original() {
+    for role in [Role::Player, Role::Cpu] {
+        assert_eq!(first_press(role, &[TrioFighter::MARIO], 0, 0), Step { target: Target::Original, cursor: None });
+    }
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {

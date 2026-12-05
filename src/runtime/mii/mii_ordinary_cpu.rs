@@ -213,10 +213,7 @@ pub(super) unsafe fn foreground(resolve:bool)->Option<Option<crate::runtime::ros
     let (original,origin_kind,origin_saved,live,catalog,restore,cursor)={
         let s=STATE.lock();
         let (Some(o),Some(catalog),false)=(s.owner.as_ref(),s.catalog.as_ref(),s.departed) else {return None;};
-        let identity=o.live.target.publish(o.origin_saved).map_or(
-            Identity::Fighter(logical_kind(&o.expected)),|c|Identity::Saved(c.canonical()));
-        let live=if o.live.cursor.is_none() && o.live.target==Target::ORIGINAL {Live::Original}
-            else {Live::Numbered {identity,cursor:o.live.cursor}};
+        let live=cycle_live(o.live,o.origin_saved,o.origin.original_kind,logical_kind(&o.expected));
         (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),
             o.origin.original_kind,o.origin_saved,live,Arc::clone(catalog),s.restore,o.live.cursor)
     };
@@ -249,10 +246,7 @@ pub(super) fn preload_targets(menu:&TrainingModpackMenu)->Option<[Option<crate::
         if s.departed || !s.menu_valid || s.capture || s.busy() || s.request.is_some() {return None;}
         let o=s.owner.as_ref()?;
         if o.origin.binding.epoch!=epoch() {return None;}
-        let identity=o.live.target.publish(o.origin_saved).map_or(
-            Identity::Fighter(unsafe {logical_kind(&o.expected)}),|c|Identity::Saved(c.canonical()));
-        let live=if o.live.cursor.is_none() && o.live.target==Target::ORIGINAL {Live::Original}
-            else {Live::Numbered {identity,cursor:o.live.cursor}};
+        let live=cycle_live(o.live,o.origin_saved,o.origin.original_kind,unsafe {logical_kind(&o.expected)});
         (o.origin_saved.map_or(Identity::Fighter(o.origin.original_kind),|c|Identity::Saved(c.canonical())),
             live,Arc::clone(s.catalog.as_ref()?),o.origin_saved)
     };
@@ -661,6 +655,10 @@ unsafe fn logical_kind(expected:&native::Snapshot)->u32 {
     super::body_bank::cached_kind(expected.binding.entry,expected.binding.owner,&expected.descriptor)
         .unwrap_or_else(||descriptor_kind(&expected.descriptor))
 }
+fn cycle_live(destination:Destination,origin_saved:Option<Configuration>,original_kind:u32,kind:u32)->Live {
+    let identity=destination.target.publish(origin_saved).map_or(Identity::Fighter(kind),|c|Identity::Saved(c.canonical()));
+    Live::from_owner(identity,destination.cursor,original_kind,destination.target==Target::ORIGINAL)
+}
 /// The bank module disproved this owner's operation after native settlement.
 fn bank_failed(entry:*const u8,owner:u32)->bool {super::body_bank::failed(entry,owner)}
 /// Native loader idle with no pending/active change: nothing remains to force.
@@ -1058,10 +1056,7 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
             }
         }
     } else {
-        let identity=active.map_or(Identity::Fighter(logical_kind(&expected)),
-            |c|Identity::Saved(c.canonical()));
-        let current=if live.cursor.is_none() && live.target==Target::ORIGINAL {Live::Original}
-            else {Live::Numbered{identity,cursor:live.cursor}};
+        let current=cycle_live(live,origin_saved,origin.original_kind,live_kind(entry,expected.binding.owner,&expected.descriptor));
         // P-CYCLE: the cycle the menu numbers (`cycle_members` with this owner's admission), not the unfiltered roster.
         mii_cycle::next_qualified_cpu(&crate::engine::swap::cycle_members::cycle_members(menu.cpu_roster,admitted),
             &catalog,&menu::mii_preferences(),
