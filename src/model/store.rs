@@ -33,7 +33,7 @@ use std::{
     io::{self, BufWriter, Read, Write},
     marker::PhantomData,
     path::{Path, PathBuf},
-    sync::{atomic::{AtomicU64, Ordering}, Mutex, MutexGuard, TryLockError},
+    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex, MutexGuard, TryLockError},
 };
 
 use serde::{de::DeserializeOwned, Serialize};
@@ -352,9 +352,12 @@ impl<R: Record> Store<R> {
     /// file, good or corrupt, so nothing already on disk can be replaced.
     pub fn save_new(&self, rec: &R) -> Result<String, R::Error> {
         let bytes = rec.encode()?;
-        fs::create_dir_all(&self.dir).map_err(|err| lift::<R>(err.into()))?;
+        create_record_dir(&self.dir).map_err(|err| lift::<R>(err.into()))?;
         let _guard = catalog_folder(&self.dir).and_then(|(root, _)| recording_write_guard(root));
-        let id = self.free_id(rec.name()).map_err(lift::<R>)?;
+        let id = self.free_id(rec.name()).map_err(|err| {
+            if matches!(err, StoreError::Io(_)) { RECORDING_ROOT.write_failed(&self.dir); }
+            lift::<R>(err)
+        })?;
         self.write_atomic(&id, rec, bytes, true)?;
         Ok(id)
     }
@@ -365,11 +368,10 @@ impl<R: Record> Store<R> {
         check_id::<R>(id).map_err(lift::<R>)?;
         let bytes = rec.encode()?;
         let _guard = catalog_folder(&self.dir).and_then(|(root, _)| recording_write_guard(root));
-        let exists = self
-            .file(id, "json")
-            .try_exists()
-            .map_err(|err| lift::<R>(err.into()))?;
+        let path = self.file(id, "json");
+        let exists = RECORDING_ROOT.watch_write(&path, path.try_exists()).map_err(|err| lift::<R>(err.into()))?;
         if !exists {
+            RECORDING_ROOT.target_missing(&path);
             return Err(lift::<R>(StoreError::NotFound(id.to_owned())));
         }
         self.write_atomic(id, rec, bytes, false)
@@ -379,7 +381,8 @@ impl<R: Record> Store<R> {
     pub fn delete(&self, id: &str) -> Result<(), R::Error> {
         check_id::<R>(id).map_err(lift::<R>)?;
         let _guard = catalog_folder(&self.dir).and_then(|(root, _)| recording_write_guard(root));
-        match fs::remove_file(self.file(id, "json")) {
+        let path = self.file(id, "json");
+        match RECORDING_ROOT.watch_write(&path, fs::remove_file(&path)) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(lift::<R>(StoreError::NotFound(id.to_owned()))),
             Err(err) => return Err(lift::<R>(err.into())),
@@ -402,12 +405,15 @@ impl<R: Record> Store<R> {
         let path = self.dir.join(SELECTED);
         let Some(id) = id else {
             return match fs::remove_file(&path) {
-                Err(err) if err.kind() != io::ErrorKind::NotFound => Err(lift::<R>(err.into())),
+                Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                    RECORDING_ROOT.write_failed(&path);
+                    Err(lift::<R>(err.into()))
+                }
                 _ => Ok(()),
             };
         };
         check_id::<R>(id).map_err(lift::<R>)?;
-        fs::create_dir_all(&self.dir).map_err(|err| lift::<R>(err.into()))?;
+        create_record_dir(&self.dir).map_err(|err| lift::<R>(err.into()))?;
         write_replace(&path, id.as_bytes()).map_err(|err| lift::<R>(err.into()))
     }
 
@@ -431,7 +437,7 @@ impl<R: Record> Store<R> {
     }
 
     fn write_atomic(&self, id: &str, rec: &R, bytes: Option<Vec<u8>>, new: bool) -> Result<(), R::Error> {
-        rec.before_write(&self.dir, id, new).map_err(|err| lift::<R>(err.into()))?;
+        RECORDING_ROOT.watch_write(&self.dir, rec.before_write(&self.dir, id, new)).map_err(|err| lift::<R>(err.into()))?;
         let path = self.file(id, "json");
         let size = if let Some(bytes) = bytes {
             write_replace(&path, &bytes).map_err(|e| lift::<R>(e.into()))?;
@@ -697,6 +703,84 @@ fn decode<R: Record>(id: &str, data: &[u8]) -> Result<R, R::Error> {
     }
 }
 
+/// Only the recording worker probes. Writers can invalidate its result from another thread.
+pub struct RecordingRoot<'a> {
+    dir: &'a str,
+    confirmed: AtomicBool,
+}
+
+impl<'a> RecordingRoot<'a> {
+    const fn new(dir: &'a str) -> Self {
+        Self { dir, confirmed: AtomicBool::new(false) }
+    }
+
+    fn with_state<T>(&self, f: impl FnOnce(&Path, &AtomicBool) -> T) -> T {
+        #[cfg(test)]
+        if TEST_RECORDING_ROOT.with_borrow(Option::is_some) {
+            return TEST_RECORDING_ROOT.with_borrow(|fixture| {
+                let (dir, confirmed) = fixture.as_ref().unwrap();
+                f(dir, confirmed)
+            });
+        }
+        f(Path::new(self.dir), &self.confirmed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_root<T>(&self, root: &Path, run: impl FnOnce() -> T) -> T {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) { TEST_RECORDING_ROOT.set(None); }
+        }
+        assert!(TEST_RECORDING_ROOT.with_borrow(Option::is_none));
+        TEST_RECORDING_ROOT.set(Some((root.to_owned(), AtomicBool::new(false))));
+        let _reset = Reset;
+        run()
+    }
+
+    pub fn ready(&self, probe: impl FnOnce() -> bool) -> bool {
+        self.with_state(|_, confirmed| {
+            // Claim before probing so a racing write failure stays visible to the next wake.
+            if confirmed.swap(true, Ordering::Relaxed) || probe() {
+                return true;
+            }
+            confirmed.store(false, Ordering::Relaxed);
+            false
+        })
+    }
+
+    pub(crate) fn write_failed(&self, path: &Path) {
+        self.with_state(|dir, confirmed| {
+            if path.starts_with(dir) {
+                confirmed.store(false, Ordering::Relaxed);
+            }
+        });
+    }
+
+    // A missing record and a missing parent both report false from try_exists.
+    fn target_missing(&self, path: &Path) {
+        self.with_state(|dir, confirmed| {
+            if path.starts_with(dir) && !dir.is_dir() {
+                confirmed.store(false, Ordering::Relaxed);
+            }
+        });
+    }
+
+    pub(crate) fn watch_write<T>(&self, path: &Path, result: io::Result<T>) -> io::Result<T> {
+        result.inspect_err(|_| self.write_failed(path))
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_RECORDING_ROOT: std::cell::RefCell<Option<(PathBuf, AtomicBool)>> = const { std::cell::RefCell::new(None) };
+}
+
+pub static RECORDING_ROOT: RecordingRoot<'static> = RecordingRoot::new(crate::model::storage::ROOT);
+
+pub(crate) fn create_record_dir(path: &Path) -> io::Result<()> {
+    RECORDING_ROOT.watch_write(path, fs::create_dir_all(path))
+}
+
 /// Write `bytes` to `path` so a reader or an interrupted write never sees a partial file: the bytes go
 /// to `<path>.tmp`, are synced, then replace the target (through a `.bak` where rename cannot
 /// replace). The old file is retired only after the new one is in place; on any failure it stays.
@@ -710,6 +794,7 @@ pub(crate) fn replace_with<T>(path: &Path, write: impl FnOnce(&Path) -> io::Resu
     let result = write(&tmp).and_then(|value| replace_file(&tmp, path).map(|()| value));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
+        RECORDING_ROOT.write_failed(path);
     }
     result
 }
@@ -959,6 +1044,84 @@ mod tests {
         fn new() -> Self {
             Self(crate::test_scratch::Scratch::new("training_rooms-store"))
         }
+    }
+
+    #[test]
+    fn recording_root_checks_once_across_worker_ticks() {
+        let dir = TempDir::new();
+        let cache = RecordingRoot::new(dir.0.to_str().unwrap());
+        let mut stat_calls = 0;
+        for _ in 0..32 {
+            assert!(cache.ready(|| {
+                stat_calls += 1;
+                dir.0.is_dir()
+            }));
+        }
+        assert_eq!(stat_calls, 1);
+    }
+
+    #[test]
+    fn recording_root_rechecks_after_failed_write_then_resumes_cached_ticks() {
+        let dir = TempDir::new();
+        let root = dir.0.join("TrainingRooms");
+        let cache = RecordingRoot::new(root.to_str().unwrap());
+        let mut calls = 0;
+        let mut tick = || cache.ready(|| {
+            calls += 1;
+            root.is_dir() || fs::create_dir_all(&root).is_ok()
+        });
+        fs::write(&root, b"blocked").unwrap();
+        assert!(!tick());
+        fs::remove_file(&root).unwrap();
+        assert!(tick());
+        let outside = dir.0.join("TrainingRooms-other/missing/test");
+        assert!(cache.watch_write(&outside, fs::write(&outside, b"x")).is_err());
+        let file = root.join("recording-index.json");
+        cache.watch_write(&file, fs::write(&file, b"x")).unwrap();
+        assert!(cache.ready(|| panic!("an unrelated failure or successful write invalidated the root")));
+        fs::remove_dir_all(&root).unwrap();
+        assert!(cache.watch_write(&file, fs::write(&file, b"x")).is_err());
+        for _ in 0..32 { assert!(tick()); }
+        assert_eq!(calls, 3);
+        assert!(root.is_dir());
+    }
+
+    #[test]
+    fn recording_root_keeps_an_invalidation_during_its_probe() {
+        let tmp = TempDir::new();
+        let cache = RecordingRoot::new(tmp.0.to_str().unwrap());
+        assert!(cache.ready(|| {
+            cache.write_failed(&tmp.0);
+            true
+        }));
+        let mut count = 0;
+        for _ in 0..2 {
+            assert!(cache.ready(|| { count += 1; true }));
+        }
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn recording_root_failed_overwrite_of_existing_save_rechecks_only_the_missing_root() {
+        let scratch = TempDir::new();
+        let root = scratch.0.join("TrainingRooms");
+        RECORDING_ROOT.with_test_root(&root, || {
+            let mut calls = 0;
+            let mut tick = || RECORDING_ROOT.ready(|| {
+                calls += 1;
+                fs::create_dir_all(&root).is_ok()
+            });
+            assert!(tick());
+            let store = Store::<Note>::new(root.join("saves"));
+            let id = store.save_new(&note("Saved")).unwrap();
+            assert!(matches!(store.overwrite("absent", &note("Edit")), Err(StoreError::NotFound(_))));
+            assert!(RECORDING_ROOT.ready(|| panic!("an absent record in an intact root is ordinary")));
+            fs::remove_dir_all(&root).unwrap();
+            assert!(matches!(store.overwrite(&id, &note("Edit")), Err(StoreError::NotFound(_))));
+            for _ in 0..32 { assert!(tick()); }
+            assert_eq!(calls, 2);
+            assert!(root.is_dir());
+        });
     }
 
     fn note(name: &str) -> Note {
