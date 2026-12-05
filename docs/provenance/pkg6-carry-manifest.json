@@ -16907,7 +16907,7 @@
    "dest": "src/runtime/roster/character_sources.rs",
    "crate": "root",
    "src_sha256": "6c3fe37031f02ee3c3891943600223546804839ee1ee6af103346710f4fb1514",
-   "dest_sha256": "ea8400a2e4e04a83ea5b03e79b22233374e664014c4fac34c14e4c2d26a07ca4",
+   "dest_sha256": "7f989e3257aadc5e5148a8f1b2a102ca1e863f2ef7adfcdd848574afe606e09c",
    "edits": [
     {
      "delete_from": "/// Skip plugin automations for an owned helper body.",
@@ -19495,6 +19495,31 @@
      "reason": "F15: fix the borrow plan array length at MAX_TARGETS for const inference.",
      "old": "/// F15: the parked entry 3 uses `hat_slots::seat_offer` to prefer an unheld hat when the borrow opens.\nfn borrow_offer(state:&State,targets:&[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS],member:Want)->Want {\n    use crate::engine::preload::hat_slots::Purpose;\n    let plan=std::array::from_fn(|i|targets[i].map(|w|(w,state.preload_purpose[i].unwrap_or(Purpose::Fighter))));\n    let (created_busy,borrow_open)=borrow_gates(state,targets,true);\n    let held=|target:Want|state.sources.iter().flatten().any(|s|state.book.is_current(s.token.epoch())\n        && state.book.phase(s.token.slot())!=Ok(Phase::Failed) && s.kind==target.kind && s.configuration==target.configuration);\n",
      "new": "/// F15: the parked entry 3 uses `hat_slots::seat_offer` to prefer an unheld hat when the borrow opens.\nfn borrow_offer(state:&State,targets:&[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS],member:Want)->Want {\n    use crate::engine::preload::hat_slots::Purpose;\n    let plan:[Option<(Want,Purpose)>;crate::runtime::roster::cycle_preload::MAX_TARGETS]=\n        std::array::from_fn(|i|targets[i].map(|w|(w,state.preload_purpose[i].unwrap_or(Purpose::Fighter))));\n    let (created_busy,borrow_open)=borrow_gates(state,targets,true);\n    let held=|target:Want|state.sources.iter().flatten().any(|s|state.book.is_current(s.token.epoch())\n        && state.book.phase(s.token.slot())!=Ok(Phase::Failed) && s.kind==target.kind && s.configuration==target.configuration);\n"
+    },
+    {
+     "reason": "v0.5.2: report give-back mask changes separately per role and group each scene; the pause-retirement state and lock scope remain as before.",
+     "old": "        // Keep the old reservation until both actual native boundaries arrive.\n        state.creation_hold = None;\n        state.give_back = None;\n    }\n    state\n        .book\n",
+     "new": "        // Keep the old reservation until both actual native boundaries arrive.\n        state.creation_hold = None;\n        state.give_back = None;\n        state.reported_give_back = ReportedMarks::EMPTY;\n    }\n    state\n        .book\n"
+    },
+    {
+     "reason": "v0.5.2: report give-back mask changes separately per role and group each scene; the pause-retirement state and lock scope remain as before.",
+     "old": "    }\n    let marked = choose(&candidates[..count], shortfall);\n    let epoch = state.book.epoch();\n    let before = state.give_back.filter(|(marked_in, _)| *marked_in == epoch).map_or(0, |(_, marked)| marked);\n    state.give_back = (marked != 0).then_some((epoch, marked));\n    drop(state);\n    if marked != before {\n        crate::engine::compat::logging::diagnostic(format_args!(\n            \"[GroupSwap] give-back owner={} group={} shortfall={} marked={:#b} created={:x?} helpers={}; the next pause retires them\",\n            owner, group, shortfall, marked, kinds, count));\n",
+     "new": "    }\n    let marked = choose(&candidates[..count], shortfall);\n    let epoch = state.book.epoch();\n    let changed = state.reported_give_back.changed(owner, group, marked);\n    state.give_back = (marked != 0).then_some((epoch, marked));\n    drop(state);\n    if changed {\n        crate::engine::compat::logging::diagnostic(format_args!(\n            \"[GroupSwap] give-back owner={} group={} shortfall={} marked={:#b} created={:x?} helpers={}; the next pause retires them\",\n            owner, group, shortfall, marked, kinds, count));\n"
+    },
+    {
+     "reason": "v0.5.2: report give-back mask changes separately per role and group each scene; the pause-retirement state and lock scope remain as before.",
+     "old": "    capacities: [const { Capacity::NEW }; crate::engine::preload::cycle_preload_capacity::ALL_EXTRA_SLOTS.len()],\n    creation_hold: None,\n    give_back: None,\n});\n/// P-HOT \u00a73.5.1 (operator decisions \"B\" and \"1\"): entry 3 borrowed by the fifth Kirby hat while one CPU is visible.\n/// F9 reads `current()` (a borrowed entry 3 holds no CPU rotation fighter) and ends the borrow with\n",
+     "new": "    capacities: [const { Capacity::NEW }; crate::engine::preload::cycle_preload_capacity::ALL_EXTRA_SLOTS.len()],\n    creation_hold: None,\n    give_back: None,\n    reported_give_back: ReportedMarks::EMPTY,\n});\n/// P-HOT \u00a73.5.1 (operator decisions \"B\" and \"1\"): entry 3 borrowed by the fifth Kirby hat while one CPU is visible.\n/// F9 reads `current()` (a borrowed entry 3 holds no CPU rotation fighter) and ends the borrow with\n"
+    },
+    {
+     "reason": "v0.5.2: report give-back mask changes separately per role and group each scene; the pause-retirement state and lock scope remain as before.",
+     "old": "    /// rc.14 mem-headroom F2: the created helper slots (one bit per slot) a cycle group held for memory needs the room of\n    /// (`give_back::choose`); the next pause retires them ([`pause_opening`]).\n    give_back: Option<(SceneEpoch, u8)>,\n}\n\nstatic STATE: Mutex<State> = Mutex::new(State {\n",
+     "new": "    /// rc.14 mem-headroom F2: the created helper slots (one bit per slot) a cycle group held for memory needs the room of\n    /// (`give_back::choose`); the next pause retires them ([`pause_opening`]).\n    give_back: Option<(SceneEpoch, u8)>,\n    reported_give_back: ReportedMarks,\n}\n\nstatic STATE: Mutex<State> = Mutex::new(State {\n"
+    },
+    {
+     "reason": "v0.5.2: report give-back mask changes separately per role and group each scene; the pause-retirement state and lock scope remain as before.",
+     "old": "//! Native entries are borrowed only at their own loader callback. Requests,\n//! leases and epochs contain values; every game accessor is resolved afresh.\nuse super::native_source_capacity::managed as capacity;\nuse super::{aligned, finish_install, native_source, read, InstallToken};\nuse super::{ready_forms, INSTALL};\nuse super::mii_ordinary_player::native as coexist;\n",
+     "new": "//! Native entries are borrowed only at their own loader callback. Requests,\n//! leases and epochs contain values; every game accessor is resolved afresh.\nuse super::native_source_capacity::managed as capacity;\nuse crate::engine::preload::give_back::ReportedMarks;\nuse super::{aligned, finish_install, native_source, read, InstallToken};\nuse super::{ready_forms, INSTALL};\nuse super::mii_ordinary_player::native as coexist;\n"
     }
    ]
   },
