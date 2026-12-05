@@ -247,8 +247,13 @@ pub(crate) fn solid_face(line: Line) -> Option<Segment> {
     Some(if delta(wide(b), wide(a)) == edge { [a, b] } else { [b, a] })
 }
 
-pub(crate) fn departing_face(from: Point, to: Point, resting: Option<Segment>) -> Option<Segment> {
-    resting.filter(|&[a, b]| cross(delta(wide(b), wide(a)), delta(wide(to), wide(from))) > 0.0)
+/// Ignore this exact contact if the leg ends open, or strictly retreats from
+/// within the permitted rounding depth without yet reaching the open side.
+fn nonblocking_resting_face(from: Point, to: Point, resting: Option<Segment>) -> Option<Segment> {
+    resting.filter(|&[a, b]| {
+        let edge = delta(wide(b), wide(a));
+        cross(edge, delta(wide(to), wide(a))) >= 0.0 || cross(edge, delta(wide(to), wide(from))) > 0.0
+    })
 }
 
 /// A redirected slide is a different leg. Only the original straight span
@@ -642,9 +647,18 @@ fn cursor_step_from_air(
 pub(crate) fn cursor_trace_with_rest(
     blast: [Point; 2], from: Point, to: Point, resting: Option<Segment>, cast: &mut SolidCast<'_>,
 ) -> Option<(Point, Option<Segment>)> {
-    let omit = departing_face(from, to, resting);
+    cursor_step_with_face(blast, from, to, resting, &mut |a, b, omit| {
+        cast(a, b).map(|hit| hit.filter(|hit| omit != Some(hit.ends)))
+    })
+}
+
+pub(crate) fn cursor_step_with_face(
+    blast: [Point; 2], from: Point, to: Point, resting: Option<Segment>,
+    cast: &mut dyn FnMut(Point, Point, Option<Segment>) -> Result<Option<RayContact>, Unread>,
+) -> Option<(Point, Option<Segment>)> {
+    let open = nonblocking_resting_face(from, to, resting);
     cursor_trace_step(blast, from, to, &mut |a, b| {
-        cast(a, b).map(|hit| hit.filter(|hit| omit != Some(hit.ends) || !departure_span(from, to, a, b)))
+        cast(a, b, open.filter(|_| departure_span(from, to, a, b)))
     })
 }
 
@@ -1190,6 +1204,151 @@ lib_unit_tests! {
         ] {
             let stick = raw.map(|axis| f32::from(axis) / f32::from(i16::MAX));
             replay_battlefield_outward_stick(start, end, stick, false);
+        }
+    }
+
+    fn assert_battlefield_face_slide(index: usize, start: Point, stick: Point, direction: f64) {
+        use crate::model::btt::{Btt, Pad};
+        use crate::model::edge_juggle::perfect::stop_cursor_with_face;
+
+        let outline = battlefield_cursor_outline();
+        let ends = outline[index];
+        let face = battlefield_cursor_face(index);
+        let [a, b] = ends.map(wide);
+        let edge = delta(b, a);
+        for warm in [true, false] {
+            let mut mode = Btt::IDLE;
+            mode.sense(Some(BATTLEFIELD_CURSOR_BLAST), 0.0);
+            mode.enter(0);
+            mode.close_menu(true, true);
+            mode.resolve_cursor_move_with_rest(|_| Some((start, Some(ends))), |_, _, _| unreachable!());
+            let mut mapped = None;
+            let mut certified = None;
+            mode.feed_snap_cursor_with_faces(Pad { stick, ..Pad::default() }, [0.; 2], false,
+                |_, x, y| { let m = warm.then(|| stop_cursor_with_face(&outline, x, y)); mapped = Some((x,y,m)); m }, |_, _| unreachable!());
+            mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, rest| {
+                let result = cursor_step_with_face(BATTLEFIELD_CURSOR_BLAST, from, to, rest, &mut |x, y, omit| {
+                    let [det, t, u] = battlefield_native_parameters(x, y, ends);
+                    if det == 0. || !(NATIVE_START..=NATIVE_END).contains(&f64::from(t)) || !(0.0..=1.0).contains(&u) {
+                        return Ok(None);
+                    }
+                    if omit == Some(ends) { return Ok(None); }
+                    contact_for_span(x, y, face, |_, end| {
+                        let adjacent = (index + if end == 0 { outline.len() - 1 } else { 1 }) % outline.len();
+                        Some(battlefield_cursor_face(adjacent))
+                    })
+                });
+                certified = Some((from,to,rest,result));
+                result
+            });
+            let at = mode.draw_cursor().unwrap();
+            let travel = delta(wide(at), wide(start));
+            assert!(direction * (travel[0] * edge[0] + travel[1] * edge[1]) > 0.,
+                "face {index}, {start:?} -> {at:?}, stick {stick:?}, warm {warm}, mapped {mapped:?}, pass {certified:?}");
+            assert!(depth_within_cap(ends, true, at));
+        }
+    }
+
+    #[test]
+    fn battlefield_face_slide_trial_underside() {
+        assert_battlefield_face_slide(0, [-34.13354, -40.10065], [-0.84, 0.36023], 1.);
+    }
+
+    #[test]
+    fn battlefield_face_slide_ends_at_a_second_face_or_releases_at_a_convex_end() {
+        use crate::model::btt::{Btt, Pad};
+        use crate::model::edge_juggle::perfect::stop_cursor_with_face;
+
+        for blocker in [true, false] {
+            let (start, floor) = if blocker {
+                ([1.5, 0.], [[0., 0.], [4., 0.]])
+            } else {
+                ([3.5, 2.], [[2., 2.], [4., 2.]])
+            };
+            let mut mode = Btt::IDLE;
+            mode.sense(Some(BLAST), 0.);
+            mode.enter(0);
+            mode.close_menu(true, true);
+            mode.resolve_cursor_move_with_rest(|_| Some((start, Some(floor))), |_, _, _| unreachable!());
+            let mut poll = || {
+                mode.feed_snap_cursor_with_faces(Pad { stick: [0.8, -0.5], ..Pad::default() }, [0.; 2], false,
+                    |_, a, b| (!blocker).then(|| stop_cursor_with_face(&BODY, a, b)), |_, _| unreachable!());
+                mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, rest| {
+                    cursor_trace_with_rest(BLAST, from, to, rest, &mut fixture)
+                });
+                mode.draw_cursor().unwrap()
+            };
+            if blocker {
+                assert_eq!(poll(), [2., 0.], "the native cast finds the distinct wall");
+            } else {
+                assert_eq!(poll(), [4., 2.]);
+                assert_eq!(poll(), [5.6, 1.], "leave the finite floor around its convex end");
+            }
+        }
+    }
+
+    #[test]
+    fn battlefield_face_slide_strict_departure_can_end_inside_the_certified_sliver() {
+        use crate::model::btt::{Pad, placing_motion};
+        let ends = battlefield_cursor_outline()[1];
+        let face = battlefield_cursor_face(1);
+        let from = [-45.169_39, -37.64001];
+        let stick = [0.5445666, -0.3548914];
+        let motion = placing_motion(&Pad { stick, ..Pad::default() }, 0, &mut 0);
+        let to = core::array::from_fn(|i| from[i] + motion[i]);
+        let [a, b] = ends.map(wide);
+        let edge = delta(b, a);
+        let side = |point| cross(edge, delta(wide(point), a));
+        assert!(side(from) < side(to) && side(to) < 0. && depth_within_cap(ends, true, from));
+        let mut cast = |x, y, omit| {
+            let [det, t, u] = battlefield_native_parameters(x, y, ends);
+            let window = NATIVE_START as f32..=NATIVE_END as f32;
+            if det.abs() < f32::EPSILON || !window.contains(&t) || !window.contains(&u) || omit == Some(ends) {
+                return Ok(None);
+            }
+            battlefield_cursor_cast(x, y, face)
+        };
+        assert!(matches!(cast(from, to, None), Ok(None)));
+        assert!(cast(to, from, None).is_err(), "the reverse raw face reconstructs behind its origin");
+        let result = cursor_step_with_face(BATTLEFIELD_CURSOR_BLAST, from, to, Some(ends), &mut cast);
+        assert_eq!(result, Some((to, None)));
+    }
+
+    #[test]
+    fn battlefield_face_slide_open_span_checks_reverse_and_redirected_legs() {
+        let floor = [[0., 0.], [4., 0.]];
+        let from = [1., 0.000_01];
+        let to = [3., 0.];
+        assert_eq!(nonblocking_resting_face(from, to, Some(floor)), Some(floor));
+        assert_eq!(nonblocking_resting_face(from, [3., -f32::MIN_POSITIVE], Some(floor)), None);
+        assert!(!departure_span(from, to, from, [2., 1.]));
+        let mut reverse = false;
+        let result = cursor_step_with_face(BLAST, from, to, Some(floor), &mut |a, b, omit| {
+            if [a, b] == [from, to] {
+                assert_eq!(omit, Some(floor));
+                return Ok(None); // the raw ray returned this same resting face
+            }
+            reverse |= [a, b] == [to, from];
+            fixture(a, b) // a different wall crosses the projected leg at x=2
+        });
+        assert!(reverse);
+        assert!(result.is_none_or(|(at, _)| at[0] <= 2.));
+    }
+
+    #[test]
+    fn battlefield_face_slide_both_directions_on_every_face() {
+        for (index, ends) in battlefield_cursor_outline().into_iter().enumerate() {
+            let [a, b] = ends.map(wide);
+            let edge = delta(b, a);
+            let tangent = edge.map(|x| x / edge[0].hypot(edge[1]));
+            for fraction in [0.05, 0.50, 0.95] {
+                let start = core::array::from_fn(|i| (a[i] + fraction * edge[i]) as f32);
+                for sign in [-1., 1.] {
+                    let inward = [tangent[1], -tangent[0]];
+                    let stick = core::array::from_fn(|i| (0.36 * inward[i] + sign * 0.84 * tangent[i]) as f32);
+                    assert_battlefield_face_slide(index, start, stick, sign);
+                }
+            }
         }
     }
 
