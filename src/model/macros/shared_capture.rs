@@ -575,6 +575,52 @@ mod tests {
         ] }], truncated: false, first_counter: Some(123), breaks: Vec::new() }
     }
 
+    fn replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data() {
+        use crate::model::store::RECORDING_ROOT;
+
+        let scratch = Fixture::new();
+        let root = scratch.0.join("TrainingRooms");
+        let displaced = scratch.0.join("displaced");
+        fs::create_dir(&root).unwrap();
+        let archive = SharedCaptureArchive::new(root.join("replay_captures"));
+        let capture = session();
+
+        RECORDING_ROOT.with_test_root(&root, || {
+            let mut checks = 0;
+            let mut probe = || {
+                checks += 1;
+                root.is_dir()
+            };
+            assert!(RECORDING_ROOT.ready(&mut probe));
+            assert!(archive.save_with_stage("native-id", "Native title", "13.0.5", &capture, None, None).unwrap().created);
+
+            let mut invalid = capture.clone();
+            invalid.tracks.clear();
+            let error = archive.save_with_stage("invalid", "Native title", "13.0.5", &invalid, None, None).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(RECORDING_ROOT.ready(|| panic!("invalid capture must preserve root readiness")));
+
+            let error = archive.save_with_stage("native-id", "Conflicting title", "13.0.5", &capture, None, None).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), "capture identity mismatch");
+            assert!(RECORDING_ROOT.ready(|| panic!("conflicting metadata must preserve root readiness")));
+
+            fs::rename(&root, &displaced).unwrap();
+            fs::write(&root, b"blocks directory access").unwrap();
+            let result = archive.save_with_stage("another-id", "Another title", "13.0.5", &capture, None, None);
+            assert!(result.is_err(), "the live save must fail against the replaced root");
+            assert_eq!(fs::read(&root).unwrap(), b"blocks directory access");
+            fs::remove_file(&root).unwrap();
+            fs::rename(&displaced, &root).unwrap();
+
+            assert!(RECORDING_ROOT.ready(&mut probe));
+            assert!(RECORDING_ROOT.ready(&mut probe));
+            assert_eq!(checks, 2, "the failed write must cause exactly one root recheck");
+            assert!(archive.save_with_stage("another-id", "Another title", "13.0.5", &capture, None, None).unwrap().created);
+            assert!(!archive.save_with_stage("native-id", "Native title", "13.0.5", &capture, None, None).unwrap().created);
+        });
+    }
+
     fn bytes_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         fs::read_dir(dir).unwrap().map(|item| {
             let item = item.unwrap();
@@ -875,6 +921,7 @@ mod tests {
             ("a_written_capture_keeps_each_entrys_fighter_identity", a_written_capture_keeps_each_entrys_fighter_identity as fn()),
             ("a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole", a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole as fn()),
             ("replay_miis_publish_with_the_canonical_timeline_and_cache", replay_miis_publish_with_the_canonical_timeline_and_cache as fn()),
+            ("replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data", replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data as fn()),
             ("partial_capture_and_identity_transitions_survive_one_pass", partial_capture_and_identity_transitions_survive_one_pass as fn()),
         ]);
     }

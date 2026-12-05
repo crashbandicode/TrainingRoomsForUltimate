@@ -713,24 +713,56 @@ impl<'a> RecordingRoot<'a> {
         Self { dir, confirmed: AtomicBool::new(false) }
     }
 
-    pub fn ready(&self, probe: impl FnOnce() -> bool) -> bool {
-        // Claim before probing so a racing write failure stays visible to the next wake.
-        if self.confirmed.swap(true, Ordering::Relaxed) || probe() {
-            return true;
+    fn with_state<T>(&self, f: impl FnOnce(&Path, &AtomicBool) -> T) -> T {
+        #[cfg(test)]
+        if TEST_RECORDING_ROOT.with_borrow(Option::is_some) {
+            return TEST_RECORDING_ROOT.with_borrow(|fixture| {
+                let (dir, confirmed) = fixture.as_ref().unwrap();
+                f(dir, confirmed)
+            });
         }
-        self.confirmed.store(false, Ordering::Relaxed);
-        false
+        f(Path::new(self.dir), &self.confirmed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_root<T>(&self, root: &Path, run: impl FnOnce() -> T) -> T {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) { TEST_RECORDING_ROOT.set(None); }
+        }
+        assert!(TEST_RECORDING_ROOT.with_borrow(Option::is_none));
+        TEST_RECORDING_ROOT.set(Some((root.to_owned(), AtomicBool::new(false))));
+        let _reset = Reset;
+        run()
+    }
+
+    pub fn ready(&self, probe: impl FnOnce() -> bool) -> bool {
+        self.with_state(|_, confirmed| {
+            // Claim before probing so a racing write failure stays visible to the next wake.
+            if confirmed.swap(true, Ordering::Relaxed) || probe() {
+                return true;
+            }
+            confirmed.store(false, Ordering::Relaxed);
+            false
+        })
     }
 
     pub(crate) fn write_failed(&self, path: &Path) {
-        if path.starts_with(self.dir) {
-            self.confirmed.store(false, Ordering::Relaxed);
-        }
+        self.with_state(|dir, confirmed| {
+            if path.starts_with(dir) {
+                confirmed.store(false, Ordering::Relaxed);
+            }
+        });
     }
 
     pub(crate) fn watch_write<T>(&self, path: &Path, result: io::Result<T>) -> io::Result<T> {
         result.inspect_err(|_| self.write_failed(path))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_RECORDING_ROOT: std::cell::RefCell<Option<(PathBuf, AtomicBool)>> = const { std::cell::RefCell::new(None) };
 }
 
 pub static RECORDING_ROOT: RecordingRoot<'static> = RecordingRoot::new(crate::model::storage::ROOT);
@@ -1042,6 +1074,29 @@ mod tests {
         for _ in 0..32 { assert!(tick()); }
         assert_eq!(calls, 3);
         assert!(root.is_dir());
+    }
+
+    #[test]
+    fn recording_root_failed_overwrite_of_existing_save_rechecks_only_the_missing_root() {
+        let scratch = TempDir::new();
+        let root = scratch.0.join("TrainingRooms");
+        RECORDING_ROOT.with_test_root(&root, || {
+            let mut calls = 0;
+            let mut tick = || RECORDING_ROOT.ready(|| {
+                calls += 1;
+                fs::create_dir_all(&root).is_ok()
+            });
+            assert!(tick());
+            let store = Store::<Note>::new(root.join("saves"));
+            let id = store.save_new(&note("Saved")).unwrap();
+            assert!(matches!(store.overwrite("absent", &note("Edit")), Err(StoreError::NotFound(_))));
+            assert!(RECORDING_ROOT.ready(|| panic!("an absent record in an intact root is ordinary")));
+            fs::remove_dir_all(&root).unwrap();
+            assert!(matches!(store.overwrite(&id, &note("Edit")), Err(StoreError::NotFound(_))));
+            for _ in 0..32 { assert!(tick()); }
+            assert_eq!(calls, 2);
+            assert!(root.is_dir());
+        });
     }
 
     fn note(name: &str) -> Note {
