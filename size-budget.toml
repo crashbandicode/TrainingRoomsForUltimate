@@ -3553,3 +3553,11 @@ ceiling = 232356
 date = "2026-12-05"
 reason = "Preserve tangential placement motion on a certified solid face and check the projected stroke against other solids. Measured increase of 64 normalized lines."
 approved_by = "tr-primary-4, 2026-12-05 00:28:05Z, measured face-slide branch ceiling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232385
+date = "2026-12-05"
+reason = "Separate native Pause input ownership from Ready handback. The measured change adds 29 normalized lines."
+approved_by = "tr-primary-4, 2026-12-05 00:28:05Z standing measured branch ceiling and D03 assignment."
