@@ -1222,7 +1222,7 @@
    "dest": "src/model/macros/shared_capture.rs",
    "crate": "macros",
    "src_sha256": "46093f8256ff444e9943ee4672cc6c348ddc46548a6108fc177a45fe65c208f0",
-   "dest_sha256": "8a03c3377e2805424bf93d375aa33dcf0d0ea76d7d26acf4b0bb67f7cd41e80c",
+   "dest_sha256": "834ded3afd10bf5a3edfe6061a75f138277d481980b0d216e938ce12c4a5e23b",
    "edits": [
     {
      "old": "            }\n        }\n    }\n}\n",
@@ -1514,6 +1514,11 @@
      "old": "            (\"a_written_capture_keeps_each_entrys_fighter_identity\", a_written_capture_keeps_each_entrys_fighter_identity as fn()),\n            (\"a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole\", a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole as fn()),\n            (\"replay_miis_publish_with_the_canonical_timeline_and_cache\", replay_miis_publish_with_the_canonical_timeline_and_cache as fn()),\n            (\"partial_capture_and_identity_transitions_survive_one_pass\", partial_capture_and_identity_transitions_survive_one_pass as fn()),\n        ]);\n    }\n",
      "new": "            (\"a_written_capture_keeps_each_entrys_fighter_identity\", a_written_capture_keeps_each_entrys_fighter_identity as fn()),\n            (\"a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole\", a_capture_with_its_fighter_identity_is_put_back_whole_and_deleted_whole as fn()),\n            (\"replay_miis_publish_with_the_canonical_timeline_and_cache\", replay_miis_publish_with_the_canonical_timeline_and_cache as fn()),\n            (\"replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data\", replay_save_rechecks_a_failed_root_but_keeps_readiness_for_invalid_data as fn()),\n            (\"partial_capture_and_identity_transitions_survive_one_pass\", partial_capture_and_identity_transitions_survive_one_pass as fn()),\n        ]);\n    }\n",
      "reason": "Exercise the replay publication API after loss of the confirmed recording directory."
+    },
+    {
+     "old": "\n            let mut invalid = capture.clone();\n            invalid.tracks.clear();\n            let error = archive.save_with_stage(\"invalid\", \"Native title\", \"13.0.5\", &invalid, None, None).unwrap_err();\n            assert_eq!(error.kind(), io::ErrorKind::InvalidData);\n            assert!(RECORDING_ROOT.ready(|| panic!(\"invalid capture must preserve root readiness\")));\n\n            let error = archive.save_with_stage(\"native-id\", \"Conflicting title\", \"13.0.5\", &capture, None, None).unwrap_err();\n            assert_eq!(error.kind(), io::ErrorKind::InvalidData);\n            assert_eq!(error.to_string(), \"capture identity mismatch\");\n            assert!(RECORDING_ROOT.ready(|| panic!(\"conflicting metadata must preserve root readiness\")));\n",
+     "new": "\n            let mut invalid = capture.clone();\n            invalid.tracks.clear();\n            let Err(error) = archive.save_with_stage(\"invalid\", \"Native title\", \"13.0.5\", &invalid, None, None) else { panic!(\"invalid session must fail\"); };\n            assert_eq!(error.kind(), io::ErrorKind::InvalidData);\n            assert!(RECORDING_ROOT.ready(|| panic!(\"invalid capture must preserve root readiness\")));\n\n            let Err(error) = archive.save_with_stage(\"native-id\", \"Conflicting title\", \"13.0.5\", &capture, None, None) else { panic!(\"conflicting metadata must fail\"); };\n            assert_eq!(error.kind(), io::ErrorKind::InvalidData);\n            assert_eq!(error.to_string(), \"capture identity mismatch\");\n            assert!(RECORDING_ROOT.ready(|| panic!(\"conflicting metadata must preserve root readiness\")));\n",
+     "reason": "Inspect the original replay errors without requiring Debug on the success value."
     }
    ]
   },

@@ -596,11 +596,11 @@ mod tests {
 
             let mut invalid = capture.clone();
             invalid.tracks.clear();
-            let error = archive.save_with_stage("invalid", "Native title", "13.0.5", &invalid, None, None).unwrap_err();
+            let Err(error) = archive.save_with_stage("invalid", "Native title", "13.0.5", &invalid, None, None) else { panic!("invalid session must fail"); };
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
             assert!(RECORDING_ROOT.ready(|| panic!("invalid capture must preserve root readiness")));
 
-            let error = archive.save_with_stage("native-id", "Conflicting title", "13.0.5", &capture, None, None).unwrap_err();
+            let Err(error) = archive.save_with_stage("native-id", "Conflicting title", "13.0.5", &capture, None, None) else { panic!("conflicting metadata must fail"); };
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
             assert_eq!(error.to_string(), "capture identity mismatch");
             assert!(RECORDING_ROOT.ready(|| panic!("conflicting metadata must preserve root readiness")));
