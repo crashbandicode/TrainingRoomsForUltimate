@@ -913,7 +913,7 @@ pub(super) unsafe fn with_placement_gesture(controller: usize, sample: Sample) -
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum PollOwner { Btt, StockPause, Other }
+pub enum PollOwner { Btt, StockPause, Other }
 
 /// One P1 poll (`chords::on_poll`, the game's input thread, before the game maps the controller): while Placing the cursor
 /// takes the stick and the buttons; in Ready the first input starts the clock. `keys` is the Save and Load chords' passing,
@@ -922,7 +922,7 @@ pub(super) enum PollOwner { Btt, StockPause, Other }
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub(super) unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owner: PollOwner, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
+pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owner: PollOwner, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) || phase == Phase::Off as u8 {
         return (false, 0, false);
