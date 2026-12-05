@@ -38,14 +38,14 @@ On Fighters & Stages, A opens game settings.
 | Place targets | [Placement, snap, removal, edge arrow](../guide/break-the-targets.md#place-targets-and-race-the-clock) |
 | Paths ▸ | [Path controls](#paths) |
 | Hitboxes ▸ | [Hitbox controls](#hitboxes) |
-| Saved layouts | This stage’s layouts. Five most recently used first. |
+| Saved layouts | Current stage. Five most recently used first. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/de5b129268c6155a4b85229cbc9cfb9b91e4a40e" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 | Run settings ▸ | [Run controls](#run-settings) |
 
 ### Paths
 
 | Row | Use |
 | --- | --- |
-| Trace target path | Aim, then A starts and A keeps. [Trace controls](../guide/break-the-targets.md#trace-a-path) |
+| Trace target path | Aim. A starts. A keeps. [Trace controls](../guide/break-the-targets.md#trace-a-path) <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/c230eb3f52f32a747f22b36f8596b75b9523d42e" autoplay muted loop playsinline controls></video> [Clip](../media/btt-menu-trace.mp4) |
 | Target options | Aim. A opens [Target N](../guide/break-the-targets.md#target-options-and-preview). 1× moves one stage unit/tick. |
 | Preview course | Paths play from anchors. No timer/scoring. B returns to placement. |
 
@@ -56,9 +56,9 @@ Open each game’s Hitboxes to edit its choices.
 | Row | Use |
 | --- | --- |
 | Record Trace | Record chord toggles Player 1 capture. |
-| Review Trace | Trace required. L/R browses. A removes focused choice. Y twice clears. |
+| Review Trace | Trace required. L/R browses. A removes focused choice. Y twice clears. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/ffd7d17951873fbd00dec20648557031ace6928a" autoplay muted loop playsinline controls></video> [Clip](../media/path-review.mp4) |
 | Target requirements | **Any selected**, Random per target (#N), Any hit (keep choices). |
-| Projectiles break targets | Off, **On**. |
+| Projectiles break targets | Off, **On**. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/7f2e7e5b8f40cf7d35520fef9afbf1e2dd1cf19a" autoplay muted loop playsinline controls></video> [Clip](../media/path-projectile.mp4) |
 | Wrong hit flash | Off, On. Flashes at wrong hits. |
 | Accuracy tracking | Off, On. Valid/wrong hits and precision. |
 | Requirements, flash, accuracy | Need a trace or retained choices. |
@@ -67,7 +67,7 @@ Open each game’s Hitboxes to edit its choices.
 
 | Row | Use |
 | --- | --- |
-| Start from save state | **Off**, On. Loads the bound save at Start, failure and finish. |
+| Start from save state | **Off**, On. Loads bound save at Start, failure and finish. <video src="https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/media/blob/de5b129268c6155a4b85229cbc9cfb9b91e4a40e" autoplay muted loop playsinline controls></video> [Clip](../media/path-save.mp4) |
 | Hit streak | **Off**, On. Shows streak and session best. Whiffs reset. |
 | CPU during a game | **Hide**, Show. Shares the [Eggs-ercise setting](#eggs-ercise). |
 
