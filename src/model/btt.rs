@@ -2451,8 +2451,6 @@ impl Btt {
             PlacementStep::None
         } else if held_save {
             PlacementStep::Save
-        } else if self.pending_hot().is_some_and(|hot| hot.moving) {
-            PlacementStep::Load
         } else if self.start_queued && self.pending_hot().is_none() {
             PlacementStep::Start
         } else if self.queued != 0 {

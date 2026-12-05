@@ -631,6 +631,7 @@ fn requested_step(mode: &Btt, held_save: bool) -> PlacementStep {
     if mode.phase() == Phase::Placing {
         let step = mode.placement_step(held_save);
         if step != PlacementStep::None { return step; }
+        if mode.pending_hot().is_some_and(|hot| hot.moving) { return PlacementStep::Load; }
         let word = PLACING_ENTRY.load(Ordering::Acquire);
         if word != 0 && super::practice::is_btt_start(word & !0xc0) {
             return PlacementStep::start(request_entry(word));
