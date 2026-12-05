@@ -1216,7 +1216,10 @@ lib_unit_tests! {
                     if det == 0. || !(NATIVE_START..=NATIVE_END).contains(&f64::from(t)) || !(0.0..=1.0).contains(&u) {
                         return Ok(None);
                     }
-                    battlefield_cursor_cast(x, y, face)
+                    contact_for_span(x, y, face, |_, end| {
+                        let adjacent = (index + if end == 0 { outline.len() - 1 } else { 1 }) % outline.len();
+                        Some(battlefield_cursor_face(adjacent))
+                    })
                 })
             });
             let at = mode.draw_cursor().unwrap();
@@ -1230,6 +1233,39 @@ lib_unit_tests! {
     #[test]
     fn battlefield_face_slide_trial_underside() {
         assert_battlefield_face_slide(0, [-34.13354, -40.10065], [-0.84, 0.36023], 1.);
+    }
+
+    #[test]
+    fn battlefield_face_slide_ends_at_a_second_face_or_releases_at_a_convex_end() {
+        use crate::model::btt::{Btt, Pad};
+        use crate::model::edge_juggle::perfect::stop_cursor_with_face;
+
+        for blocker in [true, false] {
+            let (start, floor) = if blocker {
+                ([1.5, 0.], [[0., 0.], [4., 0.]])
+            } else {
+                ([3.5, 2.], [[2., 2.], [4., 2.]])
+            };
+            let mut mode = Btt::IDLE;
+            mode.sense(Some(BLAST), 0.);
+            mode.enter(0);
+            mode.close_menu(true, true);
+            mode.resolve_cursor_move_with_rest(|_| Some((start, Some(floor))), |_, _, _| unreachable!());
+            let mut poll = || {
+                mode.feed_snap_cursor_with_faces(Pad { stick: [0.8, -0.5], ..Pad::default() }, [0.; 2], false,
+                    |_, a, b| (!blocker).then(|| stop_cursor_with_face(&BODY, a, b)), |_, _| unreachable!());
+                mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, rest| {
+                    cursor_trace_with_rest(BLAST, from, to, rest, &mut fixture)
+                });
+                mode.draw_cursor().unwrap()
+            };
+            if blocker {
+                assert_eq!(poll(), [2., 0.], "the native cast finds the distinct wall");
+            } else {
+                assert_eq!(poll(), [4., 2.]);
+                assert_eq!(poll(), [5.6, 1.], "leave the finite floor around its convex end");
+            }
+        }
     }
 
     #[test]
