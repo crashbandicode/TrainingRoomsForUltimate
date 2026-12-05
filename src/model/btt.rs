@@ -1916,8 +1916,14 @@ impl Btt {
         let motion = [tilt[0] + unit[0], tilt[1] + unit[1]];
         let snapped = snap.is_some_and(|project| self.snap_motion(p, motion, provisional == Some(true), project));
         if !snapped && to != from && (self.cursor_move.is_none() || provisional == Some(true)) {
+            let rest = if self.cursor_certified == Some(from) { self.cursor_rest } else { self.cursor_pending_face };
+            let slide = rest.and_then(|face| {
+                super::edge_juggle::perfect::slide_on_face(face, from, to).map(|at| (at, face))
+            });
+            let to = slide.map_or(to, |(at, _)| at);
             let mapped = stop_pen(self.stage, from, to);
             let (next, mut face) = mapped.unwrap_or((to, None));
+            if next == to { face = face.or(slide.map(|(_, face)| face)); }
             if let Some(provisional) = provisional {
                 let (mut known, remembered) = self.cursor_lines.clip_with_face(from, next);
                 if known != next {
