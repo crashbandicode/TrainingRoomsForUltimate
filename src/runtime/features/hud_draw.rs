@@ -51,7 +51,7 @@ static CONTAINERS: Mutex<Containers> =
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; the call is made on the UI job thread inside the tick.
-pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, _: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>) {
+pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>) {
     let waiting = name == INFO_WAITING;
     let active = if waiting {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
@@ -147,12 +147,13 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
     };
     let row = (!menu_open).then(|| hud_row::hud_row(crate::engine::rr_host::capture_take(), playing, btt.as_ref().map_or("", |text| text.as_str()))).flatten();
     let chip = row.as_ref().map(|row| hud_row::hud_row_box(row, strip_shown, card.is_some()));
-    write_notice(
+    let notice_bottom = write_notice(
         notice,
         &notices::hud_tick(boot_notices::hud_ready(!notice.is_null(), waiting, training::session_open())),
         chip,
         drop,
     );
+    if let Some(hud) = course { hud.notice_bottom = notice_bottom; }
     let mut playback_drawn = [false; 2];
     let drawn = write_btt(root, row.as_ref(), chip.map(|[x, y, w, h]| [x, y - drop, w, h]), &mut playback_drawn);
     crate::runtime::bridge_state::note_recording_indicator(drawn);
@@ -231,9 +232,9 @@ static NOTICE_H: AtomicU32 = AtomicU32::new(0);
 
 /// The compact notice box (`model::notice_box`): sized to the notice when it is drawn, at the top left, under the BTT
 /// chip (`chip`, `panes::btt_hud_box`) while that shows.
-unsafe fn write_notice(container: *mut Pane, out: &TickOut, chip: Option<[f32; 4]>, drop: f32) {
+unsafe fn write_notice(container: *mut Pane, out: &TickOut, chip: Option<[f32; 4]>, drop: f32) -> Option<f32> {
     if container.is_null() {
-        return;
+        return None;
     }
     pane::set_visible(container, out.visible);
     crate::runtime::bridge_state::note_notice_visible(out.visible);
@@ -270,7 +271,10 @@ unsafe fn write_notice(container: *mut Pane, out: &TickOut, chip: Option<[f32; 4
             ));
         }
     }
-    pane::set_pos(container, 0.0, notice_box::stack(f32::from_bits(NOTICE_H.load(Ordering::Acquire)), chip) - drop);
+    let height = f32::from_bits(NOTICE_H.load(Ordering::Acquire));
+    let offset = notice_box::stack(height, chip) - drop;
+    pane::set_pos(container, 0.0, offset);
+    out.visible.then_some(p::NOTICE_TOP + offset - height)
 }
 
 /// A notice pane shown or hidden, and when shown placed at `[centre x, centre y, w, h]`.

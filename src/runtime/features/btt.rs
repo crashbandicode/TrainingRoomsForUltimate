@@ -533,10 +533,11 @@ fn target_numbers(mode: &Btt, looks: [eggs::Look; LOOKS]) -> TargetHud {
 pub(crate) struct CourseHud {
     pub(crate) targets: TargetHud,
     pub(crate) paths: Option<PathHud>,
+    pub(crate) notice_bottom: Option<f32>,
 }
 
 impl CourseHud {
-    pub(crate) const EMPTY: Self = Self { targets: TargetHud::EMPTY, paths: None };
+    pub(crate) const EMPTY: Self = Self { targets: TargetHud::EMPTY, paths: None, notice_bottom: None };
 }
 
 fn path_hud(mode: &Btt) -> Option<PathHud> {

@@ -225,6 +225,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     crop.pass(panes, editing || mode != 0, if mode == 0 { rects.as_ref() } else { None });
     if matches!(mode, 3 | 4) { panes.draw_border(border); }
     if let Some(hud) = course_hud.filter(|_| course) {
+        course_panes.notice_bottom = hud.notice_bottom;
         panes.draw_precision(course_panes, &hud.targets, hud.paths.as_ref(), summary, waiting);
     }
     #[cfg(feature = "diag")]
