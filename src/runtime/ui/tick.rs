@@ -17,6 +17,7 @@ use crate::runtime::ui::state::{self, CLOSE_COUNT, CLOSING, EXT_SHOWN, FRAME, FR
 use crate::runtime::ui::{chips, thumbs, hud, pane, registry};
 use crate::runtime::ui::view::{CoursePanes, Crop, Panes};
 use crate::runtime::game;
+use crate::model::practice_games::TargetHudOwner;
 
 const INFO_TRAINING: &[u8] = b"info_training";
 const INFO_WAITING: &[u8] = b"info_waiting";
@@ -84,8 +85,9 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
         active
     } else { false };
-    use crate::runtime::features::{btt, egg_zone, target_trace};
-    let course_foreground = practice_layout && btt::running()
+    use crate::runtime::features::{btt, egg_zone, hitbox, target_trace};
+    let target_owner = TargetHudOwner::from_active(crate::runtime::features::practice::active());
+    let course_foreground = practice_layout && target_owner != TargetHudOwner::Other
         && !OPEN.load(Ordering::Acquire) && !EXT_SHOWN.load(Ordering::Acquire)
         && !state::POPUP.load(Ordering::Acquire) && !state::PROMPT.load(Ordering::Acquire)
         && !CLOSING.load(Ordering::Acquire) && !PAUSE_ACTIVE.load(Ordering::Acquire)
@@ -100,11 +102,16 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         });
     #[cfg(feature = "diag")]
     let course_timer = if course_foreground && !registration { crate::runtime::diag_reload::path_timer() } else { None };
-    if course_foreground && !registration {
+    if course_foreground && !registration && target_owner == TargetHudOwner::Btt {
         btt::advance_path_preview();
     }
     let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
-    let border = hud::run(layout, name, course_hud.as_mut());
+    let border = hud::run(layout, name, target_owner, course_hud.as_mut());
+    let egg_summary = course_hud.as_mut().and_then(|hud| {
+        let (number, impact, summary) = target_owner.eggs(hitbox::egg_precision_feedback).flatten()?;
+        hud.targets = super::view::TargetHud::egg(number, impact);
+        summary
+    });
     // The zone editor's crop window, left by this layout's hitbox draw (`egg_zone::draw`). Taken on every pass,
     // before any early return, so a set this pass does not use never reaches a later one.
     let rects = crate::runtime::features::egg_zone::crop(layout as usize);
@@ -204,7 +211,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     // The zone editor's crop window (design 3) is drawn on the menu's own rectangles while the menu is closed.
     let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && crate::runtime::features::egg_zone::wizard_active();
     let course_hud = course_hud.as_ref().filter(|_| foreground && !visible && !editing && !trace && !capture);
-    let summary = course_hud.and_then(|_| btt::precision_summary());
+    let summary = course_hud.and_then(|_| egg_summary.or_else(|| target_owner.btt(btt::precision_summary).flatten()));
     let course = course_hud.is_some_and(|hud| summary.is_some() || hud.paths.is_some() || hud.targets.visible());
     let border = border.filter(|_| foreground && !visible && !CLOSING.load(Ordering::Acquire)
         && !editing && !trace && !capture);
@@ -218,6 +225,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     crop.pass(panes, editing || mode != 0, if mode == 0 { rects.as_ref() } else { None });
     if matches!(mode, 3 | 4) { panes.draw_border(border); }
     if let Some(hud) = course_hud.filter(|_| course) {
+        course_panes.notice_bottom = hud.notice_bottom;
         panes.draw_precision(course_panes, &hud.targets, hud.paths.as_ref(), summary, waiting);
     }
     #[cfg(feature = "diag")]

@@ -336,7 +336,8 @@ fn run_inner() {
     // The input display's reads in the input-delay hook have their own flag, so Input Delay does not depend on them.
     let display_on = capabilities::unit_usable(Feature::InputDisplay, &usable);
     input_display::set_enabled(display_on);
-    let spacing_installed = input_display::set_grader_read(display_on && sites_hitbox::grader_usable(&usable));
+    let damage_readers = sites_hitbox::DamageReaders::admit(display_on, hitbox_on, &usable);
+    let spacing_installed = input_display::install_damage_hook(damage_readers);
     input_display::set_owner_read(display_on && capabilities::unit_usable(Feature::Hitbox, &usable));
     // SPEC-input-06 §4: the strip's hitstun-left read is the CPU tech unit's `work_get_float` row; without it a true
     // combo shows no margin and the rest of the strip draws.
@@ -501,6 +502,8 @@ fn run_inner() {
         FeatureReport { feature: Feature::Hitbox.name(), installed: hitbox_on, reason: (!hitbox_on && !cpu_core_on).then_some("cpu_core_not_installed"), site: if hitbox_on || !cpu_core_on { None } else { blocked(Feature::Hitbox) } },
         FeatureReport { feature: "chords", installed: input_delay_on, reason: input_delay_reason, site: None },
         report(Feature::InputDisplay, display_on, None),
+        FeatureReport { feature: "spacing_contact", installed: damage_readers.grader, reason: None, site: None },
+        FeatureReport { feature: "eggs_cpu_contact", installed: damage_readers.eggs, reason: None, site: None },
         report(Feature::Recording, recording_on, None),
         report(Feature::Mashout, mashout_on, mashout_reason),
         report(Feature::Notices, notices_on, None),

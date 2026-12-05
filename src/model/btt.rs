@@ -7,6 +7,7 @@
 //! allocates nothing; the file functions run on the writer thread and the menu worker.
 
 use core::fmt::{self, Write};
+#[cfg(any(test, target_os = "switch"))]
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 #[cfg(any(test, target_os = "switch"))]
@@ -24,6 +25,9 @@ use super::recording_menu::{hot_five, ordered};
 use super::storage::FixedPath;
 use super::store::{lowest_free, Record, Store, StoreError};
 use super::trace_hit::TraceKey;
+pub use super::hitbox_choice::{CoursePrecision, CourseSelection};
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) use super::hitbox_choice::ANY_PRECISION;
 
 #[path = "btt_editor.rs"]
 mod editor;
@@ -66,7 +70,7 @@ const DEAD: f32 = 0.3;
 const ASK: u16 = 60;
 const SHOW: u16 = 120;
 /// A precision course applies the ordinary break rule and XY overlap to the chosen source line.
-pub fn trace_contact(selected: &[super::trace_hit::TraceKey], hit: &super::trace_hit::TraceHit, rule: u8, aerial: bool, at: [f32; 2]) -> Option<f32> {
+pub fn trace_contact(selected: &[TraceKey], hit: &super::trace_hit::TraceHit, rule: u8, aerial: bool, at: [f32; 2]) -> Option<f32> {
     (selected.iter().any(|key| key.matches(hit.key)) && eggs::counts(rule, aerial, hit.pill.3))
         .then(|| eggs::depth(&hit.pill, at)).flatten()
 }
@@ -270,17 +274,6 @@ impl Ask {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
-pub struct CourseSelection {
-    #[serde(deserialize_with = "read_course_key")]
-    pub key: TraceKey,
-    pub number: u32,
-}
-
-fn read_course_key<'de, D: Deserializer<'de>>(input: D) -> Result<TraceKey, D::Error> {
-    TraceKey::deserialize(input).map(TraceKey::selection)
-}
-
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(default)]
 pub struct CourseOptions {
@@ -290,98 +283,6 @@ pub struct CourseOptions {
     /// Opt out without destroying the selected identities. Old files omit this field.
     #[serde(rename = "any")]
     pub any_hit: bool,
-}
-
-impl Serialize for CourseOptions {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        let mut options = serializer.serialize_struct("CourseOptions", 3)?;
-        options.serialize_field("flash", &self.flash)?;
-        options.serialize_field("counters", &self.counters)?;
-        // Replace the legacy field while suspended so even a full 4 KiB course can opt out.
-        if self.any_hit { options.serialize_field("any", &true)?; }
-        else { options.serialize_field("random", &self.random)?; }
-        options.end()
-    }
-}
-
-impl Hash for CourseOptions {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        // Keep the exact three legacy bytes for existing best-time keys.
-        (self.flash, self.counters, self.random).hash(state);
-        if self.any_hit { true.hash(state); }
-    }
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(default)]
-pub struct CoursePrecision {
-    pub selections: Vec<CourseSelection>,
-    pub options: CourseOptions,
-}
-
-pub(crate) static ANY_PRECISION: CoursePrecision = CoursePrecision {
-    selections: Vec::new(),
-    options: CourseOptions { flash: false, counters: false, random: false, any_hit: false },
-};
-
-impl CoursePrecision {
-    pub(crate) fn required_hits(&self) -> &[CourseSelection] {
-        if self.options.any_hit { &[] } else { &self.selections }
-    }
-
-    #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn remove_selected(&mut self, key: TraceKey) {
-        self.selections.retain(|entry| entry.key != key);
-    }
-
-    fn is_default(&self) -> bool {
-        self == &ANY_PRECISION
-    }
-
-    fn valid(&self) -> bool {
-        self.selections.iter().enumerate().all(|(i, selection)| {
-            selection.key.motion != 0 && i32::from(selection.key.slot) < super::hitbox::SLOTS
-                && selection.key == selection.key.selection()
-                && !self.selections[..i].iter().any(|prior| prior.key == selection.key || prior.number == selection.number)
-        })
-    }
-
-    #[cfg(any(test, target_os = "switch"))]
-    pub(crate) fn toggle(&mut self, mut selection: CourseSelection) {
-        if let Some(index) = self.selections.iter().position(|prior| prior.key.matches(selection.key)) {
-            self.selections.remove(index);
-        } else {
-            selection.key = selection.key.selection();
-            if self.is_default() {
-                self.options.flash = true;
-                self.options.counters = true;
-            }
-            let used = |number| self.selections.iter().any(|prior| prior.number == number);
-            if used(selection.number) {
-                selection.number = (0..).find(|number| !used(*number)).unwrap();
-            }
-            self.selections.push(selection);
-        }
-    }
-
-    /// Rules in a different order still describe the same course. Random
-    /// assignments have their own attempt signature.
-    pub fn signature(&self) -> u64 {
-        if self.is_default() { return 0; }
-        let mut options = DefaultHasher::new();
-        self.options.hash(&mut options);
-        self.selections.iter().fold(options.finish(), |signature, selection| {
-            let mut entry = DefaultHasher::new();
-            selection.hash(&mut entry);
-            signature.wrapping_add(entry.finish())
-        })
-    }
-
-    #[cfg(target_os = "switch")]
-    pub(crate) fn fits_record(&self) -> bool {
-        serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() as u64 <= Layout::LEGACY_FILE_BYTES)
-    }
 }
 
 /// A session-local identity in the writer's immutable course rule bank.
@@ -744,7 +645,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub(crate) const LEGACY_FILE_BYTES: u64 = 4 * 1024;
+    pub(crate) const LEGACY_FILE_BYTES: u64 = super::hitbox_choice::MAX_RULE_BYTES;
     const MOTION_FILE_BYTES: u64 = 12 * 1024;
 
     #[cfg(any(test, target_os = "switch"))]

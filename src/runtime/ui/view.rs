@@ -69,6 +69,7 @@ const _: () = assert!(IMPACT_FIRST + 4 * crate::model::btt::motion::MAX_MOVING_P
 
 #[cfg(any(test, target_os = "switch"))]
 pub(super) struct CoursePanes {
+    pub(super) notice_bottom: Option<f32>,
     dots: usize,
     impacts: usize,
     lines: usize,
@@ -76,7 +77,7 @@ pub(super) struct CoursePanes {
 
 #[cfg(any(test, target_os = "switch"))]
 impl CoursePanes {
-    pub(super) const EMPTY: Self = Self { dots: 0, impacts: 0, lines: 0 };
+    pub(super) const EMPTY: Self = Self { notice_bottom: None, dots: 0, impacts: 0, lines: 0 };
 
     #[cfg(all(feature = "diag", target_os = "switch"))]
     pub(super) fn visible_dots(&self) -> usize { self.dots }
@@ -106,6 +107,21 @@ impl TargetHud {
         impacts: [[0.0; 2]; crate::model::btt::motion::MAX_MOVING_PATHS],
         flashing: 0,
     };
+
+    pub(crate) fn egg(number: Option<([f32; 2], u32)>, impact: Option<[f32; 2]>) -> Self {
+        let mut hud = Self::EMPTY;
+        if let Some((world, n)) = number {
+            hud.looks[0] = Some((world, crate::model::panes::EGG_WHOLE));
+            hud.whole_slots = 1;
+            hud.numbered = 1;
+            hud.numbers[0] = n;
+        }
+        if let Some(world) = impact {
+            hud.flashing = 1;
+            hud.impacts[0] = world;
+        }
+        hud
+    }
 
     pub(crate) fn visible(&self) -> bool { self.moving | self.numbered != 0 || self.flashing != 0 }
 
@@ -1302,7 +1318,7 @@ impl Panes {
             self.hide(IDX_TILE_LABEL + slot);
         }
 
-        let lines = self.course_panel(path, summary, waiting);
+        let lines = self.course_panel(path, summary, waiting, shown.notice_bottom);
         if lines == 0 && shown.lines != 0 { self.hide(p::IDX_BUFF_OVERLAY_PANEL); }
         for line in lines..shown.lines { self.hide(p::IDX_BUFF_OVERLAY_LABEL + line); }
         shown.lines = lines;
@@ -1310,7 +1326,7 @@ impl Panes {
 
     #[cfg(any(test, target_os = "switch"))]
     unsafe fn course_panel(&self, path: Option<&PathHud>,
-        summary: Option<crate::model::btt_precision::Summary>, waiting: bool) -> usize {
+        summary: Option<crate::model::btt_precision::Summary>, waiting: bool, notice_bottom: Option<f32>) -> usize {
         use core::fmt::Write;
         let drop = p::strip_layout::C.scene_drop(waiting);
         if let Some(panel) = path.and_then(|path| path.panel) {
@@ -1362,8 +1378,10 @@ impl Panes {
         } else if let Some(stats) = summary {
             // Use the timer's column, to the left of the frame-data strip.
             const X: f32 = -798.0;
-            let y = 432.0 - drop;
-            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, 80.0, p::PANEL);
+            const HEIGHT: f32 = 80.0;
+            let preferred = 432.0 - drop;
+            let y = notice_bottom.map_or(preferred, |bottom| preferred.min(bottom - crate::model::notice_box::GAP - HEIGHT / 2.0));
+            self.rect_at(p::IDX_BUFF_OVERLAY_PANEL, X, y, 276.0, HEIGHT, p::PANEL);
             let mut line = Text::<24>::new();
             let _ = write!(line, "Valid {}", stats.valid);
             self.label(p::IDX_BUFF_OVERLAY_LABEL, line.units(), X, y + 26.0, 252.0, TEXT);
@@ -1432,7 +1450,7 @@ impl Panes {
     pub(crate) unsafe fn draw_trace(&self, view: &crate::runtime::features::target_trace::TraceView) {
         use core::fmt::Write;
         use crate::model::target_trace::{callout, PANEL_TOP, TRACE_CALLOUT_HEIGHT, TRACE_CALLOUT_WIDTH};
-        use crate::runtime::features::{btt, hitbox};
+        use crate::runtime::features::hitbox;
         let text = |index, x, y, width, color, args: core::fmt::Arguments<'_>| {
             let mut line = Text::<160>::new();
             let _ = line.write_fmt(args);
@@ -1496,7 +1514,7 @@ impl Panes {
         for (at, shape) in view.shapes().take(TRACE_HITS).enumerate() {
             let [x, y] = centers[at];
             if !x.is_finite() || !y.is_finite() { continue; }
-            let selected = btt::selected_number(shape.key);
+            let selected = view.selected_number(shape.key);
             let number = selected.unwrap_or(u32::from(shape.id));
             let mut digits = Text::<16>::new();
             let _ = write!(digits, "{number}");

@@ -2831,3 +2831,9 @@ The console’s `events.log` was collected on December 4, 2026 UTC. Picture and 
 | #116 [Moving-target contact and saved courses](guide/break-the-targets.md#choose-which-hitbox-breaks-a-target) · [Hitboxes and Saved layouts](menu/practice-games.md#break-the-targets) | 2026-12-04, `bd19805ba`: Pikachu Jab, early Thunder, Byleth tip #4 and the later Samus up-smash occurrence broke moving reds. A moving purple reset the race. Projectiles On admitted Thunder Jolt and the cloud’s Thunder segment. Off kept both targets intact and allowed Jab. Flash and Review passed. A forward aerial counted eligible rehits. Jab brought precision to 33%, and Retry cleared the counts. A cold load restored the saved fighter pose and both paths. The local room passed Save, Load, scoring and Retry on `c9793af9e`. Training matched all 87 room poses. | Pending. Planned console smoke covers a selected hitbox, Retry, and one save and load. |
 
 The guide links each native take beside its control or scoring rule.
+
+## Eggs-ercise hitbox selection · v0.5.1 pre-release
+
+| Feature | Eden evidence | Nintendo Switch evidence |
+| --- | --- | --- |
+| #117 [Choose which hitbox breaks an egg](guide/eggs-ercise.md#choose-which-hitbox-breaks-an-egg) · [Hitbox controls](menu/practice-games.md#hitboxes) | Candidate implementation. The Yoga baseline menu test reproduced the missing Eggs hitbox page. Runtime proof is pending for disc and CPU targets in Training and waiting-room practice. | Operator boot pending. |

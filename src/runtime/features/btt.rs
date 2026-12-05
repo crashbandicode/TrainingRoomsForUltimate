@@ -6,7 +6,7 @@
 //! they leave a request in an atomic or a mailbox and take this stage's hot five from a published copy (`hos_lock::Published`,
 //! read without waiting). The Saved layouts screen also posts Load here so applying positions and rules stays ordered.
 
-use std::{collections::VecDeque, fmt::Write, path::Path, sync::OnceLock};
+use std::{collections::VecDeque, fmt::Write, path::Path};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 use hos_lock::{Mailbox, Mutex, Published};
@@ -16,9 +16,10 @@ pub use crate::model::btt::LOOKS;
 use crate::model::btt::{self, Ask, AttemptChange, Btt, CourseFence, CourseOptions, CoursePrecision, CourseRuleBank, CourseSelection,
     Five, Hot, Pad, Phase, RuleHandle, HEADER, HOT};
 use crate::model::btt::motion::PathEdit;
-use crate::model::btt_precision::{Attempt, IssuerClock, NumberedRule, Part, ScoringFrame, Summary, Verdict};
+use crate::model::btt_precision::{ContactTarget, NumberedRule, Summary, Verdict};
 use crate::model::chords::{field, Sample};
-use crate::model::cpu::rng::Rng;
+use crate::model::hitbox_choice::CourseEdit;
+use super::target_precision::{self, PrecisionRun, PRECISION};
 use crate::model::eggs;
 use crate::model::notify::DEFAULT_COLOR;
 use crate::model::practice_games::Game;
@@ -61,14 +62,6 @@ const EDIT_REJECTED: u32 = 3;
 enum CourseAction {
     Load(FixedPath<48>),
     Edit(CourseEdit),
-}
-
-#[derive(Clone, Copy)]
-enum CourseEdit {
-    Toggle(CourseSelection),
-    Remove(TraceKey),
-    Clear,
-    Options(CourseOptions),
 }
 
 #[derive(Clone, Copy)]
@@ -200,16 +193,8 @@ pub(super) fn retire_course_requests() {
     COURSE_EPOCH.fetch_add(1, Ordering::AcqRel);
 }
 
-pub fn toggle_trace(key: TraceKey, number: u32) -> bool {
-    post_course(stage(), CourseAction::Edit(CourseEdit::Toggle(CourseSelection { key, number })))
-}
-
-pub(super) fn remove_trace(key: TraceKey) -> bool {
-    post_course(stage(), CourseAction::Edit(CourseEdit::Remove(key)))
-}
-
-pub(super) fn clear_trace() -> bool {
-    post_course(stage(), CourseAction::Edit(CourseEdit::Clear))
+pub(super) fn post_trace_edit(edit: CourseEdit) -> bool {
+    post_course(stage(), CourseAction::Edit(edit))
 }
 
 pub fn set_course_options(options: CourseOptions) -> bool {
@@ -402,24 +387,15 @@ fn wake_course_menu() {
 }
 
 pub fn selected_number(key: TraceKey) -> Option<u32> {
-    with_course_rules(|rules| rules.and_then(|(rules, _)| {
-        rules.iter().find(|entry| entry.key.matches(key)).map(|entry| entry.number)
-    }))
-}
-
-pub fn trace_selected(key: TraceKey) -> bool {
-    selected_number(key).is_some()
+    with_course_rules(|rules| crate::model::hitbox_choice::selected_number(rules?.0, key))
 }
 
 pub fn trace_keys_needed() -> bool {
     reading() && ACTIVE_TRACE_KEYS.load(Ordering::Acquire)
 }
 
-// Each candidate contributes at most one part and one interval bucket.
-const PRECISION_PARTS: usize = POST_SIM_HITS + crate::model::hitbox::SLOTS as usize;
-
 #[cfg(feature = "diag")]
-struct AssignmentNumbers<'a>(&'a Attempt, usize);
+struct AssignmentNumbers<'a>(&'a crate::model::btt_precision::Attempt, usize);
 
 #[cfg(feature = "diag")]
 impl core::fmt::Display for AssignmentNumbers<'_> {
@@ -436,33 +412,13 @@ impl core::fmt::Display for AssignmentNumbers<'_> {
     }
 }
 
-struct PrecisionRun {
-    attempt: Attempt,
-    frame: ScoringFrame,
-    rng: Rng,
-    tick: u32,
-    signature: u64,
-    options: CourseOptions,
-}
-
 impl PrecisionRun {
-    fn new() -> Self {
-        let seed = Rng::seed_from(crate::runtime::clock::uptime_ms(), 0xcfb5_a63c_9d42_86d0);
-        Self {
-            attempt: Attempt::new(PRECISION_PARTS),
-            frame: ScoringFrame::new(PRECISION_PARTS),
-            rng: Rng::new(seed),
-            tick: 0,
-            signature: 0,
-            options: CourseOptions::default(),
-        }
-    }
-
     fn prepare_attempt(&mut self, mode: &mut Btt, definition: &CoursePrecision, signature: u64) {
         let Some(change) = mode.attempt_change() else { return; };
         let rules = definition.required_hits();
         let signature = if rules.is_empty() { 0 } else { signature };
-        let fresh = change == AttemptChange::Fresh || self.signature != signature;
+        let from_eggs = self.leave_eggs();
+        let fresh = change == AttemptChange::Fresh || self.signature != signature || from_eggs;
         if fresh {
             self.attempt.start(self.rng.next_u64(), definition.options.random, mode.red_mask(), rules.len(), |i| {
                 NumberedRule { key: rules[i].key, number: rules[i].number }
@@ -498,52 +454,39 @@ impl PrecisionRun {
     unsafe fn gather_precision(&mut self, mode: &Btt, at: usize, rule: u8, aerial: bool, definition: &CoursePrecision, projectiles: (&[TraceHit], bool)) {
         self.tick = self.tick.wrapping_add(1);
         self.frame.begin();
-        let mut observe = |candidate: TraceHit| {
-            let part = Part { object: candidate.object, part: candidate.key.part };
-            let clock = IssuerClock {
-                execution: candidate.execution,
-                frame: candidate.motion_frame,
-                stopped: candidate.stopped,
-            };
-            let slot = self.frame.track(part, clock, candidate.rehit);
-            if !eggs::counts(rule, aerial, candidate.pill.3) { return; }
-            let approved_on_any = definition.selections.iter().any(|selected| selected.key.matches(candidate.key));
-            for i in 0..mode.layout().len() {
-                if !mode.precision_target(i) { continue; }
-                let target = mode.next_target_position(i);
-                let depth = eggs::depth(&candidate.pill, target);
+        let observe = |candidate: TraceHit| {
+            let targets = (0..mode.layout().len()).filter(|&i| mode.precision_target(i))
+                .map(|i| (i, ContactTarget::Disc(mode.next_target_position(i))));
+            self.frame.candidate(&self.attempt, definition, candidate, (rule, aerial), targets, |_i, _depth, _approved| {
                 #[cfg(feature = "diag")]
-                if mode.moving_slot(i) && crate::runtime::diag_reload::path_observing() {
-                    use crate::runtime::diag_reload::{pack_floats, path_event};
-                    let source = (u64::from(candidate.object) << 32) | u64::from(candidate.execution);
-                    let detail = ((i as u64) << 48) | (u64::from(candidate.key.slot) << 40)
-                        | (u64::from(candidate.key.part) << 32) | (u64::from(candidate.rehit) << 16)
-                        | (u64::from(candidate.stopped) << 1) | u64::from(depth.is_some());
-                    path_event(33, source, target, pack_floats([candidate.motion_frame, depth.unwrap_or(0.0)]), detail);
+                {
+                    let (i, depth, approved) = (_i, _depth, _approved);
+                    if mode.moving_slot(i) && crate::runtime::diag_reload::path_observing() {
+                        use crate::runtime::diag_reload::{pack_floats, path_event};
+                        let source = (u64::from(candidate.object) << 32) | u64::from(candidate.execution);
+                        let detail = ((i as u64) << 48) | (u64::from(candidate.key.slot) << 40)
+                            | (u64::from(candidate.key.part) << 32) | (u64::from(candidate.rehit) << 16)
+                            | (u64::from(candidate.stopped) << 1) | u64::from(depth.is_some());
+                        path_event(33, source, mode.next_target_position(i),
+                            pack_floats([candidate.motion_frame, depth.unwrap_or(0.0)]), detail);
+                    }
+                    if let Some(depth) = depth {
+                        if approved {
+                            crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact accepted target={i} key={:?} depth={depth}", candidate.key));
+                        } else {
+                            crate::runtime::diag_log::enqueue_diagnostic(format_args!(
+                                "[BttTrace] contact rejected target={i} key={:?} depth={depth} object={:#x} execution={} motion_frame={:.3} rehit={} stopped={}",
+                                candidate.key, candidate.object, candidate.execution, candidate.motion_frame, candidate.rehit, candidate.stopped,
+                            ));
+                        }
+                    }
                 }
-                let Some(depth) = depth else { continue; };
-                let approved = Attempt::accepts(&self.attempt, i, candidate.key, |_| approved_on_any);
-                self.frame.overlap(i, slot, candidate.object, depth, approved);
-                #[cfg(feature = "diag")]
-                if approved {
-                    crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] contact accepted target={i} key={:?} depth={depth}", candidate.key));
-                } else {
-                    crate::runtime::diag_log::enqueue_diagnostic(format_args!(
-                        "[BttTrace] contact rejected target={i} key={:?} depth={depth} object={:#x} execution={} motion_frame={:.3} rehit={} stopped={}",
-                        candidate.key, candidate.object, candidate.execution, candidate.motion_frame, candidate.rehit, candidate.stopped,
-                    ));
-                }
-            }
+            });
         };
-        let body_complete = super::hitbox::visit_btt_body_hits(at, &mut observe);
-        projectiles.0.iter().copied().for_each(observe);
+        let body_complete = target_precision::visit_candidates(at, projectiles.0, observe);
         self.frame.observe(&mut self.attempt, self.tick, super::hitbox::trace_tick(), body_complete && projectiles.1);
     }
 }
-
-/// Allocated by the existing Start menu action. Hold after BTT; workers only
-/// initialize the workspace, and game/layout callbacks take both without waiting.
-static PRECISION: OnceLock<Mutex<Box<PrecisionRun>>> = OnceLock::new();
 
 fn precision_visible() -> bool {
     on() && running() && !starting() && course_snapshot_ready()
@@ -590,10 +533,11 @@ fn target_numbers(mode: &Btt, looks: [eggs::Look; LOOKS]) -> TargetHud {
 pub(crate) struct CourseHud {
     pub(crate) targets: TargetHud,
     pub(crate) paths: Option<PathHud>,
+    pub(crate) notice_bottom: Option<f32>,
 }
 
 impl CourseHud {
-    pub(crate) const EMPTY: Self = Self { targets: TargetHud::EMPTY, paths: None };
+    pub(crate) const EMPTY: Self = Self { targets: TargetHud::EMPTY, paths: None, notice_bottom: None };
 }
 
 fn path_hud(mode: &Btt) -> Option<PathHud> {
@@ -755,7 +699,7 @@ fn read_hot_five(stage: i32) -> Option<(Five, btt::SaveReceipt)> {
 /// poll or the fighter pass, and never follows a game pointer to format text.
 pub fn hud() -> crate::model::storage::FixedPath<96> {
     let mut text = FixedPath::new();
-    if !running() { return text; }
+    if DEPARTED.load(Ordering::Acquire) { return text; }
     let Some(mode) = BTT.try_lock() else { return text; };
     if mode.phase() == Phase::Placing {
         if let Some(prompt) = btt::PlacementStep::notice(PATH_STEP.load(Ordering::Acquire) & !STEP_NEEDED) {
@@ -826,7 +770,7 @@ pub(crate) fn menu_generation() -> u32 {
 /// Start (the menu worker, `practice::start`): Place targets or an empty
 /// layout opens Placing. An existing layout opens Ready.
 pub(super) fn start(place: bool, activation: u64, entry: Option<btt::PathEntry>) {
-    PRECISION.get_or_init(|| Mutex::new(Box::new(PrecisionRun::new())));
+    target_precision::prepare();
     STREAK_RUN.store(STREAK_SETTING.load(Ordering::Acquire), Ordering::Release);
     PROJECTILES_RUN.store(PROJECTILES.load(Ordering::Acquire), Ordering::Release);
     let place = if place { super::practice::STARTING } else { 0 };
@@ -1667,12 +1611,7 @@ fn service_course_requests(root: &Path) -> bool {
                 };
                 let mut bank = RULES.lock();
                 bank.get(current).cloned().and_then(|mut rules| {
-                    match edit {
-                        CourseEdit::Toggle(selection) => rules.toggle(selection),
-                        CourseEdit::Remove(key) => rules.remove_selected(key),
-                        CourseEdit::Clear => rules.selections.clear(),
-                        CourseEdit::Options(options) => rules.options = options,
-                    }
+                    edit.apply(&mut rules);
                     if !rules.fits_record() {
                         notices::post(HEADER, "Course rules exceed 4 KiB", 120, DEFAULT_COLOR);
                         return None;

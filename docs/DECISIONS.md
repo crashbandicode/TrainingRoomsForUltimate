@@ -1,5 +1,19 @@
 # Decisions for the operator
 
+## Eggs-ercise hitbox selection (2026-12-04)
+
+The operator requested specific move parts for Eggs-ercise and assigned the change to v0.5.1. The pre-release design uses the same trace recorder, editor, selected list, contact rules and precision display as Break the Targets. Each game's settings identify its own selections.
+
+| Decision in this candidate | Player-visible effect |
+| --- | --- |
+| Put Hitboxes after Breaks on | Record and review a move from the Eggs page. The existing aerial and damage rules still apply. |
+| Keep the requirement for each egg until it breaks or expires | A wrong hit leaves the target moving. Random per target shows the chosen number at the egg. Flash and accuracy use the existing precision controls. |
+| Save the numbered keys, requirement and feedback options in Eggs settings | Saved defaults include the choices and independent projectile switch. The raw take lasts for the session. Named drill setups belong to Guard the Edge, Juggler and Ledge Trap. |
+| Use the same rules in Training and the practice-enabled waiting room | The hidden Sandbag helps native lock-on moves aim at a disc in Training. The waiting room uses the target geometry. Ordinary online matches do not run the practice game. |
+| Compare results within the active ruleset | Fighter, goal, selected keys, requirement and projectile eligibility determine the Eggs best. The flash and accuracy display switches do not affect it. |
+
+Runtime and hardware validation are pending for this pre-release.
+
 ## Break the Targets terrain contact (2026-12-04)
 
 > I mean but what does being a hair inside the stage look like? If it's virtually indistinguishable and still allows the player to hit it just the same I would allow it. WOuld be useful to see though
