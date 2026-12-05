@@ -3560,3 +3560,11 @@ ceiling = 232575
 date = "2026-12-05"
 reason = "Both roster owners derive cycle position from the active member of the fighter bank. The merged model and adapter changes add five normalized implementation lines."
 approved_by = "tr-primary-4, 2026-12-05 19:47:08Z, roster-first-press measured ceiling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232584
+date = "2026-12-05"
+reason = "Each fighter bank group remembers its last reported helper mask. The separate evidence state adds nine measured normalized lines."
+approved_by = "tr-primary-4, 2026-12-05 21:25:18Z, v0.5.2 measured ceiling."

@@ -8,6 +8,19 @@
 //! lane changed). The farthest of them are marked and retired when the pause opens, through the pause-time retire
 //! (`model::pause_helper`); never mid-game. This module decides; it never touches memory.
 
+/// Last reported give-back mask, distinct from the current pause-retirement request.
+pub struct ReportedMarks([[u8; crate::engine::swap::body_bank::MAX_EXTRA_GROUPS]; 2]);
+
+impl ReportedMarks {
+    pub const EMPTY: Self = Self([[0; crate::engine::swap::body_bank::MAX_EXTRA_GROUPS]; 2]);
+
+    pub fn changed(&mut self, owner: u32, group: usize, marked: u8) -> bool {
+        // P1 owns bank zero; Training and waiting-room CPUs own the other bank.
+        let previous = &mut self.0[usize::from(owner != 0)][group];
+        std::mem::replace(previous, marked) != marked
+    }
+}
+
 /// One created helper entry that holds a loaded source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
@@ -111,6 +124,27 @@ mod tests {
     use super::*;
 
     const MB: u64 = 1 << 20;
+
+    #[test]
+    fn give_back_logs_only_changes_for_each_owner_and_group() {
+        let mut reports = ReportedMarks::EMPTY;
+        let mut emitted = Vec::new();
+        for _ in 0..300 {
+            for (owner, group, mask) in [(1, 2, 0x20), (1, 1, 0x60), (0, 2, 0x70)] {
+                if reports.changed(owner, group, mask) {
+                    emitted.push((owner, group, mask));
+                }
+            }
+        }
+        assert_eq!(emitted, [(1, 2, 0x20), (1, 1, 0x60), (0, 2, 0x70)]);
+        assert!(reports.changed(1, 2, 0x60));
+        assert!(!reports.changed(1, 1, 0x60));
+        assert!(!reports.changed(1, 2, 0x60));
+        assert!(reports.changed(1, 2, 0));
+        assert!(!reports.changed(1, 2, 0));
+        assert!(reports.changed(1, 2, 0x20));
+    }
+
 
     fn helper(slot: u8, place: Option<u8>, cost_mb: u64, idle: bool) -> Candidate {
         Candidate { slot, place, cost: cost_mb * MB, idle }
