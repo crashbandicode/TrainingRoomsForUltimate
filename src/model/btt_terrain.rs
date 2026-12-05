@@ -247,10 +247,13 @@ pub(crate) fn solid_face(line: Line) -> Option<Segment> {
     Some(if delta(wide(b), wide(a)) == edge { [a, b] } else { [b, a] })
 }
 
-/// From a certified contact, a segment ending on the open side cannot enter
-/// this face. A different surface at or beyond its endpoint still participates.
-fn open_resting_face(to: Point, resting: Option<Segment>) -> Option<Segment> {
-    resting.filter(|&[a, b]| cross(delta(wide(b), wide(a)), delta(wide(to), wide(a))) >= 0.0)
+/// Ignore this exact contact if the leg ends open, or strictly retreats from
+/// within the permitted rounding depth without yet reaching the open side.
+fn nonblocking_resting_face(from: Point, to: Point, resting: Option<Segment>) -> Option<Segment> {
+    resting.filter(|&[a, b]| {
+        let edge = delta(wide(b), wide(a));
+        cross(edge, delta(wide(to), wide(a))) >= 0.0 || cross(edge, delta(wide(to), wide(from))) > 0.0
+    })
 }
 
 /// A redirected slide is a different leg. Only the original straight span
@@ -653,7 +656,7 @@ pub(crate) fn cursor_step_with_face(
     blast: [Point; 2], from: Point, to: Point, resting: Option<Segment>,
     cast: &mut dyn FnMut(Point, Point, Option<Segment>) -> Result<Option<RayContact>, Unread>,
 ) -> Option<(Point, Option<Segment>)> {
-    let open = open_resting_face(to, resting);
+    let open = nonblocking_resting_face(from, to, resting);
     cursor_trace_step(blast, from, to, &mut |a, b| {
         cast(a, b, open.filter(|_| departure_span(from, to, a, b)))
     })
@@ -1316,8 +1319,8 @@ lib_unit_tests! {
         let floor = [[0., 0.], [4., 0.]];
         let from = [1., 0.000_01];
         let to = [3., 0.];
-        assert_eq!(open_resting_face(to, Some(floor)), Some(floor));
-        assert_eq!(open_resting_face([3., -f32::MIN_POSITIVE], Some(floor)), None);
+        assert_eq!(nonblocking_resting_face(from, to, Some(floor)), Some(floor));
+        assert_eq!(nonblocking_resting_face(from, [3., -f32::MIN_POSITIVE], Some(floor)), None);
         assert!(!departure_span(from, to, from, [2., 1.]));
         let mut reverse = false;
         let result = cursor_step_with_face(BLAST, from, to, Some(floor), &mut |a, b, omit| {
