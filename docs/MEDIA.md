@@ -16,7 +16,7 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 
 | Release | Source MP4 | Source time | Preview | Encoded |
 | --- | --- | --- | --- | --- |
-| [v0.5.2](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.2) | [roster-first-swap.mp4](media/roster-first-swap.mp4) | 1.30–6.50 s | [roster-first-swap.webp](media/previews/roster-first-swap.webp) | 480×270, 12 fps, 802,118 B, SHA-256 `5713be72b2d39b10` |
+| [v0.5.2](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.2) | [roster-first-swap.mp4](media/roster-first-swap.mp4) | 1.30–6.50 s | [roster-first-swap.webp](media/previews/roster-first-swap.webp) | 480×270, 12 fps, 871,942 B, SHA-256 `7bb1fe465b4f2d1f` |
 | [v0.5.1](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.1) | [eggs-hitbox-disc.mp4](media/eggs-hitbox-disc.mp4) | 7.46–13.21 s | [eggs-hitbox-disc.webp](media/previews/eggs-hitbox-disc.webp) | 480×270, 12 fps, 935,458 B, SHA-256 `564a75108022e014` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [btt-moving-race.mp4](media/btt-moving-race.mp4) | 2.65–8.05 s | [btt-moving-race.webp](media/previews/btt-moving-race.webp) | 480×270, 12 fps, 931,406 B, SHA-256 `0257e35fc57e634f` |
 | [v0.5.0](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.0) | [path-editor.mp4](media/path-editor.mp4) | 2.4–7.9 s | [path-editor.webp](media/previews/path-editor.webp) | 480×270, 12 fps, 875,174 B, SHA-256 `46d33b427be844fa` |
@@ -36,11 +36,11 @@ The Forgejo release pages play the source MP4. GitHub shows a looping WebP linke
 
 ## First roster swap
 
-Filmed on December 5, 2026 with the v0.5.2 release file (build `e5db4989`).
+Filmed on December 5, 2026 with the v0.5.2 release file (build `8023a6f1`).
 
 | Clip | Host and run | Encoder | Take (s) | Frames | Drops | Output FPS | Sampled game FPS (median) | What the frames show |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [roster-first-swap.mp4](media/roster-first-swap.mp4) | XPS, `v052-smoke-xps-1` | h264_vaapi | 7.72 | 358 | 0 | 46.39 | 42.31 | Mario changes to Donkey Kong on the first ZL+Right with All selected. CPU Link stays in place. |
+| [roster-first-swap.mp4](media/roster-first-swap.mp4) | XPS, `v052-final-xps-1` | H.264 VAAPI (Eden native) | 6.92 | 414 | 0 | 59.86 | 60.00 | Mario changes to Donkey Kong on the first ZL+Right with All selected. CPU Link stays in place. |
 
 ## Moving target demonstrations
 
