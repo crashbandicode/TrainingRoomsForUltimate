@@ -1292,7 +1292,7 @@ lib_unit_tests! {
         use crate::model::btt::{Pad, placing_motion};
         let ends = battlefield_cursor_outline()[1];
         let face = battlefield_cursor_face(1);
-        let from = [-45.169392, -37.64001];
+        let from = [-45.169_39, -37.64001];
         let stick = [0.5445666, -0.3548914];
         let motion = placing_motion(&Pad { stick, ..Pad::default() }, 0, &mut 0);
         let to = core::array::from_fn(|i| from[i] + motion[i]);
