@@ -3541,7 +3541,7 @@ approved_by = "tr-primary-4, 2026-12-04 15:32:57Z and 17:59:03Z, measured combin
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
-ceiling = 232292
-date = "2026-12-04"
-reason = "TrainingRooms v0.5.1 integrates Eggs-ercise hitbox selection, shared HUD ownership, Battlefield underside escape, hovered target removal and paused placement feedback. The combined implementation measures 232292 normalized lines, 1187 above the integrated baseline."
-approved_by = "Operator 2026-12-04 combined v0.5.1 order and tr-primary-4 ruling at 22:41:21Z for one measured union entry."
+ceiling = 232356
+date = "2026-12-05"
+reason = "The v0.5.1 union includes Eggs-ercise hitbox selection, shared HUD ownership, hovered target removal, underside escape and tangential travel along certified Battlefield faces. The integrated implementation measures 232356 normalized lines."
+approved_by = "Operator 2026-12-04 combined v0.5.1 order; tr-primary-4 measured union rulings at 22:41:21Z and 00:50:13Z."
