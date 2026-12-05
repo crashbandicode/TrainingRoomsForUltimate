@@ -1208,10 +1208,12 @@ lib_unit_tests! {
             mode.enter(0);
             mode.close_menu(true, true);
             mode.resolve_cursor_move_with_rest(|_| Some((start, Some(ends))), |_, _, _| unreachable!());
+            let mut mapped = None;
+            let mut certified = None;
             mode.feed_snap_cursor_with_faces(Pad { stick, ..Pad::default() }, [0.; 2], false,
-                |_, x, y| warm.then(|| stop_cursor_with_face(&outline, x, y)), |_, _| unreachable!());
+                |_, x, y| { let m = warm.then(|| stop_cursor_with_face(&outline, x, y)); mapped = Some((x,y,m)); m }, |_, _| unreachable!());
             mode.resolve_cursor_move_with_rest(|_| unreachable!(), |from, to, rest| {
-                cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, from, to, rest, &mut |x, y| {
+                let result = cursor_trace_with_rest(BATTLEFIELD_CURSOR_BLAST, from, to, rest, &mut |x, y| {
                     let [det, t, u] = battlefield_native_parameters(x, y, ends);
                     if det == 0. || !(NATIVE_START..=NATIVE_END).contains(&f64::from(t)) || !(0.0..=1.0).contains(&u) {
                         return Ok(None);
@@ -1220,12 +1222,14 @@ lib_unit_tests! {
                         let adjacent = (index + if end == 0 { outline.len() - 1 } else { 1 }) % outline.len();
                         Some(battlefield_cursor_face(adjacent))
                     })
-                })
+                });
+                certified = Some((from,to,rest,result));
+                result
             });
             let at = mode.draw_cursor().unwrap();
             let travel = delta(wide(at), wide(start));
             assert!(direction * (travel[0] * edge[0] + travel[1] * edge[1]) > 0.,
-                "face {index}, {start:?} -> {at:?}, stick {stick:?}, warm {warm}");
+                "face {index}, {start:?} -> {at:?}, stick {stick:?}, warm {warm}, mapped {mapped:?}, pass {certified:?}");
             assert!(depth_within_cap(ends, true, at));
         }
     }
