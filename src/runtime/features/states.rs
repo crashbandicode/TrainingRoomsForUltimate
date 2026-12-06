@@ -1375,13 +1375,8 @@ unsafe fn apply_damage_preset(accessor: usize, kind: i32, role: Role, base: Opti
         (preset, outcome)
     });
     let outcome = adjustment.map_or(buff_damage::Outcome::Unchanged, |(_, outcome)| outcome);
-    match outcome.damage_write(base) {
-        Some(buff_damage::DamageWrite::Initialize(target)) if n::init_damage(accessor, target) => {}
-        // If boot rejected the optional initializer, retain the previous damage write.
-        Some(buff_damage::DamageWrite::Initialize(target) | buff_damage::DamageWrite::Adjust(target)) => {
-            state_effects::set_damage(accessor, target);
-        }
-        None => {}
+    if let Some(write) = outcome.damage_write(base) {
+        write.apply(|| n::second_damage_lock(accessor), |target| state_effects::set_damage(accessor, target));
     }
     // A running drill keeps the notice box for its own lines: a preset notice would only show after Stop.
     if let Some((preset, outcome)) = adjustment.filter(|_| super::practice::active().is_none()) {

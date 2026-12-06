@@ -108,10 +108,10 @@ fn preset_adjustment_respects_each_roles_established_save_damage_mode() {
             let expected_write = if mode == DamageMode::Default {
                 DamageWrite::Adjust(point)
             } else {
-                DamageWrite::Initialize(point)
+                DamageWrite::Restore(point)
             };
             assert_eq!(changed.damage_write(ordinary), Some(expected_write));
-            let unchanged_write = ordinary.map(DamageWrite::Initialize);
+            let unchanged_write = ordinary.map(DamageWrite::Restore);
 
             let natural = adjust(None, before, None);
             assert_eq!(natural, Unchanged);
@@ -134,5 +134,22 @@ fn preset_adjustment_respects_each_roles_established_save_damage_mode() {
             }
             assert_eq!(rng, expected_rng, "{cpu:?} {mode:?}");
         }
+    }
+}
+
+
+#[test]
+fn an_ungranted_load_or_a_preset_retains_the_existing_writer() {
+    use model::state::buff_damage::DamageWrite;
+    for write in [DamageWrite::Restore(20.0), DamageWrite::Adjust(20.0)] {
+        let mut queued = None;
+        write.apply(
+            || -> Option<(fn() -> bool, fn(bool))> {
+                assert!(matches!(write, DamageWrite::Restore(_)), "standalone preset must not ask for lock controls");
+                None
+            },
+            |value| queued = Some(value),
+        );
+        assert_eq!(queued, Some(20.0));
     }
 }

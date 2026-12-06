@@ -518,10 +518,10 @@ fn state01_damage_modes() {
     assert_eq!(cpu.done.unwrap().damage, Some(100.0));
 }
 
-/// Model the two native operations at the placement boundary. The additive route
-/// clears the live percent but cannot add it back while Fixed Damage is active.
+/// The native writer queues damage, then the game publishes the accepted change.
 fn fixed_damage_load(role: Role, mode: DamageMode) {
-    use model::state::buff_damage::{DamageWrite, Outcome};
+    use model::state::buff_damage::Outcome;
+    use std::cell::Cell;
 
     let settings = StateSettings {
         damage_player: mode,
@@ -545,12 +545,15 @@ fn fixed_damage_load(role: Role, mode: DamageMode) {
         assert!(range.contains(&target), "{role:?}: {target}");
     }
     for fixed in [false, true] {
-        let observed = match Outcome::Unchanged.damage_write(Some(target)) {
-            Some(DamageWrite::Initialize(value)) => value,
-            Some(DamageWrite::Adjust(value)) => if fixed { 0.0 } else { value },
-            None => panic!("{role:?}: load did not write damage"),
-        };
-        assert_eq!(observed, target, "{role:?}, Fixed Damage {fixed}");
+        let second_lock = Cell::new(fixed);
+        let pending = Cell::new(None);
+        Outcome::Unchanged.damage_write(Some(target)).unwrap().apply(
+            || Some((|| second_lock.get(), |locked| second_lock.set(locked))),
+            |value| pending.set((!second_lock.get()).then_some(value)),
+        );
+        // Only an accepted queued change reaches the game-frame publisher (and therefore its HUD).
+        assert_eq!(pending.get(), Some(target), "{role:?}, Fixed Damage {fixed}");
+        assert_eq!(second_lock.get(), fixed, "{role:?}: lock after load");
     }
 }
 

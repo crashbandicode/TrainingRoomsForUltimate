@@ -579,9 +579,12 @@ fn damage_presets_have_one_writer_and_one_notice_producer() {
     assert_eq!(STATES.matches("notices::damage_preset(").count(), 1);
     let write = body(STATES, "unsafe fn apply_damage_preset(", "\n}\n");
     assert!(at(write, "state_effects::set_damage(") < at(write, "notices::damage_preset("));
-    assert!(at(write, "DamageWrite::Initialize(target)) if n::init_damage(") < at(write, "state_effects::set_damage("));
-    assert!(write.contains("DamageWrite::Initialize(target) | buff_damage::DamageWrite::Adjust(target)"),
-        "a read-only boot rejection of the optional initializer retains the legacy write");
+    assert!(write.contains("write.apply(|| n::second_damage_lock(accessor), |target| state_effects::set_damage(accessor, target))"));
+    let natives = include_str!("../src/runtime/state_natives.rs");
+    let lock = body(natives, "pub unsafe fn second_damage_lock(", "\n}\n");
+    let module = at(lock, "accessor + 0xa8");
+    assert!(at(lock, "STATE_READ_DAMAGE_LOCK_2ND_OFFSET)?") < module);
+    assert!(at(lock, "STATE_SET_DAMAGE_LOCK_2ND_OFFSET)?") < module);
     assert!(write.contains("outcome.damage_write(base)") && write.contains("role == Role::Cpu"));
     // Boot 7 on the union: in Guard the Edge the notice was drawn only after Stop, 20 to 30 s late, once per start.
     assert!(write.contains("adjustment.filter(|_| super::practice::active().is_none())"), "no preset notice while a drill owns the notice box");
