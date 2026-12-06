@@ -499,6 +499,7 @@ fn the_seam_guarded_cut_file_hook_rejects_a_seeded_capability_dependency() {
 fn cross_needs_match_the_call_graph() {
     let computed = Analysis::new().cross_needs();
     let declared = declared();
+    if declared != computed { print_cross_needs(); }
     assert_eq!(declared, computed, "regenerate with `print_cross_needs` and review the difference");
 }
 
