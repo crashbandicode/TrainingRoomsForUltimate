@@ -187,7 +187,7 @@ pub(crate) unsafe fn training_tick() {
         return;
     }
     let Some(base) = base() else { return };
-    if !scene::is_native_training() {
+    if place() != Some(Place::Training) {
         let _ = TRAINING_WANTED.compare_exchange(wanted, 0, Ordering::AcqRel, Ordering::Acquire);
         return;
     }
@@ -260,7 +260,7 @@ pub(crate) fn training_apply() {
         return;
     }
     let Some(base) = base() else { return };
-    if !scene::is_native_training() {
+    if place() != Some(Place::Training) {
         let _ = MODE_PENDING.compare_exchange(wanted, 0, Ordering::AcqRel, Ordering::Acquire);
         return;
     }

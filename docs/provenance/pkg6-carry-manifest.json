@@ -12505,7 +12505,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "d0a0b0de732cc550746c24a0f6ea292defd4df65ca877198849fd3d0a4b546f1",
+   "dest_sha256": "0ad92a5a6479f8a45916c61dc345d436ec6f0d8809d5e7f829f7390c5eb67dc7",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -12736,6 +12736,11 @@
      "reason": "Record with an AI on Player 1 (2026-11-25): the fallback pilot plays through a take and waits for a menu or a Playback Slot run",
      "old": "/// is off, not installed, or paused for a menu, a recording or a playback.\n",
      "new": "/// is off, not installed, or paused for a menu or a playback.\n"
+    },
+    {
+     "old": "fn clear_output() {",
+     "new": "pub(super) fn clear_output() {",
+     "reason": "Practice-session ownership, decision 2026-12-06."
     }
    ]
   },
@@ -32535,7 +32540,7 @@
    "dest": "src/runtime/lobby/training/practice.rs",
    "crate": "root",
    "src_sha256": "290e866742b0665a4d8b487a3c24f034adba166b43901e0bfd5e04a3769de49d",
-   "dest_sha256": "9ece83381be9a1a9f92e239a0a60aa1d1b9fefe8481c4bace9cf3372a6b37dd2",
+   "dest_sha256": "503c55346d2fae3f9c917986bc2e6c431018d3f6fc69f77808f0806b47ee4fac",
    "edits": [
     {
      "old": "    common::try_get_battle_object(owner).is_some_and(|body|\n        body.module_accessor.as_ref().is_some_and(|module|\n            module.battle_object_id == owner && role(module).is_some()))",
@@ -32675,6 +32680,11 @@
     {
      "old": "    if unsafe { common::is_native_training_mode() } {\n        return Ok(Some(Context::Training));\n    }\n    let mode = common::game_mode::current();\n    Ok(practice_policy::context(false, mode.is_some_and(|m| m.initialized),\n        mode.map_or(0, |m| m.melee), mode.map_or(0, |m| m.mode), super::lobby::try_active()?))",
      "new": "    let context = context();\n    if context == Some(Context::Waiting) && !super::lobby::try_active()? { return Ok(None); }\n    Ok(context)",
+     "reason": "Practice-session ownership, decision 2026-12-06."
+    },
+    {
+     "old": "    crate::runtime::features::practice::retire_btt_scene();",
+     "new": "    crate::runtime::scene::poll(false);",
      "reason": "Practice-session ownership, decision 2026-12-06."
     }
    ]

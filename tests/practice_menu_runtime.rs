@@ -1389,9 +1389,12 @@ fn target_numbers_borrow_tile_panes_only_while_the_course_owns_the_hud() {
 fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
     let lease = src("src/runtime/lobby/training/practice.rs");
     let native_departure = item(&lease, "pub fn scene_departed()");
-    assert!(native_departure.contains("features::practice::retire_btt_scene();"));
-    assert!(!item(&lease, "pub fn entry_departed(").contains("features::practice::retire_btt_scene();"),
-        "fighter replacement is not a new practice scene");
+    assert!(native_departure.contains("scene::poll(false)"));
+    assert!(item(&lease, "pub fn entry_departed(").contains("if owner == 0 { crate::runtime::scene::player_destroyed(); }"));
+    let session = src("src/runtime/features/session.rs");
+    assert!(item(&session, "pub(crate) fn end()").contains("Activity::Games => {"));
+    assert!(item(&session, "pub(crate) fn end()").contains("practice::end_practice();"));
+    assert!(item(&src("src/runtime/features/practice.rs"), "pub(super) fn end_practice()").contains("btt::retire_scene();"));
     let runtime = src("src/runtime/features/btt.rs");
     let pass = item(&runtime, "unsafe fn pass(");
     assert!(pass.find("retire_departed_mode(").unwrap() < pass.find("mode.enter(stage)").unwrap());
@@ -1400,7 +1403,7 @@ fn actual_scene_exit_retires_btt_before_a_new_stage_can_reuse_its_layout() {
     assert!(item(&runtime, "pub fn menu_opened()").contains("practice::btt_scene_generation()"));
     let worker = src("src/runtime/ui/worker.rs");
     let close = item(&worker, "fn close(menu:");
-    assert!(close.contains(".then(crate::runtime::features::btt::menu_generation)"));
+    assert!(close.contains("Some(crate::runtime::features::btt::menu_generation())"));
     assert!(close.contains("btt_menu_scene });"));
 }
 

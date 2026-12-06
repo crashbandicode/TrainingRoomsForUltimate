@@ -5380,7 +5380,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "d997988ed8156c883e52e10060eb98696ec7aa79d3b82f40e5a1f8eadabd189b",
+   "dest_sha256": "f240082112c86b9940b62653024f21dbe9bf0e3280f61be9a753d789d5ef3b74",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6508,6 +6508,16 @@
      "reason": "Tell the menu's flow when the clip editor is parked for its opening selection's recorded Mii read (F18)",
      "old": "    // while NAME_JOB is taken (tests/lock_order.rs).\n    let open = lock_read(&UI).is_open();\n    !suspended() && !open && crate::runtime::macros::replay_capture::panel_visible()\n        && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()\n}\n\n",
      "new": "    // while NAME_JOB is taken (tests/lock_order.rs).\n    let open = lock_read(&UI).is_open();\n    !suspended() && !open && crate::runtime::macros::replay_capture::panel_visible()\n        && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()\n}\n\n/// The clip editor is parked for its opening selection's recorded Mii read and nothing else of the layer owns the pad:\n/// `clip_foreground` for an editor that is not on screen yet (F18).\npub fn clip_parked() -> bool {\n    // As in `clip_foreground`: UI's guard ends with this statement.\n    let open = lock_read(&UI).is_open();\n    !suspended() && !open && crate::runtime::macros::replay_capture::opening_parked()\n        && !naming_pending() && !crate::runtime::mii::native_keyboard::busy()\n}\n\n"
+    },
+    {
+     "old": "    let dropped = LIFECYCLE.take_dropped();",
+     "new": "    if END_DUE.swap(false, Ordering::AcqRel) {\n        SUSPENDED.store(false, Ordering::Release);\n        cancel_character_selection();\n        retire_name(false);\n        lock_write(&UI).close_transient();\n        crate::runtime::macros::replay_capture::discard_waiting();\n        crate::runtime::macros::replay_capture::close_editor();\n    }\n    let dropped = LIFECYCLE.take_dropped();",
+     "reason": "Practice-session ownership, decision 2026-12-06."
+    },
+    {
+     "old": "pub fn suspended() -> bool",
+     "new": "static END_DUE: AtomicBool = AtomicBool::new(false);\n\npub(crate) fn end_practice() {\n    END_DUE.store(true, Ordering::Release);\n    SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);\n    crate::runtime::ui::worker::wake();\n}\n\npub fn suspended() -> bool",
+     "reason": "Practice-session ownership, decision 2026-12-06."
     }
    ]
   },

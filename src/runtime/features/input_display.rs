@@ -43,6 +43,15 @@ static EGG_CONTACT_READ: AtomicBool = AtomicBool::new(false);
 static OWNER_ON: AtomicBool = AtomicBool::new(false);
 static LANES: Lanes = Lanes::new();
 static GRADER: Grader = Grader::new();
+static DEPARTED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn end_practice() {
+    DEPARTED.store(true, Ordering::Release);
+    CLEAR_DUE.store(true, Ordering::Release);
+    GRADER_LIVE.store(false, Ordering::Release);
+    skip_frame(true);
+}
+
 static CLEAR_DUE: AtomicBool = AtomicBool::new(false);
 /// The acting side of the last sampled frame was the CPU (a Make pass on the CPU, `rr_host::make_actor_cpu`).
 static ACTOR_CPU: AtomicBool = AtomicBool::new(false);
@@ -382,6 +391,7 @@ fn skip_frame(discard: bool) {
 /// # Safety
 /// `player` is P1's live module accessor; the call is made on the game thread inside the fighter's frame.
 pub unsafe fn sample_frame(player: usize) {
+    if DEPARTED.swap(false, Ordering::AcqRel) { super::combo::session_clear(); }
     if !ENABLED.load(Ordering::Acquire) {
         GRADER_LIVE.store(false, Ordering::Relaxed);
         skip_frame(false);

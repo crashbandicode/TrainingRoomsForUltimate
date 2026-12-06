@@ -230,7 +230,7 @@ pub(super) fn facing_of(lr: f32) -> i8 {
 /// # Safety
 /// `out` is the record the game just mapped.
 pub unsafe fn on_p1_poll(out: *mut MappedInputs) {
-    if !ENABLED.load(Ordering::Acquire) {
+    if !ENABLED.load(Ordering::Acquire) || scene::current().is_none() {
         return;
     }
     // Nested in the input hook that calls it, so an allocation of the poll stage is charged here (R5 attribution).

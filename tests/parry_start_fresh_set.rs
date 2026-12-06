@@ -25,6 +25,14 @@ mod engine {
 }
 
 mod runtime {
+    pub mod scene { pub use crate::model::scene::session::PRACTICE; }
+    pub mod ui {
+        pub mod worker {
+            pub fn menu_session() -> Option<crate::model::scene::session::Session> {
+                crate::model::scene::session::PRACTICE.current()
+            }
+        }
+    }
     pub mod bridge_state {
         pub struct PracticeCapture;
         impl PracticeCapture {
@@ -81,7 +89,7 @@ mod btt {
     pub fn retire_scene() {}
     pub fn open_placing_entry(_scene: u32, _entry: crate::model::btt::PathEntry) -> bool { false }
     pub fn start(_place: bool, activation: u64, _entry: Option<crate::model::btt::PathEntry>) {
-        if INTERRUPT.swap(false, Ordering::AcqRel) { crate::practice::retire_btt_scene(); }
+        if INTERRUPT.swap(false, Ordering::AcqRel) { crate::practice::end_practice(); }
         REQUEST.store(activation, Ordering::Release);
     }
     pub fn running() -> bool { false }
@@ -122,7 +130,7 @@ mod tech {
 
 mod edge_juggle {
     pub fn wizard_active() -> bool { false }
-    pub fn allowed(_: crate::model::edge_juggle::Drill) -> bool { false }
+    pub fn allowed(_: crate::model::edge_juggle::Drill) -> bool { true }
     pub fn start(_: bool) {}
     pub fn stopped() {}
 }
@@ -150,7 +158,7 @@ fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
     practice::start(Game::Btt, old_room);
     assert_eq!(practice::running(), Some(Game::Btt));
 
-    practice::retire_btt_scene();
+    practice::end_practice();
     assert_eq!(practice::active(), None);
     assert_eq!(practice::running(), None);
     practice::start(Game::Btt, old_room);
@@ -168,9 +176,9 @@ fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
     assert_eq!(practice::running(), Some(Game::Btt), "a different game starting does not change the scene");
 
     practice::start(Game::Tech, practice::How::default());
-    let tech = practice::activation();
-    practice::retire_btt_scene();
-    assert_eq!(practice::activation(), tech, "retiring BTT preserves a non-BTT activation");
+    assert_eq!(practice::active(), Some(Game::Tech));
+    practice::end_practice();
+    assert_eq!(practice::active(), None, "session exit also retires Tech");
     practice::start(Game::Btt, practice::How::default());
     assert_eq!(practice::running(), Some(Game::Btt), "an immediate Start belongs to the current scene");
     practice::stop();
@@ -202,7 +210,30 @@ fn assert_readout(set: &str, summary: &str) {
 
 #[test]
 fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
-    departed_btt_menu_actions_cannot_start_in_the_next_scene();
+    use model::scene::{session::PRACTICE, Scene};
+    for scene in [Scene::Training, Scene::Lobby] {
+        PRACTICE.sample(PRACTICE.observe(), Some(scene), true, true);
+        departed_btt_menu_actions_cannot_start_in_the_next_scene();
+        for game in [Game::Eggs, Game::Btt, Game::Tech, Game::Mashout, Game::Parry,
+            Game::GuardEdge, Game::Juggler, Game::LedgeTrap] {
+            let old = btt::menu_start();
+            practice::start(game, old);
+            assert_eq!(practice::active(), Some(game));
+            let end = PRACTICE.sample(PRACTICE.observe(), None, false, false).unwrap();
+            practice::end_practice();
+            PRACTICE.finish(end);
+            assert_eq!(practice::active(), None);
+            practice::start(game, old);
+            assert_eq!(practice::active(), None);
+            PRACTICE.sample(PRACTICE.observe(), Some(scene), true, true);
+            practice::start(game, old);
+            assert_eq!(practice::active(), None);
+        }
+        let end = PRACTICE.sample(PRACTICE.observe(), None, false, false).unwrap();
+        practice::end_practice();
+        PRACTICE.finish(end);
+    }
+    PRACTICE.sample(PRACTICE.observe(), Some(Scene::Training), true, true);
     let starts = [
         (Game::Tech, practice::How::default()),
         (Game::Tech, practice::How { tech_point: true, ..Default::default() }),

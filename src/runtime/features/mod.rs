@@ -41,6 +41,7 @@ pub mod recorder;
 pub mod record_place;
 pub mod recording_host;
 pub mod reset_hub;
+pub(crate) mod session;
 pub mod state_effects;
 pub mod state_restore;
 pub mod states;

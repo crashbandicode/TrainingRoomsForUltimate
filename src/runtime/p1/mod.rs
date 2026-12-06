@@ -20,6 +20,8 @@ use crate::runtime::ui::state::PILOT_PRESENT;
 
 pub(crate) mod cpu_pilot;
 
+pub(crate) fn end_practice() { cpu_pilot::clear_output(); }
+
 /// Number of rows of `sites_pkg6`.
 pub(crate) const N: usize = SITES.len();
 

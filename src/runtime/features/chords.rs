@@ -32,6 +32,19 @@ struct State {
     style: u32,
 }
 
+static DEPARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn end_practice() {
+    DEPARTED.store(true, Ordering::Release);
+    PENDING.store(false, Ordering::Release);
+    POLLED.store(0, Ordering::Release);
+    PLUS_KEPT.store(0, Ordering::Release);
+}
+
+fn retire_detector(state: &mut State) {
+    if DEPARTED.swap(false, Ordering::AcqRel) { state.detector.clear_session(); }
+}
+
 static STATE: Mutex<State> = Mutex::new(State { chords: ChordSet::factory(), detector: Detector::new(), style: 5 });
 
 /// The two menu shortcuts as the INI and the menu's edits have them (chord masks, slot 0 low, slot 1 high), for the
@@ -94,6 +107,7 @@ pub unsafe fn on_poll(controller: usize) {
     };
     let accepted = {
         let mut state = STATE.lock();
+        retire_detector(&mut state);
         // A re-entry (STEP-PATH-CONTRACT.md section 5), under this poll's one lock: nothing the last poll kept is
         // carried over and an open speed hold is closed before the detector reads this poll.
         let closed = reentry && state.detector.reenter();
@@ -281,6 +295,7 @@ pub unsafe fn after_mapping() {
 /// `combo_passes`: the request is pending; clears it.
 pub fn consume(request: Request) -> bool {
     let mut state = STATE.lock();
+        retire_detector(&mut state);
     let consumed = state.detector.consume(request);
     note_pending(&state);
     consumed
@@ -318,6 +333,7 @@ fn note_pending(state: &State) {
 /// the Plus bits are cleared for an accepted Plus shortcut): package 5's input adapter opens the menu from it.
 pub fn take_open_menu() -> bool {
     let mut state = STATE.lock();
+        retire_detector(&mut state);
     let consumed = state.detector.consume(Request::OpenMenu);
     note_pending(&state);
     consumed
@@ -326,6 +342,7 @@ pub fn take_open_menu() -> bool {
 /// Session clear: all pending requests go, and the game speed pop-up with them.
 pub fn session_clear() {
     let mut state = STATE.lock();
+        retire_detector(&mut state);
     state.detector.clear_session();
     note_pending(&state);
     drop(state);

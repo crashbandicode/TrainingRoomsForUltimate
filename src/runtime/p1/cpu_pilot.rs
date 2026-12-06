@@ -769,7 +769,7 @@ pub(crate) fn emitting() -> bool {
     installed() && EMITTING.load(Ordering::Acquire)
 }
 
-fn clear_output() {
+pub(super) fn clear_output() {
     EMITTING.store(false, Ordering::Release);
     PENDING.store(0, Ordering::Release);
     EMIT_SLOT.store(usize::MAX, Ordering::Release);

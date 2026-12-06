@@ -117,6 +117,7 @@ struct Practice {
     start_hint: StartHint,
 }
 thread_local! {
+    static LIVE_SESSION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static LIVE: RefCell<Option<Practice>> = const { RefCell::new(None) };
     static BESTS: RefCell<Bests> = const { RefCell::new(Bests::EMPTY) };
 }
@@ -663,6 +664,10 @@ pub unsafe fn frame(fighter: usize) {
     }
     if !super::cpu::TECH_INIT.ready() || TUMBLE_IDS.get().is_none() {
         return;
+    }
+    let owner = crate::runtime::scene::PRACTICE.current().map_or(0, |s| s.serial());
+    if LIVE_SESSION.with(|held| held.replace(owner) != owner) {
+        LIVE.with(|slot| { slot.borrow_mut().take(); });
     }
     let facts = scene::facts();
     if facts.busy {
@@ -1232,3 +1237,15 @@ unsafe fn request_confirmed_buffs(at: usize) -> bool {
     }
     super::states::buff_hold()
 }
+
+pub(super) fn end_practice() {
+    START.store(false, Ordering::Release);
+    EDITOR_PENDING.store(0, Ordering::Release);
+    RUNNING.store(false, Ordering::Release);
+    WIZARD_REQUEST.store(false, Ordering::Release);
+    BACK_MENU.store(false, Ordering::Release);
+    published::WIZARDS.set_up(Kind::TechWizard, false);
+    published::WIZARDS.set_up(Kind::TechPlacing, false);
+    release_camera_requests();
+}
+

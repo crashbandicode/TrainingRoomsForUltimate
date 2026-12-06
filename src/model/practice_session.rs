@@ -170,3 +170,13 @@ impl Request {
 impl Default for Request {
     fn default() -> Self { Self::new() }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Recording, Editors, Drills, Cpu, States, Games, GameSpeed, Input, Requests, Pilot, MatchReplayAndVault,
+}
+
+impl Activity {
+    pub const ALL: [Self; 11] = [Self::Recording, Self::Editors, Self::Drills, Self::Cpu, Self::States,
+        Self::Games, Self::GameSpeed, Self::Input, Self::Requests, Self::Pilot, Self::MatchReplayAndVault];
+}

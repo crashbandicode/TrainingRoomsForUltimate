@@ -2724,3 +2724,11 @@ mod stats {
 }
 
 pub(crate) fn egg_rule() -> u8 { EGG_LIVE.load(Ordering::Acquire).to_le_bytes()[1] }
+
+pub(super) fn end_eggs() {
+    EGG_START.store(false, Ordering::Release);
+    EGG_ARMED.store(false, Ordering::Release);
+    EGG_FINISHED.store(false, Ordering::Release);
+    EGG_GENERATION.fetch_add(1, Ordering::AcqRel);
+    EGG_POST_TARGET.fetch_add(2, Ordering::AcqRel);
+}

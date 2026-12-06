@@ -23,7 +23,7 @@ static PRESENT: AtomicBool = AtomicBool::new(false);
 static CPU_KIND: AtomicI32 = AtomicI32::new(NO_KIND);
 static CPU_STATUS: AtomicI32 = AtomicI32::new(NO_KIND);
 static CPU_SITUATION: AtomicI32 = AtomicI32::new(NO_KIND);
-static SCENE_ENABLED: AtomicBool = AtomicBool::new(false);
+static SCENE_OWNER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static WAITING_SCENE: AtomicBool = AtomicBool::new(false);
 static WAITING_READY: AtomicBool = AtomicBool::new(false);
 
@@ -37,7 +37,7 @@ pub fn try_publish_scene_facts() -> Result<(), crate::runtime::compat::menu::Men
 }
 
 fn publish_scene_context(context: Option<Context>) {
-    SCENE_ENABLED.store(context.is_some(), Ordering::Release);
+    SCENE_OWNER.store(context.and_then(|_| crate::runtime::scene::PRACTICE.current()).map_or(0, |s| s.serial()), Ordering::Release);
     WAITING_SCENE.store(crate::runtime::lobby::training::lobby::is_waiting_scene(), Ordering::Release);
 }
 
@@ -67,7 +67,7 @@ pub unsafe fn publish_frame_facts(cpu: &mut BattleObjectModuleAccessor) {
 /// The scene ended or the bodies were destroyed: nothing is ready until the next frame says so.
 pub fn forget_frame_facts() {
     STAMP_MS.store(0, Ordering::Release);
-    SCENE_ENABLED.store(false, Ordering::Release);
+    SCENE_OWNER.store(0, Ordering::Release);
     WAITING_SCENE.store(false, Ordering::Release);
     WAITING_READY.store(false, Ordering::Release);
 }
@@ -94,7 +94,7 @@ pub fn fact_cpu_kind() -> Option<i32> {
 }
 
 /// Scene validity is explicitly retired, rather than expiring while a keyboard pauses the game.
-pub fn fact_scene_enabled() -> bool { SCENE_ENABLED.load(Ordering::Acquire) }
+pub fn fact_scene_enabled() -> bool { crate::runtime::scene::PRACTICE.current().is_some_and(|s| s.serial() == SCENE_OWNER.load(Ordering::Acquire)) }
 
 pub fn fact_waiting_scene() -> bool { WAITING_SCENE.load(Ordering::Acquire) }
 

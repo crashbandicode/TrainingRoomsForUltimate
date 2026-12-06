@@ -826,7 +826,8 @@ fn playback_delay_is_one_path_for_training_and_the_waiting_room() {
     assert!(runtime.contains("rr_host::set_playback_delay(super::recorder::settings().delay)"));
     assert!(host_source.contains("fn pop_frame(role: Role, taken: impl FnOnce(usize))"));
     assert!(recorder.contains("rr_host::cpu_controller"));
-    assert!(recorder.contains("if !(native_training || scene::lobby_term())"));
+    assert!(recorder.contains("let Some(session) = scene::receipt() else { return };"));
+    assert!(recorder.contains("session.scene() == crate::model::scene::Scene::Training"));
     assert!(recorder.contains("recording_host::on_player_poll(out)"));
     assert!(host_source.contains("pub unsafe fn on_player_poll"));
 }

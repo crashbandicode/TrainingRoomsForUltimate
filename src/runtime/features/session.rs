@@ -1,0 +1,63 @@
+//! Practice lifecycle dispatch on the existing native poll, entry and reset seams.
+use crate::model::{input_delay::Clear, scene::session::Activity};
+use super::{btt, btt_camera, chords, cpu, cpu_level, edge_juggle, egg_zone, game_speed, hitbox,
+    input_display, mashout, parry, practice, recorder, states, target_trace, tech};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Reset { Passed, Destroyed, Waiting }
+
+pub(crate) fn end() {
+    for activity in Activity::ALL {
+        match activity {
+            Activity::Recording => crate::engine::rr_host::clear_playback(Clear::Session),
+            Activity::Editors => {
+                target_trace::session_clear();
+                super::record_place::session_clear();
+                crate::runtime::macros::named_macros::end_practice();
+            }
+            Activity::Drills => input_display::end_practice(),
+            Activity::Cpu => cpu::end_practice(),
+            Activity::States => states::end_practice(),
+            Activity::Games => {
+                practice::end_practice();
+                egg_zone::reset();
+                hitbox::end_eggs();
+                mashout::end_practice();
+                parry::stopped();
+                tech::end_practice();
+                edge_juggle::end_practice();
+            }
+            Activity::GameSpeed => { game_speed::practice_changed(); cpu_level::end_practice(); }
+            Activity::Input => { chords::end_practice(); super::input_delay::end_practice(); super::lra_reset::end_practice(); }
+            Activity::Requests => {
+                crate::runtime::roster::roster_requests::clear_clip();
+                crate::runtime::ui::facts::forget_frame_facts();
+                crate::runtime::ui::worker::push_reset();
+            }
+            Activity::Pilot => crate::runtime::p1::end_practice(),
+            Activity::MatchReplayAndVault => {}
+        }
+    }
+}
+
+pub(crate) fn reset(reason: Reset) {
+    let passed = !matches!(reason, Reset::Destroyed);
+    btt_camera::interrupt_placement();
+    if matches!(reason, Reset::Waiting) {
+        // The temporary load dispatches the position and CPU hub when it lands.
+        recorder::on_reset(Clear::TrainingReset);
+    } else {
+        crate::runtime::hub::run(Clear::TrainingReset);
+    }
+    hitbox::eggs_reset();
+    mashout::reset(passed);
+    btt::reset();
+    tech::reset();
+    parry::reset();
+    edge_juggle::restart(match reason {
+        Reset::Passed => edge_juggle::Restart::Passed,
+        Reset::Destroyed => edge_juggle::Restart::Destroyed,
+        Reset::Waiting => edge_juggle::Restart::Loaded,
+    });
+    egg_zone::reset();
+}

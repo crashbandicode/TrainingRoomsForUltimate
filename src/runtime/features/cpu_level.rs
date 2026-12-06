@@ -12,7 +12,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::engine::seams::native_fields as field;
-use crate::model::cpu::level::{self as rules, CpuLevel, EntryRank, NoticeGate, SessionClock, Where};
+use crate::model::cpu::level::{self as rules, CpuLevel, EntryRank, NoticeGate, Where};
 use crate::model::edge_juggle::{BehaviorLease, BehaviorMenu, BehaviorPause, CpuBehavior, PartnerLease};
 use crate::model::input_delay::Owners;
 use crate::model::hook_stats::{HookId, HookScope};
@@ -92,7 +92,6 @@ fn base() -> Option<usize> {
 }
 
 struct State {
-    clock: SessionClock,
     session: Option<u64>,
     gate: NoticeGate,
     entries: [EntryRank; 8],
@@ -115,7 +114,6 @@ struct State {
 impl State {
     const fn new() -> Self {
         Self {
-            clock: SessionClock::new(),
             session: None,
             gate: NoticeGate::new(),
             entries: [EntryRank::new(); 8],
@@ -164,12 +162,15 @@ pub(crate) fn poll() {
         return;
     }
     let _scope = HookScope::enter_hook(HookId::CpuLevelClock);
-    let training = crate::runtime::scene::is_native_training();
-    // SAFETY: the guarded `FighterManager::get_fighter_entry` (0 when absent); nothing is dereferenced here.
-    let player = training && unsafe { game::natives::fighter_entry(0) } != 0;
-    let place = if training { Where::Training { behavior: 0 } } else { Where::Elsewhere };
+    let receipt = crate::runtime::scene::PRACTICE.current();
     let Some(mut state) = STATE.try_lock() else { return };
-    state.session = state.clock.poll(place, player);
+    let session = receipt.map(|s| s.serial());
+    if state.session != session {
+        *state = State::new();
+        state.session = session;
+    }
+    #[cfg(feature = "diag")]
+    let player = receipt.is_some_and(|s| s.scene() == crate::model::scene::Scene::Training);
     // Diag build: Training's menu values on each change, also while paused (no fighter frame runs then), and only while
     // Player 1's entry exists (the chain is the live session's).
     #[cfg(feature = "diag")]
@@ -228,11 +229,11 @@ unsafe fn training_menu(base: usize) -> Option<(u32, u32)> {
 /// # Safety
 /// The game thread.
 unsafe fn place(base: usize) -> (Where, Option<u8>) {
-    if crate::runtime::scene::is_native_training() {
+    if crate::runtime::scene::practice_scene() == Some(crate::model::scene::Scene::Training) {
         let menu = training_menu(base);
         let behavior = menu.map_or(0, |(behavior, _)| behavior);
         (Where::Training { behavior }, menu.and_then(|(_, index)| rules::level_of_menu_index(index)))
-    } else if crate::runtime::lobby::training::lobby::is_waiting_scene() {
+    } else if crate::runtime::scene::practice_scene() == Some(crate::model::scene::Scene::Lobby) {
         (Where::Lobby, None)
     } else {
         (Where::Elsewhere, None)
@@ -506,4 +507,9 @@ unsafe fn step_drill_panel(base: usize, state: &mut State, level: Option<u8>, pa
     }
     DRILL_APPLIED.store(level.is_some() && menu == BehaviorMenu::Closed && !needs_stock, Ordering::Release);
     state.drill_pause.pulse(needs_stock, menu, quiet)
+}
+
+pub(super) fn end_practice() {
+    DRILL_PARTNER_HELD.store(false, Ordering::Release);
+    DRILL_APPLIED.store(false, Ordering::Release);
 }

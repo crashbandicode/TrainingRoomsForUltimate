@@ -46,6 +46,13 @@ use crate::runtime::game::{self, natives};
 mod role_adapter;
 
 /// The CPU behaviours' state; `None` until `init`.
+static DEPARTED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn end_practice() {
+    DEPARTED.store(true, Ordering::Release);
+    forget_player_position();
+}
+
 static CPU: Mutex<Option<Cpu>> = Mutex::new(None);
 
 // The few resolved constants a hook compares before it takes the lock.
@@ -239,6 +246,10 @@ pub fn adopted_settings_generation() -> u32 {
 fn with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
     let mut guard = CPU.lock();
     let cpu = guard.as_mut()?;
+    if DEPARTED.swap(false, Ordering::AcqRel) {
+        role_adapter::scene_departed(cpu);
+        hide_cpu::publish(cpu);
+    }
     if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
         cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
     }
@@ -486,6 +497,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
     crate::runtime::lobby::update();
     // Revoke an ended scope BEFORE the original can enter role-based hooks.
     // A receipt captured now cannot register after destruction in a callback.
+    let origin = crate::runtime::scene::receipt();
     let receipt = {
         let _scope = HookScope::enter();
         let scene = role_scene();
@@ -509,9 +521,11 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
     // Package 4, S4-4: the capture observers and the clip preview see the state the game is about to advance.
     unsafe { crate::runtime::macros::frame_before(a0) };
     let result = original(a0, a1, a2, a3, a4, a5, a6, a7);
+    unsafe { crate::runtime::macros::frame_after(a0) };
+    if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }
     unsafe { super::placement::ran(a0) };
     unsafe { crate::runtime::roster::character_roster::mii_hud_portrait::hold_portrait_body(a0) };
-    unsafe { crate::runtime::macros::frame_after(a0) };
+    unsafe { crate::runtime::macros::practice_frame_after(a0) };
     let ready = ensure_consts();
     let _scope = HookScope::enter_hook(HookId::CpuFrame);
     if ready {

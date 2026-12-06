@@ -73,6 +73,19 @@ struct State {
     pt_wait: [PtWait; 2],
 }
 
+static DEPARTED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn end_practice() {
+    DEPARTED.store(true, Ordering::Release);
+    SESSION_ACTIVE.store(false, Ordering::Release);
+    for flag in [&SAVE_IN_FLIGHT, &LOADING, &KILLING, &TEMPORARY] { flag.store(false, Ordering::Release); }
+    BUFF_REQUEST.store(0, Ordering::Release);
+    for cell in &BUFF_ACC { cell.store(0, Ordering::Release); }
+    for cell in &FIGHTER_ACC { cell.store(0, Ordering::Release); }
+    for cell in &UNWIND { cell.store(0, Ordering::Release); }
+    for cell in &MAC_KO { cell.store(0, Ordering::Release); }
+}
+
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// A load is in progress / killing (the hooks read these without the lock).
@@ -247,6 +260,12 @@ static ADOPTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let mut guard = STATE.lock();
     let state = guard.as_mut()?;
+    if DEPARTED.swap(false, Ordering::AcqRel) {
+        state.machine.cancel_all();
+        drop_buffs(state);
+        state.pt_wait.iter_mut().for_each(PtWait::clear);
+        state.last_kinds = [-1; 2];
+    }
     if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
         adopt(state, live.states);
     }
