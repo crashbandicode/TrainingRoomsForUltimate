@@ -136,7 +136,7 @@ enum C { SituationGround, SituationAir, StatusWait, StatusFall, StatusDown, Flag
 fn konst(value: C) -> i32 { value as i32 }
 const UNRESOLVED: i32 = -1;
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StartState { Standard, MissedTechUp, MissedTechDown }
+enum StartState { Standard, MissedTechUp, MissedTechDown, Trip }
 #[derive(Clone, Copy)]
 enum Place { OnStage, OffStage }
 struct Plan { place: Place, at: [f32; 2], state: StartState, percent: Option<f32> }
@@ -170,6 +170,7 @@ mod record_runtime {
 }
 mod edge {
     use super::*;
+    #[derive(Clone, Copy)]
     pub(super) struct Stage;
     pub(super) enum Drill { GuardEdge }
     fn middle_cursor(_: Stage) -> [f32; 2] { [0.0, 0.0] }
@@ -252,6 +253,9 @@ fn placement_aborts_after_reentry_and_a_real_next_registration_reuses_the_native
     let current = unsafe { placement::Actor::from_live_accessor(c, CPU).unwrap() };
     assert!(unsafe { record_runtime::demonstrate_act(current, down(), Act::Request) });
     events(&["clear speed", "position", "facing", "situation", "force status", "down flag", "down motion"]);
+    let trip = Plan { state: StartState::Trip, ..down() };
+    assert!(unsafe { record_runtime::demonstrate_act(current, trip, Act::Request) });
+    events(&["clear speed", "position", "facing", "situation", "force status"]);
 
     let mut queue = [4, 15, 10, 6];
     RETIRE_ON.with(|slot| slot.set(Some("read mirror")));
