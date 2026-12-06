@@ -880,21 +880,33 @@ unsafe fn trace_slot(at: usize, table: (usize, i32), slot: i32) -> Option<(usize
 
 /// Called only for an active slot below the checked native count.
 unsafe fn trace_data(at: usize, table: (usize, i32), slot: i32) -> Option<(usize, u8)> {
+    trace_data_for(at, table, slot, &|| true)
+}
+
+unsafe fn trace_data_for(at: usize, table: (usize, i32), slot: i32, live: &dyn Fn() -> bool) -> Option<(usize, u8)> {
+    if !live() { return None; }
     let data = natives::attack_data(at, slot);
-    if table.0.checked_add(slot as usize * 0x130)? != data || !trace_fields::object(data) { return None; }
+    if !live() || table.0.checked_add(slot as usize * 0x130)? != data || !trace_fields::object(data) { return None; }
     Some((data, u8::try_from(trace_fields::read::<u32>(data, 0x110)?).ok()?))
 }
 
 unsafe fn trace_pill(at: usize, data: usize) -> Option<eggs::Hit> {
+    trace_pill_for(at, data, &|| true)
+}
+
+unsafe fn trace_pill_for(at: usize, data: usize, live: &dyn Fn() -> bool) -> Option<eggs::Hit> {
+    if !live() { return None; }
     let joint = trace_fields::read(data, layout::NODE)?;
-    let read = |offset| {
-        let xyz = core::array::from_fn(|i| trace_fields::read(data, offset + 4 * i).unwrap_or(f32::NAN));
-        natives::joint_position(at, joint, &xyz).filter(|pos| pos.iter().all(|x| x.is_finite()))
-    };
-    let a = read(layout::OFFSET)?;
-    let b = if trace_fields::read::<u8>(data, 0x73)? == 2 { read(layout::OFFSET2)? } else { a };
+    let xyz = |offset| core::array::from_fn(|i| trace_fields::read(data, offset + 4 * i).unwrap_or(f32::NAN));
+    // Finish reading this AttackData row before calling any joint getter.
+    let first = xyz(layout::OFFSET);
+    let second = (trace_fields::read::<u8>(data, 0x73)? == 2).then(|| xyz(layout::OFFSET2));
     let radius: f32 = trace_fields::read(data, layout::SIZE)?;
     let damage: f32 = trace_fields::read(data, layout::POWER)?;
+    let point = |offset| natives::joint_position(at, joint, offset).filter(|pos| pos.iter().all(|x| x.is_finite()));
+    let a = point(&first)?;
+    if !live() { return None; }
+    let b = if let Some(second) = second { let b = point(&second)?; if !live() { return None; } b } else { a };
     (radius.is_finite() && radius > 0.0 && damage.is_finite()).then_some(eggs::Hit(a, b, radius, damage))
 }
 
@@ -925,11 +937,21 @@ unsafe fn prune_trace_writes(writes: &mut Writes) {
 }
 
 unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
+    trace_object_for(at, body, &|| true, visit)
+}
+
+unsafe fn trace_object_for(at: usize, body: bool, current: &dyn Fn() -> bool, visit: &mut dyn FnMut(TraceHit, f32)) -> bool {
+    if !current() { return false; }
     let Some(source) = trace_source(at) else { return false; };
+    let live = || current() && source.epoch == trace_receipt_epoch()
+        && state_natives::object_is_active(source.object) && current()
+        && smash::app::sv_battle_object::module_accessor(source.object) as usize == at && current();
+    if !live() { return false; }
     let Some(table) = trace_table(at) else { return !body; };
     let motion = natives::motion_kind(at);
+    if !live() { return false; }
     let frame = natives::motion_frame(at);
-    if !frame.is_finite() { return false; }
+    if !live() || !frame.is_finite() { return false; }
     let Some(execution) = TRACE_WRITES.get().and_then(Mutex::try_lock)
         .map(|mut writes| {
             prune_trace_writes(&mut writes);
@@ -938,9 +960,11 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
     if execution == 0 { return false; }
     let mut complete = true;
     let mut stopped = None;
+    let table_live = || live() && trace_table(at) == Some(table);
     for slot in 0..table.1 {
+        if !table_live() { return false; }
         if !natives::attack_is_attack(at, slot) { continue; }
-        let Some((data, part)) = trace_data(at, table, slot) else {
+        let Some((data, part)) = trace_data_for(at, table, slot, &table_live) else {
             complete = false;
             continue;
         };
@@ -949,11 +973,12 @@ unsafe fn trace_object(at: usize, body: bool, visit: &mut dyn FnMut(TraceHit, f3
         }
         let result = (|| {
             let key = TRACE_WRITES.get().and_then(Mutex::try_lock)?.get(source, slot as u8, part, motion, execution)?;
-            let pill = trace_pill(at, data)?;
             let rehit = u16::try_from(trace_fields::read::<u32>(data, 0x78)?).unwrap_or(0);
+            let pill = trace_pill_for(at, data, &table_live)?;
             let stopped = *stopped.get_or_insert_with(|| {
                 !game::granted(crate::model::sites_pkg4::STOP_IS_STOP_OFFSET) || natives::is_stop(at)
             });
+            if !table_live() { return None; }
             Some(TraceHit {
                 key, object: source.object, execution, motion_frame: frame, pill,
                 rehit, stopped,
@@ -974,15 +999,18 @@ pub(super) unsafe fn visit_btt_body_hits(owner: usize, mut visit: impl FnMut(Tra
     trace_object(owner, true, &mut |hit, _| visit(hit))
 }
 
-unsafe fn visit_trace_slots(owner: usize, include_body: bool, mut visit: impl FnMut(TraceHit, f32)) -> (bool, bool) {
-    if !(trace_needed() || projectile_receipts_needed()) || natives::module_accessor(0) != Some(owner) {
+unsafe fn visit_trace_slots(owner: usize, include_body: bool, current: &dyn Fn() -> bool, mut visit: impl FnMut(TraceHit, f32)) -> (bool, bool) {
+    if !(trace_needed() || projectile_receipts_needed()) || !current() || natives::module_accessor(0) != Some(owner) || !current() {
         return (false, false);
     }
-    let body_complete = !include_body || trace_object(owner, true, &mut visit);
+    let body_complete = !include_body || trace_object_for(owner, true, current, &mut visit);
+    if !current() { return (false, false); }
     let mut projectile_complete = true;
-    let walk = super::btt_projectiles::visit_articles(owner, true, true, &mut |_, at| {
-        projectile_complete &= trace_object(at, false, &mut visit);
-        false
+    let walk = super::btt_projectiles::visit_current_articles(owner, true, true, current, &mut |id, at| {
+        if !current() { return true; }
+        let article_live = || current() && smash::app::sv_battle_object::module_accessor(id) as usize == at && current();
+        projectile_complete &= trace_object_for(at, false, &article_live, &mut visit);
+        !current()
     });
     (body_complete, projectile_complete && walk.is_some())
 }
@@ -1076,8 +1104,8 @@ fn trace_phase_end(phase: &str, complete: bool) {
     crate::runtime::diag_log::enqueue_diagnostic(format_args!("[BttTrace] phase={phase} tick={tick} sample=end complete={complete}"));
 }
 
-unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SETS]) {
-    if scene::current().is_none() { return; }
+unsafe fn sample_target_trace(queued: &[Option<QueuedFighter>; hitbox::FIGHTER_SETS], origin: Option<scene::Session>) {
+    let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
     let keyed = trace_needed();
     let attempt = super::btt::post_sim_attempt().or_else(egg_post_sim_attempt).filter(|_| projectile_receipts_needed());
     if !keyed && attempt.is_none() {
@@ -1088,19 +1116,20 @@ unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SE
         }
         return;
     }
-    let capture = super::target_trace::wants_sample();
+    let capture = super::target_trace::sample_status();
     #[cfg(not(feature = "diag"))]
-    if !capture && attempt.is_none() { return; }
+    if capture.is_none() && attempt.is_none() { return; }
     let Some(owner) = natives::module_accessor(0) else { return; };
-    if !queued.iter().flatten().any(|&(_, at)| at == owner) { return; }
-    let Some(source) = trace_source(owner) else {
-        if capture { super::target_trace::sample(0, &[]); }
-        return;
-    };
-    if !queued.contains(&Some((source.object, owner))) {
-        if capture { super::target_trace::sample(0, &[]); }
+    let Some(&fighter) = queued.iter().flatten().find(|fighter| fighter.origin == origin && fighter.accessor == owner && fighter.trace_owned())
+        else { return; };
+    if !fighter.trace_player_live() {
+        if let Some(capture) = capture { super::target_trace::sample(fighter, capture, None); }
         return;
     }
+    let Some(source) = trace_source(owner).filter(|s| s.object == fighter.life.id && s.epoch == fighter.trace_epoch) else {
+        if let Some(capture) = capture { super::target_trace::sample(fighter, capture, None); }
+        return;
+    };
     #[cfg(feature = "diag")]
     trace_phase_begin(owner, "overlay");
     // The walk visits the fighter before projectiles. Reserve room for both
@@ -1109,11 +1138,11 @@ unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SE
     let mut len = 0;
     let mut body = 0;
     let (body_complete, projectile_complete) = visit_trace_slots(
-        owner, capture || (cfg!(feature = "diag") && keyed), |hit, _frame| {
+        owner, capture.is_some() || (cfg!(feature = "diag") && keyed), &|| fighter.trace_player_live(), |hit, _frame| {
             #[cfg(feature = "diag")]
             trace_log("overlay", hit.object, hit.key, true, _frame);
             let is_body = hit.object == source.object;
-            if capture || (attempt.is_some() && !is_body) {
+            if capture.is_some() || (attempt.is_some() && !is_body) {
                 if let Some(slot) = hits.get_mut(len) { *slot = hit; }
                 len += 1;
                 body += usize::from(is_body);
@@ -1123,18 +1152,15 @@ unsafe fn sample_target_trace(queued: &[Option<(u32, usize)>; hitbox::FIGHTER_SE
     let complete = body_complete && projectile_complete;
     #[cfg(feature = "diag")]
     trace_phase_end("overlay", complete);
-    if let Some(attempt) = attempt {
+    if let Some(attempt) = attempt.filter(|_| fighter.trace_player_live()) {
         let stamp = PostSimStamp { source, attempt, tick: trace_tick() };
         let n = len - body;
         let end = body + n.min(trace_hit::POST_SIM_HITS);
         publish_btt_projectiles(stamp, &hits[body..end], projectile_complete && n <= trace_hit::POST_SIM_HITS);
     }
-    if capture {
-        if !complete || len > trace_hit::POST_SIM_HITS {
-            super::target_trace::sample(0, &[]);
-        } else {
-            super::target_trace::sample(owner, &hits[..len]);
-        }
+    if let Some(capture) = capture {
+        let hits = if complete && len <= trace_hit::POST_SIM_HITS { Some(&hits[..len]) } else { None };
+        super::target_trace::sample(fighter, capture, hits);
     }
 }
 
@@ -1262,7 +1288,28 @@ struct OverlaySample {
 // SAFETY: zero is a valid value of every field; the compiler rejects this initializer otherwise.
 static BOARD: Mutex<OverlaySample> = Mutex::new(unsafe { core::mem::zeroed() });
 static SAMPLE: AtomicU32 = AtomicU32::new(0);
-static FIGHTERS: Mutex<[Option<(u32, usize)>; hitbox::FIGHTER_SETS]> =
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct QueuedFighter {
+    pub(super) origin: scene::Session,
+    pub(super) life: FighterLife,
+    pub(super) accessor: usize,
+    pub(super) trace_epoch: u32,
+}
+
+impl QueuedFighter {
+    pub(super) fn trace_owned(self) -> bool {
+        scene::PRACTICE.owns(self.origin) && self.trace_epoch == trace_receipt_epoch()
+    }
+
+    pub(super) unsafe fn trace_player_live(self) -> bool {
+        self.trace_owned() && FIGHTER_GENERATIONS.is_current(self.life) && scene::receipt() == Some(self.origin)
+            && natives::module_accessor(0) == Some(self.accessor)
+            && self.trace_owned() && FIGHTER_GENERATIONS.is_current(self.life)
+            && natives::battle_object_id(self.accessor) == self.life.id
+    }
+}
+
+static FIGHTERS: Mutex<[Option<QueuedFighter>; hitbox::FIGHTER_SETS]> =
     Mutex::new([None; hitbox::FIGHTER_SETS]);
 
 /// The renderer can hold its last board while projecting. A fighter frame never waits on it.
@@ -2015,24 +2062,25 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>, kept_cursor:
     }
     let _scope = HookScope::enter_hook(HookId::HitboxFrame);
     let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
+    let accessor = natives::fighter_accessor(fighter);
+    if accessor == 0 { return; }
+    let Some(life) = FIGHTER_GENERATIONS.stamp(natives::battle_object_id(accessor)) else { return };
+    let queued = QueuedFighter { origin, life, accessor, trace_epoch: trace_receipt_epoch() };
     super::egg_zone::frame(fighter);
     if scene::receipt() != Some(origin) { return; }
     eggs_pass(fighter, origin, kept_cursor);
-    let accessor = natives::fighter_accessor(fighter);
-    if accessor == 0 {
-        return;
-    }
+    if !scene::PRACTICE.owns(origin) || !FIGHTER_GENERATIONS.is_current(life) { return; }
     #[cfg(feature = "diag")]
     if trace_needed() && natives::module_accessor(0) == Some(accessor) && trace_source(accessor).is_some() {
         trace_phase_begin(accessor, "fighter");
         let (body_complete, projectile_complete) = visit_trace_slots(
-            accessor, true, |hit, frame| trace_log("fighter", hit.object, hit.key, true, frame),
+            accessor, true, &|| queued.trace_player_live(), |hit, frame| trace_log("fighter", hit.object, hit.key, true, frame),
         );
         trace_phase_end("fighter", body_complete && projectile_complete);
     }
-    let id = (*(accessor as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
+    if !scene::PRACTICE.owns(origin) || !FIGHTER_GENERATIONS.is_current(life) { return; }
     if let Some(mut fighters) = FIGHTERS.try_lock() {
-        let object = Some((id, accessor));
+        let object = Some(queued);
         if !fighters.contains(&object) {
             if let Some(slot) = fighters.iter_mut().find(|slot| slot.is_none()) {
                 *slot = object;
@@ -2073,7 +2121,8 @@ unsafe fn perfect_visualizer_height(player: usize) -> Option<f32> {
 
 /// The one game-thread sampling point for combat geometry and the practice discs.
 /// The HUD projects the completed sample with the current camera.
-unsafe fn sample_overlay() {
+unsafe fn sample_overlay(origin: Option<scene::Session>) {
+    if scene::receipt() != origin { return; }
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
@@ -2085,7 +2134,7 @@ unsafe fn sample_overlay() {
     }
     let queued = std::mem::take(&mut *fighters);
     drop(fighters);
-    sample_target_trace(&queued);
+    sample_target_trace(&queued, origin);
     let sample_id = SAMPLE.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
     let Some(mut sample) = BOARD.try_lock() else { return };
     let Some(mut store) = STORE.try_lock() else { return };
@@ -2104,8 +2153,9 @@ unsafe fn sample_overlay() {
     let mut owners = [0; hitbox::FIGHTER_SETS];
     let mut owner_count = 0;
     for (slot, object) in queued.into_iter().enumerate() {
-        let Some((id, accessor)) = object else { continue };
-        let Some(life) = FIGHTER_GENERATIONS.stamp(id) else { continue };
+        let Some(QueuedFighter { life, accessor, origin, .. }) = object else { continue };
+        if !FIGHTER_GENERATIONS.is_current(life) || !scene::PRACTICE.owns(origin) { continue; }
+        let id = life.id;
         if !state_natives::object_is_active(id)
             || smash::app::sv_battle_object::module_accessor(id) as usize != accessor
         {
@@ -2404,9 +2454,10 @@ pub unsafe fn hitbox_rebound_hook(accessor: usize, rebound: bool) {
 /// BattleObjectManager's last simulation phase updates the live object models before sampling.
 #[skyline::hook(offset = sites_hitbox::OVERLAY_PROCESS_END_OFFSET)]
 unsafe fn overlay_process_end_hook(context: usize) {
+    let origin = scene::receipt();
     call_original!(context);
     let _scope = HookScope::enter_hook(HookId::HitboxFrame);
-    sample_overlay();
+    sample_overlay(origin);
     if scene::current().is_some() {
         TRACE_TICK.fetch_add(1, Ordering::Relaxed);
     }

@@ -1,0 +1,95 @@
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::{AcqRel, Acquire, Release}};
+use std::sync::{Mutex, MutexGuard};
+static OWNER: AtomicU64 = AtomicU64::new(1);
+static EPOCH: AtomicU32 = AtomicU32::new(11);
+static STATUS: AtomicU32 = AtomicU32::new(10);
+static INTERPOSE: AtomicU32 = AtomicU32::new(0);
+static STATE_READS: AtomicUsize = AtomicUsize::new(0);
+static GAPS: AtomicU64 = AtomicU64::new(11 << 32);
+static CAPTURED: AtomicU32 = AtomicU32::new(0);
+static FULL: AtomicBool = AtomicBool::new(false);
+const PHASE: u32 = 7;
+const FINISH: u32 = 3;
+fn status() -> u32 { STATUS.load(Acquire) }
+fn transition(_: u32, _: u32) -> bool { false }
+mod worker { pub fn wake() {} }
+mod scene {
+    pub static PRACTICE: Clock = Clock;
+    pub struct Clock;
+    impl Clock {
+        pub fn reset_dispatch(&self, owner: u64) -> Option<()> {
+            (super::OWNER.load(super::Acquire) == owner).then_some(())
+        }
+    }
+}
+mod hitbox {
+    #[derive(Clone, Copy)] pub struct Life { pub id: u32 }
+    #[derive(Clone, Copy)] pub struct QueuedFighter { pub origin: u64, pub accessor: usize, pub life: Life, pub trace_epoch: u32 }
+    impl QueuedFighter {
+        pub fn trace_owned(self) -> bool {
+            super::OWNER.load(super::Acquire) == self.origin && super::EPOCH.load(super::Acquire) == self.trace_epoch
+        }
+        pub fn trace_player_live(self) -> bool { self.trace_owned() }
+    }
+}
+extern crate self as smash;
+pub mod app { pub struct BattleObjectModuleAccessor(pub u8); }
+mod facts { pub fn fact_practice_enabled() -> bool { true } }
+fn interpose(step: u32) {
+    assert!(SESSION.try_lock().is_some(), "native read ran with the trace session held");
+    if INTERPOSE.compare_exchange(step, 0, AcqRel, Acquire).is_ok() {
+        OWNER.store(2, Release); EPOCH.store(12, Release); STATUS.store(18, Release); GAPS.store(12 << 32, Release);
+    }
+}
+fn root_z(_: usize) -> Option<f32> { interpose(1); Some(2.0) }
+struct Pose([u32; 2]); impl Pose { fn get(&self) -> Option<()> { Some(()) } }
+struct Start { facing: f32, fighter_kind: i32 }
+struct Frame { x: f32, y: f32, start: Start, pose: Pose }
+mod replay_capture {
+    pub fn state_if_current(_: &mut crate::app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool) -> Option<crate::Frame> {
+        assert!(live()); super::STATE_READS.fetch_add(1, super::AcqRel);
+        super::interpose(2);
+        live().then_some(crate::Frame { x: 0.0, y: 0.0, start: crate::Start { facing: 1.0, fighter_kind: 0 }, pose: crate::Pose([1, 2]) })
+    }
+}
+#[derive(Clone, Copy)] struct TracePose { at: [f32; 2], kind: i32, facing: f32, motion: [u32; 2] }
+struct TraceHit;
+#[derive(Default)] struct TraceTake(Vec<bool>);
+impl TraceTake {
+    fn len(&self) -> usize { self.0.len() }
+    fn push(&mut self, pose: Option<TracePose>, _: u32, _: f32, _: &[TraceHit]) -> bool { self.0.push(pose.is_some()); true }
+}
+struct Session { epoch: u32, pending: Option<TraceTake> }
+struct Slot(Mutex<Option<Session>>);
+impl Slot { fn try_lock(&self) -> Option<MutexGuard<'_, Option<Session>>> { self.0.try_lock().ok() } }
+static SESSION: Slot = Slot(Mutex::new(None));
+mod target_trace {
+    use super::*;
+    // ACTUAL_PUSH_GAPS
+    // ACTUAL_SAMPLE
+}
+fn main() {
+    let mut actor = app::BattleObjectModuleAccessor(7);
+    let accessor = &mut actor as *mut _ as usize;
+    let fighter = hitbox::QueuedFighter { origin: 1, life: hitbox::Life { id: 9 }, accessor, trace_epoch: 11 };
+    for interrupt in [1, 2] {
+        OWNER.store(1, Release); EPOCH.store(11, Release); STATUS.store(10, Release);
+        *SESSION.try_lock().unwrap() = Some(Session { epoch: 8, pending: Some(TraceTake::default()) });
+        STATE_READS.store(0, Release); INTERPOSE.store(interrupt, Release);
+        unsafe { target_trace::sample(fighter, 10, Some(&[])) };
+        assert_eq!(STATE_READS.load(Acquire), usize::from(interrupt == 2));
+        assert_eq!(CAPTURED.load(Acquire), 0);
+        assert_eq!(GAPS.load(Acquire), 12 << 32);
+    }
+    let next = hitbox::QueuedFighter { origin: 2, trace_epoch: 12, ..fighter };
+    *SESSION.try_lock().unwrap() = Some(Session { epoch: 16, pending: Some(TraceTake::default()) });
+    let busy = SESSION.try_lock().unwrap();
+    unsafe { target_trace::sample(fighter, 10, None) };
+    assert_eq!(GAPS.load(Acquire), 12 << 32);
+    unsafe { target_trace::sample(next, 18, None) };
+    assert_eq!(GAPS.load(Acquire), (12 << 32) | 1);
+    drop(busy);
+    unsafe { target_trace::sample(next, 18, Some(&[])) };
+    unsafe { target_trace::sample(next, 18, None) };
+    assert_eq!(SESSION.try_lock().unwrap().as_ref().unwrap().pending.as_ref().unwrap().0, [false, true, false]);
+}

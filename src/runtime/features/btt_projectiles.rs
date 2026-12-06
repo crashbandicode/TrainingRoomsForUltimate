@@ -52,7 +52,8 @@ pub unsafe fn sample(streak: &mut Streak, owner: usize, damaging: bool, nested: 
 /// Enumerate live article records until the visitor accepts one. The guarded
 /// path checks the nullable ArticleModule before using it on a weapon.
 #[inline(never)]
-unsafe fn visit_ring(owner: usize, guarded: bool, visit: &mut dyn FnMut(usize) -> bool) -> bool {
+unsafe fn visit_ring(owner: usize, guarded: bool, current: &dyn Fn() -> bool, visit: &mut dyn FnMut(usize) -> bool) -> bool {
+    if !current() { return false; }
     if guarded {
         let Some(module) = fields::child(owner, 0x98) else { return false; };
         if fields::read::<usize>(module, 0) != Some(game::text_base() + 0x4f6a230)
@@ -63,7 +64,9 @@ unsafe fn visit_ring(owner: usize, guarded: bool, visit: &mut dyn FnMut(usize) -
     }
     for kind in 0..crate::model::state::ids::ARTICLE_COUNT {
         for ordinal in 0.. {
+            if !current() { return false; }
             let article = state_natives::article_get_from_no(owner, kind, ordinal);
+            if !current() { return false; }
             if article == 0 { break; }
             if visit(article) { return true; }
         }
@@ -123,6 +126,12 @@ pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Opt
 /// supply sources which ArticleModule does not expose, such as Thunder segments.
 #[inline(never)]
 pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts: bool, visit: &mut dyn FnMut(u32, usize) -> bool) -> Option<bool> {
+    visit_current_articles(owner, nested, include_receipts, &|| true, visit)
+}
+
+pub(super) unsafe fn visit_current_articles(owner: usize, nested: bool, include_receipts: bool,
+    current: &dyn Fn() -> bool, visit: &mut dyn FnMut(u32, usize) -> bool) -> Option<bool> {
+    if !current() { return None; }
     if !READY.load(Ordering::Acquire) { return Some(false); }
     let root = natives::battle_object_id(owner);
     let epoch = hitbox::trace_receipt_epoch();
@@ -137,34 +146,40 @@ pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts
         visit(id, at)
     };
     let mut visit_root = |article| {
+        if !current() { return false; }
         let active = if nested { owned_article(article, root, root) } else { active_article(article) };
         let Some((id, at)) = active else { return false; };
-        visit_native(id, at) || (nested && visit_ring(at, true, &mut |child| {
-            owned_article(child, id, root).is_some_and(|(id, at)| visit_native(id, at))
+        let live = || current() && state_natives::object_accessor(id) == at && current();
+        if !live() { return false; }
+        visit_native(id, at) || (nested && visit_ring(at, true, &live, &mut |child| {
+            owned_article(child, id, root).is_some_and(|(id, at)| live() && visit_native(id, at))
         }))
     };
     for &article in pool.iter().flatten() {
-        if visit_root(article) { return Some(true); }
+        if !current() { return None; }
+        if crate::engine::seams::article_pool::read(owner, game::text_base()).contains(&Some(article))
+            && visit_root(article) { return Some(true); }
     }
-    if visit_ring(owner, nested, &mut |article| {
+    if visit_ring(owner, nested, current, &mut |article| {
         (!nested || !pool.contains(&Some(article))) && visit_root(article)
     }) {
         return Some(true);
     }
 
     for &source in sources.iter() {
+        if !current() { return None; }
         if source.accessor == 0 || source.epoch != hitbox::trace_receipt_epoch()
             || !state_natives::object_is_active(source.object)
         {
             continue;
         }
         let at = state_natives::object_accessor(source.object);
-        if at != source.accessor || !btt::pointer_ok(at) || !fields::object(at)
+        if !current() || at != source.accessor || !btt::pointer_ok(at) || !fields::object(at)
             || natives::battle_object_id(at) != source.object || owns_trace_issuer(root, source.object, at).is_none()
         {
             continue;
         }
-        if visit(source.object, at) { return Some(true); }
+        if current() && state_natives::object_accessor(source.object) == at && current() && visit(source.object, at) { return Some(true); }
     }
     count.map(|_| false)
 }

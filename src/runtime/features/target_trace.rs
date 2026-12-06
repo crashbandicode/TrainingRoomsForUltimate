@@ -1,6 +1,6 @@
 //! Session-only practice-game trace. The menu worker owns allocation and transport.
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::AcqRel, Ordering::Acquire, Ordering::Release};
 
 use crate::engine::macro_ui::scrub_track::{self, Ask, Block, Spot, SLOT};
 use crate::engine::macros::{MAX_FRAMES, PackedPose};
@@ -78,7 +78,7 @@ pub(crate) fn service_egg_edits(mut apply: impl FnMut(CourseEdit)) {
 static SESSION: hos_lock::Mutex<Option<Session>> = hos_lock::Mutex::new(None);
 static STATUS: AtomicU32 = AtomicU32::new(IDLE);
 static CAPTURED: AtomicU32 = AtomicU32::new(0);
-static GAPS: AtomicU32 = AtomicU32::new(0);
+static GAPS: AtomicU64 = AtomicU64::new(0);
 static FULL: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicU32 = AtomicU32::new(NONE);
 static SCRUB_EPOCH: AtomicU32 = AtomicU32::new(NONE);
@@ -142,7 +142,6 @@ pub(crate) fn arm(owner: Game) -> bool {
     session.pending = Some(take);
     session.bind(owner);
     CAPTURED.store(0, Release);
-    GAPS.store(0, Release);
     FULL.store(false, Release);
     transition(current, ARMED)
 }
@@ -151,6 +150,7 @@ pub(crate) fn armed() -> bool { phase() == ARMED && facts::fact_practice_enabled
 pub(crate) fn busy() -> bool { phase() != IDLE }
 pub(crate) fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
 pub(super) fn wants_sample() -> bool { phase() == RECORDING }
+pub(super) fn sample_status() -> Option<u32> { let current = status(); (current & PHASE == RECORDING).then_some(current) }
 
 pub(super) fn record_chord(origin: scene::Session) {
     let current = status();
@@ -158,6 +158,7 @@ pub(super) fn record_chord(origin: scene::Session) {
     match current & PHASE {
         ARMED if transition(current, RECORDING) => {
             super::hitbox::expire_trace_receipts();
+            GAPS.store(u64::from(super::hitbox::trace_receipt_epoch()) << 32, Release);
             worker::wake();
         }
         RECORDING if transition(current, FINISH) => worker::wake(),
@@ -173,7 +174,8 @@ pub(crate) fn captured_frames() -> Option<usize> {
 }
 
 fn push_gaps(take: &mut TraceTake) -> bool {
-    (0..GAPS.swap(0, AcqRel)).all(|_| take.push(None, 0, 0.0, &[]))
+    let gaps = GAPS.fetch_and(!u64::from(u32::MAX), AcqRel) as u32;
+    (0..gaps).all(|_| take.push(None, 0, 0.0, &[]))
 }
 
 fn depth_granted() -> bool {
@@ -186,37 +188,36 @@ unsafe fn root_z(accessor: usize) -> Option<f32> {
     Some(natives::pos_z(accessor))
 }
 
-/// Called by the installed post-simulation observer once per P1 update.
-/// A zero accessor denotes an unavailable observation for this tick.
-pub(super) unsafe fn sample(accessor: usize, hits: &[TraceHit]) {
+/// An unavailable observation in this recording is a gap. A retired recording has no successor frame.
+pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, current: u32, hits: Option<&[TraceHit]>) {
     use smash::app::BattleObjectModuleAccessor;
-    let current = status();
-    // RECORDING is entered only with a live entry lease, and its retirement
-    // clears this epoch. The post-simulation producer separately checks the
-    // current native scene before calling this nonblocking observer.
-    if current & PHASE != RECORDING || !facts::fact_practice_enabled() { return; }
+    let owned = || fighter.trace_owned() && status() == current;
+    if !owned() || !facts::fact_practice_enabled() { return; }
+    let live = || owned() && fighter.trace_player_live();
+    let pose = hits.and_then(|_| {
+        if !live() { return None; }
+        let z = root_z(fighter.accessor)?;
+        if !live() { return None; }
+        let state = replay_capture::state_if_current(&mut *(fighter.accessor as *mut BattleObjectModuleAccessor), &live)?;
+        let valid = state.pose.get().is_some()
+            && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
+        let pose = TracePose { at: [state.x, state.y], kind: state.start.fighter_kind,
+            facing: state.start.facing, motion: state.pose.0 };
+        Some((valid.then_some(pose), fighter.life.id, z))
+    });
+    // Only model/atomic operations from here through the commit. No game getter runs under SESSION.
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(fighter.origin) else { return; };
+    if !owned() { return; }
     let Some(mut stored) = SESSION.try_lock() else {
-        GAPS.fetch_add(1, AcqRel);
+        let _ = GAPS.fetch_update(AcqRel, Acquire, |word| (word >> 32 == u64::from(fighter.trace_epoch))
+            .then(|| (word & !u64::from(u32::MAX)) | u64::from((word as u32).saturating_add(1))));
         return;
     };
     let Some(take) = stored.as_mut().filter(|s| s.epoch == current & !PHASE)
         .and_then(|s| s.pending.as_mut()) else { return };
-    if current != status() { return; }
-    let z = if accessor != 0 && natives::module_accessor(0) == Some(accessor) { root_z(accessor) } else { None };
-    let (pose, body, z) = if let Some(z) = z {
-        let state = replay_capture::state(&mut *(accessor as *mut BattleObjectModuleAccessor));
-        let valid = state.pose.get().is_some()
-            && [state.x, state.y, z, state.start.facing].iter().all(|value| value.is_finite());
-        let pose = TracePose {
-            at: [state.x, state.y],
-            kind: state.start.fighter_kind,
-            facing: state.start.facing,
-            motion: state.pose.0,
-        };
-        (valid.then_some(pose), natives::battle_object_id(accessor), z)
-    } else {
-        (None, 0, 0.0)
-    };
+    if !owned() { return; }
+    let (pose, body, z) = pose.unwrap_or((None, 0, 0.0));
+    let hits = hits.unwrap_or_default();
     let remaining = push_gaps(take);
     #[cfg(feature = "diag")]
     let index = take.len();

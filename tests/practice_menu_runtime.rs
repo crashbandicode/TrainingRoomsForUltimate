@@ -1335,9 +1335,10 @@ fn trace_native_reads_follow_practice_ownership_and_editor_generation() {
     ] {
         before(item(&hitbox, entry), guard, access);
     }
-    before(item(&hitbox, "fn sample_target_trace("), "scene::current().is_none()", "natives::module_accessor(");
-    before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "natives::module_accessor(");
-    before(item(&trace, "unsafe fn sample("), "current != status()", "natives::module_accessor(");
+    before(item(&hitbox, "fn sample_target_trace("), "origin.filter(|s| scene::receipt() == Some(*s))", "natives::module_accessor(");
+    before(item(&trace, "unsafe fn sample("), "!facts::fact_practice_enabled()", "replay_capture::state_if_current(");
+    before(item(&trace, "unsafe fn sample("), "status() == current", "replay_capture::state_if_current(");
+    before(item(&trace, "unsafe fn sample("), "replay_capture::state_if_current(", "SESSION.try_lock()");
     before(item(&trace, "fn hold_result("), "generation != block.generation()", "natives::pos_x(");
     before(item(&scrub, "unsafe fn frame("), "!practice::enabled()", "SLOT.with");
     before(item(&scrub, "unsafe fn frame("), "target_trace::may_hold()", "block.frame_ask(");
@@ -1669,4 +1670,18 @@ fn saved_mii_tokens_recheck_the_issuing_practice_and_targets_after_unlock() {
         .replace("// SAVED_APPLY_ERROR", item(saved, "pub(super) enum ApplyError {"))
         .replace("// APPLY_SAVED_MII", item(saved, "pub(super) unsafe fn apply("));
     super::roster_request_handoff::run_fixture("session-saved-mii-apply", &fixture);
+}
+
+#[test]
+fn target_trace_native_reads_and_gaps_belong_to_the_queued_fighter() {
+    let trace = src("src/runtime/features/target_trace.rs");
+    let section = |header: &str| {
+        let at = trace.find(header).unwrap();
+        let end = trace[at..].find("\n}").unwrap() + at + 2;
+        &trace[at..end]
+    };
+    let fixture = include_str!("support/trace_sample_lifetime.rs")
+        .replace("// ACTUAL_PUSH_GAPS", section("fn push_gaps("))
+        .replace("// ACTUAL_SAMPLE", section("pub(super) unsafe fn sample("));
+    super::roster_request_handoff::run_fixture("session-target-trace-runtime", &fixture);
 }
