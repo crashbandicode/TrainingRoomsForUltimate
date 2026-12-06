@@ -168,13 +168,13 @@ fn state02_olimar_troops_walk_the_ring_to_null() {
     let body = |name: &str| restore.split_once(&format!("unsafe fn {name}(")).unwrap().1.split_once("\n}").unwrap().0;
     let troops = body("olimar_troops");
     assert!(!troops.contains("article_active_num"), "the active count is not the ring's length");
-    assert!(troops.contains(".take_while(|child| *child != 0)"), "the ring ends at its first null");
+    assert!(troops.find("if child == 0 { return None; }").zip(troops.find("n::article_object_id(child)")).is_some_and(|(end, id)| end < id), "the ring ends at its first null");
     // Table::resolve permits individual constants to be missing. A diagnostic dump runs with that same table.
     let runtime = include_str!("../src/runtime/features/states.rs");
     let dump = runtime.split_once("let article = ids.get(C::ArticleOlimarPikmin);").unwrap().1;
     let at = |needle| dump.find(needle).unwrap_or_else(|| panic!("Pikmin dump missing guard: {needle}"));
     assert!(at("ids.resolved(C::ArticleOlimarPikmin)") < at("n::article_is_exist("));
-    assert!(at("ids.resolved(c)") < at("natives::get_int(body, ids.get(c))"));
+    assert!(at("ids.resolved(c)") < at("natives::get_int(p.accessor, ids.get(c))"));
     let line = body("olimar_line");
     assert!(line.contains("C::OlimarPreVariation") && !line.contains("return"), "every path reads the last pluck");
 }

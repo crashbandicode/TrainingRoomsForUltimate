@@ -1561,6 +1561,7 @@ fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
     let zoom_model = item(include_str!("../src/model/edge_juggle/zoom.rs"), "pub fn force_zoom(");
     let clock = include_str!("../src/model/practice_session.rs").split("\n#[cfg(test)]").next().unwrap();
     let fixture = include_str!("support/session_placement_runtime.rs")
+        .replace("// READ_WHILE_CURRENT", super::roster_request_handoff::native_read_guard())
         .replace("// PRACTICE_SESSION", clock)
         .replace("// SHARED_PLACEMENT", &format!("{shared}
 {sleep_sync}"))

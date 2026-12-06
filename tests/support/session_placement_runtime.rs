@@ -38,6 +38,8 @@ fn events(want: &[&'static str]) {
 }
 
 mod model {
+    pub mod state { // READ_WHILE_CURRENT
+    }
     pub mod scene { pub use crate::mode::Scene; }
     pub mod lobby_flag {
         pub struct Scene { pub initialized: bool, pub mode: u32, pub melee: u8 }

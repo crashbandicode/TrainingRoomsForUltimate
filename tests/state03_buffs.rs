@@ -132,11 +132,11 @@ fn state03_olimar_non_colour_edits_leave_the_line_in_place() {
 
 fn state03_nana_requires_a_live_same_entry_accessor() {
     let runtime = include_str!("../src/runtime/features/state_effects.rs");
-    let signature = "pub unsafe fn nana(";
+    let signature = "unsafe fn nana(";
     let (_, tail) = runtime.split_once(signature).expect("Nana lookup");
     let (lookup, _) = tail.split_once("\n}").expect("Nana lookup end");
     let fixture = include_str!("support/state03_nana_fixture.rs");
-    let source = fixture.replace("// NANA_LOOKUP", &format!("{signature}{lookup}\n}}"));
+    let source = fixture.replace("// NANA_LOOKUP", &format!("{signature}{lookup}\n}}")).replace("// READ_WHILE_CURRENT", super::roster_request_handoff::native_read_guard());
     let dir = crate::test_scratch::Scratch::new("tr-state03-nana");
     let input = dir.join("nana.rs");
     let binary = dir.join("nana");
@@ -183,15 +183,15 @@ fn state03_luma_steps() {
 
 fn state03_luma_native_guard_chain() {
     let effects = include_str!("../src/runtime/features/state_effects.rs");
-    let luma = effects.split_once("pub unsafe fn luma(").unwrap().1.split_once("\n}").unwrap().0;
+    let luma = effects.split_once("unsafe fn luma(").unwrap().1.split_once("\n}").unwrap().0;
     let at = |text| luma.find(text).unwrap_or_else(|| panic!("Luma lookup must qualify {text}"));
     let read_status = at("natives::status_kind(");
     let lookup = effects.split_once("unsafe fn live_article(").unwrap().1.split_once("\n}").unwrap().0;
     let guard = |text| lookup.find(text).unwrap();
-    let active = guard("n::object_is_active(");
-    assert!(guard(">> 28 == 1") < active, "a fighter object ID is not a Luma weapon ID");
-    assert!(active < guard("n::object_accessor("));
-    assert!(guard("n::object_accessor(") < guard("n::object_kind("));
+    let resolve = include_str!("../src/runtime/features/placement.rs").split_once("unsafe fn related(").unwrap().1.split_once("\n    }").unwrap().0;
+    assert!(guard("object >> 28 != 1") < guard("owner.related(object)"));
+    assert!(guard("owner.related(object)") < guard("n::object_kind("));
+    assert!(resolve.find("state::object_is_active(object)").unwrap() < resolve.find("state::object_accessor(object)").unwrap());
     assert!(at("live_article(rosalina, ids, C::ArticleRosalinaTico, C::KindRosalinaTico)") < read_status, "an active weapon can still be the wrong kind");
     for id in ["C::TicoStandby", "C::TicoDead", "C::TicoStandbyFrame", "C::TicoDeadParent"] {
         assert!(at(id) < read_status, "the status/work table must be complete before classifying Luma");
@@ -201,10 +201,10 @@ fn state03_luma_native_guard_chain() {
 
 fn state03_luma_diag_reads_only_standby_work() {
     let states = include_str!("../src/runtime/features/states.rs");
-    let (_, report) = states.split_once("if luma != 0 {").unwrap();
+    let (_, report) = states.split_once("if let Some(luma) = luma {").unwrap();
     let report = report.split_once("\n            }").unwrap().0;
     assert!(
-        report.find("at == Luma::Away").zip(report.find("natives::get_int(luma,")).is_some_and(|(standby, read)| standby < read),
+        report.find("at == Luma::Away").zip(report.find("natives::get_int(luma.accessor,")).is_some_and(|(standby, read)| standby < read),
         "the standby frame lives in Luma's current status work and must not be read in live, rebirth or dead status"
     );
 }
@@ -1061,6 +1061,7 @@ fn buffs_f3_steve_restore_caps_before_native_writes() {
     // Keep the issuing guard and the only charge arm this native fixture exercises.
     let charge = format!("pub unsafe fn run_charge({guard}match step {{\n{steve}\n        }}\n    }}\n}}");
     let source = include_str!("support/steve_restore_fixture.rs")
+        .replace("// READ_WHILE_CURRENT", super::roster_request_handoff::native_read_guard())
         .replace("// RECORD", &format!("pub struct Steve {{{fields}\n}}"))
         .replace("// MODEL", include_str!("../src/model/state/steve.rs"))
         .replace("// RESTORE", restore)

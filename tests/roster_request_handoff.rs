@@ -497,6 +497,10 @@ impl Role {
     run_fixture("roster-request-handoff", &fixture);
 }
 
+pub(super) fn native_read_guard() -> &'static str {
+    block(include_str!("../src/model/state/mod.rs"), "pub fn read_while_current<")
+}
+
 pub(super) fn run_fixture(label: &str, fixture: &str) {
     run_fixture_with_flags(label, fixture, &[]);
 }
@@ -524,7 +528,10 @@ fn run_fixture_with_flags(label: &str, fixture: &str, flags: &[&str]) {
         .args(["--test-threads=1", "--nocapture"])
         .output()
         .unwrap();
-    print!("{}", String::from_utf8_lossy(&run.stdout));
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    print!("{stdout}");
+    assert!(stdout.lines().any(|line| line.strip_prefix("running ").and_then(|s| s.split_whitespace().next())
+        .and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n > 0)), "{label} ran zero nested tests: {stdout}");
     assert!(
         run.status.success(),
         "{label} regression failed:\n{}\n{}",
