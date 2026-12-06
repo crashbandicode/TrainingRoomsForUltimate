@@ -35,6 +35,41 @@ fn ordered(source: &Func, expressions: &[&str]) {
     }
 }
 
+// Keep this in the same source-fragment harness as the native roster requests.
+#[test]
+fn native_taunt_publications_do_not_cross_practice_lifetimes() {
+    fn top_level<'a>(source: &'a str, header: &str) -> &'a str {
+        let start = source.find(header).expect(header);
+        let end = source[start..].find("
+}").expect("unindented item close") + 2;
+        &source[start..start + end]
+    }
+
+    fn model(source: &str) -> &str {
+        source.split("
+#[cfg(test)]").next().unwrap()
+    }
+
+    let cpu = include_str!("../src/runtime/features/cpu.rs");
+    let entries = cpu.lines().filter(|line| line.starts_with("static TAUNT_BODY:") || line.starts_with("static TAUNT_MASK:"))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 2);
+    let publish = top_level(cpu, "unsafe fn taunt_frame(");
+    let decision = top_level(cpu, "fn taunt_denied(");
+    let cpu = format!("{}
+{decision}
+{publish}", entries.join("
+"));
+    let receipt = top_level(include_str!("../src/runtime/scene.rs"), "pub(crate) fn receipt(");
+    let fixture = include_str!("support/session_taunt_runtime.rs")
+        .replace("// TAUNT_POLICY", model(include_str!("../src/model/taunts.rs")))
+        .replace("// PRACTICE_SESSION", model(include_str!("../src/model/practice_session.rs")))
+        .replace("// RUNTIME_RECEIPT", receipt)
+        .replace("// CPU_SNIPPETS", &cpu)
+        .replace("PUBLISH_ORIGIN", if publish.contains("origin: Option") { "origin" } else { "origin.is_some()" });
+    super::roster_request_handoff::run_fixture("session-taunt-runtime", &fixture);
+}
+
 #[test]
 fn every_registered_participant_retires_inside_the_native_departure_barrier() {
     use Activity::*;

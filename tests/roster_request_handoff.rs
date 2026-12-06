@@ -439,7 +439,7 @@ impl Role {
     run_fixture("roster-request-handoff", &fixture);
 }
 
-fn run_fixture(label: &str, fixture: &str) {
+pub(super) fn run_fixture(label: &str, fixture: &str) {
     run_fixture_with_flags(label, fixture, &[]);
 }
 
@@ -459,7 +459,7 @@ fn run_fixture_with_flags(label: &str, fixture: &str, flags: &[&str]) {
         .unwrap();
     assert!(
         compiled.status.success(),
-        "actual roster fragments did not compile: {}",
+        "actual runtime fragments did not compile: {}",
         String::from_utf8_lossy(&compiled.stderr)
     );
     let run = Command::new(&binary)
