@@ -130,7 +130,7 @@ mod tech {
     pub fn wizard_active() -> bool { false }
     pub fn set_custom_surface(custom: bool) { CUSTOM.store(custom, Ordering::Relaxed); }
     pub fn custom_surface() -> bool { CUSTOM.load(Ordering::Relaxed) }
-    pub fn start(_point: bool, _wizard: bool, _confirm_point: bool) {}
+    pub fn start(_: crate::model::scene::session::Session, _point: bool, _wizard: bool, _confirm_point: bool) {}
     pub fn running() -> bool { false }
     pub fn starting() -> bool { false }
 }
