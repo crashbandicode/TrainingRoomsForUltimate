@@ -151,3 +151,14 @@ fn retiring_a_draw_between_texture_natives_keeps_ownership_balanced() {
     assert!(source.contains("if scene::layout_write_admitted() { Some(self) } else { release(self); None }"));
     ordered(source.split_once("pub unsafe fn poll(").unwrap().1, &["if !scene::layout_write_admitted()", "poll(self.object())"]);
 }
+
+#[test]
+fn unrelated_layouts_cannot_retire_cached_practice_children_at_a_reused_address() {
+    let tick = include_str!("../src/runtime/ui/tick.rs");
+    let layout = tick.find("let practice_layout = name == INFO_TRAINING || waiting;").unwrap();
+    let generation = tick.find("if practice_layout && registration {").unwrap();
+    let scope = tick.find("let _draw_scope = if practice_layout {").unwrap();
+    let draw = tick.find("origin.filter(|_| practice_layout).and_then(|_| hud::run(").unwrap();
+    let retire = tick.find("if origin.is_none() && practice_layout { hitbox::retire_layout_orbs(layout); }").unwrap();
+    assert!(layout < generation && generation < scope && scope < draw && draw < retire);
+}

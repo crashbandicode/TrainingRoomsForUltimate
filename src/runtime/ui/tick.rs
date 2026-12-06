@@ -122,7 +122,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         btt::advance_path_preview();
     }
     let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
-    let border = origin.and_then(|_| hud::run(layout, name, target_owner, course_hud.as_mut(), origin));
+    let border = origin.filter(|_| practice_layout).and_then(|_| hud::run(layout, name, target_owner, course_hud.as_mut(), origin));
     if origin.is_none() && practice_layout { hitbox::retire_layout_orbs(layout); }
     if !crate::runtime::scene::layout_write_admitted() { return; }
     let egg_summary = course_hud.as_mut().and_then(|hud| {
