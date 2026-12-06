@@ -35168,7 +35168,7 @@
    "dest": "src/runtime/roster/process_memory.rs",
    "crate": "root",
    "src_sha256": "ec5971f8d90cdb2081fc1a3129a14762629d5542a7522cc1c2e5a20df4db192d",
-   "dest_sha256": "97283abce1add4df1569056f3d1ff20c797605e2c33f23212a62d2958b5c8731",
+   "dest_sha256": "305f6cd9967e7819146cbefdae325a87e10bc3cce7c2ce695c051510cb753fe7",
    "edits": [
     {
      "old": "/// One discretionary admission against the current headroom less [`outstanding`], with the sample it used.\npub(crate) fn admit(cost: GroupCost) -> (Decision, MemorySample) {\n    let sample = MemorySample::capture();\n    (memory::admit(sample.headroom(), outstanding(), cost), sample)\n",
@@ -35244,6 +35244,21 @@
      "reason": "F6: document waiting and the one-purge Reload admission.",
      "old": "//! | speculative load on a created entry (`sources::service`) | discretionary, beside what the cycle waits for ([`admit_created`]) | in flight: all |\n//! | helper source load for a visible request (demand) | not refused here | in flight: all |\n//! | a switch's new window, its supplemental members (`body_bank::proposed`) | the planner's prefix that fits ([`admit_window`]); a Reload's target has its own `reload_room` | built under the switch's INSTALL |\n//! | a fighter Reload (`mii_ordinary_*::begin_prepare`) | visible request admission ([`admit_reload`]); free parked groups first, then refuse if short | not held back by discretionary loads |\n//! | Kirby copy packages (`swap_native::copy_packages`) | inside the admitted group (first tick of its prefetch) | the group's |\n//!\n//! Never call with a bank lock or the source lock held: [`outstanding`] takes each in turn.\n",
      "new": "//! | speculative load on a created entry (`sources::service`) | discretionary, beside what the cycle waits for ([`admit_created`]) | in flight: all |\n//! | helper source load for a visible request (demand) | not refused here | in flight: all |\n//! | a switch's new window, its supplemental members (`body_bank::proposed`) | the planner's prefix that fits ([`admit_window`]); a Reload's target has its own `reload_room` | built under the switch's INSTALL |\n//! | a fighter Reload (`mii_ordinary_*::begin_prepare`) | visible request admission ([`admit_reload`]); free parked groups, wait for room and purge once before refusing if short | not held back by discretionary loads |\n//! | Kirby copy packages (`swap_native::copy_packages`) | inside the admitted group (first tick of its prefetch) | the group's |\n//!\n//! Never call with a bank lock or the source lock held: [`outstanding`] takes each in turn.\n"
+    },
+    {
+     "reason": "Keep diagnostic reserve links inside the allocated probe blocks",
+     "old": "        }\n        let address = alloc(0x10, BLOCK);\n        if address == 0 { break; }\n        blocks.add(count).write(address);\n        count += 1;\n    }\n    let result = match MemorySample::capture().headroom() {\n",
+     "new": "        }\n        let address = alloc(0x10, BLOCK);\n        if address == 0 { break; }\n        let link = address as *mut usize;\n        link.write(0);\n        tail_link.write(address);\n        tail_link = link;\n        count += 1;\n    }\n    let result = match MemorySample::capture().headroom() {\n"
+    },
+    {
+     "reason": "Keep diagnostic reserve links inside the allocated probe blocks",
+     "old": "    let base = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as usize;\n    let alloc: unsafe extern \"C\" fn(usize, usize) -> usize = std::mem::transmute(base + 0x392e290);\n    let free: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + 0x392eb40);\n    let blocks = core::ptr::addr_of_mut!(DIAG_BLOCKS).cast::<usize>();\n    for index in 0..1024 {\n        let slot = blocks.add(index);\n        let address = slot.read();\n        if address != 0 {\n            free(address);\n            slot.write(0);\n        }\n    }\n    if leave == 0 { return (0, 0); }\n    let mut count = 0;\n    while count < 1024 {\n        match MemorySample::capture().headroom() {\n",
+     "new": "    let base = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as usize;\n    let alloc: unsafe extern \"C\" fn(usize, usize) -> usize = std::mem::transmute(base + 0x392e290);\n    let free: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + 0x392eb40);\n    let head = core::ptr::addr_of_mut!(DIAG_FIRST_BLOCK);\n    let mut address = head.replace(0);\n    while address != 0 {\n        let next = (address as *const usize).read();\n        free(address);\n        address = next;\n    }\n    if leave == 0 { return (0, 0); }\n    let mut tail_link = head;\n    let mut count = 0;\n    while count < 1024 {\n        match MemorySample::capture().headroom() {\n"
+    },
+    {
+     "reason": "Keep diagnostic reserve links inside the allocated probe blocks",
+     "old": "pub(crate) static DIAG_RESERVE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);\n\n#[cfg(feature = \"diag\")]\nstatic mut DIAG_BLOCKS: [usize; 1024] = [0; 1024];\n\n/// Hold blocks from the game's heap to leave approximately `leave` bytes of physical headroom; 0 frees them.\n/// The sole caller is the state diagnostic thread. Each block is at most the headroom left above `leave`,\n",
+     "new": "pub(crate) static DIAG_RESERVE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);\n\n#[cfg(feature = \"diag\")]\n// The diagnostic thread owns each allocation until the next call. The first machine\n// word in each otherwise unused block holds the address of the next allocation.\nstatic mut DIAG_FIRST_BLOCK: usize = 0;\n\n/// Hold blocks from the game's heap to leave approximately `leave` bytes of physical headroom; 0 frees them.\n/// The sole caller is the state diagnostic thread. Each block is at most the headroom left above `leave`,\n"
     }
    ]
   },

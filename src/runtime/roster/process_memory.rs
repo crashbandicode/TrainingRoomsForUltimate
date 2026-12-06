@@ -32,7 +32,9 @@ pub(crate) fn outstanding() -> u64 {
 pub(crate) static DIAG_RESERVE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 #[cfg(feature = "diag")]
-static mut DIAG_BLOCKS: [usize; 1024] = [0; 1024];
+// The diagnostic thread owns each allocation until the next call. The first machine
+// word in each otherwise unused block holds the address of the next allocation.
+static mut DIAG_FIRST_BLOCK: usize = 0;
 
 /// Hold blocks from the game's heap to leave approximately `leave` bytes of physical headroom; 0 frees them.
 /// The sole caller is the state diagnostic thread. Each block is at most the headroom left above `leave`,
@@ -43,16 +45,15 @@ pub(crate) unsafe fn diag_leave(leave: u64) -> (u64, u32) {
     let base = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as usize;
     let alloc: unsafe extern "C" fn(usize, usize) -> usize = std::mem::transmute(base + 0x392e290);
     let free: unsafe extern "C" fn(usize) = std::mem::transmute(base + 0x392eb40);
-    let blocks = core::ptr::addr_of_mut!(DIAG_BLOCKS).cast::<usize>();
-    for index in 0..1024 {
-        let slot = blocks.add(index);
-        let address = slot.read();
-        if address != 0 {
-            free(address);
-            slot.write(0);
-        }
+    let head = core::ptr::addr_of_mut!(DIAG_FIRST_BLOCK);
+    let mut address = head.replace(0);
+    while address != 0 {
+        let next = (address as *const usize).read();
+        free(address);
+        address = next;
     }
     if leave == 0 { return (0, 0); }
+    let mut tail_link = head;
     let mut count = 0;
     while count < 1024 {
         match MemorySample::capture().headroom() {
@@ -61,7 +62,10 @@ pub(crate) unsafe fn diag_leave(leave: u64) -> (u64, u32) {
         }
         let address = alloc(0x10, BLOCK);
         if address == 0 { break; }
-        blocks.add(count).write(address);
+        let link = address as *mut usize;
+        link.write(0);
+        tail_link.write(address);
+        tail_link = link;
         count += 1;
     }
     let result = match MemorySample::capture().headroom() {
