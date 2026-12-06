@@ -1097,12 +1097,12 @@ impl Game {
 
 /// Existing P1 per-frame path. Entry0's current active body only, independent of frame-strip settings.
 pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>, receipt: Option<crate::model::cpu::role::FrameReceipt>) {
-    let Some(session) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
-    let Some(receipt) = receipt.filter(|r| super::cpu::cached_tech_player_matches(*r)) else { return };
-    let bridge_origin = Some(session);
     if !READY.load(Ordering::Acquire) || fighter == 0 {
         return;
     }
+    let Some(session) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
+    let Some(receipt) = receipt.filter(|r| super::cpu::cached_tech_player_matches(*r)) else { return };
+    let bridge_origin = Some(session);
     if ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read() != 0 {
         return;
     }
