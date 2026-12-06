@@ -364,7 +364,10 @@ pub fn primary_entry_now() -> u8 {
 
 /// The playback slot (0..=4) at the head of body key's mash queue, when the head is a Playback Slot.
 pub fn mash_head(key: FighterKey) -> Option<u8> {
-    with(|cpu| cpu.fighters[key.index()].mash.queue.current().and_then(|a| a.playback_slot())).flatten()
+    with(|cpu| {
+        if live_cpu_take(cpu.scene, key) { return None; }
+        cpu.fighters[key.index()].mash.queue.current().and_then(|a| a.playback_slot())
+    }).flatten()
 }
 
 /// The recorder is done with the head (the playback it asked for ended or was refused).
@@ -414,12 +417,16 @@ pub(super) fn controller_role(session: crate::runtime::scene::Session, accessor:
     available_role(scene, accessor, || reaction::try_current(session, |cpu| adopt_live(cpu).roles.find(Some(scene), accessor)).flatten())
 }
 
+fn live_cpu_take(scene: Scene, key: FighterKey) -> bool {
+    key.driven_by_cpu_take(primary_entry(scene == Scene::Lobby), crate::engine::rr_host::cpu_take_owns_pad())
+}
+
 fn available_role(scene: Scene, accessor: usize, find: impl FnOnce() -> Option<FighterKey>) -> Option<FighterKey> {
     if unsafe { super::mashout::owns_cpu(accessor) || super::edge_juggle::controls_cpu(accessor) } {
         return None;
     }
     find().filter(|&key| {
-        !(super::edge_juggle::suspends_cpu_settings(key)
+        !(live_cpu_take(scene, key) || super::edge_juggle::suspends_cpu_settings(key)
             || key.entry == primary_entry(scene == Scene::Lobby) && super::btt_camera::placing())
     })
 }
@@ -713,10 +720,14 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
                 counts::bump(counts::FRAME);
             }
         }
-        let out = match trap {
-            Some(options) if practice_owned => cpu.trap_frame(key, &facts, options),
-            _ if practice_owned => cpu.practice_frame(key),
-            _ => cpu.frame(key, &facts),
+        let out = if live_cpu_take(scene, key) {
+            cpu.driven_frame(key)
+        } else {
+            match trap {
+                Some(options) if practice_owned => cpu.trap_frame(key, &facts, options),
+                _ if practice_owned => cpu.practice_frame(key),
+                _ => cpu.frame(key, &facts),
+            }
         };
         hide_cpu::publish_frame(cpu, key, accessor);
         Some(out)
@@ -1096,6 +1107,7 @@ unsafe fn trap_climb(accessor: usize, term: i32, original: bool, options: crate:
         let mut guard = CPU.try_lock()?;
         let cpu = guard.as_mut()?;
         let key = role_adapter::role(cpu, scene, accessor)?;
+        if live_cpu_take(scene?, key) { return None; }
         (key, cpu.trap_transition_term(key, status, term, original, options), cpu.fighters[key.index()].ledge.bound_released())
     };
     Some(climb_answer(key, status, answer, released))

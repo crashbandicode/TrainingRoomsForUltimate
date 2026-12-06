@@ -40,6 +40,8 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 
 *The CPU climbs from the ledge, then jumps instead.* [Open the clip](../media/rc11-cpu-ledge-options.mp4)
 
+When you record on the CPU, your inputs control its ledge climb, jump or drop. CPU options resume when the take ends.
+
 | Setting | Choices; default in bold | What it does |
 | --- | --- | --- |
 | <a id="ledge-options"></a>Ledge Options | **Neutral Getup, Roll, Jump, Getup Attack**; Wait; [Playback Slots 1-5](recording.md#playback-slot) | Picks once per ledge grab; empty leaves the choice to the game. |

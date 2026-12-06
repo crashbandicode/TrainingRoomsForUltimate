@@ -62,6 +62,11 @@ impl FighterKey {
             .map(|entry| Self { entry, partner })
     }
 
+    /// The recorder delivers a CPU-role take to the primary entry's active leader only.
+    pub const fn driven_by_cpu_take(self, primary: u8, owns_pad: bool) -> bool {
+        owns_pad && self.entry == primary && !self.partner
+    }
+
     pub const fn index(self) -> usize {
         self.entry as usize * 2 + self.partner as usize
     }

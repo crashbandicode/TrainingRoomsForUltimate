@@ -551,6 +551,37 @@ fn trap_normal_options_match_the_cpu_ledge_row() {
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
 }
 
+#[test]
+fn a_live_cpu_take_yields_ledge_wait_and_preserves_the_other_bodies() {
+    use model::cpu::role::Scene;
+    for scene in [Scene::Training, Scene::Lobby] {
+        for option in [option::WAIT, option::JUMP] {
+            let (mut cpu, _) = cpu_with(settings(&[
+                ("ledge_state", ledge_row(&[usize::from(option)])), ("ledge_delay", delay_row(&[3])),
+            ]));
+            cpu.scene = scene;
+            let primary = cpu.primary_entry();
+            let key = FighterKey::new(i32::from(primary), false).unwrap();
+            let facts = hanging(CLIFF_WAIT, CLIFF_CATCH, 30, true, false);
+            cpu.frame(key, &facts);
+            assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
+            assert!(!key.driven_by_cpu_take(primary, false));
+            assert!(key.driven_by_cpu_take(primary, true));
+            assert!(!FighterKey::new(i32::from(primary), true).unwrap().driven_by_cpu_take(primary, true));
+            assert!(!FighterKey::new(i32::from(primary) + 1, false).unwrap().driven_by_cpu_take(primary, true));
+            let rng = cpu.rng.clone();
+            assert_eq!(cpu.driven_frame(key), model::cpu::facts::FrameOut::default());
+            assert_eq!(cpu.fighters[key.index()].ledge.case, None);
+            assert_eq!(cpu.fighters[key.index()].ledge.delay, None);
+            assert_eq!(cpu.fighters[key.index()].counters.count(CounterId::Ledge), 0);
+            assert_eq!(cpu.rng, rng);
+            cpu.frame(key, &facts);
+            assert_eq!(cpu.fighters[key.index()].ledge.case, Some(option));
+            assert!(!cpu.ledge_transition_term(key, CLIFF_WAIT, TERM_CLIMB, true, false));
+        }
+    }
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {

@@ -310,6 +310,14 @@ impl Cpu {
         FrameOut { vanish: hide::step(&mut fighter.away, false, false), ..FrameOut::default() }
     }
 
+    /// The player is driving this CPU. Its last ledge choice and delay belong to the old grab.
+    pub fn driven_frame(&mut self, key: FighterKey) -> FrameOut {
+        let fighter = &mut self.fighters[key.index()];
+        fighter.ledge = Ledge::new();
+        fighter.counters.get(CounterId::Ledge).full_reset();
+        self.practice_frame(key)
+    }
+
     /// Ledge Trap owns this body: as `practice_frame`, and the ledge step alone runs, on the drill's options.
     pub fn trap_frame(&mut self, key: FighterKey, f: &FrameFacts, options: Weights<10>) -> FrameOut {
         let was_live = self.fighters[key.index()].trap_live;
@@ -327,7 +335,7 @@ impl Cpu {
     }
 
     /// The once-per-frame dispatch for the CPU-role body `key` (SPEC-cpu-01 §5 "Ordering": dodge
-    /// staling, hide tech (primary body), mistech, clatter, ledge, then the DI case reset).
+    /// staling, hide tech (primary body), mistech, clatter and ledge).
     pub fn frame(&mut self, key: FighterKey, f: &FrameFacts) -> FrameOut {
         self.fighters[key.index()].trap_live = false;
         let ctx = self.context();
