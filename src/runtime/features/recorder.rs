@@ -600,11 +600,12 @@ pub fn cpu_kind() -> Option<i32> {
     crate::runtime::ui::facts::fact_cpu_kind()
 }
 
-/// The recorder's phase (diag lines: its one caller is the diag build's named-layer harness, `macros::diag`, so the function is not in
-/// the shipped NRO).
+/// The phase published by the last game callback or reset, read by the diagnostic worker.
 #[cfg(feature = "diag")]
 pub fn phase() -> Phase {
-    recording_host::cpu_role_phase().unwrap_or_else(|| rr_host::slot_phase().0)
+    let phase = LAST_PHASE.load(Ordering::Acquire);
+    [Phase::Lockout, Phase::Standby, Phase::Recording, Phase::Playback]
+        .into_iter().find(|p| *p as u8 == phase).unwrap_or(Phase::Idle)
 }
 
 /// P1's next `frames` polls read as neutral (see `SWALLOW`).
