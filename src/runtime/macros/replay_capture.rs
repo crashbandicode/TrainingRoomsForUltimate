@@ -47,11 +47,7 @@ pub const CPU_NOT_SETTLED: &str = "CPU did not settle; capture opening cancelled
 static CLOSE_ARM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static CLOSE_INPUT: hos_lock::Mutex<CloseInputGuard> = hos_lock::Mutex::new(CloseInputGuard::new());
 #[cfg(feature = "named-input-trace")]
-static CLOSE_TRACE_LEFT: AtomicU64 = AtomicU64::new(0);
-#[cfg(feature = "named-input-trace")]
 static CLOSE_TRACE_ID: AtomicU64 = AtomicU64::new(0);
-#[cfg(feature = "named-input-trace")]
-const CLOSE_TRACE_LIMIT: u64 = 600;
 use crate::engine::mii::{inventory::MiiClass, lifetime::Configuration, replay::{RawMii,Target}};
 struct Browser { ui: ClipBrowser, revision: u64, request: Option<crate::engine::macro_ui::recordings::OpenRequest> }
 /// `switch` is set only by an answered Switch prompt: the recorded fighter is then
@@ -1225,7 +1221,6 @@ fn close_editor_revision(was_loading: bool, expected_revision: Option<u64>) -> b
         CLOSE_ARM.store(crate::runtime::compat::common::menu::MENU_CLOSE_WAIT_FRAMES, Ordering::Release);
         #[cfg(feature = "named-input-trace")]
         {
-            CLOSE_TRACE_LEFT.store(CLOSE_TRACE_LIMIT, Ordering::Relaxed);
             let id = CLOSE_TRACE_ID.fetch_add(1, Ordering::Relaxed) + 1;
             println!("[ClipClose] arm id={}", id);
         }
@@ -1240,16 +1235,6 @@ pub fn owns_close_input(in_training: bool, close_held: bool) -> bool {
     let frames = CLOSE_ARM.swap(0, Ordering::AcqRel);
     if frames != 0 { guard.arm(frames); }
     guard.poll(in_training, close_held)
-}
-
-/// Bounded console evidence of the actual mapper boundary; no persistent writes.
-#[cfg(feature = "named-input-trace")]
-pub fn trace_close_input(controller: usize, draw: u32, raw_before: bool, raw_after: bool, mapped: u32, owned: bool) {
-    if let Ok(left) = CLOSE_TRACE_LEFT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)) {
-        println!("[ClipClose] poll id={} n={} controller={:#x} draw={} raw_before={} raw_after={} mapped={:#x} owned={}",
-            CLOSE_TRACE_ID.load(Ordering::Relaxed), CLOSE_TRACE_LIMIT + 1 - left,
-            controller, draw, raw_before, raw_after, mapped, owned);
-    }
 }
 
 pub fn on_pad(pad: Pad) {
