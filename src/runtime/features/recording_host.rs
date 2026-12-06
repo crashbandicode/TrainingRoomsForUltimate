@@ -246,16 +246,16 @@ unsafe fn set_normal_speed(session: scene::Session, module: *mut smash::app::Bat
     }
 }
 
-pub use rr_host::{cpu_playback, cpu_playback_blocks_drill, cpu_role_after_chord, cpu_role_control, cpu_role_phase, note_load, note_mash};
+pub use rr_host::{cpu_playback, cpu_playback_blocks_drill, cpu_role_after_chord_for, cpu_role_control_for, cpu_role_phase_for, note_load, note_mash};
 pub(crate) use rr_host::player_tint;
 
 /// # Safety
 /// `out` is null or the live mapped-input record for this poll.
-pub unsafe fn cpu_role_poll(out: *mut MappedInputs) -> bool {
+pub unsafe fn cpu_role_poll_for(origin: scene::Session, out: *mut MappedInputs) -> bool {
     if out.is_null() {
         return false;
     }
-    rr_host::cpu_role_poll(unsafe { &mut *out })
+    rr_host::cpu_role_poll_for(origin, unsafe { &mut *out })
 }
 
 /// The CPU run's frame for this game frame (the AI epilogue, game thread); its first one after a warp gets the start speed.

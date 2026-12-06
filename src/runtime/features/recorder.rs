@@ -249,7 +249,7 @@ pub unsafe fn on_p1_poll(session: scene::Session, out: *mut MappedInputs) {
         next = MappedInputs::NEUTRAL;
     }
     // CPU-role menu record owns this poll: lockout, standby, then the player's frame.
-    if !recording_host::cpu_role_poll(&mut next) && !rr_host::slot_running() {
+    if !recording_host::cpu_role_poll_for(session, &mut next) && !rr_host::slot_running() {
         recording_host::on_player_poll(session, &mut next);
     }
     if next != before && scene::receipt() == Some(session) {
@@ -386,7 +386,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         write_controller(session, controller, write);
     }
     // Preserve the sample already captured by P1 if this chord ends its take.
-    let role = recording_host::cpu_role_control();
+    let role = recording_host::cpu_role_control_for(session);
 
     let queue_head = key.and_then(cpu::mash_head);
     if let Some(slot) = rr_host::slot_post_for(session) {
@@ -398,7 +398,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         }
     }
     // A start owns this very poll, including the stock AI sample already waiting at the epilogue.
-    let role = if chord_step(session, body) { recording_host::cpu_role_control() } else { role };
+    let role = if chord_step(session, body) { recording_host::cpu_role_control_for(session) } else { role };
     if let Some(write) = role.write {
         bump(COUNT_INJECT);
         write_controller(session, controller, write);
@@ -410,7 +410,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     }
 
     // The phase: tint every frame it lasts, the notice once per change.
-    let (phase, length) = if let Some(phase) = recording_host::cpu_role_phase() {
+    let (phase, length) = if let Some(phase) = recording_host::cpu_role_phase_for(session) {
         (phase, 0)
     } else {
         rr_host::slot_phase()
@@ -578,7 +578,7 @@ unsafe fn chord_step(session: scene::Session, body: Body) -> bool {
         }
     };
     recording_host::on_chords(session, body, record, play_player, playback);
-    recording_host::cpu_role_after_chord()
+    recording_host::cpu_role_after_chord_for(session)
 }
 
 unsafe fn begin_playback(owner: super::cpu::FrameOwner, slot: u8, facing: i8, ledge: bool) {

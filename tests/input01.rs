@@ -402,7 +402,7 @@ fn the_runtime_tints_each_recorded_fighter() {
     };
     let diagnostic = body(recorder, "pub fn phase(");
     assert!(diagnostic.contains("LAST_PHASE.load(Ordering::Acquire)"));
-    assert!(!diagnostic.contains("cpu_role_phase(") && !diagnostic.contains("slot_phase("));
+    assert!(!diagnostic.contains("cpu_role_phase_for(") && !diagnostic.contains("slot_phase("));
     let writer = body(recorder, "unsafe fn tint(session: scene::Session");
     assert!(writer.contains("MODEL_COLOR_BLEND") && writer.contains("natives::set_color_rgb(accessor, r, g, b, blend)"));
     assert_eq!(recorder.matches("natives::set_color_rgb(").count(), 1, "one writer");
@@ -654,8 +654,8 @@ fn a_starting_record_chord_answers_as_record_refusal() {
 fn cpu_take_acceptance_supplies_the_winning_write_on_the_chord_poll() {
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     let frame = body(recorder, "unsafe fn apply_cpu_frame(");
-    let prior = frame.find("let role = recording_host::cpu_role_control();").unwrap();
-    let accepted = frame.find("if chord_step(session, body) { recording_host::cpu_role_control() } else { role }").unwrap();
+    let prior = frame.find("let role = recording_host::cpu_role_control_for(session);").unwrap();
+    let accepted = frame.find("if chord_step(session, body) { recording_host::cpu_role_control_for(session) } else { role }").unwrap();
     let applied = frame[accepted..].find("write_controller(session, controller, write)").unwrap() + accepted;
     let playback = frame.find("role.write.is_none() && host_cpu(session, controller)").unwrap();
     let reaction = frame.find("control.is_none() && role.write.is_none() && !library_wrote").unwrap();

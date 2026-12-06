@@ -257,7 +257,7 @@ fn the_command_hooks_hand_over_and_phase_8_applies_before_it_samples() {
 fn slot_capture_and_library_pad_priority_is_preserved() {
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     ordered(body(recorder, "apply_cpu_frame"),
-        &["slot_control_for(session, shulk)", "take_slot_refusal_for(session)", "cpu_role_control()", "host_cpu(session, controller)"]);
+        &["slot_control_for(session, shulk)", "take_slot_refusal_for(session)", "cpu_role_control_for(session)", "host_cpu(session, controller)"]);
     let interrupt = body(recorder, "interrupt_playback");
     ordered(interrupt, &["settings().mash_interrupt && rr_host::slot_stop_for(session)", "cpu_playback(false)"]);
     let start = body(recorder, "mash_start");

@@ -31,7 +31,7 @@ use crate::model::cpu::playback::PlaybackState;
 use crate::model::input_delay::MappedInputs;
 #[cfg(any(test, target_os = "switch"))]
 use crate::model::hud_row::Take;
-use crate::model::recording::{inject_values, ControlOut, CpuRoleDrive, Inject, Phase};
+use crate::model::recording::{inject_values, ControlOut, CpuRoleDrive, Inject, Phase, LOCKOUT_FRAMES};
 use crate::model::recording::{ImportRefusal, PlayRefusal, PlayStart, SlotRun, SLOTS, SLOT_FRAMES};
 use crate::model::record_place::{Commit, Shared};
 use crate::model::recording_menu::{Effect, FileKind, LoopMark, Selection, ViewRole};
@@ -536,7 +536,7 @@ static DRILL_SEEN: AtomicBool = AtomicBool::new(false);
 static DRILL_ASK: Mutex<Option<String>> = Mutex::new(None);
 static PLAYER_LABEL: Mutex<String> = Mutex::new(String::new());
 static LAST_ASK: Mutex<Option<MismatchAsk>> = Mutex::new(None);
-static CPU_ROLE_ON: AtomicBool = AtomicBool::new(false);
+
 /// A Play warped to its start save and the restore has not landed yet. No role steps until it
 /// does: a frame fed before the restore is undone by it. A CPU-role file begins on its first
 /// press, so its opening action was always lost (Eden `rc5-opus-cpu2`, 2026-11-08).
@@ -562,11 +562,11 @@ static START_USED: AtomicU64 = AtomicU64::new(0);
 static START_SPEED: hos_lock::Mutex<[Option<StartSpeed>; 2]> = hos_lock::Mutex::new([None; 2]);
 /// The roles with a `START_SPEED` entry, so the per-frame check takes no lock while nothing is owed.
 static START_OWED: AtomicU8 = AtomicU8::new(0);
-/// First locked from the AI epilogue (`cpu_role_after_chord`), before any worker touches it.
-/// Switch `std::sync::Mutex` allocates a OnceBox on that first lock, and the hook counter charges
-/// the one allocation to `recorder_ai` (`runtime::roster::build_split`, `docs/provenance/pkg6-owner-locks.md`).
-/// `hos_lock` is a const word and allocates nothing.
-static CPU_DRIVE: hos_lock::Mutex<CpuRoleDrive> = hos_lock::Mutex::new(CpuRoleDrive::idle());
+// Positive counts are remaining neutral CPU control deliveries. The two following values
+// distinguish ordinary standby from recording. A newly started take has no previous pad sample.
+const CPU_SAMPLED: u8 = 0x80;
+static CPU_DRIVE: Request = Request::new();
+static CPU_INPUT: AtomicU64 = AtomicU64::new(0);
 /// The binding or a library file changed since the save-state machine last took the bound save.
 static BOUND_DIRTY: AtomicBool = AtomicBool::new(true);
 /// What the machine's active slot was last given: the bound id and its pair.
@@ -945,44 +945,40 @@ pub(crate) fn cpu_take_owns_pad() -> bool {
 }
 
 /// Synchronize the drive with the accepted chord. A new owner takes its first control poll immediately.
-pub fn cpu_role_after_chord() -> bool {
-    let mut drive = CPU_DRIVE.lock();
+pub fn cpu_role_after_chord_for(origin: Session) -> bool {
     if cpu_take_owns_pad() {
-        if !CPU_ROLE_ON.load(Ordering::Acquire) {
-            drive.begin();
-            CPU_ROLE_ON.store(true, Ordering::Release);
-            return true;
-        }
-    } else if drive.active() {
-        drive.stop();
-        CPU_ROLE_ON.store(false, Ordering::Release);
-    }
-    false
-}
-
-pub fn cpu_role_begin_placed() {
-    let mut drive = CPU_DRIVE.lock();
-    if CAP_ROLE.load(Ordering::Acquire) == ROLE_CPU && !CPU_ROLE_ON.load(Ordering::Acquire) {
-        drive.begin_placed();
-        CPU_ROLE_ON.store(true, Ordering::Release);
+        CPU_DRIVE.claim_if_empty(slot_clock(), origin, LOCKOUT_FRAMES as u8)
+    } else {
+        CPU_DRIVE.clear_for(origin);
+        false
     }
 }
 
-/// P1's poll while a CPU-role recording owns the controller. `false` leaves the player path alone.
-pub fn cpu_role_poll(out: &mut MappedInputs) -> bool {
-    if !CPU_ROLE_ON.load(Ordering::Acquire) {
-        return false;
+pub fn cpu_role_begin_placed_for(origin: Session) {
+    if cpu_take_owns_pad() { CPU_DRIVE.post_if_empty(slot_clock(), origin, CpuRoleDrive::RECORDING); }
+}
+
+/// P1's mapping is the sole writer of a CPU take's complete mapped sample. Keep the bounded
+/// sample and capture stores in the issuing practice while an interrupted callback unwinds.
+pub fn cpu_role_poll_for(origin: Session, out: &mut MappedInputs) -> bool {
+    let clock = slot_clock();
+    let Some(before) = CPU_DRIVE.peek_for(clock, origin) else { return false };
+    if before < CpuRoleDrive::STANDBY {
+        *out = MappedInputs::NEUTRAL;
+        return true;
     }
-    let stored = {
-        let mut drive = CPU_DRIVE.lock();
-        if !drive.active() {
-            return false;
+    let Some(_commit) = clock.reset_dispatch(origin) else { return false };
+    let Some(phase) = CPU_DRIVE.peek_for(clock, origin) else { return false };
+    if phase >= CpuRoleDrive::STANDBY {
+        let input = *out;
+        let mut drive = CpuRoleDrive::resume(phase & !CPU_SAMPLED, MappedInputs::NEUTRAL);
+        let stored = drive.poll(out);
+        CPU_INPUT.store(pack(to_frame(input)), Ordering::Release);
+        let next = CPU_SAMPLED | drive.state();
+        if CPU_DRIVE.update(clock, origin, |old| if old == phase { next } else { old }) == Some(phase) {
+            if let Some(frame) = stored { push_capture(ROLE_CPU, to_frame(frame)); }
         }
-        drive.poll(out)
-    };
-    if let Some(frame) = stored {
-        push_capture(ROLE_CPU, to_frame(frame));
-    }
+    } else { *out = MappedInputs::NEUTRAL; }
     true
 }
 
@@ -997,20 +993,39 @@ pub fn to_mapped(f: InputFrame) -> MappedInputs {
 }
 
 /// The CPU control frame of a CPU-role recording. `write` is what replaces the AI's controls.
-pub fn cpu_role_control() -> ControlOut {
-    if !CPU_ROLE_ON.load(Ordering::Acquire) {
-        return ControlOut { write: None, hold_cliff_timer: false };
+pub fn cpu_role_control_for(origin: Session) -> ControlOut {
+    let idle = ControlOut { write: None, hold_cliff_timer: false };
+    let clock = slot_clock();
+    let Some(mut phase) = CPU_DRIVE.peek_for(clock, origin) else { return idle };
+    if phase < CpuRoleDrive::STANDBY {
+        let Some(previous) = CPU_DRIVE.update(clock, origin, |word| {
+            if word >= CpuRoleDrive::STANDBY { return word; }
+            let mut drive = CpuRoleDrive::resume(word, MappedInputs::NEUTRAL);
+            drive.control();
+            drive.state()
+        }) else { return idle };
+        phase = previous;
     }
-    CPU_DRIVE.lock().control()
+    let sample = if phase & CPU_SAMPLED == 0 { MappedInputs::NEUTRAL } else {
+        to_mapped(unpack(CPU_INPUT.load(Ordering::Acquire)))
+    };
+    if !clock.owns(origin) { return idle; }
+    CpuRoleDrive::resume(phase & !CPU_SAMPLED, sample).control()
 }
 
-pub fn cpu_role_phase() -> Option<Phase> {
-    if !CPU_ROLE_ON.load(Ordering::Acquire) {
-        return None;
-    }
-    let drive = CPU_DRIVE.lock();
-    drive.active().then(|| drive.phase())
+pub fn cpu_role_phase_for(origin: Session) -> Option<Phase> {
+    let phase = CPU_DRIVE.peek_for(slot_clock(), origin)? & !CPU_SAMPLED;
+    Some(CpuRoleDrive::resume(phase, MappedInputs::NEUTRAL).phase())
 }
+
+#[cfg(test)]
+pub fn cpu_role_after_chord() -> bool { cpu_role_after_chord_for(test_slot_origin()) }
+#[cfg(test)]
+pub fn cpu_role_control() -> ControlOut { cpu_role_control_for(test_slot_origin()) }
+#[cfg(test)]
+pub fn cpu_role_phase() -> Option<Phase> { cpu_role_phase_for(test_slot_origin()) }
+#[cfg(test)]
+pub fn cpu_role_poll(out: &mut MappedInputs) -> bool { cpu_role_poll_for(test_slot_origin(), out) }
 
 /// Play on CPU: the posted frame as the CPU controller word (`inject_values`, mirror +1).
 pub fn playback_controller(frame: InputFrame) -> Inject {
@@ -1103,7 +1118,7 @@ fn discard_capture() {
     RECORD_EDGE.store(0, Ordering::Release);
     DIRECT_INPUT.store(false, Ordering::Release);
     DRILL_ARMED.store(false, Ordering::Release);
-    CPU_ROLE_ON.store(false, Ordering::Release);
+    CPU_DRIVE.clear();
 }
 
 fn interrupt() {
@@ -3432,13 +3447,13 @@ pub(crate) fn reset_host() {
     *lock(&PLAYER_LABEL) = String::new();
     DRILL_SEEN.store(false, Ordering::Release);
     DEFER_MIGRATE.store(false, Ordering::Release);
-    CPU_ROLE_ON.store(false, Ordering::Release);
+    CPU_DRIVE.clear();
     WARP_HOLD.store(false, Ordering::Release);
     START_GATE.store(false, Ordering::Release);
     START_USED.store(RECORD_STARTS.read().0.seq, Ordering::Release);
     *START_SPEED.lock() = [None; 2];
     START_OWED.store(0, Ordering::Release);
-    *CPU_DRIVE.lock() = CpuRoleDrive::idle();
+    CPU_INPUT.store(0, Ordering::Release);
     BOUND_DIRTY.store(true, Ordering::Release);
     *lock(&BOUND_APPLIED) = None;
     *lock(&SAVED_PAIR) = None;
@@ -4570,6 +4585,55 @@ mod tests {
         on_chords(true, false, false);
         assert_eq!(capture_role(), ROLE_PLAYER);
         assert_eq!(capture_role_key(), "player");
+    }
+
+    #[test]
+    fn a_late_cpu_poll_cannot_spend_the_next_takes_thirty_deliveries() {
+        let _hold = hold();
+        reset_host();
+        let clock = slot_clock();
+        let a = test_slot_origin();
+        set_record_role(Role::Cpu);
+        on_chords(true, false, false);
+        assert!(cpu_role_after_chord_for(a));
+        assert_eq!(cpu_role_control_for(a).write, Some(Inject::NEUTRAL));
+        let end = clock.player_destroyed().unwrap();
+        discard_capture();
+        clock.finish(end);
+        let b = test_slot_origin();
+        on_chords(true, false, false);
+        let mut pressed = MappedInputs { buttons: 4, ..MappedInputs::NEUTRAL };
+        assert!(!cpu_role_after_chord_for(a));
+        cpu_role_begin_placed_for(a);
+        assert!(!cpu_role_poll_for(a, &mut pressed));
+        assert_eq!(pressed.buttons, 4);
+        assert_eq!(cpu_role_control_for(a).write, None);
+        assert_eq!(cpu_role_phase_for(b), None);
+        assert!(cpu_role_after_chord_for(b));
+        assert!(!cpu_role_after_chord_for(b));
+        for _ in 0..LOCKOUT_FRAMES {
+            assert_eq!(cpu_role_phase_for(b), Some(Phase::Lockout));
+            assert_eq!(cpu_role_control_for(a).write, None);
+            assert!(!cpu_role_after_chord_for(a));
+            cpu_role_begin_placed_for(a);
+            let mut p1 = pressed;
+            assert!(cpu_role_poll_for(b, &mut p1));
+            assert_eq!(p1, MappedInputs::NEUTRAL);
+            let delivered = cpu_role_control_for(b);
+            assert_eq!((delivered.write, delivered.hold_cliff_timer), (Some(Inject::NEUTRAL), true));
+        }
+        assert_eq!(cpu_role_phase_for(b), Some(Phase::Standby));
+        assert_eq!(captured_frames(), 0);
+        assert!(!cpu_role_poll_for(a, &mut pressed));
+        assert!(cpu_role_poll_for(b, &mut pressed));
+        assert_eq!(cpu_role_phase_for(b), Some(Phase::Recording));
+        assert_eq!(captured_frames(), 1);
+        assert_eq!(cpu_role_control_for(b).write.unwrap().buttons, 4);
+        assert_eq!(cpu_role_phase_for(a), None);
+        on_chords(true, false, false);
+        cpu_role_after_chord_for(b);
+        assert_eq!(cpu_role_phase_for(b), None);
+        reset_host();
     }
 
     fn the_open_take_is_the_capture_role() {

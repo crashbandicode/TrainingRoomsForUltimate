@@ -271,10 +271,14 @@ impl Request {
     }
 
     pub fn post_if_empty(&self, clock: &PracticeClock, origin: Session, value: u8) {
+        self.claim_if_empty(clock, origin, value);
+    }
+
+    pub fn claim_if_empty(&self, clock: &PracticeClock, origin: Session, value: u8) -> bool {
         let packed = origin.0 | (u64::from(value) << 3);
-        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+        self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
             (clock.owns(origin) && (word & !DATA) != origin.0).then_some(packed)
-        });
+        }).is_ok()
     }
 
     pub fn peek(&self, clock: &PracticeClock) -> Option<u8> {

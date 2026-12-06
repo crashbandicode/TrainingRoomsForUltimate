@@ -529,7 +529,7 @@ unsafe fn give_live(start: &Start) {
             if !work_live() { return; }
             rr_host::on_chords(true, false, false);
             if !work_live() { return; }
-            rr_host::cpu_role_begin_placed();
+            rr_host::cpu_role_begin_placed_for(start.owner);
             notices::clear(NOTICE);
             announce(false);
         }
