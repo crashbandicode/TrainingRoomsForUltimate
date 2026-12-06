@@ -103,6 +103,7 @@ pub(crate) unsafe fn frame(origin: scene::Session) {
     if origin.scene() != Scene::Lobby || !waiting() || scene::receipt() != Some(origin) { return; }
     let on = crate::runtime::published::lobby_items();
     let Some(mut removal) = REMOVAL.try_lock() else { return };
+    if scene::receipt() != Some(origin) { return; }
     // The gate and the roster are asked only while a removal is owed: no game reads on the other frames.
     let mut manager = 0;
     let pay = removal.step(origin, on, || {
