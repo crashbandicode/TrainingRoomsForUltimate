@@ -6855,3 +6855,27 @@ Reset Positions, a native Training reset, an accepted waiting-room Quick Reset a
 The eight practice games use their Training reset rules in the waiting room. The integrated P1 CPU pilot operates in Training and with the waiting-room partner in entry 4. Its previous LAN battle admission ends. Native match replay collection and Vault replay observation retain their separate read-only lifetimes. The standalone pilot is a separate plugin.
 
 A save-state request that needs a different costume can interrupt a take after the roster accepts that change. A refused load leaves the take running. Manual swaps, fighter cycles and other roster requests retain their existing recording refusal (primary ruling 00:26:20Z).
+
+## v0.5.4 scope (operator, 2026-12-06)
+
+> just cut it and call it a day for now.
+
+v0.5.4 includes the practice session gate, the Fixed Damage fix for Save State loads, and the fighter question when a Recording file was saved with another fighter. CPU reaction distance triggers out of shield and the controller-panel menu move to v0.5.5.
+
+## v0.5.4 release size (operator, 2026-12-06)
+
+> file size is fine
+
+The session gate increased the release NRO by 94,208 B, from 5,840,896 B in v0.5.3 to 5,935,104 B. The integrated v0.5.4 release is 5,935,104 B. Reserved BSS remains at 423 pages.
+
+## Practice session gate crash guards (operator, 2026-12-06)
+
+> guards are fine
+
+Two stock crash repairs remain installed process-wide outside practice. `native_gc_guard` skips a malformed null Lua constant. `native_unlink_install` repairs a matching resource header link or omits a null-parent store in the stock destructor.
+
+## Edit placement (operator, 2026-12-06)
+
+> accept
+
+Opening **Edit placement** (feature 70) leaves the saved spot unchanged. The first horizontal crosshair step puts the spot on the traced floor line at the new X. On Battlefield's left platform, the saved standing height was 24.129 and the traced floor line was 24.119, a one-time change of 0.010 units. Accepted as designed, with no product change.
