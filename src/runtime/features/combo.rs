@@ -27,15 +27,16 @@ use crate::runtime::published;
 
 /// The fighter frame and the session-clear callers own the grading model. The worker stages targets and reads SAMPLE.
 static HELPER: Mutex<Helper> = Mutex::new(Helper::new());
-/// The HUD only borrows this copy. A long UI pass can delay a repaint, never
-/// the grading of the next fighter frame.
+/// Single writer under HELPER, single reader under RENDERER. Every published
+/// grade, including the last clear before P1 leaves, remains available to the next UI pass.
+#[derive(Clone, Copy)]
 struct Bar {
     helper: crate::model::combo::Hud,
     run: Option<(u32, SequenceRun)>,
     name: Short,
     name_revision: u32,
 }
-static BAR: Mutex<Bar> = Mutex::new(Bar {
+static BAR: hos_lock::TripleBuffer<Bar> = hos_lock::TripleBuffer::new(Bar {
     helper: crate::model::combo::Hud::EMPTY, run: None, name: Short::EMPTY, name_revision: 0,
 });
 
@@ -162,11 +163,7 @@ pub fn after_strip(tracker: &Tracker, p1_kind: Option<i32>, origin: crate::runti
 fn publish_bar(helper: &Helper, installed_name: Option<Short>) {
     let mut name = NAME.lock();
     if let Some(installed) = installed_name { *name = (installed, NAME_POSTED.generation()); }
-    if let Some(mut bar) = BAR.try_lock() {
-        bar.helper = helper.hud;
-        bar.run = *RUN.lock();
-        (bar.name, bar.name_revision) = *name;
-    }
+    BAR.write(Bar { helper: helper.hud, run: *RUN.lock(), name: name.0, name_revision: name.1 });
 }
 
 /// The run of the staged sequence: a new plan (another sequence, or its combos changed) starts over at combo 1 from
@@ -614,27 +611,23 @@ pub fn hud_tick(
     drawn: &mut Option<Option<(bool, usize)>>,
     mut apply: impl FnMut(usize, &Look, Changed),
 ) -> usize {
-    let Some(bar) = BAR.try_lock() else { return 0; };
-    let name = if NAME_POSTED.generation() == bar.name_revision { bar.name } else { NAME_POSTED.read() }.text();
-    let Some(seq) = seq_view(bar.run) else { return 0 };
-    let helper = &bar.helper;
-    let Some(mut renderer) = RENDERER.try_lock() else {
-        return 0;
-    };
-    let card = combo_plan::shown(helper, strip_shown).then_some(seq.is_some());
-    let history = C.history_row(history_enabled, parry, card.is_some());
+    let Some(mut renderer) = RENDERER.try_lock() else { return 0; };
     let (panes, changes) = &mut *renderer;
-    if INVALIDATE.swap(false, Ordering::AcqRel) { panes.invalidate(); }
-    changes.fill(None);
-    let (writes, reason_lines) = panes.draw(
-        helper,
-        &name,
-        seq.as_ref(),
-        strip_shown,
-        (&C, history),
-        |i, _, changed| changes[i] = Some(changed),
-    );
-    drop(bar);
+    let prepared = BAR.with_latest(|bar, _| {
+        let name = if NAME_POSTED.generation() == bar.name_revision { bar.name } else { NAME_POSTED.read() }.text();
+        let seq = seq_view(bar.run)?;
+        let helper = &bar.helper;
+        let card = combo_plan::shown(helper, strip_shown).then_some(seq.is_some());
+        let history = C.history_row(history_enabled, parry, card.is_some());
+        if INVALIDATE.swap(false, Ordering::AcqRel) { panes.invalidate(); }
+        changes.fill(None);
+        let (writes, reason_lines) = panes.draw(
+            helper, &name, seq.as_ref(), strip_shown, (&C, history),
+            |i, _, changed| changes[i] = Some(changed),
+        );
+        Some((writes, reason_lines, card))
+    });
+    let Some((writes, reason_lines, card)) = prepared else { return 0; };
     // Native text setters can grow buffers; no helper guard crosses those calls.
     for (i, changed) in changes.iter().enumerate() {
         if let Some(changed) = changed {

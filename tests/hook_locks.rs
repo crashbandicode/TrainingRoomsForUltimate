@@ -45,7 +45,6 @@ const HOOK_LOCKS: &[(&str, &str)] = &[
     ("features/input_display.rs", "IDS"),
     ("features/input_display.rs", "RENDERER"),
     ("features/combo.rs", "HELPER"),
-    ("features/combo.rs", "BAR"),
     ("features/combo.rs", "BAR_PLAN"),
     ("features/combo.rs", "NAME"),
     ("features/combo.rs", "PLAN"),
@@ -385,13 +384,13 @@ fn hud_borrow_contract(hud: &[Tok], seq: &[Tok]) -> bool {
         let pattern = callgraph::lex(pattern);
         body.windows(pattern.len()).position(|w| w == pattern)
     };
-    let Some(start) = at(hud, "BAR.try_lock() else { return 0") else {
+    let Some(start) = at(hud, "BAR.with_latest(") else {
         return false;
     };
     let Some(draw) = at(hud, "panes.draw(helper") else {
         return false;
     };
-    let Some(end) = at(hud, "drop(bar)") else {
+    let Some(end) = at(hud, "let Some((writes, reason_lines, card)) = prepared") else {
         return false;
     };
     let Some(apply) = at(hud, "apply(") else {

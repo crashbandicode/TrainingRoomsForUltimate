@@ -2378,7 +2378,7 @@ fn the_scan_sees_an_inversion_a_relock_and_a_dropped_guard() {
 
 
 #[test]
-fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
+fn combo_hud_releases_the_read_view_before_native_apply_and_try_order_seeds_are_detected() {
     let mut graph = runtime_graph();
     let hud = graph.find("combo::hud_tick")[0];
     let seed = graph.find("combo::on_layout_registered")[0];
@@ -2390,9 +2390,9 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
                 .position(|(file, n)| file == "features/combo.rs" && n == name)
                 .unwrap()
         };
-        let helper = s.takes[hud]
+        let renderer = s.takes[hud]
             .iter()
-            .find(|t| t.lock == lock("BAR"))
+            .find(|t| t.lock == lock("RENDERER"))
             .unwrap();
         let body_calls = calls(&graph.funcs[hud].body);
         let draw = body_calls
@@ -2403,21 +2403,21 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
             .unwrap();
         let apply = body_calls.iter().find(|c| c.segments == ["apply"]).unwrap();
         assert!(
-            helper.at < draw.at && draw.at < helper.end && helper.end < apply.at,
-            "borrow must span model draw, end before native apply"
+            renderer.at < draw.at && draw.at < apply.at && apply.at < renderer.end,
+            "one renderer must own the snapshot reader, its changes and their native paint"
         );
         let (all, _) = edges(&ctx, &s);
         assert!(all.iter().any(|e| e.func == "combo::hud_tick"
-            && e.held == lock("BAR")
+            && e.held == lock("RENDERER")
             && e.taken == lock("BAR_PLAN")));
         assert!(!all.iter().any(|e| e.func == "combo::seq_view"
             && ["RUN", "PLAN", "HELPER"].iter().any(|name| e.taken == lock(name))));
         assert!(!all.iter().any(|e| e.func == "combo::hud_tick"
-            && e.held == lock("BAR")
-            && e.taken == lock("BAR")));
+            && e.held == lock("RENDERER")
+            && e.taken == lock("RENDERER")));
     }
     // The same successful-try parser must see a reverse order and reentry, while respecting explicit drop.
-    graph.funcs[seed].body = callgraph::lex("let Some(run) = BAR_PLAN.try_lock() else { return }; let Some(helper) = BAR.try_lock() else { return }; drop(helper); let Some(again) = BAR_PLAN.try_lock() else { return }; drop(again); drop(run); NAME.try_lock();");
+    graph.funcs[seed].body = callgraph::lex("let Some(run) = BAR_PLAN.try_lock() else { return }; let Some(helper) = RENDERER.try_lock() else { return }; drop(helper); let Some(again) = BAR_PLAN.try_lock() else { return }; drop(again); drop(run); NAME.try_lock();");
     let (ctx, s) = scan_mode(&graph, true);
     let (all, _) = edges(&ctx, &s);
     let relevant: BTreeSet<_> = all
@@ -2438,8 +2438,8 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
     assert!(
         cycles(&relevant, ctx.locks.len())
             .iter()
-            .any(|c| c.contains(&lock("BAR")) && c.contains(&lock("BAR_PLAN"))),
-        "seeded BAR_PLAN -> BAR was missed: {relevant:?}"
+            .any(|c| c.contains(&lock("RENDERER")) && c.contains(&lock("BAR_PLAN"))),
+        "seeded BAR_PLAN -> RENDERER was missed: {relevant:?}"
     );
     assert!(
         relevant
@@ -2453,7 +2453,7 @@ fn combo_hud_borrows_helper_through_draw_and_try_order_seeds_are_detected() {
         !relevant
             .iter()
             .any(|e| e.func == "combo::on_layout_registered"
-                && (e.held == lock("BAR") && e.taken == lock("BAR_PLAN") || e.taken == lock("NAME"))),
+                && (e.held == lock("RENDERER") && e.taken == lock("BAR_PLAN") || e.taken == lock("NAME"))),
         "explicitly dropped guards were extended"
     );
 }

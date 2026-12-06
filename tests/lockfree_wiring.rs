@@ -414,8 +414,8 @@ fn the_combo_helpers_locks_are_game_side_and_the_worker_posts() {
     for game_side in ["after_strip", "session_clear"] {
         ordered(body(combo, game_side), &["PLAN.", "PLAN_POST.install("]);
     }
-    ordered(body(combo, "publish_bar"), &["NAME.lock()", "NAME_POSTED.generation()", "BAR.try_lock()", "bar.helper = helper.hud"]);
-    ordered(body(combo, "hud_tick"), &["BAR.try_lock()", "NAME_POSTED.generation()", "seq_view(bar.run)"]);
+    ordered(body(combo, "publish_bar"), &["NAME.lock()", "NAME_POSTED.generation()", "BAR.write(Bar", "helper: helper.hud"]);
+    ordered(body(combo, "hud_tick"), &["RENDERER.try_lock()", "BAR.with_latest(", "NAME_POSTED.generation()", "seq_view(bar.run)"]);
     ordered(body(combo, "seq_view"), &["BAR_PLAN.try_lock()", "BAR_PLAN_POST.install("]);
     ordered(body(combo, "labels"), &["settle()"]);
     ordered(body(combo, "stage_target"), &["settle()", "STAGED.publish(", "pending = Some((STAGED.generation()"]);
