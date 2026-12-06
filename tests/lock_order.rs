@@ -2278,7 +2278,7 @@ fn frame_fact_publication_defers_busy_before_any_mutation() {
         let tokens = callgraph::lex(snapshot);
         assert!(frame.windows(tokens.len()).any(|window| window == tokens), "{snapshot}");
     }
-    assert!(one("named_macros::hold_panel_fighter").starts_with(&callgraph::lex("let Ok(context) = practice::try_context() else { return; };")),
+    assert!(one("named_macros::hold_panel_fighter").starts_with(&callgraph::lex("if !super::ready() { return; } let Ok(context) = practice::try_context() else { return; };")),
         "panel contention must defer before stop-owner changes");
     for key in ["named_macros::service_character_request", "replay_capture::service_reload_request", "recording_host::service_switch_request"] {
         assert!(one(key).starts_with(&callgraph::lex("let Ok(context) = crate::runtime::roster::character_roster::try_cpu_request_context() else { return; };")),

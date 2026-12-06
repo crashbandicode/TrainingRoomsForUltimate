@@ -113,4 +113,3 @@ fn old_worker_and_frame_cannot_replace_or_acknowledge_the_successors_start() {
     assert!(edge::take(b, 1));
     assert_eq!(edge::pending(b), None);
 }
-

@@ -1155,7 +1155,8 @@ fn departed_work_cannot_act_in_a_new_session() {
         let interrupted = clock.observe();
         let end = clock.player_destroyed().unwrap();
         assert!(!clock.owns(first));
-        clock.sample(clock.observe(), Some(scene), true, true);
+        // This positive report began before destruction. Only a genuinely later on-init may open B.
+        clock.sample(interrupted, Some(scene), true, true);
         assert!(clock.current().is_none());
         clock.finish(end);
         clock.sample(interrupted, Some(scene), true, false);
