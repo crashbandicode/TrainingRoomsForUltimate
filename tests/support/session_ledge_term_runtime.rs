@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use std::cell::Cell;
 
 const BODY: usize = 0x2200;

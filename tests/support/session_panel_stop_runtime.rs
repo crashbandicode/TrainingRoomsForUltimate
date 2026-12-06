@@ -37,8 +37,8 @@ mod state_natives {
     pub fn object_accessor(_: u32) -> usize { ACCESSOR.load(SeqCst) }
 }
 
-#[allow(non_snake_case)]
-mod StopModule {
+use stop_module as StopModule;
+mod stop_module {
     use super::*;
     pub fn is_special_stop(_: *mut BattleObjectModuleAccessor) -> bool {
         if REENTER_GETTER.swap(false, SeqCst) {

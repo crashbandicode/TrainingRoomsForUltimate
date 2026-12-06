@@ -1,4 +1,3 @@
-#![allow(dead_code, unused_imports)]
 use std::sync::{atomic::{AtomicU8, AtomicUsize, Ordering}, Mutex};
 
 mod model {

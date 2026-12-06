@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use std::cell::{Cell, RefCell};
 
 thread_local! {
