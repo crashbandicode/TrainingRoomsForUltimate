@@ -152,9 +152,9 @@ pub(crate) fn busy() -> bool { phase() != IDLE }
 pub(crate) fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
 pub(super) fn wants_sample() -> bool { phase() == RECORDING }
 
-pub(super) fn record_chord() {
+pub(super) fn record_chord(origin: scene::Session) {
     let current = status();
-    if !practice::enabled() || !practice::owned() { return; }
+    if !practice::enabled() || !practice::owned() || scene::receipt() != Some(origin) { return; }
     match current & PHASE {
         ARMED if transition(current, RECORDING) => {
             super::hitbox::expire_trace_receipts();

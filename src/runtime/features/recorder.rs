@@ -451,9 +451,9 @@ pub(crate) unsafe fn tint_player(session: scene::Session, accessor: usize) {
     if super::target_trace::record_chord_owned()
         && crate::runtime::lobby::training::practice::enabled()
         && natives::module_accessor(0) == Some(accessor)
-        && chords::consume(Request::InputRecord)
+        && chords::consume_for(session, Request::InputRecord)
     {
-        super::target_trace::record_chord();
+        super::target_trace::record_chord(session);
     }
     let Some(rgb) = recording_host::player_tint() else { return };
     if load_consts() && natives::module_accessor(0) == Some(accessor) {
@@ -531,9 +531,9 @@ unsafe fn mash_start(session: scene::Session, settings: &RecorderSettings, key: 
 
 /// Record, Play on Player 1, and Play on CPU. The hook only posts the flags.
 unsafe fn chord_step(session: scene::Session, body: Body) -> bool {
-    let play_player = chords::consume(Request::PlayPlayer);
-    let playback = chords::consume(Request::InputPlayback);
-    let record = !super::target_trace::record_chord_owned() && chords::consume(Request::InputRecord);
+    let play_player = chords::consume_for(session, Request::PlayPlayer);
+    let playback = chords::consume_for(session, Request::InputPlayback);
+    let record = !super::target_trace::record_chord_owned() && chords::consume_for(session, Request::InputRecord);
     if super::record_place::wizard_active() {
         return false;
     }

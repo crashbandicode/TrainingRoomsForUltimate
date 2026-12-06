@@ -1597,3 +1597,17 @@ fn tech_surface_replies_keep_the_issuing_practice() {
         .replace("// TECH_SURFACE_ENTRIES", &entries);
     super::roster_request_handoff::run_fixture("session-tech-surface", &fixture);
 }
+
+#[test]
+fn foreign_record_press_survives_a_reused_player_accessor() {
+    let chords = include_str!("../src/runtime/features/chords.rs");
+    let recorder = include_str!("../src/runtime/features/recorder.rs");
+    let trace = include_str!("../src/runtime/features/target_trace.rs");
+    let consumer = ["pub(super) fn consume_for(", "fn consume_owned("].map(|name| item(chords, name)).join("\n");
+    let fixture = include_str!("support/session_record_chord.rs")
+        .replace("// CHORD_OWNER", &consumer)
+        .replace("// TRACE_CAS", item(trace, "fn transition("))
+        .replace("// TRACE_CHORD", item(trace, "pub(super) fn record_chord("))
+        .replace("// TINT_PLAYER", item(recorder, "pub(crate) unsafe fn tint_player("));
+    super::roster_request_handoff::run_fixture("foreign-record-edge", &fixture);
+}
