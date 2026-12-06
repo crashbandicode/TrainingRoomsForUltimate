@@ -11450,7 +11450,7 @@
    "dest": "src/model/stages/training_stage_rotation_policy.rs",
    "crate": "root",
    "src_sha256": "7c87c293b95021b738e748aad978d7e90399781320f8a1cfa1b7b2fde7a81981",
-   "dest_sha256": "d0f2513ba6f0895eb9965e01fa7271cc01be65f0095aecd7ebc91dbb05b62361",
+   "dest_sha256": "17966431403d9fd92df4c082a6116416c806d876247ce5111d23bc574ea6c6d4",
    "widen": true,
    "edits": [
     {
@@ -11591,6 +11591,11 @@
      "old": "            Err(why) => Entry::Refused(why),\n        }\n    }\n\n",
      "new": "            Err(why) => Entry::Refused(why),\n        }\n    }\n\n    /// rc.14: the stage the next genuine entry would prepare (rotation only), for a custom stage's read-ahead.\n    pub fn peek(&self, lists: &crate::engine::stages::custom_stages::Lists) -> Option<Selection> {\n        self.cycle.peek_lists(lists, false)\n    }\n\n",
      "reason": "rc.14 custom stages after cs-proof-2 (the primary 2026-11-15 ~05:18Z: list and data through the game's own save object, never a file): peek: the next entry's stage"
+    },
+    {
+     "old": "pub const TRAINING_MODE: u32 = 0x04040000;\npub const TRAINING_MELEE: u8 = 0x20;",
+     "new": "pub use crate::model::scene::session::{TRAINING_MELEE, TRAINING_MODE};",
+     "reason": "Practice-session ownership, decision 2026-12-06."
     }
    ]
   },

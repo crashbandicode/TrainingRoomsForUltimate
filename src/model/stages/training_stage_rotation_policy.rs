@@ -10,8 +10,7 @@ use crate::engine::stages::lobby_stage_cycle::StageCycle;
 /// The ordinary Training mode word. Melee 0x20 is only required at the loader:
 /// at the character-select transition the melee byte still holds the previous
 /// scene's value (retained diagnostic, TRAINING-ROTATION185 §2).
-pub const TRAINING_MODE: u32 = 0x04040000;
-pub const TRAINING_MELEE: u8 = 0x20;
+pub use crate::model::scene::session::{TRAINING_MELEE, TRAINING_MODE};
 
 /// Exactly the generic loader's Training call: the return inside the loader,
 /// resource slot 0 and the index-0 practice descriptor the native setter fills.

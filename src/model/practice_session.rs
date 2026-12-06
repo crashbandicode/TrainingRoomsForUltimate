@@ -2,7 +2,8 @@
 use super::Scene;
 use core::sync::atomic::{AtomicU64, Ordering};
 use crate::model::lobby_flag;
-use crate::engine::stages::training_stage_rotation_policy::{TRAINING_MELEE, TRAINING_MODE};
+pub const TRAINING_MODE: u32 = 0x0404_0000;
+pub const TRAINING_MELEE: u8 = 0x20;
 
 pub static PRACTICE: PracticeClock = PracticeClock::new();
 
