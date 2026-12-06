@@ -136,6 +136,40 @@ fn cpu01_native_attack_result_releases_input_and_advances_followup() {
     }
 }
 
+#[test]
+fn down_air_submits_the_same_downward_attack_in_both_facings() {
+    for kind in [0x43, 0x44] { // Simon and Richter (13.0.5)
+        for facing in [-1, 1] {
+            let (mut cpu, key) = queued(Action::DAIR);
+            let f = CmdFacts { status: cpu.ids.get(C::StatusFall), situation: Situation::Air,
+                kind, actionable: true, ..CmdFacts::default() };
+            let down = Inject { buttons: ATTACK, stick_y: -1.0, clamped_y: -1.0, ..Inject::NEUTRAL };
+            assert_eq!(cpu.reaction_frame(key, &f, facing, Inject::NEUTRAL), (Some(down), false));
+            let native = CmdFacts { status: cpu.ids.get(C::StatusAttackAir), ..f };
+            assert_eq!(cpu.reaction_frame(key, &native, facing, Inject::NEUTRAL).0,
+                Some(Inject { buttons: 0, ..down }));
+            assert!(cpu.fighters[key.index()].mash.queue.is_empty());
+        }
+    }
+}
+
+/// The native mapper has already resolved this press to an item action.
+/// The CPU must leave its category-1 result intact for every Mash selection.
+#[test]
+fn reaction_keeps_the_games_resolved_command() {
+    let t = Table::with(&[(C::StatusWait, WAIT), (C::FlagAttackN, 1), (C::FlagAttackLw3, 2),
+        (C::FlagAttackHi4, 4), (C::FlagJumpButton, 8), (C::AirKindLw, 3)]);
+    let item_command = 1 << 20;
+    for action in [Action::JAB, Action::D_TILT, Action::U_SMASH, Action::DAIR] {
+        let (mut cpu, key) = cpu_with(t.clone(), &[("mash_state", actions(&[action.0 as usize])),
+            ("mash_triggers", triggers(&[16]))]);
+        let mut f = facts(WAIT);
+        if action.is_aerial() { f.situation = Situation::Air; }
+        let extra = if cpu.wants_commands(key, false) { cpu.command_flags(key, false, &f).bits } else { 0 };
+        assert_eq!(item_command | extra, item_command, "{action:?} overwrote the native input decision");
+    }
+}
+
 fn cpu01_trigger_priority() {
     // tech > clatter > tumble > hitstun > parry > footstool > trump > landing > generic.
     let t = base();
@@ -238,8 +272,10 @@ fn cpu01_a_started_dodge_is_not_pressed_again() {
         let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[usize::from(action.0)])), ("mash_triggers", triggers(&[16]))]);
         let dodging = facts(cpu.ids.get(status));
         for dodge in 1..=3 {
-            let pad = pads(&mut cpu, key, &facts(WAIT));
-            assert_eq!((pad.buttons, pad.stick_x, pad.stick_y), (GUARD, x, y), "{status:?} {dodge} from WAIT");
+            assert_eq!(pads(&mut cpu, key, &facts(WAIT)), Inject { buttons: GUARD, ..Inject::NEUTRAL }, "raise the shield first");
+            let guard = CmdFacts { status: cpu.ids.get(C::StatusGuard), actionable: true, ..facts(WAIT) };
+            let pad = pads(&mut cpu, key, &guard);
+            assert_eq!((pad.buttons, pad.stick_x, pad.stick_y), (GUARD, x, y), "{status:?} {dodge} from Guard");
             assert_eq!(pads(&mut cpu, key, &dodging), Inject::NEUTRAL);
             for n in 1..30 {
                 assert_eq!(frame(&mut cpu, key, &dodging), (None, false), "{status:?} {dodge}: pressed on frame {n}");
@@ -399,6 +435,12 @@ fn cpu01_playback_stops_on_a_triggered_mash() {
     use model::cpu::playback::PlaybackState;
     let (mut cpu, key) = cpu_with(base(), &[("mash_state", actions(&[18])), ("mash_triggers", triggers(&[0]))]);
     cpu.playback = PlaybackState { running: true, ..PlaybackState::default() };
+    let before = cpu.clone();
+    assert!(cpu.reaction_interrupt(key, &facts(DAMAGE)));
+    assert_eq!(cpu, before, "observation cannot advance the queue, press or weighted roll");
+    cpu.settings.playback_mash = false;
+    assert!(!cpu.reaction_interrupt(key, &facts(DAMAGE)));
+    cpu.settings.playback_mash = true;
     assert_eq!(frame(&mut cpu, key, &facts(DAMAGE)), (None, true));
     assert!(cpu.fighters[key.index()].mash.queue.is_empty());
     // After the playback stopped the mash triggers again.

@@ -355,6 +355,21 @@ fn cpu05_shieldstun_native_drop_releases_the_guard_button() {
     }
 }
 
+#[test]
+fn ordinary_ground_attack_releases_guard_through_the_native_drop() {
+    let mut triggers = vec![0; 17];
+    triggers[model::cpu::settings::trigger::DISTANCE_CLOSE as usize] = 1;
+    let (mut cpu, key) = cpu_with(&[mode(3), ("mash_triggers", triggers), ("mash_state", actions(&[18]))]);
+    let guard = guard_facts(8.0);
+    assert_eq!(cpu.reaction_frame(key, &guard, 1, GUARD_PAD).0, Some(Inject::NEUTRAL));
+    let dropping = CmdFacts { status: cpu.ids.get(C::StatusGuardOff), actionable: false, ..guard };
+    assert_eq!(cpu.reaction_frame(key, &dropping, 1, GUARD_PAD).0, Some(Inject::NEUTRAL));
+    assert_eq!(cpu.guard_button(key, true), ButtonAnswer::Original);
+    let standing = CmdFacts { status: WAIT, ..guard };
+    assert_eq!(cpu.reaction_frame(key, &standing, 1, Inject::NEUTRAL).0,
+        Some(Inject { buttons: 1, ..Inject::NEUTRAL }));
+}
+
 fn cpu05_shieldstun_override() {
     // The shieldstun override replaces mash_state; without it the trigger buffers mash_state; with
     // neither nothing is buffered.

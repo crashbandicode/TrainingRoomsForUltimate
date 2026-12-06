@@ -7,7 +7,7 @@ use crate::model::recording::Inject;
 const ATTACK: u32 = 0x1;
 const SPECIAL: u32 = 0x2;
 pub(super) const JUMP: u32 = 0x4;
-const GUARD: u32 = 0x8;
+pub(super) const GUARD: u32 = 0x8;
 const GRAB: u32 = 0x10;
 
 // A partial deflection for tilt rather than the full deflection used for a smash.
@@ -55,7 +55,10 @@ pub(super) fn sample(action: Action, facing: i8, phase: PadPhase) -> Option<Inje
         PadPhase::Jump => pad(JUMP, 0.0, 0.0),
         PadPhase::Dash => pad(0, forward, 0.0),
         PadPhase::DashAttack => pad(ATTACK, 0.0, 0.0),
-        PadPhase::Action { air_dodge, attack_angle } => match action {
+        PadPhase::Action {
+            air_dodge,
+            attack_angle,
+        } => match action {
             Action::AIR_DODGE => {
                 let (x, y) = air_dodge.unwrap_or((0.0, 0.0));
                 pad(GUARD, x, y)
