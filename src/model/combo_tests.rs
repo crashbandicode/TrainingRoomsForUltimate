@@ -301,7 +301,7 @@ fn with_target() -> Helper {
 fn a_hit_combo_load_is_not_deferred() {
     let mut helper = with_target();
     let settings = Settings { load_after: true, ..ON };
-    helper.settings = settings;
+    helper.hud.settings = settings;
     let summary = Summary { outcome: Outcome::Completed, graded: 1, true_links: 1,
         total: 1, clean: true, fault: None };
     helper.record(summary, &mut Out::default());
@@ -321,9 +321,9 @@ fn two_provisional_results_restore_a_distinct_full_history_in_order() {
         outcome: Outcome::Completed, graded: RESULTS as u8, true_links: i as u8,
         total: RESULTS as u8, clean: true, fault: None,
     }));
-    helper.results = history;
-    helper.streak = RESULTS as u16;
-    helper.best = (RESULTS - 1) as u8;
+    helper.hud.results = history;
+    helper.hud.streak = RESULTS as u16;
+    helper.hud.best = (RESULTS - 1) as u8;
     let failed = Summary { outcome: Outcome::Completed, graded: 1, true_links: 0,
         total: 1, clean: false, fault: Some((0, Reason::Missing(Button::Special))) };
     helper.input.step(Snap { buttons: 0x8, ..Snap::empty(1) });
@@ -372,14 +372,14 @@ fn a_new_final_result_keeps_an_older_deferred_load() {
     helper.set_target(Some(target));
     let failed = Summary { outcome: Outcome::Completed, graded: 1, true_links: 0,
         total: 1, clean: false, fault: Some((0, Reason::Missing(Button::Special))) };
-    helper.settings.load_after = true;
+    helper.hud.settings.load_after = true;
     helper.input.step(Snap { buttons: 0x8, ..Snap::empty(1) });
     helper.record(failed, &mut Out::default());
     assert!(!helper.pending_load);
     helper.input.restart();
     helper.input.step(Snap { buttons: 0x9, ..Snap::empty(30) });
     helper.input.step(Snap { buttons: 0x8, ..Snap::empty(31) });
-    helper.settings.load_after = false;
+    helper.hud.settings.load_after = false;
     helper.record(failed, &mut Out::default());
     assert!(helper.pending_load);
     assert!(helper.provisional.iter().all(Option::is_none));
