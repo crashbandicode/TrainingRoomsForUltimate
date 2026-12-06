@@ -18,6 +18,7 @@ import routes
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import climbers_trace
+import practice_observation
 
 
 ROOT = "user/sdmc/ultimate/TrainingRooms"
@@ -77,7 +78,10 @@ def observe(ctx, provider, expected, *, after=None, cap=8):
     try:
         while True:
             ctx.check_stop()
-            data = native_picker.wait_sample(io, provider, deadline, after)
+            if provider in practice_observation.PROVIDERS:
+                data = practice_observation.observe(io, provider, max(.01, deadline - time.monotonic()), after)
+            else:
+                data = native_picker.wait_sample(io, provider, deadline, after)
             if all(data.values.get(name) == value for name, value in expected.items()):
                 return data
             if time.monotonic() >= deadline:

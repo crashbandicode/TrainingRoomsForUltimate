@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import json
 import sys
 import unittest
+import zlib
 from unittest.mock import Mock, patch
 
 playbook = Path(sys.argv.pop(1))
@@ -13,6 +14,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(playbook / "tools/eden
 import attend
 import climbers_trace
 import steps
+import state_gate
 
 
 def fixture():
@@ -356,6 +358,95 @@ class StockTests(unittest.TestCase):
         self.assertFalse(steps.live_vs({"scene": {**scene, "netplay": True}}))
         self.assertFalse(steps.live_vs({"scene": {**scene, "init": False}}))
         self.assertFalse(steps.live_vs({"scene": {**scene, "ldn": "waiting"}}))
+
+
+
+
+
+PRACTICE_BOOT = "0x00000000000005f3"
+MENU_CAPTURE = {
+    "scene": "training", "open": "0", "recording.capture.role": "cpu", "playback.indicator": "",
+}
+PRACTICE_IDLE = {"game": "none", "phase": "idle", "cpu.1.ai_thinks": "120"}
+
+
+class FencedPracticeIO:
+    """Recorded bridge framing, including the provider-body CRC and no picker fields."""
+    def __init__(self, path):
+        self.path = path
+        path.touch()
+        self.cursor = steps.routes.LogCursor(path, hold=False)
+        self.connection = 0
+        self.queued = None
+
+    def queue(self, values, *, revision, boot=PRACTICE_BOOT, reconnect=False):
+        self.queued = (values, revision, boot, reconnect)
+
+    def read(self, provider, cap):
+        values, rev, boot, reconnect = self.queued
+        payload = [f"schema={provider}/1", *(f"{key}={value}" for key, value in values.items())]
+        stamp = " frame=83 wall=4593"
+        crc = zlib.crc32("\n".join(payload).encode())
+        rows = [f"[Bridge] state begin name={provider} schema={provider}/1 rev={rev} boot={boot} "
+                f"lines={len(payload)} filtered=0{stamp}",
+                *(f"[Bridge] state.{i} {item}{stamp}" for i, item in enumerate(payload)),
+                f"[Bridge] state end name={provider} rev={rev} crc={crc:08x}{stamp}"]
+        if reconnect:
+            rows.insert(0, "[Adapter] reconnect")
+            self.connection += 1
+        with self.path.open("a", encoding="utf-8") as log:
+            log.write("\n".join(rows) + "\n")
+        parsed = state_gate.latest("\n".join(self.cursor.read()), provider)
+        return steps.native_picker.Sample(parsed, self.connection)
+
+
+class PracticeObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "bridge.log"
+
+    def reply(self, provider, values, *, revision=11, prior=None, boot=PRACTICE_BOOT, reconnect=False):
+        io = FencedPracticeIO(self.path)
+        io.queue(values, revision=revision, boot=boot, reconnect=reconnect)
+        return steps.practice_observation.observe(io, provider, 1, prior)
+
+    def test_menu_capture_and_idle_have_no_picker_observation_field(self):
+        active = self.reply("tr.menu", MENU_CAPTURE)
+        idle = self.reply("tr.menu", MENU_CAPTURE | {"recording.capture.role": ""}, revision=12, prior=active)
+        self.assertEqual(active.clock[:2], (PRACTICE_BOOT, 11))
+        self.assertGreater(idle.clock[1:], active.clock[1:])
+        self.assertEqual(idle.values["recording.capture.role"], "")
+
+    def test_same_practice_payload_and_revision_are_read_fresh(self):
+        first = self.reply("tr.practice", PRACTICE_IDLE)
+        later = self.reply("tr.practice", PRACTICE_IDLE, prior=first)
+        self.assertEqual(later.clock[:2], first.clock[:2])
+        self.assertGreater(later.clock[2], first.clock[2])
+
+    def test_changed_payload_cannot_reuse_the_revision(self):
+        prior = self.reply("tr.practice", PRACTICE_IDLE)
+        with self.assertRaisesRegex(RuntimeError, "contradictory practice reply"):
+            self.reply("tr.practice", PRACTICE_IDLE | {"cpu.1.ai_thinks": "121"}, prior=prior)
+
+    def test_reconnect_between_independently_fenced_replies_is_refused(self):
+        prior = self.reply("tr.menu", MENU_CAPTURE)
+        with self.path.open("a", encoding="utf-8") as out:
+            out.write("[Adapter] reconnect\n")
+        with self.assertRaisesRegex(RuntimeError, "reconnected"):
+            self.reply("tr.menu", MENU_CAPTURE, revision=12, prior=prior)
+
+    def test_boot_and_log_epoch_changes_are_refused(self):
+        prior = self.reply("tr.practice", PRACTICE_IDLE)
+        with self.assertRaisesRegex(RuntimeError, "boot, log epoch or reply order changed"):
+            self.reply("tr.practice", PRACTICE_IDLE, prior=prior, boot="0x00000000000005f4")
+        self.path.rename(self.path.with_suffix(".old"))
+        with self.assertRaisesRegex(RuntimeError, "boot, log epoch or reply order changed"):
+            self.reply("tr.practice", PRACTICE_IDLE, prior=prior)
+
+    def test_reconnect_during_direct_read_is_refused(self):
+        with self.assertRaisesRegex(RuntimeError, "connection changed during its fenced read"):
+            self.reply("tr.menu", MENU_CAPTURE, reconnect=True)
 
 
 if __name__ == "__main__":

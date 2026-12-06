@@ -179,6 +179,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "steps.py", output / "steps.py")
     shutil.copy2(HERE / "climbers_trace.py", output / "climbers_trace.py")
+    shutil.copy2(HERE / "practice_observation.py", output / "practice_observation.py")
     if attended:
         shutil.copy2(HERE / "attend.py", output / "attend.py")
     (output / "segments").mkdir()
