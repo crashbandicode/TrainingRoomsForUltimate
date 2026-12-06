@@ -626,6 +626,7 @@ pub(super) unsafe fn load(id: u32, origin: Option<crate::runtime::scene::Session
     if index > 2 {
         return Err("rule index out of range");
     }
+    // restriction: native-request-owner
     let mode = super::game_mode::current().ok_or("stage mode unavailable")?;
     let live = || admitted() && super::game_mode::current() == Some(mode)
         && origin.is_none_or(|s| crate::runtime::scene::receipt() == Some(s))

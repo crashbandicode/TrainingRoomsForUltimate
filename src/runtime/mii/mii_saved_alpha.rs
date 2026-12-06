@@ -716,6 +716,7 @@ unsafe fn submit_saved_intent(
             refresh_work(&s);
         }
         drop(s);
+        // restriction: native-request-owner
         finish_install(token, "saved Mii alpha refused before native reload");
         notice(match error {
             native::ApplyError::Unwritten(reason) => reason,

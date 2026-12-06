@@ -2606,6 +2606,7 @@ unsafe fn waiting_icon_in(listener: *const u8, owner: u32, kind: u32, base: usiz
     let assign: unsafe extern "C" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);
     // Only the texture binding changes; partner descriptor, damage and CSS
     // stay native. Native setter retains/releases the texture reference.
+    // restriction: native-request-owner
     if !permitted() { return Err("waiting card unavailable"); }
     assign(icon, image);
     Ok(costume)

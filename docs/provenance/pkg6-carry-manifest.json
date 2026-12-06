@@ -14702,7 +14702,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "044b403f04d1d69203857f3b4119310e10386c08993efa4fc5a1497519738255",
+   "dest_sha256": "9d6b92cd69b53f5fcf79182214fa40ee4570eee6ded109168ea3c28502b7322d",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -17280,6 +17280,11 @@
      "reason": "Separate the ordinary roster stack frame from the Mii service dispatch",
      "old": "    sources::service(origin, ctx, entry, owner);\n    mii_hud_portrait::service(entry, owner);\n    republish_after_rebuild(entry, owner);\n    service_body(origin,entry,owner,ctx.caller_lr());\n}\n\nunsafe fn service_body(origin:Option<scene::Session>,entry:*mut u8,owner:u32,_caller_lr:usize) {\n    if !matches!(owner, 0 | 1 | 4) {\n        return;\n    }\n    let role = if owner == 0 { Role::Player } else { Role::Cpu };\n    mii_catalog_request::service();\n    mii_auto_init::service(entry,owner);\n    mii_replay::service(entry,owner);\n    if mii_ordinary_player::service(origin,entry,owner){return;}\n    if mii_ordinary_cpu::service(origin,entry,owner){return;}\n    if mii_saved_alpha::service(origin,entry,owner){return;}\n    let active = state_for(role).lock().active;\n    if let Some(mut active) = active {\n        if active.entry != entry as usize || active.scope.owner != owner {\n",
      "new": "    sources::service(origin, ctx, entry, owner);\n    mii_hud_portrait::service(entry, owner);\n    republish_after_rebuild(entry, owner);\n    if !matches!(owner, 0 | 1 | 4) {\n        return;\n    }\n    mii_catalog_request::service();\n    mii_auto_init::service(entry,owner);\n    mii_replay::service(entry,owner);\n    if mii_ordinary_player::service(origin,entry,owner){return;}\n    if mii_ordinary_cpu::service(origin,entry,owner){return;}\n    if mii_saved_alpha::service(origin,entry,owner){return;}\n    service_body(origin,entry,owner,ctx.caller_lr());\n}\n\n// The ordinary roster's local snapshots must not sit under the Mii install/service frames.\n#[inline(never)]\nunsafe fn service_body(origin:Option<scene::Session>,entry:*mut u8,owner:u32,_caller_lr:usize) {\n    let role = if owner == 0 { Role::Player } else { Role::Cpu };\n    let active = state_for(role).lock().active;\n    if let Some(mut active) = active {\n        if active.entry != entry as usize || active.scope.owner != owner {\n"
+    },
+    {
+     "reason": "Cite the approved native owner rule at the three affected refusals",
+     "old": "    let assign: unsafe extern \"C\" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);\n    // Only the texture binding changes; partner descriptor, damage and CSS\n    // stay native. Native setter retains/releases the texture reference.\n    if !permitted() { return Err(\"waiting card unavailable\"); }\n    assign(icon, image);\n    Ok(costume)\n",
+     "new": "    let assign: unsafe extern \"C\" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);\n    // Only the texture binding changes; partner descriptor, damage and CSS\n    // stay native. Native setter retains/releases the texture reference.\n    // restriction: native-request-owner\n    if !permitted() { return Err(\"waiting card unavailable\"); }\n    assign(icon, image);\n    Ok(costume)\n"
     }
    ]
   },
@@ -32432,7 +32437,7 @@
    "dest": "src/runtime/mii/mii_saved_alpha.rs",
    "crate": "root",
    "src_sha256": "11c19c8277d129eeb64184454664d43c1a1fa00a2ea086c79667923de78649a8",
-   "dest_sha256": "9b1c7464e2f09cbca36a765df380519acfb668679a969992f44cfb769425356f",
+   "dest_sha256": "964e35a83fc61375725331a92f04142cc7cfd52dbed68b43094fd3def541aff3",
    "edits": [
     {
      "old": "pub(super) fn init(base: usize) {",
@@ -32852,6 +32857,11 @@
      "reason": "Bind visible reload and saved Mii publication to the issuing actor",
      "old": "    saw_reload: bool,\n    departed: bool,\n}\n#[derive(Clone, Copy)]\nenum Intent {\n    Select(Action),\n    Cycle,\n",
      "new": "    saw_reload: bool,\n    departed: bool,\n}\n#[derive(Clone, Copy, PartialEq, Eq)]\nenum Intent {\n    Select(Action),\n    Cycle,\n"
+    },
+    {
+     "reason": "Cite the approved native owner rule at the three affected refusals",
+     "old": "            refresh_work(&s);\n        }\n        drop(s);\n        finish_install(token, \"saved Mii alpha refused before native reload\");\n        notice(match error {\n            native::ApplyError::Unwritten(reason) => reason,\n",
+     "new": "            refresh_work(&s);\n        }\n        drop(s);\n        // restriction: native-request-owner\n        finish_install(token, \"saved Mii alpha refused before native reload\");\n        notice(match error {\n            native::ApplyError::Unwritten(reason) => reason,\n"
     }
    ]
   },
