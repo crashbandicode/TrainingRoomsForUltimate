@@ -236,12 +236,14 @@ enum Stage { Requested, Leased, Issued }
 
 #[derive(Clone, Copy)]
 struct Pending {
+    origin: crate::runtime::scene::Session,
     entry: usize, kind: u32, generation: u64, logical: u32, physical: u32, layout: Layout, intent: Intent,
     defer_hud: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Job {
+    origin: crate::runtime::scene::Session,
     entry: usize, kind: u32, generation: u64, logical: u32, intent: Intent, stage: Stage,
     /// Physical owner (Training 0/1, waiting 0/4) and the layout the request was made in.
     physical: u32, layout: Layout,
@@ -326,7 +328,7 @@ fn refuse_once(state: &mut State, owner: usize, bit: u32, reason: &str) {
 
 fn new_job(p: Pending, owner: usize) -> Job {
     Job {
-        entry: p.entry, kind: p.kind, generation: p.generation, logical: p.logical, intent: p.intent,
+        origin: p.origin, entry: p.entry, kind: p.kind, generation: p.generation, logical: p.logical, intent: p.intent,
         physical: p.physical, layout: p.layout,
         stage: Stage::Requested,
         holder: Holder { category: HOLDER_CATEGORY, id: owner as u64 | (p.generation << 8) },
@@ -484,6 +486,7 @@ pub(super) unsafe fn request(
     if !ACTIVE.load(Ordering::Acquire) {
         return false;
     }
+    let Some(origin) = crate::runtime::scene::receipt() else { return false; };
     // Every publication for this owner, Mii or not, supersedes the exact portrait
     // retained for native reset: a same-class Mii can carry another configuration.
     forget_shown(owner);
@@ -505,13 +508,13 @@ pub(super) unsafe fn request(
     let Some(logical) = logical_owner(layout, owner) else { return false; };
     let in_scope = practice_scope(owner);
     let pending = Pending {
-        entry: entry as usize, kind, generation, logical: logical as u32, physical: owner, layout, intent, defer_hud,
+        origin, entry: entry as usize, kind, generation, logical: logical as u32, physical: owner, layout, intent, defer_hud,
     };
     let o = logical;
     let mut released = None;
     let accepted = {
         let mut s = STATE.lock();
-        if s.bootstrap.is_some_and(|p| p.phase != PipelinePhase::Live) { return false; }
+        if !crate::runtime::scene::PRACTICE.owns(origin) || s.bootstrap.is_some_and(|p| p.phase != PipelinePhase::Live) { return false; }
         if !in_scope {
             refuse_once(&mut s, o, REFUSE_SCOPE, "portrait scope is native Training or a qualified waiting room (local wireless, Quickplay); other scenes are unsupported");
             return false;
@@ -795,7 +798,7 @@ unsafe fn job_tick(base: usize, owner: usize, entry: usize, svc: Option<ServiceC
                 }
             }
             let avoid = STATE.lock().own.source_exclusions(owner, job.layout == Layout::Training);
-            match sources::prepare_portrait(CHANNEL_BASE + owner, job.kind, c, job.holder, avoid) {
+            match sources::prepare_portrait(job.origin, CHANNEL_BASE + owner, job.kind, c, job.holder, avoid) {
                 Ok(Some(lease)) => {
                     let Some(helper_entry) = native_source::entry(lease.slot) else {
                         sources::release(lease);
@@ -804,7 +807,7 @@ unsafe fn job_tick(base: usize, owner: usize, entry: usize, svc: Option<ServiceC
                     sources::retain_portrait(lease);
                     let mut s = STATE.lock();
                     if let Some(current) = s.jobs[owner].as_mut() {
-                        if current.generation == job.generation && current.stage == Stage::Requested {
+                        if crate::runtime::scene::PRACTICE.owns(job.origin) && current.origin == job.origin && current.generation == job.generation && current.stage == Stage::Requested {
                             current.stage = Stage::Leased;
                             current.lease = Some(lease);
                             current.helper = lease.slot;
@@ -878,7 +881,7 @@ unsafe fn job_tick(base: usize, owner: usize, entry: usize, svc: Option<ServiceC
 }
 
 unsafe fn owner_valid(job: &Job) -> bool {
-    owner_current(job.logical, job.layout, job.physical, job.entry, job.kind, job.generation)
+    crate::runtime::scene::receipt() == Some(job.origin) && owner_current(job.logical, job.layout, job.physical, job.entry, job.kind, job.generation)
 }
 
 /// The publication is still this owner's live body in its layout and generation.
@@ -1559,7 +1562,7 @@ unsafe fn finish_job(base: usize, svc: Option<ServiceCallback>, owner: usize, te
         job
     };
     let Some(job) = job else { return; };
-    if fallback {
+    if fallback && crate::runtime::scene::receipt() == Some(job.origin) {
         trace!("[MiiPortrait] owner={} HUD refresh fallback kind=0x{:x} reason=\"{}\"", job.physical, job.kind, reason);
         paint_hud(job.entry, job.physical, job.kind);
     }

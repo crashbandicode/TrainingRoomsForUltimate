@@ -19,6 +19,7 @@ enum Phase {
 }
 
 struct Gate {
+    origin: Option<crate::runtime::scene::Session>,
     previous: Option<u32>,
     phase: Phase,
     seen: u32,
@@ -35,6 +36,7 @@ struct Gate {
 impl Gate {
     const fn empty() -> Self {
         Self {
+            origin: None,
             previous: None,
             phase: Phase::Idle,
             seen: 0,
@@ -155,6 +157,7 @@ pub(crate) fn seat_member(slot: u32) -> Option<(u32, Option<Configuration>)> {
 /// The armed Reload of `slot`: the kind and the exact-Mii configuration it loads.
 pub(crate) fn override_seat(slot: u32) -> Option<(u32, Option<Configuration>)> {
     let gate = GATE.lock();
+    if !gate.origin.is_some_and(|s| crate::runtime::scene::PRACTICE.owns(s)) { return None; }
     [gate.armed2, gate.armed3]
         .into_iter()
         .flatten()
@@ -193,8 +196,16 @@ pub(crate) fn block_new_load(slot: u32) -> bool {
     matches!(slot, 2 | 3) && GATE.lock().phase != Phase::Idle
 }
 
-pub(crate) fn observe_quantity(quantity: Option<u32>) -> Seen {
+pub(crate) fn observe_quantity(origin: crate::runtime::scene::Session, quantity: Option<u32>) -> Seen {
     let mut gate = GATE.lock();
+    if !crate::runtime::scene::PRACTICE.owns(origin) { return Seen { previous: None, changed: false, fixed: [None; 2] }; }
+    if gate.origin != Some(origin) {
+        let members = gate.members;
+        *gate = Gate::empty();
+        gate.members = members;
+        gate.origin = Some(origin);
+        publish_live(&gate);
+    }
     let previous = gate.previous;
     let changed = previous != quantity;
     if changed {
@@ -209,11 +220,12 @@ pub(crate) fn observe_quantity(quantity: Option<u32>) -> Seen {
 }
 
 /// Remember a raise. When `pause_open` is false the caller applies Activate itself.
-pub(crate) fn begin_raise(decision: Decision, frame: u32, pause_open: bool) {
+pub(crate) fn begin_raise(origin: crate::runtime::scene::Session, decision: Decision, frame: u32, pause_open: bool) {
     if !decision.hold_installs {
         return;
     }
     let mut gate = GATE.lock();
+    if !crate::runtime::scene::PRACTICE.owns(origin) || gate.origin != Some(origin) { return; }
     gate.seen = frame;
     // One raise seen in steps before the same close (1→2, then 2→3): keep what the earlier step decided.
     gate.decision = if gate.phase == Phase::Paused {
@@ -235,9 +247,9 @@ pub(crate) fn decision() -> Decision {
 }
 
 /// Advance the stored raise. `Activate` is returned once, on the close; `Reload` once, on a later frame.
-pub(crate) fn poll(frame: u32, pause_open: bool) -> Step {
+pub(crate) fn poll(origin: crate::runtime::scene::Session, frame: u32, pause_open: bool) -> Step {
     let mut gate = GATE.lock();
-    if gate.phase == Phase::Idle || pause_open {
+    if !crate::runtime::scene::PRACTICE.owns(origin) || gate.origin != Some(origin) || gate.phase == Phase::Idle || pause_open {
         return Step::Wait;
     }
     if gate.phase == Phase::Paused {

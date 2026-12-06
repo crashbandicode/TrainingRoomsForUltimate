@@ -1370,8 +1370,9 @@ unsafe fn service(ctx: &ServiceEntryContext, entry: *mut u8) {
         return;
     }
     let owner = read::<u32>(entry, 0xe0);
+    let origin = crate::runtime::scene::receipt();
     body_bank::service(entry, owner);
-    sources::service(ctx, entry, owner);
+    sources::service(origin, ctx, entry, owner);
     mii_hud_portrait::service(entry, owner);
     republish_after_rebuild(entry, owner);
     service_body(entry,owner,ctx.caller_lr());
@@ -2076,8 +2077,13 @@ struct PortraitEvent {
 /// later portrait service are both the 650010 entry callback, so a deferred
 /// refresh uses that same callback and does not hop threads.
 unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
+    let Some(origin) = crate::runtime::scene::receipt() else { return; };
+    refresh_hud_in(origin, entry, owner, kind);
+}
+
+unsafe fn refresh_hud_in(origin: crate::runtime::scene::Session, entry: *const u8, owner: u32, kind: u32) {
     let role = if owner == 0 { Role::Player } else { Role::Cpu };
-    let current_scope = scope(role);
+    let current_scope = scope(role).filter(|s| s.session == origin);
     let waiting_cpu = owner == 4 && current_scope.is_some_and(|s| s.owner == owner);
     let ordinary = owner <= 3 && current_scope.is_some_and(|s| s.mode == 0x04040000);
     if !ordinary && !waiting_cpu {
@@ -2162,11 +2168,12 @@ unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
         trace!("[CharacterRoster] HUD skipped: invalid dispatch depth");
         return;
     }
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
     crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, depth + 1);
     let mut node = read::<*const u8>(sentinel, 0);
     let mut delivered = 0;
     let mut visited = 0;
-    while node != sentinel && aligned(node) && visited < 64 {
+    while node != sentinel && aligned(node) && visited < 64 && crate::runtime::scene::receipt() == Some(origin) {
         visited += 1;
         let listener = read::<*mut u8>(node, 0x10);
         if aligned(listener) {
@@ -2185,18 +2192,19 @@ unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
             && read::<usize>((base + 0x5063320) as *const u8, 0x18) == base + 0x1378ad0
         {
             if waiting_cpu {
-                refresh_waiting_icon(listener, owner, kind, base);
+                refresh_waiting_icon(origin, listener, owner, kind, base);
             } else {
                 let invoke: unsafe extern "C" fn(*mut u8, *const PortraitEvent) =
                     std::mem::transmute(base + 0x1378ad0);
                 let hud = pointer_chain(base as *const u8, &[0x52c3420, 8, 0])
                     .map_or(0, |root| root as usize);
                 native_hud_refresh::without_roster_animation(hud, owner, || {
-                    invoke(listener, &event);
+                    if crate::runtime::scene::receipt() == Some(origin) { invoke(listener, &event); }
                 });
             }
             delivered += 1;
         }
+        if crate::runtime::scene::receipt() != Some(origin) { break; }
         node = read::<*const u8>(node, 0);
     }
     let remaining = read::<u32>(manager, 0x18) - 1;
@@ -2253,8 +2261,8 @@ pub(crate) unsafe fn trace_event_listeners(label: &str, event_type: u32) {
 /// Waiting HUD construction at 14ede24 uses the same eight-record presentation
 /// table as ordinary Training, with a distinct inner vtable. Check that fresh
 /// registry-owned object before admitting CPU4; never cache a pane or HUD pointer.
-unsafe fn refresh_waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) {
-    match waiting_icon(listener, owner, kind, base) {
+unsafe fn refresh_waiting_icon(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) {
+    match waiting_icon_in(origin, listener, owner, kind, base) {
         Ok(costume) => trace!(
             "[CharacterRoster] waiting icon owner={} kind=0x{:x} refreshed=true costume={}",
             owner,
@@ -2461,6 +2469,11 @@ unsafe fn waiting_partner_icon(
 /// entry allocation hands the descriptor (`0x14ec1f8–0x14ec204` → `R+0x64`) and Training's portrait setter `0x13639d0`
 /// reads (`crate::engine::swap::swap_model::presentation`). Returns the costume bound.
 unsafe fn waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {
+    let origin = crate::runtime::scene::receipt().ok_or("waiting card unavailable")?;
+    waiting_icon_in(origin, listener, owner, kind, base)
+}
+
+unsafe fn waiting_icon_in(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {
     use crate::engine::swap::swap_model::presentation as model;
     let (icon, ui) = waiting_partner_icon(listener, owner, base, true).ok_or("waiting card unavailable")?;
     let costume = model::waiting_icon_costume(kind, row_colour(base, owner));
@@ -2475,6 +2488,7 @@ unsafe fn waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) 
     let assign: unsafe extern "C" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);
     // Only the texture binding changes; partner descriptor, damage and CSS
     // stay native. Native setter retains/releases the texture reference.
+    if crate::runtime::scene::receipt() != Some(origin) { return Err("waiting card unavailable"); }
     assign(icon, image);
     Ok(costume)
 }

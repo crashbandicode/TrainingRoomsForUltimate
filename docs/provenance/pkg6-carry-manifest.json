@@ -13684,7 +13684,7 @@
    "dest": "src/runtime/roster/native_source.rs",
    "crate": "root",
    "src_sha256": "d2032bebfb4f473403e59ba25632d2000ba80efb17de006d9d13bff2dad4767b",
-   "dest_sha256": "00c76a4ab86447b0ba2ea6387ad771b552a5aaa2b9f6bc1f267fa19ae69668be",
+   "dest_sha256": "4091d25fb71f7c1c71ae02b048170c2bcc0fb1bfe0cd4075062e665a8ec5faa0",
    "edits": [
     {
      "old": "pub unsafe fn training_cpu_quantity() -> Option<u32> {\n    if !crate::runtime::compat::common::is_native_training_mode() || BASE.load(Ordering::Acquire) == 0 {",
@@ -13825,6 +13825,16 @@
      "old": "    let base = BASE.load(Ordering::Acquire);\n    let archive_ready: unsafe extern \"C\" fn(*mut u8) -> bool =\n        std::mem::transmute(base + 0x17e2880);\n    if read::<u32>(owner, 0x58) != kind || !archive_ready(owner) { return None; }\n    let forms = Forms::starting(kind);\n    for member in forms.kinds.iter().copied().take(forms.count as usize) {\n        if !typed_ready(kind, member) { return None; }\n",
      "new": "    let base = BASE.load(Ordering::Acquire);\n    let archive_ready: unsafe extern \"C\" fn(*mut u8) -> bool =\n        std::mem::transmute(base + 0x17e2880);\n    if read_native::<u32>(owner, 0x58) != kind || !archive_ready(owner) { return None; }\n    let forms = Forms::starting(kind);\n    for member in forms.kinds.iter().copied().take(forms.count as usize) {\n        if !typed_ready(kind, member) { return None; }\n",
      "reason": "RC15 reviewed menu integration (4e972211) composed with accepted-intent API: carry fresh eligibility through Mii readiness; preserve Busy before mutation and propagate consumed loader acceptance. Explicit native-read alias preserves its actual declaring module for the hook audit."
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        kinds: forms.kinds,\n        actor_count: forms.actor_count,\n    });\n    native_fighter_install::install(\n        BASE.load(Ordering::Acquire),\n        current,\n        &descriptor,\n        flags,\n    );\n}\n",
+     "new": "        kinds: forms.kinds,\n        actor_count: forms.actor_count,\n    });\n    if crate::runtime::scene::receipt() != Some(origin) { return false; }\n    native_fighter_install::install(\n        BASE.load(Ordering::Acquire),\n        current,\n        &descriptor,\n        flags,\n    );\n    true\n}\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// Invoke only from this entry's native loader callback, after the caller has\n/// acquired the shared install gate and proven this source is not leased.\npub unsafe fn install(current: *mut u8, kind: u32) {\n    install_with(current, kind, native_fighter_install::Flags::Parked);\n}\n\nunsafe fn install_with(current: *mut u8, kind: u32, flags: native_fighter_install::Flags) {\n    let forms = Forms::starting(kind);\n    let mut descriptor = native_fighter_install::Descriptor::copy_from(current);\n    descriptor.request_group(native_fighter_install::Group {\n",
+     "new": "\n/// Invoke only from this entry's native loader callback, after the caller has\n/// acquired the shared install gate and proven this source is not leased.\npub unsafe fn install(origin: crate::runtime::scene::Session, current: *mut u8, kind: u32) -> bool {\n    install_with(origin, current, kind, native_fighter_install::Flags::Parked)\n}\n\nunsafe fn install_with(origin: crate::runtime::scene::Session, current: *mut u8, kind: u32, flags: native_fighter_install::Flags) -> bool {\n    if crate::runtime::scene::receipt() != Some(origin) { return false; }\n    let forms = Forms::starting(kind);\n    let mut descriptor = native_fighter_install::Descriptor::copy_from(current);\n    descriptor.request_group(native_fighter_install::Group {\n"
     }
    ]
   },
@@ -14202,7 +14212,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "0349109289364426f32cfa3dc895af4fba2f1a15cf84d0dd707ea0baf3cf129a",
+   "dest_sha256": "76c324b498c503edfd59ed95b1040d6027d4cb0794420f091134d6f937657dff",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16610,6 +16620,41 @@
      "reason": "Carry the issuing practice through reset and stored costume admission.",
      "old": "}\n\n/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = FighterLook::exact(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    matches!(queue_owned(role, Selection::Direct(pick), false, true, Requester::SavedCostume), Admission::Accepted | Admission::Superseded)\n}\n\npub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {\n",
      "new": "}\n\n/// Restore the checked palette from a state; either role can request a one-off load.\npub(in crate::runtime) fn request_saved_costume(origin: crate::runtime::scene::Session, player: bool, kind: u32, costume: u8) -> bool {\n    let Some(pick) = FighterLook::exact(kind, costume) else { return false; };\n    let role = if player { Role::Player } else { Role::Cpu };\n    let admitted = queue_admitted_with(role, Selection::Direct(pick), false, true, Requester::SavedCostume,\n        || setting(&MENU), || scope(role).filter(|scope| scope.session == origin));\n    matches!(admitted, Admission::Accepted | Admission::Superseded)\n}\n\npub(in crate::runtime) fn saved_costume_pending(player: bool) -> bool {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    let assign: unsafe extern \"C\" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);\n    // Only the texture binding changes; partner descriptor, damage and CSS\n    // stay native. Native setter retains/releases the texture reference.\n    assign(icon, image);\n    Ok(costume)\n}\n",
+     "new": "    let assign: unsafe extern \"C\" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);\n    // Only the texture binding changes; partner descriptor, damage and CSS\n    // stay native. Native setter retains/releases the texture reference.\n    if crate::runtime::scene::receipt() != Some(origin) { return Err(\"waiting card unavailable\"); }\n    assign(icon, image);\n    Ok(costume)\n}\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// entry allocation hands the descriptor (`0x14ec1f8\u20130x14ec204` \u2192 `R+0x64`) and Training's portrait setter `0x13639d0`\n/// reads (`crate::engine::swap::swap_model::presentation`). Returns the costume bound.\nunsafe fn waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {\n    use crate::engine::swap::swap_model::presentation as model;\n    let (icon, ui) = waiting_partner_icon(listener, owner, base, true).ok_or(\"waiting card unavailable\")?;\n    let costume = model::waiting_icon_costume(kind, row_colour(base, owner));\n",
+     "new": "/// entry allocation hands the descriptor (`0x14ec1f8\u20130x14ec204` \u2192 `R+0x64`) and Training's portrait setter `0x13639d0`\n/// reads (`crate::engine::swap::swap_model::presentation`). Returns the costume bound.\nunsafe fn waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {\n    let origin = crate::runtime::scene::receipt().ok_or(\"waiting card unavailable\")?;\n    waiting_icon_in(origin, listener, owner, kind, base)\n}\n\nunsafe fn waiting_icon_in(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {\n    use crate::engine::swap::swap_model::presentation as model;\n    let (icon, ui) = waiting_partner_icon(listener, owner, base, true).ok_or(\"waiting card unavailable\")?;\n    let costume = model::waiting_icon_costume(kind, row_colour(base, owner));\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// Waiting HUD construction at 14ede24 uses the same eight-record presentation\n/// table as ordinary Training, with a distinct inner vtable. Check that fresh\n/// registry-owned object before admitting CPU4; never cache a pane or HUD pointer.\nunsafe fn refresh_waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) {\n    match waiting_icon(listener, owner, kind, base) {\n        Ok(costume) => trace!(\n            \"[CharacterRoster] waiting icon owner={} kind=0x{:x} refreshed=true costume={}\",\n            owner,\n",
+     "new": "/// Waiting HUD construction at 14ede24 uses the same eight-record presentation\n/// table as ordinary Training, with a distinct inner vtable. Check that fresh\n/// registry-owned object before admitting CPU4; never cache a pane or HUD pointer.\nunsafe fn refresh_waiting_icon(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) {\n    match waiting_icon_in(origin, listener, owner, kind, base) {\n        Ok(costume) => trace!(\n            \"[CharacterRoster] waiting icon owner={} kind=0x{:x} refreshed=true costume={}\",\n            owner,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            && read::<usize>((base + 0x5063320) as *const u8, 0x18) == base + 0x1378ad0\n        {\n            if waiting_cpu {\n                refresh_waiting_icon(listener, owner, kind, base);\n            } else {\n                let invoke: unsafe extern \"C\" fn(*mut u8, *const PortraitEvent) =\n                    std::mem::transmute(base + 0x1378ad0);\n                let hud = pointer_chain(base as *const u8, &[0x52c3420, 8, 0])\n                    .map_or(0, |root| root as usize);\n                native_hud_refresh::without_roster_animation(hud, owner, || {\n                    invoke(listener, &event);\n                });\n            }\n            delivered += 1;\n        }\n        node = read::<*const u8>(node, 0);\n    }\n    let remaining = read::<u32>(manager, 0x18) - 1;\n",
+     "new": "            && read::<usize>((base + 0x5063320) as *const u8, 0x18) == base + 0x1378ad0\n        {\n            if waiting_cpu {\n                refresh_waiting_icon(origin, listener, owner, kind, base);\n            } else {\n                let invoke: unsafe extern \"C\" fn(*mut u8, *const PortraitEvent) =\n                    std::mem::transmute(base + 0x1378ad0);\n                let hud = pointer_chain(base as *const u8, &[0x52c3420, 8, 0])\n                    .map_or(0, |root| root as usize);\n                native_hud_refresh::without_roster_animation(hud, owner, || {\n                    if crate::runtime::scene::receipt() == Some(origin) { invoke(listener, &event); }\n                });\n            }\n            delivered += 1;\n        }\n        if crate::runtime::scene::receipt() != Some(origin) { break; }\n        node = read::<*const u8>(node, 0);\n    }\n    let remaining = read::<u32>(manager, 0x18) - 1;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        trace!(\"[CharacterRoster] HUD skipped: invalid dispatch depth\");\n        return;\n    }\n    crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, depth + 1);\n    let mut node = read::<*const u8>(sentinel, 0);\n    let mut delivered = 0;\n    let mut visited = 0;\n    while node != sentinel && aligned(node) && visited < 64 {\n        visited += 1;\n        let listener = read::<*mut u8>(node, 0x10);\n        if aligned(listener) {\n",
+     "new": "        trace!(\"[CharacterRoster] HUD skipped: invalid dispatch depth\");\n        return;\n    }\n    if crate::runtime::scene::receipt() != Some(origin) { return; }\n    crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, depth + 1);\n    let mut node = read::<*const u8>(sentinel, 0);\n    let mut delivered = 0;\n    let mut visited = 0;\n    while node != sentinel && aligned(node) && visited < 64 && crate::runtime::scene::receipt() == Some(origin) {\n        visited += 1;\n        let listener = read::<*mut u8>(node, 0x10);\n        if aligned(listener) {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// later portrait service are both the 650010 entry callback, so a deferred\n/// refresh uses that same callback and does not hop threads.\nunsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {\n    let role = if owner == 0 { Role::Player } else { Role::Cpu };\n    let current_scope = scope(role);\n    let waiting_cpu = owner == 4 && current_scope.is_some_and(|s| s.owner == owner);\n    let ordinary = owner <= 3 && current_scope.is_some_and(|s| s.mode == 0x04040000);\n    if !ordinary && !waiting_cpu {\n",
+     "new": "/// later portrait service are both the 650010 entry callback, so a deferred\n/// refresh uses that same callback and does not hop threads.\nunsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {\n    let Some(origin) = crate::runtime::scene::receipt() else { return; };\n    refresh_hud_in(origin, entry, owner, kind);\n}\n\nunsafe fn refresh_hud_in(origin: crate::runtime::scene::Session, entry: *const u8, owner: u32, kind: u32) {\n    let role = if owner == 0 { Role::Player } else { Role::Cpu };\n    let current_scope = scope(role).filter(|s| s.session == origin);\n    let waiting_cpu = owner == 4 && current_scope.is_some_and(|s| s.owner == owner);\n    let ordinary = owner <= 3 && current_scope.is_some_and(|s| s.mode == 0x04040000);\n    if !ordinary && !waiting_cpu {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        return;\n    }\n    let owner = read::<u32>(entry, 0xe0);\n    body_bank::service(entry, owner);\n    sources::service(ctx, entry, owner);\n    mii_hud_portrait::service(entry, owner);\n    republish_after_rebuild(entry, owner);\n    service_body(entry,owner,ctx.caller_lr());\n",
+     "new": "        return;\n    }\n    let owner = read::<u32>(entry, 0xe0);\n    let origin = crate::runtime::scene::receipt();\n    body_bank::service(entry, owner);\n    sources::service(origin, ctx, entry, owner);\n    mii_hud_portrait::service(entry, owner);\n    republish_after_rebuild(entry, owner);\n    service_body(entry,owner,ctx.caller_lr());\n"
     }
    ]
   },
@@ -16618,7 +16663,7 @@
    "dest": "src/runtime/roster/cycle_preload.rs",
    "crate": "root",
    "src_sha256": "ec95b169b5ec06064bc45222a48e3f7ab72a94db32bf9d3c3b619e87e50caac3",
-   "dest_sha256": "404462fa5a108084ed511241d0fe54092b76fce72118a144a3ff277aa1a803fe",
+   "dest_sha256": "e7983cbdc469bbf7d3682c22a50fa4a595c9d46496dcd43079f889182ab97177",
    "edits": [
     {
      "old": "    let roster = if role == 0 {\n        menu.player_roster.fighters()\n    } else {\n        menu.cpu_roster.fighters()\n    };\n    let preferences = crate::runtime::compat::common::menu::mii_preferences();\n",
@@ -16859,6 +16904,16 @@
      "old": "    for target in &mut targets {\n        let next = if role == 0 {\n            mii_cycle::next_qualified_player_with_ice_climbers(\n                &roster,\n                catalog,\n",
      "new": "    for target in &mut targets {\n        let next = if role == 0 {\n            mii_cycle::next_qualified_player_with_original_group(\n                &roster,\n                catalog,\n",
      "reason": "The roster carries the selected stock costume through cycle, reload, resource identity and presentation."
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    let fighter = |target: Target| lanes[2].contains(&Some(target)) || lanes[3].contains(&Some(target));\n    let plan = crate::engine::preload::hat_slots::budgeted(order, fighter, hat_budget, helper_slots);\n    let desired = plan.map(|entry| entry.map(|(target, _)| target));\n    crate::runtime::roster::character_roster::sources::set_preload_plan(epoch, desired, plan.map(|entry| entry.map(|(_, purpose)| purpose)));\n    poll_status(false, false, Some(desired));\n}\n",
+     "new": "    let fighter = |target: Target| lanes[2].contains(&Some(target)) || lanes[3].contains(&Some(target));\n    let plan = crate::engine::preload::hat_slots::budgeted(order, fighter, hat_budget, helper_slots);\n    let desired = plan.map(|entry| entry.map(|(target, _)| target));\n    crate::runtime::roster::character_roster::sources::set_preload_plan(origin, epoch, desired, plan.map(|entry| entry.map(|(_, purpose)| purpose)));\n    poll_status(false, false, Some(desired));\n}\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// Called once on the visible Player's frame. Planning is bounded to once per\n/// second, with an immediate refresh after a completed CPU rotation.\npub unsafe fn on_frame(body: &mut smash::app::BattleObjectModuleAccessor) {\n    let settings = crate::runtime::roster::cycle_preload_config::snapshot();\n    if crate::runtime::lobby::training::practice::role(body) != Some(0)\n        || !crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)\n",
+     "new": "/// Called once on the visible Player's frame. Planning is bounded to once per\n/// second, with an immediate refresh after a completed CPU rotation.\npub unsafe fn on_frame(body: &mut smash::app::BattleObjectModuleAccessor) {\n    let Some(origin) = crate::runtime::scene::receipt() else { return; };\n    let settings = crate::runtime::roster::cycle_preload_config::snapshot();\n    if crate::runtime::lobby::training::practice::role(body) != Some(0)\n        || !crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)\n"
     }
    ]
   },
@@ -16901,7 +16956,7 @@
    "dest": "src/runtime/roster/kirby_hats.rs",
    "crate": "root",
    "src_sha256": "3e2e73f9157b54434492472cf64ae8993af5f508e47fbc67c944667da95d6f52",
-   "dest_sha256": "893bc0f8f1691aa35ec935907df9246e3167c4fc7f1d4dc6c1a0e38761ee8d3c",
+   "dest_sha256": "20dac94a76551d1479cb73ffa47c09e0d40a008ad2e557773419b191db8a5a1d",
    "edits": [
     {
      "old": "fn notice(role: usize, text: String) {",
@@ -17186,6 +17241,61 @@
      "reason": "A fresh lobby settles a pending hat lease like cancellation: body owns started copies, unstarted leases release.",
      "old": "static OPERATOR_SHORTCUT: Mutex<ShortcutLatch> = Mutex::new(ShortcutLatch::new());\nstatic PENDING_ROLES: AtomicU8 = AtomicU8::new(0);\n\nfn clear_pending(role: usize, state: &mut State) {\n    if let Some(pending) = state.pending {\n        if let Some(lease) = pending.lease {\n            if pending.started { sources::retain_hat(lease, pending.body_id); }\n            else { sources::release(lease); }\n        }\n    }\n    sources::cancel(role);\n    state.pending = None;\n    PENDING_ROLES.fetch_and(!(1 << role), Ordering::Release);\n}\n\n",
      "new": "static OPERATOR_SHORTCUT: Mutex<ShortcutLatch> = Mutex::new(ShortcutLatch::new());\nstatic PENDING_ROLES: AtomicU8 = AtomicU8::new(0);\n\nfn finish_pending(state: &mut State) {\n    if let Some(pending) = state.pending.take() {\n        if let Some(lease) = pending.lease {\n            if pending.started { sources::retain_hat(lease, pending.body_id); }\n            else { sources::release(lease); }\n        }\n    }\n}\n\nfn clear_pending(role: usize, state: &mut State) {\n    finish_pending(state);\n    sources::cancel(role);\n    PENDING_ROLES.fetch_and(!(1 << role), Ordering::Release);\n}\n\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// Restore uses the same asynchronous source acquisition as the shortcut. The\n/// native save loader may finish first; an opponent slot is never hard-coded.\npub unsafe fn restore(body: *mut app::BattleObjectModuleAccessor, kind: u32) {\n    let role = if role_body(0) == Some(body) { 0 }\n        else if role_body(1) == Some(body) { 1 } else { return; };\n    let mut state = STATES[role].lock();\n    clear_pending(role, &mut state);\n    state.pending = Some(Pending { body_id: (*body).battle_object_id, kind,\n        age: 0, started: false, cleared: false, leases_released: false,\n        restoring: true, lease: None,\n    });\n",
+     "new": "/// Restore uses the same asynchronous source acquisition as the shortcut. The\n/// native save loader may finish first; an opponent slot is never hard-coded.\npub unsafe fn restore(body: *mut app::BattleObjectModuleAccessor, kind: u32) {\n    let Some(origin) = crate::runtime::scene::receipt() else { return; };\n    let role = if role_body(0) == Some(body) { 0 }\n        else if role_body(1) == Some(body) { 1 } else { return; };\n    let mut state = STATES[role].lock();\n    clear_pending(role, &mut state);\n    state.pending = Some(Pending { origin, body_id: (*body).battle_object_id, kind,\n        age: 0, started: false, cleared: false, leases_released: false,\n        restoring: true, lease: None,\n    });\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            \"[KirbyHats] request role={} kind=0x{:x} source_slot={} body=0x{:x}\",\n            role, pending.kind, slot, pending.body_id\n        ));\n        training::charge::setup_copy_ability(body, slot, pending.kind as i32);\n        return;\n    }\n    state.pending = Some(pending);\n",
+     "new": "            \"[KirbyHats] request role={} kind=0x{:x} source_slot={} body=0x{:x}\",\n            role, pending.kind, slot, pending.body_id\n        ));\n        if crate::runtime::scene::receipt() == Some(pending.origin) { training::charge::setup_copy_ability(body, slot, pending.kind as i32); }\n        return;\n    }\n    state.pending = Some(pending);\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            use crate::model::kirby_copy_pair::{hat_step, HatStep, PAIR_KINDS};\n            let kind = pending.kind;\n            if hat_step(kind, pending.lease.is_some(), None) == HatStep::Prepare {\n                match sources::prepare(role, pending.kind,\n                    Holder { category: 1, id: u64::from(pending.body_id) }) {\n                    Ok(Some(lease)) => pending.lease = Some(lease),\n                    Ok(None) => { state.pending = Some(pending); return; }\n",
+     "new": "            use crate::model::kirby_copy_pair::{hat_step, HatStep, PAIR_KINDS};\n            let kind = pending.kind;\n            if hat_step(kind, pending.lease.is_some(), None) == HatStep::Prepare {\n                match sources::prepare(pending.origin, role, pending.kind,\n                    Holder { category: 1, id: u64::from(pending.body_id) }) {\n                    Ok(Some(lease)) => pending.lease = Some(lease),\n                    Ok(None) => { state.pending = Some(pending); return; }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            state.pending = Some(pending);\n            drop(state);\n            // No state mutex is held across native cleanup or its listeners.\n            if let Err(reason) = sources::clear_hat_for_switch(body) {\n                clear_pending(role, &mut STATES[role].lock());\n                notice(role, reason.into());\n            }\n",
+     "new": "            state.pending = Some(pending);\n            drop(state);\n            // No state mutex is held across native cleanup or its listeners.\n            if crate::runtime::scene::receipt() != Some(pending.origin) { return; }\n            if let Err(reason) = sources::clear_hat_in(pending.origin, body) {\n                clear_pending(role, &mut STATES[role].lock());\n                notice(role, reason.into());\n            }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    let Some(mut pending) = state.pending else {\n        return;\n    };\n    if pending.restoring && pending.body_id == (*body).battle_object_id\n        && training::save_states::is_loading() { return; }\n    let identity_changed = pending.body_id != (*body).battle_object_id;\n",
+     "new": "    let Some(mut pending) = state.pending else {\n        return;\n    };\n    if pending.origin != origin || !crate::runtime::scene::PRACTICE.owns(origin) {\n        clear_pending(role, &mut state);\n        return;\n    }\n    if pending.restoring && pending.body_id == (*body).battle_object_id\n        && training::save_states::is_loading() { return; }\n    let identity_changed = pending.body_id != (*body).battle_object_id;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            state.cycle = snapshot.cycle;\n            if let Some(kind) = snapshot.equipped {\n                state.pending = Some(Pending {\n                    body_id: (*body).battle_object_id, kind,\n                    age: 0, started: false, cleared: false, leases_released: false,\n                    restoring: false, lease: None,\n",
+     "new": "            state.cycle = snapshot.cycle;\n            if let Some(kind) = snapshot.equipped {\n                state.pending = Some(Pending {\n                    origin,\n                    body_id: (*body).battle_object_id, kind,\n                    age: 0, started: false, cleared: false, leases_released: false,\n                    restoring: false, lease: None,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// that Kirby's own body (`features::states::state_kirby_opff_hook`, the fork's `SITE_KIRBY_OPFF` call), so the\n/// CPU role's Kirby reaches its own pending request.\npub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {\n    let waiting = training::lobby::active() && training::lobby::is_waiting_scene();\n    if (PENDING_ROLES.load(Ordering::Acquire) == 0 && !waiting)\n        || body.is_null() || !common::is_training_mode() {\n",
+     "new": "/// that Kirby's own body (`features::states::state_kirby_opff_hook`, the fork's `SITE_KIRBY_OPFF` call), so the\n/// CPU role's Kirby reaches its own pending request.\npub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {\n    let Some(origin) = crate::runtime::scene::receipt() else { return; };\n    let waiting = training::lobby::active() && training::lobby::is_waiting_scene();\n    if (PENDING_ROLES.load(Ordering::Acquire) == 0 && !waiting)\n        || body.is_null() || !common::is_training_mode() {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        crate::engine::swap::roster_grid::Role::Cpu\n    });\n    let mut state = STATES[role].lock();\n    if state.pending.is_some() {\n        return;\n    }\n    let Some(kind) = state.cycle.target(&choices, equipped(body)) else {\n        drop(state);\n        notice(role, \"Select a Kirby hat first\".into());\n        return;\n    };\n    state.pending = Some(Pending {\n        body_id: (*body).battle_object_id,\n        kind,\n        age: 0,\n",
+     "new": "        crate::engine::swap::roster_grid::Role::Cpu\n    });\n    let mut state = STATES[role].lock();\n    if !crate::runtime::scene::PRACTICE.owns(origin) || state.pending.is_some() { return; }\n    let Some(kind) = state.cycle.target(&choices, equipped(body)) else {\n        drop(state);\n        notice(role, \"Select a Kirby hat first\".into());\n        return;\n    };\n    state.pending = Some(Pending {\n        origin,\n        body_id: (*body).battle_object_id,\n        kind,\n        age: 0,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        bodies.map(|body| body.is_some()),\n    );\n    drop(shortcut);\n    if suppress {\n        out.buttons\n            .remove(Buttons::SPECIAL | Buttons::SPECIAL_RAW | Buttons::SPECIAL_RAW2);\n    }\n",
+     "new": "        bodies.map(|body| body.is_some()),\n    );\n    drop(shortcut);\n    if suppress && crate::runtime::scene::receipt() == Some(origin) {\n        out.buttons\n            .remove(Buttons::SPECIAL | Buttons::SPECIAL_RAW | Buttons::SPECIAL_RAW2);\n    }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// `left_click` requests role 0 (P1) and `right_click` role 1 (CPU).\nunsafe fn sample_shortcut(latch: &Mutex<ShortcutLatch>, out: &mut MappedInputs, left_click: bool, right_click: bool) {\n    let special = out\n        .buttons\n        .intersects(Buttons::SPECIAL | Buttons::SPECIAL_RAW | Buttons::SPECIAL_RAW2);\n",
+     "new": "\n/// `left_click` requests role 0 (P1) and `right_click` role 1 (CPU).\nunsafe fn sample_shortcut(latch: &Mutex<ShortcutLatch>, out: &mut MappedInputs, left_click: bool, right_click: bool) {\n    let Some(origin) = crate::runtime::scene::receipt() else { return; };\n    let special = out\n        .buttons\n        .intersects(Buttons::SPECIAL | Buttons::SPECIAL_RAW | Buttons::SPECIAL_RAW2);\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n#[derive(Clone, Copy)]\nstruct Pending {\n    body_id: u32,\n    kind: u32,\n    age: u16,\n",
+     "new": "\n#[derive(Clone, Copy)]\nstruct Pending {\n    origin: crate::runtime::scene::Session,\n    body_id: u32,\n    kind: u32,\n    age: u16,\n"
     }
    ]
   },
@@ -17194,7 +17304,7 @@
    "dest": "src/runtime/roster/character_items.rs",
    "crate": "root",
    "src_sha256": "b0679903a58021f041bec47d30926f946fc6ef8dbfb679574fd12e597ab78933",
-   "dest_sha256": "0728c875df3bf75b6fb59b5e8fe90073950e5b84a1fe26c62fd678f57260cdd6",
+   "dest_sha256": "7505aa2f2100c844b4de738725164a64602ccf14021398065eca70890e9766a9",
    "edits": [
     {
      "old": "const LEGACY_INDICES: [usize; 38] = [\n    4, 15, 5, 6, 7, 8, 9, 10, 0, 1, 12, 13, 14, 16,\n    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,\n    31, 32, 2, 3, 11, 40, 41, 42, 43, 44,\n];",
@@ -17389,6 +17499,11 @@
      "reason": "Restore the turnip probability selector to its original practice after each item action.",
      "old": "use smash::app::{self, lua_bind::*, sv_battle_object};\nuse smash::lib::lua_const::*;\nuse crate::engine::items::character_items::{valid_variation, HeldItemSnapshot, ITEM_NAMES};\nuse {crate::runtime::compat::sync::assign, crate::runtime::compat::sync::read};\n\nuse crate::runtime::compat::common::{self, consts::FighterId, try_get_module_accessor};\nuse crate::runtime::lobby::training::{self, character_specific::items::{ALL_CHAR_ITEMS, TURNIP_CHOSEN}};\nuse crate::runtime::roster::character_roster::sources;\nuse crate::engine::swap::source_lifetime::Holder;\n\n",
      "new": "use smash::app::{self, lua_bind::*, sv_battle_object};\nuse smash::lib::lua_const::*;\nuse crate::engine::items::character_items::{valid_variation, HeldItemSnapshot, ITEM_NAMES};\nuse crate::runtime::features::state_restore;\n\nuse crate::runtime::compat::common::{self, consts::FighterId, try_get_module_accessor};\nuse crate::runtime::lobby::training::{self, character_specific::items::ALL_CHAR_ITEMS};\nuse crate::runtime::roster::character_roster::sources;\nuse crate::engine::swap::source_lifetime::Holder;\n\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    }\n    if !current_player(origin, body) { return; }\n    let lease = if !common_item(item_spec) {\n        match sources::prepare(2, item_spec.source as u32,\n            Holder { category: 2, id: u64::from(pending.body) }) {\n            Ok(Some(lease)) => Some(lease),\n            Ok(None) => {\n",
+     "new": "    }\n    if !current_player(origin, body) { return; }\n    let lease = if !common_item(item_spec) {\n        match sources::prepare_item(origin, item_spec.source as u32,\n            Holder { category: 2, id: u64::from(pending.body) }) {\n            Ok(Some(lease)) => Some(lease),\n            Ok(None) => {\n"
     }
    ]
   },
@@ -17397,7 +17512,7 @@
    "dest": "src/runtime/roster/character_sources.rs",
    "crate": "root",
    "src_sha256": "6c3fe37031f02ee3c3891943600223546804839ee1ee6af103346710f4fb1514",
-   "dest_sha256": "7f989e3257aadc5e5148a8f1b2a102ca1e863f2ef7adfcdd848574afe606e09c",
+   "dest_sha256": "83efba2548e3eff6f9e766d4be63c7f5195534acc8b429326ac34de058978658",
    "edits": [
     {
      "delete_from": "/// Skip plugin automations for an owned helper body.",
@@ -20010,6 +20125,331 @@
      "reason": "v0.5.2: report give-back mask changes separately per role and group each scene; the pause-retirement state and lock scope remain as before.",
      "old": "//! Native entries are borrowed only at their own loader callback. Requests,\n//! leases and epochs contain values; every game accessor is resolved afresh.\nuse super::native_source_capacity::managed as capacity;\nuse super::{aligned, finish_install, native_source, read, InstallToken};\nuse super::{ready_forms, INSTALL};\nuse super::mii_ordinary_player::native as coexist;\n",
      "new": "//! Native entries are borrowed only at their own loader callback. Requests,\n//! leases and epochs contain values; every game accessor is resolved afresh.\nuse super::native_source_capacity::managed as capacity;\nuse crate::engine::preload::give_back::ReportedMarks;\nuse super::{aligned, finish_install, native_source, read, InstallToken};\nuse super::{ready_forms, INSTALL};\nuse super::mii_ordinary_player::native as coexist;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        \"[CharacterSources] install slot={} kind=0x{:x}\",\n        slot, wanted.kind\n    ));\n    if wanted.configuration.is_some() {\n        if !super::mii_managed_helper::install(load.source()) {\n            crate::engine::compat::logging::diagnostic(format_args!(\"[MiiHelper] native submit refused; INSTALL retained source={:?}\",load.source()));\n        }\n        return;\n    }\n    native_source::install(entry, wanted.kind);\n}\n\n/// Association uses the native destructor's current actor and current entry7,\n",
+     "new": "        \"[CharacterSources] install slot={} kind=0x{:x}\",\n        slot, wanted.kind\n    ));\n    let submitted = if wanted.configuration.is_some() {\n        match super::mii_managed_helper::install(origin, load.source()) {\n            Some(true) => true,\n            Some(false) => {\n                crate::engine::compat::logging::diagnostic(format_args!(\"[MiiHelper] native submit refused; INSTALL retained source={:?}\", load.source()));\n                return;\n            }\n            None => false,\n        }\n    } else { native_source::install(origin, entry, wanted.kind) };\n    if !submitted {\n        // Nothing reached the native loader. Never leave INSTALL held waiting\n        // for a completion callback or destructor for this unissued generation.\n        let mut state = STATE.lock();\n        if state.sources[index].is_some_and(|s| s.load == load) {\n            let _ = state.book.fail(load);\n            state.sources[index] = previous;\n        }\n        drop(state);\n        if wanted.configuration.is_some() { super::mii_managed_helper::release(load.source()); }\n        finish_install(install, \"practice ended before source submission\");\n    }\n}\n\n/// Association uses the native destructor's current actor and current entry7,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        crate::runtime::roster::cycle_preload::speculative_admission_committed(generation);\n    }\n    state.sources[index] = Some(Source {\n        token: load.source(),\n        load,\n        install: Some(install),\n        kind: wanted.kind,\n",
+     "new": "        crate::runtime::roster::cycle_preload::speculative_admission_committed(generation);\n    }\n    state.sources[index] = Some(Source {\n        origin, token: load.source(),\n        load,\n        install: Some(install),\n        kind: wanted.kind,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        wanted.kind,false,0);\n    let mut state = STATE.lock();\n    // Same per-slot selection as initiation. Slot 7 capacity probes stay on the global walk.\n    if selected_request(&state, slot, menu_open) != Some((wanted,speculative))\n        || grace.is_some_and(|generation| !crate::runtime::roster::cycle_preload::speculative_admission_current(generation))\n        || state.sources[index] != previous\n        || ready_still_requested(&state, index)\n",
+     "new": "        wanted.kind,false,0);\n    let mut state = STATE.lock();\n    // Same per-slot selection as initiation. Slot 7 capacity probes stay on the global walk.\n    if !scene::PRACTICE.owns(origin) || selected_request(&state, slot, menu_open) != Some((wanted,speculative))\n        || grace.is_some_and(|generation| !crate::runtime::roster::cycle_preload::speculative_admission_current(generation))\n        || state.sources[index] != previous\n        || ready_still_requested(&state, index)\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "                })\n                .map_or(1, |old| old.ticks.saturating_add(1));\n            let mut state = STATE.lock();\n            if selected_request(&state, slot, menu_open) != Some((wanted,speculative))\n                || state.sources[index] != previous\n                || reservation_for(&state,slot) != Some(owner)\n            {\n",
+     "new": "                })\n                .map_or(1, |old| old.ticks.saturating_add(1));\n            let mut state = STATE.lock();\n            if !scene::PRACTICE.owns(origin) || selected_request(&state, slot, menu_open) != Some((wanted,speculative))\n                || state.sources[index] != previous\n                || reservation_for(&state,slot) != Some(owner)\n            {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        (request, !ready_still_requested(&state, index) && state.book.can_replace(index) == Ok(true),\n            state.sources[index])\n    } else { initial };\n    if speculative {\n        if let Some(_reason) = super::preload_blocked_reason() {\n            #[cfg(feature = \"diag\")] note_skip(slot, _reason);\n",
+     "new": "        (request, !ready_still_requested(&state, index) && state.book.can_replace(index) == Ok(true),\n            state.sources[index])\n    } else { initial };\n    if wanted.origin != origin || scene::receipt() != Some(origin) { return; }\n    if speculative {\n        if let Some(_reason) = super::preload_blocked_reason() {\n            #[cfg(feature = \"diag\")] note_skip(slot, _reason);\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// `service` after its capacity creation: the selected want's checks, its preflight and the load (rc.8 R5: outlined, so\n/// the poll's other chains don't stack on this frame).\n#[inline(never)]\nunsafe fn service_load(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_capacity: bool, prior_first: &PriorFirst) {\n    // Only the capacity entry's preflight reads these.\n    let index = slot as usize;\n    let prior_first = prior_first.0;\n",
+     "new": "/// `service` after its capacity creation: the selected want's checks, its preflight and the load (rc.8 R5: outlined, so\n/// the poll's other chains don't stack on this frame).\n#[inline(never)]\nunsafe fn service_load(origin: Session, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_capacity: bool, prior_first: &PriorFirst) {\n    // Only the capacity entry's preflight reads these.\n    let index = slot as usize;\n    let prior_first = prior_first.0;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// `service`'s capacity creation for ordinary and speculative demand, before the load.\n#[inline(never)]\nunsafe fn service_capacity(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {\n    // Ordinary demand can require additional capacity before the idle return.\n    // Its existing budget and helper-availability checks remain authoritative.\n    if admission_blocker().is_none() {\n        if let Ok(backend) = qualified_backend() {\n            let intent = { creation_intent(&STATE.lock(), backend, false) };\n            if let Some(intent) = intent { create_capacity(ctx, entry, slot, intent); }\n        }\n    }\n    if usize::from(crate::runtime::roster::cycle_preload_config::snapshot().slots)>crate::engine::preload::cycle_preload_capacity::BASE_HELPERS && !super::preload_blocked()\n        && !super::menu::captures_input() {\n        if let Ok(backend)=qualified_backend() {\n            let intent={creation_intent(&STATE.lock(),backend,true)};\n            if let Some(intent)=intent {create_capacity(ctx,entry,slot,intent);}\n        }\n    }\n}\n",
+     "new": "\n/// `service`'s capacity creation for ordinary and speculative demand, before the load.\n#[inline(never)]\nunsafe fn service_capacity(origin: Session, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {\n    // Ordinary demand can require additional capacity before the idle return.\n    // Its existing budget and helper-availability checks remain authoritative.\n    if admission_blocker().is_none() {\n        if let Ok(backend) = qualified_backend() {\n            let intent = { creation_intent(&STATE.lock(), backend, false) };\n            if let Some(intent) = intent { create_capacity(origin, ctx, entry, slot, intent); }\n        }\n    }\n    if usize::from(crate::runtime::roster::cycle_preload_config::snapshot().slots)>crate::engine::preload::cycle_preload_capacity::BASE_HELPERS && !super::preload_blocked()\n        && !super::menu::captures_input() {\n        if let Ok(backend)=qualified_backend() {\n            let intent={creation_intent(&STATE.lock(),backend,true)};\n            if let Some(intent)=intent {create_capacity(origin, ctx,entry,slot,intent);}\n        }\n    }\n}\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    } else {\n        None\n    }; }\n    f9_note();\n    if let crate::model::parked_entries::Body::Ready { kind, .. } = f9_body_of(entry, slot) {\n        crate::runtime::roster::f9_gate::clear_armed_if(slot, kind);\n    }\n    if service_owned(ctx, entry, slot) {\n        #[cfg(feature = \"diag\")] note_skip(slot, \"owned\");\n",
+     "new": "    } else {\n        None\n    }; }\n    if let Some(owner) = origin.filter(|s| scene::receipt() == Some(*s)) {\n        f9_note(owner);\n        if let crate::model::parked_entries::Body::Ready { kind, .. } = f9_body_of(entry, slot) {\n            if scene::PRACTICE.owns(owner) { crate::runtime::roster::f9_gate::clear_armed_if(slot, kind); }\n        }\n    }\n    if service_owned(ctx, entry, slot) {\n        #[cfg(feature = \"diag\")] note_skip(slot, \"owned\");\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// `service`'s gate: the callback's slot, F9's hand-over and an owned slot end it (`None`); otherwise the load runs.\n#[inline(never)]\nunsafe fn service_gate(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, prior_first: &mut PriorFirst) -> Option<bool> {\n    // Diag (F9 research): one line per change of No. of CPUs seen by the native loader callback, with the slot it served, so an\n    // Eden row tells whether this callback runs while the pause menu is open (before the game activates a parked entry).\n    #[cfg(feature = \"diag\")]\n",
+     "new": "\n/// `service`'s gate: the callback's slot, F9's hand-over and an owned slot end it (`None`); otherwise the load runs.\n#[inline(never)]\nunsafe fn service_gate(origin: Option<Session>, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, prior_first: &mut PriorFirst) -> Option<bool> {\n    // Diag (F9 research): one line per change of No. of CPUs seen by the native loader callback, with the slot it served, so an\n    // Eden row tells whether this callback runs while the pause menu is open (before the game activates a parked entry).\n    #[cfg(feature = \"diag\")]\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n// rc.8 R5: not inlined into the poll's entry, so the gate's hand-over (`PriorFirst`, 7.9 KB) is only on these chains.\n#[inline(never)]\npub unsafe fn service(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {\n    // rc.8 R5: the gate, the capacity creation and the load each run in their own frame, one after the other, so their\n    // chains don't stack on each other (the native service poll's stacks are sized to the deepest).\n    let mut prior_first = PriorFirst::default();\n    let Some(is_capacity) = service_gate(ctx, entry, slot, &mut prior_first) else { return; };\n    service_capacity(ctx, entry, slot);\n    service_load(ctx, entry, slot, is_capacity, &prior_first);\n}\n\n/// What `service_gate` hands the load: the capacity entry's first-load stability, taken at the gate (empty without\n",
+     "new": "\n// rc.8 R5: not inlined into the poll's entry, so the gate's hand-over (`PriorFirst`, 7.9 KB) is only on these chains.\n#[inline(never)]\npub unsafe fn service(origin: Option<Session>, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {\n    // rc.8 R5: the gate, the capacity creation and the load each run in their own frame, one after the other, so their\n    // chains don't stack on each other (the native service poll's stacks are sized to the deepest).\n    let mut prior_first = PriorFirst::default();\n    let Some(is_capacity) = service_gate(origin, ctx, entry, slot, &mut prior_first) else { return; };\n    if is_capacity && STATE.lock().capacities[capacity_index(slot)].origin != origin { return; }\n    let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return; };\n    service_capacity(origin, ctx, entry, slot);\n    if scene::receipt() != Some(origin) { return; }\n    service_load(origin, ctx, entry, slot, is_capacity, &prior_first);\n}\n\n/// What `service_gate` hands the load: the capacity entry's first-load stability, taken at the gate (empty without\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        state.capacities[index].attempted=Some(wanted.epoch);\n        state.capacities[index].stable=None;\n    }\n    let created=capacity::create_reserved(ctx,entry,slot,before);\n    // lobby-preload A, the R-LP-1 safety evidence: every visible exact Mii the preflight proved is\n    // proved again after the native call (same committed authority, descriptor and record).\n    let visible_mii_kept=if created.is_some() {capacity::visible_mii_kept(&before)} else {[None;2]};\n    // lobby-preload B, the R-LP-B1 safety evidence: every visible body-bank window admitted by its\n    // committed bank is captured again after the native call and must be unchanged.\n    let visible_bank_kept=if created.is_some() {capacity::visible_bank_kept(ctx,entry,slot,&before)} else {[None;2]};\n    if let Some(value)=created {\n        let mut state=STATE.lock();\n        state.capacities[index].reservation=Some((wanted.epoch,value));\n        state.capacities[index].first_load=None;\n        state.capacities[index].observation=CleanupObservation::new();\n",
+     "new": "        state.capacities[index].attempted=Some(wanted.epoch);\n        state.capacities[index].stable=None;\n    }\n    let created=capacity::create_reserved(origin,ctx,entry,slot,before);\n    let current = scene::receipt() == Some(origin);\n    // lobby-preload A, the R-LP-1 safety evidence: every visible exact Mii the preflight proved is\n    // proved again after the native call (same committed authority, descriptor and record).\n    let visible_mii_kept=if current && created.is_some() {capacity::visible_mii_kept(&before)} else {[None;2]};\n    // lobby-preload B, the R-LP-B1 safety evidence: every visible body-bank window admitted by its\n    // committed bank is captured again after the native call and must be unchanged.\n    let visible_bank_kept=if scene::receipt() == Some(origin) && created.is_some() {capacity::visible_bank_kept(ctx,entry,slot,&before)} else {[None;2]};\n    if let Some(value)=created {\n        let mut state=STATE.lock();\n        state.capacities[index].origin=Some(origin);\n        state.capacities[index].reservation=Some((wanted.epoch,value));\n        state.capacities[index].first_load=None;\n        state.capacities[index].observation=CleanupObservation::new();\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    let Some(install)=INSTALL.try_begin(false) else {return;};\n    {\n        let mut state=STATE.lock();\n        if creation_intent(&state,backend,intent.speculative)!=Some(intent)\n            || grace.is_some_and(|generation| !crate::runtime::roster::cycle_preload::speculative_admission_current(generation)) {\n            drop(state);finish_install(install,\"capacity intent changed\");return;\n        }\n",
+     "new": "    let Some(install)=INSTALL.try_begin(false) else {return;};\n    {\n        let mut state=STATE.lock();\n        if !scene::PRACTICE.owns(origin) || creation_intent(&state,backend,intent.speculative)!=Some(intent)\n            || grace.is_some_and(|generation| !crate::runtime::roster::cycle_preload::speculative_admission_current(generation)) {\n            drop(state);finish_install(install,\"capacity intent changed\");return;\n        }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    };\n    let (stable,note)={\n        let mut state=STATE.lock();\n        if creation_intent(&state,backend,intent.speculative)!=Some(intent) {\n            state.capacities[index].stable=None;return;\n        }\n        state.creation_hold=None;\n",
+     "new": "    };\n    let (stable,note)={\n        let mut state=STATE.lock();\n        if !scene::PRACTICE.owns(origin) || creation_intent(&state,backend,intent.speculative)!=Some(intent) {\n            state.capacities[index].stable=None;return;\n        }\n        state.creation_hold=None;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        || super::menu::captures_input() {return;}\n    let index=capacity_index(intent.extra);\n    let wanted=intent.wanted;\n    {let state=STATE.lock();\n     if creation_intent(&state,backend,intent.speculative)!=Some(intent) {return;}}\n    let before=match capacity::preflight_checked(ctx,entry,slot,intent.extra) {\n        Ok(before)=>before,\n        Err(refusal)=>{\n",
+     "new": "        || super::menu::captures_input() {return;}\n    let index=capacity_index(intent.extra);\n    let wanted=intent.wanted;\n    if wanted.origin != origin || scene::receipt() != Some(origin) { return; }\n    {let state=STATE.lock();\n     if !scene::PRACTICE.owns(origin) || creation_intent(&state,backend,intent.speculative)!=Some(intent) {return;}}\n    let before=match capacity::preflight_checked(ctx,entry,slot,intent.extra) {\n        Ok(before)=>before,\n        Err(refusal)=>{\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        if crate::engine::preload::hat_slots::holds_back_creation(view,filled) {return None;}\n    }\n    // Exact Miis use the separately qualified Training destination capability.\n    let wanted=state.preload.iter().copied().flatten().find(|want|\n        (if want_exact(*want) { created_exact_supported(backend) } else { capacity::source_kind(want.kind) })\n        && !state.sources.iter().enumerate().any(|(slot,source)|\n            source.is_some_and(|source|source.kind==want.kind && source.configuration==want.configuration\n                && state.book.is_current(source.token.epoch()) && state.book.phase(slot)!=Ok(Phase::Failed))))?;\n    Some(CreationIntent {extra:extra as u32,wanted,speculative})\n}\n\n/// Retain the native claim until real retirement, including a failed post-call\n/// qualification. Each slot has one attempt per scene and serializes via INSTALL.\nunsafe fn create_capacity(ctx:&ServiceEntryContext,entry:*const u8,slot:u32,intent:CreationIntent) {\n    let grace = if intent.speculative {\n        let Some(generation) = crate::runtime::roster::cycle_preload::speculative_admission() else { return; };\n        Some(generation)\n",
+     "new": "        if crate::engine::preload::hat_slots::holds_back_creation(view,filled) {return None;}\n    }\n    // Exact Miis use the separately qualified Training destination capability.\n    let wanted=state.preload.iter().copied().flatten().filter(|w| scene::PRACTICE.owns(w.origin)).find(|want|\n        (if want_exact(*want) { created_exact_supported(backend) } else { capacity::source_kind(want.kind) })\n        && !state.sources.iter().enumerate().any(|(slot,source)|\n            source.is_some_and(|source|source.origin == want.origin && source.kind==want.kind && source.configuration==want.configuration\n                && state.book.is_current(source.token.epoch()) && state.book.phase(slot)!=Ok(Phase::Failed))))?;\n    Some(CreationIntent {extra:extra as u32,wanted,speculative})\n}\n\n/// Retain the native claim until real retirement, including a failed post-call\n/// qualification. Each slot has one attempt per scene and serializes via INSTALL.\nunsafe fn create_capacity(origin: Session, ctx:&ServiceEntryContext,entry:*const u8,slot:u32,intent:CreationIntent) {\n    let grace = if intent.speculative {\n        let Some(generation) = crate::runtime::roster::cycle_preload::speculative_admission() else { return; };\n        Some(generation)\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "fn ready_still_requested(state: &State, index: usize) -> bool {\n    state.book.phase(index) == Ok(Phase::Ready) && state.sources[index].is_some_and(|source|\nstate.wants.iter().flatten().any(|want|\n            super::mii_hud_portrait_policy::slot_may_install(want.avoid, index as u32)\n                && want.kind == source.kind && want.configuration==source.configuration))\n}\n\n",
+     "new": "fn ready_still_requested(state: &State, index: usize) -> bool {\n    state.book.phase(index) == Ok(Phase::Ready) && state.sources[index].is_some_and(|source|\nstate.wants.iter().flatten().any(|want|\n            want.origin == source.origin && scene::PRACTICE.owns(want.origin)\n                && super::mii_hud_portrait_policy::slot_may_install(want.avoid, index as u32)\n                && want.kind == source.kind && want.configuration==source.configuration))\n}\n\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    // Hats/items still wait for menu close, even when a hat carries a Mii payload.\n    // Filter before finding a want so a pending hat cannot hide a portrait.\n    state.wants.iter().enumerate().filter_map(|(channel, want)| {\n        want.filter(|want| super::mii_hud_portrait_policy::source_channel_admitted(\n            channel, want.configuration.is_some(), menu_open))\n    }).find(|want| {\n        slot.is_none_or(|slot| super::mii_hud_portrait_policy::slot_may_install(want.avoid, slot))\n            && state.book.is_current(want.epoch) && !state.sources.iter().flatten().any(|source|\n            source.kind == want.kind && source.configuration==want.configuration\n                && super::mii_hud_portrait_policy::slot_may_install(want.avoid, source.token.slot() as u32)\n                && state.book.is_current(source.token.epoch())\n                && state.book.phase(source.token.slot()) != Ok(Phase::Failed))\n",
+     "new": "    // Hats/items still wait for menu close, even when a hat carries a Mii payload.\n    // Filter before finding a want so a pending hat cannot hide a portrait.\n    state.wants.iter().enumerate().filter_map(|(channel, want)| {\n        want.filter(|want| scene::PRACTICE.owns(want.origin) && super::mii_hud_portrait_policy::source_channel_admitted(\n            channel, want.configuration.is_some(), menu_open))\n    }).find(|want| {\n        slot.is_none_or(|slot| super::mii_hud_portrait_policy::slot_may_install(want.avoid, slot))\n            && state.book.is_current(want.epoch) && !state.sources.iter().flatten().any(|source|\n            source.origin == want.origin && source.kind == want.kind && source.configuration==want.configuration\n                && super::mii_hud_portrait_policy::slot_may_install(want.avoid, source.token.slot() as u32)\n                && state.book.is_current(source.token.epoch())\n                && state.book.phase(source.token.slot()) != Ok(Phase::Failed))\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// Keep a per-channel receipt so its consumer observes Err instead of requeueing.\nfn refuse_want(wanted: Want, slot: u32, reason: &'static str) {\n    let mut state = STATE.lock();\n    let mut refused = false;\n    for channel in 0..CHANNELS {\n        if state.wants[channel] == Some(wanted) {\n",
+     "new": "/// Keep a per-channel receipt so its consumer observes Err instead of requeueing.\nfn refuse_want(wanted: Want, slot: u32, reason: &'static str) {\n    let mut state = STATE.lock();\n    if !scene::PRACTICE.owns(wanted.origin) { return; }\n    let mut refused = false;\n    for channel in 0..CHANNELS {\n        if state.wants[channel] == Some(wanted) {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    if !source.install.is_some_and(|token| INSTALL.owns(token)) { return true; }\n    let mut registry = (complete || (native_done && source.ticks >= STALL_TICKS && !departed))\n        .then(coexist::registry);\n    let departed = !state.book.is_current(source.token.epoch());\n    let mut finished = None;\n    let mut event = None;\n    if complete && (!is_capacity || !departed)\n",
+     "new": "    if !source.install.is_some_and(|token| INSTALL.owns(token)) { return true; }\n    let mut registry = (complete || (native_done && source.ticks >= STALL_TICKS && !departed))\n        .then(coexist::registry);\n    let departed = !scene::PRACTICE.owns(source.origin) || !state.book.is_current(source.token.epoch());\n    let mut finished = None;\n    let mut event = None;\n    if complete && (!is_capacity || !departed)\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        if source.install.is_none() {\n            return state.book.phase(index) == Ok(Phase::Departed);\n        }\n        (source, !state.book.is_current(source.token.epoch()))\n    };\n    if original.configuration.is_some()\n        && super::mii_managed_helper::retained_terminal(original.token) {\n",
+     "new": "        if source.install.is_none() {\n            return state.book.phase(index) == Ok(Phase::Departed);\n        }\n        (source, !scene::PRACTICE.owns(source.origin) || !state.book.is_current(source.token.epoch()))\n    };\n    if original.configuration.is_some()\n        && super::mii_managed_helper::retained_terminal(original.token) {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            state.leases[index] = Some(live);\n            continue;\n        }\n        if !consumer_alive(live.consumer, &mut hats) {\n            state.book.release(live.token);\n            state.leases[index] = None;\n        }\n",
+     "new": "            state.leases[index] = Some(live);\n            continue;\n        }\n        if !scene::PRACTICE.owns(live.origin) || !consumer_alive(live.consumer, &mut hats) {\n            state.book.release(live.token);\n            state.leases[index] = None;\n        }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    if crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)\n        == Some(body)\n    {\n        f9_player_frame();\n    }\n    if !HAS_CONSUMERS.load(Ordering::Acquire) { return; }\n    if crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)\n",
+     "new": "    if crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)\n        == Some(body)\n    {\n        if let Some(origin) = scene::receipt() { f9_player_frame(origin); }\n    }\n    if !HAS_CONSUMERS.load(Ordering::Acquire) { return; }\n    if crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        let seat = {\n            let state = STATE.lock();\n            state.sources[slot as usize]\n                .filter(|source| state.book.is_current(source.token.epoch()))\n                .and_then(|source| Some((state.book.ready(slot as usize).ok()?, source.configuration?)))\n        };\n        let Some((ready, configuration)) = seat else {\n",
+     "new": "        let seat = {\n            let state = STATE.lock();\n            state.sources[slot as usize]\n                .filter(|source| source.origin == origin && state.book.is_current(source.token.epoch()))\n                .and_then(|source| Some((state.book.ready(slot as usize).ok()?, source.configuration?)))\n        };\n        let Some((ready, configuration)) = seat else {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// identity but not its Mii record bytes, and the Mii owners refuse every snapshot until its Mii proof is taken again.\n/// Once a promoted seat is parked (its entry above No. of CPUs) and parked ready, re-record it. A seat with no exact\n/// Mii keeps its proof (its helper proof matched in covrest-11).\nunsafe fn f9_reproof() {\n    let quantity = native_source::training_cpu_quantity();\n    for slot in [2u32, 3] {\n        if !crate::runtime::roster::f9_gate::reproof_pending(slot) || quantity.is_none_or(|count| slot <= count) {\n",
+     "new": "/// identity but not its Mii record bytes, and the Mii owners refuse every snapshot until its Mii proof is taken again.\n/// Once a promoted seat is parked (its entry above No. of CPUs) and parked ready, re-record it. A seat with no exact\n/// Mii keeps its proof (its helper proof matched in covrest-11).\nunsafe fn f9_reproof(origin: Session) {\n    let quantity = native_source::training_cpu_quantity();\n    for slot in [2u32, 3] {\n        if !crate::runtime::roster::f9_gate::reproof_pending(slot) || quantity.is_none_or(|count| slot <= count) {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// Player 1's frame, after the loader callbacks of the previous frame. Applies a paused raise's\n/// publication on the close, and arms the queued Reload only on a frame after that.\nunsafe fn f9_player_frame() {\n    let frame = crate::runtime::roster::cycle_preload::frame();\n    let pause = crate::runtime::ui::state::PAUSE_ACTIVE.load(Ordering::Acquire);\n    match crate::runtime::roster::f9_gate::poll(frame, pause) {\n        crate::runtime::roster::f9_gate::Step::Wait => {}\n        crate::runtime::roster::f9_gate::Step::Activate => f9_publish(crate::runtime::roster::f9_gate::decision()),\n        crate::runtime::roster::f9_gate::Step::Reload => {\n            for after in crate::runtime::roster::f9_gate::armed().into_iter().flatten() {\n                if let Some(how) = after.release {\n                    let _ = ENTRY3_BORROW.lock().release(f9_hat_release(how));\n                }\n                f9_cutover(after);\n            }\n        }\n    }\n    if !pause {\n        f9_reproof();\n    }\n}\n\n",
+     "new": "\n/// Player 1's frame, after the loader callbacks of the previous frame. Applies a paused raise's\n/// publication on the close, and arms the queued Reload only on a frame after that.\nunsafe fn f9_player_frame(origin: Session) {\n    let frame = crate::runtime::roster::cycle_preload::frame();\n    let pause = crate::runtime::ui::state::PAUSE_ACTIVE.load(Ordering::Acquire);\n    match crate::runtime::roster::f9_gate::poll(origin, frame, pause) {\n        crate::runtime::roster::f9_gate::Step::Wait => {}\n        crate::runtime::roster::f9_gate::Step::Activate => f9_publish(origin, crate::runtime::roster::f9_gate::decision()),\n        crate::runtime::roster::f9_gate::Step::Reload => {\n            for after in crate::runtime::roster::f9_gate::armed().into_iter().flatten() {\n                if let Some(how) = after.release {\n                    let _ = ENTRY3_BORROW.lock().release(f9_hat_release(how));\n                }\n                f9_cutover(origin, after);\n            }\n        }\n    }\n    if !pause && scene::receipt() == Some(origin) {\n        f9_reproof(origin);\n    }\n}\n\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    }\n    if let Some(id) = cut.item {\n        let manager = crate::runtime::state_natives::item_manager();\n        if manager != 0 {\n            crate::runtime::state_natives::item_remove(manager, id);\n        }\n    }\n",
+     "new": "    }\n    if let Some(id) = cut.item {\n        let manager = crate::runtime::state_natives::item_manager();\n        if manager != 0 && scene::receipt() == Some(origin) {\n            crate::runtime::state_natives::item_remove(manager, id);\n        }\n    }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    };\n    let decision = crate::model::parked_entries::on_count(facts);\n    let pause = crate::runtime::ui::state::PAUSE_ACTIVE.load(Ordering::Acquire);\n    crate::runtime::roster::f9_gate::begin_raise(decision, crate::runtime::roster::cycle_preload::frame(), pause);\n    if !pause {\n        f9_publish(decision);\n    }\n}\n\nunsafe fn f9_cutover(after: crate::model::parked_entries::After) {\n    let Some(cut) = after.cutover else { return };\n    if cut.clear_hat {\n        if let Some(body) = crate::runtime::compat::common::try_get_module_accessor(\n            crate::runtime::compat::common::consts::FighterId::Player,\n        ) {\n            if clear_hat_for_switch(body).is_ok() {\n                if let Some(kind) = cut.copy_kind {\n                    crate::runtime::state_natives::kirby_copy_setup(body as usize, after.slot as i32, kind as i32);\n                }\n            }\n",
+     "new": "    };\n    let decision = crate::model::parked_entries::on_count(facts);\n    let pause = crate::runtime::ui::state::PAUSE_ACTIVE.load(Ordering::Acquire);\n    crate::runtime::roster::f9_gate::begin_raise(origin, decision, crate::runtime::roster::cycle_preload::frame(), pause);\n    if !pause {\n        f9_publish(origin, decision);\n    }\n}\n\nunsafe fn f9_cutover(origin: Session, after: crate::model::parked_entries::After) {\n    let Some(cut) = after.cutover else { return };\n    if cut.clear_hat {\n        if let Some(body) = crate::runtime::compat::common::try_get_module_accessor(\n            crate::runtime::compat::common::consts::FighterId::Player,\n        ) {\n            if scene::receipt() == Some(origin) && clear_hat_in(origin, body).is_ok() {\n                if let Some(kind) = cut.copy_kind {\n                    if scene::receipt() != Some(origin) { return; }\n                    crate::runtime::state_natives::kirby_copy_setup(body as usize, after.slot as i32, kind as i32);\n                }\n            }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// One observation of No. of CPUs from the loader callback. The first change in a scene only\n/// records the count. A raise publishes when the pause menu is already closed, and always\n/// withholds a Reload of entry 2 or 3 until a later frame.\nunsafe fn f9_note() {\n    let quantity = native_source::training_cpu_quantity();\n    let seen = crate::runtime::roster::f9_gate::observe_quantity(quantity);\n    if !seen.changed || seen.previous.is_none() {\n        return;\n    }\n",
+     "new": "/// One observation of No. of CPUs from the loader callback. The first change in a scene only\n/// records the count. A raise publishes when the pause menu is already closed, and always\n/// withholds a Reload of entry 2 or 3 until a later frame.\nunsafe fn f9_note(origin: Session) {\n    let quantity = native_source::training_cpu_quantity();\n    let seen = crate::runtime::roster::f9_gate::observe_quantity(origin, quantity);\n    if !seen.changed || seen.previous.is_none() {\n        return;\n    }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "}\n\n/// HUD publication and a Promoted release. Not a Reload.\nunsafe fn f9_publish(decision: crate::model::parked_entries::Decision) {\n    for publish in decision.publish.into_iter().flatten() {\n        crate::runtime::roster::f9_gate::mark_promoted(publish.owner);\n        if let Some(entry) = native_source::entry(publish.owner) {\n            super::refresh_hud(entry, publish.owner, publish.kind);\n        }\n    }\n    if let Some(how) = decision.release_now {\n",
+     "new": "}\n\n/// HUD publication and a Promoted release. Not a Reload.\nunsafe fn f9_publish(origin: Session, decision: crate::model::parked_entries::Decision) {\n    for publish in decision.publish.into_iter().flatten() {\n        if scene::receipt() != Some(origin) { return; }\n        crate::runtime::roster::f9_gate::mark_promoted(publish.owner);\n        if let Some(entry) = native_source::entry(publish.owner) {\n            super::refresh_hud_in(origin, entry, publish.owner, publish.kind);\n        }\n    }\n    if let Some(how) = decision.release_now {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "                if id == (*body).battle_object_id) { live.settle_polls = 2; }\n        }\n    }\n    clear(object.as_ptr(), 0);\n    let after = retained_copy_kinds(body);\n    crate::engine::compat::logging::diagnostic(format_args!(\n        \"[KirbyHats] native cleanup body=0x{:x} groups_before=0x{:x} groups_after={:?}\",\n",
+     "new": "                if id == (*body).battle_object_id) { live.settle_polls = 2; }\n        }\n    }\n    if scene::receipt() != Some(origin) { return Err(\"Kirby is still changing characters\"); }\n    clear(object.as_ptr(), 0);\n    if scene::receipt() != Some(origin) { return Err(\"Kirby is still changing characters\"); }\n    let after = retained_copy_kinds(body);\n    crate::engine::compat::logging::diagnostic(format_args!(\n        \"[KirbyHats] native cleanup body=0x{:x} groups_before=0x{:x} groups_after={:?}\",\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// leased. Use native full copy loss (the silent KO variant), including its\n/// kind-specific cleanup, instead of clearing fields or just changing the hat.\n/// This candidate requires the source-reuse/KO runtime regression before release.\npub unsafe fn clear_hat_for_switch(body: *mut app::BattleObjectModuleAccessor)\n    -> Result<(), &'static str>\n{\n    if !WorkModule::is_flag(body, *FIGHTER_KIRBY_INSTANCE_WORK_ID_FLAG_COPY) {\n        return if retained_copy_kinds(body) == Some(0) { Ok(()) }\n            else { Err(\"Kirby's previous copy is still being cleared\") };\n",
+     "new": "/// leased. Use native full copy loss (the silent KO variant), including its\n/// kind-specific cleanup, instead of clearing fields or just changing the hat.\n/// This candidate requires the source-reuse/KO runtime regression before release.\npub unsafe fn clear_hat_for_switch(body: *mut app::BattleObjectModuleAccessor) -> Result<(), &'static str> {\n    let origin = scene::receipt().ok_or(\"Kirby is still changing characters\")?;\n    clear_hat_in(origin, body)\n}\n\npub unsafe fn clear_hat_in(origin: Session, body: *mut app::BattleObjectModuleAccessor)\n    -> Result<(), &'static str>\n{\n    if scene::receipt() != Some(origin) { return Err(\"Kirby is still changing characters\"); }\n    if !WorkModule::is_flag(body, *FIGHTER_KIRBY_INSTANCE_WORK_ID_FLAG_COPY) {\n        return if retained_copy_kinds(body) == Some(0) { Ok(()) }\n            else { Err(\"Kirby's previous copy is still being cleared\") };\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// sealed exact-Mii capability and the full current source proof; being an\n/// allocated slot alone never widens the ordinary helper predicate.\npub(super) unsafe fn portrait_render_ready(entry: *const u8, lease: Lease, holder: Holder) -> bool {\n    let source = {\n        let state = STATE.lock();\n        let Some(ready) = state.book.leased_ready(lease.token, holder) else { return false; };\n",
+     "new": "/// sealed exact-Mii capability and the full current source proof; being an\n/// allocated slot alone never widens the ordinary helper predicate.\npub(super) unsafe fn portrait_render_ready(entry: *const u8, lease: Lease, holder: Holder) -> bool {\n    if scene::receipt() != Some(lease.origin) { return false; }\n    let source = {\n        let state = STATE.lock();\n        let Some(ready) = state.book.leased_ready(lease.token, holder) else { return false; };\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\npub fn portrait_lease_valid(lease: Lease, holder: Holder) -> bool {\n    let state = STATE.lock();\n    state.book.validate_lease(lease.token, holder)\n        && state.leases.iter().flatten().any(|live| live.token == lease.token)\n}\n\npub fn portrait_ready(lease: Lease, holder: Holder) -> Option<crate::engine::swap::source_lifetime::ReadyToken> {\n    let state = STATE.lock();\n    state.book.leased_ready(lease.token, holder)\n}\n\n",
+     "new": "\npub fn portrait_lease_valid(lease: Lease, holder: Holder) -> bool {\n    let state = STATE.lock();\n    scene::PRACTICE.owns(lease.origin) && state.book.validate_lease(lease.token, holder)\n        && state.leases.iter().flatten().any(|live| live.token == lease.token)\n}\n\npub fn portrait_ready(lease: Lease, holder: Holder) -> Option<crate::engine::swap::source_lifetime::ReadyToken> {\n    let state = STATE.lock();\n    if !scene::PRACTICE.owns(lease.origin) { return None; }\n    state.book.leased_ready(lease.token, holder)\n}\n\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            }\n        };\n        state.leases[index] = Some(LiveLease {\n            token,\n            source: ready.source(),\n            consumer: Consumer::Reserved,\n            settle_polls: 0,\n        });\n        state.wants[channel] = None;\n        HAS_CONSUMERS.store(true, Ordering::Release);\n        return Ok(Some(Lease { token, slot, kind }));\n    }\n    Ok(None)\n}\n",
+     "new": "            }\n        };\n        state.leases[index] = Some(LiveLease {\n            origin, token,\n            source: ready.source(),\n            consumer: Consumer::Reserved,\n            settle_polls: 0,\n        });\n        state.wants[channel] = None;\n        HAS_CONSUMERS.store(true, Ordering::Release);\n        return Ok(Some(Lease { origin, token, slot, kind }));\n    }\n    Ok(None)\n}\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            if !super::mii_managed_helper::ready(ready,c) {continue;}\n        }\n        let mut state = STATE.lock();\n        if state.wants[channel] != Some(wanted)\n            || !state.book.is_current(wanted.epoch)\n            || state.book.ready(helper) != Ok(ready)\n        {\n",
+     "new": "            if !super::mii_managed_helper::ready(ready,c) {continue;}\n        }\n        let mut state = STATE.lock();\n        if !scene::PRACTICE.owns(origin) || state.wants[channel] != Some(wanted)\n            || !state.book.is_current(wanted.epoch)\n            || state.book.ready(helper) != Ok(ready)\n        {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "                continue;\n            };\n            if state.book.key(helper).ok().flatten().map(|key| key.kind) != Some(kind)\n                || state.sources[helper].is_none_or(|s|s.configuration!=wanted.configuration) {\n                continue;\n            }\n            {\n",
+     "new": "                continue;\n            };\n            if state.book.key(helper).ok().flatten().map(|key| key.kind) != Some(kind)\n                || state.sources[helper].is_none_or(|s|s.origin != origin || s.configuration!=wanted.configuration) {\n                continue;\n            }\n            {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    } else {None};\n    let wanted = {\n        let mut state = STATE.lock();\n        if state.failed & kind_bit != 0 {\n            state.wants[channel] = None;\n            return Err(\"This character's resources failed to load in this practice session\");\n        }\n        let wanted = Want {\n            epoch: state.book.epoch(),\n            kind,configuration,\n            avoid,\n        };\n",
+     "new": "    } else {None};\n    let wanted = {\n        let mut state = STATE.lock();\n        if !scene::PRACTICE.owns(origin) { return Ok(None); }\n        if state.failed & kind_bit != 0 {\n            state.wants[channel] = None;\n            return Err(\"This character's resources failed to load in this practice session\");\n        }\n        let wanted = Want {\n            origin, epoch: state.book.epoch(),\n            kind,configuration,\n            avoid,\n        };\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            } else {\n                let state=STATE.lock();\n                state.wants[channel]\n                    .filter(|w|w.kind==kind&&state.book.is_current(w.epoch)).and_then(|w|w.configuration)\n            }\n        };\n        Some(match queued {\n",
+     "new": "            } else {\n                let state=STATE.lock();\n                state.wants[channel]\n                    .filter(|w|w.origin==origin&&w.kind==kind&&state.book.is_current(w.epoch)).and_then(|w|w.configuration)\n            }\n        };\n        Some(match queued {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        // request's refusal before it can resolve/requeue or read native rows.\n        let state = STATE.lock();\n        if let Some(refusal) = state.refusals[channel].as_ref()\n            .filter(|(want, _)| want.kind == kind && state.book.is_current(want.epoch)) {\n            return Err(refusal.1);\n        }\n    }\n",
+     "new": "        // request's refusal before it can resolve/requeue or read native rows.\n        let state = STATE.lock();\n        if let Some(refusal) = state.refusals[channel].as_ref()\n            .filter(|(want, _)| want.origin == origin && want.kind == kind && state.book.is_current(want.epoch)) {\n            return Err(refusal.1);\n        }\n    }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    if !(0x48..=0x4a).contains(&kind) || configuration.canonical().class as u32 != kind {\n        return Err(\"Portrait requires the loaded Mii class and its exact configuration\");\n    }\n    prepare_with(channel, kind, holder, Some(configuration), avoid)\n}\n\nunsafe fn prepare_with(\n    channel: usize,\n    kind: u32,\n    holder: Holder,\n    exact: Option<crate::engine::mii::lifetime::Configuration>,\n    avoid: u8,\n) -> Result<Option<Lease>, &'static str> {\n    if channel >= CHANNELS {\n        return Err(\"Invalid source request\");\n    }\n",
+     "new": "    if !(0x48..=0x4a).contains(&kind) || configuration.canonical().class as u32 != kind {\n        return Err(\"Portrait requires the loaded Mii class and its exact configuration\");\n    }\n    prepare_with(origin, channel, kind, holder, Some(configuration), avoid)\n}\n\nunsafe fn prepare_with(\n    origin: Session, channel: usize,\n    kind: u32,\n    holder: Holder,\n    exact: Option<crate::engine::mii::lifetime::Configuration>,\n    avoid: u8,\n) -> Result<Option<Lease>, &'static str> {\n    if scene::receipt() != Some(origin) { return Ok(None); }\n    if channel >= CHANNELS {\n        return Err(\"Invalid source request\");\n    }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// Returns None while the native loader works. A queue entry does not pin an old\n/// source; the returned lease does, even before the consumer has been created.\npub unsafe fn prepare(\n    channel: usize,\n    kind: u32,\n    holder: Holder,\n) -> Result<Option<Lease>, &'static str> {\n    if PORTRAIT_CHANNELS.contains(&channel) {\n        return Err(\"Portrait channels require prepare_portrait\");\n    }\n    prepare_with(channel, kind, holder, None, 0)\n}\n\n/// Exclusive portrait lease. The configuration is the one the visible owner loaded.\n/// Nothing here resolves a different saved identity to fit a helper.\npub unsafe fn prepare_portrait(\n    channel: usize,\n    kind: u32,\n    configuration: crate::engine::mii::lifetime::Configuration,\n    holder: Holder,\n",
+     "new": "\n/// Returns None while the native loader works. A queue entry does not pin an old\n/// source; the returned lease does, even before the consumer has been created.\npub unsafe fn prepare_item(origin: Session, kind: u32, holder: Holder) -> Result<Option<Lease>, &'static str> {\n    prepare_with(origin, 2, kind, holder, None, 0)\n}\n\npub unsafe fn prepare(\n    origin: Session, channel: usize,\n    kind: u32,\n    holder: Holder,\n) -> Result<Option<Lease>, &'static str> {\n    if PORTRAIT_CHANNELS.contains(&channel) {\n        return Err(\"Portrait channels require prepare_portrait\");\n    }\n    prepare_with(origin, channel, kind, holder, None, 0)\n}\n\n/// Exclusive portrait lease. The configuration is the one the visible owner loaded.\n/// Nothing here resolves a different saved identity to fit a helper.\npub unsafe fn prepare_portrait(\n    origin: Session, channel: usize,\n    kind: u32,\n    configuration: crate::engine::mii::lifetime::Configuration,\n    holder: Holder,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n#[derive(Clone, Copy)]\npub struct Lease {\n    token: LeaseToken,\n    pub slot: u32,\n    pub kind: u32,\n",
+     "new": "\n#[derive(Clone, Copy)]\npub struct Lease {\n    origin: Session,\n    token: LeaseToken,\n    pub slot: u32,\n    pub kind: u32,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            record.is_some(), crate::runtime::roster::f9_gate::seat_member(slot as u32)) {\n            let want = targets.iter().flatten().copied()\n                .find(|want| want.kind == kind && want.configuration == configuration).unwrap_or(Want {\n                epoch: state.book.epoch(),\n                kind,\n                configuration,\n                avoid: 0,\n",
+     "new": "            record.is_some(), crate::runtime::roster::f9_gate::seat_member(slot as u32)) {\n            let want = targets.iter().flatten().copied()\n                .find(|want| want.kind == kind && want.configuration == configuration).unwrap_or(Want {\n                origin, epoch: state.book.epoch(),\n                kind,\n                configuration,\n                avoid: 0,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        if let Some((kind, configuration)) = crate::runtime::roster::f9_gate::override_seat(slot as u32) {\n            let want = targets.iter().flatten().copied()\n                .find(|want| want.kind == kind && want.configuration == configuration).unwrap_or(Want {\n                epoch: state.book.epoch(),\n                kind,\n                configuration,\n                avoid: 0,\n",
+     "new": "        if let Some((kind, configuration)) = crate::runtime::roster::f9_gate::override_seat(slot as u32) {\n            let want = targets.iter().flatten().copied()\n                .find(|want| want.kind == kind && want.configuration == configuration).unwrap_or(Want {\n                origin, epoch: state.book.epoch(),\n                kind,\n                configuration,\n                avoid: 0,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS])\n    ->[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS] {\n    use crate::engine::preload::hat_slots::{slot_view,Purpose,SlotFacts,BORROW_ENTRY};\n    let training=unsafe{crate::runtime::compat::common::is_native_training_mode()};\n    let record=if training {ENTRY3_BORROW.lock().current().filter(|b|state.book.is_current(b.epoch))} else {None};\n    // F9: a queued Reload owns entries 2 and 3. A live CPU is not a helper seat. A parked seat\n",
+     "new": "fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS])\n    ->[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS] {\n    use crate::engine::preload::hat_slots::{slot_view,Purpose,SlotFacts,BORROW_ENTRY};\n    let Some(origin) = scene::PRACTICE.current() else { return [None; crate::runtime::roster::cycle_preload::MAX_TARGETS]; };\n    let training=unsafe{crate::runtime::compat::common::is_native_training_mode()};\n    let record=if training {ENTRY3_BORROW.lock().current().filter(|b|state.book.is_current(b.epoch))} else {None};\n    // F9: a queued Reload owns entries 2 and 3. A live CPU is not a helper seat. A parked seat\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    }\n    let sources=std::array::from_fn(|i|state.sources[i].filter(|s|state.book.is_current(s.token.epoch())\n        && state.book.phase(s.token.slot())!=Ok(Phase::Failed)).map(|s|Want {\n            epoch:s.token.epoch(),kind:s.kind,configuration:s.configuration,\n            avoid:0}));\n    let targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS]=std::array::from_fn(|i|state.preload[i].filter(|w|i<usize::from(settings.slots)\n        && (state.preload_failed|state.failed)&(1u128<<w.kind)==0));\n    // P-HOT (LANE-HOT-SLOTS-REPORT.md \u00a75.1, \u00a73.5.1): Training's helper entries by purpose.\n    let targets=purpose_view(state,slot as usize,targets);\n",
+     "new": "    }\n    let sources=std::array::from_fn(|i|state.sources[i].filter(|s|state.book.is_current(s.token.epoch())\n        && state.book.phase(s.token.slot())!=Ok(Phase::Failed)).map(|s|Want {\n            origin:s.origin,epoch:s.token.epoch(),kind:s.kind,configuration:s.configuration,\n            avoid:0}));\n    let targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS]=std::array::from_fn(|i|state.preload[i].filter(|w|scene::PRACTICE.owns(w.origin) && i<usize::from(settings.slots)\n        && (state.preload_failed|state.failed)&(1u128<<w.kind)==0));\n    // P-HOT (LANE-HOT-SLOTS-REPORT.md \u00a75.1, \u00a73.5.1): Training's helper entries by purpose.\n    let targets=purpose_view(state,slot as usize,targets);\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    // consumer request. A speculative Mii never substitutes another appearance.\n    let targets=targets.map(|target|target.and_then(|target| helper_target(target)));\n    let mut state=STATE.lock();\n    if !state.book.is_current(epoch) {return;}\n    let plan=targets.map(|t|t.filter(|t|(state.preload_failed|state.failed) & (1u128<<t.kind)==0)\n        .map(|t|Want {epoch:state.book.epoch(),kind:t.kind,configuration:t.configuration,\n            avoid:0}));\n    if plan!=state.preload {state.preload_settled=false;state.preload=plan;}\n    state.preload_purpose=purposes;\n",
+     "new": "    // consumer request. A speculative Mii never substitutes another appearance.\n    let targets=targets.map(|target|target.and_then(|target| helper_target(target)));\n    let mut state=STATE.lock();\n    if !scene::PRACTICE.owns(origin) || !state.book.is_current(epoch) {return;}\n    let plan=targets.map(|t|t.filter(|t|(state.preload_failed|state.failed) & (1u128<<t.kind)==0)\n        .map(|t|Want {origin, epoch:state.book.epoch(),kind:t.kind,configuration:t.configuration,\n            avoid:0}));\n    if plan!=state.preload {state.preload_settled=false;state.preload=plan;}\n    state.preload_purpose=purposes;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    Some(target)\n}\n\npub(crate) unsafe fn set_preload_plan(epoch:SceneEpoch,targets:[Option<crate::runtime::roster::cycle_preload::Target>;crate::runtime::roster::cycle_preload::MAX_TARGETS],\n    purposes:[Option<crate::engine::preload::hat_slots::Purpose>;crate::runtime::roster::cycle_preload::MAX_TARGETS]) {\n    let Ok(backend)=qualified_backend() else {return;};\n    let limit=preload_limit(backend);\n",
+     "new": "    Some(target)\n}\n\npub(crate) unsafe fn set_preload_plan(origin: Session, epoch:SceneEpoch,targets:[Option<crate::runtime::roster::cycle_preload::Target>;crate::runtime::roster::cycle_preload::MAX_TARGETS],\n    purposes:[Option<crate::engine::preload::hat_slots::Purpose>;crate::runtime::roster::cycle_preload::MAX_TARGETS]) {\n    let Ok(backend)=qualified_backend() else {return;};\n    let limit=preload_limit(backend);\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        let Some(index) = crate::engine::preload::cycle_preload_capacity::capacity_index(slot) else { continue; };\n        if entry == 0 || entry_at(slot) != entry || !aligned(entry as *const u8) || entry_facts(entry).phase == 3 { continue; }\n        if !PAUSE.lock().begin(index, entry) { continue; }\n        let ok = retire_at(slot, entry);\n        if ok { retired |= 1 << slot; } else { PAUSE.lock().refused(index); }\n        crate::engine::compat::logging::diagnostic(format_args!(\n            \"[GroupSwap] give-back retire slot={} entry=0x{:x} kind=0x{:x} retired={}\", slot, entry, kind, ok));\n",
+     "new": "        let Some(index) = crate::engine::preload::cycle_preload_capacity::capacity_index(slot) else { continue; };\n        if entry == 0 || entry_at(slot) != entry || !aligned(entry as *const u8) || entry_facts(entry).phase == 3 { continue; }\n        if !PAUSE.lock().begin(index, entry) { continue; }\n        let ok = retire_at(origin, slot, entry);\n        if ok { retired |= 1 << slot; } else { PAUSE.lock().refused(index); }\n        crate::engine::compat::logging::diagnostic(format_args!(\n            \"[GroupSwap] give-back retire slot={} entry=0x{:x} kind=0x{:x} retired={}\", slot, entry, kind, ok));\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// same native single-slot retire and PAUSE ledger; its destructor callback ([`on_destroy`]) drops its source. The room is\n/// then on its way (`body_bank::note_room_freed`). Never mid-game: this is the only caller. No plugin lock is held across\n/// the native retire.\nunsafe fn give_back_at_pause() {\n    use super::native_source_capacity::{entry_at, entry_facts, retire_at};\n    let marked = {\n        let state = STATE.lock();\n        state.give_back.filter(|(epoch, _)| state.book.is_current(*epoch)).map_or(0, |(_, marked)| marked)\n    };\n    if marked == 0 { return; }\n    let waits = super::process_memory::cycle_waiting() > 0;\n",
+     "new": "/// same native single-slot retire and PAUSE ledger; its destructor callback ([`on_destroy`]) drops its source. The room is\n/// then on its way (`body_bank::note_room_freed`). Never mid-game: this is the only caller. No plugin lock is held across\n/// the native retire.\nunsafe fn give_back_at_pause(origin: Session) {\n    use super::native_source_capacity::{entry_at, entry_facts, retire_at};\n    let marked = {\n        let state = STATE.lock();\n        state.give_back.filter(|(s, epoch, _)| scene::PRACTICE.owns(*s) && state.book.is_current(*epoch)).map_or(0, |(_, _, marked)| marked)\n    };\n    if marked == 0 { return; }\n    let waits = super::process_memory::cycle_waiting() > 0;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// rc.14 mem-headroom F2: whether the next pause retires a marked helper (the notice's \"load after you pause\").\npub(crate) fn give_back_pending() -> bool {\n    let state = STATE.lock();\n    state.give_back.is_some_and(|(epoch, marked)| marked != 0 && state.book.is_current(epoch))\n}\n\n/// rc.14 mem-headroom F2, at the pause-open after [`pause_opening`]'s actorless retires: each marked helper still idle is\n",
+     "new": "/// rc.14 mem-headroom F2: whether the next pause retires a marked helper (the notice's \"load after you pause\").\npub(crate) fn give_back_pending() -> bool {\n    let state = STATE.lock();\n    state.give_back.is_some_and(|(s, epoch, marked)| scene::PRACTICE.owns(s) && marked != 0 && state.book.is_current(epoch))\n}\n\n/// rc.14 mem-headroom F2, at the pause-open after [`pause_opening`]'s actorless retires: each marked helper still idle is\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "#[cfg(feature = \"diag\")]\npub(crate) fn census_helpers() -> [Option<crate::engine::preload::give_back::Helper>; 8] {\n    let state = STATE.lock();\n    let marked = state.give_back.filter(|(epoch, _)| state.book.is_current(*epoch)).map_or(0, |(_, marked)| marked);\n    std::array::from_fn(|slot| {\n        let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch()))?;\n        Some(crate::engine::preload::give_back::Helper { slot: slot as u8, kind: source.kind,\n",
+     "new": "#[cfg(feature = \"diag\")]\npub(crate) fn census_helpers() -> [Option<crate::engine::preload::give_back::Helper>; 8] {\n    let state = STATE.lock();\n    let marked = state.give_back.filter(|(s, epoch, _)| scene::PRACTICE.owns(*s) && state.book.is_current(*epoch)).map_or(0, |(_, _, marked)| marked);\n    std::array::from_fn(|slot| {\n        let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch()))?;\n        Some(crate::engine::preload::give_back::Helper { slot: slot as u8, kind: source.kind,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    let marked = choose(&candidates[..count], shortfall);\n    let epoch = state.book.epoch();\n    let changed = state.reported_give_back.changed(owner, group, marked);\n    state.give_back = (marked != 0).then_some((epoch, marked));\n    drop(state);\n    if changed {\n        crate::engine::compat::logging::diagnostic(format_args!(\n",
+     "new": "    let marked = choose(&candidates[..count], shortfall);\n    let epoch = state.book.epoch();\n    let changed = state.reported_give_back.changed(owner, group, marked);\n    if scene::PRACTICE.owns(origin) { state.give_back = (marked != 0).then_some((origin, epoch, marked)); }\n    drop(state);\n    if changed {\n        crate::engine::compat::logging::diagnostic(format_args!(\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// retires them ([`give_back_at_pause`]). Logged when the marks change. Takes the source lock; never call it with a\n/// bank lock held.\npub(super) fn give_back_for(owner: u32, group: usize, shortfall: u64) {\n    use crate::engine::preload::cycle_preload_capacity::ALL_EXTRA_SLOTS;\n    use crate::engine::preload::give_back::{choose, Candidate};\n    let mut candidates = [Candidate { slot: 0, place: None, cost: 0, idle: false }; ALL_EXTRA_SLOTS.len()];\n",
+     "new": "/// retires them ([`give_back_at_pause`]). Logged when the marks change. Takes the source lock; never call it with a\n/// bank lock held.\npub(super) fn give_back_for(owner: u32, group: usize, shortfall: u64) {\n    let Some(origin) = scene::receipt() else { return; };\n    use crate::engine::preload::cycle_preload_capacity::ALL_EXTRA_SLOTS;\n    use crate::engine::preload::give_back::{choose, Candidate};\n    let mut candidates = [Candidate { slot: 0, place: None, cost: 0, idle: false }; ALL_EXTRA_SLOTS.len()];\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "fn give_back_candidate(state: &State, slot: usize) -> Option<(crate::engine::preload::give_back::Candidate, usize, u32)> {\n    let index = crate::engine::preload::cycle_preload_capacity::capacity_index(slot)?;\n    let (epoch, value) = state.capacities[index].reservation?;\n    if !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {\n        return None;\n    }\n    let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch())\n",
+     "new": "fn give_back_candidate(state: &State, slot: usize) -> Option<(crate::engine::preload::give_back::Candidate, usize, u32)> {\n    let index = crate::engine::preload::cycle_preload_capacity::capacity_index(slot)?;\n    let (epoch, value) = state.capacities[index].reservation?;\n    if !state.capacities[index].origin.is_some_and(|s| scene::PRACTICE.owns(s)) || !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {\n        return None;\n    }\n    let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch())\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    crate::engine::compat::logging::diagnostic(format_args!(\"[PauseHelper] pause opening exposed={}\", exposed));\n    #[cfg(not(feature = \"diag\"))]\n    let _ = exposed;\n    give_back_at_pause();\n}\n\n/// rc.14 mem-headroom F2: a created helper slot's give-back facts (`give_back::Candidate`: its plan place, its measured\n",
+     "new": "    crate::engine::compat::logging::diagnostic(format_args!(\"[PauseHelper] pause opening exposed={}\", exposed));\n    #[cfg(not(feature = \"diag\"))]\n    let _ = exposed;\n    if scene::receipt() == Some(origin) { give_back_at_pause(origin); }\n}\n\n/// rc.14 mem-headroom F2: a created helper slot's give-back facts (`give_back::Candidate`: its plan place, its measured\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        exposed = exposed.saturating_add(1);\n        let facts = entry_facts(entry);\n        let index = crate::engine::preload::cycle_preload_capacity::capacity_index(slot).filter(|index| {\n            STATE.lock().capacities[*index].reservation\n                .is_some_and(|(_, value)| value.entry == entry && !value.entry_destroyed && !value.owner_retired)\n        });\n        let ok = match index.filter(|index| PAUSE.lock().begin(*index, entry)) {\n            Some(index) => {\n                let ok = retire_at(slot, entry);\n                if !ok { PAUSE.lock().refused(index); }\n                ok\n            }\n",
+     "new": "        exposed = exposed.saturating_add(1);\n        let facts = entry_facts(entry);\n        let index = crate::engine::preload::cycle_preload_capacity::capacity_index(slot).filter(|index| {\n            let state = STATE.lock();\n            let cap = &state.capacities[*index];\n            cap.origin == Some(origin) && cap.reservation.is_some_and(|(_, value)| value.entry == entry && !value.entry_destroyed && !value.owner_retired)\n        });\n        let ok = match index.filter(|index| PAUSE.lock().begin(*index, entry)) {\n            Some(index) => {\n                let ok = retire_at(origin, slot, entry);\n                if !ok { PAUSE.lock().refused(index); }\n                ok\n            }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// retire; any other actorless entry it walks is reported (the plugin does not own it). No plugin lock is held across\n/// the native retire (its destructor callback takes them).\npub(super) unsafe fn pause_opening() {\n    use super::native_source_capacity::{entry_at, entry_facts, retire_at};\n    let mut exposed = 0u8;\n    for slot in 1..8usize {\n",
+     "new": "/// retire; any other actorless entry it walks is reported (the plugin does not own it). No plugin lock is held across\n/// the native retire (its destructor callback takes them).\npub(super) unsafe fn pause_opening() {\n    let Some(origin) = scene::receipt() else { return; };\n    use super::native_source_capacity::{entry_at, entry_facts, retire_at};\n    let mut exposed = 0u8;\n    for slot in 1..8usize {\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    creation_hold: Option<(SceneEpoch, u8)>,\n    /// rc.14 mem-headroom F2: the created helper slots (one bit per slot) a cycle group held for memory needs the room of\n    /// (`give_back::choose`); the next pause retires them ([`pause_opening`]).\n    give_back: Option<(SceneEpoch, u8)>,\n    reported_give_back: ReportedMarks,\n}\n\n",
+     "new": "    creation_hold: Option<(SceneEpoch, u8)>,\n    /// rc.14 mem-headroom F2: the created helper slots (one bit per slot) a cycle group held for memory needs the room of\n    /// (`give_back::choose`); the next pause retires them ([`pause_opening`]).\n    give_back: Option<(Session, SceneEpoch, u8)>,\n    reported_give_back: ReportedMarks,\n}\n\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n#[derive(Clone, Copy)]\nstruct LiveLease {\n    token: LeaseToken,\n    source: SourceToken,\n    consumer: Consumer,\n",
+     "new": "\n#[derive(Clone, Copy)]\nstruct LiveLease {\n    origin: Session,\n    token: LeaseToken,\n    source: SourceToken,\n    consumer: Consumer,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    waiting: Waiting<SceneEpoch>,\n}\nimpl Capacity {\n    const NEW:Self=Self {attempted:None,stable:None,reservation:None,load:None,\n        first_load:None,observation:CleanupObservation::new(),\n        waiting:Waiting::NEW};\n}\n",
+     "new": "    waiting: Waiting<SceneEpoch>,\n}\nimpl Capacity {\n    const NEW:Self=Self {origin:None,attempted:None,stable:None,reservation:None,load:None,\n        first_load:None,observation:CleanupObservation::new(),\n        waiting:Waiting::NEW};\n}\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "}\n\nstruct Capacity {\n    attempted: Option<SceneEpoch>,\n    stable: Option<(Want, capacity::Preflight, u16, u8)>,\n    reservation: Option<(SceneEpoch, capacity::Reservation)>,\n",
+     "new": "}\n\nstruct Capacity {\n    origin: Option<Session>,\n    attempted: Option<SceneEpoch>,\n    stable: Option<(Want, capacity::Preflight, u16, u8)>,\n    reservation: Option<(SceneEpoch, capacity::Reservation)>,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n#[derive(Clone, Copy, PartialEq, Eq)]\nstruct Source {\n    token: SourceToken,\n    load: LoadToken,\n    install: Option<InstallToken>,\n",
+     "new": "\n#[derive(Clone, Copy, PartialEq, Eq)]\nstruct Source {\n    origin: Session,\n    token: SourceToken,\n    load: LoadToken,\n    install: Option<InstallToken>,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n#[derive(Clone, Copy, PartialEq, Eq)]\nstruct Want {\n    epoch: SceneEpoch,\n    kind: u32,\n    configuration:Option<crate::engine::mii::lifetime::Configuration>,\n",
+     "new": "\n#[derive(Clone, Copy, PartialEq, Eq)]\nstruct Want {\n    origin: Session,\n    epoch: SceneEpoch,\n    kind: u32,\n    configuration:Option<crate::engine::mii::lifetime::Configuration>,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "};\nuse crate::engine::swap::source_lifetime::{Phase, SourceKey};\nuse skyline::hooks::InlineCtx;\nuse super::native_service::ServiceEntryContext;\nuse smash::app::{self, lua_bind::*, sv_battle_object};\nuse smash::lib::lua_const::*;\n",
+     "new": "};\nuse crate::engine::swap::source_lifetime::{Phase, SourceKey};\nuse skyline::hooks::InlineCtx;\nuse crate::runtime::scene::{self, Session};\nuse super::native_service::ServiceEntryContext;\nuse smash::app::{self, lua_bind::*, sv_battle_object};\nuse smash::lib::lua_const::*;\n"
     }
    ]
   },
@@ -23460,7 +23900,7 @@
    "dest": "src/runtime/roster/native_source_capacity.rs",
    "crate": "root",
    "src_sha256": "91a1f6cfe224e155389df685821a34b376fd6fe0ddef267f8ceee3d34c2fe95b",
-   "dest_sha256": "59e3603b77a9bb04a3a6e1eb8eefb2362ce8052533fb0a22d77650dfb3f5ccf5",
+   "dest_sha256": "90df6075b89d1abebcad29cc9a4d7484c24ea994c89147e1d5bd6dd7eb76a09e",
    "edits": [
     {
      "old": "unsafe fn listener_removed(ctx: &InlineCtx) {\n",
@@ -24753,6 +25193,41 @@
       ]
      ],
      "reason": "rc.10 S2 (docs/CODE-REDUCTION-rc10.md; docs/DECISIONS.md, D11 superseded): the always-on Cargo features are not switches; their cfg gates are removed and the code that compiled only with one off is deleted"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        let mut fresh = before.scene;\n        (fresh.resources[target], fresh.aliases[target]) = (0, 0);\n        if preflight_for(ctx, entry, slot, target as u32) != Some(before)\n            || !if reused != 0 { create_reusing(target, reused) } else { create_at(Claimant::Managed, target) }\n        {\n            return None;\n        }\n",
+     "new": "        let mut fresh = before.scene;\n        (fresh.resources[target], fresh.aliases[target]) = (0, 0);\n        if preflight_for(ctx, entry, slot, target as u32) != Some(before)\n            || !if reused != 0 { create_reusing(origin, target, reused) } else { create_at(origin, Claimant::Managed, target) }\n        {\n            return None;\n        }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    /// Synchronous creation only. Caller consumes its epoch intent and releases\n    /// its mutex before this function, while retaining the shared INSTALL gate.\n    pub(crate) unsafe fn create_reserved(\n        ctx: &ServiceEntryContext,\n        entry: *const u8,\n        slot: u32,\n        before: Preflight,\n",
+     "new": "    /// Synchronous creation only. Caller consumes its epoch intent and releases\n    /// its mutex before this function, while retaining the shared INSTALL gate.\n    pub(crate) unsafe fn create_reserved(\n        origin: crate::runtime::scene::Session, ctx: &ServiceEntryContext,\n        entry: *const u8,\n        slot: u32,\n        before: Preflight,\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    let finalize: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + RETIRE_FINALIZE);\n    let destroy: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + RETIRE_DESTROY);\n    let free: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + RETIRE_FREE);\n    unload(entry, 1);\n    finalize(entry);\n    let current = cell.read_volatile();\n",
+     "new": "    let finalize: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + RETIRE_FINALIZE);\n    let destroy: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + RETIRE_DESTROY);\n    let free: unsafe extern \"C\" fn(usize) = std::mem::transmute(base + RETIRE_FREE);\n    if crate::runtime::scene::receipt() != Some(origin) { return false; }\n    unload(entry, 1);\n    finalize(entry);\n    let current = cell.read_volatile();\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// The native single-slot retire (see the section comment). Refuses unless verified and `slot` still holds `entry`.\n/// Must be called with no plugin lock held: the destructor's callbacks take them.\npub(super) unsafe fn retire_at(slot: usize, entry: usize) -> bool {\n    if !PAUSE_RETIRE_VERIFIED.load(Ordering::Acquire)\n        || !crate::runtime::roster::character_lifecycle::DESTRUCTION_TRACED.load(Ordering::Acquire)\n        || entry == 0\n",
+     "new": "\n/// The native single-slot retire (see the section comment). Refuses unless verified and `slot` still holds `entry`.\n/// Must be called with no plugin lock held: the destructor's callbacks take them.\npub(super) unsafe fn retire_at(origin: crate::runtime::scene::Session, slot: usize, entry: usize) -> bool {\n    if !PAUSE_RETIRE_VERIFIED.load(Ordering::Acquire)\n        || !crate::runtime::roster::character_lifecycle::DESTRUCTION_TRACED.load(Ordering::Acquire)\n        || entry == 0\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n/// PAUSE-HELPER F1: the same native call for a slot whose pause-retired entry left its owner bound to this claim\n/// (`managed::reuse_owner`); `0x4eb6a0` then creates only the entry and keeps that owner (`0x4eb750-0x4eb76c`).\nunsafe fn create_reusing(slot: usize, owner: usize) -> bool {\n    claim_index(slot).is_some_and(|index| claim_state(index) == (Claimant::Managed as u8, owner))\n        && owner != 0\n        && CREATION_VERIFIED.load(Ordering::Acquire)\n        && PAUSE_RETIRE_VERIFIED.load(Ordering::Acquire)\n        && summon(slot)\n}\n\n",
+     "new": "\n/// PAUSE-HELPER F1: the same native call for a slot whose pause-retired entry left its owner bound to this claim\n/// (`managed::reuse_owner`); `0x4eb6a0` then creates only the entry and keeps that owner (`0x4eb750-0x4eb76c`).\nunsafe fn create_reusing(origin: crate::runtime::scene::Session, slot: usize, owner: usize) -> bool {\n    claim_index(slot).is_some_and(|index| claim_state(index) == (Claimant::Managed as u8, owner))\n        && owner != 0\n        && CREATION_VERIFIED.load(Ordering::Acquire)\n        && PAUSE_RETIRE_VERIFIED.load(Ordering::Acquire)\n        && crate::runtime::scene::receipt() == Some(origin)\n        && summon(slot)\n}\n\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        .compare_exchange(0, claimant as u8, Ordering::AcqRel, Ordering::Acquire)\n        .is_err()\n    {\n        return false;\n    }\n    summon(slot)\n",
+     "new": "        .compare_exchange(0, claimant as u8, Ordering::AcqRel, Ordering::Acquire)\n        .is_err()\n    {\n        return false;\n    }\n    if crate::runtime::scene::receipt() != Some(origin) {\n        let _ = CLAIM[index].compare_exchange(claimant as u8, 0, Ordering::AcqRel, Ordering::Acquire);\n        return false;\n    }\n    summon(slot)\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "/// The same single native call with `slot` as its index argument, under that\n/// slot's own claim. Slots 6/5 also require the extended feature; the managed\n/// preflight additionally requires Training and the earlier slots' registrations.\npub(super) unsafe fn create_at(claimant: Claimant, slot: usize) -> bool {\n    let Some(index) = claim_index(slot) else {\n        return false;\n    };\n",
+     "new": "/// The same single native call with `slot` as its index argument, under that\n/// slot's own claim. Slots 6/5 also require the extended feature; the managed\n/// preflight additionally requires Training and the earlier slots' registrations.\npub(super) unsafe fn create_at(origin: crate::runtime::scene::Session, claimant: Claimant, slot: usize) -> bool {\n    let Some(index) = claim_index(slot) else {\n        return false;\n    };\n"
     }
    ]
   },
@@ -25725,7 +26200,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "9073562bed890e8071aca6e19dc498f0b126a2064e6a2cb183e0e56d511da6a3",
+   "dest_sha256": "0befa1a0f4c0d6714f2a47af6e2d0cb7d51e99db68d39c13018af7f6f441530f",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -26404,6 +26879,46 @@
      "reason": "Reuse the existing require helper for the same halted-scene guard and refusal, in the same order.",
      "old": "    if s.jobs[owner].is_none_or(|j| j.generation != job.generation || j.stage != Stage::Leased) {\n        return Err(\"job changed\");\n    }\n    if s.halted {\n        return Err(\"portrait halted for this scene\");\n    }\n    let request = match s.own.select(h, words) {\n        policy::Select::Request { request, .. } => request,\n        policy::Select::Defer(reason) | policy::Select::Refuse(reason) => return Err(reason),\n",
      "new": "    if s.jobs[owner].is_none_or(|j| j.generation != job.generation || j.stage != Stage::Leased) {\n        return Err(\"job changed\");\n    }\n    require(!s.halted, \"portrait halted for this scene\")?;\n    let request = match s.own.select(h, words) {\n        policy::Select::Request { request, .. } => request,\n        policy::Select::Defer(reason) | policy::Select::Refuse(reason) => return Err(reason),\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        job\n    };\n    let Some(job) = job else { return; };\n    if fallback {\n        trace!(\"[MiiPortrait] owner={} HUD refresh fallback kind=0x{:x} reason=\\\"{}\\\"\", job.physical, job.kind, reason);\n        paint_hud(job.entry, job.physical, job.kind);\n    }\n",
+     "new": "        job\n    };\n    let Some(job) = job else { return; };\n    if fallback && crate::runtime::scene::receipt() == Some(job.origin) {\n        trace!(\"[MiiPortrait] owner={} HUD refresh fallback kind=0x{:x} reason=\\\"{}\\\"\", job.physical, job.kind, reason);\n        paint_hud(job.entry, job.physical, job.kind);\n    }\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "}\n\nunsafe fn owner_valid(job: &Job) -> bool {\n    owner_current(job.logical, job.layout, job.physical, job.entry, job.kind, job.generation)\n}\n\n/// The publication is still this owner's live body in its layout and generation.\n",
+     "new": "}\n\nunsafe fn owner_valid(job: &Job) -> bool {\n    crate::runtime::scene::receipt() == Some(job.origin) && owner_current(job.logical, job.layout, job.physical, job.entry, job.kind, job.generation)\n}\n\n/// The publication is still this owner's live body in its layout and generation.\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "                    sources::retain_portrait(lease);\n                    let mut s = STATE.lock();\n                    if let Some(current) = s.jobs[owner].as_mut() {\n                        if current.generation == job.generation && current.stage == Stage::Requested {\n                            current.stage = Stage::Leased;\n                            current.lease = Some(lease);\n                            current.helper = lease.slot;\n",
+     "new": "                    sources::retain_portrait(lease);\n                    let mut s = STATE.lock();\n                    if let Some(current) = s.jobs[owner].as_mut() {\n                        if crate::runtime::scene::PRACTICE.owns(job.origin) && current.origin == job.origin && current.generation == job.generation && current.stage == Stage::Requested {\n                            current.stage = Stage::Leased;\n                            current.lease = Some(lease);\n                            current.helper = lease.slot;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "                }\n            }\n            let avoid = STATE.lock().own.source_exclusions(owner, job.layout == Layout::Training);\n            match sources::prepare_portrait(CHANNEL_BASE + owner, job.kind, c, job.holder, avoid) {\n                Ok(Some(lease)) => {\n                    let Some(helper_entry) = native_source::entry(lease.slot) else {\n                        sources::release(lease);\n",
+     "new": "                }\n            }\n            let avoid = STATE.lock().own.source_exclusions(owner, job.layout == Layout::Training);\n            match sources::prepare_portrait(job.origin, CHANNEL_BASE + owner, job.kind, c, job.holder, avoid) {\n                Ok(Some(lease)) => {\n                    let Some(helper_entry) = native_source::entry(lease.slot) else {\n                        sources::release(lease);\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    let Some(logical) = logical_owner(layout, owner) else { return false; };\n    let in_scope = practice_scope(owner);\n    let pending = Pending {\n        entry: entry as usize, kind, generation, logical: logical as u32, physical: owner, layout, intent, defer_hud,\n    };\n    let o = logical;\n    let mut released = None;\n    let accepted = {\n        let mut s = STATE.lock();\n        if s.bootstrap.is_some_and(|p| p.phase != PipelinePhase::Live) { return false; }\n        if !in_scope {\n            refuse_once(&mut s, o, REFUSE_SCOPE, \"portrait scope is native Training or a qualified waiting room (local wireless, Quickplay); other scenes are unsupported\");\n            return false;\n",
+     "new": "    let Some(logical) = logical_owner(layout, owner) else { return false; };\n    let in_scope = practice_scope(owner);\n    let pending = Pending {\n        origin, entry: entry as usize, kind, generation, logical: logical as u32, physical: owner, layout, intent, defer_hud,\n    };\n    let o = logical;\n    let mut released = None;\n    let accepted = {\n        let mut s = STATE.lock();\n        if !crate::runtime::scene::PRACTICE.owns(origin) || s.bootstrap.is_some_and(|p| p.phase != PipelinePhase::Live) { return false; }\n        if !in_scope {\n            refuse_once(&mut s, o, REFUSE_SCOPE, \"portrait scope is native Training or a qualified waiting room (local wireless, Quickplay); other scenes are unsupported\");\n            return false;\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "    if !ACTIVE.load(Ordering::Acquire) {\n        return false;\n    }\n    // Every publication for this owner, Mii or not, supersedes the exact portrait\n    // retained for native reset: a same-class Mii can carry another configuration.\n    forget_shown(owner);\n",
+     "new": "    if !ACTIVE.load(Ordering::Acquire) {\n        return false;\n    }\n    let Some(origin) = crate::runtime::scene::receipt() else { return false; };\n    // Every publication for this owner, Mii or not, supersedes the exact portrait\n    // retained for native reset: a same-class Mii can carry another configuration.\n    forget_shown(owner);\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\nfn new_job(p: Pending, owner: usize) -> Job {\n    Job {\n        entry: p.entry, kind: p.kind, generation: p.generation, logical: p.logical, intent: p.intent,\n        physical: p.physical, layout: p.layout,\n        stage: Stage::Requested,\n        holder: Holder { category: HOLDER_CATEGORY, id: owner as u64 | (p.generation << 8) },\n",
+     "new": "\nfn new_job(p: Pending, owner: usize) -> Job {\n    Job {\n        origin: p.origin, entry: p.entry, kind: p.kind, generation: p.generation, logical: p.logical, intent: p.intent,\n        physical: p.physical, layout: p.layout,\n        stage: Stage::Requested,\n        holder: Holder { category: HOLDER_CATEGORY, id: owner as u64 | (p.generation << 8) },\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "\n#[derive(Clone, Copy)]\nstruct Pending {\n    entry: usize, kind: u32, generation: u64, logical: u32, physical: u32, layout: Layout, intent: Intent,\n    defer_hud: bool,\n}\n\n#[derive(Clone, Copy)]\nstruct Job {\n    entry: usize, kind: u32, generation: u64, logical: u32, intent: Intent, stage: Stage,\n    /// Physical owner (Training 0/1, waiting 0/4) and the layout the request was made in.\n    physical: u32, layout: Layout,\n",
+     "new": "\n#[derive(Clone, Copy)]\nstruct Pending {\n    origin: crate::runtime::scene::Session,\n    entry: usize, kind: u32, generation: u64, logical: u32, physical: u32, layout: Layout, intent: Intent,\n    defer_hud: bool,\n}\n\n#[derive(Clone, Copy)]\nstruct Job {\n    origin: crate::runtime::scene::Session,\n    entry: usize, kind: u32, generation: u64, logical: u32, intent: Intent, stage: Stage,\n    /// Physical owner (Training 0/1, waiting 0/4) and the layout the request was made in.\n    physical: u32, layout: Layout,\n"
     }
    ]
   },
@@ -26427,7 +26942,7 @@
    "dest": "src/runtime/mii/mii_managed_helper.rs",
    "crate": "root",
    "src_sha256": "74e3d167129750c664730eff4934668ebced97ef8a374e430c63fb1d46b8a9ed",
-   "dest_sha256": "9fe31553418ef1d1183fb9207e60933f6677c8b9867d7ff61094d3b8ccde4e6e",
+   "dest_sha256": "f3744b970b8b89fe8cbe7ab7468fe652125d9b5ee2d5a4e1174c61c896f4c877",
    "edits": [
     {
      "old": "use std::sync::{Arc, Mutex};",
@@ -26673,6 +27188,16 @@
      "old": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n        published_costume: None,\n    }\n}\n",
      "new": "        // does not restore; the pre-request mirror is not the write address.\n        original_index: t.data.before.index,\n    }\n}\n",
      "reason": "Derive costume row receipts from the staged descriptor, restore room identity and CSS colour, and read the committed HUD costume."
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "            .as_ref()\n            .filter(|t| t.source == source && current(t))\n        else {\n            return false;\n        };\n        t.data.descriptor\n    };\n    let staged = native_fighter_install::Descriptor::from_bytes(&descriptor);\n    native_fighter_install::install(\n        BASE.load(Ordering::Acquire),\n        source.entry().0 as *mut u8,\n        &staged,\n        native_fighter_install::Flags::Parked,\n    );\n    true\n}\npub(super) fn tracked(entry: usize) -> bool {\n    STATE\n",
+     "new": "            .as_ref()\n            .filter(|t| t.source == source && current(t))\n        else {\n            return Some(false);\n        };\n        t.data.descriptor\n    };\n    let staged = native_fighter_install::Descriptor::from_bytes(&descriptor);\n    if crate::runtime::scene::receipt() != Some(origin) { return None; }\n    native_fighter_install::install(\n        BASE.load(Ordering::Acquire),\n        source.entry().0 as *mut u8,\n        &staged,\n        native_fighter_install::Flags::Parked,\n    );\n    Some(true)\n}\npub(super) fn tracked(entry: usize) -> bool {\n    STATE\n"
+    },
+    {
+     "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
+     "old": "        original_index: t.data.before.index,\n    }\n}\npub(super) unsafe fn install(source: SourceToken) -> bool {\n    let descriptor = {\n        let s = STATE.lock();\n        let Some(t) = s\n",
+     "new": "        original_index: t.data.before.index,\n    }\n}\npub(super) unsafe fn install(origin: crate::runtime::scene::Session, source: SourceToken) -> Option<bool> {\n    let descriptor = {\n        let s = STATE.lock();\n        let Some(t) = s\n"
     }
    ]
   },

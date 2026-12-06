@@ -446,6 +446,33 @@ fn training_speed_rechecks_objects_after_native_ui_calls() {
 }
 
 #[test]
+fn character_resource_requests_check_the_producer_receipt_at_ordinary_exact_and_capacity_submission() {
+    fn in_order(source: &str, begin: &str, expected: &[&str]) {
+        let (_, body) = source.split_once(begin).unwrap();
+        let (mut tail, _) = body.split_once("\n}").unwrap();
+        for expression in expected {
+            tail = tail.split_once(expression).unwrap_or_else(|| panic!("{begin} lost {expression}")).1;
+        }
+    }
+    let sources = include_str!("../src/runtime/roster/character_sources.rs");
+    in_order(sources, "unsafe fn prepare_with(", &["scene::receipt() != Some(origin)", "scene::PRACTICE.owns(origin)",
+        "state.wants[channel] = Some(wanted)", "scene::PRACTICE.owns(origin)", "state.book.acquire"]);
+    in_order(sources, "unsafe fn service_load(", &["wanted.origin != origin", "scene::receipt() != Some(origin)",
+        "scene::PRACTICE.owns(origin)", "state.book.begin_install", "mii_managed_helper::install(origin, load.source())",
+        "native_source::install(origin, entry, wanted.kind)", "if !submitted", "state.book.fail(load)", "finish_install"]);
+    in_order(include_str!("../src/runtime/roster/native_source.rs"), "unsafe fn install_with(", &[
+        "scene::receipt() != Some(origin)", "Descriptor::copy_from", "scene::receipt() != Some(origin)", "native_fighter_install::install("]);
+    in_order(include_str!("../src/runtime/mii/mii_managed_helper.rs"), "unsafe fn install(", &[
+        "t.source == source && current(t)", "scene::receipt() != Some(origin)", "native_fighter_install::install("]);
+    let capacity = include_str!("../src/runtime/roster/native_source_capacity.rs");
+    in_order(capacity, "unsafe fn create_at(", &["compare_exchange(0", "scene::receipt() != Some(origin)", "summon(slot)"]);
+    in_order(capacity, "unsafe fn create_reusing(", &["claim_state(index)", "scene::receipt() == Some(origin)", "summon(slot)"]);
+    in_order(capacity, "unsafe fn retire_at(", &["entry_at(slot) != entry", "scene::receipt() != Some(origin)", "unload(entry, 1)"]);
+    in_order(sources, "unsafe fn f9_cutover(", &["clear_hat_in(origin, body)", "scene::receipt() != Some(origin)",
+        "kirby_copy_setup", "item_manager()", "scene::receipt() == Some(origin)", "item_remove"]);
+}
+
+#[test]
 fn camera_mode_and_centre_keep_their_issuing_manager_across_native_reentry() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     ordered(fun(&graph, "btt_camera::frame"), &["MODE_ACCESS.enter", "scene::receipt() != Some(owner)",

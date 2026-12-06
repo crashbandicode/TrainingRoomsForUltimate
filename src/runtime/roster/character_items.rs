@@ -148,7 +148,7 @@ pub unsafe fn on_frame(origin: Session, body: *mut app::BattleObjectModuleAccess
     }
     if !current_player(origin, body) { return; }
     let lease = if !common_item(item_spec) {
-        match sources::prepare(2, item_spec.source as u32,
+        match sources::prepare_item(origin, item_spec.source as u32,
             Holder { category: 2, id: u64::from(pending.body) }) {
             Ok(Some(lease)) => Some(lease),
             Ok(None) => {

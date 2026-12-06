@@ -12,6 +12,7 @@ use crate::engine::swap::source_lifetime::{
 };
 use crate::engine::swap::source_lifetime::{Phase, SourceKey};
 use skyline::hooks::InlineCtx;
+use crate::runtime::scene::{self, Session};
 use super::native_service::ServiceEntryContext;
 use smash::app::{self, lua_bind::*, sv_battle_object};
 use smash::lib::lua_const::*;
@@ -37,6 +38,7 @@ const LEASES: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Want {
+    origin: Session,
     epoch: SceneEpoch,
     kind: u32,
     configuration:Option<crate::engine::mii::lifetime::Configuration>,
@@ -46,6 +48,7 @@ struct Want {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Source {
+    origin: Session,
     token: SourceToken,
     load: LoadToken,
     install: Option<InstallToken>,
@@ -109,6 +112,7 @@ impl CleanupObservation {
 }
 
 struct Capacity {
+    origin: Option<Session>,
     attempted: Option<SceneEpoch>,
     stable: Option<(Want, capacity::Preflight, u16, u8)>,
     reservation: Option<(SceneEpoch, capacity::Reservation)>,
@@ -119,7 +123,7 @@ struct Capacity {
     waiting: Waiting<SceneEpoch>,
 }
 impl Capacity {
-    const NEW:Self=Self {attempted:None,stable:None,reservation:None,load:None,
+    const NEW:Self=Self {origin:None,attempted:None,stable:None,reservation:None,load:None,
         first_load:None,observation:CleanupObservation::new(),
         waiting:Waiting::NEW};
 }
@@ -140,6 +144,7 @@ enum Consumer {
 
 #[derive(Clone, Copy)]
 struct LiveLease {
+    origin: Session,
     token: LeaseToken,
     source: SourceToken,
     consumer: Consumer,
@@ -165,7 +170,7 @@ struct State {
     creation_hold: Option<(SceneEpoch, u8)>,
     /// rc.14 mem-headroom F2: the created helper slots (one bit per slot) a cycle group held for memory needs the room of
     /// (`give_back::choose`); the next pause retires them ([`pause_opening`]).
-    give_back: Option<(SceneEpoch, u8)>,
+    give_back: Option<(Session, SceneEpoch, u8)>,
     reported_give_back: ReportedMarks,
 }
 
@@ -256,6 +261,7 @@ static PAUSE: Mutex<crate::model::pause_helper::Ledger<{ crate::engine::preload:
 /// retire; any other actorless entry it walks is reported (the plugin does not own it). No plugin lock is held across
 /// the native retire (its destructor callback takes them).
 pub(super) unsafe fn pause_opening() {
+    let Some(origin) = scene::receipt() else { return; };
     use super::native_source_capacity::{entry_at, entry_facts, retire_at};
     let mut exposed = 0u8;
     for slot in 1..8usize {
@@ -266,12 +272,13 @@ pub(super) unsafe fn pause_opening() {
         exposed = exposed.saturating_add(1);
         let facts = entry_facts(entry);
         let index = crate::engine::preload::cycle_preload_capacity::capacity_index(slot).filter(|index| {
-            STATE.lock().capacities[*index].reservation
-                .is_some_and(|(_, value)| value.entry == entry && !value.entry_destroyed && !value.owner_retired)
+            let state = STATE.lock();
+            let cap = &state.capacities[*index];
+            cap.origin == Some(origin) && cap.reservation.is_some_and(|(_, value)| value.entry == entry && !value.entry_destroyed && !value.owner_retired)
         });
         let ok = match index.filter(|index| PAUSE.lock().begin(*index, entry)) {
             Some(index) => {
-                let ok = retire_at(slot, entry);
+                let ok = retire_at(origin, slot, entry);
                 if !ok { PAUSE.lock().refused(index); }
                 ok
             }
@@ -285,7 +292,7 @@ pub(super) unsafe fn pause_opening() {
     crate::engine::compat::logging::diagnostic(format_args!("[PauseHelper] pause opening exposed={}", exposed));
     #[cfg(not(feature = "diag"))]
     let _ = exposed;
-    give_back_at_pause();
+    if scene::receipt() == Some(origin) { give_back_at_pause(origin); }
 }
 
 /// rc.14 mem-headroom F2: a created helper slot's give-back facts (`give_back::Candidate`: its plan place, its measured
@@ -294,7 +301,7 @@ pub(super) unsafe fn pause_opening() {
 fn give_back_candidate(state: &State, slot: usize) -> Option<(crate::engine::preload::give_back::Candidate, usize, u32)> {
     let index = crate::engine::preload::cycle_preload_capacity::capacity_index(slot)?;
     let (epoch, value) = state.capacities[index].reservation?;
-    if !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {
+    if !state.capacities[index].origin.is_some_and(|s| scene::PRACTICE.owns(s)) || !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {
         return None;
     }
     let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch())
@@ -316,6 +323,7 @@ fn give_back_candidate(state: &State, slot: usize) -> Option<(crate::engine::pre
 /// retires them ([`give_back_at_pause`]). Logged when the marks change. Takes the source lock; never call it with a
 /// bank lock held.
 pub(super) fn give_back_for(owner: u32, group: usize, shortfall: u64) {
+    let Some(origin) = scene::receipt() else { return; };
     use crate::engine::preload::cycle_preload_capacity::ALL_EXTRA_SLOTS;
     use crate::engine::preload::give_back::{choose, Candidate};
     let mut candidates = [Candidate { slot: 0, place: None, cost: 0, idle: false }; ALL_EXTRA_SLOTS.len()];
@@ -332,7 +340,7 @@ pub(super) fn give_back_for(owner: u32, group: usize, shortfall: u64) {
     let marked = choose(&candidates[..count], shortfall);
     let epoch = state.book.epoch();
     let changed = state.reported_give_back.changed(owner, group, marked);
-    state.give_back = (marked != 0).then_some((epoch, marked));
+    if scene::PRACTICE.owns(origin) { state.give_back = (marked != 0).then_some((origin, epoch, marked)); }
     drop(state);
     if changed {
         crate::engine::compat::logging::diagnostic(format_args!(
@@ -346,7 +354,7 @@ pub(super) fn give_back_for(owner: u32, group: usize, shortfall: u64) {
 #[cfg(feature = "diag")]
 pub(crate) fn census_helpers() -> [Option<crate::engine::preload::give_back::Helper>; 8] {
     let state = STATE.lock();
-    let marked = state.give_back.filter(|(epoch, _)| state.book.is_current(*epoch)).map_or(0, |(_, marked)| marked);
+    let marked = state.give_back.filter(|(s, epoch, _)| scene::PRACTICE.owns(*s) && state.book.is_current(*epoch)).map_or(0, |(_, _, marked)| marked);
     std::array::from_fn(|slot| {
         let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch()))?;
         Some(crate::engine::preload::give_back::Helper { slot: slot as u8, kind: source.kind,
@@ -359,7 +367,7 @@ pub(crate) fn census_helpers() -> [Option<crate::engine::preload::give_back::Hel
 /// rc.14 mem-headroom F2: whether the next pause retires a marked helper (the notice's "load after you pause").
 pub(crate) fn give_back_pending() -> bool {
     let state = STATE.lock();
-    state.give_back.is_some_and(|(epoch, marked)| marked != 0 && state.book.is_current(epoch))
+    state.give_back.is_some_and(|(s, epoch, marked)| scene::PRACTICE.owns(s) && marked != 0 && state.book.is_current(epoch))
 }
 
 /// rc.14 mem-headroom F2, at the pause-open after [`pause_opening`]'s actorless retires: each marked helper still idle is
@@ -367,11 +375,11 @@ pub(crate) fn give_back_pending() -> bool {
 /// same native single-slot retire and PAUSE ledger; its destructor callback ([`on_destroy`]) drops its source. The room is
 /// then on its way (`body_bank::note_room_freed`). Never mid-game: this is the only caller. No plugin lock is held across
 /// the native retire.
-unsafe fn give_back_at_pause() {
+unsafe fn give_back_at_pause(origin: Session) {
     use super::native_source_capacity::{entry_at, entry_facts, retire_at};
     let marked = {
         let state = STATE.lock();
-        state.give_back.filter(|(epoch, _)| state.book.is_current(*epoch)).map_or(0, |(_, marked)| marked)
+        state.give_back.filter(|(s, epoch, _)| scene::PRACTICE.owns(*s) && state.book.is_current(*epoch)).map_or(0, |(_, _, marked)| marked)
     };
     if marked == 0 { return; }
     let waits = super::process_memory::cycle_waiting() > 0;
@@ -394,7 +402,7 @@ unsafe fn give_back_at_pause() {
         let Some(index) = crate::engine::preload::cycle_preload_capacity::capacity_index(slot) else { continue; };
         if entry == 0 || entry_at(slot) != entry || !aligned(entry as *const u8) || entry_facts(entry).phase == 3 { continue; }
         if !PAUSE.lock().begin(index, entry) { continue; }
-        let ok = retire_at(slot, entry);
+        let ok = retire_at(origin, slot, entry);
         if ok { retired |= 1 << slot; } else { PAUSE.lock().refused(index); }
         crate::engine::compat::logging::diagnostic(format_args!(
             "[GroupSwap] give-back retire slot={} entry=0x{:x} kind=0x{:x} retired={}", slot, entry, kind, ok));
@@ -550,7 +558,7 @@ unsafe fn helper_target(target: crate::runtime::roster::cycle_preload::Target)
     Some(target)
 }
 
-pub(crate) unsafe fn set_preload_plan(epoch:SceneEpoch,targets:[Option<crate::runtime::roster::cycle_preload::Target>;crate::runtime::roster::cycle_preload::MAX_TARGETS],
+pub(crate) unsafe fn set_preload_plan(origin: Session, epoch:SceneEpoch,targets:[Option<crate::runtime::roster::cycle_preload::Target>;crate::runtime::roster::cycle_preload::MAX_TARGETS],
     purposes:[Option<crate::engine::preload::hat_slots::Purpose>;crate::runtime::roster::cycle_preload::MAX_TARGETS]) {
     let Ok(backend)=qualified_backend() else {return;};
     let limit=preload_limit(backend);
@@ -560,9 +568,9 @@ pub(crate) unsafe fn set_preload_plan(epoch:SceneEpoch,targets:[Option<crate::ru
     // consumer request. A speculative Mii never substitutes another appearance.
     let targets=targets.map(|target|target.and_then(|target| helper_target(target)));
     let mut state=STATE.lock();
-    if !state.book.is_current(epoch) {return;}
+    if !scene::PRACTICE.owns(origin) || !state.book.is_current(epoch) {return;}
     let plan=targets.map(|t|t.filter(|t|(state.preload_failed|state.failed) & (1u128<<t.kind)==0)
-        .map(|t|Want {epoch:state.book.epoch(),kind:t.kind,configuration:t.configuration,
+        .map(|t|Want {origin, epoch:state.book.epoch(),kind:t.kind,configuration:t.configuration,
             avoid:0}));
     if plan!=state.preload {state.preload_settled=false;state.preload=plan;}
     state.preload_purpose=purposes;
@@ -602,9 +610,9 @@ fn selected_request(state:&State,slot:u32,menu_open:bool)->Option<(Want,bool)> {
     }
     let sources=std::array::from_fn(|i|state.sources[i].filter(|s|state.book.is_current(s.token.epoch())
         && state.book.phase(s.token.slot())!=Ok(Phase::Failed)).map(|s|Want {
-            epoch:s.token.epoch(),kind:s.kind,configuration:s.configuration,
+            origin:s.origin,epoch:s.token.epoch(),kind:s.kind,configuration:s.configuration,
             avoid:0}));
-    let targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS]=std::array::from_fn(|i|state.preload[i].filter(|w|i<usize::from(settings.slots)
+    let targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS]=std::array::from_fn(|i|state.preload[i].filter(|w|scene::PRACTICE.owns(w.origin) && i<usize::from(settings.slots)
         && (state.preload_failed|state.failed)&(1u128<<w.kind)==0));
     // P-HOT (LANE-HOT-SLOTS-REPORT.md §5.1, §3.5.1): Training's helper entries by purpose.
     let targets=purpose_view(state,slot as usize,targets);
@@ -644,6 +652,7 @@ fn parked_seat_view(state:&State,slot:u32,view:&[Option<Want>;crate::runtime::ro
 fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS])
     ->[Option<Want>;crate::runtime::roster::cycle_preload::MAX_TARGETS] {
     use crate::engine::preload::hat_slots::{slot_view,Purpose,SlotFacts,BORROW_ENTRY};
+    let Some(origin) = scene::PRACTICE.current() else { return [None; crate::runtime::roster::cycle_preload::MAX_TARGETS]; };
     let training=unsafe{crate::runtime::compat::common::is_native_training_mode()};
     let record=if training {ENTRY3_BORROW.lock().current().filter(|b|state.book.is_current(b.epoch))} else {None};
     // F9: a queued Reload owns entries 2 and 3. A live CPU is not a helper seat. A parked seat
@@ -657,7 +666,7 @@ fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::ro
         if let Some((kind, configuration)) = crate::runtime::roster::f9_gate::override_seat(slot as u32) {
             let want = targets.iter().flatten().copied()
                 .find(|want| want.kind == kind && want.configuration == configuration).unwrap_or(Want {
-                epoch: state.book.epoch(),
+                origin, epoch: state.book.epoch(),
                 kind,
                 configuration,
                 avoid: 0,
@@ -675,7 +684,7 @@ fn purpose_view(state:&State,slot:usize,targets:[Option<Want>;crate::runtime::ro
             record.is_some(), crate::runtime::roster::f9_gate::seat_member(slot as u32)) {
             let want = targets.iter().flatten().copied()
                 .find(|want| want.kind == kind && want.configuration == configuration).unwrap_or(Want {
-                epoch: state.book.epoch(),
+                origin, epoch: state.book.epoch(),
                 kind,
                 configuration,
                 avoid: 0,
@@ -774,6 +783,7 @@ fn publish_borrow(state:&State,slot:u32,wanted:Want,speculative:bool) {
 
 #[derive(Clone, Copy)]
 pub struct Lease {
+    origin: Session,
     token: LeaseToken,
     pub slot: u32,
     pub kind: u32,
@@ -932,21 +942,25 @@ unsafe fn qualified_backend() -> Result<Backend, &'static str> {
 
 /// Returns None while the native loader works. A queue entry does not pin an old
 /// source; the returned lease does, even before the consumer has been created.
+pub unsafe fn prepare_item(origin: Session, kind: u32, holder: Holder) -> Result<Option<Lease>, &'static str> {
+    prepare_with(origin, 2, kind, holder, None, 0)
+}
+
 pub unsafe fn prepare(
-    channel: usize,
+    origin: Session, channel: usize,
     kind: u32,
     holder: Holder,
 ) -> Result<Option<Lease>, &'static str> {
     if PORTRAIT_CHANNELS.contains(&channel) {
         return Err("Portrait channels require prepare_portrait");
     }
-    prepare_with(channel, kind, holder, None, 0)
+    prepare_with(origin, channel, kind, holder, None, 0)
 }
 
 /// Exclusive portrait lease. The configuration is the one the visible owner loaded.
 /// Nothing here resolves a different saved identity to fit a helper.
 pub unsafe fn prepare_portrait(
-    channel: usize,
+    origin: Session, channel: usize,
     kind: u32,
     configuration: crate::engine::mii::lifetime::Configuration,
     holder: Holder,
@@ -958,16 +972,17 @@ pub unsafe fn prepare_portrait(
     if !(0x48..=0x4a).contains(&kind) || configuration.canonical().class as u32 != kind {
         return Err("Portrait requires the loaded Mii class and its exact configuration");
     }
-    prepare_with(channel, kind, holder, Some(configuration), avoid)
+    prepare_with(origin, channel, kind, holder, Some(configuration), avoid)
 }
 
 unsafe fn prepare_with(
-    channel: usize,
+    origin: Session, channel: usize,
     kind: u32,
     holder: Holder,
     exact: Option<crate::engine::mii::lifetime::Configuration>,
     avoid: u8,
 ) -> Result<Option<Lease>, &'static str> {
+    if scene::receipt() != Some(origin) { return Ok(None); }
     if channel >= CHANNELS {
         return Err("Invalid source request");
     }
@@ -984,7 +999,7 @@ unsafe fn prepare_with(
         // request's refusal before it can resolve/requeue or read native rows.
         let state = STATE.lock();
         if let Some(refusal) = state.refusals[channel].as_ref()
-            .filter(|(want, _)| want.kind == kind && state.book.is_current(want.epoch)) {
+            .filter(|(want, _)| want.origin == origin && want.kind == kind && state.book.is_current(want.epoch)) {
             return Err(refusal.1);
         }
     }
@@ -1001,7 +1016,7 @@ unsafe fn prepare_with(
             } else {
                 let state=STATE.lock();
                 state.wants[channel]
-                    .filter(|w|w.kind==kind&&state.book.is_current(w.epoch)).and_then(|w|w.configuration)
+                    .filter(|w|w.origin==origin&&w.kind==kind&&state.book.is_current(w.epoch)).and_then(|w|w.configuration)
             }
         };
         Some(match queued {
@@ -1021,12 +1036,13 @@ unsafe fn prepare_with(
     } else {None};
     let wanted = {
         let mut state = STATE.lock();
+        if !scene::PRACTICE.owns(origin) { return Ok(None); }
         if state.failed & kind_bit != 0 {
             state.wants[channel] = None;
             return Err("This character's resources failed to load in this practice session");
         }
         let wanted = Want {
-            epoch: state.book.epoch(),
+            origin, epoch: state.book.epoch(),
             kind,configuration,
             avoid,
         };
@@ -1042,7 +1058,7 @@ unsafe fn prepare_with(
                 continue;
             };
             if state.book.key(helper).ok().flatten().map(|key| key.kind) != Some(kind)
-                || state.sources[helper].is_none_or(|s|s.configuration!=wanted.configuration) {
+                || state.sources[helper].is_none_or(|s|s.origin != origin || s.configuration!=wanted.configuration) {
                 continue;
             }
             {
@@ -1071,7 +1087,7 @@ unsafe fn prepare_with(
             if !super::mii_managed_helper::ready(ready,c) {continue;}
         }
         let mut state = STATE.lock();
-        if state.wants[channel] != Some(wanted)
+        if !scene::PRACTICE.owns(origin) || state.wants[channel] != Some(wanted)
             || !state.book.is_current(wanted.epoch)
             || state.book.ready(helper) != Ok(ready)
         {
@@ -1089,14 +1105,14 @@ unsafe fn prepare_with(
             }
         };
         state.leases[index] = Some(LiveLease {
-            token,
+            origin, token,
             source: ready.source(),
             consumer: Consumer::Reserved,
             settle_polls: 0,
         });
         state.wants[channel] = None;
         HAS_CONSUMERS.store(true, Ordering::Release);
-        return Ok(Some(Lease { token, slot, kind }));
+        return Ok(Some(Lease { origin, token, slot, kind }));
     }
     Ok(None)
 }
@@ -1225,12 +1241,13 @@ pub fn retain_portrait(lease: Lease) {
 
 pub fn portrait_lease_valid(lease: Lease, holder: Holder) -> bool {
     let state = STATE.lock();
-    state.book.validate_lease(lease.token, holder)
+    scene::PRACTICE.owns(lease.origin) && state.book.validate_lease(lease.token, holder)
         && state.leases.iter().flatten().any(|live| live.token == lease.token)
 }
 
 pub fn portrait_ready(lease: Lease, holder: Holder) -> Option<crate::engine::swap::source_lifetime::ReadyToken> {
     let state = STATE.lock();
+    if !scene::PRACTICE.owns(lease.origin) { return None; }
     state.book.leased_ready(lease.token, holder)
 }
 
@@ -1238,6 +1255,7 @@ pub fn portrait_ready(lease: Lease, holder: Holder) -> Option<crate::engine::swa
 /// sealed exact-Mii capability and the full current source proof; being an
 /// allocated slot alone never widens the ordinary helper predicate.
 pub(super) unsafe fn portrait_render_ready(entry: *const u8, lease: Lease, holder: Holder) -> bool {
+    if scene::receipt() != Some(lease.origin) { return false; }
     let source = {
         let state = STATE.lock();
         let Some(ready) = state.book.leased_ready(lease.token, holder) else { return false; };
@@ -1304,9 +1322,15 @@ pub(crate) unsafe fn retained_copy_kinds(body: *mut app::BattleObjectModuleAcces
 /// leased. Use native full copy loss (the silent KO variant), including its
 /// kind-specific cleanup, instead of clearing fields or just changing the hat.
 /// This candidate requires the source-reuse/KO runtime regression before release.
-pub unsafe fn clear_hat_for_switch(body: *mut app::BattleObjectModuleAccessor)
+pub unsafe fn clear_hat_for_switch(body: *mut app::BattleObjectModuleAccessor) -> Result<(), &'static str> {
+    let origin = scene::receipt().ok_or("Kirby is still changing characters")?;
+    clear_hat_in(origin, body)
+}
+
+pub unsafe fn clear_hat_in(origin: Session, body: *mut app::BattleObjectModuleAccessor)
     -> Result<(), &'static str>
 {
+    if scene::receipt() != Some(origin) { return Err("Kirby is still changing characters"); }
     if !WorkModule::is_flag(body, *FIGHTER_KIRBY_INSTANCE_WORK_ID_FLAG_COPY) {
         return if retained_copy_kinds(body) == Some(0) { Ok(()) }
             else { Err("Kirby's previous copy is still being cleared") };
@@ -1341,7 +1365,9 @@ pub unsafe fn clear_hat_for_switch(body: *mut app::BattleObjectModuleAccessor)
                 if id == (*body).battle_object_id) { live.settle_polls = 2; }
         }
     }
+    if scene::receipt() != Some(origin) { return Err("Kirby is still changing characters"); }
     clear(object.as_ptr(), 0);
+    if scene::receipt() != Some(origin) { return Err("Kirby is still changing characters"); }
     let after = retained_copy_kinds(body);
     crate::engine::compat::logging::diagnostic(format_args!(
         "[KirbyHats] native cleanup body=0x{:x} groups_before=0x{:x} groups_after={:?}",
@@ -1434,11 +1460,12 @@ fn f9_hat_release(how: crate::model::parked_entries::Release) -> crate::engine::
 }
 
 /// HUD publication and a Promoted release. Not a Reload.
-unsafe fn f9_publish(decision: crate::model::parked_entries::Decision) {
+unsafe fn f9_publish(origin: Session, decision: crate::model::parked_entries::Decision) {
     for publish in decision.publish.into_iter().flatten() {
+        if scene::receipt() != Some(origin) { return; }
         crate::runtime::roster::f9_gate::mark_promoted(publish.owner);
         if let Some(entry) = native_source::entry(publish.owner) {
-            super::refresh_hud(entry, publish.owner, publish.kind);
+            super::refresh_hud_in(origin, entry, publish.owner, publish.kind);
         }
     }
     if let Some(how) = decision.release_now {
@@ -1493,9 +1520,9 @@ unsafe fn f9_body_of(entry: *const u8, slot: u32) -> crate::model::parked_entrie
 /// One observation of No. of CPUs from the loader callback. The first change in a scene only
 /// records the count. A raise publishes when the pause menu is already closed, and always
 /// withholds a Reload of entry 2 or 3 until a later frame.
-unsafe fn f9_note() {
+unsafe fn f9_note(origin: Session) {
     let quantity = native_source::training_cpu_quantity();
-    let seen = crate::runtime::roster::f9_gate::observe_quantity(quantity);
+    let seen = crate::runtime::roster::f9_gate::observe_quantity(origin, quantity);
     if !seen.changed || seen.previous.is_none() {
         return;
     }
@@ -1520,20 +1547,21 @@ unsafe fn f9_note() {
     };
     let decision = crate::model::parked_entries::on_count(facts);
     let pause = crate::runtime::ui::state::PAUSE_ACTIVE.load(Ordering::Acquire);
-    crate::runtime::roster::f9_gate::begin_raise(decision, crate::runtime::roster::cycle_preload::frame(), pause);
+    crate::runtime::roster::f9_gate::begin_raise(origin, decision, crate::runtime::roster::cycle_preload::frame(), pause);
     if !pause {
-        f9_publish(decision);
+        f9_publish(origin, decision);
     }
 }
 
-unsafe fn f9_cutover(after: crate::model::parked_entries::After) {
+unsafe fn f9_cutover(origin: Session, after: crate::model::parked_entries::After) {
     let Some(cut) = after.cutover else { return };
     if cut.clear_hat {
         if let Some(body) = crate::runtime::compat::common::try_get_module_accessor(
             crate::runtime::compat::common::consts::FighterId::Player,
         ) {
-            if clear_hat_for_switch(body).is_ok() {
+            if scene::receipt() == Some(origin) && clear_hat_in(origin, body).is_ok() {
                 if let Some(kind) = cut.copy_kind {
+                    if scene::receipt() != Some(origin) { return; }
                     crate::runtime::state_natives::kirby_copy_setup(body as usize, after.slot as i32, kind as i32);
                 }
             }
@@ -1541,7 +1569,7 @@ unsafe fn f9_cutover(after: crate::model::parked_entries::After) {
     }
     if let Some(id) = cut.item {
         let manager = crate::runtime::state_natives::item_manager();
-        if manager != 0 {
+        if manager != 0 && scene::receipt() == Some(origin) {
             crate::runtime::state_natives::item_remove(manager, id);
         }
     }
@@ -1549,23 +1577,23 @@ unsafe fn f9_cutover(after: crate::model::parked_entries::After) {
 
 /// Player 1's frame, after the loader callbacks of the previous frame. Applies a paused raise's
 /// publication on the close, and arms the queued Reload only on a frame after that.
-unsafe fn f9_player_frame() {
+unsafe fn f9_player_frame(origin: Session) {
     let frame = crate::runtime::roster::cycle_preload::frame();
     let pause = crate::runtime::ui::state::PAUSE_ACTIVE.load(Ordering::Acquire);
-    match crate::runtime::roster::f9_gate::poll(frame, pause) {
+    match crate::runtime::roster::f9_gate::poll(origin, frame, pause) {
         crate::runtime::roster::f9_gate::Step::Wait => {}
-        crate::runtime::roster::f9_gate::Step::Activate => f9_publish(crate::runtime::roster::f9_gate::decision()),
+        crate::runtime::roster::f9_gate::Step::Activate => f9_publish(origin, crate::runtime::roster::f9_gate::decision()),
         crate::runtime::roster::f9_gate::Step::Reload => {
             for after in crate::runtime::roster::f9_gate::armed().into_iter().flatten() {
                 if let Some(how) = after.release {
                     let _ = ENTRY3_BORROW.lock().release(f9_hat_release(how));
                 }
-                f9_cutover(after);
+                f9_cutover(origin, after);
             }
         }
     }
-    if !pause {
-        f9_reproof();
+    if !pause && scene::receipt() == Some(origin) {
+        f9_reproof(origin);
     }
 }
 
@@ -1573,7 +1601,7 @@ unsafe fn f9_player_frame() {
 /// identity but not its Mii record bytes, and the Mii owners refuse every snapshot until its Mii proof is taken again.
 /// Once a promoted seat is parked (its entry above No. of CPUs) and parked ready, re-record it. A seat with no exact
 /// Mii keeps its proof (its helper proof matched in covrest-11).
-unsafe fn f9_reproof() {
+unsafe fn f9_reproof(origin: Session) {
     let quantity = native_source::training_cpu_quantity();
     for slot in [2u32, 3] {
         if !crate::runtime::roster::f9_gate::reproof_pending(slot) || quantity.is_none_or(|count| slot <= count) {
@@ -1582,7 +1610,7 @@ unsafe fn f9_reproof() {
         let seat = {
             let state = STATE.lock();
             state.sources[slot as usize]
-                .filter(|source| state.book.is_current(source.token.epoch()))
+                .filter(|source| source.origin == origin && state.book.is_current(source.token.epoch()))
                 .and_then(|source| Some((state.book.ready(slot as usize).ok()?, source.configuration?)))
         };
         let Some((ready, configuration)) = seat else {
@@ -1615,7 +1643,7 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
     if crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)
         == Some(body)
     {
-        f9_player_frame();
+        if let Some(origin) = scene::receipt() { f9_player_frame(origin); }
     }
     if !HAS_CONSUMERS.load(Ordering::Acquire) { return; }
     if crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)
@@ -1629,7 +1657,7 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             state.leases[index] = Some(live);
             continue;
         }
-        if !consumer_alive(live.consumer, &mut hats) {
+        if !scene::PRACTICE.owns(live.origin) || !consumer_alive(live.consumer, &mut hats) {
             state.book.release(live.token);
             state.leases[index] = None;
         }
@@ -1699,7 +1727,7 @@ unsafe fn service_owned(_ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) -
         if source.install.is_none() {
             return state.book.phase(index) == Ok(Phase::Departed);
         }
-        (source, !state.book.is_current(source.token.epoch()))
+        (source, !scene::PRACTICE.owns(source.origin) || !state.book.is_current(source.token.epoch()))
     };
     if original.configuration.is_some()
         && super::mii_managed_helper::retained_terminal(original.token) {
@@ -1803,7 +1831,7 @@ unsafe fn service_owned(_ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) -
     if !source.install.is_some_and(|token| INSTALL.owns(token)) { return true; }
     let mut registry = (complete || (native_done && source.ticks >= STALL_TICKS && !departed))
         .then(coexist::registry);
-    let departed = !state.book.is_current(source.token.epoch());
+    let departed = !scene::PRACTICE.owns(source.origin) || !state.book.is_current(source.token.epoch());
     let mut finished = None;
     let mut event = None;
     if complete && (!is_capacity || !departed)
@@ -1937,6 +1965,7 @@ unsafe fn service_owned(_ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) -
 /// Keep a per-channel receipt so its consumer observes Err instead of requeueing.
 fn refuse_want(wanted: Want, slot: u32, reason: &'static str) {
     let mut state = STATE.lock();
+    if !scene::PRACTICE.owns(wanted.origin) { return; }
     let mut refused = false;
     for channel in 0..CHANNELS {
         if state.wants[channel] == Some(wanted) {
@@ -1970,12 +1999,12 @@ fn pending_request_for(state: &State, slot: Option<u32>, menu_open: bool) -> Opt
     // Hats/items still wait for menu close, even when a hat carries a Mii payload.
     // Filter before finding a want so a pending hat cannot hide a portrait.
     state.wants.iter().enumerate().filter_map(|(channel, want)| {
-        want.filter(|want| super::mii_hud_portrait_policy::source_channel_admitted(
+        want.filter(|want| scene::PRACTICE.owns(want.origin) && super::mii_hud_portrait_policy::source_channel_admitted(
             channel, want.configuration.is_some(), menu_open))
     }).find(|want| {
         slot.is_none_or(|slot| super::mii_hud_portrait_policy::slot_may_install(want.avoid, slot))
             && state.book.is_current(want.epoch) && !state.sources.iter().flatten().any(|source|
-            source.kind == want.kind && source.configuration==want.configuration
+            source.origin == want.origin && source.kind == want.kind && source.configuration==want.configuration
                 && super::mii_hud_portrait_policy::slot_may_install(want.avoid, source.token.slot() as u32)
                 && state.book.is_current(source.token.epoch())
                 && state.book.phase(source.token.slot()) != Ok(Phase::Failed))
@@ -1986,7 +2015,8 @@ fn pending_request_for(state: &State, slot: Option<u32>, menu_open: bool) -> Opt
 fn ready_still_requested(state: &State, index: usize) -> bool {
     state.book.phase(index) == Ok(Phase::Ready) && state.sources[index].is_some_and(|source|
 state.wants.iter().flatten().any(|want|
-            super::mii_hud_portrait_policy::slot_may_install(want.avoid, index as u32)
+            want.origin == source.origin && scene::PRACTICE.owns(want.origin)
+                && super::mii_hud_portrait_policy::slot_may_install(want.avoid, index as u32)
                 && want.kind == source.kind && want.configuration==source.configuration))
 }
 
@@ -2097,17 +2127,17 @@ fn creation_intent(state:&State,backend:Backend,speculative:bool)->Option<Creati
         if crate::engine::preload::hat_slots::holds_back_creation(view,filled) {return None;}
     }
     // Exact Miis use the separately qualified Training destination capability.
-    let wanted=state.preload.iter().copied().flatten().find(|want|
+    let wanted=state.preload.iter().copied().flatten().filter(|w| scene::PRACTICE.owns(w.origin)).find(|want|
         (if want_exact(*want) { created_exact_supported(backend) } else { capacity::source_kind(want.kind) })
         && !state.sources.iter().enumerate().any(|(slot,source)|
-            source.is_some_and(|source|source.kind==want.kind && source.configuration==want.configuration
+            source.is_some_and(|source|source.origin == want.origin && source.kind==want.kind && source.configuration==want.configuration
                 && state.book.is_current(source.token.epoch()) && state.book.phase(slot)!=Ok(Phase::Failed))))?;
     Some(CreationIntent {extra:extra as u32,wanted,speculative})
 }
 
 /// Retain the native claim until real retirement, including a failed post-call
 /// qualification. Each slot has one attempt per scene and serializes via INSTALL.
-unsafe fn create_capacity(ctx:&ServiceEntryContext,entry:*const u8,slot:u32,intent:CreationIntent) {
+unsafe fn create_capacity(origin: Session, ctx:&ServiceEntryContext,entry:*const u8,slot:u32,intent:CreationIntent) {
     let grace = if intent.speculative {
         let Some(generation) = crate::runtime::roster::cycle_preload::speculative_admission() else { return; };
         Some(generation)
@@ -2119,8 +2149,9 @@ unsafe fn create_capacity(ctx:&ServiceEntryContext,entry:*const u8,slot:u32,inte
         || super::menu::captures_input() {return;}
     let index=capacity_index(intent.extra);
     let wanted=intent.wanted;
+    if wanted.origin != origin || scene::receipt() != Some(origin) { return; }
     {let state=STATE.lock();
-     if creation_intent(&state,backend,intent.speculative)!=Some(intent) {return;}}
+     if !scene::PRACTICE.owns(origin) || creation_intent(&state,backend,intent.speculative)!=Some(intent) {return;}}
     let before=match capacity::preflight_checked(ctx,entry,slot,intent.extra) {
         Ok(before)=>before,
         Err(refusal)=>{
@@ -2139,7 +2170,7 @@ unsafe fn create_capacity(ctx:&ServiceEntryContext,entry:*const u8,slot:u32,inte
     };
     let (stable,note)={
         let mut state=STATE.lock();
-        if creation_intent(&state,backend,intent.speculative)!=Some(intent) {
+        if !scene::PRACTICE.owns(origin) || creation_intent(&state,backend,intent.speculative)!=Some(intent) {
             state.capacities[index].stable=None;return;
         }
         state.creation_hold=None;
@@ -2173,7 +2204,7 @@ unsafe fn create_capacity(ctx:&ServiceEntryContext,entry:*const u8,slot:u32,inte
     let Some(install)=INSTALL.try_begin(false) else {return;};
     {
         let mut state=STATE.lock();
-        if creation_intent(&state,backend,intent.speculative)!=Some(intent)
+        if !scene::PRACTICE.owns(origin) || creation_intent(&state,backend,intent.speculative)!=Some(intent)
             || grace.is_some_and(|generation| !crate::runtime::roster::cycle_preload::speculative_admission_current(generation)) {
             drop(state);finish_install(install,"capacity intent changed");return;
         }
@@ -2181,15 +2212,17 @@ unsafe fn create_capacity(ctx:&ServiceEntryContext,entry:*const u8,slot:u32,inte
         state.capacities[index].attempted=Some(wanted.epoch);
         state.capacities[index].stable=None;
     }
-    let created=capacity::create_reserved(ctx,entry,slot,before);
+    let created=capacity::create_reserved(origin,ctx,entry,slot,before);
+    let current = scene::receipt() == Some(origin);
     // lobby-preload A, the R-LP-1 safety evidence: every visible exact Mii the preflight proved is
     // proved again after the native call (same committed authority, descriptor and record).
-    let visible_mii_kept=if created.is_some() {capacity::visible_mii_kept(&before)} else {[None;2]};
+    let visible_mii_kept=if current && created.is_some() {capacity::visible_mii_kept(&before)} else {[None;2]};
     // lobby-preload B, the R-LP-B1 safety evidence: every visible body-bank window admitted by its
     // committed bank is captured again after the native call and must be unchanged.
-    let visible_bank_kept=if created.is_some() {capacity::visible_bank_kept(ctx,entry,slot,&before)} else {[None;2]};
+    let visible_bank_kept=if scene::receipt() == Some(origin) && created.is_some() {capacity::visible_bank_kept(ctx,entry,slot,&before)} else {[None;2]};
     if let Some(value)=created {
         let mut state=STATE.lock();
+        state.capacities[index].origin=Some(origin);
         state.capacities[index].reservation=Some((wanted.epoch,value));
         state.capacities[index].first_load=None;
         state.capacities[index].observation=CleanupObservation::new();
@@ -2266,13 +2299,16 @@ fn note_skip(slot: u32, reason: &'static str) {
 
 // rc.8 R5: not inlined into the poll's entry, so the gate's hand-over (`PriorFirst`, 7.9 KB) is only on these chains.
 #[inline(never)]
-pub unsafe fn service(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {
+pub unsafe fn service(origin: Option<Session>, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {
     // rc.8 R5: the gate, the capacity creation and the load each run in their own frame, one after the other, so their
     // chains don't stack on each other (the native service poll's stacks are sized to the deepest).
     let mut prior_first = PriorFirst::default();
-    let Some(is_capacity) = service_gate(ctx, entry, slot, &mut prior_first) else { return; };
-    service_capacity(ctx, entry, slot);
-    service_load(ctx, entry, slot, is_capacity, &prior_first);
+    let Some(is_capacity) = service_gate(origin, ctx, entry, slot, &mut prior_first) else { return; };
+    if is_capacity && STATE.lock().capacities[capacity_index(slot)].origin != origin { return; }
+    let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return; };
+    service_capacity(origin, ctx, entry, slot);
+    if scene::receipt() != Some(origin) { return; }
+    service_load(origin, ctx, entry, slot, is_capacity, &prior_first);
 }
 
 /// What `service_gate` hands the load: the capacity entry's first-load stability, taken at the gate (empty without
@@ -2282,7 +2318,7 @@ struct PriorFirst(Option<FirstLoad>);
 
 /// `service`'s gate: the callback's slot, F9's hand-over and an owned slot end it (`None`); otherwise the load runs.
 #[inline(never)]
-unsafe fn service_gate(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, prior_first: &mut PriorFirst) -> Option<bool> {
+unsafe fn service_gate(origin: Option<Session>, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, prior_first: &mut PriorFirst) -> Option<bool> {
     // Diag (F9 research): one line per change of No. of CPUs seen by the native loader callback, with the slot it served, so an
     // Eden row tells whether this callback runs while the pause menu is open (before the game activates a parked entry).
     #[cfg(feature = "diag")]
@@ -2304,9 +2340,11 @@ unsafe fn service_gate(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, pri
     } else {
         None
     }; }
-    f9_note();
-    if let crate::model::parked_entries::Body::Ready { kind, .. } = f9_body_of(entry, slot) {
-        crate::runtime::roster::f9_gate::clear_armed_if(slot, kind);
+    if let Some(owner) = origin.filter(|s| scene::receipt() == Some(*s)) {
+        f9_note(owner);
+        if let crate::model::parked_entries::Body::Ready { kind, .. } = f9_body_of(entry, slot) {
+            if scene::PRACTICE.owns(owner) { crate::runtime::roster::f9_gate::clear_armed_if(slot, kind); }
+        }
     }
     if service_owned(ctx, entry, slot) {
         #[cfg(feature = "diag")] note_skip(slot, "owned");
@@ -2321,20 +2359,20 @@ unsafe fn service_gate(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, pri
 
 /// `service`'s capacity creation for ordinary and speculative demand, before the load.
 #[inline(never)]
-unsafe fn service_capacity(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {
+unsafe fn service_capacity(origin: Session, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32) {
     // Ordinary demand can require additional capacity before the idle return.
     // Its existing budget and helper-availability checks remain authoritative.
     if admission_blocker().is_none() {
         if let Ok(backend) = qualified_backend() {
             let intent = { creation_intent(&STATE.lock(), backend, false) };
-            if let Some(intent) = intent { create_capacity(ctx, entry, slot, intent); }
+            if let Some(intent) = intent { create_capacity(origin, ctx, entry, slot, intent); }
         }
     }
     if usize::from(crate::runtime::roster::cycle_preload_config::snapshot().slots)>crate::engine::preload::cycle_preload_capacity::BASE_HELPERS && !super::preload_blocked()
         && !super::menu::captures_input() {
         if let Ok(backend)=qualified_backend() {
             let intent={creation_intent(&STATE.lock(),backend,true)};
-            if let Some(intent)=intent {create_capacity(ctx,entry,slot,intent);}
+            if let Some(intent)=intent {create_capacity(origin, ctx,entry,slot,intent);}
         }
     }
 }
@@ -2342,7 +2380,7 @@ unsafe fn service_capacity(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32)
 /// `service` after its capacity creation: the selected want's checks, its preflight and the load (rc.8 R5: outlined, so
 /// the poll's other chains don't stack on this frame).
 #[inline(never)]
-unsafe fn service_load(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_capacity: bool, prior_first: &PriorFirst) {
+unsafe fn service_load(origin: Session, ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_capacity: bool, prior_first: &PriorFirst) {
     // Only the capacity entry's preflight reads these.
     let index = slot as usize;
     let prior_first = prior_first.0;
@@ -2370,6 +2408,7 @@ unsafe fn service_load(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_
         (request, !ready_still_requested(&state, index) && state.book.can_replace(index) == Ok(true),
             state.sources[index])
     } else { initial };
+    if wanted.origin != origin || scene::receipt() != Some(origin) { return; }
     if speculative {
         if let Some(_reason) = super::preload_blocked_reason() {
             #[cfg(feature = "diag")] note_skip(slot, _reason);
@@ -2426,7 +2465,7 @@ unsafe fn service_load(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_
                 })
                 .map_or(1, |old| old.ticks.saturating_add(1));
             let mut state = STATE.lock();
-            if selected_request(&state, slot, menu_open) != Some((wanted,speculative))
+            if !scene::PRACTICE.owns(origin) || selected_request(&state, slot, menu_open) != Some((wanted,speculative))
                 || state.sources[index] != previous
                 || reservation_for(&state,slot) != Some(owner)
             {
@@ -2559,7 +2598,7 @@ unsafe fn service_load(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_
         wanted.kind,false,0);
     let mut state = STATE.lock();
     // Same per-slot selection as initiation. Slot 7 capacity probes stay on the global walk.
-    if selected_request(&state, slot, menu_open) != Some((wanted,speculative))
+    if !scene::PRACTICE.owns(origin) || selected_request(&state, slot, menu_open) != Some((wanted,speculative))
         || grace.is_some_and(|generation| !crate::runtime::roster::cycle_preload::speculative_admission_current(generation))
         || state.sources[index] != previous
         || ready_still_requested(&state, index)
@@ -2595,7 +2634,7 @@ unsafe fn service_load(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_
         crate::runtime::roster::cycle_preload::speculative_admission_committed(generation);
     }
     state.sources[index] = Some(Source {
-        token: load.source(),
+        origin, token: load.source(),
         load,
         install: Some(install),
         kind: wanted.kind,
@@ -2647,13 +2686,28 @@ unsafe fn service_load(ctx: &ServiceEntryContext, entry: *mut u8, slot: u32, is_
         "[CharacterSources] install slot={} kind=0x{:x}",
         slot, wanted.kind
     ));
-    if wanted.configuration.is_some() {
-        if !super::mii_managed_helper::install(load.source()) {
-            crate::engine::compat::logging::diagnostic(format_args!("[MiiHelper] native submit refused; INSTALL retained source={:?}",load.source()));
+    let submitted = if wanted.configuration.is_some() {
+        match super::mii_managed_helper::install(origin, load.source()) {
+            Some(true) => true,
+            Some(false) => {
+                crate::engine::compat::logging::diagnostic(format_args!("[MiiHelper] native submit refused; INSTALL retained source={:?}", load.source()));
+                return;
+            }
+            None => false,
         }
-        return;
+    } else { native_source::install(origin, entry, wanted.kind) };
+    if !submitted {
+        // Nothing reached the native loader. Never leave INSTALL held waiting
+        // for a completion callback or destructor for this unissued generation.
+        let mut state = STATE.lock();
+        if state.sources[index].is_some_and(|s| s.load == load) {
+            let _ = state.book.fail(load);
+            state.sources[index] = previous;
+        }
+        drop(state);
+        if wanted.configuration.is_some() { super::mii_managed_helper::release(load.source()); }
+        finish_install(install, "practice ended before source submission");
     }
-    native_source::install(entry, wanted.kind);
 }
 
 /// Association uses the native destructor's current actor and current entry7,

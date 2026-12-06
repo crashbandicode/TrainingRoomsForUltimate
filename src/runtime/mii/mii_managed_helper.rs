@@ -272,7 +272,7 @@ fn target(t: &Track) -> PublicationTarget<'_> {
         original_index: t.data.before.index,
     }
 }
-pub(super) unsafe fn install(source: SourceToken) -> bool {
+pub(super) unsafe fn install(origin: crate::runtime::scene::Session, source: SourceToken) -> Option<bool> {
     let descriptor = {
         let s = STATE.lock();
         let Some(t) = s
@@ -280,18 +280,19 @@ pub(super) unsafe fn install(source: SourceToken) -> bool {
             .as_ref()
             .filter(|t| t.source == source && current(t))
         else {
-            return false;
+            return Some(false);
         };
         t.data.descriptor
     };
     let staged = native_fighter_install::Descriptor::from_bytes(&descriptor);
+    if crate::runtime::scene::receipt() != Some(origin) { return None; }
     native_fighter_install::install(
         BASE.load(Ordering::Acquire),
         source.entry().0 as *mut u8,
         &staged,
         native_fighter_install::Flags::Parked,
     );
-    true
+    Some(true)
 }
 pub(super) fn tracked(entry: usize) -> bool {
     STATE
