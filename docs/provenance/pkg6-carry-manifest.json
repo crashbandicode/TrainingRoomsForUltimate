@@ -14192,7 +14192,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "af40eadc8dbe41cf0eb6c6352273a30aeb99a3e6dc302c19de966a7bceb5c9f2",
+   "dest_sha256": "214931f0d05a9911c1cedcacdfeab2716aca1f7a31e1e018b4229b5495dcd8f0",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16570,6 +16570,11 @@
      "old": "    let accepted = request_owned_kind(role, target, Requester::Clip);",
      "new": "    let accepted = match role {\n        Role::Player => request_player_kind(target),\n        Role::Cpu => request_cpu_kind(target),\n    };",
      "reason": "Bound late recording-page work and preview returns to the take revision and retain normal Mii Editor roster admission."
+    },
+    {
+     "old": "    crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);",
+     "new": "    if crate::runtime::scene::receipt().is_some() {\n        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);\n    }",
+     "reason": "Bind CPU publications and owned roster effects to their registered practice lifetime."
     }
    ]
   },

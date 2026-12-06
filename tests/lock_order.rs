@@ -113,7 +113,7 @@ const FOREIGN_RECEIVERS: &[(&str, &[&str], &str)] = &[
     ("target", &["GRADER"], "Grader::target is a lock-free model ring enqueue"),
     (
         "poll",
-        &["JOBS", "adapter", "clock", "gate", "guard", "model", "queue", "replies", "step"],
+        &["JOBS", "adapter", "gate", "guard", "model", "queue", "replies", "step"],
         "inline_keyboard::Keyboard is held only as `keyboard`, mii_catalog_request's private Broker only as `broker` \
          (RECEIVER_MODULES); these are engine exchanges and queues, input adapters; `step` is the model's \
          lobby_speed::FrameStep in game_speed::frame_step_poll, a plain counter with no lock (rc.15 1 Frame)",
@@ -2303,7 +2303,7 @@ fn macro_frame_menu_reads_are_nonblocking_and_blocking_edit_seeds_fail() {
         assert_eq!(found.len(), 1, "{key}");
         found[0]
     };
-    let root = one(&graph, "macros::frame_after");
+    let root = one(&graph, "macros::practice_frame_after");
     assert_eq!(menu_edit_wait_path(&graph, root), None, "complete macro frame root waits on EDITED");
     let read = one(&graph, "menu::try_current_menu");
     let at = graph.funcs[read].body.iter().position(|t| *t == Tok::Ident("try_lock".into())).unwrap();

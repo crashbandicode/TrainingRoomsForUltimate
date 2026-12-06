@@ -14,13 +14,13 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
     btt_camera::end_practice(owner_valid);
     for activity in Activity::ALL {
         match activity {
-            Activity::Recording => crate::engine::rr_host::clear_playback(Clear::Session),
+            Activity::Recording => recorder::end_practice(),
             Activity::Editors => {
                 target_trace::session_clear();
                 super::record_place::session_clear();
                 crate::runtime::macros::named_macros::end_practice();
             }
-            Activity::Drills => input_display::end_practice(),
+            Activity::Drills => { input_display::end_practice(); super::notices::reset_combo_display(); }
             Activity::Cpu => cpu::end_practice(),
             Activity::States => states::end_practice(),
             Activity::Games => {
@@ -36,6 +36,8 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
             Activity::Input => { chords::end_practice(); super::input_delay::end_practice(); super::lra_reset::end_practice(); }
             Activity::Requests => {
                 crate::runtime::roster::roster_requests::clear_clip();
+                crate::runtime::roster::character_items::scene_changed();
+                crate::runtime::lobby::training::practice::forget();
                 crate::runtime::ui::facts::forget_frame_facts();
                 crate::runtime::ui::worker::push_reset();
             }

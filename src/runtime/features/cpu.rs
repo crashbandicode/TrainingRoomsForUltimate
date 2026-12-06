@@ -51,7 +51,7 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 pub(super) fn end_practice() {
     unsafe { release_shield_multiplier(); }
     DEPARTED.store(true, Ordering::Release);
-    hide_cpu::restore();
+    hide_cpu::end_practice();
     forget_player_position();
 }
 
@@ -252,8 +252,10 @@ fn with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
         role_adapter::scene_departed(cpu);
         hide_cpu::publish(cpu);
     }
-    if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
-        cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
+    if crate::runtime::scene::PRACTICE.current().is_some() {
+        if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
+            cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
+        }
     }
     Some(f(cpu))
 }
@@ -409,11 +411,11 @@ fn try_role_scene() -> Result<Option<Scene>, crate::runtime::compat::menu::MenuB
 
 /// All accessor-only hooks pass through current scene AND generation admission.
 pub(super) fn role_of(accessor: usize) -> Option<FighterKey> {
+    let scene = Some(role_scene()?);
     // The selected Mash attacker belongs to its real-move plan, including while it holds P1.
     if unsafe { super::mashout::owns_cpu(accessor) || super::edge_juggle::controls_cpu(accessor) } {
         return None;
     }
-    let scene = role_scene();
     with(|cpu| role_adapter::role(cpu, scene, accessor))
         .flatten()
         .filter(|&key| {

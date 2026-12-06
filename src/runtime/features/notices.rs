@@ -11,7 +11,7 @@
 //!
 //! NOT YET SWITCH-RUN.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use hos_lock::Mutex;
 use skyline::hooks::InlineCtx;
@@ -25,6 +25,19 @@ use crate::runtime::alloc::HookScope;
 use crate::runtime::{published, scene};
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
+static QUEUE_OWNER: AtomicU64 = AtomicU64::new(0);
+
+/// Only HUD/game threads take QUEUE. Adopt the session under that same lock so
+/// an interrupted HUD callback cannot leave notices in a later practice.
+fn queue() -> hos_lock::MutexGuard<'static, Queue> {
+    let mut queue = QUEUE.lock();
+    let owner = scene::PRACTICE.current().map_or(0, scene::Session::serial);
+    if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner {
+        queue.clear();
+    }
+    queue
+}
+
 static BOOT_NOTICES: Mutex<crate::model::boot_notices::BootNotices> =
     Mutex::new(crate::model::boot_notices::BootNotices::new());
 static STARTUP_PENDING: AtomicBool = AtomicBool::new(true);
@@ -95,7 +108,7 @@ pub unsafe fn stale_moves_toggle(ctx: &mut InlineCtx) {
     // Diag (package 6, F9 research): remember the pause menu object so Eden can dump it around a No. of CPUs change.
     #[cfg(feature = "diag")]
     crate::runtime::diag_reload::note_pause_menu(menu);
-    if menu != 0 && scene::is_native_training() {
+    if menu != 0 && scene::current() == Some(crate::model::scene::Scene::Training) {
         ((menu + 0xb60) as *mut u8).write(1);
     }
 }
@@ -109,7 +122,7 @@ pub fn post(header: &'static str, body: &'static str, length: u16, color: [u8; 4
 /// (`Queue::post_required`; CRASH-0900 review R2). False when the mailbox was full and the post was dropped (the
 /// caller tries again). Allocation-free; any thread, including a game hook.
 pub fn post_required(header: &'static str, body: &'static str, length: u16, color: [u8; 4]) -> bool {
-    MAILBOX.post(Mail::PostRequired(header, Body::copied(body), length, color))
+    post_in_session(Mail::PostRequired(header, Body::copied(body), length, color))
 }
 
 /// Publish one role's completed damage preset decision through the notice FIFO.
@@ -162,16 +175,22 @@ enum Mail {
     Saved(usize),
 }
 
-static MAILBOX: hos_lock::Mailbox<Mail, 16> = hos_lock::Mailbox::new();
+static MAILBOX: hos_lock::Mailbox<(scene::Session, Mail), 16> = hos_lock::Mailbox::new();
+
+fn post_in_session(mail: Mail) -> bool {
+    scene::PRACTICE.current().is_some_and(|owner| MAILBOX.post((owner, mail)))
+}
 
 fn send(mail: Mail) {
     // A full mailbox drops the request and counts it (`take_dropped`, reported by the HUD tick).
-    let _ = MAILBOX.post(mail);
+    let _ = post_in_session(mail);
 }
 
 /// Apply the posted requests to the queue, in posting order (the HUD tick, under `QUEUE`).
 fn take_mail(queue: &mut Queue) {
-    MAILBOX.drain(|mail| match mail {
+    MAILBOX.drain(|(owner, mail)| {
+        if !scene::PRACTICE.owns(owner) { return; }
+        match mail {
         Mail::Post(header, body, length, color) => queue.post_static(header, body, length, color),
         Mail::PostRequired(header, body, length, color) => queue.post_required(header, body, length, color),
         Mail::Refuse(header, text, length) => queue.post_refusal(header, Body::copied(text), length, DEFAULT_COLOR),
@@ -180,16 +199,17 @@ fn take_mail(queue: &mut Queue) {
         Mail::ShowNow(id, header, body, length, color) => queue.show_now(id, header, body, length, color),
         Mail::Clear(id) => queue.clear_id(id),
         Mail::Saved(slot) => crate::model::boot_notices::saved(queue, slot),
+        }
     });
 }
 /// The standing notice `id` is queued (not yet shown for its whole time, not cleared).
 pub fn is_queued(id: u8) -> bool {
-    QUEUE.lock().is_queued(id)
+    queue().is_queued(id)
 }
 
 /// The id of a standing notice that was visible for its whole time, once per delivery.
 pub fn take_delivered() -> Option<u8> {
-    QUEUE.lock().take_delivered()
+    queue().take_delivered()
 }
 
 /// rc.12 (the console's Save and Load of 2026-11-13; "no silent no-ops"): a Save or Load that was asked for and not
@@ -216,9 +236,9 @@ pub fn refuse(text: &'static str) {
 /// Playback's notice lasts `playback_frames`; the other phases one second each, re-posted by the
 /// recorder only when the phase changes (the queue shows the last one drawn until the next).
 pub fn post_phase(phase: Phase, playback_frames: u16) {
-    let mut queue = QUEUE.lock();
+    let mut queue = queue();
     queue.clear_header(NOTICE_HEADER);
-    if let Some((body, color)) = phase.notice() {
+    if let Some((body, color)) = phase.notice().filter(|_| scene::PRACTICE.current().is_some()) {
         let length = if phase == Phase::Playback { playback_frames } else { 60 };
         queue.post_static(NOTICE_HEADER, body, length, color);
     }
@@ -227,7 +247,7 @@ pub fn post_phase(phase: Phase, playback_frames: u16) {
 /// Session clear: leaving Training, a hot swap, a lobby change. Empties the queue and forgets the
 /// Combo Display copy.
 pub fn session_clear() {
-    QUEUE.lock().clear();
+    queue().clear();
     COMBO_DISPLAY.store(2, Ordering::Release);
 }
 
@@ -242,7 +262,7 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
     let menu_open = published::input_owners().contains(crate::model::input_delay::Owners::MENU);
     // Read published values before taking either UI-owned queue lock. The INI's
     // two menu shortcuts are independently published atomics.
-    let needs_startup = hud_ready && STARTUP_PENDING.load(Ordering::Acquire);
+    let needs_startup = hud_ready && scene::PRACTICE.current().is_some() && STARTUP_PENDING.load(Ordering::Acquire);
     let startup_chords = if needs_startup {
         published::live().map(|live| {
             let [first, second] = super::chords::shortcuts();
@@ -253,7 +273,7 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
         })
     } else { None };
     let out = {
-        let mut queue = QUEUE.lock();
+        let mut queue = queue();
         if needs_startup && BOOT_NOTICES.lock().post_once(hud_ready, startup_chords, &mut queue) {
             STARTUP_PENDING.store(false, Ordering::Release);
             INTRO_STORE_DUE.store(true, Ordering::Release);
@@ -276,16 +296,18 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
 
 /// The plugin's layout was registered again: the notice showing is written to the panes again.
 pub fn on_layout_registered() {
-    QUEUE.lock().on_layout_registered();
+    queue().on_layout_registered();
 }
 
 /// The frame-advantage notification (SPEC-cpu-07 §2): it clears every other notification, then shows the signed
 /// number for 60 frames in its colour class.
 pub fn post_frame_advantage(advantage: i32) {
+    let Some(owner) = scene::PRACTICE.current() else { return };
     let mut text = [0u8; 12];
     let len = format_advantage(advantage, &mut text);
     let (r, g, b, a) = Tint::of(advantage).rgba();
-    let mut queue = QUEUE.lock();
+    let mut queue = queue();
+    if !scene::PRACTICE.owns(owner) { return; }
     queue.clear();
     queue.post(FRAME_ADVANTAGE_HEADER, Body::copied(std::str::from_utf8(&text[..len]).unwrap_or("")), NOTIFICATION_FRAMES as u16, [r, g, b, a]);
 }

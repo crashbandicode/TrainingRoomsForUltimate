@@ -342,7 +342,7 @@ pub fn take_open_menu() -> bool {
 /// Session clear: all pending requests go, and the game speed pop-up with them.
 pub fn session_clear() {
     let mut state = STATE.lock();
-        retire_detector(&mut state);
+    retire_detector(&mut state);
     state.detector.clear_session();
     note_pending(&state);
     drop(state);

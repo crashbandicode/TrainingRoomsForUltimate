@@ -149,6 +149,13 @@ pub fn hide(on: bool) {
     REQUEST.store(on, Ordering::Release);
 }
 
+pub(super) fn end_practice() {
+    restore();
+    HIDDEN.store(false, Ordering::Release);
+    PANELS.store(0, Ordering::Release);
+    KEPT.store(0, Ordering::Release);
+}
+
 /// The practice game ended: the CPU is as the Hide CPU row says.
 pub fn restore() {
     hide(false);

@@ -52,6 +52,7 @@ pub(crate) fn init() {
 
 /// Once per game frame, before the input processing (the input poll's note for Player 1).
 pub(crate) fn update() {
+    training::lobby::update();
     crate::runtime::scene::poll(false);
     // The M3 Set observer's owner site: game thread, before the input processing and before any fighter's original frame.
     crate::runtime::features::mashout::owner_site();
@@ -61,16 +62,6 @@ pub(crate) fn update() {
     crate::runtime::compat::menu::service_roster_change();
     // The menu worker's roster requests (the recording host's switch, the combo panel's switch at close), in its order.
     crate::runtime::roster::roster_requests::service();
-    training::lobby::update();
-    // A practice session starts (or ends) with the lobby practice: a lease left from before is dropped silently, the next frame
-    // acquires a fresh one (`frame`). Training's session starts with the scene (the lease is empty then).
-    static WAS_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let active = training::lobby::active();
-    if active != WAS_ACTIVE.swap(active, std::sync::atomic::Ordering::AcqRel) {
-        training::practice::forget();
-        // rc.8: each practice session's speed starts at x1.
-        crate::runtime::features::game_speed::practice_changed();
-    }
     // rc.15: 1 Frame's entry hold is armed for this frame or not (its one atomic).
     crate::runtime::features::game_speed::refresh_hold();
     // The CPU level's Training session clock: it runs in every scene, so the character select between two Training entries

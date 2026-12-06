@@ -878,7 +878,7 @@ fn press(button: Button, s: &mut Session) {
             }
             // rc.15 practice menu: Stop ends the running game now; the menu stays open.
             if m.take_stop() {
-                crate::runtime::features::practice::stop();
+                requests::practice::stop();
             }
             if let Some((tile, button)) = m.take_stage_press() {
                 s.stage_close = stage_press(m, tile, button);
@@ -1775,7 +1775,7 @@ fn close(menu: &mut Menu, setups: &mut super::setups::Ui) {
         notices::post("Break the Targets", "Course change pending. Try again.", 120, DEFAULT_COLOR);
     }
     if let Some(game) = outbox.start.filter(|game| *game != crate::model::practice_games::Game::Btt || options_applied) {
-        use crate::runtime::features::practice;
+        use super::requests::practice;
         let btt_menu_scene = Some(crate::runtime::features::btt::menu_generation());
         practice::start(game, practice::How { place_targets: outbox.place_targets, btt_path_entry: outbox.btt_path_entry, tech_point: outbox.tech_point,
             tech_wizard: outbox.tech_wizard, resume_parry: outbox.resume_parry, edge_juggle_setup: outbox.edge_juggle_setup, btt_menu_scene });

@@ -267,7 +267,7 @@ pub fn service() {
         return;
     }
     rr_host::reap_interrupted();
-    let origin = rr_host::Work::current();
+    let Some(origin) = rr_host::Work::current() else { return };
     take_mismatch_answer();
     let player = rr_host::live_pose(0).saved();
     let cpu = rr_host::live_pose(1).saved();
@@ -288,7 +288,7 @@ pub fn service() {
     // Migration first. Nothing records into the old numbered slots any more (rc.12 TR2), so it finds them empty.
     if !rr_host::migrated() {
         let tick = rr_host::service_at(root, &Default::default(), &rr_host::today(), player, cpu);
-        if let Some(origin) = origin.filter(|work| work.live()) { apply(&tick, origin); }
+        if origin.live() { apply(&tick, origin); }
         sync_bound(root);
         return;
     }
@@ -297,7 +297,7 @@ pub fn service() {
     place_commit(root);
     // The model decides what this pass does: a take's positions, then whatever waits.
     if let Some(tick) = rr_host::worker_tick(root, player, cpu) {
-        if let Some(origin) = origin.filter(|work| work.live()) { apply(&tick, origin); }
+        if origin.live() { apply(&tick, origin); }
     }
 }
 

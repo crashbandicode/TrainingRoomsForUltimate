@@ -77,11 +77,11 @@ pub struct How {
 
 /// Start `game` (the menu worker, at the close): it becomes the running game before its start trigger, so the game thread
 /// that takes the trigger reads it on. Any other game stops on its next frame.
-pub fn start(game: Game, how: How) {
+pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session) {
+    if !crate::runtime::scene::PRACTICE.owns(origin) { return; }
     if crate::model::edge_juggle::Drill::from_game(game).is_some_and(|drill| !super::edge_juggle::allowed(drill)) {
         return;
     }
-    let Some(origin) = crate::runtime::ui::worker::menu_session() else { return };
     let scene = btt_scene_generation();
     let start_scene = how.btt_menu_scene.unwrap_or(scene);
     if scene != start_scene {

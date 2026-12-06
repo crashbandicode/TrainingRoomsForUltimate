@@ -20,8 +20,12 @@ fn owner(scene: Option<Scene>) -> u32 {
     match scene { Some(Scene::Training) => 1, Some(Scene::Lobby) => 2, None => 0 }
 }
 
+pub(crate) fn poll(scene: Option<Scene>) {
+    if RULE_LOAN.load(Ordering::Acquire) != 0 { observe_mode(scene.or_else(scene::stage_eligible)); }
+}
+
 /// Also called on mode loss before P1 admission, when a stage load was abandoned.
-pub(super) fn observe_mode(scene: Option<Scene>) {
+pub(crate) fn observe_mode(scene: Option<Scene>) {
     let expected = RULE_LOAN.load(Ordering::Acquire);
     if expected == 0 || expected >> 16 == owner(scene) { return; }
     if RULE_LOAN.compare_exchange(expected, 0, Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
@@ -52,7 +56,7 @@ pub unsafe fn hazard_rule(_ctx: &mut InlineCtx) {
     if flag == 0 {
         return;
     }
-    let scene = scene::eligible();
+    let scene = scene::stage_eligible();
     observe_mode(scene);
     if let Some(byte) = stage_hazards::rule_byte(published::stage_hazards(), scene.is_some()) {
         // SAFETY: `flag` was derived from the 64-byte-guarded `adrp`/`add` pair and equals the

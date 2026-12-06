@@ -686,7 +686,13 @@ pub fn on_reset(cause: crate::model::input_delay::Clear) {
     stop();
 }
 
-/// Session clear: leaving Training, a hot swap, a lobby change.
+pub(super) fn end_practice() {
+    rr_host::clear_playback(crate::model::input_delay::Clear::Session);
+    SWALLOW.store(0, Ordering::Release);
+    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
+}
+
+/// Body lease reset during a same-session roster change.
 pub fn session_clear(keep_clip: bool) {
     super::target_trace::session_clear();
     super::record_place::session_clear();

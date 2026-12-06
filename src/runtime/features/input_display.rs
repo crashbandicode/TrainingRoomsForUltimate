@@ -391,12 +391,12 @@ fn skip_frame(discard: bool) {
 /// # Safety
 /// `player` is P1's live module accessor; the call is made on the game thread inside the fighter's frame.
 pub unsafe fn sample_frame(player: usize) {
-    if DEPARTED.swap(false, Ordering::AcqRel) { super::combo::session_clear(); }
     if !ENABLED.load(Ordering::Acquire) {
         GRADER_LIVE.store(false, Ordering::Relaxed);
         skip_frame(false);
         return;
     }
+    if DEPARTED.swap(false, Ordering::AcqRel) { super::combo::session_clear(); }
     let settings = settings();
     let grader = settings.grader;
     let panes = PANES.load(Ordering::Acquire);

@@ -11,11 +11,20 @@ use crate::runtime::{game, published};
 use scene::session::{self, Departure};
 pub(crate) use scene::session::{Request, Session, PRACTICE};
 
-pub(super) fn eligible() -> Option<Scene> {
+fn eligible_with(waiting: impl FnOnce() -> bool) -> Option<Scene> {
     let words = crate::runtime::lobby::game_mode::current().map(|m| crate::model::lobby_flag::Scene {
         initialized: m.initialized, mode: m.mode, melee: m.melee,
     });
-    session::eligible(game::is_training_mode(), words, lobby_active())
+    let in_room = words.is_some_and(crate::model::lobby_flag::is_waiting_room);
+    session::eligible(game::is_training_mode(), words, in_room && waiting())
+}
+
+fn eligible() -> Option<Scene> { eligible_with(lobby_active) }
+
+/// The stage loader can precede both the waiting HUD and fighter initialization.
+pub(super) fn stage_eligible() -> Option<Scene> {
+    eligible_with(|| lobby_active() || published::live().is_some_and(|live|
+        live.menu.lobby_practice == crate::engine::compat::menu::OnOff::ON))
 }
 
 /// The game callback takes its observation before reading the native entry. Destruction
@@ -23,7 +32,7 @@ pub(super) fn eligible() -> Option<Scene> {
 pub(crate) fn poll(initialized_player: bool) {
     let before = PRACTICE.observe();
     let scene = eligible();
-    crate::runtime::features::stage_hazards::observe_mode(scene);
+    crate::runtime::features::stage_hazards::poll(scene);
     let same_swap = before.session().is_some_and(|s| Some(s.scene()) == scene)
         && published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire);
     let present = scene.is_some() && (same_swap || unsafe { game::natives::fighter_entry(0) != 0 });

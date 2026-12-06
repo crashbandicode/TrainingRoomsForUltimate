@@ -8,6 +8,44 @@ use crate::runtime::scene::{Request, PRACTICE};
 
 static GIVE_ITEM: Request = Request::new();
 
+/// The menu worker publishes its latest Start or Stop. The P1 input poll applies
+/// it on the game thread, including while the menu still has the fighters paused.
+pub(crate) mod practice {
+    use crate::model::practice_games::Game;
+    use crate::runtime::{features, scene};
+    use hos_lock::TripleBuffer;
+
+    pub(crate) use features::practice::How;
+    type Command = (scene::Session, Option<(Game, How)>);
+    static PENDING: TripleBuffer<Option<Command>> = TripleBuffer::new(None);
+
+    pub(crate) fn start(game: Game, how: How) {
+        if let Some(owner) = super::super::worker::menu_session() {
+            match game {
+                Game::Eggs => features::hitbox::prepare_eggs(),
+                Game::Btt => features::btt::prepare_start(),
+                _ => {}
+            }
+            PENDING.write(Some((owner, Some((game, how)))));
+        }
+    }
+
+    pub(crate) fn stop() {
+        if let Some(owner) = super::super::worker::menu_session() {
+            PENDING.write(Some((owner, None)));
+        }
+    }
+
+    pub(crate) fn service() {
+        let (Some((owner, command)), true) = PENDING.read() else { return };
+        if scene::receipt() != Some(owner) { return; }
+        match command {
+            Some((game, how)) => features::practice::start(game, how, owner),
+            None => features::practice::stop(),
+        }
+    }
+}
+
 pub fn give_item(item: u8) {
     if let Some(origin) = super::worker::menu_session() {
         GIVE_ITEM.post(&PRACTICE, origin, item);

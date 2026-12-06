@@ -68,6 +68,7 @@ pub fn init() -> Result<(), u32> {
 fn note(out: usize, slot: i64, state: usize) {
     // The waiting-room clock, for whichever slot this console maps, before this poll reads the scene.
     crate::runtime::lobby::update();
+    if slot == 0 { crate::runtime::ui::requests::practice::service(); }
     let Some(pending) = PENDING.get() else { return };
     pending.note(&NativeTls, out, slot, state);
     let controller = if state == 0 { 0 } else { unsafe { ((state + 0x10) as *const usize).read() } };
