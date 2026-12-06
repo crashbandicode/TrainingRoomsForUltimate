@@ -697,3 +697,21 @@ fn waiting_hud_writes_keep_the_issuing_pane_and_pre_p1_loader() {
     }
     run_fixture("waiting-hud-receipts", &fixture);
 }
+
+#[test]
+fn clip_browser_release_status_needs_the_issuing_actor() {
+    let named = include_str!("../src/runtime/macros/named_macros.rs");
+    let browser = include_str!("../src/runtime/macros/replay_capture.rs");
+    let practice = include_str!("../src/runtime/lobby/training/practice.rs");
+    let mut fixture = include_str!("support/browser_panel_release_receipts.rs").to_owned();
+    for (marker, source, items) in [
+        ("// NAMED_PANEL", named, &["unsafe fn panel_actor_live(", "pub unsafe fn hold_panel_fighter("][..]),
+        ("// CLIP_BROWSER", browser, &["pub(super) unsafe fn browser_needs_native_update("][..]),
+        ("// PANEL_LOOKUP", practice, &["pub unsafe fn panel_entry_in(", "unsafe fn native_entry_while("][..]),
+    ] {
+        let selected = items.iter().map(|item| block(source, item)).collect::<Vec<_>>().join("
+");
+        fixture = fixture.replace(marker, &selected);
+    }
+    run_fixture("clip-browser-release-receipt", &fixture);
+}

@@ -34722,7 +34722,7 @@
    "dest": "src/runtime/lobby/training/practice.rs",
    "crate": "root",
    "src_sha256": "290e866742b0665a4d8b487a3c24f034adba166b43901e0bfd5e04a3769de49d",
-   "dest_sha256": "7aa02e514a8d26c71a5a27b719d944444204d99a36a53969a2523ae5ee946a24",
+   "dest_sha256": "5f44440444a1a3a5bb839f7a9139a8127e7bdd9361b9867efa039edeaf39c12e",
    "edits": [
     {
      "old": "    common::try_get_battle_object(owner).is_some_and(|body|\n        body.module_accessor.as_ref().is_some_and(|module|\n            module.battle_object_id == owner && role(module).is_some()))",
@@ -34888,6 +34888,11 @@
      "reason": "Bind panel stop and its native return to the session and exact original actor.",
      "old": "\npub fn scene_departed() {\n    crate::runtime::scene::poll(false);\n    super::named_macros::forget_stopped_scene();\n    super::tech::forget_hidden_scene();\n    forget();\n}\n",
      "new": "\npub fn scene_departed() {\n    crate::runtime::scene::poll(false);\n    super::tech::forget_hidden_scene();\n    forget();\n}\n"
+    },
+    {
+     "reason": "Keep the clip browser status observation with its original native actor",
+     "old": "\n/// Native Training panels also hold extra CPUs. They have entry receipts for\n/// releasing that stop, but never acquire either save/record slot.\npub unsafe fn panel_entry_in(current_context: Option<Context>, module: &BattleObjectModuleAccessor) -> Option<usize> {\n    if !enabled_in(current_context) || !common::is_fighter(module) { return None; }\n    let context = current_context?;\n    let index = WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,\n        *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);\n    if !(0..8).contains(&index)\n        || (context == Context::Waiting && context.role(index).is_none()) { return None; }\n    native_entry(index)\n}\n\nunsafe fn native_entry(index: i32) -> Option<usize> {\n    let manager = native_fields::child(crate::runtime::compat::sync::read(&common::FIGHTER_MANAGER_ADDR), 0)?;\n    let entry = FighterManager::get_fighter_entry(manager as *mut app::FighterManager,\n        app::FighterEntryID(index)) as usize;\n    (native_fields::object(entry)\n        && native_fields::read::<u32>(entry, 0xe0) == Some(index as u32)).then_some(entry)\n}\n\n",
+     "new": "\n/// Native Training panels also hold extra CPUs. They have entry receipts for\n/// releasing that stop, but never acquire either save/record slot.\npub unsafe fn panel_entry_in(\n    current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,\n) -> Option<usize> {\n    if !enabled_in(current_context) || !live() || !common::is_fighter(module) { return None; }\n    let context = current_context?;\n    let index = WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,\n        *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);\n    if !(0..8).contains(&index)\n        || (context == Context::Waiting && context.role(index).is_none()) || !live() { return None; }\n    native_entry_while(index, live)\n}\n\nunsafe fn native_entry(index: i32) -> Option<usize> {\n    native_entry_while(index, &|| true)\n}\n\nunsafe fn native_entry_while(index: i32, live: &dyn Fn() -> bool) -> Option<usize> {\n    let manager = native_fields::child(crate::runtime::compat::sync::read(&common::FIGHTER_MANAGER_ADDR), 0)?;\n    let entry = FighterManager::get_fighter_entry(manager as *mut app::FighterManager,\n        app::FighterEntryID(index)) as usize;\n    (live() && native_fields::object(entry)\n        && native_fields::read::<u32>(entry, 0xe0) == Some(index as u32)).then_some(entry)\n}\n\n"
     }
    ]
   },

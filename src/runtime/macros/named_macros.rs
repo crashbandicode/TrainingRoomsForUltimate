@@ -396,10 +396,14 @@ pub fn forget_stopped_entry(entry: usize) {
     lock_write(&PANEL_STOPS).retain(|stop| stop.entry != entry);
 }
 
+unsafe fn panel_actor_live(origin: scene::Session, object: u32, accessor: usize, returning: bool) -> bool {
+    let allowed = || if returning { scene::can_return_to(origin) } else { scene::receipt() == Some(origin) };
+    allowed() && state_natives::object_is_active(object) && allowed()
+        && state_natives::object_accessor(object) == accessor && allowed()
+}
+
 unsafe fn panel_stop_live(stop: PanelStop, returning: bool) -> bool {
-    let allowed = || if returning { scene::can_return_to(stop.origin) } else { scene::receipt() == Some(stop.origin) };
-    allowed() && state_natives::object_is_active(stop.object)
-        && state_natives::object_accessor(stop.object) == stop.accessor && allowed()
+    panel_actor_live(stop.origin, stop.object, stop.accessor, returning)
 }
 
 unsafe fn acquire_panel_stop(stop: PanelStop) {
@@ -863,16 +867,20 @@ pub unsafe fn hold_panel_fighter(origin: scene::Session, module_accessor: &mut B
     if scene::receipt() != Some(origin) { return; }
     let id = module_accessor.battle_object_id;
     let pointer = module_accessor as *mut BattleObjectModuleAccessor as usize;
+    let live = || panel_actor_live(origin, id, pointer, false);
     // Keep P1 held while the editor is parked for a CPU reload. The new CPU must
     // remain free to finish its native install and land before preview acquisition.
     let queries = hook_queries();
     let menu = crate::runtime::ui::state::holds_cpu(queries.clip_previewing);
-    let player = (queries.replay_loading || menu)
+    let player = (queries.replay_loading || menu) && live()
         && WorkModule::get_int(module_accessor, *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID) == FighterId::Player as i32;
     let hold_panel = (queries.panel_visible && !queries.clip_previewing) || (queries.replay_loading && player)
         || (menu && !player);
-    let entry = if hold_panel && !crate::runtime::macros::replay_capture::browser_needs_native_update(context, module_accessor) {
-        practice::panel_entry_in(context, module_accessor)
+    let entry = if hold_panel && live()
+        && !crate::runtime::macros::replay_capture::browser_needs_native_update(context, module_accessor, &live)
+        && live()
+    {
+        practice::panel_entry_in(context, module_accessor, &live)
     } else { None };
     if let Some(entry) = entry {
         acquire_panel_stop(PanelStop { origin, object: id, accessor: pointer, entry });

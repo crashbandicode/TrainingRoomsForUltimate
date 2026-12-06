@@ -698,10 +698,17 @@ pub fn quiescing_capture() -> bool {
         && crate::runtime::scene::current() == Some(crate::model::scene::Scene::Lobby)
 }
 
-pub unsafe fn browser_needs_native_update(context: Option<crate::engine::lobby::practice_policy::Context>, module: &mut BattleObjectModuleAccessor) -> bool {
-    if !quiescing_capture() || crate::runtime::lobby::training::practice::role_in(context, module) != Some(1) { return false; }
+pub(super) unsafe fn browser_needs_native_update(
+    context: Option<crate::engine::lobby::practice_policy::Context>,
+    module: &mut BattleObjectModuleAccessor,
+    live: &dyn Fn() -> bool,
+) -> bool {
+    use crate::runtime::lobby::training::practice;
+    if !quiescing_capture() || !live() || practice::role_in(context, module) != Some(1) || !live() {
+        return false;
+    }
     let clean = clean_statuses().contains(&StatusModule::status_kind(module));
-    crate::runtime::macros::named_macros::hook_queries().browser_release && !clean
+    live() && super::named_macros::hook_queries().browser_release && !clean
 }
 
 fn service_browser(screen: Option<&mut RecordingScreens>) {

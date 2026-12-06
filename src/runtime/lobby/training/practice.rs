@@ -38,21 +38,27 @@ pub unsafe fn entry(role: usize) -> Option<usize> {
 
 /// Native Training panels also hold extra CPUs. They have entry receipts for
 /// releasing that stop, but never acquire either save/record slot.
-pub unsafe fn panel_entry_in(current_context: Option<Context>, module: &BattleObjectModuleAccessor) -> Option<usize> {
-    if !enabled_in(current_context) || !common::is_fighter(module) { return None; }
+pub unsafe fn panel_entry_in(
+    current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,
+) -> Option<usize> {
+    if !enabled_in(current_context) || !live() || !common::is_fighter(module) { return None; }
     let context = current_context?;
     let index = WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,
         *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);
     if !(0..8).contains(&index)
-        || (context == Context::Waiting && context.role(index).is_none()) { return None; }
-    native_entry(index)
+        || (context == Context::Waiting && context.role(index).is_none()) || !live() { return None; }
+    native_entry_while(index, live)
 }
 
 unsafe fn native_entry(index: i32) -> Option<usize> {
+    native_entry_while(index, &|| true)
+}
+
+unsafe fn native_entry_while(index: i32, live: &dyn Fn() -> bool) -> Option<usize> {
     let manager = native_fields::child(crate::runtime::compat::sync::read(&common::FIGHTER_MANAGER_ADDR), 0)?;
     let entry = FighterManager::get_fighter_entry(manager as *mut app::FighterManager,
         app::FighterEntryID(index)) as usize;
-    (native_fields::object(entry)
+    (live() && native_fields::object(entry)
         && native_fields::read::<u32>(entry, 0xe0) == Some(index as u32)).then_some(entry)
 }
 
