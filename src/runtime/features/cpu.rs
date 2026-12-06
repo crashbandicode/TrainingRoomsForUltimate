@@ -49,7 +49,7 @@ mod role_adapter;
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn end_practice() {
-    SHIELD_ACCESS.retire(|| unsafe { release_shield_multiplier() });
+    SHIELD_ACCESS.return_loan(|| unsafe { release_shield_multiplier() });
     unsafe { taunt_frame(0, 0, None); }
     DEPARTED.store(true, Ordering::Release);
     hide_cpu::end_practice();

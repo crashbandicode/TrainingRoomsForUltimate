@@ -50,7 +50,7 @@ impl BorrowAccess {
         Some(BorrowUse { access: self, restore: Some(restore) })
     }
 
-    pub(super) fn retire(&self, restore: impl FnOnce()) {
+    pub(super) fn return_loan(&self, restore: impl FnOnce()) {
         if self.0.fetch_or(Self::RETURN, Ordering::AcqRel) == 0 {
             restore();
             self.0.store(0, Ordering::Release);

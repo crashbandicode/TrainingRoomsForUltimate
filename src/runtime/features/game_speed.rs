@@ -707,10 +707,10 @@ fn return_lobby_slot(origin: scene::Session) {
 pub(crate) fn practice_changed(origin: scene::Session) {
     LOBBY_WANTED.clear();
     if let Some(base) = base() { unsafe {
-        MENU_ACCESS.retire(|| release_menu(base, origin));
-        SIM_ACCESS.retire(|| release_training(base, origin));
+        MENU_ACCESS.return_loan(|| release_menu(base, origin));
+        SIM_ACCESS.return_loan(|| release_training(base, origin));
     } }
-    LOBBY_ACCESS.retire(|| return_lobby_slot(origin));
+    LOBBY_ACCESS.return_loan(|| return_lobby_slot(origin));
     session_clear();
 }
 

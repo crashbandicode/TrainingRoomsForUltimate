@@ -110,7 +110,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("btt_camera::end_practice", &["RETIRED.store(true", "HOLD.store(false", "OWNERS.clear()", "restore_native(owner_valid)"][..]),
         ("btt_camera::restore_native", &["if !USABLE.load", "if owner_valid { manager() } else { 0 }",
             "MODE_LOAN.restore", "CENTRE_LOANS.iter().enumerate()", "loan.restore"][..]),
-        ("stage_hazards::observe_mode", &["RULE_LOAN.load", "RULE_ACCESS.retire(release_rule)"][..]),
+        ("stage_hazards::observe_mode", &["RULE_LOAN.load", "RULE_ACCESS.return_loan(release_rule)"][..]),
         ("stage_hazards::release_rule", &["RULE_LOAN.swap(0", "flag.read_volatile()", "flag.write_volatile(original)"][..]),
     ] {
         ordered(fun(&graph, name), expressions);
@@ -322,7 +322,7 @@ fn native_loan_departure_between_remember_and_store_is_returned_by_the_writer() 
     let restore = || { loan.restore(16, || native.get(), |old| native.set(old)); };
     let held = access.enter(restore).unwrap();
     loan.remember(16, native.get(), 2);
-    access.retire(restore);
+    access.return_loan(restore);
     assert!(access.enter(restore).is_none());
     native.set(2);
     drop(held);
@@ -330,7 +330,7 @@ fn native_loan_departure_between_remember_and_store_is_returned_by_the_writer() 
     let next = access.enter(restore).unwrap();
     loan.remember(16, native.replace(4), 4);
     drop(next);
-    access.retire(restore);
+    access.return_loan(restore);
     assert_eq!(native.get(), 7);
 }
 

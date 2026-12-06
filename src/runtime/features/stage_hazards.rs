@@ -29,7 +29,7 @@ pub(crate) fn poll(scene: Option<Scene>) {
 pub(crate) fn observe_mode(scene: Option<Scene>) {
     let expected = RULE_LOAN.load(Ordering::Acquire);
     if scene.is_none() || (expected != 0 && expected >> 16 != owner(scene)) {
-        RULE_ACCESS.retire(release_rule);
+        RULE_ACCESS.return_loan(release_rule);
     }
 }
 
