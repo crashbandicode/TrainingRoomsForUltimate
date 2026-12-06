@@ -142,6 +142,6 @@ pub fn queue_item(choice: i32) {
     if let (Some(origin), Ok(item)) = (PRACTICE.current(), u8::try_from(choice)) { ITEM_REQUEST.post(&PRACTICE, origin, item); }
 }
 
-pub fn take_item_request() -> Option<usize> {
-    ITEM_REQUEST.take(&PRACTICE).map(usize::from)
+pub fn take_item_request(owner: crate::runtime::scene::Session) -> Option<usize> {
+    ITEM_REQUEST.take_for(&PRACTICE, owner).map(usize::from)
 }

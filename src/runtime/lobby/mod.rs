@@ -86,7 +86,8 @@ pub(crate) unsafe fn observe(fighter: usize) {
 ///
 /// # Safety
 /// `fighter` is the fighter object the game just ran a frame of.
-pub(crate) unsafe fn frame(fighter: usize) {
+pub(crate) unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Session>) {
+    let Some(origin) = origin.filter(|&s| crate::runtime::scene::receipt() == Some(s)) else { return; };
     let entry = ((fighter + FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
     if entry_id_valid(entry) && entry == 0 {
         // Entries replaced (a hot swap) retire the session first, then a session with both entries ready acquires the lease: the
@@ -149,14 +150,14 @@ pub(crate) unsafe fn frame(fighter: usize) {
             }
             let _items = HookScope::enter_hook(HookId::RosterItems);
             // The Give item grid's item (the menu worker's request, `ui::requests`): queued here, on the game frame.
-            if let Some(choice) = crate::runtime::ui::requests::take_give_item() {
-                crate::runtime::roster::character_items::request(choice);
+            if let Some(choice) = crate::runtime::ui::requests::take_give_item(origin) {
+                crate::runtime::roster::character_items::request(origin, choice);
             }
             // An item grant Eden asked for in `diag-item.req`, or the hardware bridge (`export::queue_item`).
-            if let Some(choice) = crate::runtime::export::take_item_request() {
-                crate::runtime::roster::character_items::request(choice);
+            if let Some(choice) = crate::runtime::export::take_item_request(origin) {
+                crate::runtime::roster::character_items::request(origin, choice);
             }
-            crate::runtime::roster::character_items::on_frame(body);
+            crate::runtime::roster::character_items::on_frame(origin, body);
 
             drop(_items);
             // Lobby Items (N11): the one removal an Off edge owes in the waiting room (nothing on the other frames).

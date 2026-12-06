@@ -1411,7 +1411,7 @@ unsafe fn finish(origin: scene::Session, raw: &Raw, done: &Done) {
     // The player's held-item snapshot (SPEC-state-04 §5.1): the player record only, never Nana.
     if let Some(item) = &done.item {
         if !origin_live(origin) { return; }
-        crate::runtime::features::item_bridge::restore(accessor, item);
+        crate::runtime::features::item_bridge::restore(origin, accessor, item);
     }
     // Pokemon Trainer (SPEC-state-05 §5.1 step 4): the trainer may switch again.
     if done.pokemon_switch {

@@ -42,6 +42,6 @@ pub unsafe fn snapshot(accessor: usize) -> HeldItem {
 ///
 /// # Safety
 /// `accessor` is the player's live module accessor.
-pub unsafe fn restore(accessor: usize, item: &HeldItem) {
-    character_items::restore(accessor as *mut BattleObjectModuleAccessor, from_record(item));
+pub unsafe fn restore(owner: crate::runtime::scene::Session, accessor: usize, item: &HeldItem) {
+    character_items::restore(owner, accessor as *mut BattleObjectModuleAccessor, from_record(item));
 }

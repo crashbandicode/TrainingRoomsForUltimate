@@ -195,6 +195,11 @@ impl Request {
         clock.owns(origin).then_some(value)
     }
 
+    /// Consume only the command issued for this callback, even if another session has already posted.
+    pub fn take_for(&self, clock: &PracticeClock, owner: Session) -> Option<u8> {
+        self.take_if(clock, |_| clock.owns(owner))
+    }
+
     pub fn take(&self, clock: &PracticeClock) -> Option<u8> { self.take_if(clock, |_| true) }
 
     pub fn clear_for(&self, owner: Session) {

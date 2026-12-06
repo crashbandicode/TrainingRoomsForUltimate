@@ -245,3 +245,19 @@ fn waiting_task_keeps_its_step_only_within_the_session_that_armed_it() {
     assert_eq!(hold.update(&clock, first, |_| 1), None);
     assert_eq!(hold.update(&clock, second, |b| b), Some(0));
 }
+
+#[test]
+fn an_old_item_poll_cannot_consume_a_reused_players_new_item_choice() {
+    let clock = PracticeClock::new();
+    let queued = Request::new();
+    clock.sample(clock.observe(), Some(scene::Scene::Training), true, true);
+    let old = clock.current().unwrap();
+    queued.post(&clock, old, 8);
+    let departed = clock.sample(clock.observe(), None, false, false).unwrap();
+    clock.finish(departed);
+    clock.sample(clock.observe(), Some(scene::Scene::Training), true, true);
+    let new = clock.current().unwrap();
+    queued.post(&clock, new, 22);
+    assert_eq!(queued.take_for(&clock, old), None);
+    assert_eq!(queued.take_for(&clock, new), Some(22));
+}

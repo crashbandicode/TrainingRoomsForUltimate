@@ -138,7 +138,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("roster_requests::clear_clip", &["CLIP_REPLY.fetch_update", "word & !(STATE | WITHDRAW | BUSY)"][..]),
         ("facts::forget_frame_facts", &["STAMP_MS.store(0", "SCENE_OWNER.store(0"][..]),
         ("worker::push_reset", &["INPUT.reset()"][..]),
-        ("character_items::scene_changed", &["requests::take_give_item()", "cancel_pending()"][..]),
+        ("character_items::scene_changed", &["requests::clear_give_item()", "cancel_pending()"][..]),
         ("lobby/training/practice.rs#practice::forget", &["clear_scenario_lease()", "OWNED.lock().retire()"][..]),
         ("p1::end_practice", &["cpu_pilot::end_practice()"][..]),
         ("cpu_pilot::end_practice", &["READ_WANTED.store(0", "clear_output()"][..]),
@@ -220,7 +220,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("game_speed::on_hold", &["scene::receipt()", "TRAINING_WANTED.post(&scene::PRACTICE, origin"][..]),
         ("game_speed::training_apply", &["scene::receipt()", "MODE_PENDING.take_if", "scene::PRACTICE.owns(origin)"][..]),
         ("requests::give_item", &["worker::menu_session()", "GIVE_ITEM.post(&PRACTICE, origin, item)"][..]),
-        ("requests::take_give_item", &["GIVE_ITEM.take(&PRACTICE)"][..]),
+        ("requests::take_give_item", &["GIVE_ITEM.take_for(&PRACTICE, owner)"][..]),
         ("roster_requests::request_clip_kind", &["worker::menu_session()", "post(origin, ticket, generation)"][..]),
         ("roster_requests::service", &["REQUESTS.pop()", "scene::receipt().is_some_and(|s| s.serial() == stamp)",
             "continue", "character_roster::request_recording_kind"][..]),
@@ -474,4 +474,15 @@ fn buff_native_reads_cannot_carry_an_old_body_to_the_next_actuator() {
         "let old = natives::get_int(accessor, handle)", "natives::set_int(accessor, 0, handle)",
         "if !super::states::origin_live(origin)", "let shown = n::get_param_int", "if !super::states::origin_live(origin)",
         "natives::set_int(accessor, shown, frame)"]);
+}
+
+#[test]
+fn held_item_native_effects_keep_the_issuing_practice_after_native_calls() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    for (name, expressions) in [
+        ("character_items::grant", &["ItemModule::is_have_item(body, 0) && current_player(origin, body)", "ItemModule::remove_item",
+            "if current_player(origin, body)", "ItemModule::have_item", "&& current_player(origin, body)", "ItemModule::set_have_item_action"][..]),
+        ("character_items::restore_timers", &["held(body) == Some((id, item))", "if !current()", "WorkModule::set_int(item, lifetime", "if !current()", "WorkModule::set_int(item, fuse"][..]),
+        ("character_items::requeue", &["PENDING.lock()", "PRACTICE.owns(request.origin)", "*pending = Some(request)"][..]),
+    ] { ordered(fun(&graph, name), expressions); }
 }
