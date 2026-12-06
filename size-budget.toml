@@ -3572,6 +3572,32 @@ approved_by = "tr-primary-4, 2026-12-05 21:25:18Z, v0.5.2 measured ceiling."
 [[budget]]
 scope = "total"
 basis = "rustfmt-sloc4"
+ceiling = 232634
+date = "2026-12-05"
+reason = "Return file transaction errors to the caller and retain failed settings and INI writes for the next writer pass. The merged implementation adds 50 normalized lines."
+approved_by = "tr-primary-4, 2026-12-05 23:20:09Z, settings-writer-survives measured ceiling."
+
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232646
+date = "2026-12-05"
+reason = "The shared INI retry reads an orphaned backup before publishing when rollback could not restore the active file. The review adds 12 measured normalized lines over 232634."
+approved_by = "tr-primary-4, 2026-12-05 23:20:09Z, exact measured settings-writer ceiling; 23:40:39Z, shared INI transaction review ruling."
+
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 232662
+date = "2026-12-05"
+reason = "Read typed file metadata before opening the INI or its backup because Skyline read-only open loses NotFound. The review follow-up adds 16 normalized lines over 232646."
+approved_by = "tr-primary-4, 2026-12-05 23:20:09Z, exact measured settings-writer ceiling; 23:40:39Z, shared INI transaction review ruling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
 ceiling = 233587
 date = "2026-12-06"
 reason = "The shared practice lifetime, registered activities, native value restoration and role-specific controller delivery add 1003 normalized implementation lines against v0.5.2."
