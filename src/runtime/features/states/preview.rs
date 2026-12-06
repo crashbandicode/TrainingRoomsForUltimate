@@ -184,9 +184,9 @@ unsafe fn request(origin: crate::engine::rr_host::Work, start: bool, air: bool, 
         if !ready {
             return Err("Let the CPU settle to idle and leave the ledge before previewing");
         }
-        let player = super::read_record(&raws[0]);
+        let player = super::read_record(origin.session, &raws[0]).ok_or(CHANGED)?;
         if !origin.live() || !super::origin_live(origin.session) { return Err(CHANGED); }
-        let pair = [player, super::read_record(&raws[1])];
+        let pair = [player, super::read_record(origin.session, &raws[1]).ok_or(CHANGED)?];
         if observe()?.0 != identity {
             return Err(CHANGED);
         }

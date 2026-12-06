@@ -31,12 +31,14 @@ unsafe fn steve_buffer(accessor: usize, ids: &Table) -> Option<usize> {
 ///
 /// # Safety
 /// The restore sites passed their guards; `accessor` is Steve's.
-pub unsafe fn steve_read(accessor: usize, ids: &Table) -> Option<Steve> {
-    let buffer = steve_buffer(accessor, ids)?;
+pub unsafe fn steve_read(accessor: usize, ids: &Table, live: &dyn Fn() -> bool) -> Option<Steve> {
+    use crate::model::state::read_while_current;
     let mut counts = [0i32; 7];
     for (slot, c) in counts.iter_mut().zip(steve_layout::COUNT_IDS) {
-        *slot = natives::get_int(accessor, id(ids, c)?);
+        let field = id(ids, c)?;
+        *slot = read_while_current(live, || natives::get_int(accessor, field))?;
     }
+    let buffer = read_while_current(live, || steve_buffer(accessor, ids))??;
     let mut tools = [(0u8, 0.0f32); steve_layout::TOOLS];
     for (i, tool) in tools.iter_mut().enumerate() {
         let at = buffer + steve_layout::tool_offset(i);
@@ -99,7 +101,7 @@ unsafe fn steve_write_parts(origin: crate::runtime::scene::Session, accessor: us
 /// As `steve_read`.
 pub unsafe fn steve_patch(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, cells: &[u8; 11]) {
     if !super::states::origin_live(origin) { return; }
-    if let Some(live) = steve_read(accessor, ids) {
+    if let Some(live) = steve_read(accessor, ids, &|| super::states::origin_live(origin)) {
         let mut parts = steve_layout::parts(&live);
         steve_layout::patch(&mut parts, cells);
         steve_write_parts(origin, accessor, ids, &parts, Some(cells));
@@ -140,36 +142,42 @@ pub(super) unsafe fn olimar_pikmin_count(accessor: usize) -> Option<u8> {
 
 /// Resolve troop manager entries to live, owned Pikmin. Follower addresses are opaque identity keys:
 /// no possibly retired follower pointer is dereferenced to obtain an ID.
-unsafe fn olimar_troops(accessor: usize, ids: &Table) -> Option<[Option<usize>; 3]> {
-    let manager = n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize;
+unsafe fn olimar_troops(accessor: usize, ids: &Table, live: &dyn Fn() -> bool) -> Option<[Option<(u32, usize)>; 3]> {
+    use crate::model::state::read_while_current;
+    let manager = read_while_current(live, || n::work_get_int64(accessor, TROOPS_MANAGER_ID))? as usize;
     let article = id(ids, C::ArticleOlimarPikmin)?;
     if manager == 0 {
         return None;
     }
-    if !n::article_is_exist(accessor, article) {
+    if !read_while_current(live, || n::article_is_exist(accessor, article))? {
         return Some([None; 3]);
     }
     // The live owned Pikmin `hit` names: the article's matching-kind ring is read until its first null (the active
     // count has another predicate, docs/TECHNICAL.md "Indexed article seam").
     let owned = |hit: &dyn Fn(usize, u32) -> bool| {
-        (0..)
-            .map(|no| n::article_get_from_no(accessor, article, no))
-            .take_while(|child| *child != 0)
-            .map(|child| n::article_object_id(child))
-            .filter(|object| *object >> 28 == 1 && n::object_is_active(*object))
-            .find_map(|object| {
-                let (body, module) = (n::object_by_id(object), n::object_accessor(object));
-                (body != 0 && module != 0 && hit(body, object)).then_some(module)
-            })
+        for no in 0.. {
+            let child = read_while_current(live, || n::article_get_from_no(accessor, article, no))?;
+            if child == 0 { return None; }
+            let object = read_while_current(live, || n::article_object_id(child))?;
+            if object >> 28 != 1 || !read_while_current(live, || n::object_is_active(object))? { continue; }
+            let body = read_while_current(live, || n::object_by_id(object))?;
+            let module = read_while_current(live, || n::object_accessor(object))?;
+            if body != 0 && module != 0 && hit(body, object) { return Some((object, module)); }
+        }
+        None
     };
+    let manager_live = || live() && n::work_get_int64(accessor, TROOPS_MANAGER_ID) as usize == manager && live();
+    if !manager_live() { return None; }
     let count = |at: usize| (((manager + at) as *const u32).read() as usize).min(3);
     let (held, follow) = (count(TROOPS_HELD_COUNT), count(TROOPS_FOLLOW_COUNT));
     let mut troops = [None; 3];
     for (slot, c) in troops.iter_mut().zip(HOLDS).take(held) {
-        let object = natives::get_int(accessor, id(ids, c)?) as u32;
+        let field = id(ids, c)?;
+        let object = read_while_current(live, || natives::get_int(accessor, field))? as u32;
         *slot = Some(owned(&|_, found| found == object)?);
     }
     for (i, slot) in troops[held..].iter_mut().enumerate().take(follow) {
+        if !manager_live() { return None; }
         let body = ((manager + TROOPS_FOLLOWERS + 8 * i) as *const usize).read();
         *slot = Some(owned(&|found, _| body != 0 && found == body)?);
     }
@@ -177,12 +185,17 @@ unsafe fn olimar_troops(accessor: usize, ids: &Table) -> Option<[Option<usize>; 
 }
 
 /// The live attack order is held first, followed by the remaining troops; the last pluck even when they are unreadable.
-pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
-    let troops = olimar_troops(accessor, ids).unwrap_or_default();
-    let read = |c| troops.map(|pikmin| pikmin.zip(id(ids, c)).map(|(body, slot)| natives::get_int(body, slot)));
+pub unsafe fn olimar_line(accessor: usize, ids: &Table, live: &dyn Fn() -> bool) -> Line {
+    let troops = olimar_troops(accessor, ids, live).unwrap_or_default();
+    let read = |c| troops.map(|pikmin| {
+        let (object, body) = pikmin?;
+        let slot = id(ids, c)?;
+        (live() && n::object_is_active(object) && live() && n::object_accessor(object) == body && live())
+            .then(|| natives::get_int(body, slot))
+    });
     Line {
         colour: read(C::PikminVariation), bloom: read(C::PikminBloomCount),
-        pre: id(ids, C::OlimarPreVariation).map(|slot| natives::get_int(accessor, slot)),
+        pre: id(ids, C::OlimarPreVariation).filter(|_| live()).map(|slot| natives::get_int(accessor, slot)),
     }
 }
 
@@ -191,9 +204,9 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
 pub unsafe fn olimar_bloom(origin: crate::runtime::scene::Session, olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) {
     if !super::states::origin_live(origin) { return; }
     let (Some(count), Some(state)) = (id(ids, C::PikminBloomCount), id(ids, C::PikminBloomState)) else { return };
-    let troops = olimar_troops(olimar, ids).unwrap_or_default();
+    let troops = olimar_troops(olimar, ids, &|| super::states::origin_live(origin)).unwrap_or_default();
     for (pikmin, bloom) in troops.into_iter().zip(bloom) {
-        if let (Some(pikmin), Some(frames)) = (pikmin, bloom) {
+        if let (Some((_object, pikmin)), Some(frames)) = (pikmin, bloom) {
             let maturity = (frames / 1200).clamp(0, 2);
             let mesh = [0x0fe69f6e64, 0x0ec36ededb, 0x111d73660d][maturity as usize];
             if !super::states::origin_live(origin) { return; }
@@ -233,9 +246,9 @@ pub unsafe fn olimar_respawn(origin: crate::runtime::scene::Session, accessor: u
         natives::set_int(accessor, last, pre);
     }
     if !super::states::origin_live(origin) { return; }
-    let (Some(troops), Some(follow)) = (olimar_troops(accessor, ids), id(ids, C::PikminStatusAirFollow)) else { return };
+    let (Some(troops), Some(follow)) = (olimar_troops(accessor, ids, &|| super::states::origin_live(origin)), id(ids, C::PikminStatusAirFollow)) else { return };
     for (pikmin, bloom) in troops.into_iter().zip(line.bloom) {
-        if let Some(pikmin) = pikmin {
+        if let Some((_object, pikmin)) = pikmin {
             if !super::states::origin_live(origin) { return; }
             n::status_request(pikmin, follow);
             if let (Some(frames), Some(count)) = (bloom, id(ids, C::PikminBloomCount)) {

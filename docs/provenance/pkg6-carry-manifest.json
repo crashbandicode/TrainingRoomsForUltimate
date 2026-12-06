@@ -13850,7 +13850,7 @@
    "dest": "src/runtime/roster/turnip_identity.rs",
    "crate": "root",
    "src_sha256": "561334326aa4eb2c73c713a7cba8d9defc48e2340124f15167fc39176e88649f",
-   "dest_sha256": "060de636846d87ce7c5940fc5f8ed8941a032cc4cc394664bc1364d916af46f2",
+   "dest_sha256": "3a763f6b28ca948fb533d8d9c7c6389eae15d3ea0fef706d2ba7069db3e72f50",
    "edits": [
     {
      "delete_from": "pub fn on_unload(",
@@ -13876,6 +13876,21 @@
      "reason": "No NRO-load provider (order of 2026-11-27): the item module's load arrives from TrainingRooms' own nro_loaded site as (name, module), not the provider's NroInfo",
      "old": "    let object = nro.module.ModuleObject;",
      "new": "    if module.is_null() { return; }\n    let object = (*module).ModuleObject;"
+    },
+    {
+     "reason": "Abandon a fighter snapshot when its native actor or nested owner retires",
+     "old": "        || !fingerprints(image.base, image.text, ITEM_CODE)\n        || !image_current(image)\n    { return None; }\n    let value = read_agent(item as usize, id, kind, main, rodata, bss)?;\n    if !image_current(image) || held(body) != Some(identity) { return None; }\n    Some(value)\n}\n\n",
+     "new": "        || !fingerprints(image.base, image.text, ITEM_CODE)\n        || !image_current(image)\n    { return None; }\n    if !live() { return None; }\n    let value = read_agent(item as usize, id, kind, main, rodata, bss)?;\n    if !image_current(image) || held(body, live) != Some(identity) { return None; }\n    Some(value)\n}\n\n"
+    },
+    {
+     "reason": "Abandon a fighter snapshot when its native actor or nested owner retires",
+     "old": "/// oracle, and the image registry mutex does not pin native objects or mappings.\n/// It is never held across native calls or raw memory reads.\npub unsafe fn held_face(body: *mut app::BattleObjectModuleAccessor, expected_id: u32,\n    expected_item: *mut app::BattleObjectModuleAccessor) -> Option<i32>\n{\n    let identity @ (id, kind, item) = held(body)?;\n    if id != expected_id || item != expected_item { return None; }\n    let image = IMAGE.lock().unwrap().current?;\n    if !image_header(image) { return None; }\n",
+     "new": "/// oracle, and the image registry mutex does not pin native objects or mappings.\n/// It is never held across native calls or raw memory reads.\npub unsafe fn held_face(body: *mut app::BattleObjectModuleAccessor, expected_id: u32,\n    expected_item: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool) -> Option<i32>\n{\n    let identity @ (id, kind, item) = held(body, live)?;\n    if id != expected_id || item != expected_item { return None; }\n    let image = IMAGE.lock().unwrap().current?;\n    if !image_header(image) { return None; }\n"
+    },
+    {
+     "reason": "Abandon a fighter snapshot when its native actor or nested owner retires",
+     "old": "unsafe fn word(address: usize) -> usize { (address as *const usize).read() }\nunsafe fn kind_word(address: usize) -> u32 { (address as *const u32).read() }\n\nunsafe fn held(body: *mut app::BattleObjectModuleAccessor)\n    -> Option<(u32, i32, *mut app::BattleObjectModuleAccessor)>\n{\n    if body.is_null() || !ItemModule::is_have_item(body, 0) { return None; }\n    let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;\n    if !sv_battle_object::is_active(id) { return None; }\n    let item = sv_battle_object::module_accessor(id);\n    if item.is_null() || (*item).battle_object_id != id\n        || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM\n    { return None; }\n    let kind = app::utility::get_kind(&mut *item);\n    if (kind != *ITEM_KIND_PEACHDAIKON && kind != *ITEM_KIND_DAISYDAIKON)\n        || ItemModule::get_have_item_kind(body, 0) != kind\n    { return None; }\n    Some((id, kind, item))\n}\n\n/// Reads the current held object's native face index, never generic variation.\n",
+     "new": "unsafe fn word(address: usize) -> usize { (address as *const usize).read() }\nunsafe fn kind_word(address: usize) -> u32 { (address as *const u32).read() }\n\nunsafe fn held(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool)\n    -> Option<(u32, i32, *mut app::BattleObjectModuleAccessor)>\n{\n    if !live() || body.is_null() || !ItemModule::is_have_item(body, 0) { return None; }\n    if !live() { return None; }\n    let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;\n    if !live() || !sv_battle_object::is_active(id) || !live() { return None; }\n    let item = sv_battle_object::module_accessor(id);\n    if !live() || item.is_null() || (*item).battle_object_id != id\n        || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM\n    { return None; }\n    if !live() { return None; }\n    let kind = app::utility::get_kind(&mut *item);\n    if (kind != *ITEM_KIND_PEACHDAIKON && kind != *ITEM_KIND_DAISYDAIKON)\n        || !live() || ItemModule::get_have_item_kind(body, 0) != kind\n    { return None; }\n    live().then_some((id, kind, item))\n}\n\n/// Reads the current held object's native face index, never generic variation.\n"
     }
    ]
   },
@@ -17339,7 +17354,7 @@
    "dest": "src/runtime/roster/character_items.rs",
    "crate": "root",
    "src_sha256": "b0679903a58021f041bec47d30926f946fc6ef8dbfb679574fd12e597ab78933",
-   "dest_sha256": "7505aa2f2100c844b4de738725164a64602ccf14021398065eca70890e9766a9",
+   "dest_sha256": "2dcd8e116738fa2a338ac58824a9d65be7a795ffe385d398c1d58072db5fb8bf",
    "edits": [
     {
      "old": "const LEGACY_INDICES: [usize; 38] = [\n    4, 15, 5, 6, 7, 8, 9, 10, 0, 1, 12, 13, 14, 16,\n    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,\n    31, 32, 2, 3, 11, 40, 41, 42, 43, 44,\n];",
@@ -17539,6 +17554,21 @@
      "reason": "Keep the originating practice through roster resource requests, native source service and retirements.",
      "old": "    }\n    if !current_player(origin, body) { return; }\n    let lease = if !common_item(item_spec) {\n        match sources::prepare(2, item_spec.source as u32,\n            Holder { category: 2, id: u64::from(pending.body) }) {\n            Ok(Some(lease)) => Some(lease),\n            Ok(None) => {\n",
      "new": "    }\n    if !current_player(origin, body) { return; }\n    let lease = if !common_item(item_spec) {\n        match sources::prepare_item(origin, item_spec.source as u32,\n            Holder { category: 2, id: u64::from(pending.body) }) {\n            Ok(Some(lease)) => Some(lease),\n            Ok(None) => {\n"
+    },
+    {
+     "reason": "Abandon a fighter snapshot when its native actor or nested owner retires",
+     "old": "        spec(choice).is_some_and(|spec| spec.kind == kind && valid_variation(choice, variation))\n    });\n    let Some(choice) = choice else { return HeldItemSnapshot::Unsupported; };\n    let saved = HeldItemSnapshot::Item { choice: choice as u8, variation,\n        lifetime: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_LIFE_TIME),\n        lifetime_max: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_LIFE_TIME_MAX),\n        fuse: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER),\n        fuse_max: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER_MAX) };\n    if held(body) == Some((id, item)) && saved.valid() { saved } else { HeldItemSnapshot::Unsupported }\n}\n\npub unsafe fn restore(origin: Session, body: *mut app::BattleObjectModuleAccessor, saved: HeldItemSnapshot) {\n",
+     "new": "        spec(choice).is_some_and(|spec| spec.kind == kind && valid_variation(choice, variation))\n    });\n    let Some(choice) = choice else { return HeldItemSnapshot::Unsupported; };\n    let read = |field| crate::model::state::read_while_current(&item_live, || WorkModule::get_int(item, field));\n    let [Some(lifetime), Some(lifetime_max), Some(fuse), Some(fuse_max)] =\n        [*ITEM_INSTANCE_WORK_INT_LIFE_TIME, *ITEM_INSTANCE_WORK_INT_LIFE_TIME_MAX,\n         *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER, *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER_MAX].map(read)\n        else { return HeldItemSnapshot::Unsupported; };\n    let saved = HeldItemSnapshot::Item { choice: choice as u8, variation,\n        lifetime, lifetime_max, fuse, fuse_max };\n    if held_while(body, live) == Some((id, item)) && saved.valid() { saved } else { HeldItemSnapshot::Unsupported }\n}\n\npub unsafe fn restore(origin: Session, body: *mut app::BattleObjectModuleAccessor, saved: HeldItemSnapshot) {\n"
+    },
+    {
+     "reason": "Abandon a fighter snapshot when its native actor or nested owner retires",
+     "old": "    Ok(Some((id, item)))\n}\n\npub unsafe fn snapshot(body: *mut app::BattleObjectModuleAccessor) -> HeldItemSnapshot {\n    let Some((id, item)) = held(body) else {\n        return if ItemModule::is_have_item(body, 0) { HeldItemSnapshot::Unsupported } else { HeldItemSnapshot::Empty };\n    };\n    let kind = app::utility::get_kind(&mut *item);\n    // Turnips persist their actual native face, independently of the generic\n    // item variation (which is -1 for naturally pulled turnips).\n    let variation = if kind == *ITEM_KIND_PEACHDAIKON || kind == *ITEM_KIND_DAISYDAIKON {\n        let Some(face) = crate::runtime::roster::turnip_identity::held_face(body, id, item) else {\n            return HeldItemSnapshot::Unsupported;\n        };\n        face\n",
+     "new": "    Ok(Some((id, item)))\n}\n\npub unsafe fn snapshot(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool) -> HeldItemSnapshot {\n    let Some((id, item)) = held_while(body, live) else {\n        return if !live() || ItemModule::is_have_item(body, 0) { HeldItemSnapshot::Unsupported } else { HeldItemSnapshot::Empty };\n    };\n    let item_live = || live() && sv_battle_object::is_active(id) && live() && sv_battle_object::module_accessor(id) == item && live();\n    if !item_live() { return HeldItemSnapshot::Unsupported; }\n    let kind = app::utility::get_kind(&mut *item);\n    // Turnips persist their actual native face, independently of the generic\n    // item variation (which is -1 for naturally pulled turnips).\n    if !item_live() { return HeldItemSnapshot::Unsupported; }\n    let variation = if kind == *ITEM_KIND_PEACHDAIKON || kind == *ITEM_KIND_DAISYDAIKON {\n        let Some(face) = crate::runtime::roster::turnip_identity::held_face(body, id, item, &item_live) else {\n            return HeldItemSnapshot::Unsupported;\n        };\n        face\n"
+    },
+    {
+     "reason": "Abandon a fighter snapshot when its native actor or nested owner retires",
+     "old": "    [*ITEM_KIND_BOMBHEI, *ITEM_KIND_DOSEISAN, *ITEM_KIND_BANANA].contains(&spec.kind)\n}\n\nunsafe fn held(body: *mut app::BattleObjectModuleAccessor)\n    -> Option<(u32, *mut app::BattleObjectModuleAccessor)>\n{\n    if !ItemModule::is_have_item(body, 0) { return None; }\n    let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;\n    if !sv_battle_object::is_active(id) { return None; }\n    let item = sv_battle_object::module_accessor(id);\n    if item.is_null() || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM {\n        return None;\n    }\n    Some((id, item))\n}\n\nunsafe fn turnip_power(spec: Spec) -> f32 {\n",
+     "new": "    [*ITEM_KIND_BOMBHEI, *ITEM_KIND_DOSEISAN, *ITEM_KIND_BANANA].contains(&spec.kind)\n}\n\nunsafe fn held_while(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool)\n    -> Option<(u32, *mut app::BattleObjectModuleAccessor)>\n{\n    if !live() || !ItemModule::is_have_item(body, 0) { return None; }\n    if !live() { return None; }\n    let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;\n    if !live() || !sv_battle_object::is_active(id) || !live() { return None; }\n    let item = sv_battle_object::module_accessor(id);\n    if !live() || item.is_null() || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM {\n        return None;\n    }\n    live().then_some((id, item))\n}\n\nunsafe fn held(body: *mut app::BattleObjectModuleAccessor) -> Option<(u32, *mut app::BattleObjectModuleAccessor)> {\n    held_while(body, &|| true)\n}\n\nunsafe fn turnip_power(spec: Spec) -> f32 {\n"
     }
    ]
   },

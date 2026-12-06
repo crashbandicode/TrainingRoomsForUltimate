@@ -352,9 +352,9 @@ pub(super) unsafe fn service(origin: crate::runtime::scene::Session) {
         // exact Miis) are still there after the read. No slot is written.
         if let (Action::Snapshot { pair, miis, here: true }, Some((identity, raws))) = (&mut job.action, &observed) {
             if !super::origin_live(origin) { return Err(Refusal::Ownership.message()); }
-            let player = super::read_record(&raws[0]);
+            let player = super::read_record(origin, &raws[0]).ok_or(Refusal::Ownership.message())?;
             if !super::origin_live(origin) { return Err(Refusal::Ownership.message()); }
-            *pair = [player, super::read_record(&raws[1])];
+            *pair = [player, super::read_record(origin, &raws[1]).ok_or(Refusal::Ownership.message())?];
             *miis = identity.miis;
             if super::preview::observe().ok().map(|v| v.0) != Some(*identity) || !super::origin_live(origin) {
                 return Err(Refusal::Ownership.message());

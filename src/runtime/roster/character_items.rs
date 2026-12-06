@@ -208,17 +208,22 @@ fn common_item(spec: Spec) -> bool {
     [*ITEM_KIND_BOMBHEI, *ITEM_KIND_DOSEISAN, *ITEM_KIND_BANANA].contains(&spec.kind)
 }
 
-unsafe fn held(body: *mut app::BattleObjectModuleAccessor)
+unsafe fn held_while(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool)
     -> Option<(u32, *mut app::BattleObjectModuleAccessor)>
 {
-    if !ItemModule::is_have_item(body, 0) { return None; }
+    if !live() || !ItemModule::is_have_item(body, 0) { return None; }
+    if !live() { return None; }
     let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;
-    if !sv_battle_object::is_active(id) { return None; }
+    if !live() || !sv_battle_object::is_active(id) || !live() { return None; }
     let item = sv_battle_object::module_accessor(id);
-    if item.is_null() || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM {
+    if !live() || item.is_null() || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM {
         return None;
     }
-    Some((id, item))
+    live().then_some((id, item))
+}
+
+unsafe fn held(body: *mut app::BattleObjectModuleAccessor) -> Option<(u32, *mut app::BattleObjectModuleAccessor)> {
+    held_while(body, &|| true)
 }
 
 unsafe fn turnip_power(spec: Spec) -> f32 {
@@ -289,15 +294,18 @@ unsafe fn grant(origin: Session, body: *mut app::BattleObjectModuleAccessor, spe
     Ok(Some((id, item)))
 }
 
-pub unsafe fn snapshot(body: *mut app::BattleObjectModuleAccessor) -> HeldItemSnapshot {
-    let Some((id, item)) = held(body) else {
-        return if ItemModule::is_have_item(body, 0) { HeldItemSnapshot::Unsupported } else { HeldItemSnapshot::Empty };
+pub unsafe fn snapshot(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool) -> HeldItemSnapshot {
+    let Some((id, item)) = held_while(body, live) else {
+        return if !live() || ItemModule::is_have_item(body, 0) { HeldItemSnapshot::Unsupported } else { HeldItemSnapshot::Empty };
     };
+    let item_live = || live() && sv_battle_object::is_active(id) && live() && sv_battle_object::module_accessor(id) == item && live();
+    if !item_live() { return HeldItemSnapshot::Unsupported; }
     let kind = app::utility::get_kind(&mut *item);
     // Turnips persist their actual native face, independently of the generic
     // item variation (which is -1 for naturally pulled turnips).
+    if !item_live() { return HeldItemSnapshot::Unsupported; }
     let variation = if kind == *ITEM_KIND_PEACHDAIKON || kind == *ITEM_KIND_DAISYDAIKON {
-        let Some(face) = crate::runtime::roster::turnip_identity::held_face(body, id, item) else {
+        let Some(face) = crate::runtime::roster::turnip_identity::held_face(body, id, item, &item_live) else {
             return HeldItemSnapshot::Unsupported;
         };
         face
@@ -306,12 +314,14 @@ pub unsafe fn snapshot(body: *mut app::BattleObjectModuleAccessor) -> HeldItemSn
         spec(choice).is_some_and(|spec| spec.kind == kind && valid_variation(choice, variation))
     });
     let Some(choice) = choice else { return HeldItemSnapshot::Unsupported; };
+    let read = |field| crate::model::state::read_while_current(&item_live, || WorkModule::get_int(item, field));
+    let [Some(lifetime), Some(lifetime_max), Some(fuse), Some(fuse_max)] =
+        [*ITEM_INSTANCE_WORK_INT_LIFE_TIME, *ITEM_INSTANCE_WORK_INT_LIFE_TIME_MAX,
+         *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER, *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER_MAX].map(read)
+        else { return HeldItemSnapshot::Unsupported; };
     let saved = HeldItemSnapshot::Item { choice: choice as u8, variation,
-        lifetime: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_LIFE_TIME),
-        lifetime_max: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_LIFE_TIME_MAX),
-        fuse: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER),
-        fuse_max: WorkModule::get_int(item, *ITEM_INSTANCE_WORK_INT_BOMB_COUNTER_MAX) };
-    if held(body) == Some((id, item)) && saved.valid() { saved } else { HeldItemSnapshot::Unsupported }
+        lifetime, lifetime_max, fuse, fuse_max };
+    if held_while(body, live) == Some((id, item)) && saved.valid() { saved } else { HeldItemSnapshot::Unsupported }
 }
 
 pub unsafe fn restore(origin: Session, body: *mut app::BattleObjectModuleAccessor, saved: HeldItemSnapshot) {

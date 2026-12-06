@@ -33,8 +33,8 @@ fn from_record(item: &HeldItem) -> HeldItemSnapshot {
 ///
 /// # Safety
 /// `accessor` is the player's live module accessor.
-pub unsafe fn snapshot(accessor: usize) -> HeldItem {
-    to_record(character_items::snapshot(accessor as *mut BattleObjectModuleAccessor))
+pub unsafe fn snapshot(accessor: usize, live: &dyn Fn() -> bool) -> HeldItem {
+    to_record(character_items::snapshot(accessor as *mut BattleObjectModuleAccessor, live))
 }
 
 /// Restore a saved item onto the player's hand (asynchronous when the item needs another fighter's resources: the engine finishes it

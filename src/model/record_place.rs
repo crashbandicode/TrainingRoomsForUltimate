@@ -960,8 +960,8 @@ mod tests {
         assert!(home.contains("request_preview_home("));
         let checkpoint = include_str!("../runtime/features/states/preview.rs");
         let request = checkpoint.split("unsafe fn request(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(request.contains("read_record(&raws[0])"));
-        assert!(request.contains("read_record(&raws[1])"));
+        assert!(request.contains("read_record(origin.session, &raws[0])"));
+        assert!(request.contains("read_record(origin.session, &raws[1])"));
         let take = checkpoint.split("unsafe fn take_home(").nth(1).unwrap().split("\n}").next().unwrap();
         let claim = take.find("ASK.compare_exchange(").expect("the game claims the checked request");
         assert!(take.find("origin.stamp(ask) != pending").unwrap() < claim, "the pending request owns this session");

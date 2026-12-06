@@ -1003,7 +1003,7 @@ unsafe fn olimar_pikmin(cpu: usize, line: Option<[Option<i32>; 3]>) -> Option<[O
         state_restore::olimar_respawn(origin, cpu, &ids, &line);
         if !super::states::origin_live(origin) { return None; }
     }
-    Some(state_restore::olimar_line(cpu, &ids).colour)
+    Some(state_restore::olimar_line(cpu, &ids, &|| super::states::origin_live(origin)).colour)
 }
 
 unsafe fn arm(p1: usize, generation: u64, session: scene::Session, frame_owned: impl Fn() -> bool) -> bool {

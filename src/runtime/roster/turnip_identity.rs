@@ -72,21 +72,23 @@ fn pointer(address: usize, bytes: usize) -> bool {
 unsafe fn word(address: usize) -> usize { (address as *const usize).read() }
 unsafe fn kind_word(address: usize) -> u32 { (address as *const u32).read() }
 
-unsafe fn held(body: *mut app::BattleObjectModuleAccessor)
+unsafe fn held(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool)
     -> Option<(u32, i32, *mut app::BattleObjectModuleAccessor)>
 {
-    if body.is_null() || !ItemModule::is_have_item(body, 0) { return None; }
+    if !live() || body.is_null() || !ItemModule::is_have_item(body, 0) { return None; }
+    if !live() { return None; }
     let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;
-    if !sv_battle_object::is_active(id) { return None; }
+    if !live() || !sv_battle_object::is_active(id) || !live() { return None; }
     let item = sv_battle_object::module_accessor(id);
-    if item.is_null() || (*item).battle_object_id != id
+    if !live() || item.is_null() || (*item).battle_object_id != id
         || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM
     { return None; }
+    if !live() { return None; }
     let kind = app::utility::get_kind(&mut *item);
     if (kind != *ITEM_KIND_PEACHDAIKON && kind != *ITEM_KIND_DAISYDAIKON)
-        || ItemModule::get_have_item_kind(body, 0) != kind
+        || !live() || ItemModule::get_have_item_kind(body, 0) != kind
     { return None; }
-    Some((id, kind, item))
+    live().then_some((id, kind, item))
 }
 
 /// Reads the current held object's native face index, never generic variation.
@@ -94,9 +96,9 @@ unsafe fn held(body: *mut app::BattleObjectModuleAccessor)
 /// oracle, and the image registry mutex does not pin native objects or mappings.
 /// It is never held across native calls or raw memory reads.
 pub unsafe fn held_face(body: *mut app::BattleObjectModuleAccessor, expected_id: u32,
-    expected_item: *mut app::BattleObjectModuleAccessor) -> Option<i32>
+    expected_item: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool) -> Option<i32>
 {
-    let identity @ (id, kind, item) = held(body)?;
+    let identity @ (id, kind, item) = held(body, live)?;
     if id != expected_id || item != expected_item { return None; }
     let image = IMAGE.lock().unwrap().current?;
     if !image_header(image) { return None; }
@@ -108,8 +110,9 @@ pub unsafe fn held_face(body: *mut app::BattleObjectModuleAccessor, expected_id:
         || !fingerprints(image.base, image.text, ITEM_CODE)
         || !image_current(image)
     { return None; }
+    if !live() { return None; }
     let value = read_agent(item as usize, id, kind, main, rodata, bss)?;
-    if !image_current(image) || held(body) != Some(identity) { return None; }
+    if !image_current(image) || held(body, live) != Some(identity) { return None; }
     Some(value)
 }
 

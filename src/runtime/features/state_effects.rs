@@ -66,15 +66,19 @@ unsafe fn follow(origin: crate::runtime::scene::Session, accessor: usize, ids: &
 }
 
 /// Resolve the other entry's current body on the game thread before accessing its ink module.
-unsafe fn ink_opponent(entry: i32, accessor: usize) -> Option<usize> {
+unsafe fn ink_opponent(origin: crate::runtime::scene::Session, entry: i32, accessor: usize) -> Option<usize> {
     if !natives::ACTIVE_CELL_GUARDED.load(std::sync::atomic::Ordering::Acquire) {
         return None;
     }
     let other = if entry == 0 { super::edge_juggle::cpu_entry() } else { 0 };
-    let foe = natives::module_accessor(other)?;
+    let live = || super::states::origin_live(origin);
+    // fighter_entry performs a native call. Recheck before reading the returned entry and body.
+    let entry = crate::model::state::read_while_current(&live, || natives::fighter_entry(other))?;
+    let foe = natives::fighter_accessor(natives::entry_active_body(entry));
+    if foe == 0 || !live() { return None; }
     let object = natives::battle_object_id(foe);
     (foe != accessor && object >> 28 == 0 && n::object_is_active(object)
-        && n::object_accessor(object) == foe).then_some(foe)
+        && live() && n::object_accessor(object) == foe && live()).then_some(foe)
 }
 
 /// Execute a charge plan on one fighter (SPEC-state-02 §4).
@@ -153,7 +157,7 @@ pub unsafe fn run_charge(origin: crate::runtime::scene::Session, accessor: usize
             }
             Step::Ink(ink) => n::inkling_change_ink(fighter, ink),
             Step::FoeInk(share) => {
-                if let Some(foe) = ink_opponent(entry, accessor) {
+                if let Some(foe) = ink_opponent(origin, entry, accessor) {
                     if !super::states::origin_live(origin) { return; }
                     n::ink_share(foe, share, natives::battle_object_id(accessor));
                 }

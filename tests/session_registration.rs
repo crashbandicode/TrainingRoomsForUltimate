@@ -854,3 +854,11 @@ fn a_native_object_id_read_that_retires_its_visit_cannot_authorize_the_removal()
     manager.set(10);
     assert_eq!(read_while_current(&current, || 19), Some(19));
 }
+
+#[test]
+fn snapshot_inputs_revalidate_the_actor_before_using_native_results() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "states::read_record"), &["actor.live()", "read_while_current(&live, || natives::pos_x", "read_while_current(&live, || natives::pos_y", "item_bridge::snapshot(accessor, &live)", "live().then_some(state)"]);
+    ordered(fun(&graph, "state_restore::steve_read"), &["read_while_current(live, || natives::get_int", "read_while_current(live, || steve_buffer", "TOOL_MATERIAL_OFFSET"]);
+    ordered(fun(&graph, "state_effects::ink_opponent"), &["read_while_current(&live, || natives::fighter_entry", "battle_object_id(foe)", "object_accessor(object) == foe && live()"]);
+}

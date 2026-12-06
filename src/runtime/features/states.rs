@@ -957,12 +957,12 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
                     flag(C::JokerSummon), flag(C::JokerReserve), natives::get_int(accessor, ids.get(C::JokerDispatchWait))));
             }
             if ids.is(C::KindSteve, raw.kind) {
-                if let Some(steve) = state_restore::steve_read(accessor, &ids) {
+                if let Some(steve) = state_restore::steve_read(accessor, &ids, &|| origin_live(origin)) {
                     diagnostic(format_args!("[TrainingRooms] state steve entry={} {steve:?}", raw.entry));
                 }
             }
             if ids.is(C::KindOlimar, raw.kind) {
-                diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids)));
+                diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids, &|| origin_live(origin))));
                 // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
                 // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
                 let article = ids.get(C::ArticleOlimarPikmin);
@@ -989,12 +989,12 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
                 diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(partner, 0)));
             }
             if raw.entry == 0 && !nana {
-                diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor)));
+                diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor, &|| origin_live(origin))));
             }
             diagnostic(format_args!(
                 "[TrainingRooms] state charge entry={} {:?}",
                 raw.entry,
-                charge::read(&ids, raw.kind, &Fields(accessor, &ids))
+                charge::read(&ids, raw.kind, &Fields(accessor, &ids, &|| origin_live(origin)))
             ));
             // The module accessor (a bridge `chain` reads its modules), then the resource buffs' fields no charge entry
             // reads (floats, then ints), for this fighter only.
@@ -1007,7 +1007,7 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
                 _ => (&[], &[]),
             };
             for c in fields.0.iter().chain(fields.1).filter(|c| ids.resolved(**c)) {
-                let value = if fields.0.contains(c) { charge::Work::get_float(&Fields(accessor, &ids), ids.get(*c)) } else { natives::get_int(accessor, ids.get(*c)) as f32 };
+                let value = if fields.0.contains(c) { charge::Work::get_float(&Fields(accessor, &ids, &|| origin_live(origin)), ids.get(*c)) } else { natives::get_int(accessor, ids.get(*c)) as f32 };
                 diagnostic(format_args!("[TrainingRooms] state meter entry={} {c:?}={value}", raw.entry));
             }
             if ids.is(C::KindKirby, raw.kind) {
@@ -1490,21 +1490,24 @@ unsafe fn apply_damage_preset(origin: scene::Session, accessor: usize, kind: i32
 }
 
 /// `WorkModule` reads for the charge table.
-struct Fields<'a>(usize, &'a Table);
+struct Fields<'a>(usize, &'a Table, &'a dyn Fn() -> bool);
 
 impl charge::Work for Fields<'_> {
     fn olimar_line(&self) -> charge::Line {
         // SAFETY: only used from the frame step with a live fighter's accessor.
-        unsafe { state_restore::olimar_line(self.0, self.1) }
+        unsafe { state_restore::olimar_line(self.0, self.1, self.2) }
     }
     fn get_int(&self, id: i32) -> i32 {
         // SAFETY: only used from the frame step with a live fighter's accessor.
+        if !(self.2)() { return 0; }
         unsafe { natives::get_int(self.0, id) }
     }
     fn get_float(&self, id: i32) -> f32 {
+        if !(self.2)() { return 0.0; }
         unsafe { natives::get_float(self.0, id) }
     }
     fn get_flag(&self, id: i32) -> bool {
+        if !(self.2)() { return false; }
         unsafe { natives::is_flag(self.0, id) }
     }
 }
@@ -1628,7 +1631,7 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
     let doyle_exists = kind == BuffKind::Joker && ids.resolved(C::JokerDoyleExists) && natives::is_flag(accessor, ids.get(C::JokerDoyleExists));
     match kind {
         BuffKind::Joker if doyle_exists => body = state_effects::live_article(accessor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle),
-        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids),
+        BuffKind::Olimar => pikmin = state_restore::olimar_line(accessor, &ids, &|| origin_live(origin)),
         BuffKind::Rosalina => (body, luma) = state_effects::luma(accessor, &ids),
         BuffKind::IceClimbers => body = state_effects::nana(accessor, &ids),
         _ => {}
@@ -1696,13 +1699,13 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
             charge::Step::Ink(_) => (C::InklingInk, true),
             charge::Step::PunchKind(_) => (C::MinMinPunchKindR, false),
             charge::Step::Steve(_) => {
-                diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {:?}", raw.entry, state_restore::steve_read(accessor, &ids)));
+                diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {:?}", raw.entry, state_restore::steve_read(accessor, &ids, &|| origin_live(origin))));
                 continue;
             }
             _ => continue,
         };
         if ids.resolved(c) {
-            let value = if float { charge::Work::get_float(&Fields(accessor, &ids), ids.get(c)) } else { natives::get_int(accessor, ids.get(c)) as f32 };
+            let value = if float { charge::Work::get_float(&Fields(accessor, &ids, &|| origin_live(origin)), ids.get(c)) } else { natives::get_int(accessor, ids.get(c)) as f32 };
             diagnostic(format_args!("[TrainingRooms] state buff_read entry={} {c:?}={value}", raw.entry));
         }
     }
@@ -1733,42 +1736,45 @@ pub(crate) unsafe fn body_costume(kind: u32, accessor: usize) -> Option<u8> {
 
 /// Read value-only fighter state without changing a numbered slot, requesting
 /// persistence or emitting the Save effect. All native calls stay outside locks.
-unsafe fn read_record(raw: &Raw) -> SavedState {
+unsafe fn read_record(origin: scene::Session, raw: &Raw) -> Option<SavedState> {
+    use crate::model::state::read_while_current;
+    let actor = super::placement::Actor { origin, accessor: raw.accessor, object: raw.object_id };
+    let live = || actor.live();
     let role = raw.role;
     let accessor = raw.accessor;
-    let ids = with(|s| s.ids.clone());
-    let (charge, copy_charge) = ids
-        .as_ref()
-        .map(|ids| {
-            let fields = Fields(accessor, ids);
+    let ids = with_origin(origin, |s| s.ids.clone());
+    let (charge, copy_charge) = if let Some(ids) = ids
+        .as_ref() {
+            let fields = Fields(accessor, ids, &live);
             if ids.is(C::KindKirby, raw.kind) {
                 // §5.2 step 1: the copy flag and the copied fighter's kind, then its charge values; the
                 // copied fighter's own flag goes to `copy_charge`.
-                let has_copy = natives::is_flag(accessor, ids.get(C::KirbyFlagCopy));
-                charge::read_kirby(ids, has_copy, natives::get_int(accessor, ids.get(C::KirbyIntCopyChara)), &fields)
+                let has_copy = read_while_current(&live, || natives::is_flag(accessor, ids.get(C::KirbyFlagCopy)))?;
+                let copied = read_while_current(&live, || natives::get_int(accessor, ids.get(C::KirbyIntCopyChara)))?;
+                charge::read_kirby(ids, has_copy, copied, &fields)
             } else {
                 (charge::read(ids, raw.kind, &fields), None)
             }
-        })
-        .unwrap_or_default();
-    SavedState {
-        x: natives::pos_x(accessor),
-        y: natives::pos_y(accessor),
-        percent: natives::damage(accessor, 0),
-        lr: natives::lr(accessor),
+        } else { Default::default() };
+    let state = SavedState {
+        x: read_while_current(&live, || natives::pos_x(accessor))?,
+        y: read_while_current(&live, || natives::pos_y(accessor))?,
+        percent: read_while_current(&live, || natives::damage(accessor, 0))?,
+        lr: read_while_current(&live, || natives::lr(accessor))?,
         situation_kind: raw.situation,
         start_state: crate::model::state::record::StartState::Standard,
         marker: Marker::NoAction,
         fighter_kind: raw.kind,
-        costume: body_costume(raw.kind as u32, accessor),
+        costume: read_while_current(&live, || body_costume(raw.kind as u32, accessor))?,
         charge,
         copy_charge,
-        steve: ids.as_ref().filter(|ids| ids.is(C::KindSteve, raw.kind)).and_then(|ids| state_restore::steve_read(accessor, ids)),
+        steve: ids.as_ref().filter(|ids| ids.is(C::KindSteve, raw.kind)).and_then(|ids| state_restore::steve_read(accessor, ids, &live)),
         // The player's held item (the CPU stores none).
-        held_item: (role == Role::Player).then(|| crate::runtime::features::item_bridge::snapshot(accessor)),
-        saved_stage: Some(natives::stage_id()),
+        held_item: (role == Role::Player).then(|| crate::runtime::features::item_bridge::snapshot(accessor, &live)),
+        saved_stage: Some(read_while_current(&live, || natives::stage_id())?),
         mii: None,
-    }
+    };
+    live().then_some(state)
 }
 
 /// The Save step (§5.5 step 2): read the values, store them, write the file when both are done.
@@ -1776,7 +1782,7 @@ unsafe fn capture(origin: scene::Session, raw: &Raw, nana: bool, slot: usize, ti
     if nana || scene::receipt() != Some(origin) { return; }
     let role = raw.role;
     let accessor = raw.accessor;
-    let state = read_record(raw);
+    let Some(state) = read_record(origin, raw) else { return };
     // Capture only the settled, exact value belonging to this loaded role.
     // JSON conversion belongs to the writer, never to this hook. A not-yet-ready
     // Mii remains explicitly absent (Setup Save refuses it until saved again).
