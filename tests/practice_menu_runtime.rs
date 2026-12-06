@@ -1657,3 +1657,14 @@ fn hud_dispatcher_gives_back_only_its_own_depth() {
     let fixture = include_str!("support/session_hud_depth_runtime.rs").replace("// HUD_DEPTH", &functions);
     super::roster_request_handoff::run_fixture("session-hud-depth", &fixture);
 }
+
+#[test]
+fn saved_mii_tokens_recheck_the_issuing_practice_and_targets_after_unlock() {
+    let saved = include_str!("../src/runtime/mii/mii_saved_native.rs");
+    let access = include_str!("../src/runtime/mii/mii_native_access.rs");
+    let fixture = include_str!("support/session_saved_mii_apply.rs")
+        .replace("// WRITE_TOKENS", item(access, "pub unsafe fn write_tokens("))
+        .replace("// SAVED_APPLY_ERROR", item(saved, "pub(super) enum ApplyError {"))
+        .replace("// APPLY_SAVED_MII", item(saved, "pub(super) unsafe fn apply("));
+    super::roster_request_handoff::run_fixture("session-saved-mii-apply", &fixture);
+}
