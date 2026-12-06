@@ -151,7 +151,7 @@ fn native_gc_loop_preserves_well_formed_cells_and_skips_only_collectable_nulls()
     let mut patched = stock.clone();
     let changes = words("const PATCHES:");
     assert_eq!((stock.len(), changes.len()), (15, 6));
-    for change in changes.chunks_exact(2) {
+    for change in changes.as_chunks::<2>().0 {
         patched[((change[0] - 0x38ffcc0) / 4) as usize] = change[1];
     }
     assert_eq!(stock[0], 0xf9401a89); // x9 = constants table

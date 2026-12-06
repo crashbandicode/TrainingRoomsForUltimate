@@ -1468,10 +1468,10 @@ pub(super) unsafe fn trace_preview_shift(frame: super::target_trace::CameraFrame
     } };
     let mut complete = true;
     let parts = hitbox::hurt_parts(&mut reader, false, |_, shape, _| {
-        let joint = |offset| crate::model::state::read_while_current(&live,
-            || natives::joint_position(player, shape.joint, offset)).flatten();
-        let a = joint(&shape.a);
-        let b = shape.b.map_or(a, |offset| joint(&offset));
+        let joint = |offset: [f32; 3]| crate::model::state::read_while_current(&live,
+            || natives::joint_position(player, shape.joint, &offset)).flatten();
+        let a = joint(shape.a);
+        let b = shape.b.map_or(a, joint);
         if let (Some(a), Some(b)) = (a, b) {
             if a.into_iter().chain(b).all(f32::is_finite) && shape.size.is_finite() {
                 bounds.include_capsule(a, b, shape.size + 4.0);

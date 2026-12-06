@@ -159,7 +159,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("named_macros::end_practice", &["END_DUE.store(true", "SESSION_GENERATION.fetch_add"][..]),
         ("input_display::end_practice", &["DEPARTED.store(true", "GRADER_LIVE.store(false", "skip_frame(true)"][..]),
         ("cpu::end_practice", &["release_shield_multiplier()", "DEPARTED.store(true", "hide_cpu::end_practice(owner)"][..]),
-        ("hide_cpu::end_practice", &["tags::end(owner)", "restore()", "HIDDEN.clear()", "PANELS.store(0"][..]),
+        ("hide_cpu::end_practice", &["tags::end(owner)", "restore()", "HIDDEN.clear()", "PANELS.clear_for(owner)"][..]),
         ("states::end_practice", &["SAVE_REQUEST.clear()", "LOAD_REQUEST.clear()", "quick_reset::clear()", "preview::clear()", "setups::retire_session()"][..]),
         ("features/practice.rs#practice::end_practice", &["ACTIVE.fetch_update", "word & !(GAME_MASK | STARTING)", "btt::retire_scene()"][..]),
         ("egg_zone::reset", &["EPOCH.fetch_add", "BACK.store(0"][..]),
