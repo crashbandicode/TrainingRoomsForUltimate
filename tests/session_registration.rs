@@ -79,7 +79,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         (Editors, "Editors", &["target_trace::session_clear()", "record_place::session_clear()", "named_macros::end_practice()"]),
         (Drills, "Drills", &["input_display::end_practice()"]),
         (Cpu, "Cpu", &["cpu::end_practice()"]),
-        (States, "States", &["states::end_practice()"]),
+        (States, "States", &["states::end_practice(owner)"]),
         (Games, "Games", &["practice::end_practice()", "egg_zone::reset()", "hitbox::end_eggs()",
             "mashout::end_practice()", "parry::stopped()", "tech::end_practice()", "edge_juggle::end_practice()"]),
         (GameSpeed, "GameSpeed", &["game_speed::practice_changed(owner)", "cpu_level::end_practice()"]),
@@ -444,4 +444,17 @@ fn camera_mode_and_centre_keep_their_issuing_manager_across_native_reentry() {
     ordered(fun(&graph, "cpu::cpu_camera_setup_hook"), &["let origin = crate::runtime::scene::receipt()",
         "btt_camera::manager()", "call_original!", "scene::receipt() != Some(owner)", "btt_camera::manager()", "values.read()",
         "write_camera_centre(owner, manager, centre)"]);
+}
+
+#[test]
+fn an_interrupted_wing_returns_only_flags_raised_on_its_own_body() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "states::end_practice"), &["wing::end(owner)", "for cell in &BUFF_ACC", "for cell in &UNWIND"]);
+    ordered(fun(&graph, "wing::update"), &["wing.access.enter(", "!same_actor(owner, raw.object_id, raw.accessor, false)",
+        "!natives::is_flag(raw.accessor, flag)", "same_actor(owner, raw.object_id, raw.accessor, false)",
+        "wing.raised.fetch_or", "natives::set_flag(raw.accessor, true, flag)", "if release { wing.restore(owner)"]);
+    ordered(fun(&graph, "wing::same_actor"), &["permission(owner, returning)", "n::object_is_active(object)",
+        "n::object_accessor(object) == accessor", "natives::battle_object_id(accessor) == object",
+        "natives::fighter_kind(accessor)", "permission(owner, returning)"]);
+    ordered(fun(&graph, "wing::end"), &["wing.access.return_loan", "wing.restore(owner)"]);
 }

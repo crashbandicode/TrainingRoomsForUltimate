@@ -219,15 +219,6 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
         if !super::states::origin_live(origin) { return; }
         n::jack_add_rebel(accessor, entry, 120.0);
     }
-    for (wanted, on) in [(out.wing_flags_on, true), (out.wing_flags_off, false)] {
-        if wanted {
-            for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath] {
-                if let Some(slot) = id(ids, flag) {
-                    natives::set_flag(accessor, on, slot);
-                }
-            }
-        }
-    }
     if out.waft == Some(Waft::Empty) {
         if !super::states::origin_live(origin) { return; }
         n::wario_gass_reset(accessor);

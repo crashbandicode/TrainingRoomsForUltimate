@@ -18,7 +18,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
             }
             Activity::Drills => { input_display::end_practice(); super::notices::reset_combo_display(); }
             Activity::Cpu => cpu::end_practice(),
-            Activity::States => states::end_practice(),
+            Activity::States => states::end_practice(owner),
             Activity::Games => {
                 practice::end_practice();
                 egg_zone::reset();

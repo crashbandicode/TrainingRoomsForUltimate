@@ -48,6 +48,7 @@ use crate::runtime::game::{self, natives};
 use crate::runtime::{state_natives as n, hub, scene};
 
 mod costume_restore;
+mod wing;
 mod quick_reset;
 mod preview;
 pub(crate) mod setups;
@@ -76,7 +77,8 @@ struct State {
 
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn end_practice() {
+pub(super) fn end_practice(owner: scene::Session) {
+    wing::end(owner);
     DEPARTED.store(true, Ordering::Release);
     SAVE_REQUEST.clear();
     LOAD_REQUEST.clear();
@@ -772,17 +774,10 @@ fn retire_replaced_buff_actor(state: &mut State, raw: &Raw) {
     }
 }
 
-unsafe fn unwind_buff_actor(raw: &Raw) {
+unsafe fn unwind_buff_actor(origin: scene::Session, raw: &Raw) {
     let pending = &UNWIND[raw.role.index()];
-    if pending.load(Ordering::Acquire) == 0
-        || pending.swap(0, Ordering::AcqRel) != u64::from(raw.object_id) + 1
-        || raw.kind != BuffKind::Sephiroth as i32
-    {
-        return;
-    }
-    for flag in [C::SephirothRuleHp, C::SephirothSuddenDeath].map(konst).into_iter().filter(|f| *f != UNRESOLVED) {
-        natives::set_flag(raw.accessor, false, flag);
-    }
+    let marker = pending.swap(0, Ordering::AcqRel);
+    if marker != 0 { wing::unwind(origin, raw.role.index(), (marker - 1) as u32); }
 }
 
 /// Run the save-state step for one fighter (the object the game just ran a frame of). Called by the
@@ -833,7 +828,7 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     crate::runtime::export::fighter_frame(entry, kind, raw.status, raw.situation, flags, accessor, fighter);
     // An interrupted Sephiroth step lowers the wing rule it raised, on the same body only.
     if !nana {
-        unwind_buff_actor(&raw);
+        unwind_buff_actor(origin, &raw);
     }
     quick_reset::observe(origin, &raw, nana);
     if role == Role::Player && !nana {
@@ -1180,7 +1175,7 @@ unsafe fn hud_load(role: usize, started: bool) {
 unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture_ticket: Option<u64>) {
     if !origin_live(origin) { return; }
     if !nana {
-        unwind_buff_actor(raw);
+        unwind_buff_actor(origin, raw);
     }
     let accessor = raw.accessor;
     if let Some(cut) = out.cut {
@@ -1632,6 +1627,7 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
         state_diag!("[TrainingRooms] state buff_begin entry={} kind={:?}", raw.entry, kind);
     }
     if !origin_live(origin) { return; }
+    wing::update(origin, raw, out.wing_flags_on, out.wing_flags_off);
     state_effects::run_buff(origin, accessor, raw.fighter, body, raw.entry, &ids, &out);
     if !origin_live(origin) { return; }
     #[cfg(feature = "diag")]
