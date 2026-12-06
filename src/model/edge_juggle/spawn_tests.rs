@@ -200,9 +200,11 @@ fn spawn_09_reach_is_cleared_before_primary_frame_lock() {
     let reach = executor.split_once("PlacementAction::Reach => {").unwrap().1.split_once("\n            }").unwrap().0;
     assert!(reach.contains(nonzero[0].trim()));
     let wizard = frame.split_once("if let Some(wizard) = &mut run.wizard {").unwrap().1
-        .split_once("\n    if preview.take()").unwrap().0;
+        .split_once("\n    if pair_live() && preview.take()").unwrap().0;
     let round = frame.split_once("if run.rounds.phase == Phase::Place {").unwrap().1
         .split_once("\n    } else {").unwrap().0;
     assert_eq!(wizard.matches("execute_placement_step(").count(), 1);
+    assert!(wizard.contains("point, true, &pair_live, &sleep);"));
     assert_eq!(round.matches("execute_placement_step(").count(), 1);
+    assert!(round.contains("point, false, &pair_live, &sleep);"));
 }

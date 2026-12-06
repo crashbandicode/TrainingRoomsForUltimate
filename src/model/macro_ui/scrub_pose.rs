@@ -245,10 +245,13 @@ mod tests {
         assert!(game.contains("f(accessor, motion, frame, rate, false, 0.0, false, !run_lines);"), "the native's last argument skips the lines");
         let picker = include_str!("../../runtime/features/record_place.rs");
         assert_eq!(picker.matches("natives::change_motion(").count(), 1);
-        assert!(picker.contains("natives::change_motion(self.0, motion, 0.0, 1.0, true);"), "the picker's call is as it was");
+        assert!(picker.contains("if !actor_live(self.0, self.1) { return; }\n            natives::change_motion(self.0.accessor, motion, 0.0, 1.0, true);"), "the guarded picker runs its normal motion and script lines");
         let hold = include_str!("../../runtime/features/scrub_hold.rs");
         assert!(hold.contains("natives::change_motion(accessor, pose.motion, pose.frame, 0.0, false);"), "rate 0, no lines");
-        assert_eq!(hold.matches(", false);").count() - hold.matches("state::set_sleep(accessor, false);").count(), 1, "one call without lines");
+        let motions: Vec<_> = hold.lines().filter(|line| line.contains("natives::change_motion(")).collect();
+        assert_eq!(motions.iter().filter(|call| call.ends_with(", false);")).count(), 1, "only the posed motion skips script lines");
+        assert_eq!(motions.iter().filter(|call| call.ends_with("(accessor, FALL, 0.0, 1.0, true);")).count(), 2);
+        assert_eq!(motions.len(), 3);
     }
 
     #[test]
@@ -759,10 +762,23 @@ mod tests {
         ]);
         assert_eq!(lines(item("unsafe fn leave_asleep(hold: &mut CpuPreview, actor: Actor) {")),
             ["let accessor = actor.accessor;", "if let Some(asleep) = partner_sleep(hold.asleep) {", "if !actor.live() { return; }", "hold.rest();", "state::set_sleep(accessor, asleep);", "}"]);
-        // Only a role's own callback drops its hold and wakes its body: the frame's one release is its own, and the
-        // file's only wakes are that release's two.
+        // Within a running visit the partner callback leaves the held body asleep. Its own callback
+        // and the identity-checked end-of-session handback share the same two native wake branches.
         assert_eq!(frame.iter().filter(|line| line.contains("release(")).count(), 1);
-        assert_eq!((hold.matches("state::set_sleep(").count(), hold.matches("state::set_sleep(accessor, false);").count()), (3, 2));
+        assert!(at("None => release(block, slot, &mut holds[slot], actor),").is_some());
+        let release = item("unsafe fn release(");
+        assert!(release.contains("hold.body() == actor.object && block.hold_accessor(index) == accessor"));
+        assert!(release.contains("restore_hold(block, index, hold, accessor, &live);"));
+        let unwind = item("unsafe fn unwind(");
+        assert!(unwind.contains("let returning = || actor.same(|| retiring_in_place(owner));"));
+        assert!(unwind.contains("restore_hold(block, index, &hold, accessor, &returning);"));
+        let restore = item("unsafe fn restore_hold(");
+        let wake = "if hold.asleep && live() {\n            state::set_sleep(accessor, false);";
+        assert_eq!(restore.matches(wake).count(), 2);
+        assert_eq!(hold.matches("state::set_sleep(accessor, false);").count(), 2);
+        let place_hold = item("unsafe fn hold(");
+        assert!(place_hold.contains("if !live() { return false; }\n        state::set_sleep(accessor, asleep);"));
+        assert_eq!(hold.matches("state::set_sleep(").count(), 4);
         // The other role's body is found the way the placement picker finds the two; the picker's call is as it was.
         assert_eq!(lines(item("unsafe fn other_body(slot: usize) -> Option<usize> {")),
             ["if slot == 0 {", "super::recorder::cpu_body().map(|body| body.accessor)", "} else {", "natives::module_accessor(0)", "}"]);

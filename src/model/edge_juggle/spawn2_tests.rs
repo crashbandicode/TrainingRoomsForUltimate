@@ -81,14 +81,16 @@ fn spawn2_12_wizard_and_round_use_one_step_executor() {
     let executor = runtime.split_once("unsafe fn execute_placement_step(")
         .and_then(|(_, rest)| rest.split_once("\n    }\n")).map_or("", |(body, _)| body);
     let wizard = frame.split_once("if let Some(wizard) = &mut run.wizard {")
-        .and_then(|(_, rest)| rest.split_once("\n    if preview.take()"))
+        .and_then(|(_, rest)| rest.split_once("\n    if pair_live() && preview.take()"))
         .map_or("", |(body, _)| body);
     let round = frame.split_once("if run.rounds.phase == Phase::Place {")
         .and_then(|(_, rest)| rest.split_once("\n    } else {"))
         .map_or("", |(body, _)| body);
     assert_eq!(frame.matches("execute_placement_step(").count(), 3);
     assert_eq!(wizard.matches("execute_placement_step(").count(), 1);
+    assert!(wizard.contains("point, true, &pair_live, &sleep);"));
     assert_eq!(round.matches("execute_placement_step(").count(), 1);
+    assert!(round.contains("point, false, &pair_live, &sleep);"));
     assert_eq!(frame.matches("run.placement.action(").count(), 1);
     assert!(!wizard.contains("run.placement.action("));
     assert!(!round.contains("run.placement.action("));

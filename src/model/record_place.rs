@@ -1116,9 +1116,18 @@ mod tests {
         assert!(!place.contains("is_native_training"));
         let frame = place.split("pub unsafe fn frame(").nth(1).unwrap().split("pub fn look(").next().unwrap();
         assert!(frame.contains("scene::current().is_none()"));
-        assert!(frame.contains("scene::current().is_some()"));
+        let owner = frame.find("origin.filter(|&owner| states::origin_live(owner))").unwrap();
+        assert!(owner < frame.find("scrub(origin, fighter);").unwrap());
+        let request = frame.find("OPEN.take_for(&scene::PRACTICE, origin)").unwrap();
+        assert!(owner < request && request < frame.find("if asked != 0 && engine.session.is_none() && actor_live(actor, who.index())").unwrap());
+        let states = include_str!("../runtime/features/states.rs");
+        assert!(states.contains("scene::receipt() == Some(origin) && !crate::runtime::published::HOT_SWAP_IN_PROGRESS"));
         let chord = recorder.split("unsafe fn chord_step(").nth(1).unwrap().split("unsafe fn begin_playback(").next().unwrap();
         assert!(!chord.contains("is_native_training"));
+        assert!(chord.contains("super::record_place::open(session);"));
+        let open = place.split_once("fn open(origin: scene::Session)").unwrap().1.split_once("\n}").unwrap().0;
+        assert!(open.contains("states::origin_live(origin) && may_open()"));
+        assert!(open.contains("OPEN.post(&scene::PRACTICE, origin, OPEN_RECORD);"));
     }
 
     #[test]
@@ -2277,8 +2286,12 @@ mod tests {
         for gone in ["Surfaces", "Discovery", "NativeSource", "AtomicU32", "Mailbox", "BoxHandoff"] {
             assert!(!place.contains(gone), "{gone}");
         }
-        // The statics of `main` `a945b0c1`, and no more.
-        assert_eq!(place.matches("\nstatic ").count(), 12);
+        // The original picker state plus its two role-specific sleep handbacks, with no second outline.
+        assert!(place.contains("static SLEEP: [placement::SleepLoan; 2] = [const { placement::SleepLoan::new() }; 2];"));
+        let statics: Vec<_> = place.lines().filter_map(|line| line.strip_prefix("static "))
+            .map(|line| line.split_once(':').unwrap().0).collect();
+        assert_eq!(statics, ["OPEN", "PAGES", "HOLDING", "ACTIVE", "WATCHING", "LOAD_ACTIVE", "CLEAR",
+            "CANCEL_LOAD", "WAKE", "SLEEP", "INSTALLED", "SHOWN", "ENGINE"]);
         // Each box has one writer, a worker function; no fighter frame empties or drops one.
         assert_eq!(place.matches("&mut engine.asked").count() + place.matches("engine.asked = ").count(), 1);
         assert_eq!(place.matches("core::mem::replace(&mut engine.answer").count() + place.matches("engine.answer = ").count(), 1);
