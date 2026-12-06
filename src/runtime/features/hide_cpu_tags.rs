@@ -44,7 +44,7 @@ impl Tags {
             && natives::battle_object_id(self.accessor) == self.object
     }
 
-    unsafe fn restore(self, slot: usize) {
+    unsafe fn return_body_fields(self, slot: usize) {
         let base = super::BASE.load(Ordering::Acquire);
         if base != 0 {
             super::hide::return_body(self.hidden, &super::NATIVES, || self.same_body(slot), |offset, [a, b]| {
@@ -68,8 +68,8 @@ impl Body {
         self.held.try_lock()?.take_if(|r| r.session == owner)
     }
 
-    unsafe fn restore(&self, slot: usize, owner: scene::Session) {
-        if let Some(record) = self.take_for(owner) { record.restore(slot); }
+    unsafe fn return_held_fields(&self, slot: usize, owner: scene::Session) {
+        if let Some(record) = self.take_for(owner) { record.return_body_fields(slot); }
     }
 }
 
@@ -80,7 +80,7 @@ pub(super) fn identity_grants() -> bool {
 unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Option<()>) -> Option<()> {
     let slot = owner.body_slot()?;
     let body = &BODIES[slot];
-    let _lease = body.access.enter(|| body.restore(slot, owner.session))?;
+    let _lease = body.access.enter(|| body.return_held_fields(slot, owner.session))?;
     if !identity_grants() { return Some(()); }
     let epoch = &EPOCH[slot / 2];
     let entry_epoch = epoch.load(Ordering::Acquire);
@@ -90,7 +90,7 @@ unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Optio
     let previous = body.held.try_lock().and_then(|slot| *slot);
     let mut record = match previous {
         Some(old) if old.session == owner.session && old.entry_epoch == entry_epoch && old.object == object && old.accessor == accessor => old,
-        Some(old) => { old.restore(slot); new_record() }
+        Some(old) => { old.return_body_fields(slot); new_record() }
         None => new_record(),
     };
     if owner.accessor() != Some(accessor) || epoch.load(Ordering::Acquire) != entry_epoch { return None; }
@@ -133,6 +133,6 @@ pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, fla
 
 pub(super) fn end(owner: scene::Session) {
     for (slot, body) in BODIES.iter().enumerate() {
-        body.access.return_loan(|| unsafe { body.restore(slot, owner) });
+        body.access.return_loan(|| unsafe { body.return_held_fields(slot, owner) });
     }
 }

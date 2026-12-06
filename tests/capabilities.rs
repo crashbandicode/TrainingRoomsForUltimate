@@ -417,6 +417,21 @@ fn print_cross_needs() {
     }
 }
 
+#[test]
+fn camera_word_loan_does_not_resolve_to_the_fighter_body_field_loan() {
+    let analysis = Analysis::new();
+    let entries = ["btt_camera::restore_native", "btt_camera::restore_centre"];
+    for entry in entries {
+        let [start] = analysis.graph.find(entry)[..] else { panic!("camera entry {entry}"); };
+        let callees = analysis.graph.callees(start);
+        assert!(callees.iter().any(|&i| analysis.graph.funcs[i].key() == "native_loan::restore"));
+        assert!(callees.iter().all(|&i| analysis.graph.funcs[i].file != "features/hide_cpu_tags.rs"));
+    }
+    let [end] = analysis.graph.find("hide_cpu_tags::end")[..] else { panic!("fighter field return"); };
+    assert!(analysis.graph.callees(end).iter().any(|&i|
+        analysis.graph.funcs[i].key() == "hide_cpu_tags::return_held_fields"));
+}
+
 /// `cpu_core` -> `CpuCore`.
 fn variant(name: &str) -> String {
     name.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect()
