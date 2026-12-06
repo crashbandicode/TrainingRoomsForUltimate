@@ -271,7 +271,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         "if cpu_playing && settings.mash_interrupt && !published::input_owners().any()",
         "&& !states::is_loading() && !rr_host::taking() && !rr_host::previewing() && !super::parry::on()",
         "cpu::reaction::interrupt(session, key, body.accessor)",
-        "&& scene::receipt() == Some(session) { interrupt_playback(); }",
+        "&& scene::receipt() == Some(session) { interrupt_playback(session); }",
     ]);
     let interrupt = fun(&graph, "reaction::interrupt");
     assert_eq!(interrupt.body, lex(

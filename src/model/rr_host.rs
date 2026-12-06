@@ -35,6 +35,7 @@ use crate::model::recording::{inject_values, ControlOut, CpuRoleDrive, Inject, P
 use crate::model::recording::{ImportRefusal, PlayRefusal, PlayStart, SlotRun, SLOTS, SLOT_FRAMES};
 use crate::model::record_place::{Commit, Shared};
 use crate::model::recording_menu::{Effect, FileKind, LoopMark, Selection, ViewRole};
+use crate::model::scene::session::{PracticeClock, Request, Session};
 use crate::model::state::record::{SavedState, StartState as PlacementStartState};
 use crate::model::store::{self, Record, Store};
 use crate::model::trim::Trim;
@@ -49,9 +50,27 @@ static SLOT_TAPES: [crate::model::macro_handoff::PlayBuffers<InputFrame>; SLOTS]
 static SLOT_META: [AtomicU64; SLOTS] = [const { AtomicU64::new(0) }; SLOTS];
 static SLOT_PREPARED: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
 static SLOT_RUN: hos_lock::Mutex<SlotRun> = hos_lock::Mutex::new(SlotRun::idle());
-static SLOT_RUNNING: AtomicBool = AtomicBool::new(false);
-static SLOT_OWED: AtomicU8 = AtomicU8::new(0);
-static SLOT_REFUSAL: AtomicBool = AtomicBool::new(false);
+static SLOT_RUNNING: Request = Request::new();
+static SLOT_OWED: Request = Request::new();
+static SLOT_REFUSAL: Request = Request::new();
+
+#[cfg(not(test))]
+fn slot_clock() -> &'static PracticeClock { &crate::model::scene::session::PRACTICE }
+
+#[cfg(test)]
+fn slot_clock() -> &'static PracticeClock {
+    // The desktop playback fixtures drive the same slot exchange without a Skyline scene.
+    static CLOCK: PracticeClock = PracticeClock::new();
+    &CLOCK
+}
+
+#[cfg(test)]
+fn test_slot_origin() -> Session {
+    let clock = slot_clock();
+    if let Some(origin) = clock.current() { return origin; }
+    clock.sample(clock.observe(), Some(crate::model::scene::Scene::Training), true, true);
+    clock.current().unwrap()
+}
 
 pub fn set_slot(slot: usize, recording: Option<&MacroRecording>) -> Result<(), ImportRefusal> {
     if slot >= SLOTS { return Err(ImportRefusal::SlotOutOfRange); }
@@ -114,91 +133,114 @@ pub fn slot_take(slot: u8) -> Option<SlotTake> {
     Some(SlotTake { seq, status })
 }
 
-fn start_slot_snapshot(slot: u8, facing: i8, ledge: Option<bool>, meta: u64, len: usize, generation: u32)
-    -> Result<Option<PlayStart>, PlayRefusal>
+fn start_slot_snapshot(origin: Session, slot: u8, facing: i8, ledge: Option<bool>,
+    meta: u64, len: usize, generation: u32) -> Result<Option<PlayStart>, PlayRefusal>
 {
+    let clock = slot_clock();
+    let mut run = SLOT_RUN.lock();
+    if !clock.owns(origin) { return Ok(None); }
     if len == 0 { return Err(PlayRefusal::SlotEmpty); }
     let recorded_facing = if meta & (1 << 32) != 0 { -1 } else { 1 };
-    *SLOT_RUN.lock() = SlotRun::start(slot, len as u16, recorded_facing, facing, ledge, generation);
-    SLOT_RUNNING.store(true, Ordering::Release);
-    Ok(Some(PlayStart { slot, frames: len as u16 }))
+    *run = SlotRun::start(slot, len as u16, recorded_facing, facing, ledge, generation);
+    SLOT_RUNNING.post(clock, origin, 1);
+    Ok(clock.owns(origin).then_some(PlayStart { slot, frames: len as u16 }))
 }
 
-pub fn slot_start_mash(slot: u8, take: SlotTake, facing: i8) -> Result<Option<PlayStart>, PlayRefusal> {
-    SLOT_OWED.store(0, Ordering::Release);
+pub fn slot_start_mash_for(origin: Session, slot: u8, take: SlotTake, facing: i8)
+    -> Result<Option<PlayStart>, PlayRefusal>
+{
+    if !slot_clock().owns(origin) { return Ok(None); }
+    SLOT_OWED.clear_for(origin);
     let at = usize::from(slot);
     if at >= SLOTS { return Err(PlayRefusal::SlotOutOfRange); }
     let Some((seq, meta, len, generation)) = slot_snapshot(at) else { return Ok(None) };
     if seq != take.seq { return Ok(None); }
-    start_slot_snapshot(slot, facing, None, meta, len, generation)
+    start_slot_snapshot(origin, slot, facing, None, meta, len, generation)
 }
 
-pub fn slot_start_ledge(slot: u8, facing: i8, ledge: Option<bool>) -> Result<Option<PlayStart>, PlayRefusal> {
-    SLOT_OWED.store(0, Ordering::Release);
+pub fn slot_start_ledge_for(origin: Session, slot: u8, facing: i8, ledge: Option<bool>)
+    -> Result<Option<PlayStart>, PlayRefusal>
+{
+    let clock = slot_clock();
+    if !clock.owns(origin) { return Ok(None); }
+    SLOT_OWED.clear_for(origin);
     let at = usize::from(slot);
     if at >= SLOTS { return Err(PlayRefusal::SlotOutOfRange); }
     let Some((_, meta, len, generation)) = slot_snapshot(at) else {
         let buffer = match ledge { None => 0, Some(false) => 1, Some(true) => 2 };
         let request = (slot + 1) | (u8::from(facing < 0) << 3) | (buffer << 4);
-        SLOT_OWED.store(request, Ordering::Release);
+        SLOT_OWED.post(clock, origin, request);
         return Ok(None);
     };
-    start_slot_snapshot(slot, facing, ledge, meta, len, generation)
+    start_slot_snapshot(origin, slot, facing, ledge, meta, len, generation)
 }
 
 /// A ledge playback was asked for and waits for its slot's publication. Atomic read (the transition-term hook asks it).
-pub fn slot_owed() -> bool { SLOT_OWED.load(Ordering::Acquire) != 0 }
+pub fn slot_owed() -> bool { SLOT_OWED.peek(slot_clock()).is_some() }
 
-pub fn slot_running() -> bool {
-    SLOT_RUNNING.load(Ordering::Acquire) || slot_owed()
-}
+fn slot_active() -> bool { SLOT_RUNNING.peek(slot_clock()).is_some() }
+
+pub fn slot_running() -> bool { slot_active() || slot_owed() }
 
 pub fn slot_stop() -> bool {
-    let owed = SLOT_OWED.swap(0, Ordering::AcqRel) != 0;
-    SLOT_REFUSAL.store(false, Ordering::Release);
     let mut run = SLOT_RUN.lock();
-    let running = run.active() || owed;
+    let running = slot_running();
+    SLOT_OWED.clear();
+    SLOT_REFUSAL.clear();
+    SLOT_RUNNING.clear();
     run.stop();
-    SLOT_RUNNING.store(false, Ordering::Release);
     running
 }
 
-pub fn slot_post() -> Option<u8> {
-    if !SLOT_RUNNING.load(Ordering::Acquire) { return None; }
+pub fn slot_stop_for(origin: Session) -> bool {
+    let clock = slot_clock();
     let mut run = SLOT_RUN.lock();
+    if !clock.owns(origin) { return false; }
+    let owed = SLOT_OWED.take_for(clock, origin).is_some();
+    let playing = SLOT_RUNNING.take_for(clock, origin).is_some();
+    SLOT_REFUSAL.clear_for(origin);
+    run.stop();
+    owed || playing
+}
+
+pub fn slot_post_for(origin: Session) -> Option<u8> {
+    if !slot_active() { return None; }
+    let mut run = SLOT_RUN.lock();
+    if !slot_clock().owns(origin) || !slot_active() { return None; }
     let ended = run.post();
-    SLOT_RUNNING.store(run.active(), Ordering::Release);
+    if !run.active() { SLOT_RUNNING.clear_for(origin); }
     ended
 }
 
 pub fn slot_phase() -> (Phase, u16) {
-    if !SLOT_RUNNING.load(Ordering::Acquire) { return (Phase::Idle, 0); }
+    if !slot_active() { return (Phase::Idle, 0); }
     let run = SLOT_RUN.lock();
-    if run.active() { (Phase::Playback, run.length()) } else { (Phase::Idle, 0) }
+    if slot_active() && run.active() { (Phase::Playback, run.length()) } else { (Phase::Idle, 0) }
 }
 
 pub fn cpu_idle() -> bool { !slot_running() && !cpu_playback_blocks_drill() }
 
-pub fn take_slot_refusal() -> Option<PlayRefusal> {
-    SLOT_REFUSAL.swap(false, Ordering::AcqRel).then_some(PlayRefusal::SlotEmpty)
+pub fn take_slot_refusal_for(origin: Session) -> Option<PlayRefusal> {
+    SLOT_REFUSAL.take_for(slot_clock(), origin).map(|_| PlayRefusal::SlotEmpty)
 }
 
-pub fn slot_control(shulk_dial: bool) -> Option<Inject> {
-    let request = SLOT_OWED.load(Ordering::Acquire);
-    if request != 0 {
+pub fn slot_control_for(origin: Session, shulk_dial: bool) -> Option<Inject> {
+    let clock = slot_clock();
+    if !clock.owns(origin) { return None; }
+    if let Some(request) = SLOT_OWED.peek(clock) {
         let slot = (request & 7) - 1;
         let facing = if request & 8 != 0 { -1 } else { 1 };
         let ledge = match request >> 4 { 1 => Some(false), 2 => Some(true), _ => None };
         let (_, meta, len, generation) = slot_snapshot(usize::from(slot))?;
-        SLOT_OWED.store(0, Ordering::Release);
+        SLOT_OWED.take_if(clock, |value| value == request && clock.owns(origin))?;
         if len == 0 {
-            SLOT_REFUSAL.store(true, Ordering::Release);
+            SLOT_REFUSAL.post(clock, origin, 1);
             return None;
         }
-        start_slot_snapshot(slot, facing, ledge, meta, len, generation).ok()??;
+        start_slot_snapshot(origin, slot, facing, ledge, meta, len, generation).ok()??;
     }
     let mut run = SLOT_RUN.lock();
-    if !SLOT_RUNNING.load(Ordering::Acquire) || !run.active() { return None; }
+    if !clock.owns(origin) || !slot_active() || !run.active() { return None; }
     let tape = &SLOT_TAPES[usize::from(run.slot())];
     let generation = run.generation();
     let out = run.control(shulk_dial, |index| {
@@ -206,9 +248,27 @@ pub fn slot_control(shulk_dial: bool) -> Option<Inject> {
         let frame = tape.frame_at(usize::from(index));
         (tape.generation() == generation).then_some(frame).flatten().map(to_mapped)
     });
-    SLOT_RUNNING.store(run.active(), Ordering::Release);
-    out
+    if !run.active() { SLOT_RUNNING.clear_for(origin); }
+    out.filter(|_| clock.owns(origin))
 }
+
+#[cfg(test)]
+pub fn slot_start_mash(slot: u8, take: SlotTake, facing: i8) -> Result<Option<PlayStart>, PlayRefusal> {
+    slot_start_mash_for(test_slot_origin(), slot, take, facing)
+}
+#[cfg(test)]
+fn slot_start_ledge(slot: u8, facing: i8, ledge: Option<bool>) -> Result<Option<PlayStart>, PlayRefusal> {
+    slot_start_ledge_for(test_slot_origin(), slot, facing, ledge)
+}
+#[cfg(test)]
+pub fn slot_control(shulk_dial: bool) -> Option<Inject> {
+    slot_control_for(test_slot_origin(), shulk_dial)
+}
+#[cfg(test)]
+pub fn slot_post() -> Option<u8> { slot_post_for(test_slot_origin()) }
+
+#[cfg(test)]
+fn take_slot_refusal() -> Option<PlayRefusal> { take_slot_refusal_for(test_slot_origin()) }
 
 static RECORD_ROLE: AtomicU8 = AtomicU8::new(ROLE_PLAYER);
 /// Ask before switching fighter (published with the settings): Off keeps the current fighter for every question here.
@@ -1051,9 +1111,9 @@ fn interrupt() {
     PLAY_PLAYER.store(false, Ordering::Release);
     PLAY_CPU.store(false, Ordering::Release);
     for role in [Role::Player, Role::Cpu] { cut(role); }
-    SLOT_RUNNING.store(false, Ordering::Release);
-    SLOT_OWED.store(0, Ordering::Release);
-    SLOT_REFUSAL.store(false, Ordering::Release);
+    SLOT_RUNNING.clear();
+    SLOT_OWED.clear();
+    SLOT_REFUSAL.clear();
     START_OWED.store(0, Ordering::Release);
     START_GATE.store(false, Ordering::Release);
     WARP_HOLD.store(false, Ordering::Release);
@@ -1120,12 +1180,12 @@ pub fn cpu_playback(queued: bool) -> PlaybackState {
     let parry_owed = PARRY.load(Ordering::Acquire) && PARRY_PASSES.load(Ordering::Acquire) > 0
         && !retiring();
     let owed = slot_owed();
-    PlaybackState { running: SLOT_RUNNING.load(Ordering::Acquire) || owed || role_playing(Role::Cpu) || parry_owed,
+    PlaybackState { running: slot_active() || owed || role_playing(Role::Cpu) || parry_owed,
         owed, recording: false, standby: false, queued }
 }
 
 pub fn playback_roles() -> [bool; 2] {
-    [role_playing(Role::Player), role_playing(Role::Cpu) || SLOT_RUNNING.load(Ordering::Acquire)]
+    [role_playing(Role::Player), role_playing(Role::Cpu) || slot_active()]
 }
 
 /// The save-state restore a Play's warp asked for has placed both fighters (or the warp was
@@ -3408,13 +3468,49 @@ mod tests {
         slot_start_mash(slot, slot_take(slot).unwrap(), facing)
     }
 
+    #[test]
+    fn an_old_slot_callback_cannot_replace_or_consume_new_practice_playback() {
+        let _hold = hold();
+        reset_host();
+        let clock = slot_clock();
+        let a = test_slot_origin();
+        let old = slot_macro(vec![InputFrame { buttons: 1, ..InputFrame::default() }], 1.0, 0);
+        let new = slot_macro(vec![InputFrame { buttons: 2, ..InputFrame::default() }], 1.0, 0);
+        set_slot(0, Some(&old)).unwrap();
+        set_slot(1, Some(&new)).unwrap();
+        SLOT_SEQ[0].fetch_add(1, Ordering::AcqRel);
+        SLOT_SEQ[1].fetch_add(1, Ordering::AcqRel);
+        assert_eq!(slot_start_ledge_for(a, 0, 1, None), Ok(None));
+
+        let end = clock.player_destroyed().unwrap();
+        assert_eq!(end.owner, a);
+        assert!(!slot_owed());
+        clock.finish(end);
+        let b = test_slot_origin();
+        assert_ne!(a, b);
+        assert_eq!(slot_start_ledge_for(b, 1, 1, None), Ok(None));
+
+        // Both callbacks have the old issuing receipt, even after tape 1 resumes publication.
+        assert_eq!(slot_start_ledge_for(a, 0, 1, None), Ok(None));
+        assert!(!slot_stop_for(a));
+        SLOT_SEQ[1].fetch_add(1, Ordering::AcqRel);
+        assert_eq!(slot_control_for(a, false), None);
+        assert_eq!(slot_post_for(a), None);
+        assert!(slot_owed());
+        assert_eq!(slot_control_for(b, false).unwrap().buttons, 2);
+        assert!(!slot_owed());
+        assert_eq!(slot_post_for(b), Some(1));
+        SLOT_SEQ[0].fetch_add(1, Ordering::AcqRel);
+        reset_host();
+    }
+
     fn an_owed_slot_does_not_show_the_playback_indicator() {
         let _hold = hold();
         reset_host();
         SLOT_SEQ[0].store(1, Ordering::Release);
         assert_eq!(slot_start_ledge(0, 1, None), Ok(None));
         assert!(slot_owed());
-        assert!(!SLOT_RUNNING.load(Ordering::Acquire));
+        assert!(!slot_active());
         assert_eq!(playback_roles(), [false, false]);
         SLOT_SEQ[0].store(0, Ordering::Release);
         slot_stop();

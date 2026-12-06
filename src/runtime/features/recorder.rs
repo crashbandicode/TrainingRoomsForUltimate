@@ -362,7 +362,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
 
     // A playback the mash queue asked for starts before this frame's injection (§5.2 step 2).
     if let Some(key) = key {
-        mash_start(&settings, key, body, facing);
+        mash_start(session, &settings, key, body, facing);
     }
 
     let cpu_playing = rr_host::playback_roles()[1];
@@ -370,10 +370,11 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         && !states::is_loading() && !rr_host::taking() && !rr_host::previewing() && !super::parry::on()
         && key.is_some_and(|key| cpu::reaction::interrupt(session, key, body.accessor))
         && scene::receipt() == Some(session) {
-        interrupt_playback();
+        interrupt_playback(session);
     }
-    let control = rr_host::slot_control(shulk);
-    if let Some(refusal) = rr_host::take_slot_refusal() {
+    if scene::receipt() != Some(session) { return; }
+    let control = rr_host::slot_control_for(session, shulk);
+    if let Some(refusal) = rr_host::take_slot_refusal_for(session) {
         notices::refuse(refusal.text());
     }
     if let Some(write) = control {
@@ -384,7 +385,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     let role = recording_host::cpu_role_control();
 
     let queue_head = key.and_then(cpu::mash_head);
-    if let Some(slot) = rr_host::slot_post() {
+    if let Some(slot) = rr_host::slot_post_for(session) {
         event("playback_complete", "slot", i64::from(slot), "", 0);
         if queue_head.is_some() {
             if let Some(key) = key {
@@ -482,7 +483,7 @@ unsafe fn reaction_pad(session: scene::Session, body: Body, controller: &mut Cpu
     }
 }
 
-unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, facing: i8) {
+unsafe fn mash_start(session: scene::Session, settings: &RecorderSettings, key: FighterKey, body: Body, facing: i8) {
     let idle = rr_host::cpu_idle();
     if !idle {
         return;
@@ -508,7 +509,8 @@ unsafe fn mash_start(settings: &RecorderSettings, key: FighterKey, body: Body, f
         &MashCtx { head_slot: Some(head), in_hitstun, in_hitstop, term_enabled },
     );
     let Some(slot) = start else { return };
-    let result = rr_host::slot_start_mash(slot, take, facing);
+    if scene::receipt() != Some(session) { return; }
+    let result = rr_host::slot_start_mash_for(session, slot, take, facing);
     match result {
         Ok(Some(started)) => {
             event("playback_mash", "slot", i64::from(started.slot), "frames", i64::from(started.frames));
@@ -578,7 +580,7 @@ unsafe fn begin_playback(owner: super::cpu::FrameOwner, slot: u8, facing: i8, le
         owner.accessor().is_some() && game::natives::status_kind(b.accessor) == STATUS_CLIFF_CATCH.load(Ordering::Acquire)
     });
     if owner.accessor().is_none() { return; }
-    let result = rr_host::slot_start_ledge(slot, facing, ledge.then_some(catch));
+    let result = rr_host::slot_start_ledge_for(owner.session, slot, facing, ledge.then_some(catch));
     match result {
         Ok(Some(started)) => event("playback_shortcut", "slot", i64::from(started.slot), "frames", i64::from(started.frames)),
         Ok(None) => {}
@@ -652,13 +654,13 @@ pub fn replay_editor_occupied() -> bool {
 
 /// Playback Mash Interrupt (SPEC-cpu-01 §3, decision B5): the CPU's mash asked the running playback to stop. A
 /// recording in progress is not touched.
-pub fn interrupt_playback() {
+fn interrupt_playback(session: scene::Session) {
     // restriction: parry-mash-ignored
     if super::parry::on() {
         return;
     }
     recording_host::note_mash();
-    let stopped = settings().mash_interrupt && rr_host::slot_stop();
+    let stopped = settings().mash_interrupt && rr_host::slot_stop_for(session);
     // The CPU sees the playback gone before the next injection, also when only the Recording page's run stopped (REC-027).
     cpu::set_playback(recording_host::cpu_playback(false));
     if stopped {
