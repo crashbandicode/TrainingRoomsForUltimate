@@ -17,7 +17,7 @@ impl Wing {
             accessor: AtomicUsize::new(0), raised: AtomicU8::new(0) }
     }
 
-    unsafe fn restore(&self, owner: scene::Session) {
+    unsafe fn return_raised_wing_flags(&self, owner: scene::Session) {
         if self.session.load(Ordering::Acquire) != owner.serial() { return; }
         let raised = self.raised.swap(0, Ordering::AcqRel);
         let object = self.object.load(Ordering::Acquire);
@@ -52,11 +52,11 @@ unsafe fn same_actor(owner: scene::Session, object: u32, accessor: usize, return
 pub(super) unsafe fn update(owner: scene::Session, raw: &Raw, raise: bool, release: bool) {
     if !raise && !release { return; }
     let wing = &WINGS[raw.role.index()];
-    let Some(_use) = wing.access.enter(|| wing.restore(owner)) else { return; };
+    let Some(_use) = wing.access.enter(|| wing.return_raised_wing_flags(owner)) else { return; };
     if !same_actor(owner, raw.object_id, raw.accessor, false) { return; }
     if raise {
         if wing.session.load(Ordering::Acquire) == owner.serial() && wing.object.load(Ordering::Acquire) != raw.object_id {
-            wing.restore(owner);
+            wing.return_raised_wing_flags(owner);
         }
         if wing.session.swap(owner.serial(), Ordering::AcqRel) != owner.serial() { wing.raised.store(0, Ordering::Release); }
         wing.object.store(raw.object_id, Ordering::Release);
@@ -69,18 +69,18 @@ pub(super) unsafe fn update(owner: scene::Session, raw: &Raw, raise: bool, relea
             }
         }
     }
-    if release { wing.restore(owner); }
+    if release { wing.return_raised_wing_flags(owner); }
 }
 
 pub(super) fn unwind(owner: scene::Session, slot: usize, object: u32) {
     let wing = &WINGS[slot];
     if wing.session.load(Ordering::Acquire) != owner.serial() || wing.object.load(Ordering::Acquire) != object { return; }
-    wing.access.return_loan(|| unsafe { wing.restore(owner) });
+    wing.access.return_loan(|| unsafe { wing.return_raised_wing_flags(owner) });
 }
 
 pub(super) fn end(owner: scene::Session) {
     if !super::ACTIVE.load(Ordering::Acquire) { return; }
     for wing in &WINGS {
-        wing.access.return_loan(|| unsafe { wing.restore(owner) });
+        wing.access.return_loan(|| unsafe { wing.return_raised_wing_flags(owner) });
     }
 }

@@ -429,18 +429,23 @@ fn print_cross_needs() {
 }
 
 #[test]
-fn camera_word_loan_does_not_resolve_to_the_fighter_body_field_loan() {
+fn camera_word_loan_does_not_resolve_to_fighter_field_loans() {
     let analysis = Analysis::new();
     let entries = ["btt_camera::restore_native", "btt_camera::restore_centre"];
     for entry in entries {
         let [start] = analysis.graph.find(entry)[..] else { panic!("camera entry {entry}"); };
         let callees = analysis.graph.callees(start);
         assert!(callees.iter().any(|&i| analysis.graph.funcs[i].key() == "native_loan::restore"));
-        assert!(callees.iter().all(|&i| analysis.graph.funcs[i].file != "features/hide_cpu_tags.rs"));
+        assert!(callees.iter().all(|&i| !matches!(
+            analysis.graph.funcs[i].file.as_str(), "features/hide_cpu_tags.rs" | "features/states/wing.rs"
+        )));
     }
     let [end] = analysis.graph.find("hide_cpu_tags::end")[..] else { panic!("fighter field return"); };
     assert!(analysis.graph.callees(end).iter().any(|&i|
         analysis.graph.funcs[i].key() == "hide_cpu_tags::return_held_fields"));
+    let [wing] = analysis.graph.find("wing::end")[..] else { panic!("Sephiroth wing return"); };
+    assert!(analysis.graph.callees(wing).iter().any(|&i|
+        analysis.graph.funcs[i].key() == "wing::return_raised_wing_flags"));
 }
 
 /// `cpu_core` -> `CpuCore`.
