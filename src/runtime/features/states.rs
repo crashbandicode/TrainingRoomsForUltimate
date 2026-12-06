@@ -955,103 +955,115 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     }
 
     #[cfg(feature = "diag")]
-    if DUMP.peek(&PRACTICE).is_some_and(|roles| roles & (1 << raw.role.index()) != 0) && origin_live(origin) {
-        diagnostic(format_args!(
-            "[TrainingRooms] state pos entry={} kind={} x={} y={} lr={} dmg={} status={} situation={}",
-            raw.entry,
-            raw.kind,
-            natives::pos_x(accessor),
-            natives::pos_y(accessor),
-            natives::lr(accessor),
-            natives::damage(accessor, 0),
-            raw.status,
-            raw.situation
-        ));
-        if let Some(ids) = with(|s| s.ids.clone()) {
-            if BuffKind::of(raw.kind) == Some(BuffKind::Joker) && ids.resolved(C::JokerRebelGauge) && ids.resolved(C::JokerDispatchWait) {
-                let doyle = state_effects::live_article(actor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
-                let life = doyle.filter(|d| d.live() && ids.resolved(C::DoyleLife)).map(|d| natives::get_float(d.accessor, ids.get(C::DoyleLife)));
-                let flag = |c| ids.resolved(c) && natives::is_flag(accessor, ids.get(c));
-                diagnostic(format_args!("[TrainingRooms] state joker entry={} exists={} life={life:?} gauge={} summon={} reserve={} wait={}",
-                    raw.entry, flag(C::JokerDoyleExists), natives::get_float(accessor, ids.get(C::JokerRebelGauge)),
-                    flag(C::JokerSummon), flag(C::JokerReserve), natives::get_int(accessor, ids.get(C::JokerDispatchWait))));
-            }
-            if ids.is(C::KindSteve, raw.kind) {
-                if let Some(steve) = state_restore::steve_read(accessor, &ids, &|| origin_live(origin)) {
-                    diagnostic(format_args!("[TrainingRooms] state steve entry={} {steve:?}", raw.entry));
-                }
-            }
-            if ids.is(C::KindOlimar, raw.kind) {
-                diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids, &|| origin_live(origin))));
-                // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
-                // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
-                let article = ids.get(C::ArticleOlimarPikmin);
-                let ring = (ids.resolved(C::ArticleOlimarPikmin) && n::article_is_exist(accessor, article)).then(|| (0..8).map(|no| n::article_get_from_no(accessor, article, no)));
-                for (no, child) in ring.into_iter().flatten().take_while(|child| *child != 0).enumerate() {
-                    let object = n::article_object_id(child);
-                    let active = object >> 28 == 1 && n::object_is_active(object);
-                    let body = if active { n::object_accessor(object) } else { 0 };
-                    let read = |c| if body != 0 && ids.resolved(c) { natives::get_int(body, ids.get(c)) } else { -1 };
-                    diagnostic(format_args!(
-                        "[TrainingRooms] state pikmin entry={} no={no} id={object:#x} active={active} colour={} count={} bloom={} dmg={} status={}",
-                        raw.entry, read(C::PikminVariation), read(C::PikminBloomCount), read(C::PikminBloomState),
-                        if body != 0 { natives::damage(body, 0) } else { -1.0 }, if body != 0 { natives::status_kind(body) } else { -1 }));
-                }
-            }
-            let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(actor, &ids) } else { (None, Default::default()) };
-            if let Some(luma) = luma {
-                let frame = if at == Luma::Away { natives::get_int(luma.accessor, ids.get(C::TicoStandbyFrame)) } else { 0 };
-                diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
-                    read_while_current(&|| luma.live(), || natives::status_kind(luma.accessor)).unwrap_or(-1), read_while_current(&|| luma.live(), || natives::damage(luma.accessor, 0)).unwrap_or(-1.0), frame));
-            }
-            let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(actor, &ids) } else { None };
-            if let Some(partner) = partner.filter(|p| p.live()) {
-                diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, natives::damage(partner.accessor, 0)));
-            }
-            if raw.entry == 0 && !nana {
-                diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor, &|| origin_live(origin))));
-            }
+    if DUMP.peek(&PRACTICE).is_some_and(|roles| roles & (1 << raw.role.index()) != 0) && current() {
+        let dump = || -> Option<()> {
+            let [x, y, damage, facing] = pose_fields(accessor, &current)?;
             diagnostic(format_args!(
-                "[TrainingRooms] state charge entry={} {:?}",
+                "[TrainingRooms] state pos entry={} kind={} x={} y={} lr={} dmg={} status={} situation={}",
                 raw.entry,
-                charge::read(&ids, raw.kind, &Fields(accessor, &ids, &|| origin_live(origin)))
+                raw.kind,
+                x, y, facing, damage,
+                raw.status,
+                raw.situation
             ));
-            // The module accessor (a bridge `chain` reads its modules), then the resource buffs' fields no charge entry
-            // reads (floats, then ints), for this fighter only.
-            diagnostic(format_args!("[TrainingRooms] state acc entry={} acc={accessor:#x}", raw.entry));
-            let fields: (&[C], &[C]) = match BuffKind::of(raw.kind) {
-                Some(BuffKind::Krool) => (&[C::KroolWaistLife], &[]),
-                Some(BuffKind::Inkling) => (&[C::InklingInk], &[]),
-                Some(BuffKind::MinMin) => (&[], &[C::MinMinPunchKindR]),
-                Some(BuffKind::Robin) => (&[], &[C::RobinYellowRevival, C::RobinRedRevival, C::RobinGreenRevival, C::RobinPurpleRevival, C::RobinHudMagicKind]),
-                _ => (&[], &[]),
-            };
-            for c in fields.0.iter().chain(fields.1).filter(|c| ids.resolved(**c)) {
-                let value = if fields.0.contains(c) { charge::Work::get_float(&Fields(accessor, &ids, &|| origin_live(origin)), ids.get(*c)) } else { natives::get_int(accessor, ids.get(*c)) as f32 };
-                diagnostic(format_args!("[TrainingRooms] state meter entry={} {c:?}={value}", raw.entry));
-            }
-            if ids.is(C::KindKirby, raw.kind) {
-                // The copy flag, the copy-chara int, and the copy module's kind (SPEC-state-05 open question 5).
-                let module = n::work_get_int64(accessor, 0x1000_0106) as usize;
-                let module_kind = if module != 0 && module % 8 == 0 { ((module + 0x17398) as *const i32).read() } else { -999 };
-                diagnostic(format_args!("[TrainingRooms] state kirby entry={} copy_flag={} on_start={} chara={} module_kind={module_kind}",
-                    raw.entry,
-                    natives::is_flag(accessor, ids.get(C::KirbyFlagCopy)),
-                    natives::is_flag(accessor, ids.get(C::KirbyFlagCopyOnStart)),
-                    natives::get_int(accessor, ids.get(C::KirbyIntCopyChara))));
-            }
-            if is_pokemon_kind(raw.kind) {
-                let trainer = state_restore::trainer_of(actor, konst(C::LinkNoPtrainer));
+            if let Some(ids) = with_origin(origin, |s| s.ids.clone()) {
+                if BuffKind::of(raw.kind) == Some(BuffKind::Joker) && ids.resolved(C::JokerRebelGauge) && ids.resolved(C::JokerDispatchWait) {
+                    let doyle = state_effects::live_article(actor, &ids, C::ArticleJokerDoyle, C::KindJokerDoyle);
+                    let life = doyle.filter(|_| ids.resolved(C::DoyleLife)).and_then(|d| read_while_current(&|| current() && d.live(), || natives::get_float(d.accessor, ids.get(C::DoyleLife))));
+                    let flag = |c| if ids.resolved(c) { read_while_current(&current, || natives::is_flag(accessor, ids.get(c))) } else { Some(false) };
+                    diagnostic(format_args!("[TrainingRooms] state joker entry={} exists={} life={life:?} gauge={} summon={} reserve={} wait={}",
+                        raw.entry, flag(C::JokerDoyleExists)?, read_while_current(&current, || natives::get_float(accessor, ids.get(C::JokerRebelGauge)))?,
+                        flag(C::JokerSummon)?, flag(C::JokerReserve)?, read_while_current(&current, || natives::get_int(accessor, ids.get(C::JokerDispatchWait)))?));
+                }
+                if ids.is(C::KindSteve, raw.kind) {
+                    if let Some(steve) = state_restore::steve_read(accessor, &ids, &current) {
+                        diagnostic(format_args!("[TrainingRooms] state steve entry={} {steve:?}", raw.entry));
+                    }
+                }
+                if ids.is(C::KindOlimar, raw.kind) {
+                    diagnostic(format_args!("[TrainingRooms] state olimar entry={} line={:?}", raw.entry, state_restore::olimar_line(accessor, &ids, &current)));
+                    // Every Pikmin in the article's ring (until its first null, at most 8): its battle object id, whether it
+                    // is active, and a live one's colour, bloom count, BLOOM_STATE, damage and status.
+                    let article = ids.get(C::ArticleOlimarPikmin);
+                    if ids.resolved(C::ArticleOlimarPikmin) && read_while_current(&current, || n::article_is_exist(accessor, article))? {
+                        for no in 0..8 {
+                            let child = read_while_current(&current, || n::article_get_from_no(accessor, article, no))?;
+                            if child == 0 { break; }
+                            let attached = || current() && n::article_get_from_no(accessor, article, no) == child && current();
+                            let object = read_while_current(&attached, || n::article_object_id(child))?;
+                            let active = object >> 28 == 1 && read_while_current(&current, || n::object_is_active(object))?;
+                            let body = if active { actor.related(object) } else { None };
+                            let read = |c| body.filter(|_| ids.resolved(c)).and_then(|p|
+                                read_while_current(&|| current() && p.live(), || natives::get_int(p.accessor, ids.get(c)))).unwrap_or(-1);
+                            diagnostic(format_args!(
+                                "[TrainingRooms] state pikmin entry={} no={no} id={object:#x} active={active} colour={} count={} bloom={} dmg={} status={}",
+                                raw.entry, read(C::PikminVariation), read(C::PikminBloomCount), read(C::PikminBloomState),
+                                body.and_then(|p| read_while_current(&|| current() && p.live(), || natives::damage(p.accessor, 0))).unwrap_or(-1.0),
+                                body.and_then(|p| read_while_current(&|| current() && p.live(), || natives::status_kind(p.accessor))).unwrap_or(-1)));
+                        }
+                    }
+                }
+                let (luma, at) = if ids.is(C::KindRosalina, raw.kind) { state_effects::luma(actor, &ids) } else { (None, Default::default()) };
+                if let Some(luma) = luma {
+                    let frame = if at == Luma::Away { read_while_current(&|| current() && luma.live(), || natives::get_int(luma.accessor, ids.get(C::TicoStandbyFrame)))? } else { 0 };
+                    diagnostic(format_args!("[TrainingRooms] state luma entry={} at={at:?} status={} dmg={} frame={}", raw.entry,
+                        read_while_current(&|| current() && luma.live(), || natives::status_kind(luma.accessor)).unwrap_or(-1), read_while_current(&|| current() && luma.live(), || natives::damage(luma.accessor, 0)).unwrap_or(-1.0), frame));
+                }
+                let partner = if ids.is(C::KindPopo, raw.kind) { state_effects::nana(actor, &ids) } else { None };
+                if let Some(partner) = partner.filter(|p| p.live()) {
+                    diagnostic(format_args!("[TrainingRooms] state nana entry={} dmg={}", raw.entry, read_while_current(&|| current() && partner.live(), || natives::damage(partner.accessor, 0))?));
+                }
+                if raw.entry == 0 && !nana {
+                    diagnostic(format_args!("[TrainingRooms] state item entry=0 {:?}", crate::runtime::features::item_bridge::snapshot(accessor, &current)));
+                }
                 diagnostic(format_args!(
-                    "[TrainingRooms] state pokemon entry={} kind={} trainer={} trainer_status={} trainer_situation={}",
+                    "[TrainingRooms] state charge entry={} {:?}",
                     raw.entry,
-                    raw.kind,
-                    trainer.is_some(),
-                    trainer.and_then(|t| read_while_current(&|| t.live(), || natives::status_kind(t.accessor))).unwrap_or(-999),
-                    trainer.and_then(|t| read_while_current(&|| t.live(), || natives::situation_kind(t.accessor))).unwrap_or(-999)
+                    charge::read(&ids, raw.kind, &Fields(accessor, &ids, &current))
                 ));
+                // The module accessor (a bridge `chain` reads its modules), then the resource buffs' fields no charge entry
+                // reads (floats, then ints), for this fighter only.
+                diagnostic(format_args!("[TrainingRooms] state acc entry={} acc={accessor:#x}", raw.entry));
+                let fields: (&[C], &[C]) = match BuffKind::of(raw.kind) {
+                    Some(BuffKind::Krool) => (&[C::KroolWaistLife], &[]),
+                    Some(BuffKind::Inkling) => (&[C::InklingInk], &[]),
+                    Some(BuffKind::MinMin) => (&[], &[C::MinMinPunchKindR]),
+                    Some(BuffKind::Robin) => (&[], &[C::RobinYellowRevival, C::RobinRedRevival, C::RobinGreenRevival, C::RobinPurpleRevival, C::RobinHudMagicKind]),
+                    _ => (&[], &[]),
+                };
+                for c in fields.0.iter().chain(fields.1).filter(|c| ids.resolved(**c)) {
+                    let value = if fields.0.contains(c) { charge::Work::get_float(&Fields(accessor, &ids, &current), ids.get(*c)) } else { read_while_current(&current, || natives::get_int(accessor, ids.get(*c)))? as f32 };
+                    diagnostic(format_args!("[TrainingRooms] state meter entry={} {c:?}={value}", raw.entry));
+                }
+                if ids.is(C::KindKirby, raw.kind) {
+                    // The copy flag, the copy-chara int, and the copy module's kind (SPEC-state-05 open question 5).
+                    let copy_module = || n::work_get_int64(accessor, 0x1000_0106) as usize;
+                    let module = read_while_current(&current, copy_module)?;
+                    let module_kind = if module != 0 && module.is_multiple_of(8) {
+                        let attached = || current() && copy_module() == module && current();
+                        read_while_current(&attached, || ((module + 0x17398) as *const i32).read())?
+                    } else { -999 };
+                    diagnostic(format_args!("[TrainingRooms] state kirby entry={} copy_flag={} on_start={} chara={} module_kind={module_kind}",
+                        raw.entry,
+                        read_while_current(&current, || natives::is_flag(accessor, ids.get(C::KirbyFlagCopy)))?,
+                        read_while_current(&current, || natives::is_flag(accessor, ids.get(C::KirbyFlagCopyOnStart)))?,
+                        read_while_current(&current, || natives::get_int(accessor, ids.get(C::KirbyIntCopyChara)))?));
+                }
+                if is_pokemon_kind(raw.kind) {
+                    let trainer = state_restore::trainer_of(actor, konst(C::LinkNoPtrainer));
+                    diagnostic(format_args!(
+                        "[TrainingRooms] state pokemon entry={} kind={} trainer={} trainer_status={} trainer_situation={}",
+                        raw.entry,
+                        raw.kind,
+                        trainer.is_some(),
+                        trainer.and_then(|t| read_while_current(&|| current() && t.live(), || natives::status_kind(t.accessor))).unwrap_or(-999),
+                        trainer.and_then(|t| read_while_current(&|| current() && t.live(), || natives::situation_kind(t.accessor))).unwrap_or(-999)
+                    ));
+                }
             }
-        }
+            current().then_some(())
+        };
+        if dump().is_none() { return; }
         // Both bodies are dumped, in whichever order the game runs them (a switched Pokemon runs after the CPU).
         if !nana {
             DUMP.update(&PRACTICE, origin, |roles| roles & !(1 << raw.role.index()));
