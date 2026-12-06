@@ -588,7 +588,7 @@ fn the_fallback_keeps_driving_p1_through_a_take_and_waits_for_a_playback() {
 fn the_recorder_reads_player_ones_record_after_the_pilot_wrote_it() {
     let poll = include_str!("../src/runtime/features/input_delay.rs");
     let delay = poll.find("adapter.poll_with(").expect("the input delay");
-    let fallback = poll.find("crate::runtime::p1::input(slot as i32, out)").expect("the fallback's write");
+    let fallback = poll.find("crate::runtime::p1::input(slot as i32, out, session)").expect("the fallback's write");
     let recorder = poll.find("recorder::on_p1_poll(session, out);").expect("the recorder's read");
     let stamp = poll.find("origin.map_or(0, |s| s.serial() as usize)").unwrap();
     let resumed = poll.find("scene::receipt().filter(|s| s.serial() as usize == serial)").unwrap();

@@ -156,7 +156,7 @@ fn apply() {
     drop(adapter);
     // Package 6: the CPU-as-P1 fallback writes its pad into P1's record after the delay (nothing while the pilot is present).
     if scene::receipt() != Some(session) { return; }
-    unsafe { crate::runtime::p1::input(slot as i32, out) };
+    unsafe { crate::runtime::p1::input(slot as i32, out, session) };
     #[cfg(feature = "diag")]
     if let Some(check) = check {
         diagnostic(format_args!("[TrainingRooms] pause_owner resume_checked delay={} leaked={}", check.delay, check.leaked));

@@ -615,7 +615,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             unsafe { super::lockon::update_practice_items(a0, origin) };
         }
         // Package 6: the CPU-as-P1 fallback's step (nothing when the pilot is absent-and-not-installed or present).
-        unsafe { crate::runtime::p1::frame(a0) };
+        unsafe { crate::runtime::p1::frame(a0, origin.zip(receipt)) };
         // Package 6: Player 1's body refreshes the waiting-room practice entry lease, once per game frame.
         unsafe { crate::runtime::lobby::frame(a0, origin) };
     }
@@ -896,13 +896,17 @@ unsafe fn tech_facts(accessor: usize, status: i32, primary: bool) -> TechFacts {
 
 /// The original practice and native fighter entry that produced this decision.
 #[derive(Clone, Copy)]
-pub(super) struct FrameOwner {
-    pub(super) session: crate::runtime::scene::Session,
+pub(crate) struct FrameOwner {
+    pub(crate) session: crate::runtime::scene::Session,
     frame: FrameReceipt,
     accessor: usize,
 }
 
 impl FrameOwner {
+    pub(crate) fn observed(session: crate::runtime::scene::Session, frame: FrameReceipt, accessor: usize) -> Self {
+        Self { session, frame, accessor }
+    }
+
     /// Capture before stock can destroy or replace the body. Keep ordinary role policy at decision time.
     #[inline(never)]
     pub(super) fn capture(accessor: usize) -> Option<Self> {
@@ -936,7 +940,7 @@ impl FrameOwner {
     }
 
     #[inline(never)]
-    pub(super) fn accessor(self) -> Option<usize> {
+    pub(crate) fn accessor(self) -> Option<usize> {
         if crate::runtime::scene::receipt() != Some(self.session) { return None; }
         let current = CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu|
             cpu.roles.owns_accessor(self.frame, self.accessor)));

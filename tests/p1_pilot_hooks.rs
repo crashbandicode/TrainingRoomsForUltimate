@@ -223,7 +223,7 @@ fn the_fallback_only_sees_the_mapped_practice_poll_after_the_delay() {
     // `p1::input` is that file's last function (no newline after its brace, so `body` cannot cut it): its text is matched whole.
     let p1 = include_str!("../src/runtime/p1/mod.rs");
     assert!(
-        p1.contains("pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs) {\n    if cpu_pilot::installed() {\n        cpu_pilot::input(slot, out.cast());\n    }\n}"),
+        p1.contains("pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs, origin: crate::runtime::scene::Session) {\n    if cpu_pilot::installed() {\n        cpu_pilot::input(slot, out.cast(), origin);\n    }\n}"),
         "p1::input passes every poll to the fallback"
     );
     let input = body(PILOT, "pub(crate) unsafe fn input(");

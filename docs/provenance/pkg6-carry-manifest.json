@@ -12530,7 +12530,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "663615f053bade747ae292952176c8a81b552c7b33f69f332c6986f4847093ef",
+   "dest_sha256": "b5419d453b6b83a579edf71de43b101a28c9cf88768fdd402ae10e5fe67f18fd",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -13026,6 +13026,86 @@
      "reason": "Recheck practice ownership after the heartbeat reads the pilot request and before it consumes the run ID.",
      "old": "    let Some(run) = RunId::of(&request.run) else { return };\n    {\n        let mut seen = SEEN.lock();\n        if *seen == Some(run) {\n            return;\n        }\n        *seen = Some(run);\n",
      "new": "    let Some(run) = RunId::of(&request.run) else { return };\n    {\n        let mut seen = SEEN.lock();\n        // A previous session's read can finish after a new request file appears.\n        // Do not consume its run ID unless this heartbeat still owns the read.\n        if !PRACTICE.owns(origin) || *seen == Some(run) {\n            return;\n        }\n        *seen = Some(run);\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    if player_idx != 0 || EMIT_SLOT.load(Ordering::Acquire) != 0 {\n        return;\n    }\n    if emitting() {\n        const _: () = assert!(std::mem::size_of::<MappedInputs>() == 8);\n        *out = std::mem::transmute::<u64, MappedInputs>(PENDING.load(Ordering::Acquire));\n    }\n",
+     "new": "    if player_idx != 0 || EMIT_SLOT.load(Ordering::Acquire) != 0 {\n        return;\n    }\n    if emitting() && crate::runtime::scene::receipt() == Some(origin) && EMIT_SCENE.load(Ordering::Acquire) == origin.serial() {\n        const _: () = assert!(std::mem::size_of::<MappedInputs>() == 8);\n        *out = std::mem::transmute::<u64, MappedInputs>(PENDING.load(Ordering::Acquire));\n    }\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    }\n}\n\npub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs) {\n    if BASE.load(Ordering::Acquire) == 0 {\n        return;\n    }\n    let scene = current_scene();\n    let result = scene.is_some() && result_mode() == Some(true);\n    let mut state_guard = STATE.try_lock();\n    if let Some(state) = state_guard.as_mut() {\n",
+     "new": "    }\n}\n\npub(crate) unsafe fn input(player_idx: i32, out: *mut MappedInputs, origin: Session) {\n    if BASE.load(Ordering::Acquire) == 0 {\n        return;\n    }\n    let scene = current_scene().filter(|s| s.key() == origin.serial());\n    let result = scene.is_some() && result_mode() == Some(true);\n    let mut state_guard = STATE.try_lock();\n    if let Some(state) = state_guard.as_mut() {\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "        pilot_core::Output::Ai\n    };\n    let decision = match output {\n        pilot_core::Output::Ai => think(run, n),\n        pilot_core::Output::Command(pilot_core::Command::WalkOff) => {\n            let x = run.command.as_ref().unwrap().direction.axis();\n            core_pad::pack(core_pad::from_ai(\n",
+     "new": "        pilot_core::Output::Ai\n    };\n    let decision = match output {\n        pilot_core::Output::Ai => {\n            let Some(pad) = think(run, n) else { clear_output(); return };\n            pad\n        }\n        pilot_core::Output::Command(pilot_core::Command::WalkOff) => {\n            let x = run.command.as_ref().unwrap().direction.axis();\n            core_pad::pack(core_pad::from_ai(\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "                        (binding, local, peer, mask),\n                        n,\n                        module,\n                    ));\n                }\n                Err(reason) => gate(&mut state, reason, || Obj(((\"menu_level\", level),))),\n            }\n",
+     "new": "                        (binding, local, peer, mask),\n                        n,\n                        module,\n                    );\n                }\n                Err(reason) => gate(&mut state, reason, || Obj(((\"menu_level\", level),))),\n            }\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "        {\n            match measured_ranks(level) {\n                Ok(ranks) => {\n                    state.active = Some(arm(\n                        RunPlan {\n                            source: RunSource::Menu { level },\n                            rank: ranks[usize::from(level - 1)],\n                            raw_frames: None,\n",
+     "new": "        {\n            match measured_ranks(level) {\n                Ok(ranks) => {\n                    state.active = arm(\n                        owner, RunPlan {\n                            source: RunSource::Menu { level },\n                            rank: ranks[usize::from(level - 1)],\n                            raw_frames: None,\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    );\n    poll_request(&mut state, binding, n);\n    if let Some(plan) = state.pending_request.take() {\n        state.active = Some(arm(plan, (binding, local, peer, mask), n, module));\n    }\n    // Requests are polled first and inhibit menu ownership at acceptance. The\n    // local desired value predates polling, so check arbitration again here.\n",
+     "new": "    );\n    poll_request(&mut state, binding, n);\n    if let Some(plan) = state.pending_request.take() {\n        state.active = arm(owner, plan, (binding, local, peer, mask), n, module);\n    }\n    // Requests are polled first and inhibit menu ownership at acceptance. The\n    // local desired value predates polling, so check arbitration again here.\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    };\n    sample_flags(&mut run, n);\n    publish(&run, \"armed\", Vec::new());\n    run\n}\n\npub(crate) unsafe fn on_frame(module: &mut BattleObjectModuleAccessor) {\n    if BASE.load(Ordering::Acquire) == 0 {\n        return;\n    }\n    let scene = current_scene();\n    // Only the game-frame callback owns STATE. The input callback uses try_lock.\n    let mut state = STATE.lock();\n    let result = scene.is_some() && result_mode() == Some(true);\n",
+     "new": "    };\n    sample_flags(&mut run, n);\n    publish(&run, \"armed\", Vec::new());\n    Some(run)\n}\n\npub(crate) unsafe fn on_frame(owner: FrameOwner, module: &mut BattleObjectModuleAccessor) {\n    if BASE.load(Ordering::Acquire) == 0 {\n        return;\n    }\n    let scene = current_scene().filter(|s| s.key() == owner.session.serial());\n    // Only the game-frame callback owns STATE. The input callback uses try_lock.\n    let mut state = STATE.lock();\n    let result = scene.is_some() && result_mode() == Some(true);\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    let cpu_id = binding.peer_boid;\n    // Initializes the human slot's loaded scripts at `rank` on a private copy of\n    // the AI stream; the shared stream is put back before it returns.\n    let (old_rank, random) = core_native::arm(BASE.load(Ordering::Acquire), n, rank);\n    let start = snapshot(module, cpu);\n    let mut run = Run {\n        source,\n        binding,\n        observed_fim_mask: mask,\n",
+     "new": "    let cpu_id = binding.peer_boid;\n    // Initializes the human slot's loaded scripts at `rank` on a private copy of\n    // the AI stream; the shared stream is put back before it returns.\n    if !native_current(owner, binding, n) { return None; }\n    let (old_rank, random) = core_native::arm(BASE.load(Ordering::Acquire), n, rank);\n    if !native_current(owner, binding, n) { return None; }\n    let start = snapshot(module, cpu);\n    let mut run = Run {\n        owner,\n        source,\n        binding,\n        observed_fim_mask: mask,\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "\n// Shared original native initialization for request and continuous menu owners.\nunsafe fn arm(\n    plan: RunPlan,\n    pair: (Binding, Entry, Entry, u8),\n    n: Native,\n    module: &mut BattleObjectModuleAccessor,\n) -> Run {\n    let RunPlan {\n        source,\n        rank,\n",
+     "new": "\n// Shared original native initialization for request and continuous menu owners.\nunsafe fn arm(\n    owner: FrameOwner,\n    plan: RunPlan,\n    pair: (Binding, Entry, Entry, u8),\n    n: Native,\n    module: &mut BattleObjectModuleAccessor,\n) -> Option<Run> {\n    let RunPlan {\n        source,\n        rank,\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    run.flag_samples = run.flag_samples.saturating_add(1);\n}\n\nunsafe fn think(run: &mut Run, n: Native) -> u64 {\n    // One AI decision on the run's private stream. The core call preserves all\n    // mutable controller input fields (including clamped rumble) and the shared\n    // stream.\n    let decision = core_native::think(BASE.load(Ordering::Relaxed), n, &mut run.random);\n    core_pad::pack(decision)\n}\n\nunsafe fn command_output(\n",
+     "new": "    run.flag_samples = run.flag_samples.saturating_add(1);\n}\n\nunsafe fn think(run: &mut Run, n: Native) -> Option<u64> {\n    if !native_current(run.owner, run.binding, n) { return None; }\n    // One AI decision on the run's private stream. The core call preserves all\n    // mutable controller input fields (including clamped rumble) and the shared\n    // stream.\n    let decision = core_native::think(BASE.load(Ordering::Relaxed), n, &mut run.random);\n    Some(core_pad::pack(decision))\n}\n\nunsafe fn command_output(\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "        }\n    }\n    if let Some(n) =\n        native.filter(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot)\n    {\n        // Restores the saved rank and leaves the shared AI stream unchanged.\n        core_native::release(BASE.load(Ordering::Acquire), n, run.old_rank);\n",
+     "new": "        }\n    }\n    if let Some(n) =\n        native.filter(|n| n.ctrl == run.ctrl && n.ai == run.ai && n.slot == run.binding.slot && native_current(run.owner, run.binding, *n))\n    {\n        // Restores the saved rank and leaves the shared AI stream unchanged.\n        core_native::release(BASE.load(Ordering::Acquire), n, run.old_rank);\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    drop(replaced);\n}\n\nunsafe fn finish(mut run: Run, native: Option<Native>, reason: &'static str) {\n    clear_output();\n    if let Some(command) = run.command.as_mut() {\n",
+     "new": "    drop(replaced);\n}\n\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[inline(never)]\nunsafe fn native_current(owner: FrameOwner, binding: Binding, n: Native) -> bool {\n    if owner.session.serial() != binding.scene.key() || owner.accessor() != Some(binding.bodies[0])\n        || current_scene() != Some(binding.scene) { return false; }\n    let Some(manager) = manager() else { return false };\n    let Ok((now, local, _)) = pair(binding.scene, manager) else { return false };\n    now == binding && native(local, binding.slot).ok() == Some(n) && owner.accessor() == Some(binding.bodies[0])\n}\n\nunsafe fn finish(mut run: Run, native: Option<Native>, reason: &'static str) {\n    clear_output();\n    if let Some(command) = run.command.as_mut() {\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "    }\n    Ok((\n        Binding {\n            scene,\n            slot,\n            local_entry: local.index,\n",
+     "new": "    }\n    Ok((\n        Binding {\n            bodies: [local.module as usize, peer.module as usize],\n            scene,\n            slot,\n            local_entry: local.index,\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "\n#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]\nstruct Binding {\n    scene: Scene,\n    slot: u8,\n    local_entry: i32,\n",
+     "new": "\n#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]\nstruct Binding {\n    #[serde(skip)]\n    bodies: [usize; 2],\n    scene: Scene,\n    slot: u8,\n    local_entry: i32,\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "}\n\nstruct Run {\n    source: RunSource,\n    binding: Binding,\n    observed_fim_mask: u8,\n",
+     "new": "}\n\nstruct Run {\n    owner: FrameOwner,\n    source: RunSource,\n    binding: Binding,\n    observed_fim_mask: u8,\n"
+    },
+    {
+     "reason": "Carry the incoming fighter and mapping sessions to the integrated pilot native controller and rank",
+     "old": "use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\n\n#[path = \"../../model/p1/mod.rs\"]\nmod pilot_core;\n",
+     "new": "use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\nuse crate::runtime::features::cpu::FrameOwner;\n\n#[path = \"../../model/p1/mod.rs\"]\nmod pilot_core;\n"
     }
    ]
   },

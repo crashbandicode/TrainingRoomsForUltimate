@@ -70,13 +70,16 @@ pub(crate) fn publish(snapshot: &Snapshot) {
 ///
 /// # Safety
 /// `fighter` is the fighter object the game just ran a frame of.
-pub(crate) unsafe fn frame(fighter: usize) {
+pub(crate) unsafe fn frame(fighter: usize, issuing: Option<(crate::runtime::scene::Session, crate::model::cpu::role::FrameReceipt)>) {
     if !cpu_pilot::installed() {
         return;
     }
+    let Some((session, frame)) = issuing else { return };
+    if crate::runtime::scene::receipt() != Some(session) { return; }
     let accessor = natives::fighter_accessor(fighter);
-    if accessor != 0 {
-        cpu_pilot::on_frame(&mut *(accessor as *mut BattleObjectModuleAccessor));
+    let owner = crate::runtime::features::cpu::FrameOwner::observed(session, frame, accessor);
+    if owner.accessor() == Some(accessor) && accessor != 0 {
+        cpu_pilot::on_frame(owner, &mut *(accessor as *mut BattleObjectModuleAccessor));
     }
 }
 
@@ -89,8 +92,8 @@ pub(crate) fn service() {
 ///
 /// # Safety
 /// `out` is the 8-byte record the game wrote for `slot`.
-pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs) {
+pub(crate) unsafe fn input(slot: i32, out: *mut MappedInputs, origin: crate::runtime::scene::Session) {
     if cpu_pilot::installed() {
-        cpu_pilot::input(slot, out.cast());
+        cpu_pilot::input(slot, out.cast(), origin);
     }
 }
