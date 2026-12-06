@@ -1042,7 +1042,13 @@ mod tests {
         let root = env!("CARGO_MANIFEST_DIR");
         let host = std::fs::read_to_string(format!("{root}/src/model/rr_host.rs")).unwrap();
         let push = host.split_once("pub fn push_capture(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(push.contains("TAKE.push(len, usize::from(side == ROLE_CPU));"));
+        assert!(push.contains("push_capture_for(side, frame, CAP_LEN.load(Ordering::Acquire) >> 32);"));
+        assert!(host.contains("push_capture_for(ROLE_PLAYER, to_frame(*out), poll.take);"));
+        let commit = host.split_once("fn push_capture_for(").unwrap().1.split_once("\n}").unwrap().0;
+        let admitted = commit.find("word >> 32 != take || CAP_ROLE.load(Ordering::Acquire) != side").unwrap();
+        let frame = commit.find("CAP_FRAMES[len].store(pack(frame)").unwrap();
+        let track = commit.find("TAKE.push(len, usize::from(side == ROLE_CPU));").unwrap();
+        assert!(admitted < frame && frame < track);
         assert!(host.contains("let track = TAKE.take(frames.len());") && host.contains("capture.set_track(track);"));
         let states = std::fs::read_to_string(format!("{root}/src/runtime/features/states.rs")).unwrap();
         assert!(states.contains("let Some(frame) = crate::runtime::macros::replay_capture::state_if_current(")
