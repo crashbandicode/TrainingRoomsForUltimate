@@ -32,7 +32,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
                 tech::end_practice();
                 edge_juggle::end_practice();
             }
-            Activity::GameSpeed => { game_speed::practice_changed(); cpu_level::end_practice(); }
+            Activity::GameSpeed => { game_speed::practice_changed(owner); cpu_level::end_practice(); }
             Activity::Input => { chords::end_practice(); super::input_delay::end_practice(); super::lra_reset::end_practice(); }
             Activity::Requests => {
                 crate::runtime::roster::roster_requests::clear_clip();

@@ -643,13 +643,25 @@ pub enum LobbyStep {
 pub struct LobbySlot {
     held: Option<Held>,
     original_divisor: u8,
+    owner: Option<super::scene::session::Session>,
     /// The held slot is 2/3's: `pace` rewrites its divisor, and `step` keeps it whatever divisor it holds.
     paced: bool,
 }
 
 impl LobbySlot {
     pub const fn new() -> Self {
-        Self { held: None, original_divisor: 1, paced: false }
+        Self { held: None, original_divisor: 1, owner: None, paced: false }
+    }
+
+    pub fn owner(&self) -> Option<super::scene::session::Session> { self.owner }
+
+    /// Changing session invalidates the old native slot even when its address and divisor match.
+    pub fn bind(&mut self, owner: Option<super::scene::session::Session>) {
+        if self.owner != owner {
+            self.held = None;
+            self.paced = false;
+            self.owner = owner;
+        }
     }
 
     pub const fn held(&self) -> Option<Held> {

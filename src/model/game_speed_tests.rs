@@ -586,4 +586,28 @@ fn a_returned_slot_cannot_release_a_later_native_borrow() {
     let wiring = include_str!("../runtime/features/game_speed.rs");
     assert!(!wiring.contains("static WAITING_SLOTS"), "the slot keeper alone owns the waiting-room loan");
 }
+
+#[test]
+fn an_old_waiting_slot_drops_if_the_next_callback_sees_another_waiting_session() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    let clock = PracticeClock::new();
+    let sample = || { clock.sample(clock.observe(), Some(Scene::Lobby), true, true); clock.current().unwrap() };
+    let first = sample();
+    let now = LobbyNow { in_practice: true, ui_busy: false, table: 0x1000 };
+    let mut table = fresh_table();
+    let mut keeper = LobbySlot::new();
+    keeper.bind(Some(first));
+    assert!(matches!(keeper.step(Speed::Half, now, Some(&mut table)), LobbyStep::Taken(_)));
+    let end = clock.player_destroyed().unwrap();
+    assert!(clock.retiring(first));
+    clock.finish(end);
+    let second = sample();
+    assert_ne!(second, first);
+    assert!(!clock.retiring(first));
+    // The allocator and game have reused both the address and the two-byte slot contents.
+    keeper.bind(Some(second));
+    assert_eq!(keeper.release(now.table, Some(&mut table)), LobbyStep::Nothing);
+    let slot = table::SLOTS_AT;
+    assert_eq!(&table[slot..slot + 2], &[1, 2]);
+}
 }

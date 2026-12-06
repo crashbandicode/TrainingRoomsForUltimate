@@ -71,6 +71,13 @@ impl PracticeClock {
         self.0.load(Ordering::Acquire) == session.0
     }
 
+    /// A retiring session can still return its own native fields during synchronous end dispatch.
+    pub fn retiring(&self, owner: Session) -> bool {
+        let word = self.0.load(Ordering::Acquire);
+        let retiring = (owner.0 & !MASK).wrapping_add(GENERATION) | RETIRING;
+        word == retiring || word == (retiring | 1)
+    }
+
     fn change(&self, from: Observation, phase: u64) -> Option<u64> {
         let next = (from.0 & !MASK).wrapping_add(GENERATION) | phase;
         self.0.compare_exchange(from.0, next, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| next)
