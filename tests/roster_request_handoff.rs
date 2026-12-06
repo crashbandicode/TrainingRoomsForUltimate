@@ -103,7 +103,14 @@ fn published_costume_keys_require_the_issuing_practice_and_native_owner() {
     let model = &model[model.find("/// R.O.B.").unwrap()
         ..model.find("/// The per-body costume a selector copy must produce.").unwrap()];
     let declaration = |seam| source.lines().find(|line| line.starts_with(seam)).unwrap();
+    let scope = &source[source.find("/// A detached key acquired").unwrap()
+        ..source.find("#[inline]\nunsafe fn published(").unwrap()];
+    let ledger = include_str!("../src/runtime/roster/r_handle.rs");
+    assert!(ledger.contains("IssuedKey::capture(origin, handle.r, handle.owner, kind)"));
+    assert!(ledger.contains("Ok(calls) => plan.push((kind, calls, issued))"));
+    assert!(ledger.contains("with_issued_release(owner, issued, || release(r as *mut u8, *kind))"));
     let production = [
+        scope,
         declaration("const OWNER_TABLE:"), declaration("const OWNERS:"),
         declaration("static BASE:"), declaration("static VIEWS:"),
         block(source, "struct View {"), block(source, "impl View {"),

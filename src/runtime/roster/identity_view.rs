@@ -26,7 +26,7 @@
 //!   A new R or a new practice starts an empty set. Stock body and header scopes use their native owner.
 
 use core::fmt;
-use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 
 use skyline::hooks::InlineCtx;
 use crate::engine::swap::identity_view::{self as view, Header, Published, Scope, NO_KIND, REGION_OFFSET};
@@ -131,8 +131,75 @@ unsafe fn native_owner(base: usize, r: usize, owner: u32) -> bool {
         && word(r, 0x54) == owner
 }
 
+/// A detached key acquired by the bank. The issuing header remains part of the
+/// ledger receipt even if the native view's published kind set has been retired.
+#[derive(Clone, Copy)]
+pub(super) struct IssuedKey {
+    origin: scene::Session,
+    r: usize,
+    owner: u32,
+    kind: u32,
+    header: Header,
+}
+
+impl IssuedKey {
+    pub(super) unsafe fn capture(origin: scene::Session, r: usize, owner: u32, kind: u32) -> Option<Self> {
+        let base = BASE.load(Ordering::Relaxed);
+        if base == 0 || !object(r) || !scene::PRACTICE.owns(origin) || !native_owner(base, r, owner) { return None; }
+        Some(Self { origin, r, owner, kind, header: header(r) })
+    }
+}
+
+struct ReleaseSlot {
+    thread: AtomicUsize,
+    issued: AtomicPtr<IssuedKey>,
+}
+
+static RELEASES: [ReleaseSlot; OWNERS] = [const {
+    ReleaseSlot { thread: AtomicUsize::new(0), issued: AtomicPtr::new(std::ptr::null_mut()) }
+}; OWNERS];
+
+fn current_thread() -> usize { unsafe { skyline::nn::os::GetCurrentThread() as usize } }
+
+struct ReleaseScope<'a> {
+    slot: &'a ReleaseSlot,
+    previous: *mut IssuedKey,
+    outer: bool,
+}
+impl Drop for ReleaseScope<'_> {
+    fn drop(&mut self) {
+        self.slot.issued.store(self.previous, Ordering::Relaxed);
+        if self.outer { self.slot.thread.store(0, Ordering::Release); }
+    }
+}
+
+/// Only the immediately issued ledger release can spend this receipt. The
+/// pointer borrows its stack caller while that call runs on this exact thread.
+pub(super) fn with_issued_release(owner: u32, issued: Option<&IssuedKey>, release: impl FnOnce()) {
+    let issued = issued.map_or(std::ptr::null_mut(), |key| std::ptr::from_ref(key).cast_mut());
+    let thread = current_thread();
+    let Some(slot) = RELEASES.get(owner as usize).filter(|_| thread != 0) else { release(); return; };
+    let outer = slot.thread.compare_exchange(0, thread, Ordering::AcqRel, Ordering::Acquire);
+    if outer.is_err_and(|current| current != thread) { release(); return; }
+    let previous = slot.issued.swap(issued, Ordering::Relaxed);
+    let _scope = ReleaseScope { slot, previous, outer: outer.is_ok() };
+    release();
+}
+
+unsafe fn issued_release(r: usize, owner: u32, kind: u32) -> Option<IssuedKey> {
+    let slot = RELEASES.get(owner as usize)?;
+    let thread = current_thread();
+    if thread == 0 || slot.thread.load(Ordering::Acquire) != thread { return None; }
+    // SAFETY: only the current native thread reads this pointer, and its
+    // ReleaseScope keeps the ledger's receipt live until the native call returns.
+    let issued = *slot.issued.load(Ordering::Relaxed).as_ref()?;
+    if issued.r != r || issued.owner != owner || issued.kind != kind { return None; }
+    slot.issued.store(std::ptr::null_mut(), Ordering::Relaxed);
+    Some(issued)
+}
+
 #[inline]
-unsafe fn published(base: usize, r: usize, kind: u32) -> bool {
+unsafe fn published(origin: scene::Session, base: usize, r: usize, kind: u32) -> bool {
     let owner = word(r, 0x54);
     let Some(slot) = VIEWS.get(owner as usize) else { return false; };
     let version = slot.version.load(Ordering::SeqCst);
@@ -144,10 +211,8 @@ unsafe fn published(base: usize, r: usize, kind: u32) -> bool {
     let serial = slot.serial.load(Ordering::SeqCst);
     // The native mode may have changed before the practice clock has been polled. Both
     // the publishing visit and the exact slot's native R must still own this request.
-    scene::receipt().is_some_and(|origin| {
-        origin.serial() == serial && native_owner(base, r, owner) && scene::PRACTICE.owns(origin)
-            && slot.version.load(Ordering::SeqCst) == version
-    })
+    origin.serial() == serial && native_owner(base, r, owner) && scene::PRACTICE.owns(origin)
+        && slot.version.load(Ordering::SeqCst) == version
 }
 
 #[inline(always)]
@@ -164,9 +229,21 @@ unsafe fn rekey(ctx: &mut InlineCtx, site: usize, r: usize, costume_reg: usize, 
         return;
     }
     let h = header(r);
-    let key = match scope {
-        Scope::Request(kind) if !h.holds(kind) && published(base, r, kind) => kind,
-        _ => view::key(scope, &h, Published::EMPTY),
+    let completion = match scope {
+        Scope::Request(kind) if site == 5 => issued_release(r, word(r, 0x54), kind),
+        _ => None,
+    };
+    let key = if let Some(issued) = completion {
+        if h != issued.header || !scene::can_return_to(issued.origin)
+            || !native_owner(base, r, issued.owner) || header(r) != issued.header
+        { return; }
+        issued.kind
+    } else {
+        let Some(origin) = scene::receipt() else { return; };
+        match scope {
+            Scope::Request(kind) if !h.holds(kind) && published(origin, base, r, kind) => kind,
+            _ => view::key(scope, &h, Published::EMPTY),
+        }
     };
     if key == h.primary() {
         return;

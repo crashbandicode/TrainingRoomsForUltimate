@@ -13253,7 +13253,7 @@
    "dest": "src/runtime/roster/r_handle.rs",
    "crate": "root",
    "src_sha256": "8587dbd71d79f9fa17e0d1593bea86ab349b38b673e634a810081c9382bf7781",
-   "dest_sha256": "5c907f70c047dca58c4318e2a6756451eacbdb7eb4bb7bcea70e24a462e5505e",
+   "dest_sha256": "8fcf6e76975d6effba55f4895301db7b8b5ac357895e6ff68bf6e8fbc23dee2f",
    "edits": [
     {
      "old": "//! `[Ledger] retained owner={} kind={:#x} reason={}`, `[Ledger] reset deferred owner={} batch={}\n//! others={:?}`, `[Ledger] reconcile owner={} phase={} predicted={:x?} actual={:x?} residual={:x?}\n//! missing={:x?}` (WP2's format).\n\nuse super::observe;\nuse crate::engine::seams::native_fields as fields;\nuse std::sync::{Mutex, MutexGuard};\nuse crate::engine::swap::swap_model::request_bit as bit0;\nuse crate::engine::swap::swap_model::ledger::{\n    AcqToken, BatchId, Holder, Ledger, LedgerRefusal, LiveConsumers, NativeCall, NativeRequest, RFlags,\n",
@@ -13374,6 +13374,76 @@
      "reason": "Tie prefetched costume keys to their original practice and native resource owner",
      "old": "use super::observe;\nuse crate::engine::compat::fixed::DebugIter;\nuse crate::engine::seams::native_fields as fields;\nuse hos_lock::{Mutex, MutexGuard};\nuse crate::engine::swap::swap_model::request_bit as bit0;\nuse crate::engine::swap::swap_model::ledger::{\n",
      "new": "use super::observe;\nuse crate::engine::compat::fixed::DebugIter;\nuse crate::engine::seams::native_fields as fields;\nuse crate::runtime::scene;\nuse hos_lock::{Mutex, MutexGuard};\nuse crate::engine::swap::swap_model::request_bit as bit0;\nuse crate::engine::swap::swap_model::ledger::{\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "                // `0x17e64d0`, which took no G68 key.\n                super::g68_step::arm(r, *kind);\n                let release: unsafe extern \"C\" fn(*mut u8, u32) = std::mem::transmute(base + RELEASE_KIND);\n                release(r as *mut u8, *kind);\n                super::g68_step::disarm();\n            }\n            NativeCall::Acquire { .. } | NativeCall::WritePairRefs(_) | NativeCall::SetRequestBit => {}\n",
+     "new": "                // `0x17e64d0`, which took no G68 key.\n                super::g68_step::arm(r, *kind);\n                let release: unsafe extern \"C\" fn(*mut u8, u32) = std::mem::transmute(base + RELEASE_KIND);\n                identity_view::with_issued_release(owner, issued, || release(r as *mut u8, *kind));\n                super::g68_step::disarm();\n            }\n            NativeCall::Acquire { .. } | NativeCall::WritePairRefs(_) | NativeCall::SetRequestBit => {}\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "\n/// Issue the ledger's calls in order. `Acquire` is issued by [`acquire`] only; `WritePairRefs` and\n/// `SetRequestBit` by their own writers.\nunsafe fn execute(base: usize, r: usize, calls: &[NativeCall]) {\n    for call in calls {\n        match call {\n            NativeCall::ReleaseKey(key) => {\n",
+     "new": "\n/// Issue the ledger's calls in order. `Acquire` is issued by [`acquire`] only; `WritePairRefs` and\n/// `SetRequestBit` by their own writers.\nunsafe fn execute(base: usize, r: usize, owner: u32, calls: &[NativeCall], issued: Option<&IssuedKey>) {\n    for call in calls {\n        match call {\n            NativeCall::ReleaseKey(key) => {\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "    let mut slot = lock(role);\n    let Some(handle) = slot.as_mut() else { return 0; };\n    let count = handle.held.len();\n    for (group, token) in handle.held.drain(..) {\n        let (kind, batch) = (token.kind(), token.batch());\n        if handle.ledger.settle(token) {\n            trace!(\"[Ledger] stale owner={} group={} kind={:#x} batch={} settled reason={}\", handle.owner,\n",
+     "new": "    let mut slot = lock(role);\n    let Some(handle) = slot.as_mut() else { return 0; };\n    let count = handle.held.len();\n    for (group, token, _) in handle.held.drain(..) {\n        let (kind, batch) = (token.kind(), token.batch());\n        if handle.ledger.settle(token) {\n            trace!(\"[Ledger] stale owner={} group={} kind={:#x} batch={} settled reason={}\", handle.owner,\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "    let mut slot = lock(role);\n    let Some(handle) = slot.as_mut() else { return Vec::new(); };\n    let mut settled = Vec::new();\n    while let Some(i) = handle.held.iter().position(|(g, t)| *g == group && kinds.contains(&t.kind())) {\n        let (_, token) = handle.held.remove(i);\n        let kind = token.kind();\n        if handle.ledger.settle(token) { settled.push(kind); }\n    }\n",
+     "new": "    let mut slot = lock(role);\n    let Some(handle) = slot.as_mut() else { return Vec::new(); };\n    let mut settled = Vec::new();\n    while let Some(i) = handle.held.iter().position(|(g, t, _)| *g == group && kinds.contains(&t.kind())) {\n        let (_, token, _) = handle.held.remove(i);\n        let kind = token.kind();\n        if handle.ledger.settle(token) { settled.push(kind); }\n    }\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "pub(crate) fn forget_group(role: Role, group: usize) -> usize {\n    let mut slot = lock(role);\n    let Some(handle) = slot.as_mut() else { return 0; };\n    let held = handle.held.iter().filter(|(g, _)| *g == group).count();\n    if held == 0 { handle.batches.retain(|(g, _)| *g != group); }\n    held\n}\n",
+     "new": "pub(crate) fn forget_group(role: Role, group: usize) -> usize {\n    let mut slot = lock(role);\n    let Some(handle) = slot.as_mut() else { return 0; };\n    let held = handle.held.iter().filter(|(g, _, _)| *g == group).count();\n    if held == 0 { handle.batches.retain(|(g, _)| *g != group); }\n    held\n}\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "    let Some(handle) = slot.as_mut() else { return; };\n    let batch = handle.batch(group);\n    for kind in kinds {\n        if let Some(i) = handle.held.iter().position(|(g, t)| *g == group && t.kind() == *kind) {\n            let (_, token) = handle.held.remove(i);\n            drop(token); // no `Drop` on `AcqToken`; the ledger settles the construction below\n        }\n        handle.ledger.construction_settled(*kind, batch);\n",
+     "new": "    let Some(handle) = slot.as_mut() else { return; };\n    let batch = handle.batch(group);\n    for kind in kinds {\n        if let Some(i) = handle.held.iter().position(|(g, t, _)| *g == group && t.kind() == *kind) {\n            let (_, token, _) = handle.held.remove(i);\n            drop(token); // no `Drop` on `AcqToken`; the ledger settles the construction below\n        }\n        handle.ledger.construction_settled(*kind, batch);\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "        plan.reverse();\n        (handle.r, handle.owner, plan)\n    };\n    for (kind, calls) in &plan {\n        execute(base, r, calls);\n        for call in calls.iter() {\n            if let NativeCall::ReleaseKey(key) = call { receipt.keys.push(key.value()); }\n        }\n",
+     "new": "        plan.reverse();\n        (handle.r, handle.owner, plan)\n    };\n    for (kind, calls, issued) in &plan {\n        execute(base, r, owner, calls, issued.as_ref());\n        for call in calls.iter() {\n            if let NativeCall::ReleaseKey(key) = call { receipt.keys.push(key.value()); }\n        }\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "    let (r, owner, plan) = {\n        let mut slot = lock(role);\n        let Some(handle) = slot.as_mut() else { return receipt; };\n        let mut plan: Vec<(u32, ReleaseCalls)> = Vec::new();\n        // Descending removal leaves every earlier index unchanged. Preserve the\n        // old selection/release order without allocating a second index list.\n        for i in (0..handle.held.len()).rev() {\n            let (g, token) = &handle.held[i];\n            if !group.is_none_or(|x| *g == x) || !kinds.is_none_or(|ks| ks.contains(&token.kind())) {\n                continue;\n            }\n            let (_, token) = handle.held.remove(i);\n            let kind = token.kind();\n            match handle.ledger.release_fixed(token, occupancy, role) {\n                Ok(calls) => plan.push((kind, calls)),\n                Err((token, why)) => {\n                    let text = refusal_text(&why);\n                    handle.ledger.retain_dropped(token, text);\n",
+     "new": "    let (r, owner, plan) = {\n        let mut slot = lock(role);\n        let Some(handle) = slot.as_mut() else { return receipt; };\n        let mut plan: Vec<(u32, ReleaseCalls, Option<IssuedKey>)> = Vec::new();\n        // Descending removal leaves every earlier index unchanged. Preserve the\n        // old selection/release order without allocating a second index list.\n        for i in (0..handle.held.len()).rev() {\n            let (g, token, _) = &handle.held[i];\n            if !group.is_none_or(|x| *g == x) || !kinds.is_none_or(|ks| ks.contains(&token.kind())) {\n                continue;\n            }\n            let (_, token, issued) = handle.held.remove(i);\n            let kind = token.kind();\n            match handle.ledger.release_fixed(token, occupancy, role) {\n                Ok(calls) => plan.push((kind, calls, issued)),\n                Err((token, why)) => {\n                    let text = refusal_text(&why);\n                    handle.ledger.retain_dropped(token, text);\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "        // `publish` (game thread under INSTALL, I4) must not run. Nothing is published for a refused\n        // acquisition (nothing is issued).\n        if let Some(origin) = origin.filter(|_| matches!(holder, Holder::Prefetch(_))) {\n            super::identity_view::publish(origin, r, kind);\n        }\n        let acquire: unsafe extern \"C\" fn(*mut u8, u32) = std::mem::transmute(base + ACQUIRE_KIND);\n        acquire(r as *mut u8, kind);\n",
+     "new": "        // `publish` (game thread under INSTALL, I4) must not run. Nothing is published for a refused\n        // acquisition (nothing is issued).\n        if let Some(origin) = origin.filter(|_| matches!(holder, Holder::Prefetch(_))) {\n            identity_view::publish(origin, r, kind);\n        }\n        let acquire: unsafe extern \"C\" fn(*mut u8, u32) = std::mem::transmute(base + ACQUIRE_KIND);\n        acquire(r as *mut u8, kind);\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "        let batch = handle.batch(group);\n        let (token, call) = handle.ledger.acquire(kind, holder, recipe, batch, occupancy, role)?;\n        let keys = token.keys();\n        handle.held.push((group, token));\n        (handle.r, handle.owner, keys, batch, call)\n    };\n    if let Some(NativeCall::Acquire { kind }) = call {\n",
+     "new": "        let batch = handle.batch(group);\n        let (token, call) = handle.ledger.acquire(kind, holder, recipe, batch, occupancy, role)?;\n        let keys = token.keys();\n        let issued = origin.filter(|_| matches!(holder, Holder::Prefetch(_))).and_then(|origin|\n            IssuedKey::capture(origin, handle.r, handle.owner, kind));\n        handle.held.push((group, token, issued));\n        (handle.r, handle.owner, keys, batch, call)\n    };\n    if let Some(NativeCall::Acquire { kind }) = call {\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "    let batch = handle.batch(WINDOW);\n    for request in requests {\n        let token = handle.ledger.record_native(*request, batch);\n        handle.held.push((WINDOW, token));\n    }\n}\n\n",
+     "new": "    let batch = handle.batch(WINDOW);\n    for request in requests {\n        let token = handle.ledger.record_native(*request, batch);\n        handle.held.push((WINDOW, token, None));\n    }\n}\n\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "        }\n        // `AcqToken` has no `Drop` (WORKPLAN \u00a75.4: no native work in a destructor); the reset discards\n        // the tokens on purpose, after the retained-obligation lines above.\n        for (_, token) in handle.held { drop(token); }\n    }\n}\n\n",
+     "new": "        }\n        // `AcqToken` has no `Drop` (WORKPLAN \u00a75.4: no native work in a destructor); the reset discards\n        // the tokens on purpose, after the retained-obligation lines above.\n        for (_, token, _) in handle.held { drop(token); }\n    }\n}\n\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "    owner: u32,\n    ledger: Ledger,\n    /// Tokens the ledger minted for us, by group (`WINDOW` for the window build).\n    held: Vec<(usize, AcqToken)>,\n    batches: Vec<(usize, BatchId)>,\n}\n\n",
+     "new": "    owner: u32,\n    ledger: Ledger,\n    /// Tokens the ledger minted for us, by group (`WINDOW` for the window build).\n    held: Vec<(usize, AcqToken, Option<IssuedKey>)>,\n    batches: Vec<(usize, BatchId)>,\n}\n\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "//! others={:?}`, `[Ledger] reconcile owner={} phase={} predicted={:x?} actual={:x?} residual={:x?}\n//! missing={:x?}` (WP2's format).\n\nuse super::observe;\nuse crate::engine::compat::fixed::DebugIter;\nuse crate::engine::seams::native_fields as fields;\nuse crate::runtime::scene;\n",
+     "new": "//! others={:?}`, `[Ledger] reconcile owner={} phase={} predicted={:x?} actual={:x?} residual={:x?}\n//! missing={:x?}` (WP2's format).\n\nuse super::{identity_view::{self, IssuedKey}, observe};\nuse crate::engine::compat::fixed::DebugIter;\nuse crate::engine::seams::native_fields as fields;\nuse crate::runtime::scene;\n"
     }
    ]
   },
@@ -13630,7 +13700,7 @@
    "dest": "src/runtime/roster/identity_view.rs",
    "crate": "root",
    "src_sha256": "4bcbe662956266240085ae4d719d876653c2dda2214bfeddd6a0b48a217b0ebb",
-   "dest_sha256": "a7f4d4fb23f7c353e8cc1ea487225ad8c896e567d2612507ec2d074ad0524c20",
+   "dest_sha256": "fdf9c8e8da15ff98b8a973849061181dc3fc4a1854a0c33459228f021ac04152",
    "edits": [
     {
      "old": "    }\n    rekey(ctx, 9, r, 3, Scope::Body(kind));\n}\n\n",
@@ -13666,6 +13736,26 @@
      "reason": "Tie prefetched costume keys to their original practice and native resource owner",
      "old": "//!   atomic set per owner; it takes no lock, allocates nothing and logs nothing. `publish` runs on the\n//!   game thread under INSTALL, before the bank's first native call for a kind on `R` (`r_handle::acquire`\n//!   for a group prefetch, since WP4),\n//!   and a kind is never withdrawn while that `R` stays the owner's: one `(R, kind)` keeps one costume\n//!   for the epoch (I2). A new `R` for the owner starts an empty set.\n\nuse core::fmt;\nuse core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};\n",
      "new": "//!   atomic set per owner; it takes no lock, allocates nothing and logs nothing. `publish` runs on the\n//!   game thread under INSTALL, before the bank's first native call for a kind on `R` (`r_handle::acquire`\n//!   for a group prefetch, since WP4),\n//!   and a kind is never withdrawn while that R stays the owner's in the publishing practice.\n//!   A new R or a new practice starts an empty set. Stock body and header scopes use their native owner.\n\nuse core::fmt;\nuse core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "        return;\n    }\n    let h = header(r);\n    let key = match scope {\n        Scope::Request(kind) if !h.holds(kind) && published(base, r, kind) => kind,\n        _ => view::key(scope, &h, Published::EMPTY),\n    };\n    if key == h.primary() {\n        return;\n",
+     "new": "        return;\n    }\n    let h = header(r);\n    let completion = match scope {\n        Scope::Request(kind) if site == 5 => issued_release(r, word(r, 0x54), kind),\n        _ => None,\n    };\n    let key = if let Some(issued) = completion {\n        if h != issued.header || !scene::can_return_to(issued.origin)\n            || !native_owner(base, r, issued.owner) || header(r) != issued.header\n        { return; }\n        issued.kind\n    } else {\n        let Some(origin) = scene::receipt() else { return; };\n        match scope {\n            Scope::Request(kind) if !h.holds(kind) && published(origin, base, r, kind) => kind,\n            _ => view::key(scope, &h, Published::EMPTY),\n        }\n    };\n    if key == h.primary() {\n        return;\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "    let serial = slot.serial.load(Ordering::SeqCst);\n    // The native mode may have changed before the practice clock has been polled. Both\n    // the publishing visit and the exact slot's native R must still own this request.\n    scene::receipt().is_some_and(|origin| {\n        origin.serial() == serial && native_owner(base, r, owner) && scene::PRACTICE.owns(origin)\n            && slot.version.load(Ordering::SeqCst) == version\n    })\n}\n\n#[inline(always)]\n",
+     "new": "    let serial = slot.serial.load(Ordering::SeqCst);\n    // The native mode may have changed before the practice clock has been polled. Both\n    // the publishing visit and the exact slot's native R must still own this request.\n    origin.serial() == serial && native_owner(base, r, owner) && scene::PRACTICE.owns(origin)\n        && slot.version.load(Ordering::SeqCst) == version\n}\n\n#[inline(always)]\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "        && word(r, 0x54) == owner\n}\n\n#[inline]\nunsafe fn published(base: usize, r: usize, kind: u32) -> bool {\n    let owner = word(r, 0x54);\n    let Some(slot) = VIEWS.get(owner as usize) else { return false; };\n    let version = slot.version.load(Ordering::SeqCst);\n",
+     "new": "        && word(r, 0x54) == owner\n}\n\n/// A detached key acquired by the bank. The issuing header remains part of the\n/// ledger receipt even if the native view's published kind set has been retired.\n#[derive(Clone, Copy)]\npub(super) struct IssuedKey {\n    origin: scene::Session,\n    r: usize,\n    owner: u32,\n    kind: u32,\n    header: Header,\n}\n\nimpl IssuedKey {\n    pub(super) unsafe fn capture(origin: scene::Session, r: usize, owner: u32, kind: u32) -> Option<Self> {\n        let base = BASE.load(Ordering::Relaxed);\n        if base == 0 || !object(r) || !scene::PRACTICE.owns(origin) || !native_owner(base, r, owner) { return None; }\n        Some(Self { origin, r, owner, kind, header: header(r) })\n    }\n}\n\nstruct ReleaseSlot {\n    thread: AtomicUsize,\n    issued: AtomicPtr<IssuedKey>,\n}\n\nstatic RELEASES: [ReleaseSlot; OWNERS] = [const {\n    ReleaseSlot { thread: AtomicUsize::new(0), issued: AtomicPtr::new(std::ptr::null_mut()) }\n}; OWNERS];\n\nfn current_thread() -> usize { unsafe { skyline::nn::os::GetCurrentThread() as usize } }\n\nstruct ReleaseScope<'a> {\n    slot: &'a ReleaseSlot,\n    previous: *mut IssuedKey,\n    outer: bool,\n}\nimpl Drop for ReleaseScope<'_> {\n    fn drop(&mut self) {\n        self.slot.issued.store(self.previous, Ordering::Relaxed);\n        if self.outer { self.slot.thread.store(0, Ordering::Release); }\n    }\n}\n\n/// Only the immediately issued ledger release can spend this receipt. The\n/// pointer borrows its stack caller while that call runs on this exact thread.\npub(super) fn with_issued_release(owner: u32, issued: Option<&IssuedKey>, release: impl FnOnce()) {\n    let issued = issued.map_or(std::ptr::null_mut(), |key| std::ptr::from_ref(key).cast_mut());\n    let thread = current_thread();\n    let Some(slot) = RELEASES.get(owner as usize).filter(|_| thread != 0) else { release(); return; };\n    let outer = slot.thread.compare_exchange(0, thread, Ordering::AcqRel, Ordering::Acquire);\n    if outer.is_err_and(|current| current != thread) { release(); return; }\n    let previous = slot.issued.swap(issued, Ordering::Relaxed);\n    let _scope = ReleaseScope { slot, previous, outer: outer.is_ok() };\n    release();\n}\n\nunsafe fn issued_release(r: usize, owner: u32, kind: u32) -> Option<IssuedKey> {\n    let slot = RELEASES.get(owner as usize)?;\n    let thread = current_thread();\n    if thread == 0 || slot.thread.load(Ordering::Acquire) != thread { return None; }\n    // SAFETY: only the current native thread reads this pointer, and its\n    // ReleaseScope keeps the ledger's receipt live until the native call returns.\n    let issued = *slot.issued.load(Ordering::Relaxed).as_ref()?;\n    if issued.r != r || issued.owner != owner || issued.kind != kind { return None; }\n    slot.issued.store(std::ptr::null_mut(), Ordering::Relaxed);\n    Some(issued)\n}\n\n#[inline]\nunsafe fn published(origin: scene::Session, base: usize, r: usize, kind: u32) -> bool {\n    let owner = word(r, 0x54);\n    let Some(slot) = VIEWS.get(owner as usize) else { return false; };\n    let version = slot.version.load(Ordering::SeqCst);\n"
+    },
+    {
+     "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
+     "old": "//!   A new R or a new practice starts an empty set. Stock body and header scopes use their native owner.\n\nuse core::fmt;\nuse core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};\n\nuse skyline::hooks::InlineCtx;\nuse crate::engine::swap::identity_view::{self as view, Header, Published, Scope, NO_KIND, REGION_OFFSET};\n",
+     "new": "//!   A new R or a new practice starts an empty set. Stock body and header scopes use their native owner.\n\nuse core::fmt;\nuse core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};\n\nuse skyline::hooks::InlineCtx;\nuse crate::engine::swap::identity_view::{self as view, Header, Published, Scope, NO_KIND, REGION_OFFSET};\n"
     }
    ]
   },

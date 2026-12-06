@@ -22,7 +22,7 @@
 //! others={:?}`, `[Ledger] reconcile owner={} phase={} predicted={:x?} actual={:x?} residual={:x?}
 //! missing={:x?}` (WP2's format).
 
-use super::observe;
+use super::{identity_view::{self, IssuedKey}, observe};
 use crate::engine::compat::fixed::DebugIter;
 use crate::engine::seams::native_fields as fields;
 use crate::runtime::scene;
@@ -49,7 +49,7 @@ pub(crate) struct RHandle {
     owner: u32,
     ledger: Ledger,
     /// Tokens the ledger minted for us, by group (`WINDOW` for the window build).
-    held: Vec<(usize, AcqToken)>,
+    held: Vec<(usize, AcqToken, Option<IssuedKey>)>,
     batches: Vec<(usize, BatchId)>,
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn reset(role: Role, reason: &str) {
         }
         // `AcqToken` has no `Drop` (WORKPLAN §5.4: no native work in a destructor); the reset discards
         // the tokens on purpose, after the retained-obligation lines above.
-        for (_, token) in handle.held { drop(token); }
+        for (_, token, _) in handle.held { drop(token); }
     }
 }
 
@@ -102,7 +102,7 @@ pub(crate) fn record_native(role: Role, requests: &[NativeRequest]) {
     let batch = handle.batch(WINDOW);
     for request in requests {
         let token = handle.ledger.record_native(*request, batch);
-        handle.held.push((WINDOW, token));
+        handle.held.push((WINDOW, token, None));
     }
 }
 
@@ -120,7 +120,9 @@ pub(crate) unsafe fn acquire(base: usize, role: Role, group: usize, kind: u32, h
         let batch = handle.batch(group);
         let (token, call) = handle.ledger.acquire(kind, holder, recipe, batch, occupancy, role)?;
         let keys = token.keys();
-        handle.held.push((group, token));
+        let issued = origin.filter(|_| matches!(holder, Holder::Prefetch(_))).and_then(|origin|
+            IssuedKey::capture(origin, handle.r, handle.owner, kind));
+        handle.held.push((group, token, issued));
         (handle.r, handle.owner, keys, batch, call)
     };
     if let Some(NativeCall::Acquire { kind }) = call {
@@ -131,7 +133,7 @@ pub(crate) unsafe fn acquire(base: usize, role: Role, group: usize, kind: u32, h
         // `publish` (game thread under INSTALL, I4) must not run. Nothing is published for a refused
         // acquisition (nothing is issued).
         if let Some(origin) = origin.filter(|_| matches!(holder, Holder::Prefetch(_))) {
-            super::identity_view::publish(origin, r, kind);
+            identity_view::publish(origin, r, kind);
         }
         let acquire: unsafe extern "C" fn(*mut u8, u32) = std::mem::transmute(base + ACQUIRE_KIND);
         acquire(r as *mut u8, kind);
@@ -174,18 +176,18 @@ pub(crate) unsafe fn release(base: usize, role: Role, group: Option<usize>, kind
     let (r, owner, plan) = {
         let mut slot = lock(role);
         let Some(handle) = slot.as_mut() else { return receipt; };
-        let mut plan: Vec<(u32, ReleaseCalls)> = Vec::new();
+        let mut plan: Vec<(u32, ReleaseCalls, Option<IssuedKey>)> = Vec::new();
         // Descending removal leaves every earlier index unchanged. Preserve the
         // old selection/release order without allocating a second index list.
         for i in (0..handle.held.len()).rev() {
-            let (g, token) = &handle.held[i];
+            let (g, token, _) = &handle.held[i];
             if !group.is_none_or(|x| *g == x) || !kinds.is_none_or(|ks| ks.contains(&token.kind())) {
                 continue;
             }
-            let (_, token) = handle.held.remove(i);
+            let (_, token, issued) = handle.held.remove(i);
             let kind = token.kind();
             match handle.ledger.release_fixed(token, occupancy, role) {
-                Ok(calls) => plan.push((kind, calls)),
+                Ok(calls) => plan.push((kind, calls, issued)),
                 Err((token, why)) => {
                     let text = refusal_text(&why);
                     handle.ledger.retain_dropped(token, text);
@@ -196,8 +198,8 @@ pub(crate) unsafe fn release(base: usize, role: Role, group: Option<usize>, kind
         plan.reverse();
         (handle.r, handle.owner, plan)
     };
-    for (kind, calls) in &plan {
-        execute(base, r, calls);
+    for (kind, calls, issued) in &plan {
+        execute(base, r, owner, calls, issued.as_ref());
         for call in calls.iter() {
             if let NativeCall::ReleaseKey(key) = call { receipt.keys.push(key.value()); }
         }
@@ -222,8 +224,8 @@ pub(crate) fn construction_settled(role: Role, group: usize, kinds: &[u32]) {
     let Some(handle) = slot.as_mut() else { return; };
     let batch = handle.batch(group);
     for kind in kinds {
-        if let Some(i) = handle.held.iter().position(|(g, t)| *g == group && t.kind() == *kind) {
-            let (_, token) = handle.held.remove(i);
+        if let Some(i) = handle.held.iter().position(|(g, t, _)| *g == group && t.kind() == *kind) {
+            let (_, token, _) = handle.held.remove(i);
             drop(token); // no `Drop` on `AcqToken`; the ledger settles the construction below
         }
         handle.ledger.construction_settled(*kind, batch);
@@ -235,7 +237,7 @@ pub(crate) fn construction_settled(role: Role, group: usize, kinds: &[u32]) {
 pub(crate) fn forget_group(role: Role, group: usize) -> usize {
     let mut slot = lock(role);
     let Some(handle) = slot.as_mut() else { return 0; };
-    let held = handle.held.iter().filter(|(g, _)| *g == group).count();
+    let held = handle.held.iter().filter(|(g, _, _)| *g == group).count();
     if held == 0 { handle.batches.retain(|(g, _)| *g != group); }
     held
 }
@@ -247,8 +249,8 @@ pub(crate) fn settle(role: Role, group: usize, kinds: &[u32], reason: &str) -> V
     let mut slot = lock(role);
     let Some(handle) = slot.as_mut() else { return Vec::new(); };
     let mut settled = Vec::new();
-    while let Some(i) = handle.held.iter().position(|(g, t)| *g == group && kinds.contains(&t.kind())) {
-        let (_, token) = handle.held.remove(i);
+    while let Some(i) = handle.held.iter().position(|(g, t, _)| *g == group && kinds.contains(&t.kind())) {
+        let (_, token, _) = handle.held.remove(i);
         let kind = token.kind();
         if handle.ledger.settle(token) { settled.push(kind); }
     }
@@ -266,7 +268,7 @@ pub(crate) fn settle_stale_on_empty(role: Role, reason: &str) -> usize {
     let mut slot = lock(role);
     let Some(handle) = slot.as_mut() else { return 0; };
     let count = handle.held.len();
-    for (group, token) in handle.held.drain(..) {
+    for (group, token, _) in handle.held.drain(..) {
         let (kind, batch) = (token.kind(), token.batch());
         if handle.ledger.settle(token) {
             trace!("[Ledger] stale owner={} group={} kind={:#x} batch={} settled reason={}", handle.owner,
@@ -402,7 +404,7 @@ pub(crate) unsafe fn reconcile(role: Role, phase: &str) {
 
 /// Issue the ledger's calls in order. `Acquire` is issued by [`acquire`] only; `WritePairRefs` and
 /// `SetRequestBit` by their own writers.
-unsafe fn execute(base: usize, r: usize, calls: &[NativeCall]) {
+unsafe fn execute(base: usize, r: usize, owner: u32, calls: &[NativeCall], issued: Option<&IssuedKey>) {
     for call in calls {
         match call {
             NativeCall::ReleaseKey(key) => {
@@ -414,7 +416,7 @@ unsafe fn execute(base: usize, r: usize, calls: &[NativeCall]) {
                 // `0x17e64d0`, which took no G68 key.
                 super::g68_step::arm(r, *kind);
                 let release: unsafe extern "C" fn(*mut u8, u32) = std::mem::transmute(base + RELEASE_KIND);
-                release(r as *mut u8, *kind);
+                identity_view::with_issued_release(owner, issued, || release(r as *mut u8, *kind));
                 super::g68_step::disarm();
             }
             NativeCall::Acquire { .. } | NativeCall::WritePairRefs(_) | NativeCall::SetRequestBit => {}
