@@ -122,13 +122,13 @@ impl NicheGuide {
     /// The fighter's row for this plan with its spare climb. The caller rolls a crossing among
     /// the routes; an extension row is a need.
     pub(super) unsafe fn prepare_niche(
-        cpu: usize,
-        p1: usize,
+        bodies: super::PerfectBodies,
         fighter: i32,
         facts: &RouteFacts<'_>,
         band: Option<Point>,
         inputs: RowInputs,
     ) -> Option<(Self, f32)> {
+        let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
         let [left, right] = facts.ledges;
         let center = left[0].midpoint(right[0]);
         let [x, y] = facts.position;
@@ -667,7 +667,7 @@ impl NicheGuide {
             covered_ledge: false,
             player_over_crossing: false,
             long_approach: outside > facts.body_clearance * 2.0,
-            counter_contact: fighter == 0x34 && attack_reaches_core(p1, cpu) == Some(true),
+            counter_contact: fighter == 0x34 && attack_reaches_core(bodies)?,
             short: inputs.short,
             near: inputs.special.map(|special| NearReach {
                 gap: outside,

@@ -1074,8 +1074,7 @@ enum MeasuredReach {
 
 unsafe fn route_guide(
     run: &mut Run,
-    p1: usize,
-    cpu: usize,
+    bodies: PerfectBodies,
     air: AirPhysics,
     pos: [f32; 2],
     speed: [f32; 2],
@@ -1083,6 +1082,7 @@ unsafe fn route_guide(
     player_top: f32,
     measured: Option<MeasuredReach>,
 ) -> Option<RecoveryGuide> {
+    let (p1, cpu) = (bodies.player.accessor, bodies.cpu.accessor);
     let read_outline = || {
         let (midpoint, limits) =
             perfect::outline_probe(natives::camera_limit_range()?, run.stage.blast())?;
@@ -1190,7 +1190,8 @@ unsafe fn route_guide(
             special,
             lucas_lx: measured == Some(MeasuredReach::LucasLx),
         };
-        row = niche_pad::NicheGuide::prepare_niche(cpu, p1, fighter, &facts, band, inputs);
+        row = niche_pad::NicheGuide::prepare_niche(bodies, fighter, &facts, band, inputs);
+        if !bodies.current() { return None; }
     }
     // An extension row is a need. A crossing row is one candidate of the roll.
     let needed = row.as_ref().is_some_and(|(guide, _)| guide.selected_niche_row().route == Route::Near);
@@ -1459,7 +1460,9 @@ unsafe fn recovery_pad(
             };
             match plan {
                 Ok((top, reach)) => {
-                    run.guide = route_guide(run, p1, cpu, physics, pos, speed, reach, top, measured);
+                    let guide = route_guide(run, bodies, physics, pos, speed, reach, top, measured);
+                    if !bodies.current() { return Correction::default(); }
+                    run.guide = guide;
                     if run.niche.is_some() {
                         return niche_correction(run, ai, cpu, p1, pos, natives::status_kind(cpu), stock);
                     }
