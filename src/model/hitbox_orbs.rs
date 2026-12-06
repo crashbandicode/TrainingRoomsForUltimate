@@ -134,12 +134,17 @@ pub const STALE_PUBLISHES: u32 = 2 * FIGHTER_SETS as u32;
 pub const HIDDEN_SESSION: usize = 2 * FighterKey::COUNT;
 pub const HIDDEN_WORDS: usize = HIDDEN_SESSION + 1;
 
-/// Native readers can reenter the game. A replacement source cannot grant the
-/// original sample, even if its raw accessor address has been reused.
-pub fn live_owner_id(same: impl Fn() -> bool, get: impl FnOnce() -> Option<u32>, fighter: impl FnOnce(u32) -> bool) -> Option<u32> {
-    if !same() { return None; }
-    let owner = get()?;
-    (same() && owner >> 28 == 0 && fighter(owner) && same()).then_some(owner)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArticleOwner { Departed, Live(Option<u32>) }
+
+/// Native readers can reenter. A live unowned article still draws. A replaced source
+/// invalidates the entire sample, including a Team query which returned no owner.
+pub fn live_owner_id(same: impl Fn() -> bool, get: impl FnOnce() -> Option<u32>, fighter: impl FnOnce(u32) -> bool) -> ArticleOwner {
+    if !same() { return ArticleOwner::Departed; }
+    let owner = get();
+    if !same() { return ArticleOwner::Departed; }
+    let owner = owner.filter(|&id| id >> 28 == 0 && fighter(id));
+    if same() { ArticleOwner::Live(owner) } else { ArticleOwner::Departed }
 }
 
 
@@ -617,7 +622,7 @@ pub struct Extras<'a> {
     pub lr: Option<f32>,
     pub areas: &'a [legend::WindArea],
     pub hurt: &'a [Sphere],
-    pub owner: Option<u32>,
+    pub owner: Option<&'a dyn Fn() -> ArticleOwner>,
 }
 
 impl Extras<'_> {
@@ -647,6 +652,9 @@ pub fn article_pass(board: &mut Board, set: &mut HandleSet, (id, key): (u32, usi
             (orbs[n], n) = (orb, n + 1);
         }
     }
+    // This is the final game query in this article's pass, after every shape and joint
+    // read. A synchronous retirement cannot turn its stale shapes into ownerless orbs.
+    let ArticleOwner::Live(owner) = owner.map_or(ArticleOwner::Live(None), |read| read()) else { return false; };
     board.publish_article(key, id, owner, orbs[..n].iter().copied());
     legend::keeps_article(!set.is_empty(), areas.len())
 }

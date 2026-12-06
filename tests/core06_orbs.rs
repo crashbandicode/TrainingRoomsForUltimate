@@ -1358,7 +1358,7 @@ fn visible_frame_native_reads_are_lazy() {
     let commit = read.find("cpu.roles.owns_accessor(self.frame, accessor)").unwrap();
     assert!(start < native && native < read.find("CPU.try_lock()").unwrap() && native < commit);
     assert!(read[commit..].contains("hide_cpu::publish(Some(self.session), cpu)"));
-    assert!(runtime.contains("owner: hide.owner(|| article_owner(origin, id, key))"), "the live caller must use the tested conditional owner read");
+    assert!(runtime.contains("let read_owner = || sample_article_owner(origin, id, key, || hide.owner(|| natives::team_owner_id(key)))"), "the live caller must use the tested conditional owner read");
 }
 
 #[test]
@@ -1579,10 +1579,37 @@ fn transferred_hidden_snapshot_and_article_identity_cannot_authorize_the_earlier
     let sample = |owner| orbs::live_owner_id(|| id.get() == 9, || {
         reads.set(reads.get() + 1); id.set(owner); Some(3)
     }, |_| true);
-    assert_eq!(sample(10), None);
-    assert_eq!(sample(10), None); // source had already retired before the native read
+    assert_eq!(sample(10), orbs::ArticleOwner::Departed);
+    assert_eq!(sample(10), orbs::ArticleOwner::Departed); // source had already retired before the native read
     assert_eq!(reads.get(), 1);
     id.set(9);
-    assert_eq!(sample(9), Some(3));
-    assert_eq!(orbs::live_owner_id(|| id.get() == 9, || Some(3), |_| { id.set(10); true }), None);
+    assert_eq!(sample(9), orbs::ArticleOwner::Live(Some(3)));
+    assert_eq!(orbs::live_owner_id(|| id.get() == 9, || Some(3), |_| { id.set(10); true }), orbs::ArticleOwner::Departed);
+}
+
+#[test]
+fn only_a_still_live_ownerless_article_publishes_after_its_team_read() {
+    use core::cell::Cell;
+    for revoked in [false, true] {
+        let current = Cell::new(true);
+        let placed = Cell::new(false);
+        let team_read = Cell::new(false);
+        let owner = || orbs::live_owner_id(|| current.get(), || {
+            assert!(placed.get(), "shape reads must finish before TeamModule");
+            team_read.set(true);
+            current.set(!revoked);
+            None
+        }, |_| panic!("no fighter to check"));
+        let mut board = Board::new();
+        let mut set = HandleSet::new();
+        let kept = orbs::article_pass(&mut board, &mut set, (0x1000_0001, 0x1000), 7,
+            &mut Shot(true), |s| {
+                assert!(!team_read.get(), "old article used after the last native read");
+                placed.set(true);
+                Some(s.pos)
+            }, orbs::Extras { owner: Some(&owner), ..orbs::Extras::NONE });
+        assert!(team_read.get());
+        assert_eq!(kept, !revoked);
+        assert_eq!(board.live().count(), usize::from(!revoked));
+    }
 }

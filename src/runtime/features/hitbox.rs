@@ -1998,7 +1998,8 @@ unsafe fn draw_articles(
         }
     }
     for (id, key) in articles.tracked().into_iter().filter(|t| t.0 != 0) {
-        let live = smash::app::sv_battle_object::is_active(id) && smash::app::sv_battle_object::module_accessor(id) as usize == key;
+        if scene::receipt() != Some(origin) { return dropped; }
+        let live = article_is_current(origin, id, key);
         // `key` is the live article's accessor (checked above); the natives check their own grants. Tracked: its set.
         let Some((set, attacking)) = articles.track(id, key, Some(board), false) else { continue };
         let place = |s: &Sphere| sphere_world_position(key, s);
@@ -2015,11 +2016,12 @@ unsafe fn draw_articles(
                 #[cfg(feature = "diag")]
                 stats::article_hurt(id, key, len, cut);
             }
+            let read_owner = || sample_article_owner(origin, id, key, || hide.owner(|| natives::team_owner_id(key)));
             let extras = orbs::Extras {
                 lr: shown(legend::ANGLES).then(|| natives::lr(key)),
                 areas: &areas[..found],
                 hurt: &hurts[..len],
-                owner: hide.owner(|| article_owner(origin, id, key)),
+                owner: Some(&read_owner),
             };
             let kept = orbs::article_pass(board, set, (id, key), natives::status_kind(key), &mut GameAttacks(key), place, extras);
             *attacking = found != 0 || set.spheres().any(|s| s.key >> 24 != hitbox::KIND_ARTICLE_HURT);
@@ -2034,13 +2036,23 @@ unsafe fn draw_articles(
     dropped
 }
 
-/// The combat owner of a validated live item or weapon, when it is still a live fighter.
-pub(crate) unsafe fn article_owner(origin: scene::Session, id: u32, key: usize) -> Option<u32> {
-    if key == 0 || !matches!(id >> 28, 1 | 4) { return None; }
-    let same = || scene::receipt() == Some(origin) && state_natives::object_is_active(id)
+unsafe fn article_is_current(origin: scene::Session, id: u32, key: usize) -> bool {
+    key != 0 && scene::receipt() == Some(origin) && state_natives::object_is_active(id)
         && scene::receipt() == Some(origin) && smash::app::sv_battle_object::module_accessor(id) as usize == key
-        && scene::receipt() == Some(origin);
-    orbs::live_owner_id(same, || natives::team_owner_id(key), |owner| state_natives::object_is_active(owner))
+        && scene::receipt() == Some(origin)
+}
+
+unsafe fn sample_article_owner(origin: scene::Session, id: u32, key: usize, read: impl FnOnce() -> Option<u32>) -> orbs::ArticleOwner {
+    orbs::live_owner_id(|| article_is_current(origin, id, key), || matches!(id >> 28, 1 | 4).then(read).flatten(),
+        |owner| state_natives::object_is_active(owner))
+}
+
+/// The input grader only consumes positive ownership; an absent owner or a revoked sample gives it no fighter.
+pub(crate) unsafe fn article_owner(origin: scene::Session, id: u32, key: usize) -> Option<u32> {
+    match sample_article_owner(origin, id, key, || natives::team_owner_id(key)) {
+        orbs::ArticleOwner::Live(owner) => owner,
+        orbs::ArticleOwner::Departed => None,
+    }
 }
 
 /// *Frame data colours* (spots-3): what this fighter's hitboxes launch, by which they rank: its own damage multiplier (the smash charge) and
