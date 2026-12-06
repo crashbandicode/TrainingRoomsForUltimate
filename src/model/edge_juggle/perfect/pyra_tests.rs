@@ -54,7 +54,7 @@ fn a_replacement_without_a_status_is_not_restarted_on_or_placed() {
     let runtime = include_str!("../../../runtime/features/edge_juggle.rs");
     let (_, frame) = runtime.split_once("pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>)").unwrap();
     let (before, after) = frame.split_once("== CpuObject::Arriving").unwrap();
-    for early in ["START.compare_exchange", "RESTART.take_for(", "engine.run = Some(Run", "Wizard::new", "restart_drill"] {
+    for early in ["take_start(origin, start)", "RESTART.take_for(", "engine.run = Some(Run", "Wizard::new", "restart_drill"] {
         assert!(!before.contains(early), "{early} runs before the object is classified");
     }
     let (arrival, later) = after.split_once("let active_run =").unwrap();
@@ -63,7 +63,7 @@ fn a_replacement_without_a_status_is_not_restarted_on_or_placed() {
     for native in ["state::", "reset_recovery_resources", "run.body = body", "run.placement", "START", "RESTART"] {
         assert!(!arrival.contains(native), "{native}");
     }
-    for kept in ["START.compare_exchange", "RESTART.take_for(&scene::PRACTICE, origin)", "run.rounds.restart_drill()"] {
+    for kept in ["take_start(origin, start)", "RESTART.take_for(&scene::PRACTICE, origin)", "run.rounds.restart_drill()"] {
         assert!(later.contains(kept), "{kept}");
     }
 }

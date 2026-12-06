@@ -31,9 +31,9 @@ pub(crate) fn outstanding() -> u64 {
 #[cfg(feature = "diag")]
 pub(crate) static DIAG_RESERVE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
-#[cfg(feature = "diag")]
 // The diagnostic thread owns each allocation until the next call. The first machine
 // word in each otherwise unused block holds the address of the next allocation.
+#[cfg(feature = "diag")]
 static mut DIAG_FIRST_BLOCK: usize = 0;
 
 /// Hold blocks from the game's heap to leave approximately `leave` bytes of physical headroom; 0 frees them.

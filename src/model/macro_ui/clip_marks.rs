@@ -973,9 +973,12 @@ mod tests {
         assert!(callback.contains("input_display::sample_frame("));
         // The capture's identity must follow the same body as its start pose (Training entry 1, lobby entry 4).
         let host = include_str!("../../runtime/features/recording_host.rs");
-        let reader = host.split_once("fn role_fighter(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(reader.contains("Role::Cpu => super::recorder::cpu_body()"), "CPU take identity bypasses the scene's practice CPU");
-        assert!(reader.contains("Role::Player => super::recorder::body_of(0)"), "Player take identity must read entry 0");
+        let start = host.split_once("unsafe fn record_start(").unwrap().1.split_once("\n}").unwrap().0;
+        assert!(start.contains("let bodies = [super::recorder::body_of(0), cpu];"));
+        assert!(host.contains("record_start(ticket, Some(cpu), None)"));
+        assert!(host.contains("record_start(ticket, super::recorder::cpu_body(), Some(start))"));
+        assert!(start.contains("for (slot, body) in bodies.into_iter().enumerate()"));
+        assert!(start.contains("identities[slot] = super::move_names::fighter_id(body.accessor, kind)"));
     }
 
     /// A drill's crop names each step as the Recording list does (`combo_link_lines`, the recorded fighter): since the
@@ -1615,11 +1618,11 @@ mod tests {
         assert_eq!(later.view().move_text, "Start of Up special");
         // The three producers: each reads the identity once, on the game's own thread.
         for (text, wanted) in [
-            (include_str!("../../runtime/features/recording_host.rs"), "rr_host::set_fighter_reader(role_fighter);"),
+            (include_str!("../../runtime/features/recording_host.rs"), "rr_host::post_record_start_for(ticket, start, identities, seeds)"),
             (include_str!("../../runtime/features/recording_host.rs"), "super::move_names::fighter_id(body.accessor, kind)"),
             (include_str!("../../runtime/macros/replay_capture.rs"), "VaultEvent::Fighter { epoch: hook.epoch, entry, fighter }"),
             (include_str!("../../runtime/macros/live_replay.rs"), "capture.pool.name(pending.key, entry, fighter)"),
-            (include_str!("../rr_host.rs"), "cpu: CaptureOwner::new(start.poses[1].fighter_kind, read_fighter(Role::Cpu))"),
+            (include_str!("../rr_host.rs"), "cpu: CaptureOwner::new(start.poses[1].fighter_kind, cpu)"),
         ] {
             assert!(text.contains(wanted), "missing {wanted}");
         }

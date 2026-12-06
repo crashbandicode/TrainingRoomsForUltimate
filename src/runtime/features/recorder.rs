@@ -155,7 +155,7 @@ fn load_consts() -> bool {
     true
 }
 
-pub(super) unsafe fn maintain_cliff_rest(accessor: usize, live: &impl Fn() -> bool) {
+pub(super) unsafe fn maintain_cliff_rest(accessor: usize, live: &dyn Fn() -> bool) {
     if !live() { return; }
     let rest = cpu::konst(C::WorkIntCliffRestTime);
     let wait = cpu::konst(C::StatusCliffWait);

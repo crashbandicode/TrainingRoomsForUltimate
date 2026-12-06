@@ -329,7 +329,9 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     assert!(guarded.split_once('}').unwrap().0.contains("RESET_OWED.scope(&scene::PRACTICE, origin).owe()"));
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let destroy = roster.split_once("pub unsafe fn on_destroy(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    if let Some(origin) = crate::runtime::scene::receipt() {\n        crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);\n    }"));
+    assert!(destroy.find("let owner = read::<u32>(entry, 0xe0);").unwrap() < destroy.find("destructor_dispatch()").unwrap());
+    assert!(destroy.find("destructor_dispatch()").unwrap() < destroy.find("if let Some(origin)").unwrap());
+    assert!(destroy.contains("if let Some(origin) = crate::runtime::scene::receipt() {\n        crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);\n    }"));
     assert!(destroy.find("RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(").unwrap() < destroy.find(".lock()").unwrap());
 
     fn check_setters(path: &std::path::Path, pattern: &str, setters: &mut Vec<std::path::PathBuf>) {
@@ -673,7 +675,7 @@ fn recording_survives_a_cpu_transform_init() {
     assert!(hub.contains("recorder::on_reset(origin, cause)"));
     let runtime = include_str!("../src/runtime/features/recorder.rs");
     let reset = runtime.split_once("pub fn on_reset(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(reset.contains("clear_playback(cause)") && reset.contains("stop()"));
+    assert!(reset.contains("clear_playback(cause)") && reset.contains("stop(origin)"));
 }
 
 #[test]

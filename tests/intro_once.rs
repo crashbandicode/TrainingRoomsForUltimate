@@ -64,7 +64,7 @@ fn the_waiting_rooms_hud_feeds_the_first_install_notices() {
     let queue = item(&notices, "fn queue()");
     let lock = queue.find("QUEUE.lock()").unwrap();
     let owner = queue.find("scene::PRACTICE.current().map_or(0, scene::Session::serial)").unwrap();
-    let clear = queue.find("if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner {\n        queue.clear();").unwrap();
+    let clear = queue.find("if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner || reset {\n        queue.clear();").unwrap();
     assert!(lock < owner && owner < clear);
 }
 

@@ -316,7 +316,7 @@ mod tests {
         // The game's one-shot is armed only when the change is certain to follow (its native granted, and the fighter
         // has the animation), and the change is the very next call: left armed, an unrelated change would use it.
         let called = |body: &'static str| lines(body).into_iter().filter(|line| *line != "if !live() { return; }").collect::<Vec<_>>();
-        assert_eq!(called(item("pub(super) unsafe fn restore_posed(body: usize, origin: Origin, motion: u64, live: &impl Fn() -> bool) {")), [
+        assert_eq!(called(item("pub(super) unsafe fn restore_posed(body: usize, origin: Origin, motion: u64, live: &dyn Fn() -> bool) {")), [
             "use crate::model::sites_pkg2::MOTION_CHANGE_HOOK_OFFSET;",
             "state::set_lr(body, origin.facing);",
             "state::set_situation_kind(body, konst(if origin.grounded { C::SituationGround } else { C::SituationAir }));",
@@ -328,7 +328,7 @@ mod tests {
             "restore_for(body, origin, live);",
         ]);
         // The place is written as it always was, for every body: the speed cleared, then `init_pos`.
-        assert_eq!(lines(item("pub(super) unsafe fn restore_for(body: usize, origin: Origin, live: &impl Fn() -> bool) {")), [
+        assert_eq!(lines(item("pub(super) unsafe fn restore_for(body: usize, origin: Origin, live: &dyn Fn() -> bool) {")), [
             "if origin.grounded {",
             "stand_for(body, origin.at, origin.facing, live);",
             "} else {",
