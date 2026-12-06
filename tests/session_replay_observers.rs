@@ -225,10 +225,10 @@ fn native_state_writes_are_reachable_only_after_the_state_frame_practice_guard()
         ),
     ] {
         let producer = lookup(&graph, key);
-        assert!(
-            occurrence(producer, "if let Some(origin) = scene::receipt()")
-                < occurrence(producer, request)
-        );
+        occurrence(producer, request);
+        let export = lookup(&graph, "export::request");
+        let call = format!("{}(origin)", key);
+        assert!(occurrence(export, "crate::runtime::scene::receipt()") < occurrence(export, &call));
     }
     let named_producer = lookup(&graph, "states::request_named_load");
     assert!(

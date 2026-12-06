@@ -166,7 +166,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("features/practice.rs#practice::end_practice", &["ACTIVE.fetch_update", "word & !(GAME_MASK | STARTING)", "btt::retire_scene()"][..]),
         ("egg_zone::reset", &["EPOCH.fetch_add", "BACK.store(0"][..]),
         ("hitbox::end_eggs", &["EGG_START.store(false", "EGG_GENERATION.fetch_add"][..]),
-        ("mashout::end_practice", &["revoke()", "START.store(0", "worker::Event::Cancel(ended)"][..]),
+        ("mashout::end_practice", &["revoke()", "START.clear()", "worker::Event::Cancel(ended)"][..]),
         ("parry::stopped", &["rr_host::set_parry(false)"][..]),
         ("tech::end_practice", &["START.store(false", "RUNNING.store(false", "release_camera_requests()"][..]),
         ("edge_juggle::end_practice", &["stopped()", "START.store(0", "practice_cpu::end_practice()"][..]),
@@ -250,8 +250,9 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("recorder::host_cpu", &["rr_host::cpu_controller(|| recording_host::take_cpu_frame(session))", "write_controller(session, controller, write)"][..]),
         ("recorder::write_controller", &["if scene::receipt() != Some(session) { return; }", "controller.replace(write)"][..]),
         ("recording_host::service", &["let Some(origin) = rr_host::Work::current()", "worker_tick", "if origin.live() { apply(&tick, origin); }"][..]),
-        ("states::request_save", &["scene::receipt()", "SAVE_REQUEST.post(&PRACTICE, origin, 1)"][..]),
-        ("states::request_load", &["scene::receipt()", "LOAD_REQUEST.post(&PRACTICE, origin, 1)"][..]),
+        ("export::request", &["crate::runtime::scene::receipt()", "states::request_save(origin)", "states::request_load(origin)"][..]),
+        ("states::request_save", &["SAVE_REQUEST.post(&PRACTICE, origin, 1)"][..]),
+        ("states::request_load", &["LOAD_REQUEST.post(&PRACTICE, origin, 1)"][..]),
         ("states::take_named_load", &["origin.live()", "begin_temporary(origin.session, pair)"][..]),
         ("states::on_fighter_frame", &["if !crate::model::scene::is_training(scene_facts)", "SAVE_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "LOAD_REQUEST.take_if(&PRACTICE, |_| PRACTICE.owns(origin))", "state.machine.frame"][..]),
         ("preview::request_home", &["origin.live().then_some(origin.stamp(ask))"][..]),
@@ -596,7 +597,7 @@ fn cpu_native_writes_revalidate_the_pre_original_frame_and_practice() {
             assert!(find(&fun(&graph, name).body, &format!("natives::{site}(owner.accessor()?" )).is_some(), "{name}: {site}");
         }
     }
-    ordered(fun(&graph, "recorder::begin_playback"), &["owner.accessor().is_none()", "rr_host::slot_start_ledge"]);
+    ordered(fun(&graph, "recorder::begin_playback"), &["owner.accessor().is_none()", "rr_host::slot_start_ledge_for(owner.session"]);
 }
 
 #[test]
@@ -656,4 +657,18 @@ fn body_teardown_calls_the_measured_show_vector_only_with_current_identity() {
     let step = native.split("unsafe fn body_step(").nth(1).unwrap();
     assert!(step.find("call(owner.accessor()?, a, b)").unwrap() < step.find("record.hidden |= 1 << i").unwrap());
     assert!(native.contains("let result = action(&mut record);"));
+}
+
+#[test]
+fn mashout_delayed_gameplay_uses_the_incoming_practice_and_both_registered_bodies() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "mashout::frame(a0, origin, receipt)"]);
+    let frame = fun(&graph, "mashout::frame_game");
+    ordered(frame, &["FrameOwner::capture(cpu)", "let frame_owned =", "scene::receipt() == Some(session)",
+        "cached_tech_player_matches(player_frame)", "cpu_frame.accessor() == Some(cpu)", "natives::battle_object_id(cpu) == cpu_id"]);
+    for site in ["clear_speed_all", "status_request", "init_pos", "set_lr"] {
+        assert!(find(&frame.body, &format!("if !frame_owned() {{ return; }} state_natives::{site}")).is_some(), "{site}");
+    }
+    ordered(fun(&graph, "mashout::control"), &["DRIVE_SESSION.load", "DRIVE_GENERATION.load", "DRIVE.load", "if owned()"]);
+    ordered(fun(&graph, "mashout::owns_cpu"), &["OWN_SESSION.load", "module_accessor(entry)", "scene::receipt()", "battle_object_id(accessor)"]);
 }

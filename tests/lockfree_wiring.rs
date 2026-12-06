@@ -485,8 +485,8 @@ fn the_setups_facts_are_a_buffer_the_worker_reads() {
     }
     ordered(body(setups, "write_facts"), &["FACTS_WRITER.lock()", "FACTS.write(facts)"]);
     ordered(body(setups, "facts"), &["FACTS.read().0"]);
-    ordered(body(setups, "clear_facts"), &["write_facts(None)"]);
-    ordered(body(setups, "service"), &["FACTS.write(current)", "JOBS.take_game()"]);
+    ordered(body(setups, "clear_facts"), &["write_facts(None, None)"]);
+    ordered(body(setups, "service"), &["write_facts(Some(origin), current)", "JOBS.take_game()"]);
     assert!(!setups.contains("FACTS.lock()"), "a lock on the facts again");
 }
 /// Step 3: the heartbeat (`tr-heartbeat`: the drain, and the steps registered in `diag_log::TICKS`) takes no lock a game entry
