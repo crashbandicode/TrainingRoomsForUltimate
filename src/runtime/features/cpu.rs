@@ -895,6 +895,29 @@ pub(super) struct FrameOwner {
 }
 
 impl FrameOwner {
+    /// Capture before stock can destroy or replace the body. Keep ordinary role policy at decision time.
+    pub(super) fn capture(accessor: usize) -> Option<Self> {
+        let session = crate::runtime::scene::PRACTICE.current()?;
+        let guard = CPU.try_lock()?;
+        let cpu = guard.as_ref()?;
+        let key = cpu.roles.find(Some(cpu.scene), accessor)?;
+        let frame = cpu.roles.receipt(i32::from(key.entry))?;
+        drop(guard);
+        (crate::runtime::scene::receipt() == Some(session)).then_some(Self { session, frame, accessor })
+    }
+
+    fn role(self) -> Option<FighterKey> {
+        let key = role_of(self.accessor()?)?;
+        self.accessor().map(|_| key)
+    }
+
+    fn decide<T>(self, decision: impl FnOnce(&mut Cpu) -> T) -> Option<T> {
+        let mut guard = CPU.try_lock()?;
+        let cpu = guard.as_mut()?;
+        (crate::runtime::scene::PRACTICE.owns(self.session) && cpu.roles.owns_accessor(self.frame, self.accessor))
+            .then(|| decision(cpu))
+    }
+
     pub(super) fn accessor(self) -> Option<usize> {
         if crate::runtime::scene::receipt() != Some(self.session) { return None; }
         let current = CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu|
@@ -1009,30 +1032,30 @@ pub fn install_frame() {
 pub unsafe fn cpu_sdi_hook(accessor: usize, out: *mut [f32; 2]) -> u64 {
     let _scope = HookScope::enter_hook(HookId::CpuSdi);
     bump(counts_index::SDI);
-    if let Some(key) = role_of(accessor) {
+    if let Some((owner, key)) = FrameOwner::capture(accessor).and_then(|owner| Some((owner, owner.role()?))) {
         let cpu_x = natives::pos_x(accessor);
-        match with(|cpu| cpu.sdi_query(key, player_x(), cpu_x)) {
-            Some(SdiAnswer::Input(x, y)) => {
+        match owner.decide(|cpu| cpu.sdi_query(key, player_x(), cpu_x)) {
+            Some(SdiAnswer::Input(x, y)) if owner.accessor().is_some() => {
                 *out = [x, y];
                 cpu_event_rearm!(ev::SDI_NONE, key.index());
                 cpu_event!("sdi_input entry={} x={x:.3} y={y:.3}", key.entry);
                 return 1;
             }
-            Some(SdiAnswer::NoInput) => {
+            Some(SdiAnswer::NoInput) if owner.accessor().is_some() => {
                 cpu_event_on_change!(ev::SDI_NONE, key.index(), Some(0), "sdi_none entry={}", key.entry);
                 return 0;
             }
-            Some(SdiAnswer::Native) | None => {}
+            _ => {}
         }
     }
     call_original!(accessor, out)
 }
 
-fn air_dodge_stick(accessor: usize) -> Option<(f32, f32)> {
-    let key = role_of(accessor)?;
+fn air_dodge_stick(owner: FrameOwner) -> Option<(f32, f32)> {
+    let key = owner.role()?;
     // SAFETY: `accessor` is a CPU body the frame wrapper registered; the native is a guarded site.
-    let cpu_x = unsafe { natives::pos_x(accessor) };
-    let answer = with(|cpu| cpu.air_dodge_stick(key, player_x(), cpu_x)).flatten();
+    let cpu_x = unsafe { natives::pos_x(owner.accessor()?) };
+    let answer = owner.decide(|cpu| cpu.air_dodge_stick(key, player_x(), cpu_x)).flatten();
     match answer {
         Some((x, y)) => cpu_event_on_change!(
             ev::AIRDODGE,
@@ -1044,7 +1067,7 @@ fn air_dodge_stick(accessor: usize) -> Option<(f32, f32)> {
         ),
         None => cpu_event_rearm!(ev::AIRDODGE, key.index()),
     }
-    answer
+    answer.filter(|_| owner.accessor().is_some())
 }
 
 /// `ControlModule::get_stick_x(accessor)`: the air-dodge direction out of hitstun.
@@ -1052,8 +1075,10 @@ fn air_dodge_stick(accessor: usize) -> Option<(f32, f32)> {
 pub unsafe fn cpu_stick_x_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickX);
     bump(counts_index::STICK_X);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    air_dodge_stick(accessor).map_or(original, |(x, _)| x)
+    let Some(owner) = incoming else { return original };
+    air_dodge_stick(owner).map_or(original, |(x, _)| x)
 }
 
 /// `ControlModule::get_stick_y(accessor)`: the same pick as x for the episode. Crouch (SPEC-cpu-06)
@@ -1062,18 +1087,20 @@ pub unsafe fn cpu_stick_x_hook(accessor: usize) -> f32 {
 pub unsafe fn cpu_stick_y_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickY);
     bump(counts_index::STICK_Y);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    if let Some((_, y)) = air_dodge_stick(accessor) {
+    let Some(owner) = incoming else { return original };
+    if let Some((_, y)) = air_dodge_stick(owner) {
         return y;
     }
     // Crouch answers when the air-dodge direction does not (SPEC-cpu-06 section 4).
-    let Some(key) = role_of(accessor) else { return original };
-    let crouch = with(|cpu| cpu.crouch_stick(key)).flatten();
+    let Some(key) = owner.role() else { return original };
+    let crouch = owner.decide(|cpu| cpu.crouch_stick(key)).flatten();
     match crouch {
         Some(y) => cpu_event_on_change!(ev::CROUCH, key.index(), Some(u64::from(y.to_bits())), "crouch entry={} y={y:.3}", key.entry),
         None => cpu_event_rearm!(ev::CROUCH, key.index()),
     }
-    crouch.unwrap_or(original)
+    crouch.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 /// `ControlModule::start_clatter(accessor, initial, auto, manual, a, b, c, d)`: remember the manual
@@ -1358,14 +1385,14 @@ fn is_jump_button(button: i32) -> bool {
 }
 
 /// The shield's answer for the guard buttons, else the full hop's for the jump buttons.
-fn guard_button_answer(accessor: usize, button: i32, on_query: bool) -> Option<bool> {
+fn guard_button_answer(owner: FrameOwner, button: i32, on_query: bool) -> Option<bool> {
     let guard = is_guard_button(button);
     if !guard && !is_jump_button(button) {
         return None;
     }
-    let key = role_of(accessor)?;
+    let key = owner.role()?;
     if guard {
-        let answer = match with(|cpu| cpu.guard_button(key, on_query))? {
+        let answer = match owner.decide(|cpu| cpu.guard_button(key, on_query))? {
             ButtonAnswer::Held(value) => Some(value),
             ButtonAnswer::Original => None,
         };
@@ -1379,14 +1406,14 @@ fn guard_button_answer(accessor: usize, button: i32, on_query: bool) -> Option<b
             ),
             None => cpu_event_rearm!(if on_query { ev::GUARD_ON } else { ev::GUARD_OFF }, key.index()),
         }
-        answer
+        answer.filter(|_| owner.accessor().is_some())
     } else {
-        let answer = with(|cpu| cpu.full_hop_button(key, on_query)).flatten();
+        let answer = owner.decide(|cpu| cpu.full_hop_button(key, on_query)).flatten();
         match answer {
             Some(value) => cpu_event_on_change!(ev::FULL_HOP, key.index(), Some(u64::from(value)), "full_hop_button entry={} on_query={on_query} held={value}", key.entry),
             None => cpu_event_rearm!(ev::FULL_HOP, key.index()),
         }
-        answer
+        answer.filter(|_| owner.accessor().is_some())
     }
 }
 
@@ -1395,23 +1422,27 @@ fn guard_button_answer(accessor: usize, button: i32, on_query: bool) -> Option<b
 #[skyline::hook(offset = sites_pkg2::CHECK_BUTTON_ON_HOOK_OFFSET)]
 pub unsafe fn cpu_check_button_on_hook(accessor: usize, button: i32) -> bool {
     let _scope = HookScope::enter_hook(HookId::CpuCheckButtonOn);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, button);
-    guard_button_answer(accessor, button, true).unwrap_or(original)
+    let Some(owner) = incoming else { return original };
+    guard_button_answer(owner, button, true).unwrap_or(original)
 }
 
 /// `ControlModule::check_button_off(accessor, button)`: the guard buttons do not read as released.
 #[skyline::hook(offset = sites_pkg2::CHECK_BUTTON_OFF_HOOK_OFFSET)]
 pub unsafe fn cpu_check_button_off_hook(accessor: usize, button: i32) -> bool {
     let _scope = HookScope::enter_hook(HookId::CpuCheckButtonOff);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, button);
-    guard_button_answer(accessor, button, false).unwrap_or(original)
+    let Some(owner) = incoming else { return original };
+    guard_button_answer(owner, button, false).unwrap_or(original)
 }
 
-fn shield_tilt(accessor: usize) -> Option<(f32, f32)> {
-    let key = role_of(accessor)?;
+fn shield_tilt(owner: FrameOwner) -> Option<(f32, f32)> {
+    let key = owner.role()?;
     // SAFETY: `accessor` is a CPU body the frame wrapper registered; the native is a guarded site.
-    let cpu_x = unsafe { natives::pos_x(accessor) };
-    let tilt = with(|cpu| cpu.shield_tilt_stick(key, player_x(), cpu_x)).flatten();
+    let cpu_x = unsafe { natives::pos_x(owner.accessor()?) };
+    let tilt = owner.decide(|cpu| cpu.shield_tilt_stick(key, player_x(), cpu_x)).flatten();
     match tilt {
         Some((x, y)) => cpu_event_on_change!(
             ev::TILT,
@@ -1423,23 +1454,27 @@ fn shield_tilt(accessor: usize) -> Option<(f32, f32)> {
         ),
         None => cpu_event_rearm!(ev::TILT, key.index()),
     }
-    tilt
+    tilt.filter(|_| owner.accessor().is_some())
 }
 
 /// `ControlModule::get_stick_x_no_clamp(accessor)`: the shield tilt.
 #[skyline::hook(offset = sites_pkg2::STICK_X_NO_CLAMP_HOOK_OFFSET)]
 pub unsafe fn cpu_stick_x_no_clamp_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickXNoClamp);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    shield_tilt(accessor).map_or(original, |(x, _)| x)
+    let Some(owner) = incoming else { return original };
+    shield_tilt(owner).map_or(original, |(x, _)| x)
 }
 
 /// `ControlModule::get_stick_y_no_clamp(accessor)`: the shield tilt.
 #[skyline::hook(offset = sites_pkg2::STICK_Y_NO_CLAMP_HOOK_OFFSET)]
 pub unsafe fn cpu_stick_y_no_clamp_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuStickYNoClamp);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    shield_tilt(accessor).map_or(original, |(_, y)| y)
+    let Some(owner) = incoming else { return original };
+    shield_tilt(owner).map_or(original, |(_, y)| y)
 }
 
 /// `WorkModule::get_param_float(accessor, kind, name)`: shield decay and regeneration for a CPU body
@@ -1448,7 +1483,9 @@ pub unsafe fn cpu_stick_y_no_clamp_hook(accessor: usize) -> f32 {
 #[skyline::hook(offset = sites_pkg2::SHIELD_PARAM_HOOK_OFFSET)]
 pub unsafe fn cpu_shield_param_hook(accessor: usize, kind: u64, name: u64) -> f32 {
     let _scope = HookScope::enter_hook(HookId::CpuShieldParam);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, kind, name);
+    let Some(owner) = incoming else { return original };
     if kind != PARAM_HASHES[0].load(Ordering::Acquire) {
         return original;
     }
@@ -1456,8 +1493,8 @@ pub unsafe fn cpu_shield_param_hook(accessor: usize, kind: u64, name: u64) -> f3
     if !decay && name != PARAM_HASHES[2].load(Ordering::Acquire) {
         return original;
     }
-    let Some(key) = role_of(accessor) else { return original };
-    let value = with(|cpu| cpu.shield_param(key, decay)).flatten();
+    let Some(key) = owner.role() else { return original };
+    let value = owner.decide(|cpu| cpu.shield_param(key, decay)).flatten();
     match value {
         Some(v) => cpu_event_on_change!(
             ev::SHIELD_PARAM,
@@ -1468,7 +1505,7 @@ pub unsafe fn cpu_shield_param_hook(accessor: usize, kind: u64, name: u64) -> f3
         ),
         None => cpu_event_rearm!(ev::SHIELD_PARAM, key.index()),
     }
-    value.unwrap_or(original)
+    value.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 // ---- the `common` script module's hooks (called from `cpu_common`) -------------------------------------
@@ -1486,16 +1523,20 @@ pub(crate) unsafe fn script_accessor(fighter: usize) -> usize {
 
 /// DI: before the game corrects a damage vector, write the DI stick floats for a CPU body.
 pub(crate) unsafe fn di_before(accessor: usize) {
+    let incoming = FrameOwner::capture(accessor);
     if super::tech_adapter::di_before(accessor) { return; }
     cpu_event_on_change!(ev::DI_CALL, 0, Some(accessor as u64), "di_before accessor={accessor:#x} role={}", role_of(accessor).is_some());
-    let Some(key) = role_of(accessor) else { return };
+    let Some(owner) = incoming else { return };
+    let Some(key) = owner.role() else { return };
     let (x, y) = (konst(C::WorkFloatVecorCorrectStickX), konst(C::WorkFloatVecorCorrectStickY));
     if x == UNRESOLVED || y == UNRESOLVED {
         return;
     }
     let cpu_x = natives::pos_x(accessor);
-    if let Some(Some((vx, vy))) = with(|cpu| cpu.di_correction(key, player_x(), cpu_x)) {
+    if let Some(Some((vx, vy))) = owner.decide(|cpu| cpu.di_correction(key, player_x(), cpu_x)) {
+        let Some(accessor) = owner.accessor() else { return };
         natives::set_float(accessor, vx, x);
+        let Some(accessor) = owner.accessor() else { return };
         natives::set_float(accessor, vy, y);
         cpu_event!("di entry={} x={vx:.3} y={vy:.3} player_x={:.1} cpu_x={cpu_x:.1}", key.entry, player_x());
     }
@@ -1503,22 +1544,23 @@ pub(crate) unsafe fn di_before(accessor: usize) {
 
 /// Tech: the status a CPU body's script is about to change to, or the one to request instead. `passive`
 /// asks the script's own "is passive enabled".
-pub(crate) unsafe fn tech_request(accessor: usize, requested: i32, passive: impl FnOnce() -> bool) -> Option<i32> {
+pub(super) unsafe fn tech_request(owner: FrameOwner, requested: i32, passive: impl FnOnce() -> bool) -> Option<i32> {
+    let accessor = owner.accessor()?;
     cpu_event_on_change!(ev::TECH_CALL, 0, Some((accessor as u64) ^ ((requested as u32 as u64) << 48)), "tech_call accessor={accessor:#x} requested={requested} role={}", role_of(accessor).is_some());
-    let key = role_of(accessor)?;
-    if !with(|cpu| is_tech_situation(&cpu.ids, requested))? {
+    let key = owner.role()?;
+    if !owner.decide(|cpu| is_tech_situation(&cpu.ids, requested))? {
         return None;
     }
-    let term = |c: C| term_on(accessor, c);
+    let term = |c: C| Some(term_on(owner.accessor()?, c));
     let request = TechRequest {
         requested,
-        second_prev: natives::prev_status_kind(accessor, 1),
-        passive: term(C::TermPassive),
-        passive_wall: term(C::TermPassiveWall),
-        passive_ceil: term(C::TermPassiveCeil),
-        script_passive_enabled: passive(),
+        second_prev: natives::prev_status_kind(owner.accessor()?, 1),
+        passive: term(C::TermPassive)?,
+        passive_wall: term(C::TermPassiveWall)?,
+        passive_ceil: term(C::TermPassiveCeil)?,
+        script_passive_enabled: { owner.accessor()?; passive() },
     };
-    match with(|cpu| cpu.tech_status_change(key, &request))? {
+    match owner.decide(|cpu| cpu.tech_status_change(key, &request))? {
         TechChange::Status(status) => {
             cpu_event!(
                 "tech requested={requested} answer={status} passive={} wall={} ceil={} script_passive={}",
@@ -1527,7 +1569,7 @@ pub(crate) unsafe fn tech_request(accessor: usize, requested: i32, passive: impl
                 request.passive_ceil,
                 request.script_passive_enabled
             );
-            Some(status)
+            owner.accessor().map(|_| status)
         }
         TechChange::Unchanged => {
             cpu_event_on_change!(
@@ -1546,16 +1588,17 @@ pub(crate) unsafe fn tech_request(accessor: usize, requested: i32, passive: impl
 }
 
 /// Out of shield: after the script continuation, the dodge or roll status to change to, if any.
-pub(crate) unsafe fn oos_after(accessor: usize) -> Option<i32> {
+pub(super) unsafe fn oos_after(owner: FrameOwner) -> Option<i32> {
+    let accessor = owner.accessor()?;
     cpu_event_on_change!(ev::OOS_CALL, 0, Some(accessor as u64), "oos_call accessor={accessor:#x} role={}", role_of(accessor).is_some());
-    let key = role_of(accessor)?;
-    let prev = natives::prev_status_kind(accessor, 0);
-    let status_now = natives::status_kind(accessor);
-    let motion = natives::motion_kind(accessor);
+    let key = owner.role()?;
+    let prev = natives::prev_status_kind(owner.accessor()?, 0);
+    let status_now = natives::status_kind(owner.accessor()?);
+    let motion = natives::motion_kind(owner.accessor()?);
     let term = konst(C::TermContEscape);
-    let cont_escape = term != UNRESOLVED && natives::is_enable_transition_term(accessor, term);
+    let cont_escape = term != UNRESOLVED && natives::is_enable_transition_term(owner.accessor()?, term);
     let parry = PARRY_MOTION.load(Ordering::Acquire);
-    let escape = with(|cpu| {
+    let escape = owner.decide(|cpu| {
         let facts = OosFacts {
             left_shieldstun: cpu.ids.is(C::StatusGuardDamage, prev),
             shielding: status::shielding(&cpu.ids, status_now),
@@ -1568,7 +1611,7 @@ pub(crate) unsafe fn oos_after(accessor: usize) -> Option<i32> {
     if let Some(status) = escape {
         cpu_event!("oos_escape entry={} status={status} from={status_now} prev={prev}", key.entry);
     }
-    escape
+    escape.filter(|_| owner.accessor().is_some())
 }
 
 // ---- SPEC-cpu-01 and SPEC-cpu-06 hooks ------------------------------------------------------------------
@@ -1588,37 +1631,37 @@ unsafe fn term_on(accessor: usize, c: C) -> bool {
 }
 
 /// Everything a command query reads from the game, with no lock held.
-unsafe fn command_facts(accessor: usize, key: FighterKey) -> CmdFacts {
+unsafe fn command_facts(owner: FrameOwner, key: FighterKey) -> Option<CmdFacts> {
     let (px, py, pz) = (player_pos().0, player_pos().1, player_pos().2);
-    let (cx, cy, cz) = (natives::pos_x(accessor), natives::pos_y(accessor), natives::pos_z(accessor));
+    let (cx, cy, cz) = (natives::pos_x(owner.accessor()?), natives::pos_y(owner.accessor()?), natives::pos_z(owner.accessor()?));
     let distance = if player_pos_valid() { ((cx - px).powi(2) + (cy - py).powi(2) + (cz - pz).powi(2)).sqrt() } else { f32::INFINITY };
     let invalid = konst(C::WorkIntInvalidCatchFrame);
     let gravity = konst(C::KineticGravity);
-    let motion = natives::motion_kind(accessor);
-    let situation = natives::situation_kind(accessor);
-    let status = natives::status_kind(accessor);
+    let motion = natives::motion_kind(owner.accessor()?);
+    let situation = natives::situation_kind(owner.accessor()?);
+    let status = natives::status_kind(owner.accessor()?);
     let mut facts = CmdFacts {
         status,
         situation: crate::model::cpu::status::Situation::Other,
-        motion_frame: natives::motion_frame(accessor) as i32,
+        motion_frame: natives::motion_frame(owner.accessor()?) as i32,
         motion_is_dash: motion == DASH_MOTION.load(Ordering::Acquire),
         in_parry: motion == PARRY_MOTION.load(Ordering::Acquire),
-        invalid_catch_frame: if invalid != UNRESOLVED { natives::get_int(accessor, invalid) } else { 0 },
-        cont_dash: term_on(accessor, C::TermContDash),
-        cont_catch_dash: term_on(accessor, C::TermContCatchDash),
-        cont_attack_air: term_on(accessor, C::TermContAttackAir),
-        cont_throw_hi: term_on(accessor, C::TermContThrowHi),
+        invalid_catch_frame: if invalid != UNRESOLVED { natives::get_int(owner.accessor()?, invalid) } else { 0 },
+        cont_dash: term_on(owner.accessor()?, C::TermContDash),
+        cont_catch_dash: term_on(owner.accessor()?, C::TermContCatchDash),
+        cont_attack_air: term_on(owner.accessor()?, C::TermContAttackAir),
+        cont_throw_hi: term_on(owner.accessor()?, C::TermContThrowHi),
         kind: UNRESOLVED,
-        falling: gravity != UNRESOLVED && natives::sum_speed_y(accessor, gravity) < 0.0,
+        falling: gravity != UNRESOLVED && natives::sum_speed_y(owner.accessor()?, gravity) < 0.0,
         distance,
-        prev_status: natives::prev_status_kind(accessor, 0),
+        prev_status: natives::prev_status_kind(owner.accessor()?, 0),
     };
     // The situation and the fighter kind are classified under the lock (they need the table).
-    with(|cpu| {
+    owner.decide(|cpu| {
         facts.situation = crate::model::cpu::status::Situation::of(&cpu.ids, situation);
         facts.kind = cpu.fighters[key.index()].kind;
-    });
-    facts
+    })?;
+    Some(facts)
 }
 
 /// `ControlModule::get_command_flag_cat(accessor, category)`: the mash's bits (category 1) or the throw
@@ -1627,28 +1670,32 @@ unsafe fn command_facts(accessor: usize, key: FighterKey) -> CmdFacts {
 pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
     let _scope = HookScope::enter();
     bump(counts_index::COMMAND_FLAG);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor, category);
     let cat2 = category == konst(C::CatCommand2);
     if category == UNRESOLVED || (!cat2 && category != konst(C::CatCommand1)) {
         return original;
     }
-    let Some(origin) = crate::runtime::scene::receipt() else { return original };
-    let Some(key) = role_of(accessor) else { return original };
-    if !with(|cpu| cpu.wants_commands(key, cat2)).unwrap_or(false) {
+    let Some(owner) = incoming else { return original };
+    let Some(key) = owner.role() else { return original };
+    if !owner.decide(|cpu| cpu.wants_commands(key, cat2)).unwrap_or(false) {
         return original;
     }
-    let facts = command_facts(accessor, key);
-    let Some(out) = with(|cpu| cpu.command_flags(key, cat2, &facts)) else { return original };
+    let Some(facts) = command_facts(owner, key) else { return original };
+    let Some(out) = owner.decide(|cpu| cpu.command_flags(key, cat2, &facts)) else { return original };
     if let Some(status) = out.request_status {
+        let Some(accessor) = owner.accessor() else { return original };
         cpu_event!("command_request_status entry={} status={status} from={}", key.entry, natives::status_kind(accessor));
+        let Some(accessor) = owner.accessor() else { return original };
         natives::change_status_request(accessor, status);
     }
     if out.stop_playback {
         cpu_event!("playback_stop entry={}", key.entry);
-        reaction::observed(origin, key);
+        reaction::observed(owner.session, key);
     }
     if crate::runtime::export::wanted() {
-        let (queued, latched) = with(|cpu| cpu.mash_debug(key)).unwrap_or((false, false));
+        let (queued, latched) = owner.decide(|cpu| cpu.mash_debug(key)).unwrap_or((false, false));
+        let Some(accessor) = owner.accessor() else { return original };
         let status = natives::status_kind(accessor);
         let state = (u64::from(status as u32) << 20) ^ (u64::from(out.bits) << 2) ^ (u64::from(queued) << 1) ^ u64::from(latched);
         cpu_event_on_change!(
@@ -1663,7 +1710,7 @@ pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
             facts.situation
         );
     }
-    original | out.bits
+    if owner.accessor().is_some() { original | out.bits } else { original }
 }
 
 /// `ControlModule::get_attack_air_kind(accessor)`: the queued aerial's kind for a CPU body.
@@ -1671,14 +1718,16 @@ pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
 pub unsafe fn cpu_attack_air_kind_hook(accessor: usize) -> i32 {
     let _scope = HookScope::enter();
     bump(counts_index::AIR_KIND);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    let Some(key) = role_of(accessor) else { return original };
-    let kind = with(|cpu| cpu.attack_air_kind(key)).flatten();
+    let Some(owner) = incoming else { return original };
+    let Some(key) = owner.role() else { return original };
+    let kind = owner.decide(|cpu| cpu.attack_air_kind(key)).flatten();
     match kind {
         Some(k) => cpu_event_on_change!(ev::AIR_KIND, key.index(), Some(k as u32 as u64), "attack_air_kind entry={} kind={k} original={original}", key.entry),
         None => cpu_event_rearm!(ev::AIR_KIND, key.index()),
     }
-    kind.unwrap_or(original)
+    kind.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 /// `ControlModule::get_stick_dir(accessor)`: the attack angle of a CPU body.
@@ -1686,14 +1735,16 @@ pub unsafe fn cpu_attack_air_kind_hook(accessor: usize) -> i32 {
 pub unsafe fn cpu_stick_dir_hook(accessor: usize) -> f32 {
     let _scope = HookScope::enter();
     bump(counts_index::STICK_DIR);
+    let incoming = FrameOwner::capture(accessor);
     let original = call_original!(accessor);
-    let Some(key) = role_of(accessor) else { return original };
-    let angle = with(|cpu| cpu.attack_angle(key)).flatten();
+    let Some(owner) = incoming else { return original };
+    let Some(key) = owner.role() else { return original };
+    let angle = owner.decide(|cpu| cpu.attack_angle(key)).flatten();
     match angle {
         Some(a) => cpu_event_on_change!(ev::STICK_DIR, key.index(), Some(u64::from(a.to_bits())), "stick_dir entry={} angle={a:.3} original={original:.3}", key.entry),
         None => cpu_event_rearm!(ev::STICK_DIR, key.index()),
     }
-    angle.unwrap_or(original)
+    angle.filter(|_| owner.accessor().is_some()).unwrap_or(original)
 }
 
 /// The primary CPU's live accessor for the frame strip (SPEC-input-06 §5.1): resolved through the live manager and

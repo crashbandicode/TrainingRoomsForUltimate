@@ -542,3 +542,22 @@ fn cpu_native_writes_revalidate_the_pre_original_frame_and_practice() {
     }
     ordered(fun(&graph, "recorder::begin_playback"), &["owner.accessor().is_none()", "rr_host::slot_start_ledge"]);
 }
+
+#[test]
+fn independent_cpu_input_and_script_effects_recheck_the_incoming_owner() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    for name in ["cpu::cpu_stick_x_hook", "cpu::cpu_stick_y_hook", "cpu::cpu_check_button_on_hook",
+        "cpu::cpu_check_button_off_hook", "cpu::cpu_stick_x_no_clamp_hook", "cpu::cpu_stick_y_no_clamp_hook",
+        "cpu::cpu_shield_param_hook", "cpu::cpu_attack_air_kind_hook", "cpu::cpu_stick_dir_hook", "cpu::cpu_command_flag_hook"] {
+        ordered(fun(&graph, name), &["FrameOwner::capture(accessor)", "call_original!", "let Some(owner) = incoming"]);
+    }
+    ordered(fun(&graph, "cpu::cpu_sdi_hook"), &["FrameOwner::capture(accessor)", "natives::pos_x", "owner.decide",
+        "owner.accessor().is_some()", "*out = [x, y]"]);
+    ordered(fun(&graph, "cpu::di_before"), &["let incoming = FrameOwner::capture", "owner.decide", "owner.accessor()",
+        "natives::set_float(accessor, vx, x)", "owner.accessor()", "natives::set_float(accessor, vy, y)"]);
+    ordered(fun(&graph, "cpu::cpu_command_flag_hook"), &["command_facts(owner", "owner.decide", "owner.accessor()",
+        "natives::change_status_request", "owner.accessor().is_some()", "original | out.bits"]);
+    ordered(fun(&graph, "tech_adapter::di_before"), &["scene::receipt()", "natives::set_float(accessor, di.x",
+        "current(owned)", "now.attempt.id == owned.attempt.id", "scene::receipt()", "natives::set_float(accessor, di.y"]);
+    ordered(fun(&graph, "cpu_common::sub_guard_cont_hook"), &["FrameOwner::capture", "original(fighter)", "cpu::oos_after(owner)", "change(fighter"]);
+}

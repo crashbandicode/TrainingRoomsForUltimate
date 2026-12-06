@@ -639,6 +639,7 @@ pub(super) unsafe fn di_before(accessor: usize) -> bool {
     if !tech_ready() {
         return false;
     }
+    let Some(origin) = crate::runtime::scene::receipt() else { return false };
     let Some(slot) = OWNED.try_lock() else {
         return false;
     };
@@ -652,8 +653,14 @@ pub(super) unsafe fn di_before(accessor: usize) -> bool {
     let Some(di) = owned.launch.di else {
         return false;
     };
+    if crate::runtime::scene::receipt() != Some(origin) { return false; }
     natives::set_float(accessor, di.x, owned.prepared.di_x);
-    natives::set_float(accessor, di.y, owned.prepared.di_y);
+    if crate::runtime::scene::receipt() == Some(origin) && current(owned) == Ok(accessor)
+        && OWNED.try_lock().is_some_and(|slot| slot.as_ref().is_some_and(|now|
+            now.owner == owned.owner && now.attempt.id == owned.attempt.id && now.phase == Phase::Flying))
+        && crate::runtime::scene::receipt() == Some(origin) {
+        natives::set_float(accessor, di.y, owned.prepared.di_y);
+    }
     true
 }
 
