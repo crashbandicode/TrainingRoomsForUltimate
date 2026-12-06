@@ -342,7 +342,7 @@ fn cpu01_dash_attack_sequence() {
     let run = pads(&mut cpu, key, &ready);
     assert_eq!((run.buttons, run.stick_x), (0, 1.0), "native dash starts with a forward flick");
     assert_eq!(cpu.command_flags(key, false, &ready), Default::default());
-    let in_dash = CmdFacts { actionable: true, motion_is_dash: true, ..facts(dash) };
+    let in_dash = CmdFacts { actionable: true, ..facts(dash) };
     assert_eq!(cpu.fighters[key.index()].mash.queue.current(), Some(Action::DASH_ATTACK));
     let attack = pads(&mut cpu, key, &in_dash);
     assert_eq!(attack.buttons, ATTACK);

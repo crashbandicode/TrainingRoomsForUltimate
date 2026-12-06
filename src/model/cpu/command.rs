@@ -12,8 +12,6 @@ pub struct CmdFacts {
     pub status: i32,
     pub situation: Situation,
     pub motion_frame: i32,
-    /// The motion kind is `dash`.
-    pub motion_is_dash: bool,
     /// The motion kind is `just_shield_off` (a parry).
     pub in_parry: bool,
     pub invalid_catch_frame: i32,
@@ -40,7 +38,6 @@ impl Default for CmdFacts {
             status: 0,
             situation: Situation::Other,
             motion_frame: 0,
-            motion_is_dash: false,
             in_parry: false,
             invalid_catch_frame: 0,
             cont_dash: false,
@@ -174,5 +171,4 @@ impl Mash {
         }
         out
     }
-
 }
