@@ -7,11 +7,7 @@ use super::{btt, btt_camera, chords, cpu, cpu_level, edge_juggle, egg_zone, game
 pub(crate) enum Reset { Passed, Destroyed, Waiting }
 
 pub(crate) fn end(owner: crate::runtime::scene::Session) {
-    let owner_valid = match owner.scene() {
-        crate::model::scene::Scene::Training => crate::runtime::scene::is_native_training(),
-        crate::model::scene::Scene::Lobby => crate::runtime::scene::waiting_room_now(),
-    };
-    btt_camera::end_practice(owner_valid);
+    btt_camera::end_practice(owner);
     for activity in Activity::ALL {
         match activity {
             Activity::Recording => recorder::end_practice(),

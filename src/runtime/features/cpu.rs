@@ -589,7 +589,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             && unsafe { ((a0 + FIGHTER_KIND_FIELD) as *const i32).read() } != konst(C::KindNana);
         if primary_p1 {
             let want_camera = super::btt_camera::update_placement();
-            unsafe { super::btt_camera::frame(want_camera) };
+            unsafe { super::btt_camera::frame(origin, want_camera) };
         }
         // The Eggs-ercise CPU target's player tag: the game turns its flag off for the placed CPU, so when the pass just run asked
         // for it (`hide_cpu::keep_cursor`) the flag is written on again, the one write after the placement.
@@ -1244,9 +1244,9 @@ unsafe fn stage_class_now() -> StageClass {
 }
 
 /// Write the fixed centre into the camera manager (`manager + 0xbd0`, three floats of the game's vector).
-unsafe fn write_camera_centre(manager: usize, centre: Option<[f32; 3]>) {
+unsafe fn write_camera_centre(owner: crate::runtime::scene::Session, manager: usize, centre: Option<[f32; 3]>) {
     if let (Some(centre), true) = (centre, manager != 0) {
-        super::btt_camera::write_centre(manager, centre);
+        super::btt_camera::write_centre(owner, manager, centre);
     }
 }
 
@@ -1256,6 +1256,7 @@ unsafe fn write_camera_centre(manager: usize, centre: Option<[f32; 3]>) {
 #[skyline::hook(offset = sites_pkg2::CAMERA_MODE_HOOK_OFFSET, inline)]
 pub unsafe fn cpu_camera_mode_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let _scope = HookScope::enter();
+    let Some(owner) = crate::runtime::scene::receipt() else { return; };
     let mode = ctx.registers[1].w() as i32;
     if mode != tech::CAMERA_MODE_FIXED || crate::runtime::scene::current().is_none() {
         return;
@@ -1264,9 +1265,9 @@ pub unsafe fn cpu_camera_mode_hook(ctx: &mut skyline::hooks::InlineCtx) {
     let class = stage_class_now();
     // Break the Targets holds the Fixed camera: the game's own centre goes in, not Hide Tech's (an atomic, read before the lock).
     let held = super::btt_camera::holding();
-    let centre = with(|cpu| cpu.camera_mode(class, mode, held)).flatten();
+    let centre = with(|cpu| crate::runtime::scene::PRACTICE.owns(owner).then(|| cpu.camera_mode(class, mode, held)).flatten()).flatten();
     cpu_event!("camera_mode mode={mode} class={class:?} stage={} write={centre:?}", natives::stage_id());
-    write_camera_centre(manager, centre);
+    write_camera_centre(owner, manager, centre);
 }
 
 /// The Training fixed-camera setup (`values` first field: the centre the game uses). The centre is remembered as
@@ -1275,18 +1276,20 @@ pub unsafe fn cpu_camera_mode_hook(ctx: &mut skyline::hooks::InlineCtx) {
 #[skyline::hook(offset = sites_pkg2::FIXED_CAMERA_SETUP_HOOK_OFFSET)]
 pub unsafe fn cpu_camera_setup_hook(unused: usize, values: *const [f32; 3]) {
     let _scope = HookScope::enter();
+    let origin = crate::runtime::scene::receipt();
+    let camera = origin.map(|_| super::btt_camera::manager());
     call_original!(unused, values);
+    let Some(owner) = origin else { return; };
+    if crate::runtime::scene::receipt() != Some(owner) || camera != Some(super::btt_camera::manager()) { return; }
     if values.is_null() || crate::runtime::scene::current().is_none() {
         return;
     }
     let game = values.read();
     let class = stage_class_now();
     let held = super::btt_camera::holding();
-    let centre = with(|cpu| cpu.camera_setup(class, game, held)).flatten();
+    let centre = with(|cpu| crate::runtime::scene::PRACTICE.owns(owner).then(|| cpu.camera_setup(class, game, held)).flatten()).flatten();
     cpu_event!("camera_setup game={game:?} class={class:?} stage={} write={centre:?}", natives::stage_id());
-    let slot = (game::text_base() + sites_pkg2::CAMERA_MANAGER_SLOT_OFFSET) as *const *const usize;
-    let manager = if slot.read().is_null() { 0 } else { slot.read().read() };
-    write_camera_centre(manager, centre);
+    if let Some(manager) = camera { write_camera_centre(owner, manager, centre); }
 }
 
 /// Return only the value this session borrowed, while the native owner is current.

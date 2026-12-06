@@ -97,7 +97,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
     ordered(fun(&graph, "scene::depart"), &["session::end(end.owner)", "PRACTICE.finish(end)"]);
 
     let dispatch = fun(&graph, "session::end");
-    ordered(dispatch, &["btt_camera::end_practice(owner_valid)", "for activity in Activity::ALL { match activity {"]);
+    ordered(dispatch, &["btt_camera::end_practice(owner)", "for activity in Activity::ALL { match activity {"]);
     for (index, &(_, name, revocations)) in owners.iter().enumerate() {
         let arm = format!("Activity::{name} =>");
         let first = find(&dispatch.body, &arm).unwrap_or_else(|| panic!("unhandled activity {name}")) + lex(&arm).len();
@@ -142,9 +142,9 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("lobby/training/practice.rs#practice::forget", &["clear_scenario_lease()", "OWNED.lock().retire()"][..]),
         ("p1::end_practice", &["cpu_pilot::end_practice()"][..]),
         ("cpu_pilot::end_practice", &["READ_WANTED.store(0", "clear_output()"][..]),
-        ("btt_camera::end_practice", &["RETIRED.store(true", "HOLD.store(false", "OWNERS.clear()", "restore_native(owner_valid)"][..]),
-        ("btt_camera::restore_native", &["if !USABLE.load", "if owner_valid { manager() } else { 0 }",
-            "MODE_LOAN.restore", "CENTRE_LOANS.iter().enumerate()", "loan.restore"][..]),
+        ("btt_camera::end_practice", &["RETIRED.store(true", "HOLD.store(false", "OWNERS.clear()", "MODE_ACCESS.return_loan(|| restore_native(owner))"][..]),
+        ("btt_camera::restore_native", &["if !USABLE.load", "retiring_camera(owner)", "MODE_LOAN.restore", "CENTRE_ACCESS.return_loan(|| restore_centre(owner))"][..]),
+        ("btt_camera::restore_centre", &["CENTRE_OWNER.compare_exchange(owner.serial()", "CENTRE_LOANS.iter().enumerate()", "retiring_camera(owner)", "loan.restore"][..]),
         ("stage_hazards::observe_mode", &["RULE_LOAN.load", "RULE_ACCESS.return_loan(release_rule)"][..]),
         ("stage_hazards::release_rule", &["RULE_LOAN.swap(0", "flag.read_volatile()", "flag.write_volatile(original)"][..]),
     ] {
@@ -400,4 +400,17 @@ fn training_speed_rechecks_objects_after_native_ui_calls() {
     ordered(fun(&graph, "game_speed::hud_icon"), &["scene::receipt() != Some(origin)", "native::HUD_CHAIN",
         "current_hud() != Some(hud)", "play(menu + icon.anim", "current_hud() != Some(hud)",
         "field::write_unchecked::<u8>(hud, hud::SHOWN"]);
+}
+
+#[test]
+fn camera_mode_and_centre_keep_their_issuing_manager_across_native_reentry() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "btt_camera::frame"), &["MODE_ACCESS.enter", "scene::receipt() != Some(owner)",
+        "if !current_camera(owner, manager)", "natives::change_active_camera(manager, to)", "current_camera(owner, manager)",
+        "retiring_camera(owner) != manager", "MODE_LOAN.remember", "if !current_camera(owner, manager)"]);
+    ordered(fun(&graph, "btt_camera::write_centre"), &["CENTRE_ACCESS.enter", "if !current_camera(owner, camera)",
+        "field.read_volatile()", "loan.remember", "if current_camera(owner, camera)", "field.write_volatile(value)"]);
+    ordered(fun(&graph, "cpu::cpu_camera_setup_hook"), &["let origin = crate::runtime::scene::receipt()",
+        "btt_camera::manager()", "call_original!", "scene::receipt() != Some(owner)", "btt_camera::manager()", "values.read()",
+        "write_camera_centre(owner, manager, centre)"]);
 }

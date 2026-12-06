@@ -805,7 +805,7 @@ fn egg_zone_camera_tracks_the_live_wizard() {
     let on_frame = item(&cpu, "extern \"C\" fn on_frame(");
     let hitbox = on_frame.find("features::hitbox::frame(").unwrap();
     let placement = on_frame.find("btt_camera::update_placement(").unwrap();
-    let render = on_frame.find("btt_camera::frame(want_camera)").unwrap();
+    let render = on_frame.find("btt_camera::frame(origin, want_camera)").unwrap();
     assert!(hitbox < placement && placement < render);
 }
 
@@ -1374,23 +1374,23 @@ fn trace_review_restores_only_the_camera_it_borrowed() {
     let owner = "p.manager == manager && stage == Some((p.scene, p.stage))";
     assert!(pass.contains("let stage = scene.filter(|_| manager != 0"));
     assert!(pass.contains(owner));
-    assert!(pass.contains("review_camera(want_review, stage, manager, same_camera)"));
+    assert!(pass.contains("review_camera(owner, want_review, stage, manager, same_camera)"));
     assert!(pass.contains("let mode = (manager != 0 && scene.is_some()).then("));
     assert!(pass.contains("if let (Some(review), Some(model::FIXED)) = (review, mode)"));
     let restore = item(&camera, "unsafe fn review_camera(");
     assert!(restore.contains("(false, previous) => {"));
     assert!(restore.contains("if let Some(p) = previous"));
-    assert!(restore.contains("write_centre(manager, p.saved)"));
+    assert!(restore.contains("write_centre(p.owner, manager, p.saved)"));
     let (_, after_native) = pass.split_once("natives::change_active_camera(manager, to)").unwrap();
     assert!(after_native.contains("if to == model::FIXED && review.is_none()"));
     assert!(after_native.contains("if let Some(p) = same_camera"));
-    assert!(after_native.contains("write_centre(manager, p.saved)"));
+    assert!(after_native.contains("write_centre(p.owner, manager, p.saved)"));
 
     let fit = item(&camera, "unsafe fn frame_review(");
     let (before_recheck, after_recheck) = fit.split_once("if !super::target_trace::camera_frame_current(&frame) { return; }").unwrap();
     assert!(!before_recheck.contains(".write_volatile("));
     assert!(!before_recheck.contains("write_centre("));
-    assert!(after_recheck.contains("write_centre(review.manager, next)"));
+    assert!(after_recheck.contains("write_centre(review.owner, review.manager, next)"));
     let write = item(&camera, "pub(super) unsafe fn write_centre(");
     assert!(write.find("loan.remember(").unwrap() < write.find("field.write_volatile(value)").unwrap());
 }
