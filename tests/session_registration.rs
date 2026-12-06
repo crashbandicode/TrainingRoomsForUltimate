@@ -110,7 +110,8 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("btt_camera::end_practice", &["RETIRED.store(true", "HOLD.store(false", "OWNERS.clear()", "restore_native(owner_valid)"][..]),
         ("btt_camera::restore_native", &["if !USABLE.load", "if owner_valid { manager() } else { 0 }",
             "MODE_LOAN.restore", "CENTRE_LOANS.iter().enumerate()", "loan.restore"][..]),
-        ("stage_hazards::observe_mode", &["RULE_LOAN.compare_exchange", "flag.read_volatile()", "flag.write_volatile(original)"][..]),
+        ("stage_hazards::observe_mode", &["RULE_LOAN.load", "RULE_ACCESS.retire(release_rule)"][..]),
+        ("stage_hazards::release_rule", &["RULE_LOAN.swap(0", "flag.read_volatile()", "flag.write_volatile(original)"][..]),
     ] {
         ordered(fun(&graph, name), expressions);
     }
@@ -205,7 +206,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
     ordered(fun(&graph, "stage_hazards::poll"), &["RULE_LOAN.load", "observe_mode(scene.or_else(scene::stage_eligible))"]);
     ordered(fun(&graph, "scene::stage_eligible"), &["eligible_with", "lobby_active()", "live.menu.lobby_practice"]);
     ordered(early, &["scene::stage_eligible()", "observe_mode(scene)", "rule_byte(published::stage_hazards(), scene.is_some())",
-        "RULE_LOAN.store", ".write_volatile(byte)"]);
+        "RULE_ACCESS.enter(release_rule)", "RULE_LOAN.store", "scene::stage_eligible() != scene", ".write_volatile(byte)"]);
     assert!(find(&early.body, "scene::receipt()").is_none(), "StageLoad is admitted before P1");
 }
 
