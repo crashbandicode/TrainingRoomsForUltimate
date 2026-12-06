@@ -103,6 +103,7 @@ unsafe fn return_sleep(owner: scene::Session) {
 }
 
 pub(super) fn end_practice(owner: scene::Session) {
+    if !tech_ready() { return; }
     SLEEP_ACCESS.return_loan(|| unsafe { return_sleep(owner) });
 }
 

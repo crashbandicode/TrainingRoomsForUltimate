@@ -42,6 +42,8 @@ const BOUNDARIES: &[Boundary] = &[
     // BTT advances the same read-only walk from its own primary fighter pass.
     Boundary { function: "tech::snap_scan", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::frame", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
+    // Only the installed Tech wizard can borrow P1 sleep; its teardown owns the wake.
+    Boundary { function: "tech_adapter::end_practice", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::di_before", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::pending_decision", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::confirm_decision", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
