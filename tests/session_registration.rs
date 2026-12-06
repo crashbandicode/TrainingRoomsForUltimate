@@ -546,11 +546,11 @@ fn an_interrupted_wing_returns_only_flags_raised_on_its_own_body() {
     ordered(fun(&graph, "states::end_practice"), &["wing::end(owner)", "for cell in &BUFF_ACC", "for cell in &UNWIND"]);
     ordered(fun(&graph, "wing::update"), &["wing.access.enter(", "!same_actor(owner, raw.object_id, raw.accessor, false)",
         "!natives::is_flag(raw.accessor, flag)", "same_actor(owner, raw.object_id, raw.accessor, false)",
-        "wing.raised.fetch_or", "natives::set_flag(raw.accessor, true, flag)", "if release { wing.restore(owner)"]);
+        "wing.raised.fetch_or", "natives::set_flag(raw.accessor, true, flag)", "if release { wing.return_raised_wing_flags(owner)"]);
     ordered(fun(&graph, "wing::same_actor"), &["permission(owner, returning)", "n::object_is_active(object)",
         "n::object_accessor(object) == accessor", "natives::battle_object_id(accessor) == object",
         "natives::fighter_kind(accessor)", "permission(owner, returning)"]);
-    ordered(fun(&graph, "wing::end"), &["wing.access.return_loan", "wing.restore(owner)"]);
+    ordered(fun(&graph, "wing::end"), &["wing.access.return_loan", "wing.return_raised_wing_flags(owner)"]);
 }
 
 #[test]
