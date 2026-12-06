@@ -1769,3 +1769,57 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
         .replace("// READ", source(&state, "pub fn read_while_current"));
     super::roster_request_handoff::run_fixture("session-collision-joint", &fixture);
 }
+
+#[test]
+fn native_reaction_term_stops_at_the_original_frame_owner() {
+    let cpu = include_str!("../src/runtime/features/cpu.rs");
+    let reaction = include_str!("../src/runtime/features/cpu_reaction.rs");
+    let recorder = include_str!("../src/runtime/features/recorder.rs");
+    let scene = include_str!("../src/runtime/scene.rs");
+    let roles = include_str!("../src/model/cpu/role.rs").split("#[cfg(test)]").next().unwrap();
+    let clock = include_str!("../src/model/practice_session.rs").split("#[cfg(test)]").next().unwrap();
+    let rng = include_str!("../src/model/cpu/rng.rs").split("#[cfg(test)]").next().unwrap();
+    let command = include_str!("../src/model/cpu/command.rs");
+    let model_reaction = include_str!("../src/model/cpu/reaction.rs");
+    let record_model = include_str!("../src/model/recording.rs");
+
+    let frame = item(cpu, "pub(crate) struct FrameOwner {");
+    let implementations = item(cpu, "impl FrameOwner {");
+    let block = super::roster_request_handoff::block;
+    let mut methods = ["pub(super) fn capture(", "fn role(", "fn decide<", "pub(crate) fn accessor("]
+        .map(|method| block(implementations, method)).join("\n");
+    if implementations.contains("unsafe fn actionable(self)") {
+        methods.push('\n');
+        methods.push_str(block(implementations, "unsafe fn actionable(self)"));
+    }
+    let owner = format!("{frame}\nimpl FrameOwner {{\n{methods}\n}}");
+    let terms = ["unsafe fn term_on(accessor:", "pub(crate) unsafe fn actionable(accessor:"]
+        .map(|head| item(cpu, head)).join("\n");
+    let actionable = cpu.find("const ACTIONABLE_TERMS:").map_or("", |start| {
+        let source = &cpu[start..];
+        let end = source.find("];").expect("ACTIONABLE_TERMS array terminator");
+        &source[..end + 2]
+    });
+    let pad = ["unsafe fn reaction_pad(", "unsafe fn write_controller("]
+        .map(|head| item(recorder, head)).join("\n");
+    let command_facts = ["pub struct CmdFacts {", "impl Default for CmdFacts {"]
+        .map(|head| item(command, head)).join("\n");
+    let inject = ["#[derive(Clone, Copy, Debug, PartialEq)]\npub struct Inject {", "impl Inject {"]
+        .map(|head| item(record_model, head)).join("\n");
+    let guarded_commit = &(member(model_reaction, "pub fn in_reaction_session<").to_owned() + "\n    }");
+
+    let fixture = include_str!("support/session_reaction_runtime.rs")
+        .replace("// PRACTICE_CLOCK", clock)
+        .replace("// ROLE_TABLE", roles)
+        .replace("// RNG", rng)
+        .replace("// COMMAND_FACTS", &command_facts)
+        .replace("// INJECT", &inject)
+        .replace("// RUNTIME_RECEIPT", item(scene, "pub(crate) fn receipt("))
+        .replace("// REACTION_SESSION", guarded_commit)
+        .replace("// FRAME_OWNER", &owner)
+        .replace("// ACTIONABLE_CONSTANT", actionable)
+        .replace("// TERM_AND_ACTIONABLE", &terms)
+        .replace("// CPU_REACTION", reaction)
+        .replace("// RECORDER_PAD", &pad);
+    super::roster_request_handoff::run_fixture("native-reaction-frame-owner", &fixture);
+}
