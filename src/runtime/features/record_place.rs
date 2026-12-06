@@ -122,6 +122,7 @@ fn save_name(engine: &Engine, ticket: u32) -> &str {
 }
 
 struct Start {
+    origin: Option<rr_host::Work>,
     sync: Sync,
     kind: StartKind,
     stage: Option<Stage>,
@@ -218,6 +219,7 @@ pub(super) fn installed() -> bool {
 impl Start {
     fn new(plans: [Plan; 2], count: u16, kind: StartKind, stage: Option<Stage>) -> Self {
         Self {
+            origin: rr_host::Work::current(),
             sync: Sync::new(plans, count),
             kind,
             stage,
@@ -252,6 +254,15 @@ fn clear_engine(engine: &mut Engine) {
         engine.kept = Kept::new();
         CANCEL_LOAD.store(false, Ordering::Release);
         WAKE.store(0, Ordering::Release);
+    } else if let Some(Session::Start(start)) = engine.session.as_ref().filter(|session|
+        matches!(session, Session::Start(Start { kind: StartKind::Record { .. }, origin, .. }) if !origin.is_some_and(rr_host::Work::live))) {
+        if start.origin.is_some_and(|work| scene::PRACTICE.owns(work.session)) {
+            WAKE.fetch_or(u8::from(start.slept[0]) | u8::from(start.slept[1]) << 1, Ordering::AcqRel);
+        }
+        engine.session = None;
+        HOLDING.store(false, Ordering::Release);
+        ACTIVE.store(false, Ordering::Release);
+        announce(false);
     } else if CANCEL_LOAD.swap(false, Ordering::AcqRel) {
         if let Some(Session::Start(Start { kind: StartKind::Load, slept, .. })) = &engine.session {
             let mask = u8::from(slept[0]) | u8::from(slept[1]) << 1;
@@ -479,6 +490,7 @@ unsafe fn give_live(start: &Start) {
             rr_host::set_record_role(if *recorded == Who::Cpu { Role::Cpu } else { Role::Player });
             super::recording_host::seed_take_track(recorder::cpu_body());
             rr_host::note_record_start(rr_host::RecordStart { poses, speeds: [(0.0, 0.0); 2] });
+            if !start.origin.is_some_and(|work| work.live() && scene::receipt() == Some(work.session)) { return; }
             rr_host::on_chords(true, false, false);
             rr_host::cpu_role_begin_placed();
             notices::clear(NOTICE);

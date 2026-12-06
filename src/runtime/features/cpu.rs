@@ -424,6 +424,25 @@ pub(super) fn role_of(accessor: usize) -> Option<FighterKey> {
         })
 }
 
+/// A command query produces the existing mash decision. The AI epilogue owns its delivery.
+pub(super) mod reaction {
+    use super::{FighterKey, CPU};
+    use crate::runtime::scene::{self, Request, Session, PRACTICE};
+
+    static MASH_STOP: Request = Request::new();
+
+    pub(super) fn observed(owner: Session, key: FighterKey) {
+        MASH_STOP.post(&PRACTICE, owner, key.index() as u8);
+    }
+
+    pub(in crate::runtime::features) fn interrupt(session: Session, key: FighterKey, accessor: usize) -> bool {
+        MASH_STOP.peek(&PRACTICE) == Some(key.index() as u8) && scene::receipt() == Some(session)
+            && CPU.lock().as_ref().is_some_and(|cpu| cpu.roles.accessor_of(Some(cpu.scene), key) == Some(accessor))
+    }
+
+    pub(in crate::runtime::features) fn clear(owner: Session) { MASH_STOP.clear_for(owner); }
+}
+
 /// Native aerial drift is the current reaction input source.
 pub(super) unsafe fn reaction_contribution(session: crate::runtime::scene::Session, key: FighterKey,
     accessor: usize, stock: crate::model::recording::Inject) -> Option<crate::model::recording::Inject> {
@@ -1580,6 +1599,7 @@ pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
     if category == UNRESOLVED || (!cat2 && category != konst(C::CatCommand1)) {
         return original;
     }
+    let Some(origin) = crate::runtime::scene::receipt() else { return original };
     let Some(key) = role_of(accessor) else { return original };
     if !with(|cpu| cpu.wants_commands(key, cat2)).unwrap_or(false) {
         return original;
@@ -1592,8 +1612,7 @@ pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
     }
     if out.stop_playback {
         cpu_event!("playback_stop entry={}", key.entry);
-        // Playback Mash Interrupt: the running playback stops (package 4's recorder).
-        recorder::interrupt_playback();
+        reaction::observed(origin, key);
     }
     if crate::runtime::export::wanted() {
         let (queued, latched) = with(|cpu| cpu.mash_debug(key)).unwrap_or((false, false));

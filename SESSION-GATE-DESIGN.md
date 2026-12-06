@@ -54,12 +54,29 @@ All symbols refer to the released tree. “No handler” means the corresponding
 
 | Operator clause | Design | Test |
 |---|---|---|
-| “there should be a general gate for things that run” | Practice owner and explicit list of participants with producer/consumer admission | `every_activity_ends_with_its_session` |
+| “there should be a general gate for things that run” | Practice owner and explicit list of participants with producer/consumer admission | `every_registered_participant_retires_inside_the_native_departure_barrier`, `asynchronous_start_and_game_consumers_check_the_current_practice_receipt` |
 | “so they don't continue outside of training or stop when training ends” | Synchronous revocation and stamped late effects | `departed_work_cannot_act_in_a_new_session`, `outside_practice_cannot_start_work` |
-| “A real match, offline or online, is never a practice session.” | Native tuple plus entry lifetime in the shared admission path | `a_real_match_ko_cannot_start_a_restore` |
+| “A real match, offline or online, is never a practice session.” | Native tuple plus entry lifetime in the shared admission path | `real_match_ko_cannot_consume_old_save_or_load_with_autoload_on` |
 | “A TAKE IN PROGRESS IS DISCARDED, not kept, when the session is reset (L+R+A Reset Positions or the native Training reset) or ends.” | Recording worker has a discard distinct from player Stop/Save | `reset_discards_an_open_take`, `ending_practice_discards_an_open_take` |
 | “Playback in progress ends.” | Both role players, slot cursors, delay/tail, loop, and restart tickets invalidated | `reset_retires_both_roles_and_loop_requests` |
-| “behaviour must be the same in Training and in the waiting room” | Run one transition table for both admissions and reset adapters | `training_and_waiting_share_activity_lifetimes` |
-| “a game hook never blocks on a plugin lock” | Atomic revocation and owner-side cleanup | Existing `hook_locks` and `lock_order` gates plus late worker publication case |
+| “behaviour must be the same in Training and in the waiting room” | Run one transition table for both admissions and reset adapters | `departed_work_cannot_act_in_a_new_session`, `explicit_start_clears_the_set_and_preserves_lifetime_results` |
+| “a game hook never blocks on a plugin lock” | Atomic revocation and owner-side cleanup | `no_plugin_thread_reaches_a_lock_a_hook_takes`, `macro_frame_menu_reads_are_nonblocking_and_blocking_edit_seeds_fail` |
 
 Primary approved this design at 00:12:11Z. The operator’s subsequent external Load ruling at 00:22:59Z supersedes the original third ruling. The approved exceptions and player-facing policies are in [Decisions](docs/DECISIONS.md#practice-session-lifetime-operator-2026-12-05).
+
+## Native values held across frames
+
+A native setter belongs to its practice session even when its destination outlives both fighters. The release code resolves the current native owner again and compares both its address and the last value TrainingRooms wrote. The comparison leaves a replacement object's values and later writes by the game intact.
+
+| Owner | Fields and original value | End of ownership |
+|---|---|---|
+| CPU shield | The shared CommonParams shield damage multiplier. Infinite Shield borrows its original float bits before setting zero. | Restore the original bits while the same parameter object contains zero. A new native fill establishes a new owner. |
+| Game speed and One Frame | Process rate code, update rate, the owned step and pause bits, step flag, Training mode slot and applied speed, Training menu speed, and modified two-byte slow slots. | Release each changed value under its native owner. Unrelated pause bits survive. The waiting-room speed returns to x1 and withdraws the pending extra pass. A destroyed or replaced scene-local object has no eligible restore target. |
+| Camera and Hide Tech | Active camera mode and the three centre coordinates changed by placement, Trace Review or Hide Tech. | Re-resolve the camera manager and return the held fields. The optional camera native grant protects the restore. Published ownership, camera requests and the held flag clear at departure even when a replacement camera exists. |
+| Stage Hazards | The stage loader's process-wide rule byte. This sole pre-entry owner requires the native Training tuple or the supported waiting tuple with practice enabled. | Return the original when the load is abandoned or the owner ends, provided the byte still holds the value applied by the plugin. The first local VS fighter samples the current game's rule. |
+| Body and HUD overrides | Role-owned CPU hide, cursor, panels, colors, and P1 pilot pad output. The body and layout hooks hold an identity, and the controller is filled per poll. | Withdraw published output. Resolve fresh roles and layouts before further writes. Drop old notice requests and durations by session serial before the next HUD read. |
+| Match and Vault observer | Native match recording and Vault replay samples retain their original archive lifetime. | The observer continues collecting the game's replay. Practice actor commands run in the separate, receipt-checked callback after the native frame. |
+
+The primary approved the native-field inventory and early StageLoad owner at 00:35:35Z and 00:44:55Z. The optional camera grant at release was approved at 01:06:04Z. The role-scoped CPU input contribution is reached after exclusive pad owners. A playing CPU macro with Playback Mash Interrupt enabled can consult the read-only interrupt decision, with another live session check before stopping the run. The interface rulings were posted at 00:46:56Z and 01:02:42Z.
+
+Player-initiated P1 and CPU fighter cycles, menu changes, setup replay and Mii changes share busy admission for both playback roles and unfinished takes. The owner of an actual replay mismatch, clip reload or saved costume restore can complete its own accepted transaction. Only an accepted external load discards a take. A rejected request, an activity's own start warp and returning home from its preview retain their established behavior.

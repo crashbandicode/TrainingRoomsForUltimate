@@ -29,7 +29,9 @@ fn role_fighter(role: Role) -> Option<crate::model::move_names::FighterId> {
     }
 }
 
-pub fn on_chords(cpu: super::recorder::Body, record: bool, play_player: bool, play_cpu: bool) {
+pub fn on_chords(session: crate::runtime::scene::Session, cpu: super::recorder::Body, record: bool, play_player: bool, play_cpu: bool) {
+    if !(record || play_player || play_cpu) { return; }
+    let Some(origin) = rr_host::Work::current().filter(|work| work.session == session) else { return };
     rr_host::set_fighter_reader(role_fighter);
     // A Record that starts keeps both fighters as they are now: the start save is where the macro starts
     // (RECORDING-REDESIGN, "Start save"), and the macro keeps the recorded role's speed (PLAY-MOMENTUM).
@@ -40,7 +42,9 @@ pub fn on_chords(cpu: super::recorder::Body, record: bool, play_player: bool, pl
         unsafe { seed_take_track(Some(cpu)); }
         rr_host::post_record_start(start, fighter);
     }
-    rr_host::on_chords(record, play_player, play_cpu);
+    if origin.live() && crate::runtime::scene::receipt() == Some(session) {
+        rr_host::on_chords(record, play_player, play_cpu);
+    }
 }
 
 /// A take starts: both fighters' state now, read with the capture's sampler, so the take's first frame has it.

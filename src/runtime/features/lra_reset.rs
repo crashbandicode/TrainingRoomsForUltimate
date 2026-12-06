@@ -47,7 +47,7 @@ pub unsafe fn reset_check(ctx: &mut InlineCtx) {
     let after = step.write.unwrap_or(facts.x8);
     // Retire a take when the native reset passes, including Training with no CPU to initialize.
     if lra_reset::reset_passes(after, facts.native_training) {
-        crate::engine::rr_host::clear_playback(crate::model::input_delay::Clear::TrainingReset);
+        super::recorder::clear_playback(crate::model::input_delay::Clear::TrainingReset);
         lra_reset::RESET_OWED.owe();
     }
     if step.post_notice && !editor {

@@ -165,12 +165,10 @@ fn body<'a>(src: &'a str, start: &str) -> &'a str {
     &src[at..at + src[at..].find("\n}\n").expect("end of the function")]
 }
 
-/// Every function a hook reaches (the fighter frame's `on_frame`, the input stage's `input`, the AI service's
-/// `ai_process_begin`) and what they call.
+/// Follow the retained practice fighter and input entry points to their nonallocating helpers.
 const HOOK_PATHS: &[&str] = &[
     "pub(crate) unsafe fn on_frame(",
     "pub(crate) unsafe fn input(",
-    "unsafe fn ai_process_begin(",
     "fn gate<",
     "unsafe fn pair_diagnostic(",
     "unsafe fn entry_details(",
@@ -186,12 +184,8 @@ const HOOK_PATHS: &[&str] = &[
     "unsafe fn sample_flags(",
     "unsafe fn think(",
     "unsafe fn snapshot(",
-    "fn stage_evidence(",
-    "fn clear_stage(",
-    "fn cancel_stage_initialization(",
-    "unsafe fn stage_admission(",
-    "unsafe fn stage_live(",
-    "fn invalidate_stage(",
+    "fn clear_output(",
+    "unsafe fn result_mode(",
     "unsafe fn pair(",
     "unsafe fn entry(",
     "unsafe fn native(",
@@ -216,22 +210,16 @@ fn no_hook_path_of_the_fallback_allocates_or_opens_a_file() {
     assert!(PILOT.contains("use hos_lock::Mutex;") && !PILOT.contains("std::sync::Mutex"), "no lazily boxed std mutex in a hook");
 }
 
-/// Primary 2026-11-09 12:48Z (B's `rc6-bg-qp4` M5: `admission … scope lan_online_1v1 … "fim_mask":0,
-/// "gate":"fim_slot_not_unique"`, P1 stood still): the fallback's online 1v1 admission needs the local slot in its FIM mask,
-/// and only `cpu_pilot::input` sets it. The input stage returned before that call on every poll the delay does not act on
-/// (`input_delay::applies` is P1's poll in a Training scene only), so in an online match the mask stayed 0. The stage reaches
-/// the fallback on every poll that has a record: P1's Training poll after the delay (its pad goes in after the delay), and
-/// every other poll (any slot, any scene) before the stage returns.
+/// The fallback sees P1's mapped practice poll after Input Delay, and wider mapping traffic cannot emit its pad.
 #[test]
-fn the_fallback_sees_every_mapped_poll() {
+fn the_fallback_only_sees_the_mapped_practice_poll_after_the_delay() {
     let stage = body(include_str!("../src/runtime/features/input_delay.rs"), "fn apply(");
     let call = "crate::runtime::p1::input(slot as i32, out";
-    assert_eq!(stage.matches(call).count(), 2, "the delayed poll's call and the other polls' call:\n{stage}");
+    assert_eq!(stage.matches(call).count(), 1, "one practice pad writer");
     let gate = stage.find("if !input_delay::applies(slot as i32, scene::is_training()) {").expect("the delay's own gate");
-    let branch = &stage[gate..gate + stage[gate..].find("        return;\n    }").expect("the branch's return")];
-    assert!(branch.contains(call), "a poll the delay does not act on still reaches the fallback:\n{branch}");
-    assert!(!stage.contains("|| !input_delay::applies("), "no return before the fallback on a poll that has a record");
-    // The fallback itself decides per scene and slot; nothing in between filters the slot or the scene.
+    let retire = stage[gate..].find("return;").expect("nonpractice poll returns") + gate;
+    assert!(retire < stage.find("adapter.poll_with(").unwrap());
+    assert!(stage.find("*out = record").unwrap() < stage.find(call).unwrap());
     // `p1::input` is that file's last function (no newline after its brace, so `body` cannot cut it): its text is matched whole.
     let p1 = include_str!("../src/runtime/p1/mod.rs");
     assert!(
@@ -239,7 +227,8 @@ fn the_fallback_sees_every_mapped_poll() {
         "p1::input passes every poll to the fallback"
     );
     let input = body(PILOT, "pub(crate) unsafe fn input(");
-    assert!(input.contains("FIM_MASK.fetch_or(1usize << player_idx, Ordering::AcqRel);"), "{input}");
+    assert!(input.contains("if player_idx == 0 && scene.is_some() && !result {\n        FIM_MASK.store(1, Ordering::Release);"), "{input}");
+    assert!(body(PILOT, "unsafe fn current_scene(").contains("crate::runtime::scene::receipt()?"));
 }
 
 #[test]
@@ -249,13 +238,14 @@ fn the_file_work_runs_on_the_heartbeat() {
     assert!(body(PILOT, "fn read_request(").contains("let Some((request, kind)) = request() else { return };"));
     assert!(body(PILOT, "fn read_request(").contains("let planned = unsafe { plan(kind, &request.run) };"));
     let poll = body(PILOT, "unsafe fn poll_request(");
-    assert!(poll.contains("if state.polls % 60 == 1 {") && poll.contains("READ_WANTED.store(true, Ordering::Release);"));
+    assert!(poll.contains("if state.polls % 60 == 1 {") && poll.contains("READ_WANTED.store(binding.scene.key(), Ordering::Release);"));
     assert!(poll.contains("POSTED.try_lock().and_then(|mut posted| posted.take())"), "the hook never waits for the heartbeat");
     // The receipts are posted, and written by `service`.
     assert!(body(PILOT, "fn publish(").contains("post(Outgoing::Receipt {"));
     assert!(body(PILOT, "fn reject_pending(").contains("post(Outgoing::Rejected {"));
     let service = body(PILOT, "pub(crate) fn service(");
-    assert!(service.contains("while write_next() {}") && service.contains("if READ_WANTED.swap(false, Ordering::AcqRel) {"));
+    assert!(service.contains("while write_next() {}") && service.contains("READ_WANTED.swap(0, Ordering::AcqRel)"));
+    assert!(service.contains("PRACTICE.current().filter(|s| s.serial() == wanted)") && service.contains("read_request(origin)"));
     assert!(body(PILOT, "fn write_next(").contains("write_receipt(run, reason, &value);"));
     // The lock-free runtime (step 3): the heartbeat pops the hook's receipts from a lock-free ring, never under a lock.
     assert!(body(PILOT, "fn next_receipt(").contains("let next = OUTBOX.pop();"));

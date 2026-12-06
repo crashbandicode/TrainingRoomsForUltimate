@@ -131,7 +131,7 @@ pub fn call_name(offset: usize) -> Option<&'static str> {
 /// `print_cross_needs`, checked by `cross_needs_match_the_call_graph`), as the first row of each called
 /// function.
 pub static CROSS_NEEDS: [(Feature, &[&str]); 17] = [
-    (Feature::ResetHub, &["change_active_camera", "fighter_manager_get_entry"]),
+    (Feature::ResetHub, &["fighter_manager_get_entry"]),
     (Feature::Lockon, &["attack_data", "damage_of", "damage_record_dealt", "damage_record_hit_ids", "damage_record_layout", "fighter_manager_get_entry", "state_work_off_flag"]),
     (Feature::BttProjectiles, &["article_get_from_no", "attack_data", "attack_is_attack", "orb_joint_position", "state_article_object_id", "state_object_is_active", "state_object_module_accessor"]),
     (Feature::CpuCommon, &["transition_term_hook", "work_set_float"]),

@@ -173,6 +173,11 @@ impl Request {
 
     pub fn take(&self, clock: &PracticeClock) -> Option<u8> { self.take_if(clock, |_| true) }
 
+    pub fn clear_for(&self, owner: Session) {
+        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word|
+            (word & !DATA == owner.0).then_some(0));
+    }
+
     pub fn clear(&self) { self.0.store(0, Ordering::Release); }
 }
 

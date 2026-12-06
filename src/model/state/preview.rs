@@ -147,8 +147,10 @@ mod tests {
         }
         // The game side keeps the start asked while it waits, and takes it only then.
         let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime/features/states/preview.rs")).unwrap_or_default();
-        assert!(runtime.contains("take_home_ask(&ASK") && runtime.contains("waiting != 0 && waiting != 3 && settling() == Some(Settle::Wait)"),
-            "only starts wait for the released CPU");
+        let waiting = runtime.find("ask != 3 && settling() == Some(Settle::Wait)").unwrap();
+        let claim = runtime.find("ASK.compare_exchange(pending, 0").unwrap();
+        let warp = runtime.find("request(true, ask == 2 || ask == 5, ask >= 4)").unwrap();
+        assert!(waiting < claim && claim < warp, "only an admitted start waits for the released CPU before claiming");
         assert!(!runtime.contains("Instant") && !runtime.contains("elapsed"), "no clock");
     }
 

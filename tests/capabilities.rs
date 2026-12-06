@@ -154,6 +154,7 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "mashout::tech_contact", owner: Some(Feature::Mashout), gate: Gate::Flag("READY") },
     Boundary { function: "mashout::tech_confirm", owner: Some(Feature::Mashout), gate: Gate::Flag("READY") },
     Boundary { function: "btt_camera::frame", owner: Some(Feature::CpuCamera), gate: Gate::Flag("USABLE") },
+    Boundary { function: "btt_camera::restore_native", owner: Some(Feature::CpuCamera), gate: Gate::Flag("USABLE") },
     Boundary { function: "btt::frame", owner: Some(Feature::Hitbox), gate: Gate::Flag("USABLE") },
     Boundary { function: "hitbox::trace_point", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "hitbox::target_projector", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },

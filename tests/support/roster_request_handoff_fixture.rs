@@ -10,14 +10,7 @@ use runtime::lobby::training::{self, lobby};
 type Request = GenericRequest;
 use engine::swap::cycle_members::{admitted, over_pending, Admission};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-/// Who asked for a CPU change (src/model/mii/ordinary_player.rs `Requester`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[allow(dead_code)]
-enum Requester {
-    User,
-    Practice,
-    SavedCostume,
-}
+// REQUESTER_MODEL
 /// Mash out's live temporary CPU fighter (features/mashout.rs TEMP_KIND), u32::MAX when none.
 static PRACTICE_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 use std::sync::{Mutex, MutexGuard};
@@ -326,6 +319,9 @@ mod mii_backend {
     }
 }
 mod engine {
+    pub mod rr_host {
+        pub fn roster_occupied() -> bool { crate::training::recording_or_playback() }
+    }
     pub mod swap {
         pub mod cycle_members {
             // ADMISSION_MODEL
@@ -336,6 +332,14 @@ mod engine {
             pub fn requires_owner(_: Option<u32>, _: bool, _: Option<u32>) -> bool {
                 false
             }
+        }
+    }
+}
+
+mod model {
+    pub mod state {
+        pub mod costume_restore {
+            // RECORDING_POLICY
         }
     }
 }

@@ -262,7 +262,8 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
     let menu_open = published::input_owners().contains(crate::model::input_delay::Owners::MENU);
     // Read published values before taking either UI-owned queue lock. The INI's
     // two menu shortcuts are independently published atomics.
-    let needs_startup = hud_ready && scene::PRACTICE.current().is_some() && STARTUP_PENDING.load(Ordering::Acquire);
+    let origin = scene::PRACTICE.current();
+    let needs_startup = hud_ready && origin.is_some() && STARTUP_PENDING.load(Ordering::Acquire);
     let startup_chords = if needs_startup {
         published::live().map(|live| {
             let [first, second] = super::chords::shortcuts();
@@ -274,7 +275,8 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
     } else { None };
     let out = {
         let mut queue = queue();
-        if needs_startup && BOOT_NOTICES.lock().post_once(hud_ready, startup_chords, &mut queue) {
+        if needs_startup && origin.is_some_and(|owner| scene::PRACTICE.owns(owner))
+            && BOOT_NOTICES.lock().post_once(hud_ready, startup_chords, &mut queue) {
             STARTUP_PENDING.store(false, Ordering::Release);
             INTRO_STORE_DUE.store(true, Ordering::Release);
             tr_intro_posted_v1();

@@ -257,7 +257,7 @@ fn the_command_hooks_hand_over_and_phase_8_applies_before_it_samples() {
 fn slot_capture_and_library_pad_priority_is_preserved() {
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     ordered(body(recorder, "on_ai_frame"),
-        &["slot_control(shulk)", "take_slot_refusal()", "cpu_role_control()", "host_cpu(controller)"]);
+        &["slot_control(shulk)", "take_slot_refusal()", "cpu_role_control()", "host_cpu(session, controller)"]);
     let interrupt = body(recorder, "interrupt_playback");
     ordered(interrupt, &["settings().mash_interrupt && rr_host::slot_stop()", "cpu_playback(false)"]);
     let start = body(recorder, "mash_start");
@@ -296,7 +296,8 @@ fn the_ledge_query_reads_live_owed_before_locking_the_cpu() {
 
 /// Step 2a: a settings publish (the menu worker's commit, the diag reload) only notes the roster's re-plan and the preload
 /// planner's reset; the game frame (`lobby::update`, the input poll and the fighter frame on MainThread) runs both, in the order the
-/// publish made them, before the scene clock. No plugin thread reaches either, so the roster's, the planner's and the sources' locks
+/// publish made them, after the scene clock has retired any departing practice. No plugin thread reaches either, so the roster's,
+/// the planner's and the sources' locks
 /// stay game-side. They land at the game's next poll instead of right after the publish: the worker never reads their outcome (the
 /// roster's request and the planner's state are read by game hooks only; their notices go through the notice queue either way).
 #[test]
@@ -313,9 +314,10 @@ fn a_settings_publish_hands_the_re_plans_to_the_game_frame() {
     }
     let lobby = include_str!("../src/runtime/lobby/mod.rs");
     ordered(body(lobby, "update"), &[
+        "training::lobby::update();",
+        "scene::poll(false);",
         "cycle_preload_config::service();",
         "compat::menu::service_roster_change();",
-        "training::lobby::update();",
     ]);
     let menu = include_str!("../src/runtime/compat/menu.rs");
     let note = body(menu, "note_roster_change");
@@ -437,10 +439,10 @@ fn the_save_states_take_the_workers_posts_without_its_locks() {
         let f = body(states, worker_side);
         assert!(!f.contains(".lock()"), "the worker's {worker_side} takes a lock:\n{f}");
     }
-    ordered(body(states, "request_named_load"), &["NAMED_LOAD.post(Some(Box::new(pair)))"]);
+    ordered(body(states, "request_named_load"), &["if origin.live()", "NAMED_LOAD.post(Some(Box::new((origin, pair)))"]);
     ordered(body(states, "post_bound"), &["BOUND_POST.post(Some(Box::new("]);
     ordered(body(states, "on_fighter_frame"), &["take_named_load()", "preview::take_home()", "refuse_pending(!nana", "apply_bound_post();"]);
-    ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(take_pair)", "begin_temporary(pair)"]);
+    ordered(body(states, "take_named_load"), &["NAMED_TAKE.lock()", "NAMED_LOAD.take(|(origin, pair)|", "origin.live()", "take_pair(pair)", "begin_temporary(pair)"]);
     ordered(body(states, "apply_bound_post"), &["BOUND_POST.pending()", "with(|state|", "setup_busy()", "BOUND_POST.take("]);
     ordered(body(states, "clear_session"), &["NAMED_TAKE.lock()", "NAMED_LOAD.discard()"]);
     ordered(body(states, "take_pair"), &["core::mem::replace(pair, [SavedState::never_saved(), SavedState::never_saved()])"]);

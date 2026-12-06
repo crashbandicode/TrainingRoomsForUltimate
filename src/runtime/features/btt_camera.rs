@@ -35,6 +35,11 @@ pub(super) fn end_practice(owner_valid: bool) {
     RETIRED.store(true, Ordering::Release);
     HOLD.store(false, Ordering::Release);
     OWNERS.clear();
+    restore_native(owner_valid);
+}
+
+fn restore_native(owner_valid: bool) {
+    if !USABLE.load(Ordering::Acquire) { return; }
     if !MODE_LOAN.held() && !CENTRE_LOANS.iter().any(super::native_loan::Word::held) { return; }
     unsafe {
         let camera = if owner_valid { manager() } else { 0 };
