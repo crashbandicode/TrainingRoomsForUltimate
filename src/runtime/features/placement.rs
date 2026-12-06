@@ -14,7 +14,7 @@ pub(super) struct Actor {
 }
 
 impl Actor {
-    pub(super) unsafe fn read(origin: scene::Session, accessor: usize) -> Option<Self> {
+    pub(super) unsafe fn from_live_accessor(origin: scene::Session, accessor: usize) -> Option<Self> {
         if accessor == 0 || !states::origin_live(origin) { return None; }
         let actor = Self { origin, accessor, object: natives::battle_object_id(accessor) };
         actor.live().then_some(actor)

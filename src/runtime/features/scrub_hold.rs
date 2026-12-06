@@ -83,7 +83,7 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
     if !practice::enabled() || !practice::owned() {
         return;
     }
-    let Some(actor) = Actor::read(origin, accessor) else { return; };
+    let Some(actor) = Actor::from_live_accessor(origin, accessor) else { return; };
     SLOT.with(|block| {
         if !block.owned_by(origin) || !actor.live() { return; }
         let Some(_loan) = SCRUB_ACCESS.enter(|| unwind(origin, block)) else { return; };
@@ -106,7 +106,7 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
         // hold: its own frame wakes it and lets it go (`put_back`).
         let ask = if super::target_trace::may_hold() { block.frame_ask(generation) } else { Ask::None };
         if let (Ask::None, Some(hold)) = (ask, holds[slot ^ 1].as_mut()) {
-            if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)).filter(|body| hold.body() == body.object && block.hold_accessor(slot ^ 1) == body.accessor) {
+            if let Some(partner) = other_body(slot).and_then(|body| Actor::from_live_accessor(origin, body)).filter(|body| hold.body() == body.object && block.hold_accessor(slot ^ 1) == body.accessor) {
                 put_back(block, slot ^ 1, hold, partner);
             }
         }
@@ -119,7 +119,7 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
         // beside a held one for a frame, to be pushed before its hold reads where it stands (`takes_partner`). It
         // is left asleep at its point: its own frames place it awake, as a hold that began on its own frame.
         if takes_partner(began, holds[slot].is_some(), holds[slot ^ 1].is_some()) {
-            if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)) {
+            if let Some(partner) = other_body(slot).and_then(|body| Actor::from_live_accessor(origin, body)) {
                 if let Some(spot) = point(block, &ask, &holds, slot ^ 1, partner.accessor) {
                     let taken = hold(block, generation, slot ^ 1, &mut holds[slot ^ 1], partner, spot);
                     block.set_seen(slot ^ 1, taken);

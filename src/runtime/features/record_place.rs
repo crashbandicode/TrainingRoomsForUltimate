@@ -770,7 +770,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     } else {
         return;
     };
-    let Some(actor) = placement::Actor::read(origin, accessor) else { return; };
+    let Some(actor) = placement::Actor::from_live_accessor(origin, accessor) else { return; };
     let standby = if ACTIVE.load(Ordering::Acquire) && !PAGES.load(Ordering::Acquire) {
         states::standby_status()
     } else {

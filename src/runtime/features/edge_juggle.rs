@@ -646,7 +646,7 @@ pub(super) unsafe fn ai_correction(origin: scene::Session, ai: usize, accessor: 
     {
         return Correction::default();
     }
-    let Some(actor) = placement::Actor::read(origin, accessor) else { return Correction::default(); };
+    let Some(actor) = placement::Actor::from_live_accessor(origin, accessor) else { return Correction::default(); };
     let buttons = stock.buttons;
     if let Some(reach) = controls_cpu(accessor).then(|| reach_pad(buttons)).flatten() {
         return reach;
@@ -2196,7 +2196,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     let Some(p1) = p1 else {
         return;
     };
-    let Some(player) = placement::Actor::read(origin, p1) else { return; };
+    let Some(player) = placement::Actor::from_live_accessor(origin, p1) else { return; };
     let body = CpuBody::current();
     let owns_setup = || {
         super::cpu_level::drill_applied()

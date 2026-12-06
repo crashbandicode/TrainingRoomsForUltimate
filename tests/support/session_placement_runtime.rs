@@ -223,7 +223,7 @@ fn next_practice_in(scene: mode::Scene) -> scene::Session {
 #[test]
 fn placement_aborts_after_reentry_and_a_real_next_registration_reuses_the_native_identity() {
     let a = next_practice();
-    let old = unsafe { placement::Actor::read(a, CPU).unwrap() };
+    let old = unsafe { placement::Actor::from_live_accessor(a, CPU).unwrap() };
 
     RETIRE_ON.with(|slot| slot.set(Some("floor read")));
     assert!(!unsafe { edge::reset(old) });
@@ -231,7 +231,7 @@ fn placement_aborts_after_reentry_and_a_real_next_registration_reuses_the_native
 
     let b = next_practice();
     assert_ne!(a, b);
-    let new = unsafe { placement::Actor::read(b, CPU).unwrap() };
+    let new = unsafe { placement::Actor::from_live_accessor(b, CPU).unwrap() };
     unsafe { record_runtime::demonstrate_wake(old) };
     events(&[]);
     unsafe { record_runtime::demonstrate_wake(new) };
@@ -249,7 +249,7 @@ fn placement_aborts_after_reentry_and_a_real_next_registration_reuses_the_native
     events(&["clear speed", "position", "facing", "situation", "force status", "down flag"]);
 
     let c = next_practice();
-    let current = unsafe { placement::Actor::read(c, CPU).unwrap() };
+    let current = unsafe { placement::Actor::from_live_accessor(c, CPU).unwrap() };
     assert!(unsafe { record_runtime::demonstrate_act(current, down(), Act::Request) });
     events(&["clear speed", "position", "facing", "situation", "force status", "down flag", "down motion"]);
 
@@ -260,7 +260,7 @@ fn placement_aborts_after_reentry_and_a_real_next_registration_reuses_the_native
     assert_eq!(queue, [4, 15, 10, 6], "the retired callback must not touch queue bytes");
 
     let d = next_practice();
-    let next = unsafe { placement::Actor::read(d, CPU).unwrap() };
+    let next = unsafe { placement::Actor::from_live_accessor(d, CPU).unwrap() };
     assert!(unsafe { hero::force(next, &mut queue) });
     events(&["read mirror", "write mirror", "write mirror", "read mirror"]);
     assert_eq!(queue, [15, 4, 10, 6]);
@@ -271,7 +271,7 @@ fn sleep_returns_to_the_same_fighter_only_on_a_native_mode_only_close() {
     let hold = || Plan { place: Place::OffStage, at: [1.0, 2.0], state: StartState::Standard, percent: None };
     let turn = |native_mode, same_mode| {
         let owner = next_practice_in(native_mode);
-        let body = unsafe { placement::Actor::read(owner, CPU).unwrap() };
+        let body = unsafe { placement::Actor::from_live_accessor(owner, CPU).unwrap() };
         DEPARTURE.with(|mode| mode.set(same_mode));
         RETIRE_ON.with(|on| on.set(Some("sleep")));
         assert!(!unsafe { record_runtime::demonstrate_act(body, hold(), Act::Hold) });
@@ -289,7 +289,7 @@ fn sleep_returns_to_the_same_fighter_only_on_a_native_mode_only_close() {
     events(&["sleep"]);
 
     let new_owner = next_practice();
-    let new_body = unsafe { placement::Actor::read(new_owner, CPU).unwrap() };
+    let new_body = unsafe { placement::Actor::from_live_accessor(new_owner, CPU).unwrap() };
     assert!(unsafe { record_runtime::demonstrate_act(new_body, hold(), Act::Hold) });
     events(&["sleep", "clear speed", "hold position"]);
     unsafe { record_runtime::demonstrate_wake(new_body) };

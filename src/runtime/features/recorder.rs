@@ -403,7 +403,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         write_controller(session, controller, write);
     }
     if role.hold_cliff_timer {
-        if let Some(actor) = super::placement::Actor::read(session, body.accessor) {
+        if let Some(actor) = super::placement::Actor::from_live_accessor(session, body.accessor) {
             maintain_cliff_rest(body.accessor, &|| actor.live());
         }
     }

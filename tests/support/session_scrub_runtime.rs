@@ -88,7 +88,7 @@ mod scrub {
     use super::placement;
     // ACTOR
     pub(super) unsafe fn restore(origin: scene::Session, at: Origin) {
-        if let Some(actor) = Actor::read(origin, BODY) {
+        if let Some(actor) = Actor::from_live_accessor(origin, BODY) {
             super::placement::restore_posed(BODY, at, 1, &|| actor.live());
         }
     }
