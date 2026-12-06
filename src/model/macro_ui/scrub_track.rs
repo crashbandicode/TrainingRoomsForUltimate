@@ -1714,7 +1714,7 @@ mod tests {
         let hold = runtime.split_once("unsafe fn hold(").map_or("", |(_, rest)| rest);
         let judged = "if block.pushed(index, generation, body, spot.at, slot.and_then(|hold| hold.displaced).map(|moved| moved.at)) {";
         let order = |texts: &[&str]| texts.iter().map(|text| hold.find(text)).collect::<Vec<_>>().windows(2).all(|pair| pair[0].is_some() && pair[0] < pair[1]);
-        assert!(order(&["block.refused(index, generation, body, spot.at)", "placement::hold_at(slot, accessor, body, spot.at, false, live)", judged, "state::set_lr(accessor, spot.facing);"]));
+        assert!(order(&["block.refused(index, generation, body, spot.at)", "placement::hold_at(slot, accessor, body, spot.at, false, live, sleep)", judged, "state::set_lr(accessor, spot.facing);"]));
         assert!(hold.contains(&format!("{judged}\n        release(block, index, slot, actor);\n        return SEEN_OFF;")), "a pushed body is let go and reads off");
         assert!(runtime.contains("Some(spot) => hold(block, generation, slot, &mut holds[slot], actor, spot),"), "the request the callback read");
         assert!(runtime.contains("block.point_for(ask, slot, |target| holds[target].map(|hold| hold.origin().at), |target| {"), "the group's home is the model's");

@@ -54,6 +54,7 @@ static LOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CLEAR: AtomicBool = AtomicBool::new(false);
 static CANCEL_LOAD: AtomicBool = AtomicBool::new(false);
 static WAKE: AtomicBool = AtomicBool::new(false);
+static SLEEP: [placement::SleepLoan; 2] = [const { placement::SleepLoan::new() }; 2];
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static SHOWN: hos_lock::TripleBuffer<Shown> = hos_lock::TripleBuffer::new(Shown::IDLE);
 
@@ -393,7 +394,7 @@ unsafe fn actor_live(actor: placement::Actor, role: usize) -> bool {
 unsafe fn wake(slept: [Option<placement::Actor>; 2]) {
     for (role, actor) in slept.into_iter().enumerate() {
         if let Some(actor) = actor.filter(|&actor| actor_live(actor, role)) {
-            state::set_sleep(actor.accessor, false);
+            SLEEP[role].set_placement_sleep(actor, false, &|| actor_live(actor, role));
         }
     }
 }
@@ -437,7 +438,7 @@ unsafe fn let_go(holds: [Option<CpuPreview>; 2], held_by: [Option<placement::Act
         let live = || actor_live(actor, role);
         let release = record_place::release(how, actor.object == hold.body() && live(), loading);
         if release != Release::Nothing && hold.asleep && live() {
-            state::set_sleep(actor.accessor, false);
+            SLEEP[role].set_placement_sleep(actor, false, &|| actor_live(actor, role));
         }
         if release == Release::PutBack {
             placement::restore_for(actor.accessor, hold.origin(), &live);
@@ -662,6 +663,7 @@ unsafe fn act(actor: placement::Actor, role: usize, plan: Plan, action: Act, sle
     let live = || actor_live(actor, role);
     if !live() { return false; }
     let body = actor.accessor;
+    let sleep = |asleep| SLEEP[role].set_placement_sleep(actor, asleep, &live);
     let lr = natives::lr(body);
     match action {
         Act::None => {}
@@ -687,8 +689,8 @@ unsafe fn act(actor: placement::Actor, role: usize, plan: Plan, action: Act, sle
             }
         }
         Act::Hold => {
+            if !placement::hold_for(body, plan.at, &live, &sleep) { return false; }
             *slept = Some(actor);
-            placement::hold_for(body, plan.at, &live);
         }
         Act::Request => {
             match plan.place {
@@ -701,8 +703,7 @@ unsafe fn act(actor: placement::Actor, role: usize, plan: Plan, action: Act, sle
                 }
                 Place::OffStage => {
                     placement::lift_for(body, plan.at, lr, &live);
-                    if !live() { return false; }
-                    state::set_sleep(body, false);
+                    if !sleep(false) { return false; }
                     *slept = None;
                 }
             }
@@ -988,8 +989,10 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
                 return;
             }
             held_by[who.index()] = Some(actor);
+            let live = || actor_live(actor, who.index());
+            let sleep = |asleep| SLEEP[who.index()].set_placement_sleep(actor, asleep, &live);
             placement::hold_at(&mut holds[who.index()], accessor, actor.object, fighter.at,
-                fighter.place == Place::OnStage, || actor_live(actor, who.index()));
+                fighter.place == Place::OnStage, live, sleep);
             if holds[who.index()].is_none() { held_by[who.index()] = None; }
             if !actor_live(actor, who.index()) {
                 engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });
@@ -1152,6 +1155,13 @@ pub(super) fn load_cancelled() -> bool {
         engine.targets = [None; 2];
     }
     dropped
+}
+
+pub(super) fn end_placement_sleep(origin: scene::Session) {
+    if !INSTALLED.load(Ordering::Acquire) { return; }
+    for loan in &SLEEP {
+        loan.end_placement_loan(origin);
+    }
 }
 
 pub(super) fn session_clear() {

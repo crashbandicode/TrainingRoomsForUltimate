@@ -62,6 +62,9 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "edge_juggle::controls_cpu", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "edge_juggle::ai_correction", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "edge_juggle::player_height_request", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
+    // Native sleep handback belongs to the feature that installed and borrowed it.
+    Boundary { function: "edge_juggle::end_placement_sleep", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
+    Boundary { function: "record_place::end_placement_sleep", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },
     // Record placement's frame, input clock and load targets use its own guarded native closure.
     // Only this independently installed editor borrowed the posed fighter fields.
     Boundary { function: "scrub_hold::end_practice", owner: Some(Feature::RecordPlace), gate: Gate::Flag("installed") },

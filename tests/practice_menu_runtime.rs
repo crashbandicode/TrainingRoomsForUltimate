@@ -644,8 +644,8 @@ fn placement_helpers_keep_the_drills_native_write_order() {
     assert_eq!(fall.matches("state::").count(), 1);
     assert!(fall.contains("konst(C::StatusFall)"));
     let hold = item(&helpers, "unsafe fn hold_for(");
-    ordered(hold, &["state::set_sleep(", "state::clear_speed_all(", "state::set_pos("]);
-    assert_eq!(hold.matches("state::").count(), 4);
+    ordered(hold, &["sleep(true)", "state::clear_speed_all(", "state::set_pos("]);
+    assert_eq!(hold.matches("state::").count(), 3);
     assert!(!hold.contains("status_request"));
     let place = item(&runtime, "unsafe fn try_place(");
     ordered(place, &["placement::stand_for(bodies.p1", "placement::lift_for(bodies.cpu",
@@ -692,7 +692,7 @@ fn edge_juggle_settles_a_hit_player_before_ready() {
     assert!(!item(&placement, "pub(super) unsafe fn hold_for(").contains("p1"));
     assert!(item(&placement, "unsafe fn stand_for(").contains("ground_for(body, at, facing, live)"));
     assert!(item(&placement, "unsafe fn ground_for(").contains("state::init_pos(body"));
-    assert!(frame.contains("placement::hold_for(cpu, run.setup.cpu, &pair_live)"));
+    assert!(frame.contains("placement::hold_for(cpu, run.setup.cpu, &pair_live, &sleep)"));
 }
 
 #[test]
@@ -1214,11 +1214,11 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     let (picker, started) = picker
         .split_once("post_notice(capture, run, best_time(bests, key), best_time(streaks, key));\n        return;\n    }\n")
         .expect("the picker reports and returns");
-    assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live);"));
+    assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live, &sleep);"));
     // A started drill wakes the CPU for the placement that follows.
     assert!(started.trim_start().starts_with("if pair_live() && preview.take().is_some() && held_cpu.take() == Some(body) {"));
     let hold = item(&runtime, "unsafe fn hold_preview(");
-    assert!(hold.contains("placement::hold_at(preview, body.accessor, body.object_id, at, false, live) == Some(true)"));
+    assert!(hold.contains("placement::hold_at(preview, body.accessor, body.object_id, at, false, live, sleep) == Some(true)"));
     assert!(hold.contains("*held_cpu = Some(body);"));
     assert!(hold.contains("crosshair::cpu_view(preview.as_ref())"));
     let placement = src("src/runtime/features/placement.rs");
@@ -1226,7 +1226,7 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     let preview = item(&placement, "pub(super) unsafe fn hold_at(");
     assert!(preview.contains("crosshair::hold_step("));
     assert!(preview.find("PreviewAct::Lift").unwrap() < preview.find("lift_for(body, at").unwrap());
-    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold_for(body, at, &live)").unwrap());
+    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold_for(body, at, &live, &sleep)").unwrap());
     assert!(preview.contains("konst(C::WorkFlagIsLoupe)") && preview.contains("natives::is_flag(body,"));
     // The chevron goes while the body is there and the game HUD can show its magnifier; the state says which.
     assert!(item(&runtime, "pub fn look(").contains("wizard.marks().shown(engine.preview.is_some() && published::hud())"));
@@ -1515,10 +1515,17 @@ fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
         "pub(super) struct Actor {", "impl Actor {", "pub(super) unsafe fn ground_for(",
         "pub(super) unsafe fn stand_for(", "pub(super) unsafe fn lift_for(",
         "pub(super) unsafe fn fall_for(", "pub(super) unsafe fn hold_for(",
+        "pub(super) struct SleepLoan", "impl SleepLoan {",
     ].map(|header| item(placement, header)).join("\n");
+    let sleep_sync = placement.lines().find(|line| *line == "unsafe impl Sync for SleepLoan {}").unwrap();
+    let loans = include_str!("../src/runtime/features/native_loan.rs").split_once("pub(crate) struct BorrowAccess").unwrap().1;
+    let loans = format!("pub(crate) struct BorrowAccess{loans}");
+    let returning = item(include_str!("../src/runtime/features/scrub_hold.rs"), "pub(super) fn retiring_in_place(");
     let record = include_str!("../src/runtime/features/record_place.rs");
+    let slots = record.lines().find(|line| line.starts_with("static SLEEP:")).unwrap();
     let actors = [
         "unsafe fn actor_live(", "unsafe fn wake(", "impl record_place::DownBody for DownAccess {", "unsafe fn act(",
+        "pub(super) fn end_placement_sleep(",
     ].map(|header| item(record, header)).join("\n");
     let plan = include_str!("../src/model/record_place.rs");
     let down = ["pub trait DownBody {", "pub fn down_face_fix(", "pub fn enter_down("]
@@ -1534,7 +1541,11 @@ fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
     let clock = include_str!("../src/model/practice_session.rs").split("\n#[cfg(test)]").next().unwrap();
     let fixture = include_str!("support/session_placement_runtime.rs")
         .replace("// PRACTICE_SESSION", clock)
-        .replace("// SHARED_PLACEMENT", &shared)
+        .replace("// SHARED_PLACEMENT", &format!("{shared}
+{sleep_sync}"))
+        .replace("// BORROW_ACCESS", &loans)
+        .replace("// RETIRING_IN_PLACE", returning)
+        .replace("// SLEEP_SLOTS", slots)
         .replace("// RECORD_PLACEMENT", &actors)
         .replace("// DOWN_MODEL", &down)
         .replace("// EDGE_RESOURCES", resources)

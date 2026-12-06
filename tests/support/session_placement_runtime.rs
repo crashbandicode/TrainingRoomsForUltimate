@@ -4,6 +4,8 @@ use std::cell::{Cell, RefCell};
 thread_local! {
     static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static RETIRE_ON: Cell<Option<&'static str>> = const { Cell::new(None) };
+    static DEPARTURE: Cell<Option<bool>> = const { Cell::new(None) };
+    static NATIVE_TRAINING: Cell<bool> = const { Cell::new(true) };
     static CPU_ID: Cell<u32> = const { Cell::new(24) };
     static HERO: Cell<usize> = const { Cell::new(0) };
     static MIRROR: Cell<[i32; 4]> = const { Cell::new([4, 15, 10, 6]) };
@@ -17,8 +19,16 @@ fn checkpoint(event: &'static str) {
     EVENTS.with(|events| events.borrow_mut().push(event));
     if RETIRE_ON.with(|slot| slot.get() == Some(event)) {
         RETIRE_ON.with(|slot| slot.set(None));
-        let end = scene::PRACTICE.player_destroyed().unwrap();
-        scene::PRACTICE.finish(end);
+        let clock = &scene::PRACTICE;
+        let same_mode = DEPARTURE.with(Cell::get);
+        let end = if same_mode.is_some() {
+            NATIVE_TRAINING.with(|training| training.set(same_mode == Some(true)));
+            clock.sample(clock.observe(), None, false, false).unwrap()
+        } else {
+            clock.player_destroyed().unwrap()
+        };
+        record_runtime::end_placement_sleep(end.owner);
+        clock.finish(end);
     }
 }
 fn events(want: &[&'static str]) {
@@ -29,6 +39,7 @@ fn events(want: &[&'static str]) {
 }
 
 mod model {
+    pub mod scene { pub use crate::mode::Scene; }
     pub mod lobby_flag {
         pub struct Scene { pub initialized: bool, pub mode: u32, pub melee: u8 }
         pub fn is_waiting_room(_: Scene) -> bool { false }
@@ -49,6 +60,16 @@ mod mode {
 }
 mod scene {
     pub use super::mode::practice::{Session, PRACTICE};
+    pub fn is_native_training() -> bool { super::NATIVE_TRAINING.with(std::cell::Cell::get) }
+    pub fn waiting_room_now() -> bool { false }
+}
+mod native_loan {
+    use std::sync::atomic::Ordering;
+    // BORROW_ACCESS
+}
+mod scrub_hold {
+    use super::*;
+    // RETIRING_IN_PLACE
 }
 mod states {
     pub fn origin_live(owner: super::scene::Session) -> bool { super::scene::PRACTICE.owns(owner) }
@@ -128,11 +149,15 @@ mod record_place {
 }
 mod placement {
     use super::*;
-    #[derive(Clone, Copy)]
+    use super::native_loan::BorrowAccess;
+    #[derive(Clone, Copy, PartialEq, Eq)]
     // SHARED_PLACEMENT
 }
 mod record_runtime {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static INSTALLED: AtomicBool = AtomicBool::new(true);
+    // SLEEP_SLOTS
     struct DownAccess(placement::Actor, usize);
     // RECORD_PLACEMENT
     pub(super) unsafe fn demonstrate_wake(actor: placement::Actor) { wake([None, Some(actor)]); }
@@ -231,4 +256,32 @@ fn placement_aborts_after_reentry_and_a_real_next_registration_reuses_the_native
     assert!(unsafe { hero::force(next, &mut queue) });
     events(&["read mirror", "write mirror", "write mirror", "read mirror"]);
     assert_eq!(queue, [15, 4, 10, 6]);
+}
+
+#[test]
+fn sleep_returns_to_the_same_fighter_only_on_a_native_mode_only_close() {
+    let hold = || Plan { place: Place::OffStage, at: [1.0, 2.0], state: StartState::Standard, percent: None };
+    let turn = |same_mode| {
+        let owner = next_practice();
+        let body = unsafe { placement::Actor::read(owner, CPU).unwrap() };
+        DEPARTURE.with(|mode| mode.set(same_mode));
+        RETIRE_ON.with(|on| on.set(Some("sleep")));
+        assert!(!unsafe { record_runtime::demonstrate_act(body, hold(), Act::Hold) });
+    };
+    turn(Some(true));
+    events(&["sleep", "wake"]);
+
+    turn(Some(false));
+    events(&["sleep"]);
+
+    NATIVE_TRAINING.with(|training| training.set(true));
+    turn(None);
+    events(&["sleep"]);
+
+    let new_owner = next_practice();
+    let new_body = unsafe { placement::Actor::read(new_owner, CPU).unwrap() };
+    assert!(unsafe { record_runtime::demonstrate_act(new_body, hold(), Act::Hold) });
+    events(&["sleep", "clear speed", "hold position"]);
+    unsafe { record_runtime::demonstrate_wake(new_body) };
+    events(&["wake"]);
 }

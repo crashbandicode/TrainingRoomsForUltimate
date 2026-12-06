@@ -14,6 +14,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
             Activity::Editors => {
                 super::scrub_hold::end_practice(owner);
                 target_trace::session_clear();
+                super::record_place::end_placement_sleep(owner);
                 super::record_place::session_clear();
                 crate::runtime::macros::named_macros::end_practice(owner);
             }
@@ -29,6 +30,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
                 parry::stopped();
                 super::tech_adapter::end_practice(owner);
                 tech::end_practice();
+                edge_juggle::end_placement_sleep(owner);
                 edge_juggle::end_practice();
             }
             Activity::GameSpeed => { game_speed::practice_changed(owner); cpu_level::end_practice(); }

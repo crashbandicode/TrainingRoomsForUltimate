@@ -204,7 +204,12 @@ unsafe fn hold(block: &Block, generation: u32, index: usize, slot: &mut Option<C
         *slot = None;
     }
     block.claim_hold_accessor(index, accessor);
-    let Some(asleep) = placement::hold_at(slot, accessor, body, spot.at, false, live) else {
+    let sleep = |asleep| {
+        if !live() { return false; }
+        state::set_sleep(accessor, asleep);
+        true
+    };
+    let Some(asleep) = placement::hold_at(slot, accessor, body, spot.at, false, live, sleep) else {
         block.set_pose(index, POSE_NONE, PackedPose::NONE);
         return SEEN_IDLE;
     };

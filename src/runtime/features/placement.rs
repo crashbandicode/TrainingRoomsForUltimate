@@ -1,4 +1,4 @@
-use super::{cpu::konst, states, stage_geometry::{FloorRay, RayProbe}};
+use super::{cpu::konst, native_loan::BorrowAccess, states, stage_geometry::{FloorRay, RayProbe}};
 use crate::engine::macro_ui::scrub_track::can_stand;
 use crate::model::cpu::ids::{C, UNRESOLVED};
 use crate::model::crosshair::{self, BodyRead, CpuPreview, HoldClock, Origin, PreviewAct};
@@ -25,6 +25,47 @@ impl Actor {
             && state::object_is_active(self.object)
             && state::object_accessor(self.object) == self.accessor
             && states::origin_live(self.origin)
+    }
+}
+
+/// A placement borrows native sleep until its next wake or a same-mode practice close.
+pub(super) struct SleepLoan {
+    access: BorrowAccess,
+    held: std::cell::UnsafeCell<Option<Actor>>,
+}
+
+// The nonblocking BorrowAccess serializes the cell. Callers never hold a cell reference across a native call.
+unsafe impl Sync for SleepLoan {}
+
+impl SleepLoan {
+    pub(super) const fn new() -> Self {
+        Self { access: BorrowAccess::new(), held: std::cell::UnsafeCell::new(None) }
+    }
+
+    pub(super) unsafe fn set_placement_sleep(&self, actor: Actor, asleep: bool, live: &impl Fn() -> bool) -> bool {
+        let Some(_access) = self.access.enter(|| self.return_placement_sleep(actor.origin)) else { return false; };
+        if !live() { return false; }
+        if asleep { *self.held.get() = Some(actor); }
+        state::set_sleep(actor.accessor, asleep);
+        if !asleep {
+            let held = &mut *self.held.get();
+            if *held == Some(actor) { *held = None; }
+        }
+        true
+    }
+
+    pub(super) fn end_placement_loan(&self, origin: scene::Session) {
+        self.access.return_loan(|| unsafe { self.return_placement_sleep(origin) });
+    }
+
+    unsafe fn return_placement_sleep(&self, origin: scene::Session) {
+        let Some(actor) = (&mut *self.held.get()).take_if(|actor| actor.origin == origin) else { return; };
+        let returning = || super::scrub_hold::retiring_in_place(origin);
+        if returning() && state::object_is_active(actor.object)
+            && state::object_accessor(actor.object) == actor.accessor && returning()
+        {
+            state::set_sleep(actor.accessor, false);
+        }
     }
 }
 
@@ -79,13 +120,15 @@ pub(super) unsafe fn fall_for(body: usize, live: &impl Fn() -> bool) {
 
 /// Like Tech practice, reapply the hold because MotionModule sleep leaves physics running.
 /// The caller has checked the constants and grants.
-pub(super) unsafe fn hold_for(body: usize, [x, y]: [f32; 2], live: &impl Fn() -> bool) {
-    if !live() { return; }
-    state::set_sleep(body, true);
-    if !live() { return; }
+pub(super) unsafe fn hold_for(
+    body: usize, [x, y]: [f32; 2], live: &impl Fn() -> bool, sleep: &impl Fn(bool) -> bool,
+) -> bool {
+    if !live() || !sleep(true) { return false; }
+    if !live() { return false; }
     state::clear_speed_all(body);
-    if !live() { return; }
+    if !live() { return false; }
     state::set_pos(body, &state::Vector3f { x, y, z: 0.0 });
+    live()
 }
 
 /// The constants and granted natives a picker's CPU preview reads and writes: the placement set and the body's own
@@ -152,7 +195,7 @@ pub extern "C" fn placement_hold_seam(meta: u64, asked: u64, seen: u64, speed: u
 
 /// `preview` for either fighter and either place (the placement picker). `grounded`: the body stands on its floor
 /// point, awake, every frame; a body the hold had put to sleep is woken first.
-pub(super) unsafe fn hold_at(slot: &mut Option<CpuPreview>, body: usize, id: u32, at: [f32; 2], grounded: bool, live: impl Fn() -> bool) -> Option<bool> {
+pub(super) unsafe fn hold_at(slot: &mut Option<CpuPreview>, body: usize, id: u32, at: [f32; 2], grounded: bool, live: impl Fn() -> bool, sleep: impl Fn(bool) -> bool) -> Option<bool> {
     if !live() { return None; }
     if !preview_ready() {
         *slot = None;
@@ -183,7 +226,7 @@ pub(super) unsafe fn hold_at(slot: &mut Option<CpuPreview>, body: usize, id: u32
     super::placement_probe::hold_state(meta, body);
     if !live() { return None; }
     if act != PreviewAct::Hold && slot.is_some_and(|preview| preview.asleep) {
-        state::set_sleep(body, false);
+        if !sleep(false) { return None; }
         if let Some(preview) = slot { preview.asleep = false; }
     }
     let asleep = match act {
@@ -196,7 +239,7 @@ pub(super) unsafe fn hold_at(slot: &mut Option<CpuPreview>, body: usize, id: u32
         PreviewAct::Hold => {
             if !live() { return None; }
             if let Some(preview) = slot { preview.asleep = true; }
-            hold_for(body, at, &live);
+            if !hold_for(body, at, &live, &sleep) { return None; }
             true
         }
         PreviewAct::Stand => {
