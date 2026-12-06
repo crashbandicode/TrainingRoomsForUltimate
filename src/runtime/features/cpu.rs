@@ -16,7 +16,7 @@
 //!
 //! NOT YET SWITCH-RUN: compiled for the Switch, not run on Eden or the console.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use hos_lock::Mutex;
 
@@ -639,7 +639,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
         let Some(origin) = origin else { return };
         damage_multiplier_frame(origin, training);
         // rc.13 Taunts: also outside Training, where it publishes "deny nothing".
-        taunt_frame(fighter, accessor, origin.filter(|_| training && current_frame));
+        taunt_frame(fighter, accessor, Some(origin).filter(|_| training && current_frame));
         // The player entry: remember where it stands (a body's In / Out is relative to it).
         if training && current_frame {
             frame_advantage(accessor);

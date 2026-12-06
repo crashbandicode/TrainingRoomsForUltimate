@@ -251,7 +251,7 @@ fn explicit_start_clears_the_set_and_preserves_lifetime_results() {
     let asks = [false, true].map(|replace| starts.map(|(game, how)| {
         if replace {
             start(Game::Eggs, practice::How::default());
-            states::request_buffs(2);
+            states::request_buffs_for(PRACTICE.current().unwrap(), 2);
         }
         start(game, how);
         let roles = states::take_buffs();
