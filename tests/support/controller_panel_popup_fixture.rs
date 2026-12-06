@@ -167,7 +167,8 @@ fn check_handback(surface: Surface) {
     assert!(!ui::draws_plugin_surface());
     let departed = PRACTICE.sample(PRACTICE.observe(), scene, true, false).unwrap();
     assert_eq!(departed.owner, a);
-    ui::clear_session_state();
+    // Requests retires the queue on a panel departure, even with the same fighter body.
+    ui::worker::push_reset();
     PRACTICE.finish(departed);
     assert!(PRACTICE.current().is_none());
     ui::report_visibility(false);
