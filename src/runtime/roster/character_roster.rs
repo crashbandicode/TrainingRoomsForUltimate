@@ -19,7 +19,7 @@ use crate::runtime::compat::common::{
     input::{Buttons, MappedInputs},
     menu,
 };
-use crate::runtime::lobby::training::{self, lobby};
+use crate::runtime::{lobby::training::{self, lobby}, scene};
 use crate::engine::swap::character_forms::{
     configured_forms, cycle_position, next_cycle, next_from_original, partner_preference,
     picked_forms, refresh_partner_forms, EntryState, Forms, PresentedReceipt, Rebuild,
@@ -1210,48 +1210,131 @@ unsafe fn ready_kind(entry: *const u8, owner: u32) -> Option<u32> {
 
 /// Borrow the outgoing pose only within the qualified visible loader callback.
 /// All ordinary/exact-Mii reloads share this preflight; parked sources do not.
-unsafe fn capture_reload_pose(entry: *mut u8, owner: u32) -> Option<native_reload_pose::ReloadPose> {
+unsafe fn capture_reload_pose(origin: scene::Session, entry: *mut u8, owner: u32) -> Option<OwnedReloadPose> {
     use smash::app::{lua_bind::{PostureModule, StatusModule}, BattleObjectModuleAccessor};
     use smash::lib::lua_const::{FIGHTER_STATUS_KIND_DEAD, FIGHTER_STATUS_KIND_REBIRTH,
         FIGHTER_STATUS_KIND_ENTRY, FIGHTER_STATUS_KIND_STANDBY};
-    native_reload_pose::capture(BASE.load(Ordering::Acquire), entry as usize, owner, |module| {
+    let owned = ReloadOwner::capture(origin, entry, owner)?;
+    let pose = native_reload_pose::capture(BASE.load(Ordering::Acquire), entry as usize, owner, |module| {
+        if module != owned.accessor || !owned.live() { return None; }
         let module = module as *mut BattleObjectModuleAccessor;
         let status = StatusModule::status_kind(module);
-        if !crate::runtime::compat::common::is_ready_go()
-            || [*FIGHTER_STATUS_KIND_DEAD, *FIGHTER_STATUS_KIND_REBIRTH,
-                *FIGHTER_STATUS_KIND_ENTRY, *FIGHTER_STATUS_KIND_STANDBY].contains(&status)
+        if !owned.live() { return None; }
+        let ready = crate::runtime::compat::common::is_ready_go();
+        if !owned.live() { return None; }
+        if !ready || [*FIGHTER_STATUS_KIND_DEAD, *FIGHTER_STATUS_KIND_REBIRTH,
+            *FIGHTER_STATUS_KIND_ENTRY, *FIGHTER_STATUS_KIND_STANDBY].contains(&status)
         {
             return Some(native_reload_pose::SpawnPose::Native);
         }
         let position = PostureModule::pos(module);
-        if position.is_null() { return None; }
-        Some(native_reload_pose::SpawnPose::Current(
-            [(*position).x, (*position).y, (*position).z], PostureModule::lr(module)))
-    })
+        if !owned.live() || position.is_null() { return None; }
+        let position = [(*position).x, (*position).y, (*position).z];
+        let facing = PostureModule::lr(module);
+        owned.live().then_some(native_reload_pose::SpawnPose::Current(position, facing))
+    })?;
+    Some(OwnedReloadPose { owned, pose })
+}
+
+/// The visible callback and the outgoing active cell, carried until native dispatch.
+#[derive(Clone, Copy)]
+struct ReloadOwner {
+    origin: scene::Session,
+    owner: u32,
+    entry: *mut u8,
+    index: usize,
+    actor: *const u8,
+    object_id: u32,
+    accessor: usize,
+    information: usize,
+}
+
+impl ReloadOwner {
+    #[inline(never)]
+    unsafe fn capture(origin: scene::Session, entry: *mut u8, owner: u32) -> Option<Self> {
+        if scene::receipt() != Some(origin) || native_source::entry(owner) != Some(entry.cast_const())
+            || !scene::PRACTICE.owns(origin)
+        { return None; }
+        let index = read::<u8>(entry, 0x5918) as usize;
+        if index >= 3 || index >= read::<u32>(entry, 0x14) as usize { return None; }
+        let actor = read::<*const u8>(entry, 0x4160 + index * 8);
+        if !aligned(actor) || read::<usize>(actor, 0) != BASE.load(Ordering::Acquire) + 0x4f80210 {
+            return None;
+        }
+        let object_id = read::<u32>(actor, 8);
+        let accessor = read::<usize>(actor, 0x20);
+        let information = read::<usize>(entry, 0xf8);
+        let owned = Self { origin, owner, entry, index, actor, object_id, accessor, information };
+        (aligned(accessor as *const u8) && aligned(information as *const u8) && owned.bound()).then_some(owned)
+    }
+
+    /// Only raw fields, after the current entry has been proved by the manager or by the locked Mii map.
+    unsafe fn bound(self) -> bool {
+        scene::PRACTICE.owns(self.origin) && read::<u32>(self.entry, 0xe0) == self.owner
+            && read::<usize>(self.entry, 0xf8) == self.information
+            && read::<u8>(self.entry, 0x5918) as usize == self.index
+            && read::<*const u8>(self.entry, 0x4160 + self.index * 8) == self.actor
+            && read::<u32>(self.actor, 8) == self.object_id
+            && read::<usize>(self.actor, 0x20) == self.accessor
+    }
+
+    #[inline(never)]
+    unsafe fn live(self) -> bool {
+        scene::receipt() == Some(self.origin) && native_source::entry(self.owner) == Some(self.entry.cast_const())
+            && scene::receipt() == Some(self.origin) && self.bound()
+    }
+
+    unsafe fn permits(self, install: InstallToken) -> bool {
+        INSTALL.owns(install) && self.live() && INSTALL.owns(install)
+    }
+}
+
+struct OwnedReloadPose {
+    owned: ReloadOwner,
+    pose: native_reload_pose::ReloadPose,
 }
 
 /// Same callback and entry as preflight, INSTALL owned, no intervening retirement.
 /// Stage before native teardown so its asynchronous constructor sees this pose.
 unsafe fn reload_at_pose(
     base: usize,
-    entry: *mut u8,
     descriptor: &native_fighter_install::Descriptor,
-    pose: native_reload_pose::ReloadPose,
+    pose: OwnedReloadPose,
     costume: Option<u8>,
-) {
-    // A Reload destroys only the native window: detached bank groups go first.
-    let owner = read(entry, 0xe0);
-    if costume.is_some() {
-        body_bank::before_costume_reload(entry);
+    install: InstallToken,
+) -> bool {
+    if !prepare_visible_reload(pose.owned, install, costume.is_some()) { return false; }
+    body_bank::retire_for_canonical(pose.owned.entry, descriptor.bytes());
+    issue_visible_reload(base, descriptor, pose, costume, install)
+}
+
+unsafe fn prepare_visible_reload(owned: ReloadOwner, install: InstallToken, costume: bool) -> bool {
+    let live = || owned.permits(install);
+    if !live() { return false; }
+    if costume {
+        body_bank::before_costume_reload(owned.entry, &live);
     } else {
-        body_bank::before_reload(entry);
+        body_bank::before_reload(owned.entry, &live);
     }
+    live()
+}
+
+/// After the final native re-resolution, the costume and pose stores have no callbacks before INSTALL.
+unsafe fn issue_visible_reload(
+    base: usize,
+    descriptor: &native_fighter_install::Descriptor,
+    pose: OwnedReloadPose,
+    costume: Option<u8>,
+    install: InstallToken,
+) -> bool {
+    let OwnedReloadPose { owned, pose } = pose;
+    if !owned.permits(install) { return false; }
     if let Some(costume) = costume {
-        crate::runtime::roster::presentation::publish_costume(base, owner, costume);
+        crate::runtime::roster::presentation::publish_costume(base, owned.owner, costume);
     }
-    body_bank::retire_for_canonical(entry, descriptor.bytes());
     pose.stage();
-    native_fighter_install::install(base, entry, descriptor, native_fighter_install::Flags::Reload);
+    native_fighter_install::install(base, owned.entry, descriptor, native_fighter_install::Flags::Reload);
+    true
 }
 
 unsafe fn ready_forms(entry: *const u8, owner: u32) -> Option<(Forms, u32)> {
@@ -1380,10 +1463,10 @@ unsafe fn service(ctx: &ServiceEntryContext, entry: *mut u8) {
     sources::service(origin, ctx, entry, owner);
     mii_hud_portrait::service(entry, owner);
     republish_after_rebuild(entry, owner);
-    service_body(entry,owner,ctx.caller_lr());
+    service_body(origin,entry,owner,ctx.caller_lr());
 }
 
-unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
+unsafe fn service_body(origin:Option<scene::Session>,entry:*mut u8,owner:u32,_caller_lr:usize) {
     if !matches!(owner, 0 | 1 | 4) {
         return;
     }
@@ -1391,9 +1474,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     mii_catalog_request::service();
     mii_auto_init::service(entry,owner);
     mii_replay::service(entry,owner);
-    if mii_ordinary_player::service(entry,owner){return;}
-    if mii_ordinary_cpu::service(entry,owner){return;}
-    if mii_saved_alpha::service(entry,owner){return;}
+    if mii_ordinary_player::service(origin,entry,owner){return;}
+    if mii_ordinary_cpu::service(origin,entry,owner){return;}
+    if mii_saved_alpha::service(origin,entry,owner){return;}
     let active = state_for(role).lock().active;
     if let Some(mut active) = active {
         if active.entry != entry as usize || active.scope.owner != owner {
@@ -1604,13 +1687,15 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         }
         return;
     };
-    if request.scope.owner != owner || request.entry != entry as usize {
+    if request.scope.owner != owner || request.entry != entry as usize || origin != Some(request.scope.session) {
         return;
     }
+    let current_scope = scope(role);
     let mut state = state_for(role).lock();
+    if state.pending != Some(request) || !scene::PRACTICE.owns(request.scope.session) { return; }
     let refresh = matches!(request.selection, Selection::RefreshPartners);
     let user_request = !request.restoring && request.requester.user_choice();
-    if request.epoch != state.epoch || scope(role) != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {
+    if request.epoch != state.epoch || current_scope != Some(request.scope) || !admitted(role.enabled(), request.once, refresh) {
         state.pending = None;
         clip_dropped(role, request.selection, user_request);
         trace!("[CharacterRoster] dropped stale request at native boundary");
@@ -1718,7 +1803,7 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
         );
         return;
     }
-    let Some(pose) = capture_reload_pose(entry, owner) else {
+    let Some(pose) = capture_reload_pose(request.scope.session, entry, owner) else {
         drop(state);
         notify(role, "Character swap unavailable: current position not ready".into());
         clip_dropped(role, request.selection, user_request);
@@ -1735,8 +1820,9 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     drop(state);
     let mut wait = request.reload_wait;
     let room = body_bank::reload_room(owner, descriptor.bytes(), outgoing.bytes(), &mut wait);
+    if !pose.owned.live() { return; }
     let mut state = state_for(role).lock();
-    if state.pending != Some(request) || state.epoch != request.epoch { return; }
+    if state.pending != Some(request) || state.epoch != request.epoch || !scene::PRACTICE.owns(request.scope.session) { return; }
     request.reload_wait = wait;
     let costume_write = match room {
         Ok((ReloadRoom::Fits, write)) => { state.pending = None; write }
@@ -1789,17 +1875,28 @@ unsafe fn service_body(entry:*mut u8,owner:u32,_caller_lr:usize) {
     REBUILT[role as usize].store(false, Ordering::Release);
     state.active = Some(active);
     drop(state);
-    clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), saved_costume);
+    let owned = pose.owned;
+    if owned.permits(install_token) {
+        clear_roster_session(role == Role::Player, target.kind(), descriptor.costume(), saved_costume);
+    }
     trace!("[CharacterRoster] install owner={} entry=0x{:x} from=0x{:x} to=0x{:x} slot={:?} epoch={} mode=0x{:x}",
         owner, entry as usize, current, target.kind(), slot.map(|i| i+1), active.epoch, active.scope.mode);
     if owner == 0 {
-        mii_ordinary_player::begin_generic(entry, install_token, descriptor.bytes());
+        mii_ordinary_player::begin_generic(owned, install_token, descriptor.bytes());
     }
     if role == Role::Cpu {
-        mii_ordinary_cpu::begin_generic(entry, install_token, descriptor.bytes());
+        mii_ordinary_cpu::begin_generic(owned, install_token, descriptor.bytes());
     }
     let base = BASE.load(Ordering::Acquire);
-    reload_at_pose(base, entry, &descriptor, pose, costume_write);
+    if !reload_at_pose(base, &descriptor, pose, costume_write, install_token) {
+        let mut state = state_for(role).lock();
+        if state.active.is_some_and(|current| current.install == install_token) { state.active = None; }
+        drop(state);
+        mii_ordinary_player::cancel_generic(install_token);
+        mii_ordinary_cpu::cancel_generic(install_token);
+        if scene::PRACTICE.owns(owned.origin) { clip_dropped(role, request.selection, user_request); }
+        finish_install(install_token, "visible roster retired before native reload");
+    }
 }
 
 /// Called before native entry destruction, while that argument is still owned.

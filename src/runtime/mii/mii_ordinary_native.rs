@@ -699,8 +699,10 @@ pub(super) struct BankPublished { record:[u8;values::RECORD_LEN], scalars:Scalar
 /// for `group_hat` (`HatPublication::validate_bank`). Writes the CharInfo onto the
 /// owner's selector record and the E/D scalars; the identity words follow at the
 /// build. Lock order G -> adapter STATE -> COMMITTED.
-pub(super) unsafe fn bank_publish(bank:&super::BankTrack,c:Configuration,group_hat:u16)->Result<(),&'static str> {
+pub(super) unsafe fn bank_publish(owned:super::ReloadOwner,bank:&super::BankTrack,c:Configuration,group_hat:u16)->Result<(),&'static str> {
+    check(owned.permits(bank.token),"bank publication issuing actor retired")?;
     target_rows(c)?;
+    check(owned.permits(bank.token),"bank publication issuing actor retired during row lookup")?;
     let before=&bank.before;
     let base=super::base();let entry=before.binding.entry;
     let m=map(entry)?;
@@ -708,7 +710,9 @@ pub(super) unsafe fn bank_publish(bank:&super::BankTrack,c:Configuration,group_h
     check(b==before.binding,"bank publication binding differs")?;
     let helpers=helper_snapshot()?;
     check(helpers==before.helpers,"bank publication source provenance changed")?;
+    check(owned.permits(bank.token),"bank publication issuing actor retired before pool lock")?;
     let g=PoolLock::acquire(base,b.manager);
+    check(owned.bound() && super::INSTALL.owns(bank.token),"bank publication issuing actor retired at pool lock")?;
     let now=current_locked(base,m,b,before.original_kind,None,helpers)?;
     check(same_owned(&now,before) && now.protected==before.protected && now.layout==before.layout,
         "bank publication owned state changed")?;
@@ -741,6 +745,7 @@ pub(super) unsafe fn bank_publish(bank:&super::BankTrack,c:Configuration,group_h
     let record=values::record_address(b,b).map_err(|_|"record changed")?;
     let track=state.bank.as_mut().ok_or("bank publication track absent")?;
     let registry=final_registry(&helpers,Some(bank.token))?;
+    check(owned.bound() && super::INSTALL.owns(bank.token),"bank publication issuing actor retired before write")?;
     // No fallible operation or native callback after this point. The track records what
     // it is about to replace in the same critical section (MII-PHASEB): from here on every
     // terminal arm compensates it (`bank_refused` -> `bank_restore`).

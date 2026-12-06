@@ -185,8 +185,9 @@ unsafe fn retained_origin_bank(bank:&super::BankTrack)->Result<(),&'static str> 
 /// headgear proof), then the same write set as `publish`: the CharInfo at the
 /// destination record, `E+0x1a8` and the E/D scalars. The identity words, entry
 /// bytes and D mirror follow at the bank's build.
-pub(super) unsafe fn bank_publish(bank:&super::BankTrack,c:Configuration,group_hat:u16,evidence:&mut Option<Publication>)
+pub(super) unsafe fn bank_publish(owned:super::ReloadOwner,bank:&super::BankTrack,c:Configuration,group_hat:u16,evidence:&mut Option<Publication>)
     ->Result<(),&'static str> {
+    check(owned.permits(bank.token),"CPU bank publication issuing actor retired")?;
     let target=bank_target(bank,c);
     check(target.payload.is_some(),"CPU Mii group payload does not route to the destination record")?;
     let selected=bank.before.owners[bank.before.binding.owner as usize].ok_or("CPU bank owner absent")?.object;
@@ -198,6 +199,7 @@ pub(super) unsafe fn bank_publish(bank:&super::BankTrack,c:Configuration,group_h
         && super::epoch()==bank.ticket.epoch,"CPU bank publication ticket/epoch changed")?;
     let track=state.bank.as_mut().ok_or("CPU bank publication track absent")?;
     let registry=final_registry(&publication.observed.before.helpers,Some(bank.token))?;
+    check(owned.bound() && super::INSTALL.owns(bank.token),"CPU bank publication issuing actor retired before write")?;
     // MII-PHASEB: the track records what the write replaces in the same critical section;
     // every terminal arm compensates it (`bank_refused` -> `bank_restore`).
     let before=publication.observed.before;

@@ -51,17 +51,19 @@ fn generic_cpu_ready_uses_the_same_selector_as_the_ordinary_cpu() {
 
 #[test]
 fn cold_reload_costume_writer_requires_a_staged_change_and_valid_row() {
-    let reload = block(
-        include_str!("../src/runtime/roster/character_roster.rs"),
-        "unsafe fn reload_at_pose(",
-    );
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let reload = [
+        block(roster, "struct ReloadOwner {"), block(roster, "impl ReloadOwner {"),
+        block(roster, "struct OwnedReloadPose {"), block(roster, "unsafe fn reload_at_pose("),
+        block(roster, "unsafe fn prepare_visible_reload("), block(roster, "unsafe fn issue_visible_reload("),
+    ].join("\n");
     let writer = block(
         include_str!("../src/runtime/roster/presentation.rs"),
         "pub(super) unsafe fn publish_costume(",
     );
     let model = include_str!("../src/model/mii/role_owner.rs");
     let fixture = include_str!("support/form_receipt_writer.rs")
-        .replace("// RELOAD_WRITER", reload)
+        .replace("// RELOAD_WRITER", &reload)
         .replace("// ROW_WRITER", &writer.replace("pub(super)", "pub(crate)"))
         .replace("// MODEL", &[
             block(model, "pub(crate) fn costume_row_allowed("),
