@@ -110,8 +110,7 @@ pub fn on_p1_poll(holder: usize) {
         state::CLOSE_HELD.fetch_and(u32::from(step.held), Ordering::AcqRel);
     }
     if allowed && chords::consume(crate::model::chords::Request::RecordingPopup) {
-        state::POPUP_REQ.store(true, Ordering::Release);
-        worker::wake();
+        worker::push_popup(generation);
     }
     let wizard = crate::runtime::features::tech::wizard_active()
         || crate::runtime::features::edge_juggle::wizard_active()
