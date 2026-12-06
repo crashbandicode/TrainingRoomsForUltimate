@@ -3,7 +3,8 @@ use crate::engine::mii::ordinary_player::Requester;
 use crate::model::state::costume_restore::recording_blocks_swap;
 
 fn blocked(owner: Requester) -> bool {
-    recording_blocks_swap(owner.owns_reload(), host::roster_occupied())
+    let taking = host::taking();
+    recording_blocks_swap(owner.owns_reload(taking), host::roster_occupied() || taking)
 }
 
 #[test]
@@ -63,7 +64,10 @@ fn session_swap_admission_blocks_active_takes_until_they_are_discarded() {
             },
         );
         assert_eq!(host::captured_frames(), 1);
+        assert!(host::taking());
         assert!(blocked(Requester::User));
+        assert!(blocked(Requester::RecordingSwitch));
+        assert!(blocked(Requester::Clip));
         assert!(!blocked(Requester::SavedCostume));
         assert_eq!(host::captured_frames(), 1);
 

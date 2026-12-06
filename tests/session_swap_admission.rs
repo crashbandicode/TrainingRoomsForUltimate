@@ -42,10 +42,9 @@ fn checks_recording_page_occupancy(graph: &Graph, entry: &str) {
         "{entry} can still admit a swap without checking Recording-page playback"
     );
     let rule = &graph.funcs[function(graph, "character_roster::recording_blocks")];
-    assert!(references(
-        rule,
-        "recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())"
-    ));
+    assert!(references(rule, "rr_host::roster_occupied()"));
+    assert!(references(rule, "rr_host::taking()"));
+    assert!(references(rule, "recording_blocks_swap(owner.owns_reload(taking), occupied || taking)"));
 }
 
 fn reaches_user_admission(graph: &Graph, entry: &str) {

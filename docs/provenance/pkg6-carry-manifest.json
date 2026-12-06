@@ -3264,7 +3264,7 @@
    "dest": "src/model/mii/ordinary_player.rs",
    "crate": "mii",
    "src_sha256": "602bba789924053897d816ea58b838f135f8cec49c8e955a4249d5687cf9b7d6",
-   "dest_sha256": "ca5f0b1fe7400c4daeda808811cc047ddb4b953a09d5c6ec2c15ec7d575fb838",
+   "dest_sha256": "9224c323e67cfe933f453ebff7b1e319450e239168e5fb0a4f80c52111388f61",
    "edits": [
     {
      "table_tests": true,
@@ -3433,6 +3433,11 @@
      "old": "    owner==Requester::User\n",
      "new": "    owner.user_choice()\n",
      "reason": "Preserve the original roster behavior for the recognized owner of an exact recording, clip, or costume reload."
+    },
+    {
+     "reason": "Keep only save-state palette restore eligible to interrupt a live take, including a pending Record edge. Recording and clip owners retain their own playback continuation.",
+     "old": "}\n\nimpl Requester {\n    pub fn owns_reload(self) -> bool { matches!(self, Self::SavedCostume | Self::RecordingSwitch | Self::Clip) }\n    pub fn user_choice(self) -> bool { matches!(self, Self::User | Self::RecordingSwitch | Self::Clip) }\n}\n\n",
+     "new": "}\n\nimpl Requester {\n    pub fn owns_reload(self, taking: bool) -> bool { self == Self::SavedCostume || !taking && matches!(self, Self::RecordingSwitch | Self::Clip) }\n    pub fn user_choice(self) -> bool { matches!(self, Self::User | Self::RecordingSwitch | Self::Clip) }\n}\n\n"
     }
    ]
   },
@@ -14197,7 +14202,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "bcad0b0f5d212066f36457f9898534d35f1d5048250b14c5143886ccb56529fc",
+   "dest_sha256": "43d4a777642e3aa3bc4e843c1b5b743bac852a9676608792dc189186d58c13f7",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16590,6 +16595,11 @@
      "old": ".restoration_pending([Role::Player.enabled(), Role::Cpu.enabled()])\n}\n\n/// Suspending installs",
      "new": ".restoration_pending([Role::enabled_with(Role::Player, || *menu), true])\n}\n\n/// Suspending installs",
      "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
+    },
+    {
+     "reason": "Keep only save-state palette restore eligible to interrupt a live take, including a pending Record edge. Recording and clip owners retain their own playback continuation.",
+     "old": "const RECORDING_BUSY: &str = \"Finish recording or playback before swapping\";\n\nfn recording_blocks(owner: Requester) -> bool {\n    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())\n}\n\nfn state_blocks_roster(restores_costume: bool) -> bool {\n",
+     "new": "const RECORDING_BUSY: &str = \"Finish recording or playback before swapping\";\n\nfn recording_blocks(owner: Requester) -> bool {\n    use crate::engine::rr_host;\n    let occupied = rr_host::roster_occupied();\n    let taking = rr_host::taking();\n    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(taking), occupied || taking)\n}\n\nfn state_blocks_roster(restores_costume: bool) -> bool {\n"
     }
    ]
   },

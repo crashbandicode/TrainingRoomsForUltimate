@@ -272,7 +272,10 @@ fn resolve_form_palette(role: Role, look: FighterLook, inherited: u8) -> Option<
 const RECORDING_BUSY: &str = "Finish recording or playback before swapping";
 
 fn recording_blocks(owner: Requester) -> bool {
-    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(), crate::engine::rr_host::roster_occupied())
+    use crate::engine::rr_host;
+    let occupied = rr_host::roster_occupied();
+    let taking = rr_host::taking();
+    crate::model::state::costume_restore::recording_blocks_swap(owner.owns_reload(taking), occupied || taking)
 }
 
 fn state_blocks_roster(restores_costume: bool) -> bool {
