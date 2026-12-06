@@ -91,7 +91,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("parry::stopped", &["rr_host::set_parry(false)"][..]),
         ("tech::end_practice", &["START.store(false", "RUNNING.store(false", "release_camera_requests()"][..]),
         ("edge_juggle::end_practice", &["stopped()", "START.store(0", "practice_cpu::end_practice()"][..]),
-        ("game_speed::practice_changed", &["release_training(base)", "release_slots(&WAITING_SLOTS", "session_clear()"][..]),
+        ("game_speed::practice_changed", &["release_training(base)", "session_clear()"][..]),
         ("game_speed::release_training", &["scene::is_native_training()", "mode_object(base)", "pause_menu(base)",
             "loan.restore(at", "TRAINING_SLOTS.iter().any(Word::held)", "release_slots(&TRAINING_SLOTS, table)"][..]),
         ("game_speed::release_slots", &["if table == 0 { 0 }", "loan.restore(at", ".write_volatile(original as u16)"][..]),

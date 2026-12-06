@@ -36,7 +36,6 @@ fn base() -> Option<usize> {
 
 // Native slots are tracked individually; a slot changed by another owner is never restored.
 static TRAINING_SLOTS: [Word; table::SLOTS] = [const { Word::new() }; table::SLOTS];
-static WAITING_SLOTS: [Word; table::SLOTS] = [const { Word::new() }; table::SLOTS];
 static RATE: Word = Word::new();
 static UPDATES: Word = Word::new();
 static STEP: Word = Word::new();
@@ -514,7 +513,7 @@ pub(crate) fn lobby_frame() {
         return;
     }
     let table = if in_practice { slow_table(base) } else { 0 };
-    let mut native = TrackedTable { native: NativeTable(table), loans: &WAITING_SLOTS };
+    let mut native = NativeTable(table);
     let bytes: Option<&mut dyn Bytes> = if in_practice && field::object(table) { Some(&mut native) } else { None };
     let wanted = Speed::from_value(LOBBY_WANTED.load(Ordering::Acquire)).unwrap_or(Speed::X1);
     let step = if pending {
@@ -570,7 +569,7 @@ unsafe fn lobby_pace(base: usize) {
     let Some(mut keeper) = LOBBY.try_lock() else { return };
     let table = slow_table(base);
     let (current_n, sub) = (slow_byte(base, lobby_rules::native::CURRENT_N_AT), slow_byte(base, lobby_rules::native::SUB_AT));
-    let mut native = TrackedTable { native: NativeTable(table), loans: &WAITING_SLOTS };
+    let mut native = NativeTable(table);
     let bytes: Option<&mut dyn Bytes> = if field::object(table) { Some(&mut native) } else { None };
     let step = keeper.pace(current_n, sub, table, bytes);
     drop(keeper);
@@ -679,8 +678,6 @@ pub(crate) fn practice_changed() {
     LOBBY_WANTED.store(Speed::X1 as u32, Ordering::Release);
     if let Some(base) = base() { unsafe {
         release_training(base);
-        let table = if scene::waiting_room_now() && WAITING_SLOTS.iter().any(Word::held) { slow_table(base) } else { 0 };
-        release_slots(&WAITING_SLOTS, table);
     } }
     session_clear();
 }
