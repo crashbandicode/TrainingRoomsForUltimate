@@ -188,9 +188,20 @@ impl Request {
     }
 
     pub fn peek(&self, clock: &PracticeClock) -> Option<u8> {
+        self.stamped(clock).map(|(_, value)| value)
+    }
+
+    fn stamped(&self, clock: &PracticeClock) -> Option<(Session, u8)> {
         let word = self.0.load(Ordering::Acquire);
         let origin = clock.current()?;
-        (origin.0 == word & !DATA).then_some(((word & DATA) >> 3) as u8)
+        (origin.0 == word & !DATA).then_some((origin, ((word & DATA) >> 3) as u8))
+    }
+
+    /// A native recheck must return the issuer of the observed command, even if a new practice
+    /// installed a visually identical command while the native predicate was running.
+    pub fn live_owner(&self, clock: &PracticeClock, receipt: impl FnOnce() -> Option<Session>) -> Option<Session> {
+        let (owner, _) = self.stamped(clock)?;
+        (receipt() == Some(owner) && clock.owns(owner)).then_some(owner)
     }
 
     /// Change an existing request only while the same origin still owns it; return the preceding data.

@@ -741,18 +741,16 @@ pub(crate) fn session_clear() {
 
 /// The step mailbox and practice receipt are one atomic word. Other scenes usually take the empty path.
 fn hold_session() -> Option<scene::Session> {
-    FRAME_STEP.peek(&scene::PRACTICE)?;
-    scene::receipt()
+    FRAME_STEP.live_owner(&scene::PRACTICE, scene::receipt)
 }
 
 pub(crate) fn refresh_hold() {
-    let origin = scene::receipt().filter(|s| ONE_FRAME.load(Ordering::Acquire)
-        && s.scene() == crate::model::scene::Scene::Lobby
-        && lobby_rules::armed(LOBBY_LIVE.load(Ordering::Acquire) == s.serial(), lobby_wanted()));
-    if let Some(origin) = origin {
+    let Some(origin) = scene::receipt() else { return };
+    if ONE_FRAME.load(Ordering::Acquire) && origin.scene() == crate::model::scene::Scene::Lobby
+        && lobby_rules::armed(LOBBY_LIVE.load(Ordering::Acquire) == origin.serial(), lobby_wanted()) {
         FRAME_STEP.post_if_empty(&scene::PRACTICE, origin, 0);
     } else {
-        FRAME_STEP.clear();
+        FRAME_STEP.clear_for(origin);
     }
 }
 

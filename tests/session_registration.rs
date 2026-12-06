@@ -672,3 +672,22 @@ fn mashout_delayed_gameplay_uses_the_incoming_practice_and_both_registered_bodie
     ordered(fun(&graph, "mashout::control"), &["DRIVE_SESSION.load", "DRIVE_GENERATION.load", "DRIVE.load", "if owned()"]);
     ordered(fun(&graph, "mashout::owns_cpu"), &["OWN_SESSION.load", "module_accessor(entry)", "scene::receipt()", "battle_object_id(accessor)"]);
 }
+
+#[test]
+fn a_frame_hold_cannot_follow_a_reused_waiting_task_into_another_practice() {
+    use crate::model::scene::{session::{PracticeClock, Request}, Scene};
+    let clock = PracticeClock::new();
+    let request = Request::new();
+    clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
+    let first = clock.current().unwrap();
+    request.post(&clock, first, 1);
+    assert_eq!(request.live_owner(&clock, || {
+        clock.finish(clock.player_destroyed().unwrap());
+        clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
+        let next = clock.current().unwrap();
+        request.post(&clock, next, 1);
+        Some(next)
+    }), None);
+    assert_eq!(request.live_owner(&clock, || clock.current()), clock.current());
+    assert_eq!(request.peek(&clock), Some(1));
+}
