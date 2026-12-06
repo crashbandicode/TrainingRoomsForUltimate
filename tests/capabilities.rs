@@ -1071,7 +1071,9 @@ fn grounded_launch_refusal_precedes_publication_and_wake() {
     let grounded = at("if owned.launch.grounded_hit && (natives::situation_kind(accessor) != owned.prepared.ground || !natives::is_grounded(accessor)) { return Err(Error::NativeValue); }");
     assert!(grounded < at("owned.phase = Phase::Flying"));
     assert!(grounded < at("*slot = Some(owned)"));
-    assert!(grounded < at("state_natives::set_sleep(accessor, false)"));
+    assert!(at("let accessor = current(owned)?") < grounded);
+    assert!(grounded < at("state_natives::set_sleep(active(owned)?, false)"));
+    assert!(grounded < at("tech_launch_native::launch(accessor, plan, || active(owned) == Ok(accessor)"));
 }
 
 /// Input Delay installs on its own rows: the input display's reads in its hook are behind the display's flag

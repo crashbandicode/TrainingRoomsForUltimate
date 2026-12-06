@@ -271,7 +271,7 @@ fn info_launch_uses_one_pre_init_damage_stop_without_energy_rewrite() {
     let diag = include_str!("../src/runtime/features/tech_spike.rs");
     let product = include_str!("../src/runtime/features/tech_adapter.rs");
     assert!(diag.contains("core::launch(accessor, plan,"));
-    assert!(product.contains("tech_launch_native::launch(accessor, plan,"));
+    assert!(product.contains("tech_launch_native::launch(accessor, plan, || active(owned) == Ok(accessor)"));
     for source in [core, product] {
         assert!(!source.contains("0x20f8320"));
         assert!(!source.contains("0x20f6560"));
@@ -294,7 +294,7 @@ fn info_launch_uses_one_pre_init_damage_stop_without_energy_rewrite() {
         .unwrap();
     assert!(ground_precheck < first_mutation);
     assert!(core.contains(
-        "if !plan.ground_to_air {\n        state_natives::set_situation_kind(accessor, air);"
+        "if !plan.ground_to_air {\n        guard()?;\n        state_natives::set_situation_kind(accessor, air);"
     ));
     let native_action = core
         .find("let readback = natives::get_int(accessor, action)")
