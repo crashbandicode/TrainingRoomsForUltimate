@@ -1424,7 +1424,8 @@ type TargetHit<'a> = dyn FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Op
 /// # Safety
 /// `at` is a live fighter's accessor.
 #[inline(never)]
-unsafe fn pass(origin: scene::Session, facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, hit: &mut TargetHit<'_>) -> u8 {
+unsafe fn pass(actor: super::placement::Actor, facts: crate::model::scene::Facts, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, hit: &mut TargetHit<'_>) -> u8 {
+    let (origin, at) = (actor.origin, actor.accessor);
     let owners = published::input_owners();
     let stage = natives::stage_id();
     let editing = on() && (placing() || starting());
@@ -1525,7 +1526,7 @@ unsafe fn pass(origin: scene::Session, facts: crate::model::scene::Facts, at: us
                 publish_path_input(&mode, false);
             }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
-                super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
+                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true)
             } else {
                 None
             };
@@ -1860,13 +1861,13 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
     (entry == 0).then_some(())?;
     let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
-    let (top, hits, n, aerial, _) = (on() || running())
-        .then(|| super::hitbox::p1_read(at)).unwrap_or_default();
+    let actor = super::placement::Actor::from_live_accessor(origin, at)?;
+    let (top, hits, n, aerial, _) = if on() || running() { super::hitbox::p1_read(actor)? } else { Default::default() };
     let rule = super::hitbox::egg_rule();
     let mut melee = false;
     let grader = super::input_display::grader_live();
-    let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(origin, facts, at, top, &hits[..n], rule, aerial, &mut |slot, spot, key, contact, post_sim| {
+    let fighter_id = actor.object;
+    let broke = pass(actor, facts, top, &hits[..n], rule, aerial, &mut |slot, spot, key, contact, post_sim| {
         #[cfg(feature = "diag")]
         if crate::runtime::diag_reload::path_observing() {
             use crate::runtime::diag_reload::{pack_floats, path_event};
@@ -1893,7 +1894,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
             let mut source = helper.map(|(source, _)| source);
             let depth = eggs::other_break(grader, helper.is_some(), |deepest| {
                 let stock = super::btt_projectiles::hit(
-                    at,
+                    actor,
                     spot,
                     rule,
                     aerial,

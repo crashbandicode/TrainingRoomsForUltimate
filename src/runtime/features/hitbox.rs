@@ -300,11 +300,12 @@ unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Op
             crate::runtime::diag_log::diagnostic(format_args!("[Eggs] held={held} owners={:#x}", crate::runtime::published::input_owners().bits()));
         }
     }
-    let (top, hits, n, aerial, kind) = p1_read(at);
+    let actor = super::placement::Actor::from_live_accessor(origin, at)?;
+    let (top, hits, n, aerial, kind) = p1_read(actor)?;
     let hits = &hits[..if held { 0 } else { n }];
     let before = streak.counts();
     let owner = if !held && !run.ended() {
-        super::btt_projectiles::sample(streak, at, hits.iter().any(|h| h.3 > 0.0), false)
+        super::btt_projectiles::sample(streak, actor, hits.iter().any(|h| h.3 > 0.0), false)
     } else {
         None
     };
@@ -419,7 +420,7 @@ unsafe fn eggs_pass(fighter: usize, origin: scene::Session, kept_cursor: &mut Op
                 source = helper;
                 eggs::other_break(grader, helper.is_some(), |deepest| {
                     let (projectile, depth) = super::btt_projectiles::hit(
-                        at,
+                        actor,
                         egg,
                         rule,
                         aerial,
@@ -791,22 +792,50 @@ pub(crate) type P1 = ([f32; 3], [eggs::Hit; hitbox::SLOTS as usize], usize, bool
 
 /// # Safety
 /// `at` is a live fighter's accessor.
-pub(crate) unsafe fn p1_read(at: usize) -> P1 {
-    let top = natives::joint_position(at, hash40("top"), &[0.0; 3]).unwrap_or_default();
-    let (hits, n) = object_hits(at);
-    let (aerial, kind) = (natives::status_kind(at) == eggs::ATTACK_AIR, natives::fighter_kind(at));
-    (top, hits, n, aerial, kind.unwrap_or(-1))
+pub(super) unsafe fn p1_read(actor: super::placement::Actor) -> Option<P1> {
+    use crate::model::state::read_while_current;
+    let at = actor.accessor;
+    let live = || actor.live();
+    let top = read_while_current(&live, || natives::joint_position(at, hash40("top"), &[0.0; 3]))?.unwrap_or_default();
+    let (hits, n) = object_hits_for(at, &live);
+    let aerial = read_while_current(&live, || natives::status_kind(at))? == eggs::ATTACK_AIR;
+    let kind = read_while_current(&live, || natives::fighter_kind(at))?.unwrap_or(-1);
+    Some((top, hits, n, aerial, kind))
 }
 
 /// Native attack pills of a live fighter or article, independent of visualizer settings.
 pub(crate) unsafe fn object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
+    object_hits_for(at, &|| true)
+}
+
+struct CollisionReader<'a> { attacks: GameAttacks, live: &'a dyn Fn() -> bool }
+
+impl hitbox::AttackReader for CollisionReader<'_> {
+    fn active(&mut self, slot: i32) -> bool { (self.live)() && self.attacks.active(slot) && (self.live)() }
+    fn data(&mut self, slot: i32) -> usize {
+        crate::model::state::read_while_current(self.live, || self.attacks.data(slot)).unwrap_or(0)
+    }
+    // The planner copies shape fields together after data(), before it calls another native.
+    fn read_f32(&mut self, at: usize) -> f32 { self.attacks.read_f32(at) }
+    fn read_u64(&mut self, at: usize) -> u64 { self.attacks.read_u64(at) }
+}
+
+unsafe fn collision_joint(at: usize, joint: u64, offset: &[f32; 3], live: &dyn Fn() -> bool) -> Option<[f32; 3]> {
+    crate::model::state::read_while_current(live, || natives::joint_position(at, joint, offset)).flatten()
+}
+
+pub(super) unsafe fn object_hits_for(at: usize, live: &dyn Fn() -> bool) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
     let (mut wants, mut len) = ([Sphere::NONE; 2 * hitbox::SLOTS as usize], 0);
-    hitbox::want_hitboxes(&mut GameAttacks(at), &mut wants, &mut len);
+    let mut reader = CollisionReader { attacks: GameAttacks(at), live };
+    hitbox::want_hitboxes(&mut reader, &mut wants, &mut len);
     let mut hits = [eggs::Hit::default(); hitbox::SLOTS as usize];
-    let place = |s: &Sphere| natives::joint_position(at, s.joint, &s.pos);
-    let power = |slot| GameAttacks(at).read_f32(GameAttacks(at).data(slot) + layout::POWER);
+    let place = |s: &Sphere| collision_joint(at, s.joint, &s.pos, live);
+    let power = |slot| {
+        let data = reader.data(slot);
+        if data == 0 { 0.0 } else { reader.read_f32(data + layout::POWER) }
+    };
     let n = eggs::pills(&wants[..len], place, power, &mut hits);
-    (hits, n)
+    (hits, if live() { n } else { 0 })
 }
 
 use crate::engine::seams::native_fields as trace_fields;
@@ -890,10 +919,6 @@ unsafe fn trace_data_for(at: usize, table: (usize, i32), slot: i32, live: &dyn F
     Some((data, u8::try_from(trace_fields::read::<u32>(data, 0x110)?).ok()?))
 }
 
-unsafe fn trace_pill(at: usize, data: usize) -> Option<eggs::Hit> {
-    trace_pill_for(at, data, &|| true)
-}
-
 unsafe fn trace_pill_for(at: usize, data: usize, live: &dyn Fn() -> bool) -> Option<eggs::Hit> {
     if !live() { return None; }
     let joint = trace_fields::read(data, layout::NODE)?;
@@ -903,7 +928,7 @@ unsafe fn trace_pill_for(at: usize, data: usize, live: &dyn Fn() -> bool) -> Opt
     let second = (trace_fields::read::<u8>(data, 0x73)? == 2).then(|| xyz(layout::OFFSET2));
     let radius: f32 = trace_fields::read(data, layout::SIZE)?;
     let damage: f32 = trace_fields::read(data, layout::POWER)?;
-    let point = |offset| natives::joint_position(at, joint, offset).filter(|pos| pos.iter().all(|x| x.is_finite()));
+    let point = |offset| collision_joint(at, joint, offset, live).filter(|pos| pos.iter().all(|x| x.is_finite()));
     let a = point(&first)?;
     if !live() { return None; }
     let b = if let Some(second) = second { let b = point(&second)?; if !live() { return None; } b } else { a };
@@ -911,17 +936,21 @@ unsafe fn trace_pill_for(at: usize, data: usize, live: &dyn Fn() -> bool) -> Opt
 }
 
 /// New nested weapons use the validated slot count for unrestricted courses as well.
-pub(super) unsafe fn guarded_object_hits(at: usize) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
+pub(super) unsafe fn guarded_object_hits(at: usize, current: &dyn Fn() -> bool) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
     let (mut hits, mut n) = ([eggs::Hit::default(); hitbox::SLOTS as usize], 0);
+    if !current() { return (hits, 0); }
     if let Some(table) = trace_table(at) {
+        let live = || current() && trace_table(at) == Some(table);
         for slot in 0..table.1 {
-            if let Some(pill) = trace_slot(at, table, slot).and_then(|(data, _)| trace_pill(at, data)) {
+            if !live() { return (hits, 0); }
+            if !natives::attack_is_attack(at, slot) { continue; }
+            if let Some(pill) = trace_data_for(at, table, slot, &live).and_then(|(data, _)| trace_pill_for(at, data, &live)) {
                 hits[n] = pill;
                 n += 1;
             }
         }
     }
-    (hits, n)
+    (hits, if current() { n } else { 0 })
 }
 
 unsafe fn prune_trace_writes(writes: &mut Writes) {

@@ -28,15 +28,17 @@ unsafe fn active_article(article: usize) -> Option<(u32, usize)> {
 /// Observe attack boundaries and owned live weapons before the target-scoring pass.
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
-pub unsafe fn sample(streak: &mut Streak, owner: usize, damaging: bool, nested: bool) -> Option<(u32, usize)> {
+pub(super) unsafe fn sample(streak: &mut Streak, owner: super::placement::Actor, damaging: bool, nested: bool) -> Option<(u32, usize)> {
     if !Streak::enabled(streak) {
         return None;
     }
-    let id = (*(owner as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
+    let id = owner.object;
+    let live = || owner.live();
+    use crate::model::state::read_while_current;
     let mut motion = Motion {
-        status: game::natives::status_kind(owner),
-        kind: game::natives::motion_kind(owner),
-        frame: game::natives::motion_frame(owner),
+        status: read_while_current(&live, || game::natives::status_kind(owner.accessor))?,
+        kind: read_while_current(&live, || game::natives::motion_kind(owner.accessor))?,
+        frame: read_while_current(&live, || game::natives::motion_frame(owner.accessor))?,
     };
     // The looping rapid jab and its finishing animation are one attack.
     let rapid = crate::model::hash40::hash40("attack_100");
@@ -46,7 +48,7 @@ pub unsafe fn sample(streak: &mut Streak, owner: usize, damaging: bool, nested: 
     }
     let body = streak.begin(id, motion, damaging);
     observe_articles(streak, owner, body, nested);
-    Some((id, body))
+    live().then_some((id, body))
 }
 
 /// Enumerate live article records until the visitor accepts one. The guarded
@@ -180,17 +182,18 @@ pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts
     count.map(|_| false)
 }
 
-unsafe fn hits(at: usize, nested: bool) -> ([eggs::Hit; crate::model::hitbox::SLOTS as usize], usize) {
-    if nested { hitbox::guarded_object_hits(at) }
-    else { hitbox::object_hits(at) }
+unsafe fn hits(owner: super::placement::Actor, id: u32, at: usize, nested: bool) -> ([eggs::Hit; crate::model::hitbox::SLOTS as usize], usize) {
+    let article = super::placement::Actor { origin: owner.origin, object: id, accessor: at };
+    let live = || owner.live() && article.live();
+    if nested { hitbox::guarded_object_hits(at, &live) } else { hitbox::object_hits_for(at, &live) }
 }
 
 /// This part of the observation runs only when the existing article-accessor guards passed.
-unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, nested: bool) {
+unsafe fn observe_articles(streak: &mut Streak, owner: super::placement::Actor, body: usize, nested: bool) {
     if !READY.load(Ordering::Acquire) { return; }
-    let _ = visit_articles(owner, nested, false, &|| true, &mut |id, at| {
+    let _ = visit_articles(owner.accessor, nested, false, &|| owner.live(), &mut |id, at| {
         streak.projectile(body, id, || {
-            let (hits, n) = hits(at, nested);
+            let (hits, n) = hits(owner, id, at, nested);
             hits[..n].iter().any(|h| h.3 > 0.0)
         });
         false
@@ -200,14 +203,14 @@ unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, neste
 /// The damaging object and depth of a qualifying hit among the owner's live articles.
 /// # Safety
 /// Called on the game thread with a live fighter accessor.
-pub unsafe fn hit(owner: usize, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
+pub(super) unsafe fn hit(owner: super::placement::Actor, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
     if !READY.load(Ordering::Acquire) || !enabled || search == Search::Off { return None; }
     let mut best = None;
-    let _ = visit_articles(owner, nested, false, &|| true, &mut |id, at| {
-        let (hits, n) = hits(at, nested);
+    let _ = visit_articles(owner.accessor, nested, false, &|| owner.live(), &mut |id, at| {
+        let (hits, n) = hits(owner, id, at, nested);
         #[cfg(feature = "diag")]
         if hits[..n].iter().any(|h| h.3 > 0.0 && eggs::breaks(eggs::ANY, false, h, spot)) {
-            crate::runtime::diag_log::diagnostic(format_args!("[Btt] projectile id={id:#x} owner={owner:#x} at={at:#x} hits={n} target={spot:?} rule={rule}"));
+            crate::runtime::diag_log::diagnostic(format_args!("[Btt] projectile id={id:#x} owner={:#x} at={at:#x} hits={n} target={spot:?} rule={rule}", owner.accessor));
         }
         for hit in &hits[..n] {
             if hit.3 <= 0.0 || !eggs::counts(rule, aerial, hit.3) { continue; }
@@ -220,5 +223,5 @@ pub unsafe fn hit(owner: usize, spot: [f32; 2], rule: u8, aerial: bool, enabled:
         }
         false
     });
-    best
+    owner.live().then_some(best).flatten()
 }

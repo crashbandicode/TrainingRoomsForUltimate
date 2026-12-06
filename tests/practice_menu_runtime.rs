@@ -1706,3 +1706,26 @@ fn held_trace_pose_stops_at_a_native_practice_actor_or_stage_change() {
         .replace("// ROOT", source(&trace, "unsafe fn held_root("));
     super::roster_request_handoff::run_fixture("session-trace-held-pose", &fixture);
 }
+
+
+#[test]
+fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
+    fn source<'a>(text: &'a str, header: &str) -> &'a str {
+        let start = text.find(header).unwrap();
+        let end = start + text[start..].find("\n}").unwrap() + 2;
+        &text[start..end]
+    }
+    let runtime = src("src/runtime/features/hitbox.rs");
+    let eggs = src("src/model/eggs.rs");
+    let state = src("src/model/state/mod.rs");
+    let projectiles = src("src/runtime/features/btt_projectiles.rs");
+    assert!(source(&projectiles, "unsafe fn hits(").contains("let live = || owner.live() && article.live();"));
+    let fixture = include_str!("support/collision_joint_lifetime.rs")
+        .replace("// READER", source(&runtime, "struct CollisionReader"))
+        .replace("// JOINT", source(&runtime, "unsafe fn collision_joint("))
+        .replace("// FIGHTER_PILLS", source(&runtime, "unsafe fn object_hits_for("))
+        .replace("// NESTED_PILL", source(&runtime, "unsafe fn trace_pill_for("))
+        .replace("// MODEL_PILLS", source(&eggs, "pub fn pills<"))
+        .replace("// READ", source(&state, "pub fn read_while_current"));
+    super::roster_request_handoff::run_fixture("session-collision-joint", &fixture);
+}

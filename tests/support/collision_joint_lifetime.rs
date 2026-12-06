@@ -1,0 +1,111 @@
+use std::cell::Cell;
+
+thread_local! {
+    static OWNER: Cell<(u8, u32)> = const { Cell::new((1, 10)) };
+    static NEXT: Cell<(u8, u32)> = const { Cell::new((1, 10)) };
+    static JOINTS: Cell<u8> = const { Cell::new(0) };
+    static DAMAGE_READS: Cell<u8> = const { Cell::new(0) };
+}
+
+mod model {
+    pub mod state {
+        // READ
+    }
+}
+mod natives {
+    pub unsafe fn joint_position(_: usize, _: u64, offset: &[f32; 3]) -> Option<[f32; 3]> {
+        assert_eq!(super::OWNER.get(), (1, 10), "retired actor passed to native");
+        super::JOINTS.set(super::JOINTS.get()+1);
+        super::OWNER.set(super::NEXT.get());
+        Some(*offset)
+    }
+}
+#[derive(Clone, Copy)]
+struct Sphere { key: u32, joint: u64, pos: [f32; 3], scale: f32 }
+impl Sphere { const NONE: Self = Self { key: 0, joint: 0, pos: [0.; 3], scale: 1. }; }
+mod layout {
+    pub const NODE: usize = 0;
+    pub const SIZE: usize = 8;
+    pub const POWER: usize = 12;
+    pub const OFFSET: usize = 16;
+    pub const OFFSET2: usize = 28;
+}
+mod trace_fields {
+    pub unsafe fn read<T: Copy>(ptr: usize, offset: usize) -> Option<T> {
+        assert_eq!(super::OWNER.get(), (1, 10));
+        Some(((ptr + offset) as *const T).read_unaligned())
+    }
+}
+mod hitbox {
+    use super::Sphere;
+    pub const SLOTS: i32 = 8;
+    pub trait AttackReader {
+        fn active(&mut self, slot: i32) -> bool;
+        fn data(&mut self, slot: i32) -> usize;
+        fn read_u64(&mut self, at: usize) -> u64;
+        fn read_f32(&mut self, at: usize) -> f32;
+    }
+    pub fn want_hitboxes(reader: &mut impl AttackReader, wants: &mut [Sphere], len: &mut usize) {
+        if !reader.active(0) || reader.data(0) == 0 { return; }
+        for (index, out) in wants[..2].iter_mut().enumerate() {
+            *out = Sphere { key: (1 << 24) | index as u32, joint: 3, pos: [1. + index as f32; 3], scale: 4. };
+        }
+        *len = 2;
+    }
+}
+use hitbox::AttackReader;
+struct GameAttacks(usize);
+impl AttackReader for GameAttacks {
+    fn active(&mut self, slot: i32) -> bool { assert_eq!(OWNER.get(), (1, 10)); slot == 0 }
+    fn data(&mut self, _: i32) -> usize { assert_eq!(OWNER.get(), (1, 10)); self.0 }
+    fn read_u64(&mut self, _: usize) -> u64 { unreachable!() }
+    fn read_f32(&mut self, _: usize) -> f32 {
+        assert_eq!(OWNER.get(), (1, 10));
+        DAMAGE_READS.set(DAMAGE_READS.get()+1);
+        7.
+    }
+}
+mod eggs {
+    use super::Sphere;
+    const KIND_HIT: u32 = 1;
+    const SCALE: f32 = 1.;
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Hit(pub [f32; 3], pub [f32; 3], pub f32, pub f32);
+    // MODEL_PILLS
+}
+// READER
+// JOINT
+// FIGHTER_PILLS
+// NESTED_PILL
+
+#[test]
+fn collision_publication_belongs_to_the_original_practice_and_body() {
+    let mut data = [0u8; 0x78];
+    data[0x73] = 2;
+    data[layout::SIZE..layout::SIZE+4].copy_from_slice(&4f32.to_ne_bytes());
+    data[layout::POWER..layout::POWER+4].copy_from_slice(&7f32.to_ne_bytes());
+    for (start, pos) in [(layout::OFFSET, 1f32), (layout::OFFSET2, 2f32)] {
+        for i in 0..3 { data[start+4*i..start+4*i+4].copy_from_slice(&pos.to_ne_bytes()); }
+    }
+    let ptr = data.as_ptr() as usize;
+    let live = || OWNER.get() == (1, 10);
+    for nested in [false, true] {
+        for next in [(1, 10), (2, 10), (1, 11)] {
+            OWNER.set((1, 10)); NEXT.set(next); JOINTS.set(0); DAMAGE_READS.set(0);
+            let hit = unsafe {
+                if nested { trace_pill_for(ptr, ptr, &live) } else {
+                    let (hits, n) = object_hits_for(ptr, &live);
+                    (n > 0).then_some(hits[0])
+                }
+            };
+            if next == (1, 10) {
+                assert_eq!(hit, Some(eggs::Hit([1.; 3], [2.; 3], 4., 7.)));
+                assert_eq!(JOINTS.get(), 2);
+                assert_eq!(DAMAGE_READS.get(), u8::from(!nested));
+            } else {
+                assert!(hit.is_none());
+                assert_eq!((JOINTS.get(), DAMAGE_READS.get()), (1, 0));
+            }
+        }
+    }
+}
