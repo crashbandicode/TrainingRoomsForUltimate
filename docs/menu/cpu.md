@@ -28,7 +28,7 @@ On the [direction grid](../guide/cpu-behaviour.md#direction-chips), In means tow
 | Setting | Choices; default in bold | What it does |
 | --- | --- | --- |
 | <a id="airdodge-direction"></a>Airdodge Direction | Weighted directions; **none** | Picks a direction for an air dodge out of hitstun. |
-| <a id="di-direction"></a>DI Direction | Weighted directions; **none** | Chooses independently for each knockback hit. Empty leaves DI to the game. |
+| <a id="di-direction"></a>DI Direction | Weighted directions; **none** | Keeps one direction throughout hitstun. Empty leaves DI to the game. |
 | <a id="sdi-direction"></a>SDI Direction | Weighted directions; **none** | Nudges the CPU during hitlag; needs SDI Strength. |
 | <a id="sdi-strength"></a>SDI Strength | **None**, Normal, Medium, High | Nudges every 8, 6 or 4 frames respectively when enabled. |
 | <a id="clatter-strength"></a>Clatter Strength | **None**, Normal, Medium, High | Mashes out of holds every 8, 5 or 2 frames when enabled. |

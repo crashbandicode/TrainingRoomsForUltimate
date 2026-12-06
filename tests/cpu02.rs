@@ -444,16 +444,13 @@ fn cpu02_playback_override_on() {
     assert_ne!(cpu.sdi_query(key, 5.0, 0.0), SdiAnswer::Native);
 }
 
-fn cpu02_di_draw_follows_a_hit_across_frame_polls() {
-    // A frame poll, including a status transition, does not identify another knockback hit.
+fn cpu02_di_case_clears_in_the_frame_dispatch() {
     let s = settings(&[("di_state", &dirs(&[direction::UP]))]);
     let (mut cpu, key) = cpu_with(s);
     cpu.di_correction(key, 5.0, 0.0);
     cpu.frame(key, &FrameFacts { status: HITSTUN, ..FrameFacts::default() });
-    assert!(cpu.fighters[key.index()].defence.di_case.is_some());
-    cpu.frame(key, &FrameFacts { status: 1, ..FrameFacts::default() });
     assert_eq!(cpu.fighters[key.index()].defence.di_case, Some(direction::UP));
-    cpu.fighters[key.index()].defence.knockback_hit();
+    cpu.frame(key, &FrameFacts { status: 1, ..FrameFacts::default() });
     assert!(cpu.fighters[key.index()].defence.di_case.is_none());
 }
 
@@ -477,6 +474,6 @@ fn case_table() {
         ("cpu02_per_fighter_state", cpu02_per_fighter_state as fn()),
         ("cpu02_playback_wins_default", cpu02_playback_wins_default as fn()),
         ("cpu02_playback_override_on", cpu02_playback_override_on as fn()),
-        ("cpu02_di_draw_follows_a_hit_across_frame_polls", cpu02_di_draw_follows_a_hit_across_frame_polls as fn()),
+        ("cpu02_di_case_clears_in_the_frame_dispatch", cpu02_di_case_clears_in_the_frame_dispatch as fn()),
     ]);
 }

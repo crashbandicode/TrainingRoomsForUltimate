@@ -10,7 +10,7 @@ In native Training and practice-enabled Local Wireless waiting rooms, the distan
 
 > but people mash out right which could pick multiple di angles? I think your original ruling is probably right so the design was probably wrong
 
-Random DI is chosen independently for each hit that applies knockback, including successive hits of one move and separate moves in a combo. The first damage-vector correction for the hit draws from the selected directions. Further corrections for that hit reuse the draw. This replaces the earlier SPEC-cpu-02 rule that held one choice throughout hitstun. SDI and air-dodge direction retain their existing lifetimes.
+Random DI is chosen independently for each hit that applies knockback, including successive hits of one move and separate moves in a combo. The first damage-vector correction for the hit draws from the selected directions. Further corrections for that hit reuse the draw. This replaces the earlier SPEC-cpu-02 rule that held one choice throughout hitstun. SDI and air-dodge direction retain their existing lifetimes. The first proof candidate keeps the released per-hitstun behaviour while the receiving fighter’s launch event is measured.
 
 The live CPU-role take owns the primary CPU pad from the accepted Record chord through Lockout, Standby and Recording. CPU behaviours yield to the player's inputs throughout the take, including a climb, jump or drop from the ledge. Ending the take restores the configured options. The settings override for playback and Playback Mash Interrupt continue to apply to playback.
 

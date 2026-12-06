@@ -150,6 +150,13 @@ impl Defence {
         self.di_case.map(|dir| stick_vector(dir, player_x, cpu_x))
     }
 
+    /// Outside hitstun a later episode must draw afresh, even without a native hit notification.
+    pub fn di_frame(&mut self, in_hitstun: bool) {
+        if !in_hitstun {
+            self.di_case = None;
+        }
+    }
+
     /// The game accepted another knockback hit for this body. Its first correction will
     /// draw from the player's current settings. This notification never advances the RNG.
     pub fn knockback_hit(&mut self) {
