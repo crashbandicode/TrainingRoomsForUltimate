@@ -774,14 +774,17 @@ fn waiting_registration_can_admit_p1_without_drawing_early() {
 fn an_old_recorder_tint_or_idle_cannot_replace_the_new_practices_latest_phase() {
     use crate::model::recording::Phase;
     use crate::model::scene::{session::{PhaseNotice, PracticeClock}, Scene};
+    for bits in 0..32 {
+        assert_eq!(crate::model::cpu::playback::PlaybackState::from_bits(bits).bits(), bits);
+    }
     let clock = PracticeClock::new();
     let handoff = PhaseNotice::new();
-    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    assert!(clock.sample(clock.observe(), Some(Scene::Training), true, true).is_none());
     let a = clock.current().unwrap();
     handoff.post(&clock, a, Phase::Recording as u8, 0, false);
     let end = clock.player_destroyed().unwrap();
     clock.finish(end);
-    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    assert!(clock.sample(clock.observe(), Some(Scene::Training), true, true).is_none());
     let b = clock.current().unwrap();
     assert_ne!(a, b);
 

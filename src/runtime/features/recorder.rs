@@ -676,20 +676,26 @@ fn stop(origin: scene::Session) {
     notices::post_phase(origin, Phase::Idle, 0, true);
 }
 
+fn cancel_load_trace(origin: scene::Session) -> bool {
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return false };
+    super::target_trace::record_cancel();
+    true
+}
+
 /// A save-state load was accepted (package 3).
 pub fn on_load_request(origin: scene::Session) {
-    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
-    super::target_trace::record_cancel();
+    if !cancel_load_trace(origin) { return; }
     stop(origin);
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
     // SAV-002: the Recording pages macros play in rr_host, which stop does not reach.
     recording_host::note_load();
 }
 
 /// A restore initiated by recording, placement or preview.
 pub fn on_owned_load(origin: scene::Session, make_pass: Option<u32>) {
-    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
-    super::target_trace::record_cancel();
+    if !cancel_load_trace(origin) { return; }
     stop(origin);
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
     rr_host::note_owned_load(make_pass);
 }
 
@@ -706,9 +712,11 @@ pub(super) fn clear_playback(cause: crate::model::input_delay::Clear) {
 
 /// The Training reset hub's step: the L+R+A reset stops the recorder (decision B8).
 pub fn on_reset(origin: scene::Session, cause: crate::model::input_delay::Clear) {
-    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
-    super::target_trace::record_cancel();
-    clear_playback(cause);
+    {
+        let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
+        super::target_trace::record_cancel();
+        clear_playback(cause);
+    }
     stop(origin);
 }
 
@@ -721,7 +729,7 @@ pub(super) fn end_practice() {
 pub fn session_clear(origin: Option<scene::Session>, keep_clip: bool) {
     super::target_trace::session_clear();
     super::record_place::session_clear();
-    rr_host::slot_stop();
+    if let Some(origin) = origin { rr_host::slot_stop_for(origin); }
     named_macros::clear_session(keep_clip);
     chords::session_clear();
     if let Some(origin) = origin { notices::session_clear(origin); }
