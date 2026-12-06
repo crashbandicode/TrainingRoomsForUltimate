@@ -826,16 +826,25 @@ pub(super) unsafe fn p1_read(actor: CollisionFighter) -> Option<P1> {
     Some((top, hits, n, aerial, kind))
 }
 
-struct CollisionReader<'a> { attacks: GameAttacks, live: &'a dyn Fn() -> bool }
+mod collision_attacks {
+    use super::{hitbox::AttackReader, GameAttacks};
 
-impl hitbox::AttackReader for CollisionReader<'_> {
-    fn active(&mut self, slot: i32) -> bool { (self.live)() && self.attacks.active(slot) && (self.live)() }
-    fn data(&mut self, slot: i32) -> usize {
-        crate::model::state::read_while_current(self.live, || self.attacks.data(slot)).unwrap_or(0)
+    pub(super) struct CollisionReader<'a> {
+        pub(super) attacks: GameAttacks,
+        pub(super) live: &'a dyn Fn() -> bool,
     }
-    // The planner copies shape fields together after data(), before it calls another native.
-    fn read_f32(&mut self, at: usize) -> f32 { self.attacks.read_f32(at) }
-    fn read_u64(&mut self, at: usize) -> u64 { self.attacks.read_u64(at) }
+
+    impl AttackReader for CollisionReader<'_> {
+        fn active(&mut self, slot: i32) -> bool {
+            (self.live)() && GameAttacks::active(&mut self.attacks, slot) && (self.live)()
+        }
+        fn data(&mut self, slot: i32) -> usize {
+            crate::model::state::read_while_current(self.live, || GameAttacks::data(&mut self.attacks, slot)).unwrap_or(0)
+        }
+        // The planner copies shape fields together after data(), before it calls another native.
+        fn read_f32(&mut self, at: usize) -> f32 { GameAttacks::read_f32(&mut self.attacks, at) }
+        fn read_u64(&mut self, at: usize) -> u64 { GameAttacks::read_u64(&mut self.attacks, at) }
+    }
 }
 
 unsafe fn collision_joint(at: usize, joint: u64, offset: &[f32; 3], live: &dyn Fn() -> bool) -> Option<[f32; 3]> {
@@ -844,7 +853,7 @@ unsafe fn collision_joint(at: usize, joint: u64, offset: &[f32; 3], live: &dyn F
 
 pub(super) unsafe fn object_hits_for(at: usize, live: &dyn Fn() -> bool) -> ([eggs::Hit; hitbox::SLOTS as usize], usize) {
     let (mut wants, mut len) = ([Sphere::NONE; 2 * hitbox::SLOTS as usize], 0);
-    let mut reader = CollisionReader { attacks: GameAttacks(at), live };
+    let mut reader = collision_attacks::CollisionReader { attacks: GameAttacks(at), live };
     hitbox::want_hitboxes(&mut reader, &mut wants, &mut len);
     let mut hits = [eggs::Hit::default(); hitbox::SLOTS as usize];
     let place = |s: &Sphere| collision_joint(at, s.joint, &s.pos, live);

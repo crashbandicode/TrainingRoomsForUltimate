@@ -1736,7 +1736,7 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
         .replace("// ISSUING_FIGHTER", source(&runtime, "impl CollisionFighter {"))
         .replace("// EDGE_PAIR", source(&edge, "impl PerfectBodies {"))
         .replace("// EDGE_CORE", source(&edge, "unsafe fn attack_reaches_core("))
-        .replace("// READER", source(&runtime, "struct CollisionReader"))
+        .replace("// READER", source(&runtime, "mod collision_attacks {"))
         .replace("// JOINT", source(&runtime, "unsafe fn collision_joint("))
         .replace("// FIGHTER_PILLS", source(&runtime, "unsafe fn object_hits_for("))
         .replace("// NESTED_PILL", source(&runtime, "unsafe fn trace_pill_for("))

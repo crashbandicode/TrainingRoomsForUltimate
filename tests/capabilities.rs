@@ -254,8 +254,14 @@ impl Analysis {
         for to in ["hitbox::active", "hitbox::data", "hitbox::read_u64", "hitbox::read_f32", "hitbox::motion"] {
             graph.dynamic.push(("hitbox::frame".to_owned(), to.to_owned()));
         }
-        for to in ["hitbox::active", "hitbox::data", "hitbox::read_u64", "hitbox::read_f32"] {
-            graph.dynamic.push(("hitbox::object_hits".to_owned(), to.to_owned()));
+        // The model planner calls the receipt-aware reader; each of its trait methods delegates
+        // to the corresponding GameAttacks method after admission.
+        for (checked, native) in [
+            ("collision_attacks::active", "hitbox::active"), ("collision_attacks::data", "hitbox::data"),
+            ("collision_attacks::read_u64", "hitbox::read_u64"), ("collision_attacks::read_f32", "hitbox::read_f32"),
+        ] {
+            graph.dynamic.push(("hitbox::object_hits_for".to_owned(), checked.to_owned()));
+            graph.dynamic.push((checked.to_owned(), native.to_owned()));
         }
         // rc.14 spots: the frame strip reads each fighter's attack slots through the same reader (hitbox::powers).
         for to in ["hitbox::active", "hitbox::data", "hitbox::read_f32"] {
@@ -442,6 +448,26 @@ fn print_cross_needs() {
                 .expect("cross-needs witness");
             println!("cross-needs witness {unit}/{row}: {}", chain.join(" -> "));
         }
+    }
+}
+
+#[test]
+fn generic_collision_planner_calls_the_checked_reader_then_the_concrete_game_operation() {
+    let a = Analysis::new();
+    let [planner] = a.graph.find("hitbox::object_hits_for")[..] else { panic!("collision planner"); };
+    let body = &a.graph.funcs[planner].body;
+    for contract in ["collision_attacks::CollisionReader { attacks: GameAttacks(at), live }",
+        "hitbox::want_hitboxes(&mut reader,"] {
+        let expected = callgraph::lex(contract);
+        assert!(body.windows(expected.len()).any(|tokens| tokens == expected));
+    }
+    for method in ["active", "data", "read_u64", "read_f32"] {
+        let [checked] = a.graph.find(&format!("collision_attacks::{method}"))[..] else { panic!("{method} wrapper"); };
+        let [native] = a.graph.find(&format!("hitbox::{method}"))[..] else { panic!("{method} concrete reader"); };
+        assert!(a.graph.callees(planner).contains(&checked));
+        let expected = callgraph::lex(&format!("GameAttacks::{method}(&mut self.attacks,"));
+        assert!(a.graph.funcs[checked].body.windows(expected.len()).any(|tokens| tokens == expected));
+        assert!(a.graph.callees(checked).contains(&native));
     }
 }
 
