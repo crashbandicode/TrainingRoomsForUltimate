@@ -159,7 +159,7 @@ pub enum Effect {
     /// Result of a prompt opened for a chosen combo (Player 1's fighter). `None` is Cancel.
     ComboFighter(Option<FighterChoice>),
     /// Result of a prompt opened for a recording, a combo drill, or a chain's macro 1. `None` is Cancel.
-    RecordingFighter(Option<FighterChoice>),
+    RecordingFighter(u64, Option<FighterChoice>),
 }
 
 /// Everything the runtime knows about the selection being loaded. The panel
@@ -902,8 +902,8 @@ impl MacroUi {
     }
 
     /// The recording worker owns macro, chain and file-drill answers.
-    pub fn open_recording_question(&mut self, side: ViewRole, recorded: String, current: String) -> bool {
-        self.open_fighter_prompt_for(FighterOrigin::Recording, side, 0, recorded, current)
+    pub fn open_recording_question(&mut self, ticket: u64, side: ViewRole, recorded: String, current: String) -> bool {
+        self.open_fighter_prompt_for(FighterOrigin::Recording, side, ticket, recorded, current)
     }
 
     /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).
@@ -1012,7 +1012,7 @@ impl MacroUi {
         match screen.prompt.origin() {
             FighterOrigin::Clip => Effect::ClipFighter(None),
             FighterOrigin::Combo => Effect::ComboFighter(None),
-            FighterOrigin::Recording => Effect::RecordingFighter(None),
+            FighterOrigin::Recording => Effect::RecordingFighter(screen.prompt.revision(), None),
             FighterOrigin::Named => {
                 // Back to the list the user picked from; the loaded macro never changed.
                 if let Some(page) = screen.prior {
@@ -1031,7 +1031,7 @@ impl MacroUi {
         let Some((id, recording)) = candidate.filter(|_| prompt.origin() == FighterOrigin::Named) else {
             return match prompt.origin() {
                 FighterOrigin::Combo => Effect::ComboFighter(Some(choice)),
-                FighterOrigin::Recording => Effect::RecordingFighter(Some(choice)),
+                FighterOrigin::Recording => Effect::RecordingFighter(prompt.revision(), Some(choice)),
                 _ => Effect::None,
             };
         };

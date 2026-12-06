@@ -3870,7 +3870,7 @@
    "dest": "src/model/macro_ui/macro_panel.rs",
    "crate": "tui",
    "src_sha256": "1b6e698f679029bc6fa83ff9cd43756302bd939debaad2d3eeeacd10fb166da1",
-   "dest_sha256": "8d628215e13bde63728ea25106488b57a30ed8ac3b9ae6c52b39ef982f0519ea",
+   "dest_sha256": "0372b2555a606110dc3405df9c2e8ef8ca382972555fa41c30caa44f69965f85",
    "edits": [
     {
      "old": "    /// Facing, status, and frames for one playback. Empty when the fighter is not ready.\n    pub fn copy_playback(",
@@ -5075,6 +5075,26 @@
      "reason": "Expose the current shared question and its selected answer through tr.menu",
      "old": "        true\n    }\n\n    /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).\n    /// `side` plays the inputs and `current_label` is its fighter. Refused while another panel is open.\n    pub fn open_fighter_prompt_for(\n",
      "new": "        true\n    }\n\n    /// The recording worker owns macro, chain and file-drill answers.\n    pub fn open_recording_question(&mut self, side: ViewRole, recorded: String, current: String) -> bool {\n        self.open_fighter_prompt_for(FighterOrigin::Recording, side, 0, recorded, current)\n    }\n\n    /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).\n    /// `side` plays the inputs and `current_label` is its fighter. Refused while another panel is open.\n    pub fn open_fighter_prompt_for(\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "        let Some((id, recording)) = candidate.filter(|_| prompt.origin() == FighterOrigin::Named) else {\n            return match prompt.origin() {\n                FighterOrigin::Combo => Effect::ComboFighter(Some(choice)),\n                FighterOrigin::Recording => Effect::RecordingFighter(Some(choice)),\n                _ => Effect::None,\n            };\n        };\n",
+     "new": "        let Some((id, recording)) = candidate.filter(|_| prompt.origin() == FighterOrigin::Named) else {\n            return match prompt.origin() {\n                FighterOrigin::Combo => Effect::ComboFighter(Some(choice)),\n                FighterOrigin::Recording => Effect::RecordingFighter(prompt.revision(), Some(choice)),\n                _ => Effect::None,\n            };\n        };\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "        match screen.prompt.origin() {\n            FighterOrigin::Clip => Effect::ClipFighter(None),\n            FighterOrigin::Combo => Effect::ComboFighter(None),\n            FighterOrigin::Recording => Effect::RecordingFighter(None),\n            FighterOrigin::Named => {\n                // Back to the list the user picked from; the loaded macro never changed.\n                if let Some(page) = screen.prior {\n",
+     "new": "        match screen.prompt.origin() {\n            FighterOrigin::Clip => Effect::ClipFighter(None),\n            FighterOrigin::Combo => Effect::ComboFighter(None),\n            FighterOrigin::Recording => Effect::RecordingFighter(screen.prompt.revision(), None),\n            FighterOrigin::Named => {\n                // Back to the list the user picked from; the loaded macro never changed.\n                if let Some(page) = screen.prior {\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "    }\n\n    /// The recording worker owns macro, chain and file-drill answers.\n    pub fn open_recording_question(&mut self, side: ViewRole, recorded: String, current: String) -> bool {\n        self.open_fighter_prompt_for(FighterOrigin::Recording, side, 0, recorded, current)\n    }\n\n    /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).\n",
+     "new": "    }\n\n    /// The recording worker owns macro, chain and file-drill answers.\n    pub fn open_recording_question(&mut self, ticket: u64, side: ViewRole, recorded: String, current: String) -> bool {\n        self.open_fighter_prompt_for(FighterOrigin::Recording, side, ticket, recorded, current)\n    }\n\n    /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "    /// Result of a prompt opened for a chosen combo (Player 1's fighter). `None` is Cancel.\n    ComboFighter(Option<FighterChoice>),\n    /// Result of a prompt opened for a recording, a combo drill, or a chain's macro 1. `None` is Cancel.\n    RecordingFighter(Option<FighterChoice>),\n}\n\n/// Everything the runtime knows about the selection being loaded. The panel\n",
+     "new": "    /// Result of a prompt opened for a chosen combo (Player 1's fighter). `None` is Cancel.\n    ComboFighter(Option<FighterChoice>),\n    /// Result of a prompt opened for a recording, a combo drill, or a chain's macro 1. `None` is Cancel.\n    RecordingFighter(u64, Option<FighterChoice>),\n}\n\n/// Everything the runtime knows about the selection being loaded. The panel\n"
     }
    ]
   },
@@ -5410,7 +5430,7 @@
    "dest": "src/runtime/macros/named_macros.rs",
    "crate": "root",
    "src_sha256": "737474479d5f05b064ab645d850ceb189cad3943097ae4fdb5fc74d2fcda0809",
-   "dest_sha256": "17fb49c251e79ab634463551251087c4cc2f36362e3b8d93ce7e702d13fb79a0",
+   "dest_sha256": "9f971f620e18ce805355e45d9c4228dd7254def2b55baa75045b0b85107453d0",
    "edits": [
     {
      "old": "use training_mod_sync::*;",
@@ -6603,6 +6623,31 @@
      "reason": "Expose the current shared question and its selected answer through tr.menu",
      "old": "}\n\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(origin: FighterOrigin, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    *lock_write(&RECORDING_FIGHTER) = None;\n    let opened = lock_write(&UI).open_fighter_prompt_for(origin, side, 0, recorded, current);\n    if opened { assign(&menu::MENU_RECEIVED_INPUT, true); }\n    opened\n}\n",
      "new": "}\n\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    *lock_write(&RECORDING_FIGHTER) = None;\n    let opened = lock_write(&UI).open_recording_question(side, recorded, current);\n    if opened { assign(&menu::MENU_RECEIVED_INPUT, true); }\n    opened\n}\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "        Effect::NeedCharacter(kind) => request_kind(kind),\n        Effect::ClipFighter(choice) => crate::runtime::macros::replay_capture::fighter_choice(choice),\n        Effect::ComboFighter(choice) => *lock_write(&COMBO_FIGHTER) = Some(choice),\n        Effect::RecordingFighter(choice) => *lock_write(&RECORDING_FIGHTER) = Some(choice),\n    }\n}\n\n",
+     "new": "        Effect::NeedCharacter(kind) => request_kind(kind),\n        Effect::ClipFighter(choice) => crate::runtime::macros::replay_capture::fighter_choice(choice),\n        Effect::ComboFighter(choice) => *lock_write(&COMBO_FIGHTER) = Some(choice),\n        Effect::RecordingFighter(ticket, choice) => *lock_write(&RECORDING_FIGHTER) = Some((ticket, choice)),\n    }\n}\n\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "        FighterOrigin::Named=>selection_revision(),\n        FighterOrigin::Clip=>crate::runtime::macros::replay_capture::selection_revision(),\n        FighterOrigin::Combo=>crate::runtime::ui::combos::prompt_revision(),\n        FighterOrigin::Recording=>0,\n    };\n    revision!=current || suspended() || !crate::runtime::ui::facts::fact_scene_enabled()\n",
+     "new": "        FighterOrigin::Named=>selection_revision(),\n        FighterOrigin::Clip=>crate::runtime::macros::replay_capture::selection_revision(),\n        FighterOrigin::Combo=>crate::runtime::ui::combos::prompt_revision(),\n        FighterOrigin::Recording if revision != 0 => {\n            return suspended() || !crate::runtime::ui::facts::fact_scene_enabled()\n                || !recording_drill_question_live(revision, false);\n        }\n        FighterOrigin::Recording=>0,\n    };\n    revision!=current || suspended() || !crate::runtime::ui::facts::fact_scene_enabled()\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "    }\n    let dropped = LIFECYCLE.take_dropped();\n    if dropped != 0 { println!(\"[MacroHandoff] lifecycle_events_dropped={dropped}\"); }\n}\n\npub fn resume_waiting() {\n",
+     "new": "    }\n    let dropped = LIFECYCLE.take_dropped();\n    if dropped != 0 { println!(\"[MacroHandoff] lifecycle_events_dropped={dropped}\"); }\n    retire_stale_recording_drill_question();\n}\n\npub fn resume_waiting() {\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "}\n\n/// The answer to a recording's fighter question, once (`Some(None)`: cancelled).\npub fn take_recording_fighter_choice() -> Option<Option<FighterChoice>> {\n    lock_write(&RECORDING_FIGHTER).take()\n}\n\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    *lock_write(&RECORDING_FIGHTER) = None;\n    let opened = lock_write(&UI).open_recording_question(side, recorded, current);\n    if opened { assign(&menu::MENU_RECEIVED_INPUT, true); }\n    opened\n}\n\n",
+     "new": "}\n\n/// The answer to a recording's fighter question, once (`Some(None)`: cancelled).\npub fn take_recording_fighter_choice() -> Option<(u64, Option<FighterChoice>)> {\n    lock_write(&RECORDING_FIGHTER).take()\n}\n\nfn recording_drill_question_live(ticket: u64, recheck_file: bool) -> bool {\n    crate::engine::rr_host::drill_question_live(std::path::Path::new(crate::model::storage::ROOT), ticket, recheck_file)\n}\n\nfn retire_stale_recording_drill_question() {\n    let showing = lock_read(&UI).fighter_prompt();\n    if matches!(showing, Some((FighterOrigin::Recording, ticket)) if ticket != 0) {\n        retire_stale_fighter_prompt();\n    }\n}\n\n/// Worker-only open edge. A retained recording prompt owns the first frame\n/// and input only while its original question can still be answered.\npub(crate) fn recording_fighter_question_up() -> bool {\n    let Some((FighterOrigin::Recording, ticket)) = lock_read(&UI).fighter_prompt() else { return false };\n    if ticket != 0 { recording_drill_question_live(ticket, true); }\n    !retire_stale_fighter_prompt()\n}\n\npub(crate) fn recording_drill_question_can_open() -> bool {\n    retire_stale_recording_drill_question();\n    !suspended() && !lock_read(&UI).is_open()\n}\n\n/// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.\npub fn open_recording_fighter_prompt(ticket: u64, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {\n    if ticket != 0 && !recording_drill_question_live(ticket, false) { return false; }\n    let opened = lock_write(&UI).open_recording_question(ticket, side, recorded, current);\n    if opened {\n        *lock_write(&RECORDING_FIGHTER) = None;\n        assign(&menu::MENU_RECEIVED_INPUT, true);\n    }\n    opened\n}\n\n"
+    },
+    {
+     "reason": "Bind the recording-file fighter question and answer to the selected drill and reset revision",
+     "old": "static LIST_CHOICE: RwLock<Option<String>> = RwLock::new(None);\n/// The answer to a combo's fighter question (`None` inside: Cancel), for the combos UI (SPEC-input-07 \u00a74a).\nstatic COMBO_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);\nstatic RECORDING_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);\nstatic LIST_RENAME: RwLock<Option<String>> = RwLock::new(None);\n\n/// X on a library opened through [`open_external_library`]: the opener renames the row.\n",
+     "new": "static LIST_CHOICE: RwLock<Option<String>> = RwLock::new(None);\n/// The answer to a combo's fighter question (`None` inside: Cancel), for the combos UI (SPEC-input-07 \u00a74a).\nstatic COMBO_FIGHTER: RwLock<Option<Option<FighterChoice>>> = RwLock::new(None);\nstatic RECORDING_FIGHTER: RwLock<Option<(u64, Option<FighterChoice>)>> = RwLock::new(None);\nstatic LIST_RENAME: RwLock<Option<String>> = RwLock::new(None);\n\n/// X on a library opened through [`open_external_library`]: the opener renames the row.\n"
     }
    ]
   },

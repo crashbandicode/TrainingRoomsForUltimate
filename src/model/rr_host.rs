@@ -537,8 +537,20 @@ static ANSWER: Mutex<Option<MismatchChoice>> = Mutex::new(None);
 static LAST_DRILL: Mutex<Option<String>> = Mutex::new(None);
 static DRILL_SEEN: AtomicBool = AtomicBool::new(false);
 static DRILL_ASK: Mutex<Option<String>> = Mutex::new(None);
+static DRILL_QUESTION: Mutex<Option<DrillQuestion>> = Mutex::new(None);
+static NEXT_DRILL_QUESTION: AtomicU64 = AtomicU64::new(1);
+
+struct DrillQuestion {
+    generation: u32,
+    #[cfg(any(test, target_os = "switch"))]
+    version: (u64, u64),
+    id: String,
+    ask: MismatchAsk,
+    #[cfg(any(test, target_os = "switch"))]
+    shown: bool,
+    answer: Option<MismatchChoice>,
+}
 static PLAYER_LABEL: Mutex<String> = Mutex::new(String::new());
-static LAST_ASK: Mutex<Option<MismatchAsk>> = Mutex::new(None);
 
 /// A Play warped to its start save and the restore has not landed yet. No role steps until it
 /// does: a frame fed before the restore is undone by it. A CPU-role file begins on its first
@@ -709,6 +721,8 @@ pub struct Tick {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MismatchAsk {
     pub origin: &'static str,
+    /// Zero for a Play chord, whose held playback has its own answer path.
+    pub drill_ticket: u64,
     /// The side that plays; the screen names its current fighter with this role.
     pub role: ViewRole,
     pub recorded_kind: i32,
@@ -858,6 +872,7 @@ pub fn pending() -> bool {
 fn waiting_work() -> bool {
     previewing() || REFUSAL_SEQ.load(Ordering::Acquire) != REFUSAL_SEEN.load(Ordering::Acquire)
         || lock(&DRILL_ASK).is_some() || lock(&MAKE).is_some() || lock(&MAKE_ASK).is_some() || lock(&ANSWER).is_some()
+        || lock(&DRILL_QUESTION).as_ref().is_some_and(|question| question.answer.is_some())
 }
 
 fn playing() -> bool {
@@ -1157,10 +1172,10 @@ pub fn reap_interrupted() {
     PLAY.discard();
     lock(&HELD).take();
     lock(&ANSWER).take();
-    lock(&LAST_ASK).take();
     lock(&MAKE).take();
     lock(&MAKE_ASK).take();
     lock(&DRILL_ASK).take();
+    lock(&DRILL_QUESTION).take();
     lock(&PREVIEW_CLIP).take();
     *lock(&PREVIEW_ASK) = PreviewRequests::default();
     let mut menu = lock(&MENU_EFFECT);
@@ -1717,7 +1732,7 @@ pub fn service_at(
     let generation = revision();
     let mut tick = Tick::default();
     TAKE.service(CAP_ROLE.load(Ordering::Acquire) != 0, capture_len());
-    apply_waiting_answer(&mut tick);
+    apply_drill_answer(root, &mut tick);
     if !DEFER_MIGRATE.load(Ordering::Acquire)
         && !MIGRATED.load(Ordering::Acquire)
         && migrate_at_boot(root, slots, date).is_ok()
@@ -1805,7 +1820,7 @@ pub fn service_at(
         begin_make(machine, book, ask, &mut tick);
     }
     drive_preview(machine, book, &mut tick);
-    ask_drill(root, &mut tick);
+    ask_drill(root, generation, &mut tick);
     finish_make(root, &mut tick);
     hold_warp_pair(held, &mut tick);
     tick
@@ -2467,6 +2482,7 @@ pub fn note_drill(id: Option<String>) {
         return;
     }
     *last = id.clone();
+    lock(&DRILL_QUESTION).take();
     *lock(&DRILL_ASK) = id;
 }
 
@@ -2504,22 +2520,6 @@ fn open_play_track(book: &Book, role: Role, id: &str, limit: usize, pass: bool) 
     PLAY.begin(id, slot, RUN_GEN[slot].load(Ordering::SeqCst), recording_version(), limit.min(frames) as u32, pass);
 }
 
-fn apply_waiting_answer(tick: &mut Tick) {
-    if lock(&HELD).is_some() {
-        return;
-    }
-    let Some(choice) = lock(&ANSWER).take() else {
-        return;
-    };
-    let Some(ask) = lock(&LAST_ASK).take() else {
-        return;
-    };
-    if choice == MismatchChoice::Switch {
-        tick.switch_name = Some(ask.recorded_label);
-        tick.switch_player = true;
-    }
-}
-
 fn release_held(play_player: &mut bool, play_cpu: &mut bool) {
     let Some(role) = *lock(&HELD) else {
         return;
@@ -2550,7 +2550,6 @@ fn play_role_with(root: &Path, machine: &mut Playback, book: &Book, role: Role, 
                     "screen=mismatch ask={} rows=Keep current fighter|Switch to recorded fighter",
                     ask.origin
                 ));
-                *lock(&LAST_ASK) = Some(ask.clone());
                 tick.mismatch = Some(ask);
                 *lock(&HELD) = Some(role);
                 return;
@@ -2725,6 +2724,7 @@ fn mismatch_for(book: &Book, role: Role) -> Option<MismatchAsk> {
     let origin = if book.is_chain(id) { "macro1" } else { "macro" };
     Some(MismatchAsk {
         origin,
+        drill_ticket: 0,
         role: match role {
             Role::Player => ViewRole::Player,
             Role::Cpu => ViewRole::Cpu,
@@ -2736,7 +2736,75 @@ fn mismatch_for(book: &Book, role: Role) -> Option<MismatchAsk> {
     })
 }
 
-fn ask_drill(root: &Path, tick: &mut Tick) {
+fn selected_drill(root: &Path, id: &str) -> bool {
+    RecordingIndex::load(root).is_ok_and(|index| {
+        index.drill().is_some_and(|drill| drill.kind == DrillKind::Combo && drill.id == id)
+    })
+}
+
+#[inline(never)]
+fn drill_file_is_current(root: &Path, question: &DrillQuestion) -> bool {
+    selected_drill(root, &question.id)
+        && ComboLibrary::new(root.join("combos")).load(&question.id)
+            .is_ok_and(|file| file.recorded_on.as_deref() == Some(question.ask.recorded_label.as_str()))
+        && question.generation == revision()
+}
+
+/// This runs only on the UI worker. Check the source after a catalog or index
+/// change. An in-progress menu catalog does not imply a missing file.
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn drill_question_live(root: &Path, ticket: u64, recheck_file: bool) -> bool {
+    let mut current = lock(&DRILL_QUESTION);
+    let Some(question) = current.as_mut().filter(|question| question.ask.drill_ticket == ticket) else { return false };
+    let version = recording_version();
+    if question.generation == revision() {
+        if !recheck_file && question.version == version { return true; }
+        if drill_file_is_current(root, question) {
+            question.version = version;
+            return true;
+        }
+    }
+    current.take();
+    false
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn unshown_drill_question(available: impl FnOnce() -> bool) -> Option<MismatchAsk> {
+    let unshown = lock(&DRILL_QUESTION).as_ref().is_some_and(|question| !question.shown);
+    if !unshown || !available() { return None; }
+    lock(&DRILL_QUESTION).as_ref().filter(|question| !question.shown).map(|question| question.ask.clone())
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn note_drill_question_shown(ticket: u64) {
+    if let Some(question) = lock(&DRILL_QUESTION).as_mut().filter(|question| question.ask.drill_ticket == ticket) {
+        question.shown = true;
+    }
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn answer_drill(ticket: u64, answer: MismatchChoice) {
+    if let Some(question) = lock(&DRILL_QUESTION).as_mut().filter(|question| question.ask.drill_ticket == ticket) {
+        question.answer = Some(answer);
+    }
+}
+
+#[inline(never)]
+fn apply_drill_answer(root: &Path, tick: &mut Tick) {
+    let question = {
+        let mut current = lock(&DRILL_QUESTION);
+        if current.as_ref().is_none_or(|question| question.answer.is_none()) { return; }
+        current.take().unwrap()
+    };
+    if question.answer == Some(MismatchChoice::Switch) && drill_file_is_current(root, &question) {
+        tick.switch_name = Some(question.ask.recorded_label);
+        tick.switch_player = true;
+    }
+}
+
+#[inline(never)]
+fn ask_drill(root: &Path, generation: u32, tick: &mut Tick) {
+    if tick.mismatch.is_some() || lock(&HELD).is_some() { return; }
     let Some(id) = lock(&DRILL_ASK).take() else {
         return;
     };
@@ -2755,18 +2823,30 @@ fn ask_drill(root: &Path, tick: &mut Tick) {
         tick.diags.push("screen=mismatch ask=combo prompt=off answer=keep".to_string());
         return;
     }
+    #[cfg(any(test, target_os = "switch"))]
+    let version = recording_version();
+    if generation != revision() || !selected_drill(root, &id) { return; }
+    let ticket = NEXT_DRILL_QUESTION.fetch_add(1, Ordering::Relaxed);
     tick.diags.push(
         "screen=mismatch ask=combo rows=Keep current fighter|Switch to recorded fighter".to_string(),
     );
     let ask = MismatchAsk {
         origin: "combo",
+        drill_ticket: ticket,
         role: ViewRole::Player,
         recorded_kind: -1,
         current_kind: role_kind(Role::Player),
         recorded_label: recorded,
         current_label: current,
     };
-    *lock(&LAST_ASK) = Some(ask.clone());
+    *lock(&DRILL_QUESTION) = Some(DrillQuestion {
+        generation, id, ask: ask.clone(),
+        #[cfg(any(test, target_os = "switch"))]
+        version,
+        #[cfg(any(test, target_os = "switch"))]
+        shown: false,
+        answer: None,
+    });
     tick.mismatch = Some(ask);
 }
 
@@ -3469,9 +3549,9 @@ pub(crate) fn reset_host() {
     MAKE_CPU_FRAME.store(0, Ordering::Release);
     *lock(&HELD) = None;
     *lock(&ANSWER) = None;
-    *lock(&LAST_ASK) = None;
     *lock(&LAST_DRILL) = None;
     *lock(&DRILL_ASK) = None;
+    *lock(&DRILL_QUESTION) = None;
     *lock(&PLAYER_LABEL) = String::new();
     DRILL_SEEN.store(false, Ordering::Release);
     DEFER_MIGRATE.store(false, Ordering::Release);
@@ -7219,7 +7299,7 @@ mod tests {
         let ask = worker_tick(&root, state(luigi), state(link)).unwrap().mismatch.unwrap();
         assert_eq!((&*ask.recorded_label, &*ask.current_label), ("Mario", "Luigi"));
         let mut layer = MacroUi::new();
-        assert!(layer.open_recording_question(ask.role, ask.recorded_label, ask.current_label));
+        assert!(layer.open_recording_question(ask.drill_ticket, ask.role, ask.recorded_label, ask.current_label));
         let seen = Seen { menu_open: true, panel_visible: layer.is_open(), prompt_visible: layer.fighter_prompt().is_some(), ..Seen::default() };
         let (phase, step) = next(Phase::Menu, seen);
         assert_eq!((phase, step), (Phase::Panel, Step::Nothing), "the question takes the file page's A/B");
@@ -7234,7 +7314,7 @@ mod tests {
         assert_eq!(layer.view().unwrap().labels[0], "Keep current fighter");
         layer.on_pad(Pad::Down);
         assert!(bridge(&layer).contains("\nquestion=\"fighter.recording\"\nquestion.answer=\"switch\"\n"));
-        assert!(matches!(layer.on_pad(Pad::Confirm), PanelEffect::RecordingFighter(Some(FighterChoice::Switch))));
+        assert!(matches!(layer.on_pad(Pad::Confirm), PanelEffect::RecordingFighter(_, Some(FighterChoice::Switch))));
         assert!(bridge(&layer).contains("\nquestion=\"\"\nquestion.answer=\"\"\n"));
         assert_eq!(next(phase, Seen { menu_open: true, ..Seen::default() }), (Phase::Menu, Step::PopRow));
         assert_eq!(screens.file_rows()[0].title, "Drill");
@@ -7248,12 +7328,16 @@ mod tests {
         let record = crate::model::combo_record::ComboRecord::new("Drill".into(), sample_combo(), Some("Ryu".into()));
         let id = crate::model::combo_record::ComboLibrary::new(root.join("combos")).save_new(&record).unwrap();
         note_drill(Some("seed".into()));
+        RecordingIndex::update(&root, |index| {
+            index.set_drill(Some(Drill { kind: DrillKind::Combo, id: id.clone() }), unix_now())?;
+            Ok(true)
+        }).unwrap();
         note_drill(Some(id));
         set_fighter_label("Mario");
         let asked = service_at(&root, &none(), "2026-11-06", state(8), state(7));
         assert!(asked.diags.iter().any(|line| line.contains("screen=mismatch ask=combo")));
         assert!(asked.switch_name.is_none());
-        answer_mismatch(MismatchChoice::Switch);
+        answer_drill(asked.mismatch.unwrap().drill_ticket, MismatchChoice::Switch);
         let switched = service_at(&root, &none(), "2026-11-06", state(8), state(7));
         assert_eq!(switched.switch_name.as_deref(), Some("Ryu"));
         assert!(switched.switch_player);
@@ -7279,15 +7363,35 @@ mod tests {
         let ask = service_at(&root, &none(), "2026-12-06", state(8), state(7)).mismatch.unwrap();
         assert_eq!(ask.recorded_label, "Ryu");
         match change {
-            "same-selection" => {},
-            "replaced-selection" => select(&ken),
+            "same-selection" => {
+                assert!(drill_question_live(&root, ask.drill_ticket, false));
+                assert!(unshown_drill_question(|| false).is_none(), "an occupied layer cannot consume the question");
+                let offered = unshown_drill_question(|| true).unwrap();
+                assert_eq!(offered.drill_ticket, ask.drill_ticket, "the same question waits for modal hand-back");
+                note_drill_question_shown(offered.drill_ticket);
+                assert!(unshown_drill_question(|| true).is_none());
+            }
+            "session" | "reset" => {
+                use crate::model::input_delay::Clear;
+                clear_playback(if change == "session" { Clear::Session } else { Clear::TrainingReset });
+                assert!(!drill_question_live(&root, ask.drill_ticket, false));
+            }
+            "replaced-selection" | "replacement-ticket" => {
+                select(&ken);
+                assert!(!drill_question_live(&root, ask.drill_ticket, false));
+                if change == "replacement-ticket" {
+                    let newer = service_at(&root, &none(), "2026-12-06", state(8), state(7)).mismatch.unwrap();
+                    assert!(drill_question_live(&root, newer.drill_ticket, false));
+                    assert_ne!(newer.drill_ticket, ask.drill_ticket);
+                }
+            }
             "deleted-selection" => {
                 // A catalog check after Open also intentionally observes external deletes.
                 library.delete(&ryu).unwrap();
             }
             _ => unreachable!(),
         }
-        answer_mismatch(MismatchChoice::Switch);
+        answer_drill(ask.drill_ticket, MismatchChoice::Switch);
         let switched = service_at(&root, &none(), "2026-12-06", state(8), state(7)).switch_name;
         reset_host();
         switched
@@ -7306,6 +7410,17 @@ mod tests {
     #[test]
     fn a_deleted_combo_drill_cannot_switch_from_the_old_question() {
         assert_eq!(switch_after_combo_drill_change("deleted-selection"), None);
+    }
+
+    #[test]
+    fn a_reset_retires_the_published_drill_question_before_the_answer() {
+        assert_eq!(switch_after_combo_drill_change("reset"), None);
+        assert_eq!(switch_after_combo_drill_change("session"), None);
+    }
+
+    #[test]
+    fn the_old_answer_cannot_switch_the_successor_drill() {
+        assert_eq!(switch_after_combo_drill_change("replacement-ticket"), None);
     }
 
     fn rc5wire_publish_selection_writes_the_loop() {
