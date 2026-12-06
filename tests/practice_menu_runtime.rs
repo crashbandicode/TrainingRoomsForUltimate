@@ -1501,3 +1501,44 @@ fn a_published_scrub_checks_practice_before_resolving_either_body() {
     let first_body = scrub.find("natives::fighter_accessor(").unwrap().min(scrub.find("natives::module_accessor(").unwrap());
     assert!(scrub[..first_body].contains("!practice::enabled() || !practice::owned()"));
 }
+
+#[test]
+fn native_drill_and_record_placement_writes_follow_the_issuing_fighter() {
+    fn item<'a>(source: &'a str, header: &str) -> &'a str {
+        let start = source.find(header).expect(header);
+        let end = source[start..].find("\n}").expect("unindented item close") + 2;
+        &source[start..start + end]
+    }
+
+    let placement = include_str!("../src/runtime/features/placement.rs");
+    let shared = [
+        "pub(super) struct Actor {", "impl Actor {", "pub(super) unsafe fn ground_for(",
+        "pub(super) unsafe fn stand_for(", "pub(super) unsafe fn lift_for(",
+        "pub(super) unsafe fn fall_for(", "pub(super) unsafe fn hold_for(",
+    ].map(|header| item(placement, header)).join("\n");
+    let record = include_str!("../src/runtime/features/record_place.rs");
+    let actors = [
+        "unsafe fn actor_live(", "unsafe fn wake(", "impl record_place::DownBody for DownAccess {", "unsafe fn act(",
+    ].map(|header| item(record, header)).join("\n");
+    let plan = include_str!("../src/model/record_place.rs");
+    let down = ["pub trait DownBody {", "pub fn down_face_fix(", "pub fn enter_down("]
+        .map(|header| item(plan, header)).join("\n");
+    let edge = include_str!("../src/runtime/features/edge_juggle.rs");
+    let resources = item(edge, "unsafe fn reset_recovery_resources(");
+    let zoom = include_str!("../src/runtime/features/edge_juggle/zoom.rs");
+    let offsets = zoom.lines().filter(|line| line.starts_with("const COMMAND_FROM_INDEX:") || line.starts_with("const QUEUE_"))
+        .collect::<Vec<_>>();
+    assert_eq!(offsets.len(), 5);
+    let zoom = format!("{}\n{}", offsets.join("\n"), item(zoom, "unsafe fn force_selected("));
+    let zoom_model = item(include_str!("../src/model/edge_juggle/zoom.rs"), "pub fn force_zoom(");
+    let clock = include_str!("../src/model/practice_session.rs").split("\n#[cfg(test)]").next().unwrap();
+    let fixture = include_str!("support/session_placement_runtime.rs")
+        .replace("// PRACTICE_SESSION", clock)
+        .replace("// SHARED_PLACEMENT", &shared)
+        .replace("// RECORD_PLACEMENT", &actors)
+        .replace("// DOWN_MODEL", &down)
+        .replace("// EDGE_RESOURCES", resources)
+        .replace("// HERO_COMMANDS", &zoom)
+        .replace("// MODEL_ZOOM", zoom_model);
+    super::roster_request_handoff::run_fixture("session-placement-runtime", &fixture);
+}
