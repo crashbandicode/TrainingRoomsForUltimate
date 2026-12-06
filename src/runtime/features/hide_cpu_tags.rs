@@ -76,7 +76,15 @@ impl Body {
 }
 
 pub(super) fn identity_grants() -> bool {
-    game::granted(sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET) && game::granted(sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)
+    object_activity_granted() && object_accessor_granted()
+}
+
+fn object_activity_granted() -> bool {
+    game::granted(sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET)
+}
+
+fn object_accessor_granted() -> bool {
+    game::granted(sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)
 }
 
 fn cursor_grants() -> bool {

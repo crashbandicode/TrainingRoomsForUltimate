@@ -1497,3 +1497,18 @@ fn mashout_boot_checks_rows_then_final_readiness_before_admission() {
     assert!(reports.contains("Written::Checked") && reports.contains("Written::Skipped"));
     assert!(!reports.contains("Written::Far") && !reports.contains("Written::Near"));
 }
+
+#[test]
+fn hide_cpu_identity_availability_does_not_require_calling_the_registry() {
+    let a = Analysis::new();
+    let [probe] = a.graph.find("hide_cpu_tags::identity_grants")[..] else { panic!("Hide CPU availability"); };
+    let [reader] = a.graph.find("hide_cpu_tags::same_body")[..] else { panic!("Hide CPU identity reader"); };
+    let (query, _) = a.reach(probe);
+    let (native, _) = a.reach(reader);
+    for row in ["state_object_is_active", "state_object_module_accessor"] {
+        let offset = capabilities::find(row).unwrap().offset;
+        assert!(!query.contains(&offset), "query only checks {row}");
+        assert!(native.contains(&offset), "identity reader calls {row}");
+    }
+}
+
