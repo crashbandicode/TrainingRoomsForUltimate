@@ -16577,13 +16577,13 @@
      "reason": "Bind CPU publications and owned roster effects to their registered practice lifetime."
     },
     {
-     "find": "pub fn waiting_drafts_ready() -> bool",
-     "replace": "pub fn waiting_drafts_ready(menu: &TrainingModpackMenu) -> bool",
+     "old": "pub fn waiting_drafts_ready() -> bool",
+     "new": "pub fn waiting_drafts_ready(menu: &TrainingModpackMenu) -> bool",
      "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
     },
     {
-     "find": ".restoration_pending([Role::Player.enabled(), Role::Cpu.enabled()])\n}\n\n/// Suspending installs",
-     "replace": ".restoration_pending([Role::enabled_with(Role::Player, || *menu), true])\n}\n\n/// Suspending installs",
+     "old": ".restoration_pending([Role::Player.enabled(), Role::Cpu.enabled()])\n}\n\n/// Suspending installs",
+     "new": ".restoration_pending([Role::enabled_with(Role::Player, || *menu), true])\n}\n\n/// Suspending installs",
      "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
     }
    ]
@@ -28046,13 +28046,13 @@
      "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
     },
     {
-     "find": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        refuse_request(queued, super::RECORDING_BUSY);\n        notify(Role::Cpu, super::RECORDING_BUSY.into());\n        return false;\n    }\n    let blocker=begin_blocker(queued.owner());\n    note_waiting(blocker);\n    if blocker.is_some() {return false;}\n",
-     "replace": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n",
+     "old": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        refuse_request(queued, super::RECORDING_BUSY);\n        notify(Role::Cpu, super::RECORDING_BUSY.into());\n        return false;\n    }\n    let blocker=begin_blocker(queued.owner());\n    note_waiting(blocker);\n    if blocker.is_some() {return false;}\n",
+     "new": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n",
      "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
     },
     {
-     "find": "/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n",
-     "replace": "/// Keep the queued request and its refusal out of the large native snapshot frame.\n#[inline(never)]\nunsafe fn begin_admitted()->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        refuse_request(queued, super::RECORDING_BUSY);\n        notify(Role::Cpu, super::RECORDING_BUSY.into());\n        return false;\n    }\n    let blocker=begin_blocker(queued.owner());\n    note_waiting(blocker);\n    blocker.is_none()\n}\n\n/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n    if !begin_admitted() {return false;}\n",
+     "old": "/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n",
+     "new": "/// Keep the queued request and its refusal out of the large native snapshot frame.\n#[inline(never)]\nunsafe fn begin_admitted()->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        refuse_request(queued, super::RECORDING_BUSY);\n        notify(Role::Cpu, super::RECORDING_BUSY.into());\n        return false;\n    }\n    let blocker=begin_blocker(queued.owner());\n    note_waiting(blocker);\n    blocker.is_none()\n}\n\n/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n    if !begin_admitted() {return false;}\n",
      "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
     }
    ]
@@ -30457,13 +30457,13 @@
      "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
     },
     {
-     "find": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        clear_request(queued);\n        notify(Role::Player, super::RECORDING_BUSY.into());\n        return false;\n    }\n    if !permitted(queued.owner()) {return false;}\n",
-     "replace": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n",
+     "old": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        clear_request(queued);\n        notify(Role::Player, super::RECORDING_BUSY.into());\n        return false;\n    }\n    if !permitted(queued.owner()) {return false;}\n",
+     "new": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n",
      "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
     },
     {
-     "find": "/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n",
-     "replace": "/// Keep the queued request and its refusal out of the large native snapshot frame.\n#[inline(never)]\nunsafe fn begin_admitted()->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        clear_request(queued);\n        notify(Role::Player, super::RECORDING_BUSY.into());\n        return false;\n    }\n    permitted(queued.owner())\n}\n\n/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n    if !begin_admitted() {return false;}\n",
+     "old": "/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n",
+     "new": "/// Keep the queued request and its refusal out of the large native snapshot frame.\n#[inline(never)]\nunsafe fn begin_admitted()->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        clear_request(queued);\n        notify(Role::Player, super::RECORDING_BUSY.into());\n        return false;\n    }\n    permitted(queued.owner())\n}\n\n/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n    if !begin_admitted() {return false;}\n",
      "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
     }
    ]
@@ -33019,18 +33019,18 @@
      "reason": "Keep body-lease replacement separate from true lifetime retirement and route departure to its actual native owner."
     },
     {
-     "find": "pub fn requested() -> bool {\n    practice_setting(read(&MENU).lobby_practice == OnOff::ON) && is_waiting_scene()\n}",
-     "replace": "fn requested_in(setting: OnOff) -> bool {\n    practice_setting(setting == OnOff::ON) && is_waiting_scene()\n}\n\npub fn requested() -> bool {\n    requested_in(read(&MENU).lobby_practice)\n}",
+     "old": "pub fn requested() -> bool {\n    practice_setting(read(&MENU).lobby_practice == OnOff::ON) && is_waiting_scene()\n}",
+     "new": "fn requested_in(setting: OnOff) -> bool {\n    practice_setting(setting == OnOff::ON) && is_waiting_scene()\n}\n\npub fn requested() -> bool {\n    requested_in(read(&MENU).lobby_practice)\n}",
      "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
     },
     {
-     "find": "Ok(practice_setting(crate::runtime::compat::menu::try_current_menu()?.lobby_practice == OnOff::ON) && is_waiting_scene())",
-     "replace": "Ok(requested_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))",
+     "old": "Ok(practice_setting(crate::runtime::compat::menu::try_current_menu()?.lobby_practice == OnOff::ON) && is_waiting_scene())",
+     "new": "Ok(requested_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))",
      "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
     },
     {
-     "find": "    Ok(try_requested()? && ui_ready())\n}",
-     "replace": "    Ok(active_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))\n}\n\n/// Evaluate waiting practice using settings already sampled by the caller.\npub fn active_in(setting: OnOff) -> bool {\n    requested_in(setting) && ui_ready()\n}",
+     "old": "    Ok(try_requested()? && ui_ready())\n}",
+     "new": "    Ok(active_in(crate::runtime::compat::menu::try_current_menu()?.lobby_practice))\n}\n\n/// Evaluate waiting practice using settings already sampled by the caller.\npub fn active_in(setting: OnOff) -> bool {\n    requested_in(setting) && ui_ready()\n}",
      "reason": "Publish waiting draft readiness from the current frame's nonblocking menu snapshot; defer on contention before updating frame facts."
     }
    ]
