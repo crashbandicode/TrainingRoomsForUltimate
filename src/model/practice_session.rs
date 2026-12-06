@@ -295,7 +295,9 @@ mod controller_panel_tests {
 
         let end = clock.sample(clock.observe(), Some(scene), true, false).unwrap();
         assert_eq!(end.owner, owner);
-        assert!(clock.observe_controller_panel(true));
+        // There is no second menu to close while the old receipt is retiring.
+        assert!(!clock.observe_controller_panel(true));
+        assert!(clock.controller_panel_blocks());
         clock.finish(end);
         assert!(clock.controller_panel_blocks());
         assert!(clock.sample(clock.observe(), Some(scene), true, false).is_none());

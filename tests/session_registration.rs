@@ -263,7 +263,8 @@ fn controller_panel_handoff_uses_the_live_ui_pass_and_existing_departure() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     ordered(fun(&graph, "tick::tick"), &[
         "if !registration", "registry::holders()", "observe_controller_panel(visible)",
-        "PRACTICE.controller_panel_blocks()", "let visible", "pane::set_visible(panes.container,",
+        "PRACTICE.controller_panel_blocks()", "let paused = PAUSE_ACTIVE.load(Ordering::Acquire) || native_panel",
+        "let visible = showing && !trace && !capture && !paused && !hidden", "pane::set_visible(panes.container,",
     ]);
     ordered(fun(&graph, "tick::controller_panel"), &[
         "controller_panel_visible(name, true)", "pane::find_child(root, b\"input\")",

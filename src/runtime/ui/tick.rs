@@ -214,16 +214,16 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     }
     // An input drill's preview hides the menu and the pop-up while it plays (F10); its strip is drawn in their place.
     let hidden = state::PREVIEW_HIDES.load(Ordering::Acquire) && !state::PREVIEW_STRIP.load(Ordering::Acquire);
-    let paused = PAUSE_ACTIVE.load(Ordering::Acquire);
-    let foreground = !open && !ext && !popup && !paused && !native_panel;
+    let paused = PAUSE_ACTIVE.load(Ordering::Acquire) || native_panel;
+    let foreground = !open && !ext && !popup && !paused;
     // Review owns the shared clip transport, which also raises EXT_SHOWN.
-    let trace = !open && !popup && !paused && !native_panel && target_trace::visible();
+    let trace = !open && !popup && !paused && target_trace::visible();
     let frames = foreground.then(target_trace::captured_frames).flatten();
     let capture = foreground && (frames.is_some() || target_trace::armed());
-    let visible = showing && !trace && !capture && !PAUSE_ACTIVE.load(Ordering::Acquire) && !hidden && !native_panel;
+    let visible = showing && !trace && !capture && !paused && !hidden;
     MENU_SHOWN.store(visible, Ordering::Release);
     // The zone editor's crop window (design 3) is drawn on the menu's own rectangles while the menu is closed.
-    let editing = !visible && !PAUSE_ACTIVE.load(Ordering::Acquire) && !native_panel && crate::runtime::features::egg_zone::wizard_active();
+    let editing = !visible && !paused && crate::runtime::features::egg_zone::wizard_active();
     let course_hud = course_hud.as_ref().filter(|_| foreground && !visible && !editing && !trace && !capture);
     let summary = course_hud.and_then(|_| egg_summary.or_else(|| target_owner.btt(btt::precision_summary).flatten()));
     let course = course_hud.is_some_and(|hud| summary.is_some() || hud.paths.is_some() || hud.targets.visible());
