@@ -136,3 +136,56 @@ fn form_hud_readback_samples_the_committed_costume_of_the_existing_owner_slot() 
     assert!(native.lines().any(|line| line.contains("[Hud] readback owner=") && line.contains("slot_costume=")));
     assert!(native.lines().any(|line| line.contains("[Hud] state_load owner=") && line.contains("slot_costume=")));
 }
+
+#[test]
+fn native_gc_loop_preserves_well_formed_cells_and_skips_only_collectable_nulls() {
+    // Execute the differing prefix of the two 13.0.5 loops. Its live output is the
+    // object supplied to the shared colour test and marking call, or a skip.
+    let source = include_str!("../src/runtime/roster/native_gc_guard.rs");
+    let words = |name: &str| {
+        let rhs = source.split_once(name).unwrap().1.split_once("= [").unwrap().1.split_once("];").unwrap().0;
+        rhs.lines().flat_map(|line| line.split("//").next().unwrap().split(|c: char| !(c.is_ascii_hexdigit() || c == 'x'))
+            .filter_map(|s| s.strip_prefix("0x")).map(|s| u32::from_str_radix(s, 16).unwrap())).collect::<Vec<_>>()
+    };
+    let stock = words("const EXPECTED:");
+    let mut patched = stock.clone();
+    let changes = words("const PATCHES:");
+    assert_eq!((stock.len(), changes.len()), (15, 6));
+    for change in changes.chunks_exact(2) {
+        patched[((change[0] - 0x38ffcc0) / 4) as usize] = change[1];
+    }
+    assert_eq!(stock[0], 0xf9401a89); // x9 = constants table
+    assert_eq!(stock[5..], [0x39402429, 0x7200053f, 0x54000080, 0xaa1303e0, 0x97fff997,
+        0xb9401688, 0x910006d6, 0x910042b5, 0xeb28c2df, 0x54fffe4b]);
+    assert_eq!((patched[0], &patched[5..]), (stock[0], &stock[5..]));
+    fn mark(words: &[u32], cells: &[[u64; 2]], index: usize, colour: u8) -> Result<Option<u64>, ()> {
+        let (mut x9, mut x10, mut x1) = (0, 0, u64::MAX);
+        let x21 = index * 16;
+        for &op in &words[1..5] {
+            match op {
+                0x8b15012a => x10 = x9 + x21 as u64, // add x10, x9, x21
+                0x3940214a => x10 = u64::from(cells[x10 as usize / 16][1] as u8),
+                0x8b150129 => x9 += x21 as u64, // add x9, x9, x21
+                0xa9402921 => [x1, x10] = cells[x9 as usize / 16],
+                0x3630010a if x10 & 0x40 == 0 => return Ok(None),
+                0xf8756921 => x1 = cells[(x9 as usize + x21) / 16][0],
+                0xb40000e1 if x1 == 0 => return Ok(None),
+                0x3630010a | 0xb40000e1 => {}
+                _ => panic!("unexpected guard instruction {op:#x}"),
+            }
+        }
+        if x1 == 0 { return Err(()); } // stock ldrb w9, [x1, #9]
+        Ok((colour & 3 != 0).then_some(x1))
+    }
+    for tag in 0..=255u64 {
+        let cells = [[0, 0], [0x8140, 0xaafe_1234_5678_0000 | tag], [0x9270, !tag]];
+        for colour in 0..=255 {
+            for index in 0..cells.len() {
+                assert_eq!(mark(&patched, &cells, index, colour), mark(&stock, &cells, index, colour));
+            }
+        }
+    }
+    let malformed = [[0, 0x40]];
+    assert_eq!(mark(&stock, &malformed, 0, 3), Err(()));
+    assert_eq!(mark(&patched, &malformed, 0, 3), Ok(None));
+}
