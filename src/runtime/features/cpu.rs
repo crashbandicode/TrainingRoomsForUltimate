@@ -503,8 +503,6 @@ const FIGHTER_ENTRY_FIELD: usize = lra_reset::FIGHTER_ENTRY_ID_FIELD;
 const FIGHTER_ACCESSOR_FIELD: usize = 0x20;
 
 extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize, a7: usize) -> usize {
-    #[cfg(feature = "diag")]
-    first_fighter();
     // The waiting-room clock, on every fighter frame and every station, before this frame reads the scene.
     crate::runtime::lobby::update();
     // Revoke an ended scope BEFORE the original can enter role-based hooks.
@@ -678,10 +676,6 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let penalty_flag = konst(C::WorkFlagDisableEscapePenalty);
     let penalty_disabled = penalty_flag != UNRESOLVED && natives::is_flag(accessor, penalty_flag);
     let primary = !key.partner && key.entry == primary_entry(lobby);
-    #[cfg(feature = "diag")]
-    if primary {
-        super::partner_probe::frame(accessor, entry);
-    }
     let tech = tech_facts(accessor, status, primary);
     let speed = crate::runtime::features::game_speed::current();
     let practice_owned = super::mashout::owns_cpu(accessor)
@@ -1195,22 +1189,6 @@ pub unsafe fn cpu_quake_pos_hook(accessor: usize, kind: i32, pos: *const [f32; 3
 
 // ---- SPEC-cpu-05 hooks ----------------------------------------------------------------------------------
 
-#[cfg(feature = "diag")]
-fn first_fighter() {
-    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
-    let Some(words) = crate::runtime::lobby::game_mode::current() else { return };
-    if !words.initialized { return; }
-    let mode = words.mode;
-    let melee = words.melee;
-    let key = (u64::from(mode) << 9) | (u64::from(melee) << 1) | u64::from(words.initialized);
-    if LAST.swap(key, Ordering::Relaxed) == key { return; }
-    let params = COMMON_PARAMS.load(Ordering::Acquire);
-    let shield = (params != 0).then(|| unsafe { ((params + sites_pkg2::SHIELD_DAMAGE_MUL_FIELD) as *const u32).read_volatile() });
-    let [rate, updates, step] = super::game_speed::global_sample();
-    let hazard = super::stage_hazards::global_sample();
-    diagnostic(format_args!("[SessionGate] first_fighter mode=0x{mode:08x} melee=0x{melee:02x} shield_bits={shield:?} rate_code={rate:?} update_rate={updates:?} step_bits={step:?} hazard={hazard:?}"));
-}
-
 /// The game's `CommonParams` object, captured when the game fills it from its parameter file (0 until then).
 static COMMON_PARAMS: AtomicUsize = AtomicUsize::new(0);
 // Every loader fill invalidates the previous object before the game initializes the new one.
@@ -1299,7 +1277,6 @@ unsafe fn damage_multiplier_frame(training: bool) {
     } else if current != 0.0 && infinite == Some(true) {
         SHIELD_ORIGINAL.remember(field as usize, current.to_bits(), 0);
         field.write_volatile(0.0);
-        cpu_event!("shield_damage_mul write=0 was={current:.3} training=true");
     }
 }
 

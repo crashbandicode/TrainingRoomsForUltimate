@@ -187,26 +187,6 @@ pub(crate) struct Body {
     entry_id: i32,
 }
 
-/// Input already published by the game. These actor identities are local to the current fighter frame.
-#[cfg(feature = "diag")]
-pub(super) unsafe fn partner_probe_controls(body: &Body) -> Option<((usize, Inject), Option<(usize, Inject)>)> {
-    if !partner_history_verified() { return None; }
-    let leader = ((body.entry_ptr + ENTRY_CONTROLLER_FIELD) as *const usize).read();
-    if leader == 0 { return None; }
-    let control = ((leader + 0x58) as *const usize).read();
-    if control == 0 || ((control + AI_CONTROLLER_FIELD) as *const usize).read() != leader { return None; }
-    let sample = |actor| (actor, CpuPad::new(0, actor).read());
-    let linked = ((control + 0x980) as *const usize).read();
-    let partner = if linked == 0 { None } else {
-        let actor = ((linked + AI_CONTROLLER_FIELD) as *const usize).read();
-        if actor == 0 || ((body.entry_ptr + 0x4180) as *const usize).read() != actor
-            || ((actor + 0x60) as *const usize).read() != leader
-            || ((actor + 0x58) as *const usize).read() != linked { return None; }
-        Some(sample(actor))
-    };
-    Some((sample(leader), partner))
-}
-
 pub(crate) unsafe fn cpu_body() -> Option<Body> {
     body_of(i32::from(cpu::primary_entry_now()))
 }
@@ -410,19 +390,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     let role = if chord_step(session, body) { recording_host::cpu_role_control() } else { role };
     if let Some(write) = role.write {
         bump(COUNT_INJECT);
-        #[cfg(feature = "diag")]
-        let stock = controller.read();
-        if write_controller(session, controller, write) {
-            #[cfg(feature = "diag")]
-            if role.phase == Phase::Lockout {
-                let delivered = controller.read();
-                crate::runtime::diag_log::enqueue_diagnostic(format_args!(
-                    "[TrainingRooms] cpu_take_lockout frame={} owner={} entry={} stock={:08x},{},{} delivered={:08x},{},{}",
-                    crate::runtime::macros::diag::native_frame(), session.serial(), body.entry_id,
-                    stock.buttons, stock.stick_x, stock.stick_y, delivered.buttons, delivered.stick_x, delivered.stick_y
-                ));
-            }
-        }
+        write_controller(session, controller, write);
     }
     if role.hold_cliff_timer && scene::receipt() == Some(session) {
         maintain_cliff_rest(body.accessor);
@@ -481,10 +449,9 @@ pub(crate) unsafe fn tint_player(accessor: usize) {
     }
 }
 
-unsafe fn write_controller(session: scene::Session, controller: &mut CpuPad, write: Inject) -> bool {
-    if scene::receipt() != Some(session) { return false; }
+unsafe fn write_controller(session: scene::Session, controller: &mut CpuPad, write: Inject) {
+    if scene::receipt() != Some(session) { return; }
     controller.replace(write);
-    true
 }
 
 unsafe fn host_cpu(session: scene::Session, controller: &mut CpuPad) -> bool {
@@ -505,10 +472,7 @@ unsafe fn reaction_pad(session: scene::Session, body: Body, controller: &mut Cpu
     let stock = controller.read();
     let contribution = cpu::reaction::contribution(session, key, body.accessor, stock);
     if let Some(pad) = contribution.filter(|_| scene::receipt() == Some(session)) {
-        if write_controller(session, controller, pad) {
-            #[cfg(feature = "diag")]
-            super::partner_probe::reaction(session, body.entry_id, body.accessor, stock, pad);
-        }
+        write_controller(session, controller, pad);
     }
 }
 

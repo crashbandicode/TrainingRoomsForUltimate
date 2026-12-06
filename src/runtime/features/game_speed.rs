@@ -34,13 +34,6 @@ fn base() -> Option<usize> {
     Some(BASE.load(Ordering::Acquire)).filter(|base| *base != 0)
 }
 
-#[cfg(feature = "diag")]
-pub(super) fn global_sample() -> [Option<u32>; 3] {
-    [native::RATE_CODE, native::UPDATE_RATE, native::STEP_BITS].map(|offset| {
-        base().and_then(|base| unsafe { field::read::<u32>(base, offset) })
-    })
-}
-
 // Native slots are tracked individually; a slot changed by another owner is never restored.
 static TRAINING_SLOTS: [Word; table::SLOTS] = [const { Word::new() }; table::SLOTS];
 static WAITING_SLOTS: [Word; table::SLOTS] = [const { Word::new() }; table::SLOTS];
@@ -76,8 +69,6 @@ unsafe fn release_slots(loans: &[Word; table::SLOTS], table: usize) {
     for (slot, loan) in loans.iter().enumerate() {
         let at = if table == 0 { 0 } else { table + table::SLOTS_AT + 2 * slot };
         let restored = loan.restore(at, || u32::from((at as *const u16).read_volatile()), |original| {
-            #[cfg(feature = "diag")]
-            crate::runtime::diag_log::diagnostic(format_args!("[SessionGate] slow_slot event=release table={table:#x} slot={slot} held={} original={original}", (at as *const u16).read_volatile()));
             (at as *mut u16).write_volatile(original as u16);
         });
         changed |= restored;
