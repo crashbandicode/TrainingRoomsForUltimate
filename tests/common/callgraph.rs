@@ -952,10 +952,6 @@ impl Graph {
                 let mut segments = vec![first.clone()];
                 // `self.name(` is a method of this file's own type (a receiver that is `self` is not another module's).
                 let on_self = method && i > 1 && matches!(&toks[i - 2], Tok::Ident(s) if s == "self");
-                if on_self {
-                    segments.insert(0, "Self".to_owned());
-                    method = false;
-                }
                 let mut k = i + 1;
                 while k + 1 < toks.len() && toks[k] == Tok::PathSep {
                     match &toks[k + 1] {
@@ -984,6 +980,11 @@ impl Graph {
                     }
                 }
                 let called = toks.get(k).is_some_and(|t| is_punct(t, '('));
+                // A field value such as self.frame is not the method Self::frame.
+                if on_self && called {
+                    segments.insert(0, "Self".to_owned());
+                    method = false;
+                }
                 // A bare name counts as a call only when called; a qualified path counts as a reference (a
                 // callback handed over: `ui::hud::register(hud_draw::draw)`), a method only when called.
                 if (segments.len() == 1 && called) || (segments.len() >= 2) || (method && called) {

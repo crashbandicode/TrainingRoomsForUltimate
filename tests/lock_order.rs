@@ -139,10 +139,6 @@ fn calls(body: &[Tok]) -> Vec<Call> {
         if let Tok::Ident(first) = &body[i] {
             let mut method = i > 0 && punct(body.get(i - 1), '.');
             let mut segments = vec![first.clone()];
-            if method && i > 1 && ident(body.get(i - 2)) == Some("self") {
-                segments.insert(0, "Self".to_owned());
-                method = false;
-            }
             let mut k = i + 1;
             while k + 1 < body.len() && body[k] == Tok::PathSep {
                 match &body[k + 1] {
@@ -170,6 +166,10 @@ fn calls(body: &[Tok]) -> Vec<Call> {
                 }
             }
             let called = punct(body.get(k), '(');
+            if called && method && i > 1 && ident(body.get(i - 2)) == Some("self") {
+                segments.insert(0, "Self".to_owned());
+                method = false;
+            }
             if (segments.len() == 1 && called) || segments.len() >= 2 || (method && called) {
                 let receiver = if method && i > 1 { ident(body.get(i - 2)).map(str::to_owned) } else { None };
                 out.push(Call { at: i, segments, method, receiver });
@@ -915,6 +915,25 @@ fn report_the_lock_table_and_the_order_edges() {
 /// the typed write-back, and the settings writer the close wakes.
 const WINDOW: &[&str] =
     &["worker::begin_close", "worker::retry_close", "worker::close", "published::publish", "menu::apply_kept", "writer::run"];
+
+#[test]
+fn pilot_frame_receipt_is_data_and_a_self_method_or_callback_remains_an_edge() {
+    let graph = runtime_graph();
+    let [from] = graph.find("p1::pilot_accessor")[..] else { panic!("pilot accessor"); };
+    let [frame] = graph.find("p1::frame")[..] else { panic!("pilot frame"); };
+    let ctx = Ctx::new(&graph, vec![]);
+    assert!(!graph.callees(from).contains(&frame));
+    assert!(calls(&graph.funcs[from].body).iter().all(|c| !ctx.resolve(from, c).contains(&frame)));
+    // Both scanners must still follow a call on self, a turbofish call, and an explicit handed-out method.
+    for (expression, expected) in [("consume(self.frame)", false), ("self.frame()", true),
+        ("self.frame::<u32>()", true), ("consume(Self::frame)", true)] {
+        let mut f = graph.funcs[from].clone();
+        f.body = callgraph::lex(expression);
+        let is_frame = |path: &[String], method| !method && path.iter().map(String::as_str).eq(["Self", "frame"]);
+        assert_eq!(Graph::references(&f).iter().any(|(path, method)| is_frame(path, *method)), expected, "{expression}");
+        assert_eq!(calls(&f.body).iter().any(|c| is_frame(&c.segments, c.method)), expected, "{expression}");
+    }
+}
 
 #[test]
 fn no_two_locks_are_taken_in_both_orders_and_no_lock_is_retaken_while_held() {
