@@ -119,6 +119,7 @@ const EDGE_JUGGLE_DIGEST: &str = "e2f841548afadaa39460582c2df3cc5ec6d78090b78c38
 // Min Min's dragon-arm off, revenge_off, set_sp). One stock dragon-arm activation replaces five former calls: 288 rows.
 // Fixed Damage load adds two optional Called second-lock operations to sites_pkg3.
 // The linked partner uses two verified windows for the native history writer and follow link.
+// The v0.5.4 merge adds no site rows beyond the two Called and two Relied rows above.
 const SITE_ROWS: usize = 302;
 const SITE_DIGEST: &str = "292182679000e3e38b3d608a1db09534ed2466ac11b60444d541fd20f4087b8b";
 const UI_ROWS: usize = 6;
