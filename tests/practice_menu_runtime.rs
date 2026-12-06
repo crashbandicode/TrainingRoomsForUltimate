@@ -35,6 +35,28 @@ fn member<'a>(text: &'a str, head: &str) -> &'a str {
 }
 
 #[test]
+fn answering_the_recording_file_question_does_not_back_out_with_the_same_poll() {
+    let worker = include_str!("../src/runtime/ui/worker.rs");
+    let handle = item(worker, "fn handle(");
+    let (_, poll) = handle.split_once("    let Event::Poll(packet)").unwrap();
+    let poll = format!("fn handle(event: Event, s: &mut Session) {{
+    let Event::Poll(packet){poll}");
+    let model = |source: &'static str| source.split("
+#[cfg(test)]
+mod tests").next().unwrap();
+    let chords = include_str!("../src/model/chords.rs");
+    let logical = &chords[chords.find("pub mod logical {").unwrap()..chords.find("/// The raw bits of").unwrap()];
+    let fixture = include_str!("support/drill_question_packet.rs")
+        .replace("// HANDLE_POLL", &poll)
+        .replace("// BUTTONS", include_str!("../src/model/menu/input.rs"))
+        .replace("// ADAPTER", model(include_str!("../src/model/ui/adapter.rs")))
+        .replace("// CHORD_BITS", logical)
+        .replace("// FLOW", model(include_str!("../src/model/ui/flow.rs")))
+        .replace("// RING", include_str!("../src/model/ui/events.rs"));
+    super::roster_request_handoff::run_fixture("drill-question-physical-poll", &fixture);
+}
+
+#[test]
 fn the_samplers_read_the_animation_and_its_frame() {
     let replay = src("src/runtime/macros/replay_capture.rs");
     assert!(item(&replay, "fn state(").contains("state_if_current(module, &|| true)"));
