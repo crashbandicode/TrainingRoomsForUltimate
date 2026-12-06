@@ -104,7 +104,7 @@ mod btt {
 }
 
 mod mashout {
-    pub fn start() {}
+    pub fn start(_: crate::model::scene::session::Session) {}
 }
 
 mod states {

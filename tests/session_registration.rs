@@ -474,7 +474,7 @@ fn taunt_denials_require_live_practice_and_departure_retires_the_mask() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     let denied = fun(&graph, "cpu::taunt_denied");
     ordered(denied, &["TAUNT_BODY[slot].load", "TAUNT_MASK[slot].peek", "crate::runtime::scene::receipt() == Some(origin)"]);
-    ordered(fun(&graph, "cpu::end_practice"), &["taunt_frame(0, 0, None)"]);
+    ordered(fun(&graph, "cpu::end_practice"), &["clear_taunts()"]);
 }
 
 
