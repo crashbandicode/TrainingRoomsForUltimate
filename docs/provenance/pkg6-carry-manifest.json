@@ -17614,7 +17614,7 @@
    "dest": "src/runtime/roster/character_items.rs",
    "crate": "root",
    "src_sha256": "b0679903a58021f041bec47d30926f946fc6ef8dbfb679574fd12e597ab78933",
-   "dest_sha256": "2dcd8e116738fa2a338ac58824a9d65be7a795ffe385d398c1d58072db5fb8bf",
+   "dest_sha256": "e7fa7ce1d143a41223768c817bb8beadb99f2e94788d6d19e2505690309892a0",
    "edits": [
     {
      "old": "const LEGACY_INDICES: [usize; 38] = [\n    4, 15, 5, 6, 7, 8, 9, 10, 0, 1, 12, 13, 14, 16,\n    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,\n    31, 32, 2, 3, 11, 40, 41, 42, 43, 44,\n];",
@@ -17829,6 +17829,11 @@
      "reason": "Abandon a fighter snapshot when its native actor or nested owner retires",
      "old": "    [*ITEM_KIND_BOMBHEI, *ITEM_KIND_DOSEISAN, *ITEM_KIND_BANANA].contains(&spec.kind)\n}\n\nunsafe fn held(body: *mut app::BattleObjectModuleAccessor)\n    -> Option<(u32, *mut app::BattleObjectModuleAccessor)>\n{\n    if !ItemModule::is_have_item(body, 0) { return None; }\n    let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;\n    if !sv_battle_object::is_active(id) { return None; }\n    let item = sv_battle_object::module_accessor(id);\n    if item.is_null() || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM {\n        return None;\n    }\n    Some((id, item))\n}\n\nunsafe fn turnip_power(spec: Spec) -> f32 {\n",
      "new": "    [*ITEM_KIND_BOMBHEI, *ITEM_KIND_DOSEISAN, *ITEM_KIND_BANANA].contains(&spec.kind)\n}\n\nunsafe fn held_while(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn() -> bool)\n    -> Option<(u32, *mut app::BattleObjectModuleAccessor)>\n{\n    if !live() || !ItemModule::is_have_item(body, 0) { return None; }\n    if !live() { return None; }\n    let id = u32::try_from(ItemModule::get_have_item_id(body, 0)).ok()?;\n    if !live() || !sv_battle_object::is_active(id) || !live() { return None; }\n    let item = sv_battle_object::module_accessor(id);\n    if !live() || item.is_null() || app::utility::get_category(&mut *item) != *BATTLE_OBJECT_CATEGORY_ITEM {\n        return None;\n    }\n    live().then_some((id, item))\n}\n\nunsafe fn held(body: *mut app::BattleObjectModuleAccessor) -> Option<(u32, *mut app::BattleObjectModuleAccessor)> {\n    held_while(body, &|| true)\n}\n\nunsafe fn turnip_power(spec: Spec) -> f32 {\n"
+    },
+    {
+     "reason": "Keep the native item address separate from the mutable kind lookup",
+     "old": "    let Some((id, item)) = held_while(body, live) else {\n        return if !live() || ItemModule::is_have_item(body, 0) { HeldItemSnapshot::Unsupported } else { HeldItemSnapshot::Empty };\n    };\n    let item_live = || live() && sv_battle_object::is_active(id) && live() && sv_battle_object::module_accessor(id) == item && live();\n    if !item_live() { return HeldItemSnapshot::Unsupported; }\n    let kind = app::utility::get_kind(&mut *item);\n    // Turnips persist their actual native face, independently of the generic\n",
+     "new": "    let Some((id, item)) = held_while(body, live) else {\n        return if !live() || ItemModule::is_have_item(body, 0) { HeldItemSnapshot::Unsupported } else { HeldItemSnapshot::Empty };\n    };\n    let address = item as usize;\n    let item_live = || live() && sv_battle_object::is_active(id) && live() && sv_battle_object::module_accessor(id) as usize == address && live();\n    if !item_live() { return HeldItemSnapshot::Unsupported; }\n    let kind = app::utility::get_kind(&mut *item);\n    // Turnips persist their actual native face, independently of the generic\n"
     }
    ]
   },

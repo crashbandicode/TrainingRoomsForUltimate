@@ -298,7 +298,8 @@ pub unsafe fn snapshot(body: *mut app::BattleObjectModuleAccessor, live: &dyn Fn
     let Some((id, item)) = held_while(body, live) else {
         return if !live() || ItemModule::is_have_item(body, 0) { HeldItemSnapshot::Unsupported } else { HeldItemSnapshot::Empty };
     };
-    let item_live = || live() && sv_battle_object::is_active(id) && live() && sv_battle_object::module_accessor(id) == item && live();
+    let address = item as usize;
+    let item_live = || live() && sv_battle_object::is_active(id) && live() && sv_battle_object::module_accessor(id) as usize == address && live();
     if !item_live() { return HeldItemSnapshot::Unsupported; }
     let kind = app::utility::get_kind(&mut *item);
     // Turnips persist their actual native face, independently of the generic
