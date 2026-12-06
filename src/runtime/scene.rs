@@ -58,6 +58,11 @@ pub(crate) fn receipt() -> Option<Session> {
     PRACTICE.current().filter(|s| eligible() == Some(s.scene()) && PRACTICE.owns(*s))
 }
 
+/// Cleanup can return a native field to this generation until the player is destroyed or a new practice starts.
+pub(crate) fn can_return_to(origin: Session) -> bool {
+    receipt() == Some(origin) || PRACTICE.retiring(origin) || PRACTICE.closed_without_destruction(origin)
+}
+
 static LOBBY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// The lobby engine's activation (lobby practice owns the waiting-room session). Package 2's CPU role scene follows it

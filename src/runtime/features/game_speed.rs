@@ -84,14 +84,14 @@ unsafe fn step_flag(base: usize) -> usize {
 
 unsafe fn release_menu(base: usize, origin: scene::Session) {
     let at = if MENU_SPEED.held() && scene::is_native_training()
-        && (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin) || scene::PRACTICE.closed_without_destruction(origin)) {
+        && scene::can_return_to(origin) {
         pause_menu(base).map_or(0, |menu| menu + rules::SPEED_FIELD)
     } else { 0 };
     MENU_SPEED.restore(at, || (at as *const u32).read_volatile(), |original| (at as *mut u32).write_volatile(original));
 }
 
 unsafe fn release_training(base: usize, origin: scene::Session) {
-    let training = scene::is_native_training() && (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin) || scene::PRACTICE.closed_without_destruction(origin));
+    let training = scene::is_native_training() && scene::can_return_to(origin);
     let mode = if training && (SLOT.held() || APPLIED.held()) { mode_object(base).unwrap_or(0) } else { 0 };
     let addr = |owner: usize, offset| if owner == 0 { 0 } else { owner + offset };
     for (loan, at) in [(&RATE, base + native::RATE_CODE), (&UPDATES, base + native::UPDATE_RATE),
@@ -295,18 +295,23 @@ pub(crate) unsafe fn training_tick() {
     let text: unsafe extern "C" fn(usize, u32, usize) = std::mem::transmute(base + native::SPEED_TEXT_FN);
     // 1 Frame's label names the step button from the menu's glyph style, which the game sets only when its own menu opens
     // (`speed_label.*`): lend it Player 1's for this call and put back what the game had.
+    let menu_live = || scene::receipt() == Some(origin) && pause_menu(base) == Some(menu);
+    if !menu_live() { return; }
     let lend = rules::label_lend(write.value, STYLE.load(Ordering::Relaxed), LABEL.load(Ordering::Acquire));
     let kept = lend.map(|glyph| {
         let kept = field::read_unchecked::<u32>(menu, rules::GLYPH_STYLE);
         field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, glyph);
-        kept
+        (kept, glyph)
     });
-    text(menu, write.value, menu + write.text_pane);
-    if let Some(kept) = kept {
-        field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, kept);
+    if menu_live() { text(menu, write.value, menu + write.text_pane); }
+    if let Some((kept, lent)) = kept {
+        if scene::is_native_training() && scene::can_return_to(origin) && pause_menu(base) == Some(menu)
+            && field::read::<u32>(menu, rules::GLYPH_STYLE) == Some(lent) {
+            field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, kept);
+        }
     }
-    if scene::receipt() != Some(origin) { return; }
-    hud_icon(base, menu, write.value);
+    if !menu_live() { return; }
+    hud_icon(base, menu, write.value, origin);
     MODE_PENDING.post(&scene::PRACTICE, origin, write.value as u8);
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::diagnostic(format_args!("[GameSpeed] training write value={} was={current}", write.value));
@@ -319,19 +324,20 @@ pub(crate) unsafe fn training_tick() {
 /// # Safety
 /// The UI job thread inside the `info_training` tick (after the holder's animation update), `menu` the pause menu the
 /// write went to.
-unsafe fn hud_icon(base: usize, menu: usize, value: u32) {
-    let Some(hud) = field::read::<usize>(base, native::TRAINING_ROOT).and_then(|root| field::chain(root, &native::HUD_CHAIN)) else {
-        return;
+unsafe fn hud_icon(base: usize, menu: usize, value: u32, origin: scene::Session) {
+    let current_hud = || {
+        if scene::receipt() != Some(origin) { return None; }
+        let hud = field::read::<usize>(base, native::TRAINING_ROOT).and_then(|root| field::chain(root, &native::HUD_CHAIN))?;
+        (field::chain(hud, &native::PANEL_CHAIN[native::HUD_CHAIN.len()..]) == Some(menu)).then_some(hud)
     };
-    // The refresh's own object: its `[[+8]+0x80]` is this menu (`game_speed.hud_icon`).
-    if field::chain(hud, &native::PANEL_CHAIN[native::HUD_CHAIN.len()..]) != Some(menu) {
-        return;
-    }
+    let Some(hud) = current_hud() else { return };
     let Some(shown) = field::read::<u8>(hud, hud::SHOWN) else { return };
     let Some(icon) = rules::hud_icon(value, shown != 0) else { return };
     // SAFETY: `game_speed.anim_play` passed its guard: `0x377aee0(anim, rate)`, as the refresh calls it.
     let play: unsafe extern "C" fn(usize, f32) = std::mem::transmute(base + native::ANIM_PLAY_FN);
+    if current_hud() != Some(hud) { return; }
     play(menu + icon.anim, 1.0);
+    if current_hud() != Some(hud) || field::read::<u8>(hud, hud::SHOWN) != Some(shown) { return; }
     field::write_unchecked::<u8>(hud, hud::SHOWN, u8::from(icon.shown));
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::diagnostic(format_args!("[GameSpeed] hud icon value={value} shown={shown}->{}", u8::from(icon.shown)));
@@ -687,7 +693,7 @@ fn return_lobby_slot(origin: scene::Session) {
     // keeper's exact table and slot contents allow release of its borrowed slot.
     RELEASE_PENDING.clear_for(origin);
     let in_practice = scene::waiting_room_now() &&
-        (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin) || scene::PRACTICE.closed_without_destruction(origin));
+        scene::can_return_to(origin);
     let table = if in_practice { slow_table(base) } else { 0 };
     let mut native = NativeTable(table);
     let bytes: Option<&mut dyn Bytes> = if in_practice && field::object(table) { Some(&mut native) } else { None };

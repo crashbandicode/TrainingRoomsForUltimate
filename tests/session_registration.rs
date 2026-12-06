@@ -388,3 +388,16 @@ fn taunt_denials_require_live_practice_and_departure_retires_the_mask() {
     ordered(denied, &["TAUNT_BODY[slot].load", "TAUNT_MASK[slot].peek", "crate::runtime::scene::receipt() == Some(origin)"]);
     ordered(fun(&graph, "cpu::end_practice"), &["taunt_frame(0, 0, None)"]);
 }
+
+
+#[test]
+fn training_speed_rechecks_objects_after_native_ui_calls() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "game_speed::training_tick"), &["let menu_live", "scene::receipt() == Some(origin)",
+        "pause_menu(base) == Some(menu)", "if !menu_live()", "field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, glyph)",
+        "if menu_live() { text(", "scene::can_return_to(origin)", "pause_menu(base) == Some(menu)", "Some(lent)",
+        "field::write_unchecked::<u32>(menu, rules::GLYPH_STYLE, kept)"]);
+    ordered(fun(&graph, "game_speed::hud_icon"), &["scene::receipt() != Some(origin)", "native::HUD_CHAIN",
+        "current_hud() != Some(hud)", "play(menu + icon.anim", "current_hud() != Some(hud)",
+        "field::write_unchecked::<u8>(hud, hud::SHOWN"]);
+}
