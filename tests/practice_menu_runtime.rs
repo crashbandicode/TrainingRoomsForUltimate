@@ -776,7 +776,7 @@ fn parry_practice_runs_while_it_is_the_running_game() {
     let begin = item(&practice, "pub fn start(");
     assert!(begin.contains("Game::Parry => super::parry::start(how.resume_parry)"), "{begin}");
     assert!(begin.contains("super::parry::stopped()"), "another game's Start disarms Parry:\n{begin}");
-    assert!(item(&practice, "pub fn stop()").contains("super::parry::stopped()"));
+    assert!(item(&practice, "pub fn stop(").contains("super::parry::stopped()"));
     assert!(item(&practice, "pub fn running()").contains("Game::Parry => super::parry::on()"));
 }
 
@@ -903,7 +903,7 @@ fn guard_the_edge_runtime_enters_and_leaves_through_the_shared_path() {
     assert!(item(&worker, "fn press(").contains("m.take_stop()"));
     assert!(item(&worker, "fn press(").contains("practice::post_stop()"), "Stop follows menu opening");
     let practice = src("src/runtime/features/practice.rs");
-    assert!(lowers_directly_or_through(item(&practice, "pub fn stop()"), "edge_juggle", &edge, "DrillStart"), "Stop ends the drill");
+    assert!(lowers_directly_or_through(item(&practice, "pub fn stop("), "edge_juggle", &edge, "DrillStart"), "Stop ends the drill");
     assert!(frame.contains("if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire)"), "a live engine keeps its frame until the frame lowers the bit");
     assert!(!src("src/runtime/features/recorder.rs").contains("WIZARDS"), "a session clear leaves each wizard to its own frame");
 }

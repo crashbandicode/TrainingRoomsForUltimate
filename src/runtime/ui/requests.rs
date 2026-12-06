@@ -41,7 +41,7 @@ pub(crate) mod practice {
         if scene::receipt() != Some(owner) { return; }
         match command {
             Some((game, how)) => features::practice::start(game, how, owner),
-            None => features::practice::stop(),
+            None => features::practice::stop(owner),
         }
     }
 }

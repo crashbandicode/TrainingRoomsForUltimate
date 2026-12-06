@@ -176,6 +176,9 @@ fn save_restore_native_work_keeps_the_pre_original_practice_receipt() {
         ("quick_reset::on_input", &["scene::receipt()", "QUICK.lock()", "PRACTICE.owns(origin)", "!super::origin_live(origin)", "MappedInputs::NEUTRAL", "request_for(origin)"][..]),
         ("setups::service", &["super::origin_live(origin)", "PRACTICE.owns(origin)", "costume_restore::begin(origin", "super::with_origin(origin", "state.machine.bind_setup"][..]),
         ("costume_restore::advance", &["origin_live(pending.origin)", "PENDING.lock()", "PRACTICE.owns(pending.origin)", "origin_live(pending.origin)", "roster::request_saved_costume"][..]),
+        ("states::request_roles", &["PRACTICE.owns(origin)", "live.states.buffs.selected", "update_buff_request(origin"][..]),
+        ("states::update_buff_request", &["BUFF_REQUEST.post_if_empty(&PRACTICE, origin", "BUFF_REQUEST.update(&PRACTICE, origin"][..]),
+        ("states::admit_buff_requests", &[".update(&PRACTICE, origin", "state.machine.begin_buffs"][..]),
         ("states::adopt", &["state.machine.cancel_save_states()", "capture.begin()"][..]),
         ("states::adopt_reload", &["with_origin(origin", "capture.begin()", "core::mem::swap(&mut s.machine"][..]),
     ] {
@@ -207,7 +210,7 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("ui/requests.rs#practice::post_stop", &["worker::menu_session()", "PENDING.write(Some((owner, None)))"][..]),
         ("input_delay::note", &["lobby::update()", "if slot == 0 { crate::runtime::ui::requests::practice::service(); }"][..]),
         ("ui/requests.rs#practice::service", &["PENDING.read()", "if scene::receipt() != Some(owner) { return; }",
-            "features::practice::start(game, how, owner)", "features::practice::stop()"][..]),
+            "features::practice::start(game, how, owner)", "features::practice::stop(owner)"][..]),
         ("features/practice.rs#practice::start", &["PRACTICE.owns(origin)", "btt::open_placing_entry(", "btt::COURSE.cancel()", "next_activation(word, game)", "btt::start("][..]),
         ("hitbox::prepare_eggs", &["hitbox_choice::latch_eggs()", "target_precision::prepare()"][..]),
         ("btt::prepare_start", &["target_precision::prepare()"][..]),

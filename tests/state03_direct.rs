@@ -383,9 +383,9 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // Eggs-ercise and direct Tech starts arm eligible roles before publication.
     let practice = include_str!("../src/runtime/features/practice.rs");
     let start = body(practice, "pub fn start(", "\n}\n");
-    assert_eq!(practice.matches("request_buffs(").count(), 1);
-    assert!(at(start, "request_buffs(") < at(start, "ACTIVE.fetch_update("));
-    assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs()"));
+    assert_eq!(practice.matches("request_buffs_for(").count(), 1);
+    assert!(at(start, "request_buffs_for(") < at(start, "ACTIVE.fetch_update("));
+    assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs(origin)"));
     // Training's reset hub: only the passed L+R+A cause asks, once, before the drills' resets.
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     let owed = body(hub, "RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(", "\n    result");
@@ -493,7 +493,7 @@ fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
 }
 
 fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
-    assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("cover_buff_requests(state)"));
+    assert!(body(STATES, "fn begin_temporary(", "\n}\n").contains("cover_buff_requests(origin, state)"));
     assert!(body(STATES, "pub fn cancel_pending()", "\n}\n").contains("drop_buffs(state)"));
     let adopt = body(STATES, "fn adopt(", "\n}\n");
     assert!(at(adopt, "if state.machine.is_loading()") < at(adopt, "drop_buffs(state);"));
@@ -501,25 +501,25 @@ fn real_load_acceptance_and_cancellation_clear_the_step_and_its_publications() {
     let reload = body(STATES, "fn adopt_reload(", "\n}\n");
     assert!(at(reload, "drop_buffs(s)") < at(reload, "core::mem::swap(&mut s.machine"));
     let setups = include_str!("../src/runtime/features/states/setups.rs");
-    assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::cover_buff_requests(state)"));
+    assert!(body(setups, "loading = *restore;", "\n                }\n").contains("super::cover_buff_requests(origin, state)"));
     let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
-    assert!(at(frame, "if out.stop_playback {") < at(frame, "cover_buff_requests(state);\n        }\n        LOADING.store("));
+    assert!(at(frame, "if out.stop_playback {") < at(frame, "cover_buff_requests(origin, state);\n        }\n        LOADING.store("));
     let cover = body(STATES, "fn cover_buff_requests(", "\n}\n");
-    assert!(at(cover, "drop_buffs(state);") < at(cover, "admit_buff_requests(state, BOTH);"));
-    assert!(at(cover, "admit_buff_requests(state, BOTH);") < at(cover, "publish_buff_hold("));
+    assert!(at(cover, "drop_buffs(state);") < at(cover, "admit_buff_requests(origin, state, BOTH);"));
+    assert!(at(cover, "admit_buff_requests(origin, state, BOTH);") < at(cover, "publish_buff_hold("));
     assert!(body(STATES, "refuse_pending(origin, !nana && !reset_hub::cpu_operated(fighter), Refused::Off);", "\n    }\n").contains("buff_hold()"));
 }
 
 fn the_request_claim_cannot_clear_a_later_drill_start() {
     let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
-    assert!(at(frame, "admit_buff_requests(state, roles)") < at(frame, "state.machine.frame("));
+    assert!(at(frame, "admit_buff_requests(origin, state, roles)") < at(frame, "state.machine.frame("));
     let admission = body(STATES, "fn admit_buff_requests(", "\n}\n");
     assert!(at(admission, "BUFF_REQUEST") < at(admission, "state.machine.begin_buffs("));
     assert!(!frame.contains("fetch_and(!asked,"));
-    assert!(admission.contains(".fetch_update(") && admission.contains("(word & !mask) | held(word & mask)"),
+    assert!(admission.contains(".update(&PRACTICE, origin,") && admission.contains("(word & !mask) | held(word & mask)"),
         "claim carries outstanding roles into the held bit in the same atomic update");
     let publish = body(STATES, "fn publish_buff_hold(", "\n}\n");
-    assert!(publish.contains("fetch_and(!BUFF_HELD,"), "finishing cannot erase a later same-role request");
+    assert!(publish.contains("update_buff_request(origin, |word| (word & !BUFF_HELD) | flag)"), "finishing cannot erase a later same-role request");
     assert!(body(STATES, "pub fn buff_hold(", "\n}\n").contains("BOTH | BUFF_HELD"));
 }
 
@@ -545,7 +545,7 @@ fn a_peer_frame_cannot_claim_a_replacement_actors_request() {
 fn interrupted_buff_state_is_bound_to_its_actor() {
     let apply = body(STATES, "unsafe fn apply_buff(", "\n}\n");
     let frame = body(STATES, "let out = with_origin(origin, |state| {", "\n    });\n");
-    assert!(at(frame, "retire_replaced_buff_actor(") < at(frame, "admit_buff_requests(state, roles)"),
+    assert!(at(frame, "retire_replaced_buff_actor(") < at(frame, "admit_buff_requests(origin, state, roles)"),
         "retire the outgoing actor before claiming the incoming actor's request");
     let unwind = body(STATES, "unsafe fn unwind_buff_actor(", "\n}\n");
     assert!(at(unwind, "pending.swap(0") < at(unwind, "wing::unwind(origin, raw.role.index(), (marker - 1) as u32)"));

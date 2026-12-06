@@ -342,7 +342,7 @@ pub(super) unsafe fn service(origin: crate::runtime::scene::Session) {
                     writing = true;
                     loading = *restore;
                     if loading {
-                        super::cover_buff_requests(state);
+                        super::cover_buff_requests(origin, state);
                         super::LOADING.store(true, Ordering::Release);
                         super::KILLING.store(true, Ordering::Release);
                     }

@@ -87,7 +87,7 @@ pub(super) fn end_practice(owner: scene::Session) {
     costume_restore::on_clear(None);
     setups::retire_session();
     for flag in [&SAVE_IN_FLIGHT, &LOADING, &KILLING, &TEMPORARY] { flag.store(false, Ordering::Release); }
-    BUFF_REQUEST.store(0, Ordering::Release);
+    BUFF_REQUEST.clear();
     for cell in &BUFF_ACC { cell.store(0, Ordering::Release); }
     for cell in &FIGHTER_ACC { cell.store(0, Ordering::Release); }
     for cell in &UNWIND { cell.store(0, Ordering::Release); }
@@ -135,7 +135,7 @@ static BUFF_WIIFIT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 /// Each role's Little Mac KO meter cell (`0` Natural or another fighter, else the percent + 1): what the meter hook shows.
 static MAC_KO: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 /// The drill request, Stop and the game-owned hold in one atomic publication.
-static BUFF_REQUEST: AtomicU8 = AtomicU8::new(0);
+static BUFF_REQUEST: SessionRequest = SessionRequest::new();
 const CANCEL_BUFFS: u8 = 4;
 const BUFF_HELD: u8 = 8;
 pub const PLAYER: u8 = 1;
@@ -289,7 +289,7 @@ fn with_owner<R>(origin: Option<scene::Session>, f: impl FnOnce(&mut State) -> R
         state.last_kinds = [-1; 2];
     }
     if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
-        adopt(state, live.states);
+        adopt(state, live.states, origin.or_else(|| PRACTICE.current()));
     }
     Some(f(state))
 }
@@ -374,14 +374,14 @@ fn fighter_buffing(accessor: usize) -> bool {
 /// (SPEC-state-01 §5.6).
 /// A published value reaches the state machine (at the next hook, under `STATE`): turning the feature off cancels what runs. The
 /// flags were set by the publishing thread (`set_flags`).
-fn adopt(state: &mut State, settings: StateSettings) {
+fn adopt(state: &mut State, settings: StateSettings, origin: Option<scene::Session>) {
     if CANCEL.swap(false, Ordering::AcqRel) || (state.settings.enable && !settings.enable) {
         if state.machine.is_loading() {
             drop_buffs(state);
         }
         state.machine.cancel_save_states();
         for capture in &mut state.captures { capture.begin(); }
-        publish_buff_hold(state.machine.buff_hold());
+        if let Some(origin) = origin { publish_buff_hold(origin, state.machine.buff_hold()); }
     }
     state.settings = settings;
 }
@@ -404,7 +404,11 @@ fn drop_buffs(state: &mut State) {
 /// A drill start asks for its roles' buffs (any thread, lock-free). Only roles whose live fighter has a non-Natural selection
 /// count, and none while the step cannot run, so nothing holds for them.
 pub fn request_buffs(roles: u8) {
-    request_roles(roles, |role| crate::engine::rr_host::live_pose(role).fighter_kind);
+    if let Some(origin) = PRACTICE.current() { request_buffs_for(origin, roles); }
+}
+
+pub(super) fn request_buffs_for(origin: scene::Session, roles: u8) {
+    request_roles(origin, roles, |role| crate::engine::rr_host::live_pose(role).fighter_kind);
 }
 
 /// Request buffs for a newly confirmed pair before the recorder samples the new bodies.
@@ -412,32 +416,38 @@ pub fn request_buffs(roles: u8) {
 /// # Safety
 /// Each requested role must have a live fighter module accessor on this game frame.
 pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
-    request_roles(roles, |role| natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED));
+    let Some(origin) = scene::receipt() else { return; };
+    request_roles(origin, roles, |role| natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED));
 }
 
-fn request_roles(roles: u8, kind: impl Fn(usize) -> i32) {
-    if roles == 0 || !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
+fn request_roles(origin: scene::Session, roles: u8, kind: impl Fn(usize) -> i32) {
+    if roles == 0 || !PRACTICE.owns(origin) || !ACTIVE.load(Ordering::Acquire) || !CONSTS_READY.load(Ordering::Acquire) {
         return;
     }
     let Some(live) = crate::runtime::published::live() else { return };
     let asked = |role: usize| roles & 1 << role != 0 && live.states.buffs.selected(role, kind(role));
     let selected = (0..2).filter(|role| asked(*role)).fold(0u8, |bits, role| bits | 1 << role);
     // A newly confirmed Natural fighter replaces the outgoing role's pending request.
-    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & !roles) | selected));
+    update_buff_request(origin, |word| (word & !roles) | selected);
 }
 
 /// Stop clears earlier requests and asks the fighter frame to retire the running actors.
-pub fn cancel_buffs() {
-    let _ = BUFF_REQUEST.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| Some((word & BUFF_HELD) | CANCEL_BUFFS));
+pub(super) fn cancel_buffs(origin: scene::Session) {
+    update_buff_request(origin, |word| (word & BUFF_HELD) | CANCEL_BUFFS);
+}
+
+fn update_buff_request(origin: scene::Session, edit: impl Fn(u8) -> u8) {
+    BUFF_REQUEST.post_if_empty(&PRACTICE, origin, 0);
+    BUFF_REQUEST.update(&PRACTICE, origin, edit);
 }
 
 /// Claim `roles` and a Stop in one atomic update that moves claimed roles into the held bit: a later same-role Start
 /// survives it, and no reader sees neither.
-fn admit_buff_requests(state: &mut State, roles: u8) {
+fn admit_buff_requests(origin: scene::Session, state: &mut State, roles: u8) {
     let mask = CANCEL_BUFFS | roles;
     let held = |taken: u8| if taken & BOTH != 0 { BUFF_HELD } else { 0 };
     let asked = BUFF_REQUEST
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & mask != 0).then_some((word & !mask) | held(word & mask)))
+        .update(&PRACTICE, origin, |word| (word & !mask) | held(word & mask))
         .map_or(0, |word| word & mask);
     if asked & CANCEL_BUFFS != 0 && state.machine.cancel_buffs() {
         drop_buffs(state);
@@ -446,23 +456,20 @@ fn admit_buff_requests(state: &mut State, roles: u8) {
 }
 
 /// A newly accepted restore covers all pending drill roles and retires the outgoing casts.
-fn cover_buff_requests(state: &mut State) {
+fn cover_buff_requests(origin: scene::Session, state: &mut State) {
     drop_buffs(state);
-    admit_buff_requests(state, BOTH);
-    publish_buff_hold(state.machine.buff_hold());
+    admit_buff_requests(origin, state, BOTH);
+    publish_buff_hold(origin, state.machine.buff_hold());
 }
 
-fn publish_buff_hold(held: bool) {
-    if held {
-        BUFF_REQUEST.fetch_or(BUFF_HELD, Ordering::Release);
-    } else {
-        BUFF_REQUEST.fetch_and(!BUFF_HELD, Ordering::Release);
-    }
+fn publish_buff_hold(origin: scene::Session, held: bool) {
+    let flag = if held { BUFF_HELD } else { 0 };
+    update_buff_request(origin, |word| (word & !BUFF_HELD) | flag);
 }
 
 /// The drills' hold, from a request until the last selected role's buffs applied (or the real load that took them over landed).
 pub fn buff_hold() -> bool {
-    BUFF_REQUEST.load(Ordering::Acquire) & (BOTH | BUFF_HELD) != 0
+    BUFF_REQUEST.peek(&PRACTICE).unwrap_or(0) & (BOTH | BUFF_HELD) != 0
 }
 
 /// A publish turned the feature off: the running save or load is cancelled at the next `with`.
@@ -551,8 +558,9 @@ fn apply_bound_post() {
 
 /// Cancel every pending load (scene departure, hot swap: SPEC-state-01 §6.11).
 pub fn cancel_pending() {
-    with(|state| {
-        BUFF_REQUEST.store(0, Ordering::Release);
+    let origin = PRACTICE.current();
+    with_owner(origin, |state| {
+        if let Some(origin) = origin { BUFF_REQUEST.clear_for(origin); }
         for capture in &mut state.captures { capture.begin(); }
         state.machine.cancel_all();
         drop_buffs(state);
@@ -642,7 +650,7 @@ fn begin_temporary(origin: scene::Session, pair: [SavedState; 2]) -> bool {
     with_origin(origin, |state| {
         let accepted = state.machine.begin_temporary(pair);
         if accepted {
-            cover_buff_requests(state);
+            cover_buff_requests(origin, state);
             LOADING.store(true, Ordering::Release);
             KILLING.store(true, Ordering::Release);
             TEMPORARY.store(true, Ordering::Release);
@@ -696,7 +704,7 @@ unsafe fn finish_numbered_costume_load(origin: scene::Session, load: costume_res
     let accepted = progress == Progress::Ready && with_origin(origin, |state| {
         let settings = StateSettings { mirroring, ..state.settings };
         if !settings.enable || !state.machine.start_checked_load(slot, &settings, &mut state.rng) { return false; }
-        cover_buff_requests(state);
+        cover_buff_requests(origin, state);
         LOADING.store(true, Ordering::Release);
         KILLING.store(true, Ordering::Release);
         true
@@ -1058,14 +1066,14 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
         if !nana {
             retire_replaced_buff_actor(state, &raw);
         }
-        let pending = BUFF_REQUEST.load(Ordering::Acquire);
+        let pending = BUFF_REQUEST.peek(&PRACTICE).unwrap_or(0);
         if pending & (BOTH | CANCEL_BUFFS) != 0 {
             let roles = if !nana && pending & BOTH != 0 {
                 state.machine.buff_request_mask(role, save_chord)
             } else {
                 0
             };
-            admit_buff_requests(state, roles);
+            admit_buff_requests(origin, state, roles);
         }
         let ids = &state.ids;
         if !nana {
@@ -1107,12 +1115,12 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
         if course_load { settings.randomize = Default::default(); }
         let out = state.machine.frame(&input, &settings, &mut state.rng);
         if out.stop_playback {
-            cover_buff_requests(state);
+            cover_buff_requests(origin, state);
         }
         LOADING.store(state.machine.is_loading(), Ordering::Release);
         KILLING.store(state.machine.is_killing(), Ordering::Release);
         TEMPORARY.store(state.machine.temporary_active(), Ordering::Release);
-        publish_buff_hold(state.machine.buff_hold());
+        publish_buff_hold(origin, state.machine.buff_hold());
         if let Some(slot) = out.saved_notice { state.captures[slot].begin(); }
         let capture = out.capture.map(|slot| state.captures[slot].serial());
         (out, capture)
@@ -1570,7 +1578,7 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
         apply_damage_preset(origin, raw.accessor, raw.kind, role, None);
         with_origin(origin, |state| {
             state.machine.finish_wait(role);
-            publish_buff_hold(state.machine.buff_hold());
+            publish_buff_hold(origin, state.machine.buff_hold());
         });
         return;
     }
@@ -1661,7 +1669,7 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
         with_origin(origin, |state| {
             state.buff_actor[role.index()] = None;
             state.machine.finish_wait(role);
-            publish_buff_hold(state.machine.buff_hold());
+            publish_buff_hold(origin, state.machine.buff_hold());
         });
         state_diag!("[TrainingRooms] state buff_done entry={} kind={:?}", raw.entry, kind);
     }
@@ -2229,7 +2237,7 @@ fn adopt_reload(origin: scene::Session) {
         drop_buffs(s);
         for capture in &mut s.captures { capture.begin(); }
         core::mem::swap(&mut s.machine, &mut reload.machine);
-        publish_buff_hold(false);
+        publish_buff_hold(origin, false);
         core::mem::swap(&mut s.saved_miis, &mut reload.saved_miis);
     });
     if swapped.is_some() {
