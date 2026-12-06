@@ -1032,14 +1032,39 @@ fn discarded_take(cause: crate::model::input_delay::Clear) {
         assert_ne!(side, 0);
         host::push_capture(side, InputFrame { buttons: 1, ..InputFrame::default() });
         assert_eq!(host::captured_frames(), 1);
-        host::clear_playback(cause);
-        host::slot_stop();
+        if cause == crate::model::input_delay::Clear::SaveStateLoad {
+            host::note_load();
+        } else {
+            host::clear_playback(cause);
+        }
         assert!(!host::taking(), "{role:?} still taking after {cause:?}");
         host::push_capture(side, InputFrame { buttons: 2, ..InputFrame::default() });
         tick(&f.root);
         assert_eq!(host::captured_frames(), 0);
         assert_eq!(files(&f.root), before, "discard changed library contents");
     }
+}
+
+#[test]
+fn a_load_discards_an_open_take() {
+    discarded_take(crate::model::input_delay::Clear::SaveStateLoad);
+}
+
+#[test]
+fn a_takes_own_start_warp_does_not_discard_it() {
+    let _guard = HostGuard::new();
+    let f = small(true);
+    tick(&f.root);
+    chord(Role::Cpu);
+    let warp = tick(&f.root);
+    assert!(warp.warp.is_some());
+    host::on_chords(true, false, false);
+    let side = host::capture_role();
+    host::push_capture(side, InputFrame { buttons: 4, ..InputFrame::default() });
+    host::note_load();
+    host::warp_landed();
+    assert!(host::taking());
+    assert_eq!(host::captured_frames(), 1);
 }
 
 #[test]
