@@ -5424,6 +5424,7 @@ The [Eggs-ercise guide](guide/eggs-ercise.md) covers the shipped editor.
 
 | Key | Meaning |
 | --- | --- |
+| `question`, `question.answer` | Both keys are present and empty when no shared question owns the panel. `fighter.recording`, `fighter.combo` and `fighter.named` report `keep` or `switch`. `fighter.clip` reports `None`, `Just P1`, `Just CPU` or `Both`. `frame.setup` reports `Guard the Edge`, `Juggler` or `Ledge Trap`. Older providers omit both keys. |
 | `zone.step` | The current editor step, or empty when closed. |
 | `zone.last` | Applied, cancelled, or empty; empty while editing. |
 | `zone.stage` | The last stage opened in the editor, or -1 before opening. |

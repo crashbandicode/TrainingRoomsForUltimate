@@ -138,6 +138,10 @@ impl FrameQuestion {
     /// Whether the game choice is still on screen.
     pub fn asked(&self) -> bool { matches!(self.pane, FramePane::Asked) }
 
+    pub fn bridge_question(&self) -> Option<(&'static str, &'static str)> {
+        self.asked().then(|| ("frame.setup", DRILLS[self.cursor].game().title()))
+    }
+
     /// Apply one question press; false closes the question.
     pub fn press(&mut self, button: Button) -> bool {
         match button {

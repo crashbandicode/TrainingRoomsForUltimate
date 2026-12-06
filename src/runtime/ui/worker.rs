@@ -520,7 +520,7 @@ fn publish_bridge_state(s: &mut Session) {
         return;
     }
     let now = crate::runtime::clock::uptime_ms();
-    let Session { bridge, menu, panel, phase, pending_close, .. } = s;
+    let Session { bridge, menu, panel, phase, pending_close, frame_question, .. } = s;
     bridge.tick(now, |notice, ack, out| {
         let open = OPEN.load(Ordering::Acquire);
         let m = menu.as_ref();
@@ -553,6 +553,11 @@ fn publish_bridge_state(s: &mut Session) {
         let zone_up = crate::runtime::features::egg_zone::wizard_active();
         let Some(zone) = crate::runtime::bridge_state::zone() else { return };
         let zone = crate::model::bridge_state::ZoneEditor::unpack(zone);
+        let question = if matches!(*phase, Phase::Panel | Phase::Prompt) && LAYOUT_READY.load(Ordering::Acquire)
+            && !PREVIEW_HIDES.load(Ordering::Acquire) {
+            frame_question.as_ref().filter(|_| *phase == Phase::Prompt)
+                .and_then(super::drill_saved::FrameQuestion::bridge_question).or_else(named_macros::bridge_question)
+        } else { None };
         let keyboard = crate::runtime::macros::named_macros::naming_pending();
         let action = crate::runtime::bridge_state::action(row);
         let active = crate::runtime::features::practice::active();
@@ -579,6 +584,7 @@ fn publish_bridge_state(s: &mut Session) {
             editor: editor.as_deref(),
             editor_sel,
             editor_sel_key: &editor_sel_key,
+            question,
             keyboard,
             game: active.map(|g| g.title()),
             game_running: crate::runtime::features::practice::running().is_some_and(|game| {

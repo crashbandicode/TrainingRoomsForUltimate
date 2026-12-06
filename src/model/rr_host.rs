@@ -6797,7 +6797,7 @@ mod tests {
 
     #[test]
     fn foreign_combo_drill_from_recording_file_presents_the_fighter_question() {
-        use crate::engine::macro_ui::macro_panel::{FighterOrigin, MacroUi};
+        use crate::engine::macro_ui::macro_panel::{Effect as PanelEffect, FighterChoice, MacroUi, Pad};
         use crate::model::flow::{next, Phase, Seen, Step};
         use crate::model::menu::{input::Button, table::COMBOS_SEQ};
         use crate::model::recording_menu::{Face, RecordingScreens};
@@ -6830,9 +6830,25 @@ mod tests {
         let ask = worker_tick(&root, state(luigi), state(link)).unwrap().mismatch.unwrap();
         assert_eq!((&*ask.recorded_label, &*ask.current_label), ("Mario", "Luigi"));
         let mut layer = MacroUi::new();
-        assert!(layer.open_fighter_prompt_for(FighterOrigin::Recording, ask.role, 0, ask.recorded_label, ask.current_label));
+        assert!(layer.open_recording_question(ask.role, ask.recorded_label, ask.current_label));
         let seen = Seen { menu_open: true, panel_visible: layer.is_open(), prompt_visible: layer.fighter_prompt().is_some(), ..Seen::default() };
-        assert_eq!(next(Phase::Menu, seen), (Phase::Panel, Step::Nothing), "the question takes the file page's A/B");
+        let (phase, step) = next(Phase::Menu, seen);
+        assert_eq!((phase, step), (Phase::Panel, Step::Nothing), "the question takes the file page's A/B");
+        assert!(!crate::model::flow::model_takes_presses(true, false, phase, false));
+        let bridge = |layer: &MacroUi| {
+            let mut out = String::new();
+            let view = crate::model::bridge_state::View { question: layer.bridge_question(), ..Default::default() };
+            crate::model::bridge_state::snapshot(&view, &mut out);
+            out
+        };
+        assert!(bridge(&layer).contains("\nquestion=\"fighter.recording\"\nquestion.answer=\"keep\"\n"));
+        assert_eq!(layer.view().unwrap().labels[0], "Keep current fighter");
+        layer.on_pad(Pad::Down);
+        assert!(bridge(&layer).contains("\nquestion=\"fighter.recording\"\nquestion.answer=\"switch\"\n"));
+        assert!(matches!(layer.on_pad(Pad::Confirm), PanelEffect::RecordingFighter(Some(FighterChoice::Switch))));
+        assert!(bridge(&layer).contains("\nquestion=\"\"\nquestion.answer=\"\"\n"));
+        assert_eq!(next(phase, Seen { menu_open: true, ..Seen::default() }), (Phase::Menu, Step::PopRow));
+        assert_eq!(screens.file_rows()[0].title, "Drill");
         reset_host();
     }
 

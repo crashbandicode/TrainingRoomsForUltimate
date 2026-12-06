@@ -901,6 +901,11 @@ impl MacroUi {
         true
     }
 
+    /// The recording worker owns macro, chain and file-drill answers.
+    pub fn open_recording_question(&mut self, side: ViewRole, recorded: String, current: String) -> bool {
+        self.open_fighter_prompt_for(FighterOrigin::Recording, side, 0, recorded, current)
+    }
+
     /// Prompt for a caller that keeps its own candidate, such as a chosen combo ([`Effect::ComboFighter`]).
     /// `side` plays the inputs and `current_label` is its fighter. Refused while another panel is open.
     pub fn open_fighter_prompt_for(
@@ -934,6 +939,14 @@ impl MacroUi {
     pub fn fighter_prompt(&self) -> Option<(FighterOrigin, u64)> {
         match &self.screen {
             Screen::Fighter(screen) => Some((screen.prompt.origin(), screen.prompt.revision())),
+            _ => None,
+        }
+    }
+
+    /// Identity and highlighted answer of this layer's question, read together.
+    pub fn bridge_question(&self) -> Option<(&'static str, &'static str)> {
+        match &self.screen {
+            Screen::Fighter(screen) => Some(screen.prompt.bridge_question()),
             _ => None,
         }
     }
@@ -1778,6 +1791,34 @@ mod tests {
         assert_eq!(id, "id1");
     }
 
+    #[test]
+    fn named_and_combo_questions_own_the_open_panel_without_a_clip() {
+        use crate::model::flow::{model_takes_presses, next, Phase, Seen, Step};
+
+        for origin in [FighterOrigin::Named, FighterOrigin::Combo] {
+            let mut ui = MacroUi::new();
+            let key = if origin == FighterOrigin::Named {
+                pick(&mut ui);
+                ui.offer_load("id1".into(), sample(Placement::default()), context(0x12, false, true)).unwrap();
+                "fighter.named"
+            } else {
+                assert!(ui.open_fighter_prompt_for(origin, ViewRole::Player, 4, "Mario".into(), "Luigi".into()));
+                "fighter.combo"
+            };
+            let seen = Seen { menu_open: true, panel_visible: ui.is_open(), prompt_visible: ui.fighter_prompt().is_some(), ..Seen::default() };
+            let (phase, step) = next(Phase::Panel, seen);
+            assert_eq!((phase, step), (Phase::Panel, Step::Nothing));
+            assert!(!model_takes_presses(true, false, phase, false));
+            assert_eq!(ui.view().unwrap().title, "Fighter Mismatch");
+            assert_eq!(ui.bridge_question(), Some((key, "keep")));
+            ui.on_pad(Pad::Down);
+            assert_eq!(ui.bridge_question(), Some((key, "switch")));
+            ui.on_pad(Pad::Back);
+            assert!(ui.fighter_prompt().is_none());
+            assert_eq!(ui.bridge_question(), None);
+        }
+    }
+
     fn mismatch_prompts_and_keep_plays_the_same_inputs_on_the_current_cpu() {
         let mut ui = MacroUi::new();
         ui.commit_loaded("kept".into(), sample(Placement::default()), Some(0x08)).unwrap();
@@ -1831,7 +1872,11 @@ mod tests {
         let mut ui = MacroUi::new();
         assert!(ui.open_clip_fighter_prompt(8, ask.clone()));
         assert_eq!(ui.fighter_prompt(), Some((FighterOrigin::Clip, 8)));
-        for _ in 0..3 { ui.on_pad(Pad::Down); }
+        for answer in ["None", "Just P1", "Just CPU"] {
+            assert_eq!(ui.bridge_question(), Some(("fighter.clip", answer)));
+            ui.on_pad(Pad::Down);
+        }
+        assert_eq!(ui.bridge_question(), Some(("fighter.clip", "Both")));
         assert!(matches!(ui.on_pad(Pad::Confirm), Effect::ClipFighter(Some(FighterRoles { player: true, cpu: true }))));
         assert!(!ui.is_open());
         assert!(ui.open_clip_fighter_prompt(9, ask));
