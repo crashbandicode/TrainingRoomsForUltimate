@@ -74,4 +74,3 @@ def confirm_order(before, after):
     rev = before.block["rev"]
     if after.block["rev"] < rev or (after.block["rev"] == rev and before.values != after.values):
         raise RuntimeError(f"{provider}: stale or contradictory practice reply")
-
