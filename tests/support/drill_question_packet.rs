@@ -55,12 +55,12 @@ struct Session {
 }
 mod named_macros {
     pub fn fighter_prompt_up() -> bool { super::QUESTION.load(super::Ordering::Acquire) }
+    pub fn recording_fighter_question_up() -> bool { fighter_prompt_up() }
 }
 
 fn save_roles(_: &Menu) {}
 fn publish_popup(_: bool) {}
 fn publish_frame(s: &Session) { FRAMES.lock().unwrap().push(s.phase); }
-fn hide_prompt() { PROMPT.store(false, Ordering::Release); }
 fn publish_jumps(_: &Session) {}
 
 fn sync_panels(s: &mut Session) {
