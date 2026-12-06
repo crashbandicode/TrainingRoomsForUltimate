@@ -3,8 +3,6 @@
 
 use core::fmt::Write as _;
 
-#[cfg(test)]
-use super::combo::Helper;
 use super::combo::{Dir, Flick, Grade, Hud, Kind, LinkRec, Mark, Outcome, Reason, Summary};
 use super::drill::{Advance, Stepped};
 use super::frame_strip::{Button, Verdict};
