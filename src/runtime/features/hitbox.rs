@@ -1006,7 +1006,7 @@ unsafe fn visit_trace_slots(owner: usize, include_body: bool, current: &dyn Fn()
     let body_complete = !include_body || trace_object_for(owner, true, current, &mut visit);
     if !current() { return (false, false); }
     let mut projectile_complete = true;
-    let walk = super::btt_projectiles::visit_current_articles(owner, true, true, current, &mut |id, at| {
+    let walk = super::btt_projectiles::visit_articles(owner, true, true, current, &mut |id, at| {
         if !current() { return true; }
         let article_live = || current() && smash::app::sv_battle_object::module_accessor(id) as usize == at && current();
         projectile_complete &= trace_object_for(at, false, &article_live, &mut visit);

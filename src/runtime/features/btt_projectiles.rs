@@ -125,14 +125,10 @@ pub(super) unsafe fn owns_trace_issuer(root: u32, issuer: u32, at: usize) -> Opt
 /// The pool and ring keep their original order. The command receipts then
 /// supply sources which ArticleModule does not expose, such as Thunder segments.
 #[inline(never)]
-pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts: bool, visit: &mut dyn FnMut(u32, usize) -> bool) -> Option<bool> {
-    visit_current_articles(owner, nested, include_receipts, &|| true, visit)
-}
-
-pub(super) unsafe fn visit_current_articles(owner: usize, nested: bool, include_receipts: bool,
+pub(super) unsafe fn visit_articles(owner: usize, nested: bool, include_receipts: bool,
     current: &dyn Fn() -> bool, visit: &mut dyn FnMut(u32, usize) -> bool) -> Option<bool> {
-    if !current() { return None; }
     if !READY.load(Ordering::Acquire) { return Some(false); }
+    if !current() { return None; }
     let root = natives::battle_object_id(owner);
     let epoch = hitbox::trace_receipt_epoch();
     let mut sources = [trace_hit::Source::EMPTY; trace_hit::WRITE_LIMIT];
@@ -192,7 +188,7 @@ unsafe fn hits(at: usize, nested: bool) -> ([eggs::Hit; crate::model::hitbox::SL
 /// This part of the observation runs only when the existing article-accessor guards passed.
 unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, nested: bool) {
     if !READY.load(Ordering::Acquire) { return; }
-    let _ = visit_articles(owner, nested, false, &mut |id, at| {
+    let _ = visit_articles(owner, nested, false, &|| true, &mut |id, at| {
         streak.projectile(body, id, || {
             let (hits, n) = hits(at, nested);
             hits[..n].iter().any(|h| h.3 > 0.0)
@@ -207,7 +203,7 @@ unsafe fn observe_articles(streak: &mut Streak, owner: usize, body: usize, neste
 pub unsafe fn hit(owner: usize, spot: [f32; 2], rule: u8, aerial: bool, enabled: bool, search: Search, nested: bool) -> Option<(u32, f32)> {
     if !READY.load(Ordering::Acquire) || !enabled || search == Search::Off { return None; }
     let mut best = None;
-    let _ = visit_articles(owner, nested, false, &mut |id, at| {
+    let _ = visit_articles(owner, nested, false, &|| true, &mut |id, at| {
         let (hits, n) = hits(at, nested);
         #[cfg(feature = "diag")]
         if hits[..n].iter().any(|h| h.3 > 0.0 && eggs::breaks(eggs::ANY, false, h, spot)) {

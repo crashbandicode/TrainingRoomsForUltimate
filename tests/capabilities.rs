@@ -119,6 +119,7 @@ const BOUNDARIES: &[Boundary] = &[
     // its install (`macros::install`, only when the unit's whole closure passed) has set READY.
     Boundary { function: "macros::frame_before", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "macros::frame_after", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
+    Boundary { function: "macros::practice_frame_after", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "named_macros::hold_panel_fighter", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "named_macros::end_panel_stops", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "macros::on_p1_input", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
@@ -1349,9 +1350,15 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     assert!(a.reach(a.graph.find(source_guard)[0]).0.contains(&row.offset));
     let hit = a.graph.find("btt_projectiles::hit")[0];
     let walker = "btt_projectiles::visit_articles";
-    let (hit_offsets, hit_boundaries) = a.reach(hit);
-    assert!(!hit_offsets.contains(&row.offset), "the accessor belongs behind the article walker");
-    assert!(hit_boundaries.contains(walker), "the hit path must reach the guarded walker");
+    for start in [hit, a.graph.find("hitbox::visit_trace_slots")[0]] {
+        let (offsets, boundaries) = a.reach(start);
+        assert!(!offsets.contains(&row.offset), "the accessor belongs behind the article walker");
+        assert!(boundaries.contains(walker), "{} must reach the guarded walker", a.graph.funcs[start].key());
+    }
+    let service = "macros::practice_frame_after";
+    assert!(a.reach(a.graph.find("cpu::on_frame")[0]).1.contains(service));
+    assert_eq!(BOUNDARIES.iter().find(|b| b.function == service).unwrap().owner, Some(Feature::NamedMacros));
+    assert!(a.reach(a.graph.find(service)[0]).0.contains(&row.offset));
     let boundary = BOUNDARIES.iter().find(|boundary| boundary.function == walker).unwrap();
     assert_eq!(boundary.owner, Some(Feature::BttProjectiles));
     assert_eq!(boundary.gate, Gate::Flag("READY"));

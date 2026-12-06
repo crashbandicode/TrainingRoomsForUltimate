@@ -104,8 +104,8 @@ pub(crate) unsafe fn frame_after(fighter: usize) {
 /// Frame services belonging to the practice session that entered the native frame.
 pub(crate) unsafe fn practice_frame_after(fighter: usize, origin: Option<crate::runtime::scene::Session>) {
     use crate::runtime::scene::receipt;
+    if !ready() || fighter == 0 { return; }
     let Some(owner) = origin.filter(|_| receipt() == origin) else { return; };
-    if fighter == 0 || !ready() { return; }
     let fighter = &mut *(fighter as *mut smash::app::Fighter);
     if let Some(module) = fighter.battle_object.module_accessor.as_mut() {
         step(23);

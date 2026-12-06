@@ -606,6 +606,25 @@ fn throw_observer_graph(runtime: &Path) -> Graph {
             }
         }
     }
+    // PRACTICE is the model clock. Verify its full read and decode before resolving that
+    // exact receiver; a different .current() in the observer still goes through edges().
+    let model = callgraph::lex(include_str!("../src/model/practice_session.rs"));
+    for contract in [
+        "static PRACTICE: PracticeClock = PracticeClock::new();",
+        "fn current(&self) -> Option<Session> { Observation(self.state.load(Ordering::Acquire), None).session() }",
+        "fn session(self) -> Option<Session> { match self.0 & MASK { TRAINING | WAITING => Some(Session(self.0)), _ => None, } }",
+    ] {
+        let body = callgraph::lex(contract);
+        assert!(model.windows(body.len()).any(|tokens| tokens == body), "review model observer contract {contract}");
+    }
+    let clock = callgraph::lex("PRACTICE.current()");
+    for f in graph.funcs.iter_mut().filter(|f| f.file == "scene.rs") {
+        for at in 0..f.body.len().saturating_sub(clock.len()) + 1 {
+            if f.body[at..].starts_with(&clock) {
+                f.body[at + 2] = Tok::Ident("external_PracticeClock_current".into());
+            }
+        }
+    }
     // Admission::with is a model method, not diag_log::Probe::with. Mask that exact receiver expression only;
     // the closure body remains in the graph. Any different `.with()` still goes through normal resolution.
     let pattern = callgraph::lex("admission().with(");
