@@ -726,7 +726,11 @@ fn handle(event: Event, s: &mut Session) {
     let buttons = packet.presses(menu);
     for button in buttons {
         if INPUT.generation() != s.input_generation { break; }
+        let answering = matches!(s.phase, Phase::Panel | Phase::Prompt)
+            && matches!(button, Button::A | Button::B) && named_macros::fighter_prompt_up();
         press(button, s);
+        // An answer hands the pad back on the next physical poll.
+        if answering && !named_macros::fighter_prompt_up() { break; }
     }
     if let Some(menu) = s.menu.as_ref() {
         save_roles(menu);
