@@ -5,7 +5,7 @@ thread_local! {
     static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static RETIRE_ON: Cell<Option<&'static str>> = const { Cell::new(None) };
     static DEPARTURE: Cell<Option<bool>> = const { Cell::new(None) };
-    static NATIVE_TRAINING: Cell<bool> = const { Cell::new(true) };
+    static NATIVE_MODE: Cell<Option<mode::Scene>> = const { Cell::new(Some(mode::Scene::Training)) };
     static CPU_ID: Cell<u32> = const { Cell::new(24) };
     static HERO: Cell<usize> = const { Cell::new(0) };
     static MIRROR: Cell<[i32; 4]> = const { Cell::new([4, 15, 10, 6]) };
@@ -22,7 +22,7 @@ fn checkpoint(event: &'static str) {
         let clock = &scene::PRACTICE;
         let same_mode = DEPARTURE.with(Cell::get);
         let end = if same_mode.is_some() {
-            NATIVE_TRAINING.with(|training| training.set(same_mode == Some(true)));
+            if same_mode == Some(false) { NATIVE_MODE.with(|mode| mode.set(None)); }
             clock.sample(clock.observe(), None, false, false).unwrap()
         } else {
             clock.player_destroyed().unwrap()
@@ -60,8 +60,12 @@ mod mode {
 }
 mod scene {
     pub use super::mode::practice::{Session, PRACTICE};
-    pub fn is_native_training() -> bool { super::NATIVE_TRAINING.with(std::cell::Cell::get) }
-    pub fn waiting_room_now() -> bool { false }
+    pub fn is_native_training() -> bool {
+        super::NATIVE_MODE.with(|mode| matches!(mode.get(), Some(super::mode::Scene::Training)))
+    }
+    pub fn waiting_room_now() -> bool {
+        super::NATIVE_MODE.with(|mode| matches!(mode.get(), Some(super::mode::Scene::Lobby)))
+    }
 }
 mod native_loan {
     use std::sync::atomic::Ordering;
@@ -207,8 +211,13 @@ mod hero {
 fn cpu_entry() -> i32 { 1 }
 
 fn next_practice() -> scene::Session {
+    next_practice_in(mode::Scene::Training)
+}
+
+fn next_practice_in(scene: mode::Scene) -> scene::Session {
+    NATIVE_MODE.with(|native| native.set(Some(scene)));
     let clock = &scene::PRACTICE;
-    assert!(clock.sample(clock.observe(), Some(mode::Scene::Training), true, true).is_none());
+    assert!(clock.sample(clock.observe(), Some(scene), true, true).is_none());
     clock.current().unwrap()
 }
 
@@ -261,21 +270,23 @@ fn placement_aborts_after_reentry_and_a_real_next_registration_reuses_the_native
 #[test]
 fn sleep_returns_to_the_same_fighter_only_on_a_native_mode_only_close() {
     let hold = || Plan { place: Place::OffStage, at: [1.0, 2.0], state: StartState::Standard, percent: None };
-    let turn = |same_mode| {
-        let owner = next_practice();
+    let turn = |native_mode, same_mode| {
+        let owner = next_practice_in(native_mode);
         let body = unsafe { placement::Actor::read(owner, CPU).unwrap() };
         DEPARTURE.with(|mode| mode.set(same_mode));
         RETIRE_ON.with(|on| on.set(Some("sleep")));
         assert!(!unsafe { record_runtime::demonstrate_act(body, hold(), Act::Hold) });
     };
-    turn(Some(true));
+    turn(mode::Scene::Training, Some(true));
     events(&["sleep", "wake"]);
 
-    turn(Some(false));
+    turn(mode::Scene::Lobby, Some(true));
+    events(&["sleep", "wake"]);
+
+    turn(mode::Scene::Lobby, Some(false));
     events(&["sleep"]);
 
-    NATIVE_TRAINING.with(|training| training.set(true));
-    turn(None);
+    turn(mode::Scene::Training, None);
     events(&["sleep"]);
 
     let new_owner = next_practice();
