@@ -2565,6 +2565,14 @@ fn strip_frame_step_never_blocks() {
     assert!(!frame.contains("TRACKER.lock()"), "the frame step must not block");
     assert!(frame.contains("BACK.try_lock()"), "the history record must use try_lock");
     assert!(!frame.contains("BACK.lock()"), "the history record must not block");
+    let hud = block_after(source, "pub fn hud_tick(");
+    assert!(!hud.contains("TRACKER."), "the task worker must never borrow P1's tracker");
+    assert!(hud.contains("STRIP_VIEW.with_latest") && hud.contains("RENDERER.try_lock()?"));
+    assert!(hud.contains("BACK.try_lock()?") && !hud.contains(".lock()"));
+    for entry in ["pub fn session_clear()", "pub fn fighter_initialised()", "pub fn on_layout_registered()"] {
+        assert!(!block_after(source, entry).contains(".lock()"), "{entry} must never wait on the renderer or P1");
+    }
+    assert!(frame.contains("STRIP_VIEW.write(Some((revision, *tracker)))"));
     let gated = block_after(frame, "\n    if shown || input_drill {");
     assert!(gated.contains("rr_host::observe_input"));
     assert!(gated.contains("combo::after_strip"));

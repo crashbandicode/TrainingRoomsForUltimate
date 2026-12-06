@@ -10,7 +10,7 @@
 //! Every read is a guarded native (`game::natives`). The hitstun-left read is optional: when its work id or
 //! `WorkModule::get_float` is unavailable, a true combo shows no margin and everything else is drawn (SPEC-input-06 §4).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use hos_lock::Mutex;
 use skyline::hooks::InlineCtx;
@@ -46,6 +46,7 @@ static GRADER: Grader = Grader::new();
 static DEPARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn end_practice() {
+    invalidate_strip();
     DEPARTED.store(true, Ordering::Release);
     CLEAR_DUE.store(true, Ordering::Release);
     GRADER_LIVE.store(false, Ordering::Release);
@@ -60,6 +61,12 @@ static INPUTS: AtomicU64 = AtomicU64::new(0);
 /// The constants resolved once (`ids`).
 static IDS_READY: AtomicBool = AtomicBool::new(false);
 static IDS: Mutex<Option<Table>> = Mutex::new(None);
+// Only P1 mutates the live tracker. Reset publishes a new timeline immediately,
+// including while P1 or a task worker holds an old frame.
+static STRIP_REVISION: AtomicU32 = AtomicU32::new(0);
+static APPLIED_REVISION: AtomicU32 = AtomicU32::new(0);
+static STRIP_VIEW: hos_lock::TripleBuffer<Option<(u32, Tracker)>> = hos_lock::TripleBuffer::new(None);
+static INVALIDATE: AtomicBool = AtomicBool::new(false);
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker::new());
 static BACK: Mutex<crate::model::frame_strip::back::Back> = Mutex::new(crate::model::frame_strip::back::Back::new());
 static SCROLL: crate::model::strip_scroll::Cursor = crate::model::strip_scroll::Cursor::new();
@@ -396,6 +403,7 @@ pub unsafe fn sample_frame(player: usize, origin: crate::runtime::scene::Session
         skip_frame(false);
         return;
     }
+    let revision = STRIP_REVISION.load(Ordering::Acquire);
     if DEPARTED.swap(false, Ordering::AcqRel) { super::combo::session_clear(); }
     let settings = settings();
     let grader = settings.grader;
@@ -528,7 +536,12 @@ pub unsafe fn sample_frame(player: usize, origin: crate::runtime::scene::Session
         GRADER.finish(false);
         return;
     };
-    let cleared = CLEAR_DUE.swap(false, Ordering::Relaxed);
+    if STRIP_REVISION.load(Ordering::Acquire) != revision || crate::runtime::scene::receipt() != Some(origin) {
+        GRADER.finish(false);
+        return;
+    }
+    let new_timeline = APPLIED_REVISION.swap(revision, Ordering::Relaxed) != revision;
+    let cleared = CLEAR_DUE.swap(false, Ordering::Relaxed) || new_timeline;
     if cleared {
         clear_live_strip(&mut tracker);
         super::parry::reset();
@@ -554,7 +567,13 @@ pub unsafe fn sample_frame(player: usize, origin: crate::runtime::scene::Session
         let capture = crate::runtime::bridge_state::PracticeCapture::in_session(crate::model::practice_games::Game::Parry, Some(origin));
         super::parry::step(parry_frame(player, &ids, &p1, physical_inputs), physical_kind, tracker.newest().unwrap_or(0), capture);
     }
-    GRADER.finish(true);
+    STRIP_VIEW.write(Some((revision, *tracker)));
+    let recorded = STRIP_REVISION.load(Ordering::Acquire) == revision;
+    if !recorded {
+        SCROLL.clear();
+        PUBLISHED.set_player(None);
+    }
+    GRADER.finish(recorded);
     #[cfg(feature = "diag")]
     {
         let (check_now, link, advantage_now) = (tracker.stun_check, tracker.latest_link(), tracker.advantage());
@@ -719,14 +738,19 @@ pub fn session_clear() {
     GRADER_LIVE.store(false, Ordering::Relaxed);
     LANES.set(0, None);
     LANES.set(1, None);
-    CLEAR_DUE.store(false, Ordering::Relaxed);
     GRADER.skip();
-    clear_live_strip(&mut TRACKER.lock());
+    invalidate_strip();
     crate::runtime::features::combo::session_clear();
 }
 
 pub fn on_scroll(event: crate::model::strip_scroll::ScrollEvent, open: bool) {
     SCROLL.publish_selection(event, open);
+}
+
+fn invalidate_strip() {
+    STRIP_REVISION.fetch_add(1, Ordering::AcqRel);
+    SCROLL.clear();
+    PUBLISHED.set_player(None);
 }
 
 fn clear_live_strip(tracker: &mut Tracker) {
@@ -740,13 +764,13 @@ fn clear_live_strip(tracker: &mut Tracker) {
 #[inline(never)]
 pub fn fighter_initialised() {
     if ENABLED.load(Ordering::Acquire) {
-        clear_live_strip(&mut TRACKER.lock());
+        invalidate_strip();
     }
 }
 
 /// The plugin's layout was registered again: every pane is written again.
 pub fn on_layout_registered() {
-    RENDERER.lock().invalidate();
+    INVALIDATE.store(true, Ordering::Release);
 }
 
 /// One HUD tick: hand every pane write the strip needs to `apply`. Shown unless a menu is open, the row is Off or
@@ -758,14 +782,20 @@ pub fn hud_tick(
     cells: bool,
     labels: [bool; 2],
     mut apply: impl FnMut(usize, &Look, Changed),
-) -> (bool, [Option<u8>; 2], (u32, u32)) {
-    let mut tracker = *TRACKER.lock();
+) -> Option<(bool, [Option<u8>; 2], (u32, u32))> {
+    // The renderer serializes the single reader of STRIP_VIEW across UI task workers.
+    let mut renderer = RENDERER.try_lock()?;
+    let revision = STRIP_REVISION.load(Ordering::Acquire);
+    let mut tracker = STRIP_VIEW.with_latest(|view, _| {
+        view.as_ref().filter(|(stamp, _)| *stamp == revision).map_or_else(Tracker::new, |(_, tracker)| *tracker)
+    });
     let (back, columns) = if let Some((now, anchor)) = SCROLL.view() {
-        let kept = BACK.lock();
+        let kept = BACK.try_lock()?;
         let back = kept.rewind(&mut tracker, anchor, now);
         (back, if back.is_some() { kept.columns_back(anchor, now) } else { 0 })
     } else { (None, 0) };
-    let (_, history) = RENDERER.lock().draw_with_spec(
+    if INVALIDATE.swap(false, Ordering::AcqRel) { renderer.invalidate(); }
+    let (_, history) = renderer.draw_with_spec(
         &tracker, StripDraw { shown, back, spots: draw_settings.spots, parry, history_enabled: draw_settings.link_history, cells, spec: &C },
         |local, look, changed| {
             #[cfg(feature = "diag")]
@@ -778,5 +808,5 @@ pub fn hud_tick(
         },
     );
     let aims = if shown { crate::model::frame_strip_plan::aims_drawn(&tracker, labels) } else { [None; 2] };
-    (history, aims, if shown { (columns, back.unwrap_or(0)) } else { (0, 0) })
+    Some((history, aims, if shown { (columns, back.unwrap_or(0)) } else { (0, 0) }))
 }

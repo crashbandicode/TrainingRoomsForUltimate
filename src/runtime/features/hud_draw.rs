@@ -162,11 +162,11 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
     let container = strip[iv::at::CONTAINER] as *mut Pane;
     if !container.is_null() {
         let labels = [strip[iv::at::RUN_LABEL] != 0, strip[iv::at::RUN_LABEL + 1] != 0];
-        let (history, aims, scroll) = input_display::hud_tick(
+        let Some((history, aims, scroll)) = input_display::hud_tick(
             strip_shown, draw_settings, parry.as_ref(), card.is_some(), labels, |local, look, changed| {
                 write_look(strip[local] as *mut Pane, p::IDX_IV + local, look, changed)
             },
-        );
+        ) else { return; };
         crate::runtime::bridge_state::note_strip_aims(origin, aims);
         crate::runtime::bridge_state::note_strip_scroll(origin, scroll);
         let backdrop = strip[iv::at::BACKDROP] as *mut Pane;
