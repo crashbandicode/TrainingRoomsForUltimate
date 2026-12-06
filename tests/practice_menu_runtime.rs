@@ -1473,3 +1473,14 @@ fn a_published_scrub_checks_practice_before_resolving_either_body() {
     let first_body = scrub.find("natives::fighter_accessor(").unwrap().min(scrub.find("natives::module_accessor(").unwrap());
     assert!(scrub[..first_body].contains("!practice::enabled() || !practice::owned()"));
 }
+
+#[test]
+fn live_cpu_take_owns_native_terms_and_frame_from_the_accepted_chord() {
+    let cpu = src("src/runtime/features/cpu.rs");
+    let owner = item(&cpu, "fn live_cpu_take(");
+    assert!(owner.contains("rr_host::cpu_take_owns_pad()"));
+    assert!(item(&cpu, "fn available_role(").contains("live_cpu_take("));
+    assert!(item(&cpu, "unsafe fn trap_climb(").contains("live_cpu_take("));
+    let frame = item(&cpu, "unsafe fn fighter_frame(");
+    assert!(frame.find("if live_cpu_take(").unwrap() < frame.find("cpu.trap_frame(").unwrap());
+}
