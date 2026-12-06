@@ -1250,7 +1250,7 @@ unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture
         state_diag!("[TrainingRooms] state kill entry={}", raw.entry);
     }
     if out.cleanup {
-        respawn_cleanup(origin, accessor, raw.kind);
+        respawn_cleanup(origin, raw);
         state_diag!("[TrainingRooms] state cleanup entry={}", raw.entry);
     }
     if let Some(placing) = out.placing {
@@ -1301,58 +1301,61 @@ unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture
 /// The respawn cleanup (SPEC-state-01 §5.2 and §4): stop sounds, remove every article not on the
 /// keep-list and every item in the match, put animcmd to sleep, pause SE, stop rumble, clear slow and
 /// zoom, kill the critical-hit screen effects and stop every quake.
-unsafe fn respawn_cleanup(origin: scene::Session, accessor: usize, kind: i32) {
+unsafe fn respawn_cleanup(origin: scene::Session, raw: &Raw) {
+    use crate::model::state::read_while_current;
+    let accessor = raw.accessor;
+    let kind = raw.kind;
+    let actor = super::placement::Actor { origin, accessor, object: raw.object_id };
+    let live = || actor.live();
     if !origin_live(origin) { return; }
+    if !live() { return; }
     n::stop_all_sound(accessor);
     for article in 0..ids::ARTICLE_COUNT {
-        if !origin_live(origin) { return; }
-        if !n::article_is_exist(accessor, article) {
-            continue;
-        }
-        if with(|state| state.ids.keeps_article(kind, article)).unwrap_or(false) {
-            continue;
-        }
-        let object = n::article_get(accessor, article);
+        let Some(exists) = read_while_current(&live, || n::article_is_exist(accessor, article)) else { return; };
+        if !exists || with(|state| state.ids.keeps_article(kind, article)).unwrap_or(false) { continue; }
+        let Some(object) = read_while_current(&live, || n::article_get(accessor, article)) else { return; };
         if object != 0 {
-            if !origin_live(origin) { return; }
-            n::article_remove_object(accessor, n::article_object_id(object));
+            let Some(id) = read_while_current(&live, || n::article_object_id(object)) else { return; };
+            n::article_remove_object(accessor, id);
         }
     }
-    if !origin_live(origin) { return; }
-    let manager = n::item_manager();
+    let Some(manager) = read_while_current(&live, || n::item_manager()) else { return; };
     if manager != 0 {
-        // Collect the ids first: removing shifts the active list.
+        let items_live = || live() && n::item_manager() == manager;
+        // Removal shifts active indices. Keep the original manager through the complete enumeration.
         let mut found = [0u32; 64];
-        let count = (n::item_active_count(manager) as usize).min(found.len());
+        let Some(count) = read_while_current(&items_live, || n::item_active_count(manager)) else { return; };
+        let count = (count as usize).min(found.len());
         for (index, slot) in found.iter_mut().enumerate().take(count) {
-            let item = n::item_active(manager, index as u64);
+            let Some(item) = read_while_current(&items_live, || n::item_active(manager, index as u64)) else { return; };
             if item != 0 {
-                *slot = n::item_object_id(item);
+                let Some(id) = read_while_current(&items_live, || n::item_object_id(item)) else { return; };
+                *slot = id;
             }
         }
         for id in found.iter().take(count).filter(|id| **id != 0) {
-            if !origin_live(origin) { return; }
+            if !items_live() { return; }
             n::item_remove(manager, *id);
         }
     }
-    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::set_sleep(accessor, true);
-    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::pause_se_all(accessor, true);
-    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::stop_rumble(accessor, true);
-    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::slow_clear_whole(accessor);
-    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::camera_zoom_out(accessor, 0);
-    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::effect_kill_kind(accessor, hash40("sys_bg_criticalhit"));
-    if !origin_live(origin) { return; }
+    if !live() { return; }
     n::effect_remove_screen(accessor, hash40("bg_criticalhit"));
     let (first, last) = (konst(C::QuakeKindNone), konst(C::QuakeKindMax));
     if first != UNRESOLVED && last != UNRESOLVED {
         for kind in first..=last {
-            if !origin_live(origin) { return; }
+            if !live() { return; }
             n::camera_stop_quake(accessor, kind);
         }
     }

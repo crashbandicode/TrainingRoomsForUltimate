@@ -203,7 +203,7 @@ fn save_restore_native_work_keeps_the_pre_original_practice_receipt() {
         ("states::with_owner", &["STATE.lock()", "!PRACTICE.owns(owner)", "Some(f(state))"][..]),
         ("states::on_fighter_frame", &["!origin_live(origin)", "let out = with_origin(origin", "state.machine.frame(", "apply(origin, &raw"][..]),
         ("states::apply", &["!origin_live(origin)", "origin_live(origin) { natives::change_status_force", "respawn_cleanup(origin", "place(origin", "finish(origin", "run_wait(origin", "capture(origin"][..]),
-        ("states::respawn_cleanup", &["!origin_live(origin)", "n::item_remove", "!origin_live(origin)", "n::camera_stop_quake"][..]),
+        ("states::respawn_cleanup", &["n::article_object_id(object)", "n::article_remove_object(accessor, id)", "n::item_active_count(manager)", "n::item_object_id(item)", "!items_live()", "n::item_remove", "!live()", "n::camera_stop_quake"][..]),
         ("states::place", &["!origin_live(origin)", "n::init_pos", "!origin_live(origin)", "n::status_request"][..]),
         ("states::state_kirby_opff_hook", &["let origin = scene::receipt()", "call_original!", "origin.filter(|&owner| origin_live(owner))", "kirby_copy_started(origin, fighter)"][..]),
         ("states::state_pokemon_decide_hook", &["let Some(origin) = scene::receipt()", "with_origin(origin", "origin_live(origin) { ctx.registers[8].set_x"][..]),
@@ -838,4 +838,19 @@ fn recorder_phase_rechecks_after_the_native_tint_and_only_the_hud_applies_its_qu
     ordered(fun(&graph, "notices::take_phase"), &["PHASE.latest(", "published_phase(value).replace_notice(queue, frames)"]);
     ordered(fun(&graph, "cpu::set_playback"), &["RECORDER_PLAYBACK.post("]);
     ordered(fun(&graph, "cpu::with"), &["CPU.lock()", "adopt_playback(cpu)", "f(cpu)"]);
+}
+
+#[test]
+fn a_native_object_id_read_that_retires_its_visit_cannot_authorize_the_removal() {
+    use crate::model::state::read_while_current;
+    let manager = Cell::new(10usize);
+    let current = || manager.get() == 10;
+    let removed = Cell::new(None);
+    if let Some(id) = read_while_current(&current, || { manager.set(20); 17u32 }) {
+        removed.set(Some(id));
+    }
+    assert_eq!(removed.get(), None);
+    assert!(read_while_current(&current, || panic!("retired manager dereferenced")).is_none());
+    manager.set(10);
+    assert_eq!(read_while_current(&current, || 19), Some(19));
 }
