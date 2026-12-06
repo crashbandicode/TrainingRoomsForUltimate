@@ -80,11 +80,11 @@ pub const THREADS: [ThreadStack; 19] = [
     // and receipts, diag hook_stats and stack reports
     row(ThreadId::Heartbeat, c"tr-heartbeat", 32 * KIB, 8_096, 11_840, "Eden st-02..st-12, f6-37/sh-01, final-surface-cov-4e336da4", "diag_log::start_drain_thread::{closure#0}"),
     // settings.json read, recovery and the JSON parse, joined by the boot thread
-    row(ThreadId::SettingsLoad, c"tr-settings-load", 32 * KIB, 7_840, 9_904, "Eden st-02..st-12, f6-37/sh-01/s6-10", "boot::load_settings_boxed"),
+    row(ThreadId::SettingsLoad, c"tr-settings-load", 32 * KIB, 7_856, 9_904, "Eden st-02..st-12, f6-37/sh-01/s6-10", "boot::load_settings_boxed"),
     // save_states.json read and parse, joined by the boot thread
     row(ThreadId::StateLoad, c"tr-state-load", 40 * KIB, 18_224, 18_624, "Eden st-02..st-12", "states::load_file"),
     // save_states.json serialise and atomic replace
-    row(ThreadId::StateWriter, c"tr-state-writer", 40 * KIB, 15_184, 18_320, "Eden st-02..st-12, s6-13 save-state write, final-surface-acc-r2", "states::start_writer::{closure#0}"),
+    row(ThreadId::StateWriter, c"tr-state-writer", 40 * KIB, 17_808, 18_320, "Eden st-02..st-12, s6-13 save-state write, final-surface-acc-r2", "states::start_writer::{closure#0}"),
     // diag: request files, diag-settings.json parse, publish and apply
     row(ThreadId::StateDiag, c"tr-state-diag", 40 * KIB, 17_616, 8_960, "Eden st-02..st-12, final-surface-of-1261f56c", "states::start_diag_triggers::{closure#0}"),
     // button_config.ini, replay_capture.ini and settings.json atomic writes, plus course loads.
@@ -92,13 +92,13 @@ pub const THREADS: [ThreadStack; 19] = [
     row(ThreadId::IniWriter, c"tr-ini-writer", 36 * KIB, 15_024, 9_344, "Eden st-02..st-12", "features::writer::run"),
     // mii-editor-last.json (and the diag results observer trace): serialise from the boxed slot, atomic replace
     // Static depth on bac7a4d5 diag: operator ruling 2026-11-26 ~02:45Z (raising stack limit is fine).
-    row(ThreadId::TraceWriter, c"tr-trace-writer", 28 * KIB, 2_896, 8_624, "Eden st-02..st-12, ui18-02 native Mii editor", "compat::filesystem::init::{closure#0}"),
+    row(ThreadId::TraceWriter, c"tr-trace-writer", 28 * KIB, 2_928, 8_624, "Eden st-02..st-12, ui18-02 native Mii editor", "compat::filesystem::init::{closure#0}"),
     // diag: diag-settings-next.json parse, publish and apply
     row(ThreadId::DiagReload, c"tr-diag-reload", 40 * KIB, 17_696, 15_712, "Eden final-rc8-chain-test-722525a5-r2, the rc.8 pass's chained 9d6c7e02 sessions", "diag_reload::start::{closure#0}"),
     // first-boot import of the fork's files (blocking part), joined with a deadline
-    row(ThreadId::Import, c"tr-import", 32 * KIB, 8_064, 10_080, "Eden st-02..st-12", "import::start::{closure#0}"),
+    row(ThreadId::Import, c"tr-import", 32 * KIB, 8_080, 10_080, "Eden st-02..st-12", "import::start::{closure#0}"),
     // first-boot import of the fork's captures in the background
-    row(ThreadId::ImportCaptures, c"tr-import-captures", 24 * KIB, 4_336, 0, "", "import::start_background::{closure#0}"),
+    row(ThreadId::ImportCaptures, c"tr-import-captures", 24 * KIB, 4_368, 0, "", "import::start_background::{closure#0}"),
     // the menu worker: model steps, screens, settings JSON on close. Its deepest static path is the recording host's tick
     // into a menu effect that lists the combo store: `port::worker_tick` -> `rr_host::service_at` -> `apply_menu` ->
     // `Store<ComboRecord>::list` -> `decode`, then the SDK's file reads (diag ELF of rc.6 `4e336da4` and of the fix). On
@@ -139,18 +139,18 @@ pub const THREADS: [ThreadStack; 19] = [
     // unchanged: the measured 57,648 B still decides what the stack needs.
     row(ThreadId::Menu, c"tr-menu", 88 * KIB, 58_112, 57_648, "Eden st-02..st-12, f6-37/sh-01/ui18-02/p4c02, final-surface-cov-4e336da4 cov-crop", "ui::worker::run"),
     // returns parked layout archives to the pool after their grace
-    row(ThreadId::Archive, c"tr-archive", 28 * KIB, 3_216, 7_840, "Eden st-02..st-12, f6-37/sh-01", "ui::archive::prepare::{closure#2}"),
+    row(ThreadId::Archive, c"tr-archive", 28 * KIB, 3_248, 7_840, "Eden st-02..st-12, f6-37/sh-01", "ui::archive::prepare::{closure#2}"),
     // ARCropolis read ABI includes a 131904-byte decoder frame. The qualified
     // external path is separate from the owned-ELF scan; see docs/UI16-PROBE-STACK-FAULT.md (removed after v0.2.0-rc.1; see that tag).
     row(ThreadId::Probe, c"tr-probe", 204 * KIB, 3_440, 151_920, "Eden ui-17 same ARC92171b2f full probe", "ui::probe::install::{closure#0}").with_external(143_376),
     // diag: diag-macro.req read and parse
-    row(ThreadId::MacroDiag, c"tr-macro-diag", 28 * KIB, 3_392, 9_152, "Eden st-02..st-12, final-surface-of-1261f56c, final-rc8-yoga-1/rc8-surface-1-9d6c7e02", "macros::diag::start::{closure#0}"),
+    row(ThreadId::MacroDiag, c"tr-macro-diag", 28 * KIB, 3_424, 9_152, "Eden st-02..st-12, final-surface-of-1261f56c, final-rc8-yoga-1/rc8-surface-1-9d6c7e02", "macros::diag::start::{closure#0}"),
     // the replay capture archive and Mii preset writer
     // Mark variants (2026-11-25): a written capture's header carries each track's fighter identity: 33,248 B on both
     // ELFs (gate e6e893f5). The 60 KiB allocation is unchanged.
-    row(ThreadId::ReplaySave, c"replay-capture-save", 60 * KIB, 33_248, 25_344, "Eden st-02..st-12, f6-37/sh-01, final-surface-cov-4e336da4", "replay_store::start_writer::{closure#0}"),
+    row(ThreadId::ReplaySave, c"replay-capture-save", 60 * KIB, 33_280, 25_344, "Eden st-02..st-12, f6-37/sh-01, final-surface-cov-4e336da4", "replay_store::start_writer::{closure#0}"),
     // the saved Mii catalog read for the library
-    row(ThreadId::MiiCatalog, c"mii-catalog", 28 * KIB, 6_048, 8_016, "Eden f6-31/f6-37/sh-01", "replay_store::init_catalog_fallback::{closure#0}::{closure#0}"),
+    row(ThreadId::MiiCatalog, c"mii-catalog", 28 * KIB, 6_080, 8_016, "Eden f6-31/f6-37/sh-01", "replay_store::init_catalog_fallback::{closure#0}::{closure#0}"),
     // console-practice-trace builds only: the practice trace file writer
     row(ThreadId::PracticeTrace, c"tr-practice-trace", 128 * KIB, 0, 0, "", "practice_trace::writer"),
     // diag: the stall watchdog (samples the hooks' entry count, prints held locks through svcOutputDebugString)
@@ -160,7 +160,7 @@ pub const THREADS: [ThreadStack; 19] = [
     // The move names' one read of `arc:/ui/message/msg_name.msbt`, on a stack that exists only while it runs (`transient`).
     // The external bound and the size are the Probe row's: the same ARCropolis read, measured there. Static: fdf49c31
     // diag 2,768 B (release 1,520). Not measured in Eden.
-    row(ThreadId::MoveNames, c"tr-move-names", 204 * KIB, 2_768, 0, "", "move_names::load").with_external(143_376),
+    row(ThreadId::MoveNames, c"tr-move-names", 204 * KIB, 2_800, 0, "", "move_names::load").with_external(143_376),
 ];
 
 const fn row(
@@ -282,7 +282,7 @@ pub const SERVICE_STACK: CallbackStack = CallbackStack {
     count: 2,
     static_bound: 178_944,
     native_room: 63_728,
-    native_bound: 1_936,
+    native_bound: 1_968,
     measured_in: "Eden final-surface-acc-d8679593-r2 ([HookStack] site=native_service min_free=63728)",
     on_stack: &["training_mod_native_service_pre"],
     entry: "training_mod_native_service_entry",
