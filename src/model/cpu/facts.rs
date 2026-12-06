@@ -29,6 +29,8 @@ pub struct FrameFacts {
     pub status: i32,
     /// `StatusModule::prev_status_kind(0)`.
     pub prev_status: i32,
+    /// Verified victim hitlag ticks remaining, or None if the native module is unavailable.
+    pub victim_hitlag: Option<i32>,
     pub situation: Situation,
     pub prev_situation: Situation,
     /// The integer motion frame.

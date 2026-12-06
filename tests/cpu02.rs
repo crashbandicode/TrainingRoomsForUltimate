@@ -138,6 +138,30 @@ fn cpu02_di_case_lifetime() {
 }
 
 #[test]
+fn a_victim_hitlag_draws_before_any_correction_and_only_once_per_rise() {
+    let mut cpu = Cpu::new(settings(&[("di_state", &dirs(&[direction::LEFT, direction::RIGHT]))]), 73);
+    cpu.ids = table();
+    let body = FighterKey::new(1, false).unwrap();
+    let frame = |remaining| FrameFacts { status: HITSTUN, victim_hitlag: remaining, ..FrameFacts::default() };
+    cpu.frame(body, &frame(Some(0)));
+    let mut oracle = cpu.rng.clone();
+    for (remaining, new_draw) in [(Some(6), true), (Some(6), false), (Some(4), false),
+                                   (None, false), (Some(4), false), (Some(7), true),
+                                   (Some(0), false), (Some(3), true)] {
+        if new_draw {
+            let _ = cpu.settings.di_state.pick(&mut oracle);
+        }
+        cpu.frame(body, &frame(remaining));
+        assert_eq!(cpu.rng, oracle, "remaining {remaining:?}, before any DI query");
+        assert!(cpu.fighters[body.index()].defence.di_case.is_some());
+        for _ in 0..3 {
+            let _ = cpu.di_correction(body, -5.0, 5.0);
+            assert_eq!(cpu.rng, oracle, "repeated corrections must reuse this hitlag's draw");
+        }
+    }
+}
+
+#[test]
 fn each_knockback_hit_draws_once_across_repeated_corrections() {
     let settings = settings(&[("di_state", &dirs(&[direction::UP_OUT, direction::UP_IN]))]);
     let mut body = Defence::new();

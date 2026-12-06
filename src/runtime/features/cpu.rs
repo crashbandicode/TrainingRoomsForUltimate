@@ -686,6 +686,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>) {
     let out = with(|cpu| {
         if !cpu.roles.set(receipt, accessor, key) { return None; }
         let facts = FrameFacts {
+            victim_hitlag: None,
             status,
             prev_status,
             situation: Situation::of(&cpu.ids, situation),
