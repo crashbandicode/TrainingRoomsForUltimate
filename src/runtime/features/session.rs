@@ -58,7 +58,7 @@ pub(crate) fn reset(origin: crate::runtime::scene::Session, reason: Reset) {
     btt_camera::interrupt_placement();
     if matches!(reason, Reset::Waiting) {
         // The temporary load dispatches the position and CPU hub when it lands.
-        recorder::on_reset(Clear::TrainingReset);
+        recorder::on_reset(origin, Clear::TrainingReset);
     } else {
         crate::runtime::hub::run(origin, Clear::TrainingReset);
     }

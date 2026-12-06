@@ -344,6 +344,36 @@ impl Default for Request {
     fn default() -> Self { Self::new() }
 }
 
+/// The recorder's latest HUD transition and its full playback duration. Only
+/// publishers hold a short model dispatch guard; they never borrow the HUD queue.
+pub struct PhaseNotice { owner: AtomicU64, event: AtomicU64 }
+
+impl PhaseNotice {
+    pub const fn new() -> Self { Self { owner: AtomicU64::new(0), event: AtomicU64::new(0) } }
+
+    pub fn post(&self, clock: &PracticeClock, origin: Session, phase: u8, length: u16, force: bool) {
+        let Some(_dispatch) = clock.reset_dispatch(origin) else { return };
+        let fields = u64::from(phase) | (u64::from(length) << 8);
+        let new_owner = self.owner.load(Ordering::Acquire) != origin.serial();
+        let notify = !(new_owner && phase == 0 && !force);
+        let _ = self.event.fetch_update(Ordering::AcqRel, Ordering::Acquire, |old| {
+            (new_owner || force || old & 0xff_ffff != fields)
+                .then(|| (old & !0x1ff_ffff).wrapping_add(1 << 25) | (u64::from(notify) << 24) | fields)
+        });
+        // The first value for B is installed before any reader can see ownership B.
+        // A publisher for A must leave its dispatch before B can be admitted.
+        self.owner.store(origin.serial(), Ordering::Release);
+    }
+
+    pub fn latest(&self, clock: &PracticeClock, origin: Session) -> Option<(u64, u8, u16, bool)> {
+        if self.owner.load(Ordering::Acquire) != origin.serial() { return None; }
+        let event = self.event.load(Ordering::Acquire);
+        clock.owns(origin).then_some((event, event as u8, (event >> 8) as u16, event & (1 << 24) != 0))
+    }
+}
+
+impl Default for PhaseNotice { fn default() -> Self { Self::new() } }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activity {
     Recording, Editors, Drills, Cpu, States, Games, GameSpeed, Input, Requests, Pilot, StageLoad, MatchReplayAndVault,

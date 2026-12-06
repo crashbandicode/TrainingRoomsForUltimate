@@ -72,9 +72,10 @@ pub(crate) fn session_open() -> bool {
 pub(crate) fn clear_session_state(keep_clip: bool) { clear_session_state_for(keep_clip, None); }
 
 pub(crate) fn clear_session_state_for(keep_clip: bool, saved: Option<(usize, u32, u8)>) {
+    let origin = crate::runtime::scene::receipt();
     crate::runtime::features::cpu::scene_departed();
     crate::runtime::features::states::clear_session(saved);
-    crate::runtime::features::recorder::session_clear(keep_clip);
+    crate::runtime::features::recorder::session_clear(origin, keep_clip);
     crate::runtime::features::egg_zone::reset();
     SESSION_OPEN.store(crate::runtime::scene::lobby_active(), Ordering::Release);
 }

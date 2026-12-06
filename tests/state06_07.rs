@@ -670,7 +670,7 @@ fn recording_survives_a_cpu_transform_init() {
     if owed.take(true, true, false, 1) { recorder.stop(); }
     assert!(!recorder.active());
     let hub = include_str!("../src/runtime/hub.rs");
-    assert!(hub.contains("recorder::on_reset(cause)"));
+    assert!(hub.contains("recorder::on_reset(origin, cause)"));
     let runtime = include_str!("../src/runtime/features/recorder.rs");
     let reset = runtime.split_once("pub fn on_reset(").unwrap().1.split_once("\n}").unwrap().0;
     assert!(reset.contains("clear_playback(cause)") && reset.contains("stop()"));

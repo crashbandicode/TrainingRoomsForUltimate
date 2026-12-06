@@ -69,9 +69,6 @@ static STATUS_CLIFF_CATCH: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static MODEL_COLOR_BLEND: AtomicI32 = AtomicI32::new(UNRESOLVED);
 static INT_COLOR: AtomicI32 = AtomicI32::new(UNRESOLVED);
 
-/// The phase last announced (a `Phase` discriminant), so a notice is posted once per change.
-static LAST_PHASE: AtomicU8 = AtomicU8::new(0);
-
 /// P1 polls still to be made neutral (the native keyboard's closing press must not become a gameplay input).
 static SWALLOW: AtomicU8 = AtomicU8::new(0);
 
@@ -279,7 +276,7 @@ unsafe fn on_ai_frame(ai: usize) {
     }
     let native_training = session.scene() == crate::model::scene::Scene::Training;
     if published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire) {
-        stop();
+        stop(session);
         return;
     }
     // Rule R3: the recorder owns only the primary CPU entry's controller, never Nana's or P1's.
@@ -418,11 +415,10 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
     if let Some(rgb) = phase.tint() {
         tint(session, body.accessor, rgb);
     }
-    if LAST_PHASE.swap(phase as u8, Ordering::AcqRel) != phase as u8 {
-        notices::post_phase(phase, length);
-    }
+    if scene::receipt() != Some(session) { return; }
+    notices::post_phase(session, phase, length, false);
     let state = recording_host::cpu_playback(queue_head.is_some());
-    cpu::set_playback(state);
+    cpu::set_playback(session, state);
     bump(COUNT_NOTICE);
     let library_wrote = role.write.is_none() && host_cpu(session, controller);
     if control.is_none() && role.write.is_none() && !library_wrote {
@@ -612,9 +608,7 @@ pub fn cpu_kind() -> Option<i32> {
 /// The phase published by the last game callback or reset, read by the diagnostic worker.
 #[cfg(feature = "diag")]
 pub fn phase() -> Phase {
-    let phase = LAST_PHASE.load(Ordering::Acquire);
-    [Phase::Lockout, Phase::Standby, Phase::Recording, Phase::Playback]
-        .into_iter().find(|p| *p as u8 == phase).unwrap_or(Phase::Idle)
+    notices::recorder_phase()
 }
 
 /// P1's next `frames` polls read as neutral (see `SWALLOW`).
@@ -668,34 +662,34 @@ fn interrupt_playback(session: scene::Session) {
     recording_host::note_mash();
     let stopped = settings().mash_interrupt && rr_host::slot_stop_for(session);
     // The CPU sees the playback gone before the next injection, also when only the Recording page's run stopped (REC-027).
-    cpu::set_playback(recording_host::cpu_playback(false));
+    cpu::set_playback(session, recording_host::cpu_playback(false));
     if stopped {
         // The same bookkeeping as `stop`.
-        LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
-        notices::post_phase(Phase::Idle, 0);
+        notices::post_phase(session, Phase::Idle, 0, true);
         event("playback_interrupt", "mash", 1, "", 0);
     }
 }
 /// A save-state load request, mash interrupt, session end, hot swap or reset (decision B8).
-pub fn stop() {
+fn stop(origin: scene::Session) {
     event("recorder_stop", "running", i64::from(rr_host::slot_running()), "", 0);
-    rr_host::slot_stop();
-    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
-    notices::post_phase(Phase::Idle, 0);
+    rr_host::slot_stop_for(origin);
+    notices::post_phase(origin, Phase::Idle, 0, true);
 }
 
 /// A save-state load was accepted (package 3).
-pub fn on_load_request() {
+pub fn on_load_request(origin: scene::Session) {
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
     super::target_trace::record_cancel();
-    stop();
+    stop(origin);
     // SAV-002: the Recording pages macros play in rr_host, which stop does not reach.
     recording_host::note_load();
 }
 
 /// A restore initiated by recording, placement or preview.
-pub fn on_owned_load(make_pass: Option<u32>) {
+pub fn on_owned_load(origin: scene::Session, make_pass: Option<u32>) {
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
     super::target_trace::record_cancel();
-    stop();
+    stop(origin);
     rr_host::note_owned_load(make_pass);
 }
 
@@ -711,27 +705,26 @@ pub(super) fn clear_playback(cause: crate::model::input_delay::Clear) {
 }
 
 /// The Training reset hub's step: the L+R+A reset stops the recorder (decision B8).
-pub fn on_reset(cause: crate::model::input_delay::Clear) {
+pub fn on_reset(origin: scene::Session, cause: crate::model::input_delay::Clear) {
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
     super::target_trace::record_cancel();
     clear_playback(cause);
-    stop();
+    stop(origin);
 }
 
 pub(super) fn end_practice() {
     clear_playback(crate::model::input_delay::Clear::Session);
     SWALLOW.store(0, Ordering::Release);
-    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
 }
 
 /// Body lease reset during a same-session roster change.
-pub fn session_clear(keep_clip: bool) {
+pub fn session_clear(origin: Option<scene::Session>, keep_clip: bool) {
     super::target_trace::session_clear();
     super::record_place::session_clear();
     rr_host::slot_stop();
     named_macros::clear_session(keep_clip);
-    LAST_PHASE.store(Phase::Idle as u8, Ordering::Release);
     chords::session_clear();
-    notices::session_clear();
+    if let Some(origin) = origin { notices::session_clear(origin); }
     input_display::session_clear();
     super::parry::reset();
     // The menu's session ends with the same departure (package 5; the fork cleared its menu and chord state together).

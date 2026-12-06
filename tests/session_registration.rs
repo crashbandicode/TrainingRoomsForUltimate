@@ -153,7 +153,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
     }
 
     for (name, expressions) in [
-        ("recorder::end_practice", &["clear_playback(crate::model::input_delay::Clear::Session)", "LAST_PHASE.store(Phase::Idle as u8"][..]),
+        ("recorder::end_practice", &["clear_playback(crate::model::input_delay::Clear::Session)", "SWALLOW.store(0"][..]),
         ("target_trace::session_clear", &["STATUS.fetch_update", "btt::retire_course_requests()"][..]),
         ("record_place::session_clear", &["WATCHING.store(false", "ACTIVE.store(false", "rr_host::abort_warp()", "CLEAR.store(true"][..]),
         ("named_macros::end_practice", &["END_DUE.store(true", "SESSION_GENERATION.fetch_add"][..]),
@@ -768,4 +768,50 @@ fn waiting_registration_can_admit_p1_without_drawing_early() {
     let source = include_str!("../src/runtime/ui/tick.rs");
     assert!(source.find("hud::registered(name)").unwrap() < source.find("prepare_before_player(").unwrap());
     assert!(source.find("prepare_before_player(").unwrap() < source.find("hud::run(").unwrap());
+}
+
+#[test]
+fn an_old_recorder_tint_or_idle_cannot_replace_the_new_practices_latest_phase() {
+    use crate::model::recording::Phase;
+    use crate::model::scene::{session::{PhaseNotice, PracticeClock}, Scene};
+    let clock = PracticeClock::new();
+    let handoff = PhaseNotice::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let a = clock.current().unwrap();
+    handoff.post(&clock, a, Phase::Recording as u8, 0, false);
+    let end = clock.player_destroyed().unwrap();
+    clock.finish(end);
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let b = clock.current().unwrap();
+    assert_ne!(a, b);
+
+    // The HUD hasn't read any transition since A. The B playback replaces it.
+    handoff.post(&clock, b, Phase::Playback as u8, 24, false);
+    let first = handoff.latest(&clock, b).unwrap();
+    handoff.post(&clock, b, Phase::Playback as u8, u16::MAX, false);
+    let latest = handoff.latest(&clock, b).unwrap();
+    assert_ne!(first.0, latest.0);
+    assert_eq!((latest.1, latest.2, latest.3), (Phase::Playback as u8, u16::MAX, true));
+    handoff.post(&clock, b, Phase::Playback as u8, u16::MAX, false);
+    assert_eq!(handoff.latest(&clock, b), Some(latest), "one announcement for an unchanged playback");
+    handoff.post(&clock, a, Phase::Standby as u8, 0, false);
+    handoff.post(&clock, a, Phase::Idle as u8, 0, true);
+    assert_eq!(handoff.latest(&clock, b), Some(latest));
+    assert_eq!(handoff.latest(&clock, a), None);
+    handoff.post(&clock, b, Phase::Idle as u8, 0, true);
+    let idle = handoff.latest(&clock, b).unwrap();
+    assert_eq!((idle.1, idle.2, idle.3), (Phase::Idle as u8, 0, true));
+    handoff.post(&clock, b, Phase::Idle as u8, 0, true);
+    assert_ne!(handoff.latest(&clock, b).unwrap().0, idle.0, "an explicit Stop clears the header again");
+}
+
+#[test]
+fn recorder_phase_rechecks_after_the_native_tint_and_only_the_hud_applies_its_queue() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "recorder::apply_cpu_frame"), &["tint(session, body.accessor, rgb)", "scene::receipt() != Some(session)", "notices::post_phase(session, phase, length, false)", "cpu::set_playback(session, state)"]);
+    ordered(fun(&graph, "notices::post_phase"), &["PHASE.post("]);
+    assert!(find(&fun(&graph, "notices::post_phase").body, "queue()").is_none());
+    ordered(fun(&graph, "notices::hud_tick"), &["take_phase(&mut queue, owner)", "take_mail(&mut queue)"]);
+    ordered(fun(&graph, "cpu::set_playback"), &["RECORDER_PLAYBACK.post("]);
+    ordered(fun(&graph, "cpu::with"), &["CPU.lock()", "adopt_playback(cpu)", "f(cpu)"]);
 }

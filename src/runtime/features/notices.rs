@@ -26,13 +26,20 @@ use crate::runtime::{published, scene};
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 static QUEUE_OWNER: AtomicU64 = AtomicU64::new(0);
+static CLEAR_REQUEST: AtomicU64 = AtomicU64::new(0);
+static CLEAR_SEEN: AtomicU64 = AtomicU64::new(0);
+static PHASE: crate::model::scene::session::PhaseNotice = crate::model::scene::session::PhaseNotice::new();
+static PHASE_SEEN: AtomicU64 = AtomicU64::new(0);
+static PHASE_DRAW_OWNER: AtomicU64 = AtomicU64::new(0);
 
 /// Only HUD/game threads take QUEUE. Adopt the session under that same lock so
 /// an interrupted HUD callback cannot leave notices in a later practice.
 fn queue() -> hos_lock::MutexGuard<'static, Queue> {
     let mut queue = QUEUE.lock();
     let owner = scene::PRACTICE.current().map_or(0, scene::Session::serial);
-    if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner {
+    let clear = CLEAR_REQUEST.load(Ordering::Acquire);
+    let reset = CLEAR_SEEN.swap(clear, Ordering::AcqRel) != clear;
+    if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner || reset {
         queue.clear();
     }
     queue
@@ -242,20 +249,39 @@ pub fn refuse(text: &'static str) {
 /// The recorder changed phase: replace its message (once per phase change, SPEC-input-05 §6.2).
 /// Playback's notice lasts `playback_frames`; the other phases one second each, re-posted by the
 /// recorder only when the phase changes (the queue shows the last one drawn until the next).
-pub fn post_phase(phase: Phase, playback_frames: u16) {
-    let mut queue = queue();
+pub fn post_phase(origin: scene::Session, phase: Phase, playback_frames: u16, force: bool) {
+    PHASE.post(&scene::PRACTICE, origin, phase as u8, playback_frames, force);
+}
+
+fn published_phase(value: u8) -> Phase {
+    [Phase::Lockout, Phase::Standby, Phase::Recording, Phase::Playback]
+        .into_iter().find(|phase| *phase as u8 == value).unwrap_or(Phase::Idle)
+}
+
+#[cfg(feature = "diag")]
+pub(super) fn recorder_phase() -> Phase {
+    scene::PRACTICE.current().and_then(|origin| PHASE.latest(&scene::PRACTICE, origin))
+        .map_or(Phase::Idle, |(_, value, _, _)| published_phase(value))
+}
+
+fn take_phase(queue: &mut Queue, origin: scene::Session) {
+    let Some((event, value, frames, notify)) = PHASE.latest(&scene::PRACTICE, origin) else { return };
+    if PHASE_SEEN.swap(event, Ordering::AcqRel) == event { return; }
+    if PHASE_DRAW_OWNER.swap(origin.serial(), Ordering::AcqRel) != origin.serial() && !notify { return; }
+    let phase = published_phase(value);
     queue.clear_header(NOTICE_HEADER);
-    if let Some((body, color)) = phase.notice().filter(|_| scene::PRACTICE.current().is_some()) {
-        let length = if phase == Phase::Playback { playback_frames } else { 60 };
+    if let Some((body, color)) = phase.notice() {
+        let length = if phase == Phase::Playback { frames } else { 60 };
         queue.post_static(NOTICE_HEADER, body, length, color);
     }
 }
 
-/// Session clear: leaving Training, a hot swap, a lobby change. Empties the queue and forgets the
-/// Combo Display copy.
-pub fn session_clear() {
-    queue().clear();
-    COMBO_DISPLAY.clear();
+/// A same-practice roster clear precedes the next read or write of the HUD queue.
+pub fn session_clear(origin: scene::Session) {
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
+    PHASE.post(&scene::PRACTICE, origin, Phase::Idle as u8, 0, true);
+    CLEAR_REQUEST.fetch_add(1, Ordering::AcqRel);
+    COMBO_DISPLAY.clear_for(origin);
 }
 
 /// The Combo Display copy is forgotten (reads as enabled again) without touching the queue: a scene boundary of the lobby practice
@@ -287,6 +313,9 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
             STARTUP_PENDING.store(false, Ordering::Release);
             INTRO_STORE_DUE.store(true, Ordering::Release);
             tr_intro_posted_v1();
+        }
+        if let Some(owner) = origin.filter(|owner| QUEUE_OWNER.load(Ordering::Acquire) == owner.serial()) {
+            take_phase(&mut queue, owner);
         }
         take_mail(&mut queue);
         // Waiting practice has no Combo Display option. A value observed in a

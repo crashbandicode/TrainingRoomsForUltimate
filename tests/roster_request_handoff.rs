@@ -482,7 +482,7 @@ fn only_the_own_install_clear_preserves_the_editor() {
     let training = include_str!("../src/runtime/lobby/training/mod.rs");
     let recorder = include_str!("../src/runtime/features/recorder.rs");
     assert!(block(training, "pub(crate) fn clear_session_state(keep_clip:").contains("clear_session_state_for(keep_clip, None)"));
-    assert!(block(training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(keep_clip)"));
+    assert!(block(training, "pub(crate) fn clear_session_state_for(").contains("recorder::session_clear(origin, keep_clip)"));
     assert!(block(recorder, "pub fn session_clear(").contains("named_macros::clear_session(keep_clip)"));
     for (production, sites) in [
         (include_str!("../src/runtime/roster/character_roster.rs"), 1),

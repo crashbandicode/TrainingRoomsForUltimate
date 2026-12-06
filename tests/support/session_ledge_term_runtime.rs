@@ -113,6 +113,7 @@ mod cpu {
     static CPU: CpuLock = CpuLock(std::sync::Mutex::new(Some(Cpu {
         settings: Settings { taunts: false }, scene: Scene::Training, roles: RoleTable::new(), fighters: [Fighter { ledge: Ledge }; FighterKey::COUNT],
     })));
+    fn adopt_playback(_: &mut Cpu) {}
     fn with<T>(f: impl FnOnce(&mut Cpu) -> T) -> Option<T> { Some(f(CPU.try_lock()?.as_mut()?)) }
 
     pub(super) fn replace(replacement: Replacement) {

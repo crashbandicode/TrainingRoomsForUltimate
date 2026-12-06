@@ -703,7 +703,7 @@ unsafe fn take_named_load(frame_origin: scene::Session) -> bool {
         }).flatten()
     };
     let Some((origin, make_pass, pair)) = named.filter(|(origin, _, _)| origin.live()) else { return false };
-    announce_load(frame_origin, begin_temporary(origin.session, pair), || recorder::on_owned_load(make_pass))
+    announce_load(frame_origin, begin_temporary(origin.session, pair), || recorder::on_owned_load(frame_origin, make_pass))
 }
 
 /// The placement picker's pair, started as a named save's is. The picker took it from its own hand-off on Player 1's
@@ -713,7 +713,7 @@ unsafe fn take_named_load(frame_origin: scene::Session) -> bool {
 /// # Safety
 /// Player 1's frame on the game thread, as `take_named_load`.
 pub(super) unsafe fn begin_placed(origin: scene::Session, pair: [SavedState; 2]) -> bool {
-    announce_load(origin, begin_temporary(origin, pair), || recorder::on_owned_load(None))
+    announce_load(origin, begin_temporary(origin, pair), || recorder::on_owned_load(origin, None))
 }
 
 unsafe fn begin_numbered_costume_load(origin: scene::Session, slot: usize, course: u32) {
@@ -742,7 +742,7 @@ unsafe fn finish_numbered_costume_load(origin: scene::Session, load: costume_res
         true
     }).unwrap_or(false);
     costume_restore::cancel(Some(origin), load);
-    if origin_live(origin) && !announce_load(origin, accepted, recorder::on_load_request) {
+    if origin_live(origin) && !announce_load(origin, accepted, || recorder::on_load_request(origin)) {
         if course & CourseStart::MASK == CourseStart::RESTORING { super::btt::COURSE.finish(course); }
         crate::runtime::features::notices::refuse(crate::model::state::setup_transaction::Refusal::Ownership.message());
     }
@@ -1227,7 +1227,7 @@ unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture
     }
     if out.stop_playback {
         if !origin_live(origin) { return; }
-        recorder::on_load_request();
+        recorder::on_load_request(origin);
         // The Mii HUD portrait's state-load check (SPEC-state-01 section 9: the per-role "load started" notification): both records load.
         if !origin_live(origin) { return; }
         hud_load(0, true);

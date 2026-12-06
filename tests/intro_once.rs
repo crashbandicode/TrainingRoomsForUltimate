@@ -34,7 +34,7 @@ fn the_waiting_rooms_hud_feeds_the_first_install_notices() {
 
     let training = src("src/runtime/lobby/training/mod.rs");
     let clear = item(&training, "pub(crate) fn clear_session_state_for(");
-    let recorder = clear.find("recorder::session_clear(keep_clip);").expect("recorder clears the notices");
+    let recorder = clear.find("recorder::session_clear(origin, keep_clip);").expect("recorder clears the notices");
     let store = clear.find("SESSION_OPEN.store(crate::runtime::scene::lobby_active(),").expect("session follows lobby flag");
     assert!(recorder < store, "the session flag is published after the recorder clears");
     let end_store = store + clear[store..].find(';').expect("end of session store") + 1;

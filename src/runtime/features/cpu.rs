@@ -257,6 +257,7 @@ fn with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
             cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
         }
     }
+    adopt_playback(cpu);
     Some(f(cpu))
 }
 
@@ -384,8 +385,15 @@ pub fn mash_pop(key: FighterKey) {
 }
 
 /// The recorder's state, for the CPU specs that yield to a playback (decisions B5 / N4).
-pub fn set_playback(state: PlaybackState) {
-    with(|cpu| cpu.playback = state);
+static RECORDER_PLAYBACK: crate::runtime::scene::Request = crate::runtime::scene::Request::new();
+
+pub fn set_playback(origin: crate::runtime::scene::Session, state: PlaybackState) {
+    RECORDER_PLAYBACK.post(&crate::runtime::scene::PRACTICE, origin, state.bits());
+}
+
+/// Called with CPU borrowed before a decision can use the recorder's state.
+fn adopt_playback(cpu: &mut Cpu) {
+    cpu.playback = PlaybackState::from_bits(RECORDER_PLAYBACK.peek(&crate::runtime::scene::PRACTICE).unwrap_or(0));
 }
 
 fn admitted_role_scene(scene: Option<Scene>, context: Option<Context>) -> Option<Scene> {
@@ -546,7 +554,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             }
             (receipt, retired)
         }).unwrap_or((None, false));
-        if retired { recorder::session_clear(false); }
+        if retired { recorder::session_clear(origin, false); }
         receipt
     });
     // SAFETY: `ORIGINAL_FRAME` holds the guarded original on-frame address (set by `install_frame`).
@@ -666,7 +674,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
         });
         // Package 4's session state (recorder, chords, notices) goes with it; outside the CPU lock.
         if cleared == Some(true) {
-            recorder::session_clear(false);
+            recorder::session_clear(origin, false);
         }
         return;
     }
@@ -922,7 +930,7 @@ impl FrameOwner {
         let mut guard = CPU.try_lock()?;
         let cpu = guard.as_mut()?;
         (crate::runtime::scene::PRACTICE.owns(self.session) && cpu.roles.owns_accessor(self.frame, self.accessor))
-            .then(|| decision(cpu))
+            .then(|| { adopt_playback(cpu); decision(cpu) })
     }
 
     pub(super) fn accessor(self) -> Option<usize> {

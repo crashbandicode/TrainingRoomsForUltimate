@@ -401,7 +401,7 @@ fn the_runtime_tints_each_recorded_fighter() {
         &source[start..start + source[start..].find("\n}\n").expect("end of function")]
     };
     let diagnostic = body(recorder, "pub fn phase(");
-    assert!(diagnostic.contains("LAST_PHASE.load(Ordering::Acquire)"));
+    assert!(diagnostic.contains("notices::recorder_phase()"));
     assert!(!diagnostic.contains("cpu_role_phase_for(") && !diagnostic.contains("slot_phase("));
     let writer = body(recorder, "unsafe fn tint(session: scene::Session");
     assert!(writer.contains("MODEL_COLOR_BLEND") && writer.contains("natives::set_color_rgb(accessor, r, g, b, blend)"));

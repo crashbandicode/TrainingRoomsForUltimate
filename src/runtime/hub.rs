@@ -25,7 +25,7 @@ pub fn run(origin: crate::runtime::scene::Session, cause: Clear) {
         if step == HubStep::InputDelay {
             dropped = input_delay::clear(cause);
             // Decision B8 (SPEC-input-01 question 13): the reset stops the recorder.
-            if scene::receipt() == Some(origin) { recorder::on_reset(cause); }
+            if scene::receipt() == Some(origin) { recorder::on_reset(origin, cause); }
         }
     });
     report(cause, dropped);

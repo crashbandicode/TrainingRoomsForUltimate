@@ -367,7 +367,7 @@ pub(super) unsafe fn service(origin: crate::runtime::scene::Session) {
     if writing {
         super::DIRTY.store(true, Ordering::Release);
     }
-    super::announce_load(origin, loading, crate::runtime::features::recorder::on_load_request);
+    super::announce_load(origin, loading, || crate::runtime::features::recorder::on_load_request(origin));
     crate::runtime::ui::worker::wake();
 }
 
