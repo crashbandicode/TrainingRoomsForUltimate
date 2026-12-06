@@ -1511,4 +1511,3 @@ fn hide_cpu_identity_availability_does_not_require_calling_the_registry() {
         assert!(native.contains(&offset), "identity reader calls {row}");
     }
 }
-

@@ -218,4 +218,3 @@ fn completed_floor_reply_is_discarded_if_collision_read_loses_its_issuer() {
     assert_eq!(out[0], [[-1.0, 0.0], [1.0, 0.0]]);
     assert_eq!(tech::reset_bits() & OUTLINE, 0);
 }
-
