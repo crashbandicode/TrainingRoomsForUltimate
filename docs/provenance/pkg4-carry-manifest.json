@@ -6830,7 +6830,7 @@
    "dest": "src/runtime/macros/replay_capture.rs",
    "crate": "root",
    "src_sha256": "f8966f890350ab12733cae99c650381c3683c269d8771c10a08b47a77d0ef144",
-   "dest_sha256": "c1e02c0b00cf4bfc67763507e79bb744417a61ac55b526af96528eef389b8a56",
+   "dest_sha256": "114de2d757d6eaf9b8fcc4ad8622531555e232e6f12d081fb620c3ea796fa719",
    "edits": [
     {
      "old": "        crate::runtime::macros::frame_counter::reset_frame_count(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n        crate::runtime::macros::frame_counter::start_counting(*crate::runtime::compat::common::menu::MENU_CLOSE_FRAME_COUNTER);\n",
@@ -8331,6 +8331,26 @@
      "reason": "Revalidate the clip browser actor after the native category getter",
      "old": "    live: &dyn Fn() -> bool,\n) -> bool {\n    use crate::runtime::lobby::training::practice;\n    if !quiescing_capture() || !live() || practice::role_in(context, module) != Some(1) || !live() {\n        return false;\n    }\n    let clean = clean_statuses().contains(&StatusModule::status_kind(module));\n",
      "new": "    live: &dyn Fn() -> bool,\n) -> bool {\n    use crate::runtime::lobby::training::practice;\n    if !quiescing_capture() || practice::role_in_while(context, module, live) != Some(1) || !live() {\n        return false;\n    }\n    let clean = clean_statuses().contains(&StatusModule::status_kind(module));\n"
+    },
+    {
+     "old": "#[cfg(feature = \"named-input-trace\")]\nstatic CLOSE_TRACE_LEFT: AtomicU64 = AtomicU64::new(0);\n",
+     "new": "",
+     "reason": "Retire the unused clip-close poll formatter and its budget; retain the live arm ID. Integration ruling 2026-12-06 03:16:38Z."
+    },
+    {
+     "old": "#[cfg(feature = \"named-input-trace\")]\nconst CLOSE_TRACE_LIMIT: u64 = 600;\n",
+     "new": "",
+     "reason": "Retire the unused clip-close poll formatter and its budget; retain the live arm ID. Integration ruling 2026-12-06 03:16:38Z."
+    },
+    {
+     "old": "            CLOSE_TRACE_LEFT.store(CLOSE_TRACE_LIMIT, Ordering::Relaxed);\n",
+     "new": "",
+     "reason": "Retire the unused clip-close poll formatter and its budget; retain the live arm ID. Integration ruling 2026-12-06 03:16:38Z."
+    },
+    {
+     "old": "/// Bounded console evidence of the actual mapper boundary; no persistent writes.\n#[cfg(feature = \"named-input-trace\")]\npub fn trace_close_input(controller: usize, draw: u32, raw_before: bool, raw_after: bool, mapped: u32, owned: bool) {\n    if let Ok(left) = CLOSE_TRACE_LEFT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)) {\n        println!(\"[ClipClose] poll id={} n={} controller={:#x} draw={} raw_before={} raw_after={} mapped={:#x} owned={}\",\n            CLOSE_TRACE_ID.load(Ordering::Relaxed), CLOSE_TRACE_LIMIT + 1 - left,\n            controller, draw, raw_before, raw_after, mapped, owned);\n    }\n}\n\n",
+     "new": "",
+     "reason": "Retire the unused clip-close poll formatter and its budget; retain the live arm ID. Integration ruling 2026-12-06 03:16:38Z."
     }
    ]
   },
