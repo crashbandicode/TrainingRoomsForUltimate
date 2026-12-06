@@ -929,7 +929,7 @@ fn pilot_frame_receipt_is_data_and_a_self_method_or_callback_remains_an_edge() {
         ("self.frame::<u32>()", true), ("consume(Self::frame)", true)] {
         let mut f = graph.funcs[from].clone();
         f.body = callgraph::lex(expression);
-        let is_frame = |path: &[String], method| !method && path.iter().map(String::as_str).eq(["Self", "frame"]);
+        let is_frame = |path: &[String], method: bool| !method && path.iter().map(String::as_str).eq(["Self", "frame"]);
         assert_eq!(Graph::references(&f).iter().any(|(path, method)| is_frame(path, *method)), expected, "{expression}");
         assert_eq!(calls(&f.body).iter().any(|c| is_frame(&c.segments, c.method)), expected, "{expression}");
     }
