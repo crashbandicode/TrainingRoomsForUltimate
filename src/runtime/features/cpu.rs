@@ -50,7 +50,7 @@ static DEPARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn end_practice(owner: crate::runtime::scene::Session) {
     SHIELD_ACCESS.return_loan(|| unsafe { release_shield_multiplier() });
-    unsafe { taunt_frame(0, 0, None); }
+    clear_taunts();
     DEPARTED.store(true, Ordering::Release);
     hide_cpu::end_practice(owner);
     forget_player_position();
@@ -299,7 +299,7 @@ pub fn entry_departed(owner: u32) {
         role_adapter::entry_departed(cpu, owner);
         hide_cpu::publish(cpu);
     });
-    if owner == 0 { forget_player_position(); unsafe { taunt_frame(0, 0, None) }; }
+    if owner == 0 { forget_player_position(); clear_taunts(); }
     if owner == 1 || owner == LOBBY_CPU_ENTRY as u32 { super::edge_juggle::practice_cpu::cpu_entry_departed(); }
 }
 
@@ -311,8 +311,7 @@ pub fn scene_departed() {
     });
     hide_cpu::restore();
     forget_player_position();
-    // SAFETY: fighter 0 and accessor 0 read nothing; they clear Player 1's taunt slots.
-    unsafe { taunt_frame(0, 0, None) };
+    clear_taunts();
 }
 
 fn forget_player_position() {
@@ -1209,6 +1208,15 @@ fn taunt_denied(accessor: usize, term: i32) -> bool {
         TAUNT_MASK[slot].peek(&crate::runtime::scene::PRACTICE) == Some(mask)
             && crate::runtime::scene::receipt() == Some(origin)
     })
+}
+
+/// Retirement clears the publication without using a fighter or a native WorkModule read.
+fn clear_taunts() {
+    for slot in 0..2 {
+        TAUNT_BODY[slot].store(0, Ordering::Release);
+        TAUNT_MASK[slot].clear();
+        cpu_event_on_change!(ev::TAUNT, slot, Some(0), "taunts entry=0 slot={slot} kind={} mask=0 practice=false", UNRESOLVED);
+    }
 }
 
 /// rc.13 Taunts: publish this Player 1 body (slot 1 for Nana) and its denied appeals for the transition-term hook, once per
