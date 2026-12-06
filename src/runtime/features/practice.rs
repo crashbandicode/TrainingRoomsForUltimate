@@ -115,7 +115,7 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
         Game::Mashout => super::mashout::start(origin),
         Game::Parry => super::parry::start(how.resume_parry),
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
-        Game::Tech => super::tech::start(how.tech_point, how.tech_wizard, !direct_tech),
+        Game::Tech => super::tech::start(origin, how.tech_point, how.tech_wizard, !direct_tech),
     }
     if ACTIVE.compare_exchange(next, next & !STARTING, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return;

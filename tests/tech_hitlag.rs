@@ -134,3 +134,17 @@ fn tech_sleep_return_uses_the_original_live_player_and_restores_only_sleep() {
     let runtime = include_str!("../src/runtime/features/session.rs");
     assert!(runtime.contains("super::tech_adapter::end_practice(owner)"));
 }
+
+#[test]
+fn mashout_contact_rechecks_its_pre_original_player_before_reading_the_entered_status() {
+    let source = include_str!("../src/runtime/features/mashout.rs");
+    let body = &source[source.find("impl TechTarget {").unwrap()..source.find("static TECH_TARGET:").unwrap()];
+    let mut rest = body;
+    for check in ["scene::receipt() != Some(self.session)", "self.generation != GENERATION.load",
+        "cached_tech_player_matches(self.player)", "natives::module_accessor(0)", "p1 == incoming",
+        "natives::battle_object_id(p1) == self.object", "scene::receipt() == Some(self.session)"] {
+        (_, rest) = rest.split_once(check).unwrap_or_else(|| panic!("missing ordered identity check: {check}"));
+    }
+    let confirm = &source[source.find("unsafe fn tech_confirm(").unwrap()..source.find("pub fn set_admission(").unwrap()];
+    assert!(confirm.find("pending.target.body(accessor)").unwrap() < confirm.find("mash_entered(accessor)").unwrap());
+}

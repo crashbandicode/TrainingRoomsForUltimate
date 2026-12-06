@@ -40,10 +40,10 @@ const NOTICE: u8 = 0x32;
 const NO_LAUNCH: &str = "No launch fits these Tech practice values";
 static CONFIG: Published<Option<Config>> = Published::new(None);
 static OPEN: AtomicBool = AtomicBool::new(false);
-static START: AtomicBool = AtomicBool::new(false);
+static START: scene::Request = scene::Request::new();
 // Zero for an already-armed direct start, one while confirming its custom point, two for an explicit editor.
 const OPEN_EDITOR: u8 = 2;
-static EDITOR_PENDING: AtomicU8 = AtomicU8::new(0);
+static EDITOR_PENDING: scene::Request = scene::Request::new();
 /// Training resets not answered yet, as two bits of one byte: `RESET_RUN` for the running Tech session, and
 /// `RESET_OUTLINE` since the outline in `VIEW` was traced (the game may have rebuilt its collision).
 static RESET: AtomicU8 = AtomicU8::new(0);
@@ -51,7 +51,6 @@ const RESET_RUN: u8 = 1;
 const RESET_OUTLINE: u8 = 2;
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static GUARD_PRESS: AtomicBool = AtomicBool::new(false);
-static WIZARD_REQUEST: AtomicBool = AtomicBool::new(false);
 static WIZARD_SKIP: AtomicBool = AtomicBool::new(false);
 static BACK_MENU: AtomicBool = AtomicBool::new(false);
 static HITLAG: OnceLock<HitlagResolver> = OnceLock::new();
@@ -135,7 +134,7 @@ pub fn publish(snapshot: &Snapshot) {
     );
 }
 pub fn wizard_active() -> bool {
-    published::WIZARDS.is_up(Kind::TechWizard)
+    START.peek(&scene::PRACTICE) == Some(1) || published::WIZARDS.is_up(Kind::TechWizard)
 }
 pub fn take_menu_request() -> bool {
     BACK_MENU.swap(false, Ordering::AcqRel)
@@ -157,16 +156,14 @@ pub fn menu_closed() {
     OPEN.store(false, Ordering::Release);
 }
 /// Start (the menu worker), either directly or from the point picker or wizard.
-pub(super) fn start(edit: bool, wizard: bool, confirm_point: bool) {
+pub(super) fn start(origin: scene::Session, edit: bool, wizard: bool, confirm_point: bool) {
     let pending = if edit || wizard { OPEN_EDITOR } else { u8::from(confirm_point) };
-    EDITOR_PENDING.store(pending, Ordering::Release);
-    WIZARD_REQUEST.store(wizard, Ordering::Release);
-    published::WIZARDS.set_up(Kind::TechWizard, wizard);
-    START.store(true, Ordering::Release);
+    EDITOR_PENDING.post(&scene::PRACTICE, origin, pending);
+    START.post(&scene::PRACTICE, origin, u8::from(wizard));
 }
 /// A Start is on its way to the next frame.
 pub fn starting() -> bool {
-    START.load(Ordering::Acquire)
+    START.peek(&scene::PRACTICE).is_some()
 }
 pub fn reset() {
     RESET.store(RESET_RUN | RESET_OUTLINE, Ordering::Release);
@@ -178,7 +175,7 @@ pub fn placing() -> bool {
     published::WIZARDS.is_up(Kind::TechPlacing)
 }
 pub(super) fn editor_pending() -> bool {
-    EDITOR_PENDING.load(Ordering::Acquire) != 0
+    EDITOR_PENDING.peek(&scene::PRACTICE).is_some_and(|p| p != 0)
 }
 pub(super) fn custom_surface() -> bool {
     CONFIG.read().is_some_and(|config| config.surface == 4)
@@ -358,7 +355,7 @@ fn wizard_notice(
 }
 /// Owned P1 poll, shared BTT logical controls. Only the editor consumes input.
 pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
-    if WIZARD_REQUEST.load(Ordering::Acquire) && !OPEN.load(Ordering::Acquire) {
+    if START.peek(&scene::PRACTICE) == Some(1) && !OPEN.load(Ordering::Acquire) {
         return true;
     }
     if !placing() || OPEN.load(Ordering::Acquire) {
@@ -631,7 +628,7 @@ fn with_practice_frame(
     LIVE.with(|cell| {
         let mut slot = cell.borrow_mut();
         update(&mut slot, view);
-        if !START.load(Ordering::Acquire) {
+        if START.peek(&scene::PRACTICE).is_none() {
             if let Some(run) = slot.as_ref() {
                 capture.submit(|| {
                     let phase = if view.cancelled {
@@ -814,11 +811,13 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             training: identity,
         };
         let reset = RESET.fetch_and(!RESET_RUN, Ordering::AcqRel) & RESET_RUN != 0;
-        let requested = START.swap(false, Ordering::AcqRel);
+        let request = START.take_for(&scene::PRACTICE, origin);
+        let requested = request.is_some();
         if requested {
             view.cancelled = false;
             view.wizard_config = None;
-            view.wizard = if WIZARD_REQUEST.swap(false, Ordering::AcqRel) {
+            published::WIZARDS.set_up(Kind::TechWizard, request == Some(1));
+            view.wizard = if request == Some(1) {
                 Some(Wizard::begin(config, WIZARD_SKIP.load(Ordering::Acquire)))
             } else {
                 None
@@ -949,9 +948,9 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             return;
         }
         if run.restart_pending || run.controller.session.phase == Phase::Off {
-            let placing = EDITOR_PENDING.load(Ordering::Acquire) == OPEN_EDITOR
+            let placing = EDITOR_PENDING.peek(&scene::PRACTICE) == Some(OPEN_EDITOR)
                 || config.surface == 4 && view.picker.selected.is_none();
-            if !placing && request_confirmed_buffs(at) {
+            if !placing && request_confirmed_buffs(origin, at) {
                 return;
             }
             view.start = false;
@@ -1012,7 +1011,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
             if let Some(draft) = view.wizard_config {
                 run.config = draft;
             }
-            let held = request_confirmed_buffs(at);
+            let held = request_confirmed_buffs(origin, at);
             published::WIZARDS.set_up(Kind::TechPlacing, false);
             if held {
                 return;
@@ -1235,18 +1234,18 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
 }
 
 /// Consume a deferred Start only after this frame confirms a point or the player accepts one in the editor.
-unsafe fn request_confirmed_buffs(at: usize) -> bool {
-    if EDITOR_PENDING.swap(0, Ordering::AcqRel) != 0 {
-        super::states::request_pair_buffs(super::states::PLAYER, at, 0);
+unsafe fn request_confirmed_buffs(origin: scene::Session, at: usize) -> bool {
+    if scene::receipt() != Some(origin) { return true; }
+    if EDITOR_PENDING.take_for(&scene::PRACTICE, origin).is_some_and(|p| p != 0) {
+        super::states::request_pair_buffs_for(origin, super::states::PLAYER, at, 0);
     }
     super::states::buff_hold()
 }
 
 pub(super) fn end_practice() {
-    START.store(false, Ordering::Release);
-    EDITOR_PENDING.store(0, Ordering::Release);
+    START.clear();
+    EDITOR_PENDING.clear();
     RUNNING.store(false, Ordering::Release);
-    WIZARD_REQUEST.store(false, Ordering::Release);
     BACK_MENU.store(false, Ordering::Release);
     published::WIZARDS.set_up(Kind::TechWizard, false);
     published::WIZARDS.set_up(Kind::TechPlacing, false);

@@ -432,7 +432,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(at(tech, "run.controller.stop(&mut run.adapter);\n            run.epoch") < at(tech, "buff_hold()"));
     assert!(at(tech, "buff_hold()") < at(tech, "run.controller.start("));
     let editor_start = body(tech, "if placing() {\n            if !view.start", "let Ok(attempt)");
-    assert!(at(editor_start, "request_confirmed_buffs(at)") < at(editor_start, "if held {"),
+    assert!(at(editor_start, "request_confirmed_buffs(origin, at)") < at(editor_start, "if held {"),
         "accepting Start in a Tech editor requests buffs before the attempt advances");
     // Eggs-ercise: the clock, hit scoring and the CPU target's writes.
     let eggs = include_str!("../src/runtime/features/hitbox.rs");
@@ -460,13 +460,13 @@ fn tech_custom_surface_waits_for_a_confirmed_point() {
     let tech = include_str!("../src/runtime/features/tech.rs");
     let prepare = body(tech, "if run.restart_pending || run.controller.session.phase == Phase::Off {", "if placing() {");
     assert!(prepare.contains("config.surface == 4 && view.picker.selected.is_none()"));
-    assert!(at(prepare, "if !placing && request_confirmed_buffs(at)") < at(prepare, "run.controller.start("),
+    assert!(at(prepare, "if !placing && request_confirmed_buffs(origin, at)") < at(prepare, "run.controller.start("),
         "an already-valid point arms the request before the Tech session starts");
     let confirm = body(tech, "        if placing() {", "let Ok(attempt)");
-    assert!(at(confirm, "if !view.start") < at(confirm, "request_confirmed_buffs(at)"),
+    assert!(at(confirm, "if !view.start") < at(confirm, "request_confirmed_buffs(origin, at)"),
         "an unresolved point only arms the request after the picker accepts Start");
     let request = body(tech, "fn request_confirmed_buffs(", "\n}\n");
-    assert!(at(request, "EDITOR_PENDING.swap(") < at(request, "request_pair_buffs("),
+    assert!(at(request, "EDITOR_PENDING.take_for(&scene::PRACTICE, origin)") < at(request, "request_pair_buffs_for(origin,"),
         "both paths consume the same owed startup request exactly once");
 }
 

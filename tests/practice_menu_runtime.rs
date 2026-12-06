@@ -1140,7 +1140,7 @@ fn a_pending_start_never_publishes_the_previous_run() {
 
     let tech = src("src/runtime/features/tech.rs");
     let sample = item(&tech, "fn with_practice_frame(");
-    assert!(sample.contains("if !START.load(Ordering::Acquire)"));
+    assert!(sample.contains("if START.peek(&scene::PRACTICE).is_none()"));
     assert!(sample.contains("if run.restart_pending { &Session::IDLE }"));
     let update = item(&tech, "pub unsafe fn frame(");
     let restart = &update[update.find("if run.restart_pending ||").unwrap()..];

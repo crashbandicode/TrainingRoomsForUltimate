@@ -144,6 +144,7 @@ static P1: AtomicUsize = AtomicUsize::new(0);
 static THRESHOLD: AtomicU32 = AtomicU32::new(0);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FixtureSession;
+struct TechTarget { session: FixtureSession, player: (), accessor: usize, object: u32, generation: u64 }
 impl FixtureSession { pub fn serial(self) -> u64 { 1 } }
 static ARM_SESSION: AtomicU64 = AtomicU64::new(0);
 static ARMED: AtomicU64 = AtomicU64::new(0);
@@ -282,6 +283,7 @@ mod scene {
     }
 }
 mod natives {
+    pub fn battle_object_id(p1: usize) -> u32 { p1 as u32 }
     pub fn is_flag(cpu: usize, id: i32) -> bool {
         if id == 0x21000010 {
             assert_eq!(cpu, 2);
@@ -828,7 +830,7 @@ impl Game {
 const UNAVAILABLE_NOTICE: &str = "unavailable";
 // Row 121's Tech-graded Entering path is its own method, never reached by these Mash out rows.
 impl Game {
-    unsafe fn tech_entering(&mut self, _: usize) {
+    unsafe fn tech_entering(&mut self, _: usize, _: TechTarget) {
         unreachable!("row 121 is not an egg fixture row")
     }
 }
@@ -866,6 +868,7 @@ unsafe fn update(game: &mut Game, p1: usize, status: i32, cpu: usize, fighter: u
     let frame_owned = || true;
     let arm = |p1, generation| self::arm(p1, generation, FixtureSession, frame_owned);
     let session = FixtureSession;
+    let player_frame = ();
     match game.step {
         // RETRY
         // PLACE

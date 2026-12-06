@@ -167,13 +167,28 @@ struct NativeEnd {
 static ENDS: Mailbox<NativeEnd, 4> = Mailbox::new();
 static EVENTS: Mailbox<worker::Event, 128> = Mailbox::new();
 static REPLIES: Mailbox<u64, 4> = Mailbox::new();
-/// Row 121 (mashout-ganon-tech): the attempt waiting for its slam contact, published by the game loop for the status hook
-/// (never locked there): P1's accessor and the generation, 0 when none.
-static TECH_P1: AtomicUsize = AtomicUsize::new(0);
-static TECH_GEN: AtomicU64 = AtomicU64::new(0);
+/// Row 121 P1 identity before and after the original status-change call. The accessor is an equality token.
+#[derive(Clone, Copy)]
+struct TechTarget {
+    session: scene::Session,
+    player: crate::model::cpu::role::FrameReceipt,
+    accessor: usize,
+    object: u32,
+    generation: u64,
+}
+impl TechTarget {
+    unsafe fn body(self, incoming: usize) -> Option<usize> {
+        if scene::receipt() != Some(self.session) || self.generation != GENERATION.load(Ordering::Acquire)
+            || incoming != self.accessor || !super::cpu::cached_tech_player_matches(self.player) { return None; }
+        let p1 = natives::module_accessor(0)?;
+        (p1 == incoming && scene::receipt() == Some(self.session) && natives::battle_object_id(p1) == self.object
+            && scene::receipt() == Some(self.session)).then_some(p1)
+    }
+}
+static TECH_TARGET: std::sync::Mutex<Option<TechTarget>> = std::sync::Mutex::new(None);
 #[derive(Clone, Copy)]
 struct TechContact {
-    generation: u64,
+    target: TechTarget,
     snapshot: crate::model::tech_launch::DecisionSnapshot,
 }
 static TECH: Mailbox<TechContact, 4> = Mailbox::new();
@@ -182,13 +197,10 @@ static TECH_PENDING: std::sync::Mutex<Option<TechContact>> = std::sync::Mutex::n
 /// cpu_common's status-change seam, before the original: P1's ground-contact request of the published row-121 attempt,
 /// identified by name (entry::ganon_tech_contact), with the Tech practice decision snapshot. try_lock only.
 pub(crate) unsafe fn tech_contact(accessor: usize, requested: i32, passive: impl FnOnce() -> bool) -> Option<u64> {
-    if !READY.load(Ordering::Acquire) || accessor == 0 || TECH_P1.load(Ordering::Acquire) != accessor {
-        return None;
-    }
-    let generation = TECH_GEN.load(Ordering::Acquire);
-    if generation == 0 {
-        return None;
-    }
+    if !READY.load(Ordering::Acquire) { return None; }
+    let target = (*TECH_TARGET.try_lock().ok()?)?;
+    let generation = target.generation;
+    let accessor = target.body(accessor)?;
     let contact = [C::StatusDown, C::StatusPassive, C::StatusPassiveFb]
         .into_iter()
         .any(|c| state_id(c) == Some(requested));
@@ -203,10 +215,15 @@ pub(crate) unsafe fn tech_contact(accessor: usize, requested: i32, passive: impl
     {
         return None;
     }
-    let snapshot = super::tech_adapter::mash_snapshot(accessor, generation, requested, passive())?;
+    let passive = passive();
+    let snapshot = super::tech_adapter::mash_snapshot(target.body(accessor)?, generation, requested, passive)?;
+    target.body(accessor)?;
     let mut slot = TECH_PENDING.try_lock().ok()?;
-    *slot = Some(TechContact { generation, snapshot });
-    TECH_GEN.store(0, Ordering::Release);
+    let mut waiting = TECH_TARGET.try_lock().ok()?;
+    if !waiting.is_some_and(|w| w.generation == generation && w.session == target.session
+        && w.player == target.player && w.object == target.object) { return None; }
+    *waiting = None;
+    *slot = Some(TechContact { target, snapshot });
     Some(generation)
 }
 
@@ -216,9 +233,12 @@ pub(crate) unsafe fn tech_confirm(accessor: usize, generation: u64) {
         return;
     }
     let Ok(mut slot) = TECH_PENDING.try_lock() else { return };
-    let Some(mut pending) = slot.take().filter(|p| p.generation == generation) else { return };
+    if !slot.is_some_and(|p| p.target.generation == generation && p.target.accessor == accessor) { return; }
+    let Some(mut pending) = slot.take() else { return };
+    drop(slot);
+    let Some(accessor) = pending.target.body(accessor) else { return };
     pending.snapshot.entered_status = super::tech_adapter::mash_entered(accessor);
-    if !TECH.post(pending) {
+    if pending.target.body(accessor).is_some() && !TECH.post(pending) {
         fault(generation);
     }
 }
@@ -1005,7 +1025,8 @@ impl Game {
     /// Row 121 (mashout-ganon-tech) in Entering: publish the attempt for the status hook, hold its slam contact until the
     /// game has entered the requested status (a request takes effect on a later frame), grade it with the Tech grader,
     /// then hold the late window. Outside the Entering block, which host fixtures compile.
-    unsafe fn tech_entering(&mut self, p1: usize) {
+    unsafe fn tech_entering(&mut self, p1: usize, target: TechTarget) {
+        if target.body(p1).is_none() { return; }
         use crate::model::tech::session::{self, Direction, Grade, NativeOutcome};
         let game = self;
         let generation = game.generation;
@@ -1019,10 +1040,9 @@ impl Game {
             return;
         }
         if game.tech_wait.is_none() {
-            TECH_P1.store(p1, Ordering::Release);
-            TECH_GEN.store(generation, Ordering::Release);
+            if let Ok(mut slot) = TECH_TARGET.try_lock() { *slot = Some(target); }
             TECH.drain(|t| {
-                if t.generation == generation {
+                if t.target.generation == generation && t.target.session == target.session && t.target.player == target.player {
                     game.tech_wait = Some(entry::TechContactWait::new(t.snapshot));
                 }
             });
@@ -1035,7 +1055,7 @@ impl Game {
             Some(wait) => wait.next_frame(super::tech_adapter::mash_entered(p1), guard, ids),
             None => return,
         };
-        TECH_P1.store(0, Ordering::Release);
+        if let Ok(mut slot) = TECH_TARGET.try_lock() { *slot = None; }
         let outcome = match step {
             entry::TechContactStep::Wait => return,
             entry::TechContactStep::Proven(outcome) => Some(outcome),
@@ -1504,8 +1524,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game, session: scene::Session, p
     // Row 121: the status hook sees the attempt only while it waits in Entering (outside Game::step, which a host
     // fixture compiles).
     if game.step != Step::Entering || !game.requested.is_some_and(|r| crate::model::mashout::moves::tech_graded(r.id)) {
-        TECH_GEN.store(0, Ordering::Release);
-        TECH_P1.store(0, Ordering::Release);
+        if let Ok(mut slot) = TECH_TARGET.try_lock() { *slot = None; }
         game.tech_attempt = None;
         game.tech_wait = None;
     }
@@ -1859,7 +1878,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game, session: scene::Session, p
             };
             // restriction: mashout-ganon-tech: row 121 waits for its slam contact, graded by the Tech grader only.
             if crate::model::mashout::moves::tech_graded(request.id) {
-                game.tech_entering(p1);
+                if !frame_owned() { return; }
+                game.tech_entering(p1, TechTarget { session, player: player_frame, accessor: p1,
+                    object: natives::battle_object_id(p1), generation: game.generation });
                 return;
             }
             if entry::one_pikmin_grab(request) && !game.followed {
