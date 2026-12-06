@@ -1471,20 +1471,22 @@ unsafe fn service(ctx: &ServiceEntryContext, entry: *mut u8) {
     sources::service(origin, ctx, entry, owner);
     mii_hud_portrait::service(entry, owner);
     republish_after_rebuild(entry, owner);
-    service_body(origin,entry,owner,ctx.caller_lr());
-}
-
-unsafe fn service_body(origin:Option<scene::Session>,entry:*mut u8,owner:u32,_caller_lr:usize) {
     if !matches!(owner, 0 | 1 | 4) {
         return;
     }
-    let role = if owner == 0 { Role::Player } else { Role::Cpu };
     mii_catalog_request::service();
     mii_auto_init::service(entry,owner);
     mii_replay::service(entry,owner);
     if mii_ordinary_player::service(origin,entry,owner){return;}
     if mii_ordinary_cpu::service(origin,entry,owner){return;}
     if mii_saved_alpha::service(origin,entry,owner){return;}
+    service_body(origin,entry,owner,ctx.caller_lr());
+}
+
+// The ordinary roster's local snapshots must not sit under the Mii install/service frames.
+#[inline(never)]
+unsafe fn service_body(origin:Option<scene::Session>,entry:*mut u8,owner:u32,_caller_lr:usize) {
+    let role = if owner == 0 { Role::Player } else { Role::Cpu };
     let active = state_for(role).lock().active;
     if let Some(mut active) = active {
         if active.entry != entry as usize || active.scope.owner != owner {
