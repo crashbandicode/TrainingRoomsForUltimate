@@ -6947,6 +6947,7 @@ mod tests {
         let stored: Vec<_> = saved.frames.iter().map(|f| (f.buttons, f.lstick_x, f.lstick_y)).collect();
         assert_eq!(stored, given);
     }
+    #[test]
     fn a_suspended_p1_mapping_cannot_append_to_a_replacement_take() {
         let _hold = hold();
         for retire_practice in [false, true] {
