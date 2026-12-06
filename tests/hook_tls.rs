@@ -134,3 +134,20 @@ fn every_bank_failure_leaves_bootstrap_unavailable_and_rolls_back() {
         assert_eq!(api.frees.get(), fail);
     }
 }
+
+#[test]
+fn retiring_a_draw_between_texture_natives_keeps_ownership_balanced() {
+    let source = include_str!("../src/runtime/ui/texture.rs");
+    let file = source.split_once("pub unsafe fn load(hash").unwrap().1.split_once("pub unsafe fn load_resident").unwrap().0;
+    let ordered = |body: &str, sequence: &[&str]| {
+        let mut rest = body;
+        for token in sequence { rest = rest.split_once(token).unwrap_or_else(|| panic!("missing {token}")).1; }
+    };
+    ordered(file, &["if !scene::layout_write_admitted()", "find(&mut handle, hash)",
+        "if scene::layout_write_admitted() { make(pair.as_mut_ptr(), &handle); }", "release_handle(service, handle)", "texture.for_layout()"]);
+    let resident = source.split_once("pub unsafe fn load_resident").unwrap().1.split_once("unsafe fn service").unwrap().0;
+    ordered(resident, &["if !scene::layout_write_admitted()", "make(pair.as_mut_ptr(), &none)",
+        "scene::layout_write_admitted() && register(", "if !registered", "release(texture)", "TEXTURE_SLOT", "TEXTURE_REGISTERED", "texture.for_layout()"]);
+    assert!(source.contains("if scene::layout_write_admitted() { Some(self) } else { release(self); None }"));
+    ordered(source.split_once("pub unsafe fn poll(").unwrap().1, &["if !scene::layout_write_admitted()", "poll(self.object())"]);
+}
