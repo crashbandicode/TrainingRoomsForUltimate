@@ -125,6 +125,10 @@ pub fn post_required(header: &'static str, body: &'static str, length: u16, colo
     post_in_session(Mail::PostRequired(header, Body::copied(body), length, color))
 }
 
+pub fn post_required_for(origin: scene::Session, header: &'static str, body: &'static str, length: u16, color: [u8; 4]) -> bool {
+    scene::PRACTICE.owns(origin) && MAILBOX.post((origin, Mail::PostRequired(header, Body::copied(body), length, color)))
+}
+
 /// Publish one role's completed damage preset decision through the notice FIFO.
 pub fn damage_preset(cpu: bool, preset: Preset, outcome: Outcome) {
     if let Some(body) = buff_damage::notice(cpu, preset, outcome) {

@@ -1800,8 +1800,8 @@ pub unsafe fn on_destroy(entry: *const u8) {
         return;
     }
     let owner = read::<u32>(entry, 0xe0);
-    if crate::runtime::scene::receipt().is_some() {
-        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);
+    if let Some(origin) = crate::runtime::scene::receipt() {
+        crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);
     }
     // R3-1: revoke both body registrations before body-bank/nested destruction.
     training::practice::entry_departed(entry as usize, owner);

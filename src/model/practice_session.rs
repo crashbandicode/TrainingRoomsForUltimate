@@ -38,6 +38,8 @@ impl Session {
     }
 
     pub fn serial(self) -> u64 { self.0 }
+
+    pub fn generation(self) -> u64 { self.0 / GENERATION }
 }
 
 /// Snapshot taken *before* reading native state, so a callback interrupted by

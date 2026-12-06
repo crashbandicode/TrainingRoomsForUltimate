@@ -293,7 +293,7 @@ fn state06_hub_trigger_rules() {
 
 fn owed_reset_block(source: &str) -> &str {
     source
-        .split_once("RESET_OWED.take_cause(")
+        .split_once("RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(")
         .expect("on-init must consume an owed reset")
         .1
         .split_once("\n    }\n    result")
@@ -324,13 +324,13 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
         assert!(!hub.contains(call), "{call} must be reached through the owed-reset dispatch");
     }
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
-    assert_eq!(reset.matches("RESET_OWED.owe()").count(), 1);
+    assert_eq!(reset.matches("RESET_OWED.scope(&scene::PRACTICE, origin).owe()").count(), 1);
     let guarded = reset.split_once("if lra_reset::reset_passes(").expect("reset-pass gate").1;
-    assert!(guarded.split_once('}').unwrap().0.contains("RESET_OWED.owe()"));
+    assert!(guarded.split_once('}').unwrap().0.contains("RESET_OWED.scope(&scene::PRACTICE, origin).owe()"));
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let destroy = roster.split_once("pub unsafe fn on_destroy(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    if crate::runtime::scene::receipt().is_some() {\n        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);\n    }"));
-    assert!(destroy.find("RESET_OWED.entry_destroyed(").unwrap() < destroy.find(".lock()").unwrap());
+    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    if let Some(origin) = crate::runtime::scene::receipt() {\n        crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);\n    }"));
+    assert!(destroy.find("RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(").unwrap() < destroy.find(".lock()").unwrap());
 
     fn check_setters(path: &std::path::Path, pattern: &str, setters: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(path).unwrap() {
@@ -348,11 +348,11 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     }
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut setters = Vec::new();
-    check_setters(&src, "RESET_OWED.owe()", &mut setters);
+    check_setters(&src, "RESET_OWED.scope(&scene::PRACTICE, origin).owe()", &mut setters);
     assert_eq!(setters.len(), 1);
     assert!(setters[0].ends_with("src/runtime/features/lra_reset.rs"));
     setters.clear();
-    check_setters(&src, "RESET_OWED.entry_destroyed(", &mut setters);
+    check_setters(&src, "RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(", &mut setters);
     assert_eq!(setters.len(), 1);
     assert!(setters[0].ends_with("src/runtime/roster/character_roster.rs"));
 }
@@ -851,4 +851,56 @@ fn clip_worker_and_native_pad_require_the_originating_mapping() {
     assert!(port.contains("scene::receipt() != Some(origin) { return; }"));
     let adapter = include_str!("../src/runtime/macros/mod.rs");
     assert!(adapter.contains("scene::receipt() == Some(origin) { *out ="));
+}
+
+#[test]
+fn reset_requests_and_destroyed_entries_belong_to_their_original_training() {
+    use model::scene::{session::{PracticeClock, Request}, Scene};
+    let clock = PracticeClock::new();
+    let open = || {
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        clock.current().unwrap()
+    };
+    let first = open();
+    let resets = lra_reset::ResetOwed::new();
+    let a = resets.scope(&clock, first);
+    assert_eq!(a.take_cause(true, true, false, 1), Some(false), "the first CPU init at boot");
+    a.owe();
+    let deferred = Request::new();
+    deferred.post(&clock, first, 1);
+    let departure = clock.player_destroyed().unwrap();
+    resets.clear();
+    deferred.clear();
+    clock.finish(departure);
+    let second = open();
+    let b = resets.scope(&clock, second);
+    a.owe();
+    a.entry_destroyed(1);
+    deferred.post(&clock, first, 1);
+    assert_eq!(deferred.peek(&clock), None);
+    assert_eq!(b.take_cause(true, true, false, 1), None, "stale A reset, destructor and wait cannot reach B");
+    b.entry_destroyed(2);
+    assert_eq!(b.take_cause(true, true, false, 1), None);
+    assert_eq!(a.take_cause(true, true, false, 2), None);
+    assert_eq!(b.take_cause(true, true, false, 2), Some(false), "B's actual destroyed CPU still resets");
+    b.entry_destroyed(2);
+    b.owe();
+    assert_eq!(b.take_cause(true, true, true, 2), None);
+    assert_eq!(b.take_cause(true, true, false, 1), Some(true), "passed reset wins, consuming all causes");
+    assert_eq!(b.take_cause(true, true, false, 2), None);
+}
+
+#[test]
+fn reset_hook_rechecks_the_original_training_at_the_register_write() {
+    let hook = include_str!("../src/runtime/features/lra_reset.rs");
+    let decision = hook.split_once("let step = lra_reset::defer_step").unwrap().1;
+    assert_eq!(hook.matches("ctx.registers[8].set_x(").count(), 1);
+    let (before, after) = decision.split_once("ctx.registers[8].set_x(value)").unwrap();
+    assert!(before.contains("if scene::receipt() != Some(origin) { return; }"));
+    assert!(hook.contains("let Some(origin) = scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Training)"));
+    assert!(hook.contains("PENDING_IN.peek(&scene::PRACTICE)"));
+    for publish in ["RESET_OWED.scope(&scene::PRACTICE, origin).owe()",
+        "post_editor_press(origin, 0, false", "post_required_for(origin,", "PENDING_IN.post(&scene::PRACTICE, origin, 1)"] {
+        assert!(after.contains(publish), "post must retain the checked reset owner: {publish}");
+    }
 }

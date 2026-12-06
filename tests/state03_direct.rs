@@ -388,7 +388,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(body(practice, "pub fn stop(", "\n}\n").contains("cancel_buffs()"));
     // Training's reset hub: only the passed L+R+A cause asks, once, before the drills' resets.
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    let owed = body(hub, "RESET_OWED.take_cause(", "\n    result");
+    let owed = body(hub, "RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(", "\n    result");
     assert_eq!(hub.matches("request_buffs(").count(), 1);
     assert!(owed.contains("if passed") && at(owed, "request_buffs(") < at(owed, "session::reset("));
     let dispatch = body(include_str!("../src/runtime/features/session.rs"), "pub(crate) fn reset(", "\n}");
@@ -486,7 +486,7 @@ fn targets_ask_for_cpu_buffs_when_the_drill_leaves_the_cpu_visible() {
         "a direct entry to Ready asks for the CPU when it is kept visible");
 
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
-    let reset = body(hub, "RESET_OWED.take_cause(", "\n    result");
+    let reset = body(hub, "RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(", "\n    result");
     assert!(reset.contains("hitbox::target_buff_roles(Game::Btt)")
         && reset.contains("hitbox::target_buff_roles(Game::Eggs)"),
         "passed native resets use the same role policy as a fresh Start");
