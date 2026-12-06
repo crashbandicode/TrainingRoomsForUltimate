@@ -111,6 +111,14 @@ impl PlayTrack {
         true
     }
 
+    /// The recording worker cancels a practice playback. An unfinished track
+    /// is never written back to the recording file.
+    pub fn discard(&self) {
+        self.key.store(IDLE, Ordering::SeqCst);
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).open.take();
+        self.count.store(0, Ordering::Release);
+    }
+
     pub fn end(&self) -> Option<(Open, Vec<[ReplayFrame; 2]>)> {
         self.key.store(IDLE, Ordering::SeqCst);
         let open = self.state.lock().unwrap_or_else(|error| error.into_inner()).open.take()?;

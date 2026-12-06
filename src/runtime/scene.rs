@@ -35,6 +35,7 @@ pub(crate) fn player_destroyed() {
 }
 
 fn depart(end: Departure) {
+    crate::engine::rr_host::clear_playback(crate::model::input_delay::Clear::Session);
     PRACTICE.finish(end);
 }
 

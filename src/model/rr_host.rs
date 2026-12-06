@@ -164,6 +164,7 @@ pub fn slot_stop() -> bool {
 }
 
 pub fn slot_post() -> Option<u8> {
+    if !SLOT_RUNNING.load(Ordering::Acquire) { return None; }
     let mut run = SLOT_RUN.lock();
     let ended = run.post();
     SLOT_RUNNING.store(run.active(), Ordering::Release);
@@ -171,6 +172,7 @@ pub fn slot_post() -> Option<u8> {
 }
 
 pub fn slot_phase() -> (Phase, u16) {
+    if !SLOT_RUNNING.load(Ordering::Acquire) { return (Phase::Idle, 0); }
     let run = SLOT_RUN.lock();
     if run.active() { (Phase::Playback, run.length()) } else { (Phase::Idle, 0) }
 }
@@ -196,7 +198,7 @@ pub fn slot_control(shulk_dial: bool) -> Option<Inject> {
         start_slot_snapshot(slot, facing, ledge, meta, len, generation).ok()??;
     }
     let mut run = SLOT_RUN.lock();
-    if !run.active() { return None; }
+    if !SLOT_RUNNING.load(Ordering::Acquire) || !run.active() { return None; }
     let tape = &SLOT_TAPES[usize::from(run.slot())];
     let generation = run.generation();
     let out = run.control(shulk_dial, |index| {
@@ -306,7 +308,13 @@ fn keep_drill_take(root: &Path, start: Option<RecordStart>, spans: &[Span], figh
 static RECORD_EDGE: AtomicU8 = AtomicU8::new(0);
 static PLAY_PLAYER: AtomicBool = AtomicBool::new(false);
 static PLAY_CPU: AtomicBool = AtomicBool::new(false);
-static RESET_CPU: AtomicBool = AtomicBool::new(false);
+// The boundary callback owns revocation. Only the recording worker acknowledges cleanup.
+static REVISION: AtomicU32 = AtomicU32::new(0);
+static CLEAN_REVISION: AtomicU32 = AtomicU32::new(0);
+
+pub fn revision() -> u32 { REVISION.load(Ordering::Acquire) }
+
+fn retiring() -> bool { revision() != CLEAN_REVISION.load(Ordering::Acquire) }
 static MASH: AtomicBool = AtomicBool::new(false);
 /// SAV-002: a save-state load stops both roles' runs (save-states.md: "Load only warps … it stops one that is playing").
 static LOAD: AtomicBool = AtomicBool::new(false);
@@ -413,7 +421,7 @@ static BOOK: Mutex<Option<Box<HeldBook>>> = Mutex::new(None);
 type MenuEffect = (Option<(u64, u64)>, Effect);
 static MENU_EFFECT: Mutex<Option<MenuEffect>> = Mutex::new(None);
 static PREVIEW: AtomicU8 = AtomicU8::new(0);
-static ACTION_WATCH: hos_lock::Mutex<Watch> = hos_lock::Mutex::new(Watch::new());
+static ACTION_WATCH: hos_lock::Mutex<(u32, Watch)> = hos_lock::Mutex::new((0, Watch::new()));
 static PREVIEW_ASK: Mutex<PreviewRequests> = Mutex::new(PreviewRequests { stop: false, start: None });
 static DEFER_MIGRATE: AtomicBool = AtomicBool::new(false);
 static ROLE_KIND: [AtomicI32; 2] = [const { AtomicI32::new(-1) }; 2];
@@ -656,19 +664,22 @@ pub fn preview_role() -> Option<Role> {
 
 pub fn watch_feed(run: u32, index: u32, seen: Seen) {
     if let Some(mut watch) = ACTION_WATCH.try_lock() {
-        watch.feed(run, index, seen);
+        let current = revision();
+        if watch.0 != current { *watch = (current, Watch::new()); }
+        watch.1.feed(run, index, seen);
     }
 }
 
 pub fn watch_copy(out: &mut [Span; WATCH_SPANS]) -> (u32, usize) {
     let watch = ACTION_WATCH.lock();
-    let spans = watch.spans();
+    if watch.0 != revision() { return (0, 0); }
+    let spans = watch.1.spans();
     out[..spans.len()].copy_from_slice(spans);
-    (watch.run(), spans.len())
+    (watch.1.run(), spans.len())
 }
 
 pub fn watch_clear() {
-    *ACTION_WATCH.lock() = Watch::new();
+    *ACTION_WATCH.lock() = (revision(), Watch::new());
 }
 
 /// The spans the watch logged for the take that just closed, taken once. A preview's log is not a take's.
@@ -691,7 +702,7 @@ pub fn pending() -> bool {
     RECORD_EDGE.load(Ordering::Acquire) != 0
         || PLAY_PLAYER.load(Ordering::Acquire)
         || PLAY_CPU.load(Ordering::Acquire)
-        || RESET_CPU.load(Ordering::Acquire)
+        || retiring()
         || MASH.load(Ordering::Acquire)
         || LOAD.load(Ordering::Acquire)
         || menu_pending()
@@ -713,7 +724,7 @@ fn playing() -> bool {
 
 /// The machine still steps the role, or its hook still has live frames to play.
 fn role_playing(role: Role) -> bool {
-    if role == Role::Cpu && RESET_CPU.load(Ordering::Acquire) {
+    if retiring() {
         return false;
     }
     run_flag(role).load(Ordering::Acquire) || !cut_flag(role).load(Ordering::Acquire) && !role_frames(role).is_empty()
@@ -721,7 +732,7 @@ fn role_playing(role: Role) -> bool {
 
 /// A queued Play, running Recording-page CPU macro, or its still-live buffered tail.
 pub fn cpu_playback_blocks_drill() -> bool {
-    !RESET_CPU.load(Ordering::Acquire) && (PLAY_CPU.load(Ordering::Acquire) || role_playing(Role::Cpu))
+    !retiring() && (PLAY_CPU.load(Ordering::Acquire) || role_playing(Role::Cpu))
 }
 
 /// A queued Play, a running Recording-page run on Player 1, or its still-live buffered tail.
@@ -791,7 +802,7 @@ pub fn cpu_role_after_chord() {
     if drive.active() && role == 0 {
         drive.stop();
         CPU_ROLE_ON.store(false, Ordering::Release);
-    } else if role == ROLE_CPU && !drive.active() {
+    } else if role == ROLE_CPU && !CPU_ROLE_ON.load(Ordering::Acquire) {
         drive.begin();
         CPU_ROLE_ON.store(true, Ordering::Release);
     }
@@ -799,7 +810,7 @@ pub fn cpu_role_after_chord() {
 
 pub fn cpu_role_begin_placed() {
     let mut drive = CPU_DRIVE.lock();
-    if CAP_ROLE.load(Ordering::Acquire) == ROLE_CPU && !drive.active() {
+    if CAP_ROLE.load(Ordering::Acquire) == ROLE_CPU && !CPU_ROLE_ON.load(Ordering::Acquire) {
         drive.begin_placed();
         CPU_ROLE_ON.store(true, Ordering::Release);
     }
@@ -857,7 +868,7 @@ pub fn playback_controller(frame: InputFrame) -> Inject {
 /// Resolve the Recording page's contribution to the CPU controller.
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) fn cpu_controller(take_frame: impl FnOnce() -> Option<InputFrame>) -> Option<Inject> {
-    if RESET_CPU.load(Ordering::Acquire) {
+    if retiring() {
         return None;
     }
     // Sample ownership before the pop: the worker can enqueue the tail and end the run concurrently.
@@ -920,11 +931,54 @@ pub fn note_mash() {
 
 #[cfg(any(test, target_os = "switch"))]
 pub fn clear_playback(cause: crate::model::input_delay::Clear) {
-    // SaveStateLoad also runs this hub during a macro's own start warp.
-    if cause == crate::model::input_delay::Clear::TrainingReset {
-        PLAY_CPU.store(false, Ordering::Release);
-        RESET_CPU.store(true, Ordering::Release);
+    use crate::model::input_delay::Clear;
+    if !matches!(cause, Clear::TrainingReset | Clear::Session) { return; }
+    REVISION.fetch_add(1, Ordering::AcqRel);
+    CAP_ROLE.store(0, Ordering::Release);
+    CAP_LEN.store(0, Ordering::Release);
+    RECORD_EDGE.store(0, Ordering::Release);
+    INPUT_MODE.store(0, Ordering::Release);
+    DRILL_ARMED.store(false, Ordering::Release);
+    CPU_ROLE_ON.store(false, Ordering::Release);
+    PLAY_PLAYER.store(false, Ordering::Release);
+    PLAY_CPU.store(false, Ordering::Release);
+    for role in [Role::Player, Role::Cpu] { cut(role); }
+    SLOT_RUNNING.store(false, Ordering::Release);
+    SLOT_OWED.store(0, Ordering::Release);
+    SLOT_REFUSAL.store(false, Ordering::Release);
+    START_OWED.store(0, Ordering::Release);
+    START_USED.store(RECORD_STARTS.read().0.seq, Ordering::Release);
+    START_GATE.store(false, Ordering::Release);
+    WARP_HOLD.store(false, Ordering::Release);
+    PREVIEW.store(0, Ordering::Release);
+    PREVIEW_AWAY.store(0, Ordering::Release);
+    PARRY_PASSES.store(0, Ordering::Release);
+    MASH.store(false, Ordering::Release);
+    LOAD.store(false, Ordering::Release);
+}
+
+/// Drop the old worker-owned state without invoking Stop, committing a take,
+/// writing a sampled playback track, or issuing a return warp.
+pub fn reap_interrupted() {
+    let generation = revision();
+    if generation == CLEAN_REVISION.load(Ordering::Acquire) { return; }
+    lock(&MACHINE).take();
+    for role in [Role::Player, Role::Cpu] {
+        run_flag(role).store(false, Ordering::Release);
+        clear_cut(role);
     }
+    PLAY.discard();
+    lock(&HELD).take();
+    lock(&ANSWER).take();
+    lock(&LAST_ASK).take();
+    lock(&MAKE).take();
+    lock(&MAKE_ASK).take();
+    lock(&DRILL_ASK).take();
+    lock(&PREVIEW_CLIP).take();
+    *lock(&PREVIEW_ASK) = PreviewRequests::default();
+    lock(&MENU_EFFECT).take();
+    MAKE_ROLE.store(0, Ordering::Release);
+    CLEAN_REVISION.store(generation, Ordering::Release);
 }
 
 /// A save-state load was accepted. A Play's own warp (`WARP_HOLD`) is the start of that playback, not a stop.
@@ -944,7 +998,7 @@ pub fn note_load() {
 /// queueing an action on top of the replay (Eden accept-8, 26c93533). Game hooks read this using atomics.
 pub fn cpu_playback(queued: bool) -> PlaybackState {
     let parry_owed = PARRY.load(Ordering::Acquire) && PARRY_PASSES.load(Ordering::Acquire) > 0
-        && !RESET_CPU.load(Ordering::Acquire);
+        && !retiring();
     let owed = slot_owed();
     PlaybackState { running: SLOT_RUNNING.load(Ordering::Acquire) || owed || role_playing(Role::Cpu) || parry_owed,
         owed, recording: false, standby: false, queued }
@@ -1330,6 +1384,7 @@ pub fn service_at(
     player: SavedState,
     cpu: SavedState,
 ) -> Tick {
+    reap_interrupted();
     let mut tick = Tick::default();
     TAKE.service(CAP_ROLE.load(Ordering::Acquire) != 0, CAP_LEN.load(Ordering::Acquire));
     apply_waiting_answer(&mut tick);
@@ -1345,31 +1400,6 @@ pub fn service_at(
     let edge = RECORD_EDGE.swap(0, Ordering::AcqRel);
     let mut play_player = PLAY_PLAYER.swap(false, Ordering::AcqRel);
     let mut play_cpu = PLAY_CPU.swap(false, Ordering::AcqRel);
-    if RESET_CPU.load(Ordering::Acquire) {
-        play_cpu = false;
-        // Keep the hook gated until the worker has retired the run and everything that could resume it.
-        if let Some(machine) = lock(&MACHINE).as_mut() {
-            drive_mash(machine, Role::Cpu, true);
-        }
-        RUN_CPU.store(false, Ordering::Release);
-        PARRY_PASSES.store(0, Ordering::Release);
-        clear_cut(Role::Cpu);
-        if make_actor_cpu() {
-            if let Some(job) = lock(&MAKE).take() {
-                if job.drill.is_some() { let _ = Library::new(root.join(MACROS_DIR)).delete(&job.source); }
-            }
-            lock(&MAKE_ASK).take();
-            MAKE_ROLE.store(0, Ordering::Release);
-            INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
-        }
-        let mut held = lock(&HELD);
-        if *held == Some(Role::Cpu) {
-            *held = None;
-            lock(&ANSWER).take();
-            lock(&LAST_ASK).take();
-        }
-        RESET_CPU.store(false, Ordering::Release);
-    }
     let mash = MASH.swap(false, Ordering::AcqRel);
     let load = LOAD.swap(false, Ordering::AcqRel);
     if edge == 1 {
@@ -1562,6 +1592,7 @@ pub fn take_generated() -> bool { PLAY.take_written() }
 
 #[inline(never)]
 pub fn play_track_service(root: &Path) {
+    reap_interrupted();
     use super::macro_ui::play_track::{PlayTrack, Wanted};
     use super::macros::positions::{self, Moves, Source};
     if PLAY_PLAYER.load(Ordering::Acquire) || PLAY_CPU.load(Ordering::Acquire) || lock(&PREVIEW_ASK).start.is_some() {
@@ -2966,7 +2997,7 @@ fn take_frame(role: Role, seed: impl FnOnce()) -> Option<InputFrame> {
 fn pop_frame(role: Role, taken: impl FnOnce(usize)) -> Option<(InputFrame, usize)> {
     // A pending restore must land before an input or it would undo that input.
     if WARP_HOLD.load(Ordering::Acquire) || start_gated() || cut_flag(role).load(Ordering::Acquire)
-        || role == Role::Cpu && RESET_CPU.load(Ordering::Acquire)
+        || retiring()
     {
         return None;
     }
@@ -3060,7 +3091,7 @@ pub(crate) fn reset_host() {
     RECORD_EDGE.store(0, Ordering::Release);
     PLAY_PLAYER.store(false, Ordering::Release);
     PLAY_CPU.store(false, Ordering::Release);
-    RESET_CPU.store(false, Ordering::Release);
+    CLEAN_REVISION.store(revision(), Ordering::Release);
     MASH.store(false, Ordering::Release);
     PARRY.store(false, Ordering::Release);
     PARRY_PASSES.store(0, Ordering::Release);

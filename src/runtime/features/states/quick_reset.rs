@@ -66,7 +66,7 @@ pub(crate) unsafe fn request() -> Result<(), &'static str> {
     }
     // The waiting room's L + R + A restarts a drill's set as Training's reset hub does.
     edge_juggle::restart(Restart::Loaded);
-    recorder::on_load_request();
+    recorder::on_reset(crate::model::input_delay::Clear::TrainingReset);
     super::hud_load(Role::Player.index(), true);
     super::hud_load(Role::Cpu.index(), true);
     Ok(())
