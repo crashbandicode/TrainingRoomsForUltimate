@@ -91,4 +91,3 @@ fn main() {
     assert_eq!(SETS.load(Ordering::Relaxed), 3);
     assert_eq!(MIRRORS.load(Ordering::Relaxed), 1);
 }
-
