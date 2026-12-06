@@ -1,5 +1,13 @@
 # Decisions for the operator
 
+## CPU reactions (2026-12-05)
+
+> yes distance triggers should act out of shield
+
+> yes it should do what would happen in game whatever that happens to be. For peach there are cases where some attacks don't cause her to throw an item so be aware of that and just follow the games normal behavior
+
+In native Training and practice-enabled Local Wireless waiting rooms, the distance triggers can run while the CPU is holding shield. OoS Offset and Reaction Time still apply to shield hits. Ordinary reactions use mapped player inputs, so the game decides the resulting move and item handling. Playback Slots continue to start the selected recording.
+
 ## Eggs-ercise hitbox selection (2026-12-04)
 
 The operator requested specific move parts for Eggs-ercise and assigned the change to v0.5.1. The pre-release design uses the same trace recorder, editor, selected list, contact rules and precision display as Break the Targets. Each game's settings identify its own selections.

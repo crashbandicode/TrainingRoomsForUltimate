@@ -9,6 +9,12 @@
 
 Companion specs: `SPEC-cpu-03` (ledge options buffer a mash through the same queue), `SPEC-cpu-04` (tech and mistech buffer a mash), `SPEC-cpu-05` (shield hold, out-of-shield handling and the shieldstun trigger), `SPEC-cpu-06` (aerial delay, falling aerials, full hop, fast fall, attack angle, throws), `SPEC-cpu-07` (frame counters used for delays).
 
+## Current implementation (2026-12-05)
+
+The admitted CPU controller poll in native Training and practice-enabled Local Wireless waiting rooms supplies mapped buttons and stick for ordinary Mash, Followup and situation-override actions. Close, Mid and Far can start a reaction during held shield. Game input processing selects the move and handles any held item. Playback Slot actions still request their recording.
+
+The command-flag hook supplies category-2 throw and pummel handling. The aerial-kind and stick-direction replacement hooks described below are historical.
+
 ## 1. Purpose (one paragraph)
 
 The practice CPU performs a chosen action as soon as it can, in reaction to a situation the player wants to drill: being hit, being in shieldstun, tumbling, landing, being footstooled or ledge-trumped, mashing out of a grab, leaving a tech or ledge option, or simply always. The player picks one or more actions (weighted), a follow-up action to chain after the first, which situations trigger the mash, and optionally a different action set per situation (an "override"). Everything here runs for the CPU-operated fighter only; the player's own fighter is never affected.

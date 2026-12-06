@@ -9,6 +9,10 @@
 
 Shared definitions: `SPEC-cpu-01` (mash queue, external buffer entry, CPU predicate, predicates "shielding", "in shieldstun", "in parry", "was airborne", "idle", "in hitstun"), `SPEC-cpu-07` (frame counters, reset bundle). The `Direction` list and its angles are in `SPEC-cpu-02` §2.
 
+## Current implementation (2026-12-05)
+
+A no-hit trigger such as Close can schedule a mapped reaction while the CPU holds shield. The game's guard continuation runs first, and the callback returns its result unchanged. Observation of the exit from GuardDamage drives shield-hit accounting and schedules eligible Shieldstun responses through the existing buffer. OoS Offset and Reaction Time apply to those hits. The direct dodge and roll status requests described below are historical. The game interprets the mapped guard and stick inputs.
+
 ## 1. Purpose (one paragraph)
 
 The practice CPU holds its shield so the player can practise pressure, with the shield optionally immune to damage or decay; after a chosen number of hits on shield and a chosen reaction time, it acts out of shield with the mash action (or a shieldstun-specific override), including rolls, spot dodges, jumps, aerials, up specials and up smashes that need the shield dropped or cancelled; and it can tilt its shield in a fixed direction.
