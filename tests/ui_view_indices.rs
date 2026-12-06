@@ -23,7 +23,7 @@ pub mod nn { pub mod ui2d {
         pub scale_x: f32, pub scale_y: f32,
     }
     impl Pane { pub fn set_visible(&mut self, on: bool) { self.flags = u8::from(on); } }
-    pub enum PaneFlag { IsGlobalMatrixDirty = 1 }
+    pub enum PaneFlag { Visible = 0, IsGlobalMatrixDirty = 1 }
     #[repr(C)] pub struct Picture {
         pub pane: Pane, pub vertex_colors: [[u8; 4]; 4], pub uv: [[f32; 2]; 4],
     }
