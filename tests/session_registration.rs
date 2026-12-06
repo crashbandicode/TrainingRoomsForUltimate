@@ -628,3 +628,19 @@ fn hide_cursor_returns_to_the_original_native_object_and_preserves_its_unrelated
     ordered(fun(&graph, "cpu::entry_departed"), &["hide_cpu::entry_departed(owner)", "role_adapter::entry_departed"]);
     ordered(fun(&graph, "hide_cpu::end_practice"), &["tags::end(owner)", "restore()"]);
 }
+
+#[test]
+fn tech_hold_restore_and_shared_launch_revalidate_after_each_native_mutation() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "cpu::on_frame"), &["let origin =", "original(a0", "tech_adapter::frame(a0, receipt, origin)", "tech::frame(a0, origin)"]);
+    ordered(fun(&graph, "tech_adapter::current"), &["scene::receipt()", "player()?", "receipt == owned.receipt", "scene::receipt()"]);
+    ordered(fun(&graph, "tech_adapter::hold"), &["active(owned)?", "state_natives::set_sleep", "clear_speed_all(active(owned)?", "set_pos(active(owned)?", "set_lr(active(owned)?"]);
+    ordered(fun(&graph, "tech_adapter::restore_pending"), &["let body =", "current(owned)", "slot.is_none()", "position(body", "let damage =", "body()",
+        "state_natives::heal", "body()", "state_natives::add_damage", "body()", "set_situation_kind", "body()", "change_status_force"]);
+    let native = fun(&graph, "tech_launch_native::launch");
+    for act in ["state_natives::clear_speed_all", "state_natives::init_pos", "state_natives::set_lr", "state_natives::heal",
+        "state_natives::add_damage", "state_natives::set_situation_kind", "natives::tech_overwrite_reaction", "natives::set_float",
+        "let module =", "natives::set_hit_stop_frame", "natives::change_status_force"] {
+        assert!(find(&native.body, &format!("guard()?; {act}")).is_some(), "{act}");
+    }
+}

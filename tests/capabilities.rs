@@ -935,12 +935,12 @@ fn ui_tech_frame_is_once_after_adapter_and_independent_of_hitbox() {
         positions[0]
     };
     let hitbox = position("unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };");
-    let adapter = position("unsafe { super::tech_adapter::frame(a0, receipt) };");
-    let ui = position("unsafe { crate::runtime::features::tech::frame(a0) };");
+    let adapter = position("unsafe { super::tech_adapter::frame(a0, receipt, origin) };");
+    let ui = position("unsafe { crate::runtime::features::tech::frame(a0, origin) };");
     assert!(hitbox < adapter && adapter < ui);
     // The calls are sibling statements: no Hitbox condition encloses either Tech pass.
     // Checking the complete interval also rejects a newly inserted early return.
-    assert_eq!(&body[adapter..ui], callgraph::lex("unsafe { super::tech_adapter::frame(a0, receipt) };"));
+    assert_eq!(&body[adapter..ui], callgraph::lex("unsafe { super::tech_adapter::frame(a0, receipt, origin) };"));
     assert_eq!(&body[hitbox..adapter], callgraph::lex("unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };"));
     let (_, reached) = a.reach(frame);
     assert!(reached.contains("tech::frame"));
@@ -1263,7 +1263,7 @@ fn unbound_native_hitlag_cannot_construct_launch_adapter() {
         body.windows(wanted.len()).position(|w| w == wanted.as_slice())
             .unwrap_or_else(|| panic!("missing native hitlag admission: {snippet}"))
     };
-    assert!(at("let Some(hitlag) = HITLAG.get().copied() else { return; };") < at("Adapter::new(hitlag)"));
+    assert!(at("let Some(hitlag) = HITLAG.get().copied() else { return; };") < at("Adapter::new(hitlag, origin)"));
     let runtime = std::fs::read_to_string("src/runtime/features/tech.rs").unwrap();
     assert!(runtime.contains("static HITLAG: OnceLock<HitlagResolver> = OnceLock::new()"));
 }

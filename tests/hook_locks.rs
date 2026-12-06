@@ -1151,7 +1151,7 @@ fn tech_callbacks_match_production_binding_and_model_calls() {
     let controller=compact(std::fs::read_to_string(root.join("src/model/tech/controller.rs")).unwrap());
     let cpu=compact(std::fs::read_to_string(root.join("src/runtime/features/cpu.rs")).unwrap());
     let adapter=compact(std::fs::read_to_string(root.join("src/runtime/features/tech_adapter.rs")).unwrap());
-    for call in ["Controller::tick(&mutrun.controller,&mutrun.adapter,", "run.controller.place(&mutrun.adapter,setup)", "run.controller.stop(&mutrun.adapter)", "Adapter::new(hitlag)", "HITLAG.get().copied()", "HITLAG.set(resolver)"] {
+    for call in ["Controller::tick(&mutrun.controller,&mutrun.adapter,", "run.controller.place(&mutrun.adapter,setup)", "run.controller.stop(&mutrun.adapter)", "Adapter::new(hitlag,origin)", "HITLAG.get().copied()", "HITLAG.set(resolver)"] {
         assert!(ui.contains(call),"production callback mapping changed: {call}");
     }
     for call in ["launcher.place(setup.launch)?", "launcher.attempt()", "launcher.restore()", "launcher.launch()?"] {

@@ -104,7 +104,7 @@ fn launch_resolves_after_owned_hold_without_owning_mutex() {
     assert!(launch[..resolve].contains("drop(slot)"));
     let rest=&launch[resolve..];
     assert!(rest.find("OWNED.try_lock()").unwrap()<rest.find("owned.phase = Phase::Flying").unwrap());
-    assert!(rest.find("held_context(accessor)? != context").unwrap()<rest.find("set_sleep(accessor, false)").unwrap());
+    assert!(rest.find("held_context(accessor)? != context").unwrap()<rest.find("set_sleep(active(owned)?, false)").unwrap());
     assert!(!launch.contains("owned.prepared.stop"));
     let place=&source[source.find("    fn place(&mut self").unwrap()..source.find("    fn launch(&mut self)").unwrap()];
     assert!(place.contains("hold(accessor, owned)"));

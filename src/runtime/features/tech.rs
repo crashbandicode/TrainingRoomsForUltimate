@@ -658,14 +658,15 @@ fn with_practice_frame(
 
 /// P1 post-native pass. The caller supplies the live fighter; no pointer survives
 /// this call. Ice Climbers' secondary body is excluded by the native partner id.
-pub unsafe fn frame(fighter: usize) {
+pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Session>) {
     if !super::tech_adapter::tech_ready() {
         return;
     }
     if !super::cpu::TECH_INIT.ready() || TUMBLE_IDS.get().is_none() {
         return;
     }
-    let owner = crate::runtime::scene::PRACTICE.current().map_or(0, |s| s.serial());
+    let Some(origin) = origin.filter(|s| crate::runtime::scene::receipt() == Some(*s)) else { return };
+    let owner = origin.serial();
     if LIVE_SESSION.with(|held| held.replace(owner) != owner) {
         LIVE.with(|slot| { slot.borrow_mut().take(); });
     }
@@ -730,6 +731,8 @@ pub unsafe fn frame(fighter: usize) {
     // The running session's camera (latched at its Start, like every other setting), the published one before a run.
     let mut camera = config.camera;
     with_practice_frame(&mut view, open, |slot, view| {
+        if crate::runtime::scene::receipt() != Some(origin) { return; }
+        if slot.as_ref().is_some_and(|run| run.adapter.session != origin) { *slot = None; }
         if stop {
             RESET.fetch_and(!RESET_RUN, Ordering::Release);
             view.start = false;
@@ -753,7 +756,7 @@ pub unsafe fn frame(fighter: usize) {
                 return;
             };
             *slot = Some(Practice {
-                adapter: Adapter::new(hitlag),
+                adapter: Adapter::new(hitlag, origin),
                 controller: Controller::IDLE,
                 config,
                 pending: false,

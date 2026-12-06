@@ -8,6 +8,7 @@ use crate::model::tech_launch::{
     Launcher, Surface, Vec2,
 };
 use crate::runtime::game::natives;
+use crate::runtime::scene;
 use crate::runtime::state_natives::{self, Vector3f};
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -61,6 +62,7 @@ struct Prepared {
 }
 #[derive(Clone, Copy)]
 struct Owned {
+    session: scene::Session,
     owner: u64,
     receipt: FrameReceipt,
     accessor_token: usize,
@@ -119,6 +121,7 @@ pub(crate) unsafe fn mash_guard(accessor: usize) -> Option<bool> {
 /// Construct and use only on the native game thread. Rc marker prevents thread transfer.
 /// place may replace a completed attempt; the first saved pose survives until restore.
 pub struct Adapter {
+    pub(super) session: scene::Session,
     owner: u64,
     acquired: bool,
     last_attempt: Attempt,
@@ -152,8 +155,9 @@ impl Adapter {
     }
 
     /// Caller must be on the game thread and supply the core's verified hitlag resolver.
-    pub unsafe fn new(hitlag: HitlagResolver) -> Self {
+    pub unsafe fn new(hitlag: HitlagResolver, session: scene::Session) -> Self {
         Self {
+            session,
             owner: NEXT.fetch_add(1, Ordering::Relaxed),
             acquired: false,
             last_attempt: Attempt::IDLE,
@@ -173,11 +177,23 @@ unsafe fn player() -> Result<(usize, FrameReceipt), Error> {
     Ok((accessor, receipt))
 }
 unsafe fn current(owned: Owned) -> Result<usize, Error> {
+    if scene::receipt() != Some(owned.session) { return Err(Error::NoPlayer); }
     let (accessor, receipt) = player()?;
-    (receipt == owned.receipt && accessor == owned.accessor_token)
+    (receipt == owned.receipt && accessor == owned.accessor_token && scene::receipt() == Some(owned.session))
         .then_some(accessor)
         .ok_or(Error::NoPlayer)
 }
+/// Validate the exact native attempt again after any reentrant call.
+unsafe fn active(owned: Owned) -> Result<usize, Error> {
+    let accessor = current(owned)?;
+    let slot = OWNED.try_lock().ok_or(Error::Busy)?;
+    slot.filter(|r| r.owner == owned.owner && r.attempt.id == owned.attempt.id && r.phase == owned.phase)
+        .ok_or(Error::NotPlaced)?;
+    if RESTORE.load(Ordering::Acquire) == owned.owner || super::states::is_loading()
+        || YIELD_TO_STATE.load(Ordering::Acquire) || !scene::PRACTICE.owns(owned.session) { return Err(Error::Busy); }
+    Ok(accessor)
+}
+
 /// Opaque equality token, never a retained live pointer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct HeldContext {
@@ -274,30 +290,33 @@ unsafe fn prepare(
         ],
     })
 }
-unsafe fn position(accessor: usize, pos: Vec2, facing: f32) {
-    state_natives::clear_speed_all(accessor);
+unsafe fn position(body: impl Fn() -> Result<usize, Error>, pos: Vec2, facing: f32) -> Result<(), Error> {
+    state_natives::clear_speed_all(body()?);
     state_natives::init_pos(
-        accessor,
+        body()?,
         &Vector3f {
             x: pos.x,
             y: pos.y,
             z: 0.0,
         },
     );
-    state_natives::set_lr(accessor, facing);
+    state_natives::set_lr(body()?, facing);
+    Ok(())
 }
-unsafe fn hold(accessor: usize, owned: Owned) {
+unsafe fn hold(accessor: usize, owned: Owned) -> Result<(), Error> {
+    if active(owned)? != accessor { return Err(Error::NoPlayer); }
     state_natives::set_sleep(accessor, true);
-    state_natives::clear_speed_all(accessor);
+    state_natives::clear_speed_all(active(owned)?);
     state_natives::set_pos(
-        accessor,
+        active(owned)?,
         &Vector3f {
             x: owned.launch.start.x,
             y: owned.launch.start.y,
             z: 0.0,
         },
     );
-    state_natives::set_lr(accessor, owned.launch.facing);
+    state_natives::set_lr(active(owned)?, owned.launch.facing);
+    Ok(())
 }
 impl Launcher for Adapter {
     type Error = Error;
@@ -309,22 +328,28 @@ impl Launcher for Adapter {
             if super::states::is_loading() || YIELD_TO_STATE.load(Ordering::Acquire) {
                 return Err(Error::Busy);
             }
+            if scene::receipt() != Some(self.session) { return Err(Error::NoPlayer); }
             let (accessor, receipt) = player()?;
-            let prepared = prepare(accessor, launch)?;
-            let mut slot = OWNED.try_lock().ok_or(Error::Busy)?;
-            let saved = match *slot {
-                Some(old) if old.owner != self.owner || old.phase == Phase::Yielded => {
+            let body = || {
+                let (live, frame) = player()?;
+                (live == accessor && frame == receipt && scene::receipt() == Some(self.session))
+                    .then_some(live).ok_or(Error::NoPlayer)
+            };
+            let prepared = prepare(body()?, launch)?;
+            let previous = *OWNED.try_lock().ok_or(Error::Busy)?;
+            let saved = match previous {
+                Some(old) if old.session == self.session && (old.owner != self.owner || old.phase == Phase::Yielded) => {
                     return Err(Error::Busy)
                 }
-                Some(old) if old.receipt == receipt && old.accessor_token == accessor => old.saved,
+                Some(old) if old.session == self.session && old.receipt == receipt && old.accessor_token == accessor => old.saved,
                 _ => Saved {
                     position: Vec2 {
-                        x: natives::pos_x(accessor),
-                        y: natives::pos_y(accessor),
+                        x: natives::pos_x(body()?),
+                        y: natives::pos_y(body()?),
                     },
-                    facing: natives::lr(accessor),
-                    percent: natives::damage(accessor, 0),
-                    grounded: natives::is_grounded(accessor),
+                    facing: natives::lr(body()?),
+                    percent: natives::damage(body()?, 0),
+                    grounded: natives::is_grounded(body()?),
                 },
             };
             if !saved.position.x.is_finite()
@@ -334,7 +359,13 @@ impl Launcher for Adapter {
             {
                 return Err(Error::NativeValue);
             }
+            body()?;
+            let mut slot = OWNED.try_lock().ok_or(Error::Busy)?;
+            let identity = |o: Owned| (o.owner, o.attempt.id, o.phase);
+            if previous.map(identity) != slot.map(identity) || !scene::PRACTICE.owns(self.session)
+                || super::states::is_loading() || YIELD_TO_STATE.load(Ordering::Acquire) { return Err(Error::Busy); }
             let owned = Owned {
+                session: self.session,
                 owner: self.owner,
                 receipt,
                 accessor_token: accessor,
@@ -352,8 +383,8 @@ impl Launcher for Adapter {
             RESTORE
                 .compare_exchange(self.owner, 0, Ordering::AcqRel, Ordering::Acquire)
                 .ok();
-            position(accessor, launch.start, launch.facing);
-            hold(accessor, owned);
+            position(|| active(owned), launch.start, launch.facing)?;
+            hold(accessor, owned)?;
             Ok(())
         }
     }
@@ -393,7 +424,7 @@ impl Launcher for Adapter {
             owned.phase = Phase::Flying;
             *slot = Some(owned);
             drop(slot); // DI hook can read ownership during native init/release.
-            state_natives::set_sleep(accessor, false);
+            state_natives::set_sleep(active(owned)?, false);
             let plan = super::tech_launch_native::Plan {
                 start: owned.launch.start,
                 facing: owned.launch.facing,
@@ -404,14 +435,15 @@ impl Launcher for Adapter {
                 reserve_lr: Some(owned.launch.reserve_damage_lr()),
                 ground_to_air: owned.launch.ground_to_air(),
             };
-            if let Err(error) = super::tech_launch_native::launch(accessor, plan, |moment| {
+            if let Err(error) = super::tech_launch_native::launch(accessor, plan, || active(owned) == Ok(accessor), |moment| {
                 if let super::tech_launch_native::Moment::Stop {
                     stopped: true,
                     damage: true,
                 } = moment
                 {
                     let mut slot = OWNED.try_lock()?;
-                    let active = slot.as_mut().filter(|x| x.owner == self.owner)?;
+                    let active = slot.as_mut().filter(|x| x.owner == self.owner && x.attempt.id == owned.attempt.id
+                        && scene::PRACTICE.owns(owned.session))?;
                     active.attempt.launched();
                 }
                 Some(())
@@ -447,7 +479,7 @@ impl Launcher for Adapter {
         {
             self.acquired = false;
             unsafe {
-                restore_pending();
+                restore_pending(self.session);
             }
         }
     }
@@ -484,7 +516,7 @@ impl Drop for Adapter {
         self.restore();
     }
 }
-unsafe fn restore_pending() {
+unsafe fn restore_pending(origin: scene::Session) {
     let owner = RESTORE.load(Ordering::Acquire);
     if owner == 0 {
         return;
@@ -498,6 +530,8 @@ unsafe fn restore_pending() {
             .ok();
         return;
     };
+    if owned.session != origin { return; }
+    let allocation = NEXT.load(Ordering::Acquire);
     let accessor = current(owned);
     if accessor == Err(Error::Busy) {
         return;
@@ -517,14 +551,25 @@ unsafe fn restore_pending() {
     RESTORE
         .compare_exchange(owner, 0, Ordering::AcqRel, Ordering::Acquire)
         .ok();
-    if let Ok(accessor) = accessor {
+    if accessor.is_ok() {
+        let body = || {
+            let accessor = current(owned)?;
+            let slot = OWNED.try_lock().ok_or(Error::Busy)?;
+            (slot.is_none() && NEXT.load(Ordering::Acquire) == allocation && scene::PRACTICE.owns(owned.session)).then_some(accessor).ok_or(Error::Busy)
+        };
+        let Ok(accessor) = body() else { return };
         state_natives::set_sleep(accessor, false);
         if owned.phase == Phase::Yielded || super::states::is_loading() {
             return;
         }
-        position(accessor, owned.saved.position, owned.saved.facing);
-        state_natives::heal(accessor, -natives::damage(accessor, 0));
+        if position(body, owned.saved.position, owned.saved.facing).is_err() { return; }
+        let Ok(accessor) = body() else { return };
+        let damage = natives::damage(accessor, 0);
+        let Ok(accessor) = body() else { return };
+        state_natives::heal(accessor, -damage);
+        let Ok(accessor) = body() else { return };
         state_natives::add_damage(accessor, owned.saved.percent);
+        let Ok(accessor) = body() else { return };
         state_natives::set_situation_kind(
             accessor,
             if owned.saved.grounded {
@@ -533,6 +578,7 @@ unsafe fn restore_pending() {
                 owned.prepared.air
             },
         );
+        let Ok(accessor) = body() else { return };
         natives::change_status_force(
             accessor,
             if owned.saved.grounded {
@@ -545,10 +591,11 @@ unsafe fn restore_pending() {
     }
 }
 /// Existing post-native P1 callback; sleep only pauses animcmd, so hold position every frame.
-pub(super) unsafe fn frame(fighter: usize, receipt: Option<FrameReceipt>) {
+pub(super) unsafe fn frame(fighter: usize, receipt: Option<FrameReceipt>, origin: Option<scene::Session>) {
     if !tech_ready() {
         return;
     }
+    let Some(origin) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
     if fighter == 0 || ((fighter + 0x10) as *const i32).read() != 0 {
         return;
     }
@@ -559,14 +606,14 @@ pub(super) unsafe fn frame(fighter: usize, receipt: Option<FrameReceipt>) {
     if YIELD_TO_STATE.load(Ordering::Acquire) {
         if let Some(mut slot) = OWNED.try_lock() {
             if let Some(owned) = slot.as_mut() {
-                owned.phase = Phase::Yielded;
+                if owned.session == origin { owned.phase = Phase::Yielded; }
             }
             YIELD_TO_STATE.store(false, Ordering::Release);
         } else {
             return;
         }
     }
-    restore_pending();
+    restore_pending(origin);
     let Some(mut slot) = OWNED.try_lock() else {
         return;
     };
@@ -577,8 +624,8 @@ pub(super) unsafe fn frame(fighter: usize, receipt: Option<FrameReceipt>) {
     if fresh == Err(Error::Busy) {
         return;
     }
-    if receipt != Some(owned.receipt) || fresh.is_err() {
-        *slot = None;
+    if origin != owned.session || receipt != Some(owned.receipt) || fresh.is_err() {
+        if owned.session == origin || !scene::PRACTICE.owns(owned.session) { *slot = None; }
         return;
     }
     if owned.phase == Phase::Flying {
@@ -593,13 +640,14 @@ pub(super) unsafe fn frame(fighter: usize, receipt: Option<FrameReceipt>) {
     drop(slot);
     if owned.phase == Phase::Yielded {
         if let Some(mut slot) = OWNED.try_lock() {
-            if slot.is_some_and(|x| x.owner == owned.owner) {
-                state_natives::set_sleep(natives::fighter_accessor(fighter), false);
+            if slot.is_some_and(|x| x.owner == owned.owner && x.attempt.id == owned.attempt.id) {
                 *slot = None;
+                drop(slot);
+                if let Ok(accessor) = current(owned) { state_natives::set_sleep(accessor, false); }
             }
         }
     } else if owned.phase == Phase::Held {
-        hold(natives::fighter_accessor(fighter), owned);
+        let _ = hold(natives::fighter_accessor(fighter), owned);
     }
     deliver_decision();
 }
