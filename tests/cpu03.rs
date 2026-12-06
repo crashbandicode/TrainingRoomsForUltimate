@@ -618,6 +618,36 @@ fn a_cpu_take_delivers_inward_jump_and_outward_pads_through_wait_or_delay() {
     }
 }
 
+#[test]
+fn cpu_playback_keeps_both_stick_axes_with_crouch_and_shield_tilt_enabled() {
+    use model::cpu::role::Scene;
+    for scene in [Scene::Training, Scene::Lobby] {
+        let (mut cpu, _) = cpu_with(CpuSettings::from_snapshot(&Snapshot::factory()));
+        cpu.scene = scene;
+        cpu.settings.crouch = true;
+        let primary = i32::from(cpu.primary_entry());
+        let key = FighterKey::new(primary, false).unwrap();
+        let other = FighterKey::new(primary + 1, false).unwrap();
+        for body in [key, other] {
+            cpu.fighters[body.index()].seen.status = WAIT;
+            cpu.fighters[body.index()].shield.tilt = Some(2);
+        }
+        let tilt = cpu.shield_tilt_stick(key, 10.0, 0.0).unwrap();
+        assert_eq!(cpu.crouch_stick(key), Some(-1.0));
+        for override_playback in [false, true] {
+            cpu.playback.running = true;
+            cpu.settings.override_playback = override_playback;
+            assert_eq!(cpu.crouch_stick(key), None, "recorded CPU stick belongs to playback");
+            assert_eq!(cpu.shield_tilt_stick(key, 10.0, 0.0), None);
+            assert_eq!(cpu.crouch_stick(other), Some(-1.0));
+            assert_eq!(cpu.shield_tilt_stick(other, 10.0, 0.0), Some(tilt));
+        }
+        cpu.playback.running = false;
+        assert_eq!(cpu.crouch_stick(key), Some(-1.0));
+        assert_eq!(cpu.shield_tilt_stick(key, 10.0, 0.0), Some(tilt));
+    }
+}
+
 /// rc.9: this module's cases in one table. Each case runs on its own thread, as the test harness ran it.
 #[test]
 fn case_table() {
