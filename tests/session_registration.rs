@@ -475,7 +475,9 @@ fn character_resource_requests_check_the_producer_receipt_at_ordinary_exact_and_
         }
     }
     let sources = include_str!("../src/runtime/roster/character_sources.rs");
-    in_order(sources, "unsafe fn prepare_with(", &["scene::receipt() != Some(origin)", "scene::PRACTICE.owns(origin)",
+    in_order(sources, "fn adopt(&mut self, origin: Session)", &["scene::PRACTICE.owns(origin)", "self.intent_owner != Some(origin)",
+        "self.wants.fill(None)", "self.preload_failed = 0", "self.failed = 0", "self.creation_hold = None", "capacity.attempted = None"]);
+    in_order(sources, "unsafe fn prepare_with(", &["scene::receipt() != Some(origin)", "state.adopt(origin)",
         "state.wants[channel] = Some(wanted)", "scene::PRACTICE.owns(origin)", "state.book.acquire"]);
     in_order(sources, "unsafe fn service_load(", &["wanted.origin != origin", "scene::receipt() != Some(origin)",
         "scene::PRACTICE.owns(origin)", "state.book.begin_install", "mii_managed_helper::install(origin, load.source())",

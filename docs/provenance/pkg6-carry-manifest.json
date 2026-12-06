@@ -17517,7 +17517,7 @@
    "dest": "src/runtime/roster/character_sources.rs",
    "crate": "root",
    "src_sha256": "6c3fe37031f02ee3c3891943600223546804839ee1ee6af103346710f4fb1514",
-   "dest_sha256": "f554064d8d6e78d2e31a009b67d2409d7afea20dc89c2685f5bab090823b8878",
+   "dest_sha256": "049ceba803f07770ab15ef582ee1a052d91849a1e283e8caeeccdaea365198b2",
    "edits": [
     {
      "delete_from": "/// Skip plugin automations for an owned helper body.",
@@ -20465,6 +20465,56 @@
      "reason": "Bind deferred Mii helper publication to the originating source request.",
      "old": "    if !state.capacities[index].origin.is_some_and(|s| scene::PRACTICE.owns(s)) || !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {\n        return None;\n    }\n    let source = state.sources[slot].filter(|source| state.book.is_current(source.token.epoch())\n        && source.token.entry() == NativeEntry(value.entry as u64))?;\n    let ready = state.book.phase(slot) == Ok(Phase::Ready) && source.install.is_none();\n    let leased = state.leases.iter().flatten().any(|live| live.source == source.token);\n    let requested = state.wants.iter().flatten().any(|want| want.kind == source.kind);\n",
      "new": "    if !state.capacities[index].origin.is_some_and(|s| scene::PRACTICE.owns(s)) || !state.book.is_current(epoch) || value.entry == 0 || value.entry_destroyed || value.owner_retired {\n        return None;\n    }\n    let source = state.sources[slot].filter(|source| Some(source.origin) == state.capacities[index].origin\n        && state.book.is_current(source.token.epoch()) && source.token.entry() == NativeEntry(value.entry as u64))?;\n    let ready = state.book.phase(slot) == Ok(Phase::Ready) && source.install.is_none();\n    let leased = state.leases.iter().flatten().any(|live| live.source == source.token);\n    let requested = state.wants.iter().flatten().any(|want| want.kind == source.kind);\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "    let index = slot as usize;\n    let prior_first = prior_first.0;\n    let initial = {\n        let state = STATE.lock();\n        // Idle: no native snapshots, log formatting, or allocation.\n        // Per-slot: a want this helper may take is not hidden by an earlier avoided want.\n        let Some(request) = selected_request(&state, slot, false) else {\n",
+     "new": "    let index = slot as usize;\n    let prior_first = prior_first.0;\n    let initial = {\n        let mut state = STATE.lock();\n        if !state.adopt(origin) { return; }\n        // Idle: no native snapshots, log formatting, or allocation.\n        // Per-slot: a want this helper may take is not hidden by an earlier avoided want.\n        let Some(request) = selected_request(&state, slot, false) else {\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "        Err(refusal)=>{\n            let first={\n                let mut state=STATE.lock();\n                state.capacities[index].stable=None;\n                // lobby-preload D: the readiness line counts what the scene holds while this stands.\n                let position=crate::engine::preload::cycle_preload_capacity::extra_slots(backend).iter()\n",
+     "new": "        Err(refusal)=>{\n            let first={\n                let mut state=STATE.lock();\n                if !scene::PRACTICE.owns(origin) { return; }\n                state.capacities[index].stable=None;\n                // lobby-preload D: the readiness line counts what the scene holds while this stands.\n                let position=crate::engine::preload::cycle_preload_capacity::extra_slots(backend).iter()\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "    }\n    let mut state = STATE.lock();\n    let mut registry = coexist::registry();\n    state.wants = [None; CHANNELS];\n    state.preload = [None; crate::runtime::roster::cycle_preload::MAX_TARGETS];\n    state.preload_failed = 0;\n",
+     "new": "    }\n    let mut state = STATE.lock();\n    let mut registry = coexist::registry();\n    state.intent_owner = None;\n    state.wants = [None; CHANNELS];\n    state.preload = [None; crate::runtime::roster::cycle_preload::MAX_TARGETS];\n    state.preload_failed = 0;\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "            state.leases[index] = Some(live);\n            continue;\n        }\n        if !scene::PRACTICE.owns(live.origin) || !consumer_alive(live.consumer, &mut hats) {\n            state.book.release(live.token);\n            state.leases[index] = None;\n        }\n",
+     "new": "            state.leases[index] = Some(live);\n            continue;\n        }\n        // An issued hat, item or render may still hold its native resource\n        // when practice closes without native destruction. Its old lease\n        // cannot authorize new work; only the actual consumer releases it.\n        if !consumer_alive(live.consumer, &mut hats) {\n            state.book.release(live.token);\n            state.leases[index] = None;\n        }\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "pub fn portrait_lease_valid(lease: Lease, holder: Holder) -> bool {\n    let state = STATE.lock();\n    scene::PRACTICE.owns(lease.origin) && state.book.validate_lease(lease.token, holder)\n        && state.leases.iter().flatten().any(|live| live.token == lease.token)\n}\n\npub fn portrait_ready(lease: Lease, holder: Holder) -> Option<crate::engine::swap::source_lifetime::ReadyToken> {\n",
+     "new": "pub fn portrait_lease_valid(lease: Lease, holder: Holder) -> bool {\n    let state = STATE.lock();\n    scene::PRACTICE.owns(lease.origin) && state.book.validate_lease(lease.token, holder)\n        && state.leases.iter().flatten().any(|live| live.origin == lease.origin && live.token == lease.token)\n}\n\npub fn portrait_ready(lease: Lease, holder: Holder) -> Option<crate::engine::swap::source_lifetime::ReadyToken> {\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "\nfn retain(lease: Lease, consumer: Consumer) {\n    let mut state = STATE.lock();\n    if let Some(live) = state.leases.iter_mut().flatten().find(|live| live.token == lease.token) {\n        live.consumer = consumer;\n    }\n    drop(state);\n",
+     "new": "\nfn retain(lease: Lease, consumer: Consumer) {\n    let mut state = STATE.lock();\n    if let Some(live) = state.leases.iter_mut().flatten().find(|live| live.origin == lease.origin && live.token == lease.token) {\n        live.consumer = consumer;\n    }\n    drop(state);\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "    } else {None};\n    let wanted = {\n        let mut state = STATE.lock();\n        if !scene::PRACTICE.owns(origin) { return Ok(None); }\n        if state.failed & kind_bit != 0 {\n            state.wants[channel] = None;\n            return Err(\"This character's resources failed to load in this practice session\");\n",
+     "new": "    } else {None};\n    let wanted = {\n        let mut state = STATE.lock();\n        if !state.adopt(origin) { return Ok(None); }\n        if state.failed & kind_bit != 0 {\n            state.wants[channel] = None;\n            return Err(\"This character's resources failed to load in this practice session\");\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "    // consumer request. A speculative Mii never substitutes another appearance.\n    let targets=targets.map(|target|target.and_then(|target| helper_target(target)));\n    let mut state=STATE.lock();\n    if !scene::PRACTICE.owns(origin) || !state.book.is_current(epoch) {return;}\n    let plan=targets.map(|t|t.filter(|t|(state.preload_failed|state.failed) & (1u128<<t.kind)==0)\n        .map(|t|Want {origin, epoch:state.book.epoch(),kind:t.kind,configuration:t.configuration,\n            avoid:0}));\n",
+     "new": "    // consumer request. A speculative Mii never substitutes another appearance.\n    let targets=targets.map(|target|target.and_then(|target| helper_target(target)));\n    let mut state=STATE.lock();\n    if !state.adopt(origin) || !state.book.is_current(epoch) {return;}\n    let plan=targets.map(|t|t.filter(|t|(state.preload_failed|state.failed) & (1u128<<t.kind)==0)\n        .map(|t|Want {origin, epoch:state.book.epoch(),kind:t.kind,configuration:t.configuration,\n            avoid:0}));\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "    reported_give_back: ReportedMarks,\n}\n\nstatic STATE: Mutex<State> = Mutex::new(State {\n    book: SourceBook::new(),\n    sources: [None; 8],\n    wants: [None; CHANNELS],\n",
+     "new": "    reported_give_back: ReportedMarks,\n}\n\nimpl State {\n    /// A waiting practice can stop without destroying its native entries.\n    /// Clear our scheduler's decisions for the next run. An already issued\n    /// install or retained native consumer stays pinned until it actually ends.\n    fn adopt(&mut self, origin: Session) -> bool {\n        if !scene::PRACTICE.owns(origin) { return false; }\n        if self.intent_owner != Some(origin) {\n            self.intent_owner = Some(origin);\n            self.wants.fill(None);\n            self.refusals.fill(None);\n            self.preload.fill(None);\n            self.preload_purpose.fill(None);\n            self.preload_failed = 0;\n            self.preload_settled = false;\n            self.failed = 0;\n            self.creation_hold = None;\n            self.give_back = None;\n            self.reported_give_back = ReportedMarks::EMPTY;\n            for capacity in &mut self.capacities {\n                capacity.stable = None;\n                capacity.first_load = None;\n                capacity.attempted = None;\n                capacity.waiting = Waiting::NEW;\n            }\n        }\n        true\n    }\n}\n\nstatic STATE: Mutex<State> = Mutex::new(State {\n    intent_owner: None,\n    book: SourceBook::new(),\n    sources: [None; 8],\n    wants: [None; CHANNELS],\n"
+    },
+    {
+     "reason": "Retire old resource scheduling intents without releasing the physical data of a live native consumer.",
+     "old": "}\n\nstruct State {\n    book: SourceBook<8, LEASES>,\n    sources: [Option<Source>; 8],\n    wants: [Option<Want>; CHANNELS],\n",
+     "new": "}\n\nstruct State {\n    intent_owner: Option<Session>,\n    book: SourceBook<8, LEASES>,\n    sources: [Option<Source>; 8],\n    wants: [Option<Want>; CHANNELS],\n"
     }
    ]
   },

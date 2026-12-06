@@ -152,6 +152,7 @@ struct LiveLease {
 }
 
 struct State {
+    intent_owner: Option<Session>,
     book: SourceBook<8, LEASES>,
     sources: [Option<Source>; 8],
     wants: [Option<Want>; CHANNELS],
@@ -174,7 +175,37 @@ struct State {
     reported_give_back: ReportedMarks,
 }
 
+impl State {
+    /// A waiting practice can stop without destroying its native entries.
+    /// Clear our scheduler's decisions for the next run. An already issued
+    /// install or retained native consumer stays pinned until it actually ends.
+    fn adopt(&mut self, origin: Session) -> bool {
+        if !scene::PRACTICE.owns(origin) { return false; }
+        if self.intent_owner != Some(origin) {
+            self.intent_owner = Some(origin);
+            self.wants.fill(None);
+            self.refusals.fill(None);
+            self.preload.fill(None);
+            self.preload_purpose.fill(None);
+            self.preload_failed = 0;
+            self.preload_settled = false;
+            self.failed = 0;
+            self.creation_hold = None;
+            self.give_back = None;
+            self.reported_give_back = ReportedMarks::EMPTY;
+            for capacity in &mut self.capacities {
+                capacity.stable = None;
+                capacity.first_load = None;
+                capacity.attempted = None;
+                capacity.waiting = Waiting::NEW;
+            }
+        }
+        true
+    }
+}
+
 static STATE: Mutex<State> = Mutex::new(State {
+    intent_owner: None,
     book: SourceBook::new(),
     sources: [None; 8],
     wants: [None; CHANNELS],
@@ -568,7 +599,7 @@ pub(crate) unsafe fn set_preload_plan(origin: Session, epoch:SceneEpoch,targets:
     // consumer request. A speculative Mii never substitutes another appearance.
     let targets=targets.map(|target|target.and_then(|target| helper_target(target)));
     let mut state=STATE.lock();
-    if !scene::PRACTICE.owns(origin) || !state.book.is_current(epoch) {return;}
+    if !state.adopt(origin) || !state.book.is_current(epoch) {return;}
     let plan=targets.map(|t|t.filter(|t|(state.preload_failed|state.failed) & (1u128<<t.kind)==0)
         .map(|t|Want {origin, epoch:state.book.epoch(),kind:t.kind,configuration:t.configuration,
             avoid:0}));
@@ -1036,7 +1067,7 @@ unsafe fn prepare_with(
     } else {None};
     let wanted = {
         let mut state = STATE.lock();
-        if !scene::PRACTICE.owns(origin) { return Ok(None); }
+        if !state.adopt(origin) { return Ok(None); }
         if state.failed & kind_bit != 0 {
             state.wants[channel] = None;
             return Err("This character's resources failed to load in this practice session");
@@ -1210,7 +1241,7 @@ pub fn release(lease: Lease) {
 
 fn retain(lease: Lease, consumer: Consumer) {
     let mut state = STATE.lock();
-    if let Some(live) = state.leases.iter_mut().flatten().find(|live| live.token == lease.token) {
+    if let Some(live) = state.leases.iter_mut().flatten().find(|live| live.origin == lease.origin && live.token == lease.token) {
         live.consumer = consumer;
     }
     drop(state);
@@ -1242,7 +1273,7 @@ pub fn retain_portrait(lease: Lease) {
 pub fn portrait_lease_valid(lease: Lease, holder: Holder) -> bool {
     let state = STATE.lock();
     scene::PRACTICE.owns(lease.origin) && state.book.validate_lease(lease.token, holder)
-        && state.leases.iter().flatten().any(|live| live.token == lease.token)
+        && state.leases.iter().flatten().any(|live| live.origin == lease.origin && live.token == lease.token)
 }
 
 pub fn portrait_ready(lease: Lease, holder: Holder) -> Option<crate::engine::swap::source_lifetime::ReadyToken> {
@@ -1657,7 +1688,10 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             state.leases[index] = Some(live);
             continue;
         }
-        if !scene::PRACTICE.owns(live.origin) || !consumer_alive(live.consumer, &mut hats) {
+        // An issued hat, item or render may still hold its native resource
+        // when practice closes without native destruction. Its old lease
+        // cannot authorize new work; only the actual consumer releases it.
+        if !consumer_alive(live.consumer, &mut hats) {
             state.book.release(live.token);
             state.leases[index] = None;
         }
@@ -1676,6 +1710,7 @@ pub fn scene_changed() {
     }
     let mut state = STATE.lock();
     let mut registry = coexist::registry();
+    state.intent_owner = None;
     state.wants = [None; CHANNELS];
     state.preload = [None; crate::runtime::roster::cycle_preload::MAX_TARGETS];
     state.preload_failed = 0;
@@ -2157,6 +2192,7 @@ unsafe fn create_capacity(origin: Session, ctx:&ServiceEntryContext,entry:*const
         Err(refusal)=>{
             let first={
                 let mut state=STATE.lock();
+                if !scene::PRACTICE.owns(origin) { return; }
                 state.capacities[index].stable=None;
                 // lobby-preload D: the readiness line counts what the scene holds while this stands.
                 let position=crate::engine::preload::cycle_preload_capacity::extra_slots(backend).iter()
@@ -2385,7 +2421,8 @@ unsafe fn service_load(origin: Session, ctx: &ServiceEntryContext, entry: *mut u
     let index = slot as usize;
     let prior_first = prior_first.0;
     let initial = {
-        let state = STATE.lock();
+        let mut state = STATE.lock();
+        if !state.adopt(origin) { return; }
         // Idle: no native snapshots, log formatting, or allocation.
         // Per-slot: a want this helper may take is not hidden by an earlier avoided want.
         let Some(request) = selected_request(&state, slot, false) else {
