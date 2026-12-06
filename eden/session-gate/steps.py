@@ -566,7 +566,7 @@ def attended_observe(io, prior, deadline, first=False):
             raise RuntimeError("Stock bridge changed data without a fresh sample")
         gate = offline_gate(state)
         if gate and (not first or gate["screen"] == "main_menu") and (
-                state.clock[1] > prior.clock[1] or state.clock[2] > prior.clock[2]):
+                state.clock[1] > prior.clock[1] and state.clock[2] > prior.clock[2]):
             return state, gate
         time.sleep(.10)
     raise RuntimeError("No fresh stock Main, Rules, Stage Select or CSS gate")
@@ -583,6 +583,8 @@ def attended_tile(io, armed, gate, deadline):
         data = io.read(native_picker.TILE, remaining)
         native_picker.check_sample(data, native_picker.TILE, pending_placement=True, stepping=True)
     except (RuntimeError, TimeoutError):
+        if io.connection != armed.connection:
+            raise RuntimeError("Stock tile observation lost the armed bridge connection") from None
         return None
     native_picker.same_epoch(armed, data, in_flight=True)
     if data.values.get("screen") != kind:
@@ -658,7 +660,7 @@ def attended_stock(ctx, main, cue):
             if reply.is_symlink():
                 raise RuntimeError("Stock response must belong to the owned row directory")
             answered = json.loads(reply.read_bytes())
-            if (answered.get("id") != challenge["id"] or answered.get("sha256") != sha256
+            if (not isinstance(answered, dict) or answered.get("id") != challenge["id"] or answered.get("sha256") != sha256
                     or not isinstance(answered.get("description"), str) or not answered["description"].strip()):
                 raise RuntimeError("Stock response must attest this step's exact still and observed focus")
             if answered.get("press") == "abort":

@@ -26566,7 +26566,7 @@
    "dest": "src/runtime/mii/mii_ordinary_cpu.rs",
    "crate": "root",
    "src_sha256": "db7e15715560db924eba68ba570e97540f1b445b1cf4989a172c0426dd32c6ce",
-   "dest_sha256": "7d3a861ef0876181f5e318fcc6f1f3975d9287bb897e6f40d566702fa6d67200",
+   "dest_sha256": "ff055ac80ba084f0634438c345561a1992078c523e042f9fdefaa288ff5a8af4",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryCpu] {reason}\"); }",
@@ -28034,6 +28034,16 @@
      "old": "    if s.request.is_some() {s.reload_wait=ReloadWait::NEW;s.replay_result=None;true}",
      "new": "    s.request=s.request.map(|r|r.owned(Requester::RecordingSwitch));\n    if s.request.is_some() {s.reload_wait=ReloadWait::NEW;s.replay_result=None;true}",
      "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "find": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        refuse_request(queued, super::RECORDING_BUSY);\n        notify(Role::Cpu, super::RECORDING_BUSY.into());\n        return false;\n    }\n    let blocker=begin_blocker(queued.owner());\n    note_waiting(blocker);\n    if blocker.is_some() {return false;}\n",
+     "replace": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n",
+     "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
+    },
+    {
+     "find": "/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n",
+     "replace": "/// Keep the queued request and its refusal out of the large native snapshot frame.\n#[inline(never)]\nunsafe fn begin_admitted()->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        refuse_request(queued, super::RECORDING_BUSY);\n        notify(Role::Cpu, super::RECORDING_BUSY.into());\n        return false;\n    }\n    let blocker=begin_blocker(queued.owner());\n    note_waiting(blocker);\n    blocker.is_none()\n}\n\n/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n    if !begin_admitted() {return false;}\n",
+     "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
     }
    ]
   },
@@ -29037,7 +29047,7 @@
    "dest": "src/runtime/mii/mii_ordinary_player.rs",
    "crate": "root",
    "src_sha256": "73e84c925f3aaedd6c09fd082ba41364d160e8cca38cc604617d5fdc38431b8d",
-   "dest_sha256": "9436287dbdb275aa7d5cc952279a0552cff552d88118c76cdb395cdb21c34f9d",
+   "dest_sha256": "38dbc16565ecea99365bb4e907a1c12b4b8cb95004e37cb09c7d3ecd6d5e0305",
    "edits": [
     {
      "old": "fn note(reason:&str) { trace!(\"[MiiOrdinaryPlayer] {reason}\"); }",
@@ -30435,6 +30445,16 @@
      "old": "if !permitted(){return false;}",
      "new": "if !permitted(request.owner()){return false;}",
      "reason": "Use the same role-aware recording refusal for saved portraits, ordinary Mii requests and the native consumption step."
+    },
+    {
+     "find": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        clear_request(queued);\n        notify(Role::Player, super::RECORDING_BUSY.into());\n        return false;\n    }\n    if !permitted(queued.owner()) {return false;}\n",
+     "replace": "#[inline(never)]\nunsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {\n",
+     "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
+    },
+    {
+     "find": "/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n",
+     "replace": "/// Keep the queued request and its refusal out of the large native snapshot frame.\n#[inline(never)]\nunsafe fn begin_admitted()->bool {\n    let Some(queued) = STATE.lock().request else { return false; };\n    if super::recording_blocks(queued.owner()) {\n        clear_request(queued);\n        notify(Role::Player, super::RECORDING_BUSY.into());\n        return false;\n    }\n    permitted(queued.owner())\n}\n\n/// rc.8 \u00a77: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it\n/// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.\n#[inline(never)]\nunsafe fn begin(entry:*mut u8)->bool {\n    if !begin_admitted() {return false;}\n",
+     "reason": "Move this role's recording refusal and begin admission out of the large native preparation frame. Keep the same checks, request snapshot, notices and lock ordering."
     }
    ]
   },

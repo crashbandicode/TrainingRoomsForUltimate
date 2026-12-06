@@ -3568,3 +3568,11 @@ ceiling = 232584
 date = "2026-12-05"
 reason = "Each fighter bank group remembers its last reported helper mask. The separate evidence state adds nine measured normalized lines."
 approved_by = "tr-primary-4, 2026-12-05 21:25:18Z, v0.5.2 measured ceiling."
+
+[[budget]]
+scope = "total"
+basis = "rustfmt-sloc4"
+ceiling = 233587
+date = "2026-12-06"
+reason = "The shared practice lifetime, registered activities, native value restoration and role-specific controller delivery add 1003 normalized implementation lines against v0.5.2."
+approved_by = "tr-primary-4, 2026-12-06 01:05:03Z, final measured session-gate source count."

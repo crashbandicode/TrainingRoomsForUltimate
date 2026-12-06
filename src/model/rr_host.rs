@@ -215,7 +215,11 @@ static RECORD_ROLE: AtomicU8 = AtomicU8::new(ROLE_PLAYER);
 static ASK_FIGHTER: AtomicBool = AtomicBool::new(true);
 static LAST_ROLE: AtomicU8 = AtomicU8::new(ROLE_PLAYER);
 static CAP_ROLE: AtomicU8 = AtomicU8::new(0);
-static CAP_LEN: AtomicUsize = AtomicUsize::new(0);
+// Upper word identifies the reset/session revision of the raw frames. A delayed
+// worker can take its own length without draining the next session's take.
+static CAP_LEN: AtomicU64 = AtomicU64::new(0);
+fn capture_base(generation: u32) -> u64 { u64::from(generation) << 32 }
+fn capture_len() -> usize { CAP_LEN.load(Ordering::Acquire) as u32 as usize }
 static PLAYED: AtomicU32 = AtomicU32::new(0);
 static FED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static RUN_GEN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
@@ -265,17 +269,22 @@ fn converted_input(mode: u8) -> Option<InputTake> {
 pub const DRILL_CAPACITY: &str = "Drill too long: keep it to 16 steps";
 // restriction: combo-capacity
 pub const COMBO_CAPACITY: &str = "Combo too long: keep it to 16 links";
-fn save_input(root: &Path, source: &str, activate: bool, spans: &[Span], tick: &mut Tick) {
+fn save_input(root: &Path, source: &str, activate: bool, spans: &[Span], take: &InputCapture, generation: u32, tick: &mut Tick) {
     let mode = if activate { 2 } else { 1 };
-    let take = converted_input(mode).expect("observed take").capture; INPUT_MODE.fetch_and(!mode, Ordering::AcqRel);
-    if take.combo.overflow { tick.notices.push(DRILL_CAPACITY); return; }
-    if take.combo.is_empty() { tick.notices.push(super::rr_runtime::EMPTY_RECORDING); return; }
-    let posted = if activate { take_record_start() } else { None };
+    if generation != revision() { return; }
+    INPUT_MODE.fetch_and(!mode, Ordering::AcqRel);
+    let posted = if activate { take_record_start(generation) } else { None };
+    if take.combo.overflow || take.combo.is_empty() {
+        if activate { let _ = taken_frames(generation); }
+        tick.notices.push(if take.combo.overflow { DRILL_CAPACITY } else { super::rr_runtime::EMPTY_RECORDING });
+        return;
+    }
     let start = posted.map(|p| p.start);
     let recorded_on = start.map(|s| super::rr_runtime::fighter_name(s.poses[0].fighter_kind)).filter(|s| !s.is_empty());
     let fighter = posted.and_then(|p| p.owner.fighter());
     // F10: a directly recorded drill owns the macro file holding its take.
-    let kept = if activate { keep_drill_take(root, start, spans, fighter) } else { None };
+    let kept = if activate { keep_drill_take(root, generation, start, spans, fighter) } else { None };
+    if generation != revision() { return; }
     let saved = match kept {
         Some(kept) => super::rr_runtime::save_drill_with_take(root, &take.combo, recorded_on, fighter, kept, unix_now()),
         None => save_made_combo(root, &take.combo, source, recorded_on, fighter, unix_now()),
@@ -294,8 +303,9 @@ fn save_input(root: &Path, source: &str, activate: bool, spans: &[Span], tick: &
 
 /// The frames of a direct drill take as a macro (`save_drill_take`), with the start the Record chord posted. `None`
 /// when nothing could be kept: the drill is saved all the same, without a preview.
-fn keep_drill_take(root: &Path, start: Option<RecordStart>, spans: &[Span], fighter: Option<crate::model::move_names::FighterId>) -> Option<String> {
-    let (_, frames) = taken_frames();
+fn keep_drill_take(root: &Path, generation: u32, start: Option<RecordStart>, spans: &[Span], fighter: Option<crate::model::move_names::FighterId>) -> Option<String> {
+    let (_, frames) = taken_frames(generation);
+    if revision() != generation { return None; }
     let state = start.map_or_else(StartState::default, |s| StartState {
         situation: s.poses[0].situation_kind,
         speed_x: s.speeds[0].0,
@@ -305,7 +315,7 @@ fn keep_drill_take(root: &Path, start: Option<RecordStart>, spans: &[Span], figh
     super::rr_runtime::save_drill_take_of(root, frames, state, record_trim(), unix_now(), spans, fighter).ok().flatten()
 }
 
-static RECORD_EDGE: AtomicU8 = AtomicU8::new(0);
+static RECORD_EDGE: AtomicU64 = AtomicU64::new(0);
 static PLAY_PLAYER: AtomicBool = AtomicBool::new(false);
 static PLAY_CPU: AtomicBool = AtomicBool::new(false);
 // The boundary callback owns revocation. Only the recording worker acknowledges cleanup.
@@ -932,17 +942,18 @@ fn queue_effect(origin: Option<Work>, effect: Effect, expected: Option<(u64, u64
 pub fn on_chords(record: bool, play_player: bool, play_cpu: bool) {
     // The game thread posts flags instead of reading the card or waiting on the worker.
     if record {
+        let base = capture_base(revision());
         let direct = DRILL_ARMED.swap(false, Ordering::AcqRel);
         let role = if direct { ROLE_PLAYER } else { RECORD_ROLE.load(Ordering::Acquire) };
         if CAP_ROLE.load(Ordering::Acquire) == 0 {
             if direct { begin_input(2); }
-            CAP_LEN.store(0, Ordering::Relaxed);
+            CAP_LEN.store(base, Ordering::Relaxed);
             LAST_ROLE.store(role, Ordering::Relaxed);
             CAP_ROLE.store(role, Ordering::Release);
-            RECORD_EDGE.store(1, Ordering::Release);
+            RECORD_EDGE.store(base | 1, Ordering::Release);
         } else {
             CAP_ROLE.store(0, Ordering::Release);
-            RECORD_EDGE.store(2, Ordering::Release);
+            RECORD_EDGE.store(base | 2, Ordering::Release);
         }
     }
     if play_player {
@@ -970,7 +981,7 @@ pub fn clear_playback(cause: crate::model::input_delay::Clear) {
 fn interrupt() {
     REVISION.fetch_add(1, Ordering::AcqRel);
     CAP_ROLE.store(0, Ordering::Release);
-    CAP_LEN.store(0, Ordering::Release);
+    CAP_LEN.store(capture_base(revision()), Ordering::Release);
     RECORD_EDGE.store(0, Ordering::Release);
     INPUT_MODE.store(0, Ordering::Release);
     DRILL_ARMED.store(false, Ordering::Release);
@@ -982,7 +993,6 @@ fn interrupt() {
     SLOT_OWED.store(0, Ordering::Release);
     SLOT_REFUSAL.store(false, Ordering::Release);
     START_OWED.store(0, Ordering::Release);
-    START_USED.store(RECORD_STARTS.read().0.seq, Ordering::Release);
     START_GATE.store(false, Ordering::Release);
     WARP_HOLD.store(false, Ordering::Release);
     PREVIEW.store(0, Ordering::Release);
@@ -1241,15 +1251,15 @@ fn read_fighter(role: Role) -> Option<crate::model::move_names::FighterId> {
 /// Every take start is posted here: the Record chord, and placement Ready through `note_record_start`. Each role's
 /// fighter identity is read here, so every take carries the one of the role that recorded it.
 pub fn post_record_start(start: RecordStart, fighter: Option<crate::model::move_names::FighterId>) {
-    let seq = START_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
+    let seq = capture_base(revision()) | u64::from(START_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1) as u32);
     let fighter = fighter.or_else(|| read_fighter(Role::Player));
     RECORD_STARTS.write(PostedStart { seq, start, owner: CaptureOwner::new(start.poses[0].fighter_kind, fighter),
         cpu: CaptureOwner::new(start.poses[1].fighter_kind, read_fighter(Role::Cpu)) });
 }
 
-fn take_record_start() -> Option<PostedStart> {
+fn take_record_start(generation: u32) -> Option<PostedStart> {
     let posted = RECORD_STARTS.read().0;
-    (START_USED.swap(posted.seq, Ordering::AcqRel) != posted.seq).then_some(posted)
+    (posted.seq >> 32 == u64::from(generation) && START_USED.swap(posted.seq, Ordering::AcqRel) != posted.seq).then_some(posted)
 }
 
 /// PLAY-MOMENTUM (primary 2026-11-08 23:03Z, reading (b)): what the role's run owes its first input, taken once by the
@@ -1292,13 +1302,14 @@ pub fn push_capture(side: u8, frame: InputFrame) {
     if CAP_ROLE.load(Ordering::Acquire) != side {
         return;
     }
-    let len = CAP_LEN.load(Ordering::Relaxed);
+    let word = CAP_LEN.load(Ordering::Relaxed);
+    let len = word as u32 as usize;
     if len >= MAX_FRAMES {
         return;
     }
     CAP_FRAMES[len].store(pack(frame), Ordering::Relaxed);
     TAKE.push(len, usize::from(side == ROLE_CPU));
-    CAP_LEN.store(len + 1, Ordering::Release);
+    let _ = CAP_LEN.compare_exchange(word, word + 1, Ordering::AcqRel, Ordering::Acquire);
 }
 
 #[cfg(any(test, target_os = "switch"))]
@@ -1394,11 +1405,12 @@ pub fn today() -> String {
 /// A macro stop and an input-drill stop are alternatives. The drill's deep
 /// save path must not reserve the macro capture, spans and two saved fighters.
 #[inline(never)]
-fn save_stopped_macro(root: &Path, player: SavedState, cpu: SavedState, tick: &mut Tick) {
+fn save_stopped_macro(root: &Path, generation: u32, player: SavedState, cpu: SavedState, tick: &mut Tick) {
     let role_now = if RECORD_ROLE.load(Ordering::Acquire) == ROLE_CPU { "cpu" } else { "player" };
     tick.diags.push(format!("screen=recording role={role_now} recording=0"));
     let (spans, count) = take_capture_spans();
-    let (role, frames) = taken_frames();
+    let (role, frames) = taken_frames(generation);
+    if generation != revision() { return; }
     let track = TAKE.take(frames.len());
     let mut capture = Capture::idle();
     toggle_record(&mut capture, role);
@@ -1409,17 +1421,44 @@ fn save_stopped_macro(root: &Path, player: SavedState, cpu: SavedState, tick: &m
     capture.set_spans(&spans[..count]);
     // The Record chord owns the start pose and speed. Host callers without
     // a posted start use the two live poses, at rest.
-    let posted = take_record_start();
+    let posted = take_record_start(generation);
     capture.set_fighter(posted.and_then(|p| if role == Role::Cpu { p.cpu } else { p.owner }.fighter()));
     let (player, cpu, speeds) = match posted.map(|p| p.start) {
         Some(start) => (start.poses[0].saved(), start.poses[1].saved(), start.speeds),
         None => (player, cpu, [(0.0, 0.0); 2]),
     };
+    if generation != revision() { return; }
     if let Ok(stop) = finish_recording(root, &capture, player, cpu, speeds[role_index(role)], unix_now(), record_trim()) {
         if let Some(text) = stop.notice() {
             tick.notices.push(text);
         }
     }
+}
+
+/// Consume the posted record edge only after its converted drill input is ready.
+/// Keep the drill snapshot out of the worker's subsequent playback call chain.
+#[inline(never)]
+fn service_record_edge(root: &Path, generation: u32, player: SavedState, cpu: SavedState, tick: &mut Tick) -> bool {
+    let posted = RECORD_EDGE.load(Ordering::Acquire);
+    if posted == 0 { return true; }
+    if posted >> 32 != u64::from(generation) { return false; }
+    let direct = posted as u8 == 2 && INPUT_MODE.load(Ordering::Acquire) & 2 != 0;
+    let input = if direct {
+        let Some(take) = converted_input(2) else { return false; };
+        Some(take)
+    } else { None };
+    if RECORD_EDGE.compare_exchange(posted, 0, Ordering::AcqRel, Ordering::Acquire).is_err() { return false; }
+    if let Some(take) = input {
+        let (spans, count) = take_capture_spans();
+        save_input(root, "", true, &spans[..count], &take.capture, generation, tick);
+    } else if posted as u8 == 2 {
+        save_stopped_macro(root, generation, player, cpu, tick);
+    } else {
+        let role = if LAST_ROLE.load(Ordering::Acquire) == ROLE_CPU { "cpu" } else { "player" };
+        tick.diags.push(format!("screen=recording role={role} recording=1"));
+        show_chord_notice(root, tick);
+    }
+    true
 }
 
 pub fn service_at(
@@ -1430,8 +1469,9 @@ pub fn service_at(
     cpu: SavedState,
 ) -> Tick {
     reap_interrupted();
+    let generation = revision();
     let mut tick = Tick::default();
-    TAKE.service(CAP_ROLE.load(Ordering::Acquire) != 0, CAP_LEN.load(Ordering::Acquire));
+    TAKE.service(CAP_ROLE.load(Ordering::Acquire) != 0, capture_len());
     apply_waiting_answer(&mut tick);
     if !DEFER_MIGRATE.load(Ordering::Acquire)
         && !MIGRATED.load(Ordering::Acquire)
@@ -1441,28 +1481,13 @@ pub fn service_at(
         BOUND_DIRTY.store(true, Ordering::Release);
         tick.diags.push("screen=migrate once=1".to_string());
     }
-    if RECORD_EDGE.load(Ordering::Acquire) == 2 && INPUT_MODE.load(Ordering::Acquire) & 2 != 0 && converted_input(2).is_none() { return tick; }
-    let edge = RECORD_EDGE.swap(0, Ordering::AcqRel);
+    if generation != revision() || !service_record_edge(root, generation, player, cpu, &mut tick) || generation != revision() {
+        return tick;
+    }
     let mut play_player = PLAY_PLAYER.swap(false, Ordering::AcqRel);
     let mut play_cpu = PLAY_CPU.swap(false, Ordering::AcqRel);
     let mash = MASH.swap(false, Ordering::AcqRel);
     let load = LOAD.swap(false, Ordering::AcqRel);
-    if edge == 1 {
-        let role = if LAST_ROLE.load(Ordering::Acquire) == ROLE_CPU {
-            "cpu"
-        } else {
-            "player"
-        };
-        tick.diags
-            .push(format!("screen=recording role={role} recording=1"));
-        show_chord_notice(root, &mut tick);
-    }
-    if edge == 2 && INPUT_MODE.load(Ordering::Acquire) & 2 != 0 {
-        let (spans, count) = take_capture_spans();
-        save_input(root, "", true, &spans[..count], &mut tick); let _ = taken_frames(); let _ = take_record_start();
-    } else if edge == 2 {
-        save_stopped_macro(root, player, cpu, &mut tick);
-    }
     // A drill question and a finished Make combo are work even when no chord is waiting.
     let busy = play_player
         || play_cpu
@@ -1555,7 +1580,7 @@ pub fn service_pending(root: &Path, player: SavedState, cpu: SavedState) -> Tick
 /// the two blocks the Record chord's pass had made (SP-17). Then what waits is serviced.
 pub fn worker_tick(root: &Path, player: SavedState, cpu: SavedState) -> Option<Tick> {
     if CAP_ROLE.load(Ordering::Acquire) != 0 {
-        TAKE.service(true, CAP_LEN.load(Ordering::Acquire));
+        TAKE.service(true, capture_len());
     }
     if !pending() {
         return None;
@@ -2793,16 +2818,17 @@ fn drive_preview(machine: &mut Playback, book: &Book, tick: &mut Tick) {
 }
 
 fn finish_make(root: &Path, tick: &mut Tick) {
+    let generation = revision();
     let ready = lock(&MAKE).as_ref().is_some_and(|job| job.ready && !role_playing(job.role));
-    if !ready || converted_input(1).is_none() {
-        return;
-    }
+    if !ready { return; }
+    let Some(observed) = converted_input(1) else { return };
+    if generation != revision() { return; }
     let Some(job) = lock(&MAKE).take() else {
         return;
     };
     MAKE_ROLE.store(0, Ordering::Release);
     if let Some(name) = job.drill {
-        let take = converted_input(1).expect("observed take").capture;
+        let take = observed.capture;
         INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
         if take.combo.overflow || take.combo.is_empty() {
             let _ = Library::new(root.join(MACROS_DIR)).delete(&job.source);
@@ -2819,7 +2845,10 @@ fn finish_make(root: &Path, tick: &mut Tick) {
         (strip.0, strip.1.take())
     };
     let Some(combo) = sample.filter(|combo| seen != job.since && !combo.is_empty()) else {
-        if !converted_input(1).unwrap().contact && !converted_input(1).unwrap().capture.combo.is_empty() { save_input(root, &job.source, false, &[], tick); return; }
+        if !observed.contact && !observed.capture.combo.is_empty() {
+            save_input(root, &job.source, false, &[], &observed.capture, generation, tick);
+            return;
+        }
         INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
         tick.notices.push(EMPTY_COMBO);
         tick.diags.push("screen=notice kind=combo-empty".to_string());
@@ -3019,13 +3048,16 @@ fn load_book(root: &Path) -> Result<Book, ()> {
     Ok(book)
 }
 
-fn taken_frames() -> (Role, Vec<InputFrame>) {
+fn taken_frames(generation: u32) -> (Role, Vec<InputFrame>) {
     let role = if LAST_ROLE.load(Ordering::Acquire) == ROLE_CPU {
         Role::Cpu
     } else {
         Role::Player
     };
-    let len = CAP_LEN.swap(0, Ordering::AcqRel);
+    let base = capture_base(generation);
+    let word = CAP_LEN.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word|
+        (word >> 32 == u64::from(generation)).then_some(base)).unwrap_or(base);
+    let len = word as u32 as usize;
     let frames = (0..len)
         .map(|index| unpack(CAP_FRAMES[index].load(Ordering::Acquire)))
         .collect();
@@ -3129,7 +3161,7 @@ pub(crate) fn reset_host() {
     ASK_FIGHTER.store(true, Ordering::Release);
     LAST_ROLE.store(ROLE_PLAYER, Ordering::Release);
     CAP_ROLE.store(0, Ordering::Release);
-    CAP_LEN.store(0, Ordering::Release);
+    CAP_LEN.store(capture_base(revision()), Ordering::Release);
     PLAYED.store(0, Ordering::Release);
     for count in &FED { count.store(0, Ordering::Release); }
     for generation in &RUN_GEN { generation.store(0, Ordering::Release); }
@@ -4335,7 +4367,7 @@ mod tests {
         let mut player = input;
         assert!(cpu_role_poll(&mut player));
         assert_eq!(player, MappedInputs::NEUTRAL);
-        assert_eq!(CAP_LEN.load(Ordering::Acquire), 1);
+        assert_eq!(capture_len(), 1);
         let stored = unpack(CAP_FRAMES[0].load(Ordering::Acquire));
         assert_eq!(stored, to_frame(input));
         let write = cpu_role_control().write.unwrap();
@@ -4366,7 +4398,7 @@ mod tests {
             assert_eq!((write.buttons, write.stick_x), (expected.buttons, expected.stick_x));
             assert_eq!(unpack(CAP_FRAMES[index].load(Ordering::Acquire)), to_frame(input));
         }
-        assert_eq!(CAP_LEN.load(Ordering::Acquire), 3);
+        assert_eq!(capture_len(), 3);
         on_chords(true, false, false);
         cpu_role_after_chord();
         let _ = service_at(&root, &none(), "2026-11-25", state(13), state(7));
@@ -6545,6 +6577,24 @@ mod tests {
         on_chords(false, true, false);
         assert!(!taking(), "a play is not a take: its own fighter Switch must stay admissible");
     }
+    fn delayed_stop_cannot_drain_the_next_take_or_its_start() {
+        let _guard = hold();
+        reset_host();
+        let old = revision();
+        on_chords(true, false, false);
+        on_chords(true, false, false);
+        clear_playback(crate::model::input_delay::Clear::Session);
+        reap_interrupted();
+        let frame = InputFrame { buttons: 17, ..InputFrame::default() };
+        note_record_start(RecordStart::EMPTY);
+        on_chords(true, false, false);
+        push_capture(ROLE_PLAYER, frame);
+        assert!(taken_frames(old).1.is_empty());
+        assert!(take_record_start(old).is_none());
+        assert_eq!(taken_frames(revision()).1, [frame]);
+        assert!(take_record_start(revision()).is_some());
+    }
+
     fn mismatch_holds_playback_until_keep_or_switch() {
         let _hold = hold();
         reset_host();
@@ -8499,6 +8549,7 @@ mod tests {
             ("save_last_combo_writes_the_latest_exchange_names_it_and_drills_it", save_last_combo_writes_the_latest_exchange_names_it_and_drills_it as fn()),
             ("a_player_take_stores_the_record_the_poll_was_given", a_player_take_stores_the_record_the_poll_was_given as fn()),
             ("a_cpu_role_take_forwards_the_given_record_to_the_cpu_and_leaves_player_one_neutral", a_cpu_role_take_forwards_the_given_record_to_the_cpu_and_leaves_player_one_neutral as fn()),
+            ("delayed_stop_cannot_drain_the_next_take_or_its_start", delayed_stop_cannot_drain_the_next_take_or_its_start as fn()),
             ("a_take_is_busy_from_its_record_edge_until_its_stop_is_serviced", a_take_is_busy_from_its_record_edge_until_its_stop_is_serviced as fn()),
             ("mismatch_holds_playback_until_keep_or_switch", mismatch_holds_playback_until_keep_or_switch as fn()),
             ("an_answered_mismatch_wakes_the_service_gate_and_plays", an_answered_mismatch_wakes_the_service_gate_and_plays as fn()),

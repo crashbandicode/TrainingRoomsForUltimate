@@ -718,10 +718,23 @@ unsafe fn capture(entry:*mut u8) {
 /// A bank member switch `begin_prepare` admitted, submitted here once its frame is gone.
 type BankSubmit=(Option<super::body_bank::Plan>,super::native_reload_pose::ReloadPose);
 
+/// Keep the queued request and its refusal out of the large native snapshot frame.
+#[inline(never)]
+unsafe fn begin_admitted()->bool {
+    let Some(queued) = STATE.lock().request else { return false; };
+    if super::recording_blocks(queued.owner()) {
+        clear_request(queued);
+        notify(Role::Player, super::RECORDING_BUSY.into());
+        return false;
+    }
+    permitted(queued.owner())
+}
+
 /// rc.8 §7: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it
 /// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.
 #[inline(never)]
 unsafe fn begin(entry:*mut u8)->bool {
+    if !begin_admitted() {return false;}
     let mut bank:Option<BankSubmit>=None;
     let started=begin_prepare(entry,&mut bank);
     match bank {
@@ -738,13 +751,6 @@ unsafe fn snapshot_changed(entry:*mut u8,epoch:u64,kind:u32,current:&native::Sna
 
 #[inline(never)]
 unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
-    let Some(queued) = STATE.lock().request else { return false; };
-    if super::recording_blocks(queued.owner()) {
-        clear_request(queued);
-        notify(Role::Player, super::RECORDING_BUSY.into());
-        return false;
-    }
-    if !permitted(queued.owner()) {return false;}
     let pending={
         let s=STATE.lock();
         let admitted=cycle_admission(&s);
