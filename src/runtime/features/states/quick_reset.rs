@@ -55,11 +55,6 @@ pub(super) unsafe fn observe(origin: crate::runtime::scene::Session, raw: &Raw, 
 }
 
 /// On the game thread only. A temporary pair never reaches the slot writer.
-pub(crate) unsafe fn request() -> Result<(), &'static str> {
-    let origin = crate::runtime::scene::receipt().ok_or(NOT_READY)?;
-    request_for(origin)
-}
-
 unsafe fn request_for(origin: crate::runtime::scene::Session) -> Result<(), &'static str> {
     if !super::origin_live(origin) || !ACTIVE.load(Ordering::Acquire) || !practice::owned() {
         return Err(NOT_READY);

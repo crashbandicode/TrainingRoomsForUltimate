@@ -54,7 +54,6 @@ mod quick_reset;
 mod preview;
 pub(crate) mod setups;
 pub(crate) use quick_reset::on_input as on_quick_reset_input;
-pub(crate) use quick_reset::request as request_quick_reset;
 pub(crate) use preview::request_home as request_preview_home;
 
 /// Everything the per-frame step owns, behind one lock.
@@ -311,12 +310,11 @@ pub(super) fn set_start_states(on: bool) {
 
 /// Create the state at boot (before any hook is installed): the slot table, the settings and the
 /// generator seed.
-pub fn init(settings: StateSettings, file: SaveFile, seed: u64) {
+pub fn init(settings: StateSettings, file: SaveFile, bound_target: BoundTarget, seed: u64) {
     // The writer thread keeps its own copy (boot, before any hook): Saves reach it through `hand_to_writer`.
     *WRITER_FILE.lock() = Some(file.clone());
     let saved_miis = setups::saved_identities(&file);
     let file = file.into_game_records();
-    let bound_target = crate::engine::rr_host::bound_target_at_boot(Path::new(storage::ROOT));
     *STATE.lock() = Some(State {
         machine: Machine::new(file),
         captures: [const { crate::model::state::machine::PairCapture::new() }; SLOTS],
