@@ -34,15 +34,7 @@ pub(crate) fn observe_mode(scene: Option<Scene>) {
     unsafe {
         let (current, original, byte) = (flag.read_volatile(), expected as u8, (expected >> 8) as u8);
         if current == byte { flag.write_volatile(original); }
-        #[cfg(feature = "diag")]
-        crate::runtime::diag_log::diagnostic(format_args!("[SessionGate] stage_hazards event=release original={original} applied={byte} current={current}"));
     }
-}
-
-#[cfg(feature = "diag")]
-pub(super) fn global_sample() -> Option<u8> {
-    let flag = FLAG.load(Ordering::Acquire);
-    (flag != 0).then(|| unsafe { (flag as *const u8).read_volatile() })
 }
 
 pub fn set_flag_address(address: usize) {
@@ -66,7 +58,5 @@ pub unsafe fn hazard_rule(_ctx: &mut InlineCtx) {
         let original = if previous != 0 && current == (previous >> 8) as u8 { previous as u8 } else { current };
         RULE_LOAN.store((owner(scene) << 16) | (u32::from(byte) << 8) | u32::from(original), Ordering::Release);
         (flag as *mut u8).write_volatile(byte);
-        #[cfg(feature = "diag")]
-        crate::runtime::diag_log::diagnostic(format_args!("[SessionGate] stage_hazards event=borrow original={original} applied={byte}"));
     }
 }

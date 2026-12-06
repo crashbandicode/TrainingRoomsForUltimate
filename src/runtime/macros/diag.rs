@@ -39,11 +39,6 @@ pub(crate) fn frame_done() {
     FRAMES.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Primary CPU callbacks, including when the separate menu-fact publication is busy.
-pub(crate) fn native_frame() -> u64 {
-    FRAMES.load(Ordering::Relaxed)
-}
-
 const OPEN_LIBRARY: u8 = 2;
 const PAD: u8 = 3;
 const VIEW: u8 = 4;

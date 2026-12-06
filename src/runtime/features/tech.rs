@@ -1248,4 +1248,3 @@ pub(super) fn end_practice() {
     published::WIZARDS.set_up(Kind::TechPlacing, false);
     release_camera_requests();
 }
-

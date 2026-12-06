@@ -336,9 +336,6 @@ pub fn inject_values(frame: MappedInputs, mirror: i8) -> Inject {
 /// What `control` asks the runtime to do with the CPU's controller.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ControlOut {
-    /// The phase that produced this sample, before advancing its clock.
-    #[cfg(feature = "diag")]
-    pub phase: Phase,
     /// Write these values (the whole recorder-owned set), or leave the AI's controls alone.
     pub write: Option<Inject>,
     /// The lockout or standby holds the CPU on the ledge: check the cliff-wait rest timer.
@@ -436,11 +433,7 @@ impl CpuRoleDrive {
 
     /// The CPU control frame after the AI wrote its controls.
     pub fn control(&mut self) -> ControlOut {
-        let mut out = ControlOut {
-            write: None, hold_cliff_timer: false,
-            #[cfg(feature = "diag")]
-            phase: self.phase(),
-        };
+        let mut out = ControlOut { write: None, hold_cliff_timer: false };
         match self.mode {
             Mode::Pause => {
                 out.write = Some(Inject::NEUTRAL);
