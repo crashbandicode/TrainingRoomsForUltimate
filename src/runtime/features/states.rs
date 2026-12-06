@@ -419,11 +419,6 @@ pub(super) fn request_buffs_for(origin: scene::Session, roles: u8) {
 ///
 /// # Safety
 /// Each requested role must have a live fighter module accessor on this game frame.
-pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
-    let Some(origin) = scene::receipt() else { return; };
-    request_pair_buffs_for(origin, roles, p1, cpu);
-}
-
 pub(super) unsafe fn request_pair_buffs_for(origin: scene::Session, roles: u8, p1: usize, cpu: usize) {
     if !origin_live(origin) { return; }
     request_roles(origin, roles, |role| {

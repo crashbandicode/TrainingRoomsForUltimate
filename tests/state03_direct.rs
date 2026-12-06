@@ -422,8 +422,8 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     assert!(body(edge, "fn player_height_request(", "\n}\n").contains("states::buff_hold()"));
     // Mash out: at Reload's confirmed attacker, once per start and once per replacement attacker; Place waits.
     let mash = include_str!("../src/runtime/features/mashout.rs");
-    assert_eq!(mash.matches("request_pair_buffs(").count(), 1);
-    assert!(body(mash, "Step::Reload => {", "Step::Place").contains("request_pair_buffs("));
+    assert_eq!(mash.matches("request_pair_buffs_for(").count(), 1);
+    assert!(body(mash, "Step::Reload => {", "Step::Place").contains("request_pair_buffs_for(session, roles, p1, cpu)"));
     assert!(at(mash, "Step::Place if states::buff_hold() => ()") < at(mash, "Step::Place if !linked"));
     assert!(body(mash, "if restart {", "\n    }\n").contains("game.buffed = None"));
     // Tech: placement, launch and ticking wait; the stop of an attempt in flight comes first.
