@@ -90,7 +90,6 @@ pub fn release_menu() {
         crate::runtime::ui::menu_app::note_open();
     }
     PROMPT.store(false, Ordering::Release);
-    POPUP_REQ.store(false, Ordering::Release);
     CLOSING.store(false, Ordering::Release);
     CLOSE_COUNT.store(0, Ordering::Release);
     MENU_SHOWN.store(false, Ordering::Release);
