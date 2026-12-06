@@ -63,6 +63,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "edge_juggle::ai_correction", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "edge_juggle::player_height_request", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
     // Record placement's frame, input clock and load targets use its own guarded native closure.
+    // Only this independently installed editor borrowed the posed fighter fields.
+    Boundary { function: "scrub_hold::end_practice", owner: Some(Feature::RecordPlace), gate: Gate::Flag("installed") },
     Boundary { function: "record_place::frame", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "record_place::poll", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "record_place::load_target", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },

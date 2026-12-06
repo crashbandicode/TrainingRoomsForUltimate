@@ -55,6 +55,7 @@ fn retiring_in_place(owner: scene::Session) -> bool {
 }
 
 pub(super) fn end_practice(owner: scene::Session) {
+    if !super::record_place::installed() { return; }
     SCRUB_ACCESS.return_loan(|| {
         SLOT.with(|block| {
             if block.owned_by(owner) { unsafe { unwind(owner, block) } }
