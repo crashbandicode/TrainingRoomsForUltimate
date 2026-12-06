@@ -6,6 +6,7 @@ use crate::engine::stages::practice_stage_request_policy as policy;
 use policy::{ActivationRead, Commit, Resource, Scene, View};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use hos_lock::Mutex;
+use crate::runtime::scene::{self, Session, PRACTICE};
 use skyline::hooks::{getRegionAddress, Region};
 use crate::engine::stages::lobby_stages::{native_stage, Selection};
 
@@ -42,7 +43,7 @@ struct Ticket { id: u64, selection: Selection, scene: Scene, original: usize }
 
 struct State {
     next: u64,
-    seen: Option<(Scene, usize)>,
+    seen: Option<MenuContext>,
     queued: Option<Ticket>,
     live: Option<Commit>,
     settled: Option<Commit>,
@@ -75,7 +76,7 @@ impl State {
         }
     }
     fn retire(&mut self) {
-        if let (Some(_), Some((scene, _))) = (self.live, self.seen) {
+        if let (Some(_), Some(MenuContext { scene, .. })) = (self.live, self.seen) {
             // Published but not completed: the departing scene's live stage is unknown.
             crate::runtime::lobby::training_stage_rotation::direct_uncertain(scene.mode, scene.melee);
         }
@@ -92,13 +93,13 @@ impl State {
 
 /// Exact scene/active identity seen when this menu opened. Never dereferenced by UI.
 #[derive(Clone, Copy)]
-pub struct MenuContext { scene: Scene, original: usize }
+pub struct MenuContext { scene: Scene, original: usize, origin: Session }
 
 pub fn menu_context() -> Option<MenuContext> {
     if !VERIFIED.load(Ordering::Acquire) { return None; }
     let state = STATE.try_lock()?;
-    let (scene, original) = state.seen?;
-    (scene.epoch == EPOCH.load(Ordering::Acquire)).then_some(MenuContext { scene, original })
+    let context = state.seen?;
+    (context.scene.epoch == EPOCH.load(Ordering::Acquire) && PRACTICE.owns(context.origin)).then_some(context)
 }
 
 /// A UI request may only address the scene/active stage that opened that menu.
@@ -111,8 +112,10 @@ fn queue(selection: Selection, context: MenuContext) -> Result<u64, &'static str
     let stage = native_stage(selection)?;
     let mut state=STATE.try_lock().ok_or("request busy")?;
     if state.queued.is_some() || state.live.is_some() { return Err("request already owned"); }
-    let (scene, original)=state.seen.ok_or("no current practice update")?;
-    if scene.epoch != EPOCH.load(Ordering::Acquire) { return Err("scene departed"); }
+    let MenuContext { scene, original, origin } = state.seen.ok_or("no current practice update")?;
+    if scene.epoch != EPOCH.load(Ordering::Acquire) || origin != context.origin || !PRACTICE.owns(origin) {
+        return Err("scene departed");
+    }
     if !policy::current_request(context.scene, scene, context.original, original) {
         return Err("practice changed while menu was open");
     }
@@ -244,7 +247,7 @@ unsafe fn prepare_acknowledgment(v:View,c:Commit,last:&mut Option<ActivationRead
     Ok(result)
 }
 
-unsafe fn prepare(ticket:Ticket,settled:Option<Commit>)->Result<(Commit,[u8;0xb0]),&'static str> {
+unsafe fn prepare(ticket:Ticket,settled:Option<Commit>,origin:Session)->Result<(Commit,[u8;0xb0]),&'static str> {
     let first=read(ticket.scene)?;
     check(policy::current_request(ticket.scene,first.scene,ticket.original,first.slots[first.active as usize]),
         "active stage changed after request")?;
@@ -265,7 +268,7 @@ unsafe fn prepare(ticket:Ticket,settled:Option<Commit>)->Result<(Commit,[u8;0xb0
     }
     // All fallible reads/checks precede publication, under the current update.
     check(read(ticket.scene)?==first,"native admission changed during preparation")?;
-    check(EPOCH.load(Ordering::Acquire)==ticket.scene.epoch,"scene epoch changed")?;
+    check(EPOCH.load(Ordering::Acquire)==ticket.scene.epoch && scene::receipt()==Some(origin),"scene epoch changed")?;
     // rc.14: a custom stage goes into the rule first (the game's loader), and the descriptor carries the byte the setter
     // copies for stage 325. The last fallible step: nothing is written unless every guard holds; otherwise the stage on
     // screen stays and the approved notice says which custom stage was not loaded.
@@ -304,10 +307,11 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
     // rc.14: the custom stages' list snapshot and read through the game's save object, in scope (this update runs in
     // Training and the waiting-room practice only).
     crate::runtime::lobby::custom_stages::service(mode==crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE);
+    let Some(origin)=scene::receipt() else { return };
     let Some(mut state)=STATE.try_lock() else { return };
     let scene=Scene { epoch:EPOCH.load(Ordering::Acquire),wrapper,core,mode,melee };
-    if state.seen.is_some_and(|(old,_)|old!=scene) { state.retire(); }
-    state.seen=Some((scene,active_object));
+    if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }
+    state.seen=Some(MenuContext { scene, original: active_object, origin });
     if let Some(c)=state.live {
         if matches!(state.status.map(|s|s.phase),Some(Phase::Retained(_))) { return; }
         match read(scene) {
@@ -323,6 +327,7 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
             Err(why) => state.phase(Phase::Retained(why)),
             Ok(v) if v.state==6 => match prepare_acknowledgment(v,c,&mut state.last_activation) {
                 Ok(Some(acknowledged)) => {
+                    if scene::receipt()!=Some(origin) { return; }
                     // Preserve both allocation identities before acknowledging.
                     // Native 14a56b4 / 24b9aac write only state7; dc/e0, stage,
                     // observer, task, resource and global rule ownership stay native.
@@ -360,8 +365,9 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
             Readiness::Ready => custom::pick(0),
         }
     }
-    match prepare(ticket,state.settled) {
+    match prepare(ticket,state.settled,origin) {
         Ok((commit,descriptor)) => {
+            if scene::receipt()!=Some(origin) { return; }
             // Keep local ownership before the first write; no fallible operation
             // or native call occurs between first write and state publication.
             state.live=Some(commit); state.settled=None; state.last_activation=None;

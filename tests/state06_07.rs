@@ -411,6 +411,23 @@ fn state06_a_stage_request_alone_owes_nothing() {
 }
 
 #[test]
+fn a_stage_request_and_native_ack_require_the_menu_practice_session() {
+    let stage = include_str!("../src/runtime/lobby/practice_stage_request.rs");
+    let queue = stage.split("fn queue(").nth(1).unwrap().split("pub(crate) fn depart").next().unwrap();
+    assert!(queue.contains("origin != context.origin || !PRACTICE.owns(origin)"));
+    let update = stage.split("pub(crate) unsafe fn update(").nth(1).unwrap();
+    let cache = update.find("custom_stages::service(").unwrap();
+    let admit = update.find("let Some(origin)=scene::receipt() else { return }").unwrap();
+    let retire = update.find("old.origin!=origin) { state.retire(); }").unwrap();
+    let checks: Vec<_> = update.match_indices("if scene::receipt()!=Some(origin) { return; }").collect();
+    assert_eq!(checks.len(), 2);
+    let ack = update.find("wr(scene.core+0xbc,7u32)").unwrap();
+    let publish = update.find("publish(commit,descriptor)").unwrap();
+    assert!(cache < admit && admit < retire && retire < checks[0].0 && checks[0].0 < ack);
+    assert!(ack < checks[1].0 && checks[1].0 < publish);
+}
+
+#[test]
 fn state06_hub_needs_an_owed_reset() {
     let owed = lra_reset::ResetOwed::new();
     assert!(!owed.take(false, true, false, 0));

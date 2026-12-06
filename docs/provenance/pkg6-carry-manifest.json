@@ -32790,7 +32790,7 @@
    "dest": "src/runtime/lobby/practice_stage_request.rs",
    "crate": "root",
    "src_sha256": "a8da0a25cd70d8782d76e6eb8c21a1a5e80a052314bb20dc57d3de0bd5d8d211",
-   "dest_sha256": "a361bc61c0656076868dfb19ad1f0b8d84e0249604b82ebe7dd43354bc4dd837",
+   "dest_sha256": "45b416bc98ed65bf712f9702368484f5b5a926b0106eb8bcc5a1622b49f8fac9",
    "edits": [
     {
      "old": "notification(\"Practice Stage\".into(), message, 180);",
@@ -32916,6 +32916,56 @@
      "old": "    }\n    match prepare(ticket,state.settled) {\n",
      "new": "    }\n    // rc.14: a custom stage waits, queued, for the game's read of it (`custom_stages::service`).\n    if let Some(id)=crate::engine::stages::custom_stages::decode(ticket.selection.stage) {\n        use crate::runtime::lobby::custom_stages::{self as custom, Readiness};\n        custom::pick(id);\n        match custom::readiness(id) {\n            Readiness::Waiting => { state.queued=Some(ticket); return; }\n            Readiness::Failed => {\n                custom::pick(0);\n                custom::refused(id,\"the game's read of it did not finish\");\n                state.phase(Phase::Refused(custom::NOTICE_POSTED));\n                return;\n            }\n            Readiness::Ready => custom::pick(0),\n        }\n    }\n    match prepare(ticket,state.settled) {\n",
      "reason": "rc.14 custom stages after cs-proof-2 (the primary 2026-11-15 ~05:18Z: list and data through the game's own save object, never a file): each in-scope update runs custom_stages::service (list snapshot, the game's read); a custom Change Stage ticket waits queued for the read, or fails with the approved notice"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "            Readiness::Ready => custom::pick(0),\n        }\n    }\n    match prepare(ticket,state.settled) {\n        Ok((commit,descriptor)) => {\n            // Keep local ownership before the first write; no fallible operation\n            // or native call occurs between first write and state publication.\n            state.live=Some(commit); state.settled=None; state.last_activation=None;\n",
+     "new": "            Readiness::Ready => custom::pick(0),\n        }\n    }\n    match prepare(ticket,state.settled,origin) {\n        Ok((commit,descriptor)) => {\n            if scene::receipt()!=Some(origin) { return; }\n            // Keep local ownership before the first write; no fallible operation\n            // or native call occurs between first write and state publication.\n            state.live=Some(commit); state.settled=None; state.last_activation=None;\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "            Err(why) => state.phase(Phase::Retained(why)),\n            Ok(v) if v.state==6 => match prepare_acknowledgment(v,c,&mut state.last_activation) {\n                Ok(Some(acknowledged)) => {\n                    // Preserve both allocation identities before acknowledging.\n                    // Native 14a56b4 / 24b9aac write only state7; dc/e0, stage,\n                    // observer, task, resource and global rule ownership stay native.\n",
+     "new": "            Err(why) => state.phase(Phase::Retained(why)),\n            Ok(v) if v.state==6 => match prepare_acknowledgment(v,c,&mut state.last_activation) {\n                Ok(Some(acknowledged)) => {\n                    if scene::receipt()!=Some(origin) { return; }\n                    // Preserve both allocation identities before acknowledging.\n                    // Native 14a56b4 / 24b9aac write only state7; dc/e0, stage,\n                    // observer, task, resource and global rule ownership stay native.\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "    // rc.14: the custom stages' list snapshot and read through the game's save object, in scope (this update runs in\n    // Training and the waiting-room practice only).\n    crate::runtime::lobby::custom_stages::service(mode==crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE);\n    let Some(mut state)=STATE.try_lock() else { return };\n    let scene=Scene { epoch:EPOCH.load(Ordering::Acquire),wrapper,core,mode,melee };\n    if state.seen.is_some_and(|(old,_)|old!=scene) { state.retire(); }\n    state.seen=Some((scene,active_object));\n    if let Some(c)=state.live {\n        if matches!(state.status.map(|s|s.phase),Some(Phase::Retained(_))) { return; }\n        match read(scene) {\n",
+     "new": "    // rc.14: the custom stages' list snapshot and read through the game's save object, in scope (this update runs in\n    // Training and the waiting-room practice only).\n    crate::runtime::lobby::custom_stages::service(mode==crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE);\n    let Some(origin)=scene::receipt() else { return };\n    let Some(mut state)=STATE.try_lock() else { return };\n    let scene=Scene { epoch:EPOCH.load(Ordering::Acquire),wrapper,core,mode,melee };\n    if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }\n    state.seen=Some(MenuContext { scene, original: active_object, origin });\n    if let Some(c)=state.live {\n        if matches!(state.status.map(|s|s.phase),Some(Phase::Retained(_))) { return; }\n        match read(scene) {\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "    }\n    // All fallible reads/checks precede publication, under the current update.\n    check(read(ticket.scene)?==first,\"native admission changed during preparation\")?;\n    check(EPOCH.load(Ordering::Acquire)==ticket.scene.epoch,\"scene epoch changed\")?;\n    // rc.14: a custom stage goes into the rule first (the game's loader), and the descriptor carries the byte the setter\n    // copies for stage 325. The last fallible step: nothing is written unless every guard holds; otherwise the stage on\n    // screen stays and the approved notice says which custom stage was not loaded.\n",
+     "new": "    }\n    // All fallible reads/checks precede publication, under the current update.\n    check(read(ticket.scene)?==first,\"native admission changed during preparation\")?;\n    check(EPOCH.load(Ordering::Acquire)==ticket.scene.epoch && scene::receipt()==Some(origin),\"scene epoch changed\")?;\n    // rc.14: a custom stage goes into the rule first (the game's loader), and the descriptor carries the byte the setter\n    // copies for stage 325. The last fallible step: nothing is written unless every guard holds; otherwise the stage on\n    // screen stays and the approved notice says which custom stage was not loaded.\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "    Ok(result)\n}\n\nunsafe fn prepare(ticket:Ticket,settled:Option<Commit>)->Result<(Commit,[u8;0xb0]),&'static str> {\n    let first=read(ticket.scene)?;\n    check(policy::current_request(ticket.scene,first.scene,ticket.original,first.slots[first.active as usize]),\n        \"active stage changed after request\")?;\n",
+     "new": "    Ok(result)\n}\n\nunsafe fn prepare(ticket:Ticket,settled:Option<Commit>,origin:Session)->Result<(Commit,[u8;0xb0]),&'static str> {\n    let first=read(ticket.scene)?;\n    check(policy::current_request(ticket.scene,first.scene,ticket.original,first.slots[first.active as usize]),\n        \"active stage changed after request\")?;\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "    let stage = native_stage(selection)?;\n    let mut state=STATE.try_lock().ok_or(\"request busy\")?;\n    if state.queued.is_some() || state.live.is_some() { return Err(\"request already owned\"); }\n    let (scene, original)=state.seen.ok_or(\"no current practice update\")?;\n    if scene.epoch != EPOCH.load(Ordering::Acquire) { return Err(\"scene departed\"); }\n    if !policy::current_request(context.scene, scene, context.original, original) {\n        return Err(\"practice changed while menu was open\");\n    }\n",
+     "new": "    let stage = native_stage(selection)?;\n    let mut state=STATE.try_lock().ok_or(\"request busy\")?;\n    if state.queued.is_some() || state.live.is_some() { return Err(\"request already owned\"); }\n    let MenuContext { scene, original, origin } = state.seen.ok_or(\"no current practice update\")?;\n    if scene.epoch != EPOCH.load(Ordering::Acquire) || origin != context.origin || !PRACTICE.owns(origin) {\n        return Err(\"scene departed\");\n    }\n    if !policy::current_request(context.scene, scene, context.original, original) {\n        return Err(\"practice changed while menu was open\");\n    }\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "\n/// Exact scene/active identity seen when this menu opened. Never dereferenced by UI.\n#[derive(Clone, Copy)]\npub struct MenuContext { scene: Scene, original: usize }\n\npub fn menu_context() -> Option<MenuContext> {\n    if !VERIFIED.load(Ordering::Acquire) { return None; }\n    let state = STATE.try_lock()?;\n    let (scene, original) = state.seen?;\n    (scene.epoch == EPOCH.load(Ordering::Acquire)).then_some(MenuContext { scene, original })\n}\n\n/// A UI request may only address the scene/active stage that opened that menu.\n",
+     "new": "\n/// Exact scene/active identity seen when this menu opened. Never dereferenced by UI.\n#[derive(Clone, Copy)]\npub struct MenuContext { scene: Scene, original: usize, origin: Session }\n\npub fn menu_context() -> Option<MenuContext> {\n    if !VERIFIED.load(Ordering::Acquire) { return None; }\n    let state = STATE.try_lock()?;\n    let context = state.seen?;\n    (context.scene.epoch == EPOCH.load(Ordering::Acquire) && PRACTICE.owns(context.origin)).then_some(context)\n}\n\n/// A UI request may only address the scene/active stage that opened that menu.\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "        }\n    }\n    fn retire(&mut self) {\n        if let (Some(_), Some((scene, _))) = (self.live, self.seen) {\n            // Published but not completed: the departing scene's live stage is unknown.\n            crate::runtime::lobby::training_stage_rotation::direct_uncertain(scene.mode, scene.melee);\n        }\n",
+     "new": "        }\n    }\n    fn retire(&mut self) {\n        if let (Some(_), Some(MenuContext { scene, .. })) = (self.live, self.seen) {\n            // Published but not completed: the departing scene's live stage is unknown.\n            crate::runtime::lobby::training_stage_rotation::direct_uncertain(scene.mode, scene.melee);\n        }\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "\nstruct State {\n    next: u64,\n    seen: Option<(Scene, usize)>,\n    queued: Option<Ticket>,\n    live: Option<Commit>,\n    settled: Option<Commit>,\n",
+     "new": "\nstruct State {\n    next: u64,\n    seen: Option<MenuContext>,\n    queued: Option<Ticket>,\n    live: Option<Commit>,\n    settled: Option<Commit>,\n"
+    },
+    {
+     "reason": "Bind the queued practice StageManager transition and native acknowledgement to the originating live practice session while preserving the early stage-load cache service.",
+     "old": "use policy::{ActivationRead, Commit, Resource, Scene, View};\nuse std::sync::atomic::{AtomicBool, AtomicU64, Ordering};\nuse hos_lock::Mutex;\nuse skyline::hooks::{getRegionAddress, Region};\nuse crate::engine::stages::lobby_stages::{native_stage, Selection};\n\n",
+     "new": "use policy::{ActivationRead, Commit, Resource, Scene, View};\nuse std::sync::atomic::{AtomicBool, AtomicU64, Ordering};\nuse hos_lock::Mutex;\nuse crate::runtime::scene::{self, Session, PRACTICE};\nuse skyline::hooks::{getRegionAddress, Region};\nuse crate::engine::stages::lobby_stages::{native_stage, Selection};\n\n"
     }
    ]
   },
