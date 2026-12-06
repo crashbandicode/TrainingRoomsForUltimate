@@ -1291,7 +1291,7 @@ fn make_combo_reads_the_strip_under_its_own_menu() {
     }
     assert!(item(&display, "pub unsafe fn sample_frame(").contains(&format!("if input_drill && {rule} {{")));
     let host = src("src/model/rr_host.rs");
-    assert!(item(&host, "pub fn menu_hides_strip(").contains("menu && MAKE_ROLE.load(Ordering::Acquire) == 0"));
+    assert!(item(&host, "pub fn menu_hides_strip(").contains("menu && make_role() == 0"));
 }
 
 #[test]

@@ -228,7 +228,7 @@ static RUN_GEN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static RUNS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static CAP_FRAMES: [AtomicU64; MAX_FRAMES] = [const { AtomicU64::new(0) }; MAX_FRAMES];
 // Final converted event records only. CAP_FRAMES stays exclusively owned by ordinary Record mechanics.
-static INPUT_MODE: AtomicU8 = AtomicU8::new(0); // bit1 Make, bit2 direct Record; either may overlap another take
+static DIRECT_INPUT: AtomicBool = AtomicBool::new(false);
 static INPUT_EPOCH: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static INPUT_POLLS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 #[derive(Clone, Copy)]
@@ -237,23 +237,34 @@ impl InputTake { const EMPTY: Self = Self { epoch: 0, polls: 0, capture: InputCa
 // Game threads alone take this lock; the worker reads the published result, never the writer lock.
 static INPUT_STATE: hos_lock::Mutex<[InputTake; 2]> = hos_lock::Mutex::new([InputTake::EMPTY; 2]);
 static INPUT_RESULT: [hos_lock::TripleBuffer<InputTake>; 2] = [const { hos_lock::TripleBuffer::new(InputTake::EMPTY) }; 2];
-static MAKE_ROLE: AtomicU8 = AtomicU8::new(0);
+// The pass and role are published together. Natural completion and a foreign
+// load contend for the same word before either can claim the open conversion.
+static MAKE_PASS: AtomicU64 = AtomicU64::new(0);
+fn make_role() -> u8 { MAKE_PASS.load(Ordering::Acquire) as u8 }
+fn make_pass_word(pass: u32, role: Role) -> u64 {
+    u64::from(pass) << 32 | u64::from(if role == Role::Player { ROLE_PLAYER } else { ROLE_CPU })
+}
 static MAKE_CPU_FRAME: AtomicU64 = AtomicU64::new(0);
 static DRILL_ARMED: AtomicBool = AtomicBool::new(false);
 static SAVED_DRILL: Mutex<Option<String>> = Mutex::new(None);
 pub fn arm_drill_record(on: bool) { DRILL_ARMED.store(on, Ordering::Release); }
 pub fn take_saved_drill() -> Option<String> { lock(&SAVED_DRILL).take() }
-pub fn input_observation_wanted() -> bool { INPUT_MODE.load(Ordering::Acquire) != 0 }
-fn begin_input(mode: u8) {
-    let at = mode.trailing_zeros() as usize;
-    INPUT_MODE.fetch_and(!mode, Ordering::AcqRel); INPUT_POLLS[at].store(0, Ordering::Release);
-    INPUT_EPOCH[at].fetch_add(1, Ordering::AcqRel); INPUT_MODE.fetch_or(mode, Ordering::Release);
+pub fn input_observation_wanted() -> bool { make_role() != 0 || DIRECT_INPUT.load(Ordering::Acquire) }
+fn next_input_epoch(at: usize) -> u32 {
+    INPUT_POLLS[at].store(0, Ordering::Release);
+    INPUT_EPOCH[at].fetch_add(1, Ordering::AcqRel).wrapping_add(1)
+}
+fn begin_direct_input() {
+    DIRECT_INPUT.store(false, Ordering::Release);
+    next_input_epoch(1);
+    DIRECT_INPUT.store(true, Ordering::Release);
 }
 pub fn observe_input(snap: Snap, late: Late, window: u8, contact: bool) {
     if !input_observation_wanted() { return; }
     let mut state = INPUT_STATE.lock();
     for (at, take) in state.iter_mut().enumerate() {
-        if INPUT_MODE.load(Ordering::Acquire) & (1 << at) == 0 { continue; }
+        let active = if at == 0 { make_role() != 0 } else { DIRECT_INPUT.load(Ordering::Acquire) };
+        if !active { continue; }
         let epoch = INPUT_EPOCH[at].load(Ordering::Acquire); let polls = INPUT_POLLS[at].load(Ordering::Acquire);
         if polls == 0 { continue; }
         if take.epoch != epoch { *take = InputTake { epoch, ..InputTake::EMPTY }; }
@@ -272,10 +283,9 @@ pub const DRILL_CAPACITY: &str = "Drill too long: keep it to 16 steps";
 // restriction: combo-capacity
 pub const COMBO_CAPACITY: &str = "Combo too long: keep it to 16 links";
 fn save_input(root: &Path, source: &str, activate: bool, spans: &[Span], take: &InputCapture, generation: u32, tick: &mut Tick) {
-    let mode = if activate { 2 } else { 1 };
     let current = || if activate { capture_revision() } else { revision() };
     if generation != current() { return; }
-    INPUT_MODE.fetch_and(!mode, Ordering::AcqRel);
+    if activate { DIRECT_INPUT.store(false, Ordering::Release); }
     let posted = if activate { take_record_start(generation) } else { None };
     if take.combo.overflow || take.combo.is_empty() {
         if activate { let _ = taken_frames(generation); }
@@ -512,6 +522,7 @@ struct BoundCopy {
 }
 
 struct MakeJob {
+    pass: u32,
     source: String,
     ready: bool,
     role: Role,
@@ -525,12 +536,12 @@ pub struct MakeAsk { pub source: String, pub role: Role, pub drill: Option<Strin
 
 static MAKE_ASK: Mutex<Option<MakeAsk>> = Mutex::new(None);
 pub fn request_make(ask: MakeAsk) { *lock(&MAKE_ASK) = Some(ask); }
-pub fn make_actor_cpu() -> bool { MAKE_ROLE.load(Ordering::Acquire) == ROLE_CPU }
+pub fn make_actor_cpu() -> bool { make_role() == ROLE_CPU }
 pub fn make_cpu_inputs() -> MappedInputs { to_mapped(unpack(MAKE_CPU_FRAME.load(Ordering::Acquire))) }
 /// Whether the menu's hold on Player 1's input (`menu`) hides this frame from the frame strip. Make combo plays its
 /// file under its own open menu, so the strip keeps reading while one runs (F9: the hits went unseen).
 pub fn menu_hides_strip(menu: bool) -> bool {
-    menu && MAKE_ROLE.load(Ordering::Acquire) == 0
+    menu && make_role() == 0
 }
 
 /// What the worker keeps between passes: the index and each playing file with its start save. Read again at every
@@ -965,7 +976,7 @@ pub fn on_chords(record: bool, play_player: bool, play_cpu: bool) {
         let direct = DRILL_ARMED.swap(false, Ordering::AcqRel);
         let role = if direct { ROLE_PLAYER } else { RECORD_ROLE.load(Ordering::Acquire) };
         if CAP_ROLE.load(Ordering::Acquire) == 0 {
-            if direct { begin_input(2); }
+            if direct { begin_direct_input(); }
             CAP_LEN.store(base, Ordering::Relaxed);
             LAST_ROLE.store(role, Ordering::Relaxed);
             CAP_ROLE.store(role, Ordering::Release);
@@ -1002,7 +1013,7 @@ fn discard_capture() {
     CAP_ROLE.store(0, Ordering::Release);
     CAP_LEN.store(capture_base(capture_revision()), Ordering::Release);
     RECORD_EDGE.store(0, Ordering::Release);
-    INPUT_MODE.fetch_and(!2, Ordering::AcqRel);
+    DIRECT_INPUT.store(false, Ordering::Release);
     DRILL_ARMED.store(false, Ordering::Release);
     CPU_ROLE_ON.store(false, Ordering::Release);
 }
@@ -1010,7 +1021,7 @@ fn discard_capture() {
 fn interrupt() {
     REVISION.fetch_add(1, Ordering::AcqRel);
     discard_capture();
-    INPUT_MODE.store(0, Ordering::Release);
+    MAKE_PASS.store(0, Ordering::Release);
     PLAY_PLAYER.store(false, Ordering::Release);
     PLAY_CPU.store(false, Ordering::Release);
     for role in [Role::Player, Role::Cpu] { cut(role); }
@@ -1048,14 +1059,13 @@ pub fn reap_interrupted() {
     *lock(&PREVIEW_ASK) = PreviewRequests::default();
     let mut menu = lock(&MENU_EFFECT);
     if !menu.as_ref().is_some_and(|(origin, _, _)| origin.is_some_and(Work::live)) { menu.take(); }
-    MAKE_ROLE.store(0, Ordering::Release);
     CLEAN_REVISION.store(generation, Ordering::Release);
 }
 
 /// A save-state load was accepted. A Play's own warp (`WARP_HOLD`) is the start of that playback, not a stop.
 /// Both runs stop at once, as for a mash (`note_mash`); the tick still drives the machine (`LOAD`).
 pub fn note_load() {
-    if taking() || INPUT_MODE.load(Ordering::Acquire) & 1 != 0 { interrupt(); }
+    if taking() || make_role() != 0 { interrupt(); }
     WARP_HOLD.store(false, Ordering::Release);
     stop_for_load();
 }
@@ -1064,10 +1074,9 @@ pub fn note_load() {
 /// Record chord and a placed Record start never post a save-state restore.
 pub fn note_owned_load(make_pass: Option<u32>) {
     if taking() { discard_capture(); }
-    if INPUT_MODE.load(Ordering::Acquire) & 1 != 0 && make_pass != Some(INPUT_EPOCH[0].load(Ordering::Acquire)) {
-        INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
-        MAKE_ROLE.store(0, Ordering::Release);
-    }
+    let _ = MAKE_PASS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |open| {
+        (open != 0 && make_pass != Some((open >> 32) as u32)).then_some(0)
+    });
     if !WARP_HOLD.load(Ordering::Acquire) { stop_for_load(); }
 }
 
@@ -1387,7 +1396,7 @@ pub(crate) fn take_cpu_frame() -> Option<InputFrame> {
 #[cfg(any(test, target_os = "switch"))]
 pub(crate) fn take_cpu_frame_seeded(seed: impl FnOnce()) -> Option<InputFrame> {
     let frame = take_frame(Role::Cpu, seed);
-    if let Some(frame) = frame.filter(|_| make_actor_cpu() && INPUT_MODE.load(Ordering::Acquire) & 1 != 0) {
+    if let Some(frame) = frame.filter(|_| make_actor_cpu()) {
         MAKE_CPU_FRAME.store(pack(frame), Ordering::Release);
         INPUT_POLLS[0].fetch_add(1, Ordering::Release);
     }
@@ -1420,8 +1429,8 @@ pub unsafe fn on_player_poll_seeded(out: *mut MappedInputs, seed: impl FnOnce())
     if CAP_ROLE.load(Ordering::Acquire) == ROLE_PLAYER {
         push_capture(ROLE_PLAYER, to_frame(*out));
     }
-    if injected.is_some() && MAKE_ROLE.load(Ordering::Acquire) == ROLE_PLAYER && INPUT_MODE.load(Ordering::Acquire) & 1 != 0 { INPUT_POLLS[0].fetch_add(1, Ordering::Release); }
-    if CAP_ROLE.load(Ordering::Acquire) == ROLE_PLAYER && INPUT_MODE.load(Ordering::Acquire) & 2 != 0 { INPUT_POLLS[1].fetch_add(1, Ordering::Release); }
+    if injected.is_some() && make_role() == ROLE_PLAYER { INPUT_POLLS[0].fetch_add(1, Ordering::Release); }
+    if CAP_ROLE.load(Ordering::Acquire) == ROLE_PLAYER && DIRECT_INPUT.load(Ordering::Acquire) { INPUT_POLLS[1].fetch_add(1, Ordering::Release); }
     injected.is_some()
 }
 
@@ -1480,7 +1489,7 @@ fn service_record_edge(root: &Path, generation: u32, player: SavedState, cpu: Sa
     if generation != capture_revision() { return false; }
     if posted == 0 { return true; }
     if posted >> 32 != u64::from(generation) { return false; }
-    let direct = posted as u8 == 2 && INPUT_MODE.load(Ordering::Acquire) & 2 != 0;
+    let direct = posted as u8 == 2 && DIRECT_INPUT.load(Ordering::Acquire);
     let input = if direct {
         let Some(take) = converted_input(2) else { return false; };
         Some(take)
@@ -2714,15 +2723,15 @@ fn begin_make(
     tick: &mut Tick,
 ) {
     MAKE_CPU_FRAME.store(0, Ordering::Release);
-    MAKE_ROLE.store(if ask.role == Role::Player { ROLE_PLAYER } else { ROLE_CPU }, Ordering::Release);
-    begin_input(1);
-    let pass = INPUT_EPOCH[0].load(Ordering::Acquire);
+    let previous = MAKE_PASS.load(Ordering::Acquire);
+    let pass = next_input_epoch(0);
+    if MAKE_PASS.compare_exchange(previous, make_pass_word(pass, ask.role), Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
     let _ = warp_to_start(book, ask.role, &ask.source, Some(pass), tick);
     let started = start_run(machine, book, ask.role, &ask.source, None, None, true);
     let since = lock(&STRIP).0;
     tick.diags.push(format!("screen=make-combo source={} role={} playing={}", ask.source,
         if ask.role == Role::Player { "player" } else { "cpu" }, i32::from(started)));
-    *lock(&MAKE) = Some(MakeJob { source: ask.source, role: ask.role, drill: ask.drill, ready: true, since });
+    *lock(&MAKE) = Some(MakeJob { pass, source: ask.source, role: ask.role, drill: ask.drill, ready: true, since });
 }
 
 fn name_warp(book: &Book, role: Role, source: &str, save: &str, make_pass: Option<u32>, tick: &mut Tick) -> Option<StartSpeed> {
@@ -2859,22 +2868,26 @@ fn drive_preview(machine: &mut Playback, book: &Book, tick: &mut Tick) {
 }
 
 fn finish_make(root: &Path, tick: &mut Tick) {
+    finish_make_after_mode_read(root, tick, || {});
+}
+
+fn finish_make_after_mode_read(root: &Path, tick: &mut Tick, after_read: impl FnOnce()) {
     let generation = revision();
     let mut pending = lock(&MAKE);
-    if INPUT_MODE.load(Ordering::Acquire) & 1 == 0 {
+    if make_role() == 0 {
         pending.take();
         return;
     }
-    let ready = pending.as_ref().is_some_and(|job| job.ready && !role_playing(job.role));
-    if !ready { return; }
-    let Some(observed) = converted_input(1) else { return };
+    after_read();
+    let Some(job) = pending.as_ref().filter(|job| job.ready && !role_playing(job.role)) else { return; };
+    let Some(observed) = converted_input(1) else { return; };
     if generation != revision() { return; }
-    let Some(job) = pending.take() else { return };
+    let expected = make_pass_word(job.pass, job.role);
+    if MAKE_PASS.compare_exchange(expected, 0, Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
+    let Some(job) = pending.take() else { return; };
     drop(pending);
-    MAKE_ROLE.store(0, Ordering::Release);
     if let Some(name) = job.drill {
         let take = observed.capture;
-        INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
         if take.combo.overflow || take.combo.is_empty() {
             let _ = Library::new(root.join(MACROS_DIR)).delete(&job.source);
             tick.notices.push(if take.combo.overflow { DRILL_CAPACITY } else { super::rr_runtime::EMPTY_RECORDING });
@@ -2894,12 +2907,10 @@ fn finish_make(root: &Path, tick: &mut Tick) {
             save_input(root, &job.source, false, &[], &observed.capture, generation, tick);
             return;
         }
-        INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
         tick.notices.push(EMPTY_COMBO);
         tick.diags.push("screen=notice kind=combo-empty".to_string());
         return;
     };
-    INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
     if combo.overflow { tick.notices.push(COMBO_CAPACITY); return; }
     if save_made_combo(root, &combo, &job.source, None, None, unix_now()).is_ok() {
         tick.diags.push(format!("screen=make-combo source={} saved=1", job.source));
@@ -3196,7 +3207,7 @@ pub(crate) fn reset_host() {
         unsafe { tape.retract(); }
     }
     for seq in &SLOT_SEQ { seq.store(0, Ordering::Release); }
-    INPUT_MODE.store(0, Ordering::Release); DRILL_ARMED.store(false, Ordering::Release); for p in &INPUT_POLLS { p.store(0, Ordering::Release); } for e in &INPUT_EPOCH { e.store(0, Ordering::Release); } *INPUT_STATE.lock() = [InputTake::EMPTY; 2]; for p in &INPUT_RESULT { p.write(InputTake::EMPTY); } *lock(&SAVED_DRILL) = None;
+    DIRECT_INPUT.store(false, Ordering::Release); DRILL_ARMED.store(false, Ordering::Release); for p in &INPUT_POLLS { p.store(0, Ordering::Release); } for e in &INPUT_EPOCH { e.store(0, Ordering::Release); } *INPUT_STATE.lock() = [InputTake::EMPTY; 2]; for p in &INPUT_RESULT { p.write(InputTake::EMPTY); } *lock(&SAVED_DRILL) = None;
     SLOTS_DIRTY.store(1, Ordering::Release);
     RECORD_TRIM.store(crate::model::trim::Trim::End as u8, Ordering::Release);
     PLAYBACK_INDICATOR.store(true, Ordering::Release);
@@ -3239,7 +3250,7 @@ pub(crate) fn reset_host() {
     *lock(&STRIP) = (0, None, CaptureOwner::UNKNOWN);
     *lock(&MAKE) = None;
     *lock(&MAKE_ASK) = None;
-    MAKE_ROLE.store(0, Ordering::Release);
+    MAKE_PASS.store(0, Ordering::Release);
     MAKE_CPU_FRAME.store(0, Ordering::Release);
     *lock(&HELD) = None;
     *lock(&ANSWER) = None;
@@ -3285,6 +3296,25 @@ mod tests {
     }
 
     #[test]
+    fn foreign_load_between_make_mode_read_and_completion_preserves_the_source() {
+        let _hold = hold();
+        reset_host();
+        let root = scratch("make-load-interleaving");
+        let library = Library::new(root.join(MACROS_DIR));
+        let source = library.save_new(&slot_macro(vec![InputFrame::default(); 2], 1.0, 7)).unwrap();
+        let pass = next_input_epoch(0);
+        MAKE_PASS.store(make_pass_word(pass, Role::Player), Ordering::Release);
+        *lock(&MAKE) = Some(MakeJob { pass, source: source.clone(), role: Role::Player,
+            drill: Some("Interrupted".into()), ready: true, since: 0 });
+        let mut tick = Tick::default();
+        finish_make_after_mode_read(&root, &mut tick, || note_owned_load(None));
+        assert!(library.load(&source).is_ok(), "an interrupted empty observation deleted its source");
+        assert!(tick.notices.is_empty());
+        assert!(!input_observation_wanted());
+        reset_host();
+    }
+
+    #[test]
     fn the_recording_host_passes_its_selected_reaction_window() {
         use crate::model::combo::Kind;
         use crate::model::frame_strip::Button;
@@ -3295,7 +3325,7 @@ mod tests {
         ] {
             reset_host();
             CAP_ROLE.store(ROLE_PLAYER, Ordering::Release);
-            begin_input(2);
+            begin_direct_input();
             for frame in 1..=6 {
                 let mut mapped = MappedInputs { buttons: if frame < 3 { 1 } else { 0 }, ..MappedInputs::NEUTRAL };
                 unsafe { on_player_poll(&mut mapped); }
