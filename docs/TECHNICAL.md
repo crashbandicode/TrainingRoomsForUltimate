@@ -852,7 +852,7 @@ The *Replay capture* row and the Online Deluxe overlay show the same setting.
 
 | Release | Details |
 | --- | --- |
-| [Stable release v0.5.2](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.2) | Build identification, changes and known issues. |
+| [Stable release v0.5.3](https://git.syntaxbyexample.com/intpa/TrainingRoomsForUltimate/releases/tag/v0.5.3) | Build identification, changes and known issues. |
 
 ## Build
 
