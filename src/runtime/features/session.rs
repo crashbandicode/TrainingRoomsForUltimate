@@ -12,6 +12,7 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
         match activity {
             Activity::Recording => recorder::end_practice(),
             Activity::Editors => {
+                super::scrub_hold::end_practice(owner);
                 target_trace::session_clear();
                 super::record_place::session_clear();
                 crate::runtime::macros::named_macros::end_practice(owner);

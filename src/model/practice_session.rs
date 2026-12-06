@@ -80,6 +80,12 @@ impl PracticeClock {
         word == retiring || word == (retiring | 1)
     }
 
+    /// This departure can hand a borrowed fighter field back before admitting another owner.
+    pub fn retiring_without_destruction(&self, owner: Session) -> bool {
+        let retiring = (owner.0 & !MASK).wrapping_add(GENERATION) | RETIRING;
+        self.0.load(Ordering::Acquire) == retiring
+    }
+
     /// A callback already using this owner can finish a hand-back after a mode-only close.
     /// Another admission, or the P1 destructor even at the same address, changes the word.
     pub fn closed_without_destruction(&self, owner: Session) -> bool {

@@ -160,6 +160,7 @@ pub struct Block {
     settle: AtomicU32,
     /// Each role's hold, as the placement picker keeps one. The game thread only, with `try_lock`.
     pub holds: hos_lock::Mutex<[Option<CpuPreview>; 2]>,
+    hold_accessors: [AtomicUsize; 2],
 }
 
 impl Block {
@@ -196,11 +197,20 @@ impl Block {
             moved: AtomicU32::new(0),
             settle: AtomicU32::new(0),
             holds: hos_lock::Mutex::new([None; 2]),
+            hold_accessors: [const { AtomicUsize::new(0) }; 2],
         })
     }
 
     pub fn ask(&self) -> Ask {
         self.ask.read()
+    }
+
+    pub fn hold_accessor(&self, role: usize) -> usize {
+        self.hold_accessors[role].load(Ordering::Acquire)
+    }
+
+    pub fn claim_hold_accessor(&self, role: usize, accessor: usize) {
+        self.hold_accessors[role].store(accessor, Ordering::Release);
     }
 
     pub fn stage_active(&self) -> bool { self.stage_active.load(Ordering::Acquire) }
@@ -992,7 +1002,7 @@ mod tests {
         }
         let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime/features/scrub_hold.rs")).unwrap_or_default();
         assert!(runtime.contains("None => release(block, slot, &mut holds[slot], accessor),"), "a role with no point is released");
-        assert!(runtime.contains("placement::restore_for(accessor, hold.origin(), &live);"));
+        assert!(runtime.contains("placement::restore_for(accessor, hold.origin(), live);"));
     }
 
     #[test]
@@ -1305,7 +1315,7 @@ mod tests {
         assert!(editor.note_scrub(Pos::Held));
         assert_eq!(editor.view().pos, Pos::Held);
         let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime/features/scrub_hold.rs")).unwrap_or_default();
-        assert!(runtime.contains("if holds[slot].is_some_and(|hold| hold.body() != natives::battle_object_id(accessor)) {"));
+        assert!(runtime.contains("if holds[slot].is_some_and(|hold| hold.body() != actor.object || block.hold_accessor(slot) != actor.accessor) {"));
         assert!(runtime.contains("block.forget();"));
     }
 
@@ -1801,7 +1811,7 @@ mod tests {
         let read = frame.find("SLOT.with(").expect("the block is read through the slot");
         assert!(gate < read, "nothing is read outside a practice");
         assert!(!runtime.contains(".lock()"), "the fighter frame takes no blocking lock");
-        assert!(!runtime.contains("Scene::"), "one path for Training and the room");
+        assert!(!frame.contains("Scene::"), "one pose path for Training and the room");
         assert!(frame.contains("!block.owned_by(origin) || !actor.live()"));
         let picker = std::fs::read_to_string(format!("{root}/src/runtime/features/record_place.rs")).unwrap();
         assert_eq!(picker.matches("super::scrub_hold::frame(origin, slot, accessor);").count(), 1);

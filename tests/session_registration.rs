@@ -106,6 +106,7 @@ fn native_scrub_pose_fanout_stops_after_a_native_reentry() {
     let scrub = include_str!("../src/runtime/features/scrub_hold.rs");
     let actor = [
         "#[derive(Clone, Copy)]\nstruct Actor", "impl Actor {",
+        "fn retiring_in_place(", "unsafe fn restore_hold(",
     ].map(|header| top_level(scrub, header)).join("\n");
     let fixture = include_str!("support/session_scrub_runtime.rs")
         .replace("// ACTOR", &actor)
@@ -119,7 +120,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     let owners: &[(Activity, &str, &[&str])] = &[
         (Recording, "Recording", &["recorder::end_practice()"]),
-        (Editors, "Editors", &["target_trace::session_clear()", "record_place::session_clear()", "named_macros::end_practice(owner)"]),
+        (Editors, "Editors", &["scrub_hold::end_practice(owner)", "target_trace::session_clear()", "record_place::session_clear()", "named_macros::end_practice(owner)"]),
         (Drills, "Drills", &["input_display::end_practice()"]),
         (Cpu, "Cpu", &["cpu::end_practice(owner)"]),
         (States, "States", &["states::end_practice(owner)"]),

@@ -8,7 +8,7 @@
 //! and only here.
 //!
 //! NOT YET SWITCH-RUN.
-use super::placement;
+use super::{native_loan::BorrowAccess, placement};
 use super::stage_geometry::RayProbe;
 use crate::engine::macro_ui::scrub_pose::{asked_of, decide, drawn, partner_sleep, takes_partner, Act, FALL, WAIT};
 use crate::engine::macro_ui::scrub_track::{can_stand, in_bounds, Ask, Block, Spot, POSE_NONE, POSE_SHOWN, SEEN_HELD, SEEN_IDLE, SEEN_OFF, SLOT};
@@ -16,6 +16,8 @@ use crate::engine::macros::{PackedPose, Pose};
 use crate::model::crosshair::CpuPreview;
 use crate::model::stage_geometry::{classify, Unread};
 use crate::runtime::{game::natives, lobby::training::practice, scene, state_natives as state};
+
+static SCRUB_ACCESS: BorrowAccess = BorrowAccess::new();
 
 #[derive(Clone, Copy)]
 struct Actor {
@@ -32,8 +34,44 @@ impl Actor {
     }
 
     unsafe fn live(self) -> bool {
-        super::states::origin_live(self.origin) && state::object_is_active(self.object)
-            && state::object_accessor(self.object) == self.accessor && super::states::origin_live(self.origin)
+        self.same(|| super::states::origin_live(self.origin))
+    }
+
+    unsafe fn same(self, allowed: impl Fn() -> bool) -> bool {
+        self.accessor != 0 && allowed() && state::object_is_active(self.object)
+            && state::object_accessor(self.object) == self.accessor && allowed()
+    }
+}
+
+fn retiring_in_place(owner: scene::Session) -> bool {
+    let clock = &scene::PRACTICE;
+    let same_owner = || clock.retiring_without_destruction(owner) || clock.closed_without_destruction(owner);
+    if !same_owner() { return false; }
+    let same_mode = match owner.scene() {
+        crate::model::scene::Scene::Training => scene::is_native_training(),
+        crate::model::scene::Scene::Lobby => scene::waiting_room_now(),
+    };
+    same_mode && same_owner()
+}
+
+pub(super) fn end_practice(owner: scene::Session) {
+    SCRUB_ACCESS.return_loan(|| {
+        SLOT.with(|block| {
+            if block.owned_by(owner) { unsafe { unwind(owner, block) } }
+        });
+    });
+}
+
+unsafe fn unwind(owner: scene::Session, block: &Block) {
+    let Some(mut holds) = block.holds.try_lock() else { return; };
+    for (index, hold) in holds.iter_mut().enumerate() {
+        let Some(hold) = hold.take() else { continue; };
+        let accessor = block.hold_accessor(index);
+        let actor = Actor { origin: owner, accessor, object: hold.body() };
+        let returning = || actor.same(|| retiring_in_place(owner));
+        restore_hold(block, index, &hold, accessor, &returning);
+        block.set_pose(index, POSE_NONE, PackedPose::NONE);
+        block.set_seen(index, SEEN_IDLE);
     }
 }
 
@@ -47,6 +85,7 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
     let Some(actor) = Actor::read(origin, accessor) else { return; };
     SLOT.with(|block| {
         if !block.owned_by(origin) || !actor.live() { return; }
+        let Some(_loan) = SCRUB_ACCESS.enter(|| unwind(origin, block)) else { return; };
         if slot == 0 { super::scenario_copy::frame(block, accessor); }
         // Read before the ask: a frame that read an older ask reports the older generation (`Block::released`).
         let generation = block.generation();
@@ -54,7 +93,7 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
         if !actor.live() { return; }
         // A hold made on another body (a swapped fighter, a new scene): the hold is dropped, for both roles, until the
         // editor asks for another frame.
-        if holds[slot].is_some_and(|hold| hold.body() != actor.object) {
+        if holds[slot].is_some_and(|hold| hold.body() != actor.object || block.hold_accessor(slot) != actor.accessor) {
             // `forget` clears both roles' pose reports; the other role's body is still the one the scrub posed, and
             // its own frame lets it go by that report.
             let partner = block.pose(slot ^ 1);
@@ -66,7 +105,7 @@ pub(super) unsafe fn frame(origin: scene::Session, slot: usize, accessor: usize)
         // hold: its own frame wakes it and lets it go (`put_back`).
         let ask = if super::target_trace::may_hold() { block.frame_ask(generation) } else { Ask::None };
         if let (Ask::None, Some(hold)) = (ask, holds[slot ^ 1].as_mut()) {
-            if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)).filter(|body| hold.body() == body.object) {
+            if let Some(partner) = other_body(slot).and_then(|body| Actor::read(origin, body)).filter(|body| hold.body() == body.object && block.hold_accessor(slot ^ 1) == body.accessor) {
                 put_back(block, slot ^ 1, hold, partner);
             }
         }
@@ -127,8 +166,8 @@ unsafe fn leave_asleep(hold: &mut CpuPreview, actor: Actor) {
     let accessor = actor.accessor;
     if let Some(asleep) = partner_sleep(hold.asleep) {
         if !actor.live() { return; }
-        state::set_sleep(accessor, asleep);
         hold.rest();
+        state::set_sleep(accessor, asleep);
     }
 }
 
@@ -160,6 +199,10 @@ unsafe fn hold(block: &Block, generation: u32, index: usize, slot: &mut Option<C
         release(block, index, slot, actor);
         return SEEN_OFF;
     }
+    if slot.is_some_and(|hold| hold.body() != actor.object || block.hold_accessor(index) != accessor) {
+        *slot = None;
+    }
+    block.claim_hold_accessor(index, accessor);
     let Some(asleep) = placement::hold_at(slot, accessor, body, spot.at, false, live) else {
         block.set_pose(index, POSE_NONE, PackedPose::NONE);
         return SEEN_IDLE;
@@ -210,6 +253,8 @@ unsafe fn pose(block: &Block, index: usize, actor: Actor, spot: Spot, asleep: bo
             if !live() { return; }
             super::hide_cpu::hurtbox_normal(accessor);
             if !live() { return; }
+            // If change_motion reenters departure, hand back the posed loan.
+            block.set_pose(index, POSE_SHOWN, PackedPose::pack(pose));
             owned |= natives::change_motion(accessor, pose.motion, pose.frame, 0.0, false);
             // A set the game did not take leaves nothing of the scrub's on the body: the report below says none.
             if live() && natives::motion_kind(accessor) != pose.motion {
@@ -241,23 +286,29 @@ unsafe fn release(block: &Block, index: usize, slot: &mut Option<CpuPreview>, ac
     let accessor = actor.accessor;
     let live = || actor.live();
     if !live() { return SEEN_IDLE; }
-    if let Some(hold) = slot.take() {
-        if hold.body() == actor.object {
-            if block.pose(index).0 == POSE_SHOWN {
-                placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, &live);
-                if hold.asleep && live() {
-                    state::set_sleep(accessor, false);
-                }
-            } else {
-                if hold.asleep && live() {
-                    state::set_sleep(accessor, false);
-                }
-                placement::restore_for(accessor, hold.origin(), &live);
-            }
+    if let Some(hold) = slot.as_ref() {
+        if hold.body() == actor.object && block.hold_accessor(index) == accessor {
+            restore_hold(block, index, hold, accessor, &live);
+            if !live() { return SEEN_IDLE; }
             #[cfg(feature = "diag")]
             super::scrub_pose_probe::note(index, block.shown(), POSE_NONE, PackedPose::NONE, (natives::motion_kind(accessor), natives::motion_frame(accessor)));
         }
+        *slot = None;
     }
     block.set_pose(index, POSE_NONE, PackedPose::NONE);
     SEEN_IDLE
+}
+
+unsafe fn restore_hold(block: &Block, index: usize, hold: &CpuPreview, accessor: usize, live: &impl Fn() -> bool) {
+    if block.pose(index).0 == POSE_SHOWN {
+        placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, live);
+        if hold.asleep && live() {
+            state::set_sleep(accessor, false);
+        }
+    } else {
+        if hold.asleep && live() {
+            state::set_sleep(accessor, false);
+        }
+        placement::restore_for(accessor, hold.origin(), live);
+    }
 }
