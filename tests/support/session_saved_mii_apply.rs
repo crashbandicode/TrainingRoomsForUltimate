@@ -87,8 +87,8 @@ mod writeback {
     const SAVED_RECORD: usize = 0x6000;
 
     pub struct Targets { pub e: usize, pub fe: usize, pub d: usize, pub o: usize }
-    #[allow(non_snake_case)]
-    fn getRegionAddress(_: Region) -> usize { BASE }
+    fn get_region_address(_: Region) -> usize { BASE }
+    use self::get_region_address as getRegionAddress;
     enum Region { Text }
 
     unsafe fn rows(_: usize, _: Configuration) -> Result<(), &'static str> {

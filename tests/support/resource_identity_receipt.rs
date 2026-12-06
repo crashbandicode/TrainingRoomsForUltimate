@@ -31,8 +31,8 @@ mod scene {
 mod skyline {
     pub mod nn {
         pub mod os {
-            #[allow(non_snake_case)]
-            pub unsafe fn GetCurrentThread() -> usize { crate::NATIVE_THREAD.load(crate::Ordering::SeqCst) }
+            pub unsafe fn get_current_thread() -> usize { crate::NATIVE_THREAD.load(crate::Ordering::SeqCst) }
+            pub use self::get_current_thread as GetCurrentThread;
         }
     }
 }
