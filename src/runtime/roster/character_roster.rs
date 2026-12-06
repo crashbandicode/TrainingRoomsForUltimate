@@ -2529,7 +2529,11 @@ unsafe fn waiting_partner_icon(
     }
     let handle = [base + 0x5063bc0, context as usize, read::<u32>(root, 0xba0) as usize];
     let valid: unsafe extern "C" fn(*const usize) -> bool = std::mem::transmute(base + 0x138b6c0);
-    if !valid(handle.as_ptr()) {
+    if !valid(handle.as_ptr())
+        || pointer_chain(base as *const u8, &[0x52c3420, 8, 0]) != Some(root)
+        || read::<*const u8>(root, 0xb98) != context
+        || read::<u32>(root, 0xba0) as usize != handle[2]
+    {
         return None;
     }
     let view = pointer_chain(context, &[0])?;
@@ -2627,31 +2631,66 @@ unsafe fn row_colour(base: usize, owner: u32) -> u32 {
 // These are the local/online waiting HUD's resource-registration callbacks,
 // before its native load barrier and pane construction. Append small stock icons
 // to that same owned loader so swaps need no asynchronous UI work or saved panes.
+static WAITING_ICON_CONSTRUCTOR: AtomicU64 = AtomicU64::new(0);
+
+struct WaitingIconLoader {
+    constructor: u64,
+    generation: u64,
+    mode: crate::runtime::lobby::game_mode::Mode,
+    context: *const u8,
+    loader: *const u8,
+}
+
+impl WaitingIconLoader {
+    unsafe fn capture(context: *const u8) -> Option<Self> {
+        use crate::runtime::lobby::game_mode;
+        // Either verified constructor supersedes an interrupted registration, even
+        // before P1 or when the next constructor reuses the same two addresses.
+        let constructor = WAITING_ICON_CONSTRUCTOR.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        let generation = scene::PRACTICE.observe().generation();
+        let mode = game_mode::current()?;
+        let loader = waiting_icon_loader(context)?;
+        Some(Self { constructor, generation, mode, context, loader })
+    }
+
+    unsafe fn live(&self) -> bool {
+        use crate::runtime::lobby::game_mode;
+        WAITING_ICON_CONSTRUCTOR.load(Ordering::Acquire) == self.constructor
+            && scene::PRACTICE.observe().generation() == self.generation
+            && game_mode::current() == Some(self.mode)
+            && waiting_icon_loader(self.context) == Some(self.loader)
+    }
+}
+
+unsafe fn waiting_icon_loader(context: *const u8) -> Option<*const u8> {
+    pointer_chain(context, &[0x50, 0, 8, 0, 0xcd0, 0x28])
+}
+
 #[skyline::hook(offset = 0x13cdc00)]
 unsafe fn load_local_waiting_icons(context: *const u8) {
+    let owner = WaitingIconLoader::capture(context);
     original!()(context);
-    preload_waiting_icons(context);
+    if let Some(owner) = owner { preload_waiting_icons(owner); }
 }
 
 #[skyline::hook(offset = 0x13d0360)]
 unsafe fn load_online_waiting_icons(context: *const u8) {
+    let owner = WaitingIconLoader::capture(context);
     original!()(context);
-    preload_waiting_icons(context);
+    if let Some(owner) = owner { preload_waiting_icons(owner); }
 }
 
-unsafe fn preload_waiting_icons(context: *const u8) {
+unsafe fn preload_waiting_icons(owner: WaitingIconLoader) {
     // Settings are loaded before waiting entry. The practice menu cannot open
     // while Lobby Practice is off; enabling it takes effect on the next entry.
-    // Check the persisted setting here, not scene/UI readiness: this callback
-    // runs before the waiting HUD's native loading barrier and pane creation.
+    // The persisted setting is available before P1, the waiting HUD's native
+    // load barrier and pane creation.
     if setting(&MENU).lobby_practice != OnOff::ON {
         trace!("[CharacterRoster] waiting icon preload skipped: Lobby Practice off");
         return;
     }
-    let Some(loader) = pointer_chain(context, &[0x50, 0, 8, 0, 0xcd0, 0x28]) else {
-        trace!("[CharacterRoster] waiting icon preload skipped: no native loader");
-        return;
-    };
+    if !owner.live() { return; }
+    let loader = owner.loader;
     let base = BASE.load(Ordering::Acquire);
     let request: unsafe extern "C" fn(*const u8, *const u64, i64, u32) =
         std::mem::transmute(base + 0x323c4e0);
@@ -2663,8 +2702,10 @@ unsafe fn preload_waiting_icons(context: *const u8) {
         let costume = model::waiting_icon_costume(fighter.kind(), cpu_costume);
         let colours = if TrioFighter::supports_form(fighter.kind()) { 0..=7 } else { costume..=costume };
         for colour in colours {
+            if !owner.live() { return; }
             let hash = fighter_picture_hash(base, fighter.kind(), colour, 0);
             if hash & 0xffffffffff != 0 {
+                if !owner.live() { return; }
                 request(loader, &hash, i64::from(read::<i32>(loader, 0x70)), read(loader, 0x68));
                 count += 1;
             }

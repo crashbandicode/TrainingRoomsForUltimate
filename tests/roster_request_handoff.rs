@@ -678,3 +678,22 @@ fn original_and_repeated_partner_transitions() {
         run_fixture(label, &fixture);
     }
 }
+
+#[test]
+fn waiting_hud_writes_keep_the_issuing_pane_and_pre_p1_loader() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let portrait = include_str!("../src/runtime/mii/mii_hud_portrait.rs");
+    let mut fixture = include_str!("support/waiting_hud_receipts.rs").to_owned();
+    for (marker, source, items) in [
+        ("// ICON_LOADER", roster, &[
+            "struct WaitingIconLoader {", "impl WaitingIconLoader {", "unsafe fn waiting_icon_loader(",
+            "unsafe fn load_local_waiting_icons(", "unsafe fn load_online_waiting_icons(",
+            "unsafe fn preload_waiting_icons(",
+        ][..]),
+        ("// WAITING_PORTRAIT", portrait, &["unsafe fn bind_target(", "unsafe fn waiting_uv("][..]),
+    ] {
+        let selected = items.iter().map(|item| block(source, item)).collect::<Vec<_>>().join("\n");
+        fixture = fixture.replace(marker, &selected);
+    }
+    run_fixture("waiting-hud-receipts", &fixture);
+}

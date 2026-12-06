@@ -275,10 +275,15 @@ pub(super) unsafe fn apply(
         let after = rows(base, tx.after())?;
         if !live() { return Err("saved Mii retired before binding"); }
         let (base, c, a) = prepare(entry, role, epoch)?;
-        if !live() { return Err("saved Mii retired before pool lock"); }
+        use crate::runtime::lobby::game_mode;
+        let mode = game_mode::current().ok_or("saved Mii native mode unavailable")?;
+        let same_mode = || game_mode::current() == Some(mode);
+        if !live() || !same_mode() { return Err("saved Mii retired before pool lock"); }
         let guard = PoolLock::acquire(base, c.binding.manager);
         let result = (|| {
-            if !super::INSTALL.owns(install) || !owned.bound() {
+            // The stock mutex may wait across a mode change before the practice
+            // clock polls. Only raw mode and exact binding reads may run under G.
+            if !same_mode() || !super::INSTALL.owns(install) || !owned.bound() {
                 return Err("saved Mii retired before record write");
             }
             let now = locked_current(base, entry, c, a, tx.before(), before)?;
@@ -292,7 +297,7 @@ pub(super) unsafe fn apply(
                 .map_err(|_| "record changed")?;
             let update = commit.prepare_write(now, after)
                 .map_err(|_| "owned transaction comparison refused")?;
-            if !super::INSTALL.owns(install) || !owned.bound() {
+            if !same_mode() || !super::INSTALL.owns(install) || !owned.bound() {
                 return Err("saved Mii retired before record write");
             }
             copy_update(record, &update);

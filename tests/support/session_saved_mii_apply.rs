@@ -2,6 +2,7 @@ use std::cell::Cell;
 
 thread_local! {
     static VISIT: Cell<u8> = const { Cell::new(1) };
+    static NATIVE_MODE: Cell<u8> = const { Cell::new(1) };
     static FAULT: Cell<Probe> = const { Cell::new(Probe::None) };
     static OLD_OBJECT: Cell<usize> = const { Cell::new(O) };
     static ROW_WRITES: Cell<u8> = const { Cell::new(0) };
@@ -13,7 +14,15 @@ const D: usize = 0x3000;
 const O: usize = 0x4000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Probe { None, Lookup, Lock, Unlock, ReplaceObject }
+enum Probe { None, Lookup, Lock, LockMode, Unlock, ReplaceObject }
+
+mod runtime {
+    pub(crate) mod lobby {
+        pub(crate) mod game_mode {
+            pub(crate) fn current() -> Option<u8> { Some(crate::NATIVE_MODE.with(std::cell::Cell::get)) }
+        }
+    }
+}
 
 fn retire_at(phase: Probe) {
     if FAULT.with(Cell::get) == phase { VISIT.with(|visit| visit.set(2)); }
@@ -112,7 +121,11 @@ mod writeback {
     }
     struct PoolLock;
     impl PoolLock {
-        unsafe fn acquire(_: usize, _: usize) -> Self { retire_at(Probe::Lock); Self }
+        unsafe fn acquire(_: usize, _: usize) -> Self {
+            retire_at(Probe::Lock);
+            if FAULT.with(Cell::get) == Probe::LockMode { NATIVE_MODE.with(|mode| mode.set(2)); }
+            Self
+        }
     }
     impl Drop for PoolLock {
         fn drop(&mut self) {
@@ -136,13 +149,15 @@ fn saved_mii_native_apply_needs_the_issuing_visit_and_all_four_original_token_ta
     let issue = |origin| unsafe {
         apply(ReloadOwner { origin, owner: 0, entry: FE as *mut u8 }, InstallToken, Role::Player, 1, Commit)
     };
-    for (fault, row_writes) in [(Probe::Lookup, 0), (Probe::Lock, 0), (Probe::Unlock, 1), (Probe::ReplaceObject, 1)] {
+    for (fault, row_writes) in [(Probe::Lookup, 0), (Probe::Lock, 0), (Probe::LockMode, 0), (Probe::Unlock, 1), (Probe::ReplaceObject, 1)] {
         FAULT.with(|probe| probe.set(fault));
         VISIT.with(|visit| visit.set(1));
+        NATIVE_MODE.with(|mode| mode.set(1));
         OLD_OBJECT.with(|object| object.set(O));
         ROW_WRITES.with(|count| count.set(0));
         TARGETS.with(|target| target.set(0));
         let output = issue(1);
+        if fault == Probe::LockMode { assert_eq!(VISIT.with(Cell::get), 1, "no practice poll during G acquire"); }
         if row_writes == 0 { assert!(matches!(output, Err(ApplyError::Unwritten(_)))); }
         else { assert!(matches!(output, Err(ApplyError::Written))); }
         assert_eq!(ROW_WRITES.with(Cell::get), row_writes);

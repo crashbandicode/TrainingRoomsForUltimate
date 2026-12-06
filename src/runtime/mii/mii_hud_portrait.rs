@@ -2035,21 +2035,26 @@ unsafe fn bind_target(base: usize, job: &Job, index: u32, descriptor: usize) -> 
     match job.layout {
         Layout::Training => bind_training_slot(job.origin, base, job.physical, job.logical as usize, index),
         Layout::Ldn | Layout::Quickplay => {
-            let (pane, coordinates) = waiting_uv(base, job.physical)?;
+            let live = || owned(job.origin).is_ok();
+            let (pane, coordinates) = waiting_uv(base, job.physical, live)?;
             let current = read::<[f32; 8]>(coordinates, 0);
             let saved = STATE.lock().waiting_crop;
-            let original = saved.filter(|s| s.pane == pane as usize && s.coordinates == coordinates as usize
-                && s.applied == current).map_or(current, |s| s.original);
+            let original = saved.filter(|s| s.origin == job.origin && s.pane == pane as usize
+                && s.coordinates == coordinates as usize && s.applied == current).map_or(current, |s| s.original);
             let applied = policy::waiting_portrait_uv(original).ok_or("waiting UV coordinates invalid")?;
             let overlay: unsafe extern "C" fn(*const u8, usize, i32) = std::mem::transmute(base + PANE_OVERRIDE);
             owned(job.origin)?;
             overlay(pane, descriptor, 0);
             owned(job.origin)?;
-            require(waiting_uv(base, job.physical)? == (pane, coordinates), "waiting portrait pane changed")?;
+            require(waiting_uv(base, job.physical, live)? == (pane, coordinates), "waiting portrait pane changed")?;
+            owned(job.origin)?;
             set_waiting_uv(base, pane, &applied);
-            STATE.lock().waiting_crop = Some(WaitingCrop { origin: job.origin, pane: pane as usize,
+            owned(job.origin)?;
+            let mut state = STATE.lock();
+            require(scene::PRACTICE.owns(job.origin), "portrait practice ended")?;
+            state.waiting_crop = Some(WaitingCrop { origin: job.origin, pane: pane as usize,
                 coordinates: coordinates as usize, original, applied });
-            if let Some(p) = STATE.lock().bootstrap.as_mut() { p.kind = job.kind; }
+            if let Some(p) = state.bootstrap.as_mut().filter(|p| p.origin == job.origin) { p.kind = job.kind; }
             Ok(-1)
         }
     }
@@ -2093,8 +2098,9 @@ unsafe fn bind_training_slot(origin: Session, base: usize, physical: u32, logica
 /// `5e640..5e688` establish capacity/count, quad pointer and setter ABI. The
 /// fresh generation-checked card and exact Picture vtable qualify this borrow.
 /// No UV allocation, resize, material replacement or reference-count operation.
-unsafe fn waiting_uv(base: usize, physical: u32) -> Result<(*const u8, *const u8), &'static str> {
+unsafe fn waiting_uv(base: usize, physical: u32, permitted: impl FnOnce() -> bool) -> Result<(*const u8, *const u8), &'static str> {
     let card = super::waiting_icon_pane(base, physical).ok_or("waiting card unavailable")?;
+    require(permitted(), "waiting portrait pane retired")?;
     let pane = pointer_chain(card, &[8]).ok_or("waiting inner pane unavailable")?;
     if read::<usize>(pane, 0) != base + 0x5240748 {
         return Err("waiting Picture type changed");
@@ -2117,7 +2123,7 @@ unsafe fn set_waiting_uv(base: usize, pane: *const u8, quad: &[f32; 8]) {
 
 unsafe fn restore_waiting_uv(base: usize, physical: u32) {
     let Some(saved) = STATE.lock().waiting_crop.take() else { return; };
-    let Ok((pane, coordinates)) = waiting_uv(base, physical) else { return; };
+    let Ok((pane, coordinates)) = waiting_uv(base, physical, || scene::can_return_to(saved.origin)) else { return; };
     // Do not overwrite a different pane, a resized quad, or a later native/other
     // owner's edit. Stored addresses are never dereferenced to perform the undo.
     if scene::can_return_to(saved.origin) && saved.pane == pane as usize && saved.coordinates == coordinates as usize
