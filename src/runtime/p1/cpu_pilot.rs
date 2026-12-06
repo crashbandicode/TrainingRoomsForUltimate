@@ -25,7 +25,7 @@ use ssbu_cpu_pilot_core::native::{self as core_native, Native};
 use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};
 
 use crate::runtime::compat::common::input::MappedInputs;
-use crate::runtime::features::cpu::FrameOwner;
+use super::PilotOwner;
 use crate::runtime::features::native_loan::BorrowAccess;
 use crate::runtime::game::natives;
 use super::transaction;
@@ -263,7 +263,7 @@ struct RunPlan {
 }
 
 struct Run {
-    owner: FrameOwner,
+    owner: PilotOwner,
     source: RunSource,
     binding: Binding,
     observed_fim_mask: u8,
@@ -971,7 +971,7 @@ fn read_request(origin: Session) {
 
 /// Re-resolve the admitted actor pair and the native controller/AI immediately before use.
 #[derive(Clone, Copy)]
-struct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }
+struct PilotVisit { owner: PilotOwner, binding: Binding, n: Native }
 
 impl PilotVisit {
     fn pilot_allowed(self, returning: bool) -> bool {
@@ -1177,8 +1177,7 @@ unsafe fn think(run: &mut Run, n: Native) -> Option<u64> {
     if !visit.pilot_current() { return None; }
     let ((buttons, x, y), private) = transaction::with_stream(n.random, Some(run.random), || visit.pilot_stream_current(), || {
         transaction::one_decision(n.ctrl, || visit.pilot_current(), || visit.pilot_actor_returnable(), || {
-            let call: unsafe extern "C" fn(usize) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_THINK);
-            call(n.ai);
+            stock_think(n.ai);
         })
     })?;
     run.random = private;
@@ -1246,8 +1245,34 @@ unsafe fn command_output(
 }
 
 // Shared original native initialization for request and continuous menu owners.
+unsafe fn stock_reset(ai: usize) {
+    let reset: unsafe extern "C" fn(usize, u32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_RESET);
+    reset(ai, 1);
+}
+
+unsafe fn stock_think(ai: usize) {
+    let think: unsafe extern "C" fn(usize) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_THINK);
+    think(ai);
+}
+
+unsafe fn arm_native(visit: PilotVisit, rank: u8) -> Option<transaction::Stream> {
+    if !visit.pilot_current() { return None; }
+    let previous = core_native::rank(visit.n);
+    *RANK_LOAN.try_lock()? = Some(RankLoan { visit, previous });
+    RETURNED.store(0, Ordering::Release);
+    let n = visit.n;
+    let armed = transaction::with_stream(n.random, None, || visit.pilot_stream_current(), || {
+        transaction::initialize(n.service + 0x80 + usize::from(n.slot & 7), || visit.pilot_current(), || visit.pilot_actor_returnable(),
+            || visit.pilot_set_rank(i32::from(rank)), || {
+                stock_reset(n.ai);
+            })
+    });
+    let Some(((), random)) = armed.filter(|_| visit.pilot_current()) else { return_rank(visit.owner.session); return None; };
+    Some(random)
+}
+
 unsafe fn arm(
-    owner: FrameOwner,
+    owner: PilotOwner,
     plan: RunPlan,
     pair: (Binding, Entry, Entry, u8),
     n: Native,
@@ -1267,18 +1292,7 @@ unsafe fn arm(
     // the AI stream; the shared stream is put back before it returns.
     let visit = PilotVisit { owner, binding, n };
     let _use = RANK_ACCESS.enter(|| return_retired(owner.session))?;
-    if !visit.pilot_current() { return None; }
-    let previous = core_native::rank(n);
-    *RANK_LOAN.try_lock()? = Some(RankLoan { visit, previous });
-    RETURNED.store(0, Ordering::Release);
-    let armed = transaction::with_stream(n.random, None, || visit.pilot_stream_current(), || {
-        transaction::initialize(n.service + 0x80 + usize::from(n.slot & 7), || visit.pilot_current(), || visit.pilot_actor_returnable(),
-            || visit.pilot_set_rank(i32::from(rank)), || {
-                let reset: unsafe extern "C" fn(usize, u32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_RESET);
-                reset(n.ai, 1);
-            })
-    });
-    let Some(((), random)) = armed.filter(|_| visit.pilot_current()) else { return_rank(owner.session); return None; };
+    let random = arm_native(visit, rank)?;
     let start = snapshot(module, cpu);
     let mut run = Run {
         owner,
@@ -1314,7 +1328,7 @@ unsafe fn arm(
     Some(run)
 }
 
-pub(crate) unsafe fn on_frame(owner: FrameOwner, module: &mut BattleObjectModuleAccessor) {
+pub(crate) unsafe fn on_frame(owner: PilotOwner, module: &mut BattleObjectModuleAccessor) {
     if BASE.load(Ordering::Acquire) == 0 {
         return;
     }

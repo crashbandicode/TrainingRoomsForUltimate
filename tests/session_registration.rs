@@ -277,9 +277,9 @@ fn asynchronous_start_and_game_consumers_check_the_current_practice_receipt() {
         ("input_delay::apply", &["if !input_delay::applies(slot as i32, scene::is_training())", "return",
             "retire_queue(&mut adapter)", "adapter.poll_with", "p1::input(slot as i32, out, session)"][..]),
         ("cpu_pilot::poll_request", &["Posted { origin, request, planned }", "!PRACTICE.owns(origin)", "origin.serial() != binding.scene.key()"][..]),
-        ("cpu::on_frame", &["let origin = crate::runtime::scene::receipt()", "macros::frame_before(a0)", "original(a0",
+        ("cpu::on_frame", &["let origin = crate::runtime::scene::receipt()", "p1::incoming(a0, origin.zip(receipt))", "macros::frame_before(a0)", "original(a0",
             "macros::frame_after(a0)", "if origin.is_none() || crate::runtime::scene::receipt() != origin { return result; }",
-            "macros::practice_frame_after(a0, origin)", "fighter_frame(a0, receipt, origin)", "p1::frame(a0, origin.zip(receipt))"][..]),
+            "macros::practice_frame_after(a0, origin)", "fighter_frame(a0, receipt, origin)", "p1::frame(pilot)"][..]),
         ("cpu::damage_multiplier_frame", &["SHIELD_ACCESS.enter", "scene::receipt() != Some(origin)", "COMMON_FILL.load",
             "field.read_volatile()", "COMMON_PARAMS.load(Ordering::Acquire) != params", "scene::receipt() != Some(origin)",
             "SHIELD_ORIGINAL.remember", "field.write_volatile(0.0)"][..]),
@@ -891,13 +891,27 @@ fn waiting_panel_reentry_does_not_write_the_next_row_or_read_the_retired_panel()
 }
 
 #[test]
-fn the_pilot_rank_returns_to_a_surviving_practice_controller_only() {
+fn the_pilot_reaches_the_first_decision_from_an_ordinary_p1_and_returns_rank_only_to_its_owner() {
+    fn item<'a>(text: &'a str, header: &str) -> &'a str {
+        let at = text.find(header).unwrap();
+        let end = text[at..].find("\n}").unwrap() + at + 2;
+        &text[at..end]
+    }
+    let entry = include_str!("../src/runtime/p1/mod.rs");
+    let first = entry.find("#[derive(Clone, Copy)]\npub(crate) struct PilotOwner").unwrap();
+    let last = entry[first..].find("/// The pilot's file work").unwrap() + first;
+    let cpu = include_str!("../src/runtime/features/cpu.rs");
     let pilot = include_str!("../src/runtime/p1/cpu_pilot.rs");
     let start = pilot.find("#[derive(Clone, Copy)]\nstruct PilotVisit").unwrap();
     let end = pilot[start..].find("unsafe fn finish(").unwrap() + start;
     let depart = pilot.split_once("pub(super) fn end_practice(").unwrap().1.split_once("\n}").unwrap().0;
     let depart = format!("fn end_practice({depart}\n}}");
     let fixture = include_str!("support/pilot_rank_lifetime.rs")
+        .replace("// ACTUAL_P1", &entry[first..last])
+        .replace("// ACTUAL_ROLE", include_str!("../src/model/cpu/role.rs"))
+        .replace("// ACTUAL_PLAYER_FRAME", item(cpu, "pub(crate) fn pilot_player_frame("))
+        .replace("// ACTUAL_ARM", item(pilot, "unsafe fn arm_native("))
+        .replace("// ACTUAL_THINK", item(pilot, "unsafe fn think("))
         .replace("// ACTUAL_VISIT_AND_RANK", &pilot[start..end])
         .replace("// ACTUAL_DEPARTURE", &depart)
         .replace("// ACTUAL_TRANSACTION", include_str!("../src/runtime/p1/transaction.rs"))

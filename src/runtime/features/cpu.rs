@@ -266,6 +266,11 @@ pub(super) fn tech_player_receipt() -> Result<Option<FrameReceipt>, ()> {
     role_adapter::try_player_receipt(|| CPU.try_lock(), try_role_scene().map_err(|_| ()))
 }
 
+/// P1's entry incarnation exists for human control too; the CPU-role table only registers opponents.
+pub(crate) fn pilot_player_frame(frame: FrameReceipt) -> bool {
+    CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu| cpu.roles.receipt(0) == Some(frame)))
+}
+
 /// Check the lifetime of a copied Tech outline from input without observing native state.
 pub(super) fn cached_tech_player_matches(receipt: FrameReceipt) -> bool {
     CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu| cpu.roles.current(receipt)))
@@ -558,6 +563,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
         if retired { recorder::session_clear(origin, false); }
         receipt
     });
+    let pilot = unsafe { crate::runtime::p1::incoming(a0, origin.zip(receipt)) };
     // SAFETY: `ORIGINAL_FRAME` holds the guarded original on-frame address (set by `install_frame`).
     let original: OnFrame = unsafe { std::mem::transmute(ORIGINAL_FRAME.load(Ordering::Acquire)) };
     // Package 4, S4-4: the capture observers and the clip preview see the state the game is about to advance.
@@ -616,7 +622,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             unsafe { super::lockon::update_practice_items(a0, origin) };
         }
         // Package 6: the CPU-as-P1 fallback's step (nothing when the pilot is absent-and-not-installed or present).
-        unsafe { crate::runtime::p1::frame(a0, origin.zip(receipt)) };
+        unsafe { crate::runtime::p1::frame(pilot) };
         // Package 6: Player 1's body refreshes the waiting-room practice entry lease, once per game frame.
         unsafe { crate::runtime::lobby::frame(a0, origin) };
     }
@@ -913,10 +919,6 @@ pub(crate) struct FrameOwner {
 }
 
 impl FrameOwner {
-    pub(crate) fn observed(session: crate::runtime::scene::Session, frame: FrameReceipt, accessor: usize) -> Self {
-        Self { session, frame, accessor }
-    }
-
     /// Capture before stock can destroy or replace the body. Keep ordinary role policy at decision time.
     #[inline(never)]
     pub(super) fn capture(accessor: usize) -> Option<Self> {

@@ -12530,7 +12530,7 @@
    "dest": "src/runtime/p1/cpu_pilot.rs",
    "crate": "root",
    "src_sha256": "0bfe37e127df332d23e818bf2705fdf577fafbfbd5fd965a5b421d44ec35d9ed",
-   "dest_sha256": "81e27504e21f21c3d4a31018f8889db934cfa95902ccf3afa7ff65741ac662a2",
+   "dest_sha256": "69aedcce626656333de1c4f1060dea96ea776aea363c12953e0a433dd1e34a90",
    "edits": [
     {
      "old": "pub(crate) fn thinking() -> bool {\n    THINKING.load(Ordering::Acquire)\n}\n",
@@ -13216,6 +13216,41 @@
      "reason": "Bind recording kinetic reads and playback momentum to the active role body",
      "old": "}\n\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[inline(never)]\n#[derive(Clone, Copy)]\nstruct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }\n\n",
      "new": "}\n\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[derive(Clone, Copy)]\nstruct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }\n\n"
+    },
+    {
+     "reason": "Admit the original native P1 to the integrated practice pilot",
+     "old": "    Some(run)\n}\n\npub(crate) unsafe fn on_frame(owner: FrameOwner, module: &mut BattleObjectModuleAccessor) {\n    if BASE.load(Ordering::Acquire) == 0 {\n        return;\n    }\n",
+     "new": "    Some(run)\n}\n\npub(crate) unsafe fn on_frame(owner: PilotOwner, module: &mut BattleObjectModuleAccessor) {\n    if BASE.load(Ordering::Acquire) == 0 {\n        return;\n    }\n"
+    },
+    {
+     "reason": "Admit the original native P1 to the integrated practice pilot",
+     "old": "    // the AI stream; the shared stream is put back before it returns.\n    let visit = PilotVisit { owner, binding, n };\n    let _use = RANK_ACCESS.enter(|| return_retired(owner.session))?;\n    if !visit.pilot_current() { return None; }\n    let previous = core_native::rank(n);\n    *RANK_LOAN.try_lock()? = Some(RankLoan { visit, previous });\n    RETURNED.store(0, Ordering::Release);\n    let armed = transaction::with_stream(n.random, None, || visit.pilot_stream_current(), || {\n        transaction::initialize(n.service + 0x80 + usize::from(n.slot & 7), || visit.pilot_current(), || visit.pilot_actor_returnable(),\n            || visit.pilot_set_rank(i32::from(rank)), || {\n                let reset: unsafe extern \"C\" fn(usize, u32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_RESET);\n                reset(n.ai, 1);\n            })\n    });\n    let Some(((), random)) = armed.filter(|_| visit.pilot_current()) else { return_rank(owner.session); return None; };\n    let start = snapshot(module, cpu);\n    let mut run = Run {\n        owner,\n",
+     "new": "    // the AI stream; the shared stream is put back before it returns.\n    let visit = PilotVisit { owner, binding, n };\n    let _use = RANK_ACCESS.enter(|| return_retired(owner.session))?;\n    let random = arm_native(visit, rank)?;\n    let start = snapshot(module, cpu);\n    let mut run = Run {\n        owner,\n"
+    },
+    {
+     "reason": "Admit the original native P1 to the integrated practice pilot",
+     "old": "}\n\n// Shared original native initialization for request and continuous menu owners.\nunsafe fn arm(\n    owner: FrameOwner,\n    plan: RunPlan,\n    pair: (Binding, Entry, Entry, u8),\n    n: Native,\n",
+     "new": "}\n\n// Shared original native initialization for request and continuous menu owners.\nunsafe fn stock_reset(ai: usize) {\n    let reset: unsafe extern \"C\" fn(usize, u32) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_RESET);\n    reset(ai, 1);\n}\n\nunsafe fn stock_think(ai: usize) {\n    let think: unsafe extern \"C\" fn(usize) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_THINK);\n    think(ai);\n}\n\nunsafe fn arm_native(visit: PilotVisit, rank: u8) -> Option<transaction::Stream> {\n    if !visit.pilot_current() { return None; }\n    let previous = core_native::rank(visit.n);\n    *RANK_LOAN.try_lock()? = Some(RankLoan { visit, previous });\n    RETURNED.store(0, Ordering::Release);\n    let n = visit.n;\n    let armed = transaction::with_stream(n.random, None, || visit.pilot_stream_current(), || {\n        transaction::initialize(n.service + 0x80 + usize::from(n.slot & 7), || visit.pilot_current(), || visit.pilot_actor_returnable(),\n            || visit.pilot_set_rank(i32::from(rank)), || {\n                stock_reset(n.ai);\n            })\n    });\n    let Some(((), random)) = armed.filter(|_| visit.pilot_current()) else { return_rank(visit.owner.session); return None; };\n    Some(random)\n}\n\nunsafe fn arm(\n    owner: PilotOwner,\n    plan: RunPlan,\n    pair: (Binding, Entry, Entry, u8),\n    n: Native,\n"
+    },
+    {
+     "reason": "Admit the original native P1 to the integrated practice pilot",
+     "old": "    if !visit.pilot_current() { return None; }\n    let ((buttons, x, y), private) = transaction::with_stream(n.random, Some(run.random), || visit.pilot_stream_current(), || {\n        transaction::one_decision(n.ctrl, || visit.pilot_current(), || visit.pilot_actor_returnable(), || {\n            let call: unsafe extern \"C\" fn(usize) = std::mem::transmute(BASE.load(Ordering::Acquire) + core_native::offsets::AI_THINK);\n            call(n.ai);\n        })\n    })?;\n    run.random = private;\n",
+     "new": "    if !visit.pilot_current() { return None; }\n    let ((buttons, x, y), private) = transaction::with_stream(n.random, Some(run.random), || visit.pilot_stream_current(), || {\n        transaction::one_decision(n.ctrl, || visit.pilot_current(), || visit.pilot_actor_returnable(), || {\n            stock_think(n.ai);\n        })\n    })?;\n    run.random = private;\n"
+    },
+    {
+     "reason": "Admit the original native P1 to the integrated practice pilot",
+     "old": "\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[derive(Clone, Copy)]\nstruct PilotVisit { owner: FrameOwner, binding: Binding, n: Native }\n\nimpl PilotVisit {\n    fn pilot_allowed(self, returning: bool) -> bool {\n",
+     "new": "\n/// Re-resolve the admitted actor pair and the native controller/AI immediately before use.\n#[derive(Clone, Copy)]\nstruct PilotVisit { owner: PilotOwner, binding: Binding, n: Native }\n\nimpl PilotVisit {\n    fn pilot_allowed(self, returning: bool) -> bool {\n"
+    },
+    {
+     "reason": "Admit the original native P1 to the integrated practice pilot",
+     "old": "}\n\nstruct Run {\n    owner: FrameOwner,\n    source: RunSource,\n    binding: Binding,\n    observed_fim_mask: u8,\n",
+     "new": "}\n\nstruct Run {\n    owner: PilotOwner,\n    source: RunSource,\n    binding: Binding,\n    observed_fim_mask: u8,\n"
+    },
+    {
+     "reason": "Admit the original native P1 to the integrated practice pilot",
+     "old": "use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\nuse crate::runtime::features::cpu::FrameOwner;\nuse crate::runtime::features::native_loan::BorrowAccess;\nuse crate::runtime::game::natives;\nuse super::transaction;\n",
+     "new": "use ssbu_cpu_pilot_core::{level as core_level, pad as core_pad};\n\nuse crate::runtime::compat::common::input::MappedInputs;\nuse super::PilotOwner;\nuse crate::runtime::features::native_loan::BorrowAccess;\nuse crate::runtime::game::natives;\nuse super::transaction;\n"
     }
    ]
   },
