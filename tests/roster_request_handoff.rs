@@ -547,8 +547,15 @@ fn only_the_own_install_clear_preserves_the_editor() {
         (include_str!("../src/runtime/mii/mii_ordinary_player.rs"), 2),
         (include_str!("../src/runtime/mii/mii_ordinary_cpu.rs"), 2),
     ] {
-        let clears: Vec<_> = production.lines().filter(|l| l.contains("training::clear_session_state(") || l.trim_start().starts_with("clear_roster_session(")).collect();
-        assert_eq!(clears.len(), sites);
+        let clears: Vec<_> = production.lines().filter(|line| {
+            let line = line.trim_start();
+            line.contains("training::clear_session_state(")
+                || (line.contains("clear_roster_session(") && !line.starts_with("fn clear_roster_session("))
+        }).collect();
+        assert_eq!(clears.len(), sites, "each warm and cold dispatch retains its clear");
+        if sites == 2 {
+            assert!(clears.iter().any(|line| line.contains("if owned.permits(track.token) { clear_roster_session(")));
+        }
         assert!(clears.iter().all(|l| l.contains("roster_requests::owns_install(") || l.contains("clear_roster_session(")));
         if production.contains("fn clear_roster_session(") {
             assert!(block(production, "fn clear_roster_session(").contains("clear_session_state_for(!saved && super::roster_requests::owns_install(player, kind)"));

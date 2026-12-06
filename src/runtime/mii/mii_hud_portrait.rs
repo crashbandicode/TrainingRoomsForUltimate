@@ -1975,7 +1975,7 @@ unsafe fn presentation_ready(base: usize, job: &Job) -> Result<(), &'static str>
         }
         Layout::Ldn | Layout::Quickplay => {
             require(pipeline_present(base), NO_PIPELINE)?;
-            waiting_uv(base, job.physical).map(|_| ())
+            waiting_uv(base, job.physical, || owned(job.origin).is_ok()).map(|_| ())
         }
     }
 }

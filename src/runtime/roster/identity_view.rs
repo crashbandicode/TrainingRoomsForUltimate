@@ -632,6 +632,25 @@ impl fmt::Display for Changes {
     }
 }
 
+/// Snapshot the active publication for diagnostics without treating the report as a key request.
+#[cfg(feature = "diag")]
+unsafe fn reported_set(base: usize, owner: u32, r: usize) -> Published {
+    let Some(slot) = VIEWS.get(owner as usize) else { return Published::EMPTY; };
+    let version = slot.version.load(Ordering::SeqCst);
+    if version & 1 != 0 || slot.r.load(Ordering::SeqCst) != r {
+        return Published::EMPTY;
+    }
+    let serial = slot.serial.load(Ordering::SeqCst);
+    let set = Published::from_halves(slot.low.load(Ordering::SeqCst), slot.high.load(Ordering::SeqCst));
+    if scene::receipt().is_some_and(|origin| origin.serial() == serial && native_owner(base, r, owner)
+        && scene::PRACTICE.owns(origin) && slot.version.load(Ordering::SeqCst) == version)
+    {
+        set
+    } else {
+        Published::EMPTY
+    }
+}
+
 /// Diag: the owner's view at a bank milestone (`[BodyBank] ready`), for the Eden rows.
 #[cfg(feature = "diag")]
 pub(crate) unsafe fn report(owner: u32, r: usize, reason: &str) {
@@ -642,6 +661,6 @@ pub(crate) unsafe fn report(owner: u32, r: usize, reason: &str) {
     let h = header(r);
     crate::engine::compat::logging::diagnostic(format_args!(
         "[BodyBank] identity_view owner={} reason={} R={:#x} header={:x?} costume={} region={} published={:#x} prepare_entry_kind_mismatch={} changed={}",
-        owner, reason, r, h.kinds, h.costume, region(base), published(r, owner).0,
+        owner, reason, r, h.kinds, h.costume, region(base), reported_set(base, owner, r).0,
         notes::KIND_MISMATCH.load(Ordering::Relaxed), Changes));
 }

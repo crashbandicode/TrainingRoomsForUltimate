@@ -13700,7 +13700,7 @@
    "dest": "src/runtime/roster/identity_view.rs",
    "crate": "root",
    "src_sha256": "4bcbe662956266240085ae4d719d876653c2dda2214bfeddd6a0b48a217b0ebb",
-   "dest_sha256": "fdf9c8e8da15ff98b8a973849061181dc3fc4a1854a0c33459228f021ac04152",
+   "dest_sha256": "37c17a2fead9a459beb765e6fa6f708138d164618361922727233ba13a4e981d",
    "edits": [
     {
      "old": "    }\n    rekey(ctx, 9, r, 3, Scope::Body(kind));\n}\n\n",
@@ -13756,6 +13756,16 @@
      "reason": "Restrict out-of-practice costume rekeys to one exact issued release",
      "old": "//!   A new R or a new practice starts an empty set. Stock body and header scopes use their native owner.\n\nuse core::fmt;\nuse core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};\n\nuse skyline::hooks::InlineCtx;\nuse crate::engine::swap::identity_view::{self as view, Header, Published, Scope, NO_KIND, REGION_OFFSET};\n",
      "new": "//!   A new R or a new practice starts an empty set. Stock body and header scopes use their native owner.\n\nuse core::fmt;\nuse core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};\n\nuse skyline::hooks::InlineCtx;\nuse crate::engine::swap::identity_view::{self as view, Header, Published, Scope, NO_KIND, REGION_OFFSET};\n"
+    },
+    {
+     "reason": "Use the retained visit in portrait preflight and diagnostic identity output",
+     "old": "    let h = header(r);\n    crate::engine::compat::logging::diagnostic(format_args!(\n        \"[BodyBank] identity_view owner={} reason={} R={:#x} header={:x?} costume={} region={} published={:#x} prepare_entry_kind_mismatch={} changed={}\",\n        owner, reason, r, h.kinds, h.costume, region(base), published(r, owner).0,\n        notes::KIND_MISMATCH.load(Ordering::Relaxed), Changes));\n}\n",
+     "new": "    let h = header(r);\n    crate::engine::compat::logging::diagnostic(format_args!(\n        \"[BodyBank] identity_view owner={} reason={} R={:#x} header={:x?} costume={} region={} published={:#x} prepare_entry_kind_mismatch={} changed={}\",\n        owner, reason, r, h.kinds, h.costume, region(base), reported_set(base, owner, r).0,\n        notes::KIND_MISMATCH.load(Ordering::Relaxed), Changes));\n}\n"
+    },
+    {
+     "reason": "Use the retained visit in portrait preflight and diagnostic identity output",
+     "old": "    }\n}\n\n/// Diag: the owner's view at a bank milestone (`[BodyBank] ready`), for the Eden rows.\n#[cfg(feature = \"diag\")]\npub(crate) unsafe fn report(owner: u32, r: usize, reason: &str) {\n",
+     "new": "    }\n}\n\n/// Snapshot the active publication for diagnostics without treating the report as a key request.\n#[cfg(feature = \"diag\")]\nunsafe fn reported_set(base: usize, owner: u32, r: usize) -> Published {\n    let Some(slot) = VIEWS.get(owner as usize) else { return Published::EMPTY; };\n    let version = slot.version.load(Ordering::SeqCst);\n    if version & 1 != 0 || slot.r.load(Ordering::SeqCst) != r {\n        return Published::EMPTY;\n    }\n    let serial = slot.serial.load(Ordering::SeqCst);\n    let set = Published::from_halves(slot.low.load(Ordering::SeqCst), slot.high.load(Ordering::SeqCst));\n    if scene::receipt().is_some_and(|origin| origin.serial() == serial && native_owner(base, r, owner)\n        && scene::PRACTICE.owns(origin) && slot.version.load(Ordering::SeqCst) == version)\n    {\n        set\n    } else {\n        Published::EMPTY\n    }\n}\n\n/// Diag: the owner's view at a bank milestone (`[BodyBank] ready`), for the Eden rows.\n#[cfg(feature = \"diag\")]\npub(crate) unsafe fn report(owner: u32, r: usize, reason: &str) {\n"
     }
    ]
   },
@@ -26870,7 +26880,7 @@
    "dest": "src/runtime/mii/mii_hud_portrait.rs",
    "crate": "root",
    "src_sha256": "a456918a0b114f95f501babe322978a13ff72c32464ed9ab290ef11567758357",
-   "dest_sha256": "412b2f6e07d4836074104790850a17be5615f7a5653c3b1dd759155e9015fd6d",
+   "dest_sha256": "b346b023a126dc590067d75b3087bfb1a6358ef9a7d1e038c2bd25412be57147",
    "edits": [
     {
      "old": "unsafe fn pipeline_before_tick(ctx: &mut InlineCtx) {\n",
@@ -27824,6 +27834,11 @@
      "reason": "Qualify Mii portrait, native pool writes and preload by the issuing visit",
      "old": "    match job.layout {\n        Layout::Training => bind_training_slot(job.origin, base, job.physical, job.logical as usize, index),\n        Layout::Ldn | Layout::Quickplay => {\n            let (pane, coordinates) = waiting_uv(base, job.physical)?;\n            let current = read::<[f32; 8]>(coordinates, 0);\n            let saved = STATE.lock().waiting_crop;\n            let original = saved.filter(|s| s.pane == pane as usize && s.coordinates == coordinates as usize\n                && s.applied == current).map_or(current, |s| s.original);\n            let applied = policy::waiting_portrait_uv(original).ok_or(\"waiting UV coordinates invalid\")?;\n            let overlay: unsafe extern \"C\" fn(*const u8, usize, i32) = std::mem::transmute(base + PANE_OVERRIDE);\n            owned(job.origin)?;\n            overlay(pane, descriptor, 0);\n            owned(job.origin)?;\n            require(waiting_uv(base, job.physical)? == (pane, coordinates), \"waiting portrait pane changed\")?;\n            set_waiting_uv(base, pane, &applied);\n            STATE.lock().waiting_crop = Some(WaitingCrop { origin: job.origin, pane: pane as usize,\n                coordinates: coordinates as usize, original, applied });\n            if let Some(p) = STATE.lock().bootstrap.as_mut() { p.kind = job.kind; }\n            Ok(-1)\n        }\n    }\n",
      "new": "    match job.layout {\n        Layout::Training => bind_training_slot(job.origin, base, job.physical, job.logical as usize, index),\n        Layout::Ldn | Layout::Quickplay => {\n            let live = || owned(job.origin).is_ok();\n            let (pane, coordinates) = waiting_uv(base, job.physical, live)?;\n            let current = read::<[f32; 8]>(coordinates, 0);\n            let saved = STATE.lock().waiting_crop;\n            let original = saved.filter(|s| s.origin == job.origin && s.pane == pane as usize\n                && s.coordinates == coordinates as usize && s.applied == current).map_or(current, |s| s.original);\n            let applied = policy::waiting_portrait_uv(original).ok_or(\"waiting UV coordinates invalid\")?;\n            let overlay: unsafe extern \"C\" fn(*const u8, usize, i32) = std::mem::transmute(base + PANE_OVERRIDE);\n            owned(job.origin)?;\n            overlay(pane, descriptor, 0);\n            owned(job.origin)?;\n            require(waiting_uv(base, job.physical, live)? == (pane, coordinates), \"waiting portrait pane changed\")?;\n            owned(job.origin)?;\n            set_waiting_uv(base, pane, &applied);\n            owned(job.origin)?;\n            let mut state = STATE.lock();\n            require(scene::PRACTICE.owns(job.origin), \"portrait practice ended\")?;\n            state.waiting_crop = Some(WaitingCrop { origin: job.origin, pane: pane as usize,\n                coordinates: coordinates as usize, original, applied });\n            if let Some(p) = state.bootstrap.as_mut().filter(|p| p.origin == job.origin) { p.kind = job.kind; }\n            Ok(-1)\n        }\n    }\n"
+    },
+    {
+     "reason": "Use the retained visit in portrait preflight and diagnostic identity output",
+     "old": "        }\n        Layout::Ldn | Layout::Quickplay => {\n            require(pipeline_present(base), NO_PIPELINE)?;\n            waiting_uv(base, job.physical).map(|_| ())\n        }\n    }\n}\n",
+     "new": "        }\n        Layout::Ldn | Layout::Quickplay => {\n            require(pipeline_present(base), NO_PIPELINE)?;\n            waiting_uv(base, job.physical, || owned(job.origin).is_ok()).map(|_| ())\n        }\n    }\n}\n"
     }
    ]
   },
