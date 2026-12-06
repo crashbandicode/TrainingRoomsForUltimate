@@ -937,7 +937,7 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     }
 
     #[cfg(feature = "diag")]
-    if DUMP.load(Ordering::Acquire) {
+    if DUMP.peek(&PRACTICE).is_some_and(|roles| roles & (1 << raw.role.index()) != 0) && origin_live(origin) {
         diagnostic(format_args!(
             "[TrainingRooms] state pos entry={} kind={} x={} y={} lr={} dmg={} status={} situation={}",
             raw.entry,
@@ -1036,20 +1036,15 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
         }
         // Both bodies are dumped, in whichever order the game runs them (a switched Pokemon runs after the CPU).
         if !nana {
-            let seen = DUMPED.fetch_or(1 << raw.role.index(), Ordering::AcqRel) | (1 << raw.role.index());
-            if seen == 0b11 {
-                DUMPED.store(0, Ordering::Release);
-                DUMP.store(false, Ordering::Release);
-            }
+            DUMP.update(&PRACTICE, origin, |roles| roles & !(1 << raw.role.index()));
         }
     }
     if !origin_live(origin) { return; }
     // A diag copy request: give Kirby the opponent's hat through the game's own routine.
     #[cfg(feature = "diag")]
-    if COPY_REQ.load(Ordering::Acquire) && raw.entry == 0 && !nana {
+    if raw.entry == 0 && !nana && COPY_REQ.peek(&PRACTICE).is_some() {
         if let Some(ids) = with(|s| s.ids.clone()) {
-            if ids.is(C::KindKirby, raw.kind) {
-                COPY_REQ.store(false, Ordering::Release);
+            if ids.is(C::KindKirby, raw.kind) && COPY_REQ.take_for(&PRACTICE, origin).is_some() {
                 let opponent_kind = with(|s| s.last_kinds[1]).unwrap_or(-1);
                 let opponent_entry = FIGHTER_ENTRY[1].load(Ordering::Acquire);
                 diagnostic(format_args!("[TrainingRooms] state diag_copy kind={opponent_kind} entry={opponent_entry}"));
@@ -2425,25 +2420,20 @@ pub fn start_writer() {
 
 /// Diag build: dump both fighters' positions at their next frames.
 #[cfg(feature = "diag")]
-static DUMP: AtomicBool = AtomicBool::new(false);
-
-/// Diag build: which of the two bodies the current dump has printed (bit 0 player, bit 1 CPU).
-#[cfg(feature = "diag")]
-static DUMPED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static DUMP: scene::Request = scene::Request::new();
 
 #[cfg(feature = "diag")]
-fn request_dump() {
-    DUMPED.store(0, Ordering::Release);
-    DUMP.store(true, Ordering::Release);
+fn request_dump(origin: scene::Session) {
+    DUMP.post(&PRACTICE, origin, BOTH);
 }
 
 /// Diag build: Kirby copies the opponent through the game's own routine at his next frame.
 #[cfg(feature = "diag")]
-static COPY_REQ: AtomicBool = AtomicBool::new(false);
+static COPY_REQ: scene::Request = scene::Request::new();
 
 #[cfg(feature = "diag")]
-fn request_copy() {
-    COPY_REQ.store(true, Ordering::Release);
+fn request_copy(origin: scene::Session) {
+    COPY_REQ.post(&PRACTICE, origin, 1);
 }
 
 /// Diag build: the Eden tests drive the Save and Load chords by creating request files in the profile's
@@ -2485,14 +2475,16 @@ pub fn start_diag_triggers() {
             }
         }
         for (name, action) in [
-            ("diag-save.req", request_save as fn()),
-            ("diag-load.req", request_load as fn()),
-            ("diag-pos.req", request_dump as fn()),
-            ("diag-copy.req", request_copy as fn()),
+            ("diag-save.req", request_save as fn(scene::Session)),
+            ("diag-load.req", request_load as fn(scene::Session)),
+            ("diag-pos.req", request_dump as fn(scene::Session)),
+            ("diag-copy.req", request_copy as fn(scene::Session)),
         ] {
             if let Some(path) = FixedPath::<128>::in_root(name) {
+                let origin = PRACTICE.current();
                 if std::fs::remove_file(path.as_str()).is_ok() {
-                    action();
+                    let Some(origin) = origin else { continue };
+                    action(origin);
                     diagnostic(format_args!("[TrainingRooms] state diag_request {name}"));
                 }
             }

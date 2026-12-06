@@ -21,7 +21,7 @@ REPAIRED = REVISIONS[-1][1]
 def blob(repo, revision, name):
     return subprocess.check_output(
         ["git", "-c", "core.packedGitWindowSize=4m", "-c", "core.packedGitLimit=32m",
-         "-C", str(repo), "show", f"{revision}:{name}"], text=True
+         "-C", str(repo), "show", f"{revision}:{name}"], text=True, encoding="utf-8"
     )
 
 def function(text, header):
@@ -163,7 +163,7 @@ def emit(repo, root, label, revision):
     test = test.replace("__PUBLISH_ORIGIN__", "origin" if scoped else "origin.is_some()")
     root.joinpath(f"taunt-{label}.rs").write_text(
         f"// CPU and taunt policy from {revision}\n// Owner clock and native-mode receipt from {REPAIRED}\n" + test,
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
 
 def main():
@@ -175,8 +175,8 @@ def main():
     manifest = '[package]\nname = "taunt-revisions"\nversion = "0.0.0"\nedition = "2021"\n'
     for label, _ in REVISIONS:
         manifest += f'\n[[test]]\nname = "taunt-{label}"\npath = "taunt-{label}.rs"\n'
-    (options.output / "Cargo.toml").write_text(manifest, encoding="utf-8")
-    (options.output / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "taunt-revisions"\nversion = "0.0.0"\n', encoding="utf-8")
+    (options.output / "Cargo.toml").write_text(manifest, encoding="utf-8", newline="\n")
+    (options.output / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "taunt-revisions"\nversion = "0.0.0"\n', encoding="utf-8", newline="\n")
     (options.output / "rust-toolchain.toml").write_bytes((options.repo / "rust-toolchain.toml").read_bytes())
     for label, revision in REVISIONS:
         emit(options.repo, options.output, label, revision)
