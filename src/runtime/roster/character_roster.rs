@@ -968,10 +968,15 @@ fn request_cpu_kind_with(kind: u32, enqueue_fighter: impl FnOnce(TrioFighter) ->
 /// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied
 /// without the CPU Character receipt and never persisted as the user's choice.
 pub fn request_practice_cpu(look: FighterLook) -> bool {
+    crate::runtime::scene::receipt().is_some_and(|session| request_practice_cpu_in(session, look))
+}
+
+pub fn request_practice_cpu_in(session: crate::runtime::scene::Session, look: FighterLook) -> bool {
     if state_for(Role::Cpu).lock().pending.is_some() {
         return false;
     }
-    matches!(queue_owned(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)
+    matches!(queue_admitted_with(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice,
+        || setting(&MENU), || scope(Role::Cpu).filter(|s| s.session == session)), Admission::Accepted | Admission::Superseded)
 }
 
 /// The caller supplies the live CPU kind and its checked accessor on the game thread.

@@ -565,7 +565,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
     if ready {
         // SAFETY: `a0` is the fighter object the game just ran a frame of.
         unsafe { fighter_frame(a0, receipt, origin) };
-        unsafe { crate::runtime::features::mashout::frame(a0) };
+        unsafe { crate::runtime::features::mashout::frame(a0, origin, receipt) };
         // SPEC-core-06: the hitbox visualizer's pass (a readiness boundary: nothing until boot installed it), after the combo and
         // before the save states (SPEC-core-01 §5.2).
         unsafe { let _ = super::btt::frame(a0, origin); }

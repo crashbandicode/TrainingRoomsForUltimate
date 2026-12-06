@@ -112,7 +112,7 @@ pub fn start(game: Game, how: How, origin: crate::model::scene::session::Session
     match game {
         Game::Eggs => super::hitbox::eggs_start(),
         Game::Btt => super::btt::start(how.place_targets, next & !STARTING, how.btt_path_entry),
-        Game::Mashout => super::mashout::start(),
+        Game::Mashout => super::mashout::start(origin),
         Game::Parry => super::parry::start(how.resume_parry),
         Game::GuardEdge | Game::Juggler | Game::LedgeTrap => super::edge_juggle::start(how.edge_juggle_setup),
         Game::Tech => super::tech::start(how.tech_point, how.tech_wizard, !direct_tech),

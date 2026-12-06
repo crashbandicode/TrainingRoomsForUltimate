@@ -14212,7 +14212,7 @@
    "dest": "src/runtime/roster/character_roster.rs",
    "crate": "root",
    "src_sha256": "07d282cdc6c5b4b080a5c0b3e4107a033f623ea3e5809783e0ff595afe759dd5",
-   "dest_sha256": "bb7aca385b7705f47e77fcf2c452d6f6f98c6015e89cba64b724f85bb5192afd",
+   "dest_sha256": "7d1fd2a8ea4e0ad9f1300187b2b0a60df5aae34b5e479d417ad6f8546a00474e",
    "edits": [
     {
      "old": "fn notify(role: Role, message: String) {",
@@ -16675,6 +16675,11 @@
      "reason": "Bind portrait queue submissions and HUD writes to the issuing practice",
      "old": "/// table as ordinary Training, with a distinct inner vtable. Check that fresh\n/// registry-owned object before admitting CPU4; never cache a pane or HUD pointer.\nunsafe fn refresh_waiting_icon(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) {\n    match waiting_icon_in(origin, listener, owner, kind, base) {\n        Ok(costume) => trace!(\n            \"[CharacterRoster] waiting icon owner={} kind=0x{:x} refreshed=true costume={}\",\n            owner,\n",
      "new": "/// table as ordinary Training, with a distinct inner vtable. Check that fresh\n/// registry-owned object before admitting CPU4; never cache a pane or HUD pointer.\nunsafe fn refresh_waiting_icon(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) {\n    match waiting_icon_in(listener, owner, kind, base, || crate::runtime::scene::receipt() == Some(origin)) {\n        Ok(costume) => trace!(\n            \"[CharacterRoster] waiting icon owner={} kind=0x{:x} refreshed=true costume={}\",\n            owner,\n"
+    },
+    {
+     "reason": "Bind Mashout control, roster work and asynchronous results to their issuing practice",
+     "old": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu(look: FighterLook) -> bool {\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_owned(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice), Admission::Accepted | Admission::Superseded)\n}\n\n/// The caller supplies the live CPU kind and its checked accessor on the game thread.\n",
+     "new": "/// `request_cpu_kind` for a practice game's own temporary CPU fighter (Mash out's attacker and its restore): applied\n/// without the CPU Character receipt and never persisted as the user's choice.\npub fn request_practice_cpu(look: FighterLook) -> bool {\n    crate::runtime::scene::receipt().is_some_and(|session| request_practice_cpu_in(session, look))\n}\n\npub fn request_practice_cpu_in(session: crate::runtime::scene::Session, look: FighterLook) -> bool {\n    if state_for(Role::Cpu).lock().pending.is_some() {\n        return false;\n    }\n    matches!(queue_admitted_with(Role::Cpu, Selection::Direct(look), false, false, Requester::Practice,\n        || setting(&MENU), || scope(Role::Cpu).filter(|s| s.session == session)), Admission::Accepted | Admission::Superseded)\n}\n\n/// The caller supplies the live CPU kind and its checked accessor on the game thread.\n"
     }
    ]
   },

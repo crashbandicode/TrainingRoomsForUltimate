@@ -172,6 +172,14 @@ impl Request {
         });
     }
 
+    /// Retain the highest-priority request posted by this practice.
+    pub fn post_max(&self, clock: &PracticeClock, origin: Session, value: u8) {
+        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            let previous = if word & !DATA == origin.0 { ((word & DATA) >> 3) as u8 } else { 0 };
+            clock.owns(origin).then_some(origin.0 | (u64::from(value.max(previous)) << 3))
+        });
+    }
+
     pub fn post_if_empty(&self, clock: &PracticeClock, origin: Session, value: u8) {
         let packed = origin.0 | (u64::from(value) << 3);
         let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {

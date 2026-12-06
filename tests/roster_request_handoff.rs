@@ -598,7 +598,8 @@ fn dropped_and_refused_clip_tickets_show_their_own_notices() {
 fn saved_costume_and_drill_borrow_use_owned_look_requests() {
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let save = block(roster, "fn request_saved_costume(");
-    let drill = block(roster, "fn request_practice_cpu(");
+    let drill = block(roster, "fn request_practice_cpu_in(");
+    assert!(drill.contains("scope(Role::Cpu).filter(|s| s.session == session)"));
     assert!(save.contains("FighterLook::exact(kind, costume)"));
     assert!(save.contains("Requester::SavedCostume"));
     assert!(save.contains("scope(role).filter(|scope| scope.session == origin)"));

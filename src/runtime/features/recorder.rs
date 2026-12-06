@@ -352,7 +352,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         return;
     }
     if super::mashout::owns_cpu(body.accessor) {
-        write_controller(session, controller, super::mashout::control());
+        write_controller(session, controller, super::mashout::control(session));
         return;
     }
     bump(COUNT_AI_FRAME);

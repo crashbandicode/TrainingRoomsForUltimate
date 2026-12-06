@@ -27,7 +27,7 @@ use crate::runtime::{
     game::{self, natives},
     published, scene, state_natives,
 };
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use hos_lock::{Mailbox, Mutex, Published};
 
 #[path = "mashout/clatter_set.rs"]
@@ -43,7 +43,7 @@ mod worker;
 unsafe fn refill_attacker_resource(
     cpu: usize,
     plan: crate::model::mashout::moves::Plan,
-    same_bodies: bool,
+    same_bodies: impl Fn() -> bool,
 ) -> Option<()> {
     use crate::model::{
         cpu::hash::hash40, mashout::moves::Plan, sites_pkg2 as work,
@@ -52,7 +52,7 @@ unsafe fn refill_attacker_resource(
 
     match plan {
         Plan::Trolley | Plan::Drain => {
-            if !same_bodies || ![work::WORK_GET_INT_OFFSET, WORK_SET_INT_OFFSET].into_iter().all(game::granted) {
+            if !same_bodies() || ![work::WORK_GET_INT_OFFSET, WORK_SET_INT_OFFSET].into_iter().all(game::granted) {
                 return None;
             }
             let (name, cost) = if plan == Plan::Trolley {
@@ -69,11 +69,12 @@ unsafe fn refill_attacker_resource(
             };
             let id = game::lua_const(lua_bind_hash(name))?;
             if natives::get_int(cpu, id) < cost {
+                if !same_bodies() { return None; }
                 natives::set_int(cpu, cost, id);
             }
         }
         Plan::Roller | Plan::Hero => {
-            if !same_bodies
+            if !same_bodies()
                 || ![work::WORK_GET_FLOAT_OFFSET, work::WORK_SET_FLOAT_OFFSET]
                     .into_iter()
                     .all(game::granted)
@@ -105,6 +106,7 @@ unsafe fn refill_attacker_resource(
                 return None;
             }
             if current < minimum {
+                if !same_bodies() { return None; }
                 natives::set_float(cpu, minimum, id);
             }
         }
@@ -121,15 +123,22 @@ static SLOTS_READY: AtomicBool = AtomicBool::new(false);
 static CONFIG: Published<Option<Config>> = Published::new(None);
 const START_REBIND: u8 = 1;
 const START_FRESH: u8 = 2;
-static START: AtomicU8 = AtomicU8::new(0);
+static START: scene::Request = scene::Request::new();
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static RESULT_GENERATION: AtomicU64 = AtomicU64::new(0);
 static RESULT_ACTIVATION: AtomicU64 = AtomicU64::new(0);
+static ARM_SESSION: AtomicU64 = AtomicU64::new(0);
 static ARMED: AtomicU64 = AtomicU64::new(0);
 static P1: AtomicUsize = AtomicUsize::new(0);
 static THRESHOLD: AtomicU32 = AtomicU32::new(0);
 static OWN_CPU: AtomicUsize = AtomicUsize::new(0);
 static DRIVE: AtomicU64 = AtomicU64::new(0);
+static DRIVE_SESSION: AtomicU64 = AtomicU64::new(0);
+static DRIVE_GENERATION: AtomicU64 = AtomicU64::new(0);
+static OWN_SESSION: AtomicU64 = AtomicU64::new(0);
+static OWN_OBJECT: AtomicU32 = AtomicU32::new(0);
+static TEMP_SESSION: AtomicU64 = AtomicU64::new(0);
+static RESULT_SESSION: AtomicU64 = AtomicU64::new(0);
 static CPU_ENTRY: AtomicI32 = AtomicI32::new(-1);
 static TEMP_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 static FAULT: AtomicU64 = AtomicU64::new(0);
@@ -222,9 +231,10 @@ fn admission() -> Admission {
 }
 
 /// The practice activation that owns this generation's grade (the worker posts a result for no other).
-fn own_result(generation: u64) {
+fn own_result(session: scene::Session, generation: u64) {
     use crate::runtime::features::practice::{activation, STARTING};
     RESULT_GENERATION.store(0, Ordering::Release);
+    RESULT_SESSION.store(session.serial(), Ordering::Release);
     RESULT_ACTIVATION.store(activation().0 & !STARTING, Ordering::Release);
     RESULT_GENERATION.store(generation, Ordering::Release);
 }
@@ -233,7 +243,9 @@ fn own_result(generation: u64) {
 pub(super) fn result_owner() -> Option<(u64, u64)> {
     let generation = RESULT_GENERATION.load(Ordering::Acquire);
     let activation = RESULT_ACTIVATION.load(Ordering::Acquire);
-    (generation != 0 && generation == RESULT_GENERATION.load(Ordering::Acquire)).then_some((generation, activation))
+    let session = scene::PRACTICE.current()?;
+    (generation != 0 && RESULT_SESSION.load(Ordering::Acquire) == session.serial()
+        && generation == RESULT_GENERATION.load(Ordering::Acquire) && scene::PRACTICE.owns(session)).then_some((generation, activation))
 }
 
 /// rc.15 practice menu: Mash out runs while it is the running game (Start to Stop), no longer while its row is On.
@@ -244,15 +256,17 @@ fn wanted() -> bool {
 pub fn publish(rows: &Snapshot) {
     CONFIG.publish(Config::from_snapshot(rows));
 }
-pub fn start() {
-    START.store(START_FRESH, Ordering::Release);
+pub fn start(origin: scene::Session) {
+    START.post(&scene::PRACTICE, origin, START_FRESH);
 }
 pub fn reset(passed: bool) {
     clatter_set::release();
     ARMED.store(0, Ordering::Release);
     OWN_CPU.store(0, Ordering::Release);
     // The drill's own attacker reload can owe an entry init. It must preserve the current buff binding.
-    START.fetch_max(if passed { START_FRESH } else { START_REBIND }, Ordering::AcqRel);
+    if let Some(origin) = scene::receipt() {
+        START.post_max(&scene::PRACTICE, origin, if passed { START_FRESH } else { START_REBIND });
+    }
 }
 pub fn service() {
     interposer::service();
@@ -268,7 +282,7 @@ pub(crate) fn owner_site() {
 
 /// Roster requests are temporary; its normal completion must not persist the practice attacker as the user's choice.
 pub(crate) fn temporary_cpu_selection(kind: u32) -> bool {
-    TEMP_KIND.load(Ordering::Acquire) == kind
+    scene::receipt().is_some_and(|s| TEMP_SESSION.load(Ordering::Acquire) == s.serial() && TEMP_KIND.load(Ordering::Acquire) == kind)
 }
 
 fn post(event: worker::Event, generation: u64) {
@@ -284,6 +298,7 @@ fn fault(generation: u64) {
 fn revoke() {
     clatter_set::release();
     ARMED.store(0, Ordering::Release);
+    DRIVE_SESSION.store(0, Ordering::Release);
     drive(MappedInputs::NEUTRAL);
 }
 
@@ -299,8 +314,12 @@ fn drive(value: MappedInputs) {
     ]);
     DRIVE.store(u64::from_le_bytes(bytes), Ordering::Release);
 }
-pub(crate) fn control() -> Inject {
-    let bytes = DRIVE.load(Ordering::Acquire).to_le_bytes();
+pub(crate) fn control(session: scene::Session) -> Inject {
+    let generation = GENERATION.load(Ordering::Acquire);
+    let owned = || DRIVE_SESSION.load(Ordering::Acquire) == session.serial()
+        && DRIVE_GENERATION.load(Ordering::Acquire) == generation && GENERATION.load(Ordering::Acquire) == generation && scene::PRACTICE.owns(session);
+    let value = if owned() { DRIVE.load(Ordering::Acquire) } else { 0 };
+    let bytes = (if owned() { value } else { 0 }).to_le_bytes();
     inject_values(
         MappedInputs {
             buttons: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
@@ -328,15 +347,17 @@ pub(crate) unsafe fn seed_token(accessor: usize) -> Option<SeedToken> {
     {
         return None;
     }
+    let session = scene::receipt()?;
     let generation = ARMED.load(Ordering::Acquire);
     if generation == 0
-        || scene::current().is_none()
+        || ARM_SESSION.load(Ordering::Acquire) != session.serial()
         || natives::module_accessor(0) != Some(accessor)
     {
         return None;
     }
     let threshold = f32::from_bits(THRESHOLD.load(Ordering::Acquire));
-    (ARMED.load(Ordering::Acquire) == generation).then_some(SeedToken {
+    (ARMED.load(Ordering::Acquire) == generation && ARM_SESSION.load(Ordering::Acquire) == session.serial()
+        && scene::receipt() == Some(session)).then_some(SeedToken {
         generation,
         threshold,
     })
@@ -441,7 +462,11 @@ pub(crate) unsafe fn owns_cpu(accessor: usize) -> bool {
         return false;
     }
     let entry = CPU_ENTRY.load(Ordering::Acquire);
-    scene::current().is_some() && entry >= 0 && natives::module_accessor(entry) == Some(accessor)
+    let Some(session) = scene::receipt() else { return false };
+    OWN_SESSION.load(Ordering::Acquire) == session.serial() && entry >= 0
+        && natives::module_accessor(entry) == Some(accessor) && scene::receipt() == Some(session)
+        && natives::battle_object_id(accessor) == OWN_OBJECT.load(Ordering::Acquire)
+        && scene::PRACTICE.owns(session)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -461,6 +486,7 @@ enum Step {
 }
 
 struct Game {
+    session: Option<scene::Session>,
     step: Step,
     generation: u64,
     epoch: u64,
@@ -505,6 +531,7 @@ impl Game {
     const fn new() -> Self {
         Self {
             step: Step::Off,
+            session: None,
             generation: 0,
             epoch: 0,
             config: None,
@@ -961,12 +988,15 @@ unsafe fn olimar_pikmin(cpu: usize, line: Option<[Option<i32>; 3]>) -> Option<[O
     Some(state_restore::olimar_line(cpu, &ids).colour)
 }
 
-unsafe fn arm(p1: usize, generation: u64) -> bool {
+unsafe fn arm(p1: usize, generation: u64, session: scene::Session, frame_owned: impl Fn() -> bool) -> bool {
+    if !frame_owned() { return false; }
     let Some(threshold) = admission().with(|| reader::threshold(p1)).flatten() else {
         return false;
     };
+    if !frame_owned() { return false; }
     P1.store(p1, Ordering::Release);
     THRESHOLD.store(threshold.to_bits(), Ordering::Release);
+    ARM_SESSION.store(session.serial(), Ordering::Release);
     ARMED.store(generation, Ordering::Release);
     true
 }
@@ -1048,8 +1078,10 @@ impl Game {
 }
 
 /// Existing P1 per-frame path. Entry0's current active body only, independent of frame-strip settings.
-pub unsafe fn frame(fighter: usize) {
-    let bridge_origin = scene::PRACTICE.current();
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>, receipt: Option<crate::model::cpu::role::FrameReceipt>) {
+    let Some(session) = origin.filter(|s| scene::receipt() == Some(*s)) else { return };
+    let Some(receipt) = receipt.filter(|r| super::cpu::cached_tech_player_matches(*r)) else { return };
+    let bridge_origin = Some(session);
     if !READY.load(Ordering::Acquire) || fighter == 0 {
         return;
     }
@@ -1066,15 +1098,17 @@ pub unsafe fn frame(fighter: usize) {
         OWN_CPU.store(0, Ordering::Release);
         return;
     };
-    if DEPARTED.swap(false, Ordering::AcqRel) { *game = Game::new(); }
+    if scene::receipt() != Some(session) { return; }
+    if DEPARTED.swap(false, Ordering::AcqRel) || game.session.is_some_and(|old| old != session) { *game = Game::new(); }
+    game.session = Some(session);
     let capture = crate::runtime::bridge_state::PracticeCapture::in_session(PracticeGame::Mashout, bridge_origin);
-    frame_game(fighter, &mut game);
-    if START.load(Ordering::Acquire) == 0 {
+    frame_game(fighter, &mut game, session, receipt);
+    if scene::receipt() == Some(session) && START.peek(&scene::PRACTICE).is_none() {
         capture.submit(|| game.practice_fields());
     }
 }
 
-unsafe fn frame_game(fighter: usize, game: &mut Game) {
+unsafe fn frame_game(fighter: usize, game: &mut Game, session: scene::Session, player_frame: crate::model::cpu::role::FrameReceipt) {
     // Disabling restores the native slots immediately, but must still restore the
     // temporary CPU through the existing frame path.
     // rc.15 practice menu: Mash out runs while it is the running game (Start and Stop), no longer while its row is On.
@@ -1122,10 +1156,33 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         OWN_CPU.store(0, Ordering::Release);
         return;
     }
+    let Some(cpu_frame) = super::cpu::FrameOwner::capture(cpu) else { return };
+    let cpu_id = natives::battle_object_id(cpu);
+    let frame_owned = || scene::receipt() == Some(session) && super::cpu::cached_tech_player_matches(player_frame)
+        && natives::module_accessor(0) == Some(p1) && natives::module_accessor(cpu_entry) == Some(cpu)
+        && cpu_frame.accessor() == Some(cpu) && natives::battle_object_id(cpu) == cpu_id
+        && scene::receipt() == Some(session);
+    if !frame_owned() { return; }
+    let own_cpu = || {
+        if !frame_owned() { return; }
+        OWN_SESSION.store(0, Ordering::Release);
+        CPU_ENTRY.store(cpu_entry, Ordering::Release);
+        OWN_OBJECT.store(cpu_id, Ordering::Release);
+        OWN_CPU.store(cpu, Ordering::Release);
+        OWN_SESSION.store(session.serial(), Ordering::Release);
+    };
+    let arm = |p1, generation| self::arm(p1, generation, session, frame_owned);
+    let drive = |sample| {
+        if !frame_owned() { return; }
+        DRIVE_SESSION.store(0, Ordering::Release);
+        self::drive(sample);
+        DRIVE_GENERATION.store(GENERATION.load(Ordering::Acquire), Ordering::Release);
+        DRIVE_SESSION.store(session.serial(), Ordering::Release);
+    };
     // A running game's settings apply at its next Start: the run keeps the config its Start latched; Stop (no longer the
     // running game) ends it.
     let published = CONFIG.read().filter(|_| wanted);
-    let start = START.swap(0, Ordering::AcqRel);
+    let start = START.take_for(&scene::PRACTICE, session).unwrap_or(0);
     let config = if start == START_FRESH || published.is_none() || game.config.is_none() { published } else { game.config };
     let restart = start != 0 || game.config != config;
     let status = natives::status_kind(p1);
@@ -1141,7 +1198,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         revoke();
         post(worker::Event::Cancel(game.generation), game.generation);
         game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-        own_result(game.generation);
+        own_result(session, game.generation);
         if game.config != config {
             game.roll = None;
         }
@@ -1179,8 +1236,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
     if config.is_none() && crate::runtime::ui::menu_app::active() {
         OWN_CPU.store(0, Ordering::Release);
     } else if !matches!(game.step, Step::Off | Step::Reload | Step::Restore) {
-        CPU_ENTRY.store(cpu_entry, Ordering::Release);
-        OWN_CPU.store(cpu, Ordering::Release);
+        own_cpu();
     }
     if states::is_loading() || recorder::recording_or_playback() {
         revoke();
@@ -1467,7 +1523,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
         Step::Retry if released => {
             post(worker::Event::Cancel(game.generation), game.generation);
             game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-            own_result(game.generation);
+            own_result(session, game.generation);
             game.saw_catch = false;
             game.followed = false;
             game.trolley = None;
@@ -1515,7 +1571,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             };
             game.original.get_or_insert(live);
             game.generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-            own_result(game.generation);
+            own_result(session, game.generation);
             game.p1 = p1;
             game.cpu = cpu;
             game.saw_catch = false;
@@ -1532,11 +1588,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             );
             if !FighterLook::relative(wanted).matches_practice_cpu(live) {
                 if crate::runtime::roster::character_roster::cpu_reload_ready() {
+                    if !frame_owned() { return; }
+                    TEMP_SESSION.store(session.serial(), Ordering::Release);
                     TEMP_KIND.store(wanted.kind(), Ordering::Release);
                     // The install re-inits the attacker even when the fighter cache hands back the same body and
                     // object ID (brt-probe-44b6131e-xps-1: Joker lost Arsene): Reload asks for the CPU's buffs again.
                     game.buffed = game.buffed.map(|_| (0, 0));
-                    if !crate::runtime::roster::character_roster::request_practice_cpu(FighterLook::relative(wanted)) {
+                    if !crate::runtime::roster::character_roster::request_practice_cpu_in(session, FighterLook::relative(wanted)) {
                         // restriction: MASH-M1-MISMATCH
                         game.fail("Attacker unavailable");
                     }
@@ -1560,13 +1618,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 }
                 game.p1 = p1;
                 game.cpu = cpu;
-                CPU_ENTRY.store(cpu_entry, Ordering::Release);
-                OWN_CPU.store(cpu, Ordering::Release);
+                own_cpu();
                 // Sample the confirmed pair on the first start, then only a genuine replacement attacker.
                 let attacker = (body, natives::battle_object_id(cpu));
                 if game.buffed != Some(attacker) {
                     let roles = if game.buffed.is_none() { states::BOTH } else { states::CPU };
-                    states::request_pair_buffs(roles, p1, cpu);
+                    if !frame_owned() { return; }
+                    states::request_pair_buffs_for(session, roles, p1, cpu);
                     game.buffed = Some(attacker);
                 }
                 game.step(Step::Place, "Mash out · Setting up move");
@@ -1630,9 +1688,13 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 });
                 return;
             };
+            if !frame_owned() { return; }
             state_natives::clear_speed_all(p1);
+            if !frame_owned() { return; }
             state_natives::status_request(p1, ids[0]);
+            if !frame_owned() { return; }
             state_natives::clear_speed_all(cpu);
+            if !frame_owned() { return; }
             state_natives::init_pos(
                 cpu,
                 &state_natives::Vector3f {
@@ -1643,7 +1705,9 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             );
             // Native CATCH_TURN reverses the CPU's facing on entry.
             let pivot = request.plan == Plan::Grab && request.grab == 2;
+            if !frame_owned() { return; }
             state_natives::set_lr(cpu, if pivot { side } else { -side });
+            if !frame_owned() { return; }
             state_natives::status_request(cpu, ids[0]);
             game.step(Step::Settle, "Mash out · Waiting for grounded fighters");
         }
@@ -1728,6 +1792,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                         game.fail("Position unavailable");
                         return;
                     }
+                    if !frame_owned() { return; }
                     state_natives::set_lr(cpu, away.signum());
                 }
             }
@@ -1760,6 +1825,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                 // SAFETY: p1 is the live P1 BOMA; +0x48 is its ControlModule (lua_bind ldr x0,[x0,#72]).
                 let control = unsafe { *((p1 + 0x48) as *const usize) };
                 let generation = game.generation as u32;
+                if !frame_owned() { return; }
                 let armed = clatter_set::arm(generation, request.id, control).ok();
                 game.writes = armed.and_then(|g| crate::model::mashout::clatter::Writes::new(g, request.id));
                 if game.writes.is_none() {
@@ -1768,11 +1834,12 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                     return;
                 }
             }
-            if refill_attacker_resource(cpu, request.plan, game.cpu == cpu && game.p1 == p1).is_none() {
+            if refill_attacker_resource(cpu, request.plan, || game.cpu == cpu && game.p1 == p1 && frame_owned()).is_none() {
                 game.fail(UNAVAILABLE_NOTICE);
                 return;
             }
             game.step(Step::Entering, "Mash out · Waiting for move");
+            if !frame_owned() { return; }
             state_natives::status_request(cpu, start);
             #[cfg(feature = "diag")]
             crate::runtime::diag_log::enqueue_diagnostic(format_args!(
@@ -1916,6 +1983,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
                     return;
                 };
                 game.followed = true;
+                if !frame_owned() { return; }
                 state_natives::status_request(cpu, special);
             }
             if !game.followed
@@ -2233,9 +2301,11 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
             if live == original {
                 game.end_practice();
             } else if !game.restore_requested {
+                if !frame_owned() { return; }
+                TEMP_SESSION.store(session.serial(), Ordering::Release);
                 TEMP_KIND.store(original.kind(), Ordering::Release);
                 game.restore_requested =
-                    crate::runtime::roster::character_roster::request_practice_cpu(original);
+                    crate::runtime::roster::character_roster::request_practice_cpu_in(session, original);
             }
         }
     }
@@ -2243,7 +2313,7 @@ unsafe fn frame_game(fighter: usize, game: &mut Game) {
 
 pub(super) fn end_practice() {
     revoke();
-    START.store(0, Ordering::Release);
+    START.clear();
     OWN_CPU.store(0, Ordering::Release);
     TEMP_KIND.store(u32::MAX, Ordering::Release);
     let ended = GENERATION.fetch_add(1, Ordering::AcqRel);

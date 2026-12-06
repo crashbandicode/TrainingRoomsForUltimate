@@ -31,6 +31,11 @@ const FIXTURE: &str = r#"
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 static GENERATION: AtomicU64 = AtomicU64::new(10);
 static RESULT_OWNER: AtomicU64 = AtomicU64::new(0);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixtureSession;
+impl FixtureSession { pub fn serial(self) -> u64 { 1 } }
+fn frame_owned() -> bool { true }
+static TEMP_SESSION: AtomicU64 = AtomicU64::new(0);
 static TEMP_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 static READY: AtomicBool = AtomicBool::new(true);
 static REQUESTED: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -43,7 +48,7 @@ mod skyline { pub mod nn { pub mod os {
 } } }
 mod worker { pub enum Event { Cancel(u64), Setup(u64, &'static str) } }
 fn post(_: worker::Event, _: u64) {}
-fn own_result(generation: u64) { RESULT_OWNER.store(generation, Ordering::Relaxed); }
+fn own_result(_: FixtureSession, generation: u64) { RESULT_OWNER.store(generation, Ordering::Relaxed); }
 fn revoke() {}
 mod natives {
     pub fn fighter_entry(entry: usize) -> usize { entry }
@@ -55,7 +60,7 @@ mod natives {
 mod runtime { pub mod roster { pub mod character_roster {
     pub fn cpu_reload_ready() -> bool { crate::READY.load(crate::Ordering::Relaxed) }
     pub fn observed_practice_cpu(kind: u32, _: usize) -> Option<crate::Fighter> { Some(crate::Fighter(kind)) }
-    pub fn request_practice_cpu(fighter: crate::Fighter) -> bool {
+    pub fn request_practice_cpu_in(_: crate::FixtureSession, fighter: crate::Fighter) -> bool {
         crate::REQUESTED.store(fighter.kind(), crate::Ordering::Relaxed);
         crate::REQUEST_COUNT.fetch_add(1, crate::Ordering::Relaxed);
         true
@@ -104,11 +109,13 @@ impl Game {
 const START_FRESH: u8 = 2;
 
 unsafe fn actual_restart(game: &mut Game, config: Option<Config>, linked: bool) {
+    let session = FixtureSession;
     let start = 1;
     let restart = true;
     // RESTART
 }
 unsafe fn actual_choose(game: &mut Game, config: Option<Config>, p1: usize, cpu: usize, cpu_entry: usize) {
+    let session = FixtureSession;
     let linked = false;
     let mut ids = [0; 16];
     ids[15] = 0x7f; // OTTOTTO_WAIT; both fixture fighters start grounded in WAIT.

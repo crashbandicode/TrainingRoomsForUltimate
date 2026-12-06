@@ -141,6 +141,10 @@ static READY: AtomicBool = AtomicBool::new(true);
 static SLOTS_READY: AtomicBool = AtomicBool::new(true);
 static P1: AtomicUsize = AtomicUsize::new(0);
 static THRESHOLD: AtomicU32 = AtomicU32::new(0);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixtureSession;
+impl FixtureSession { pub fn serial(self) -> u64 { 1 } }
+static ARM_SESSION: AtomicU64 = AtomicU64::new(0);
 static ARMED: AtomicU64 = AtomicU64::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(5);
 static CPU_STATUS: AtomicU32 = AtomicU32::new(0);
@@ -270,6 +274,8 @@ fn drive(v: MappedInputs) {
     DRIVEN.with_borrow_mut(|d| d.push(v));
 }
 mod scene {
+    pub type Session = super::FixtureSession;
+    pub fn receipt() -> Option<Session> { Some(super::FixtureSession) }
     pub fn current() -> Option<()> {
         Some(())
     }
@@ -842,6 +848,7 @@ fn ids() -> [i32; 15] {
     [0, 50, 65, 66, 67, 68, 69, 0, 51, 52, 53, 70, 71, 72, 73]
 }
 unsafe fn startup(game: &mut Game, p1: usize) {
+    let arm = |p1, generation| self::arm(p1, generation, FixtureSession, || true);
     let request = game.requested.unwrap();
     let preparing = false; // START
 }
@@ -855,6 +862,9 @@ unsafe fn update(game: &mut Game, p1: usize, status: i32, cpu: usize, fighter: u
     // ENDS
     // RELEASED
     // COVERED
+    let frame_owned = || true;
+    let arm = |p1, generation| self::arm(p1, generation, FixtureSession, frame_owned);
+    let session = FixtureSession;
     match game.step {
         // RETRY
         // PLACE
@@ -869,6 +879,7 @@ const START_FRESH: u8 = 2;
 fn cancel(game: &mut Game, status: i32) {
     let ids = ids();
     let start = 0;
+    let session = FixtureSession;
     let restart = true;
     let config = None;
     // LINKS
