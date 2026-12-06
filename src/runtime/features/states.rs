@@ -271,7 +271,7 @@ fn with_origin<R>(origin: scene::Session, f: impl FnOnce(&mut State) -> R) -> Op
     with_owner(Some(origin), f)
 }
 
-fn origin_live(origin: scene::Session) -> bool {
+pub(super) fn origin_live(origin: scene::Session) -> bool {
     scene::receipt() == Some(origin) && !crate::runtime::published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
 }
 
@@ -1199,7 +1199,7 @@ unsafe fn apply(origin: scene::Session, raw: &Raw, nana: bool, out: Out, capture
     }
     if out.pokemon_predeath {
         if !origin_live(origin) { return; }
-        state_restore::pt_predeath(accessor, &pt_ids());
+        state_restore::pt_predeath(origin, accessor, &pt_ids());
     }
     if out.force_dead {
         let dead = with_origin(origin, |s| s.ids.get(C::StatusDead)).unwrap_or(UNRESOLVED);
@@ -1367,7 +1367,7 @@ unsafe fn finish(origin: scene::Session, raw: &Raw, done: &Done) {
         if let Some(ids) = with_origin(origin, |s| s.ids.clone()) {
             let plan = charge::plan_write(&ids, raw.kind, saved);
             if !origin_live(origin) { return; }
-            state_effects::run_charge(accessor, raw.fighter, raw.entry, &ids, &plan);
+            state_effects::run_charge(origin, accessor, raw.fighter, raw.entry, &ids, &plan);
         }
     }
     // Steve's materials and tools (SPEC-state-05 §5.4), only for Steve.
@@ -1375,7 +1375,7 @@ unsafe fn finish(origin: scene::Session, raw: &Raw, done: &Done) {
         if let Some(ids) = with_origin(origin, |s| s.ids.clone()) {
             if ids.is(C::KindSteve, raw.kind) {
                 if !origin_live(origin) { return; }
-                state_restore::steve_write(accessor, &ids, steve);
+                state_restore::steve_write(origin, accessor, &ids, steve);
             }
         }
     }
@@ -1387,7 +1387,7 @@ unsafe fn finish(origin: scene::Session, raw: &Raw, done: &Done) {
     // Pokemon Trainer (SPEC-state-05 §5.1 step 4): the trainer may switch again.
     if done.pokemon_switch {
         if !origin_live(origin) { return; }
-        state_restore::pt_raise_switch(accessor, &pt_ids());
+        state_restore::pt_raise_switch(origin, accessor, &pt_ids());
     }
     // Kirby (§5.2 step 2): the saved hat comes back when the opponent is the fighter it came from.
     if let Some(saved) = &done.charge {
@@ -1432,7 +1432,7 @@ unsafe fn apply_damage_preset(origin: scene::Session, accessor: usize, kind: i32
     });
     if let Some(target) = adjustment.map_or(base, |(_, outcome)| outcome.load_damage(base)) {
         if !origin_live(origin) { return; }
-        state_effects::set_damage(accessor, target);
+        state_effects::set_damage(origin, accessor, target);
     }
     // A running drill keeps the notice box for its own lines: a preset notice would only show after Stop.
     if let Some((preset, outcome)) = adjustment.filter(|_| super::practice::active().is_none()) {
@@ -1509,7 +1509,7 @@ unsafe fn pt_wait(origin: scene::Session, raw: &Raw, role: Role) {
     let airborne = natives::situation_kind(trainer) == ids.air;
     let Some(out) = with_origin(origin, |s| s.pt_wait[role.index()].step(in_run, airborne)) else { return };
     if !origin_live(origin) { return; }
-    state_restore::pt_apply(trainer, &ids, &out);
+    state_restore::pt_apply(origin, trainer, &ids, &out);
     if out.done {
         with_origin(origin, |s| s.machine.finish_wait(role));
         state_diag!("[TrainingRooms] state pt_switch_done entry={} grounded={}", raw.entry, out.ground_and_run);
@@ -1627,7 +1627,8 @@ unsafe fn apply_buff(origin: scene::Session, raw: &Raw, role: Role) {
         state_diag!("[TrainingRooms] state buff_begin entry={} kind={:?}", raw.entry, kind);
     }
     if !origin_live(origin) { return; }
-    state_effects::run_buff(accessor, raw.fighter, body, raw.entry, &ids, &out);
+    state_effects::run_buff(origin, accessor, raw.fighter, body, raw.entry, &ids, &out);
+    if !origin_live(origin) { return; }
     #[cfg(feature = "diag")]
     {
         let rebuild = out.plan.iter().any(|step| matches!(step, charge::Step::OlimarLine(_)));
@@ -2151,7 +2152,7 @@ unsafe fn kirby_copy_started(origin: scene::Session, fighter: usize) {
         return;
     };
     if !origin_live(origin) { return; }
-    state_effects::run_charge(accessor, fighter, entry, &ids, &plan);
+    state_effects::run_charge(origin, accessor, fighter, entry, &ids, &plan);
     bump(counts_index::COPY_HOOK);
     with_origin(origin, |s| s.machine.finish_wait(role));
     state_diag!("[TrainingRooms] state kirby_copy_started entry={} steps={}", entry, plan.iter().count());

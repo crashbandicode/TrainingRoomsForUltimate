@@ -165,6 +165,11 @@ fn save_restore_native_work_keeps_the_pre_original_practice_receipt() {
         ("states::place", &["!origin_live(origin)", "n::init_pos", "!origin_live(origin)", "n::status_request"][..]),
         ("states::state_kirby_opff_hook", &["let origin = scene::receipt()", "call_original!", "origin.filter(|&owner| origin_live(owner))", "kirby_copy_started(origin, fighter)"][..]),
         ("states::state_pokemon_decide_hook", &["let Some(origin) = scene::receipt()", "with_origin(origin", "origin_live(origin) { ctx.registers[8].set_x"][..]),
+        ("state_effects::run_charge", &["for step in plan.iter()", "!super::states::origin_live(origin)", "match step", "state_restore::olimar_respawn(origin"][..]),
+        ("state_effects::run_buff", &["!super::states::origin_live(origin)", "silence(origin", "n::cloud_limit_clear(fighter)", "!super::states::origin_live(origin)", "n::cloud_add_limit", "run_charge(origin"][..]),
+        ("state_effects::set_damage", &["!super::states::origin_live(origin)", "n::heal", "!super::states::origin_live(origin)", "n::add_damage"][..]),
+        ("state_restore::olimar_respawn", &["!super::states::origin_live(origin)", "n::article_remove_exist", "!super::states::origin_live(origin)", "n::article_generate"][..]),
+        ("state_restore::pt_apply", &["!super::states::origin_live(origin)", "n::set_situation_kind", "!super::states::origin_live(origin)", "natives::change_status_force"][..]),
         ("states::adopt", &["state.machine.cancel_save_states()", "capture.begin()"][..]),
         ("states::adopt_reload", &["with_origin(origin", "capture.begin()", "core::mem::swap(&mut s.machine"][..]),
     ] {

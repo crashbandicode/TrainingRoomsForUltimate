@@ -50,27 +50,31 @@ pub unsafe fn steve_read(accessor: usize, ids: &Table) -> Option<Steve> {
 ///
 /// # Safety
 /// As `steve_read`.
-pub unsafe fn steve_write(accessor: usize, ids: &Table, steve: &Steve) {
+pub unsafe fn steve_write(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, steve: &Steve) {
     let mut parts = steve_layout::parts(steve);
     steve_layout::cap_counts(&mut parts.counts, [true; 7]);
-    steve_write_parts(accessor, ids, &parts, None);
+    steve_write_parts(origin, accessor, ids, &parts, None);
 }
 
 /// `cells` limits a buff to the selected fields. A numbered restore writes the whole record.
-unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::Parts, cells: Option<&[u8; 11]>) {
+unsafe fn steve_write_parts(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, parts: &steve_layout::Parts, cells: Option<&[u8; 11]>) {
+    if !super::states::origin_live(origin) { return; }
     for (i, (value, c)) in parts.counts.iter().zip(steve_layout::COUNT_IDS).enumerate() {
         if cells.is_none_or(|cells| cells[steve_layout::COUNT_CELLS[i]] != 0) {
             if let Some(slot) = id(ids, c) {
+                if !super::states::origin_live(origin) { return; }
                 natives::set_int(accessor, *value, slot);
             }
         }
     }
 
     // A direct buff can run mid-attack, while the displayed article still uses the old tool data.
+    if !super::states::origin_live(origin) { return; }
     let tools_ready = cells.is_none_or(|cells| cells[7..] != [0; 4]
         && id(ids, C::SteveHeldTool).is_some_and(|held| natives::get_int(accessor, held) == -1));
     if let Some(buffer) = tools_ready.then(|| steve_buffer(accessor, ids)).flatten() {
         for (i, (material, durability)) in parts.tools.iter().enumerate() {
+            if !super::states::origin_live(origin) { return; }
             let at = buffer + steve_layout::tool_offset(i);
             if cells.is_none_or(|cells| steve_layout::TOOL_CELLS.get(i).is_some_and(|&cell| cells[cell] != 0)) {
                 ((at + steve_layout::TOOL_MATERIAL_OFFSET) as *mut u8).write(*material);
@@ -82,6 +86,7 @@ unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::
         }
     }
     for material in 0..7 {
+        if !super::states::origin_live(origin) { return; }
         n::sub_material_num(accessor, material);
     }
 }
@@ -90,11 +95,12 @@ unsafe fn steve_write_parts(accessor: usize, ids: &Table, parts: &steve_layout::
 ///
 /// # Safety
 /// As `steve_read`.
-pub unsafe fn steve_patch(accessor: usize, ids: &Table, cells: &[u8; 11]) {
+pub unsafe fn steve_patch(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, cells: &[u8; 11]) {
+    if !super::states::origin_live(origin) { return; }
     if let Some(live) = steve_read(accessor, ids) {
         let mut parts = steve_layout::parts(&live);
         steve_layout::patch(&mut parts, cells);
-        steve_write_parts(accessor, ids, &parts, Some(cells));
+        steve_write_parts(origin, accessor, ids, &parts, Some(cells));
     }
 }
 
@@ -180,16 +186,21 @@ pub unsafe fn olimar_line(accessor: usize, ids: &Table) -> Line {
 
 /// An in-place edit of the selected maturities of the live troops, the stock growth callback's way (count, the leaf
 /// group's mesh, BLOOM_STATE, a visibility refresh): a count alone cannot demote a flower.
-pub unsafe fn olimar_bloom(olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) {
+pub unsafe fn olimar_bloom(origin: crate::runtime::scene::Session, olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) {
+    if !super::states::origin_live(origin) { return; }
     let (Some(count), Some(state)) = (id(ids, C::PikminBloomCount), id(ids, C::PikminBloomState)) else { return };
     let troops = olimar_troops(olimar, ids).unwrap_or_default();
     for (pikmin, bloom) in troops.into_iter().zip(bloom) {
         if let (Some(pikmin), Some(frames)) = (pikmin, bloom) {
             let maturity = (frames / 1200).clamp(0, 2);
             let mesh = [0x0fe69f6e64, 0x0ec36ededb, 0x111d73660d][maturity as usize];
+            if !super::states::origin_live(origin) { return; }
             natives::set_int(pikmin, frames, count);
+            if !super::states::origin_live(origin) { return; }
             n::visibility_set_status_default(pikmin, 0x082aef2fed, mesh);
+            if !super::states::origin_live(origin) { return; }
             natives::set_int(pikmin, maturity, state);
+            if !super::states::origin_live(origin) { return; }
             n::visibility_set_default_all(pikmin);
         }
     }
@@ -200,26 +211,33 @@ pub unsafe fn olimar_bloom(olimar: usize, ids: &Table, bloom: [Option<i32>; 3]) 
 ///
 /// # Safety
 /// As `olimar_line`.
-pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &Line) {
+pub unsafe fn olimar_respawn(origin: crate::runtime::scene::Session, accessor: usize, ids: &Table, line: &Line) {
+    if !super::states::origin_live(origin) { return; }
     let (Some(article), Some(target), Some(pre)) = (
         id(ids, C::ArticleOlimarPikmin), id(ids, C::ArticleAllTarget), id(ids, C::OlimarPreVariation),
     ) else { return };
     n::article_remove_exist(accessor, article, target);
     for (i, colour) in line.colour.iter().copied().map_while(|c| c).enumerate() {
+        if !super::states::origin_live(origin) { return; }
         if n::article_active_num(accessor, article) != i as i32 {
             break;
         }
         natives::set_int(accessor, charge::prev_colour(colour), pre);
+        if !super::states::origin_live(origin) { return; }
         n::article_generate(accessor, article, -1);
     }
     if let Some(last) = line.pre {
+        if !super::states::origin_live(origin) { return; }
         natives::set_int(accessor, last, pre);
     }
+    if !super::states::origin_live(origin) { return; }
     let (Some(troops), Some(follow)) = (olimar_troops(accessor, ids), id(ids, C::PikminStatusAirFollow)) else { return };
     for (pikmin, bloom) in troops.into_iter().zip(line.bloom) {
         if let Some(pikmin) = pikmin {
+            if !super::states::origin_live(origin) { return; }
             n::status_request(pikmin, follow);
             if let (Some(frames), Some(count)) = (bloom, id(ids, C::PikminBloomCount)) {
+                if !super::states::origin_live(origin) { return; }
                 natives::set_int(pikmin, frames, count);
             }
         }
@@ -233,10 +251,13 @@ pub unsafe fn olimar_respawn(accessor: usize, ids: &Table, line: &Line) {
 ///
 /// # Safety
 /// As `steve_read`; `fighter` is Sora's fighter object.
-pub unsafe fn sora_spell(accessor: usize, fighter: usize, ids: &Table, saved: i32) {
+pub unsafe fn sora_spell(origin: crate::runtime::scene::Session, accessor: usize, fighter: usize, ids: &Table, saved: i32) {
+    if !super::states::origin_live(origin) { return; }
     if let (Some(kind), Some(flag)) = (id(ids, C::SoraMagicKind), id(ids, C::SoraChangeMagicFlag)) {
         natives::set_int(accessor, charge::sora_written_kind(saved), kind);
+        if !super::states::origin_live(origin) { return; }
         natives::set_flag(accessor, true, flag);
+        if !super::states::origin_live(origin) { return; }
         n::sora_change_magic(fighter);
     }
 }
@@ -371,18 +392,24 @@ pub unsafe fn trainer_of(accessor: usize, link: i32) -> usize {
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_predeath(accessor: usize, ids: &PtIds) {
+pub unsafe fn pt_predeath(origin: crate::runtime::scene::Session, accessor: usize, ids: &PtIds) {
+    if !super::states::origin_live(origin) { return; }
     let trainer = trainer_of(accessor, ids.link);
     if trainer == 0 {
         return;
     }
     if ids.enable_flag != UNRESOLVED {
+        if !super::states::origin_live(origin) { return; }
         n::work_off_flag(trainer, ids.enable_flag);
     }
+    if !super::states::origin_live(origin) { return; }
     n::motion_set_rate(trainer, 1000.0);
+    if !super::states::origin_live(origin) { return; }
     if ids.mball != UNRESOLVED && n::article_is_exist(trainer, ids.mball) {
+        if !super::states::origin_live(origin) { return; }
         n::article_set_rate(trainer, ids.mball, 1000.0);
         if ids.all_target != UNRESOLVED {
+            if !super::states::origin_live(origin) { return; }
             n::article_hide_whole(trainer, ids.mball, ids.all_target);
         }
     }
@@ -392,9 +419,11 @@ pub unsafe fn pt_predeath(accessor: usize, ids: &PtIds) {
 ///
 /// # Safety
 /// As `trainer_of`.
-pub unsafe fn pt_raise_switch(accessor: usize, ids: &PtIds) {
+pub unsafe fn pt_raise_switch(origin: crate::runtime::scene::Session, accessor: usize, ids: &PtIds) {
+    if !super::states::origin_live(origin) { return; }
     let trainer = trainer_of(accessor, ids.link);
     if trainer != 0 && ids.enable_flag != UNRESOLVED {
+        if !super::states::origin_live(origin) { return; }
         n::work_on_flag(trainer, ids.enable_flag);
     }
 }
@@ -403,12 +432,15 @@ pub unsafe fn pt_raise_switch(accessor: usize, ids: &PtIds) {
 ///
 /// # Safety
 /// `trainer` is a live trainer weapon's accessor.
-pub unsafe fn pt_apply(trainer: usize, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
+pub unsafe fn pt_apply(origin: crate::runtime::scene::Session, trainer: usize, ids: &PtIds, out: &crate::model::state::pokemon::PtOut) {
+    if !super::states::origin_live(origin) { return; }
     if out.rate_one {
         n::motion_set_rate(trainer, 1.0);
     }
     if out.ground_and_run && ids.ground != UNRESOLVED && ids.run != UNRESOLVED {
+        if !super::states::origin_live(origin) { return; }
         n::set_situation_kind(trainer, ids.ground);
+        if !super::states::origin_live(origin) { return; }
         natives::change_status_force(trainer, ids.run, false);
     }
 }

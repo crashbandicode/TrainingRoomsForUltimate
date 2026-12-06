@@ -939,6 +939,7 @@ unsafe fn olimar_pikmin(cpu: usize, line: Option<[Option<i32>; 3]>) -> Option<[O
     use crate::model::state::ids::{Table, C as S, NAMES as STATE_NAMES};
     use crate::model::{sites_pkg2 as p2, sites_pkg3 as p3, sites_pkg4 as p4};
     use crate::runtime::features::state_restore;
+    let origin = scene::receipt()?;
     if ![
         p3::STATE_WORK_GET_INT64_OFFSET, p3::STATE_OBJECT_IS_ACTIVE_OFFSET,
         p3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET, p3::STATE_ARTICLE_REMOVE_EXIST_OFFSET,
@@ -954,7 +955,8 @@ unsafe fn olimar_pikmin(cpu: usize, line: Option<[Option<i32>; 3]>) -> Option<[O
     }
     let ids = Table::with(&values);
     if let Some(line) = line.map(|colour| state_restore::Line { colour, ..Default::default() }) {
-        state_restore::olimar_respawn(cpu, &ids, &line);
+        state_restore::olimar_respawn(origin, cpu, &ids, &line);
+        if !super::states::origin_live(origin) { return None; }
     }
     Some(state_restore::olimar_line(cpu, &ids).colour)
 }
