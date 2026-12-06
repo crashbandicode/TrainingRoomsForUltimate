@@ -168,7 +168,7 @@ fn every_registered_participant_retires_inside_the_native_departure_barrier() {
         ("hitbox::end_eggs", &["EGG_START.store(false", "EGG_GENERATION.fetch_add"][..]),
         ("mashout::end_practice", &["revoke()", "START.clear()", "worker::Event::Cancel(ended)"][..]),
         ("parry::stopped", &["rr_host::set_parry(false)"][..]),
-        ("tech::end_practice", &["START.store(false", "RUNNING.store(false", "release_camera_requests()"][..]),
+        ("tech::end_practice", &["START.clear()", "EDITOR_PENDING.clear()", "RUNNING.store(false", "release_camera_requests()"][..]),
         ("edge_juggle::end_practice", &["stopped()", "START.store(0", "practice_cpu::end_practice()"][..]),
         ("game_speed::practice_changed", &["release_training(base, origin)", "session_clear()"][..]),
         ("game_speed::release_training", &["scene::is_native_training()", "mode_object(base)",

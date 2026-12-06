@@ -813,7 +813,7 @@ fn egg_zone_camera_tracks_the_live_wizard() {
 fn the_strip_asks_the_shared_wizard_state() {
     let hud = src("src/runtime/features/hud_draw.rs");
     let draw = item(&hud, "fn draw(");
-    assert!(draw.contains("WIZARDS.hides_strip(owners)"));
+    assert!(draw.contains("WIZARDS.hides_strip(owners)") && draw.contains("!super::tech::wizard_active()"));
     assert!(draw.contains("let menu_open = owners.covers_hud()"));
     assert!(draw.contains("let row = (!menu_open).then(|| hud_row::hud_row("));
     assert!(draw.contains("let chip = row.as_ref().map(|row| hud_row::hud_row_box("));

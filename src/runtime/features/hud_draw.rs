@@ -113,7 +113,7 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
     };
     let owners = published::input_owners();
     let menu_open = owners.covers_hud();
-    let strip_shown = !published::WIZARDS.hides_strip(owners) && input_display::sampling();
+    let strip_shown = !published::WIZARDS.hides_strip(owners) && !super::tech::wizard_active() && input_display::sampling();
     // Lobby practice reserves the top band for the native panels.
     let drop = C.scene_drop(scene::current() == Some(crate::model::scene::Scene::Lobby));
     let draw_settings = input_display::settings();
