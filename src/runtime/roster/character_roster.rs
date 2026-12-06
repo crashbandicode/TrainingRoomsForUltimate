@@ -2262,7 +2262,7 @@ pub(crate) unsafe fn trace_event_listeners(label: &str, event_type: u32) {
 /// table as ordinary Training, with a distinct inner vtable. Check that fresh
 /// registry-owned object before admitting CPU4; never cache a pane or HUD pointer.
 unsafe fn refresh_waiting_icon(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) {
-    match waiting_icon_in(origin, listener, owner, kind, base) {
+    match waiting_icon_in(listener, owner, kind, base, || crate::runtime::scene::receipt() == Some(origin)) {
         Ok(costume) => trace!(
             "[CharacterRoster] waiting icon owner={} kind=0x{:x} refreshed=true costume={}",
             owner,
@@ -2308,8 +2308,8 @@ pub(crate) unsafe fn waiting_cpu_card() -> Option<*mut skyline::nn::ui2d::Pane> 
 /// ordinary swaps. Resolve the registered listener and generation-checked pane
 /// now; never use a saved UI address during departure. Success retires its native
 /// texture override, allowing the portrait batch to be destroyed afterward.
-pub(super) unsafe fn restore_waiting_kind_icon(base: usize, kind: u32) -> bool {
-    waiting_icon_source(base).is_some_and(|(listener, _)| waiting_icon(listener, 4, kind, base).is_ok())
+pub(super) unsafe fn restore_waiting_kind_icon(origin: crate::runtime::scene::Session, base: usize, kind: u32) -> bool {
+    waiting_icon_source(base).is_some_and(|(listener, _)| waiting_icon_in(listener, 4, kind, base, || crate::runtime::scene::can_return_to(origin)).is_ok())
 }
 
 /// F-HUD-c readback for `[Hud] readback … icon=` (diag): CPU4's bound waiting icon against the icon its body's own
@@ -2468,12 +2468,7 @@ unsafe fn waiting_partner_icon(
 /// then `0x3778b80`), at the costume the entry's bodies wear (F-HUD-c): the CPU row's colour `E[4]+0x19`, the byte the
 /// entry allocation hands the descriptor (`0x14ec1f8–0x14ec204` → `R+0x64`) and Training's portrait setter `0x13639d0`
 /// reads (`crate::engine::swap::swap_model::presentation`). Returns the costume bound.
-unsafe fn waiting_icon(listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {
-    let origin = crate::runtime::scene::receipt().ok_or("waiting card unavailable")?;
-    waiting_icon_in(origin, listener, owner, kind, base)
-}
-
-unsafe fn waiting_icon_in(origin: crate::runtime::scene::Session, listener: *const u8, owner: u32, kind: u32, base: usize) -> Result<u32, &'static str> {
+unsafe fn waiting_icon_in(listener: *const u8, owner: u32, kind: u32, base: usize, permitted: impl Fn() -> bool) -> Result<u32, &'static str> {
     use crate::engine::swap::swap_model::presentation as model;
     let (icon, ui) = waiting_partner_icon(listener, owner, base, true).ok_or("waiting card unavailable")?;
     let costume = model::waiting_icon_costume(kind, row_colour(base, owner));
@@ -2488,7 +2483,7 @@ unsafe fn waiting_icon_in(origin: crate::runtime::scene::Session, listener: *con
     let assign: unsafe extern "C" fn(*const u8, *const u8) = std::mem::transmute(base + 0x3778b80);
     // Only the texture binding changes; partner descriptor, damage and CSS
     // stay native. Native setter retains/releases the texture reference.
-    if crate::runtime::scene::receipt() != Some(origin) { return Err("waiting card unavailable"); }
+    if !permitted() { return Err("waiting card unavailable"); }
     assign(icon, image);
     Ok(costume)
 }

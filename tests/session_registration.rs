@@ -488,6 +488,12 @@ fn character_resource_requests_check_the_producer_receipt_at_ordinary_exact_and_
         "t.source == source && current(t)", "scene::receipt() != Some(origin)", "native_fighter_install::install("]);
     in_order(include_str!("../src/runtime/mii/mii_managed_helper.rs"), "unsafe fn prequeue(", &[
         "scene::receipt() != Some(track.origin)", "native::publication(", "final_registry_for(", "scene::receipt() == Some(t.origin)", "publication.write()"]);
+    let portrait = include_str!("../src/runtime/mii/mii_hud_portrait.rs");
+    in_order(portrait, "unsafe fn ensure_pipeline(", &["owned(origin)?", "state.bootstrap = Some(Bootstrap { origin", "scene::receipt() != Some(origin)", "store(source, 0x2d1"]);
+    in_order(portrait, "unsafe fn try_issue(", &["owned(job.origin)?", "s.own.issue", "if !issue(job.origin,", "s.own.abandon_in_flight()", "current.stage = Stage::Issued", "arm(job.origin,"]);
+    in_order(portrait, "unsafe fn issue(", &["scene::receipt() != Some(origin)", "store(source, 0x2e4", "store(source, 0x2e0", "store(source, 0xe8"]);
+    in_order(portrait, "unsafe fn move_body_offstage(", &["PostureModule::pos(body)", "scene::receipt() == Some(origin)", "PostureModule::set_pos("]);
+    in_order(portrait, "unsafe fn rebind_slot(", &["owned(origin)?", "rebind(slots, slot", "owned(origin)?", "read::<u32>(slot_ptr"]);
     let capacity = include_str!("../src/runtime/roster/native_source_capacity.rs");
     in_order(capacity, "unsafe fn create_at(", &["compare_exchange(0", "scene::receipt() != Some(origin)", "summon(slot)"]);
     in_order(capacity, "unsafe fn create_reusing(", &["claim_state(index)", "scene::receipt() == Some(origin)", "summon(slot)"]);
