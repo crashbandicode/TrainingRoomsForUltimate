@@ -231,6 +231,15 @@ fn recorder_pad_tint_and_kinetic_writes_recheck_the_issuing_receipt() {
 }
 
 #[test]
+fn idle_pikmin_passthrough_needs_a_live_native_training_session() {
+    let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
+    ordered(fun(&graph, "state_restore::state_pikmin_autonomy_hook"), &[
+        "scene::receipt().filter", "Scene::Training", "natives::status_kind",
+        "scene::receipt() == Some(origin)", "return 0", "call_original!",
+    ]);
+}
+
+#[test]
 fn native_word_restores_the_original_after_a_series_of_changes_and_can_reborrow() {
     let loan = Word::new();
     let native = Cell::new(7);

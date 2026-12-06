@@ -11,7 +11,7 @@ use crate::model::state::{charge, items, steve as steve_layout};
 use crate::model::state::ids::{Table, C, UNRESOLVED};
 use crate::model::state::record::Steve;
 use crate::runtime::alloc::HookScope;
-use crate::runtime::game::{self, natives};
+use crate::runtime::game::natives;
 use crate::runtime::state_natives as n;
 
 fn id(ids: &Table, c: C) -> Option<i32> {
@@ -319,11 +319,12 @@ pub fn set_pikmin_statuses(first: i32, last: i32) {
 pub unsafe fn state_pikmin_autonomy_hook(weapon: usize, work: usize) -> u64 {
     let _scope = HookScope::enter();
     let (first, last) = (PIKMIN_FIRST.load(Ordering::Acquire), PIKMIN_LAST.load(Ordering::Acquire));
-    if first != UNRESOLVED && last != UNRESOLVED && work != 0 && game::is_training_mode() {
+    let session = crate::runtime::scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Training);
+    if let Some(origin) = session.filter(|_| first != UNRESOLVED && last != UNRESOLVED && work != 0) {
         let accessor = ((work + 8) as *const usize).read();
         if accessor != 0 {
             let status = natives::status_kind(accessor);
-            if status < first || status > last {
+            if (status < first || status > last) && crate::runtime::scene::receipt() == Some(origin) {
                 return 0;
             }
         }
