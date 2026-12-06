@@ -1,6 +1,6 @@
 //! The CPU hooks that live in the `common` script module (`lua2cpp_common.nro`): DI
 //! (`FighterStatusDamage__correctDamageVectorCommon`), the tech status change
-//! (`L2CFighterBase::change_status`) and the out-of-shield decision (`L2CFighterCommon::sub_guard_cont`).
+//! (`L2CFighterBase::change_status`) and the GuardDamage episode observation (`L2CFighterCommon::sub_guard_cont`).
 //!
 //! The module loads after the plugin, so the hooks install when TrainingRooms' `nro_loaded` site sees it.
 //! A refused site guard gives `cpu_common=not_installed reason=no_nro_load`. Each function's 64 bytes are compared with the
@@ -160,16 +160,8 @@ extern "C" fn sub_guard_cont_hook(fighter: usize) -> L2CValue {
     // SAFETY: set by `install`.
     let original: SubGuardContFn = unsafe { std::mem::transmute(ORIGINAL_SUB_GUARD_CONT.load(Ordering::Acquire)) };
     let result = original(fighter);
-    // SAFETY: as in `di_hook`.
-    if let Some(escape) = unsafe { cpu::oos_after(cpu::script_accessor(fighter)) } {
-        // The status change goes through the script object's own change_status (the hook's original).
-        let change = ORIGINAL_CHANGE_STATUS.load(Ordering::Acquire);
-        if change != 0 {
-            // SAFETY: set by `install` from the trampoline Skyline returned.
-            let change: ChangeStatusFn = unsafe { std::mem::transmute(change) };
-            change(fighter, L2CValue::int(escape), L2CValue::boolean(true));
-        }
-    }
+    // SAFETY: as in `di_hook`. The body observation may update the CPU's pending reaction.
+    unsafe { cpu::oos_after(cpu::script_accessor(fighter)) };
     result
 }
 

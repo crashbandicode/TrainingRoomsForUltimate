@@ -45,6 +45,9 @@ use crate::runtime::game::{self, natives};
 #[path = "cpu_role_adapter.rs"]
 mod role_adapter;
 
+#[path = "cpu_reaction.rs"]
+pub(crate) mod reaction;
+
 /// The CPU behaviours' state; `None` until `init`.
 static CPU: Mutex<Option<Cpu>> = Mutex::new(None);
 
@@ -69,7 +72,6 @@ static CLATTER_EFFECT_ATTRIBUTES: AtomicU32 = AtomicU32::new(0);
 /// `phx::Hash40` of `just_shield_off`, the parry animation.
 static PARRY_MOTION: AtomicU64 = AtomicU64::new(0);
 /// `phx::Hash40` of `dash`, `just_shield_off` (already above) and `sys_smash_flash_s`.
-static DASH_MOTION: AtomicU64 = AtomicU64::new(0);
 static FLASH_EFFECT: AtomicU64 = AtomicU64::new(0);
 /// rc.13 Taunts (`model::taunts`): Player 1's bodies (slot 0, and slot 1 for Nana) with their denied appeals, published by
 /// `taunt_frame` for the transition-term hook.
@@ -108,7 +110,7 @@ mod counts {
 
     pub const FRAME: usize = 0;
     pub use super::counts_index::*;
-    static COUNTS: [AtomicU32; 11] = [const { AtomicU32::new(0) }; 11];
+    static COUNTS: [AtomicU32; 9] = [const { AtomicU32::new(0) }; 9];
     /// One line per this many primary-body frames.
     const REPORT_EVERY: u32 = 600;
 
@@ -123,7 +125,7 @@ mod counts {
         }
         let take = |i: usize| COUNTS[i].swap(0, Ordering::Relaxed);
         crate::runtime::diag_log::diagnostic(format_args!(
-            "[TrainingRooms] cpu_hook_counts frames={} sdi={} stick_x={} stick_y={} clatter_start={} transition_term={} motion_change={} quake_pos={} command_flag={} air_kind={} stick_dir={} heap_allocations={}",
+            "[TrainingRooms] cpu_hook_counts frames={} sdi={} stick_x={} stick_y={} clatter_start={} transition_term={} motion_change={} quake_pos={} command_flag={} heap_allocations={}",
             take(FRAME),
             take(SDI),
             take(STICK_X),
@@ -133,8 +135,6 @@ mod counts {
             take(MOTION_CHANGE),
             take(QUAKE_POS),
             take(COMMAND_FLAG),
-            take(AIR_KIND),
-            take(STICK_DIR),
             crate::runtime::alloc::hook_allocations()
         ));
     }
@@ -150,8 +150,6 @@ mod counts_index {
     pub const MOTION_CHANGE: usize = 6;
     pub const QUAKE_POS: usize = 7;
     pub const COMMAND_FLAG: usize = 8;
-    pub const AIR_KIND: usize = 9;
-    pub const STICK_DIR: usize = 10;
 }
 
 /// One line for an answer a behaviour gave, in the diag build or for a subscribed hardware bridge (`export::wanted`).
@@ -188,10 +186,7 @@ mod ev {
     pub const AIRDODGE: usize = 0;
     pub const SDI_NONE: usize = 1;
     pub const TECH: usize = 2;
-    pub const CMD1: usize = 4;
     pub const CMD2: usize = 5;
-    pub const AIR_KIND: usize = 6;
-    pub const STICK_DIR: usize = 7;
     pub const CROUCH: usize = 8;
     pub const GUARD_ON: usize = 9;
     pub const GUARD_OFF: usize = 10;
@@ -238,11 +233,19 @@ pub fn adopted_settings_generation() -> u32 {
 /// (stream/sync): the menu worker publishes through `published`, never through this lock.
 fn with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
     let mut guard = CPU.lock();
-    let cpu = guard.as_mut()?;
+    Some(f(adopt_live(guard.as_mut()?)))
+}
+
+fn try_with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
+    let mut guard = CPU.try_lock()?;
+    Some(f(adopt_live(guard.as_mut()?)))
+}
+
+fn adopt_live(cpu: &mut Cpu) -> &mut Cpu {
     if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
         cpu.publish(live.cpu, crate::runtime::published::take_rerolls());
     }
-    Some(f(cpu))
+    cpu
 }
 
 /// Product launch ownership: no wait on the CPU state from a hook.
@@ -316,16 +319,14 @@ pub fn hub_step(step: HubStep) {
     with(|cpu| cpu.hub_step(step));
 }
 
-fn player_pos() -> (f32, f32, f32) {
-    (
-        f32::from_bits(PLAYER_X.load(Ordering::Relaxed)),
-        f32::from_bits(PLAYER_Y.load(Ordering::Relaxed)),
-        f32::from_bits(PLAYER_Z.load(Ordering::Relaxed)),
-    )
-}
-
-fn player_pos_valid() -> bool {
-    PLAYER_VALID.load(Ordering::Relaxed)
+fn player_pos() -> Option<(f32, f32, f32)> {
+    PLAYER_VALID.load(Ordering::Acquire).then(|| {
+        (
+            f32::from_bits(PLAYER_X.load(Ordering::Relaxed)),
+            f32::from_bits(PLAYER_Y.load(Ordering::Relaxed)),
+            f32::from_bits(PLAYER_Z.load(Ordering::Relaxed)),
+        )
+    })
 }
 
 fn player_x() -> f32 {
@@ -428,7 +429,6 @@ fn ensure_consts() -> bool {
         slot.store(*value, Ordering::Release);
     }
     PARRY_MOTION.store(hash40("just_shield_off"), Ordering::Release);
-    DASH_MOTION.store(hash40("dash"), Ordering::Release);
     FLASH_EFFECT.store(hash40("sys_smash_flash_s"), Ordering::Release);
     for (slot, name) in PARAM_HASHES.iter().zip(["common", "shield_dec1", "shield_recovery1"]) {
         slot.store(hash40(name), Ordering::Release);
@@ -810,7 +810,7 @@ unsafe fn mash_player_position(accessor: usize) {
     }
     PLAYER_Y.store(natives::pos_y(accessor).to_bits(), Ordering::Relaxed);
     PLAYER_Z.store(natives::pos_z(accessor).to_bits(), Ordering::Relaxed);
-    PLAYER_VALID.store(true, Ordering::Relaxed);
+    PLAYER_VALID.store(true, Ordering::Release);
 }
 
 /// The facts only the tech specs read. The cursor offset is the primary body's; the lay-down lock-out
@@ -1439,30 +1439,22 @@ pub(crate) unsafe fn tech_request(accessor: usize, requested: i32, passive: impl
     }
 }
 
-/// Out of shield: after the script continuation, the dodge or roll status to change to, if any.
-pub(crate) unsafe fn oos_after(accessor: usize) -> Option<i32> {
-    cpu_event_on_change!(ev::OOS_CALL, 0, Some(accessor as u64), "oos_call accessor={accessor:#x} role={}", role_of(accessor).is_some());
-    let key = role_of(accessor)?;
+/// Account for the native GuardDamage episode after the game's guard continuation.
+pub(crate) unsafe fn oos_after(accessor: usize) {
+    let Some(key) = role_of(accessor) else { return };
     let prev = natives::prev_status_kind(accessor, 0);
     let status_now = natives::status_kind(accessor);
     let motion = natives::motion_kind(accessor);
-    let term = konst(C::TermContEscape);
-    let cont_escape = term != UNRESOLVED && natives::is_enable_transition_term(accessor, term);
     let parry = PARRY_MOTION.load(Ordering::Acquire);
-    let escape = with(|cpu| {
+    with(|cpu| {
         let facts = OosFacts {
-            left_shieldstun: cpu.ids.is(C::StatusGuardDamage, prev),
+            left_shieldstun: cpu.ids.is(C::StatusGuardDamage, prev) && !cpu.ids.is(C::StatusGuardDamage, status_now),
             shielding: status::shielding(&cpu.ids, status_now),
             in_parry: motion == parry,
-            cont_escape,
         };
-        cpu.out_of_shield(key, &facts).escape_status
-    })
-    .flatten();
-    if let Some(status) = escape {
-        cpu_event!("oos_escape entry={} status={status} from={status_now} prev={prev}", key.entry);
-    }
-    escape
+        cpu.out_of_shield(key, &facts);
+    });
+    cpu_event_on_change!(ev::OOS_CALL, key.index(), Some(accessor as u64), "oos_call accessor={accessor:#x} role=true");
 }
 
 // ---- SPEC-cpu-01 and SPEC-cpu-06 hooks ------------------------------------------------------------------
@@ -1481,113 +1473,49 @@ unsafe fn term_on(accessor: usize, c: C) -> bool {
     id != UNRESOLVED && natives::is_enable_transition_term(accessor, id)
 }
 
-/// Everything a command query reads from the game, with no lock held.
-unsafe fn command_facts(accessor: usize, key: FighterKey) -> CmdFacts {
-    let (px, py, pz) = (player_pos().0, player_pos().1, player_pos().2);
-    let (cx, cy, cz) = (natives::pos_x(accessor), natives::pos_y(accessor), natives::pos_z(accessor));
-    let distance = if player_pos_valid() { ((cx - px).powi(2) + (cy - py).powi(2) + (cz - pz).powi(2)).sqrt() } else { f32::INFINITY };
-    let invalid = konst(C::WorkIntInvalidCatchFrame);
-    let gravity = konst(C::KineticGravity);
-    let motion = natives::motion_kind(accessor);
-    let situation = natives::situation_kind(accessor);
-    let status = natives::status_kind(accessor);
-    let mut facts = CmdFacts {
-        status,
-        situation: crate::model::cpu::status::Situation::Other,
-        motion_frame: natives::motion_frame(accessor) as i32,
-        motion_is_dash: motion == DASH_MOTION.load(Ordering::Acquire),
-        in_parry: motion == PARRY_MOTION.load(Ordering::Acquire),
-        invalid_catch_frame: if invalid != UNRESOLVED { natives::get_int(accessor, invalid) } else { 0 },
-        cont_dash: term_on(accessor, C::TermContDash),
-        cont_catch_dash: term_on(accessor, C::TermContCatchDash),
-        cont_attack_air: term_on(accessor, C::TermContAttackAir),
-        cont_throw_hi: term_on(accessor, C::TermContThrowHi),
-        kind: UNRESOLVED,
-        falling: gravity != UNRESOLVED && natives::sum_speed_y(accessor, gravity) < 0.0,
-        distance,
-        prev_status: natives::prev_status_kind(accessor, 0),
-    };
-    // The situation and the fighter kind are classified under the lock (they need the table).
-    with(|cpu| {
-        facts.situation = crate::model::cpu::status::Situation::of(&cpu.ids, situation);
-        facts.kind = cpu.fighters[key.index()].kind;
-    });
-    facts
-}
-
-/// `ControlModule::get_command_flag_cat(accessor, category)`: the mash's bits (category 1) or the throw
-/// bits (category 2) of a CPU body are ORed into the game's answer.
+/// Keep the independent throw and pummel settings on category 2.
 #[skyline::hook(offset = sites_pkg2::COMMAND_FLAG_HOOK_OFFSET)]
 pub unsafe fn cpu_command_flag_hook(accessor: usize, category: i32) -> u32 {
     let _scope = HookScope::enter();
     bump(counts_index::COMMAND_FLAG);
     let original = call_original!(accessor, category);
-    let cat2 = category == konst(C::CatCommand2);
-    if category == UNRESOLVED || (!cat2 && category != konst(C::CatCommand1)) {
+    if category == UNRESOLVED || category != konst(C::CatCommand2) {
         return original;
     }
     let Some(key) = role_of(accessor) else { return original };
-    if !with(|cpu| cpu.wants_commands(key, cat2)).unwrap_or(false) {
+    if !with(|cpu| cpu.wants_commands(key, true)).unwrap_or(false) {
         return original;
     }
-    let facts = command_facts(accessor, key);
-    let Some(out) = with(|cpu| cpu.command_flags(key, cat2, &facts)) else { return original };
+    let situation = natives::situation_kind(accessor);
+    let mut facts = CmdFacts {
+        status: natives::status_kind(accessor),
+        cont_throw_hi: term_on(accessor, C::TermContThrowHi),
+        ..CmdFacts::default()
+    };
+    let Some(out) = with(|cpu| {
+        facts.situation = Situation::of(&cpu.ids, situation);
+        cpu.command_flags(key, true, &facts)
+    }) else { return original };
     if let Some(status) = out.request_status {
-        cpu_event!("command_request_status entry={} status={status} from={}", key.entry, natives::status_kind(accessor));
+        cpu_event!("command_request_status entry={} status={status} from={}", key.entry, facts.status);
         natives::change_status_request(accessor, status);
-    }
-    if out.stop_playback {
-        cpu_event!("playback_stop entry={}", key.entry);
-        // Playback Mash Interrupt: the running playback stops (package 4's recorder).
-        recorder::interrupt_playback();
     }
     if crate::runtime::export::wanted() {
         let (queued, latched) = with(|cpu| cpu.mash_debug(key)).unwrap_or((false, false));
-        let status = natives::status_kind(accessor);
+        let status = facts.status;
         let state = (u64::from(status as u32) << 20) ^ (u64::from(out.bits) << 2) ^ (u64::from(queued) << 1) ^ u64::from(latched);
         cpu_event_on_change!(
-            if cat2 { ev::CMD2 } else { ev::CMD1 },
+            ev::CMD2,
             key.index(),
             Some(state),
-            "command_query entry={} cat={} status={status} bits={:#x} request={:?} queued={queued} latched={latched} situation={:?}",
+            "command_query entry={} cat=2 status={status} bits={:#x} request={:?} queued={queued} latched={latched} situation={:?}",
             key.entry,
-            if cat2 { 2 } else { 1 },
             out.bits,
             out.request_status,
             facts.situation
         );
     }
     original | out.bits
-}
-
-/// `ControlModule::get_attack_air_kind(accessor)`: the queued aerial's kind for a CPU body.
-#[skyline::hook(offset = sites_pkg2::ATTACK_AIR_KIND_HOOK_OFFSET)]
-pub unsafe fn cpu_attack_air_kind_hook(accessor: usize) -> i32 {
-    let _scope = HookScope::enter();
-    bump(counts_index::AIR_KIND);
-    let original = call_original!(accessor);
-    let Some(key) = role_of(accessor) else { return original };
-    let kind = with(|cpu| cpu.attack_air_kind(key)).flatten();
-    match kind {
-        Some(k) => cpu_event_on_change!(ev::AIR_KIND, key.index(), Some(k as u32 as u64), "attack_air_kind entry={} kind={k} original={original}", key.entry),
-        None => cpu_event_rearm!(ev::AIR_KIND, key.index()),
-    }
-    kind.unwrap_or(original)
-}
-
-/// `ControlModule::get_stick_dir(accessor)`: the attack angle of a CPU body.
-#[skyline::hook(offset = sites_pkg2::STICK_DIR_HOOK_OFFSET)]
-pub unsafe fn cpu_stick_dir_hook(accessor: usize) -> f32 {
-    let _scope = HookScope::enter();
-    bump(counts_index::STICK_DIR);
-    let original = call_original!(accessor);
-    let Some(key) = role_of(accessor) else { return original };
-    let angle = with(|cpu| cpu.attack_angle(key)).flatten();
-    match angle {
-        Some(a) => cpu_event_on_change!(ev::STICK_DIR, key.index(), Some(u64::from(a.to_bits())), "stick_dir entry={} angle={a:.3} original={original:.3}", key.entry),
-        None => cpu_event_rearm!(ev::STICK_DIR, key.index()),
-    }
-    angle.unwrap_or(original)
 }
 
 /// The primary CPU's live accessor for the frame strip (SPEC-input-06 §5.1): resolved through the live manager and

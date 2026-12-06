@@ -12,7 +12,7 @@ use model::sites::{self, Feature, Site};
 use model::sites_pkg2;
 
 /// (row, symbol) of every package-2 row that is a named function in the owned ELF.
-const SYMBOLS: [(&str, &str); 48] = [
+const SYMBOLS: [(&str, &str); 46] = [
     ("lua_const_lookup", "_ZN3lib18lua_bind_get_valueIiEEbmRT_"),
     ("stage_id_call", "_ZN3app14sv_information8stage_idEv"),
     ("status_kind", "_ZN3app8lua_bind30StatusModule__status_kind_implEPNS_26BattleObjectModuleAccessorE"),
@@ -42,8 +42,6 @@ const SYMBOLS: [(&str, &str); 48] = [
     ("motion_change_hook", "_ZN3app8lua_bind32MotionModule__change_motion_implEPNS_26BattleObjectModuleAccessorEN3phx6Hash40Effbfbb"),
     ("quake_pos_hook", "_ZN3app8lua_bind32CameraModule__req_quake_pos_implEPNS_26BattleObjectModuleAccessorEiRKN3phx8Vector3fE"),
     ("command_flag_hook", "_ZN3app8lua_bind40ControlModule__get_command_flag_cat_implEPNS_26BattleObjectModuleAccessorEi"),
-    ("attack_air_kind_hook", "_ZN3app8lua_bind39ControlModule__get_attack_air_kind_implEPNS_26BattleObjectModuleAccessorE"),
-    ("stick_dir_hook", "_ZN3app8lua_bind33ControlModule__get_stick_dir_implEPNS_26BattleObjectModuleAccessorE"),
     ("work_get_int", "_ZN3app8lua_bind24WorkModule__get_int_implEPNS_26BattleObjectModuleAccessorEi"),
     ("kinetic_sum_speed_y", "_ZN3app8lua_bind35KineticModule__get_sum_speed_y_implEPNS_26BattleObjectModuleAccessorEi"),
     ("pos_y", "_ZN3app8lua_bind25PostureModule__pos_y_implEPNS_26BattleObjectModuleAccessorE"),
@@ -73,6 +71,15 @@ const PILOT_SITES: [usize; 23] = [
 
 fn cpu_sites() -> impl Iterator<Item = &'static Site> {
     sites::SITES.iter().filter(|s| matches!(s.feature, Feature::CpuCore | Feature::CpuDefence | Feature::CpuLedge | Feature::CpuTech | Feature::CpuShield | Feature::CpuMash | Feature::CpuCommon | Feature::CpuShieldDamage | Feature::CpuCamera))
+}
+
+#[test]
+fn cpu_mash_keeps_only_the_category_two_replace_hook() {
+    let hooks: Vec<_> = cpu_sites()
+        .filter(|site| site.feature == Feature::CpuMash && matches!(site.kind, SeamKind::Hook { .. }))
+        .map(|site| site.name)
+        .collect();
+    assert_eq!(hooks, ["command_flag_hook"]);
 }
 
 #[test]
@@ -114,8 +121,6 @@ fn cpu_sites_are_the_symbols_they_name() {
         ("motion_change_hook", sites_pkg2::MOTION_CHANGE_HOOK_OFFSET),
         ("quake_pos_hook", sites_pkg2::QUAKE_POS_HOOK_OFFSET),
         ("command_flag_hook", sites_pkg2::COMMAND_FLAG_HOOK_OFFSET),
-        ("attack_air_kind_hook", sites_pkg2::ATTACK_AIR_KIND_HOOK_OFFSET),
-        ("stick_dir_hook", sites_pkg2::STICK_DIR_HOOK_OFFSET),
         ("work_get_int", sites_pkg2::WORK_GET_INT_OFFSET),
         ("kinetic_sum_speed_y", sites_pkg2::KINETIC_SUM_SPEED_Y_OFFSET),
         ("pos_y", sites_pkg2::POS_Y_OFFSET),
@@ -159,7 +164,7 @@ fn cpu_sites_every_replace_hook_is_a_thunk_that_fits_the_far_jump() {
     let hooks: Vec<_> = cpu_sites()
         .filter(|s| matches!(s.kind, SeamKind::Hook { form: HookForm::Replace, placement: Placement::Entry }))
         .collect();
-    assert_eq!(hooks.len(), 16, "sdi, stick x/y, start_clatter, transition term, change_motion, req_quake_pos, shield param, button on/off, stick x/y no clamp, command flag, attack air kind, stick dir, fixed camera setup");
+    assert_eq!(hooks.len(), 14, "sdi, stick x/y, start_clatter, transition term, change_motion, req_quake_pos, shield param, button on/off, stick x/y no clamp, command flag, fixed camera setup");
     for site in hooks {
         assert!(!site.note.is_empty(), "{}: an entry hook needs its justification", site.name);
         // A 16-aligned entry: Skyline's far jump is 16 bytes there (20 only at an address 4 past an
