@@ -186,24 +186,24 @@ mod ev {
     pub const AIRDODGE: usize = 0;
     pub const SDI_NONE: usize = 1;
     pub const TECH: usize = 2;
-    pub const CMD2: usize = 5;
-    pub const CROUCH: usize = 8;
-    pub const GUARD_ON: usize = 9;
-    pub const GUARD_OFF: usize = 10;
-    pub const FULL_HOP: usize = 11;
-    pub const TILT: usize = 12;
-    pub const SHIELD_PARAM: usize = 13;
-    pub const CLIMB_DENIED: usize = 14;
-    pub const STATUS: usize = 15;
-    pub const ROLE: usize = 16;
-    pub const DI_CALL: usize = 17;
-    pub const TECH_CALL: usize = 18;
-    pub const OOS_CALL: usize = 19;
-    pub const TAUNT: usize = 20;
-    pub const HIDE: usize = 21;
+    pub const CMD2: usize = 3;
+    pub const CROUCH: usize = 4;
+    pub const GUARD_ON: usize = 5;
+    pub const GUARD_OFF: usize = 6;
+    pub const FULL_HOP: usize = 7;
+    pub const TILT: usize = 8;
+    pub const SHIELD_PARAM: usize = 9;
+    pub const CLIMB_DENIED: usize = 10;
+    pub const STATUS: usize = 11;
+    pub const ROLE: usize = 12;
+    pub const DI_CALL: usize = 13;
+    pub const TECH_CALL: usize = 14;
+    pub const OOS_CALL: usize = 15;
+    pub const TAUNT: usize = 16;
+    pub const HIDE: usize = 17;
     #[cfg(feature = "diag")]
-    pub const TAG: usize = 22;
-    pub const COUNT: usize = 23;
+    pub const TAG: usize = 18;
+    pub const COUNT: usize = 18 + cfg!(feature = "diag") as usize;
 }
 
 static LAST_SEEN: [[AtomicU64; 16]; ev::COUNT] = [const { [const { AtomicU64::new(u64::MAX) }; 16] }; ev::COUNT];
