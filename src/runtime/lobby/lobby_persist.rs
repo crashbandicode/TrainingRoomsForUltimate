@@ -17,7 +17,7 @@ use skyline::hooks::InlineCtx;
 use crate::engine::seams::native_fields::{child, read, write_unchecked as write};
 use crate::engine::stages::lobby_stage_cycle::family;
 use crate::model::hook_stats::{HookId, HookScope};
-use crate::model::lobby_persist::{chosen, apply_current, Apply, Change, Saved, BEHAVIOR_ROW, MAX_CHOICES, PARTNERS_ROW};
+use crate::model::lobby_persist::{chosen, apply_current, restore, Apply, Change, Saved, BEHAVIOR_ROW, MAX_CHOICES, PARTNERS_ROW};
 
 /// The panel's fields (13.0.5; `lobby_persist.entry_defaults`, `lobby_persist.setter_entry`).
 const PARTNERS: usize = 0x420;
@@ -101,8 +101,6 @@ unsafe fn choices(panel: usize) -> Option<Choices> {
     Some(out)
 }
 
-/// # Safety
-
 /// Write one saved value into the panel, then let the game's own row handler set the label from it: the value is already
 /// stored, so the handler takes its equal-value path (no slide, no sound).
 ///
@@ -144,7 +142,7 @@ unsafe fn entry_applied(ctx: &mut InlineCtx) {
         && child(controller, CONTROLLER_PANEL) == Some(panel);
     if !current() { return; }
     let Some(choices) = choices(panel) else { return; };
-    if !apply_current(published(), choices.as_slice(), current, |step| apply(panel, step)) { return; }
+    if !apply_current(restore(published(), choices.as_slice()), current, |step| apply(panel, step)) { return; }
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::diagnostic(format_args!(
         "[LobbyPersist] entry saved={:?} offered={:?} partners={:?} behavior={:?}",

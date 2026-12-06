@@ -865,14 +865,14 @@ fn snapshot_inputs_revalidate_the_actor_before_using_native_results() {
 
 #[test]
 fn waiting_panel_reentry_does_not_write_the_next_row_or_read_the_retired_panel() {
-    use crate::model::lobby_persist::{apply_current, Saved};
+    use crate::model::lobby_persist::{apply_current, restore, Saved};
     let saved = Saved { partners: Some(1), behavior: Some(1) };
     // Holder, controller, panel, native mode tuple, practice generation, entry-visit serial.
     let visit = [10, 11, 12, 1, 6, 0x58, 0, 1];
     for change in 0..=visit.len() {
         let current = Cell::new(visit);
         let mut applied = Vec::new();
-        let may_read_panel = apply_current(saved, &[0, 1], || current.get() == visit, |step| {
+        let may_read_panel = apply_current(restore(saved, &[0, 1]), || current.get() == visit, |step| {
             applied.push(step.row);
             if let Some(field) = current.get().get(change) {
                 let mut replacement = current.get();

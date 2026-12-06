@@ -144,8 +144,8 @@ pub fn restore(saved: Saved, choices: &[u32]) -> [Option<Apply>; 2] {
 
 /// The native row handler may build a new panel. The second row and post-apply observations
 /// require the original outer mode, entry visit and holder chain to still match.
-pub fn apply_current(saved: Saved, choices: &[u32], current: impl Fn() -> bool, mut apply: impl FnMut(Apply)) -> bool {
-    for step in restore(saved, choices).into_iter().flatten() {
+pub fn apply_current(steps: [Option<Apply>; 2], current: impl Fn() -> bool, mut apply: impl FnMut(Apply)) -> bool {
+    for step in steps.into_iter().flatten() {
         if !current() { return false; }
         apply(step);
     }
