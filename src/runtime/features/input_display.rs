@@ -253,12 +253,13 @@ pub fn set_owner_read(on: bool) {
     OWNER_ON.store(on, Ordering::Release);
 }
 
-pub(super) unsafe fn attacker_owner(id: u32) -> Option<u32> {
-    if !OWNER_ON.load(Ordering::Acquire) || !state_natives::object_is_active(id) {
+pub(super) unsafe fn attacker_owner(origin: crate::runtime::scene::Session, id: u32) -> Option<u32> {
+    if !OWNER_ON.load(Ordering::Acquire) || crate::runtime::scene::receipt() != Some(origin) || !state_natives::object_is_active(id) {
         return None;
     }
+    if crate::runtime::scene::receipt() != Some(origin) { return None; }
     let key = smash::app::sv_battle_object::module_accessor(id) as usize;
-    (key != 0).then(|| super::hitbox::article_owner(id, key)).flatten()
+    super::hitbox::article_owner(origin, id, key)
 }
 
 pub fn grader_live() -> bool {
@@ -294,11 +295,12 @@ unsafe fn spacing_hit(ctx: &mut InlineCtx) {
 
 unsafe fn grade_native_hit(module: usize, entry: usize) {
     if !GRADER_LIVE.load(Ordering::Relaxed) { return; }
+    let Some(origin) = crate::runtime::scene::receipt() else { return };
     let read = |at| unsafe { guarded_read(at) };
     if let Some((lane, grade)) =
-        crate::model::spacing::hook(true, read, |id| unsafe { attacker_owner(id) }, module, entry, [LANES.get(0), LANES.get(1)])
+        crate::model::spacing::hook(true, read, |id| unsafe { attacker_owner(origin, id) }, module, entry, [LANES.get(0), LANES.get(1)])
     {
-        GRADER.hit(lane, grade);
+        if crate::runtime::scene::receipt() == Some(origin) { GRADER.hit(lane, grade); }
     }
 }
 

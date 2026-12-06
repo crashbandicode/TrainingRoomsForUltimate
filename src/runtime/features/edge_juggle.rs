@@ -2654,7 +2654,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
         let zoom = matches!(run.opponent.mode, Mode::Drill(DrillId::Zoom));
         if ready_hang {
             if before == Phase::Live && zoom {
-                let read = run.zoom.observe_zoom(p1, cpu, status, obs);
+                let read = run.zoom.observe_zoom(origin, p1, cpu, status, obs, &pair_live);
                 run.rounds.advance_zoom(&mut run.zoom.attempt, obs, read, run.opponent.window);
             } else {
                 run.rounds.advance_attempt(obs);

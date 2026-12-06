@@ -14,16 +14,16 @@
 #[path = "hide_cpu_tags.rs"]
 mod tags;
 
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::model::cpu::hide;
 use crate::model::cpu::ids::UNRESOLVED;
 use crate::model::cpu::role::FighterKey;
 use crate::model::cpu::state::Cpu;
-use crate::model::hitbox_orbs::{DrawHide, HIDDEN_WORDS};
+use crate::model::hitbox_orbs::{DrawHide, HIDDEN_SESSION, HIDDEN_WORDS};
 use crate::model::seq_cell::SeqCell;
 use crate::runtime::features::{cpu::FrameOwner, notices};
-use crate::runtime::scene::{Request, PRACTICE};
+use crate::runtime::scene::{self, Request, Session, PRACTICE};
 use crate::runtime::game::{self, natives};
 use crate::runtime::seams::seam_install::gate;
 
@@ -49,30 +49,26 @@ static REQUEST: Request = Request::new();
 /// A CPU body was hidden by its last step.
 static HIDDEN: Request = Request::new();
 /// The entries whose HUD panel is hidden, one bit each (`Cpu::hidden_panels`), for the `info_melee` tick.
-static PANELS: AtomicU8 = AtomicU8::new(0);
+static PANELS: Request = Request::new();
 /// The CPU guard serializes writers. First half: live accessors. Second half: full IDs, plus one for ID zero.
 static HIDDEN_BODIES: SeqCell<HIDDEN_WORDS> = SeqCell::new();
 
 /// Idle path: one relaxed mask load. Read a coherent snapshot only when a body is away.
-pub(super) fn draw_hide() -> DrawHide {
-    if PANELS.load(Ordering::Relaxed) == 0 {
-        return DrawHide::VISIBLE;
-    }
-    DrawHide::sampled(HIDDEN_BODIES.read_generation(2))
+pub(super) fn draw_hide(origin: Option<Session>) -> DrawHide {
+    let Some(owner) = origin else { return DrawHide::VISIBLE };
+    if panels(origin) == 0 || scene::receipt() != origin { return DrawHide::VISIBLE; }
+    DrawHide::sampled_for(owner.serial(), HIDDEN_BODIES.read_generation(2))
 }
 
-/// Update the ID only for an admitted hidden fighter. The accessor comes from that live CPU frame.
-pub(crate) unsafe fn publish_frame(cpu: &mut Cpu, key: FighterKey, accessor: usize) {
-    let body = &mut cpu.fighters[key.index()];
-    body.object_id = (body.away && BASE.load(Ordering::Acquire) != 0)
-        .then(|| natives::battle_object_id(accessor));
-    publish(cpu);
+pub(super) fn needs_id(cpu: &Cpu, key: FighterKey) -> bool {
+    cpu.fighters[key.index()].away && BASE.load(Ordering::Acquire) != 0
 }
 
 /// Publish the admitted hide state to the HUD and the visualizer after each body frame or retirement.
-pub(crate) fn publish(cpu: &Cpu) {
+pub(crate) fn publish(origin: Option<Session>, cpu: &Cpu) {
+    let Some(owner) = origin.filter(|s| PRACTICE.owns(*s)) else { return };
     let bits = cpu.hidden_panels() * u8::from(BASE.load(Ordering::Acquire) != 0);
-    let previous = PANELS.load(Ordering::Relaxed);
+    let previous = PANELS.peek_for(&PRACTICE, owner).unwrap_or(0);
     if (previous | bits) != 0 {
         let mut words = [0; HIDDEN_WORDS];
         if bits != 0 {
@@ -84,16 +80,17 @@ pub(crate) fn publish(cpu: &Cpu) {
                 }
             }
         }
+        words[HIDDEN_SESSION] = owner.serial();
         HIDDEN_BODIES.write(&words);
     }
     if previous != bits {
-        PANELS.store(bits, Ordering::Release);
+        PANELS.post(&PRACTICE, owner, bits);
     }
 }
 
 /// The entries whose HUD panel is hidden.
-pub(crate) fn panels() -> u8 {
-    PANELS.load(Ordering::Acquire)
+pub(crate) fn panels(origin: Option<Session>) -> u8 {
+    origin.and_then(|owner| PANELS.peek_for(&PRACTICE, owner)).unwrap_or(0)
 }
 
 /// Whether a CPU body was hidden by its last step (the hide step's off-write owns its tag then).
@@ -143,7 +140,7 @@ pub(super) fn end_practice(owner: crate::runtime::scene::Session) {
     tags::end(owner);
     restore();
     HIDDEN.clear();
-    PANELS.store(0, Ordering::Release);
+    PANELS.clear_for(owner);
 }
 
 /// The practice game ended: the CPU is as the Hide CPU row says.

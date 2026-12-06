@@ -131,7 +131,17 @@ pub fn orb_of(sphere: &Sphere, centre: [f32; 3]) -> Orb {
 /// nothing, so the orbs of a paused scene stay).
 pub const STALE_PUBLISHES: u32 = 2 * FIGHTER_SETS as u32;
 
-pub const HIDDEN_WORDS: usize = 2 * FighterKey::COUNT;
+pub const HIDDEN_SESSION: usize = 2 * FighterKey::COUNT;
+pub const HIDDEN_WORDS: usize = HIDDEN_SESSION + 1;
+
+/// Native readers can reenter the game. A replacement source cannot grant the
+/// original sample, even if its raw accessor address has been reused.
+pub fn live_owner_id(same: impl Fn() -> bool, get: impl FnOnce() -> Option<u32>, fighter: impl FnOnce(u32) -> bool) -> Option<u32> {
+    if !same() { return None; }
+    let owner = get()?;
+    (same() && owner >> 28 == 0 && fighter(owner) && same()).then_some(owner)
+}
+
 
 struct HiddenFrame {
     generation: u32,
@@ -146,6 +156,10 @@ impl DrawHide {
 
     pub fn sampled(read: Option<(u32, [u64; HIDDEN_WORDS])>) -> Self {
         Self(read.map(|(generation, words)| Some(HiddenFrame { generation, words })).ok_or(()))
+    }
+
+    pub fn sampled_for(serial: u64, read: Option<(u32, [u64; HIDDEN_WORDS])>) -> Self {
+        Self::sampled(read.filter(|(_, words)| words[HIDDEN_SESSION] == serial))
     }
 
     pub fn generation(&self) -> Option<u32> {
@@ -312,7 +326,7 @@ impl Board {
             Err(()) => return 0,
             Ok(Some(frame)) => frame,
         };
-        let (accessors, ids) = frame.words.split_at(FighterKey::COUNT);
+        let (accessors, ids) = frame.words[..HIDDEN_SESSION].split_at(FighterKey::COUNT);
         (0..FIGHTER_SETS).fold(0, |mask, i| {
             if self.keys[i] == 0 {
                 return mask;

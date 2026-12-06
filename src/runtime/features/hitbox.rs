@@ -1658,7 +1658,7 @@ pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u
         if let Some(at) = marks.pointer {
             pointer(at);
         }
-        let hide = super::hide_cpu::draw_hide();
+        let hide = super::hide_cpu::draw_hide(origin);
         let combat = board.as_ref().filter(|_| on).map(|sample| &sample.board);
         // Hitboxes and grabs take the panes first. Uncertain snapshots yield no fighter panes this tick.
         let bits = SHOWN.load(Ordering::Acquire);
@@ -1944,13 +1944,15 @@ static CLEAR_ARTICLES: AtomicBool = AtomicBool::new(false);
 /// article that is gone (its id inactive or now another object's), or whose attack, grab and wind ended, is forgotten.
 /// `sv_battle_object` as `cpu_pilot` uses it.
 unsafe fn draw_articles(
+    origin: scene::Session,
     board: &mut Board,
     articles: &mut orbs::Articles,
     owners: &[usize],
     #[cfg(feature = "diag")] article_signatures: &mut [(u32, u64); 8],
 ) -> u32 {
+    if scene::receipt() != Some(origin) { return 0; }
     articles.clear_evicted(board);
-    let hide = super::hide_cpu::draw_hide();
+    let hide = super::hide_cpu::draw_hide(Some(origin));
     let wind = shown(legend::WINDBOXES);
     let hurt = shown(legend::ARTICLE_HURTBOXES) && matches!(scene::current(), Some(Scene::Training));
     let (mut dropped, mut budget) = (0, hitbox::ARTICLE_HURT_BATCH);
@@ -2012,7 +2014,7 @@ unsafe fn draw_articles(
                 lr: shown(legend::ANGLES).then(|| natives::lr(key)),
                 areas: &areas[..found],
                 hurt: &hurts[..len],
-                owner: hide.owner(|| article_owner(id, key)),
+                owner: hide.owner(|| article_owner(origin, id, key)),
             };
             let kept = orbs::article_pass(board, set, (id, key), natives::status_kind(key), &mut GameAttacks(key), place, extras);
             *attacking = found != 0 || set.spheres().any(|s| s.key >> 24 != hitbox::KIND_ARTICLE_HURT);
@@ -2028,12 +2030,12 @@ unsafe fn draw_articles(
 }
 
 /// The combat owner of a validated live item or weapon, when it is still a live fighter.
-pub(crate) unsafe fn article_owner(id: u32, key: usize) -> Option<u32> {
-    if !matches!(id >> 28, 1 | 4) {
-        return None;
-    }
-    let owner = natives::team_owner_id(key)?;
-    (owner >> 28 == 0 && state_natives::object_is_active(owner)).then_some(owner)
+pub(crate) unsafe fn article_owner(origin: scene::Session, id: u32, key: usize) -> Option<u32> {
+    if key == 0 || !matches!(id >> 28, 1 | 4) { return None; }
+    let same = || scene::receipt() == Some(origin) && state_natives::object_is_active(id)
+        && scene::receipt() == Some(origin) && smash::app::sv_battle_object::module_accessor(id) as usize == key
+        && scene::receipt() == Some(origin);
+    orbs::live_owner_id(same, || natives::team_owner_id(key), |owner| state_natives::object_is_active(owner))
 }
 
 /// *Frame data colours* (spots-3): what this fighter's hitboxes launch, by which they rank: its own damage multiplier (the smash charge) and
@@ -2183,8 +2185,9 @@ unsafe fn sample_overlay(origin: Option<scene::Session>) {
         }
         sample_fighter(&mut store, board, accessor, life, enabled);
     }
-    if owner_count != 0 {
+    if let Some(owner) = origin.filter(|s| owner_count != 0 && scene::receipt() == Some(*s)) {
         let _ = draw_articles(
+            owner,
             board,
             &mut articles,
             &owners[..owner_count],

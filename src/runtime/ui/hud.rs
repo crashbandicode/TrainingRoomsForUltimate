@@ -74,7 +74,7 @@ pub(super) fn registered(name: &[u8]) {
 
 pub(super) unsafe fn cpu_panels(layout: *mut Layout, name: &[u8], origin: Option<scene::Session>) {
     use crate::model::cpu::hide;
-    let bits = crate::runtime::features::hide_cpu::panels();
+    let bits = crate::runtime::features::hide_cpu::panels(origin);
     if name == b"info_waiting" {
         let want = origin.is_some_and(|s| s.scene() == crate::model::scene::Scene::Lobby) && hide::room_panel(bits);
         if ROOM.needed(want) && scene::waiting_room_now() {

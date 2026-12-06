@@ -250,7 +250,7 @@ fn with<R>(f: impl FnOnce(&mut Cpu) -> R) -> Option<R> {
     let cpu = guard.as_mut()?;
     if DEPARTED.swap(false, Ordering::AcqRel) {
         role_adapter::scene_departed(cpu);
-        hide_cpu::publish(cpu);
+        hide_cpu::publish(crate::runtime::scene::PRACTICE.current(), cpu);
     }
     if crate::runtime::scene::PRACTICE.current().is_some() {
         if let Some(live) = crate::runtime::published::live_if_newer(&ADOPTED) {
@@ -294,10 +294,11 @@ pub fn forget_hidden_scene() {
 
 /// Numeric native owner id, captured BEFORE any nested entry/body destruction.
 pub fn entry_departed(owner: u32) {
+    let origin = crate::runtime::scene::PRACTICE.current();
     hide_cpu::entry_departed(owner);
     with(|cpu| {
         role_adapter::entry_departed(cpu, owner);
-        hide_cpu::publish(cpu);
+        hide_cpu::publish(origin, cpu);
     });
     if owner == 0 { forget_player_position(); }
     if owner == 1 || owner == LOBBY_CPU_ENTRY as u32 { super::edge_juggle::practice_cpu::cpu_entry_departed(); }
@@ -308,7 +309,7 @@ pub fn scene_departed() {
     let origin = crate::runtime::scene::PRACTICE.current();
     with(|cpu| {
         role_adapter::scene_departed(cpu);
-        hide_cpu::publish(cpu);
+        hide_cpu::publish(origin, cpu);
     });
     hide_cpu::restore();
     forget_player_position();
@@ -550,7 +551,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
             let receipt = role_adapter::before_frame(cpu, scene, entry);
             let retired = had_roles && !cpu.roles.any();
             if retired {
-                hide_cpu::publish(cpu);
+                hide_cpu::publish(origin, cpu);
             }
             (receipt, retired)
         }).unwrap_or((None, false));
@@ -665,10 +666,11 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
     }
     if !training {
         let cleared = with(|cpu| {
+            if crate::runtime::scene::PRACTICE.current().is_some_and(|owner| Some(owner) != origin) { return false; }
             let any = cpu.roles.any();
             if any {
                 cpu.clear_session();
-                hide_cpu::publish(cpu);
+                hide_cpu::publish(origin, cpu);
             }
             any
         });
@@ -690,8 +692,10 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
     };
     if !is_cpu_role(scene, entry, reset_hub::cpu_operated(fighter), cpus) {
         with(|cpu| {
-            cpu.roles.forget(accessor);
-            hide_cpu::publish(cpu);
+            if crate::runtime::scene::PRACTICE.owns(session) && cpu.roles.current(receipt) {
+                cpu.roles.forget(accessor);
+                hide_cpu::publish(Some(session), cpu);
+            }
         });
         return;
     }
@@ -755,8 +759,12 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
             _ if practice_owned => cpu.practice_frame(key),
             _ => cpu.frame(key, &facts),
         };
-        hide_cpu::publish_frame(cpu, key, accessor);
-        Some(out)
+        let sample_id = hide_cpu::needs_id(cpu, key);
+        if !sample_id {
+            cpu.fighters[key.index()].object_id = None;
+            hide_cpu::publish(Some(session), cpu);
+        }
+        Some((out, sample_id))
     }).flatten();
     cpu_event_on_change!(
         ev::ROLE,
@@ -776,7 +784,9 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
     );
     #[cfg(feature = "diag")]
     cursor_probe(key, accessor);
-    if let Some(out) = out {
+    if let Some((out, sample_id)) = out {
+        let owner = FrameOwner { session, frame: receipt, accessor };
+        if sample_id { owner.publish_hidden_id(key); }
         cpu_event_on_change!(
             ev::HIDE,
             key.index(),
@@ -786,9 +796,9 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
             key.partner,
             out.vanish,
             crate::model::cpu::hide::tag(out.vanish),
-            hide_cpu::panels()
+            hide_cpu::panels(Some(session))
         );
-        let _ = apply(FrameOwner { session, frame: receipt, accessor }, out);
+        let _ = apply(owner, out);
     }
     #[cfg(feature = "diag")]
     counts::report_if_due();
@@ -917,6 +927,20 @@ impl FrameOwner {
         let frame = cpu.roles.receipt(i32::from(key.entry))?;
         drop(guard);
         (crate::runtime::scene::receipt() == Some(session)).then_some(Self { session, frame, accessor })
+    }
+
+    /// Called only for a hidden fighter. No game getter runs under the CPU mutex.
+    unsafe fn publish_hidden_id(self, key: FighterKey) {
+        let Some(accessor) = self.accessor() else { return };
+        let id = natives::battle_object_id(accessor);
+        if crate::runtime::scene::receipt() != Some(self.session) { return; }
+        let Some(mut guard) = CPU.try_lock() else { return };
+        let Some(cpu) = guard.as_mut() else { return };
+        if crate::runtime::scene::PRACTICE.owns(self.session) && cpu.roles.owns_accessor(self.frame, accessor)
+            && cpu.roles.accessor_of(Some(cpu.scene), key) == Some(accessor) && hide_cpu::needs_id(cpu, key) {
+            cpu.fighters[key.index()].object_id = Some(id);
+            hide_cpu::publish(Some(self.session), cpu);
+        }
     }
 
     #[inline(never)]

@@ -1349,8 +1349,16 @@ fn visible_frame_native_reads_are_lazy() {
     let runtime = include_str!("../src/runtime/features/hitbox.rs");
     let cpu = include_str!("../src/runtime/features/hide_cpu.rs");
     assert!(!runtime.contains("Some(natives::battle_object_id(accessor))"), "every visible fighter reads its object ID");
-    assert!(cpu.contains("body.object_id = (body.away && BASE.load"), "the CPU's object ID read requires an admitted hide");
-    assert!(runtime.contains("owner: hide.owner(|| article_owner(id, key))"), "the live caller must use the tested conditional owner read");
+    let frame = include_str!("../src/runtime/features/cpu.rs");
+    assert!(cpu.contains("cpu.fighters[key.index()].away && BASE.load"));
+    assert!(frame.contains("if sample_id { owner.publish_hidden_id(key); }"));
+    let read = frame.split_once("unsafe fn publish_hidden_id(").unwrap().1;
+    let start = read.find("self.accessor()").unwrap();
+    let native = read.find("natives::battle_object_id(accessor)").unwrap();
+    let commit = read.find("cpu.roles.owns_accessor(self.frame, accessor)").unwrap();
+    assert!(start < native && native < read.find("CPU.try_lock()").unwrap() && native < commit);
+    assert!(read[commit..].contains("hide_cpu::publish(Some(self.session), cpu)"));
+    assert!(runtime.contains("owner: hide.owner(|| article_owner(origin, id, key))"), "the live caller must use the tested conditional owner read");
 }
 
 #[test]
@@ -1557,4 +1565,24 @@ fn the_overlay_board_starts_as_zero_bytes_that_no_reader_accepts() {
     assert!(!zero.is_frame(0) && !Board::new().is_frame(0));
     let slots = zero.draw_slots(&orbs::DrawHide::VISIBLE, &generations);
     assert_eq!(zero.draw_slots_in_order(slots).count(), 0);
+}
+
+#[test]
+fn transferred_hidden_snapshot_and_article_identity_cannot_authorize_the_earlier_observer() {
+    use core::cell::Cell;
+    let mut words = [0; orbs::HIDDEN_WORDS];
+    words[orbs::HIDDEN_SESSION] = 12;
+    assert_eq!(orbs::DrawHide::sampled_for(11, Some((4, words))).generation(), None);
+    assert_eq!(orbs::DrawHide::sampled_for(12, Some((4, words))).generation(), Some(4));
+    let id = Cell::new(9);
+    let reads = Cell::new(0);
+    let sample = |owner| orbs::live_owner_id(|| id.get() == 9, || {
+        reads.set(reads.get() + 1); id.set(owner); Some(3)
+    }, |_| true);
+    assert_eq!(sample(10), None);
+    assert_eq!(sample(10), None); // source had already retired before the native read
+    assert_eq!(reads.get(), 1);
+    id.set(9);
+    assert_eq!(sample(9), Some(3));
+    assert_eq!(orbs::live_owner_id(|| id.get() == 9, || Some(3), |_| { id.set(10); true }), None);
 }

@@ -123,7 +123,7 @@ impl NativeAttempt {
     }
 
     pub(super) unsafe fn observe_zoom(
-        &mut self, p1: usize, cpu: usize, status: i32, observed: super::Observation,
+        &mut self, origin: crate::runtime::scene::Session, p1: usize, cpu: usize, status: i32, observed: super::Observation, live: &impl Fn() -> bool,
     ) -> Observation {
         if !installed() {
             return Observation::default();
@@ -138,11 +138,13 @@ impl NativeAttempt {
             _ if self.bonked && (super::falling(status) || observed.grounded) => Flight::Descent,
             _ => Flight::Other,
         };
-        let player = natives::battle_object_id(p1);
-        let hit = observed.hit && super::super::input_display::struck(cpu).is_some_and(|(id, _, _)| {
-            id == player || super::super::input_display::attacker_owner(id) == Some(player)
+        if !live() { return Observation::default(); }
+    let player = natives::battle_object_id(p1);
+        let hit = observed.hit && live() && super::super::input_display::struck(cpu).is_some_and(|(id, _, _)| {
+            live() && (id == player || super::super::input_display::attacker_owner(origin, id) == Some(player))
         });
-        let grabbed = [
+        if !live() { return Observation::default(); }
+    let grabbed = [
             C::ClatterCapturePulled, C::ClatterCaptureWait, C::ClatterCapturePulledYoshi,
             C::ClatterCaptureWaitYoshi,
         ].map(konst).contains(&status)
