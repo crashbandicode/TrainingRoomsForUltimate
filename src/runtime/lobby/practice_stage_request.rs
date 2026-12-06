@@ -46,13 +46,14 @@ struct State {
     seen: Option<MenuContext>,
     queued: Option<Ticket>,
     live: Option<Commit>,
+    custom_rule: Option<super::custom_stages::RuleReceipt>,
     settled: Option<Commit>,
     status: Option<Status>,
     last_activation: Option<ActivationRead>,
 }
 impl State {
     const fn new() -> Self {
-        Self { next: 0, seen: None, queued: None, live: None, settled: None, status: None, last_activation: None }
+        Self { next: 0, seen: None, queued: None, live: None, custom_rule: None, settled: None, status: None, last_activation: None }
     }
     fn phase(&mut self, phase: Phase) {
         if let Some(mut status) = self.status {
@@ -87,7 +88,7 @@ impl State {
         if self.queued.is_some() || self.live.is_some() {
             self.phase(Phase::Departed { published: self.live.is_some() });
         }
-        self.queued=None; self.live=None; self.settled=None; self.seen=None; self.last_activation=None;
+        self.queued=None; self.live=None; self.custom_rule=None; self.settled=None; self.seen=None; self.last_activation=None;
     }
 }
 
@@ -247,7 +248,7 @@ unsafe fn prepare_acknowledgment(v:View,c:Commit,last:&mut Option<ActivationRead
     Ok(result)
 }
 
-unsafe fn prepare(ticket:Ticket,settled:Option<Commit>,origin:Session)->Result<(Commit,[u8;0xb0]),&'static str> {
+unsafe fn prepare(ticket:Ticket,settled:Option<Commit>,origin:Session)->Result<(Commit,[u8;0xb0],Option<super::custom_stages::RuleReceipt>),&'static str> {
     let first=read(ticket.scene)?;
     check(policy::current_request(ticket.scene,first.scene,ticket.original,first.slots[first.active as usize]),
         "active stage changed after request")?;
@@ -272,16 +273,20 @@ unsafe fn prepare(ticket:Ticket,settled:Option<Commit>,origin:Session)->Result<(
     // rc.14: a custom stage goes into the rule first (the game's loader), and the descriptor carries the byte the setter
     // copies for stage 325. The last fallible step: nothing is written unless every guard holds; otherwise the stage on
     // screen stays and the approved notice says which custom stage was not loaded.
+    let same = || scene::receipt() == Some(origin) && EPOCH.load(Ordering::Acquire) == ticket.scene.epoch
+        && read(ticket.scene) == Ok(first);
+    let mut rule = None;
     if let Some(id)=crate::engine::stages::custom_stages::decode(ticket.selection.stage) {
-        match crate::runtime::lobby::custom_stages::load(id) {
-            Ok(byte) => plan.1[0x98]=byte,
+        match crate::runtime::lobby::custom_stages::load(id, Some(origin), &same) {
+            Ok(loan) => { plan.1[0x98]=loan.byte; rule=Some(loan); }
             Err(why) => {
-                crate::runtime::lobby::custom_stages::refused(id,why);
+                if same() { crate::runtime::lobby::custom_stages::refused(id,why); }
                 return Err(crate::runtime::lobby::custom_stages::NOTICE_POSTED);
             }
         }
     }
-    Ok(plan)
+    check(same(), "native stage changed during prepare")?;
+    Ok((plan.0,plan.1,rule))
 }
 
 unsafe fn publish(c:Commit,descriptor:[u8;0xb0]) {
@@ -306,10 +311,18 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
     if !VERIFIED.load(Ordering::Acquire) { return; }
     // rc.14: the custom stages' list snapshot and read through the game's save object, in scope (this update runs in
     // Training and the waiting-room practice only).
-    crate::runtime::lobby::custom_stages::service(mode==crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE);
     let Some(origin)=scene::receipt() else { return };
-    let Some(mut state)=STATE.try_lock() else { return };
     let scene=Scene { epoch:EPOCH.load(Ordering::Acquire),wrapper,core,mode,melee };
+    let manager_live = || {
+        let base = getRegionAddress(Region::Text) as usize;
+        EPOCH.load(Ordering::Acquire) == scene.epoch && scene::receipt() == Some(origin)
+            && super::game_mode::current().is_some_and(|m| m.initialized && m.mode == mode && m.melee == melee)
+            && pointer(base + 0x532a9d8, 8) == Ok(wrapper) && pointer(wrapper, 0x260) == Ok(core)
+    };
+    crate::runtime::lobby::custom_stages::service(origin, core,
+        mode == crate::engine::stages::training_stage_rotation_policy::TRAINING_MODE, &manager_live);
+    if !manager_live() { return; }
+    let Some(mut state)=STATE.try_lock() else { return };
     if state.seen.is_some_and(|old|old.scene!=scene || old.origin!=origin) { state.retire(); }
     state.seen=Some(MenuContext { scene, original: active_object, origin });
     if let Some(c)=state.live {
@@ -327,6 +340,7 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
             Err(why) => state.phase(Phase::Retained(why)),
             Ok(v) if v.state==6 => match prepare_acknowledgment(v,c,&mut state.last_activation) {
                 Ok(Some(acknowledged)) => {
+                    if state.custom_rule.is_some_and(|rule| !rule.current()) { return; }
                     if scene::receipt()!=Some(origin) { return; }
                     // Preserve both allocation identities before acknowledging.
                     // Native 14a56b4 / 24b9aac write only state7; dc/e0, stage,
@@ -366,11 +380,12 @@ pub(crate) unsafe fn update(wrapper:usize,core:usize,mode:u32,melee:u8,active_ob
         }
     }
     match prepare(ticket,state.settled,origin) {
-        Ok((commit,descriptor)) => {
+        Ok((commit,descriptor,rule)) => {
+            if rule.is_some_and(|loan| !loan.current()) { return; }
             if scene::receipt()!=Some(origin) { return; }
             // Keep local ownership before the first write; no fallible operation
             // or native call occurs between first write and state publication.
-            state.live=Some(commit); state.settled=None; state.last_activation=None;
+            state.live=Some(commit); state.custom_rule=rule; state.settled=None; state.last_activation=None;
             publish(commit,descriptor);
             crate::engine::compat::logging::diagnostic(format_args!("[PracticeStageRequest] published lease={commit:?}"));
             state.phase(Phase::NativeOwned);

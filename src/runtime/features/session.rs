@@ -43,7 +43,10 @@ pub(crate) fn end(owner: crate::runtime::scene::Session) {
                 crate::runtime::ui::worker::push_reset();
             }
             Activity::Pilot => crate::runtime::p1::end_practice(),
-            Activity::StageLoad => super::stage_hazards::observe_mode(None),
+            Activity::StageLoad => {
+                super::stage_hazards::observe_mode(None);
+                crate::runtime::lobby::custom_stages::end_practice(owner);
+            }
             Activity::MatchReplayAndVault => {}
         }
     }

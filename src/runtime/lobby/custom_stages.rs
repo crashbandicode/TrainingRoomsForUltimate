@@ -70,13 +70,35 @@ static PUBLISHED: Mutex<Option<Arc<Published>>> = Mutex::new(None);
 /// TR's hold on the rule (MainThread only).
 static OWNER: Mutex<RuleOwner> = Mutex::new(RuleOwner::new());
 /// The read through the game's save object (MainThread only).
-static READ: Mutex<ReadMachine> = Mutex::new(ReadMachine::new());
+static READ: Mutex<(Option<(crate::runtime::scene::Session, usize, usize)>, ReadMachine)> =
+    Mutex::new((None, ReadMachine::new()));
 /// The loaded data of one stage, built by the game's loader right after its read (the save object is cleaned up at
 /// once, so nothing of TR's stays in it): the rule fields and the data vector (a game allocation TR owns until the
 /// rule takes it, or frees with the game's free). MainThread only.
 static PREPARED: Mutex<Option<RuleSlot>> = Mutex::new(None);
 /// The game mode word the rule load was made in: the departure restores only once the scene has changed.
 static LOADED_MODE: AtomicU32 = AtomicU32::new(0);
+static RULE_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RULE_ACCESS: crate::runtime::features::native_loan::BorrowAccess =
+    crate::runtime::features::native_loan::BorrowAccess::new();
+
+/// Captured by a fingerprinted stock stage constructor, which can run before P1 exists.
+pub(super) fn entry_owner(mode: super::game_mode::Mode) -> impl Fn() -> bool {
+    let before = crate::runtime::scene::PRACTICE.observe();
+    move || super::game_mode::current() == Some(mode) && crate::runtime::scene::PRACTICE.observe() == before
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RuleReceipt { index: u32, id: u32, pub(super) byte: u8 }
+
+impl RuleReceipt {
+    pub(super) unsafe fn current(self) -> bool {
+        let Some(_using) = RULE_ACCESS.enter(restore_if_departed) else { return false };
+        let base = base();
+        crate::engine::seams::native_fields::read_unchecked::<u32>(base + RULE_INDEX, 0) == self.index
+            && OWNER.try_lock().is_some_and(|owner| owner.holds(self.index, read_slot(base, self.index), self.id))
+    }
+}
 /// The game mode word the last scene-change check saw.
 static LAST_MODE: AtomicU32 = AtomicU32::new(0);
 /// The Direct custom stage the missing notice was posted for (once per stage per boot).
@@ -266,7 +288,7 @@ pub(crate) fn frame() {
 
 /// Every in-scope practice frame (Training, the waiting-room practice: `practice_stage_request::update`): the list
 /// snapshot, the read-ahead choice and one step of the read.
-pub(crate) fn service(in_training: bool) {
+pub(crate) fn service(origin: crate::runtime::scene::Session, core: usize, in_training: bool, manager_live: &dyn Fn() -> bool) {
     if !VERIFIED.load(Ordering::Acquire) {
         return;
     }
@@ -274,7 +296,9 @@ pub(crate) fn service(in_training: bool) {
     let frames = FRAMES.fetch_add(1, Ordering::Relaxed);
     // SAFETY: MainThread, inside the StageManager's own update; pointer reads behind QueryMemory checks.
     let Some((h, o)) = (unsafe { observe(base, true) }) else { return };
-    if (SNAP_WANTED.load(Ordering::Acquire) || frames % 300 == 0) && o.storage == 0 {
+    let live = || manager_live() && unsafe { holder(base) } == Some(h);
+    let storage_live = || live() && unsafe { observe(base, true) }.is_some_and(|(now, seen)| now == h && seen == o);
+    if (SNAP_WANTED.load(Ordering::Acquire) || frames % 300 == 0) && o.storage == 0 && storage_live() {
         // SAFETY: as above; no game operation runs on H (its storage is null).
         if let Some(changed) = unsafe { snapshot(h) } {
             SNAP_WANTED.store(false, Ordering::Release);
@@ -284,7 +308,15 @@ pub(crate) fn service(in_training: bool) {
             }
         }
     }
-    let Some(mut read) = READ.try_lock() else { return };
+    let Some(mut tracked) = READ.try_lock() else { return };
+    let (held, read) = &mut *tracked;
+    if *held != Some((origin, core, h)) {
+        let Some(prepared) = PREPARED.try_lock() else { return };
+        *read = ReadMachine::new();
+        read.have(prepared.map(|slot| slot.id));
+        *held = Some((origin, core, h));
+        pick(0);
+    }
     if frames % 60 == 0 || PICK.load(Ordering::Acquire) != 0 {
         let pick = PICK.load(Ordering::Acquire);
         let ahead = if pick != 0 { Some(pick) } else { read_ahead(in_training) };
@@ -302,8 +334,19 @@ pub(crate) fn service(in_training: bool) {
             let storage = unsafe {
                 let queue: extern "C" fn(usize, u32) = std::mem::transmute(base + QUEUE);
                 let begin: extern "C" fn(usize) = std::mem::transmute(base + BEGIN);
+                if !storage_live() { read.consumed(); return; }
+                let bounds = || Some((pointer_at(h + 0x88)?, pointer_at(h + 0x90)?));
+                let Some((first, end)) = bounds() else { read.consumed(); return };
+                let Some(size) = end.checked_sub(first).filter(|n| n % 4 == 0).and_then(|n| n.checked_add(4))
+                    else { read.consumed(); return };
                 queue(h, id);
+                if !storage_live() { read.consumed(); return; }
+                let queued = bounds().is_some_and(|(first, end)| end.checked_sub(first) == Some(size)
+                    && end >= 4 && readable(end - 4, 4)
+                    && crate::engine::seams::native_fields::read_unchecked::<u32>(end - 4, 0) == id);
+                if !queued { read.consumed(); return; }
                 begin(h);
+                if !live() { read.consumed(); return; }
                 pointer_at(h + H_STORAGE).unwrap_or(0)
             };
             read.started(id, storage);
@@ -313,23 +356,25 @@ pub(crate) fn service(in_training: bool) {
             // SAFETY: the storage is TR's own read and idle (ReadMachine); `custom_stages.cleanup`, `.lw_cleanup`.
             unsafe {
                 let cleanup: extern "C" fn(usize) = std::mem::transmute(base + CLEANUP);
-                cleanup(h + H_STORAGE);
+                if storage_live() { cleanup(h + H_STORAGE); }
             }
             log(format_args!("[CustomStages] read cleanup (unused)"));
         }
     }
     if let Some(id) = read.wanted().filter(|id| read.ready(*id, o)) {
         // SAFETY: TR's own finished read, the storage idle (ReadMachine::ready).
-        unsafe { prepare_now(base, h, id, &mut read) };
+        unsafe { prepare_now(base, h, id, read, &live, &storage_live) };
     }
 }
 
 /// The game's loader over TR's finished read, at once (`custom_stages.loader`): the stage's rule fields and data vector
 /// are kept by TR, and the save object is cleaned up in the game's order (`custom_stages.cleanup`, `.lw_cleanup`).
-unsafe fn prepare_now(base: usize, h: usize, id: u32, read: &mut ReadMachine) {
+unsafe fn prepare_now(base: usize, h: usize, id: u32, read: &mut ReadMachine, live: &dyn Fn() -> bool, storage_live: &dyn Fn() -> bool) {
     let cleanup: extern "C" fn(usize) = std::mem::transmute(base + CLEANUP);
+    if !storage_live() { return; }
     if !read_holds(h, id) {
         // The game's read finished without this record (a deleted stage).
+        if !storage_live() { read.consumed(); return; }
         cleanup(h + H_STORAGE);
         read.spoiled();
         log(format_args!("[CustomStages] read id={id} found no record"));
@@ -340,9 +385,19 @@ unsafe fn prepare_now(base: usize, h: usize, id: u32, read: &mut ReadMachine) {
     let mut entry = [0u64; 4];
     let mut out = [0u64; 8];
     let loader: extern "C" fn(usize, u32, *mut u64, *mut u64) = std::mem::transmute(base + LOADER);
+    if !storage_live() { return; }
     loader(h, id, entry.as_mut_ptr(), out.as_mut_ptr());
-    cleanup(h + H_STORAGE);
+    let same = storage_live();
+    if same { cleanup(h + H_STORAGE); }
     read.consumed();
+    if !same || !live() || pointer_at(h + H_STORAGE) != Some(0) {
+        // The loader returned this uninstalled vector in our private out parameter.
+        if out[2] != 0 {
+            let free: extern "C" fn(u64) = std::mem::transmute(base + FREE);
+            free(out[2]);
+        }
+        return;
+    }
     read.have(Some(id));
     let loaded = RuleSlot {
         head: out[0] as u16, word: (out[0] >> 32) as u32, tail: out[1] as u16,
@@ -409,7 +464,7 @@ pub(crate) fn readiness(id: u32) -> Readiness {
         return Readiness::Ready;
     }
     let Some(read) = READ.try_lock() else { return Readiness::Waiting };
-    let failed = read.wanted() == Some(id) && read.failed();
+    let failed = read.1.wanted() == Some(id) && read.1.failed();
     if failed || PICK_FRAMES.fetch_add(1, Ordering::AcqRel) > PICK_FRAMES_MAX {
         Readiness::Failed
     } else {
@@ -486,7 +541,8 @@ unsafe fn apply_plan(base: usize, plan: RulePlan) {
     // SAFETY: the game heap's free (`custom_stages.free`); every pointer is a game allocation TR took out of the rule.
     let free: extern "C" fn(u64) = std::mem::transmute(base + FREE);
     for p in plan.freed() {
-        free(p);
+        // A preceding native free can reenter and transfer another vector to a rule.
+        if !(0..3).any(|index| read_slot(base, index).holds(p)) { free(p); }
     }
 }
 
@@ -506,7 +562,7 @@ unsafe fn read_holds(h: usize, id: u32) -> bool {
 /// with the game's loader right after the game's read (`prepare_now`). Returns the byte a stage-325 descriptor carries
 /// at +0x98 (the setter's copy of rule byte 0x819). Not read yet: nothing is written, the read is wanted for the next
 /// time, and the caller keeps a normal stage.
-pub(crate) unsafe fn load(id: u32) -> Result<u8, &'static str> {
+pub(super) unsafe fn load(id: u32, origin: Option<crate::runtime::scene::Session>, admitted: &dyn Fn() -> bool) -> Result<RuleReceipt, &'static str> {
     if !VERIFIED.load(Ordering::Acquire) {
         return Err("custom stages need the 13.0.5 game");
     }
@@ -515,37 +571,53 @@ pub(crate) unsafe fn load(id: u32) -> Result<u8, &'static str> {
     if index > 2 {
         return Err("rule index out of range");
     }
+    let mode = super::game_mode::current().ok_or("stage mode unavailable")?;
+    let live = || admitted() && super::game_mode::current() == Some(mode)
+        && origin.is_none_or(|s| crate::runtime::scene::receipt() == Some(s))
+        && crate::engine::seams::native_fields::read_unchecked::<u32>(base + RULE_INDEX, 0) == index;
+    let _access = RULE_ACCESS.enter(restore_if_departed).ok_or("custom stage load busy")?;
     let mut owner = OWNER.try_lock().ok_or("custom stage load busy")?;
+    if !live() { return Err("stage owner changed"); }
     if let Some(held) = owner.index().filter(|held| *held != index) {
         // The active rule changed since TR's load: give that rule back first.
         let plan = owner.depart(read_slot(base, held));
         apply_plan(base, plan);
     }
+    if !live() { return Err("stage owner changed"); }
     let current = read_slot(base, index);
     if owner.holds(index, current, id) {
-        return Ok((current.head >> 8) as u8);
+        LOADED_MODE.store(mode.mode, Ordering::Release);
+        RULE_SESSION.store(origin.map_or(0, |s| s.serial()), Ordering::Release);
+        return Ok(RuleReceipt { index, id, byte: (current.head >> 8) as u8 });
     }
     let mut prepared = PREPARED.try_lock().ok_or("custom stage data busy")?;
     let Some(loaded) = prepared.filter(|slot| slot.id == id) else {
         drop(prepared);
         if let Some(mut read) = READ.try_lock() {
-            read.want(Some(id));
+            read.1.want(Some(id));
         }
         return Err("custom stage not read yet");
     };
+    if !live() || read_slot(base, index) != current { return Err("custom rule changed"); }
     *prepared = None;
     drop(prepared);
     if let Some(mut read) = READ.try_lock() {
-        read.have(None);
+        read.1.have(None);
     }
     let plan = owner.load(index, current, loaded);
-    log(format_args!("[CustomStages] load id={id} rule={index} head=0x{:04x} data=0x{:x}+{} free={}",
-        loaded.head, loaded.data[0], loaded.data[1].wrapping_sub(loaded.data[0]), plan.freed().count()));
+    let freed = plan.freed().count();
+    LOADED_MODE.store(mode.mode, Ordering::Release);
+    RULE_SESSION.store(origin.map_or(0, |s| s.serial()), Ordering::Release);
     apply_plan(base, plan);
-    if let Some(mode) = crate::runtime::lobby::game_mode::current() {
-        LOADED_MODE.store(mode.mode, Ordering::Release);
+    // Only the inactive allocations in the plan were freed. A destructor may
+    // have reentered the game; restore only the complete slot our loan installed.
+    if !live() || !owner.holds(index, read_slot(base, index), id) {
+        apply_plan(base, owner.depart(read_slot(base, index)));
+        return Err("custom stage owner changed during load");
     }
-    Ok((loaded.head >> 8) as u8)
+    log(format_args!("[CustomStages] load id={id} rule={index} head=0x{:04x} data=0x{:x}+{} free={}",
+        loaded.head, loaded.data[0], loaded.data[1].wrapping_sub(loaded.data[0]), freed));
+    Ok(RuleReceipt { index, id, byte: (loaded.head >> 8) as u8 })
 }
 /// The byte a stage-325 descriptor carries at +0x98 for the active rule as it is (Training Stage Rotation's reapply).
 pub(crate) unsafe fn save_byte() -> Option<u8> {
@@ -556,14 +628,20 @@ pub(crate) unsafe fn save_byte() -> Option<u8> {
 
 /// MainThread, at the practice scene's departure (`practice_stage_request::depart`): once the scene has changed, the rule
 /// gets back what it held before TR's first load (or, when the game wrote it since, TR frees what it kept).
-pub(crate) fn depart() {
+pub(crate) fn depart() { RULE_ACCESS.return_loan(restore_if_departed); }
+
+pub(crate) fn end_practice(owner: crate::runtime::scene::Session) {
+    if RULE_SESSION.load(Ordering::Acquire) == owner.serial() { depart(); }
+}
+
+fn restore_if_departed() {
     let Some(mut owner) = OWNER.try_lock() else { return };
     let Some(index) = owner.index() else { return };
-    let Some(mode) = crate::runtime::lobby::game_mode::current() else { return };
-    if mode.mode == LOADED_MODE.load(Ordering::Acquire) {
-        // Still the scene the load was made for (its scene-change notice can come after the load).
-        return;
-    }
+    let serial = RULE_SESSION.load(Ordering::Acquire);
+    if serial == 0 {
+        // Stock entry may precede P1; its same-mode entry notification preserves the preload.
+        if super::game_mode::current().is_some_and(|m| m.mode == LOADED_MODE.load(Ordering::Acquire)) { return; }
+    } else if crate::runtime::scene::receipt().is_some_and(|s| s.serial() == serial) { return; }
     let base = base();
     // SAFETY: the rule is a static of the main image; MainThread is the game's only writer of it in these scenes.
     unsafe {

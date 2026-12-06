@@ -28,10 +28,10 @@ pub(super) fn qualified_waiting(mode: u32, melee: u8) -> bool {
     lobby_stage_cycle::waiting(mode, melee) && cycle_index(mode).is_some()
 }
 
-fn prepare_entry(index: usize) -> Option<(Selection, u32)> {
+fn prepare_entry(index: usize, live: &dyn Fn() -> bool) -> Option<(Selection, u32)> {
     let menu = read(&MENU);
     let prefs = crate::runtime::compat::common::menu::stage_preferences();
-    let mut cycles = CYCLES.lock().unwrap();
+    let mut cycles = CYCLES.try_lock().ok()?;
     // rc.14: the lists carry the save's custom stages (`custom_stages::lists`).
     match cycles[index].prepare_lists(menu.lobby_practice == OnOff::ON,
         || crate::runtime::lobby::custom_stages::lists(menu.lobby_stages, &prefs), true)
@@ -42,13 +42,13 @@ fn prepare_entry(index: usize) -> Option<(Selection, u32)> {
             // the native waiting stage (the approved fallback and notice) and the reservation is dropped.
             if let Some(id) = crate::engine::stages::custom_stages::decode(selection.stage) {
                 // SAFETY: MainThread, inside the native resource callback or the setter's call site.
-                if let Err(why) = unsafe { crate::runtime::lobby::custom_stages::load(id) } {
-                    crate::runtime::lobby::custom_stages::refused(id, why);
+                if let Err(why) = unsafe { crate::runtime::lobby::custom_stages::load(id, None, live) } {
+                    if live() { crate::runtime::lobby::custom_stages::refused(id, why); }
                     cycles[index].cancel_preload();
                     return None;
                 }
             }
-            Some((selection, stage))
+            if live() { Some((selection, stage)) } else { cycles[index].cancel_preload(); None }
         }
         Ok(None) => None,
         Err(why) => {
@@ -73,7 +73,7 @@ pub(crate) fn peek_next() -> Option<Selection> {
 }
 
 fn consume_entry(index: usize) -> Option<(Selection, u32)> {
-    match CYCLES.lock().unwrap()[index].enter_resolved() {
+    match CYCLES.try_lock().ok()?[index].enter_resolved() {
         Ok(selection) => selection,
         Err(why) => {
             crate::engine::compat::logging::diagnostic(format_args!("[LobbyStageProbe] entry refused: {why}"));
@@ -88,6 +88,7 @@ unsafe fn resource_request(ctx: &mut InlineCtx) {
     let Some(mode) = crate::runtime::lobby::game_mode::current() else {
         return;
     };
+    let mode_live = crate::runtime::lobby::custom_stages::entry_owner(mode);
     // Ordinary Training's explicit entry rotation shares this callback and
     // returns before the waiting-family gate below; it never takes that branch.
     crate::runtime::lobby::training_stage_rotation::resource_request(ctx, mode);
@@ -119,9 +120,13 @@ unsafe fn resource_request(ctx: &mut InlineCtx) {
         && kind == 311
         && hash == 0x165a48f367
     {
-        let Some((selection, stage)) = prepare_entry(index) else { return; };
+        let live = || mode_live()
+            && crate::engine::seams::native_fields::read_unchecked::<u32>(config as usize, 0) == kind
+            && crate::engine::seams::native_fields::read_unchecked::<u64>(config as usize, 8) == hash;
+        let Some((selection, stage)) = prepare_entry(index, &live) else { return; };
         let record = (base + 0x454a7e8 + stage as usize * 72) as *const u8;
         let native_hash = crate::engine::seams::native_fields::read_unchecked::<u64>(record as usize, 24) & 0xffffffffff;
+        if !live() { return; }
         crate::engine::seams::native_fields::write_unchecked(config as usize, 0, stage);
         crate::engine::seams::native_fields::write_unchecked(config as usize, 8, native_hash);
         crate::engine::compat::logging::diagnostic(format_args!(
@@ -152,7 +157,9 @@ unsafe fn stage_entry(ctx: &mut InlineCtx) {
         return;
     }
     let Some(index) = cycle_index(mode.mode) else { return; };
+    let mode_live = crate::runtime::lobby::custom_stages::entry_owner(mode);
     if let Some(hazards) = crate::runtime::compat::hazard_manager::waiting_hazards(mode) {
+        if !mode_live() { return; }
         ctx.registers[3].set_w(u32::from(hazards));
         crate::engine::compat::logging::diagnostic(format_args!(
             "[LobbyStageProbe] request hazards={} mode={:?}", hazards, mode));
@@ -171,13 +178,15 @@ unsafe fn stage_entry(ctx: &mut InlineCtx) {
             return;
         }
         let base = getRegionAddress(Region::Text) as usize;
-        let empty = crate::engine::seams::native_fields::child(base, 0x532a9d0)
-            .and_then(|owner| crate::engine::seams::native_fields::read::<usize>(owner, 2 * 8)) == Some(0);
-        if !empty { return; }
-        if prepare_entry(index).is_none() { return; }
+        let resource = || crate::engine::seams::native_fields::child(base, 0x532a9d0);
+        let Some(owner) = resource() else { return };
+        let live = || mode_live() && resource() == Some(owner)
+            && crate::engine::seams::native_fields::read::<usize>(owner, 2 * 8) == Some(0);
+        if !live() || prepare_entry(index, &live).is_none() || !live() { return; }
         let Some(selection) = consume_entry(index) else { return; };
         selection
     };
+    if !mode_live() { return; }
     ctx.registers[1].set_w(stage);
     crate::engine::compat::logging::diagnostic(format_args!(
         "[LobbyStageProbe] entry previous={} selection={:?} native={} mode={:?}",

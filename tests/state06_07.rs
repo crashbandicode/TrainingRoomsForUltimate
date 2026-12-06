@@ -425,7 +425,7 @@ fn a_stage_request_and_native_ack_require_the_menu_practice_session() {
     assert_eq!(checks.len(), 2);
     let ack = update.find("wr(scene.core+0xbc,7u32)").unwrap();
     let publish = update.find("publish(commit,descriptor)").unwrap();
-    assert!(cache < admit && admit < retire && retire < checks[0].0 && checks[0].0 < ack);
+    assert!(admit < cache && cache < retire && retire < checks[0].0 && checks[0].0 < ack);
     assert!(ack < checks[1].0 && checks[1].0 < publish);
 }
 
@@ -982,4 +982,24 @@ fn p1_destruction_holds_the_new_entry_until_the_roster_tail_returns() {
         assert!(acquire < body.find(tail).unwrap(), "the P1 lifetime includes {tail}");
     }
     assert!(!body.contains("drop(_destructor)"));
+}
+
+#[test]
+fn stage_rule_publication_and_save_storage_recheck_after_native_reentry() {
+    let custom = include_str!("../src/runtime/lobby/custom_stages.rs");
+    let ordered = |mut body: &str, markers: &[&str]| {
+        for marker in markers { body = body.split_once(marker).unwrap_or_else(|| panic!("missing {marker}")).1; }
+    };
+    ordered(custom.split_once("ReadAction::Start(id) =>").unwrap().1,
+        &["if !storage_live()", "queue(h, id)", "if !storage_live()", "== Some(size)", "== id", "if !queued", "begin(h)", "if !live()"]);
+    ordered(custom.split_once("let loader: extern").unwrap().1,
+        &["if !storage_live()", "loader(h, id,", "let same = storage_live()", "if same { cleanup(h + H_STORAGE); }", "!live() || pointer_at(h + H_STORAGE) != Some(0)", "free(out[2])", "return;"]);
+    ordered(custom.split_once("pub(super) unsafe fn load(id").unwrap().1,
+        &["let live =", "base + RULE_INDEX", "apply_plan(base, plan)", "if !live()", "read_slot(base, index)",
+          "if !live() || read_slot(base, index) != current", "owner.load", "apply_plan(base, plan)", "if !live() || !owner.holds"]);
+    let request = include_str!("../src/runtime/lobby/practice_stage_request.rs");
+    ordered(request.split_once("Ok(Some(acknowledged))").unwrap().1,
+        &["!rule.current()", "scene::receipt()!=Some(origin)", "wr(scene.core+0xbc,7u32)"]);
+    ordered(request.split_once("Ok((commit,descriptor,rule))").unwrap().1,
+        &["!loan.current()", "scene::receipt()!=Some(origin)", "publish(commit,descriptor)"]);
 }

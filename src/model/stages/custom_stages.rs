@@ -397,7 +397,7 @@ impl RuleSlot {
         [self.data[0], self.extra[0]]
     }
 
-    fn holds(&self, p: u64) -> bool {
+    pub(crate) fn holds(&self, p: u64) -> bool {
         self.data[0] == p || self.extra[0] == p
     }
 }
