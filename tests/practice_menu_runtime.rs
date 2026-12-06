@@ -648,8 +648,8 @@ fn placement_helpers_keep_the_drills_native_write_order() {
     assert_eq!(hold.matches("state::").count(), 4);
     assert!(!hold.contains("status_request"));
     let place = item(&runtime, "unsafe fn try_place(");
-    ordered(place, &["placement::stand(bodies.p1", "placement::lift(bodies.cpu",
-        "natives::set_int(", "state::heal(", "state::add_damage(", "placement::fall(bodies.cpu)"]);
+    ordered(place, &["placement::stand_for(bodies.p1", "placement::lift_for(bodies.cpu",
+        "natives::set_int(", "state::heal(", "state::add_damage(", "placement::fall_for(bodies.cpu, pair_live)"]);
     assert!(!runtime.contains("fn write_player("));
     assert!(!runtime.contains("fn hold_cpu("));
 }
@@ -659,8 +659,8 @@ fn edge_juggle_settles_a_hit_player_before_ready() {
     let runtime = src("src/runtime/features/edge_juggle.rs");
     assert!(!runtime.contains("fn settle_player"));
     let place = item(&runtime, "unsafe fn try_place(");
-    assert!(place.contains("placement::stand(bodies.p1"));
-    assert!(place.contains("Some([x, y])"));
+    assert!(place.contains("placement::stand_for(bodies.p1"));
+    assert!(place.contains("pair_live().then_some([x, y])"));
     assert!(!place.contains("state::init_pos(bodies.p1"));
     let on_start = item(&runtime, "unsafe fn on_start(");
     assert!(on_start.contains("-> Option<bool>"));
@@ -686,13 +686,13 @@ fn edge_juggle_settles_a_hit_player_before_ready() {
     let settle = frame.find("PlacedPlayer::before_ready(").expect("judge before Ready");
     let ready = frame.find("run.rounds.placed()").expect("Ready transition");
     assert!(settle < ready);
-    assert!(frame.contains("placement::stand(p1, at,"));
+    assert!(frame.contains("placement::stand_for(p1, at,"));
     assert!(!frame.contains("Placement::Airborne if"));
     let placement = src("src/runtime/features/placement.rs");
     assert!(!item(&placement, "pub(super) unsafe fn hold(").contains("p1"));
     assert!(item(&placement, "unsafe fn stand_for(").contains("ground_for(body, at, facing, live)"));
     assert!(item(&placement, "unsafe fn ground_for(").contains("state::init_pos(body"));
-    assert!(frame.contains("placement::hold(cpu, run.setup.cpu)"));
+    assert!(frame.contains("placement::hold_for(cpu, run.setup.cpu, &pair_live)"));
 }
 
 #[test]
@@ -1214,20 +1214,19 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     let (picker, started) = picker
         .split_once("post_notice(capture, run, best_time(bests, key), best_time(streaks, key));\n        return;\n    }\n")
         .expect("the picker reports and returns");
-    assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu);"));
+    assert!(picker.contains("run.cpu_view = hold_preview(preview, held_cpu, body, wizard.setup.cpu, &pair_live);"));
     // A started drill wakes the CPU for the placement that follows.
-    assert!(started.trim_start().starts_with("if preview.take().is_some() && held_cpu.take() == Some(body) {"));
+    assert!(started.trim_start().starts_with("if pair_live() && preview.take().is_some() && held_cpu.take() == Some(body) {"));
     let hold = item(&runtime, "unsafe fn hold_preview(");
-    assert!(hold.contains("placement::preview(preview, body.accessor, body.object_id, at) == Some(true)"));
+    assert!(hold.contains("placement::hold_at(preview, body.accessor, body.object_id, at, false, live) == Some(true)"));
     assert!(hold.contains("*held_cpu = Some(body);"));
     assert!(hold.contains("crosshair::cpu_view(preview.as_ref())"));
     let placement = src("src/runtime/features/placement.rs");
     // The drills' hold is the shared one, in the air; the placement picker holds both fighters through it.
-    assert!(item(&placement, "pub(super) unsafe fn preview(").contains("hold_at(slot, body, id, at, false)"));
     let preview = item(&placement, "pub(super) unsafe fn hold_at(");
     assert!(preview.contains("crosshair::hold_step("));
-    assert!(preview.find("PreviewAct::Lift").unwrap() < preview.find("lift(body, at").unwrap());
-    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold(body, at)").unwrap());
+    assert!(preview.find("PreviewAct::Lift").unwrap() < preview.find("lift_for(body, at").unwrap());
+    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold_for(body, at, &live)").unwrap());
     assert!(preview.contains("konst(C::WorkFlagIsLoupe)") && preview.contains("natives::is_flag(body,"));
     // The chevron goes while the body is there and the game HUD can show its magnifier; the state says which.
     assert!(item(&runtime, "pub fn look(").contains("wizard.marks().shown(engine.preview.is_some() && published::hud())"));
@@ -1242,11 +1241,11 @@ fn leaving_the_picker_puts_the_cpu_back_where_it_stood() {
     let ended = wake.split_once("self.preview.take()").unwrap().1;
     // A loading save state places the fighters itself.
     assert!(ended.contains("!states::is_loading()"));
-    assert!(ended.contains("placement::restore(current.accessor, preview.origin());"));
+    assert!(ended.contains("placement::restore_for(current.accessor, preview.origin(), &|| live(current));"));
     let placement = src("src/runtime/features/placement.rs");
-    let restore = item(&placement, "pub(super) unsafe fn restore(");
-    assert!(restore.find("origin.grounded").unwrap() < restore.find("stand(body, origin.at, origin.facing)").unwrap());
-    assert!(restore.contains("lift(body, origin.at, origin.facing)") && restore.contains("fall(body)"));
+    let restore = item(&placement, "pub(super) unsafe fn restore_for(");
+    assert!(restore.find("origin.grounded").unwrap() < restore.find("stand_for(body, origin.at, origin.facing, live)").unwrap());
+    assert!(restore.contains("lift_for(body, origin.at, origin.facing, live)") && restore.contains("fall_for(body, live)"));
     // The end of the scene drops the preview with the bodies.
     let frame = item(&runtime, "pub unsafe fn frame(");
     let scene_end = frame.split_once("if scene::practice_scene().is_none() {").unwrap().1.split_once("return;").unwrap().0;
@@ -1273,7 +1272,7 @@ fn the_original_cpu_comes_back_after_the_picker_put_the_body_back() {
     // The engine lets go of the body before it ends the run, so a hold never outlives the frames that take it.
     let frame = item(&runtime, "pub unsafe fn frame(");
     let ended = frame.split_once("let Some((drill, body)) = drill.zip(body) else {").unwrap().1;
-    assert!(ended.find("engine.wake_cpu(body);").unwrap() < ended.find("ENGINE_ACTIVE.store(false, Ordering::Release);").unwrap());
+    assert!(ended.find("engine.wake_cpu(origin, body);").unwrap() < ended.find("ENGINE_ACTIVE.store(false, Ordering::Release);").unwrap());
     assert!(item(&runtime, "unsafe fn wake_cpu(").contains("self.preview.take()"));
 }
 

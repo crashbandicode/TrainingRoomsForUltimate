@@ -68,8 +68,8 @@ pub(super) struct NativeAttempt {
 }
 
 impl NativeAttempt {
-    pub(super) unsafe fn zoom_pad(&mut self, cpu: usize, buttons: u32) -> Correction {
-        if !installed() {
+    pub(super) unsafe fn zoom_pad(&mut self, cpu: usize, buttons: u32, live: &impl Fn() -> bool) -> Correction {
+        if !installed() || !live() {
             return Correction::default();
         }
         let mut correction = Correction {
@@ -94,7 +94,7 @@ impl NativeAttempt {
                 self.opening = !self.opening;
                 if self.opening {
                     let mp = natives::get_float(cpu, MP);
-                    if mp.is_finite() && mp < ZOOM_COST {
+                    if mp.is_finite() && mp < ZOOM_COST && live() {
                         natives::set_float(cpu, ZOOM_COST, MP);
                     }
                     correction.stick = Some([0.0, -1.0]);
@@ -112,7 +112,7 @@ impl NativeAttempt {
         {
             return correction;
         }
-        let zoom_selected = force_selected(base, cpu, index, [first, second, third, fourth]);
+        let zoom_selected = force_selected(base, cpu, index, [first, second, third, fourth], live);
         if self.attempt.pad(PadState::Menu { open: true, zoom_selected }) == PadIntent::Confirm {
             self.release_confirm = !self.release_confirm;
             if self.release_confirm {
@@ -156,13 +156,14 @@ impl NativeAttempt {
 
 /// Edit the game-owned list position the native cursor already selects. If Zoom
 /// rolled elsewhere, exchange the two entries and their signed AI availability.
-unsafe fn force_selected(base: usize, cpu: usize, index: i32, work: [i32; COMMAND_COUNT]) -> bool {
+unsafe fn force_selected(base: usize, cpu: usize, index: i32, work: [i32; COMMAND_COUNT], live: &impl Fn() -> bool) -> bool {
+    if !live() { return false; }
     let selected = natives::get_int(cpu, index) as usize;
     if selected >= COMMAND_COUNT {
         return false;
     }
     let fighter = natives::entry_active_body(natives::fighter_entry(super::cpu_entry()));
-    if fighter == 0 || natives::fighter_accessor(fighter) != cpu {
+    if fighter == 0 || natives::fighter_accessor(fighter) != cpu || !live() {
         return false;
     }
     let field = |offset| ((fighter + offset) as *const usize).read();
@@ -180,16 +181,19 @@ unsafe fn force_selected(base: usize, cpu: usize, index: i32, work: [i32; COMMAN
     let selected_mirror = natives::get_int(cpu, work[selected]);
     for (slot, desired) in forced.into_iter().enumerate() {
         if desired != commands[slot] {
+            if !live() { return false; }
             at(slot).write(desired);
             if slot != selected {
+                if !live() { return false; }
                 natives::set_int(cpu, selected_mirror, work[slot]);
             }
         }
     }
     if selected_mirror != i32::from(ZOOM) {
+        if !live() { return false; }
         natives::set_int(cpu, i32::from(ZOOM), work[selected]);
     }
     let get_command: extern "C" fn(usize, i32) -> u8 = std::mem::transmute(base + COMMAND_FROM_INDEX);
-    get_command(fighter, selected as i32) == ZOOM
-        && natives::get_int(cpu, work[selected]) == i32::from(ZOOM)
+    live() && get_command(fighter, selected as i32) == ZOOM
+        && live() && natives::get_int(cpu, work[selected]) == i32::from(ZOOM)
 }

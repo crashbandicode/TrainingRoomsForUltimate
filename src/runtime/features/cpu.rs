@@ -571,7 +571,7 @@ extern "C" fn on_frame(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5
         unsafe { let _ = super::btt::frame(a0, origin); }
         let mut kept_cursor = None;
         // Open the live Edge plan before HB1 samples P1 for its first CPU think.
-        unsafe { super::edge_juggle::frame(a0) };
+        unsafe { super::edge_juggle::frame(a0, origin) };
         unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };
         // Product hold/restore uses the existing post-native seam and fresh lifetime receipt.
         unsafe { super::tech_adapter::frame(a0, receipt, origin) };

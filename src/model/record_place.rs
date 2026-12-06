@@ -2370,7 +2370,7 @@ mod tests {
         let preview = placement.split("pub(super) unsafe fn preview(").nth(1).unwrap().split("\n}").next().unwrap();
         assert!(preview.contains("hold_at(slot, body, id, at, false)"));
         assert_eq!(placement.matches("crosshair::hold_step(").count(), 1);
-        assert!(include_str!("../runtime/features/edge_juggle.rs").contains("placement::preview("));
+        assert!(include_str!("../runtime/features/edge_juggle.rs").contains("placement::hold_at("));
         assert!(include_str!("../runtime/features/record_place.rs").contains("placement::hold_at("));
     }
 

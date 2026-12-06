@@ -421,7 +421,15 @@ pub(super) fn request_buffs_for(origin: scene::Session, roles: u8) {
 /// Each requested role must have a live fighter module accessor on this game frame.
 pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
     let Some(origin) = scene::receipt() else { return; };
-    request_roles(origin, roles, |role| natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED));
+    request_pair_buffs_for(origin, roles, p1, cpu);
+}
+
+pub(super) unsafe fn request_pair_buffs_for(origin: scene::Session, roles: u8, p1: usize, cpu: usize) {
+    if !origin_live(origin) { return; }
+    request_roles(origin, roles, |role| {
+        if !origin_live(origin) { return UNRESOLVED; }
+        natives::fighter_kind([p1, cpu][role]).unwrap_or(UNRESOLVED)
+    });
 }
 
 fn request_roles(origin: scene::Session, roles: u8, kind: impl Fn(usize) -> i32) {

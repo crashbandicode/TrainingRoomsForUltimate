@@ -1,9 +1,32 @@
-use super::{cpu::konst, stage_geometry::{FloorRay, RayProbe}};
+use super::{cpu::konst, states, stage_geometry::{FloorRay, RayProbe}};
 use crate::engine::macro_ui::scrub_track::can_stand;
 use crate::model::cpu::ids::{C, UNRESOLVED};
 use crate::model::crosshair::{self, BodyRead, CpuPreview, HoldClock, Origin, PreviewAct};
 use crate::model::stage_geometry::{classify, Unread};
-use crate::runtime::{game::{self, natives}, state_natives as state};
+use crate::runtime::{game::{self, natives}, scene, state_natives as state};
+
+/// Identity of the practice-owned fighter a placement action was issued for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Actor {
+    pub(super) origin: scene::Session,
+    pub(super) accessor: usize,
+    pub(super) object: u32,
+}
+
+impl Actor {
+    pub(super) unsafe fn read(origin: scene::Session, accessor: usize) -> Option<Self> {
+        if accessor == 0 || !states::origin_live(origin) { return None; }
+        let actor = Self { origin, accessor, object: natives::battle_object_id(accessor) };
+        actor.live().then_some(actor)
+    }
+
+    pub(super) unsafe fn live(self) -> bool {
+        states::origin_live(self.origin)
+            && state::object_is_active(self.object)
+            && state::object_accessor(self.object) == self.accessor
+            && states::origin_live(self.origin)
+    }
+}
 
 /// The floor point a fighter stands on for a crosshair at `at`. With `platforms`, the first floor at or below the
 /// crosshair's own height (one unit of slack above it), so a crosshair moved down past a platform finds the floor
@@ -21,7 +44,7 @@ pub(super) unsafe fn ground(body: usize, at: [f32; 2], facing: f32) {
     ground_for(body, at, facing, &|| true);
 }
 
-unsafe fn ground_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
+pub(super) unsafe fn ground_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
     if !live() { return; }
     state::clear_speed_all(body);
     if !live() { return; }
@@ -37,7 +60,7 @@ pub(super) unsafe fn stand(body: usize, at: [f32; 2], facing: f32) {
     stand_for(body, at, facing, &|| true);
 }
 
-unsafe fn stand_for(body: usize, at: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
+pub(super) unsafe fn stand_for(body: usize, at: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
     ground_for(body, at, facing, live);
     if !live() { return; }
     state::status_request(body, konst(C::StatusWait));
@@ -49,7 +72,7 @@ pub(super) unsafe fn lift(body: usize, at: [f32; 2], facing: f32) {
     lift_for(body, at, facing, &|| true);
 }
 
-unsafe fn lift_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
+pub(super) unsafe fn lift_for(body: usize, [x, y]: [f32; 2], facing: f32, live: &impl Fn() -> bool) {
     if !live() { return; }
     state::clear_speed_all(body);
     if !live() { return; }
@@ -65,7 +88,7 @@ pub(super) unsafe fn fall(body: usize) {
     fall_for(body, &|| true);
 }
 
-unsafe fn fall_for(body: usize, live: &impl Fn() -> bool) {
+pub(super) unsafe fn fall_for(body: usize, live: &impl Fn() -> bool) {
     if !live() { return; }
     state::status_request(body, konst(C::StatusFall));
 }
@@ -76,7 +99,7 @@ pub(super) unsafe fn hold(body: usize, at: [f32; 2]) {
     hold_for(body, at, &|| true);
 }
 
-unsafe fn hold_for(body: usize, [x, y]: [f32; 2], live: &impl Fn() -> bool) {
+pub(super) unsafe fn hold_for(body: usize, [x, y]: [f32; 2], live: &impl Fn() -> bool) {
     if !live() { return; }
     state::set_sleep(body, true);
     if !live() { return; }
@@ -111,10 +134,6 @@ fn preview_ready() -> bool {
 /// with a Fall request first, then held asleep there, as the drill's own start does. With the body at the point the
 /// game draws it there, or its own magnifier with the direction pointer when the point is out of the camera's view;
 /// the game's `FLAG_IS_LOUPE` is read back. `Some(asleep)`; `None` when the preview cannot run here.
-pub(super) unsafe fn preview(slot: &mut Option<CpuPreview>, body: usize, id: u32, at: [f32; 2]) -> Option<bool> {
-    hold_at(slot, body, id, at, false, || true)
-}
-
 pub(super) unsafe fn track_preview(slot: &mut Option<CpuPreview>, body: usize, id: u32) -> bool {
     if !preview_ready() {
         return false;

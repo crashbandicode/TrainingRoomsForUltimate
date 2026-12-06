@@ -401,7 +401,7 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
     // A destroyed entry does not cancel an owed fresh binding. An accepted lobby quick restore covers the replacement too.
     let edge = include_str!("../src/runtime/features/edge_juggle.rs");
     let frame = body(edge, "pub unsafe fn frame(", "\npub fn look(");
-    assert_eq!(edge.matches("request_pair_buffs(").count(), 1);
+    assert_eq!(edge.matches("request_pair_buffs_for(").count(), 1);
     assert_eq!(frame.matches("buffs: states::BOTH").count(), 1);
     let restart = body(frame, "let restart = RESTART.swap(", "let Engine");
     assert!(restart.contains("Restart::Loaded") && restart.contains("run.buffs = 0"));
@@ -415,8 +415,8 @@ fn one_producer_per_start_and_a_hold_before_each_drill_acts() {
         && dispatch.contains("Reset::Destroyed => edge_juggle::Restart::Destroyed"),
         "a passed native reset goes through the confirmed edge binding");
     assert_eq!(frame.matches("run.buffs |= states::CPU").count(), 1);
-    assert!(frame.contains("request_pair_buffs(std::mem::take(&mut run.buffs), p1, cpu)"), "sample the current confirmed pair");
-    assert!(at(frame, "request_pair_buffs(") < at(frame, "states::buff_hold()"));
+    assert!(frame.contains("request_pair_buffs_for(origin, std::mem::take(&mut run.buffs), p1, cpu)"), "sample the current confirmed pair");
+    assert!(at(frame, "request_pair_buffs_for(") < at(frame, "states::buff_hold()"));
     assert!(at(frame, "states::buff_hold()") < at(frame, "if let Some(wizard) = &mut run.wizard"));
     assert!(body(edge, "fn ai_correction(", "\n}\n").contains("states::buff_hold()"));
     assert!(body(edge, "fn player_height_request(", "\n}\n").contains("states::buff_hold()"));

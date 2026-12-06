@@ -964,7 +964,7 @@ fn edge_releases_before_the_shared_hb1_player_sample() {
     let a = Analysis::new();
     let body = &a.graph.funcs[a.graph.find("cpu::on_frame")[0]].body;
     let sequence = callgraph::lex(
-        "unsafe { super::edge_juggle::frame(a0) };
+        "unsafe { super::edge_juggle::frame(a0, origin) };
          unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };",
     );
     assert!(

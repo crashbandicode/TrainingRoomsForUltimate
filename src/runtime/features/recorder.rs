@@ -158,7 +158,8 @@ fn load_consts() -> bool {
     true
 }
 
-pub(super) unsafe fn maintain_cliff_rest(accessor: usize) {
+pub(super) unsafe fn maintain_cliff_rest(accessor: usize, live: &impl Fn() -> bool) {
+    if !live() { return; }
     let rest = cpu::konst(C::WorkIntCliffRestTime);
     let wait = cpu::konst(C::StatusCliffWait);
     if [rest, wait].contains(&UNRESOLVED)
@@ -173,7 +174,9 @@ pub(super) unsafe fn maintain_cliff_rest(accessor: usize) {
     if game::natives::status_kind(accessor) != wait {
         return;
     }
-    if let Some(value) = crate::model::recording::cliff_rest_refresh(true, natives::get_int(accessor, rest)) {
+    if let Some(value) = crate::model::recording::cliff_rest_refresh(true, natives::get_int(accessor, rest))
+        .filter(|_| live())
+    {
         natives::set_int(accessor, value, rest);
     }
 }
@@ -333,7 +336,7 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         let stock = super::edge_juggle::StockPad {
             buttons: pad.buttons, stick: [pad.stick_x, pad.stick_y], clamped_x: pad.clamped_x,
         };
-        let correction = super::edge_juggle::ai_correction(ai, body.accessor, stock);
+        let correction = super::edge_juggle::ai_correction(session, ai, body.accessor, stock);
         if correction.stick.is_some() || correction.press != 0 || correction.release != 0 {
             if let Some([x, y]) = correction.stick {
                 pad.stick_x = x;
@@ -399,8 +402,10 @@ unsafe fn apply_cpu_frame(session: scene::Session, ai: usize, body: Body, contro
         bump(COUNT_INJECT);
         write_controller(session, controller, write);
     }
-    if role.hold_cliff_timer && scene::receipt() == Some(session) {
-        maintain_cliff_rest(body.accessor);
+    if role.hold_cliff_timer {
+        if let Some(actor) = super::placement::Actor::read(session, body.accessor) {
+            maintain_cliff_rest(body.accessor, &|| actor.live());
+        }
     }
 
     // The phase: tint every frame it lasts, the notice once per change.
