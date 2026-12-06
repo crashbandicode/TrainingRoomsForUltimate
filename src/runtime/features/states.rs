@@ -275,6 +275,7 @@ fn with_origin<R>(origin: scene::Session, f: impl FnOnce(&mut State) -> R) -> Op
     with_owner(Some(origin), f)
 }
 
+#[inline(never)]
 pub(super) fn origin_live(origin: scene::Session) -> bool {
     scene::receipt() == Some(origin) && !crate::runtime::published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire)
 }
@@ -634,6 +635,8 @@ pub(crate) fn clear_session(saved: Option<(usize, u32, u8)>) {
 }
 
 /// Native roster callback, after it releases its role lock.
+#[cold]
+#[inline(never)]
 pub(crate) fn refuse_setup_costume_reload(role: usize, entry: usize, kind: u32, costume: u8) {
     if let Some(ticket) = costume_restore::refuse_setup_reload(role, entry, kind, costume) {
         setups::answer_failed_costume_reload(ticket);
@@ -1171,6 +1174,8 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
 }
 
 /// rc.12: the pending Save (and the Load, when this body may take it) are consumed and refused for `why`.
+#[cold]
+#[inline(never)]
 fn refuse_pending(origin: scene::Session, load_here: bool, why: Refused) {
     if !origin_live(origin) { return; }
     let ticket = super::btt::COURSE.state();

@@ -1242,7 +1242,7 @@ fn the_drill_picker_holds_the_cpu_at_the_picked_point() {
     let preview = item(&placement, "pub(super) unsafe fn hold_at(");
     assert!(preview.contains("crosshair::hold_step("));
     assert!(preview.find("PreviewAct::Lift").unwrap() < preview.find("lift_for(body, at").unwrap());
-    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold_for(body, at, &live, &sleep)").unwrap());
+    assert!(preview.find("PreviewAct::Hold").unwrap() < preview.find("hold_for(body, at, live, sleep)").unwrap());
     assert!(preview.contains("konst(C::WorkFlagIsLoupe)") && preview.contains("natives::is_flag(body,"));
     // The chevron goes while the body is there and the game HUD can show its magnifier; the state says which.
     assert!(item(&runtime, "pub fn look(").contains("wizard.marks().shown(engine.preview.is_some() && published::hud())"));

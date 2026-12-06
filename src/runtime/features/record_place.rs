@@ -996,7 +996,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
             let live = || actor_live(actor, who.index());
             let sleep = |asleep| SLEEP[who.index()].set_placement_sleep(actor, asleep, &live);
             placement::hold_at(&mut holds[who.index()], accessor, actor.object, fighter.at,
-                fighter.place == Place::OnStage, live, sleep);
+                fighter.place == Place::OnStage, &live, &sleep);
             if holds[who.index()].is_none() { held_by[who.index()] = None; }
             if !actor_live(actor, who.index()) {
                 engine.session = Some(Session::Pages { origin, wizard, stage, recorded, notice, pad, holds, held_by, save });

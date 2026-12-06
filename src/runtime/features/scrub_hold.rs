@@ -27,12 +27,14 @@ struct Actor {
 }
 
 impl Actor {
+    #[inline(never)]
     unsafe fn from_live_accessor(origin: scene::Session, accessor: usize) -> Option<Self> {
         if !super::states::origin_live(origin) || accessor == 0 { return None; }
         let actor = Self { origin, accessor, object: natives::battle_object_id(accessor) };
         actor.live().then_some(actor)
     }
 
+    #[inline(never)]
     unsafe fn live(self) -> bool {
         self.same(|| super::states::origin_live(self.origin))
     }
@@ -209,7 +211,7 @@ unsafe fn hold(block: &Block, generation: u32, index: usize, slot: &mut Option<C
         state::set_sleep(accessor, asleep);
         true
     };
-    let Some(asleep) = placement::hold_at(slot, accessor, body, spot.at, false, live, sleep) else {
+    let Some(asleep) = placement::hold_at(slot, accessor, body, spot.at, false, &live, &sleep) else {
         block.set_pose(index, POSE_NONE, PackedPose::NONE);
         return SEEN_IDLE;
     };
@@ -305,7 +307,7 @@ unsafe fn release(block: &Block, index: usize, slot: &mut Option<CpuPreview>, ac
     SEEN_IDLE
 }
 
-unsafe fn restore_hold(block: &Block, index: usize, hold: &CpuPreview, accessor: usize, live: &impl Fn() -> bool) {
+unsafe fn restore_hold(block: &Block, index: usize, hold: &CpuPreview, accessor: usize, live: &dyn Fn() -> bool) {
     if block.pose(index).0 == POSE_SHOWN {
         placement::restore_posed(accessor, hold.origin(), if hold.origin().grounded { WAIT } else { FALL }, live);
         if hold.asleep && live() {

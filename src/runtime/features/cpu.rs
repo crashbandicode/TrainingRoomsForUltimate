@@ -904,6 +904,7 @@ pub(super) struct FrameOwner {
 
 impl FrameOwner {
     /// Capture before stock can destroy or replace the body. Keep ordinary role policy at decision time.
+    #[inline(never)]
     pub(super) fn capture(accessor: usize) -> Option<Self> {
         let session = crate::runtime::scene::PRACTICE.current()?;
         let guard = CPU.try_lock()?;
@@ -914,6 +915,7 @@ impl FrameOwner {
         (crate::runtime::scene::receipt() == Some(session)).then_some(Self { session, frame, accessor })
     }
 
+    #[inline(never)]
     pub(super) fn body_slot(self) -> Option<usize> {
         let guard = CPU.try_lock()?;
         let cpu = guard.as_ref()?;
@@ -933,6 +935,7 @@ impl FrameOwner {
             .then(|| { adopt_playback(cpu); decision(cpu) })
     }
 
+    #[inline(never)]
     pub(super) fn accessor(self) -> Option<usize> {
         if crate::runtime::scene::receipt() != Some(self.session) { return None; }
         let current = CPU.try_lock().is_some_and(|guard| guard.as_ref().is_some_and(|cpu|

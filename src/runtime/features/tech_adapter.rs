@@ -232,6 +232,7 @@ unsafe fn player() -> Result<(usize, FrameReceipt), Error> {
     }
     Ok((accessor, receipt))
 }
+#[inline(never)]
 unsafe fn current(owned: Owned) -> Result<usize, Error> {
     if scene::receipt() != Some(owned.session) { return Err(Error::NoPlayer); }
     let (accessor, receipt) = player()?;
@@ -240,6 +241,7 @@ unsafe fn current(owned: Owned) -> Result<usize, Error> {
         .ok_or(Error::NoPlayer)
 }
 /// Validate the exact native attempt again after any reentrant call.
+#[inline(never)]
 unsafe fn active(owned: Owned) -> Result<usize, Error> {
     let accessor = current(owned)?;
     let slot = OWNED.try_lock().ok_or(Error::Busy)?;

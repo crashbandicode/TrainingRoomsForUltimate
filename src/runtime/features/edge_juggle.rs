@@ -1742,7 +1742,7 @@ fn middle_cursor(stage: Stage) -> [f32; 2] {
 }
 
 /// Give the native fighter scripts one grounded transition before a new fall.
-unsafe fn reset_recovery_resources(p1: usize, cpu: usize, stage: Stage, live: &impl Fn() -> bool) -> bool {
+unsafe fn reset_recovery_resources(p1: usize, cpu: usize, stage: Stage, live: &dyn Fn() -> bool) -> bool {
     use crate::model::sites_pkg3 as s;
     let [ground, wait] = [C::SituationGround, C::StatusWait].map(konst);
     if [ground, wait].contains(&UNRESOLVED)
@@ -1835,7 +1835,7 @@ unsafe fn placement_frame(p1: usize, cpu: usize, drill: Drill, reach_frames: u8)
     })
 }
 
-unsafe fn clear_trap_no_catch(cpu: usize, drill: Drill, live: &impl Fn() -> bool) {
+unsafe fn clear_trap_no_catch(cpu: usize, drill: Drill, live: &dyn Fn() -> bool) {
     if let Some((id, value)) = trap::cliff_no_catch_write(drill, konst(C::WorkIntCliffNoCatchFrame)) {
         if !game::granted(crate::model::sites_pkg4::WORK_SET_INT_OFFSET) || !live() {
             return;
@@ -1853,7 +1853,7 @@ struct PlacementOptions {
 
 unsafe fn try_place(
     bodies: &Bodies, drill: Drill, stage_key: StageKey, stage: Stage, setup: Setup, place: PlacementOptions,
-    pair_live: &impl Fn() -> bool,
+    pair_live: &dyn Fn() -> bool,
 ) -> Option<[f32; 2]> {
     if !pair_live() { return None; }
     use crate::model::sites_pkg3 as s;
@@ -2071,7 +2071,7 @@ unsafe fn hold_preview(
     held_cpu: &mut Option<CpuBody>,
     body: CpuBody,
     at: [f32; 2],
-    live: &impl Fn() -> bool, sleep: &impl Fn(bool) -> bool,
+    live: &dyn Fn() -> bool, sleep: &dyn Fn(bool) -> bool,
 ) -> CpuView {
     if placement::hold_at(preview, body.accessor, body.object_id, at, false, live, sleep) == Some(true) {
         *held_cpu = Some(body);
@@ -2090,7 +2090,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) {
     }
     unsafe fn execute_placement_step(
         origin: scene::Session, run: &mut Run, held_cpu: &mut Option<CpuBody>, body: CpuBody, p1: usize, frame: PlacementFrame,
-        point: [f32; 2], wizard: bool, pair_live: &impl Fn() -> bool, sleep: &impl Fn(bool) -> bool,
+        point: [f32; 2], wizard: bool, pair_live: &dyn Fn() -> bool, sleep: &dyn Fn(bool) -> bool,
     ) {
         if !pair_live() { return; }
         let cpu = body.accessor;

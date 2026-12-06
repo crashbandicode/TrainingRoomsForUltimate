@@ -1415,13 +1415,16 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
     }
 }
 
+type TargetHit<'a> = dyn FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])> + 'a;
+
 /// P1's pass (`at`: the fighter's accessor, `top` its top joint; entry 0, Ice Climbers' Nana too; the game thread), after the fighter
 /// pass's reads: the stage, the layout file, the menu close, the run, the notice and the camera. `hit(spot)` says whether a live hit
 /// of P1's breaks a target there (the caller's pills and rule); the number of breaks is returned (the hitlag).
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(origin: scene::Session, facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
+#[inline(never)]
+unsafe fn pass(origin: scene::Session, facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, hit: &mut TargetHit<'_>) -> u8 {
     let owners = published::input_owners();
     let stage = natives::stage_id();
     let editing = on() && (placing() || starting());
@@ -1863,7 +1866,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
     let mut melee = false;
     let grader = super::input_display::grader_live();
     let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(origin, facts, at, top, &hits[..n], rule, aerial, |slot, spot, key, contact, post_sim| {
+    let broke = pass(origin, facts, at, top, &hits[..n], rule, aerial, &mut |slot, spot, key, contact, post_sim| {
         #[cfg(feature = "diag")]
         if crate::runtime::diag_reload::path_observing() {
             use crate::runtime::diag_reload::{pack_floats, path_event};

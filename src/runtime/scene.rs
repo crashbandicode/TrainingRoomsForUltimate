@@ -54,6 +54,7 @@ fn depart(end: Departure) {
 
 /// The receipt and a fresh mode check are both needed at native consumers. A suspended
 /// in-place swap still belongs to its original session.
+#[inline(never)]
 pub(crate) fn receipt() -> Option<Session> {
     PRACTICE.current().filter(|s| eligible() == Some(s.scene()) && PRACTICE.owns(*s))
 }
@@ -71,16 +72,19 @@ pub(crate) fn layout_stamp(origin: Option<Session>) -> usize {
     ((generation << 3) | phase) as usize
 }
 
+#[inline(never)]
 pub(crate) fn layout_write_admitted() -> bool {
     crate::runtime::ui::draw_scope::admitted(|| layout_stamp(receipt()))
 }
 
 /// Cleanup can return a native field to this generation until the player is destroyed or a new practice starts.
+#[inline(never)]
 pub(crate) fn can_return_to(origin: Session) -> bool {
     receipt() == Some(origin) || PRACTICE.retiring_before_replacement(origin) || PRACTICE.closed_without_destruction(origin)
 }
 
 /// A return to a retained native UI or camera owner also requires the original native mode.
+#[inline(never)]
 pub(crate) fn can_return_in_mode(owner: Session) -> bool {
     can_return_to(owner) && eligible_with(|| true) == Some(owner.scene()) && can_return_to(owner)
 }
