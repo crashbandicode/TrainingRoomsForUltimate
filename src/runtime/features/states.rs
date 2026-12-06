@@ -1467,7 +1467,8 @@ unsafe fn apply_damage_preset(origin: scene::Session, accessor: usize, kind: i32
     if !origin_live(origin) { return; }
     let adjustment = selected_damage_preset(kind, role).map(|preset| {
         let before = base.unwrap_or_else(|| natives::damage(accessor, 0));
-        let outcome = buff_damage::adjust(Some(preset), before, state_effects::damage_preset(accessor, preset));
+        let target = origin_live(origin).then(|| state_effects::damage_preset(accessor, preset)).flatten();
+        let outcome = buff_damage::adjust(Some(preset), before, target);
         (preset, outcome)
     });
     if let Some(target) = adjustment.map_or(base, |(_, outcome)| outcome.load_damage(base)) {
@@ -2013,10 +2014,15 @@ pub unsafe fn state_no_star_ko_hook(a0: usize, a1: usize, a2: usize, a3: usize, 
 #[skyline::hook(offset = s::STATE_JOKER_SUMMON_OFFSET)]
 pub unsafe fn state_joker_summon_hook(accessor: usize, a: bool, b: bool) -> u32 {
     let _scope = HookScope::enter();
+    let origin = scene::receipt();
     let result = call_original!(accessor, a, b);
+    let Some(origin) = origin.filter(|&owner| origin_live(owner)) else { return result; };
     let summon = konst(C::JokerStatusSummon);
-    if summon != UNRESOLVED && result == summon as u32 && fighter_buffing(accessor) && scene::is_training() {
-        return hooks::summon_reply(result, summon, true, natives::status_kind(accessor));
+    if summon != UNRESOLVED && result == summon as u32 && fighter_buffing(accessor) {
+        let status = natives::status_kind(accessor);
+        if origin_live(origin) {
+            return hooks::summon_reply(result, summon, true, status);
+        }
     }
     result
 }

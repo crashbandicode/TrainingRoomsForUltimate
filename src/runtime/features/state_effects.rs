@@ -161,7 +161,9 @@ pub unsafe fn run_charge(origin: crate::runtime::scene::Session, accessor: usize
             Step::PunchKind(kind) => n::tantan_set_punch_kind(fighter, kind),
             Step::RobinHud => {
                 if let Some(slot) = id(ids, C::RobinHudMagicKind) {
-                    n::reflet_change_hud_kind(fighter, natives::get_int(accessor, slot));
+                    let kind = natives::get_int(accessor, slot);
+                    if !super::states::origin_live(origin) { return; }
+                    n::reflet_change_hud_kind(fighter, kind);
                 }
             }
             Step::Steve(cells) => state_restore::steve_patch(origin, accessor, ids, &cells),
@@ -344,7 +346,9 @@ pub unsafe fn run_buff(origin: crate::runtime::scene::Session, accessor: usize, 
 /// `accessor` is a live fighter's or weapon's module accessor.
 pub unsafe fn set_damage(origin: crate::runtime::scene::Session, accessor: usize, target: f32) {
     if !super::states::origin_live(origin) { return; }
-    n::heal(accessor, -natives::damage(accessor, 0));
+    let current = natives::damage(accessor, 0);
+    if !super::states::origin_live(origin) { return; }
+    n::heal(accessor, -current);
     if !super::states::origin_live(origin) { return; }
     n::add_damage(accessor, target);
 }
