@@ -1053,25 +1053,32 @@ fn model_offsets_uncached(model_dir: &Path) -> BTreeMap<String, usize> {
     rust_files(model_dir, &mut files);
     let mut out = BTreeMap::new();
     for path in files {
-        let toks = lex(&fs::read_to_string(&path).unwrap());
-        for i in 0..toks.len() {
-            if ident(&toks[i]) == Some("const") {
-                if let (Some(name), true, Some("usize"), true, Some(value)) = (
-                    toks.get(i + 1).and_then(ident),
-                    toks.get(i + 2).is_some_and(|t| is_punct(t, ':')),
-                    toks.get(i + 3).and_then(ident),
-                    toks.get(i + 4).is_some_and(|t| is_punct(t, '=')),
-                    toks.get(i + 5).and_then(ident),
-                ) {
-                    if toks.get(i + 6).is_some_and(|t| is_punct(t, ';')) {
-                        let digits = value.replace('_', "");
-                        let parsed = match digits.strip_prefix("0x") {
-                            Some(hex) => usize::from_str_radix(hex, 16).ok(),
-                            None => digits.parse::<usize>().ok(),
-                        };
-                        if let Some(v) = parsed {
-                            out.insert(name.to_owned(), v);
-                        }
+        out.extend(model_offset_table(&path));
+    }
+    out
+}
+
+/// The literal offsets defined in one specific model table.
+pub fn model_offset_table(path: &Path) -> BTreeMap<String, usize> {
+    let mut out = BTreeMap::new();
+    let toks = lex(&fs::read_to_string(path).unwrap());
+    for i in 0..toks.len() {
+        if ident(&toks[i]) == Some("const") {
+            if let (Some(name), true, Some("usize"), true, Some(value)) = (
+                toks.get(i + 1).and_then(ident),
+                toks.get(i + 2).is_some_and(|t| is_punct(t, ':')),
+                toks.get(i + 3).and_then(ident),
+                toks.get(i + 4).is_some_and(|t| is_punct(t, '=')),
+                toks.get(i + 5).and_then(ident),
+            ) {
+                if toks.get(i + 6).is_some_and(|t| is_punct(t, ';')) {
+                    let digits = value.replace('_', "");
+                    let parsed = match digits.strip_prefix("0x") {
+                        Some(hex) => usize::from_str_radix(hex, 16).ok(),
+                        None => digits.parse::<usize>().ok(),
+                    };
+                    if let Some(v) = parsed {
+                        out.insert(name.to_owned(), v);
                     }
                 }
             }

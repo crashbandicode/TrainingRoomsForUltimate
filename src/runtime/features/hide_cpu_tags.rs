@@ -2,7 +2,7 @@
 use super::{FrameOwner, natives, FighterKey, UNRESOLVED};
 use crate::model::cpu::ids::C;
 use crate::model::cpu::hide::TagFlag;
-use crate::model::{sites_pkg2, sites_pkg3};
+use crate::model::sites_pkg2;
 use crate::runtime::features::{cpu::konst, native_loan::BorrowAccess};
 use crate::runtime::{game, scene, state_natives as native};
 use hos_lock::Mutex;
@@ -80,11 +80,11 @@ pub(super) fn identity_grants() -> bool {
 }
 
 fn object_activity_granted() -> bool {
-    game::granted(sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET)
+    game::granted(crate::model::sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET)
 }
 
 fn object_accessor_granted() -> bool {
-    game::granted(sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)
+    game::granted(crate::model::sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)
 }
 
 fn cursor_grants() -> bool {

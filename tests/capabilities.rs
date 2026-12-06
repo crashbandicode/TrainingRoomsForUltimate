@@ -232,6 +232,7 @@ fn unit_of_hook(f: &Func) -> Option<Feature> {
 struct Analysis {
     graph: Graph,
     consts: BTreeMap<String, usize>,
+    pkg3_consts: BTreeMap<String, usize>,
 }
 
 impl Analysis {
@@ -268,7 +269,8 @@ impl Analysis {
             assert_eq!(graph.find(to).len(), 1, "dynamic edge target {to}");
         }
         let consts = callgraph::model_offsets(&root.join("src/model"));
-        Analysis { graph, consts }
+        let pkg3_consts = callgraph::model_offset_table(&root.join("src/model/sites_pkg3.rs"));
+        Analysis { graph, consts, pkg3_consts }
     }
 
     /// `(function index, unit)` of every entry point.
@@ -304,20 +306,29 @@ impl Analysis {
         Graph::offset_consts(f).iter().filter_map(|n| self.consts.get(n).copied()).collect()
     }
 
-    /// Reading the grant set is an availability query. A bare query of one
-    /// constant cannot call the native, so it adds no hard requirement.
-    fn required_offsets(&self, f: &Func) -> BTreeSet<usize> {
-        if let [Tok::Ident(module), Tok::PathSep, Tok::Ident(call), Tok::Punct('('), path @ .., Tok::Punct(')')] = &f.body[..] {
-            if module == "game" && call == "granted"
-                && matches!(path.last(), Some(Tok::Ident(name)) if name.ends_with("_OFFSET"))
-                && path.iter().enumerate().all(|(i, token)| {
-                    if i % 2 == 0 { matches!(token, Tok::Ident(_)) } else { *token == Tok::PathSep }
-                })
-            {
-                return BTreeSet::new();
-            }
+    /// The three standalone optional queries name a literal in the model's package 3 table.
+    /// A same-named local or computed argument has no such proof.
+    fn pure_grant_offset(&self, f: &Func) -> Option<usize> {
+        let [Tok::Ident(game), Tok::PathSep, Tok::Ident(granted), Tok::Punct('('),
+            Tok::Ident(krate), Tok::PathSep, Tok::Ident(model), Tok::PathSep,
+            Tok::Ident(table), Tok::PathSep, Tok::Ident(name), Tok::Punct(')')]
+            = &f.body[..] else { return None; };
+        if game == "game" && granted == "granted" && krate == "crate" && model == "model"
+            && table == "sites_pkg3" && name.ends_with("_OFFSET")
+        {
+            return self.pkg3_consts.get(name).copied();
         }
-        self.own_offsets(f)
+        None
+    }
+
+    /// A proven grant query contributes no native requirement of its own.
+    /// Its callees remain part of the analysis.
+    fn required_offsets(&self, f: &Func) -> BTreeSet<usize> {
+        if self.pure_grant_offset(f).is_some() {
+            BTreeSet::new()
+        } else {
+            self.own_offsets(f)
+        }
     }
 
     /// The game offsets reachable from `start`, not descending into a boundary (boundaries met are returned).
@@ -657,15 +668,60 @@ fn a_grant_query_alone_does_not_require_the_native_but_a_seeded_call_does() {
     assert!(a.own_offsets(&a.graph.funcs[query]).contains(&parent));
     assert!(!a.reach(entry).0.contains(&parent));
 
-    let query_body = std::mem::replace(&mut a.graph.funcs[query].body, callgraph::lex(
+    assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), Some(parent));
+    let query_body = a.graph.funcs[query].body.clone();
+    for expression in [
         "game::granted(crate::model::sites_pkg3::STATE_LINK_PARENT_OBJECT_ID_OFFSET + 4)",
-    ));
+        "game::granted(STATE_LINK_PARENT_OBJECT_ID_OFFSET)",
+        "game::granted(crate::model::sites_pkg2::STATE_LINK_PARENT_OBJECT_ID_OFFSET)",
+        "game::granted(crate::model::sites_pkg3::STATUS_KIND_OFFSET)",
+    ] {
+        a.graph.funcs[query].body = callgraph::lex(expression);
+        assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), None, "{expression}");
+    }
+    a.graph.funcs[query].body = callgraph::lex(
+        "game::granted(crate::model::sites_pkg3::STATE_LINK_PARENT_OBJECT_ID_OFFSET + 4)",
+    );
     assert!(a.reach(entry).0.contains(&parent), "a computed argument is not a bare grant query");
 
     a.graph.funcs[query].body = query_body;
-    a.graph.funcs[query].body.splice(..0, callgraph::lex("unsafe { crate::runtime::state_natives::link_parent_object_id(0, 0) };"));
+    let native = a.graph.find("state_natives::link_parent_object_id")[0];
+    a.graph.dynamic.push(("edge_juggle::capture_parent_granted".into(), a.graph.funcs[native].key()));
+    assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), Some(parent));
     assert!(a.reach(entry).0.contains(&parent));
-    assert_eq!(witness(&a, entry, parent).last().unwrap(), "edge_juggle::capture_parent_granted");
+    assert_eq!(witness(&a, entry, parent).last().unwrap(), "state_natives::link_parent_object_id");
+}
+
+
+/// Count feature/row closure differences if each optional query is charged as a native.
+#[test]
+fn pure_query_capability_pairs() {
+    let mut a = Analysis::new();
+    let expected = [
+        ("edge_juggle::capture_parent_granted", "state_link_parent_object_id"),
+        ("hide_cpu_tags::object_activity_granted", "state_object_is_active"),
+        ("hide_cpu_tags::object_accessor_granted", "state_object_module_accessor"),
+    ];
+    let baseline = a.cross_needs();
+    let mut total = 0;
+    for (helper, row) in expected {
+        let [query] = a.graph.find(helper)[..] else { panic!("{helper}"); };
+        let offset = capabilities::find(row).unwrap().offset;
+        assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), Some(offset));
+        let body = a.graph.funcs[query].body.clone();
+        a.graph.funcs[query].body.splice(..0, callgraph::lex("let available = "));
+        a.graph.funcs[query].body.extend(callgraph::lex("; available"));
+        let charged = a.cross_needs();
+        let additions: Vec<_> = charged.iter()
+            .flat_map(|(&unit, rows)| rows.iter().copied().map(move |row| (unit, row)))
+            .filter(|(unit, row)| !baseline.get(unit).is_some_and(|rows| rows.contains(row)))
+            .collect();
+        assert!(additions.iter().all(|(_, added)| *added == row), "{helper}: {additions:?}");
+        eprintln!("pure-query {helper}: {} feature/row pairs {additions:?}", additions.len());
+        total += additions.len();
+        a.graph.funcs[query].body = body;
+    }
+    eprintln!("pure-query total: {total} feature/row pairs (original Link comparison: 2)");
 }
 
 #[test]
