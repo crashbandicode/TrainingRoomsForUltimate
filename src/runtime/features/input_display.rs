@@ -390,7 +390,7 @@ fn skip_frame(discard: bool) {
 ///
 /// # Safety
 /// `player` is P1's live module accessor; the call is made on the game thread inside the fighter's frame.
-pub unsafe fn sample_frame(player: usize) {
+pub unsafe fn sample_frame(player: usize, origin: crate::runtime::scene::Session) {
     if !ENABLED.load(Ordering::Acquire) {
         GRADER_LIVE.store(false, Ordering::Relaxed);
         skip_frame(false);
@@ -548,7 +548,7 @@ pub unsafe fn sample_frame(player: usize) {
         // The combo helper reads the same step (SPEC-input-07 §3); lock order TRACKER, then the helper's.
         // SAFETY: `player` is the live P1 accessor of this frame.
         PUBLISHED.observe_player(physical_kind, |kind| unsafe { super::move_names::fighter_id(player, kind) });
-        crate::runtime::features::combo::after_strip(&tracker, p1_kind);
+        crate::runtime::features::combo::after_strip(&tracker, p1_kind, origin);
     }
     if super::parry::on() {
         super::parry::step(parry_frame(player, &ids, &p1, physical_inputs), physical_kind, tracker.newest().unwrap_or(0));

@@ -648,7 +648,7 @@ unsafe fn fighter_frame(fighter: usize, receipt: Option<FrameReceipt>, origin: O
         if training && current_frame {
             frame_advantage(accessor);
             // SPEC-input-06: the frame strip's frame (nothing unless the display is enabled and On).
-            crate::runtime::features::input_display::sample_frame(accessor);
+            crate::runtime::features::input_display::sample_frame(accessor, origin);
             PLAYER_X.store(natives::pos_x(accessor).to_bits(), Ordering::Relaxed);
             mash_player_position(accessor);
             // Fix round 2026-11-23, F3: Player 1's fighter is red while its own take is open.

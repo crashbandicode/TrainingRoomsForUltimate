@@ -480,12 +480,12 @@ pub fn buff_hold() -> bool {
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
 /// The chord engine's calls (package 4): the Save and Load chords passed.
-pub fn request_save() {
-    if let Some(origin) = scene::receipt() { SAVE_REQUEST.post(&PRACTICE, origin, 1); }
+pub fn request_save(origin: scene::Session) {
+    SAVE_REQUEST.post(&PRACTICE, origin, 1);
 }
 
-pub fn request_load() {
-    if let Some(origin) = scene::receipt() { LOAD_REQUEST.post(&PRACTICE, origin, 1); }
+pub fn request_load(origin: scene::Session) {
+    LOAD_REQUEST.post(&PRACTICE, origin, 1);
 }
 
 /// Warp to a named save's pair. The next player frame starts it as a temporary load (a newer request replaces one not taken yet).
@@ -862,7 +862,9 @@ pub unsafe fn on_fighter_frame(fighter: usize, origin: scene::Session) {
     if !origin_live(origin) { return; }
     use crate::model::state_export::{FRAME_NANA, FRAME_PLAYER};
     let flags = if nana { FRAME_NANA } else { 0 } | if role == Role::Player { FRAME_PLAYER } else { 0 };
-    crate::runtime::export::fighter_frame(entry, kind, raw.status, raw.situation, flags, accessor, fighter);
+    crate::runtime::export::fighter_frame(origin, || crate::model::state_export::FighterFrame {
+        entry, kind, status: raw.status, situation: raw.situation, flags, reserved: 0, accessor, fighter,
+    });
     // An interrupted Sephiroth step lowers the wing rule it raised, on the same body only.
     if !nana {
         unwind_buff_actor(origin, &raw);

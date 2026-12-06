@@ -104,7 +104,8 @@ pub(super) fn settings() -> Settings {
 
 /// One frame, right after the strip's tracker stepped (game thread, inside the fighter's frame). `p1_kind` is the
 /// fighter P1 is now: kept for the next save's `recorded_on` only; the helper grades whatever fighter P1 is.
-pub fn after_strip(tracker: &Tracker, p1_kind: Option<i32>) {
+pub fn after_strip(tracker: &Tracker, p1_kind: Option<i32>, origin: crate::runtime::scene::Session) {
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
     let (out, name, stepped) = {
         let mut helper = HELPER.lock();
         let before = helper.seen();
@@ -155,7 +156,7 @@ pub fn after_strip(tracker: &Tracker, p1_kind: Option<i32>) {
         take_posted_name(&mut name);
         *name = text;
     }
-    report(out);
+    report(out, Some(origin));
     if let Some((stepped, streak, best)) = stepped {
         report_step(stepped, streak, best);
     }
@@ -212,7 +213,7 @@ pub fn session_clear() {
         });
         (out, stepped)
     };
-    report(out);
+    report(out, None);
     if let Some((stepped, streak, best)) = stepped {
         report_step(stepped, streak, best);
     }
@@ -409,7 +410,7 @@ pub extern "C" fn tr_seq_saved_v1(saved: u32, streak: u32, best: u32, _reserved:
     core::hint::black_box((0x5356_5351_u32, saved, streak, best));
 }
 
-fn report(out: Out) {
+fn report(out: Out, origin: Option<crate::runtime::scene::Session>) {
     if let Some((index, grade)) = out.link {
         let tolerance = settings().tolerance;
         let flags = u32::from(grade.is_true())
@@ -444,8 +445,8 @@ fn report(out: Out) {
             s.fault.map_or(0, |(k, _)| u32::from(k) + 1),
         );
     }
-    if out.load {
-        crate::runtime::features::states::request_load();
+    if let Some(origin) = origin.filter(|_| out.load) {
+        crate::runtime::features::states::request_load(origin);
     }
 }
 

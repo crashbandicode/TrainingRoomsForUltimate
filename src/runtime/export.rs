@@ -50,15 +50,15 @@ pub fn offer(text: &[u8], whole: bool) {
 }
 
 /// The per-fighter frame (`states::on_fighter_frame`, practice scenes only) for the reader's callback.
-pub fn fighter_frame(entry: i32, kind: i32, status: i32, situation: i32, flags: u32, accessor: usize, fighter: usize) {
+pub fn fighter_frame(origin: crate::runtime::scene::Session, frame: impl FnOnce() -> abi::FighterFrame) {
     if ON_FRAME.load(Ordering::Relaxed) == 0 {
         return;
     }
     let callback = ON_FRAME.load(Ordering::Acquire);
-    if callback != 0 {
+    if callback != 0 && crate::runtime::scene::receipt() == Some(origin) {
         // SAFETY: the reader registered this `extern "C"` function and never unloads.
         let callback: abi::OnFrame = unsafe { std::mem::transmute(callback) };
-        callback(&abi::FighterFrame { entry, kind, status, situation, flags, reserved: 0, accessor, fighter });
+        callback(&frame());
     }
 }
 
@@ -88,23 +88,22 @@ extern "C" fn request(kind: u32, data: *const u8, len: usize) -> i32 {
         }
         _ => {}
     }
-    if !crate::model::scene::is_training(crate::runtime::scene::facts()) {
-        return abi::REFUSED_SCENE;
-    }
+    let Some(origin) = crate::runtime::scene::receipt() else { return abi::REFUSED_SCENE };
     match kind {
         abi::REQ_SET_APPLY if !data.is_null() => {
             // SAFETY: the reader's buffer, live for this call.
             match crate::model::settings_request::accept(unsafe { std::slice::from_raw_parts(data, len) }) {
-                Ok(loaded) => apply_loaded(loaded),
+                Ok(loaded) if PRACTICE.owns(origin) => apply_loaded(loaded),
+                Ok(_) => return abi::REFUSED_SCENE,
                 Err(issues) => {
                     diagnostic(format_args!("[TrainingRooms] state_export set refused issues={issues}")); // restriction: state-export-invalid-settings
                     return abi::REFUSED_SETTINGS;
                 }
             }
         }
-        abi::REQ_SAVE => crate::runtime::features::states::request_save(),
-        abi::REQ_LOAD => crate::runtime::features::states::request_load(),
-        abi::REQ_ITEM if len <= i32::MAX as usize => queue_item(len as i32),
+        abi::REQ_SAVE => crate::runtime::features::states::request_save(origin),
+        abi::REQ_LOAD => crate::runtime::features::states::request_load(origin),
+        abi::REQ_ITEM if len <= i32::MAX as usize => queue_item(origin, len as i32),
         _ => return abi::BAD_REQUEST,
     }
     abi::OK
@@ -137,9 +136,9 @@ fn apply_loaded(loaded: Loaded) {
 }
 
 /// An item grant (a choice of the item table) for the game thread (`lobby::frame`), as the Give item screen's A press.
-pub fn queue_item(choice: i32) {
+pub fn queue_item(origin: crate::runtime::scene::Session, choice: i32) {
     diagnostic(format_args!("[TrainingRooms] diag_item_request choice={choice}"));
-    if let (Some(origin), Ok(item)) = (PRACTICE.current(), u8::try_from(choice)) { ITEM_REQUEST.post(&PRACTICE, origin, item); }
+    if let Ok(item) = u8::try_from(choice) { ITEM_REQUEST.post(&PRACTICE, origin, item); }
 }
 
 pub fn take_item_request(owner: crate::runtime::scene::Session) -> Option<usize> {
