@@ -51,7 +51,9 @@ impl Bank {
 }
 
 /// A reader always has the published bank while the previous and next practice
-/// prepare their independent replacements. No native call is made with a bank claimed.
+/// prepare their independent replacements. A third simultaneous changed publication
+/// for this P1 slot keeps the last complete row until the next fighter frame.
+/// No native call is made with a bank claimed.
 pub struct Publication {
     banks: [Bank; 3],
     // Low two bits select the bank (3 = empty). The revision changes at every commit.
