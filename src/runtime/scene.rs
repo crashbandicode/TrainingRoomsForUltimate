@@ -58,6 +58,23 @@ pub(crate) fn receipt() -> Option<Session> {
     PRACTICE.current().filter(|s| eligible() == Some(s.scene()) && PRACTICE.owns(*s))
 }
 
+/// An admitted draw keeps its exact practice. Before P1 is present a layout can still register
+/// and draw under its existing mode rules, but that draw cannot cross a mode or generation change.
+/// The compact form uses the low three phase bits and all 53 generation bits, with no truncation.
+pub(crate) fn layout_stamp(origin: Option<Session>) -> usize {
+    let (generation, phase) = match origin {
+        Some(s) => (s.generation(), if s.scene() == Scene::Training { 1 } else { 2 }),
+        None => (PRACTICE.observe().generation(), match eligible_with(|| true) {
+            Some(Scene::Training) => 3, Some(Scene::Lobby) => 4, None => 5,
+        }),
+    };
+    ((generation << 3) | phase) as usize
+}
+
+pub(crate) fn layout_write_admitted() -> bool {
+    crate::runtime::ui::draw_scope::admitted(|| layout_stamp(receipt()))
+}
+
 /// Cleanup can return a native field to this generation until the player is destroyed or a new practice starts.
 pub(crate) fn can_return_to(origin: Session) -> bool {
     receipt() == Some(origin) || PRACTICE.retiring(origin) || PRACTICE.closed_without_destruction(origin)

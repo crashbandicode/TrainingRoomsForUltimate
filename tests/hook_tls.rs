@@ -1,8 +1,11 @@
 //! Exercises the exact Switch counter storage adapter with a checked native
 //! boundary stub. Counter attribution itself is exercised by hook_alloc.
 use crate::model;
+#[path = "../src/runtime/ui/draw_scope.rs"]
+mod draw_scope;
 #[path = "../src/runtime/hook_tls.rs"]
 mod adapter;
+use adapter::DRAW_STAMP;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use model::scalar_tls::{Bank, Tls};
@@ -55,7 +58,18 @@ fn actual_counter_adapter_bootstrap_first_use_nested_values_and_threads() {
     for _ in 0..100 {
         assert_eq!(HOOK_DEPTH.try_with(|v| v.get()), Ok(0));
         assert_eq!(CURRENT.try_with(|v| v.get()), Ok(other));
+        let first = 0x00ff_ffff_ffff_fff9;
+        let layout = draw_scope::DrawScope::enter(first).expect("boot-reserved scope");
         let outer = CURRENT.try_with(|v| v.replace(3)).unwrap();
+        assert!(draw_scope::admitted(|| first));
+        let nested = draw_scope::DrawScope::enter(17).unwrap();
+        assert!(draw_scope::admitted(|| 17));
+        assert!(!draw_scope::admitted(|| first));
+        drop(nested);
+        assert!(!draw_scope::admitted(|| 17), "a reentrant transition retires the old draw");
+        assert!(draw_scope::admitted(|| first));
+        drop(layout);
+        assert!(draw_scope::admitted(|| panic!("unscoped caller has its own contract")));
         HOOK_DEPTH.try_with(|v| v.set(v.get() + 1)).unwrap();
         let inner = CURRENT.try_with(|v| v.replace(17)).unwrap();
         HOOK_DEPTH.try_with(|v| v.set(v.get() + 1)).unwrap();

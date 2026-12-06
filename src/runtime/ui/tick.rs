@@ -51,6 +51,7 @@ static RESOLVED: Mutex<Resolved> = Mutex::new(Resolved {
 
 /// Set by the registration tick: the layout object is new, so its panes must be resolved again.
 static INVALIDATE: AtomicBool = AtomicBool::new(false);
+pub(super) fn resolved_layout_live() -> bool { !INVALIDATE.load(Ordering::Acquire) }
 pub static TICKS: AtomicU32 = AtomicU32::new(0);
 /// How many times `info_training` was registered (a new layout object): the other packages' HUD draws compare it
 /// with the value they last saw to know that nothing they wrote to the layout is there any more.
@@ -68,13 +69,19 @@ pub static DRAWS: AtomicU32 = AtomicU32::new(0);
 pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     // These anchors are installed for native ownership even when the renderer's
     // archive/text/manager closure was refused. Never gate this on injected panes.
+    let origin = crate::runtime::scene::receipt();
     super::native_pause::observe(layout, registration);
     if !state::INSTALLED.load(Ordering::Acquire) { return; }
     let Some(name) = registry::layout_name(layout) else { return };
     if registration { hud::registered(name); }
-    let origin = crate::runtime::scene::receipt();
     let waiting = name == INFO_WAITING;
     let practice_layout = name == INFO_TRAINING || waiting;
+    let _draw_scope = if practice_layout {
+        let stamp = crate::runtime::scene::layout_stamp(origin);
+        let Some(scope) = super::draw_scope::DrawScope::enter(stamp) else { return };
+        if !crate::runtime::scene::layout_write_admitted() { return; }
+        Some(scope)
+    } else { None };
     if practice_layout && registration {
         // HUD consumers compare this generation before using cached containers.
         // Publish it before dispatch, including when a layout address is reused.
@@ -109,6 +116,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     }
     let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
     let border = hud::run(layout, name, target_owner, course_hud.as_mut(), origin);
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     let egg_summary = course_hud.as_mut().and_then(|hud| {
         let (number, impact, summary) = target_owner.eggs(hitbox::egg_precision_feedback).flatten()?;
         hud.targets = super::view::TargetHud::egg(number, impact);
@@ -137,6 +145,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         // Clear any overrides before dropping ownership of those panes.
         if let Some(mut r) = RESOLVED.try_lock() {
             if r.layout == layout as usize && !INVALIDATE.load(Ordering::Acquire) {
+                hud::menu_status(layout, waiting, origin, r.status_r, false);
                 if let Some(panes) = r.panes.as_ref() {
                     thumbs::hide();
                     thumbs::run(panes);
@@ -244,9 +253,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     if visible || editing || mode != 0 {
         pane::set_alpha(panes.container, if visible { alpha } else { 255 });
     }
-    if !status_r.is_null() && visible != *shown {
-        pane::set_visible(*status_r, !visible);
-    }
+    hud::menu_status(layout, waiting, origin, *status_r, visible);
     let was_shown = *shown;
     *shown = visible;
     if visible {
@@ -274,6 +281,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         chips::hide();
     }
     // The clip editor's held scrub repeats once per tick while it is in the foreground.
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     crate::runtime::macros::after_layout_draw();
     // The DI / SDI chips (SPEC-core-07 section 4.6): the game's own effect texture on the chip pointers while that grid shows.
     if chips::run(panes) {

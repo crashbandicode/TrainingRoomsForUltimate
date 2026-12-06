@@ -48,6 +48,8 @@ impl Session {
 pub struct Observation(u64);
 
 impl Observation {
+    pub fn generation(self) -> u64 { self.0 / GENERATION }
+
     pub fn session(self) -> Option<Session> {
         match self.0 & MASK {
             TRAINING | WAITING => Some(Session(self.0)),

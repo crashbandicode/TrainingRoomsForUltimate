@@ -54,7 +54,8 @@ mod engine {
     }
 }
 
-mod runtime { pub mod ui {
+mod runtime { pub mod scene { pub(crate) fn layout_write_admitted() -> bool { true } }
+pub mod ui {
     pub(crate) use crate::{pane, thumbs, view};
     pub(crate) use crate::ui_thumb_lifecycle::{effect_texture, texture};
     pub mod chips {

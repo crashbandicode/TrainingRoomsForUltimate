@@ -52,17 +52,24 @@ use visibility::PaneVisibility;
 unsafe fn stock_visibility(loan: &PaneVisibility, origin: Option<scene::Session>, layout: *mut Layout, hide: bool,
     resolve: impl FnOnce() -> *mut skyline::nn::ui2d::Pane) -> Option<bool> {
     loan.set_stock_visibility(visibility::VisibilityRequest { origin, layout: layout as usize, hide }, || resolve() as usize, |p| pane::visible(p as *mut _),
-        |s| scene::receipt() == Some(s), scene::can_return_in_mode, |p, value| pane::set_visible(p as *mut _, value))
+        |s| scene::receipt() == Some(s), scene::can_return_in_mode, |p, value| (*(p as *mut skyline::nn::ui2d::Pane)).set_visible(value))
 }
 
 static ROOTS: [PaneVisibility; HUD_LAYOUTS.len()] = [const { PaneVisibility::new() }; HUD_LAYOUTS.len()];
 static PANELS: [PaneVisibility; 8] = [const { PaneVisibility::new() }; 8];
 static ROOM: PaneVisibility = PaneVisibility::new();
+static STATUS: [PaneVisibility; 2] = [const { PaneVisibility::new() }; 2];
+
+pub(super) unsafe fn menu_status(layout: *mut Layout, waiting: bool, origin: Option<scene::Session>,
+    pane: *mut skyline::nn::ui2d::Pane, hide: bool) {
+    stock_visibility(&STATUS[usize::from(waiting)], origin, layout, hide, || pane);
+}
 
 pub(super) fn registered(name: &[u8]) {
     if let Some(i) = HUD_LAYOUTS.iter().position(|n| *n == name) { ROOTS[i].registered(); }
     if name == b"info_melee" { for panel in &PANELS { panel.registered(); } }
-    if name == b"info_waiting" { ROOM.registered(); }
+    if name == b"info_waiting" { ROOM.registered(); STATUS[1].registered(); }
+    if name == b"info_training" { STATUS[0].registered(); }
 }
 
 pub(super) unsafe fn cpu_panels(layout: *mut Layout, name: &[u8], origin: Option<scene::Session>) {

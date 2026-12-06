@@ -121,6 +121,7 @@ pub unsafe fn visible(pane: *mut Pane) -> bool { (*pane).flags & (1 << PaneFlag:
 /// # Safety
 /// The current UI callback owns the live pane.
 pub unsafe fn set_visible(pane: *mut Pane, visible: bool) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     (*pane).set_visible(visible);
 }
 
@@ -128,6 +129,7 @@ pub unsafe fn set_visible(pane: *mut Pane, visible: bool) {
 /// `pane` must be a non-null, aligned live `Pane` of the pinned binding, with
 /// exclusive access to its alpha field on the UI job thread for the call.
 pub unsafe fn set_alpha(pane: *mut Pane, alpha: u8) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     (*pane).alpha = alpha;
 }
 
@@ -136,6 +138,7 @@ pub unsafe fn set_alpha(pane: *mut Pane, alpha: u8) {
 /// `pane` must be a non-null, aligned live `Pane` of the pinned binding, with
 /// exclusive access to its position and flags on the UI job thread for the call.
 pub unsafe fn set_pos(pane: *mut Pane, x: f32, y: f32) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     if (*pane).pos_x != x || (*pane).pos_y != y {
         (*pane).pos_x = x;
         (*pane).pos_y = y;
@@ -147,6 +150,7 @@ pub unsafe fn set_pos(pane: *mut Pane, x: f32, y: f32) {
 /// `pane` must be a non-null, aligned live `Pane` of the pinned binding, with
 /// exclusive access to its size and flags on the UI job thread for the call.
 pub unsafe fn set_width(pane: *mut Pane, width: f32) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     if (*pane).size_x != width {
         (*pane).size_x = width;
         (*pane).flags |= 1 << PaneFlag::IsGlobalMatrixDirty as u8;
@@ -157,6 +161,7 @@ pub unsafe fn set_width(pane: *mut Pane, width: f32) {
 /// `pane` must be a non-null, aligned live `Pane` of the pinned binding, with
 /// exclusive access to its size and flags on the UI job thread for the call.
 pub unsafe fn set_height(pane: *mut Pane, height: f32) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     if (*pane).size_y != height {
         (*pane).size_y = height;
         (*pane).flags |= 1 << PaneFlag::IsGlobalMatrixDirty as u8;
@@ -167,6 +172,7 @@ pub unsafe fn set_height(pane: *mut Pane, height: f32) {
 /// # Safety
 /// The caller has exclusive UI-thread access to the live pane's transform.
 pub unsafe fn set_scale(pane: *mut Pane, x: f32, y: f32) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     if (*pane).scale_x != x || (*pane).scale_y != y {
         (*pane).scale_x = x;
         (*pane).scale_y = y;
@@ -179,6 +185,7 @@ pub unsafe fn set_scale(pane: *mut Pane, x: f32, y: f32) {
 /// `pane` must be a non-null, aligned live `Pane` of the pinned binding, with
 /// exclusive access to its rotation and flags on the UI job thread for the call.
 pub unsafe fn set_rot_z(pane: *mut Pane, degrees: f32) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     if (*pane).rot_z != degrees {
         (*pane).rot_z = degrees;
         (*pane).flags |= 1 << PaneFlag::IsGlobalMatrixDirty as u8;
@@ -191,6 +198,7 @@ pub unsafe fn set_rot_z(pane: *mut Pane, degrees: f32) {
 /// with the pinned binding's base layout and writable vertex colors. The UI job
 /// thread must have exclusive access to the picture for the call.
 pub unsafe fn set_rect_color(pane: *mut Pane, color: [u8; 4]) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     let picture = pane as *mut Picture;
     (*picture).vertex_colors = [color; 4];
 }
@@ -215,6 +223,7 @@ pub unsafe fn text_capacity(pane: *mut Pane) -> usize {
 /// its input without retaining the staged stack pointer. It must accept this
 /// live text box and keep its owned buffer/length fields valid after growth.
 pub unsafe fn set_text(pane: *mut Pane, units: &[u16]) -> bool {
+    if !crate::runtime::scene::layout_write_admitted() { return false; }
     let tb = pane as *mut TextBox;
     let len = units.len().min(MAX_UNITS);
     let buffer = (*tb).text_buf as *const u16;
@@ -229,6 +238,7 @@ pub unsafe fn set_text(pane: *mut Pane, units: &[u16]) -> bool {
     let mut staged = [0u16; MAX_UNITS + 1];
     staged[..len].copy_from_slice(&units[..len]);
     let set: extern "C" fn(*mut Pane, *const u16, i32, u32) = core::mem::transmute::<usize, extern "C" fn(*mut Pane, *const u16, i32, u32)>(setter);
+    if !crate::runtime::scene::layout_write_admitted() { return false; }
     set(pane, staged.as_ptr(), len as i32, 0);
     true
 }
@@ -246,6 +256,7 @@ static TEXT_SETTER: AtomicUsize = AtomicUsize::new(0);
 /// with the pinned binding's base layout. The UI job thread must have exclusive
 /// access to its text colors and dirty bits for the call.
 pub unsafe fn set_text_color(pane: *mut Pane, color: [u8; 4]) {
+    if !crate::runtime::scene::layout_write_admitted() { return; }
     (*(pane as *mut TextBox)).set_color(color[0], color[1], color[2], color[3]);
 }
 

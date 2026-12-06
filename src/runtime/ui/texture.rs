@@ -267,6 +267,7 @@ pub unsafe fn bind(pane: *mut Pane, texture: &Texture) -> bool {
         return false;
     }
     let bind: Bind = core::mem::transmute::<usize, Bind>(at(sites_u4::UI_TEX_BIND_OFFSET));
+    if !crate::runtime::scene::layout_write_admitted() { return false; }
     bind(pane, texture.descriptor(), 0);
     true
 }
@@ -291,6 +292,7 @@ pub unsafe fn set_picture_uv(pane: *mut Pane, uv: &[[f32; 2]; 4]) -> bool {
     if quad.is_null() {
         return false;
     }
+    if !crate::runtime::scene::layout_write_admitted() { return false; }
     quad.write(*uv);
     true
 }
@@ -304,7 +306,9 @@ pub unsafe fn unbind(pane: *mut Pane) {
         return;
     }
     let clear: Clear = core::mem::transmute::<usize, Clear>(at(sites_u4::UI_TEX_CLEAR_OFFSET));
-    clear(pane);
+    // This is the retirement of a texture already bound to the plugin's pane, even if
+    // practice just ended. Its owner holds RESOLVED; a new registration invalidates the old tree.
+    if super::tick::resolved_layout_live() { clear(pane); }
 }
 
 /// Drop the plugin's reference at once: the game's shared-pointer release (decrement; the last owner runs `on_zero_shared`, which
