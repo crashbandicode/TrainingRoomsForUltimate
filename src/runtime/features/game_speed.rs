@@ -264,8 +264,8 @@ pub(crate) fn on_hold(event: HoldEvent, style: u32) {
 ///
 /// # Safety
 /// The UI job thread inside the `info_training` tick.
-pub(crate) unsafe fn training_tick() {
-    let Some(origin) = scene::receipt() else { return };
+pub(crate) unsafe fn training_tick(origin: scene::Session) {
+    if scene::receipt() != Some(origin) { return; }
     let Some(code) = TRAINING_WANTED.peek(&scene::PRACTICE) else { return };
     let wanted = u32::from(code);
     let Some(base) = base() else { return };

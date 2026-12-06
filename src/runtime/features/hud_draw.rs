@@ -51,7 +51,7 @@ static CONTAINERS: Mutex<Containers> =
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; the call is made on the UI job thread inside the tick.
-pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>) {
+pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, course: Option<&mut super::btt::CourseHud>, _: &mut Option<[f32; 2]>, origin: Option<scene::Session>) {
     let waiting = name == INFO_WAITING;
     let active = if waiting {
         let Ok(active) = crate::runtime::lobby::training::lobby::try_requested() else { return; };
@@ -59,12 +59,12 @@ pub(crate) unsafe fn draw(layout: *mut Layout, name: &[u8], owner: crate::model:
     } else {
         name == INFO_TRAINING && scene::is_training()
     };
-    if !active || layout.is_null() {
+    if !active || layout.is_null() || scene::receipt() != origin {
         return;
     }
-    if !waiting {
+    if let Some(origin) = origin.filter(|_| !waiting) {
         // rc.8: the game speed bind's Training write, on this tick (the UI job thread), the native way.
-        crate::runtime::features::game_speed::training_tick();
+        crate::runtime::features::game_speed::training_tick(origin);
     }
     let root = if waiting { pane::find_child((*layout).root_pane, b"TrModPort") } else { (*layout).root_pane };
     if root.is_null() {

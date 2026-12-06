@@ -1471,13 +1471,14 @@ pub unsafe fn fighter_screen_anchors(name: &[u8]) -> Option<[Option<FighterScree
 ///
 /// # Safety
 /// `layout` is the live layout the tick passed; called on the UI job thread inside the tick.
-pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>) {
+pub(crate) unsafe fn draw_orbs(layout: *mut skyline::nn::ui2d::Layout, name: &[u8], owner: crate::model::practice_games::TargetHudOwner, mut course: Option<&mut btt::CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<crate::runtime::scene::Session>) {
     use crate::model::panes as p;
     use crate::runtime::ui::{pane, tick};
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
     let Ok(scene) = overlay_layout_scene(name) else { return };
+    if crate::runtime::scene::receipt() != origin { return; }
     let active = scene.is_some();
     if layout.is_null() {
         return;

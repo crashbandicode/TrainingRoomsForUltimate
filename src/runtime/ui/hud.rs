@@ -11,7 +11,7 @@ use crate::runtime::features::btt::CourseHud;
 
 /// `layout` is the layout being ticked, `name` its name bytes (e.g. `info_training`).
 /// The foreground BTT renderer can supply annotations for the sample it draws.
-pub(crate) type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, course: Option<&mut CourseHud>, border: &mut Option<[f32; 2]>);
+pub(crate) type HudDraw = unsafe fn(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, course: Option<&mut CourseHud>, border: &mut Option<[f32; 2]>, origin: Option<scene::Session>);
 
 const SLOTS: usize = 8;
 static DRAWS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
@@ -26,14 +26,14 @@ pub(crate) fn register(draw: HudDraw) -> bool {
     false
 }
 
-pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, mut course: Option<&mut CourseHud>) -> Option<[f32; 2]> {
+pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], owner: TargetHudOwner, mut course: Option<&mut CourseHud>, origin: Option<scene::Session>) -> Option<[f32; 2]> {
     let mut border = None;
     for slot in &DRAWS {
         let value = slot.load(Ordering::Acquire);
-        if value != 0 {
+        if value != 0 && scene::receipt() == origin {
             // SAFETY: only `register` stores a non-zero value, and it stores a `HudDraw`.
             let draw: HudDraw = core::mem::transmute::<usize, HudDraw>(value);
-            draw(layout, name, owner, course.as_deref_mut(), &mut border);
+            draw(layout, name, owner, course.as_deref_mut(), &mut border, origin);
         }
     }
     border

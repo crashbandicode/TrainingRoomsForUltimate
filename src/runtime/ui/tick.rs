@@ -108,7 +108,7 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
         btt::advance_path_preview();
     }
     let mut course_hud = if course_foreground { Some(btt::CourseHud::EMPTY) } else { None };
-    let border = hud::run(layout, name, target_owner, course_hud.as_mut());
+    let border = hud::run(layout, name, target_owner, course_hud.as_mut(), origin);
     let egg_summary = course_hud.as_mut().and_then(|hud| {
         let (number, impact, summary) = target_owner.eggs(hitbox::egg_precision_feedback).flatten()?;
         hud.targets = super::view::TargetHud::egg(number, impact);
