@@ -809,12 +809,33 @@ fn an_old_recorder_tint_or_idle_cannot_replace_the_new_practices_latest_phase() 
 }
 
 #[test]
+fn recorder_hud_replaces_the_playback_countdown_and_idle_clears_its_own_header() {
+    use crate::model::notify::{Queue, DEFAULT_COLOR};
+    use crate::model::recording::{Phase, NOTICE_HEADER};
+    let mut queue = Queue::new();
+    Phase::Playback.replace_notice(&mut queue, 2);
+    assert_eq!(queue.tick(true, false).draw.unwrap().header, NOTICE_HEADER);
+    Phase::Playback.replace_notice(&mut queue, 4);
+    for _ in 0..4 {
+        assert!(queue.tick(true, false).visible);
+    }
+    assert!(!queue.tick(true, false).visible);
+
+    Phase::Playback.replace_notice(&mut queue, 24);
+    queue.post_static("Other", "Keep this notice", 2, DEFAULT_COLOR);
+    Phase::Idle.replace_notice(&mut queue, 0);
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue.tick(true, false).draw.unwrap().header, "Other");
+}
+
+#[test]
 fn recorder_phase_rechecks_after_the_native_tint_and_only_the_hud_applies_its_queue() {
     let graph = Graph::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime"), &[]);
     ordered(fun(&graph, "recorder::apply_cpu_frame"), &["tint(session, body.accessor, rgb)", "scene::receipt() != Some(session)", "notices::post_phase(session, phase, length, false)", "cpu::set_playback(session, state)"]);
     ordered(fun(&graph, "notices::post_phase"), &["PHASE.post("]);
     assert!(find(&fun(&graph, "notices::post_phase").body, "queue()").is_none());
     ordered(fun(&graph, "notices::hud_tick"), &["take_phase(&mut queue, owner)", "take_mail(&mut queue)"]);
+    ordered(fun(&graph, "notices::take_phase"), &["PHASE.latest(", "published_phase(value).replace_notice(queue, frames)"]);
     ordered(fun(&graph, "cpu::set_playback"), &["RECORDER_PLAYBACK.post("]);
     ordered(fun(&graph, "cpu::with"), &["CPU.lock()", "adopt_playback(cpu)", "f(cpu)"]);
 }

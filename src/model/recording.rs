@@ -170,6 +170,15 @@ impl Phase {
             Phase::Idle => None,
         }
     }
+
+    /// Replace the recording header on a transition. Playback follows the actual visible clip length.
+    pub fn replace_notice(self, queue: &mut super::notify::Queue, playback_frames: u16) {
+        queue.clear_header(NOTICE_HEADER);
+        if let Some((body, color)) = self.notice() {
+            let length = if self == Self::Playback { playback_frames } else { 60 };
+            queue.post_static(NOTICE_HEADER, body, length, color);
+        }
+    }
 }
 
 /// The header every recorder notice carries; the recorder clears it before it posts the next phase.

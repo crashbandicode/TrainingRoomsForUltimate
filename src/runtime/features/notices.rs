@@ -18,7 +18,7 @@ use skyline::hooks::InlineCtx;
 
 use crate::model::cpu::advantage::{format_advantage, Tint, NOTIFICATION_FRAMES};
 use crate::model::notify::{Body, Queue, TickOut, DEFAULT_COLOR};
-use crate::model::recording::{Phase, NOTICE_HEADER};
+use crate::model::recording::Phase;
 use crate::model::sites_pkg4;
 use crate::model::state::buff_damage::{self, Outcome, Preset};
 use crate::runtime::alloc::HookScope;
@@ -268,12 +268,7 @@ fn take_phase(queue: &mut Queue, origin: scene::Session) {
     let Some((event, value, frames, notify)) = PHASE.latest(&scene::PRACTICE, origin) else { return };
     if PHASE_SEEN.swap(event, Ordering::AcqRel) == event { return; }
     if PHASE_DRAW_OWNER.swap(origin.serial(), Ordering::AcqRel) != origin.serial() && !notify { return; }
-    let phase = published_phase(value);
-    queue.clear_header(NOTICE_HEADER);
-    if let Some((body, color)) = phase.notice() {
-        let length = if phase == Phase::Playback { frames } else { 60 };
-        queue.post_static(NOTICE_HEADER, body, length, color);
-    }
+    published_phase(value).replace_notice(queue, frames);
 }
 
 /// A same-practice roster clear precedes the next read or write of the HUD queue.
