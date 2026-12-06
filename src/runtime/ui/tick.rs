@@ -325,6 +325,9 @@ unsafe fn controller_panel(layout: *mut Layout, name: &[u8]) -> bool {
 
 fn observe_controller_panel(visible: bool) {
     if PRACTICE.observe_controller_panel(visible) {
+        // The worker may still be reading the card when practice resumes.
+        state::POPUP.store(false, Ordering::Release);
+        EXT_SHOWN.store(false, Ordering::Release);
         state::release_menu();
     }
 }
