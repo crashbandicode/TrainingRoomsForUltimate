@@ -1054,10 +1054,17 @@ fn buffs_f3_steve_restore_caps_before_native_writes() {
     let restore = include_str!("../src/runtime/features/state_restore.rs");
     let (_, restore) = restore.split_once("// ---- Steve").unwrap().1.split_once('\n').unwrap();
     let (restore, _) = restore.split_once("// ---- Olimar").unwrap();
+    let effects = include_str!("../src/runtime/features/state_effects.rs");
+    let charge = effects.split_once("pub unsafe fn run_charge(").unwrap().1.split_once("\n}").unwrap().0;
+    let (guard, _) = charge.split_once("match step {").unwrap();
+    let steve = charge.lines().find(|line| line.trim_start().starts_with("Step::Steve(")).unwrap();
+    // Keep the issuing guard and the only charge arm this native fixture exercises.
+    let charge = format!("pub unsafe fn run_charge({guard}match step {{\n{steve}\n        }}\n    }}\n}}");
     let source = include_str!("support/steve_restore_fixture.rs")
         .replace("// RECORD", &format!("pub struct Steve {{{fields}\n}}"))
         .replace("// MODEL", include_str!("../src/model/state/steve.rs"))
         .replace("// RESTORE", restore)
+        .replace("// CHARGE", &charge)
         .replace("// SAVED", &format!("let saved = {saved:?};"));
     let dir = crate::test_scratch::Scratch::new("training-rooms-steve-restore");
     let input = dir.join("steve.rs");
