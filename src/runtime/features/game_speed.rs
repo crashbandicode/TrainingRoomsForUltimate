@@ -84,14 +84,14 @@ unsafe fn step_flag(base: usize) -> usize {
 
 unsafe fn release_menu(base: usize, origin: scene::Session) {
     let at = if MENU_SPEED.held() && scene::is_native_training()
-        && (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin)) {
+        && (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin) || scene::PRACTICE.closed_without_destruction(origin)) {
         pause_menu(base).map_or(0, |menu| menu + rules::SPEED_FIELD)
     } else { 0 };
     MENU_SPEED.restore(at, || (at as *const u32).read_volatile(), |original| (at as *mut u32).write_volatile(original));
 }
 
 unsafe fn release_training(base: usize, origin: scene::Session) {
-    let training = scene::is_native_training() && (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin));
+    let training = scene::is_native_training() && (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin) || scene::PRACTICE.closed_without_destruction(origin));
     let mode = if training && (SLOT.held() || APPLIED.held()) { mode_object(base).unwrap_or(0) } else { 0 };
     let addr = |owner: usize, offset| if owner == 0 { 0 } else { owner + offset };
     for (loan, at) in [(&RATE, base + native::RATE_CODE), (&UPDATES, base + native::UPDATE_RATE),
@@ -517,6 +517,7 @@ fn slow_table(base: usize) -> usize {
 }
 
 /// A teardown release that found `LOBBY` taken (`release_lobby_slot`): the next `lobby_frame` makes it.
+static LOBBY_ACCESS: BorrowAccess = BorrowAccess::new();
 static RELEASE_PENDING: scene::Request = scene::Request::new();
 
 /// Player 1's frame, in every scene (`lobby::frame`): the waiting-room practice's slot. Outside the practice it writes
@@ -524,32 +525,28 @@ static RELEASE_PENDING: scene::Request = scene::Request::new();
 /// practice table's block and hold the game's own `{1, N}` at the same slot).
 pub(crate) fn lobby_frame() {
     let Some(base) = base() else { return };
+    let Some(session) = scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Lobby) else { return };
+    let Some(_borrow) = LOBBY_ACCESS.enter(|| return_lobby_slot(session)) else { return };
     let Some(mut keeper) = LOBBY.try_lock() else { return };
-    let origin = scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Lobby);
-    let in_practice = origin.is_some();
-    let pending = origin.is_some() && keeper.owner() == origin && RELEASE_PENDING.take(&scene::PRACTICE).is_some();
-    keeper.bind(origin);
-    if let Some(origin) = origin {
-        LOBBY_LIVE.store(origin.serial(), Ordering::Release);
-    }
-    if !in_practice && keeper.held().is_none() {
-        return;
-    }
-    let table = if in_practice { slow_table(base) } else { 0 };
+    let pending = keeper.owner() == Some(session) && RELEASE_PENDING.take(&scene::PRACTICE).is_some();
+    keeper.bind(Some(session));
+    LOBBY_LIVE.store(session.serial(), Ordering::Release);
+    if scene::receipt() != Some(session) { return; }
+    let table = slow_table(base);
     let mut native = NativeTable(table);
-    let bytes: Option<&mut dyn Bytes> = if in_practice && field::object(table) { Some(&mut native) } else { None };
+    let bytes: Option<&mut dyn Bytes> = if field::object(table) { Some(&mut native) } else { None };
     let wanted = lobby_wanted();
     let step = if pending {
         keeper.release(table, bytes)
     } else {
-        let now = LobbyNow { in_practice, ui_busy: crate::runtime::lobby::training::lobby::native_ui_busy(), table };
+        let now = LobbyNow { in_practice: true, ui_busy: crate::runtime::lobby::training::lobby::native_ui_busy(), table };
         keeper.step(wanted, now, bytes)
     };
     drop(keeper);
     #[cfg(feature = "diag")]
     if step != rules::LobbyStep::Nothing {
         crate::runtime::diag_log::diagnostic(format_args!(
-            "[GameSpeed] lobby {step:?} wanted={} in_practice={in_practice} pending={pending}",
+            "[GameSpeed] lobby {step:?} wanted={} pending={pending}",
             wanted.label()
         ));
     }
@@ -590,6 +587,7 @@ pub(crate) unsafe fn lobby_update() {
 /// # Safety
 /// As `lobby_update`.
 unsafe fn lobby_pace(base: usize, origin: scene::Session) {
+    let Some(_borrow) = LOBBY_ACCESS.enter(|| return_lobby_slot(origin)) else { return };
     let Some(mut keeper) = LOBBY.try_lock() else { return };
     if keeper.owner() != Some(origin) || scene::receipt() != Some(origin) { return; }
     let table = slow_table(base);
@@ -672,11 +670,16 @@ unsafe fn lobby_extra_step(base: usize, origin: scene::Session) {
 /// game's, before the native teardown can hand that table to the next battle. Wait-free: with `LOBBY` taken, the next
 /// `lobby_frame` releases it (worker B's R8 finding on the blocking lock).
 fn release_lobby_slot(origin: scene::Session) {
-    let Some(base) = base() else { return };
-    let Some(mut keeper) = LOBBY.try_lock() else {
+    let Some(_borrow) = LOBBY_ACCESS.enter(|| return_lobby_slot(origin)) else {
         RELEASE_PENDING.post(&scene::PRACTICE, origin, 1);
         return;
     };
+    return_lobby_slot(origin);
+}
+
+fn return_lobby_slot(origin: scene::Session) {
+    let Some(base) = base() else { return };
+    let Some(mut keeper) = LOBBY.try_lock() else { return };
     if keeper.owner() != Some(origin) || keeper.held().is_none() {
         return;
     }
@@ -684,7 +687,7 @@ fn release_lobby_slot(origin: scene::Session) {
     // keeper's exact table and slot contents allow release of its borrowed slot.
     RELEASE_PENDING.clear_for(origin);
     let in_practice = scene::waiting_room_now() &&
-        (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin));
+        (scene::receipt() == Some(origin) || scene::PRACTICE.retiring(origin) || scene::PRACTICE.closed_without_destruction(origin));
     let table = if in_practice { slow_table(base) } else { 0 };
     let mut native = NativeTable(table);
     let bytes: Option<&mut dyn Bytes> = if in_practice && field::object(table) { Some(&mut native) } else { None };
@@ -707,7 +710,7 @@ pub(crate) fn practice_changed(origin: scene::Session) {
         MENU_ACCESS.retire(|| release_menu(base, origin));
         SIM_ACCESS.retire(|| release_training(base, origin));
     } }
-    release_lobby_slot(origin);
+    LOBBY_ACCESS.retire(|| return_lobby_slot(origin));
     session_clear();
 }
 

@@ -604,6 +604,12 @@ fn an_old_waiting_slot_drops_if_the_next_callback_sees_another_waiting_session()
     let second = sample();
     assert_ne!(second, first);
     assert!(!clock.retiring(first));
+    assert!(!clock.closed_without_destruction(first));
+    let end = clock.sample(clock.observe(), None, true, false).unwrap();
+    clock.finish(end);
+    assert!(clock.closed_without_destruction(second));
+    clock.player_destroyed();
+    assert!(!clock.closed_without_destruction(second));
     // The allocator and game have reused both the address and the two-byte slot contents.
     keeper.bind(Some(second));
     assert_eq!(keeper.release(now.table, Some(&mut table)), LobbyStep::Nothing);

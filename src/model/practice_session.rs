@@ -78,6 +78,12 @@ impl PracticeClock {
         word == retiring || word == (retiring | 1)
     }
 
+    /// A callback already using this owner can finish a hand-back after a mode-only close.
+    /// Another admission, or the P1 destructor even at the same address, changes the word.
+    pub fn closed_without_destruction(&self, owner: Session) -> bool {
+        self.0.load(Ordering::Acquire) == (owner.0 & !MASK).wrapping_add(GENERATION)
+    }
+
     fn change(&self, from: Observation, phase: u64) -> Option<u64> {
         let next = (from.0 & !MASK).wrapping_add(GENERATION) | phase;
         self.0.compare_exchange(from.0, next, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| next)
