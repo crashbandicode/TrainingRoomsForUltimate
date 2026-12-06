@@ -142,3 +142,21 @@ fn session_swap_admission_preserves_owned_request_provenance() {
         );
     }
 }
+
+#[test]
+fn session_swap_admission_combo_switch_is_a_user_request_from_the_asking_session() {
+    let graph = runtime();
+    let service = &graph.funcs[function(&graph, "roster_requests::service")];
+    assert!(references(service,
+        "PLAYER_REPLIED => { let queued = super::character_roster::request_player_kind(kind); REPLIES.push([stamp, u64::from(kind), u64::from(queued)]);"),
+        "Combo Switch must use ordinary player roster admission and retain its reply");
+    reaches_user_admission(&graph, "character_roster::request_player_kind");
+    checks_recording_page_occupancy(&graph, "character_roster::queue_admitted_with");
+    let after_close = &graph.funcs[function(&graph, "combos::after_close")];
+    assert!(references(after_close, "Some(origin) != super::worker::menu_session()"));
+    assert!(references(after_close, "generation != super::worker::input_generation()"));
+    assert!(references(after_close, "request_player_kind_replied(origin, wanted.kind())"));
+    let answered = &graph.funcs[function(&graph, "combos::answered")];
+    assert!(references(answered, "Some(asking.origin) != super::worker::menu_session()"));
+    assert!(references(answered, "self.switch_at_close = Some((asking.origin, asking.generation, asking.fighter))"));
+}

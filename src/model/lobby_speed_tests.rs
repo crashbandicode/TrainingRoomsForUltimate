@@ -447,6 +447,13 @@ fn the_pass_stops_between_ticks_once_the_practice_is_no_longer_live() {
     });
     assert_eq!((pass.ticked, pass.whole), (3, false));
     assert_eq!(ticked, [tick(1), tick(2), tick(3)]);
+    // A native callback may remove eligibility on the last task of the last nonempty phase.
+    // The pass must decline its completion counters even if there is no next task to tick.
+    live.set(true);
+    let pass = run_pass(&m, S, WALKER, &mut buf, || live.get(), |task| {
+        if task.tick == tick(10) { live.set(false); }
+    });
+    assert!(!pass.whole, "a pass finishing outside its practice cannot advance native counters");
     // No walker: nothing ticks. A buffer narrower than the widest phase: nothing ticks.
     let mut calls = 0;
     let pass = run_pass(&m, S, tick(99), &mut buf, || true, |_| calls += 1);
@@ -985,6 +992,10 @@ fn the_lobby_path_never_writes_the_update_rate_words() {
     }
     // The entry hold writes only its context register: no write to game memory in its function or its hook.
     let hold = body("entry_hold");
+    assert!(hold.contains("hold_session()") && body("hold_session").contains("scene::receipt()"),
+        "an armed task may outlive the mode that armed it");
+    assert!(hook.contains("scene::receipt() == Some(origin)"),
+        "each extra task belongs to the same live practice that started its scheduler pass");
     assert!(!hold.contains("write"), "entry_hold writes nothing");
     let at = hook.find("unsafe fn entry_hold").unwrap();
     let hook_body = &hook[at..at + hook[at..].find("\n}\n").unwrap()];

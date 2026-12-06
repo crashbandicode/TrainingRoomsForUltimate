@@ -137,6 +137,33 @@ fn the_saved_popup_role_is_adopted_at_boot() {
 }
 
 #[test]
+fn the_standalone_recording_popup_uses_its_own_practice_receipt() {
+    let input = src("src/runtime/ui/input.rs");
+    assert!(item(&input, "pub fn on_p1_poll(").contains("worker::push_popup(generation);"),
+        "RecordingPopup must post its native input generation and practice receipt");
+
+    let worker = src("src/runtime/ui/worker.rs");
+    let producer = item(&worker, "pub fn push_popup(");
+    assert!(producer.contains("scene::receipt()"));
+    assert!(producer.contains("POPUP_REQUEST.write(Some((origin, generation)))"));
+
+    let dispatch = item(&worker, "fn run()")
+        .split_once("let (Some((origin, generation)), true) = POPUP_REQUEST.read()").unwrap().1;
+    let sync = dispatch.find("sync_input_generation(&mut session)").unwrap();
+    let current = dispatch.find("generation == session.input_generation").unwrap();
+    let toggle = dispatch.find("toggle_popup(&mut session, origin, generation)").unwrap();
+    assert!(sync < current && current < toggle);
+
+    let popup = item(&worker, "fn toggle_popup(");
+    let owned = popup.rfind("!crate::runtime::scene::PRACTICE.owns(origin)").unwrap();
+    let generation = popup.find("INPUT.generation() != generation").unwrap();
+    let stamp = popup.find("OPENED_IN.store(origin.serial()").unwrap();
+    let effect = popup.find("post_recording_effect(menu, version)").unwrap();
+    assert!(owned < stamp && generation < stamp && stamp < effect,
+        "a fresh popup must supply its own receipt even without a full menu opening");
+}
+
+#[test]
 fn the_popup_y_commits_place_first_to_the_live_settings() {
     let worker = src("src/runtime/ui/worker.rs");
     let press = item(&worker, "fn press(");
