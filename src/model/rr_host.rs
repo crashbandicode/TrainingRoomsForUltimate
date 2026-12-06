@@ -1408,12 +1408,19 @@ pub fn today() -> String {
     }
 }
 
+/// Host tests and the diagnostic Switch build consume the recorder's edge event.
+#[cfg(any(not(target_os = "switch"), feature = "diag"))]
+fn recording_edge_event(tick: &mut Tick, role: u8, active: bool) {
+    let role = if role == ROLE_CPU { "cpu" } else { "player" };
+    tick.diags.push(format!("screen=recording role={role} recording={}", u8::from(active)));
+}
+
 /// A macro stop and an input-drill stop are alternatives. The drill's deep
 /// save path must not reserve the macro capture, spans and two saved fighters.
 #[inline(never)]
 fn save_stopped_macro(root: &Path, generation: u32, player: SavedState, cpu: SavedState, tick: &mut Tick) {
-    let role_now = if RECORD_ROLE.load(Ordering::Acquire) == ROLE_CPU { "cpu" } else { "player" };
-    tick.diags.push(format!("screen=recording role={role_now} recording=0"));
+    #[cfg(any(not(target_os = "switch"), feature = "diag"))]
+    recording_edge_event(tick, RECORD_ROLE.load(Ordering::Acquire), false);
     let (spans, count) = take_capture_spans(generation);
     let (role, frames) = taken_frames(generation);
     if generation != revision() { return; }
@@ -1461,8 +1468,8 @@ fn service_record_edge(root: &Path, generation: u32, player: SavedState, cpu: Sa
     } else if posted as u8 == 2 {
         save_stopped_macro(root, generation, player, cpu, tick);
     } else {
-        let role = if LAST_ROLE.load(Ordering::Acquire) == ROLE_CPU { "cpu" } else { "player" };
-        tick.diags.push(format!("screen=recording role={role} recording=1"));
+        #[cfg(any(not(target_os = "switch"), feature = "diag"))]
+        recording_edge_event(tick, LAST_ROLE.load(Ordering::Acquire), true);
         show_chord_notice(root, tick);
     }
     true
