@@ -41,7 +41,7 @@ pub(crate) mod practice {
         if scene::receipt() != Some(owner) { return; }
         match command {
             Some((game, how)) => features::practice::start(game, how, owner),
-            None => features::practice::stop(),
+            None => features::practice::stop(owner),
         }
     }
 }
@@ -52,6 +52,8 @@ pub fn give_item(item: u8) {
     }
 }
 
-pub fn take_give_item() -> Option<usize> {
-    GIVE_ITEM.take(&PRACTICE).map(usize::from)
+pub fn clear_give_item() { GIVE_ITEM.clear(); }
+
+pub fn take_give_item(owner: crate::runtime::scene::Session) -> Option<usize> {
+    GIVE_ITEM.take_for(&PRACTICE, owner).map(usize::from)
 }

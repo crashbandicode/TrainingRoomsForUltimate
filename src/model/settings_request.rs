@@ -4,6 +4,13 @@
 
 use super::settings::{self, Loaded};
 
+/// The publishing worker can wait for another publisher. Decide whether its command can commit
+/// only after it owns that turn; a successful persistent settings change then finishes as one operation.
+pub fn admitted_turn<T>(acquire: impl FnOnce() -> T, admitted: impl FnOnce() -> bool) -> Option<T> {
+    let turn = acquire();
+    admitted().then_some(turn)
+}
+
 /// The parsed file, or the number of issues that refuse it.
 pub fn accept(bytes: &[u8]) -> Result<Loaded, usize> {
     let loaded = settings::parse_bytes(bytes);

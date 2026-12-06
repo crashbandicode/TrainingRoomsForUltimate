@@ -3,12 +3,12 @@
 use super::{
     notices,
     tech_adapter::{Adapter, HitlagResolver},
-    tech_surfaces::{self, Discovery, Found, NativeSource},
+    tech_surfaces::{self, surface_walk_live, Discovery, Found, NativeSource},
 };
 use crate::model::btt::{self as model, Pad, LOOKS};
 use crate::model::chords::{field, Sample};
 use crate::model::cpu::hash::hash40;
-use crate::model::cpu::rng::Rng;
+use crate::model::cpu::{rng::Rng, role::FrameReceipt};
 use crate::model::floor_hop::Floor;
 use crate::model::panes::EggLook;
 use crate::model::settings::Snapshot;
@@ -32,7 +32,7 @@ use crate::runtime::game::natives;
 use crate::runtime::{published, scene};
 use hos_lock::{Mailbox, Mutex, Published};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 const NOTICE: u8 = 0x32;
@@ -40,18 +40,17 @@ const NOTICE: u8 = 0x32;
 const NO_LAUNCH: &str = "No launch fits these Tech practice values";
 static CONFIG: Published<Option<Config>> = Published::new(None);
 static OPEN: AtomicBool = AtomicBool::new(false);
-static START: AtomicBool = AtomicBool::new(false);
+static START: scene::Request = scene::Request::new();
 // Zero for an already-armed direct start, one while confirming its custom point, two for an explicit editor.
 const OPEN_EDITOR: u8 = 2;
-static EDITOR_PENDING: AtomicU8 = AtomicU8::new(0);
+static EDITOR_PENDING: scene::Request = scene::Request::new();
 /// Training resets not answered yet, as two bits of one byte: `RESET_RUN` for the running Tech session, and
 /// `RESET_OUTLINE` since the outline in `VIEW` was traced (the game may have rebuilt its collision).
-static RESET: AtomicU8 = AtomicU8::new(0);
+static RESET: scene::Request = scene::Request::new();
 const RESET_RUN: u8 = 1;
 const RESET_OUTLINE: u8 = 2;
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static GUARD_PRESS: AtomicBool = AtomicBool::new(false);
-static WIZARD_REQUEST: AtomicBool = AtomicBool::new(false);
 static WIZARD_SKIP: AtomicBool = AtomicBool::new(false);
 static BACK_MENU: AtomicBool = AtomicBool::new(false);
 static HITLAG: OnceLock<HitlagResolver> = OnceLock::new();
@@ -64,7 +63,8 @@ struct ViewState {
     surfaces: Surfaces,
     /// The walk that fills `surfaces`: with it the lines say whether they are all there.
     discovery: Discovery,
-    snap_session: u32,
+    walk_origin: Option<scene::Session>,
+    snap_session: Option<(scene::Session, u32)>,
     snap_status: Found,
     range: Option<[f32; 4]>,
     start: bool,
@@ -78,7 +78,8 @@ static VIEW: Mutex<ViewState> = Mutex::new(ViewState {
     picker: Picker::EMPTY,
     surfaces: Surfaces::EMPTY,
     discovery: Discovery::NEW,
-    snap_session: 0,
+    walk_origin: None,
+    snap_session: None,
     snap_status: Found::More,
     range: None,
     start: false,
@@ -135,7 +136,7 @@ pub fn publish(snapshot: &Snapshot) {
     );
 }
 pub fn wizard_active() -> bool {
-    published::WIZARDS.is_up(Kind::TechWizard)
+    START.peek(&scene::PRACTICE) == Some(1) || published::WIZARDS.is_up(Kind::TechWizard)
 }
 pub fn take_menu_request() -> bool {
     BACK_MENU.swap(false, Ordering::AcqRel)
@@ -157,19 +158,17 @@ pub fn menu_closed() {
     OPEN.store(false, Ordering::Release);
 }
 /// Start (the menu worker), either directly or from the point picker or wizard.
-pub(super) fn start(edit: bool, wizard: bool, confirm_point: bool) {
+pub(super) fn start(origin: scene::Session, edit: bool, wizard: bool, confirm_point: bool) {
     let pending = if edit || wizard { OPEN_EDITOR } else { u8::from(confirm_point) };
-    EDITOR_PENDING.store(pending, Ordering::Release);
-    WIZARD_REQUEST.store(wizard, Ordering::Release);
-    published::WIZARDS.set_up(Kind::TechWizard, wizard);
-    START.store(true, Ordering::Release);
+    EDITOR_PENDING.post(&scene::PRACTICE, origin, pending);
+    START.post(&scene::PRACTICE, origin, u8::from(wizard));
 }
 /// A Start is on its way to the next frame.
 pub fn starting() -> bool {
-    START.load(Ordering::Acquire)
+    START.peek(&scene::PRACTICE).is_some()
 }
-pub fn reset() {
-    RESET.store(RESET_RUN | RESET_OUTLINE, Ordering::Release);
+pub fn reset(origin: scene::Session) {
+    RESET.post(&scene::PRACTICE, origin, RESET_RUN | RESET_OUTLINE);
 }
 pub fn running() -> bool {
     RUNNING.load(Ordering::Acquire)
@@ -178,7 +177,7 @@ pub fn placing() -> bool {
     published::WIZARDS.is_up(Kind::TechPlacing)
 }
 pub(super) fn editor_pending() -> bool {
-    EDITOR_PENDING.load(Ordering::Acquire) != 0
+    EDITOR_PENDING.peek(&scene::PRACTICE).is_some_and(|p| p != 0)
 }
 pub(super) fn custom_surface() -> bool {
     CONFIG.read().is_some_and(|config| config.surface == 4)
@@ -358,7 +357,7 @@ fn wizard_notice(
 }
 /// Owned P1 poll, shared BTT logical controls. Only the editor consumes input.
 pub unsafe fn poll(controller: usize, sample: Sample) -> bool {
-    if WIZARD_REQUEST.load(Ordering::Acquire) && !OPEN.load(Ordering::Acquire) {
+    if START.peek(&scene::PRACTICE) == Some(1) && !OPEN.load(Ordering::Acquire) {
         return true;
     }
     if !placing() || OPEN.load(Ordering::Acquire) {
@@ -427,29 +426,45 @@ pub fn look(active: bool) -> [Option<([f32; 2], EggLook)>; LOOKS] {
     )
 }
 /// Bind the one Tech walk to the native stage/form, owned fighter and scan rectangle.
-fn bind_surface_walk(view: &mut ViewState, epoch: StageEpoch, range: [f32; 4]) -> bool {
-    let stale = RESET.fetch_and(!RESET_OUTLINE, Ordering::AcqRel) & RESET_OUTLINE != 0;
+fn bind_surface_walk(origin: scene::Session, view: &mut ViewState, epoch: StageEpoch, range: [f32; 4]) -> Option<bool> {
+    if !surface_walk_live(origin, epoch.training) {
+        return None;
+    }
+    let stale = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_OUTLINE)
+        .unwrap_or(0) & RESET_OUTLINE != 0;
+    if !scene::PRACTICE.owns(origin) {
+        return None;
+    }
     let changed = Surfaces::bind(&mut view.surfaces, epoch);
-    if !changed && !stale && view.range == Some(range) {
-        return false;
+    if !changed && !stale && view.walk_origin == Some(origin) && view.range == Some(range) {
+        return Some(false);
     }
     if !changed {
         view.surfaces.discard();
     }
     view.range = Some(range);
     view.discovery = Discovery::NEW;
-    view.snap_session = 0;
+    view.walk_origin = Some(origin);
+    view.snap_session = None;
     view.snap_status = Found::More;
-    true
+    Some(true)
 }
 
-unsafe fn advance_surface_walk(view: &mut ViewState, p1: usize, range: [f32; 4], found: Found) -> Found {
+unsafe fn advance_surface_walk(
+    origin: scene::Session,
+    training: FrameReceipt,
+    view: &mut ViewState,
+    p1: usize,
+    range: [f32; 4],
+    found: Found,
+) -> Found {
     if view.discovery.walked(&view.surfaces) {
         Found::Done
     } else if found == Found::Failed {
         Found::Failed
     } else {
-        match NativeSource::new(p1) {
+        let current = || surface_walk_live(origin, training);
+        match NativeSource::for_surface_walk(p1, &current) {
             Some(mut source) => view.discovery.walk_step(&mut source, range, &mut view.surfaces),
             None => Found::Failed,
         }
@@ -459,6 +474,7 @@ unsafe fn advance_surface_walk(view: &mut ViewState, p1: usize, range: [f32; 4],
 /// Lend the completed Tech outline to the placement picker's floor hop. An
 /// incomplete walk yields zero floors; a busy cache or receipt is never waited on.
 pub(super) unsafe fn floors(
+    origin: scene::Session,
     p1: usize,
     (stage, form): (i32, u32),
     range: [f32; 4],
@@ -469,14 +485,20 @@ pub(super) unsafe fn floors(
         return Some(0);
     }
     let mut view = VIEW.try_lock()?;
-    let Some(training) = super::cpu::tech_player_receipt().ok()? else {
-        return Some(0);
-    };
-    if bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range) {
-        *found = Found::More;
+    if scene::receipt() != Some(origin) {
+        return None;
     }
-    view.snap_session = 0;
-    *found = advance_surface_walk(&mut view, p1, range, *found);
+    let Some(training) = super::cpu::tech_player_receipt().ok()? else {
+        return (scene::receipt() == Some(origin)).then_some(0);
+    };
+    let changed = bind_surface_walk(origin, &mut view, StageEpoch { stage, form, training }, range)?;
+    let pending = if changed { Found::More } else { *found };
+    let scanned = advance_surface_walk(origin, training, &mut view, p1, range, pending);
+    if !surface_walk_live(origin, training) {
+        return None;
+    }
+    view.snap_session = None;
+    *found = scanned;
     if *found != Found::Done {
         return Some(0);
     }
@@ -490,35 +512,49 @@ pub(super) unsafe fn floors(
 
 /// Step the same walk for the current BTT placement session on its admitted P1 pass.
 #[inline(never)]
-pub(super) unsafe fn snap_scan(p1: usize, stage: i32, session: u32) {
+pub(super) unsafe fn snap_scan(origin: scene::Session, p1: usize, stage: i32, session: u32) {
     if !super::tech_adapter::tech_ready() {
         return;
     }
     let Some(mut view) = VIEW.try_lock() else { return; };
-    let previous = core::mem::take(&mut view.snap_session);
-    let Some(training) = super::cpu::tech_player_receipt().ok().flatten() else { return; };
-    let Some(form) = natives::stage_form(stage) else { return; };
-    let Some(range) = natives::camera_limit_range().filter(|range| picker::picker_range(*range)) else { return; };
-    bind_surface_walk(&mut view, StageEpoch { stage, form, training }, range);
-    if previous != session {
-        view.snap_status = Found::More;
+    if scene::receipt() != Some(origin) {
+        return;
     }
-    let found = view.snap_status;
-    view.snap_status = advance_surface_walk(&mut view, p1, range, found);
-    view.snap_session = session;
+    let previous = view.snap_session.take();
+    let Some(training) = super::cpu::tech_player_receipt().ok().flatten() else { return; };
+    if !surface_walk_live(origin, training) {
+        return;
+    }
+    let Some(form) = natives::stage_form(stage) else { return; };
+    if !scene::PRACTICE.owns(origin) {
+        return;
+    }
+    let Some(range) = natives::camera_limit_range().filter(|range| picker::picker_range(*range)) else { return; };
+    if bind_surface_walk(origin, &mut view, StageEpoch { stage, form, training }, range).is_none() {
+        return;
+    }
+    let pending = if previous == Some((origin, session)) { view.snap_status } else { Found::More };
+    let scanned = advance_surface_walk(origin, training, &mut view, p1, range, pending);
+    if surface_walk_live(origin, training) {
+        view.snap_status = scanned;
+        view.snap_session = Some((origin, session));
+    }
 }
 
 /// The controller poll sees copied geometry and the current cached receipt only.
 pub(super) fn snap_hover(session: u32, free: [f32; 2], delta: [f32; 2]) -> Option<([f32; 2], Option<[f32; 2]>)> {
     let view = VIEW.try_lock()?;
-    if session == 0 || view.snap_session != session || RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0
+    let (origin, cached_session) = view.snap_session?;
+    if session == 0 || cached_session != session || !scene::PRACTICE.owns(origin)
+        || RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0
         || !view.discovery.walked(&view.surfaces)
     {
         return None;
     }
     let epoch = view.surfaces.epoch()?;
     let snapped = crate::model::btt_terrain::snap_surface(&view.surfaces, free, delta, view.range?);
-    if RESET.load(Ordering::Acquire) & RESET_OUTLINE != 0 || !super::cpu::cached_tech_player_matches(epoch.training) {
+    if RESET.peek(&scene::PRACTICE).unwrap_or(0) & RESET_OUTLINE != 0
+        || !super::cpu::cached_tech_player_matches(epoch.training) || !scene::PRACTICE.owns(origin) {
         return None;
     }
     Some(snapped)
@@ -622,15 +658,16 @@ fn rebuild(run: &mut Practice, view: &mut ViewState) {
 
 /// Update and sample on the same game thread with the caller's VIEW borrow.
 fn with_practice_frame(
+    origin: crate::runtime::scene::Session,
     view: &mut ViewState,
     open: bool,
     update: impl FnOnce(&mut Option<Practice>, &mut ViewState),
 ) {
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Tech);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Tech, Some(origin));
     LIVE.with(|cell| {
         let mut slot = cell.borrow_mut();
         update(&mut slot, view);
-        if !START.load(Ordering::Acquire) {
+        if START.peek(&scene::PRACTICE).is_none() {
             if let Some(run) = slot.as_ref() {
                 capture.submit(|| {
                     let phase = if view.cancelled {
@@ -658,14 +695,15 @@ fn with_practice_frame(
 
 /// P1 post-native pass. The caller supplies the live fighter; no pointer survives
 /// this call. Ice Climbers' secondary body is excluded by the native partner id.
-pub unsafe fn frame(fighter: usize) {
+pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Session>) {
     if !super::tech_adapter::tech_ready() {
         return;
     }
     if !super::cpu::TECH_INIT.ready() || TUMBLE_IDS.get().is_none() {
         return;
     }
-    let owner = crate::runtime::scene::PRACTICE.current().map_or(0, |s| s.serial());
+    let Some(origin) = origin.filter(|s| crate::runtime::scene::receipt() == Some(*s)) else { return };
+    let owner = origin.serial();
     if LIVE_SESSION.with(|held| held.replace(owner) != owner) {
         LIVE.with(|slot| { slot.borrow_mut().take(); });
     }
@@ -683,7 +721,7 @@ pub unsafe fn frame(fighter: usize) {
             view.surfaces = Surfaces::EMPTY;
             view.discovery = Discovery::NEW;
             view.range = None;
-            view.snap_session = 0;
+            view.snap_session = None;
             view.start = false;
             view.wizard = None;
             view.wizard_config = None;
@@ -729,9 +767,11 @@ pub unsafe fn frame(fighter: usize) {
     let open = OPEN.load(Ordering::Acquire);
     // The running session's camera (latched at its Start, like every other setting), the published one before a run.
     let mut camera = config.camera;
-    with_practice_frame(&mut view, open, |slot, view| {
+    with_practice_frame(origin, &mut view, open, |slot, view| {
+        if crate::runtime::scene::receipt() != Some(origin) { return; }
+        if slot.as_ref().is_some_and(|run| run.adapter.session != origin) { *slot = None; }
         if stop {
-            RESET.fetch_and(!RESET_RUN, Ordering::Release);
+            let _ = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_RUN);
             view.start = false;
             if let Some(run) = slot.as_mut() {
                 run.controller.stop(&mut run.adapter);
@@ -744,7 +784,7 @@ pub unsafe fn frame(fighter: usize) {
             published::WIZARDS.set_up(Kind::TechPlacing, false);
             return;
         }
-        view.snap_session = 0;
+        view.snap_session = None;
         if slot.is_none() {
             let Some(hitlag) = HITLAG.get().copied() else {
                 return;
@@ -753,7 +793,7 @@ pub unsafe fn frame(fighter: usize) {
                 return;
             };
             *slot = Some(Practice {
-                adapter: Adapter::new(hitlag),
+                adapter: Adapter::new(hitlag, origin),
                 controller: Controller::IDLE,
                 config,
                 pending: false,
@@ -809,12 +849,14 @@ pub unsafe fn frame(fighter: usize) {
             form,
             training: identity,
         };
-        let reset = RESET.fetch_and(!RESET_RUN, Ordering::AcqRel) & RESET_RUN != 0;
-        let requested = START.swap(false, Ordering::AcqRel);
+        let reset = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_RUN).unwrap_or(0) & RESET_RUN != 0;
+        let request = START.take_for(&scene::PRACTICE, origin);
+        let requested = request.is_some();
         if requested {
             view.cancelled = false;
             view.wizard_config = None;
-            view.wizard = if WIZARD_REQUEST.swap(false, Ordering::AcqRel) {
+            published::WIZARDS.set_up(Kind::TechWizard, request == Some(1));
+            view.wizard = if request == Some(1) {
                 Some(Wizard::begin(config, WIZARD_SKIP.load(Ordering::Acquire)))
             } else {
                 None
@@ -862,7 +904,7 @@ pub unsafe fn frame(fighter: usize) {
             run.planning_failed = false;
             published::WIZARDS.set_up(Kind::TechPlacing, false);
             view.discovery = Discovery::NEW;
-            RESET.fetch_and(!RESET_OUTLINE, Ordering::Release);
+            let _ = RESET.update(&scene::PRACTICE, origin, |v| v & !RESET_OUTLINE);
             run.discovery_failed = false;
             view.preview_params = None;
             view.picker.enter(
@@ -875,6 +917,7 @@ pub unsafe fn frame(fighter: usize) {
             view.start = false;
             view.surfaces = Surfaces::EMPTY;
             Surfaces::bind(&mut view.surfaces, epoch);
+            view.walk_origin = Some(origin);
         }
         if view.cancelled {
             run.pending = false;
@@ -945,9 +988,9 @@ pub unsafe fn frame(fighter: usize) {
             return;
         }
         if run.restart_pending || run.controller.session.phase == Phase::Off {
-            let placing = EDITOR_PENDING.load(Ordering::Acquire) == OPEN_EDITOR
+            let placing = EDITOR_PENDING.peek(&scene::PRACTICE) == Some(OPEN_EDITOR)
                 || config.surface == 4 && view.picker.selected.is_none();
-            if !placing && request_confirmed_buffs(at) {
+            if !placing && request_confirmed_buffs(origin, at) {
                 return;
             }
             view.start = false;
@@ -1008,7 +1051,7 @@ pub unsafe fn frame(fighter: usize) {
             if let Some(draft) = view.wizard_config {
                 run.config = draft;
             }
-            let held = request_confirmed_buffs(at);
+            let held = request_confirmed_buffs(origin, at);
             published::WIZARDS.set_up(Kind::TechPlacing, false);
             if held {
                 return;
@@ -1231,18 +1274,18 @@ pub unsafe fn frame(fighter: usize) {
 }
 
 /// Consume a deferred Start only after this frame confirms a point or the player accepts one in the editor.
-unsafe fn request_confirmed_buffs(at: usize) -> bool {
-    if EDITOR_PENDING.swap(0, Ordering::AcqRel) != 0 {
-        super::states::request_pair_buffs(super::states::PLAYER, at, 0);
+unsafe fn request_confirmed_buffs(origin: scene::Session, at: usize) -> bool {
+    if scene::receipt() != Some(origin) { return true; }
+    if EDITOR_PENDING.take_for(&scene::PRACTICE, origin).is_some_and(|p| p != 0) {
+        super::states::request_pair_buffs_for(origin, super::states::PLAYER, at, 0);
     }
     super::states::buff_hold()
 }
 
 pub(super) fn end_practice() {
-    START.store(false, Ordering::Release);
-    EDITOR_PENDING.store(0, Ordering::Release);
+    START.clear();
+    EDITOR_PENDING.clear();
     RUNNING.store(false, Ordering::Release);
-    WIZARD_REQUEST.store(false, Ordering::Release);
     BACK_MENU.store(false, Ordering::Release);
     published::WIZARDS.set_up(Kind::TechWizard, false);
     published::WIZARDS.set_up(Kind::TechPlacing, false);

@@ -530,8 +530,8 @@ fn wizard_ownership_is_bound_before_native_mapping_and_combined_with_placing() {
     assert!(runtime.contains("if chord_bits & chords::bit::PLUS_MASK != 0"));
     assert!(runtime.contains("for &offset in &field::BUTTONS[2..]"), "later native UI must not see a restored consumed Plus");
     let boundary = include_str!("../src/runtime/features/input_delay.rs");
-    assert!(boundary.find("chords::on_poll(controller)").unwrap() < boundary.find("pub unsafe fn caller_a_note").unwrap());
-    assert!(boundary.contains("chords::after_mapping()"));
+    assert!(boundary.find("chords::on_poll(controller, out, Some(origin))").unwrap() < boundary.find("pub unsafe fn caller_a_note").unwrap());
+    assert!(boundary.contains("chords::after_mapping(session, out, pending.controller(&NativeTls))"));
 }
 
 /// ccc994bd, R01 take 6 (notice #1405, pause #1406). The trace repro showed
@@ -584,4 +584,19 @@ fn sixth_wizard_take_does_not_recreate_the_consumed_plus_edge() {
         assert_eq!(poll(&mut raw, false) & plus, 0);
         assert!(pause(&raw), "a fresh Plus after release must reach native");
     }
+}
+
+
+#[test]
+fn raw_button_restore_belongs_to_the_completed_stock_mapping() {
+    let chords = include_str!("../src/runtime/features/chords.rs");
+    assert!(chords.contains("*HIDDEN.lock() = Some((origin, mapped, controller, kept))"));
+    assert!(chords.contains("take_if(|(owner, out, pad, _)| (*owner, *out, *pad) == (origin, mapped, controller))"));
+    let mapped = include_str!("../src/runtime/features/input_delay.rs");
+    let take = mapped.find("let (out, slot, serial) = pending.take").unwrap();
+    let stamp = mapped[take..].find("scene::receipt().filter(|s| s.serial() as usize == serial)").unwrap();
+    let restore = mapped[take..].find("chords::after_mapping(session, out, pending.controller(&NativeTls))").unwrap();
+    assert!(stamp < restore);
+    let after = chords.split_once("fn after_mapping(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(after.find("scene::receipt() != Some(origin)").unwrap() < after.find("write_volatile(value)").unwrap());
 }

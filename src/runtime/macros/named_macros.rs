@@ -18,6 +18,7 @@ use crate::runtime::macros::port::consts::{FighterId, MacroSource, OnOff, MENU};
 use crate::runtime::compat::common::menu;
 use super::practice;
 use crate::runtime::lobby::training::ui::notifications::upsert;
+use crate::runtime::{features::native_loan::BorrowAccess, scene, state_natives};
 
 static UI: RwLock<MacroUi> = RwLock::new(MacroUi::new());
 static SUSPENDED: AtomicBool = AtomicBool::new(false);
@@ -110,7 +111,13 @@ pub fn discard_external_name(token: u64) {
 
 static END_DUE: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn end_practice() {
+fn end_panel_stops(owner: scene::Session) {
+    if !super::ready() { return; }
+    PANEL_STOP_ACCESS.return_loan(|| unsafe { return_panel_stops(owner) });
+}
+
+pub(crate) fn end_practice(owner: scene::Session) {
+    end_panel_stops(owner);
     END_DUE.store(true, Ordering::Release);
     SESSION_GENERATION.fetch_add(1, Ordering::AcqRel);
     crate::runtime::ui::worker::wake();
@@ -372,15 +379,72 @@ fn resume_name() {
     }
 }
 // Only flags set by this panel are released, and only on the same live object.
-static PANEL_STOPS: RwLock<Vec<(u32, usize, usize)>> = RwLock::new(Vec::new());
-/// Boot reservation of `PANEL_STOPS`: one entry per held fighter body, more than a match has (8 entries and their partners).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PanelStop {
+    origin: scene::Session,
+    object: u32,
+    accessor: usize,
+    entry: usize,
+}
+
+static PANEL_STOPS: RwLock<Vec<PanelStop>> = RwLock::new(Vec::new());
+static PANEL_STOP_ACCESS: BorrowAccess = BorrowAccess::new();
+/// One entry per held fighter body, including partners for all eight entries.
 const PANEL_STOPS_CAPACITY: usize = 16;
 
 pub fn forget_stopped_entry(entry: usize) {
-    lock_write(&PANEL_STOPS).retain(|&(_, _, owner)| owner != entry);
+    lock_write(&PANEL_STOPS).retain(|stop| stop.entry != entry);
 }
 
-pub fn forget_stopped_scene() { lock_write(&PANEL_STOPS).clear(); }
+unsafe fn panel_actor_live(origin: scene::Session, object: u32, accessor: usize, returning: bool) -> bool {
+    let allowed = || if returning { scene::can_return_to(origin) } else { scene::receipt() == Some(origin) };
+    allowed() && state_natives::object_is_active(object) && allowed()
+        && state_natives::object_accessor(object) == accessor && allowed()
+}
+
+unsafe fn panel_stop_live(stop: PanelStop, returning: bool) -> bool {
+    panel_actor_live(stop.origin, stop.object, stop.accessor, returning)
+}
+
+unsafe fn acquire_panel_stop(stop: PanelStop) {
+    let module = stop.accessor as *mut BattleObjectModuleAccessor;
+    if !panel_stop_live(stop, false) || StopModule::is_special_stop(module) || !panel_stop_live(stop, false) { return; }
+    let claimed = {
+        let mut owned = lock_write(&PANEL_STOPS);
+        if !scene::PRACTICE.owns(stop.origin) || owned.contains(&stop) || owned.len() >= PANEL_STOPS_CAPACITY {
+            false
+        } else {
+            owned.push(stop);
+            true
+        }
+    };
+    if claimed && scene::PRACTICE.owns(stop.origin) {
+        StopModule::set_special_stop(module, true);
+    }
+}
+
+unsafe fn return_panel_stop(stop: PanelStop) {
+    let module = stop.accessor as *mut BattleObjectModuleAccessor;
+    if panel_stop_live(stop, true) && StopModule::is_special_stop(module) && panel_stop_live(stop, true) {
+        StopModule::set_special_stop(module, false);
+    }
+}
+
+unsafe fn return_panel_stops(owner: scene::Session) {
+    let mut loans = [None; PANEL_STOPS_CAPACITY];
+    {
+        let mut owned = lock_write(&PANEL_STOPS);
+        let mut next = loans.iter_mut();
+        owned.retain(|stop| {
+            if stop.origin != owner { return true; }
+            *next.next().expect("bounded panel loans") = Some(*stop);
+            false
+        });
+    }
+    for stop in loans.into_iter().flatten() {
+        return_panel_stop(stop);
+    }
+}
 fn notify(message: &str) {
     // R5: the queue copies the text into its fixed slot (no heap); the fork's Cow::Owned(to_owned) allocated once per notice in a hook.
     upsert("Named Macro", message, 180);
@@ -796,32 +860,37 @@ pub fn service_character() {
     submit_loaded_character();
 }
 
-pub unsafe fn hold_panel_fighter(module_accessor: &mut BattleObjectModuleAccessor) {
+pub unsafe fn hold_panel_fighter(origin: scene::Session, module_accessor: &mut BattleObjectModuleAccessor) {
+    if !super::ready() { return; }
     let Ok(context) = practice::try_context() else { return; };
+    let Some(_loan) = PANEL_STOP_ACCESS.enter(|| return_panel_stops(origin)) else { return; };
+    if scene::receipt() != Some(origin) { return; }
     let id = module_accessor.battle_object_id;
     let pointer = module_accessor as *mut BattleObjectModuleAccessor as usize;
-    let mut owned = lock_write(&PANEL_STOPS);
-    let found = owned.iter().position(|&(object, address, _)| object == id && address == pointer);
+    let live = || panel_actor_live(origin, id, pointer, false);
     // Keep P1 held while the editor is parked for a CPU reload. The new CPU must
     // remain free to finish its native install and land before preview acquisition.
     let queries = hook_queries();
     let menu = crate::runtime::ui::state::holds_cpu(queries.clip_previewing);
-    let player = (queries.replay_loading || menu)
+    let player = (queries.replay_loading || menu) && live()
         && WorkModule::get_int(module_accessor, *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID) == FighterId::Player as i32;
     let hold_panel = (queries.panel_visible && !queries.clip_previewing) || (queries.replay_loading && player)
         || (menu && !player);
-    let entry = if hold_panel && !crate::runtime::macros::replay_capture::browser_needs_native_update(context, module_accessor) {
-        practice::panel_entry_in(context, module_accessor)
+    let entry = if hold_panel && live()
+        && !crate::runtime::macros::replay_capture::browser_needs_native_update(context, module_accessor, &live)
+        && live()
+    {
+        practice::panel_entry_in(context, module_accessor, &live)
     } else { None };
     if let Some(entry) = entry {
-        if found.is_none() && !StopModule::is_special_stop(module_accessor) {
-            StopModule::set_special_stop(module_accessor, true);
-            owned.retain(|&(object, _, _)| object != id);
-            owned.push((id, pointer, entry));
-        }
-    } else if let Some(index) = found {
-        StopModule::set_special_stop(module_accessor, false);
-        owned.remove(index);
+        acquire_panel_stop(PanelStop { origin, object: id, accessor: pointer, entry });
+    } else {
+        let stop = {
+            let mut owned = lock_write(&PANEL_STOPS);
+            owned.iter().position(|stop| stop.origin == origin && stop.object == id && stop.accessor == pointer)
+                .map(|index| owned.swap_remove(index))
+        };
+        if let Some(stop) = stop { return_panel_stop(stop); }
     }
 }
 

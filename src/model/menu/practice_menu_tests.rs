@@ -706,15 +706,15 @@ fn a_refused_start_ends_the_game_so_the_menu_reads_start() {
     // A start the drill's frame refuses ends the game before the frame returns, so nothing is left running.
     let runtime = include_str!("../../runtime/features/edge_juggle.rs");
     let drill_frame = runtime.split_once("pub unsafe fn frame(").unwrap().1;
-    let refused = drill_frame.split_once("Err(refusal) => {").expect("the refused start").1.split_once("return;").unwrap().0;
-    assert!(refused.contains("START.store(0, Ordering::Release);"));
-    assert!(refused.contains("practice::finish(drill.game());"));
+    let refused = drill_frame.split_once("Err(refusal) => {").expect("the refused start").1.split_once("\n            }").unwrap().0;
+    assert!(refused.contains("!still_starting() || !take_start(origin, start)"));
+    assert!(refused.contains("practice::finish_activation(origin, activation);"));
     assert!(refused.contains("published::WIZARDS.set_up(Kind::DrillStart, false);"));
     assert!(!runtime.contains("let Some((stage, p1_start)) = setup_stage(p1) else"), "a failed start is no longer silent");
     // The menu's "running" is the game the worker reports, and an ended game reports none.
     let practice = include_str!("../../runtime/features/practice.rs");
-    let finish = practice.split_once("pub fn finish(game: Game)").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(finish.contains("word & !GAME_MASK"));
+    let finish = practice.split_once("fn finish_activation(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(finish.contains("ACTIVE.compare_exchange(activation, activation & !GAME_MASK"));
     let worker = include_str!("../../runtime/ui/worker.rs");
     let env = worker.split_once("fn env() -> Env {").unwrap().1.split_once("\n}").unwrap().0;
     assert!(env.contains("let running = crate::runtime::features::practice::running();"));

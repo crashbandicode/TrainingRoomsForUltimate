@@ -4,6 +4,9 @@ const START_SLOT: usize = 0x4f85e58;
 const END_SLOT: usize = 0x4f85ea8;
 static ORIGINAL_START: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_END: AtomicUsize = AtomicUsize::new(0);
+static SESSION: AtomicU64 = AtomicU64::new(0);
+static MODE: AtomicU64 = AtomicU64::new(1);
+static CHANGE_AT_END: AtomicBool = AtomicBool::new(false);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static LOST: AtomicBool = AtomicBool::new(false);
 static WANTED: AtomicBool = AtomicBool::new(true);
@@ -22,6 +25,7 @@ static OBSERVED: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_CALLS: AtomicUsize = AtomicUsize::new(0);
 static END_OBSERVED: AtomicUsize = AtomicUsize::new(0);
 unsafe fn slot(offset: usize) -> &'static AtomicUsize {
+    if offset == END_SLOT && CHANGE_AT_END.swap(false, Ordering::Relaxed) { MODE.fetch_add(1, Ordering::Relaxed); }
     if offset == END_SLOT && RACE_ON_END.swap(false, Ordering::Relaxed) {
         START_DATA.store(0xbeef, Ordering::Relaxed);
     }
@@ -37,6 +41,10 @@ mod game {
     }
 }
 mod scene {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub struct Session(u64);
+    impl Session { pub fn serial(self) -> u64 { self.0 } }
+    pub fn receipt() -> Option<Session> { current().map(|_| Session(super::MODE.load(super::Ordering::Acquire))) }
     pub fn current() -> Option<()> {
         super::PRACTICE.load(super::Ordering::Acquire).then_some(())
     }
@@ -57,6 +65,8 @@ unsafe fn end_after(control: usize, token: usize) {
     assert_eq!(control, token);
     END_OBSERVED.fetch_add(1, Ordering::Relaxed);
 }
+// OWNS_SLOTS
+// RETURN_SLOTS
 // TARGETS
 // SERVICE
 // READER_TABLE
@@ -183,4 +193,17 @@ fn foreign_race_between_slot_installs_blocks_joint_admission() {
     assert_eq!(END_DATA.load(Ordering::Relaxed), game::text_base() + 0x3f8230);
     assert_eq!(ORIGINAL_START.load(Ordering::Relaxed), game::text_base() + 0x6b9150);
     assert_eq!(ORIGINAL_END.load(Ordering::Relaxed), game::text_base() + 0x3f8230);
+}
+
+#[test]
+fn retire_between_the_two_installs_rolls_back_and_the_next_owner_can_install() {
+    reset();
+    CHANGE_AT_END.store(true, Ordering::Release);
+    service();
+    assert_eq!(START_DATA.load(Ordering::Acquire), game::text_base() + 0x6b9150);
+    assert_eq!(END_DATA.load(Ordering::Acquire), game::text_base() + 0x3f8230);
+    assert!(!LOST.load(Ordering::Acquire));
+    assert!(!SLOTS_READY.load(Ordering::Acquire));
+    service();
+    assert!(owns_slots(scene::receipt().unwrap()));
 }

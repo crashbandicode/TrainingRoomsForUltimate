@@ -303,15 +303,15 @@ fn slot_take_and_free_match_the_native_steps() {
     // The game holds slot 0 (a hit slow, divisor 3).
     t[0x20] = 1;
     t[0x21] = 3;
-    assert_eq!(take(&mut t, 2), Some(1));
+    assert_eq!(take(&mut t, 2), Some((1, 1)));
     assert_eq!((t[0x22], t[0x23], t[table::DIRTY_AT]), (1, 2, 1));
     t[table::DIRTY_AT] = 0;
     // A free of a slot that no longer holds our {1, 2} writes nothing.
-    assert!(!free(&mut t, 1, 4));
-    assert!(!free(&mut t, 2, 2));
-    assert!(!free(&mut t, 16, 2));
+    assert!(!free(&mut t, 1, 4, 1));
+    assert!(!free(&mut t, 2, 2, 1));
+    assert!(!free(&mut t, 16, 2, 1));
     assert_eq!(t[table::DIRTY_AT], 0);
-    assert!(free(&mut t, 1, 2));
+    assert!(free(&mut t, 1, 2, 1));
     assert_eq!((t[0x22], t[0x23], t[table::DIRTY_AT]), (0, 1, 1));
     assert_eq!((t[0x20], t[0x21]), (1, 3), "the game's slot is untouched");
     // A full table: no slot, no write.
@@ -568,5 +568,52 @@ fn registry_find_walks_the_games_map() {
     words.insert(0x4000, 0x3000);
     let read = |at: usize| words.get(&at).copied();
     assert_eq!(registry_find(map, key, &read), None);
+}
+
+#[test]
+fn a_returned_slot_cannot_release_a_later_native_borrow() {
+    let mut table = fresh_table();
+    let at = table::SLOTS_AT;
+    table[at + 1] = 7;
+    let now = LobbyNow { in_practice: true, ui_busy: false, table: 0x1000 };
+    let mut keeper = LobbySlot::new();
+    assert!(matches!(keeper.step(Speed::Half, now, Some(&mut table)), LobbyStep::Taken(_)));
+    assert!(matches!(keeper.release(now.table, Some(&mut table)), LobbyStep::Freed(_)));
+    assert_eq!(&table[at..at + 2], &[0, 7]);
+    table[at..at + 2].copy_from_slice(&[1, 2]);
+    assert_eq!(keeper.release(now.table, Some(&mut table)), LobbyStep::Nothing);
+    assert_eq!(&table[at..at + 2], &[1, 2]);
+    let wiring = include_str!("../runtime/features/game_speed.rs");
+    assert!(!wiring.contains("static WAITING_SLOTS"), "the slot keeper alone owns the waiting-room loan");
+}
+
+#[test]
+fn an_old_waiting_slot_drops_if_the_next_callback_sees_another_waiting_session() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    let clock = PracticeClock::new();
+    let sample = || { clock.sample(clock.observe(), Some(Scene::Lobby), true, true); clock.current().unwrap() };
+    let first = sample();
+    let now = LobbyNow { in_practice: true, ui_busy: false, table: 0x1000 };
+    let mut table = fresh_table();
+    let mut keeper = LobbySlot::new();
+    keeper.bind(Some(first));
+    assert!(matches!(keeper.step(Speed::Half, now, Some(&mut table)), LobbyStep::Taken(_)));
+    let end = clock.player_destroyed().unwrap();
+    assert!(clock.retiring(first));
+    clock.finish(end);
+    let second = sample();
+    assert_ne!(second, first);
+    assert!(!clock.retiring(first));
+    assert!(!clock.closed_without_destruction(first));
+    let end = clock.sample(clock.observe(), None, true, false).unwrap();
+    clock.finish(end);
+    assert!(clock.closed_without_destruction(second));
+    clock.player_destroyed();
+    assert!(!clock.closed_without_destruction(second));
+    // The allocator and game have reused both the address and the two-byte slot contents.
+    keeper.bind(Some(second));
+    assert_eq!(keeper.release(now.table, Some(&mut table)), LobbyStep::Nothing);
+    let slot = table::SLOTS_AT;
+    assert_eq!(&table[slot..slot + 2], &[1, 2]);
 }
 }

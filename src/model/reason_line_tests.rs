@@ -107,7 +107,7 @@ fn graded(input_only: bool, summary: Summary) -> Helper {
     let mut h = Helper::new();
     h.set_target(Some(Combo { input_only, ..Combo::from_links([link, link]).unwrap() }));
     h.step(&Tracker::new(), Settings { on: true, ..Settings::factory() });
-    h.attempt = Some(Attempt { summary: Some(summary), ..Attempt::new(0, false) });
+    h.hud.attempt = Some(Attempt { summary: Some(summary), ..Attempt::new(0, false) });
     h
 }
 
@@ -164,7 +164,7 @@ fn every_reason_the_grader_can_give_is_shown_in_full_at_the_cards_width() {
             }
             // A dropped sequence names the fault on the sequence card.
             let mut waiting = graded(false, summary);
-            waiting.attempt = None;
+            waiting.hud.attempt = None;
             let (text, look) = shown(&waiting, Some(&dropped(summary)));
             check(&text, look, &sentence("L", link, reason));
             seen += 3;
@@ -177,7 +177,7 @@ fn every_reason_the_grader_can_give_is_shown_in_full_at_the_cards_width() {
 fn dropped_reason_fits_beside_the_actual_previous_caption() {
     let summary = faulted(0, Reason::Drop(1));
     let mut waiting = graded(false, summary);
-    waiting.attempt = None;
+    waiting.hud.attempt = None;
     let mut seq = dropped(summary);
     for (name, shares) in [("MMMMMMMMMMM", false), ("iiiiiiiiiii", true)] {
         seq.last_name = Text::new(name);
@@ -243,7 +243,7 @@ fn the_widest_fractional_angle_reaches_both_card_panes() {
     h.set_target(Some(Combo { input_only: true, ..Combo::from_links([reference; LINKS]).unwrap() }));
     let mut g = grade(&reference, &reference);
     g.marks[0] = Some(Mark::Angle(-1799));
-    h.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
+    h.hud.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
         summary: Some(faulted(15, Reason::AimAngle(2, -1799))), ..Attempt::new(0, false) });
     let (card, _) = drawn(&h, None);
     let why = card[at::REASON];
@@ -271,7 +271,7 @@ fn a_steered_specials_faults_reach_both_card_panes() {
         h.set_target(Some(Combo { input_only: true, ..Combo::from_links([reference; LINKS]).unwrap() }));
         let mut g = grade(&reference, &reference);
         g.marks[0] = Some(mark);
-        h.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
+        h.hud.attempt = Some(Attempt { grades: [Some(g); LINKS], len: LINKS,
             summary: Some(faulted(15, reason)), ..Attempt::new(0, false) });
         let (card, _) = drawn(&h, None);
         let why = card[at::REASON];
@@ -329,7 +329,7 @@ fn a_reason_wider_than_the_card_wraps_and_the_card_grows_one_line() {
     // A dropped sequence: the statistics under the reason move down with the plate.
     let seq = |link| {
         let mut waiting = graded(false, faulted(link, wide));
-        waiting.attempt = None;
+        waiting.hud.attempt = None;
         drawn(&waiting, Some(&dropped(faulted(link, wide))))
     };
     let ((one, one_lines), (two, two_lines)) = (seq(8), seq(15));

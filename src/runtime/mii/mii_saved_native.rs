@@ -250,38 +250,72 @@ pub(super) unsafe fn original(
     result
 }
 
-/// Called only after the caller owns INSTALL and has submitted its pure lifetime ticket.
-/// Nothing fallible follows the first record write. Unlock precedes token writes and INSTALL.
+pub(super) enum ApplyError {
+    Unwritten(&'static str),
+    Written,
+}
+
+/// The native pool lock is taken only after checking the issuing entry. While held, re-prove
+/// the exact actor and current owner using raw fields and retain only the four token identities.
 pub(super) unsafe fn apply(
-    entry: *mut u8,
+    owned: super::ReloadOwner,
+    install: super::InstallToken,
     role: Role,
     epoch: u64,
     commit: Commit,
-) -> Result<(), &'static str> {
+) -> Result<(), ApplyError> {
+    let entry = owned.entry;
     let tx = commit.transaction();
-    let base = getRegionAddress(Region::Text) as usize;
-    let before = rows(base, tx.before())?;
-    let after = rows(base, tx.after())?;
-    let (base, c, a) = prepare(entry, role, epoch)?;
-    let guard = PoolLock::acquire(base, c.binding.manager);
-    let result = (|| {
-        let now = locked_current(base, entry, c, a, tx.before(), before)?;
-        let targets = Targets {
-            e: now.live.binding.row,
-            fe: entry as usize,
-            d: now.information,
-            o: now.object,
-        };
-        let record = values::record_address(now.live.binding, now.live.binding)
-            .map_err(|_| "record changed")?;
-        let update = commit
-            .prepare_write(now, after)
-            .map_err(|_| "owned transaction comparison refused")?;
-        copy_update(record, &update);
-        Ok(targets)
-    })();
-    drop(guard);
-    let targets = result?;
+    let stage = (|| {
+        let base = getRegionAddress(Region::Text) as usize;
+        let live = || owned.permits(install) && super::current_generation(owned.owner) == epoch;
+        if !live() { return Err("saved Mii retired before row lookup"); }
+        let before = rows(base, tx.before())?;
+        if !live() { return Err("saved Mii retired before target row lookup"); }
+        let after = rows(base, tx.after())?;
+        if !live() { return Err("saved Mii retired before binding"); }
+        let (base, c, a) = prepare(entry, role, epoch)?;
+        if !live() || !owned.bound_in_mode(install) { return Err("saved Mii retired before pool lock"); }
+        let guard = PoolLock::acquire(base, c.binding.manager);
+        let result = (|| {
+            // The stock mutex may wait across a mode change before the practice
+            // clock polls. Only raw mode and exact binding reads may run under G.
+            if !owned.bound_in_mode(install) {
+                return Err("saved Mii retired before record write");
+            }
+            let now = locked_current(base, entry, c, a, tx.before(), before)?;
+            let targets = Targets {
+                e: now.live.binding.row,
+                fe: entry as usize,
+                d: now.information,
+                o: now.object,
+            };
+            let record = values::record_address(now.live.binding, now.live.binding)
+                .map_err(|_| "record changed")?;
+            let update = commit.prepare_write(now, after)
+                .map_err(|_| "owned transaction comparison refused")?;
+            if !owned.bound_in_mode(install) {
+                return Err("saved Mii retired before record write");
+            }
+            copy_update(record, &update);
+            Ok(targets)
+        })();
+        drop(guard);
+        Ok((base, c, result?, a))
+    })().map_err(ApplyError::Unwritten)?;
+    let (base, context, targets, authority) = stage;
+    if !owned.permits(install) || super::current_generation(owned.owner) != epoch { return Err(ApplyError::Written); }
+    let current = context_for_kind(base, targets.fe, targets.e, Some(context.binding.manager), context.thread,
+        (owned.owner, epoch), tx.before().canonical().class as u32)
+        .map_err(|_| ApplyError::Written)?;
+    if current != context || scope(base, authority, current).is_err()
+        || rd::<usize>(targets.fe, 0xf8) != targets.d
+        || owner_object(base, owned.owner) != Some(targets.o)
+        || !owned.bound_in_mode(install)
+    {
+        return Err(ApplyError::Written);
+    }
+    // Stock observes these adjacent raw writes together. No native calls between the four targets.
     write_tokens(&targets, tx.after().tokens().into());
     Ok(())
 }

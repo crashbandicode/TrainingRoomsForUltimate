@@ -5,7 +5,8 @@
 //! when the game resets Training. The upstream HEAD change that runs the hub only outside Training
 //! (`077a8e43`, SPEC-state-06 question 1) is not adopted: the hub runs in native Training only.
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU64, Ordering};
+use super::scene::session::{PracticeClock, Session};
 
 /// What the inline hook inside the game's reset check does to register `x8`: when the setting is
 /// Off, and only in native Training, the register is cleared so the game's check fails and no reset
@@ -185,35 +186,81 @@ pub const fn hub_should_run(cpu_operated: bool, native_training: bool, hot_swap_
 /// Not measured: an in-slot transform, a Pokemon Trainer switch and a TR hot swap are taken from
 /// source to destroy no entry. A passed check with no CPU init after it would be spent by the next
 /// CPU-role init.
-pub struct ResetOwed(AtomicU32);
+pub struct ResetOwed(AtomicU64);
 
-/// The game's reset check let a reset through.
-const RESET_PASSED: u32 = 1 << 8;
+const RESET_PASSED: u64 = 1 << 8;
+const BOOT_ENTRIES: u64 = 0xff;
+const CAUSES: u64 = BOOT_ENTRIES | RESET_PASSED;
 
 impl ResetOwed {
-    /// Every entry counts as new at boot, so the first CPU init of the process runs the hub as before.
-    pub const fn new() -> Self { Self(AtomicU32::new(0xff)) }
+    /// Before the first session ends, the first qualifying CPU init starts the hub.
+    pub const fn new() -> Self { Self(AtomicU64::new(BOOT_ENTRIES)) }
 
-    /// Record a passed reset check.
     pub fn clear(&self) { self.0.store(0, Ordering::Release); }
-    pub fn owe(&self) { self.0.fetch_or(RESET_PASSED, Ordering::AcqRel); }
 
-    /// Record the destruction of a native entry in the supported range.
-    pub fn entry_destroyed(&self, entry: u32) { if entry < 8 { self.0.fetch_or(1 << entry, Ordering::AcqRel); } }
+    pub fn scope<'a>(&'a self, clock: &'a PracticeClock, origin: Session) -> OwedIn<'a> {
+        OwedIn { state: self, clock, origin }
+    }
 
-    /// One atomic transition: a passed check or this entry's destruction owes the hub; consuming it clears all causes.
-    /// `Some(passed)`: it was owed, and whether a passed reset check was among the causes (the buffs' one L+R+A cause).
+}
+
+#[cfg(test)]
+impl ResetOwed {
+    fn test_scope(&self) -> OwedIn<'_> {
+        static CLOCK: std::sync::LazyLock<PracticeClock> = std::sync::LazyLock::new(|| {
+            let clock = PracticeClock::new();
+            clock.sample(clock.observe(), Some(super::scene::Scene::Training), true, true);
+            clock
+        });
+        self.scope(&CLOCK, CLOCK.current().unwrap())
+    }
+
+    pub fn owe(&self) { self.test_scope().owe(); }
+
+    pub fn entry_destroyed(&self, entry: u32) { self.test_scope().entry_destroyed(entry); }
+
+    pub fn take_cause(&self, cpu: bool, training: bool, hot_swap: bool, entry: i32) -> Option<bool> {
+        self.test_scope().take_cause(cpu, training, hot_swap, entry)
+    }
+
+    pub fn take(&self, cpu: bool, training: bool, hot_swap: bool, entry: i32) -> bool {
+        self.take_cause(cpu, training, hot_swap, entry).is_some()
+    }
+}
+
+pub struct OwedIn<'a> {
+    state: &'a ResetOwed,
+    clock: &'a PracticeClock,
+    origin: Session,
+}
+
+impl OwedIn<'_> {
+    fn stamp(&self) -> u64 { self.origin.generation() << 9 }
+
+    fn causes(&self, word: u64) -> u64 {
+        if word == BOOT_ENTRIES || word & !CAUSES == self.stamp() { word & CAUSES } else { 0 }
+    }
+
+    fn add(&self, cause: u64) {
+        let _ = self.state.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word|
+            self.clock.owns(self.origin).then(|| self.stamp() | self.causes(word) | cause));
+    }
+
+    pub fn owe(&self) { self.add(RESET_PASSED); }
+
+    pub fn entry_destroyed(&self, entry: u32) {
+        if entry < 8 { self.add(1 << entry); }
+    }
+
+    /// Claim all causes atomically on the first eligible CPU init of their owning session.
     pub fn take_cause(&self, cpu_role: bool, native_training: bool, hot_swap_in_progress: bool, entry: i32) -> Option<bool> {
         if !hub_should_run(cpu_role, native_training, hot_swap_in_progress) || !(0..8).contains(&entry) { return None; }
         let mask = RESET_PASSED | (1 << entry);
-        let word = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & mask != 0).then_some(0)).ok()?;
-        Some(word & RESET_PASSED != 0)
+        let word = self.state.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |word|
+            (self.clock.owns(self.origin) && self.causes(word) & mask != 0).then(|| self.stamp())).ok()?;
+        self.clock.owns(self.origin).then(|| self.causes(word) & RESET_PASSED != 0)
     }
 
-    #[cfg(test)]
-    pub fn take(&self, cpu_role: bool, native_training: bool, hot_swap_in_progress: bool, entry: i32) -> bool {
-        self.take_cause(cpu_role, native_training, hot_swap_in_progress, entry).is_some()
-    }
 }
 
 impl Default for ResetOwed {

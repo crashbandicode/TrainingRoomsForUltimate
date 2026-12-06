@@ -559,7 +559,7 @@ unsafe fn actor_cleanup(ctx: &InlineCtx) {
 /// The same single native call with `slot` as its index argument, under that
 /// slot's own claim. Slots 6/5 also require the extended feature; the managed
 /// preflight additionally requires Training and the earlier slots' registrations.
-pub(super) unsafe fn create_at(claimant: Claimant, slot: usize) -> bool {
+pub(super) unsafe fn create_at(origin: crate::runtime::scene::Session, claimant: Claimant, slot: usize) -> bool {
     let Some(index) = claim_index(slot) else {
         return false;
     };
@@ -570,6 +570,10 @@ pub(super) unsafe fn create_at(claimant: Claimant, slot: usize) -> bool {
         .compare_exchange(0, claimant as u8, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
+        return false;
+    }
+    if crate::runtime::scene::receipt() != Some(origin) {
+        let _ = CLAIM[index].compare_exchange(claimant as u8, 0, Ordering::AcqRel, Ordering::Acquire);
         return false;
     }
     summon(slot)
@@ -584,11 +588,12 @@ unsafe fn summon(slot: usize) -> bool {
 
 /// PAUSE-HELPER F1: the same native call for a slot whose pause-retired entry left its owner bound to this claim
 /// (`managed::reuse_owner`); `0x4eb6a0` then creates only the entry and keeps that owner (`0x4eb750-0x4eb76c`).
-unsafe fn create_reusing(slot: usize, owner: usize) -> bool {
+unsafe fn create_reusing(origin: crate::runtime::scene::Session, slot: usize, owner: usize) -> bool {
     claim_index(slot).is_some_and(|index| claim_state(index) == (Claimant::Managed as u8, owner))
         && owner != 0
         && CREATION_VERIFIED.load(Ordering::Acquire)
         && PAUSE_RETIRE_VERIFIED.load(Ordering::Acquire)
+        && crate::runtime::scene::receipt() == Some(origin)
         && summon(slot)
 }
 
@@ -746,7 +751,7 @@ pub(super) unsafe fn entry_facts(entry: usize) -> crate::model::pause_helper::En
 
 /// The native single-slot retire (see the section comment). Refuses unless verified and `slot` still holds `entry`.
 /// Must be called with no plugin lock held: the destructor's callbacks take them.
-pub(super) unsafe fn retire_at(slot: usize, entry: usize) -> bool {
+pub(super) unsafe fn retire_at(origin: crate::runtime::scene::Session, slot: usize, entry: usize) -> bool {
     if !PAUSE_RETIRE_VERIFIED.load(Ordering::Acquire)
         || !crate::runtime::roster::character_lifecycle::DESTRUCTION_TRACED.load(Ordering::Acquire)
         || entry == 0
@@ -762,6 +767,7 @@ pub(super) unsafe fn retire_at(slot: usize, entry: usize) -> bool {
     let finalize: unsafe extern "C" fn(usize) = std::mem::transmute(base + RETIRE_FINALIZE);
     let destroy: unsafe extern "C" fn(usize) = std::mem::transmute(base + RETIRE_DESTROY);
     let free: unsafe extern "C" fn(usize) = std::mem::transmute(base + RETIRE_FREE);
+    if crate::runtime::scene::receipt() != Some(origin) { return false; }
     unload(entry, 1);
     finalize(entry);
     let current = cell.read_volatile();
@@ -1505,7 +1511,7 @@ pub(super) mod managed {
     /// Synchronous creation only. Caller consumes its epoch intent and releases
     /// its mutex before this function, while retaining the shared INSTALL gate.
     pub(crate) unsafe fn create_reserved(
-        ctx: &ServiceEntryContext,
+        origin: crate::runtime::scene::Session, ctx: &ServiceEntryContext,
         entry: *const u8,
         slot: u32,
         before: Preflight,
@@ -1516,7 +1522,7 @@ pub(super) mod managed {
         let mut fresh = before.scene;
         (fresh.resources[target], fresh.aliases[target]) = (0, 0);
         if preflight_for(ctx, entry, slot, target as u32) != Some(before)
-            || !if reused != 0 { create_reusing(target, reused) } else { create_at(Claimant::Managed, target) }
+            || !if reused != 0 { create_reusing(origin, target, reused) } else { create_at(origin, Claimant::Managed, target) }
         {
             return None;
         }

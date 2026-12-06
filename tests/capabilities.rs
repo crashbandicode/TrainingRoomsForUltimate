@@ -42,6 +42,8 @@ const BOUNDARIES: &[Boundary] = &[
     // BTT advances the same read-only walk from its own primary fighter pass.
     Boundary { function: "tech::snap_scan", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::frame", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
+    // Only the installed Tech wizard can borrow P1 sleep; its teardown owns the wake.
+    Boundary { function: "tech_adapter::end_practice", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::di_before", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::pending_decision", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
     Boundary { function: "tech_adapter::confirm_decision", owner: Some(Feature::TechPractice), gate: Gate::Flag("tech_ready") },
@@ -62,7 +64,12 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "edge_juggle::controls_cpu", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "edge_juggle::ai_correction", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "edge_juggle::player_height_request", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
+    // Native sleep handback belongs to the feature that installed and borrowed it.
+    Boundary { function: "edge_juggle::end_placement_sleep", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("INSTALLED") },
+    Boundary { function: "record_place::end_placement_sleep", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },
     // Record placement's frame, input clock and load targets use its own guarded native closure.
+    // Only this independently installed editor borrowed the posed fighter fields.
+    Boundary { function: "scrub_hold::end_practice", owner: Some(Feature::RecordPlace), gate: Gate::Flag("installed") },
     Boundary { function: "record_place::frame", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "record_place::poll", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "record_place::load_target", owner: Some(Feature::RecordPlace), gate: Gate::Flag("INSTALLED") },
@@ -81,7 +88,13 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "startup_dodge::covers_contact", owner: None, gate: Gate::Flag("forecast_reads_granted") },
     Boundary { function: "cpu_level::poll_drill", owner: Some(Feature::EdgeJuggle), gate: Gate::Flag("DRILL_BEHAVIOR") },
     // The save-state step of the per-fighter frame wrapper: a no-op until boot activates package 3.
+    // Returning the two original fighter flags is a StateCore operation. Its own first condition checks the same boot grant.
+    Boundary { function: "wing::end", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
     Boundary { function: "states::frame", owner: Some(Feature::StateCore), gate: Gate::Flag("ACTIVE") },
+    // The optional hide/cursor loans own these calls when their matching grants were available.
+    // The non-cursor fields still return when the optional cursor calls were unavailable.
+    Boundary { function: "hide_cpu_tags::return_body_fields", owner: None, gate: Gate::Flag("identity_grants") },
+    Boundary { function: "hide_cpu_tags::set_flag", owner: None, gate: Gate::Flag("cursor_grants") },
     // The frame wrapper's per-feature facts and appliers: each checks its feature's install flag first.
     Boundary { function: "cpu::frame_advantage", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
     Boundary { function: "cpu::mash_facts", owner: Some(Feature::CpuMash), gate: Gate::Flag("MASH_ON") },
@@ -102,12 +115,16 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "texture::release", owner: Some(Feature::UiTexture), gate: Gate::Flag("usable") },
     Boundary { function: "texture::tick", owner: Some(Feature::UiTexture), gate: Gate::Flag("usable") },
     // Package 6's CPU-as-P1 call-ins from the CPU core's frame wrapper and the input hooks: nothing runs until its install says so.
+    Boundary { function: "p1::incoming", owner: Some(Feature::P1Cpu), gate: Gate::Flag("installed") },
     Boundary { function: "p1::frame", owner: Some(Feature::P1Cpu), gate: Gate::Flag("installed") },
     Boundary { function: "p1::input", owner: Some(Feature::P1Cpu), gate: Gate::Flag("installed") },
     // Package 4, S4-4: the named-macro layer's per-frame and input call-ins from the CPU core's frame wrapper and the input stage: nothing runs until
     // its install (`macros::install`, only when the unit's whole closure passed) has set READY.
     Boundary { function: "macros::frame_before", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "macros::frame_after", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
+    Boundary { function: "macros::practice_frame_after", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
+    Boundary { function: "named_macros::hold_panel_fighter", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
+    Boundary { function: "named_macros::end_panel_stops", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     Boundary { function: "macros::on_p1_input", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
     // ui-screens: the layer's after-draw call-in from the Training layout tick (the clip editor's held scrub).
     Boundary { function: "macros::after_layout_draw", owner: Some(Feature::NamedMacros), gate: Gate::Flag("ready") },
@@ -162,6 +179,8 @@ const BOUNDARIES: &[Boundary] = &[
     Boundary { function: "hitbox::target_projector", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "hitbox::trace_preview_shift", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "target_trace::root_z", owner: None, gate: Gate::Flag("depth_granted") },
+    // The review camera/visualizer can consume only a placement scrub's held-body sample.
+    Boundary { function: "target_trace::camera_frame_current", owner: Some(Feature::RecordPlace), gate: Gate::Flag("installed") },
     Boundary { function: "hitbox::trace_combat_owner", owner: Some(Feature::Hitbox), gate: Gate::Flag("INSTALLED") },
     Boundary { function: "btt_projectiles::owns_trace_issuer", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
     Boundary { function: "btt_projectiles::retains_trace_source", owner: Some(Feature::BttProjectiles), gate: Gate::Flag("READY") },
@@ -219,6 +238,7 @@ fn unit_of_hook(f: &Func) -> Option<Feature> {
 struct Analysis {
     graph: Graph,
     consts: BTreeMap<String, usize>,
+    pkg3_consts: BTreeMap<String, usize>,
 }
 
 impl Analysis {
@@ -236,8 +256,14 @@ impl Analysis {
         for to in ["hitbox::active", "hitbox::data", "hitbox::read_u64", "hitbox::read_f32", "hitbox::motion"] {
             graph.dynamic.push(("hitbox::frame".to_owned(), to.to_owned()));
         }
-        for to in ["hitbox::active", "hitbox::data", "hitbox::read_u64", "hitbox::read_f32"] {
-            graph.dynamic.push(("hitbox::object_hits".to_owned(), to.to_owned()));
+        // The model planner calls the receipt-aware reader; each of its trait methods delegates
+        // to the corresponding GameAttacks method after admission.
+        for (checked, native) in [
+            ("collision_attacks::active", "hitbox::active"), ("collision_attacks::data", "hitbox::data"),
+            ("collision_attacks::read_u64", "hitbox::read_u64"), ("collision_attacks::read_f32", "hitbox::read_f32"),
+        ] {
+            graph.dynamic.push(("hitbox::object_hits_for".to_owned(), checked.to_owned()));
+            graph.dynamic.push((checked.to_owned(), native.to_owned()));
         }
         // rc.14 spots: the frame strip reads each fighter's attack slots through the same reader (hitbox::powers).
         for to in ["hitbox::active", "hitbox::data", "hitbox::read_f32"] {
@@ -255,7 +281,8 @@ impl Analysis {
             assert_eq!(graph.find(to).len(), 1, "dynamic edge target {to}");
         }
         let consts = callgraph::model_offsets(&root.join("src/model"));
-        Analysis { graph, consts }
+        let pkg3_consts = callgraph::model_offset_table(&root.join("src/model/sites_pkg3.rs"));
+        Analysis { graph, consts, pkg3_consts }
     }
 
     /// `(function index, unit)` of every entry point.
@@ -291,20 +318,29 @@ impl Analysis {
         Graph::offset_consts(f).iter().filter_map(|n| self.consts.get(n).copied()).collect()
     }
 
-    /// Reading the grant set is an availability query. A bare query of one
-    /// constant cannot call the native, so it adds no hard requirement.
-    fn required_offsets(&self, f: &Func) -> BTreeSet<usize> {
-        if let [Tok::Ident(module), Tok::PathSep, Tok::Ident(call), Tok::Punct('('), path @ .., Tok::Punct(')')] = &f.body[..] {
-            if module == "game" && call == "granted"
-                && matches!(path.last(), Some(Tok::Ident(name)) if name.ends_with("_OFFSET"))
-                && path.iter().enumerate().all(|(i, token)| {
-                    if i % 2 == 0 { matches!(token, Tok::Ident(_)) } else { *token == Tok::PathSep }
-                })
-            {
-                return BTreeSet::new();
-            }
+    /// The three standalone optional queries name a literal in the model's package 3 table.
+    /// A same-named local or computed argument has no such proof.
+    fn pure_grant_offset(&self, f: &Func) -> Option<usize> {
+        let [Tok::Ident(game), Tok::PathSep, Tok::Ident(granted), Tok::Punct('('),
+            Tok::Ident(krate), Tok::PathSep, Tok::Ident(model), Tok::PathSep,
+            Tok::Ident(table), Tok::PathSep, Tok::Ident(name), Tok::Punct(')')]
+            = &f.body[..] else { return None; };
+        if game == "game" && granted == "granted" && krate == "crate" && model == "model"
+            && table == "sites_pkg3" && name.ends_with("_OFFSET")
+        {
+            return self.pkg3_consts.get(name).copied();
         }
-        self.own_offsets(f)
+        None
+    }
+
+    /// A proven grant query contributes no native requirement of its own.
+    /// Its callees remain part of the analysis.
+    fn required_offsets(&self, f: &Func) -> BTreeSet<usize> {
+        if self.pure_grant_offset(f).is_some() {
+            BTreeSet::new()
+        } else {
+            self.own_offsets(f)
+        }
     }
 
     /// The game offsets reachable from `start`, not descending into a boundary (boundaries met are returned).
@@ -385,12 +421,76 @@ fn declared() -> BTreeMap<&'static str, BTreeSet<&'static str>> {
 #[test]
 #[ignore]
 fn print_cross_needs() {
-    let computed = Analysis::new().cross_needs();
+    let a = Analysis::new();
+    let computed = a.cross_needs();
     println!("pub static CROSS_NEEDS: [(Feature, &[&str]); {}] = [", computed.len());
     for (unit, names) in &computed {
         println!("    (Feature::{}, &[{}]),", variant(unit), names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
     }
     println!("];");
+
+    // Show one shortest source witness from a real entry or installed boundary
+    // for each missing declared dependency. Keep the printable table above.
+    let declared = declared();
+    let empty = BTreeSet::new();
+    let entries = a.entries();
+    for (unit, rows) in &computed {
+        for row in rows.difference(declared.get(unit).unwrap_or(&empty)) {
+            let offset = capabilities::find(row).expect("computed row").offset;
+            let from_entries = entries.iter()
+                .filter(|(_, feature)| feature.name() == *unit)
+                .map(|(i, _)| *i);
+            let from_boundaries = BOUNDARIES.iter()
+                .filter(|b| b.owner.is_some_and(|feature| feature.name() == *unit))
+                .flat_map(|b| a.graph.find(b.function));
+            let chain = from_entries.chain(from_boundaries)
+                .map(|i| witness(&a, i, offset))
+                .filter(|chain| !chain.is_empty())
+                .min_by_key(|chain| (chain.len(), chain.join(" -> ")))
+                .expect("cross-needs witness");
+            println!("cross-needs witness {unit}/{row}: {}", chain.join(" -> "));
+        }
+    }
+}
+
+#[test]
+fn generic_collision_planner_calls_the_checked_reader_then_the_concrete_game_operation() {
+    let a = Analysis::new();
+    let [planner] = a.graph.find("hitbox::object_hits_for")[..] else { panic!("collision planner"); };
+    let body = &a.graph.funcs[planner].body;
+    for contract in ["collision_attacks::CollisionReader { attacks: GameAttacks(at), live }",
+        "hitbox::want_hitboxes(&mut reader,"] {
+        let expected = callgraph::lex(contract);
+        assert!(body.windows(expected.len()).any(|tokens| tokens == expected));
+    }
+    for method in ["active", "data", "read_u64", "read_f32"] {
+        let [checked] = a.graph.find(&format!("collision_attacks::{method}"))[..] else { panic!("{method} wrapper"); };
+        let [native] = a.graph.find(&format!("hitbox::{method}"))[..] else { panic!("{method} concrete reader"); };
+        assert!(a.graph.callees(planner).contains(&checked));
+        let expected = callgraph::lex(&format!("GameAttacks::{method}(&mut self.attacks,"));
+        assert!(a.graph.funcs[checked].body.windows(expected.len()).any(|tokens| tokens == expected));
+        assert!(a.graph.callees(checked).contains(&native));
+    }
+}
+
+#[test]
+fn camera_word_loan_does_not_resolve_to_fighter_field_loans() {
+    let analysis = Analysis::new();
+    let entries = ["btt_camera::restore_native", "btt_camera::restore_centre"];
+    for entry in entries {
+        let [start] = analysis.graph.find(entry)[..] else { panic!("camera entry {entry}"); };
+        let callees = analysis.graph.callees(start);
+        assert!(callees.iter().any(|&i| analysis.graph.funcs[i].key() == "native_loan::restore"));
+        assert!(callees.iter().all(|&i| !matches!(
+            analysis.graph.funcs[i].file.as_str(), "features/hide_cpu_tags.rs" | "features/states/wing.rs"
+        )));
+    }
+    let [end] = analysis.graph.find("hide_cpu_tags::end")[..] else { panic!("fighter field return"); };
+    assert!(analysis.graph.callees(end).iter().any(|&i|
+        analysis.graph.funcs[i].key() == "hide_cpu_tags::return_held_fields"));
+    let [wing] = analysis.graph.find("wing::end")[..] else { panic!("Sephiroth wing return"); };
+    assert!(analysis.graph.callees(wing).iter().any(|&i|
+        analysis.graph.funcs[i].key() == "wing::return_raised_wing_flags"));
 }
 
 /// `cpu_core` -> `CpuCore`.
@@ -475,6 +575,7 @@ fn the_seam_guarded_cut_file_hook_rejects_a_seeded_capability_dependency() {
 fn cross_needs_match_the_call_graph() {
     let computed = Analysis::new().cross_needs();
     let declared = declared();
+    if declared != computed { print_cross_needs(); }
     assert_eq!(declared, computed, "regenerate with `print_cross_needs` and review the difference");
 }
 
@@ -599,15 +700,108 @@ fn a_grant_query_alone_does_not_require_the_native_but_a_seeded_call_does() {
     assert!(a.own_offsets(&a.graph.funcs[query]).contains(&parent));
     assert!(!a.reach(entry).0.contains(&parent));
 
-    let query_body = std::mem::replace(&mut a.graph.funcs[query].body, callgraph::lex(
+    assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), Some(parent));
+    let query_body = a.graph.funcs[query].body.clone();
+    for expression in [
         "game::granted(crate::model::sites_pkg3::STATE_LINK_PARENT_OBJECT_ID_OFFSET + 4)",
-    ));
+        "game::granted(STATE_LINK_PARENT_OBJECT_ID_OFFSET)",
+        "game::granted(crate::model::sites_pkg2::STATE_LINK_PARENT_OBJECT_ID_OFFSET)",
+        "game::granted(crate::model::sites_pkg3::STATUS_KIND_OFFSET)",
+    ] {
+        a.graph.funcs[query].body = callgraph::lex(expression);
+        assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), None, "{expression}");
+    }
+    a.graph.funcs[query].body = callgraph::lex(
+        "game::granted(crate::model::sites_pkg3::STATE_LINK_PARENT_OBJECT_ID_OFFSET + 4)",
+    );
     assert!(a.reach(entry).0.contains(&parent), "a computed argument is not a bare grant query");
 
-    a.graph.funcs[query].body = query_body;
-    a.graph.funcs[query].body.splice(..0, callgraph::lex("unsafe { crate::runtime::state_natives::link_parent_object_id(0, 0) };"));
+    let native = a.graph.find("state_natives::link_parent_object_id")[0];
+    assert!(!a.graph.callees(query).contains(&native));
+
+    // Exercise real Rust source resolution before adding any synthetic edge.
+    let native_call = callgraph::lex("unsafe { crate::runtime::state_natives::link_parent_object_id(0, 0) };");
+    a.graph.funcs[query].body = native_call.clone();
+    a.graph.funcs[query].body.extend(query_body.clone());
+    assert!(a.pure_grant_offset(&a.graph.funcs[query]).is_none());
+    assert!(a.graph.callees(query).contains(&native));
     assert!(a.reach(entry).0.contains(&parent));
-    assert_eq!(witness(&a, entry, parent).last().unwrap(), "edge_juggle::capture_parent_granted");
+
+    // Removing the grant expression leaves the native as the source of the row.
+    a.graph.funcs[query].body = native_call;
+    a.graph.funcs[query].body.extend(callgraph::lex("false"));
+    assert_eq!(witness(&a, entry, parent).last().unwrap(), "state_natives::link_parent_object_id");
+
+    // This time the exact source remains pure and only the traversal is seeded.
+    a.graph.funcs[query].body = query_body;
+    assert!(!a.reach(entry).0.contains(&parent));
+    a.graph.dynamic.push(("edge_juggle::capture_parent_granted".into(), a.graph.funcs[native].key()));
+    assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), Some(parent));
+    assert!(a.reach(entry).0.contains(&parent));
+    assert_eq!(witness(&a, entry, parent).last().unwrap(), "state_natives::link_parent_object_id");
+}
+
+
+/// Count feature/row closure differences if each optional query is charged as a native.
+#[test]
+fn pure_query_capability_pairs() {
+    let mut a = Analysis::new();
+    let expected = [
+        ("edge_juggle::capture_parent_granted", "state_link_parent_object_id"),
+        ("hide_cpu_tags::object_activity_granted", "state_object_is_active"),
+        ("hide_cpu_tags::object_accessor_granted", "state_object_module_accessor"),
+    ];
+    let baseline = a.cross_needs();
+    let mut total = 0;
+    for (helper, row) in expected {
+        let [query] = a.graph.find(helper)[..] else { panic!("{helper}"); };
+        let offset = capabilities::find(row).unwrap().offset;
+        assert_eq!(a.pure_grant_offset(&a.graph.funcs[query]), Some(offset));
+        let body = a.graph.funcs[query].body.clone();
+        a.graph.funcs[query].body.splice(..0, callgraph::lex("let available = "));
+        a.graph.funcs[query].body.extend(callgraph::lex("; available"));
+        let charged = a.cross_needs();
+        let additions: Vec<_> = charged.iter()
+            .flat_map(|(&unit, rows)| rows.iter().copied().map(move |row| (unit, row)))
+            .filter(|(unit, row)| !baseline.get(unit).is_some_and(|rows| rows.contains(row)))
+            .collect();
+        assert!(additions.iter().all(|(_, added)| *added == row), "{helper}: {additions:?}");
+        eprintln!("pure-query {helper}: {} feature/row pairs {additions:?}", additions.len());
+        total += additions.len();
+        a.graph.funcs[query].body = body;
+    }
+    eprintln!("pure-query total: {total} feature/row pairs (original Link comparison: 2)");
+}
+
+#[test]
+fn edge_fighter_pair_validation_stays_with_its_collision_callers() {
+    let a = Analysis::new();
+    let [check] = a.graph.find("edge_juggle::both_fighters_live")[..] else { panic!("Edge pair validator"); };
+    for entry in ["player_attack", "attack_reaches_core", "route_guide", "ledge_hot", "recovery_pad"] {
+        let [caller] = a.graph.find(&format!("edge_juggle::{entry}"))[..] else { panic!("{entry}"); };
+        assert!(a.graph.callees(caller).contains(&check), "{entry} must validate both actual fighters");
+    }
+    let [bridge] = a.graph.find("bridge_state::try_read")[..] else { panic!("bridge read"); };
+    assert!(!a.graph.callees(bridge).contains(&check));
+    for name in ["state_object_is_active", "state_object_module_accessor"] {
+        let row = capabilities::find(name).unwrap();
+        assert!(a.reach(check).0.contains(&row.offset));
+        assert!(witness(&a, bridge, row.offset).is_empty(), "bridge reached {name}");
+    }
+}
+
+#[test]
+fn issued_tech_surface_validation_stays_with_its_native_caller() {
+    let a = Analysis::new();
+    let training = model::sites::IS_TRAINING_MODE_OFFSET;
+    let [walk] = a.graph.find("tech::advance_surface_walk")[..] else { panic!("Tech walk"); };
+    let [validate] = a.graph.find("tech_surfaces::surface_walk_live")[..] else { panic!("Tech validator"); };
+    assert!(a.graph.callees(walk).contains(&validate));
+    assert!(a.reach(validate).0.contains(&training));
+    for key in ["state_restore::olimar_pikmin_count", "tech_decision::passive_floor_speed"] {
+        let [probe] = a.graph.find(key)[..] else { panic!("{key}"); };
+        assert!(!a.reach(probe).0.contains(&training), "{:?}", witness(&a, probe, training));
+    }
 }
 
 /// The two named counterexamples of the review, as the model answers them.
@@ -746,7 +940,7 @@ fn trap_review_capture_needs_the_parent_read_not_heros_commands() {
 }
 
 #[test]
-fn missing_pk_thunder_reads_leave_general_drill_ownership_available() {
+fn pk_thunder_article_only_reads_are_optional_for_general_drill_ownership() {
     let a = Analysis::new();
     let grant = &a.graph.funcs[a.graph.find("niche_pad::bolt_reads_granted")[0]];
     let offsets = a.own_offsets(grant);
@@ -768,7 +962,7 @@ fn missing_pk_thunder_reads_leave_general_drill_ownership_available() {
         let row = capabilities::find(name).unwrap();
         let rejected: Vec<_> = capabilities::equivalent_rows(row).map(|same| same.name).collect();
         let usable = |site: &model::sites::Site| !rejected.contains(&site.name);
-        assert!(capabilities::unit_usable(Feature::EdgeJuggle, &usable), "{name} disabled basic drill ownership");
+        assert_eq!(capabilities::unit_usable(Feature::EdgeJuggle, &usable), !matches!(name, "state_object_is_active" | "state_object_module_accessor"), "{name}");
         let granted = Granted::from_usable(&usable);
         assert!(!granted.allows(row.offset), "{name} must stay ungranted");
         assert!(!offsets.iter().copied().all(|offset| granted.allows(offset)));
@@ -828,8 +1022,19 @@ fn absent_trace_depth_preserves_hitbox_and_record_placement() {
     assert_eq!(a.own_offsets(guard), BTreeSet::from([row.offset]));
     let check = callgraph::lex("game::granted(");
     assert!(guard.body.windows(check.len()).any(|tokens| tokens == check));
-    for entry in ["target_trace::sample", "target_trace::hold_result"] {
-        assert!(a.graph.callees(a.graph.find(entry)[0]).contains(&reader), "{entry}");
+    let held = a.graph.find("target_trace::held_root")[0];
+    assert!(a.graph.callees(a.graph.find("target_trace::hold_result")[0]).contains(&held));
+    for entry in [a.graph.find("target_trace::sample")[0], held] {
+        assert!(a.graph.callees(entry).contains(&reader), "{}", a.graph.funcs[entry].key());
+    }
+    let review = "target_trace::camera_frame_current";
+    let (calls, boundaries) = a.reach(a.graph.find("btt_camera::frame")[0]);
+    assert!(boundaries.contains(review), "the optional Review camera must reach its placement guard");
+    let review_calls = a.reach(a.graph.find(review)[0]).0;
+    for name in ["state_object_is_active", "state_object_module_accessor"] {
+        let object = capabilities::find(name).unwrap().offset;
+        assert!(review_calls.contains(&object));
+        assert!(!calls.contains(&object), "ordinary camera relies on optional {name}");
     }
     let rejected: Vec<_> = capabilities::equivalent_rows(row).map(|same| same.name).collect();
     let usable = |site: &model::sites::Site| !rejected.contains(&site.name);
@@ -866,7 +1071,7 @@ fn a_refused_animation_read_stores_no_pose_and_keeps_its_units_installed() {
 }
 
 #[test]
-fn missing_link_bomb_reads_leave_general_drill_ownership_available() {
+fn link_bomb_and_guarded_practice_actors_use_the_object_registry() {
     let a = Analysis::new();
     let grant = &a.graph.funcs[a.graph.find("niche_pad::link_bomb_reads_granted")[0]];
     let offsets = a.own_offsets(grant);
@@ -881,7 +1086,12 @@ fn missing_link_bomb_reads_leave_general_drill_ownership_available() {
         let row = capabilities::find(name).unwrap();
         let rejected: Vec<_> = capabilities::equivalent_rows(row).map(|same| same.name).collect();
         let usable = |site: &model::sites::Site| !rejected.contains(&site.name);
-        assert!(capabilities::unit_usable(Feature::EdgeJuggle, &usable), "{name} disabled basic drill ownership");
+        for unit in [Feature::EdgeJuggle, Feature::RecordPlace, Feature::NamedMacros, Feature::Recording] {
+            assert!(capabilities::blocked_by(unit, &usable).is_some(), "{name} must protect {} actor access", unit.name());
+        }
+        for unit in [Feature::CpuCore, Feature::ResetHub] {
+            assert!(capabilities::unit_usable(unit, &usable), "{name} disabled independent {}", unit.name());
+        }
         let granted = Granted::from_usable(&usable);
         assert!(!granted.allows(row.offset), "{name} must stay ungranted");
         assert!(!offsets.iter().copied().all(|offset| granted.allows(offset)));
@@ -936,14 +1146,14 @@ fn ui_tech_frame_is_once_after_adapter_and_independent_of_hitbox() {
         assert_eq!(positions.len(), 1, "one dispatch: {snippet}");
         positions[0]
     };
-    let hitbox = position("unsafe { crate::runtime::features::hitbox::frame(a0) };");
-    let adapter = position("unsafe { super::tech_adapter::frame(a0, receipt) };");
-    let ui = position("unsafe { crate::runtime::features::tech::frame(a0) };");
+    let hitbox = position("unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };");
+    let adapter = position("unsafe { super::tech_adapter::frame(a0, receipt, origin) };");
+    let ui = position("unsafe { crate::runtime::features::tech::frame(a0, origin) };");
     assert!(hitbox < adapter && adapter < ui);
     // The calls are sibling statements: no Hitbox condition encloses either Tech pass.
     // Checking the complete interval also rejects a newly inserted early return.
-    assert_eq!(&body[adapter..ui], callgraph::lex("unsafe { super::tech_adapter::frame(a0, receipt) };"));
-    assert_eq!(&body[hitbox..adapter], callgraph::lex("unsafe { crate::runtime::features::hitbox::frame(a0) };"));
+    assert_eq!(&body[adapter..ui], callgraph::lex("unsafe { super::tech_adapter::frame(a0, receipt, origin) };"));
+    assert_eq!(&body[hitbox..adapter], callgraph::lex("unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };"));
     let (_, reached) = a.reach(frame);
     assert!(reached.contains("tech::frame"));
     let boundary = BOUNDARIES.iter().find(|b| b.function == "tech::frame").unwrap();
@@ -966,8 +1176,8 @@ fn edge_releases_before_the_shared_hb1_player_sample() {
     let a = Analysis::new();
     let body = &a.graph.funcs[a.graph.find("cpu::on_frame")[0]].body;
     let sequence = callgraph::lex(
-        "unsafe { super::edge_juggle::frame(a0) };
-         unsafe { crate::runtime::features::hitbox::frame(a0) };",
+        "unsafe { super::edge_juggle::frame(a0, origin) };
+         unsafe { crate::runtime::features::hitbox::frame(a0, origin, &mut kept_cursor) };",
     );
     assert!(
         body.windows(sequence.len()).any(|calls| calls == sequence),
@@ -1073,7 +1283,9 @@ fn grounded_launch_refusal_precedes_publication_and_wake() {
     let grounded = at("if owned.launch.grounded_hit && (natives::situation_kind(accessor) != owned.prepared.ground || !natives::is_grounded(accessor)) { return Err(Error::NativeValue); }");
     assert!(grounded < at("owned.phase = Phase::Flying"));
     assert!(grounded < at("*slot = Some(owned)"));
-    assert!(grounded < at("state_natives::set_sleep(accessor, false)"));
+    assert!(at("let accessor = current(owned)?") < grounded);
+    assert!(grounded < at("change_sleep(owned, false, || active(owned))"));
+    assert!(grounded < at("tech_launch_native::launch(accessor, plan, || active(owned) == Ok(accessor)"));
 }
 
 /// Input Delay installs on its own rows: the input display's reads in its hook are behind the display's flag
@@ -1199,9 +1411,15 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     assert!(a.reach(a.graph.find(source_guard)[0]).0.contains(&row.offset));
     let hit = a.graph.find("btt_projectiles::hit")[0];
     let walker = "btt_projectiles::visit_articles";
-    let (hit_offsets, hit_boundaries) = a.reach(hit);
-    assert!(!hit_offsets.contains(&row.offset), "the accessor belongs behind the article walker");
-    assert!(hit_boundaries.contains(walker), "the hit path must reach the guarded walker");
+    for start in [hit, a.graph.find("hitbox::visit_trace_slots")[0]] {
+        let (offsets, boundaries) = a.reach(start);
+        assert!(!offsets.contains(&row.offset), "the accessor belongs behind the article walker");
+        assert!(boundaries.contains(walker), "{} must reach the guarded walker", a.graph.funcs[start].key());
+    }
+    let service = "macros::practice_frame_after";
+    assert!(a.reach(a.graph.find("cpu::on_frame")[0]).1.contains(service));
+    assert_eq!(BOUNDARIES.iter().find(|b| b.function == service).unwrap().owner, Some(Feature::NamedMacros));
+    assert!(a.reach(a.graph.find(service)[0]).0.contains(&row.offset));
     let boundary = BOUNDARIES.iter().find(|boundary| boundary.function == walker).unwrap();
     assert_eq!(boundary.owner, Some(Feature::BttProjectiles));
     assert_eq!(boundary.gate, Gate::Flag("READY"));
@@ -1209,6 +1427,27 @@ fn projectile_accessor_failure_leaves_hitbox_and_btt_melee_installed() {
     assert!(a.reach(walk).0.contains(&row.offset), "the guarded walker depends on the poisoned accessor");
     let worker = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/ui/worker.rs")).unwrap();
     assert!(worker.contains("btt_projectiles_ready: crate::runtime::features::btt_projectiles::ready()"));
+}
+
+#[test]
+fn the_entry_manager_guard_belongs_to_the_practice_service_and_pilot_that_call_it() {
+    let a = Analysis::new();
+    let row = capabilities::find("fighter_manager_get_entry").unwrap();
+    let usable = |site: &model::sites::Site| site.name != row.name;
+    let (direct, boundaries) = a.reach(a.graph.find("cpu::on_frame")[0]);
+    assert!(!direct.contains(&row.offset));
+    assert!(capabilities::unit_usable(Feature::CpuCore, &usable));
+    for (entry, owner, reader) in [
+        ("macros::practice_frame_after", Feature::NamedMacros, "recorder::body_of_while"),
+        ("p1::incoming", Feature::P1Cpu, "p1::player_body"),
+    ] {
+        assert!(boundaries.contains(entry), "{entry}");
+        assert_eq!(BOUNDARIES.iter().find(|b| b.function == entry).unwrap().owner, Some(owner));
+        let chain = witness(&a, a.graph.find(entry)[0], row.offset);
+        assert!(chain.iter().any(|f| f == reader), "{entry}: {chain:?}");
+        assert_eq!(chain.last().map(String::as_str), Some("natives::fighter_entry"));
+        assert_eq!(capabilities::blocked_by(owner, &usable), Some(row.name));
+    }
 }
 
 #[test]
@@ -1265,7 +1504,7 @@ fn unbound_native_hitlag_cannot_construct_launch_adapter() {
         body.windows(wanted.len()).position(|w| w == wanted.as_slice())
             .unwrap_or_else(|| panic!("missing native hitlag admission: {snippet}"))
     };
-    assert!(at("let Some(hitlag) = HITLAG.get().copied() else { return; };") < at("Adapter::new(hitlag)"));
+    assert!(at("let Some(hitlag) = HITLAG.get().copied() else { return; };") < at("Adapter::new(hitlag, origin)"));
     let runtime = std::fs::read_to_string("src/runtime/features/tech.rs").unwrap();
     assert!(runtime.contains("static HITLAG: OnceLock<HitlagResolver> = OnceLock::new()"));
 }
@@ -1440,4 +1679,18 @@ fn mashout_boot_checks_rows_then_final_readiness_before_admission() {
     let reports = &boot[at("reports.extend(sites_mashout::SITES.iter()")..at("let blocked = |feature:")];
     assert!(reports.contains("Written::Checked") && reports.contains("Written::Skipped"));
     assert!(!reports.contains("Written::Far") && !reports.contains("Written::Near"));
+}
+
+#[test]
+fn hide_cpu_identity_availability_does_not_require_calling_the_registry() {
+    let a = Analysis::new();
+    let [probe] = a.graph.find("hide_cpu_tags::identity_grants")[..] else { panic!("Hide CPU availability"); };
+    let [reader] = a.graph.find("hide_cpu_tags::same_body")[..] else { panic!("Hide CPU identity reader"); };
+    let (query, _) = a.reach(probe);
+    let (native, _) = a.reach(reader);
+    for row in ["state_object_is_active", "state_object_module_accessor"] {
+        let offset = capabilities::find(row).unwrap().offset;
+        assert!(!query.contains(&offset), "query only checks {row}");
+        assert!(native.contains(&offset), "identity reader calls {row}");
+    }
 }

@@ -136,6 +136,13 @@ impl RoleTable {
             && self.entry_generations[usize::from(receipt.entry)] == Some(receipt.entry_generation)
     }
 
+    /// A previously admitted body must still belong to the same entry incarnation.
+    pub fn owns_accessor(&self, frame: FrameReceipt, accessor: usize) -> bool {
+        let first = usize::from(frame.entry) * 2;
+        self.current(frame) && self.slots[first..first + 2].iter().flatten()
+            .any(|body| body.receipt == frame && body.accessor == accessor)
+    }
+
     /// Publish only a frame still owned after native callbacks have completed. The scene rule is checked here; the live
     /// count (`is_cpu_role`'s `cpus`) is the frame wrapper's, which checks it before it registers a body.
     pub fn set(&mut self, receipt: FrameReceipt, accessor: usize, key: FighterKey) -> bool {

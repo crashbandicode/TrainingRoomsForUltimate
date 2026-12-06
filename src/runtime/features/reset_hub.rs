@@ -33,6 +33,7 @@ pub(crate) unsafe fn cpu_operated(fighter: usize) -> bool {
 extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize, a7: usize) -> usize {
     // SAFETY: `ORIGINAL` holds the guarded original on-init address (set by `install`).
     let original: OnInit = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
+    let origin = scene::receipt();
     let result = original(a0, a1, a2, a3, a4, a5, a6, a7);
     let _scope = HookScope::enter_hook(HookId::ResetHub);
     let entry = if a0 == 0 { -1 } else { unsafe { ((a0 + lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read() } };
@@ -46,11 +47,11 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
     // Package 6: the waiting-room practice engine records the entry the game just initialised.
     unsafe { crate::runtime::lobby::observe(a0) };
     // SAFETY: `a0` is the fighter object the game just initialised.
+    let Some(origin) = origin.filter(|s| s.scene() == crate::model::scene::Scene::Training && scene::receipt() == Some(*s)) else { return result };
     let cpu = unsafe { cpu_operated(a0) };
     // This flag currently has no writer; an unowed swap init is stopped by the owed-reset decision.
     let hot_swap = published::HOT_SWAP_IN_PROGRESS.load(Ordering::Acquire);
-    let training = scene::practice_scene() == Some(crate::model::scene::Scene::Training);
-    let role_cpu = cpu && training && unsafe {
+    let role_cpu = cpu && unsafe {
         crate::model::cpu::role::is_cpu_role(
             crate::model::cpu::role::Scene::Training,
             entry,
@@ -59,11 +60,12 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
         )
     };
     // The first eligible init with a passed reset or a newly destroyed entry consumes every cause.
-    if let Some(passed) = lra_reset::RESET_OWED.take_cause(role_cpu, training, hot_swap, entry) {
+    if let Some(passed) = lra_reset::RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(role_cpu, true, hot_swap, entry) {
+        if scene::receipt() != Some(origin) { return result; }
         // A passed L+R+A asks here unless the drill binds its own pair or already applies through a restore.
         if passed {
             use crate::model::practice_games::Game;
-            super::states::request_buffs(match super::practice::active() {
+            let roles = match super::practice::active() {
                 Some(Game::Mashout | Game::Parry | Game::GuardEdge | Game::Juggler | Game::LedgeTrap) => 0,
                 Some(Game::Btt) if super::btt::running() && !super::btt::placing() && !super::btt::starting() =>
                     super::hitbox::target_buff_roles(Game::Btt),
@@ -72,9 +74,12 @@ extern "C" fn on_init(a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
                 Some(Game::Tech | Game::Btt) => 0,
                 Some(Game::Eggs) => super::hitbox::target_buff_roles(Game::Eggs),
                 _ => super::states::BOTH,
-            });
+            };
+            if scene::receipt() != Some(origin) { return result; }
+            super::states::request_buffs_for(origin, roles);
         }
-        super::session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });
+        if scene::receipt() != Some(origin) { return result; }
+        super::session::reset(origin, if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed });
         #[cfg(feature = "diag")]
         super::stage_probe::rearm();
     }

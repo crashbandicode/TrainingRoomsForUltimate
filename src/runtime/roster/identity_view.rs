@@ -22,8 +22,8 @@
 //!   atomic set per owner; it takes no lock, allocates nothing and logs nothing. `publish` runs on the
 //!   game thread under INSTALL, before the bank's first native call for a kind on `R` (`r_handle::acquire`
 //!   for a group prefetch, since WP4),
-//!   and a kind is never withdrawn while that `R` stays the owner's: one `(R, kind)` keeps one costume
-//!   for the epoch (I2). A new `R` for the owner starts an empty set.
+//!   and a kind is never withdrawn while that R stays the owner's in the publishing practice.
+//!   A new R or a new practice starts an empty set. Stock body and header scopes use their native owner.
 
 use core::fmt;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -33,7 +33,7 @@ use crate::engine::swap::identity_view::{self as view, Header, Published, Scope,
 use crate::engine::seams::native_seams::{self, GuardOutcome};
 
 use crate::engine::seams::native_fields as fields;
-use crate::runtime::seams::seam_install;
+use crate::runtime::{scene, seams::seam_install};
 
 /// `G = *(main+0x5324680)`; `R_e = *(G + 0xe8 + 8e)` (`0x607a9c-0x607aa8`).
 const OWNER_TABLE: usize = 0x5324680;
@@ -72,14 +72,25 @@ pub(crate) const LABELS: [&str; 18] = [
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
 
-/// One owner's published set: valid only while `r` is that owner's `R`.
+/// One owner slot. Replacements exclude overlapping readers. Within the same issuing
+/// practice and R, a publication only adds one bit and existing keys stay available.
 struct View {
+    version: AtomicU64,
+    serial: AtomicU64,
     r: AtomicUsize,
     low: AtomicU64,
     high: AtomicU64,
 }
 
-static VIEWS: [View; OWNERS] = [const { View { r: AtomicUsize::new(0), low: AtomicU64::new(0), high: AtomicU64::new(0) } }; OWNERS];
+impl View {
+    const fn new() -> Self {
+        Self {
+            version: AtomicU64::new(0), serial: AtomicU64::new(0), r: AtomicUsize::new(0),
+            low: AtomicU64::new(0), high: AtomicU64::new(0),
+        }
+    }
+}
+static VIEWS: [View; OWNERS] = [const { View::new() }; OWNERS];
 
 #[cfg(feature = "diag")]
 mod notes {
@@ -113,15 +124,28 @@ unsafe fn header(r: usize) -> Header {
     Header { kinds: [word(r, 0x58), word(r, 0x5c), word(r, 0x60)], costume: word(r, 0x64) }
 }
 
-#[inline(always)]
-fn published(r: usize, owner: u32) -> Published {
-    let Some(v) = VIEWS.get(owner as usize) else { return Published::EMPTY; };
-    if v.r.load(Ordering::Acquire) != r {
-        return Published::EMPTY;
+#[inline]
+unsafe fn native_owner(base: usize, r: usize, owner: u32) -> bool {
+    (owner as usize) < OWNERS
+        && fields::chain(base, &[OWNER_TABLE, 0xe8 + owner as usize * 8]) == Some(r)
+        && word(r, 0x54) == owner
+}
+
+#[inline]
+unsafe fn published(origin: scene::Session, base: usize, r: usize, kind: u32) -> bool {
+    let owner = word(r, 0x54);
+    let Some(slot) = VIEWS.get(owner as usize) else { return false; };
+    let version = slot.version.load(Ordering::SeqCst);
+    if version & 1 != 0 || slot.r.load(Ordering::SeqCst) != r {
+        return false;
     }
-    let set = Published::from_halves(v.low.load(Ordering::Acquire), v.high.load(Ordering::Acquire));
-    // A concurrent epoch change (a new `R` for the owner) invalidates what was read.
-    if v.r.load(Ordering::Acquire) == r { set } else { Published::EMPTY }
+    let set = Published::from_halves(slot.low.load(Ordering::SeqCst), slot.high.load(Ordering::SeqCst));
+    if !set.contains(kind) { return false; }
+    let serial = slot.serial.load(Ordering::SeqCst);
+    // The native mode may have changed before the practice clock has been polled. Both
+    // the publishing visit and the exact slot's native R must still own this request.
+    origin.serial() == serial && native_owner(base, r, owner) && scene::PRACTICE.owns(origin)
+        && slot.version.load(Ordering::SeqCst) == version
 }
 
 #[inline(always)]
@@ -137,8 +161,12 @@ unsafe fn rekey(ctx: &mut InlineCtx, site: usize, r: usize, costume_reg: usize, 
     if base == 0 || !object(r) {
         return;
     }
+    let Some(origin) = scene::receipt() else { return; };
     let h = header(r);
-    let key = view::key(scope, &h, published(r, word(r, 0x54)));
+    let key = match scope {
+        Scope::Request(kind) if !h.holds(kind) && published(origin, base, r, kind) => kind,
+        _ => view::key(scope, &h, Published::EMPTY),
+    };
     if key == h.primary() {
         return;
     }
@@ -222,6 +250,8 @@ unsafe fn worker_2(ctx: &mut InlineCtx) {
 }
 
 /// Per-kind release `0x17e8610` before the mirror release `0x17f0290`: R x19, kind w20, costume w3.
+/// The detached ledger did not acquire a mirror reference. Its own release is
+/// handled by `g68_step` and the native numeric keys, independently of w3.
 #[skyline::hook(offset = 0x17e87a4, inline)]
 unsafe fn release(ctx: &mut InlineCtx) {
     let kind = reg_w(ctx, 20);
@@ -376,33 +406,38 @@ unsafe fn item_owner(ctx: &mut InlineCtx) {
 /// The bank is about to make `kind` a body of `r` (prefetch of a detached group, a Mii group's
 /// key request): from now on every request for `kind` on `r` keys on `kind`. Call it before the
 /// first native call for that kind on `r`.
-pub(crate) unsafe fn publish(r: usize, kind: u32) {
-    if !object(r) || kind == NO_KIND {
+pub(crate) unsafe fn publish(origin: scene::Session, r: usize, kind: u32) {
+    let base = BASE.load(Ordering::Relaxed);
+    if base == 0 || !object(r) || kind == NO_KIND || scene::receipt() != Some(origin) {
         return;
     }
     let owner = word(r, 0x54);
-    let Some(v) = VIEWS.get(owner as usize) else { return; };
-    let same_epoch = v.r.load(Ordering::Acquire) == r;
-    let current = if same_epoch {
-        Published::from_halves(v.low.load(Ordering::Acquire), v.high.load(Ordering::Acquire))
+    let Some(slot) = VIEWS.get(owner as usize) else { return; };
+    if !native_owner(base, r, owner) { return; }
+    let serial = origin.serial();
+    // INSTALL serializes publishers. An epoch change starts an empty set even at
+    // the same address. An addition within an epoch changes just one of the halves.
+    let same = slot.serial.load(Ordering::SeqCst) == serial && slot.r.load(Ordering::SeqCst) == r;
+    let current = if same {
+        Published::from_halves(slot.low.load(Ordering::SeqCst), slot.high.load(Ordering::SeqCst))
     } else {
         Published::EMPTY
     };
     let next = current.with(kind);
-    if same_epoch && next == current {
-        return;
-    }
+    if next == current || !scene::PRACTICE.owns(origin) { return; }
     let (low, high) = next.halves();
-    if !same_epoch {
-        v.r.store(0, Ordering::Release);
+    if !same {
+        slot.version.fetch_add(1, Ordering::SeqCst);
+        slot.serial.store(serial, Ordering::SeqCst);
+        slot.r.store(r, Ordering::SeqCst);
     }
-    v.low.store(low, Ordering::Release);
-    v.high.store(high, Ordering::Release);
-    v.r.store(r, Ordering::Release);
+    slot.low.store(low, Ordering::SeqCst);
+    slot.high.store(high, Ordering::SeqCst);
+    if !same { slot.version.fetch_add(1, Ordering::SeqCst); }
     #[cfg(feature = "diag")]
     crate::engine::compat::logging::diagnostic(format_args!(
         "[BodyBank] identity_view publish owner={} R={:#x} kind={:#x} epoch={} published={:#x}",
-        owner, r, kind, if same_epoch { "same" } else { "new" }, next.0
+        owner, r, kind, if same { "same" } else { "new" }, next.0
     ));
 }
 
@@ -521,6 +556,25 @@ impl fmt::Display for Changes {
     }
 }
 
+/// Snapshot the active publication for diagnostics without treating the report as a key request.
+#[cfg(feature = "diag")]
+unsafe fn reported_set(base: usize, owner: u32, r: usize) -> Published {
+    let Some(slot) = VIEWS.get(owner as usize) else { return Published::EMPTY; };
+    let version = slot.version.load(Ordering::SeqCst);
+    if version & 1 != 0 || slot.r.load(Ordering::SeqCst) != r {
+        return Published::EMPTY;
+    }
+    let serial = slot.serial.load(Ordering::SeqCst);
+    let set = Published::from_halves(slot.low.load(Ordering::SeqCst), slot.high.load(Ordering::SeqCst));
+    if scene::receipt().is_some_and(|origin| origin.serial() == serial && native_owner(base, r, owner)
+        && scene::PRACTICE.owns(origin) && slot.version.load(Ordering::SeqCst) == version)
+    {
+        set
+    } else {
+        Published::EMPTY
+    }
+}
+
 /// Diag: the owner's view at a bank milestone (`[BodyBank] ready`), for the Eden rows.
 #[cfg(feature = "diag")]
 pub(crate) unsafe fn report(owner: u32, r: usize, reason: &str) {
@@ -531,6 +585,6 @@ pub(crate) unsafe fn report(owner: u32, r: usize, reason: &str) {
     let h = header(r);
     crate::engine::compat::logging::diagnostic(format_args!(
         "[BodyBank] identity_view owner={} reason={} R={:#x} header={:x?} costume={} region={} published={:#x} prepare_entry_kind_mismatch={} changed={}",
-        owner, reason, r, h.kinds, h.costume, region(base), published(r, owner).0,
+        owner, reason, r, h.kinds, h.costume, region(base), reported_set(base, owner, r).0,
         notes::KIND_MISMATCH.load(Ordering::Relaxed), Changes));
 }

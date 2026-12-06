@@ -187,7 +187,7 @@ impl FrameStep {
             self.held_for = 0;
             self.due = true;
         } else if held {
-            self.held_for = self.held_for.saturating_add(1);
+            self.held_for = self.held_for.saturating_add(1).min(HOLD_RUN);
             if self.held_for >= HOLD_RUN {
                 self.due = true;
             }
@@ -202,15 +202,15 @@ impl FrameStep {
     }
 
     /// The due bit of `bits`.
-    pub const DUE: u32 = 1 << 8;
+    pub const DUE: u8 = 1 << 7;
 
     /// The step state as one word (the runtime keeps it in an atomic) and back.
-    pub const fn bits(self) -> u32 {
-        self.held_for as u32 | if self.due { Self::DUE } else { 0 }
+    pub const fn bits(self) -> u8 {
+        self.held_for | if self.due { Self::DUE } else { 0 }
     }
 
-    pub const fn from_bits(bits: u32) -> Self {
-        Self { held_for: bits as u8, due: bits & Self::DUE != 0 }
+    pub const fn from_bits(bits: u8) -> Self {
+        Self { held_for: bits & !Self::DUE, due: bits & Self::DUE != 0 }
     }
 }
 
@@ -305,6 +305,11 @@ pub struct PassNow {
 /// of any kind (a slot, a hit's slow), and the scheduler between passes.
 pub const fn pass_allowed(now: PassNow) -> bool {
     now.live && now.in_practice && !now.ui_busy && now.paused == 0 && now.current_n == 1 && now.target_n == 1 && now.phase_word == u32::MAX
+}
+
+/// A task may synchronously replace the practice, scheduler, or phase it was lent.
+pub fn owns_phase(lent: Option<u32>, owns_scheduler: impl FnOnce() -> bool, current: impl FnOnce() -> u32) -> bool {
+    lent.is_some_and(|phase| owns_scheduler() && current() == phase)
 }
 
 /// The native addresses the runtime forms, each decoded from the guarded words by the host tests.
@@ -534,6 +539,7 @@ pub fn run_pass(
         return pass;
     }
     for phase in 0..sched::PHASES {
+        if !live() { return pass; }
         let plan = plan_phases(mem, s, phase..phase + 1, skip_tick, Some(&mut *buf));
         if plan.broken != 0 {
             return pass;
@@ -546,7 +552,7 @@ pub fn run_pass(
             pass.ticked += 1;
         }
     }
-    pass.whole = true;
+    pass.whole = live();
     pass
 }
 

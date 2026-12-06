@@ -1,14 +1,9 @@
-//! The fork's `training::character_specific`, as far as the roster cycle's character items use it: the table of the 39 grantable
-//! items and the turnip face override. Our code: the table is SPEC-state-04 section 2.1 (item kind, owner fighter, variation per
-//! entry, in the order of `engine::items::character_items::ITEM_NAMES`); the face override is package 3's (the sixteen turnip
-//! probability hooks read it).
+//! Character items' grantable item table, in the order of the save-state item choices (SPEC-state-04 §2.1).
 
 pub(crate) mod items {
     use std::sync::LazyLock;
 
     use smash::lib::lua_const::*;
-
-    use crate::runtime::compat::sync::{Assignable, Readable};
 
     /// One grantable item: the fighter that owns it, its item kind (`None` for the article kinds, whose generator the grant uses:
     /// the turnips and the banana) and its variation (`None` is variation 0). Each value is a game constant resolved on first use.
@@ -133,24 +128,6 @@ pub(crate) mod items {
                 kind.map_or_else(|| "kind=article".to_string(), value),
                 variation.map_or_else(|| "variation=none".to_string(), value),
             ));
-        }
-    }
-
-    /// The turnip face the next generated turnip is forced to (1..=8), `None` for the game's own roll: package 3's override.
-    pub struct TurnipChosen;
-    pub static TURNIP_CHOSEN: TurnipChosen = TurnipChosen;
-
-    impl Readable for TurnipChosen {
-        type Value = Option<u32>;
-        fn read_value(&self) -> Option<u32> {
-            crate::runtime::features::state_restore::chosen_face()
-        }
-    }
-
-    impl Assignable for TurnipChosen {
-        type Value = Option<u32>;
-        fn assign_value(&self, face: Option<u32>) {
-            crate::runtime::features::state_restore::set_chosen_face(face);
         }
     }
 }

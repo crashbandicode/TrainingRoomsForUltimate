@@ -18,6 +18,8 @@ pub mod parry_saved;
 pub mod effect_texture;
 pub mod external;
 pub mod facts;
+use crate::runtime::hook_tls::DRAW_STAMP;
+pub(crate) mod draw_scope;
 pub mod hud;
 pub mod input;
 pub mod menu_app;

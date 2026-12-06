@@ -1161,27 +1161,46 @@ struct Provisional {
     load: bool,
 }
 
-/// The helper: game-owned capture, target and attempts. The HUD borrows its static storage.
+/// The fighter model owns capture, target and attempts. The HUD reads the published `Hud` value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Helper {
+    pub(crate) hud: Hud,
     capture: Capture,
     pub(crate) retained_owner: CaptureOwner,
     /// Links captured so far (wrapping; a clear keeps it): Make combo saves only an exchange captured after it began.
     seen: u32,
+    provisional: [Option<Provisional>; PRESS_BITS.len()],
+    pending_load: bool,
+    input: InputCapture,
+}
+
+/// The subset of the authoritative combo state that the HUD draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hud {
     target: Option<Combo>,
     attempt: Option<Attempt>,
     results: [Option<Summary>; RESULTS],
     streak: u16,
     best: u8,
-    provisional: [Option<Provisional>; PRESS_BITS.len()],
-    pending_load: bool,
     settings: Settings,
-    input: InputCapture,
+}
+
+impl Hud {
+    pub const EMPTY: Self = Self {
+        target: None, attempt: None, results: [None; RESULTS],
+        streak: 0, best: 0, settings: Settings::factory(),
+    };
+}
+
+impl core::ops::Deref for Helper {
+    type Target = Hud;
+    fn deref(&self) -> &Hud { &self.hud }
 }
 
 impl Helper {
     pub(crate) const fn new() -> Self {
         Self {
+            hud: Hud::EMPTY,
             retained_owner: CaptureOwner::UNKNOWN,
             capture: Capture {
                 exchange: 0,
@@ -1194,26 +1213,20 @@ impl Helper {
                 frame: 0,
             },
             seen: 0,
-            target: None,
-            attempt: None,
-            results: [None; RESULTS],
-            streak: 0,
-            best: 0,
             provisional: [None; PRESS_BITS.len()],
             pending_load: false,
-            settings: Settings::factory(),
             input: InputCapture::new(),
         }
     }
 
     /// A new target (or none): the attempt and the history start over.
     pub fn set_target(&mut self, target: Option<Combo>) {
-        self.target = target;
+        self.hud.target = target;
         self.input = InputCapture::new();
-        self.attempt = None;
-        self.results = [None; RESULTS];
-        self.streak = 0;
-        self.best = 0;
+        self.hud.attempt = None;
+        self.hud.results = [None; RESULTS];
+        self.hud.streak = 0;
+        self.hud.best = 0;
         self.provisional = [None; PRESS_BITS.len()];
         self.pending_load = false;
     }
@@ -1223,20 +1236,16 @@ impl Helper {
     /// move, or the exchange closing first, ends the attempt not clean. A load asked for after an attempt still waits
     /// for the exchange to close.
     pub fn continue_with(&mut self, target: Combo) {
-        self.target = Some(target);
-        self.attempt = Some(Attempt::new(self.capture.exchange, true));
+        self.hud.target = Some(target);
+        self.hud.attempt = Some(Attempt::new(self.capture.exchange, true));
     }
 
     /// Back to the first combo of a sequence. Its attempt starts on the first link of a later exchange, as a single
     /// combo's does. A load asked for after an attempt still waits for the exchange to close.
     pub fn restart_with(&mut self, target: Option<Combo>) {
-        self.target = target;
-        self.attempt = None;
+        self.hud.target = target;
+        self.hud.attempt = None;
         self.provisional = [None; PRESS_BITS.len()];
-    }
-
-    pub fn target(&self) -> Option<&Combo> {
-        self.target.as_ref()
     }
 
     /// *Save last combo*: the open exchange when it has a link, else the one before.
@@ -1257,27 +1266,6 @@ impl Helper {
         if self.seen != before { self.retained_owner = source(); }
     }
 
-    pub fn attempt(&self) -> Option<&Attempt> {
-        self.attempt.as_ref()
-    }
-
-    /// Results, newest first.
-    pub fn results(&self) -> impl Iterator<Item = &Summary> {
-        self.results.iter().flatten()
-    }
-
-    pub fn streak(&self) -> u16 {
-        self.streak
-    }
-
-    pub fn best(&self) -> u8 {
-        self.best
-    }
-
-    pub fn settings(&self) -> Settings {
-        self.settings
-    }
-
     /// The strip's session clear (a scene change, a hot swap): an open attempt is cleared, and the capture starts over
     /// (the last combo is kept for *Save last combo*).
     pub fn clear(&mut self) -> Out {
@@ -1289,12 +1277,12 @@ impl Helper {
     /// One frame, after the strip's tracker stepped.
     pub fn step(&mut self, tracker: &Tracker, settings: Settings) -> Out {
         let mut out = Out::default();
-        self.settings = settings;
+        self.hud.settings = settings;
         if tracker.frame() < self.capture.frame {
             self.on_clear(&mut out);
         }
         self.capture.frame = tracker.frame();
-        let input_only = self.target.as_ref().is_some_and(|t| t.input_only);
+        let input_only = self.hud.target.as_ref().is_some_and(|t| t.input_only);
         let (exchange, first_hit) = tracker.exchange();
         if exchange != self.capture.exchange {
             if let Some(held) = self.capture.held.take() {
@@ -1316,7 +1304,7 @@ impl Helper {
                 self.capture.held = None;
                 self.take_link(held, tracker, exchange, &mut out);
             }
-            let aims = self.target.as_ref().is_some_and(Combo::has_aim);
+            let aims = self.hud.target.as_ref().is_some_and(Combo::has_aim);
             if !input_only && !aims && self.capture.graded != Some(link.hit) {
                 let rec = LinkRec::of(&link, tracker, self.capture.after, false);
                 self.capture.graded = Some(link.hit);
@@ -1356,7 +1344,7 @@ impl Helper {
         let first = self.capture.current.is_empty();
         self.capture.current.push(rec);
         self.seen = self.seen.wrapping_add(1);
-        if self.target.as_ref().is_some_and(|target| !target.input_only && target.has_aim()) {
+        if self.hud.target.as_ref().is_some_and(|target| !target.input_only && target.has_aim()) {
             self.on_link(rec, first, exchange, out);
         }
     }
@@ -1367,20 +1355,20 @@ impl Helper {
     }
 
     fn step_inputs_late(&mut self, snap: Snap, late: Option<Late>, out: &mut Out) {
-        if !self.settings.on {
+        if !self.hud.settings.on {
             return;
         }
-        if self.attempt.as_ref().is_some_and(|a| !a.open())
+        if self.hud.attempt.as_ref().is_some_and(|a| !a.open())
             && self
                 .input
                 .last
                 .is_some_and(|last| snap.frame.saturating_sub(last) > super::frame_strip::DROP_MAX)
         {
             self.input.restart();
-            self.attempt = None;
+            self.hud.attempt = None;
         }
-        let aims = self.target.as_ref().is_some_and(Combo::has_aim);
-        self.input.window = self.settings.tolerance;
+        let aims = self.hud.target.as_ref().is_some_and(Combo::has_aim);
+        self.input.window = self.hud.settings.tolerance;
         let amended = self.input.step_with(snap, late.unwrap_or(Late::NONE), false, aims);
         let buttons = self.input.prev.map_or(0, |prev| prev.buttons);
         if let Some(i) = self.provisional.iter().position(|entry| entry.is_some_and(|entry| {
@@ -1400,14 +1388,14 @@ impl Helper {
         let Some(start) = self.input.first else {
             return;
         };
-        if self.attempt.is_none() {
-            self.attempt = Some(Attempt::new(start, false));
+        if self.hud.attempt.is_none() {
+            self.hud.attempt = Some(Attempt::new(start, false));
         }
         for j in 0..LINKS {
             if amended & (1u16 << j) != 0 { self.regrade(j, out); }
         }
-        while let Some(attempt) = self.attempt.as_ref().filter(|a| a.open()) {
-            let target = self.target.as_ref().unwrap();
+        while let Some(attempt) = self.hud.attempt.as_ref().filter(|a| a.open()) {
+            let target = self.hud.target.as_ref().unwrap();
             let aims = target.has_aim();
             let last = attempt.len + 1 == target.len();
             let reference = target.get(attempt.len).copied().unwrap();
@@ -1427,7 +1415,7 @@ impl Helper {
                         .unwrap_or(0);
                     event.offset.saturating_add(i32::from(action::hold_band(hold))).saturating_add(shift)
                 })
-            }).max().unwrap_or(0).saturating_add(i32::from(self.settings.tolerance)).max(0);
+            }).max().unwrap_or(0).saturating_add(i32::from(self.hud.settings.tolerance)).max(0);
             // The last step waits for the special to end: an aim, or the travel kept on its press, can still come.
             if (snap.frame - start) < deadline as u32 || ((aims || target.has_travel()) && last && snap.aim.inside) {
                 break;
@@ -1445,13 +1433,13 @@ impl Helper {
                 None
             };
             let k = attempt.len;
-            let Some(grade) = input_grade(target, &self.input.combo, k, &actual, later, self.settings) else { break };
+            let Some(grade) = input_grade(target, &self.input.combo, k, &actual, later, self.hud.settings) else { break };
             // A non-final step can still receive its aim until the special ends or the next step opens.
-            if snap.aim.inside && self.input.combo.len() == k + 1 && grade.missing_only_aims(self.settings.tolerance) {
+            if snap.aim.inside && self.input.combo.len() == k + 1 && grade.missing_only_aims(self.hud.settings.tolerance) {
                 break;
             }
             self.record_grade(grade, out);
-            if self
+            if self.hud
                 .attempt
                 .is_some_and(|a| a.open() && a.len == self.input.combo.len())
             {
@@ -1461,43 +1449,43 @@ impl Helper {
     }
 
     fn regrade(&mut self, j: usize, out: &mut Out) {
-        let grade = self.target.as_ref().filter(|target| target.input_only).and_then(|target| {
-            let attempt = self.attempt.as_ref().filter(|attempt| attempt.open() && j < attempt.len)?;
+        let grade = self.hud.target.as_ref().filter(|target| target.input_only).and_then(|target| {
+            let attempt = self.hud.attempt.as_ref().filter(|attempt| attempt.open() && j < attempt.len)?;
             let previous = attempt.grades[j]?;
             let actual = self.input.combo.get(j).copied()?;
-            let mut grade = input_grade(target, &self.input.combo, j, &actual, previous.extra_aim, self.settings)?;
+            let mut grade = input_grade(target, &self.input.combo, j, &actual, previous.extra_aim, self.hud.settings)?;
             grade.extra_aim = previous.extra_aim;
             Some(grade)
         });
         let Some(grade) = grade else { return };
-        self.attempt.as_mut().unwrap().grades[j] = Some(grade);
+        self.hud.attempt.as_mut().unwrap().grades[j] = Some(grade);
         out.link = Some((j, grade));
-        if !grade.clean(self.settings.tolerance) {
+        if !grade.clean(self.hud.settings.tolerance) {
             self.resolve_open(Outcome::Completed, out);
         }
     }
 
     fn clear_attempt(&mut self, out: &mut Out) {
-        let input_only = self.target.as_ref().is_some_and(|target| target.input_only);
+        let input_only = self.hud.target.as_ref().is_some_and(|target| target.input_only);
         if input_only {
             let n = self.provisional.iter().take_while(|entry| entry.is_some()).count();
             if n > 0 {
-                self.results.copy_within(n..RESULTS, 0);
+                self.hud.results.copy_within(n..RESULTS, 0);
                 for (j, entry) in self.provisional[..n].iter().enumerate() {
-                    self.results[RESULTS - n + j] = entry.unwrap().displaced;
+                    self.hud.results[RESULTS - n + j] = entry.unwrap().displaced;
                 }
                 let oldest = self.provisional[n - 1].unwrap();
-                self.streak = oldest.streak;
-                self.best = oldest.best;
+                self.hud.streak = oldest.streak;
+                self.hud.best = oldest.best;
                 self.provisional = [None; PRESS_BITS.len()];
             }
         }
-        let gesture_only = input_only && self.attempt.as_ref().is_some_and(Attempt::open)
+        let gesture_only = input_only && self.hud.attempt.as_ref().is_some_and(Attempt::open)
             && self.input.held_only().is_some();
         if !gesture_only {
             if input_only {
                 if let Some(k) = self.input.combo.len().checked_sub(1) {
-                    if self.attempt.as_ref().is_some_and(|attempt| attempt.open() && k >= attempt.len)
+                    if self.hud.attempt.as_ref().is_some_and(|attempt| attempt.open() && k >= attempt.len)
                         && self.input.gesture_step(k)
                     {
                         self.input.combo.links[k] = None;
@@ -1505,12 +1493,12 @@ impl Helper {
                     }
                 }
             }
-            if !input_only || self.attempt.as_ref().is_none_or(|attempt| !attempt.open() || !attempt.is_empty()) {
+            if !input_only || self.hud.attempt.as_ref().is_none_or(|attempt| !attempt.open() || !attempt.is_empty()) {
                 self.resolve_open(Outcome::Cleared, out);
             }
         }
         if input_only {
-            self.attempt = None;
+            self.hud.attempt = None;
         }
         self.pending_load = false;
         self.input.restart();
@@ -1528,10 +1516,10 @@ impl Helper {
     }
 
     fn on_link(&mut self, rec: LinkRec, first: bool, exchange: u32, out: &mut Out) {
-        let Some(target) = self.target.as_ref().filter(|_| self.settings.on) else {
+        let Some(target) = self.hud.target.as_ref().filter(|_| self.hud.settings.on) else {
             return;
         };
-        let open = self
+        let open = self.hud
             .attempt
             .as_ref()
             .is_some_and(|a| a.open() && a.exchange == exchange);
@@ -1541,9 +1529,9 @@ impl Helper {
             }) {
                 return;
             }
-            self.attempt = Some(Attempt::new(exchange, false));
+            self.hud.attempt = Some(Attempt::new(exchange, false));
         }
-        let Some(attempt) = self.attempt.as_mut() else {
+        let Some(attempt) = self.hud.attempt.as_mut() else {
             return;
         };
         if attempt.junction {
@@ -1574,63 +1562,91 @@ impl Helper {
     }
 
     fn record_grade(&mut self, g: Grade, out: &mut Out) {
-        let attempt = self.attempt.as_mut().unwrap();
+        let attempt = self.hud.attempt.as_mut().unwrap();
         attempt.grades[attempt.len] = Some(g);
         out.link = Some((attempt.len, g));
         attempt.len += 1;
-        if attempt.len == self.target.as_ref().unwrap().len() || (g.input_only && !g.clean(self.settings.tolerance)) {
+        if attempt.len == self.hud.target.as_ref().unwrap().len() || (g.input_only && !g.clean(self.hud.settings.tolerance)) {
             self.resolve_open(Outcome::Completed, out);
         }
     }
 
     /// Ends the open attempt with `outcome`, records it and asks for the load after it when set.
     fn resolve_open(&mut self, outcome: Outcome, out: &mut Out) {
-        let tolerance = self.settings.tolerance;
-        let Some(total) = self.target.as_ref().map(|t| t.len()) else {
+        let tolerance = self.hud.settings.tolerance;
+        let Some(total) = self.hud.target.as_ref().map(|t| t.len()) else {
             return;
         };
-        let Some(attempt) = self.attempt.as_ref().filter(|a| a.open()) else {
+        let Some(attempt) = self.hud.attempt.as_ref().filter(|a| a.open()) else {
             return;
         };
-        let summary = summarize(attempt, total, outcome, tolerance, self.settings.match_spot);
+        let summary = summarize(attempt, total, outcome, tolerance, self.hud.settings.match_spot);
         self.record(summary, out);
     }
 
     /// Closes the open attempt with `summary`: the history, the streak, best and the load after it.
     fn record(&mut self, summary: Summary, out: &mut Out) {
         let outcome = summary.outcome;
-        let before = (self.streak, self.best, self.results[RESULTS - 1]);
-        let held = if outcome != Outcome::Cleared && self.target.as_ref().is_some_and(|target| target.input_only) {
+        let before = (self.hud.streak, self.hud.best, self.hud.results[RESULTS - 1]);
+        let held = if outcome != Outcome::Cleared && self.hud.target.as_ref().is_some_and(|target| target.input_only) {
             self.input.held_only()
         } else {
             None
         };
-        if let Some(attempt) = self.attempt.as_mut() {
+        if let Some(attempt) = self.hud.attempt.as_mut() {
             attempt.summary = Some(summary);
         }
-        self.results.copy_within(0..RESULTS - 1, 1);
-        self.results[0] = Some(summary);
+        self.hud.results.copy_within(0..RESULTS - 1, 1);
+        self.hud.results[0] = Some(summary);
         if let Some(buttons) = held {
             if self.provisional[PRESS_BITS.len() - 1].is_some_and(|entry| entry.load) { self.pending_load = true; }
             self.provisional.copy_within(0..PRESS_BITS.len() - 1, 1);
             self.provisional[0] = Some(Provisional { buttons, streak: before.0, best: before.1,
-                displaced: before.2, load: self.settings.load_after });
+                displaced: before.2, load: self.hud.settings.load_after });
         } else {
             if self.provisional.iter().flatten().any(|entry| entry.load) { self.pending_load = true; }
             self.provisional = [None; PRESS_BITS.len()];
-            if outcome != Outcome::Cleared && self.settings.load_after { self.pending_load = true; }
+            if outcome != Outcome::Cleared && self.hud.settings.load_after { self.pending_load = true; }
         }
         // Streak follows `clean`, so a non-true link still counts. Best stays the most true links in one
         // attempt (operator 2026-11-06, question 2: a single combo's best stays as today).
-        self.streak = if summary.clean {
-            self.streak.saturating_add(1)
+        self.hud.streak = if summary.clean {
+            self.hud.streak.saturating_add(1)
         } else {
             0
         };
-        self.best = self.best.max(summary.true_links);
+        self.hud.best = self.hud.best.max(summary.true_links);
         out.resolved = Some(summary);
     }
 }
+
+impl Hud {
+    pub fn target(&self) -> Option<&Combo> {
+        self.target.as_ref()
+    }
+
+    pub fn attempt(&self) -> Option<&Attempt> {
+        self.attempt.as_ref()
+    }
+
+    /// Results, newest first.
+    pub fn results(&self) -> impl Iterator<Item = &Summary> {
+        self.results.iter().flatten()
+    }
+
+    pub fn streak(&self) -> u16 {
+        self.streak
+    }
+
+    pub fn best(&self) -> u8 {
+        self.best
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings
+    }
+}
+
 
 fn missing_reason(event: Event) -> Reason {
     match event.kind {

@@ -3,64 +3,54 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::engine::library::Role;
 use crate::engine::macros::InputFrame;
 use crate::engine::rr_host::{self, Tick};
 use crate::model::flow::{self, NameStep};
 use crate::model::input_delay::MappedInputs;
 use crate::runtime::macros::named_macros::fighter_label;
+use crate::runtime::scene;
 
 pub(crate) const NAME_TOKEN: u64 = 1 << 62;
 static NAME_ASKED: AtomicBool = AtomicBool::new(false);
 const NOTICE_ID: u8 = 0x2C;
 const NOTICE_COLOR: [u8; 4] = [255, 255, 255, 255];
 
-/// A role's live fighter identity, for the take it records (`rr_host::post_record_start`).
-fn role_fighter(role: Role) -> Option<crate::model::move_names::FighterId> {
-    // SAFETY: a take start is posted from the game thread only (the chord step, the placement poll), where the
-    // role's body is live this frame.
-    unsafe {
-        let body = match role {
-            Role::Cpu => super::recorder::cpu_body(),
-            Role::Player => super::recorder::body_of(0),
-        }?;
-        let kind = ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read();
-        super::move_names::fighter_id(body.accessor, kind)
-    }
-}
-
 pub fn on_chords(session: crate::runtime::scene::Session, cpu: super::recorder::Body, record: bool, play_player: bool, play_cpu: bool) {
     if !(record || play_player || play_cpu) { return; }
     let Some(origin) = rr_host::Work::current().filter(|work| work.session == session) else { return };
-    rr_host::set_fighter_reader(role_fighter);
     // A Record that starts keeps both fighters as they are now: the start save is where the macro starts
     // (RECORDING-REDESIGN, "Start save"), and the macro keeps the recorded role's speed (PLAY-MOMENTUM).
     if record && rr_host::capture_role() == 0 {
-        // SAFETY: the chord step runs on the game thread (the AI epilogue) with the CPU body it resolved this frame.
-        let (start, fighter) = unsafe { record_start(cpu) };
-        // SAFETY: as above.
-        unsafe { seed_take_track(Some(cpu)); }
-        rr_host::post_record_start(start, fighter);
+        let Some(ticket) = rr_host::CaptureStart::issue(origin) else { return; };
+        // SAFETY: the chord step runs on the game thread with the CPU body already resolved for that chord.
+        if !unsafe { record_start(ticket, Some(cpu), None) } { return; }
     }
     if origin.live() && crate::runtime::scene::receipt() == Some(session) {
         rr_host::on_chords(record, play_player, play_cpu);
     }
 }
 
-/// A take starts: both fighters' state now, read with the capture's sampler, so the take's first frame has it.
+/// A placement supplies its accepted poses and reads both capture seeds from this pass.
 ///
 /// # Safety
-/// Game thread; `cpu` was resolved this frame.
-pub(super) unsafe fn seed_take_track(cpu: Option<super::recorder::Body>) {
-    seed_both(cpu, |slot, frame| crate::engine::macro_ui::scrub_track::TAKE.seed(slot, frame));
+/// Native game thread.
+pub(super) unsafe fn placed_record_start(ticket: rr_host::CaptureStart, start: rr_host::RecordStart) -> bool {
+    if !record_start_live(ticket) { return false; }
+    record_start(ticket, super::recorder::cpu_body(), Some(start))
 }
 
-unsafe fn seed_both(cpu: Option<super::recorder::Body>, store: impl Fn(usize, Option<crate::engine::macros::ReplayFrame>)) {
+unsafe fn seed_both(session: scene::Session, cpu: Option<super::recorder::Body>, store: impl Fn(usize, Option<crate::engine::macros::ReplayFrame>)) {
+    if scene::receipt() != Some(session) { return; }
     for (slot, body) in [super::recorder::body_of(0), cpu].into_iter().enumerate() {
-        let frame = body.map(|body| {
+        if scene::receipt() != Some(session) { return; }
+        let frame = if let Some(body) = body {
+            let actor = super::placement::Actor { origin: session, accessor: body.accessor, object: body.object_id };
+            if !actor.live() { return; }
             let module = &mut *(body.accessor as *mut smash::app::BattleObjectModuleAccessor);
-            crate::runtime::macros::replay_capture::state(module)
-        });
+            let Some(frame) = crate::runtime::macros::replay_capture::state_if_current(module, &|| actor.live()) else { return; };
+            Some(frame)
+        } else { None };
+        if scene::receipt() != Some(session) { return; }
         store(slot, frame);
     }
 }
@@ -81,11 +71,44 @@ pub fn capturing() -> bool {
 ///
 /// # Safety
 /// Game thread; `cpu` was resolved this frame.
-unsafe fn record_start(cpu: super::recorder::Body) -> (rr_host::RecordStart, Option<crate::model::move_names::FighterId>) {
-    let player = super::recorder::body_of(0);
-    let start = rr_host::RecordStart::at_chord([live_body(player), live_body(Some(cpu))]);
-    let fighter = player.and_then(|body| super::move_names::fighter_id(body.accessor, start.poses[0].fighter_kind));
-    (start, fighter)
+unsafe fn record_start(ticket: rr_host::CaptureStart, cpu: Option<super::recorder::Body>, placed: Option<rr_host::RecordStart>) -> bool {
+    if !record_start_live(ticket) { return false; }
+    let bodies = [super::recorder::body_of(0), cpu];
+    let mut poses = [None; 2];
+    let mut identities = [None; 2];
+    let mut seeds = [None; 2];
+    for (slot, body) in bodies.into_iter().enumerate() {
+        let Some(body) = body else { continue; };
+        let live = || record_body_live(ticket, body);
+        if !live() { return false; }
+        if placed.is_none() {
+            poses[slot] = live_body(body, &live);
+            if poses[slot].is_none() { return false; }
+        }
+        let kind = ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read();
+        identities[slot] = super::move_names::fighter_id(body.accessor, kind);
+        if !live() { return false; }
+        let module = &mut *(body.accessor as *mut smash::app::BattleObjectModuleAccessor);
+        seeds[slot] = crate::runtime::macros::replay_capture::state_if_current(module, &live);
+        if seeds[slot].is_none() { return false; }
+    }
+    if !bodies.into_iter().flatten().all(|body| record_body_live(ticket, body)) || !record_start_live(ticket) {
+        return false;
+    }
+    let start = placed.unwrap_or_else(|| rr_host::RecordStart::at_chord(poses));
+    rr_host::post_record_start_for(ticket, start, identities, seeds)
+}
+
+fn record_start_live(ticket: rr_host::CaptureStart) -> bool {
+    ticket.capture_start_live()
+        && crate::runtime::scene::receipt() == Some(ticket.owner_session())
+        && ticket.capture_start_live()
+}
+
+unsafe fn record_body_live(ticket: rr_host::CaptureStart, body: super::recorder::Body) -> bool {
+    record_start_live(ticket)
+        && super::placement::Actor { origin: ticket.owner_session(), accessor: body.accessor, object: body.object_id }.live()
+        && ticket.capture_start_live()
 }
 
 /// A role body's kind, pose and summed speed, read from the game now (`None` without a body). The kind is the fighter
@@ -95,35 +118,56 @@ unsafe fn record_start(cpu: super::recorder::Body) -> (rr_host::RecordStart, Opt
 ///
 /// # Safety
 /// Game thread; `body` was resolved this frame.
-unsafe fn live_body(body: Option<super::recorder::Body>) -> Option<(rr_host::StartPose, (f32, f32))> {
+unsafe fn live_body(body: super::recorder::Body, live: &impl Fn() -> bool) -> Option<(rr_host::StartPose, (f32, f32))> {
     use crate::runtime::game::natives;
-    let body = body?;
     let at = body.accessor;
+    let fighter_kind = ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read();
+    let situation_kind = natives::situation_kind(at);
+    if !live() { return None; }
+    let x = natives::pos_x(at);
+    if !live() { return None; }
+    let y = natives::pos_y(at);
+    if !live() { return None; }
+    let percent = natives::damage(at, 0);
+    if !live() { return None; }
+    let lr = natives::lr(at);
+    if !live() { return None; }
+    let (speed_x, speed_y) = fighter_speed_while(at, live).unwrap_or_default();
+    if !live() { return None; }
     let pose = rr_host::StartPose {
-        fighter_kind: ((body.fighter + super::recorder::FIGHTER_KIND_FIELD) as *const i32).read(),
-        situation_kind: natives::situation_kind(at),
-        x: natives::pos_x(at),
-        y: natives::pos_y(at),
-        percent: natives::damage(at, 0),
-        lr: natives::lr(at),
+        fighter_kind, situation_kind, x, y, percent, lr,
         start_state: crate::model::state::record::StartState::Standard,
     };
-    let (x, y) = fighter_speed(at).unwrap_or_default();
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
-    Some((pose, (finite(x), finite(y))))
+    Some((pose, (finite(speed_x), finite(speed_y))))
 }
 
 /// The named-macro kinetic guards also cover these reads on a current training body.
 pub(super) unsafe fn fighter_speed(accessor: usize) -> Option<(f32, f32)> {
+    let origin = scene::receipt()?;
+    let actor = super::placement::Actor::from_live_accessor(origin, accessor)?;
+    fighter_speed_while(accessor, &|| actor.live())
+}
+
+pub(super) unsafe fn fighter_speed_while(accessor: usize, live: &dyn Fn() -> bool) -> Option<(f32, f32)> {
     use smash::app::{lua_bind::KineticModule, BattleObjectModuleAccessor};
     use smash::lib::lua_const::KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN;
     if !crate::runtime::macros::ready() || accessor == 0 {
         return None;
     }
     let module = accessor as *mut BattleObjectModuleAccessor;
-    let x = KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN);
-    let y = KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN);
+    let x = crate::model::state::read_while_current(live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?;
+    let y = crate::model::state::read_while_current(live, || KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN))?;
     Some((x, y))
+}
+
+#[inline(never)]
+unsafe fn playback_actor(session: scene::Session, slot: usize) -> Option<super::placement::Actor> {
+    let live = || scene::receipt() == Some(session);
+    let entry = if slot == 0 { 0 } else { i32::from(super::cpu::primary_entry_now()) };
+    let body = super::recorder::body_of_while(entry, &live)?;
+    let actor = super::placement::Actor { origin: session, accessor: body.accessor, object: body.object_id };
+    (actor.live() && super::states::fighter_accessor(slot) == body.accessor).then_some(actor)
 }
 
 /// PLAY-MOMENTUM (primary 2026-11-08 23:03Z, reading (b)): on the game frame a run's first input after its warp is
@@ -133,9 +177,10 @@ pub(super) unsafe fn fighter_speed(accessor: usize) -> Option<(f32, f32)> {
 ///
 /// # Safety
 /// Game thread.
-unsafe fn apply_start_speed(role: crate::engine::library::Role) {
+unsafe fn apply_start_speed(session: scene::Session, role: crate::engine::library::Role) {
     use smash::app::{lua_bind::*, BattleObjectModuleAccessor};
     use smash::lib::lua_const::*;
+    if scene::receipt() != Some(session) { return; }
     let Some(start) = rr_host::take_start_speed(role) else { return };
     // The kinetic rows (kinetic_get_energy and the two set_speed thunks) are the named-macro unit's (R2-1).
     if !crate::runtime::macros::ready() {
@@ -145,31 +190,33 @@ unsafe fn apply_start_speed(role: crate::engine::library::Role) {
         crate::engine::library::Role::Player => 0,
         crate::engine::library::Role::Cpu => 1,
     };
-    let accessor = super::states::fighter_accessor(slot);
-    if accessor == 0 {
-        return;
-    }
-    let module = accessor as *mut BattleObjectModuleAccessor;
-    let x = start.speed.0 * start.facing * PostureModule::lr(module);
-    let air = StatusModule::situation_kind(module) == *SITUATION_KIND_AIR;
+    let Some(actor) = playback_actor(session, slot) else { return; };
+    let live = || actor.live();
+    use crate::model::state::read_while_current;
+    let module = actor.accessor as *mut BattleObjectModuleAccessor;
+    let Some(lr) = read_while_current(&live, || PostureModule::lr(module)) else { return; };
+    let x = start.speed.0 * start.facing * lr;
+    let Some(situation) = read_while_current(&live, || StatusModule::situation_kind(module)) else { return; };
+    let air = situation == *SITUATION_KIND_AIR;
     if air {
-        set_normal_speed(module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL, x);
+        set_normal_speed(actor, module, *FIGHTER_KINETIC_ENERGY_ID_CONTROL, x);
+        if !live() { return; }
         let gravity = KineticModule::get_energy(module, *FIGHTER_KINETIC_ENERGY_ID_GRAVITY)
             as *mut smash::app::FighterKineticEnergyGravity;
-        if !gravity.is_null() {
+        if !gravity.is_null() && live() {
             FighterKineticEnergyGravity::set_speed(gravity, start.speed.1);
         }
     } else {
-        set_normal_speed(module, *FIGHTER_KINETIC_ENERGY_ID_MOTION, x);
+        set_normal_speed(actor, module, *FIGHTER_KINETIC_ENERGY_ID_MOTION, x);
     }
     #[cfg(feature = "diag")]
     {
         crate::runtime::diag_log::diagnostic(format_args!(
             "[RecordingHost] start_speed slot={slot} air={air} x={x} y={} pos_x={} sum_x={} sum_y={}",
             start.speed.1,
-            PostureModule::pos_x(module),
-            KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-            KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)
+            read_while_current(&live, || PostureModule::pos_x(module)).unwrap_or(f32::NAN),
+            read_while_current(&live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)).unwrap_or(f32::NAN),
+            read_while_current(&live, || KineticModule::get_sum_speed_y(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)).unwrap_or(f32::NAN)
         ));
         OBSERVE[slot].store(8, core::sync::atomic::Ordering::Relaxed);
     }
@@ -185,7 +232,7 @@ static OBSERVE: [core::sync::atomic::AtomicU8; 2] = [const { core::sync::atomic:
 /// # Safety
 /// Game thread.
 #[cfg(feature = "diag")]
-unsafe fn observe_start(role: crate::engine::library::Role) {
+unsafe fn observe_start(session: scene::Session, role: crate::engine::library::Role) {
     use smash::app::{lua_bind::*, BattleObjectModuleAccessor};
     use smash::lib::lua_const::KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN;
     let slot = match role {
@@ -193,54 +240,58 @@ unsafe fn observe_start(role: crate::engine::library::Role) {
         crate::engine::library::Role::Cpu => 1,
     };
     let left = OBSERVE[slot].load(core::sync::atomic::Ordering::Relaxed);
-    let accessor = super::states::fighter_accessor(slot);
-    if left == 0 || accessor == 0 || !crate::runtime::macros::ready() {
+    if left == 0 || !crate::runtime::macros::ready() {
         return;
     }
+    let Some(actor) = playback_actor(session, slot) else { return; };
+    let live = || actor.live();
+    use crate::model::state::read_while_current;
+    let accessor = actor.accessor;
     OBSERVE[slot].store(left - 1, core::sync::atomic::Ordering::Relaxed);
     let module = accessor as *mut BattleObjectModuleAccessor;
     crate::runtime::diag_log::diagnostic(format_args!(
         "[RecordingHost] start_observed slot={slot} n={} pos_x={} sum_x={} status={}",
         9 - left,
-        PostureModule::pos_x(module),
-        KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN),
-        StatusModule::status_kind(module)
+        read_while_current(&live, || PostureModule::pos_x(module)).unwrap_or(f32::NAN),
+        read_while_current(&live, || KineticModule::get_sum_speed_x(module, *KINETIC_ENERGY_RESERVE_ATTRIBUTE_MAIN)).unwrap_or(f32::NAN),
+        read_while_current(&live, || StatusModule::status_kind(module)).unwrap_or(-1)
     ));
 }
 
 #[cfg(not(feature = "diag"))]
-unsafe fn observe_start(_role: crate::engine::library::Role) {}
+unsafe fn observe_start(_session: scene::Session, _role: crate::engine::library::Role) {}
 
 /// # Safety
 /// Game thread; `module` is a live fighter's accessor.
-unsafe fn set_normal_speed(module: *mut smash::app::BattleObjectModuleAccessor, energy_id: i32, x: f32) {
+unsafe fn set_normal_speed(actor: super::placement::Actor, module: *mut smash::app::BattleObjectModuleAccessor, energy_id: i32, x: f32) {
     use smash::app::lua_bind::{KineticEnergyNormal, KineticModule};
+    if !actor.live() { return; }
     let energy = KineticModule::get_energy(module, energy_id) as *mut smash::app::KineticEnergyNormal;
-    if !energy.is_null() {
+    if !energy.is_null() && actor.live() {
         KineticEnergyNormal::set_speed(energy, &smash::phx::Vector2f { x, y: 0.0 });
     }
 }
 
-pub use rr_host::{cpu_playback, cpu_playback_blocks_drill, cpu_role_after_chord, cpu_role_control, cpu_role_phase, note_load, note_mash};
+pub use rr_host::{cpu_playback, cpu_playback_blocks_drill, cpu_role_after_chord_for, cpu_role_control_for, cpu_role_phase_for, note_load, note_mash};
 pub(crate) use rr_host::player_tint;
 
 /// # Safety
 /// `out` is null or the live mapped-input record for this poll.
-pub unsafe fn cpu_role_poll(out: *mut MappedInputs) -> bool {
+pub unsafe fn cpu_role_poll_for(origin: scene::Session, out: *mut MappedInputs) -> bool {
     if out.is_null() {
         return false;
     }
-    rr_host::cpu_role_poll(unsafe { &mut *out })
+    rr_host::cpu_role_poll_for(origin, unsafe { &mut *out })
 }
 
 /// The CPU run's frame for this game frame (the AI epilogue, game thread); its first one after a warp gets the start speed.
-pub(crate) fn take_cpu_frame() -> Option<InputFrame> {
-    let frame = rr_host::take_cpu_frame_seeded(|| unsafe { seed_both(super::recorder::cpu_body(), rr_host::play_seed); });
+pub(crate) fn take_cpu_frame(session: scene::Session) -> Option<InputFrame> {
+    let frame = rr_host::take_cpu_frame_seeded(|| unsafe { seed_both(session, super::recorder::cpu_body(), rr_host::play_seed); });
     if frame.is_some() {
         // SAFETY: called from the AI epilogue on the game thread (`recorder::host_cpu`).
         unsafe {
-            observe_start(crate::engine::library::Role::Cpu);
-            apply_start_speed(crate::engine::library::Role::Cpu);
+            observe_start(session, crate::engine::library::Role::Cpu);
+            apply_start_speed(session, crate::engine::library::Role::Cpu);
         }
     }
     frame
@@ -248,10 +299,10 @@ pub(crate) fn take_cpu_frame() -> Option<InputFrame> {
 
 /// # Safety
 /// `out` is null or a live mapped-input record for this poll.
-pub unsafe fn on_player_poll(out: *mut MappedInputs) {
-    if rr_host::on_player_poll_seeded(out, || seed_both(super::recorder::cpu_body(), rr_host::play_seed)) {
-        observe_start(crate::engine::library::Role::Player);
-        apply_start_speed(crate::engine::library::Role::Player);
+pub unsafe fn on_player_poll(session: scene::Session, out: *mut MappedInputs, poll: rr_host::PlayerPoll) {
+    if rr_host::on_player_poll_seeded(out, poll, || seed_both(session, super::recorder::cpu_body(), rr_host::play_seed)) {
+        observe_start(session, crate::engine::library::Role::Player);
+        apply_start_speed(session, crate::engine::library::Role::Player);
     }
 }
 
@@ -293,10 +344,10 @@ pub fn service() {
     if !rr_host::migrated() {
         let tick = rr_host::service_at(root, &Default::default(), &rr_host::today(), player, cpu);
         if origin.live() { apply(&tick, origin); }
-        sync_bound(root);
+        sync_bound(root, origin);
         return;
     }
-    sync_bound(root);
+    sync_bound(root, origin);
     sync_slots(root);
     place_commit(root);
     // The model decides what this pass does: a take's positions, then whatever waits.
@@ -329,7 +380,7 @@ fn place_commit(root: &Path) {
 }
 
 /// Change placement: hand the save the worker read to the placement picker, as the picker shows a save.
-fn place_open(open: &rr_host::PlaceOpen) {
+fn place_open(origin: rr_host::Work, open: &rr_host::PlaceOpen) {
     use crate::model::record_place::{saved_fighter, Who};
     // As the Recording panels, by their one check: both practice fighters are there, and no record, playback or load
     // is in progress.
@@ -339,7 +390,7 @@ fn place_open(open: &rr_host::PlaceOpen) {
         return;
     }
     let [p1, cpu] = [saved_fighter(&open.pair[0]), saved_fighter(&open.pair[1])];
-    super::record_place::open_save(super::record_place::SaveOpen {
+    super::record_place::open_save(origin, super::record_place::SaveOpen {
         ticket: 0,
         save: open.save.clone(),
         relink: open.relink.clone(),
@@ -354,16 +405,17 @@ fn place_open(open: &rr_host::PlaceOpen) {
 
 /// Save writes the bound save; the save-state machine's active slot holds the bound save (RECORDING.md, "Save states
 /// only warp").
-fn sync_bound(root: &Path) {
+fn sync_bound(root: &Path, origin: rr_host::Work) {
     let course = super::btt::COURSE.state();
     #[cfg(feature = "diag")]
     rr_host::write_saved_with(root, super::writer::diag_bound_hold);
     #[cfg(not(feature = "diag"))]
     rr_host::write_saved_with(root, || {});
-    if let Some(pair) = rr_host::bound_sync(root) {
-        super::states::post_bound(pair);
+    if !origin.live() { return; }
+    if let Some((target, pair)) = rr_host::bound_sync_target(root) {
+        super::states::post_bound(origin, target, pair);
     }
-    if course & super::btt::CourseStart::MASK == super::btt::CourseStart::REBOUND {
+    if origin.live() && course & super::btt::CourseStart::MASK == super::btt::CourseStart::REBOUND {
         super::btt::COURSE.advance(course);
     }
 }
@@ -459,7 +511,7 @@ fn apply(tick: &Tick, origin: rr_host::Work) {
     }
     if let Some(id) = &tick.warp {
         if let Some(pair) = tick.warp_pair.clone() {
-            super::states::request_named_load(origin, *pair);
+            super::states::request_named_load(origin, tick.warp_make_pass, *pair);
         } else {
             let root = std::path::Path::new(crate::model::storage::ROOT);
             let saves = crate::model::store::Store::<crate::engine::library::NamedSave>::new(
@@ -467,7 +519,7 @@ fn apply(tick: &Tick, origin: rr_host::Work) {
             );
             if let Ok(save) = saves.load(id) {
                 // Edit placement's offset for the playing role (primary 2026-11-08 #70 (a)).
-                super::states::request_named_load(origin, rr_host::warp_pair(save, tick.warp_place));
+                super::states::request_named_load(origin, tick.warp_make_pass, rr_host::warp_pair(save, tick.warp_place));
             } else {
                 // No restore was asked for, so none will land.
                 rr_host::warp_landed();
@@ -475,7 +527,7 @@ fn apply(tick: &Tick, origin: rr_host::Work) {
         }
     }
     if let Some(open) = &tick.place {
-        place_open(open);
+        place_open(origin, open);
     }
     for text in &tick.notices {
         super::notices::upsert(NOTICE_ID, "Recording", text, 240, NOTICE_COLOR);
@@ -504,7 +556,7 @@ pub fn service_switch_request() {
         return;
     }
     let mut newest = None;
-    SWITCH_MII.drain(|(origin, target)| { if origin.live() { newest = Some(target); } });
+    SWITCH_MII.drain(|(origin, target)| { if rr_host::Work::live(origin) { newest = Some(target); } });
     let Some(target) = newest else { return };
     let accepted = crate::runtime::roster::character_roster::mii_replay::request_named_in(&context, target);
     #[cfg(feature = "diag")]

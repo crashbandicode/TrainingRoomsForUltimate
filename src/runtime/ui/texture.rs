@@ -27,7 +27,7 @@ use crate::model::sites_u4b;
 use crate::model::sites_ui::decode_adrp_ldr;
 use crate::model::ui_texture::{self as facts, RetireQueue, TextureFacts};
 use crate::runtime::diag_log::diagnostic;
-use crate::runtime::game;
+use crate::runtime::{game, scene};
 
 /// Every guard passed; set by `install`.
 static USABLE: AtomicBool = AtomicBool::new(false);
@@ -120,6 +120,7 @@ pub unsafe fn load(hash: u64) -> Option<Texture> {
     let find: FindHandle = core::mem::transmute::<usize, FindHandle>(at(sites_u4::UI_TEX_FIND_HANDLE_OFFSET));
     let make: Make = core::mem::transmute::<usize, Make>(at(sites_u4::UI_TEX_MAKE_OFFSET));
     let mut handle = facts::HANDLE_NONE;
+    if !scene::layout_write_admitted() { return None; }
     find(&mut handle, hash);
     if handle == facts::HANDLE_NONE {
         return None;
@@ -127,7 +128,8 @@ pub unsafe fn load(hash: u64) -> Option<Texture> {
     // The lookup took a reference on the handle; the UI texture takes its own, so ours is dropped once it exists (the game's loader does
     // the same).
     let mut pair = [0usize; 2];
-    make(pair.as_mut_ptr(), &handle);
+    if scene::layout_write_admitted() { make(pair.as_mut_ptr(), &handle); }
+    // find lends a handle independently of whether this draw could still construct a texture.
     if let Some(service) = service() {
         let release_handle: ReleaseHandle = core::mem::transmute::<usize, ReleaseHandle>(at(sites_u4::UI_TEX_RELEASE_HANDLE_OFFSET));
         release_handle(service, handle);
@@ -141,7 +143,7 @@ pub unsafe fn load(hash: u64) -> Option<Texture> {
     if read_usize(texture.holder) != at(facts::HOLDER_VTABLE) || read_usize(texture.control) != at(facts::CONTROL_VTABLE) {
         return None;
     }
-    Some(texture)
+    texture.for_layout()
 }
 
 /// A UI texture over a texture view the game already built (stream u4b: the DI / SDI effect textures, which live in `ef_common.eff`'s
@@ -162,6 +164,7 @@ pub unsafe fn load_resident(view: usize, width: u16, height: u16) -> Option<Text
     let register: Register = core::mem::transmute::<usize, Register>(at(sites_u4b::UI_REGISTER_VIEW_OFFSET));
     let none = facts::HANDLE_NONE;
     let mut pair = [0usize; 2];
+    if !scene::layout_write_admitted() { return None; }
     make(pair.as_mut_ptr(), &none);
     let texture = Texture { holder: pair[0], control: pair[1] };
     if texture.holder == 0 || texture.control == 0 || texture.object().is_null() {
@@ -177,16 +180,17 @@ pub unsafe fn load_resident(view: usize, width: u16, height: u16) -> Option<Text
         return None;
     }
     let mut slot = facts::SLOT_UNSET;
-    let registered = register(&mut slot, view as *const u8, 0);
+    let registered = scene::layout_write_admitted() && register(&mut slot, view as *const u8, 0);
     if !registered {
         release(texture);
         return None;
     }
+    // A successful register transferred this slot. Complete the object's release metadata even if it retired inside register.
     ((object + facts::TEXTURE_SLOT) as *mut u64).write_unaligned(slot);
     ((object + facts::TEXTURE_WIDTH) as *mut u16).write_unaligned(width);
     ((object + facts::TEXTURE_HEIGHT) as *mut u16).write_unaligned(height);
     ((object + facts::TEXTURE_REGISTERED) as *mut u8).write_unaligned(1);
-    Some(texture)
+    texture.for_layout()
 }
 
 /// The file-resource service object (`*main+0x5332f20`), or `None` before the game created it.
@@ -204,6 +208,10 @@ unsafe fn read_usize(address: usize) -> usize {
 }
 
 impl Texture {
+    unsafe fn for_layout(self) -> Option<Self> {
+        if scene::layout_write_admitted() { Some(self) } else { release(self); None }
+    }
+
     /// The shared pointer's two words, for a holder that keeps it in atomics (the chips page: no lock on the UI thread).
     pub fn to_words(self) -> (usize, usize) {
         (self.holder, self.control)
@@ -249,6 +257,7 @@ impl Texture {
             return Readiness::Loading;
         }
         let poll: Poll = core::mem::transmute::<usize, Poll>(at(sites_u4::UI_TEX_POLL_OFFSET));
+        if !scene::layout_write_admitted() { return Readiness::Loading; }
         poll(self.object());
         if facts::is_ready(self.facts()) {
             Readiness::Ready
@@ -267,6 +276,7 @@ pub unsafe fn bind(pane: *mut Pane, texture: &Texture) -> bool {
         return false;
     }
     let bind: Bind = core::mem::transmute::<usize, Bind>(at(sites_u4::UI_TEX_BIND_OFFSET));
+    if !crate::runtime::scene::layout_write_admitted() { return false; }
     bind(pane, texture.descriptor(), 0);
     true
 }
@@ -291,6 +301,7 @@ pub unsafe fn set_picture_uv(pane: *mut Pane, uv: &[[f32; 2]; 4]) -> bool {
     if quad.is_null() {
         return false;
     }
+    if !crate::runtime::scene::layout_write_admitted() { return false; }
     quad.write(*uv);
     true
 }
@@ -304,7 +315,9 @@ pub unsafe fn unbind(pane: *mut Pane) {
         return;
     }
     let clear: Clear = core::mem::transmute::<usize, Clear>(at(sites_u4::UI_TEX_CLEAR_OFFSET));
-    clear(pane);
+    // This is the retirement of a texture already bound to the plugin's pane, even if
+    // practice just ended. Its owner holds RESOLVED; a new registration invalidates the old tree.
+    if super::tick::resolved_layout_live() { clear(pane); }
 }
 
 /// Drop the plugin's reference at once: the game's shared-pointer release (decrement; the last owner runs `on_zero_shared`, which

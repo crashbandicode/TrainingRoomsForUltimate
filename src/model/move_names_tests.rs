@@ -564,10 +564,14 @@ fn the_variant_numbers_are_fixed_and_fit_five_bits() {
 
 fn live_strip_resets_share_the_identity_invalidation_boundary() {
     let native = include_str!("../runtime/features/input_display.rs");
-    for signature in ["fn session_clear()", "fn fighter_initialised()", "fn sample_frame("] {
+    for signature in ["fn session_clear()", "fn fighter_initialised()"] {
         let body = native.split_once(signature).unwrap().1.split_once("\n}").unwrap().0;
-        assert!(body.contains("clear_live_strip("), "{signature} resets the timeline without expiring P1's identity");
+        assert!(body.contains("invalidate_strip()"), "{signature} must expire the published fighter identity");
     }
+    let invalidate = native.split_once("fn invalidate_strip()").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(invalidate.contains("PUBLISHED.set_player(None)"));
+    let sample = native.split_once("fn sample_frame(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(sample.contains("clear_live_strip(&mut tracker)") && native.contains("tracker.clear_live_strip(&PUBLISHED)"));
 }
 
 fn same_kind_after_a_strip_reset_reads_the_new_loadout() {

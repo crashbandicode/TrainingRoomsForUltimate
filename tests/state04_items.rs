@@ -4,6 +4,9 @@
 // rc.9 coverage: this file's cases run as one table (`case_table`, docs/COVERAGE-rc9.md).
 use crate::model;
 
+#[path = "../src/runtime/features/state_restore/turnip.rs"]
+mod turnip;
+
 use model::state::held_item::HeldItem;
 use model::state::ids::{Table, C};
 use model::state::items::{self, Restore, Timers, Turnip};
@@ -40,6 +43,58 @@ fn state04_face_probability_hooks() {
     assert_eq!(items::turnip_face(7), 8);
 }
 
+fn native_turnip_override_falls_through_when_its_grant_leaves_practice() {
+    use model::scene::{session::PracticeClock, Scene};
+
+    let clock = PracticeClock::new();
+    let selected = turnip::Override::new();
+    let open = || {
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        clock.current().unwrap()
+    };
+    let a = open();
+    let outer = selected.enter(&clock, a, 4).unwrap();
+    let stock_calls = std::cell::Cell::new(0);
+    let poll = |origin, n| selected.probability(&clock, origin, n, || {
+        stock_calls.set(stock_calls.get() + 1);
+        12.5
+    });
+    assert_eq!(poll(Some(a), 4), 58.0);
+    assert_eq!(poll(Some(a), 8), 0.0);
+
+    let early_exit = || -> Result<(), ()> {
+        let _inner = selected.enter(&clock, a, 8).unwrap();
+        assert_eq!(poll(Some(a), 8), 58.0);
+        assert_eq!(poll(Some(a), 4), 0.0);
+        Err(())
+    };
+    assert_eq!(early_exit(), Err(()));
+    assert_eq!(poll(Some(a), 4), 58.0);
+
+    // Native eligibility can fail while the clock still remembers A.
+    assert_eq!(poll(None, 4), 12.5);
+    assert_eq!(stock_calls.get(), 1);
+    let retirement = clock.player_destroyed().unwrap();
+    assert_eq!(poll(None, 4), 12.5);
+    clock.finish(retirement);
+
+    let b = open();
+    assert_ne!(a, b);
+    assert_eq!(poll(Some(b), 4), 12.5);
+    assert!(selected.enter(&clock, a, 6).is_none());
+    let next = selected.enter(&clock, b, 2).unwrap();
+    drop(outer);
+    assert_eq!(poll(Some(b), 2), 58.0);
+    assert_eq!(poll(Some(a), 2), 12.5);
+    drop(next);
+    assert_eq!(poll(Some(b), 2), 12.5);
+    assert_eq!(stock_calls.get(), 5);
+
+    let source = include_str!("../src/runtime/features/state_restore.rs");
+    assert!(source.contains("scene::receipt().filter(|&owner| super::states::origin_live(owner))"));
+    assert!(source.contains("TURNIP_CHOSEN.probability(&scene::PRACTICE, origin, $n, || call_original!())"));
+}
+
 fn state04_choice_of_a_held_item() {
     let ids = Table::sequential(5000);
     let kind_of = |c: C| ids.get(c);
@@ -74,6 +129,7 @@ fn case_table() {
     crate::test_table::run(&[
         ("state04_snapshot_precedence", state04_snapshot_precedence as fn()),
         ("state04_face_probability_hooks", state04_face_probability_hooks as fn()),
+        ("native_turnip_override_falls_through_when_its_grant_leaves_practice", native_turnip_override_falls_through_when_its_grant_leaves_practice as fn()),
         ("state04_choice_of_a_held_item", state04_choice_of_a_held_item as fn()),
         ("state04_wario_bike", state04_wario_bike as fn()),
     ]);

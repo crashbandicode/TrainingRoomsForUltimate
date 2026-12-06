@@ -32,8 +32,8 @@ fn spawn2_09_recorder_and_trap_share_native_timer_helper() {
     for name in ["status_kind(", "natives::get_int(", "cliff_rest_refresh(", "natives::set_int("] {
         assert!(helper.contains(name), "{name}");
     }
-    assert!(recorder.contains("maintain_cliff_rest(body.accessor)"));
-    assert!(runtime.contains("recorder::maintain_cliff_rest(cpu)"));
+    assert!(recorder.contains("maintain_cliff_rest(body.accessor, &|| actor.live())"));
+    assert!(runtime.contains("recorder::maintain_cliff_rest(cpu,"));
 }
 
 #[test]
@@ -61,11 +61,11 @@ fn spawn2_10_lift_uses_the_trap_only_write() {
         .and_then(|(_, rest)| rest.split_once("\n}")).map_or("", |(body, _)| body);
     let executor = runtime.split_once("unsafe fn execute_placement_step(")
         .and_then(|(_, rest)| rest.split_once("\n    }\n")).map_or("", |(body, _)| body);
-    let placement = lift.find("placement::lift(").expect("lift");
+    let placement = lift.find("placement::lift_for(").expect("lift");
     let decision = lift.find("clear_trap_no_catch(").expect("trap-only clear");
-    let fall = lift.find("placement::fall(").expect("fall");
+    let fall = lift.find("placement::fall_for(").expect("fall");
     assert!(placement < decision && decision < fall);
-    assert_eq!(lift.matches("placement::lift(").count(), 1);
+    assert_eq!(lift.matches("placement::lift_for(").count(), 1);
     assert!(clear.contains("trap::cliff_no_catch_write("));
     assert!(clear.contains("natives::set_int("));
     assert!(clear.contains("WORK_SET_INT_OFFSET"));
@@ -81,14 +81,16 @@ fn spawn2_12_wizard_and_round_use_one_step_executor() {
     let executor = runtime.split_once("unsafe fn execute_placement_step(")
         .and_then(|(_, rest)| rest.split_once("\n    }\n")).map_or("", |(body, _)| body);
     let wizard = frame.split_once("if let Some(wizard) = &mut run.wizard {")
-        .and_then(|(_, rest)| rest.split_once("\n    if preview.take()"))
+        .and_then(|(_, rest)| rest.split_once("\n    if pair_live() && preview.take()"))
         .map_or("", |(body, _)| body);
     let round = frame.split_once("if run.rounds.phase == Phase::Place {")
         .and_then(|(_, rest)| rest.split_once("\n    } else {"))
         .map_or("", |(body, _)| body);
     assert_eq!(frame.matches("execute_placement_step(").count(), 3);
     assert_eq!(wizard.matches("execute_placement_step(").count(), 1);
+    assert!(wizard.contains("point, true, &pair_live, &sleep);"));
     assert_eq!(round.matches("execute_placement_step(").count(), 1);
+    assert!(round.contains("point, false, &pair_live, &sleep);"));
     assert_eq!(frame.matches("run.placement.action(").count(), 1);
     assert!(!wizard.contains("run.placement.action("));
     assert!(!round.contains("run.placement.action("));

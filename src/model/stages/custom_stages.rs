@@ -397,9 +397,24 @@ impl RuleSlot {
         [self.data[0], self.extra[0]]
     }
 
-    fn holds(&self, p: u64) -> bool {
+    pub(crate) fn holds(&self, p: u64) -> bool {
         self.data[0] == p || self.extra[0] == p
     }
+}
+
+#[cfg(any(test, target_os = "switch"))]
+const PRELOAD_PENDING: u32 = 1 << 9;
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) const PRELOAD_CONSUMED: u32 = 1 << 10;
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn preload_words(initialized: bool, melee: u8, consumed: bool) -> u32 {
+    PRELOAD_PENDING | ((initialized as u32) << 8) | u32::from(melee) | if consumed { PRELOAD_CONSUMED } else { 0 }
+}
+
+#[cfg(any(test, target_os = "switch"))]
+pub(crate) fn preload_live(words: u32, initialized: bool, melee: u8, practice: bool) -> bool {
+    words != 0 && (practice || words == preload_words(initialized, melee, false))
 }
 
 /// One step for the runtime: the slot to write (rule index, value), then the game allocations to free (`free`, 0 is
@@ -684,6 +699,18 @@ impl ReadMachine {
 mod tests {
     lib_unit_tests! {
     use super::*;
+
+    fn the_stock_preload_survives_its_entry_and_returns_when_the_native_melee_changes() {
+        let pending = preload_words(true, 2, false);
+        assert!(preload_live(pending, true, 2, false));
+        assert!(preload_live(pending, true, 0x0d, true));
+        assert!(!preload_live(pending, true, 3, false));
+        let accepted = pending | PRELOAD_CONSUMED;
+        assert!(preload_live(accepted, true, 0x0d, true));
+        assert!(!preload_live(accepted, true, 2, false));
+        assert!(!preload_live(accepted, false, 0x0d, false));
+        assert!(!preload_live(0, true, 0x0d, true));
+    }
 
     fn three() -> Vec<CustomStage> {
         vec![CustomStage { id: 7, name: "Ledge Lab".into() }, CustomStage { id: 12, name: "Flat".into() },
@@ -1086,6 +1113,7 @@ mod tests {
             ("the_cycles_take_the_custom_stages_the_worker_published", the_cycles_take_the_custom_stages_the_worker_published as fn()),
             ("tr_frees_only_what_it_took_out_of_the_rule_and_gives_the_rule_back", tr_frees_only_what_it_took_out_of_the_rule_and_gives_the_rule_back as fn()),
             ("a_stage_is_read_through_the_game_one_at_a_time_and_never_over_a_game_operation", a_stage_is_read_through_the_game_one_at_a_time_and_never_over_a_game_operation as fn()),
+            ("the_stock_preload_survives_its_entry_and_returns_when_the_native_melee_changes", the_stock_preload_survives_its_entry_and_returns_when_the_native_melee_changes as fn()),
             ("held_data_is_freed_once_its_stage_is_no_longer_next", held_data_is_freed_once_its_stage_is_no_longer_next as fn()),
         ]);
     }

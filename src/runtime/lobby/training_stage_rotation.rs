@@ -88,6 +88,11 @@ pub(crate) unsafe fn resource_request(ctx: &InlineCtx, mode: crate::runtime::lob
         return;
     }
     let previous = crate::engine::seams::native_fields::read_unchecked::<u32>(descriptor, 0);
+    let mode_live = crate::runtime::lobby::custom_stages::entry_owner(mode);
+    let previous_hash = crate::engine::seams::native_fields::read_unchecked::<u64>(descriptor, 8);
+    let previous_byte = crate::engine::seams::native_fields::read_unchecked::<u8>(descriptor, 0x98);
+    let live = || mode_live() && crate::engine::seams::native_fields::read_unchecked::<u8>(descriptor, 0x98) == previous_byte && crate::engine::seams::native_fields::read_unchecked::<u32>(descriptor, 0) == previous
+        && crate::engine::seams::native_fields::read_unchecked::<u64>(descriptor, 8) == previous_hash;
     // Snapshot the setting before taking ROTATION: never nest the menu lock
     // inside the policy lock or retain it across a native callback decision.
     let enabled = enabled();
@@ -100,28 +105,30 @@ pub(crate) unsafe fn resource_request(ctx: &InlineCtx, mode: crate::runtime::lob
         Ok(Some(applied)) => {
             // rc.14: a custom stage goes into the rule first (the game's loader), and the descriptor carries the byte the
             // setter copies for stage 325 (+0x98). A refusal keeps Training's own stage (the approved fallback and notice).
-            if applied.native == crate::engine::stages::custom_stages::CUSTOM_STAGE_KIND {
+            let custom_byte = if applied.native == crate::engine::stages::custom_stages::CUSTOM_STAGE_KIND {
                 let custom = applied.selection.and_then(|s| crate::engine::stages::custom_stages::decode(s.stage));
                 let byte = match custom {
-                    Some(id) => crate::runtime::lobby::custom_stages::load(id).map_err(|why| {
-                        crate::runtime::lobby::custom_stages::refused(id, why);
+                    Some(id) => crate::runtime::lobby::custom_stages::load(id, None, &live).map(|rule| rule.byte).map_err(|why| {
+                        if live() { crate::runtime::lobby::custom_stages::refused(id, why); }
                         why
                     }),
                     // A completed Change Stage reapplied: the rule still holds that stage.
                     None => crate::runtime::lobby::custom_stages::save_byte().ok_or("custom stage rule not readable"),
                 };
                 match byte {
-                    Ok(byte) => crate::engine::seams::native_fields::write_unchecked(descriptor, 0x98, byte),
+                    Ok(byte) => Some(byte),
                     Err(why) => {
                         // Training's own stage loads: the rotation no longer knows the stage on screen.
-                        ROTATION.lock().direct_uncertain();
+                        if live() { ROTATION.lock().direct_uncertain(); }
                         log(format_args!("[TrainingRotation] custom stage not loaded, native stage kept: {why}"));
                         return;
                     }
                 }
-            }
+            } else { None };
             // Index-0 practice descriptor: the fingerprinted setter stores the
             // stage id at +0 and the package hash at +8. No other byte changes.
+            if !live() { return; }
+            if let Some(byte) = custom_byte { crate::engine::seams::native_fields::write_unchecked(descriptor, 0x98, byte); }
             crate::engine::seams::native_fields::write_unchecked(descriptor, 0, applied.native);
             crate::engine::seams::native_fields::write_unchecked(descriptor, 8, applied.hash);
             log(format_args!(

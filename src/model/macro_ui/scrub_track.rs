@@ -130,6 +130,7 @@ fn key(at: [f32; 2]) -> u64 {
 
 /// One editor's scrub state.
 pub struct Block {
+    owner: Option<crate::model::scene::session::Session>,
     pub stage: hos_lock::Mutex<crate::engine::macro_ui::scenario::StageCopy>,
     stage_active: AtomicBool,
     stage_owned: AtomicBool,
@@ -159,11 +160,24 @@ pub struct Block {
     settle: AtomicU32,
     /// Each role's hold, as the placement picker keeps one. The game thread only, with `try_lock`.
     pub holds: hos_lock::Mutex<[Option<CpuPreview>; 2]>,
+    hold_accessors: [AtomicUsize; 2],
 }
 
 impl Block {
-    pub fn new() -> Box<Self> {
+    #[cfg(test)]
+    pub fn new() -> Box<Self> { Self::for_owner(None) }
+
+    pub fn new_for(owner: crate::model::scene::session::Session) -> Box<Self> {
+        Self::for_owner(Some(owner))
+    }
+
+    pub fn owned_by(&self, owner: crate::model::scene::session::Session) -> bool {
+        self.owner == Some(owner)
+    }
+
+    fn for_owner(owner: Option<crate::model::scene::session::Session>) -> Box<Self> {
         Box::new(Self {
+            owner,
             stage: hos_lock::Mutex::new(crate::engine::macro_ui::scenario::StageCopy::new()),
             stage_active: AtomicBool::new(false),
             stage_owned: AtomicBool::new(false),
@@ -183,11 +197,20 @@ impl Block {
             moved: AtomicU32::new(0),
             settle: AtomicU32::new(0),
             holds: hos_lock::Mutex::new([None; 2]),
+            hold_accessors: [const { AtomicUsize::new(0) }; 2],
         })
     }
 
     pub fn ask(&self) -> Ask {
         self.ask.read()
+    }
+
+    pub fn hold_accessor(&self, role: usize) -> usize {
+        self.hold_accessors[role].load(Ordering::Acquire)
+    }
+
+    pub fn claim_hold_accessor(&self, role: usize, accessor: usize) {
+        self.hold_accessors[role].store(accessor, Ordering::Release);
     }
 
     pub fn stage_active(&self) -> bool { self.stage_active.load(Ordering::Acquire) }
@@ -978,8 +1001,8 @@ mod tests {
             assert_eq!(editor.scrub(), (Ask::None, Pos::None), "a playing preview holds nothing");
         }
         let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime/features/scrub_hold.rs")).unwrap_or_default();
-        assert!(runtime.contains("None => release(block, slot, &mut holds[slot], accessor),"), "a role with no point is released");
-        assert!(runtime.contains("placement::restore(accessor, hold.origin());"));
+        assert!(runtime.contains("None => release(block, slot, &mut holds[slot], actor),"), "a role with no point is released");
+        assert!(runtime.contains("placement::restore_for(accessor, hold.origin(), live);"));
     }
 
     #[test]
@@ -1019,10 +1042,16 @@ mod tests {
         let root = env!("CARGO_MANIFEST_DIR");
         let host = std::fs::read_to_string(format!("{root}/src/model/rr_host.rs")).unwrap();
         let push = host.split_once("pub fn push_capture(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(push.contains("TAKE.push(len, usize::from(side == ROLE_CPU));"));
+        assert!(push.contains("push_capture_for(side, frame, CAP_LEN.load(Ordering::Acquire) >> 32);"));
+        assert!(host.contains("push_capture_for(ROLE_PLAYER, to_frame(*out), poll.take);"));
+        let commit = host.split_once("fn push_capture_for(").unwrap().1.split_once("\n}").unwrap().0;
+        let admitted = commit.find("word >> 32 != take || CAP_ROLE.load(Ordering::Acquire) != side").unwrap();
+        let frame = commit.find("CAP_FRAMES[len].store(pack(frame)").unwrap();
+        let track = commit.find("TAKE.push(len, usize::from(side == ROLE_CPU));").unwrap();
+        assert!(admitted < frame && frame < track);
         assert!(host.contains("let track = TAKE.take(frames.len());") && host.contains("capture.set_track(track);"));
         let states = std::fs::read_to_string(format!("{root}/src/runtime/features/states.rs")).unwrap();
-        assert!(states.contains("let frame = crate::runtime::macros::replay_capture::state(")
+        assert!(states.contains("let Some(frame) = crate::runtime::macros::replay_capture::state_if_current(")
             && states.contains("if capture { crate::engine::macro_ui::scrub_track::TAKE.live(role.index(), &frame); }"));
     }
 
@@ -1292,7 +1321,7 @@ mod tests {
         assert!(editor.note_scrub(Pos::Held));
         assert_eq!(editor.view().pos, Pos::Held);
         let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime/features/scrub_hold.rs")).unwrap_or_default();
-        assert!(runtime.contains("if holds[slot].is_some_and(|hold| hold.body() != natives::battle_object_id(accessor)) {"));
+        assert!(runtime.contains("if holds[slot].is_some_and(|hold| hold.body() != actor.object || block.hold_accessor(slot) != actor.accessor) {"));
         assert!(runtime.contains("block.forget();"));
     }
 
@@ -1331,15 +1360,16 @@ mod tests {
         assert!(gate.contains("if capture || play {"));
         assert!(gate.contains("if capture { crate::engine::macro_ui::scrub_track::TAKE.live(role.index(), &frame); }"));
         assert!(gate.contains("if play { crate::engine::rr_host::play_live(role.index(), &frame); }"));
-        assert_eq!(states.matches("replay_capture::state(").count(), 1);
+        assert_eq!(states.matches("replay_capture::state_if_current(").count(), 1);
         // So a take's start reads both bodies once: its first frame has its state.
         let host = std::fs::read_to_string(format!("{root}/src/runtime/features/recording_host.rs")).unwrap();
-        assert!(host.contains("TAKE.seed(slot, frame)"));
-        assert!(host.contains("store(slot, frame);"));
+        let model = std::fs::read_to_string(format!("{root}/src/model/rr_host.rs")).unwrap();
+        assert!(model.contains("TAKE.seed(slot, frame)"));
+        assert!(host.contains("rr_host::post_record_start_for(ticket, start, identities, seeds)"));
         let chords = host.split_once("pub fn on_chords(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(chords.contains("seed_take_track(Some(cpu));"), "the Record chord seeds the take");
+        assert!(chords.contains("record_start(ticket, Some(cpu), None)"), "the Record chord seeds the take");
         let picker = std::fs::read_to_string(format!("{root}/src/runtime/features/record_place.rs")).unwrap();
-        assert!(picker.contains("super::recording_host::seed_take_track(recorder::cpu_body());"), "a placed start seeds the take");
+        assert!(picker.contains("super::recording_host::placed_record_start(ticket, pose)"), "a placed start seeds the take");
         // A fighter that never had a frame is marked absent, not a fighter of kind 0 at the origin.
         let take = TakeTrack::new();
         take.service(false, 0);
@@ -1691,9 +1721,9 @@ mod tests {
         let hold = runtime.split_once("unsafe fn hold(").map_or("", |(_, rest)| rest);
         let judged = "if block.pushed(index, generation, body, spot.at, slot.and_then(|hold| hold.displaced).map(|moved| moved.at)) {";
         let order = |texts: &[&str]| texts.iter().map(|text| hold.find(text)).collect::<Vec<_>>().windows(2).all(|pair| pair[0].is_some() && pair[0] < pair[1]);
-        assert!(order(&["block.refused(index, generation, body, spot.at)", "placement::hold_at(slot, accessor, body, spot.at, false)", judged, "state::set_lr(accessor, spot.facing);"]));
-        assert!(hold.contains(&format!("{judged}\n        release(block, index, slot, accessor);\n        return SEEN_OFF;")), "a pushed body is let go and reads off");
-        assert!(runtime.contains("Some(spot) => hold(block, generation, slot, &mut holds[slot], accessor, spot),"), "the request the callback read");
+        assert!(order(&["block.refused(index, generation, body, spot.at)", "placement::hold_at(slot, accessor, body, spot.at, false, &live, &sleep)", judged, "state::set_lr(accessor, spot.facing);"]));
+        assert!(hold.contains(&format!("{judged}\n        release(block, index, slot, actor);\n        return SEEN_OFF;")), "a pushed body is let go and reads off");
+        assert!(runtime.contains("Some(spot) => hold(block, generation, slot, &mut holds[slot], actor, spot),"), "the request the callback read");
         assert!(runtime.contains("block.point_for(ask, slot, |target| holds[target].map(|hold| hold.origin().at), |target| {"), "the group's home is the model's");
     }
 
@@ -1788,10 +1818,11 @@ mod tests {
         let read = frame.find("SLOT.with(").expect("the block is read through the slot");
         assert!(gate < read, "nothing is read outside a practice");
         assert!(!runtime.contains(".lock()"), "the fighter frame takes no blocking lock");
-        assert!(!runtime.contains("Scene::") && !runtime.contains("scene::"), "one path for Training and the room");
+        assert!(!frame.contains("Scene::"), "one pose path for Training and the room");
+        assert!(frame.contains("!block.owned_by(origin) || !actor.live()"));
         let picker = std::fs::read_to_string(format!("{root}/src/runtime/features/record_place.rs")).unwrap();
-        assert_eq!(picker.matches("super::scrub_hold::frame(slot, accessor);").count(), 1);
-        let scrub = picker.split_once("unsafe fn scrub(fighter: usize) {").unwrap().1.split_once("\n}").unwrap().0;
+        assert_eq!(picker.matches("super::scrub_hold::frame(origin, slot, accessor);").count(), 1);
+        let scrub = picker.split_once("unsafe fn scrub(origin: scene::Session, fighter: usize) {").unwrap().1.split_once("\n}").unwrap().0;
         assert!(scrub.contains("!crate::engine::macro_ui::scrub_track::SLOT.live() { return; }"), "nothing is read with no editor");
     }
     }
