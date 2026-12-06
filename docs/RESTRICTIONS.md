@@ -9,7 +9,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 - **Clip editor and replays:** `clip-cut-here-order`, `clip-no-second-fighter`, `clip-fighter-swap-wait`, `clip-fighter-refused`, `clip-fighter-loading`, `clip-fighter-by-kind`, `scrub-point-not-standable`, `scenario-other-stage`, `scenario-stage-unread`, `replay-preview-fighter`, `replay-mii-metadata`, `replay-mii-loader-build`
 - **Combos, drills and recordings:** `drill-capacity`, `combo-capacity`, `combo-file-size`, `combos-training-only`, `combo-save-wait-load`, `combo-name-online-default`, `chain-recordings-only`, `macro-start-save-missing`, `playback-slot-empty`, `drill-preview-rerecord`
 - **Save states and settings:** `state-export-invalid-settings`, `save-load-off`, `save-load-empty`, `save-load-busy`, `save-load-player-cpu`, `save-load-deluxe-page`, `save-load-gamecube-triggers`, `save-load-not-ready`
-- **Fighters, stages and loading:** `mii-class-unavailable`, `preload-wait-memory`, `reload-short-memory`, `preload-wait-pool`, `preload-failed-and-waiting`, `custom-stage-missing`, `character-swap-busy`, `hide-cpu-play`
+- **Fighters, stages and loading:** `native-request-owner`, `mii-class-unavailable`, `preload-wait-memory`, `reload-short-memory`, `preload-wait-pool`, `preload-failed-and-waiting`, `custom-stage-missing`, `character-swap-busy`, `hide-cpu-play`
 - **Mash out:** `MASH-R2-NO-END`, `MASH-R2-NO-SAVING`, `M3-T2-NATIVE-EPOCH`, `MASH-M1-MISMATCH`, `mashout-not-mashable`, `mashout-blizzard-practice`, `mashout-ganon-tech`, `M3-READER-GUARD`, `MASH-NATIVE-SLOT`, `MASH-NATIVE-END`, `MASH-RIDLEY-FIXTURE`, `mashout-sora-prep`, `MASH-TROLLEY-FLOOR`
 - **Tech practice:** `tech-wizard-preview-blocked`, `tech-wizard-preview-unavailable`, `tech-surface-unavailable-after-rebuild`, `tech-hit-damage-multiplier-unavailable`, `tech-no-launch-fits`, `tech-calibration-unmeasured`, `tech-native-observation-unavailable`
 - **Parry practice:** `parry-practice-start-save-missing`, `parry-practice-macro-missing`, `parry-practice-no-recording`, `parry-mash-ignored`
@@ -21,6 +21,7 @@ Find a restriction by subsystem, then look up its ID in the table.
 
 | ID | Message | Why | Approved |
 | --- | --- | --- | --- |
+| `native-request-owner` | Stage mode unavailable, saved Mii install retired, or waiting card unavailable | A pending native operation requires its issuing mode and live owner at the write. A changed owner or mode ends that operation. | tr-primary-4, 2026-12-06 00:12:11Z session-gate design and 07:50:36Z actuator ruling |
 | `record-place-practice` | `Stop the practice game to place fighters` | A running practice game owns the fighters, so placement does not open over it. | Operator record-placement design, R1 handoff |
 | `record-place-start` | `Not recorded · {fighter} could not start in {state}` | A placed recording does not start if readiness or the final placement check fails. | Operator record-placement design, R1 handoff |
 | `record-place-load` | `Not placed · {fighter} could not start in {state}` | Playback is stopped if the requested start cannot be synchronized; its save is retained. | Operator record-placement design, R1 handoff |

@@ -133,7 +133,8 @@ fn run_inner() {
     scene::set_lobby_active(false);
     // Package 3: the save-state slots (read once, here, on a thread with an explicit stack; the writer
     // thread keeps the file current).
-    states::init(StateSettings::from_snapshot(&loaded.menu), load_save_states(), Rng::seed_from(clock::uptime_ms().rotate_left(7), ((run as fn() as usize) as u64) ^ 0x5a7e_57a7));
+    let (slots, bound_target) = load_save_states();
+    states::init(StateSettings::from_snapshot(&loaded.menu), slots, bound_target, Rng::seed_from(clock::uptime_ms().rotate_left(7), ((run as fn() as usize) as u64) ^ 0x5a7e_57a7));
     states::start_writer();
     #[cfg(feature = "diag")]
     states::start_diag_triggers();
@@ -584,8 +585,12 @@ fn apply_diag_poison(found: &mut [GuardOutcome], state: &mut [GuardOutcome], fou
 
 /// Read `save_states.json` on its own thread (stack from `model::thread_stacks`), joined here (the settings reader's rule).
 #[inline(never)] // stream/stack: its locals live only while it runs, not in boot's frame on Skyline's 64 KiB thread
-fn load_save_states() -> SaveFile {
-    crate::runtime::threads::run_joined(ThreadId::StateLoad, states::load_file).unwrap_or_else(|_| states::load_file())
+fn load_save_states() -> (SaveFile, crate::engine::rr_host::BoundTarget) {
+    let load = || {
+        let target = crate::engine::rr_host::bound_target_at_boot(Path::new(crate::model::storage::ROOT));
+        (states::load_file(), target)
+    };
+    crate::runtime::threads::run_joined(ThreadId::StateLoad, load).unwrap_or_else(|_| load())
 }
 
 /// The CPU behaviours (package 2): the per-frame wrapper first (the facts every other piece reads),

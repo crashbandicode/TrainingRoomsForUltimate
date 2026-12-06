@@ -7,6 +7,7 @@ const START_SLOT: usize = 0x4f85e58;
 const END_SLOT: usize = 0x4f85ea8;
 static ORIGINAL_START: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_END: AtomicUsize = AtomicUsize::new(0);
+static SESSION: AtomicU64 = AtomicU64::new(0);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static LOST: AtomicBool = AtomicBool::new(false);
 
@@ -18,109 +19,92 @@ fn targets() -> [usize; 2] {
 }
 pub(super) unsafe fn reader_table(table: usize) -> bool {
     table == game::text_base() + TABLE
+        && scene::receipt().is_some_and(owns_slots)
         && INSTALLED.load(Ordering::Acquire)
         && AtomicUsize::load(slot(START_SLOT), Ordering::Acquire) == targets()[0]
         && AtomicUsize::load(slot(END_SLOT), Ordering::Acquire) == targets()[1]
 }
 
+pub(super) fn owns_slots(owner: scene::Session) -> bool {
+    SLOTS_READY.load(Ordering::Acquire) && SESSION.load(Ordering::Acquire) == owner.serial()
+}
+
+/// Only the worker writes these two static slots. Roll back exactly the words this install acquired.
+fn return_slots(count: usize) {
+    SLOTS_READY.store(false, Ordering::Release);
+    SESSION.store(0, Ordering::Release);
+    INSTALLED.store(false, Ordering::Release);
+    ARMED.store(0, Ordering::Release);
+    for (i, (offset, original)) in [(START_SLOT, 0x6b9150), (END_SLOT, 0x3f8230)].into_iter().take(count).enumerate() {
+        let found = unsafe { slot(offset) };
+        let original = game::text_base() + original;
+        if found.compare_exchange(targets()[i], original, Ordering::AcqRel, Ordering::Acquire).is_err()
+            || found.load(Ordering::Acquire) != original {
+            LOST.store(true, Ordering::Release);
+        }
+    }
+    if count != 0 {
+        crate::runtime::diag_log::diagnostic(format_args!(
+            "[Mashout] slots restored={} start={:#x} end={:#x}",
+            !LOST.load(Ordering::Acquire),
+            unsafe { slot(START_SLOT).load(Ordering::Acquire) },
+            unsafe { slot(END_SLOT).load(Ordering::Acquire) }
+        ));
+    }
+}
+
 /// Called outside every hook, before the worker lock. Foreign values are never overwritten.
 pub(super) fn service() {
-    let wanted = wanted()
-        && READY.load(Ordering::Acquire)
-        && scene::current().is_some();
+    let owner = scene::receipt().filter(|_| wanted() && READY.load(Ordering::Acquire));
+    let installed = INSTALLED.load(Ordering::Acquire);
+    let Some(owner) = owner.filter(|_| !LOST.load(Ordering::Acquire)) else {
+        if installed { return_slots(2); }
+        return;
+    };
+    let live = || scene::receipt() == Some(owner) && READY.load(Ordering::Acquire) && wanted();
+    if installed {
+        if !owns_slots(owner) || !live() { return_slots(2); return; }
+        if !unsafe { reader_table(game::text_base() + TABLE) } {
+            if live() {
+                LOST.store(true, Ordering::Release);
+                crate::runtime::diag_log::diagnostic(format_args!("[Mashout] slots ownership_lost"));
+            }
+            return_slots(2);
+        }
+        return;
+    }
     let originals = [game::text_base() + 0x6b9150, game::text_base() + 0x3f8230];
     let wrappers = targets();
-    let offsets = [START_SLOT, END_SLOT];
-    if !wanted || LOST.load(Ordering::Acquire) {
-        SLOTS_READY.store(false, Ordering::Release);
-        ARMED.store(0, Ordering::Release);
-        if INSTALLED.swap(false, Ordering::AcqRel) {
-            for i in 0..2 {
-                let found = unsafe { slot(offsets[i]) };
-                if found
-                    .compare_exchange(
-                        wrappers[i],
-                        originals[i],
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    )
-                    .is_err()
-                    || found.load(Ordering::Acquire) != originals[i]
-                {
-                    LOST.store(true, Ordering::Release);
-                }
-            }
-            crate::runtime::diag_log::diagnostic(format_args!(
-                "[Mashout] slots restored={} start={:#x} end={:#x}",
-                !LOST.load(Ordering::Acquire),
-                unsafe { AtomicUsize::load(slot(START_SLOT), Ordering::Acquire) },
-                unsafe { AtomicUsize::load(slot(END_SLOT), Ordering::Acquire) }
-            ));
-        }
-        return;
-    }
-    if INSTALLED.load(Ordering::Acquire) {
-        if unsafe { reader_table(game::text_base() + TABLE) } {
-            return;
-        }
-        SLOTS_READY.store(false, Ordering::Release);
-        ARMED.store(0, Ordering::Release);
-        LOST.store(true, Ordering::Release);
-        // Next service restores any still-owned slot, preserving the foreign replacement.
-        crate::runtime::diag_log::diagnostic(format_args!("[Mashout] slots ownership_lost"));
-        return;
-    }
     ORIGINAL_START.store(originals[0], Ordering::Release);
     ORIGINAL_END.store(originals[1], Ordering::Release);
-    let mut installed = 0;
-    for i in 0..2 {
-        let found = unsafe { slot(offsets[i]) };
-        if found
-            .compare_exchange(
-                originals[i],
-                wrappers[i],
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_err()
-            || found.load(Ordering::Acquire) != wrappers[i]
-        {
-            // Includes a readback race: rollback only exact pointers we own.
-            for j in 0..=i {
-                let _ = unsafe { slot(offsets[j]) }.compare_exchange(
-                    wrappers[j],
-                    originals[j],
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                );
-            }
+    for (i, offset) in [START_SLOT, END_SLOT].into_iter().enumerate() {
+        let found = unsafe { slot(offset) };
+        if !live() { return_slots(i); return; }
+        if found.compare_exchange(originals[i], wrappers[i], Ordering::AcqRel, Ordering::Acquire).is_err() {
             LOST.store(true, Ordering::Release);
-            break;
+            return_slots(i);
+            return;
         }
-        installed += 1;
-    }
-    let ready = installed == 2
-        && offsets
-            .iter()
-            .enumerate()
-            .all(|(i, offset)| unsafe { slot(*offset).load(Ordering::Acquire) == wrappers[i] });
-    if !ready {
-        for i in 0..2 {
-            let _ = unsafe { slot(offsets[i]) }.compare_exchange(
-                wrappers[i],
-                originals[i],
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+        if found.load(Ordering::Acquire) != wrappers[i] {
+            LOST.store(true, Ordering::Release);
+            return_slots(i + 1);
+            return;
         }
-        LOST.store(true, Ordering::Release);
     }
-    INSTALLED.store(ready, Ordering::Release);
-    SLOTS_READY.store(ready, Ordering::Release);
+    if !live() { return_slots(2); return; }
+    SESSION.store(owner.serial(), Ordering::Release);
+    INSTALLED.store(true, Ordering::Release);
+    SLOTS_READY.store(true, Ordering::Release);
+    if !live() { return_slots(2); return; }
+    if !unsafe { reader_table(game::text_base() + TABLE) } {
+        if live() { LOST.store(true, Ordering::Release); }
+        return_slots(2);
+    }
     crate::runtime::diag_log::diagnostic(format_args!(
-        "[Mashout] slots installed={ready} start={:#x} end={:#x}",
-        unsafe { AtomicUsize::load(slot(START_SLOT), Ordering::Acquire) },
-        unsafe { AtomicUsize::load(slot(END_SLOT), Ordering::Acquire) }
+        "[Mashout] slots installed={} start={:#x} end={:#x}",
+        SLOTS_READY.load(Ordering::Acquire),
+        unsafe { slot(START_SLOT).load(Ordering::Acquire) },
+        unsafe { slot(END_SLOT).load(Ordering::Acquire) }
     ));
 }
 

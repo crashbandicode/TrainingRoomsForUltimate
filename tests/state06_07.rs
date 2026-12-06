@@ -69,7 +69,7 @@ fn editor_reset_posts_b_through_foreground_press_while_waiting() {
     let after_step = reset.split("let step = lra_reset::defer_step(&mut pending, facts);").nth(1).unwrap();
     let pending_arm = after_step.split("match pending {").nth(1).unwrap()
         .split("Some(p) => {").nth(1).unwrap().split("\n        }").next().unwrap();
-    assert!(pending_arm.contains("crate::runtime::macros::post_editor_press(0, false, crate::model::chords::bit::B)"));
+    assert!(pending_arm.contains("crate::runtime::macros::post_editor_press(origin, 0, false, crate::model::chords::bit::B)"));
     assert!(pending_arm.find("post_editor_press").unwrap() < pending_arm.find("PENDING_ABORTS.store").unwrap());
     let macros = include_str!("../src/runtime/macros/mod.rs");
     let press = macros.split("fn post_editor_press(").nth(1).unwrap().split("\n}").next().unwrap();
@@ -83,7 +83,7 @@ fn reset_poll_is_consumed_before_forwarding_to_editor() {
     let input = include_str!("../src/runtime/macros/mod.rs");
     let mapping = input.split("fn on_p1_input(").nth(1).unwrap().split("\n}").next().unwrap();
     assert!(mapping.contains("use crate::runtime::features::input_delay::reset_commanded;"));
-    assert!(mapping.contains("ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(input)"));
+    assert!(mapping.contains("ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(origin, input)"));
     assert!(mapping.contains("ClipInputRoute::Consume | ClipInputRoute::Forward => {}"));
     assert!(mapping.contains("*out = crate::model::input_delay::MappedInputs::NEUTRAL"));
 }
@@ -293,7 +293,7 @@ fn state06_hub_trigger_rules() {
 
 fn owed_reset_block(source: &str) -> &str {
     source
-        .split_once("RESET_OWED.take_cause(")
+        .split_once("RESET_OWED.scope(&scene::PRACTICE, origin).take_cause(")
         .expect("on-init must consume an owed reset")
         .1
         .split_once("\n    }\n    result")
@@ -306,16 +306,16 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     let block = owed_reset_block(hub);
     assert_eq!(hub.matches("session::reset(").count(), 1);
-    assert!(block.contains("session::reset(if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed })"));
+    assert!(block.contains("session::reset(origin, if passed { super::session::Reset::Passed } else { super::session::Reset::Destroyed })"));
     let dispatch = include_str!("../src/runtime/features/session.rs")
         .split_once("pub(crate) fn reset(").unwrap().1;
     for call in [
         "btt_camera::interrupt_placement()",
-        "hub::run(Clear::TrainingReset)",
+        "hub::run(origin, Clear::TrainingReset)",
         "hitbox::eggs_reset()",
-        "mashout::reset(passed)",
+        "mashout::reset(origin, passed)",
         "btt::reset()",
-        "tech::reset()",
+        "tech::reset(origin)",
         "parry::reset()",
         "edge_juggle::restart(",
         "egg_zone::reset()",
@@ -324,13 +324,15 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
         assert!(!hub.contains(call), "{call} must be reached through the owed-reset dispatch");
     }
     let reset = include_str!("../src/runtime/features/lra_reset.rs");
-    assert_eq!(reset.matches("RESET_OWED.owe()").count(), 1);
+    assert_eq!(reset.matches("RESET_OWED.scope(&scene::PRACTICE, origin).owe()").count(), 1);
     let guarded = reset.split_once("if lra_reset::reset_passes(").expect("reset-pass gate").1;
-    assert!(guarded.split_once('}').unwrap().0.contains("RESET_OWED.owe()"));
+    assert!(guarded.split_once('}').unwrap().0.contains("RESET_OWED.scope(&scene::PRACTICE, origin).owe()"));
     let roster = include_str!("../src/runtime/roster/character_roster.rs");
     let destroy = roster.split_once("pub unsafe fn on_destroy(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(destroy.contains("let owner = read::<u32>(entry, 0xe0);\n    if crate::runtime::scene::receipt().is_some() {\n        crate::model::lra_reset::RESET_OWED.entry_destroyed(owner);\n    }"));
-    assert!(destroy.find("RESET_OWED.entry_destroyed(").unwrap() < destroy.find(".lock()").unwrap());
+    assert!(destroy.find("let owner = read::<u32>(entry, 0xe0);").unwrap() < destroy.find("destructor_dispatch()").unwrap());
+    assert!(destroy.find("destructor_dispatch()").unwrap() < destroy.find("if let Some(origin)").unwrap());
+    assert!(destroy.contains("if let Some(origin) = crate::runtime::scene::receipt() {\n        crate::model::lra_reset::RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(owner);\n    }"));
+    assert!(destroy.find("RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(").unwrap() < destroy.find(".lock()").unwrap());
 
     fn check_setters(path: &std::path::Path, pattern: &str, setters: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(path).unwrap() {
@@ -348,11 +350,11 @@ fn reset_hub_runs_the_game_resets_only_for_an_owed_reset() {
     }
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut setters = Vec::new();
-    check_setters(&src, "RESET_OWED.owe()", &mut setters);
+    check_setters(&src, "RESET_OWED.scope(&scene::PRACTICE, origin).owe()", &mut setters);
     assert_eq!(setters.len(), 1);
     assert!(setters[0].ends_with("src/runtime/features/lra_reset.rs"));
     setters.clear();
-    check_setters(&src, "RESET_OWED.entry_destroyed(", &mut setters);
+    check_setters(&src, "RESET_OWED.scope(&crate::runtime::scene::PRACTICE, origin).entry_destroyed(", &mut setters);
     assert_eq!(setters.len(), 1);
     assert!(setters[0].ends_with("src/runtime/roster/character_roster.rs"));
 }
@@ -362,10 +364,10 @@ fn mashout_attempt_survives_a_cpu_transform_init() {
     let hub = include_str!("../src/runtime/features/reset_hub.rs");
     assert!(owed_reset_block(hub).contains("session::reset("));
     let dispatch = include_str!("../src/runtime/features/session.rs").split_once("pub(crate) fn reset(").unwrap().1;
-    assert!(dispatch.contains("mashout::reset(passed)"));
+    assert!(dispatch.contains("mashout::reset(origin, passed)"));
     let mashout = include_str!("../src/runtime/features/mashout.rs");
     let reset = mashout.split_once("pub fn reset(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(reset.contains("clatter_set::release()") && reset.contains("START.fetch_max("));
+    assert!(reset.contains("clatter_set::release()") && reset.contains("START.post_max(&scene::PRACTICE, origin, if passed { START_FRESH } else { START_REBIND })"));
     assert!(mashout.contains("game.p1 != p1 || game.cpu != cpu"));
     assert!(mashout.contains("game.fail(\"Fighter changed · no grade\")"));
 }
@@ -408,6 +410,23 @@ fn state06_one_owed_reset_runs_the_hub_once_for_several_cpus() {
 fn state06_a_stage_request_alone_owes_nothing() {
     let stage = include_str!("../src/runtime/lobby/practice_stage_request.rs");
     assert!(!stage.contains("RESET_OWED"));
+}
+
+#[test]
+fn a_stage_request_and_native_ack_require_the_menu_practice_session() {
+    let stage = include_str!("../src/runtime/lobby/practice_stage_request.rs");
+    let queue = stage.split("fn queue(").nth(1).unwrap().split("pub(crate) fn depart").next().unwrap();
+    assert!(queue.contains("origin != context.origin || !PRACTICE.owns(origin)"));
+    let update = stage.split("pub(crate) unsafe fn update(").nth(1).unwrap();
+    let cache = update.find("custom_stages::service(").unwrap();
+    let admit = update.find("let Some(origin)=scene::receipt() else { return }").unwrap();
+    let retire = update.find("old.origin!=origin) { state.retire(); }").unwrap();
+    let checks: Vec<_> = update.match_indices("if scene::receipt()!=Some(origin) { return; }").collect();
+    assert_eq!(checks.len(), 2);
+    let ack = update.find("wr(scene.core+0xbc,7u32)").unwrap();
+    let publish = update.find("publish(commit,descriptor)").unwrap();
+    assert!(admit < cache && cache < retire && retire < checks[0].0 && checks[0].0 < ack);
+    assert!(ack < checks[1].0 && checks[1].0 < publish);
 }
 
 #[test]
@@ -653,10 +672,10 @@ fn recording_survives_a_cpu_transform_init() {
     if owed.take(true, true, false, 1) { recorder.stop(); }
     assert!(!recorder.active());
     let hub = include_str!("../src/runtime/hub.rs");
-    assert!(hub.contains("recorder::on_reset(cause)"));
+    assert!(hub.contains("recorder::on_reset(origin, cause)"));
     let runtime = include_str!("../src/runtime/features/recorder.rs");
     let reset = runtime.split_once("pub fn on_reset(").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(reset.contains("clear_playback(cause)") && reset.contains("stop()"));
+    assert!(reset.contains("clear_playback(cause)") && reset.contains("stop(origin)"));
 }
 
 #[test]
@@ -824,4 +843,163 @@ fn state06_hub_trigger_facts_match_the_guarded_words() {
     assert_eq!(lra_reset::ENTRY_COUNT, 8);
     assert!(sites::feature_usable(sites::Feature::ResetHub, |_| true));
     assert!(!sites::feature_usable(sites::Feature::ResetHub, |s| s.name != "is_operation_cpu"));
+}
+
+
+#[test]
+fn clip_worker_and_native_pad_require_the_originating_mapping() {
+    let port = include_str!("../src/runtime/macros/port.rs");
+    assert!(port.contains("PRACTICE.owns(event.origin) || event.revision !="));
+    assert!(port.contains("scene::receipt() != Some(origin) { return; }"));
+    let adapter = include_str!("../src/runtime/macros/mod.rs");
+    assert!(adapter.contains("scene::receipt() == Some(origin) { *out ="));
+}
+
+#[test]
+fn reset_requests_and_destroyed_entries_belong_to_their_original_training() {
+    use model::scene::{session::{PracticeClock, Request}, Scene};
+    let clock = PracticeClock::new();
+    let open = || {
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        clock.current().unwrap()
+    };
+    let first = open();
+    let resets = lra_reset::ResetOwed::new();
+    let a = resets.scope(&clock, first);
+    assert_eq!(a.take_cause(true, true, false, 1), Some(false), "the first CPU init at boot");
+    a.owe();
+    let deferred = Request::new();
+    deferred.post(&clock, first, 1);
+    let departure = clock.player_destroyed().unwrap();
+    resets.clear();
+    deferred.clear();
+    clock.finish(departure);
+    let second = open();
+    let b = resets.scope(&clock, second);
+    a.owe();
+    a.entry_destroyed(1);
+    deferred.post(&clock, first, 1);
+    assert_eq!(deferred.peek(&clock), None);
+    assert_eq!(b.take_cause(true, true, false, 1), None, "stale A reset, destructor and wait cannot reach B");
+    b.entry_destroyed(2);
+    assert_eq!(b.take_cause(true, true, false, 1), None);
+    assert_eq!(a.take_cause(true, true, false, 2), None);
+    assert_eq!(b.take_cause(true, true, false, 2), Some(false), "B's actual destroyed CPU still resets");
+    b.entry_destroyed(2);
+    b.owe();
+    assert_eq!(b.take_cause(true, true, true, 2), None);
+    assert_eq!(b.take_cause(true, true, false, 1), Some(true), "passed reset wins, consuming all causes");
+    assert_eq!(b.take_cause(true, true, false, 2), None);
+}
+
+#[test]
+fn reset_hook_rechecks_the_original_training_at_the_register_write() {
+    let hook = include_str!("../src/runtime/features/lra_reset.rs");
+    let decision = hook.split_once("let step = lra_reset::defer_step").unwrap().1;
+    assert_eq!(hook.matches("ctx.registers[8].set_x(").count(), 1);
+    let (before, after) = decision.split_once("ctx.registers[8].set_x(value)").unwrap();
+    assert!(before.contains("if scene::receipt() != Some(origin) { return; }"));
+    assert!(hook.contains("let Some(origin) = scene::receipt().filter(|s| s.scene() == crate::model::scene::Scene::Training)"));
+    assert!(hook.contains("PENDING_IN.peek(&scene::PRACTICE)"));
+    for publish in ["RESET_OWED.scope(&scene::PRACTICE, origin).owe()",
+        "post_editor_press(origin, 0, false", "post_required_for(origin,", "PENDING_IN.post(&scene::PRACTICE, origin, 1)"] {
+        assert!(after.contains(publish), "post must retain the checked reset owner: {publish}");
+    }
+}
+
+#[test]
+fn a_retiring_reset_cannot_clear_a_new_take_or_plan_and_the_first_p1_init_survives() {
+    use model::scene::{Scene, session::{PracticeClock, Request}};
+    let clock = PracticeClock::new();
+    let take = Request::new();
+    let plan = Request::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let a = clock.current().unwrap();
+    let outer = clock.reset_dispatch(a).unwrap();
+    let inner = clock.reset_dispatch(a).unwrap();
+    let end = clock.player_destroyed().unwrap();
+    clock.sample(clock.observe(), Some(Scene::Lobby), true, true);
+    clock.finish(end);
+    assert!(clock.current().is_none());
+    drop(inner);
+    assert!(clock.current().is_none());
+    drop(outer);
+    let b = clock.current().expect("the first and only native P1 init was retained");
+    assert_eq!(b.scene(), Scene::Lobby);
+    take.post(&clock, b, 1);
+    plan.post(&clock, b, 2);
+    if let Some(_late) = clock.reset_dispatch(a) {
+        take.clear();
+        plan.clear();
+    }
+    assert_eq!(take.take_for(&clock, b), Some(1));
+    assert_eq!(plan.take_for(&clock, b), Some(2));
+    let guard = clock.reset_dispatch(b).unwrap();
+    let end = clock.player_destroyed().unwrap();
+    clock.finish(end);
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    assert!(clock.player_destroyed().is_none());
+    drop(guard);
+    assert_eq!(clock.current(), None, "a destructor invalidates queued admission");
+    for destroyed_again in [false, true] {
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        let owner = clock.current().unwrap();
+        let guard = clock.reset_dispatch(owner).unwrap();
+        let end = clock.player_destroyed().unwrap();
+        let began_init = clock.observe();
+        if destroyed_again { assert!(clock.player_destroyed().is_none()); }
+        clock.finish(end);
+        drop(guard);
+        clock.sample(began_init, Some(Scene::Lobby), true, true);
+        assert_eq!(clock.current().map(|s| s.scene()), (!destroyed_again).then_some(Scene::Lobby));
+        if let Some(end) = clock.player_destroyed() { clock.finish(end); }
+    }
+}
+
+#[test]
+fn p1_destruction_holds_the_new_entry_until_the_roster_tail_returns() {
+    use model::scene::{Scene, session::PracticeClock};
+    for scene in [Scene::Training, Scene::Lobby] {
+        let clock = PracticeClock::new();
+        clock.sample(clock.observe(), Some(scene), true, true);
+        let old = clock.current().unwrap();
+        let destructor = clock.destructor_dispatch();
+        let end = clock.player_destroyed().unwrap();
+        clock.sample(clock.observe(), Some(scene), true, true);
+        clock.finish(end);
+        assert!(clock.current().is_none(), "numeric role and lease cleanup still belongs to A");
+        clock.sample(clock.observe(), Some(scene), true, false);
+        assert!(clock.current().is_none(), "a poll during the roster cleanup cannot expose B");
+        drop(destructor);
+        let fresh = clock.current().expect("the first positive P1 init is admitted without another poll");
+        assert_ne!(old, fresh);
+    }
+    let src = include_str!("../src/runtime/roster/character_roster.rs");
+    let body = src.split_once("pub unsafe fn on_destroy(").unwrap().1.split_once("\n}").unwrap().0;
+    let acquire = body.find("let _destructor = (owner == 0).then(||").unwrap();
+    for tail in ["training::practice::entry_departed(", "body_bank::on_destroy(", "if practice_departure {",
+        "sources::scene_changed()", "character_items::scene_changed()"] {
+        assert!(acquire < body.find(tail).unwrap(), "the P1 lifetime includes {tail}");
+    }
+    assert!(!body.contains("drop(_destructor)"));
+}
+
+#[test]
+fn stage_rule_publication_and_save_storage_recheck_after_native_reentry() {
+    let custom = include_str!("../src/runtime/lobby/custom_stages.rs");
+    let ordered = |mut body: &str, markers: &[&str]| {
+        for marker in markers { body = body.split_once(marker).unwrap_or_else(|| panic!("missing {marker}")).1; }
+    };
+    ordered(custom.split_once("ReadAction::Start(id) =>").unwrap().1,
+        &["if !storage_live()", "queue(h, id)", "if !storage_live()", "== Some(size)", "== id", "if !queued", "begin(h)", "if !live()"]);
+    ordered(custom.split_once("let loader: extern").unwrap().1,
+        &["if !storage_live()", "loader(h, id,", "let same = storage_live()", "if same { cleanup(h + H_STORAGE); }", "!live() || pointer_at(h + H_STORAGE) != Some(0)", "free(out[2])", "return;"]);
+    ordered(custom.split_once("pub(super) unsafe fn load(id").unwrap().1,
+        &["let live =", "base + RULE_INDEX", "apply_plan(base, plan)", "if !live()", "read_slot(base, index)",
+          "if !live() || read_slot(base, index) != current", "owner.load", "apply_plan(base, plan)", "if !live() || !owner.holds"]);
+    let request = include_str!("../src/runtime/lobby/practice_stage_request.rs");
+    ordered(request.split_once("Ok(Some(acknowledged))").unwrap().1,
+        &["!rule.current()", "scene::receipt()!=Some(origin)", "wr(scene.core+0xbc,7u32)"]);
+    ordered(request.split_once("Ok((commit,descriptor,rule))").unwrap().1,
+        &["!loan.current()", "scene::receipt()!=Some(origin)", "publish(commit,descriptor)"]);
 }

@@ -5,6 +5,11 @@ static ACCESSOR: AtomicUsize = AtomicUsize::new(0);
 static BODY: AtomicUsize = AtomicUsize::new(0);
 static READY: AtomicBool = AtomicBool::new(false);
 static REVOKED: AtomicUsize = AtomicUsize::new(0);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixtureSession;
+impl FixtureSession { pub fn serial(self) -> u64 { 1 } }
+fn frame_owned() -> bool { true }
+static TEMP_SESSION: AtomicU64 = AtomicU64::new(0);
 static TEMP_KIND: AtomicU32 = AtomicU32::new(u32::MAX);
 static ACCEPT: AtomicBool = AtomicBool::new(false);
 static REQUESTED: Published<Option<FighterLook>> = Published::new(None);
@@ -50,7 +55,7 @@ impl MappedInputs {
 fn drive(_: MappedInputs) {
     DRIVEN.fetch_add(1, Ordering::Relaxed);
 }
-fn own_result(_: u64) {}
+fn own_result(_: FixtureSession, _: u64) {}
 mod worker {
     pub enum Event {
         Cancel(u64),
@@ -156,6 +161,7 @@ mod runtime {
                 }
                 TrioFighter::from_kind(kind).map(FighterLook::relative)
             }
+            pub fn request_practice_cpu_in(_: crate::FixtureSession, look: FighterLook) -> bool { request_practice_cpu(look) }
             pub fn request_practice_cpu(look: FighterLook) -> bool {
                 crate::REQUESTED.publish(Some(look));
                 crate::REQUEST_COUNT.fetch_add(1, crate::Ordering::Relaxed);
@@ -227,7 +233,7 @@ mod states {
     pub const BOTH: u8 = 3;
     pub const CPU: u8 = 2;
     pub static ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-    pub unsafe fn request_pair_buffs(roles: u8, p1: usize, cpu: usize) {
+    pub unsafe fn request_pair_buffs_for(_: crate::FixtureSession, roles: u8, p1: usize, cpu: usize) {
         if roles == BOTH {
             assert_eq!(p1, 111);
         }
@@ -276,18 +282,22 @@ const START_REBIND: u8 = 1;
 const START_FRESH: u8 = 2;
 
 fn actual_restart_after_entry_change(game: &mut Game, start: u8) {
+    let session = FixtureSession;
     let restart = true;
     let config = game.config;
     let linked = false;
     // RESTART
 }
 unsafe fn actual_reload(game: &mut Game, p1: usize, cpu: usize, cpu_entry: usize) {
+    let session = FixtureSession;
+    let own_cpu = || { CPU_ENTRY.store(cpu_entry, Ordering::Release); OWN_CPU.store(cpu, Ordering::Release); };
     match game.step {
         // RELOAD
         _ => (),
     }
 }
 fn actual_choose_request(game: &mut Game, kind: u32, request: Request) {
+    let session = FixtureSession;
     // WANTED
     let live = runtime::roster::character_roster::observed_practice_cpu(kind, 22).unwrap();
     // CHOOSE
@@ -328,6 +338,7 @@ fn choose_recovers_an_unlinked_grounded_cpu_teeter_only() {
 }
 
 unsafe fn actual_restore(game: &mut Game, released: bool, cpu_entry: usize) {
+    let session = FixtureSession;
     let (p1, cpu) = (11, 22);
     let status = if released { 0 } else { 5 };
     let mut ids = [0u32; 16];
@@ -340,6 +351,7 @@ unsafe fn actual_restore(game: &mut Game, released: bool, cpu_entry: usize) {
     }
 }
 unsafe fn actual_covered_restore(game: &mut Game, covered: bool, released: bool, cpu_entry: usize) {
+    let session = FixtureSession;
     let (p1, cpu) = (11, 22);
     let status = if released { 0 } else { 5 };
     let mut ids = [0u32; 16];
@@ -353,6 +365,7 @@ unsafe fn actual_covered_restore(game: &mut Game, covered: bool, released: bool,
     }
 }
 unsafe fn actual_stop_frame(game: &mut Game, config: Option<()>, covered: bool, released: bool, cpu_entry: usize) {
+    let session = FixtureSession;
     let (p1, cpu) = (11, 22);
     let status = if released { 0 } else { 5 };
     let mut ids = [0u32; 16];
@@ -362,6 +375,7 @@ unsafe fn actual_stop_frame(game: &mut Game, config: Option<()>, covered: bool, 
     let start = 0;
     let restart = game.config != config;
     // RESTART
+    let own_cpu = || { CPU_ENTRY.store(cpu_entry, Ordering::Release); OWN_CPU.store(cpu, Ordering::Release); };
     // OWNERSHIP
     // COVERED
     match game.step {

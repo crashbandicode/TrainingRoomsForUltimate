@@ -223,6 +223,37 @@ pub struct Out {
     pub refused: Option<(Action, Refused)>,
 }
 
+/// One numbered Save is published only after both role callbacks finish on
+/// the same request. The queued writer then owns the completed pair.
+pub struct PairCapture<T> {
+    serial: u64,
+    first: Option<(Role, T)>,
+}
+
+impl<T> PairCapture<T> {
+    pub const fn new() -> Self { Self { serial: 0, first: None } }
+
+    pub fn begin(&mut self) {
+        self.serial = self.serial.wrapping_add(1);
+        self.first = None;
+    }
+
+    pub fn serial(&self) -> u64 { self.serial }
+
+    pub fn give(&mut self, serial: u64, role: Role, value: T) -> Option<[T; 2]> {
+        if serial != self.serial { return None; }
+        match self.first.take() {
+            Some((Role::Player, player)) if role == Role::Cpu => Some([player, value]),
+            Some((Role::Cpu, cpu)) if role == Role::Player => Some([value, cpu]),
+            _ => { self.first = Some((role, value)); None }
+        }
+    }
+}
+
+impl<T> Default for PairCapture<T> {
+    fn default() -> Self { Self::new() }
+}
+
 /// The machine: both roles' slots and the load bookkeeping.
 #[derive(Clone, Debug)]
 pub struct Machine {

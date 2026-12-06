@@ -20,6 +20,7 @@ use crate::engine::swap::source_lifetime::Holder;
 
 #[derive(Clone, Copy)]
 struct Pending {
+    origin: crate::runtime::scene::Session,
     body_id: u32,
     kind: u32,
     age: u16,
@@ -197,6 +198,7 @@ pub unsafe fn handle_cpu_operator_input(out: &mut MappedInputs, left_click: bool
 
 /// `left_click` requests role 0 (P1) and `right_click` role 1 (CPU).
 unsafe fn sample_shortcut(latch: &Mutex<ShortcutLatch>, out: &mut MappedInputs, left_click: bool, right_click: bool) {
+    let Some(origin) = crate::runtime::scene::receipt() else { return; };
     let special = out
         .buttons
         .intersects(Buttons::SPECIAL | Buttons::SPECIAL_RAW | Buttons::SPECIAL_RAW2);
@@ -231,7 +233,7 @@ unsafe fn sample_shortcut(latch: &Mutex<ShortcutLatch>, out: &mut MappedInputs, 
         bodies.map(|body| body.is_some()),
     );
     drop(shortcut);
-    if suppress {
+    if suppress && crate::runtime::scene::receipt() == Some(origin) {
         out.buttons
             .remove(Buttons::SPECIAL | Buttons::SPECIAL_RAW | Buttons::SPECIAL_RAW2);
     }
@@ -246,15 +248,14 @@ unsafe fn sample_shortcut(latch: &Mutex<ShortcutLatch>, out: &mut MappedInputs, 
         crate::engine::swap::roster_grid::Role::Cpu
     });
     let mut state = STATES[role].lock();
-    if state.pending.is_some() {
-        return;
-    }
+    if !crate::runtime::scene::PRACTICE.owns(origin) || state.pending.is_some() { return; }
     let Some(kind) = state.cycle.target(&choices, equipped(body)) else {
         drop(state);
         notice(role, "Select a Kirby hat first".into());
         return;
     };
     state.pending = Some(Pending {
+        origin,
         body_id: (*body).battle_object_id,
         kind,
         age: 0,
@@ -275,6 +276,7 @@ unsafe fn sample_shortcut(latch: &Mutex<ShortcutLatch>, out: &mut MappedInputs, 
 /// that Kirby's own body (`features::states::state_kirby_opff_hook`, the fork's `SITE_KIRBY_OPFF` call), so the
 /// CPU role's Kirby reaches its own pending request.
 pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
+    let Some(origin) = crate::runtime::scene::receipt() else { return; };
     let waiting = training::lobby::active() && training::lobby::is_waiting_scene();
     if (PENDING_ROLES.load(Ordering::Acquire) == 0 && !waiting)
         || body.is_null() || !common::is_training_mode() {
@@ -293,6 +295,7 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             state.cycle = snapshot.cycle;
             if let Some(kind) = snapshot.equipped {
                 state.pending = Some(Pending {
+                    origin,
                     body_id: (*body).battle_object_id, kind,
                     age: 0, started: false, cleared: false, leases_released: false,
                     restoring: false, lease: None,
@@ -310,6 +313,10 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
     let Some(mut pending) = state.pending else {
         return;
     };
+    if pending.origin != origin || !crate::runtime::scene::PRACTICE.owns(origin) {
+        clear_pending(role, &mut state);
+        return;
+    }
     if pending.restoring && pending.body_id == (*body).battle_object_id
         && training::save_states::is_loading() { return; }
     let identity_changed = pending.body_id != (*body).battle_object_id;
@@ -349,7 +356,8 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             state.pending = Some(pending);
             drop(state);
             // No state mutex is held across native cleanup or its listeners.
-            if let Err(reason) = sources::clear_hat_for_switch(body) {
+            if crate::runtime::scene::receipt() != Some(pending.origin) { return; }
+            if let Err(reason) = sources::clear_hat_in(pending.origin, body) {
                 clear_pending(role, &mut STATES[role].lock());
                 notice(role, reason.into());
             }
@@ -366,7 +374,7 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             use crate::model::kirby_copy_pair::{hat_step, HatStep, PAIR_KINDS};
             let kind = pending.kind;
             if hat_step(kind, pending.lease.is_some(), None) == HatStep::Prepare {
-                match sources::prepare(role, pending.kind,
+                match sources::prepare(pending.origin, role, pending.kind,
                     Holder { category: 1, id: u64::from(pending.body_id) }) {
                     Ok(Some(lease)) => pending.lease = Some(lease),
                     Ok(None) => { state.pending = Some(pending); return; }
@@ -399,7 +407,7 @@ pub unsafe fn on_frame(body: *mut app::BattleObjectModuleAccessor) {
             "[KirbyHats] request role={} kind=0x{:x} source_slot={} body=0x{:x}",
             role, pending.kind, slot, pending.body_id
         ));
-        training::charge::setup_copy_ability(body, slot, pending.kind as i32);
+        if crate::runtime::scene::receipt() == Some(pending.origin) { training::charge::setup_copy_ability(body, slot, pending.kind as i32); }
         return;
     }
     state.pending = Some(pending);
@@ -473,12 +481,14 @@ pub fn fighter_committed(role: usize, kind: u32) {
 
 /// Restore uses the same asynchronous source acquisition as the shortcut. The
 /// native save loader may finish first; an opponent slot is never hard-coded.
-pub unsafe fn restore(body: *mut app::BattleObjectModuleAccessor, kind: u32) {
+pub unsafe fn restore(origin: crate::runtime::scene::Session, body: *mut app::BattleObjectModuleAccessor, kind: u32) {
+    if crate::runtime::scene::receipt() != Some(origin) { return; }
     let role = if role_body(0) == Some(body) { 0 }
         else if role_body(1) == Some(body) { 1 } else { return; };
     let mut state = STATES[role].lock();
+    if !crate::runtime::scene::PRACTICE.owns(origin) { return; }
     clear_pending(role, &mut state);
-    state.pending = Some(Pending { body_id: (*body).battle_object_id, kind,
+    state.pending = Some(Pending { origin, body_id: (*body).battle_object_id, kind,
         age: 0, started: false, cleared: false, leases_released: false,
         restoring: true, lease: None,
     });

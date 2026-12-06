@@ -38,21 +38,27 @@ pub unsafe fn entry(role: usize) -> Option<usize> {
 
 /// Native Training panels also hold extra CPUs. They have entry receipts for
 /// releasing that stop, but never acquire either save/record slot.
-pub unsafe fn panel_entry_in(current_context: Option<Context>, module: &BattleObjectModuleAccessor) -> Option<usize> {
-    if !enabled_in(current_context) || !common::is_fighter(module) { return None; }
+pub unsafe fn panel_entry_in(
+    current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,
+) -> Option<usize> {
+    if !enabled_in(current_context) || !live() || !common::is_fighter(module) || !live() { return None; }
     let context = current_context?;
     let index = WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,
         *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID);
     if !(0..8).contains(&index)
-        || (context == Context::Waiting && context.role(index).is_none()) { return None; }
-    native_entry(index)
+        || (context == Context::Waiting && context.role(index).is_none()) || !live() { return None; }
+    native_entry_while(index, live)
 }
 
 unsafe fn native_entry(index: i32) -> Option<usize> {
+    native_entry_while(index, &|| true)
+}
+
+unsafe fn native_entry_while(index: i32, live: &dyn Fn() -> bool) -> Option<usize> {
     let manager = native_fields::child(crate::runtime::compat::sync::read(&common::FIGHTER_MANAGER_ADDR), 0)?;
     let entry = FighterManager::get_fighter_entry(manager as *mut app::FighterManager,
         app::FighterEntryID(index)) as usize;
-    (native_fields::object(entry)
+    (live() && native_fields::object(entry)
         && native_fields::read::<u32>(entry, 0xe0) == Some(index as u32)).then_some(entry)
 }
 
@@ -72,6 +78,18 @@ pub unsafe fn acquire_in(current_context: Option<Context>) -> bool {
     if common::try_get_module_accessor(crate::runtime::compat::consts::FighterId::Player).is_none()
         || common::try_get_module_accessor(crate::runtime::compat::consts::FighterId::CPU).is_none() { return false; }
     OWNED.lock().acquire(current)
+}
+
+/// Both native entry pointers and active bodies must belong to this frame's practice before its lease is published.
+pub(crate) unsafe fn acquire_frame(origin: crate::runtime::scene::Session, context: Option<Context>, live: &dyn Fn() -> bool) -> bool {
+    if !enabled_in(context) || !live() { return false; }
+    let Some(context) = context else { return false; };
+    let Some(player) = native_entry_while(0, live) else { return false; };
+    let Some(cpu) = native_entry_while(context.cpu_entry(), live) else { return false; };
+    let has_body = |entry| crate::runtime::game::natives::fighter_accessor(crate::runtime::game::natives::entry_active_body(entry)) != 0;
+    if !live() || !has_body(player) || !has_body(cpu) { return false; }
+    let Some(mut lease) = OWNED.try_lock() else { return false; };
+    crate::runtime::scene::PRACTICE.owns(origin) && lease.acquire(Entries { context, player, cpu })
 }
 
 fn clear_scenario_lease() {
@@ -120,7 +138,6 @@ pub fn entry_departed(entry: usize, owner: u32) {
 
 pub fn scene_departed() {
     crate::runtime::scene::poll(false);
-    super::named_macros::forget_stopped_scene();
     super::tech::forget_hidden_scene();
     forget();
 }
@@ -129,7 +146,13 @@ pub unsafe fn role(module: &BattleObjectModuleAccessor) -> Option<usize> {
     role_in(context(), module)
 }
 pub unsafe fn role_in(current_context: Option<Context>, module: &BattleObjectModuleAccessor) -> Option<usize> {
-    if !enabled_in(current_context) || !common::is_fighter(module) { return None; }
+    role_in_while(current_context, module, &|| true)
+}
+
+pub(crate) unsafe fn role_in_while(
+    current_context: Option<Context>, module: &BattleObjectModuleAccessor, live: &dyn Fn() -> bool,
+) -> Option<usize> {
+    if !enabled_in(current_context) || !live() || !common::is_fighter(module) || !live() { return None; }
     current_context?.role(WorkModule::get_int(module as *const _ as *mut BattleObjectModuleAccessor,
         *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID))
 }

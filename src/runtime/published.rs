@@ -76,7 +76,11 @@ pub(crate) static PUBLISHING: hos_lock::Mutex<()> = hos_lock::Mutex::new(());
 /// `picks`: the menu close's last Player / CPU Character pick per role (LEAD-1; `[None; 2]` for every other publisher). They
 /// go to the game frame with this publish's roster re-plan (`compat::menu::after_publish`).
 pub fn publish(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2]) {
-    let _turn = PUBLISHING.lock();
+    publish_if(snapshot, rerolls, picks, || true);
+}
+
+pub(crate) fn publish_if(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2], admitted: impl FnOnce() -> bool) -> bool {
+    let Some(_turn) = crate::model::settings_request::admitted_turn(|| PUBLISHING.lock(), admitted) else { return false };
     let published_menu = crate::engine::compat::menu::TrainingModpackMenu::from_snapshot(snapshot);
     let previous_menu = crate::runtime::compat::menu::view_before_publish(&_turn);
     let menu = crate::runtime::compat::menu::before_publish(published_menu, previous_menu);
@@ -113,6 +117,7 @@ pub fn publish(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2]) {
     CPU_LEVEL.store(match cpu_level { crate::model::cpu::level::CpuLevel::Lv(level) => level, _ => 0 }, Ordering::Release);
     crate::runtime::developer::publish(snapshot);
     crate::runtime::developer_reload::publish(snapshot);
+    true
 }
 
 pub fn input_delay() -> u8 {

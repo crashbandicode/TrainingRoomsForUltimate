@@ -78,7 +78,7 @@ fn callers(name: &str) -> Vec<(String, String)> {
             if text[line_start..at].contains("fn ") || !text[..at].ends_with(|c: char| !c.is_alphanumeric() && c != '_' && c != '.') {
                 continue;
             }
-            let header = text[..at].rmatch_indices("\nfn ").chain(text[..at].rmatch_indices("\npub fn ")).map(|(i, _)| i).max()
+            let header = ["\nfn ", "\npub fn ", "\npub(crate) fn "].into_iter().filter_map(|prefix| text[..at].rfind(prefix)).max()
                 .map_or(String::new(), |i| text[i + 1..].lines().next().unwrap_or("").to_owned());
             out.push((file.clone(), header));
         }
@@ -95,10 +95,10 @@ fn the_writeback_buffers_keep_one_reader_and_one_writer_at_a_time() {
     assert_eq!(callers("flush_writeback"), vec![("ui/worker.rs".to_owned(), "fn run() {".to_owned())],
         "the menu worker's loop is the one reader");
     assert_eq!(callers("after_publish"), vec![("published.rs".to_owned(),
-        "pub fn publish(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2]) {".to_owned())]);
+        "pub(crate) fn publish_if(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2], admitted: impl FnOnce() -> bool) -> bool {".to_owned())]);
     let published = runtime_sources().into_iter().find(|(f, _)| f == "published.rs").unwrap().1;
-    let publish = body(&published, "pub fn publish(");
-    let turn = publish.find("let _turn = PUBLISHING.lock();").expect("the publisher's turn");
+    let publish = body(&published, "pub(crate) fn publish_if(");
+    let turn = publish.find("admitted_turn(|| PUBLISHING.lock(), admitted)").expect("the publisher's turn");
     assert!(turn < publish.find("after_publish(").unwrap(), "after_publish runs under PUBLISHING: {publish}");
     // `store`, the game side's writer, is reached only from the typed menu's guard and assign (serialised by EDITED).
     let menu_callers: Vec<String> = callers("store").into_iter().filter(|(f, _)| f == "compat/menu.rs").map(|(_, h)| h).collect();
@@ -127,9 +127,9 @@ fn every_edit_handoff_read_holds_the_publishing_turn() {
         }
     }
     assert_eq!(callers("view_before_publish"), vec![("published.rs".to_owned(),
-        "pub fn publish(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2]) {".to_owned())],
+        "pub(crate) fn publish_if(snapshot: &Snapshot, rerolls: u8, picks: [Option<u32>; 2], admitted: impl FnOnce() -> bool) -> bool {".to_owned())],
         "only the publisher reads the view before a publish");
     let published = runtime_sources().into_iter().find(|(f, _)| f == "published.rs").unwrap().1;
-    let publish = body(&published, "pub fn publish(");
-    assert!(publish.find("let _turn = PUBLISHING.lock();").unwrap() < publish.find("view_before_publish(&_turn)").unwrap(), "{publish}");
+    let publish = body(&published, "pub(crate) fn publish_if(");
+    assert!(publish.find("admitted_turn(|| PUBLISHING.lock(), admitted)").unwrap() < publish.find("view_before_publish(&_turn)").unwrap(), "{publish}");
 }

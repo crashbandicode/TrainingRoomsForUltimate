@@ -16,6 +16,7 @@ pub(super) enum Progress { Ready, Waiting, Refused }
 
 #[derive(Clone, Copy)]
 struct Pending {
+    origin: crate::runtime::scene::Session,
     load: Load,
     stage: i32,
     restore: Restore,
@@ -26,21 +27,21 @@ static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn pending() -> bool { IN_PROGRESS.load(Ordering::Acquire) }
 
-pub(super) fn numbered() -> Option<Load> {
+pub(super) fn numbered(origin: crate::runtime::scene::Session) -> Option<Load> {
     if !pending() { return None; }
-    PENDING.lock().as_ref().map(|pending| pending.load).filter(|load| matches!(load, Load::Numbered { .. }))
+    PENDING.lock().as_ref().filter(|pending| pending.origin == origin).map(|pending| pending.load).filter(|load| matches!(load, Load::Numbered { .. }))
 }
 
-pub(super) fn cancel(load: Load) {
+pub(super) fn cancel(origin: Option<crate::runtime::scene::Session>, load: Load) {
     let mut pending = PENDING.lock();
-    if pending.as_ref().is_some_and(|pending| pending.load == load) {
+    if pending.as_ref().is_some_and(|pending| pending.load == load && origin.is_none_or(|owner| pending.origin == owner)) {
         *pending = None;
         IN_PROGRESS.store(false, Ordering::Release);
     }
 }
 
-pub(super) fn holds(load: Load) -> bool {
-    PENDING.lock().as_ref().is_some_and(|pending| pending.load == load)
+pub(super) fn holds(origin: crate::runtime::scene::Session, load: Load) -> bool {
+    PENDING.lock().as_ref().is_some_and(|pending| pending.origin == origin && pending.load == load)
 }
 
 /// A native install can remain owned after a terminal refusal. End only the
@@ -50,7 +51,7 @@ pub(super) fn refuse_setup_reload(role: usize, entry: usize, kind: u32, costume:
     let mut pending = PENDING.lock();
     let current = pending.as_ref()?;
     let Load::Setup(ticket) = current.load else { return None; };
-    if !current.restore.matches_reload(role, entry, kind, costume) {
+    if !super::PRACTICE.owns(current.origin) || !current.restore.matches_reload(role, entry, kind, costume) {
         return None;
     }
     *pending = None;
@@ -61,7 +62,7 @@ pub(super) fn refuse_setup_reload(role: usize, entry: usize, kind: u32, costume:
 /// Preserve the restore only for the roster install it requested.
 pub(super) fn on_clear(saved: Option<(usize, u32, u8)>) -> bool {
     let mut pending = PENDING.lock();
-    if saved.is_some() && saved == pending.as_ref().and_then(|pending| pending.restore.reloading()) {
+    if saved.is_some() && saved == pending.as_ref().filter(|pending| super::PRACTICE.owns(pending.origin)).and_then(|pending| pending.restore.reloading()) {
         return true;
     }
     *pending = None;
@@ -78,57 +79,60 @@ fn active_pair(identity: preview::Identity, raws: &[Raw; 2]) -> [Fighter; 2] {
     })
 }
 
-pub(super) unsafe fn begin(load: Load, saved: [(i32, Option<u8>); 2]) -> Progress {
-    if pending() { return Progress::Refused; }
+pub(super) unsafe fn begin(origin: crate::runtime::scene::Session, load: Load, saved: [(i32, Option<u8>); 2]) -> Progress {
+    if !super::origin_live(origin) || pending() { return Progress::Refused; }
     let Ok((identity, raws)) = preview::observe() else { return Progress::Refused; };
     let actors = active_pair(identity, &raws);
-    advance(Pending { load, stage: identity.stage, restore: Restore::new(actors, saved) }, actors)
+    advance(Pending { origin, load, stage: identity.stage, restore: Restore::new(actors, saved) }, actors)
 }
 
-pub(super) unsafe fn service(load: Load, eligible: bool) -> Progress {
+pub(super) unsafe fn service(origin: crate::runtime::scene::Session, load: Load, eligible: bool) -> Progress {
+    if !super::origin_live(origin) { return Progress::Refused; }
     let snapshot = { let held = PENDING.lock(); *held };
     let Some(pending) = snapshot else { return Progress::Refused; };
-    if pending.load != load { return Progress::Refused; }
+    if pending.origin != origin || pending.load != load { return Progress::Refused; }
     if pending.restore.reloading().is_some_and(|(role, _, _)| roster::saved_costume_pending(role == Role::Player.index())) {
         return Progress::Waiting;
     }
     if !eligible {
-        cancel(load);
+        cancel(Some(origin), load);
         return Progress::Refused;
     }
     let Ok((identity, raws)) = preview::observe() else {
-        cancel(load);
+        cancel(Some(origin), load);
         return Progress::Refused;
     };
     if pending.stage != identity.stage {
-        cancel(load);
+        cancel(Some(origin), load);
         return Progress::Refused;
     }
     advance(pending, active_pair(identity, &raws))
 }
 
 fn advance(mut pending: Pending, live: [Fighter; 2]) -> Progress {
+    if !super::origin_live(pending.origin) { return Progress::Refused; }
     match pending.restore.step(live) {
         Step::Reload { role, kind, costume } => {
             {
                 let mut current = PENDING.lock();
+                if !super::PRACTICE.owns(pending.origin) { return Progress::Refused; }
                 *current = Some(pending);
                 IN_PROGRESS.store(true, Ordering::Release);
             }
             if crate::model::state::costume_restore::admit_load_swap(
-                || roster::request_saved_costume(role == Role::Player.index(), kind, costume),
-                super::recorder::on_load_request,
+                || super::origin_live(pending.origin) && roster::request_saved_costume(pending.origin, role == Role::Player.index(), kind, costume),
+                || { if super::origin_live(pending.origin) { super::recorder::on_load_request(pending.origin); } },
             ) {
                 Progress::Waiting
             } else {
-                cancel(pending.load);
+                cancel(Some(pending.origin), pending.load);
                 Progress::Refused
             }
         }
         // The caller releases the hold after it publishes the normal load.
         Step::Ready => Progress::Ready,
         Step::Refused => {
-            cancel(pending.load);
+            cancel(Some(pending.origin), pending.load);
             Progress::Refused
         }
     }

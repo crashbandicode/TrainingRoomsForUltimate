@@ -370,3 +370,102 @@ fn hide_cpu_body_tag_panel_share_one_decision() {
         }
     }
 }
+#[test]
+fn completed_cpu_frame_never_acts_on_a_reused_body_or_its_fresh_entry() {
+    let mut cpu = cpu(&[]);
+    let roles = &mut cpu.roles;
+    roles.observe_scene(Some(Scene::Training));
+    let first = roles.receipt(1).unwrap();
+    let leader = FighterKey::new(1, false).unwrap();
+    assert!(roles.set(first, 0x1234, leader));
+    assert!(roles.owns_accessor(first, 0x1234));
+    assert!(!roles.owns_accessor(first, 0x4321));
+    roles.retire_entry(1);
+    let next = roles.receipt(1).unwrap();
+    assert!(roles.set(next, 0x1234, leader));
+    assert!(!roles.owns_accessor(first, 0x1234));
+    assert!(roles.owns_accessor(next, 0x1234));
+    roles.observe_scene(None);
+    roles.observe_scene(Some(Scene::Training));
+    let renewed = roles.receipt(1).unwrap();
+    assert!(roles.set(renewed, 0x1234, leader));
+    assert!(!roles.owns_accessor(next, 0x1234));
+    assert!(roles.owns_accessor(renewed, 0x1234));
+}
+
+#[path = "../src/runtime/ui/visibility.rs"]
+mod stock_visibility_loan;
+
+#[test]
+fn stock_hud_returns_only_the_old_layouts_actual_visibility() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    use std::cell::Cell;
+    let clock = PracticeClock::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let owner = clock.current().unwrap();
+    let loan = stock_visibility_loan::PaneVisibility::new();
+    let bit = Cell::new(true);
+    let calls = Cell::new(0);
+    let apply = |p: usize, hide: bool, returning: bool| {
+        loan.set_stock_visibility(stock_visibility_loan::VisibilityRequest { origin: clock.current(), layout: 7, hide }, || p, |_| bit.get(),
+            |s| clock.owns(s), |s| s == owner && returning, |_, value| {
+                calls.set(calls.get() + 1); bit.set(value);
+            })
+    };
+    assert_eq!(apply(10, true, true), Some(false));
+    assert_eq!(apply(10, false, true), Some(true));
+    bit.set(false);
+    assert_eq!(apply(10, true, true), None);
+    assert_eq!(apply(10, false, true), None);
+    assert_eq!(calls.get(), 2);
+    bit.set(true);
+    assert_eq!(apply(10, true, true), Some(false));
+    assert_eq!(apply(11, false, true), None);
+    bit.set(true);
+    assert_eq!(apply(10, true, true), Some(false));
+    loan.registered();
+    let departure = clock.player_destroyed().unwrap();
+    clock.finish(departure);
+    assert_eq!(apply(10, false, false), None);
+    assert_eq!(calls.get(), 4);
+}
+
+#[test]
+fn native_tag_restore_returns_only_the_original_flag_that_is_still_held() {
+    use model::cpu::hide::TagFlag;
+    assert!(TagFlag::after_write(None, true, true).is_none());
+    let hidden = TagFlag::after_write(None, true, false).unwrap();
+    let renewed = TagFlag::after_write(Some(hidden), false, false).unwrap();
+    assert_eq!(renewed.return_value(false), Some(true));
+    assert_eq!(renewed.return_value(true), None);
+    assert!(TagFlag::after_write(Some(renewed), false, true).is_none());
+    let kept = TagFlag::after_write(None, false, true).unwrap();
+    assert_eq!(kept.return_value(true), Some(false));
+    assert_eq!(kept.return_value(false), None);
+}
+
+#[test]
+fn hide_teardown_returns_only_applied_fields_and_stops_on_loss_of_the_old_body() {
+    let fields = [
+        ("hide_cpu.visibility", 1, [0, 0], [1, 0]), ("hide_cpu.effects", 2, [0, 0], [1, 0]),
+        ("hide_cpu.shadow", 3, [0, 0], [1, 0]), ("hide_cpu.jostle", 4, [0, 0], [1, 0]),
+        ("hide_cpu.hurtbox", 5, [3, 0], [0, 0]), ("hide_cpu.attacks", 6, [0, 0], [0, 0]),
+        ("hide_cpu.stop", 7, [3, 0], [0, 0]),
+    ];
+    let mut calls = Vec::new();
+    hide::return_body(0x7f, &fields, || true, |offset, args| calls.push((offset, args)));
+    assert_eq!(calls, [(1, [1, 0]), (2, [1, 0]), (3, [1, 0]), (4, [1, 0]), (5, [0, 0]), (7, [0, 0])]);
+    calls.clear();
+    let live = std::cell::Cell::new(true);
+    hide::return_body(0b100_1001, &fields, || live.get(), |offset, args| {
+        calls.push((offset, args));
+        live.set(false);
+    });
+    assert_eq!(calls, [(1, [1, 0])]);
+    calls.clear();
+    hide::return_body(0b100_1001, &fields, || true, |offset, args| calls.push((offset, args)));
+    assert_eq!(calls, [(1, [1, 0]), (4, [1, 0]), (7, [0, 0])]);
+    calls.clear();
+    hide::return_body(0x7f, &fields, || false, |offset, args| calls.push((offset, args)));
+    assert!(calls.is_empty());
+}

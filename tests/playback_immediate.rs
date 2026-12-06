@@ -828,7 +828,7 @@ fn playback_delay_is_one_path_for_training_and_the_waiting_room() {
     assert!(recorder.contains("rr_host::cpu_controller"));
     assert!(recorder.contains("let Some(session) = scene::receipt() else { return };"));
     assert!(recorder.contains("session.scene() == crate::model::scene::Scene::Training"));
-    assert!(recorder.contains("recording_host::on_player_poll(out)"));
+    assert!(recorder.contains("recording_host::on_player_poll(session, &mut next, poll)"));
     assert!(host_source.contains("pub unsafe fn on_player_poll"));
 }
 
@@ -1056,16 +1056,67 @@ fn a_takes_own_start_warp_does_not_discard_it() {
     let _guard = HostGuard::new();
     let f = small(true);
     tick(&f.root);
-    chord(Role::Cpu);
+    host::request_make(host::MakeAsk { source: f.active.clone(), role: Role::Player, drill: Some("Drill".into()) });
     let warp = tick(&f.root);
-    assert!(warp.warp.is_some());
+    assert_eq!(warp.warp.as_deref(), Some(f.save.as_str()));
+    assert!(warp.warp_make_pass.is_some());
+    host::note_owned_load(warp.warp_make_pass);
+    host::warp_landed();
+    tick(&f.root);
+    assert!(host::input_observation_wanted());
+    assert!(poll(Role::Player).is_some());
+}
+
+#[test]
+fn a_plays_start_warp_discards_a_different_open_take() {
+    let _guard = HostGuard::new();
+    let f = small(true);
+    tick(&f.root);
+    host::set_record_role(Role::Player);
     host::on_chords(true, false, false);
     let side = host::capture_role();
     host::push_capture(side, InputFrame { buttons: 4, ..InputFrame::default() });
-    host::note_owned_load();
+    chord(Role::Cpu);
+    let warp = tick(&f.root);
+    assert_eq!(warp.warp.as_deref(), Some(f.save.as_str()));
+    host::note_owned_load(warp.warp_make_pass);
+    assert!(!host::taking(), "the CPU playback does not own the Player take");
+    assert_eq!(host::captured_frames(), 0);
     host::warp_landed();
-    assert!(host::taking());
-    assert_eq!(host::captured_frames(), 1);
+    tick(&f.root);
+    assert!(poll(Role::Cpu).is_some(), "the playback that requested the save resumes");
+}
+
+#[test]
+fn an_older_make_warp_cannot_keep_a_replacement_conversion() {
+    let _guard = HostGuard::new();
+    let f = small(true);
+    tick(&f.root);
+    let ask = || host::MakeAsk { source: f.active.clone(), role: Role::Player, drill: Some("Drill".into()) };
+    host::request_make(ask());
+    let first = tick(&f.root).warp_make_pass.unwrap();
+    host::request_make(ask());
+    let second = tick(&f.root).warp_make_pass.unwrap();
+    assert_ne!(first, second);
+    host::note_owned_load(Some(first));
+    assert!(!host::input_observation_wanted());
+    tick(&f.root);
+    assert!(Library::new(f.root.join(MACROS_DIR)).load(&f.active).is_ok());
+}
+
+#[test]
+fn an_accepted_external_load_discards_an_unfinished_conversion() {
+    let _guard = HostGuard::new();
+    let f = small(false);
+    tick(&f.root);
+    host::request_make(host::MakeAsk { source: f.active.clone(), role: Role::Player, drill: Some("Drill".into()) });
+    tick(&f.root);
+    assert!(host::input_observation_wanted());
+    host::note_load();
+    tick(&f.root);
+    assert!(Library::new(f.root.join(MACROS_DIR)).load(&f.active).is_ok(),
+        "an interrupted observation pass must not run its empty-drill finalizer");
+    assert!(!host::input_observation_wanted());
 }
 
 #[test]
@@ -1104,7 +1155,8 @@ fn departed_work_cannot_act_in_a_new_session() {
         let interrupted = clock.observe();
         let end = clock.player_destroyed().unwrap();
         assert!(!clock.owns(first));
-        clock.sample(clock.observe(), Some(scene), true, true);
+        // This positive report began before destruction. Only a genuinely later on-init may open B.
+        clock.sample(interrupted, Some(scene), true, true);
         assert!(clock.current().is_none());
         clock.finish(end);
         clock.sample(interrupted, Some(scene), true, false);
@@ -1173,3 +1225,39 @@ fn only_an_accepted_costume_restore_discards_the_take() {
 
 #[path = "session_swap_playback.rs"]
 mod session_swap_playback;
+
+#[test]
+fn a_late_reset_cannot_discard_the_new_practices_recording_or_playback() {
+    use crate::model::scene::{Scene, session::PracticeClock};
+    for recording in [true, false] {
+        let _guard = HostGuard::new();
+        let f = fixture(false, LoopCount::Finite(3), &[4]);
+        tick(&f.root);
+        let clock = PracticeClock::new();
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        let first = clock.current().unwrap();
+        let reset = clock.reset_dispatch(first).unwrap();
+        let departure = clock.player_destroyed().unwrap();
+        clock.finish(departure);
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+        drop(reset);
+        assert_ne!(clock.current().unwrap(), first);
+        if recording {
+            host::set_record_role(Role::Player);
+            host::on_chords(true, false, false);
+            host::push_capture(host::capture_role(), InputFrame { buttons: 4, ..InputFrame::default() });
+        } else {
+            host::on_chords(false, true, true);
+            tick(&f.root);
+        }
+        if let Some(_dispatch) = clock.reset_dispatch(first) {
+            host::clear_playback(crate::model::input_delay::Clear::TrainingReset);
+        }
+        if recording {
+            assert!(host::taking());
+            assert_eq!(host::captured_frames(), 1);
+        } else {
+            assert_eq!(host::playback_roles(), [true, true]);
+        }
+    }
+}

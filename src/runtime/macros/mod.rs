@@ -102,20 +102,22 @@ pub(crate) unsafe fn frame_after(fighter: usize) {
 }
 
 /// Frame services belonging to the practice session that entered the native frame.
-pub(crate) unsafe fn practice_frame_after(fighter: usize) {
-    if fighter == 0 || !ready() { return; }
+pub(crate) unsafe fn practice_frame_after(fighter: usize, origin: Option<crate::runtime::scene::Session>) {
+    use crate::runtime::scene::receipt;
+    if !ready() || fighter == 0 { return; }
+    let Some(owner) = origin.filter(|_| receipt() == origin) else { return; };
     let fighter = &mut *(fighter as *mut smash::app::Fighter);
     if let Some(module) = fighter.battle_object.module_accessor.as_mut() {
         step(23);
         {
             let _scope = HookScope::enter_hook(HookId::NamedService);
-            named_macros::hold_panel_fighter(module);
+            named_macros::hold_panel_fighter(owner, module);
         }
         step(24);
-        if crate::runtime::features::recorder::is_primary_cpu_body(module) {
+        if let Some(live) = crate::runtime::features::recorder::primary_fact_owner(owner, module) {
             step(27);
             // The facts the menu's entry points read (game reads stay in this wrapper, never on the menu worker).
-            crate::runtime::ui::facts::publish_frame_facts(module);
+            crate::runtime::ui::facts::publish_frame_facts(owner, module, &live);
             crate::runtime::ui::worker::wake();
             // Once per game frame, on the CPU body: the keyboard, the character request and the reload of the clip editor.
             step(28);
@@ -128,10 +130,10 @@ pub(crate) unsafe fn practice_frame_after(fighter: usize) {
                 step(32);
                 diag::frame_done();
             }
-            identity::service();
-            named_macros::service_character_request();
-            crate::runtime::features::recording_host::service_switch_request();
-            replay_capture::service_reload_request();
+            if receipt() == origin { identity::service(); }
+            if receipt() == origin { named_macros::service_character_request(); }
+            if receipt() == origin { crate::runtime::features::recording_host::service_switch_request(); }
+            if receipt() == origin { replay_capture::service_reload_request(); }
         }
     }
     step(0);
@@ -152,7 +154,7 @@ pub(crate) fn after_layout_draw() {
         return;
     }
     if crate::runtime::ui::facts::try_publish_scene_facts().is_err() { return; }
-    port::post_clip_draw();
+    if let Some(origin) = crate::runtime::scene::receipt() { port::post_clip_draw(origin); }
 }
 
 /// The replay editor holds the input while its panel (or the capture browser) is up: the owner bit the input stages read.
@@ -172,10 +174,10 @@ pub(crate) fn sync_owner() {
     }
 }
 
-pub(crate) fn post_editor_press(buttons: u32, gamecube: bool, press: u32) {
+pub(crate) fn post_editor_press(origin: crate::runtime::scene::Session, buttons: u32, gamecube: bool, press: u32) {
     if !ready() || !named_macros::hook_queries().clip_foreground { return; }
     use port::input::{Buttons, Controller, ControllerStyle};
-    port::post_clip_input(Controller {
+    port::post_clip_input(origin, Controller {
         current_buttons: Buttons(buttons),
         just_down: Buttons(press),
         just_release: Buttons(0),
@@ -187,7 +189,7 @@ pub(crate) fn post_editor_press(buttons: u32, gamecube: bool, press: u32) {
 ///
 /// # Safety
 /// `controller` is the live `Controller` of the mapping call (or 0); `out` the record the game just mapped.
-pub(crate) unsafe fn on_p1_input(controller: usize, out: *mut crate::model::input_delay::MappedInputs) {
+pub(crate) unsafe fn on_p1_input(origin: crate::runtime::scene::Session, controller: usize, out: *mut crate::model::input_delay::MappedInputs) {
     if controller == 0 || !ready() { return; }
     let input = port::input::Controller::read(controller);
     // Query-before-guard ordering cannot miss an arm preceding a closed publish.
@@ -199,8 +201,8 @@ pub(crate) unsafe fn on_p1_input(controller: usize, out: *mut crate::model::inpu
     match route {
         ClipInputRoute::Pass => return,
         // A parked editor still owns B cancellation; only the worker reads RELOAD.
-        ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(input),
+        ClipInputRoute::Forward if !reset_commanded(controller) => port::post_clip_input(origin, input),
         ClipInputRoute::Consume | ClipInputRoute::Forward => {}
     }
-    *out = crate::model::input_delay::MappedInputs::NEUTRAL;
+    if crate::runtime::scene::receipt() == Some(origin) { *out = crate::model::input_delay::MappedInputs::NEUTRAL; }
 }

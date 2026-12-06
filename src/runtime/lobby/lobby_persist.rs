@@ -10,14 +10,14 @@
 //!   the row handler's `(row, index)`; a value that differs from the saved one is published and the writer thread
 //!   stores it in `settings.json` (`lobby_practice_panel`).
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use skyline::hooks::InlineCtx;
 
 use crate::engine::seams::native_fields::{child, read, write_unchecked as write};
 use crate::engine::stages::lobby_stage_cycle::family;
 use crate::model::hook_stats::{HookId, HookScope};
-use crate::model::lobby_persist::{chosen, restore, Apply, Change, Saved, BEHAVIOR_ROW, MAX_CHOICES, PARTNERS_ROW};
+use crate::model::lobby_persist::{chosen, apply_current, restore, Apply, Change, Saved, BEHAVIOR_ROW, MAX_CHOICES, PARTNERS_ROW};
 
 /// The panel's fields (13.0.5; `lobby_persist.entry_defaults`, `lobby_persist.setter_entry`).
 const PARTNERS: usize = 0x420;
@@ -44,7 +44,9 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// The saved pair (`Saved::pack`); boot publishes what the file holds.
 static SAVED: AtomicU32 = AtomicU32::new(Saved::NONE.pack());
 /// Our own row handler call is running: the save hook leaves it alone.
-static APPLYING: AtomicBool = AtomicBool::new(false);
+static APPLYING: AtomicU32 = AtomicU32::new(0);
+/// A nested entry constructor supersedes the outer one even if the allocator reuses both addresses.
+static ENTRY_VISIT: AtomicU64 = AtomicU64::new(0);
 /// The writer thread stores the published pair.
 static STORE_DUE: AtomicBool = AtomicBool::new(false);
 
@@ -99,19 +101,13 @@ unsafe fn choices(panel: usize) -> Option<Choices> {
     Some(out)
 }
 
-/// # Safety
-/// `holder` is the waiting scene's holder in its entry callback.
-unsafe fn panel_of(holder: usize) -> Option<usize> {
-    child(child(holder, HOLDER_CONTROLLER)?, CONTROLLER_PANEL)
-}
-
 /// Write one saved value into the panel, then let the game's own row handler set the label from it: the value is already
 /// stored, so the handler takes its equal-value path (no slide, no sound).
 ///
 /// # Safety
 /// `panel` is the live panel of the entry callback; the row rows were compared at init.
 unsafe fn apply(panel: usize, step: Apply) {
-    APPLYING.store(true, Ordering::Release);
+    APPLYING.fetch_add(1, Ordering::AcqRel);
     match step.row {
         PARTNERS_ROW => {
             write::<u32>(panel, PARTNERS, step.value);
@@ -125,42 +121,49 @@ unsafe fn apply(panel: usize, step: Apply) {
     let row_handler: unsafe extern "C" fn(usize, *const i32, *const u32) =
         core::mem::transmute(crate::runtime::game::text_base() + ROW_HANDLER);
     row_handler(ctx.as_ptr() as usize, &row, &index);
-    APPLYING.store(false, Ordering::Release);
+    APPLYING.fetch_sub(1, Ordering::AcqRel);
 }
 
 /// After the entry's last default (`0x13ce1b4`, `ldr w8,[x23,#0x150]`; `x23` = the scene holder).
 #[skyline::hook(offset = 0x13ce1b4, inline)]
 unsafe fn entry_applied(ctx: &mut InlineCtx) {
+    let visit = ENTRY_VISIT.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    let before = crate::runtime::scene::PRACTICE.observe();
+    let origin = before.session();
     let _scope = HookScope::enter_hook(HookId::LobbyPersistEntry);
-    if !waiting() {
-        return;
-    }
+    let Some(mode) = super::game_mode::current().filter(|mode| family(mode.mode).is_some()) else { return; };
     let holder = ctx.registers[23].x() as usize;
-    let Some(panel) = panel_of(holder) else { return };
-    let Some(choices) = choices(panel) else { return };
-    for step in restore(published(), choices.as_slice()).into_iter().flatten() {
-        apply(panel, step);
-    }
+    let Some(controller) = child(holder, HOLDER_CONTROLLER) else { return; };
+    let Some(panel) = child(controller, CONTROLLER_PANEL) else { return; };
+    let current = || ENTRY_VISIT.load(Ordering::Acquire) == visit
+        && crate::runtime::scene::PRACTICE.observe().generation() == before.generation()
+        && super::game_mode::current() == Some(mode)
+        && child(holder, HOLDER_CONTROLLER) == Some(controller)
+        && child(controller, CONTROLLER_PANEL) == Some(panel);
+    if !current() { return; }
+    let Some(choices) = choices(panel) else { return; };
+    if !apply_current(restore(published(), choices.as_slice()), current, |step| apply(panel, step)) { return; }
     #[cfg(feature = "diag")]
     crate::runtime::diag_log::diagnostic(format_args!(
         "[LobbyPersist] entry saved={:?} offered={:?} partners={:?} behavior={:?}",
         published(), choices.as_slice(), read::<u32>(panel, PARTNERS), read::<u32>(panel, BEHAVIOR)));
     if let (Some(partners), Some(behavior)) = (read::<u32>(panel, PARTNERS), read::<u32>(panel, BEHAVIOR)) {
-        crate::runtime::bridge_state::note_event(crate::model::bridge_events::Event::RoomApplied { partners, behavior });
+        crate::runtime::bridge_state::note_event(origin, crate::model::bridge_events::Event::RoomApplied { partners, behavior });
     }
 }
 
 /// The row handler after its prologue (`0x1bc83b4`, `ldr w8,[x1]`): `x0` = ctx, `x1` = the row, `x2` = the index.
 #[skyline::hook(offset = 0x1bc83b4, inline)]
 unsafe fn setter_entry(ctx: &mut InlineCtx) {
+    let origin = crate::runtime::scene::PRACTICE.current();
     let _scope = HookScope::enter_hook(HookId::LobbyPersistSave);
-    if APPLYING.load(Ordering::Acquire) || !waiting() {
+    if APPLYING.load(Ordering::Acquire) != 0 || !waiting() {
         return;
     }
     let row = read::<i32>(ctx.registers[1].x() as usize, 0);
     let index = read::<u32>(ctx.registers[2].x() as usize, 0);
     let (Some(row), Some(index)) = (row, index) else { return };
-    crate::runtime::bridge_state::note_event(crate::model::bridge_events::Event::RoomChange { row, index });
+    crate::runtime::bridge_state::note_event(origin, crate::model::bridge_events::Event::RoomChange { row, index });
     let Some(panel) = child(ctx.registers[0].x() as usize, 8) else { return };
     let Some(choices) = choices(panel) else { return };
     if let Some(change) = chosen(row, index, choices.as_slice()) {

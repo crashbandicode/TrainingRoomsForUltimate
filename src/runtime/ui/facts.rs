@@ -17,6 +17,7 @@ pub const FRESH_MS: u64 = 250;
 const NO_KIND: i32 = i32::MIN;
 
 static STAMP_MS: AtomicU64 = AtomicU64::new(0);
+static FRAME_OWNER: AtomicU64 = AtomicU64::new(0);
 static FRAME_NUMBER: AtomicU64 = AtomicU64::new(0);
 static READY_GO: AtomicBool = AtomicBool::new(false);
 static PRESENT: AtomicBool = AtomicBool::new(false);
@@ -46,22 +47,30 @@ fn publish_scene_context(context: Option<Context>) {
 ///
 /// # Safety
 /// Called from the frame wrapper of the primary CPU body (`cpu` is that body's live accessor), the game thread.
-pub unsafe fn publish_frame_facts(cpu: &mut BattleObjectModuleAccessor) {
+pub unsafe fn publish_frame_facts(origin: crate::runtime::scene::Session, cpu: &mut BattleObjectModuleAccessor, live: &dyn Fn() -> bool) {
     let context = crate::runtime::lobby::training::practice::context();
     let Ok(menu) = crate::runtime::compat::menu::try_current_menu() else { return; };
     let active = crate::runtime::lobby::training::lobby::active_in(menu.lobby_practice);
     let context = context.filter(|context| *context != Context::Waiting || active);
-    let present = crate::runtime::lobby::training::practice::acquire_in(context);
+    if !live() { return; }
+    let present = crate::runtime::lobby::training::practice::acquire_frame(origin, context, live);
+    let Some(ready) = crate::model::state::read_while_current(live, || Fighter::is_ready_go()) else { return; };
+    let Some(status) = crate::model::state::read_while_current(live, || StatusModule::status_kind(cpu)) else { return; };
+    let Some(situation) = crate::model::state::read_while_current(live, || StatusModule::situation_kind(cpu)) else { return; };
+    let Some(kind) = crate::model::state::read_while_current(live, || utility::get_kind(cpu)) else { return; };
+    let waiting = active && crate::runtime::roster::character_roster::waiting_drafts_ready(&menu);
+    if !live() { return; }
     publish_scene_context(context);
-    READY_GO.store(Fighter::is_ready_go(), Ordering::Release);
-    WAITING_READY.store(active
-        && crate::runtime::roster::character_roster::waiting_drafts_ready(&menu), Ordering::Release);
-    CPU_STATUS.store(StatusModule::status_kind(cpu), Ordering::Release);
-    CPU_SITUATION.store(StatusModule::situation_kind(cpu), Ordering::Release);
+    if !live() { return; }
+    READY_GO.store(ready, Ordering::Release);
+    WAITING_READY.store(waiting, Ordering::Release);
+    CPU_STATUS.store(status, Ordering::Release);
+    CPU_SITUATION.store(situation, Ordering::Release);
     // Package 6's provider is the one implementation of practice is acquired (both practice bodies present, native Training or lobby
     // practice): it reads the game here, on the game thread, and the worker reads the answer (lead, 2026-11-02 merge ruling).
     PRESENT.store(present, Ordering::Release);
-    CPU_KIND.store(utility::get_kind(cpu), Ordering::Release);
+    CPU_KIND.store(kind, Ordering::Release);
+    FRAME_OWNER.store(origin.serial(), Ordering::Release);
     STAMP_MS.store(clock::uptime_ms().max(1), Ordering::Release);
     FRAME_NUMBER.fetch_add(1, Ordering::Release);
 }
@@ -76,7 +85,7 @@ pub fn forget_frame_facts() {
 
 fn fresh() -> bool {
     let stamp = STAMP_MS.load(Ordering::Acquire);
-    stamp != 0 && clock::uptime_ms().saturating_sub(stamp) <= FRESH_MS
+    stamp != 0 && crate::runtime::scene::PRACTICE.current().is_some_and(|s| s.serial() == FRAME_OWNER.load(Ordering::Acquire)) && clock::uptime_ms().saturating_sub(stamp) <= FRESH_MS
 }
 
 /// `Fighter::is_ready_go()` as of the last frame.

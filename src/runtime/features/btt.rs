@@ -976,7 +976,7 @@ pub enum PollOwner { Btt, StockPause, Other }
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owner: PollOwner, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
+pub unsafe fn poll(origin: scene::Session, controller: usize, sample: Sample, keys: Option<(u16, u16)>, owner: PollOwner, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) { return (false, 0, false); }
     let start = pending_start();
@@ -995,7 +995,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     let stick = placement_stick.unwrap_or_else(|| [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile()));
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let (save_binding, load_binding) = keys.unwrap_or_default();
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Btt, Some(origin));
     let save_at = save_epoch();
     mode.cursor_epoch(super::egg_zone::epoch());
     let provisional = super::game_speed::one_frame()
@@ -1415,13 +1415,17 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
     }
 }
 
+type TargetHit<'a> = dyn FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])> + 'a;
+
 /// P1's pass (`at`: the fighter's accessor, `top` its top joint; entry 0, Ice Climbers' Nana too; the game thread), after the fighter
 /// pass's reads: the stage, the layout file, the menu close, the run, the notice and the camera. `hit(spot)` says whether a live hit
 /// of P1's breaks a target there (the caller's pills and rule); the number of breaks is returned (the hitlag).
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
+#[inline(never)]
+unsafe fn pass(actor: super::hitbox::CollisionFighter, facts: crate::model::scene::Facts, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, hit: &mut TargetHit<'_>) -> u8 {
+    let (origin, at) = (actor.origin, actor.accessor);
     let owners = published::input_owners();
     let stage = natives::stage_id();
     let editing = on() && (placing() || starting());
@@ -1433,7 +1437,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     if blast.is_some() && btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage)) {
         super::egg_zone::prepare_body(at, stage);
     }
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Btt, Some(origin));
     let Some(mut mode) = BTT.try_lock() else { return 0; };
     retire_departed_mode(&mut mode, false);
     let save_at = save_epoch();
@@ -1464,7 +1468,10 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
             && owns_terrain_pass(at, stage)
         {
             if !super::states::is_loading() && save_at == save_epoch() && !DEPARTED.load(Ordering::Acquire) {
-                super::tech::snap_scan(at, stage, mode.snap_session());
+                super::tech::snap_scan(origin, at, stage, mode.snap_session());
+                if scene::receipt() != Some(origin) {
+                    return 0;
+                }
             }
             if mode.placement_pending() || ASKS.has_held() {
                 check_placements_live(&mut mode, at, stage, save_at);
@@ -1519,7 +1526,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
                 publish_path_input(&mode, false);
             }
             let owner = if mode.phase() == Phase::Running && !owners.covers_strip() {
-                super::btt_projectiles::sample(&mut mode.streak, at, hits.iter().any(|h| h.3 > 0.0), true)
+                super::btt_projectiles::sample(&mut mode.streak, actor, hits.iter().any(|h| h.3 > 0.0), true)
             } else {
                 None
             };
@@ -1837,8 +1844,9 @@ pub fn set_usable(on: bool) { USABLE.store(on, Ordering::Release); }
 /// Called on the game thread with a live fighter or null.
 /// Break the Targets' pass (`runtime::features::btt`): Player 1's entry-0 fighters read the same pills Eggs-ercise does, while the mode
 /// needs them. Idle (the mode Off, no menu open) it does nothing; with a menu open and the row Off it only keeps the stage's layouts current.
-pub unsafe fn frame(fighter: usize) -> Option<()> {
+pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()> {
     if !USABLE.load(Ordering::Acquire) || idle() || fighter == 0 { return None; }
+    let origin = origin.filter(|s| scene::receipt() == Some(*s))?;
     let facts = scene::facts();
     if crate::model::scene::scene(facts).is_none() {
         btt_camera::request(btt::BTT_PLACEMENT_OWNER, false);
@@ -1850,16 +1858,18 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
         }
         return None;
     }
+    if scene::receipt() != Some(origin) { return None; }
     let entry = ((fighter + crate::model::lra_reset::FIGHTER_ENTRY_ID_FIELD) as *const i32).read();
     (entry == 0).then_some(())?;
-    let at = Some(natives::fighter_accessor(fighter)).filter(|at| *at != 0)?;
-    let (top, hits, n, aerial, _) = (on() || running())
-        .then(|| super::hitbox::p1_read(at)).unwrap_or_default();
+    let actor = super::hitbox::CollisionFighter::capture(origin, natives::fighter_accessor(fighter))?;
+    if !actor.collision_live() { return None; }
+    let at = actor.accessor;
+    let (top, hits, n, aerial, _) = if on() || running() { super::hitbox::p1_read(actor)? } else { Default::default() };
     let rule = super::hitbox::egg_rule();
     let mut melee = false;
     let grader = super::input_display::grader_live();
-    let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(facts, at, top, &hits[..n], rule, aerial, |slot, spot, key, contact, post_sim| {
+    let fighter_id = actor.life.id;
+    let broke = pass(actor, facts, top, &hits[..n], rule, aerial, &mut |slot, spot, key, contact, post_sim| {
         #[cfg(feature = "diag")]
         if crate::runtime::diag_reload::path_observing() {
             use crate::runtime::diag_reload::{pack_floats, path_event};
@@ -1882,11 +1892,11 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
             super::input_display::target_grade(depth);
             Some((fighter_id, spot))
         } else {
-            let helper = super::lockon::hit(at, slot + 1, key, rule, aerial, projectiles());
+            let helper = super::lockon::hit(origin, at, slot + 1, key, rule, aerial, projectiles());
             let mut source = helper.map(|(source, _)| source);
             let depth = eggs::other_break(grader, helper.is_some(), |deepest| {
                 let stock = super::btt_projectiles::hit(
-                    at,
+                    actor,
                     spot,
                     rule,
                     aerial,
@@ -1909,6 +1919,7 @@ pub unsafe fn frame(fighter: usize) -> Option<()> {
     });
     // V2.1: the fighter whose attack broke a target freezes, as on a hit.
     let frames = (broke > 0 && melee).then(scene::facts).and_then(eggs::hitlag)?;
+    if scene::receipt() != Some(origin) { return None; }
     let _ = natives::set_hit_stop_frame(at, frames, false);
     Some(())
 }

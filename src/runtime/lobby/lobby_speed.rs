@@ -8,9 +8,10 @@
 //! rate words (`[main+0x593b444]`, `[main+0x523d004]`), and takes locks only with `try_lock`: `game_speed`'s, and the
 //! pass's own task buffer.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use skyline::hooks::InlineCtx;
+use crate::runtime::scene;
 
 use crate::model::hook_stats::{HookId, HookScope};
 use crate::model::lobby_speed::{self as rules, native, sched, Mem, Pass, Task};
@@ -134,16 +135,22 @@ pub(crate) unsafe fn phase_word(s: usize) -> u32 {
 /// The waiting area's update on the main thread after this update's scheduler pass (`class_update`), with
 /// `lobby_speed::pass_allowed` true (not paused, no slow, the scheduler between passes); `base` is main's base with every
 /// `lobby_speed` row guarded.
-pub(crate) unsafe fn extra_pass(base: usize, s: usize, live: &AtomicBool) -> Option<Pass> {
+pub(crate) unsafe fn extra_pass(base: usize, s: usize, origin: scene::Session, live: &AtomicU64) -> Option<Pass> {
     let mut tasks = TASKS.try_lock()?;
+    let last = core::cell::Cell::new(None);
+    let owns_phase = |lent| rules::owns_phase(lent,
+        || live.load(Ordering::Acquire) == origin.serial() && scene::receipt() == Some(origin) && scheduler(base) == s,
+        || phase_word(s));
     let pass = rules::run_pass(
         &GameMem,
         s,
         base + native::WALKER_TICK,
         &mut *tasks,
-        || live.load(Ordering::Acquire),
+        || owns_phase(Some(last.get().unwrap_or(u32::MAX))),
         |task| {
-            (s as *mut u32).write_volatile(rules::phase_word(usize::from(task.phase)));
+            let phase = rules::phase_word(usize::from(task.phase));
+            last.set(Some(phase));
+            (s as *mut u32).write_volatile(phase);
             // SAFETY: the tick the scheduler itself calls for this task (`lobby_speed.sched_task`: `ldr x0,[entry,#0x40];
             // ldr x8,[x0]; ldr x8,[x8,#0x30]; blr x8`), with the task in x0, read from its phase's deque right before,
             // on the thread its pass runs on.
@@ -152,10 +159,10 @@ pub(crate) unsafe fn extra_pass(base: usize, s: usize, live: &AtomicBool) -> Opt
         },
     );
     drop(tasks);
-    if pass.ticked > 0 {
+    if owns_phase(last.get()) {
         (s as *mut u32).write_volatile(u32::MAX);
     }
-    if pass.whole {
+    if pass.whole && scene::receipt() == Some(origin) {
         let state = base + native::SLOW_STATE;
         for at in [native::LOGIC_FRAMES_AT, native::SECOND_COUNTER_AT] {
             let counter = (state + at) as *mut u32;

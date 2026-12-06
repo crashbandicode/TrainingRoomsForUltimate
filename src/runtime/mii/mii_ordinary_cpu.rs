@@ -669,7 +669,7 @@ unsafe fn settled(entry:*const u8)->bool {
 }
 fn descriptor_kind(d:&[u8;0x70])->u32 {u32::from_le_bytes(d[0x18..0x1c].try_into().unwrap())}
 #[inline(never)]
-pub(super) unsafe fn service(entry:*mut u8,owner:u32)->bool {
+pub(super) unsafe fn service(origin:Option<scene::Session>,entry:*mut u8,owner:u32)->bool {
     if !matches!(owner,1|4) || !ENABLED.load(Ordering::Acquire) {return false;}
     // P-CYCLE: the admission the menu shows is the one the walkers walk, refreshed every frame from this state.
     publish_admission(cycle_admission(&STATE.lock()));
@@ -721,7 +721,7 @@ pub(super) unsafe fn service(entry:*mut u8,owner:u32)->bool {
         // FAIL 2: an idle owner forgets the last noted wait, so the next request's wait is noted.
         if s.request.is_none() {s.waiting=Waiting::new();return false;}
     }
-    begin(entry)
+    origin.is_some_and(|origin| begin(origin,entry))
 }
 
 /// A planned CPU Mii group's CharInfo goes onto the destination record before the
@@ -882,7 +882,7 @@ unsafe fn refresh_idle_metadata(entry:*mut u8,kind:u32,expected:native::Snapshot
 }
 
 /// A bank member switch `begin_prepare` admitted, submitted here once its frame is gone.
-type BankSubmit=(Option<super::body_bank::Plan>,super::native_reload_pose::ReloadPose);
+type BankSubmit=(Option<super::body_bank::Plan>,OwnedReloadPose);
 
 /// Keep the queued request and its refusal out of the large native snapshot frame.
 #[inline(never)]
@@ -901,10 +901,10 @@ unsafe fn begin_admitted()->bool {
 /// rc.8 §7: `begin_prepare` holds the snapshots it copied (about 100 KB of frame); a bank switch is submitted after it
 /// returns, so that frame and `submit_bank`'s chain no longer stack on the native service poll's deepest path.
 #[inline(never)]
-unsafe fn begin(entry:*mut u8)->bool {
-    if !begin_admitted() {return false;}
+unsafe fn begin(origin:scene::Session,entry:*mut u8)->bool {
+    if scene::receipt()!=Some(origin) || !begin_admitted() {return false;}
     let mut bank:Option<BankSubmit>=None;
-    let started=begin_prepare(entry,&mut bank);
+    let started=begin_prepare(origin,entry,&mut bank);
     match bank {
         Some((plan,pose))=>submit_bank(entry,plan,pose),
         _=>started,
@@ -931,7 +931,7 @@ unsafe fn snapshot_changed(entry:*mut u8,epoch:u64,kind:u32,current:&native::Sna
 }
 
 #[inline(never)]
-unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
+unsafe fn begin_prepare(session:scene::Session,entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
     let pending={
         let s=STATE.lock();
         let admitted=cycle_admission(&s);
@@ -1247,16 +1247,20 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         }
     } else { None };
     if !permitted(request.owner()){return false;}
-    let Some(pose)=capture_reload_pose(entry,current.binding.owner) else {
+    let Some(pose)=capture_reload_pose(session,entry,current.binding.owner) else {
         refuse_request(request,"CPU position not ready before reload");return false;
     };
     let Some(token)=INSTALL.try_begin(true) else{return false;};
     if snapshot_changed(entry,current.binding.epoch,origin.original_kind,&current) {
         refused_before_submit(token,"CPU preflight changed before INSTALL ownership");return false;
     }
+    if !pose.owned.permits(token) {
+        refused_before_submit(token,"issuing practice or actor retired before ordinary Mii submit");
+        return false;
+    }
     let track={
         let mut s=STATE.lock();
-        if s.departed || s.busy() || s.request!=Some(request) || epoch()!=current.binding.epoch
+        if !scene::PRACTICE.owns(session) || s.departed || s.busy() || s.request!=Some(request) || epoch()!=current.binding.epoch
             || !request_current(request,active)
             || !s.owner.as_ref().is_some_and(|o|o.expected==expected && o.live==live) {
             drop(s);refused_before_submit(token,"ordinary pre-submit refusal");return false;
@@ -1296,14 +1300,16 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
         {*bank=Some((plan,pose));return false;}
     };
     let staged=native_fighter_install::Descriptor::from_bytes(&track.descriptor);
-    clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.owner() == Requester::SavedCostume);
-    trace!("[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false",
+    let owned = pose.owned;
+    if owned.permits(track.token) { clear_roster_session(false,track.reload_target().kind,track.descriptor[0x41],request.owner() == Requester::SavedCostume); }
+    let can_submit = owned.permits(track.token);
+    if can_submit { trace!("[MiiOrdinaryCpu] submit ticket={:?} outgoing={:#x} target={:#x} index={} cursor={:?} resource_before={:02x?} saved_files_written=false",
         track.ticket,live_kind(entry,current.binding.owner,&current.descriptor),track.reload_target().kind,current.index,
-        track.destination.cursor,&current.record[88..104]);
+        track.destination.cursor,&current.record[88..104]); }
     trace!("[MiiOrdinaryCpu] staged ticket={:?} bank_build={} descriptor={:02x?}",track.ticket,track.bank,track.descriptor);
-    let submitted = match plan {
-        Some(p) if track.bank => super::body_bank::submit(entry,current.binding.owner,p,pose),
-        _ => { reload_at_pose(base(),entry,&staged,pose,costume_write); true }
+    let submitted = can_submit && match plan {
+        Some(p) if track.bank => super::body_bank::submit(entry,current.binding.owner,p,pose,track.token),
+        _ => reload_at_pose(base(),&staged,pose,costume_write,track.token)
     };
     if !submitted {
         // The bank refused before any native write: no Reload was issued.
@@ -1333,10 +1339,14 @@ unsafe fn begin_prepare(entry:*mut u8,bank:&mut Option<BankSubmit>)->bool {
 /// A refusal performed no native write; release only this token's ownership.
 #[inline(never)] // rc.8 §7: its own frame, not inside `begin`'s under `begin_prepare`'s
 unsafe fn submit_bank(entry:*mut u8,plan:Option<super::body_bank::Plan>,
-    pose:super::native_reload_pose::ReloadPose)->bool {
+    pose:OwnedReloadPose)->bool {
     let bank=STATE.lock().bank;
     let Some(b)=bank.filter(|b|b.ticket.entry==entry as usize) else {return false;};
     let owner=b.before.binding.owner;
+    if !pose.owned.permits(b.token) {
+        bank_refused(&b,"issuing practice or actor retired before bank submit",false);
+        return false;
+    }
     // A Mii group switch publishes the exact record before the native request
     // (MII-GROUPS-DESIGN §5.2), with the group's own identity as the hat proof. The
     // publication is recorded in the track as it is written; every refusal from here on
@@ -1351,7 +1361,7 @@ unsafe fn submit_bank(entry:*mut u8,plan:Option<super::body_bank::Plan>,
             return false;
         }
         let mut evidence=None;
-        match native::bank_publish(&b,c,identity.hat(),&mut evidence) {
+        match native::bank_publish(pose.owned,&b,c,identity.hat(),&mut evidence) {
             Ok(())=>trace!("[MiiOrdinaryCpu] bank publish ticket={:?} target={:#x} index={}->{} hat={} evidence={} charinfo_written=true scalars_written=true",
                 b.ticket,b.logical,b.before.index,b.before.binding.record_index,identity.hat(),evidence.is_some()),
             Err(reason)=>{bank_refused(&b,reason,false);return false;}
@@ -1360,7 +1370,7 @@ unsafe fn submit_bank(entry:*mut u8,plan:Option<super::body_bank::Plan>,
     // The outgoing member, read while the bank is still Ready (`switch` clears its observation).
     let outgoing=live_kind(entry,owner,&b.before.descriptor);
     let switched=match plan {
-        Some(p) if p.reuse && p.target==b.logical => super::body_bank::submit(entry,owner,p,pose),
+        Some(p) if p.reuse && p.target==b.logical => super::body_bank::submit(entry,owner,p,pose,b.token),
         _ => false,
     };
     if !switched {
@@ -1669,8 +1679,9 @@ pub(super) fn continue_natively(entry:usize)->bool {
 /// Capture the current qualified owner, including already committed helper/P1
 /// changes. A missing receipt never alters the generic load or grants authority.
 #[inline(never)]
-pub(super) unsafe fn begin_generic(entry:*mut u8,token:InstallToken,descriptor:&[u8;0x70]) {
-    if !enabled() {return;}
+pub(super) unsafe fn begin_generic(owned:ReloadOwner,token:InstallToken,descriptor:&[u8;0x70]) {
+    if !enabled() || !owned.permits(token) {return;}
+    let entry=owned.entry;
     let pending={
         let mut s=STATE.lock();
         s.generic=None;
@@ -1688,8 +1699,9 @@ pub(super) unsafe fn begin_generic(entry:*mut u8,token:InstallToken,descriptor:&
         Ok(_)=>{note("generic CPU began from an unqualified owner state");return;}
         Err(reason)=>{note(reason);return;}
     };
+    if !owned.permits(token) {return;}
     let mut s=STATE.lock();
-    if s.departed || s.busy() || s.request.is_some() || s.reservation.held()
+    if !scene::PRACTICE.owns(owned.origin) || !INSTALL.owns(token) || s.departed || s.busy() || s.request.is_some() || s.reservation.held()
         || epoch()!=before.binding.epoch
         || !s.owner.as_ref().is_some_and(|o|o.expected==expected && o.live==live) {
         drop(s);note("generic CPU begin retired");return;
@@ -1697,6 +1709,11 @@ pub(super) unsafe fn begin_generic(entry:*mut u8,token:InstallToken,descriptor:&
     s.generic=Some(Generic {token,before,expected,live,descriptor:*descriptor});
 }
 #[inline(never)]
+pub(super) fn cancel_generic(token:InstallToken) {
+    let mut state=STATE.lock();
+    if state.generic.as_ref().is_some_and(|generic|generic.token==token) {state.generic=None;}
+}
+
 pub(super) unsafe fn complete_generic(entry:*mut u8,token:InstallToken,kind:u32,cursor:Option<usize>) {
     if !enabled() {return;}
     let generic={

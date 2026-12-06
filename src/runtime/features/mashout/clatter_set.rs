@@ -86,6 +86,7 @@ static ARMED_COMMON_GENERATION: AtomicU32 = AtomicU32::new(0);
 static P1_CONTROL: AtomicUsize = AtomicUsize::new(0);
 static GENERATION: AtomicU32 = AtomicU32::new(0);
 static TAG: AtomicU32 = AtomicU32::new(0);
+static RELEASE_SERIAL: AtomicU64 = AtomicU64::new(0);
 static ARMED: AtomicBool = AtomicBool::new(false);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static LOST: AtomicBool = AtomicBool::new(false);
@@ -149,7 +150,9 @@ pub fn scene(active: bool) {
 
 /// Settle on the owner thread (O5): install the tag's one instance (113/114/116 → Set +0x90, 117 → Add +0x98) over the
 /// exact original and read it back before returning the generation. Only the concrete FighterControl table.
-pub fn arm(generation: u32, tag: u16, p1_control: usize) -> Result<u32, Refusal> {
+pub fn arm(generation: u32, tag: u16, p1_control: usize, frame_owned: impl Fn() -> bool) -> Result<u32, Refusal> {
+    let release = RELEASE_SERIAL.load(Ordering::Acquire);
+    let live = || frame_owned() && RELEASE_SERIAL.load(Ordering::Acquire) == release;
     let owner = OWNER_THREAD.load(Ordering::Acquire);
     if owner == 0 || owner != current_thread() {
         return Err(Refusal::NotOwnerThread);
@@ -168,6 +171,7 @@ pub fn arm(generation: u32, tag: u16, p1_control: usize) -> Result<u32, Refusal>
     if LOST.load(Ordering::Acquire) {
         return Err(Refusal::ForeignSlot);
     }
+    if !live() { return Err(Refusal::WrongPhase); }
     if p1_control == 0 || unsafe { *(p1_control as *const usize) } != game::text_base() + TABLE {
         return Err(Refusal::VtableMismatch);
     }
@@ -200,6 +204,7 @@ pub fn arm(generation: u32, tag: u16, p1_control: usize) -> Result<u32, Refusal>
     ARMED_COMMON_GENERATION.store(common_generation, Ordering::Release);
     ORIGINAL.store(original, Ordering::Release);
     INSTALLED_SLOT.store(kind as u32, Ordering::Release);
+    if !live() { return Err(Refusal::WrongPhase); }
     if found.compare_exchange(original, wrapper, Ordering::AcqRel, Ordering::Acquire).is_err()
         || found.load(Ordering::Acquire) != wrapper
     {
@@ -210,12 +215,14 @@ pub fn arm(generation: u32, tag: u16, p1_control: usize) -> Result<u32, Refusal>
     INSTALLED.store(true, Ordering::Release);
     ARMED.store(true, Ordering::Release);
     P1_CONTROL.store(p1_control, Ordering::Release);
+    if !live() { self::release(); return Err(Refusal::WrongPhase); }
     Ok(generation)
 }
 
 /// Every exit (Result, Retry, Choose, fail, Off, scene change, body/CPU change): the gate closes now and, on the
 /// owner thread, the slot is restored in the same call; elsewhere the owner site restores it (O4 backstop).
 pub fn release() {
+    RELEASE_SERIAL.fetch_add(1, Ordering::AcqRel);
     P1_CONTROL.store(0, Ordering::Release);
     ARMED.store(false, Ordering::Release);
     // L2: the owner site does not run on the main menu, so on the owner thread the slot is restored now, not at the

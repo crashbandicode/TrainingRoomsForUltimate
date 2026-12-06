@@ -2,7 +2,7 @@
 
 lib_unit_tests! {
 use super::*;
-use crate::model::combo::{Aim, Combo, Event, Settings};
+use crate::model::combo::{Aim, Combo, Event, Helper, Settings};
 use crate::model::drill::{Advance, Stepped};
 use crate::model::frame_strip::Move;
 use crate::model::panes::strip_layout::C;

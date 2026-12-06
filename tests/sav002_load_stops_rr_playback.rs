@@ -7,10 +7,10 @@ fn source(path: &str) -> String {
     std::fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path)).unwrap()
 }
 
-/// The body of `pub fn on_load_request()` in features/recorder.rs.
+/// The body of `pub fn on_load_request(origin: scene::Session)` in features/recorder.rs.
 fn on_load_request_body() -> String {
     let code = source("src/runtime/features/recorder.rs");
-    let start = code.find("pub fn on_load_request()").expect("on_load_request");
+    let start = code.find("pub fn on_load_request(origin: scene::Session)").expect("on_load_request");
     let body = &code[start..];
     let end = body.find("\n}\n").expect("end of on_load_request");
     body[..end].to_string()

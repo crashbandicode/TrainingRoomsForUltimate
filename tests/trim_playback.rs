@@ -962,7 +962,7 @@ fn playback_indicator_is_one_path_for_training_and_the_waiting_room() {
     let start = source.find("unsafe fn draw(").unwrap();
     let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
     let row = body.find("hud_row::hud_row(").unwrap();
-    assert!(row > body.find("if !waiting {").unwrap());
+    assert!(row > body.find("if let Some(origin) = origin.filter(|_| !waiting) {").unwrap());
     assert!(body.contains("rr_host::playback_roles()"));
     assert!(body.contains("(!menu_open).then(|| hud_row::hud_row("));
 }
@@ -993,5 +993,5 @@ fn bridge_reports_the_indicator_the_hud_drew() {
     let worker = include_str!("../src/runtime/ui/worker.rs");
     assert!(worker.contains("recording_indicator: crate::runtime::bridge_state::recording_indicator(now),\n            playback_indicator: crate::runtime::bridge_state::playback_indicator(now),"));
     let runtime = include_str!("../src/runtime/bridge_state.rs");
-    assert!(runtime.contains("m::playback_indicator(PLAYBACK_INDICATOR.load(Ordering::Relaxed), now_ms, SCENE_FRESH_MS)"));
+    assert!(runtime.contains("m::playback_indicator(PLAYBACK_INDICATOR.read().unwrap_or(0), now_ms, SCENE_FRESH_MS)"));
 }

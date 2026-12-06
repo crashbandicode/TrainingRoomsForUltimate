@@ -26,7 +26,7 @@ use crate::runtime::published;
 use crate::runtime::macros::{named_macros, replay_capture};
 use crate::runtime::ui::{combos, external, layouts, requests};
 use crate::model::input_delay::Owners;
-use crate::runtime::ui::state::{CLOSE_COUNT, CLOSE_FADES, CLOSE_HELD, CLOSING, EXT_SHOWN, FRAME, FRAME_SEQ, JUMPS, LAYOUT_READY, OPEN, POPUP, POPUP_REQ, PREVIEW_HIDES, PROMPT};
+use crate::runtime::ui::state::{CLOSE_COUNT, CLOSE_FADES, CLOSE_HELD, CLOSING, EXT_SHOWN, FRAME, FRAME_SEQ, JUMPS, LAYOUT_READY, OPEN, POPUP, PREVIEW_HIDES, PROMPT};
 use crate::model::storage::ROOT;
 use crate::engine::rr_runtime::{apply_catalog, apply_index, CatalogCache, MenuIndex};
 use crate::engine::stages::stage_forms::Selection;
@@ -62,6 +62,18 @@ pub fn push_open(generation: u32) -> bool {
 pub fn push_reset() {
     INPUT.reset();
     wake();
+}
+
+// The Recording popup has its own opening chord. The input adapter serializes
+// writes, and the menu worker reads the latest pending toggle.
+static POPUP_REQUEST: hos_lock::TripleBuffer<Option<(crate::runtime::scene::Session, u32)>> =
+    hos_lock::TripleBuffer::new(None);
+
+pub fn push_popup(origin: crate::runtime::scene::Session, generation: u32) {
+    if crate::runtime::scene::receipt() == Some(origin) {
+        POPUP_REQUEST.write(Some((origin, generation)));
+        wake();
+    }
 }
 
 pub fn push_poll(generation: u32, packet: Packet) -> bool {
@@ -449,8 +461,11 @@ fn run() {
         if crate::runtime::lobby::custom_stages::refresh_wanted() {
             refresh_custom_stages(true);
         }
-        if POPUP_REQ.swap(false, Ordering::AcqRel) && !crate::runtime::scene::PRACTICE.controller_panel_blocks() {
-            toggle_popup(&mut session);
+        if let (Some((origin, generation)), true) = POPUP_REQUEST.read() {
+            sync_input_generation(&mut session);
+            if generation == session.input_generation {
+                toggle_popup(&mut session, origin, generation);
+            }
         }
         let presses = DISPLAY_TOGGLES.swap(0, Ordering::AcqRel);
         if presses != 0 {
@@ -524,7 +539,14 @@ fn publish_bridge_state(s: &mut Session) {
     let now = crate::runtime::clock::uptime_ms();
     let Session { bridge, menu, panel, phase, pending_close, .. } = s;
     bridge.tick(now, |notice, ack, out| {
-        let open = crate::runtime::ui::menu_app::active();
+        let open = OPEN.load(Ordering::Acquire);
+        if open && menu_session().is_none() {
+            crate::model::bridge_state::snapshot(&crate::model::bridge_state::View {
+                ack, ack_result: crate::runtime::bridge_state::ack_result(), scene: crate::runtime::bridge_state::scene(now),
+                ..Default::default()
+            }, out);
+            return;
+        }
         let m = menu.as_ref();
         let recording = m.map(Menu::recording);
         let [recording_popup_role, recording_page_role] =
@@ -716,13 +738,16 @@ fn handle(event: Event, s: &mut Session) {
 }
 
 /// RecordingPopup toggles the pop-up without setting `OPEN`. A closed menu stays closed.
-fn toggle_popup(s: &mut Session) {
+fn toggle_popup(s: &mut Session, origin: crate::runtime::scene::Session, generation: u32) {
+    if !crate::runtime::scene::PRACTICE.owns(origin) { return; }
     if s.menu.is_none() {
         let settings = SETTINGS.lock().clone().unwrap_or_else(Settings::factory);
         s.keeper.open(&mut s.menu, settings, env());
     }
     refresh_recording(s);
     let version = s.recording_version();
+    if !crate::runtime::scene::PRACTICE.owns(origin) || INPUT.generation() != generation { return; }
+    OPENED_IN.store(origin.serial(), Ordering::Release);
     if let Some(menu) = s.menu.as_mut() {
         if !menu.recording().popup_open() { crate::engine::rr_host::arm_drill_record(false); }
         menu.on_request(crate::model::chords::Request::RecordingPopup);
@@ -997,7 +1022,7 @@ fn step_drill_clip(s: &mut Session) {
     if rr_host::fed_run(Role::Player).is_some_and(|(current, _)| current == run) {
         editor.watch(&spans[..count]);
     }
-    s.bridge.set_drill(Some(crate::engine::macro_ui::clip_marks::bridge_clip(&editor.view(), Some("drill"), rr_host::preview_running())));
+    s.bridge.set_drill(menu_session(), Some(crate::engine::macro_ui::clip_marks::bridge_clip(&editor.view(), Some("drill"), rr_host::preview_running())));
     publish_frame(s);
 }
 
@@ -1022,7 +1047,7 @@ fn end_drill_preview(s: &mut Session, stop: bool) {
     }
     s.drill_preview = DrillPreview::new();
     s.drill_clip = None;
-    s.bridge.set_drill(None);
+    s.bridge.set_drill(None, None);
     DRILL_TAKE.lock().take();
     crate::runtime::ui::state::PREVIEW_STRIP.store(false, Ordering::Release);
     if stop {

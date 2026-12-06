@@ -288,7 +288,7 @@ fn a_live_helpers_ground_correction_is_disabled_before_each_target_position_writ
     let runtime = include_str!("../src/runtime/features/lockon.rs");
     let place = runtime.split_once("fn place_target_item").unwrap().1.split_once("fn retire_target_item").unwrap().0;
     let before_move = place.split_once("PostureModule::set_pos").unwrap().0;
-    assert!(before_move.contains("GroundModule::set_correct(accessor,") && before_move.contains("GROUND_CORRECT_KIND_NONE"),
+    assert!(before_move.contains("GroundModule::set_correct(at,") && before_move.contains("GROUND_CORRECT_KIND_NONE"),
             "a retained helper is still subject to native platform correction");
 }
 
@@ -299,7 +299,22 @@ fn btt_target_helpers_disable_the_native_sandbag_lottery_on_the_owned_item() {
     let runtime = include_str!("../src/runtime/features/lockon.rs");
     let create = runtime.split_once("fn create_target_item").unwrap().1.split_once("fn place_target_item").unwrap().0;
     let configure = create.split_once("let accessor = Item::item_module_accessor(item)").unwrap().1
-        .split_once("Some(Handle").unwrap().0;
-    assert!(configure.contains("native::work_off_flag(accessor as usize, *ITEM_INSTANCE_WORK_FLAG_VANISH)"),
+        .split_once("self.owns_live_item(handle)").unwrap().0;
+    assert!(configure.contains("native::work_off_flag(at as usize, *ITEM_INSTANCE_WORK_FLAG_VANISH)"),
         "the hidden target can run the stock item lottery and its confetti");
+}
+
+#[test]
+fn a_native_item_action_rechecks_the_tracker_owner_and_handle() {
+    let source = include_str!("../src/runtime/features/lockon.rs");
+    let guard = source.split_once("unsafe fn on_target").unwrap().1.split_once("impl ItemHost").unwrap().0;
+    assert!(guard.contains("self.current_item_host() && item.live() && self.current_item_host()"));
+    let writes = source.split_once("fn place_target_item(").unwrap().1.split_once("fn wanted(").unwrap().0;
+    for action in ["TeamModule::set_team(", "TeamModule::set_hit_team(", "JostleModule::set_status(",
+        "GroundModule::set_correct(", "PostureModule::set_pos(", "KineticModule::clear_speed_all(",
+        "VisibilityModule::set_whole(", "EffectModule::set_whole(", "ShadowModule::set_draw_status(", "native::item_remove("] {
+        let line = writes.lines().find(|line| line.contains(action)).unwrap();
+        assert!(line.contains("self.on_target(item,"), "{action} bypasses owner and handle");
+    }
+    assert!(source.contains("if HELPER_OWNER.load(Ordering::Acquire) != origin.serial()"));
 }

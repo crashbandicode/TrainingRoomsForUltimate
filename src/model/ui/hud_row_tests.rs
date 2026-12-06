@@ -115,10 +115,10 @@ fn the_hud_draw_shows_the_open_take_in_training_and_the_waiting_room() {
     };
     let draw = body("unsafe fn draw(");
     let row = draw.find("hud_row::hud_row(").expect("the HUD builds the recording row");
-    assert!(row > draw.find("if !waiting {").expect("Training-only branch"), "the row is shared by both scenes");
+    assert!(row > draw.find("if let Some(origin) = origin.filter(|_| !waiting) {").expect("Training-only branch"), "the row is shared by both scenes");
     assert!(draw.contains("rr_host::capture_take()"), "the row reads the open take");
     assert!(draw.contains("(!menu_open).then(|| hud_row::hud_row("), "the menu hides the row");
-    assert!(draw.contains("let drawn = write_btt(") && draw.contains("bridge_state::note_recording_indicator(drawn)"),
+    assert!(draw.contains("let drawn = write_btt(") && draw.contains("bridge_state::note_recording_indicator(origin, drawn)"),
             "the bridge reads what the row's writer drew");
     let write = body("unsafe fn write_btt(");
     assert!(write.contains("set_text_color") && write.contains("set_rect_color") && write.contains("p::IDX_BTT + 2"),
@@ -129,7 +129,7 @@ fn the_hud_draw_shows_the_open_take_in_training_and_the_waiting_room() {
             "a take counts only with its chip and text panes");
     let bridge = include_str!("../../runtime/bridge_state.rs");
     assert!(bridge.contains("m::indicator_stamp(crate::runtime::clock::uptime_ms(), drawn)"), "each pass is stamped");
-    assert!(bridge.contains("m::recording_indicator(RECORDING_INDICATOR.load(Ordering::Relaxed), now_ms, SCENE_FRESH_MS)"),
+    assert!(bridge.contains("m::recording_indicator(RECORDING_INDICATOR.read().unwrap_or(0), now_ms, SCENE_FRESH_MS)"),
             "a stale pass reads as no chip");
     let view = include_str!("../../runtime/ui/view.rs");
     assert!(!view.contains("[255, 83, 92, 255]") && !view.contains("[75, 164, 255, 255]"));

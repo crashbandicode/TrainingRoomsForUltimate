@@ -292,10 +292,14 @@ fn a_cleared_strip_has_no_past() {
 #[test]
 fn scrollback_review_each_timeline_reset_invalidates_the_published_cursor() {
     let native = include_str!("../runtime/features/input_display.rs");
-    for boundary in ["fn session_clear()", "fn fighter_initialised()", "fn sample_frame("] {
+    for boundary in ["fn session_clear()", "fn fighter_initialised()"] {
         let body = native.split_once(boundary).unwrap().1.split_once("\n}").unwrap().0;
-        assert!(body.contains("clear_live_strip(&mut"), "{boundary} must invalidate the shared cursor");
+        assert!(body.contains("invalidate_strip()"), "{boundary} must invalidate the shared cursor");
     }
+    let invalidate = native.split_once("fn invalidate_strip()").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(invalidate.contains("STRIP_REVISION.fetch_add(") && invalidate.contains("SCROLL.clear()"));
+    let sample = native.split_once("fn sample_frame(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(sample.contains("APPLIED_REVISION.swap(revision, Ordering::Relaxed) != revision") && sample.contains("clear_live_strip(&mut tracker)"));
     let clear = native.split_once("fn clear_live_strip(").unwrap().1.split_once("\n}").unwrap().0;
     assert!(clear.contains("SCROLL.clear()") && clear.contains("tracker.clear_live_strip("));
     let cursor = Cursor::new();

@@ -15,6 +15,7 @@ use crate::engine::macro_ui::macro_panel::FighterChoice;
 use crate::engine::swap::trio::TrioFighter;
 // The roster as the menu worker sees it: requests the game frame runs and a copy of Player 1's fighter (the lock-free runtime).
 use crate::runtime::roster::roster_requests as roster;
+use crate::runtime::scene::Session;
 use crate::engine::macro_ui::macro_panel::{LibraryRow, View, COMBO_KEYBOARD_TITLE};
 use crate::model::combo_record::{
     clean_name, default_name, saved_combos_footer, ComboLibrary, ComboNotices, ComboRecord, SkipPost, DIR,
@@ -38,6 +39,8 @@ pub fn prompt_revision() -> u64 {
 
 /// A chosen combo waiting for the answer to its fighter question: nothing is written until the answer.
 struct Asking {
+    origin: Session,
+    generation: u32,
     id: String,
     record: ComboRecord,
     fighter: TrioFighter,
@@ -96,7 +99,7 @@ pub struct Ui {
     loaded: bool,
     asking: Option<Asking>,
     /// Switch was answered: P1's switch is asked for when the menu closes.
-    switch_at_close: Option<TrioFighter>,
+    switch_at_close: Option<(Session, u32, TrioFighter)>,
 }
 
 impl Ui {
@@ -306,9 +309,12 @@ impl Ui {
         let p1_label = p1_label.unwrap_or_default();
         let tail = match plan {
             Plan::Ask(wanted) => {
-                if named_macros::open_combo_fighter_prompt(prompt_revision(), wanted.name().to_owned(), p1_label.clone()) {
+                let generation = super::worker::input_generation();
+                if let Some(origin) = super::worker::menu_session().filter(|_| {
+                    named_macros::open_combo_fighter_prompt(prompt_revision(), wanted.name().to_owned(), p1_label.clone())
+                }) {
                     live::fighter_event(event::ASKED, recorded, p1, 0);
-                    self.asking = Some(Asking { id: id.to_owned(), record, fighter: wanted, p1, p1_label });
+                    self.asking = Some(Asking { origin, generation, id: id.to_owned(), record, fighter: wanted, p1, p1_label });
                     return Ok(None);
                 }
                 // The question could not open: the safe default, as Keep.
@@ -345,6 +351,10 @@ impl Ui {
     /// The answer to the fighter question. Cancel changes nothing and opens the list again; Keep and Switch make the
     /// combo the target, and Switch asks for P1's fighter when the menu closes.
     fn answered(&mut self, asking: Asking, answer: Option<FighterChoice>) -> Option<String> {
+        if Some(asking.origin) != super::worker::menu_session() || asking.generation != super::worker::input_generation() {
+            self.active = None;
+            return None;
+        }
         let recorded = Some(asking.fighter.kind());
         let Some(choice) = answer else {
             live::fighter_event(event::CANCELLED, recorded, asking.p1, 0);
@@ -361,7 +371,7 @@ impl Ui {
         match self.target(&asking.id, asking.record, Some(tail)) {
             Ok(note) => {
                 if choice == FighterChoice::Switch {
-                    self.switch_at_close = Some(asking.fighter);
+                    self.switch_at_close = Some((asking.origin, asking.generation, asking.fighter));
                 }
                 Some(note)
             }
@@ -373,10 +383,11 @@ impl Ui {
     /// so the loader's wait for the menu to release input starts here (the Practice Stage request's moment). Refusals
     /// carry the loader's own notice; this one names the fighter.
     pub fn after_close(&mut self) {
-        let Some(wanted) = self.switch_at_close.take() else { return };
+        let Some((origin, generation, wanted)) = self.switch_at_close.take() else { return };
+        if Some(origin) != super::worker::menu_session() || generation != super::worker::input_generation() { return; }
         // The roster admits it on the next game frame (`roster_requests`, the lock-free runtime); its answer comes back to
         // `service_switch_replies` a worker pass later, where the trace point and the refusal notice are made as they were here.
-        roster::request_player_kind_replied(wanted.kind());
+        roster::request_player_kind_replied(origin, wanted.kind());
     }
 
     fn delete(&mut self, id: &str) -> Result<String, String> {

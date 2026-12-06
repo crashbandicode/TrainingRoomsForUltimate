@@ -441,6 +441,7 @@ pub(crate) fn mixed_targets(
 /// Called once on the visible Player's frame. Planning is bounded to once per
 /// second, with an immediate refresh after a completed CPU rotation.
 pub unsafe fn on_frame(body: &mut smash::app::BattleObjectModuleAccessor) {
+    let Some(origin) = crate::runtime::scene::receipt() else { return; };
     let settings = crate::runtime::roster::cycle_preload_config::snapshot();
     if crate::runtime::lobby::training::practice::role(body) != Some(0)
         || !crate::runtime::compat::common::try_get_module_accessor(crate::runtime::compat::common::consts::FighterId::Player)
@@ -561,6 +562,6 @@ pub unsafe fn on_frame(body: &mut smash::app::BattleObjectModuleAccessor) {
     let fighter = |target: Target| lanes[2].contains(&Some(target)) || lanes[3].contains(&Some(target));
     let plan = crate::engine::preload::hat_slots::budgeted(order, fighter, hat_budget, helper_slots);
     let desired = plan.map(|entry| entry.map(|(target, _)| target));
-    crate::runtime::roster::character_roster::sources::set_preload_plan(epoch, desired, plan.map(|entry| entry.map(|(_, purpose)| purpose)));
+    crate::runtime::roster::character_roster::sources::set_preload_plan(origin, epoch, desired, plan.map(|entry| entry.map(|(_, purpose)| purpose)));
     poll_status(false, false, Some(desired));
 }

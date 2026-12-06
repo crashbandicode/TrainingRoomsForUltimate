@@ -11,14 +11,14 @@
 //!
 //! NOT YET SWITCH-RUN.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use hos_lock::Mutex;
 use skyline::hooks::InlineCtx;
 
 use crate::model::cpu::advantage::{format_advantage, Tint, NOTIFICATION_FRAMES};
 use crate::model::notify::{Body, Queue, TickOut, DEFAULT_COLOR};
-use crate::model::recording::{Phase, NOTICE_HEADER};
+use crate::model::recording::Phase;
 use crate::model::sites_pkg4;
 use crate::model::state::buff_damage::{self, Outcome, Preset};
 use crate::runtime::alloc::HookScope;
@@ -26,13 +26,20 @@ use crate::runtime::{published, scene};
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 static QUEUE_OWNER: AtomicU64 = AtomicU64::new(0);
+static CLEAR_REQUEST: AtomicU64 = AtomicU64::new(0);
+static CLEAR_SEEN: AtomicU64 = AtomicU64::new(0);
+static PHASE: crate::model::scene::session::PhaseNotice = crate::model::scene::session::PhaseNotice::new();
+static PHASE_SEEN: AtomicU64 = AtomicU64::new(0);
+static PHASE_DRAW_OWNER: AtomicU64 = AtomicU64::new(0);
 
 /// Only HUD/game threads take QUEUE. Adopt the session under that same lock so
 /// an interrupted HUD callback cannot leave notices in a later practice.
 fn queue() -> hos_lock::MutexGuard<'static, Queue> {
     let mut queue = QUEUE.lock();
     let owner = scene::PRACTICE.current().map_or(0, scene::Session::serial);
-    if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner {
+    let clear = CLEAR_REQUEST.load(Ordering::Acquire);
+    let reset = CLEAR_SEEN.swap(clear, Ordering::AcqRel) != clear;
+    if QUEUE_OWNER.swap(owner, Ordering::AcqRel) != owner || reset {
         queue.clear();
     }
     queue
@@ -72,17 +79,19 @@ pub extern "C" fn tr_intro_posted_v1() {
 const FRAME_ADVANTAGE_HEADER: &str = "Frame Advantage";
 
 /// 0 / 1 as copied from the game, 2 = not seen (enabled).
-static COMBO_DISPLAY: AtomicU8 = AtomicU8::new(2);
+static COMBO_DISPLAY: scene::Request = scene::Request::new();
 
 /// The game's Combo Display option; enabled unless the game said 0.
 pub fn combo_display() -> bool {
-    COMBO_DISPLAY.load(Ordering::Acquire) != 0
+    COMBO_DISPLAY.peek(&scene::PRACTICE) != Some(0)
 }
 
 fn observe_combo(value: u64) {
     // Values other than 0 and 1 are ignored (SPEC-input-05 §4).
     if value <= 1 {
-        COMBO_DISPLAY.store(value as u8, Ordering::Release);
+        if let Some(owner) = scene::receipt().filter(|owner| owner.scene() == crate::model::scene::Scene::Training) {
+            COMBO_DISPLAY.post(&scene::PRACTICE, owner, value as u8);
+        }
     }
 }
 
@@ -104,11 +113,12 @@ pub unsafe fn combo_display_b(ctx: &mut InlineCtx) {
 #[skyline::hook(offset = sites_pkg4::STALE_MOVES_TOGGLE_OFFSET, inline)]
 pub unsafe fn stale_moves_toggle(ctx: &mut InlineCtx) {
     let _scope = HookScope::enter();
+    let owner = scene::receipt();
     let menu = ctx.registers[22].x() as usize;
     // Diag (package 6, F9 research): remember the pause menu object so Eden can dump it around a No. of CPUs change.
     #[cfg(feature = "diag")]
     crate::runtime::diag_reload::note_pause_menu(menu);
-    if menu != 0 && scene::current() == Some(crate::model::scene::Scene::Training) {
+    if menu != 0 && owner.is_some_and(|session| session.scene() == crate::model::scene::Scene::Training && scene::receipt() == Some(session)) {
         ((menu + 0xb60) as *mut u8).write(1);
     }
 }
@@ -123,6 +133,10 @@ pub fn post(header: &'static str, body: &'static str, length: u16, color: [u8; 4
 /// caller tries again). Allocation-free; any thread, including a game hook.
 pub fn post_required(header: &'static str, body: &'static str, length: u16, color: [u8; 4]) -> bool {
     post_in_session(Mail::PostRequired(header, Body::copied(body), length, color))
+}
+
+pub fn post_required_for(origin: scene::Session, header: &'static str, body: &'static str, length: u16, color: [u8; 4]) -> bool {
+    scene::PRACTICE.owns(origin) && MAILBOX.post((origin, Mail::PostRequired(header, Body::copied(body), length, color)))
 }
 
 /// Publish one role's completed damage preset decision through the notice FIFO.
@@ -235,26 +249,40 @@ pub fn refuse(text: &'static str) {
 /// The recorder changed phase: replace its message (once per phase change, SPEC-input-05 §6.2).
 /// Playback's notice lasts `playback_frames`; the other phases one second each, re-posted by the
 /// recorder only when the phase changes (the queue shows the last one drawn until the next).
-pub fn post_phase(phase: Phase, playback_frames: u16) {
-    let mut queue = queue();
-    queue.clear_header(NOTICE_HEADER);
-    if let Some((body, color)) = phase.notice().filter(|_| scene::PRACTICE.current().is_some()) {
-        let length = if phase == Phase::Playback { playback_frames } else { 60 };
-        queue.post_static(NOTICE_HEADER, body, length, color);
-    }
+pub fn post_phase(origin: scene::Session, phase: Phase, playback_frames: u16, force: bool) {
+    PHASE.post(&scene::PRACTICE, origin, phase as u8, playback_frames, force);
 }
 
-/// Session clear: leaving Training, a hot swap, a lobby change. Empties the queue and forgets the
-/// Combo Display copy.
-pub fn session_clear() {
-    queue().clear();
-    COMBO_DISPLAY.store(2, Ordering::Release);
+fn published_phase(value: u8) -> Phase {
+    [Phase::Lockout, Phase::Standby, Phase::Recording, Phase::Playback]
+        .into_iter().find(|phase| *phase as u8 == value).unwrap_or(Phase::Idle)
+}
+
+#[cfg(feature = "diag")]
+pub(super) fn recorder_phase() -> Phase {
+    scene::PRACTICE.current().and_then(|origin| PHASE.latest(&scene::PRACTICE, origin))
+        .map_or(Phase::Idle, |(_, value, _, _)| published_phase(value))
+}
+
+fn take_phase(queue: &mut Queue, origin: scene::Session) {
+    let Some((event, value, frames, notify)) = PHASE.latest(&scene::PRACTICE, origin) else { return };
+    if PHASE_SEEN.swap(event, Ordering::AcqRel) == event { return; }
+    if PHASE_DRAW_OWNER.swap(origin.serial(), Ordering::AcqRel) != origin.serial() && !notify { return; }
+    published_phase(value).replace_notice(queue, frames);
+}
+
+/// A same-practice roster clear precedes the next read or write of the HUD queue.
+pub fn session_clear(origin: scene::Session) {
+    let Some(_dispatch) = scene::PRACTICE.reset_dispatch(origin) else { return };
+    PHASE.post(&scene::PRACTICE, origin, Phase::Idle as u8, 0, true);
+    CLEAR_REQUEST.fetch_add(1, Ordering::AcqRel);
+    COMBO_DISPLAY.clear_for(origin);
 }
 
 /// The Combo Display copy is forgotten (reads as enabled again) without touching the queue: a scene boundary of the lobby practice
 /// (package 6; the waiting room has no Combo Display option, so a value copied in Training must not hide its notices).
 pub fn reset_combo_display() {
-    COMBO_DISPLAY.store(2, Ordering::Release);
+    COMBO_DISPLAY.clear();
 }
 
 /// One HUD tick. `menu_open` is the plugin menu's flag (package 5; the owner bit meanwhile).
@@ -281,6 +309,9 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
             INTRO_STORE_DUE.store(true, Ordering::Release);
             tr_intro_posted_v1();
         }
+        if let Some(owner) = origin.filter(|owner| QUEUE_OWNER.load(Ordering::Acquire) == owner.serial()) {
+            take_phase(&mut queue, owner);
+        }
         take_mail(&mut queue);
         // Waiting practice has no Combo Display option. A value observed in a
         // previous native Training scene must not clear its notifications.
@@ -288,7 +319,7 @@ pub fn hud_tick(hud_ready: bool) -> TickOut {
     };
     #[cfg(feature = "diag")]
     {
-        static LAST_VISIBLE: AtomicU8 = AtomicU8::new(2);
+        static LAST_VISIBLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
         if LAST_VISIBLE.swap(u8::from(out.visible), Ordering::AcqRel) != u8::from(out.visible) {
             crate::runtime::diag_log::diagnostic(format_args!("[TrainingRooms] notice_visible={} menu_open={menu_open}", out.visible));
         }
