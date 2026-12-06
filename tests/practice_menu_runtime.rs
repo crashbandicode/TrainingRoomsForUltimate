@@ -1733,7 +1733,7 @@ fn btt_and_eggs_revalidate_each_end_of_the_issuing_attack() {
     let niche = src("src/runtime/features/edge_juggle/niche_pad.rs");
     assert!(source(&edge, "unsafe fn recovery_pad(").contains("route_guide(run, bodies,"));
     assert!(source(&edge, "unsafe fn route_guide(").contains("NicheGuide::prepare_niche(bodies,"));
-    assert!(niche.contains("counter_contact: fighter == 0x34 && attack_reaches_core(bodies)?,"));
+    assert!(niche.contains("counter_contact: fighter == 0x34 && attack_reaches_core(bodies) == Some(true),"));
     assert!(!runtime.contains("fn object_hits(at:"));
     assert!(source(&edge, "unsafe fn ledge_hot(").contains("object_hits_for(bodies.player.accessor, &|| bodies.current())"));
     let fixture = include_str!("support/collision_joint_lifetime.rs")

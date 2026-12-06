@@ -667,7 +667,7 @@ impl NicheGuide {
             covered_ledge: false,
             player_over_crossing: false,
             long_approach: outside > facts.body_clearance * 2.0,
-            counter_contact: fighter == 0x34 && attack_reaches_core(bodies)?,
+            counter_contact: fighter == 0x34 && attack_reaches_core(bodies) == Some(true),
             short: inputs.short,
             near: inputs.special.map(|special| NearReach {
                 gap: outside,
