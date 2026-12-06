@@ -862,3 +862,25 @@ fn snapshot_inputs_revalidate_the_actor_before_using_native_results() {
     ordered(fun(&graph, "state_restore::steve_read"), &["read_while_current(live, || natives::get_int", "read_while_current(live, || steve_buffer", "TOOL_MATERIAL_OFFSET"]);
     ordered(fun(&graph, "state_effects::ink_opponent"), &["read_while_current(&live, || natives::fighter_entry", "battle_object_id(foe)", "object_accessor(object) == foe && live()"]);
 }
+
+#[test]
+fn waiting_panel_reentry_does_not_write_the_next_row_or_read_the_retired_panel() {
+    use crate::model::lobby_persist::{apply_current, Saved};
+    let saved = Saved { partners: Some(1), behavior: Some(1) };
+    // Holder, controller, panel, native mode tuple, practice generation, entry-visit serial.
+    let visit = [10, 11, 12, 1, 6, 0x58, 0, 1];
+    for change in 0..=visit.len() {
+        let current = Cell::new(visit);
+        let mut applied = Vec::new();
+        let may_read_panel = apply_current(saved, &[0, 1], || current.get() == visit, |step| {
+            applied.push(step.row);
+            if let Some(field) = current.get().get(change) {
+                let mut replacement = current.get();
+                replacement[change] = field + 1;
+                current.set(replacement);
+            }
+        });
+        assert_eq!(may_read_panel, change == visit.len());
+        assert_eq!(applied.as_slice(), if may_read_panel { &[0, 1][..] } else { &[0][..] });
+    }
+}

@@ -142,6 +142,16 @@ pub fn restore(saved: Saved, choices: &[u32]) -> [Option<Apply>; 2] {
     [partners, behavior]
 }
 
+/// The native row handler may build a new panel. The second row and post-apply observations
+/// require the original outer mode, entry visit and holder chain to still match.
+pub fn apply_current(saved: Saved, choices: &[u32], current: impl Fn() -> bool, mut apply: impl FnMut(Apply)) -> bool {
+    for step in restore(saved, choices).into_iter().flatten() {
+        if !current() { return false; }
+        apply(step);
+    }
+    current()
+}
+
 /// The writer thread stored `pair` (`None`: nothing was due). `due` is cleared first and set again when the save hook
 /// published a newer pair into `saved` meanwhile: checking before clearing lost a change saved between the two (the
 /// thread-safety audit of 2026-11-12, item 1). `between` runs after the clear, the one point a save can land inside this.
