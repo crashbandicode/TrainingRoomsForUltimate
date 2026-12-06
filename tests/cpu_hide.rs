@@ -392,3 +392,40 @@ fn completed_cpu_frame_never_acts_on_a_reused_body_or_its_fresh_entry() {
     assert!(!roles.owns_accessor(next, 0x1234));
     assert!(roles.owns_accessor(renewed, 0x1234));
 }
+
+#[path = "../src/runtime/ui/visibility.rs"]
+mod stock_visibility_loan;
+
+#[test]
+fn stock_hud_returns_only_the_old_layouts_actual_visibility() {
+    use crate::model::scene::{session::PracticeClock, Scene};
+    use std::cell::Cell;
+    let clock = PracticeClock::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let owner = clock.current().unwrap();
+    let loan = stock_visibility_loan::PaneVisibility::new();
+    let bit = Cell::new(true);
+    let calls = Cell::new(0);
+    let apply = |p: usize, hide: bool, returning: bool| {
+        loan.set_stock_visibility(clock.current(), 7, hide, || p, |_| bit.get(),
+            |s| clock.owns(s), |s| s == owner && returning, |_, value| {
+                calls.set(calls.get() + 1); bit.set(value);
+            })
+    };
+    assert_eq!(apply(10, true, true), Some(false));
+    assert_eq!(apply(10, false, true), Some(true));
+    bit.set(false);
+    assert_eq!(apply(10, true, true), None);
+    assert_eq!(apply(10, false, true), None);
+    assert_eq!(calls.get(), 2);
+    bit.set(true);
+    assert_eq!(apply(10, true, true), Some(false));
+    assert_eq!(apply(11, false, true), None);
+    bit.set(true);
+    assert_eq!(apply(10, true, true), Some(false));
+    loan.registered();
+    let departure = clock.player_destroyed().unwrap();
+    clock.finish(departure);
+    assert_eq!(apply(10, false, false), None);
+    assert_eq!(calls.get(), 4);
+}

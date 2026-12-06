@@ -42,95 +42,59 @@ pub(super) unsafe fn run(layout: *mut Layout, name: &[u8], owner: TargetHudOwner
 /// plugin menu is open"): their root panes go invisible for the menu and visible again after it. The `hud` setting
 /// (Misc, default On) joins this rule in step S5-4.
 const HUD_LAYOUTS: [&[u8]; 5] = [b"info_playercursor", b"info_playercursor_item", b"info_melee", b"info_radar_a", b"info_radar_b"];
-static HIDDEN_BY_MENU: AtomicUsize = AtomicUsize::new(0);
+use crate::runtime::scene;
+use super::pane;
 
-/// The `info_melee` panels Hide CPU hid, one bit per entry (only this rule's tick touches it).
-static PANELS_HIDDEN: AtomicUsize = AtomicUsize::new(0);
+#[path = "visibility.rs"]
+mod visibility;
+use visibility::PaneVisibility;
 
-/// Hide CPU: a hidden CPU's HUD panel (its `info_melee` part: portrait, name, damage, stocks) is invisible on every tick
-/// while the body is, and visible again on the first tick after. Player 1's part and every other pane are left alone.
-pub(super) unsafe fn cpu_panels(layout: *mut Layout, name: &[u8]) {
+unsafe fn stock_visibility(loan: &PaneVisibility, origin: Option<scene::Session>, layout: *mut Layout, hide: bool,
+    resolve: impl FnOnce() -> *mut skyline::nn::ui2d::Pane) -> Option<bool> {
+    loan.set_stock_visibility(origin, layout as usize, hide, || resolve() as usize, |p| pane::visible(p as *mut _),
+        |s| scene::receipt() == Some(s), scene::can_return_in_mode, |p, value| pane::set_visible(p as *mut _, value))
+}
+
+static ROOTS: [PaneVisibility; HUD_LAYOUTS.len()] = [const { PaneVisibility::new() }; HUD_LAYOUTS.len()];
+static PANELS: [PaneVisibility; 8] = [const { PaneVisibility::new() }; 8];
+static ROOM: PaneVisibility = PaneVisibility::new();
+
+pub(super) fn registered(name: &[u8]) {
+    if let Some(i) = HUD_LAYOUTS.iter().position(|n| *n == name) { ROOTS[i].registered(); }
+    if name == b"info_melee" { for panel in &PANELS { panel.registered(); } }
+    if name == b"info_waiting" { ROOM.registered(); }
+}
+
+pub(super) unsafe fn cpu_panels(layout: *mut Layout, name: &[u8], origin: Option<scene::Session>) {
     use crate::model::cpu::hide;
+    let bits = crate::runtime::features::hide_cpu::panels();
     if name == b"info_waiting" {
-        room_card();
-        return;
-    }
-    if name != b"info_melee" {
-        return;
-    }
-    let wanted = usize::from(crate::runtime::features::hide_cpu::panels());
-    let was = PANELS_HIDDEN.load(Ordering::Acquire);
-    let root = (*layout).root_pane;
-    if wanted | was == 0 || root.is_null() {
-        return;
-    }
-    let mut now = 0;
-    for entry in 0..8 {
-        let mut hidden = was & (1 << entry) != 0;
-        if let (Some(visible), Some(part)) = (hide::panel_write(wanted & (1 << entry) != 0, &mut hidden), hide::panel_part(entry)) {
-            let pane = super::pane::find(root, &part);
-            if !pane.is_null() {
-                super::pane::set_visible(pane, visible);
-            }
+        let want = origin.is_some_and(|s| s.scene() == crate::model::scene::Scene::Lobby) && hide::room_panel(bits);
+        if ROOM.needed(want) && scene::waiting_room_now() {
+            let _change = stock_visibility(&ROOM, origin, layout, want, ||
+                crate::runtime::roster::character_roster::waiting_cpu_card().unwrap_or(core::ptr::null_mut()));
             #[cfg(feature = "diag")]
-            if (was & (1 << entry) != 0) != hidden {
-                crate::runtime::diag_log::diagnostic(format_args!(
-                    "[TrainingRooms] hide_cpu panel entry={entry} visible={visible} found={}",
-                    !pane.is_null()
-                ));
+            if let Some(visible) = _change { crate::runtime::diag_log::diagnostic(format_args!(
+                "[TrainingRooms] hide_cpu room card visible={visible} found=true")); }
+        }
+    } else if name == b"info_melee" && !(*layout).root_pane.is_null() {
+        for (entry, loan) in PANELS.iter().enumerate() {
+            let want = origin.is_some() && bits & (1 << entry) != 0;
+            if !loan.needed(want) { continue; }
+            if let Some(part) = hide::panel_part(entry) {
+                let _change = stock_visibility(loan, origin, layout, want, || pane::find((*layout).root_pane, &part));
+                #[cfg(feature = "diag")]
+                if let Some(visible) = _change { crate::runtime::diag_log::diagnostic(format_args!(
+                    "[TrainingRooms] hide_cpu panel entry={entry} visible={visible} found=true")); }
             }
         }
-        now |= usize::from(hidden) << entry;
     }
-    PANELS_HIDDEN.store(now, Ordering::Release);
 }
 
-/// The waiting room's CPU card Hide CPU hid (only this rule's tick touches it).
-static ROOM_HIDDEN: AtomicUsize = AtomicUsize::new(0);
-
-/// Hide CPU in a waiting room's practice: the room shows its CPU (entry 4) not in `info_melee` but as a partner card of
-/// `info_waiting` (`tp_0N`: window, damage, portrait), found fresh each tick through the game's own partner mapping
-/// (`character_roster::waiting_cpu_card`). Invisible on every tick while the body is hidden, visible once after.
-unsafe fn room_card() {
-    use crate::model::cpu::hide;
-    let was = ROOM_HIDDEN.load(Ordering::Acquire) != 0;
-    let wanted = hide::room_panel(crate::runtime::features::hide_cpu::panels());
-    let mut hidden = was;
-    if let Some(visible) = hide::panel_write(wanted, &mut hidden) {
-        let card = crate::runtime::roster::character_roster::waiting_cpu_card();
-        if let Some(card) = card {
-            super::pane::set_visible(card, visible);
-        }
-        #[cfg(feature = "diag")]
-        if was != hidden {
-            crate::runtime::diag_log::diagnostic(format_args!(
-                "[TrainingRooms] hide_cpu room card visible={visible} found={}",
-                card.is_some()
-            ));
-        }
-    }
-    ROOM_HIDDEN.store(usize::from(hidden), Ordering::Release);
-}
-
-pub(super) unsafe fn hud_rule(layout: *mut Layout, name: &[u8]) {
+pub(super) unsafe fn hud_rule(layout: *mut Layout, name: &[u8], origin: Option<scene::Session>) {
     let Some(index) = HUD_LAYOUTS.iter().position(|n| *n == name) else { return };
-    let root = (*layout).root_pane;
-    if root.is_null() {
-        return;
-    }
-    let bit = 1usize << index;
-    let hidden = HIDDEN_BY_MENU.load(Ordering::Acquire) & bit != 0;
-    // Hidden while the menu shows, and (HUD Off) while a Training match is running; never outside Training.
-    let want_hidden = crate::runtime::game::is_training_mode()
+    let want = origin.is_some_and(|s| s.scene() == crate::model::scene::Scene::Training)
         && (super::state::MENU_SHOWN.load(Ordering::Acquire)
             || (!crate::runtime::published::hud() && crate::runtime::game::is_ready_go()));
-    if want_hidden {
-        super::pane::set_visible(root, false);
-        if !hidden {
-            HIDDEN_BY_MENU.fetch_or(bit, Ordering::AcqRel);
-        }
-    } else if hidden {
-        super::pane::set_visible(root, true);
-        HIDDEN_BY_MENU.fetch_and(!bit, Ordering::AcqRel);
-    }
+    stock_visibility(&ROOTS[index], origin, layout, want, || (*layout).root_pane);
 }

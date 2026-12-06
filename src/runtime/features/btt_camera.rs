@@ -53,12 +53,7 @@ pub(super) fn end_practice(owner: scene::Session) {
 }
 
 unsafe fn retiring_camera(owner: scene::Session) -> usize {
-    if !scene::can_return_to(owner) { return 0; }
-    let same_mode = match owner.scene() {
-        Scene::Training => scene::is_native_training(),
-        Scene::Lobby => scene::waiting_room_now(),
-    };
-    if same_mode && scene::can_return_to(owner) { manager() } else { 0 }
+    if scene::can_return_in_mode(owner) { manager() } else { 0 }
 }
 
 fn restore_native(owner: scene::Session) {

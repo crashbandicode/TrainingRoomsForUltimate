@@ -116,6 +116,10 @@ unsafe fn count_in(pane: *mut Pane, budget: &mut usize, n: &mut usize) {
 /// # Safety
 /// `pane` must be a non-null, aligned live `Pane` of the pinned binding, with
 /// exclusive access to its flags on the UI job thread for the call.
+pub unsafe fn visible(pane: *mut Pane) -> bool { (*pane).flags & (1 << PaneFlag::Visible as u8) != 0 }
+
+/// # Safety
+/// The current UI callback owns the live pane.
 pub unsafe fn set_visible(pane: *mut Pane, visible: bool) {
     (*pane).set_visible(visible);
 }

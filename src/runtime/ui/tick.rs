@@ -71,6 +71,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     super::native_pause::observe(layout, registration);
     if !state::INSTALLED.load(Ordering::Acquire) { return; }
     let Some(name) = registry::layout_name(layout) else { return };
+    if registration { hud::registered(name); }
+    let origin = crate::runtime::scene::receipt();
     let waiting = name == INFO_WAITING;
     let practice_layout = name == INFO_TRAINING || waiting;
     if practice_layout && registration {
@@ -115,8 +117,8 @@ pub unsafe fn tick(layout: *mut Layout, registration: bool) {
     // The zone editor's crop window, left by this layout's hitbox draw (`egg_zone::draw`). Taken on every pass,
     // before any early return, so a set this pass does not use never reaches a later one.
     let rects = crate::runtime::features::egg_zone::crop(layout as usize);
-    hud::hud_rule(layout, name);
-    hud::cpu_panels(layout, name);
+    hud::hud_rule(layout, name, origin);
+    hud::cpu_panels(layout, name, origin);
     if !practice_layout {
         return;
     }

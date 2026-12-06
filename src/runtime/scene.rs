@@ -63,6 +63,11 @@ pub(crate) fn can_return_to(origin: Session) -> bool {
     receipt() == Some(origin) || PRACTICE.retiring(origin) || PRACTICE.closed_without_destruction(origin)
 }
 
+/// A return to a retained native UI or camera owner also requires the original native mode.
+pub(crate) fn can_return_in_mode(owner: Session) -> bool {
+    can_return_to(owner) && eligible_with(|| true) == Some(owner.scene()) && can_return_to(owner)
+}
+
 static LOBBY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// The lobby engine's activation (lobby practice owns the waiting-room session). Package 2's CPU role scene follows it
