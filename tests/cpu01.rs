@@ -87,6 +87,23 @@ fn facts(status: i32) -> CmdFacts {
     CmdFacts { status, situation: Situation::Ground, ..CmdFacts::default() }
 }
 
+/// The native mapper has already resolved this press to an item action.
+/// The CPU must leave its category-1 result intact for every Mash selection.
+#[test]
+fn reaction_keeps_the_games_resolved_command() {
+    let t = Table::with(&[(C::StatusWait, WAIT), (C::FlagAttackN, 1), (C::FlagAttackLw3, 2),
+        (C::FlagAttackHi4, 4), (C::FlagJumpButton, 8), (C::AirKindLw, 3)]);
+    let item_command = 1 << 20;
+    for action in [Action::JAB, Action::D_TILT, Action::U_SMASH, Action::DAIR] {
+        let (mut cpu, key) = cpu_with(t.clone(), &[("mash_state", actions(&[action.0 as usize])),
+            ("mash_triggers", triggers(&[16]))]);
+        let mut f = facts(WAIT);
+        if action.is_aerial() { f.situation = Situation::Air; }
+        let extra = if cpu.wants_commands(key, false) { cpu.command_flags(key, false, &f).bits } else { 0 };
+        assert_eq!(item_command | extra, item_command, "{action:?} overwrote the native input decision");
+    }
+}
+
 fn cpu01_trigger_priority() {
     // tech > clatter > tumble > hitstun > parry > footstool > trump > landing > generic.
     let t = base();
