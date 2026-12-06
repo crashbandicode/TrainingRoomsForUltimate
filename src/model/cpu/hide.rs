@@ -77,3 +77,20 @@ impl TagFlag {
         (observed == self.applied).then_some(self.before)
     }
 }
+
+pub fn canonical(name: &str) -> bool {
+    matches!(name, "hide_cpu.visibility" | "hide_cpu.effects" | "hide_cpu.shadow"
+        | "hide_cpu.jostle" | "hide_cpu.hurtbox" | "hide_cpu.stop")
+}
+
+/// Return only fields actually hidden, using the normal show value and fresh identity at each call.
+pub fn return_body(
+    hidden: u8,
+    fields: &[(&str, usize, [usize; 2], [usize; 2]); 7],
+    mut same_body: impl FnMut() -> bool,
+    mut show: impl FnMut(usize, [usize; 2]),
+) {
+    for (i, &(name, offset, _, visible)) in fields.iter().enumerate() {
+        if hidden & (1 << i) != 0 && canonical(name) && same_body() { show(offset, visible); }
+    }
+}

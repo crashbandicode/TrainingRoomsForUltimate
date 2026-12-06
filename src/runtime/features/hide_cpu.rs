@@ -126,7 +126,7 @@ pub(super) unsafe fn write_kept_cursor(owner: FrameOwner, flag: i32) {
 /// Once from `lobby::init`: compare every row (the installer logs a group it skips); nothing is written unless all passed.
 pub(crate) fn init() {
     let rows = gate("hide_cpu", &NATIVES.map(|(label, ..)| label), false);
-    BASE.store(game::text_base() * usize::from(rows), Ordering::Release);
+    BASE.store(game::text_base() * usize::from(rows && tags::identity_grants()), Ordering::Release);
 }
 
 /// A practice game's request: with `on`, the CPU is hidden from its next frame whatever the Hide CPU row says, until
@@ -167,17 +167,5 @@ pub(crate) fn refuses_play() -> bool {
 pub(super) unsafe fn apply(owner: FrameOwner, step: Option<bool>, tag: [i32; 2]) -> Option<()> {
     let base = BASE.load(Ordering::Acquire);
     let Some(hidden) = step.filter(|_| base != 0) else { return Some(()) };
-    owner.accessor()?;
-    HIDDEN.post(&PRACTICE, owner.session, u8::from(hidden));
-    for (_, offset, hid, vis) in NATIVES {
-        let [a, b] = if hidden { hid } else { vis };
-        let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
-        call(owner.accessor()?, a, b);
-    }
-    if let Some(shown) = hide::tag(step) {
-        for (index, flag) in tag.into_iter().enumerate() {
-            if flag != UNRESOLVED { tags::set(owner, index, flag, shown); }
-        }
-    }
-    Some(())
+    tags::body_step(owner, base, hidden, tag)
 }

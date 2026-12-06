@@ -443,3 +443,29 @@ fn native_tag_restore_returns_only_the_original_flag_that_is_still_held() {
     assert_eq!(kept.return_value(true), Some(false));
     assert_eq!(kept.return_value(false), None);
 }
+
+#[test]
+fn hide_teardown_returns_only_applied_fields_and_stops_on_loss_of_the_old_body() {
+    let fields = [
+        ("hide_cpu.visibility", 1, [0, 0], [1, 0]), ("hide_cpu.effects", 2, [0, 0], [1, 0]),
+        ("hide_cpu.shadow", 3, [0, 0], [1, 0]), ("hide_cpu.jostle", 4, [0, 0], [1, 0]),
+        ("hide_cpu.hurtbox", 5, [3, 0], [0, 0]), ("hide_cpu.attacks", 6, [0, 0], [0, 0]),
+        ("hide_cpu.stop", 7, [3, 0], [0, 0]),
+    ];
+    let mut calls = Vec::new();
+    hide::return_body(0x7f, &fields, || true, |offset, args| calls.push((offset, args)));
+    assert_eq!(calls, [(1, [1, 0]), (2, [1, 0]), (3, [1, 0]), (4, [1, 0]), (5, [0, 0]), (7, [0, 0])]);
+    calls.clear();
+    let live = std::cell::Cell::new(true);
+    hide::return_body(0b100_1001, &fields, || live.get(), |offset, args| {
+        calls.push((offset, args));
+        live.set(false);
+    });
+    assert_eq!(calls, [(1, [1, 0])]);
+    calls.clear();
+    hide::return_body(0b100_1001, &fields, || true, |offset, args| calls.push((offset, args)));
+    assert_eq!(calls, [(1, [1, 0]), (4, [1, 0]), (7, [0, 0])]);
+    calls.clear();
+    hide::return_body(0x7f, &fields, || false, |offset, args| calls.push((offset, args)));
+    assert!(calls.is_empty());
+}

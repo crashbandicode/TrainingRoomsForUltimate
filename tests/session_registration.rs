@@ -582,8 +582,10 @@ fn cpu_native_writes_revalidate_the_pre_original_frame_and_practice() {
         "hitbox::frame(a0, origin, &mut kept_cursor)", "(kept_cursor, receipt, origin)", "write_kept_cursor(FrameOwner { session, frame, accessor }"]);
     ordered(fun(&graph, "hitbox::eggs_cpu"), &["scene::receipt() != Some(origin)", "*kept_cursor = eggs::keeps_cursor"]);
     ordered(fun(&graph, "hide_cpu::write_kept_cursor"), &["tags::set(owner, 0, flag, true)"]);
-    ordered(fun(&graph, "hide_cpu::apply"), &["HIDDEN.post(&PRACTICE, owner.session", "for (_, offset, hid, vis) in NATIVES",
-        "call(owner.accessor()?", "tags::set(owner, index, flag, shown)"]);
+    ordered(fun(&graph, "hide_cpu::apply"), &["tags::body_step(owner, base, hidden, tag)"]);
+    let body = include_str!("../src/runtime/features/hide_cpu_tags.rs");
+    assert!(body.contains("call(owner.accessor()?, a, b);"));
+    assert!(body.contains("set_flag(record, owner, index, flag, !hidden)?;"));
     for (name, sites) in [
         ("cpu::apply", &["set_flag", "change_status_request"][..]),
         ("cpu::apply_defence", &["add_clatter_time", "req_on_joint"]),
@@ -644,4 +646,14 @@ fn tech_hold_restore_and_shared_launch_revalidate_after_each_native_mutation() {
         "let module =", "natives::set_hit_stop_frame", "natives::change_status_force"] {
         assert!(find(&native.body, &format!("guard()?; {act}")).is_some(), "{act}");
     }
+}
+
+#[test]
+fn body_teardown_calls_the_measured_show_vector_only_with_current_identity() {
+    let native = include_str!("../src/runtime/features/hide_cpu_tags.rs");
+    assert!(native.contains("return_body(self.hidden, &super::NATIVES, || self.same_body(slot)"));
+    assert!(native.contains("call(self.accessor, a, b)"));
+    let step = native.split("unsafe fn body_step(").nth(1).unwrap();
+    assert!(step.find("call(owner.accessor()?, a, b)").unwrap() < step.find("record.hidden |= 1 << i").unwrap());
+    assert!(native.contains("let result = action(&mut record);"));
 }

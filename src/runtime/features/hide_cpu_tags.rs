@@ -1,4 +1,4 @@
-//! Return only the player's two cursor flags whose original bits were read from the same body.
+//! Return canonical visible body state and the original cursor bits to the same live fighter.
 use super::{FrameOwner, natives, FighterKey, UNRESOLVED};
 use crate::model::cpu::ids::C;
 use crate::model::cpu::hide::TagFlag;
@@ -15,6 +15,7 @@ struct Tags {
     accessor: usize,
     entry_epoch: u64,
     flags: [Option<TagFlag>; 2],
+    hidden: u8,
 }
 
 struct Body { access: BorrowAccess, held: Mutex<Option<Tags>> }
@@ -44,6 +45,13 @@ impl Tags {
     }
 
     unsafe fn restore(self, slot: usize) {
+        let base = super::BASE.load(Ordering::Acquire);
+        if base != 0 {
+            super::hide::return_body(self.hidden, &super::NATIVES, || self.same_body(slot), |offset, [a, b]| {
+                let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
+                call(self.accessor, a, b);
+            });
+        }
         let ids = [C::WorkFlagCursor, C::WorkFlagNameCursor].map(konst);
         for (flag, change) in ids.into_iter().zip(self.flags) {
             let Some(change) = change else { continue };
@@ -65,31 +73,62 @@ impl Body {
     }
 }
 
-pub(super) unsafe fn set(owner: FrameOwner, flag_slot: usize, flag: i32, shown: bool) {
-    let Some(slot) = owner.body_slot() else { return };
+pub(super) fn identity_grants() -> bool {
+    game::granted(sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET) && game::granted(sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET)
+}
+
+unsafe fn with_record(owner: FrameOwner, action: impl FnOnce(&mut Tags) -> Option<()>) -> Option<()> {
+    let slot = owner.body_slot()?;
     let body = &BODIES[slot];
-    let Some(_lease) = body.access.enter(|| body.restore(slot, owner.session)) else { return };
-    if ![sites_pkg2::WORK_IS_FLAG_OFFSET, sites_pkg2::WORK_SET_FLAG_OFFSET,
-        sites_pkg3::STATE_OBJECT_IS_ACTIVE_OFFSET, sites_pkg3::STATE_OBJECT_MODULE_ACCESSOR_OFFSET].into_iter().all(game::granted) { return; }
+    let _lease = body.access.enter(|| body.restore(slot, owner.session))?;
+    if !identity_grants() { return Some(()); }
     let epoch = &EPOCH[slot / 2];
     let entry_epoch = epoch.load(Ordering::Acquire);
-    let Some(accessor) = owner.accessor() else { return };
+    let accessor = owner.accessor()?;
     let object = natives::battle_object_id(accessor);
-    let new_record = || Tags { session: owner.session, entry_epoch, object, accessor, flags: [None; 2] };
+    let new_record = || Tags { session: owner.session, entry_epoch, object, accessor, flags: [None; 2], hidden: 0 };
     let previous = body.held.try_lock().and_then(|slot| *slot);
     let mut record = match previous {
         Some(old) if old.session == owner.session && old.entry_epoch == entry_epoch && old.object == object && old.accessor == accessor => old,
         Some(old) => { old.restore(slot); new_record() }
         None => new_record(),
     };
-    if owner.accessor() != Some(accessor) { return; }
-    let observed = natives::is_flag(accessor, flag);
-    if owner.accessor() != Some(accessor) || epoch.load(Ordering::Acquire) != entry_epoch { return; }
-    natives::set_flag(accessor, shown, flag);
-    record.flags[flag_slot] = TagFlag::after_write(record.flags[flag_slot], observed, shown);
+    if owner.accessor() != Some(accessor) || epoch.load(Ordering::Acquire) != entry_epoch { return None; }
+    let result = action(&mut record);
     if let Some(mut held) = body.held.try_lock() {
-        *held = record.flags.iter().any(Option::is_some).then_some(record);
+        *held = (record.hidden != 0 || record.flags.iter().any(Option::is_some)).then_some(record);
     }
+    result
+}
+
+unsafe fn set_flag(record: &mut Tags, owner: FrameOwner, index: usize, flag: i32, shown: bool) -> Option<()> {
+    if !game::granted(sites_pkg2::WORK_IS_FLAG_OFFSET) || !game::granted(sites_pkg2::WORK_SET_FLAG_OFFSET) { return Some(()); }
+    let observed = natives::is_flag(owner.accessor()?, flag);
+    natives::set_flag(owner.accessor()?, shown, flag);
+    record.flags[index] = TagFlag::after_write(record.flags[index], observed, shown);
+    Some(())
+}
+
+pub(super) unsafe fn set(owner: FrameOwner, index: usize, flag: i32, shown: bool) {
+    let _ = with_record(owner, |record| set_flag(record, owner, index, flag, shown));
+}
+
+pub(super) unsafe fn body_step(owner: FrameOwner, base: usize, hidden: bool, flags: [i32; 2]) -> Option<()> {
+    with_record(owner, |record| {
+        super::HIDDEN.post(&scene::PRACTICE, owner.session, u8::from(hidden));
+        for (i, (name, offset, hid, vis)) in super::NATIVES.into_iter().enumerate() {
+            let [a, b] = if hidden { hid } else { vis };
+            let call: extern "C" fn(usize, usize, usize) = std::mem::transmute(base + offset);
+            call(owner.accessor()?, a, b);
+            if super::hide::canonical(name) {
+                if hidden { record.hidden |= 1 << i; } else { record.hidden &= !(1 << i); }
+            }
+        }
+        for (index, flag) in flags.into_iter().enumerate() {
+            if flag != UNRESOLVED { set_flag(record, owner, index, flag, !hidden)?; }
+        }
+        Some(())
+    })
 }
 
 pub(super) fn end(owner: scene::Session) {
