@@ -540,7 +540,8 @@ fn run_fixture_with_flags(label: &str, fixture: &str, flags: &[&str]) {
         .and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n > 0)), "{label} ran zero nested tests: {stdout}");
     assert!(
         run.status.success(),
-        "{label} regression failed:\n{}\n{}",
+        "{label} regression failed ({}):\n{}\n{}",
+        run.status,
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );

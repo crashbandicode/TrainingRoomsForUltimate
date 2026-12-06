@@ -103,7 +103,8 @@ unsafe fn store<T: Copy>(entry: *mut u8, offset: usize, value: T) { entry.add(of
 // RELOAD_WRITER
 
 fn reload(owner: u32, before: u8, staged: u8) -> Result<[u8; 7], &'static str> {
-    let mut entry = [0u64; 0x4200 / 8];
+    // ReloadOwner reads the native form index byte at entry + 0x5918.
+    let mut entry = [0u64; 0x5918 / size_of::<u64>() + 1];
     let mut actor = [0u64; 8];
     let accessor = [0u64; 8];
     let information = [0u64; 8];
