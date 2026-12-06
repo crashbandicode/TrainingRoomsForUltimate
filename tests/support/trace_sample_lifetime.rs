@@ -73,23 +73,26 @@ fn main() {
     let accessor = &mut actor as *mut _ as usize;
     let fighter = hitbox::QueuedFighter { origin: 1, life: hitbox::Life { id: 9 }, accessor, trace_epoch: 11 };
     for interrupt in [1, 2] {
-        OWNER.store(1, Release); EPOCH.store(11, Release); STATUS.store(10, Release);
+        OWNER.store(1, Release); EPOCH.store(11, Release); STATUS.store(10, Release); GAPS.store(11 << 32, Release);
         *SESSION.try_lock().unwrap() = Some(Session { epoch: 8, pending: Some(TraceTake::default()) });
         STATE_READS.store(0, Release); INTERPOSE.store(interrupt, Release);
-        unsafe { target_trace::sample(fighter, 10, Some(&[])) };
+        unsafe { target_trace::sample(fighter, (10, 11), Some(&[])) };
         assert_eq!(STATE_READS.load(Acquire), usize::from(interrupt == 2));
         assert_eq!(CAPTURED.load(Acquire), 0);
         assert_eq!(GAPS.load(Acquire), 12 << 32);
     }
-    let next = hitbox::QueuedFighter { origin: 2, trace_epoch: 12, ..fighter };
+    EPOCH.store(13, Release); // Restore invalidates old geometry within the same recording.
+    let next = hitbox::QueuedFighter { origin: 2, trace_epoch: 13, ..fighter };
     *SESSION.try_lock().unwrap() = Some(Session { epoch: 16, pending: Some(TraceTake::default()) });
     let busy = SESSION.try_lock().unwrap();
-    unsafe { target_trace::sample(fighter, 10, None) };
+    unsafe { target_trace::sample(fighter, (10, 11), None) };
     assert_eq!(GAPS.load(Acquire), 12 << 32);
-    unsafe { target_trace::sample(next, 18, None) };
+    unsafe { target_trace::sample(next, (18, 12), None) };
+    assert_eq!(GAPS.load(Acquire), (12 << 32) | 1);
+    unsafe { target_trace::sample(next, (18, 11), None) }; // prior take, same practice and status
     assert_eq!(GAPS.load(Acquire), (12 << 32) | 1);
     drop(busy);
-    unsafe { target_trace::sample(next, 18, Some(&[])) };
-    unsafe { target_trace::sample(next, 18, None) };
+    unsafe { target_trace::sample(next, (18, 12), Some(&[])) };
+    unsafe { target_trace::sample(next, (18, 12), None) };
     assert_eq!(SESSION.try_lock().unwrap().as_ref().unwrap().pending.as_ref().unwrap().0, [false, true, false]);
 }

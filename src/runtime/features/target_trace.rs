@@ -140,6 +140,8 @@ pub(crate) fn arm(owner: Game) -> bool {
     let mut stored = SESSION.lock();
     let session = worker_session(&mut stored, current);
     session.pending = Some(take);
+    let next = (GAPS.load(Acquire) & !u64::from(u32::MAX)).wrapping_add(1 << 32);
+    GAPS.store(next, Release);
     session.bind(owner);
     CAPTURED.store(0, Release);
     FULL.store(false, Release);
@@ -150,7 +152,11 @@ pub(crate) fn armed() -> bool { phase() == ARMED && facts::fact_practice_enabled
 pub(crate) fn busy() -> bool { phase() != IDLE }
 pub(crate) fn record_chord_owned() -> bool { matches!(phase(), ARMED | RECORDING | FINISH) }
 pub(super) fn wants_sample() -> bool { phase() == RECORDING }
-pub(super) fn sample_status() -> Option<u32> { let current = status(); (current & PHASE == RECORDING).then_some(current) }
+pub(super) fn sample_status() -> Option<(u32, u32)> {
+    let serial = (GAPS.load(Acquire) >> 32) as u32;
+    let current = status();
+    (current & PHASE == RECORDING && GAPS.load(Acquire) >> 32 == u64::from(serial)).then_some((current, serial))
+}
 
 pub(super) fn record_chord(origin: scene::Session) {
     let current = status();
@@ -158,7 +164,6 @@ pub(super) fn record_chord(origin: scene::Session) {
     match current & PHASE {
         ARMED if transition(current, RECORDING) => {
             super::hitbox::expire_trace_receipts();
-            GAPS.store(u64::from(super::hitbox::trace_receipt_epoch()) << 32, Release);
             worker::wake();
         }
         RECORDING if transition(current, FINISH) => worker::wake(),
@@ -189,9 +194,9 @@ unsafe fn root_z(accessor: usize) -> Option<f32> {
 }
 
 /// An unavailable observation in this recording is a gap. A retired recording has no successor frame.
-pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, current: u32, hits: Option<&[TraceHit]>) {
+pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, (current, serial): (u32, u32), hits: Option<&[TraceHit]>) {
     use smash::app::BattleObjectModuleAccessor;
-    let owned = || fighter.trace_owned() && status() == current;
+    let owned = || fighter.trace_owned() && status() == current && GAPS.load(Acquire) >> 32 == u64::from(serial);
     if !owned() || !facts::fact_practice_enabled() { return; }
     let live = || owned() && fighter.trace_player_live();
     let pose = hits.and_then(|_| {
@@ -209,7 +214,7 @@ pub(super) unsafe fn sample(fighter: super::hitbox::QueuedFighter, current: u32,
     let Some(_dispatch) = scene::PRACTICE.reset_dispatch(fighter.origin) else { return; };
     if !owned() { return; }
     let Some(mut stored) = SESSION.try_lock() else {
-        let _ = GAPS.fetch_update(AcqRel, Acquire, |word| (word >> 32 == u64::from(fighter.trace_epoch))
+        let _ = GAPS.fetch_update(AcqRel, Acquire, |word| (word >> 32 == u64::from(serial))
             .then(|| (word & !u64::from(u32::MAX)) | u64::from((word as u32).saturating_add(1))));
         return;
     };
