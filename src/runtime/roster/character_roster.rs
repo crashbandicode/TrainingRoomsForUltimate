@@ -2089,6 +2089,26 @@ unsafe fn refresh_hud(entry: *const u8, owner: u32, kind: u32) {
     refresh_hud_in(origin, entry, owner, kind);
 }
 
+/// Resolve the dispatch table from the live singleton rather than reusing the saved dispatcher pointer.
+unsafe fn hud_dispatcher(symbol: usize) -> Option<*mut u8> {
+    let fighter_manager = std::ptr::read_volatile(symbol as *const *mut u8);
+    if !aligned(fighter_manager) { return None; }
+    let manager = read::<*mut u8>(fighter_manager, 0);
+    aligned(manager).then_some(manager)
+}
+
+unsafe fn return_hud_dispatch_depth(
+    origin: crate::runtime::scene::Session, symbol: usize, manager: *mut u8, depth: u32,
+) -> bool {
+    if !crate::runtime::scene::can_return_in_mode(origin) || hud_dispatcher(symbol) != Some(manager)
+        || read::<u32>(manager, 0x18) != depth + 1
+    {
+        return false;
+    }
+    crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, depth);
+    true
+}
+
 unsafe fn refresh_hud_in(origin: crate::runtime::scene::Session, entry: *const u8, owner: u32, kind: u32) {
     let role = if owner == 0 { Role::Player } else { Role::Cpu };
     let current_scope = scope(role).filter(|s| s.session == origin);
@@ -2114,25 +2134,9 @@ unsafe fn refresh_hud_in(origin: crate::runtime::scene::Session, entry: *const u
         );
         return;
     }
-    let fighter_manager = std::ptr::read_volatile(symbol as *const *mut u8);
-    if !aligned(fighter_manager) {
-        trace!(
-            "[CharacterRoster] HUD skipped: fighter_manager=0x{:x}",
-            fighter_manager as usize
-        );
-        return;
-    }
-    // The exported singleton is the FighterManager, whose first field points
-    // to the event dispatcher. Native65617c/656194 perform these two loads.
-    // The dispatch count/lists/depth belong to that second object.
-    let manager = read::<*mut u8>(fighter_manager, 0);
-    if !aligned(manager) {
-        trace!(
-            "[CharacterRoster] HUD skipped: manager=0x{:x}",
-            manager as usize
-        );
-        return;
-    }
+    // Native65617c/656194 resolve the dispatcher through the FighterManager.
+    let Some(manager) = hud_dispatcher(symbol) else { return };
+    let live = || crate::runtime::scene::receipt() == Some(origin) && hud_dispatcher(symbol) == Some(manager);
     let list_count = read::<u32>(manager, 0);
     if list_count <= 0x1d {
         trace!(
@@ -2176,12 +2180,12 @@ unsafe fn refresh_hud_in(origin: crate::runtime::scene::Session, entry: *const u
         trace!("[CharacterRoster] HUD skipped: invalid dispatch depth");
         return;
     }
-    if crate::runtime::scene::receipt() != Some(origin) { return; }
+    if !live() { return; }
     crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, depth + 1);
     let mut node = read::<*const u8>(sentinel, 0);
     let mut delivered = 0;
     let mut visited = 0;
-    while node != sentinel && aligned(node) && visited < 64 && crate::runtime::scene::receipt() == Some(origin) {
+    while node != sentinel && aligned(node) && visited < 64 && live() {
         visited += 1;
         let listener = read::<*mut u8>(node, 0x10);
         if aligned(listener) {
@@ -2207,17 +2211,17 @@ unsafe fn refresh_hud_in(origin: crate::runtime::scene::Session, entry: *const u
                 let hud = pointer_chain(base as *const u8, &[0x52c3420, 8, 0])
                     .map_or(0, |root| root as usize);
                 native_hud_refresh::without_roster_animation(hud, owner, || {
-                    if crate::runtime::scene::receipt() == Some(origin) { invoke(listener, &event); }
+                    if live() { invoke(listener, &event); }
                 });
             }
             delivered += 1;
         }
-        if crate::runtime::scene::receipt() != Some(origin) { break; }
+        if !live() { break; }
         node = read::<*const u8>(node, 0);
     }
-    let remaining = read::<u32>(manager, 0x18) - 1;
-    crate::engine::seams::native_fields::write_unchecked(manager as usize, 0x18, remaining);
-    if remaining == 0 && read::<u32>(manager, 0x1c) != 0 {
+    if return_hud_dispatch_depth(origin, symbol, manager, depth)
+        && depth == 0 && live() && read::<u32>(manager, 0x1c) != 0
+    {
         let flush: unsafe extern "C" fn(*mut u8) = std::mem::transmute(base + 0x37ae770);
         flush(manager);
     }

@@ -1648,3 +1648,12 @@ fn cpu_rank_writes_require_the_issuing_practice_and_controller() {
     let fixture = include_str!("support/session_cpu_rank_runtime.rs").replace("// CPU_LEVEL_RANK", &rank);
     super::roster_request_handoff::run_fixture("session-cpu-rank", &fixture);
 }
+
+#[test]
+fn hud_dispatcher_gives_back_only_its_own_depth() {
+    let roster = include_str!("../src/runtime/roster/character_roster.rs");
+    let functions = ["unsafe fn hud_dispatcher(", "unsafe fn return_hud_dispatch_depth("]
+        .map(|header| item(roster, header)).join("\n");
+    let fixture = include_str!("support/session_hud_depth_runtime.rs").replace("// HUD_DEPTH", &functions);
+    super::roster_request_handoff::run_fixture("session-hud-depth", &fixture);
+}
