@@ -691,3 +691,20 @@ fn a_frame_hold_cannot_follow_a_reused_waiting_task_into_another_practice() {
     assert_eq!(request.live_owner(&clock, || clock.current()), clock.current());
     assert_eq!(request.peek(&clock), Some(1));
 }
+
+#[test]
+fn an_external_settings_apply_must_still_own_practice_after_the_publisher_wait() {
+    use crate::model::{scene::{session::PracticeClock, Scene}, settings_request::admitted_turn};
+    let clock = PracticeClock::new();
+    clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    let a = clock.current().unwrap();
+    let published = std::cell::Cell::new(false);
+    let request = admitted_turn(|| {
+        clock.finish(clock.player_destroyed().unwrap());
+        clock.sample(clock.observe(), Some(Scene::Training), true, true);
+    }, || clock.owns(a));
+    if request.is_some() { published.set(true); }
+    assert!(!published.get());
+    let b = clock.current().unwrap();
+    assert!(admitted_turn(|| (), || clock.owns(b)).is_some());
+}

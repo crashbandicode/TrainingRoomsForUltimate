@@ -93,8 +93,7 @@ extern "C" fn request(kind: u32, data: *const u8, len: usize) -> i32 {
         abi::REQ_SET_APPLY if !data.is_null() => {
             // SAFETY: the reader's buffer, live for this call.
             match crate::model::settings_request::accept(unsafe { std::slice::from_raw_parts(data, len) }) {
-                Ok(loaded) if PRACTICE.owns(origin) => apply_loaded(loaded),
-                Ok(_) => return abi::REFUSED_SCENE,
+                Ok(loaded) => if !apply_loaded(loaded, || PRACTICE.owns(origin)) { return abi::REFUSED_SCENE },
                 Err(issues) => {
                     diagnostic(format_args!("[TrainingRooms] state_export set refused issues={issues}")); // restriction: state-export-invalid-settings
                     return abi::REFUSED_SETTINGS;
@@ -119,20 +118,21 @@ fn settled() -> bool {
 /// The diag reload's file, as boot reads one (recovered when it has issues).
 #[cfg(feature = "diag")]
 pub fn apply_settings(bytes: &[u8]) {
-    apply_loaded(crate::model::settings::parse_bytes(bytes));
+    apply_loaded(crate::model::settings::parse_bytes(bytes), || true);
 }
 
 /// Settings made live as the diag reload does it: the re-roll bits the menu would have set row by row, against the
 /// committed settings the menu opens on (`worker::committed_menu`).
-fn apply_loaded(loaded: Loaded) {
+fn apply_loaded(loaded: Loaded, admitted: impl FnOnce() -> bool) -> bool {
     let next = loaded.settings.menu.clone();
     let old = crate::runtime::ui::worker::committed_menu().unwrap_or_else(Snapshot::factory);
     let rerolls = crate::model::menu::rerolls_between(&old, &next);
+    if !crate::runtime::published::publish_if(&next, rerolls, [None; 2], admitted) { return false; }
     diagnostic(format_args!("[TrainingRooms] diag_settings_reload rerolls={rerolls:#x} issues={}", loaded.issues.len()));
-    crate::runtime::published::publish(&next, rerolls, [None; 2]);
     crate::runtime::compat::menu::apply_kept(&loaded.settings);
     // The published settings are what a menu close keeps now (decision MENU-CLOSE).
     crate::runtime::ui::worker::adopt_published(&loaded.settings);
+    true
 }
 
 /// An item grant (a choice of the item table) for the game thread (`lobby::frame`), as the Give item screen's A press.
