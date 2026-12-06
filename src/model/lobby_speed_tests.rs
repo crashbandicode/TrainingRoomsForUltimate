@@ -433,6 +433,35 @@ fn each_phase_is_read_again_right_before_its_ticks() {
     assert_eq!(ticked, [tick(1), tick(2), tick(3), tick(4)]);
 }
 
+fn a_scheduler_tick_may_transfer_its_practice_scheduler_or_phase() {
+    use core::cell::Cell;
+    let owner = Cell::new(1u8);
+    let scheduler = Cell::new(S);
+    let word = Cell::new(phase_word(2));
+    let lent = Some(word.get());
+    let finish = || {
+        if owns_phase(lent, || owner.get() == 1 && scheduler.get() == S, || word.get()) {
+            word.set(u32::MAX);
+        }
+    };
+    owner.set(2);
+    finish();
+    assert_eq!(word.get(), phase_word(2)); // same address and phase in the successor
+    owner.set(1);
+    scheduler.set(0);
+    finish();
+    assert_eq!(word.get(), phase_word(2));
+    scheduler.set(S);
+    word.set(phase_word(3));
+    finish();
+    assert_eq!(word.get(), phase_word(3)); // the original scheduler took its phase back
+    word.set(phase_word(2));
+    finish();
+    assert_eq!(word.get(), u32::MAX);
+    assert!(!owns_phase(lent, || false, || panic!("retired scheduler dereferenced")));
+    assert!(!owns_phase(None, || panic!("no task ticked"), || unreachable!()));
+}
+
 fn the_pass_stops_between_ticks_once_the_practice_is_no_longer_live() {
     let m = scheduler(&SAMPLE, MASKS);
     let live = Cell::new(true);
@@ -1043,6 +1072,7 @@ fn case_table() {
         ("counting_and_listing_walks_agree_and_a_phase_wider_than_the_buffer_is_not_run", counting_and_listing_walks_agree_and_a_phase_wider_than_the_buffer_is_not_run as fn()),
         ("the_pass_ticks_every_task_in_the_schedulers_order_and_is_whole", the_pass_ticks_every_task_in_the_schedulers_order_and_is_whole as fn()),
         ("each_phase_is_read_again_right_before_its_ticks", each_phase_is_read_again_right_before_its_ticks as fn()),
+        ("a_scheduler_tick_may_transfer_its_practice_scheduler_or_phase", a_scheduler_tick_may_transfer_its_practice_scheduler_or_phase as fn()),
         ("the_pass_stops_between_ticks_once_the_practice_is_no_longer_live", the_pass_stops_between_ticks_once_the_practice_is_no_longer_live as fn()),
     ]);
 }

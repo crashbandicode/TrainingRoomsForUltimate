@@ -137,14 +137,20 @@ pub(crate) unsafe fn phase_word(s: usize) -> u32 {
 /// `lobby_speed` row guarded.
 pub(crate) unsafe fn extra_pass(base: usize, s: usize, origin: scene::Session, live: &AtomicU64) -> Option<Pass> {
     let mut tasks = TASKS.try_lock()?;
+    let last = core::cell::Cell::new(None);
+    let owns_phase = |lent| rules::owns_phase(lent,
+        || live.load(Ordering::Acquire) == origin.serial() && scene::receipt() == Some(origin) && scheduler(base) == s,
+        || phase_word(s));
     let pass = rules::run_pass(
         &GameMem,
         s,
         base + native::WALKER_TICK,
         &mut *tasks,
-        || live.load(Ordering::Acquire) == origin.serial() && scene::receipt() == Some(origin),
+        || owns_phase(Some(last.get().unwrap_or(u32::MAX))),
         |task| {
-            (s as *mut u32).write_volatile(rules::phase_word(usize::from(task.phase)));
+            let phase = rules::phase_word(usize::from(task.phase));
+            last.set(Some(phase));
+            (s as *mut u32).write_volatile(phase);
             // SAFETY: the tick the scheduler itself calls for this task (`lobby_speed.sched_task`: `ldr x0,[entry,#0x40];
             // ldr x8,[x0]; ldr x8,[x8,#0x30]; blr x8`), with the task in x0, read from its phase's deque right before,
             // on the thread its pass runs on.
@@ -153,7 +159,7 @@ pub(crate) unsafe fn extra_pass(base: usize, s: usize, origin: scene::Session, l
         },
     );
     drop(tasks);
-    if pass.ticked > 0 && scheduler(base) == s {
+    if owns_phase(last.get()) {
         (s as *mut u32).write_volatile(u32::MAX);
     }
     if pass.whole && scene::receipt() == Some(origin) {

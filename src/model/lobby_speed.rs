@@ -307,6 +307,11 @@ pub const fn pass_allowed(now: PassNow) -> bool {
     now.live && now.in_practice && !now.ui_busy && now.paused == 0 && now.current_n == 1 && now.target_n == 1 && now.phase_word == u32::MAX
 }
 
+/// A task may synchronously replace the practice, scheduler, or phase it was lent.
+pub fn owns_phase(lent: Option<u32>, owns_scheduler: impl FnOnce() -> bool, current: impl FnOnce() -> u32) -> bool {
+    lent.is_some_and(|phase| owns_scheduler() && current() == phase)
+}
+
 /// The native addresses the runtime forms, each decoded from the guarded words by the host tests.
 pub mod native {
     /// `main+0x52c33d8`: the word holding the scheduler's global (`lobby_speed.task_entry`); the scheduler is `**word`.
