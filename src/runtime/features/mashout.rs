@@ -1049,6 +1049,7 @@ impl Game {
 
 /// Existing P1 per-frame path. Entry0's current active body only, independent of frame-strip settings.
 pub unsafe fn frame(fighter: usize) {
+    let bridge_origin = scene::PRACTICE.current();
     if !READY.load(Ordering::Acquire) || fighter == 0 {
         return;
     }
@@ -1066,7 +1067,7 @@ pub unsafe fn frame(fighter: usize) {
         return;
     };
     if DEPARTED.swap(false, Ordering::AcqRel) { *game = Game::new(); }
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(PracticeGame::Mashout);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(PracticeGame::Mashout, bridge_origin);
     frame_game(fighter, &mut game);
     if START.load(Ordering::Acquire) == 0 {
         capture.submit(|| game.practice_fields());

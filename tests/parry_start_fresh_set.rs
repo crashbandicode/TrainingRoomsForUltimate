@@ -193,7 +193,7 @@ fn departed_btt_menu_actions_cannot_start_in_the_next_scene() {
 
 fn step(frame: Frame, clock: &mut u32) {
     *clock += 1;
-    parry::step(frame, Some(0), *clock);
+    parry::step(frame, Some(0), *clock, runtime::bridge_state::PracticeCapture::of(model::practice_games::Game::Parry));
 }
 
 fn attempts(count: usize, perfect: bool, clock: &mut u32) {

@@ -622,11 +622,12 @@ fn rebuild(run: &mut Practice, view: &mut ViewState) {
 
 /// Update and sample on the same game thread with the caller's VIEW borrow.
 fn with_practice_frame(
+    origin: crate::runtime::scene::Session,
     view: &mut ViewState,
     open: bool,
     update: impl FnOnce(&mut Option<Practice>, &mut ViewState),
 ) {
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Tech);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Tech, Some(origin));
     LIVE.with(|cell| {
         let mut slot = cell.borrow_mut();
         update(&mut slot, view);
@@ -730,7 +731,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<crate::runtime::scene::Sessio
     let open = OPEN.load(Ordering::Acquire);
     // The running session's camera (latched at its Start, like every other setting), the published one before a run.
     let mut camera = config.camera;
-    with_practice_frame(&mut view, open, |slot, view| {
+    with_practice_frame(origin, &mut view, open, |slot, view| {
         if crate::runtime::scene::receipt() != Some(origin) { return; }
         if slot.as_ref().is_some_and(|run| run.adapter.session != origin) { *slot = None; }
         if stop {

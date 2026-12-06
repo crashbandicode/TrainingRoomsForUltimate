@@ -551,7 +551,8 @@ pub unsafe fn sample_frame(player: usize, origin: crate::runtime::scene::Session
         crate::runtime::features::combo::after_strip(&tracker, p1_kind, origin);
     }
     if super::parry::on() {
-        super::parry::step(parry_frame(player, &ids, &p1, physical_inputs), physical_kind, tracker.newest().unwrap_or(0));
+        let capture = crate::runtime::bridge_state::PracticeCapture::in_session(crate::model::practice_games::Game::Parry, Some(origin));
+        super::parry::step(parry_frame(player, &ids, &p1, physical_inputs), physical_kind, tracker.newest().unwrap_or(0), capture);
     }
     GRADER.finish(true);
     #[cfg(feature = "diag")]

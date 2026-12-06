@@ -2048,6 +2048,7 @@ unsafe fn hold_preview(
 
 /// One step per primary P1 fighter frame, with current owned accessors and no waits.
 pub unsafe fn frame(fighter: usize) {
+    let bridge_origin = crate::runtime::scene::PRACTICE.current();
     if !INSTALLED.load(Ordering::Acquire) {
         return;
     }
@@ -2129,7 +2130,7 @@ pub unsafe fn frame(fighter: usize) {
         }
     }
     let drill = wanted();
-    let capture = drill.map(|drill| PracticeCapture::of(drill.game()));
+    let capture = drill.map(|drill| PracticeCapture::in_session(drill.game(), bridge_origin));
     if drill.is_none() && !ENGINE_ACTIVE.load(Ordering::Acquire) {
         clear_trap_publication();
         return;

@@ -179,7 +179,7 @@ pub unsafe fn on_poll(controller: usize, mapped: usize, origin: Option<crate::ru
     { u16::MAX } else { 0 };
     let native_step_pressed = lobby_speed::step_input(style, current, just_down, step_take).0;
     let (btt_hidden, handback, pending_step) = unsafe {
-        btt::poll(controller, sample, keys, owner, placement_taken, native_step_pressed, placement_stick)
+        btt::poll(origin, controller, sample, keys, owner, placement_taken, native_step_pressed, placement_stick)
     };
     let handback = chords::physical_mask(style, handback);
     let hide = other_placing || !block && opening_menu && btt_placing || btt_hidden;

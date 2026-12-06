@@ -976,7 +976,7 @@ pub enum PollOwner { Btt, StockPause, Other }
 ///
 /// # Safety
 /// `controller` is the live `Controller` the poll passed.
-pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, owner: PollOwner, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
+pub unsafe fn poll(origin: scene::Session, controller: usize, sample: Sample, keys: Option<(u16, u16)>, owner: PollOwner, placement_taken: u16, native_step_pressed: bool, placement_stick: Option<[f32; 2]>) -> (bool, u16, bool) {
     let phase = PHASE.load(Ordering::Acquire);
     if DEPARTED.load(Ordering::Acquire) { return (false, 0, false); }
     let start = pending_start();
@@ -995,7 +995,7 @@ pub unsafe fn poll(controller: usize, sample: Sample, keys: Option<(u16, u16)>, 
     let stick = placement_stick.unwrap_or_else(|| [0, 1].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile()));
     let attack_stick = [2, 3].map(|i| ((controller + field::STICKS[i]) as *const f32).read_volatile());
     let (save_binding, load_binding) = keys.unwrap_or_default();
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Btt, Some(origin));
     let save_at = save_epoch();
     mode.cursor_epoch(super::egg_zone::epoch());
     let provisional = super::game_speed::one_frame()
@@ -1421,7 +1421,7 @@ unsafe fn check_placements_live(mode: &mut Btt, at: usize, stage: i32, save_at: 
 ///
 /// # Safety
 /// `at` is a live fighter's accessor.
-unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
+unsafe fn pass(origin: scene::Session, facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits: &[eggs::Hit], rule: u8, aerial: bool, mut hit: impl FnMut(usize, [f32; 2], u64, Contact, &[TraceHit]) -> Option<(u32, [f32; 2])>) -> u8 {
     let owners = published::input_owners();
     let stage = natives::stage_id();
     let editing = on() && (placing() || starting());
@@ -1433,7 +1433,7 @@ unsafe fn pass(facts: crate::model::scene::Facts, at: usize, top: [f32; 3], hits
     if blast.is_some() && btt::warm_placement_outline(facts, editing, owns_terrain_pass(at, stage)) {
         super::egg_zone::prepare_body(at, stage);
     }
-    let capture = crate::runtime::bridge_state::PracticeCapture::of(Game::Btt);
+    let capture = crate::runtime::bridge_state::PracticeCapture::in_session(Game::Btt, Some(origin));
     let Some(mut mode) = BTT.try_lock() else { return 0; };
     retire_departed_mode(&mut mode, false);
     let save_at = save_epoch();
@@ -1860,7 +1860,7 @@ pub unsafe fn frame(fighter: usize, origin: Option<scene::Session>) -> Option<()
     let mut melee = false;
     let grader = super::input_display::grader_live();
     let fighter_id = (*(at as *const smash::app::BattleObjectModuleAccessor)).battle_object_id;
-    let broke = pass(facts, at, top, &hits[..n], rule, aerial, |slot, spot, key, contact, post_sim| {
+    let broke = pass(origin, facts, at, top, &hits[..n], rule, aerial, |slot, spot, key, contact, post_sim| {
         #[cfg(feature = "diag")]
         if crate::runtime::diag_reload::path_observing() {
             use crate::runtime::diag_reload::{pack_floats, path_event};
