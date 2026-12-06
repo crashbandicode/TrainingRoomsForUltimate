@@ -679,10 +679,10 @@ pub fn on_load_request() {
 }
 
 /// A restore initiated by recording, placement or preview.
-pub fn on_owned_load() {
+pub fn on_owned_load(make_pass: Option<u32>) {
     super::target_trace::record_cancel();
     stop();
-    rr_host::note_owned_load();
+    rr_host::note_owned_load(make_pass);
 }
 
 /// The diagnostic names the interrupted role while its capture is still observable.

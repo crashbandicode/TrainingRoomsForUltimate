@@ -215,9 +215,11 @@ static RECORD_ROLE: AtomicU8 = AtomicU8::new(ROLE_PLAYER);
 static ASK_FIGHTER: AtomicBool = AtomicBool::new(true);
 static LAST_ROLE: AtomicU8 = AtomicU8::new(ROLE_PLAYER);
 static CAP_ROLE: AtomicU8 = AtomicU8::new(0);
-// Upper word identifies the reset/session revision of the raw frames. A delayed
+// Upper word identifies the capture revision, including a foreign workflow restore. A delayed
 // worker can take its own length without draining the next session's take.
 static CAP_LEN: AtomicU64 = AtomicU64::new(0);
+static CAPTURE_REVISION: AtomicU32 = AtomicU32::new(0);
+fn capture_revision() -> u32 { CAPTURE_REVISION.load(Ordering::Acquire) }
 fn capture_base(generation: u32) -> u64 { u64::from(generation) << 32 }
 fn capture_len() -> usize { CAP_LEN.load(Ordering::Acquire) as u32 as usize }
 static PLAYED: AtomicU32 = AtomicU32::new(0);
@@ -271,7 +273,8 @@ pub const DRILL_CAPACITY: &str = "Drill too long: keep it to 16 steps";
 pub const COMBO_CAPACITY: &str = "Combo too long: keep it to 16 links";
 fn save_input(root: &Path, source: &str, activate: bool, spans: &[Span], take: &InputCapture, generation: u32, tick: &mut Tick) {
     let mode = if activate { 2 } else { 1 };
-    if generation != revision() { return; }
+    let current = || if activate { capture_revision() } else { revision() };
+    if generation != current() { return; }
     INPUT_MODE.fetch_and(!mode, Ordering::AcqRel);
     let posted = if activate { take_record_start(generation) } else { None };
     if take.combo.overflow || take.combo.is_empty() {
@@ -284,7 +287,7 @@ fn save_input(root: &Path, source: &str, activate: bool, spans: &[Span], take: &
     let fighter = posted.and_then(|p| p.owner.fighter());
     // F10: a directly recorded drill owns the macro file holding its take.
     let kept = if activate { keep_drill_take(root, generation, start, spans, fighter) } else { None };
-    if generation != revision() { return; }
+    if generation != current() { return; }
     let saved = match kept {
         Some(kept) => super::rr_runtime::save_drill_with_take(root, &take.combo, recorded_on, fighter, kept, unix_now()),
         None => save_made_combo(root, &take.combo, source, recorded_on, fighter, unix_now()),
@@ -305,7 +308,7 @@ fn save_input(root: &Path, source: &str, activate: bool, spans: &[Span], take: &
 /// when nothing could be kept: the drill is saved all the same, without a preview.
 fn keep_drill_take(root: &Path, generation: u32, start: Option<RecordStart>, spans: &[Span], fighter: Option<crate::model::move_names::FighterId>) -> Option<String> {
     let (_, frames) = taken_frames(generation);
-    if revision() != generation { return None; }
+    if capture_revision() != generation { return None; }
     let state = start.map_or_else(StartState::default, |s| StartState {
         situation: s.poses[0].situation_kind,
         speed_x: s.speeds[0].0,
@@ -582,6 +585,8 @@ pub struct Tick {
     pub home: Option<HomeWarp>,
     /// The playing role and the placement of the file that warps (`warp_pair`).
     pub warp_place: Option<(Role, Placement)>,
+    /// The conversion pass that requested this named restore, if any.
+    pub warp_make_pass: Option<u32>,
     pub notices: Vec<&'static str>,
     pub diags: Vec<String>,
     pub keyboard: Option<KeyboardOffer>,
@@ -693,7 +698,7 @@ pub fn preview_role() -> Option<Role> {
 
 pub fn watch_feed(run: u32, index: u32, seen: Seen) {
     if let Some(mut watch) = ACTION_WATCH.try_lock() {
-        let current = revision();
+        let current = capture_revision();
         if watch.0 != current { *watch = (current, Watch::new()); }
         watch.1.feed(run, index, seen);
     }
@@ -701,14 +706,14 @@ pub fn watch_feed(run: u32, index: u32, seen: Seen) {
 
 pub fn watch_copy(out: &mut [Span; WATCH_SPANS]) -> (u32, usize) {
     let watch = ACTION_WATCH.lock();
-    if watch.0 != revision() { return (0, 0); }
+    if watch.0 != capture_revision() { return (0, 0); }
     let spans = watch.1.spans();
     out[..spans.len()].copy_from_slice(spans);
     (watch.1.run(), spans.len())
 }
 
 pub fn watch_clear() {
-    *ACTION_WATCH.lock() = (revision(), Watch::new());
+    *ACTION_WATCH.lock() = (capture_revision(), Watch::new());
 }
 
 /// The spans the watch logged for the take that just closed, taken once. A preview's log is not a take's.
@@ -956,7 +961,7 @@ fn queue_effect(origin: Option<Work>, effect: Effect, expected: Option<(u64, u64
 pub fn on_chords(record: bool, play_player: bool, play_cpu: bool) {
     // The game thread posts flags instead of reading the card or waiting on the worker.
     if record {
-        let base = capture_base(revision());
+        let base = capture_base(capture_revision());
         let direct = DRILL_ARMED.swap(false, Ordering::AcqRel);
         let role = if direct { ROLE_PLAYER } else { RECORD_ROLE.load(Ordering::Acquire) };
         if CAP_ROLE.load(Ordering::Acquire) == 0 {
@@ -992,14 +997,20 @@ pub fn clear_playback(cause: crate::model::input_delay::Clear) {
     interrupt();
 }
 
-fn interrupt() {
-    REVISION.fetch_add(1, Ordering::AcqRel);
+fn discard_capture() {
+    CAPTURE_REVISION.fetch_add(1, Ordering::AcqRel);
     CAP_ROLE.store(0, Ordering::Release);
-    CAP_LEN.store(capture_base(revision()), Ordering::Release);
+    CAP_LEN.store(capture_base(capture_revision()), Ordering::Release);
     RECORD_EDGE.store(0, Ordering::Release);
-    INPUT_MODE.store(0, Ordering::Release);
+    INPUT_MODE.fetch_and(!2, Ordering::AcqRel);
     DRILL_ARMED.store(false, Ordering::Release);
     CPU_ROLE_ON.store(false, Ordering::Release);
+}
+
+fn interrupt() {
+    REVISION.fetch_add(1, Ordering::AcqRel);
+    discard_capture();
+    INPUT_MODE.store(0, Ordering::Release);
     PLAY_PLAYER.store(false, Ordering::Release);
     PLAY_CPU.store(false, Ordering::Release);
     for role in [Role::Player, Role::Cpu] { cut(role); }
@@ -1044,14 +1055,19 @@ pub fn reap_interrupted() {
 /// A save-state load was accepted. A Play's own warp (`WARP_HOLD`) is the start of that playback, not a stop.
 /// Both runs stop at once, as for a mash (`note_mash`); the tick still drives the machine (`LOAD`).
 pub fn note_load() {
-    if taking() { interrupt(); }
+    interrupt();
     WARP_HOLD.store(false, Ordering::Release);
     stop_for_load();
 }
 
-/// A restore issued by the recording or placement workflow retains its take.
-/// Its held playback starts after the original restore acknowledges placement.
-pub fn note_owned_load() {
+/// Only the Make pass that posted this warp retains its observation. A raw
+/// Record chord and a placed Record start never post a save-state restore.
+pub fn note_owned_load(make_pass: Option<u32>) {
+    if taking() { discard_capture(); }
+    if INPUT_MODE.load(Ordering::Acquire) & 1 != 0 && make_pass != Some(INPUT_EPOCH[0].load(Ordering::Acquire)) {
+        INPUT_MODE.fetch_and(!1, Ordering::AcqRel);
+        MAKE_ROLE.store(0, Ordering::Release);
+    }
     if !WARP_HOLD.load(Ordering::Acquire) { stop_for_load(); }
 }
 
@@ -1265,7 +1281,7 @@ fn read_fighter(role: Role) -> Option<crate::model::move_names::FighterId> {
 /// Every take start is posted here: the Record chord, and placement Ready through `note_record_start`. Each role's
 /// fighter identity is read here, so every take carries the one of the role that recorded it.
 pub fn post_record_start(start: RecordStart, fighter: Option<crate::model::move_names::FighterId>) {
-    let seq = capture_base(revision()) | u64::from(START_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1) as u32);
+    let seq = capture_base(capture_revision()) | u64::from(START_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1) as u32);
     let fighter = fighter.or_else(|| read_fighter(Role::Player));
     RECORD_STARTS.write(PostedStart { seq, start, owner: CaptureOwner::new(start.poses[0].fighter_kind, fighter),
         cpu: CaptureOwner::new(start.poses[1].fighter_kind, read_fighter(Role::Cpu)) });
@@ -1431,7 +1447,7 @@ fn save_stopped_macro(root: &Path, generation: u32, player: SavedState, cpu: Sav
     recording_edge_event(tick, RECORD_ROLE.load(Ordering::Acquire), false);
     let (spans, count) = take_capture_spans(generation);
     let (role, frames) = taken_frames(generation);
-    if generation != revision() { return; }
+    if generation != capture_revision() { return; }
     let track = TAKE.take(frames.len());
     let mut capture = Capture::idle();
     toggle_record(&mut capture, role);
@@ -1448,7 +1464,7 @@ fn save_stopped_macro(root: &Path, generation: u32, player: SavedState, cpu: Sav
         Some(start) => (start.poses[0].saved(), start.poses[1].saved(), start.speeds),
         None => (player, cpu, [(0.0, 0.0); 2]),
     };
-    if generation != revision() { return; }
+    if generation != capture_revision() { return; }
     if let Ok(stop) = finish_recording(root, &capture, player, cpu, speeds[role_index(role)], unix_now(), record_trim()) {
         if let Some(text) = stop.notice() {
             tick.notices.push(text);
@@ -1461,7 +1477,7 @@ fn save_stopped_macro(root: &Path, generation: u32, player: SavedState, cpu: Sav
 #[inline(never)]
 fn service_record_edge(root: &Path, generation: u32, player: SavedState, cpu: SavedState, tick: &mut Tick) -> bool {
     let posted = RECORD_EDGE.load(Ordering::Acquire);
-    if generation != revision() { return false; }
+    if generation != capture_revision() { return false; }
     if posted == 0 { return true; }
     if posted >> 32 != u64::from(generation) { return false; }
     let direct = posted as u8 == 2 && INPUT_MODE.load(Ordering::Acquire) & 2 != 0;
@@ -1503,7 +1519,7 @@ pub fn service_at(
         BOUND_DIRTY.store(true, Ordering::Release);
         tick.diags.push("screen=migrate once=1".to_string());
     }
-    if !service_record_edge(root, generation, player, cpu, &mut tick) || generation != revision() {
+    if !service_record_edge(root, capture_revision(), player, cpu, &mut tick) || generation != revision() {
         return tick;
     }
     let mut play_player = PLAY_PLAYER.swap(false, Ordering::AcqRel);
@@ -2365,9 +2381,10 @@ fn play_role_with(root: &Path, machine: &mut Playback, book: &Book, role: Role, 
     if let Some(id) = effect.warp {
         if let Some(active) = book.index.active(role) {
             let placement = play_placement(book, active);
-            owed = name_warp(book, role, active, id, tick).map(|speed| (speed, placement.momentum));
+            owed = name_warp(book, role, active, id, None, tick).map(|speed| (speed, placement.momentum));
         } else {
             tick.warp = Some(id.to_owned());
+            tick.warp_make_pass = None;
             WARP_HOLD.store(true, Ordering::Release);
         }
         tick.diags
@@ -2696,10 +2713,11 @@ fn begin_make(
     ask: MakeAsk,
     tick: &mut Tick,
 ) {
-    let _ = warp_to_start(book, ask.role, &ask.source, tick);
     MAKE_CPU_FRAME.store(0, Ordering::Release);
     MAKE_ROLE.store(if ask.role == Role::Player { ROLE_PLAYER } else { ROLE_CPU }, Ordering::Release);
     begin_input(1);
+    let pass = INPUT_EPOCH[0].load(Ordering::Acquire);
+    let _ = warp_to_start(book, ask.role, &ask.source, Some(pass), tick);
     let started = start_run(machine, book, ask.role, &ask.source, None, None, true);
     let since = lock(&STRIP).0;
     tick.diags.push(format!("screen=make-combo source={} role={} playing={}", ask.source,
@@ -2707,15 +2725,16 @@ fn begin_make(
     *lock(&MAKE) = Some(MakeJob { source: ask.source, role: ask.role, drill: ask.drill, ready: true, since });
 }
 
-fn name_warp(book: &Book, role: Role, source: &str, save: &str, tick: &mut Tick) -> Option<StartSpeed> {
+fn name_warp(book: &Book, role: Role, source: &str, save: &str, make_pass: Option<u32>, tick: &mut Tick) -> Option<StartSpeed> {
     let placement = play_placement(book, source);
     tick.warp = Some(save.to_owned());
+    tick.warp_make_pass = make_pass;
     tick.warp_place = Some((role, placement));
     WARP_HOLD.store(true, Ordering::Release);
     play_start_speed(book, source, placement)
 }
 
-fn warp_to_start(book: &Book, role: Role, source: &str, tick: &mut Tick) -> Option<StartSpeed> {
+fn warp_to_start(book: &Book, role: Role, source: &str, make_pass: Option<u32>, tick: &mut Tick) -> Option<StartSpeed> {
     match book.start_link(source) {
         StartLink::Deleted => {
             if let Some(text) = start_save_notice(super::library::StartSaveState::Deleted) {
@@ -2725,7 +2744,7 @@ fn warp_to_start(book: &Book, role: Role, source: &str, tick: &mut Tick) -> Opti
             }
             None
         }
-        StartLink::Linked(id) => name_warp(book, role, source, id, tick),
+        StartLink::Linked(id) => name_warp(book, role, source, id, make_pass, tick),
         StartLink::None => None,
     }
 }
@@ -2828,7 +2847,7 @@ fn drive_preview(machine: &mut Playback, book: &Book, tick: &mut Tick) {
                 WARP_HOLD.store(true, Ordering::Release);
                 play_start_speed(book, CLIP_ID, Placement::default())
             } else {
-                warp_to_start(book, role, &source, tick)
+                warp_to_start(book, role, &source, None, tick)
             };
             if !start_run(machine, book, role, &source, Some(window), owed, playback) {
                 PREVIEW.store(0, Ordering::Release);
@@ -2841,13 +2860,17 @@ fn drive_preview(machine: &mut Playback, book: &Book, tick: &mut Tick) {
 
 fn finish_make(root: &Path, tick: &mut Tick) {
     let generation = revision();
-    let ready = lock(&MAKE).as_ref().is_some_and(|job| job.ready && !role_playing(job.role));
+    let mut pending = lock(&MAKE);
+    if INPUT_MODE.load(Ordering::Acquire) & 1 == 0 {
+        pending.take();
+        return;
+    }
+    let ready = pending.as_ref().is_some_and(|job| job.ready && !role_playing(job.role));
     if !ready { return; }
     let Some(observed) = converted_input(1) else { return };
     if generation != revision() { return; }
-    let Some(job) = lock(&MAKE).take() else {
-        return;
-    };
+    let Some(job) = pending.take() else { return };
+    drop(pending);
     MAKE_ROLE.store(0, Ordering::Release);
     if let Some(name) = job.drill {
         let take = observed.capture;
@@ -3183,7 +3206,7 @@ pub(crate) fn reset_host() {
     ASK_FIGHTER.store(true, Ordering::Release);
     LAST_ROLE.store(ROLE_PLAYER, Ordering::Release);
     CAP_ROLE.store(0, Ordering::Release);
-    CAP_LEN.store(capture_base(revision()), Ordering::Release);
+    CAP_LEN.store(capture_base(capture_revision()), Ordering::Release);
     PLAYED.store(0, Ordering::Release);
     for count in &FED { count.store(0, Ordering::Release); }
     for generation in &RUN_GEN { generation.store(0, Ordering::Release); }
@@ -5063,7 +5086,7 @@ mod tests {
         assert!(!playing(), "the load starts nothing");
         // The Play's own warp: WARP_HOLD is up while its restore runs, so that load does not stop it.
         WARP_HOLD.store(true, Ordering::Release);
-        note_owned_load();
+        note_owned_load(None);
         assert!(!LOAD.load(Ordering::Acquire), "a Play's own warp is not a stop");
         WARP_HOLD.store(false, Ordering::Release);
     }
@@ -6613,7 +6636,7 @@ mod tests {
     fn delayed_stop_cannot_drain_the_next_take_or_its_start() {
         let _guard = hold();
         reset_host();
-        let old = revision();
+        let old = capture_revision();
         on_chords(true, false, false);
         on_chords(true, false, false);
         clear_playback(crate::model::input_delay::Clear::Session);
@@ -6626,9 +6649,9 @@ mod tests {
         assert!(taken_frames(old).1.is_empty());
         assert!(take_record_start(old).is_none());
         assert_eq!(take_capture_spans(old).1, 0);
-        assert_eq!(take_capture_spans(revision()).1, 1);
-        assert_eq!(taken_frames(revision()).1, [frame]);
-        assert!(take_record_start(revision()).is_some());
+        assert_eq!(take_capture_spans(capture_revision()).1, 1);
+        assert_eq!(taken_frames(capture_revision()).1, [frame]);
+        assert!(take_record_start(capture_revision()).is_some());
     }
 
     fn mismatch_holds_playback_until_keep_or_switch() {

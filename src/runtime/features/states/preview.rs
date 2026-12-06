@@ -203,7 +203,7 @@ pub(super) unsafe fn request(start: bool, air: bool, player: bool) -> Result<(),
         }
         return Err("A save or restore is already in progress");
     }
-    recorder::on_owned_load();
+    recorder::on_owned_load(None);
     super::hud_load(0, true);
     super::hud_load(1, true);
     Ok(())

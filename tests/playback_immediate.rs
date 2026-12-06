@@ -1056,16 +1056,14 @@ fn a_takes_own_start_warp_does_not_discard_it() {
     let _guard = HostGuard::new();
     let f = small(true);
     tick(&f.root);
-    chord(Role::Cpu);
+    host::request_make(host::MakeAsk { source: f.active.clone(), role: Role::Player, drill: Some("Drill".into()) });
     let warp = tick(&f.root);
-    assert!(warp.warp.is_some());
-    host::on_chords(true, false, false);
-    let side = host::capture_role();
-    host::push_capture(side, InputFrame { buttons: 4, ..InputFrame::default() });
-    host::note_owned_load();
+    assert_eq!(warp.warp.as_deref(), Some(f.save.as_str()));
+    assert!(warp.warp_make_pass.is_some());
+    host::note_owned_load(warp.warp_make_pass);
     host::warp_landed();
-    assert!(host::taking());
-    assert_eq!(host::captured_frames(), 1);
+    assert!(host::input_observation_wanted());
+    assert!(poll(Role::Player).is_some());
 }
 
 #[test]
@@ -1080,11 +1078,28 @@ fn a_plays_start_warp_discards_a_different_open_take() {
     chord(Role::Cpu);
     let warp = tick(&f.root);
     assert_eq!(warp.warp.as_deref(), Some(f.save.as_str()));
-    host::note_owned_load();
+    host::note_owned_load(warp.warp_make_pass);
     assert!(!host::taking(), "the CPU playback does not own the Player take");
     assert_eq!(host::captured_frames(), 0);
     host::warp_landed();
     assert!(poll(Role::Cpu).is_some(), "the playback that requested the save resumes");
+}
+
+#[test]
+fn an_older_make_warp_cannot_keep_a_replacement_conversion() {
+    let _guard = HostGuard::new();
+    let f = small(true);
+    tick(&f.root);
+    let ask = || host::MakeAsk { source: f.active.clone(), role: Role::Player, drill: Some("Drill".into()) };
+    host::request_make(ask());
+    let first = tick(&f.root).warp_make_pass.unwrap();
+    host::request_make(ask());
+    let second = tick(&f.root).warp_make_pass.unwrap();
+    assert_ne!(first, second);
+    host::note_owned_load(Some(first));
+    assert!(!host::input_observation_wanted());
+    tick(&f.root);
+    assert!(Library::new(f.root.join(MACROS_DIR)).load(&f.active).is_ok());
 }
 
 #[test]

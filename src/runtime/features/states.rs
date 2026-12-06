@@ -110,7 +110,7 @@ static LOAD_REQUEST: SessionRequest = SessionRequest::new();
 /// A recording's start save, applied as a temporary pair so a numbered slot is left alone. The recording worker posts it (it
 /// allocates and drops the box); game threads take it (`NAMED_TAKE`) and move the pair out, never freeing (the lock-free runtime:
 /// a plugin thread never takes a lock the fighter frame waits on).
-static NAMED_LOAD: crate::model::box_handoff::BoxHandoff<(crate::engine::rr_host::Work, [SavedState; 2])> = crate::model::box_handoff::BoxHandoff::new();
+static NAMED_LOAD: crate::model::box_handoff::BoxHandoff<(crate::engine::rr_host::Work, Option<u32>, [SavedState; 2])> = crate::model::box_handoff::BoxHandoff::new();
 /// Game threads take or discard the posted `NAMED_LOAD` one at a time (the fighter frame, the session clear): the hand-off's
 /// consumer contract. No plugin thread takes it.
 static NAMED_TAKE: Mutex<()> = Mutex::new(());
@@ -460,8 +460,8 @@ pub fn request_load() {
 }
 
 /// Warp to a named save's pair. The next player frame starts it as a temporary load (a newer request replaces one not taken yet).
-pub fn request_named_load(origin: crate::engine::rr_host::Work, pair: [SavedState; 2]) {
-    if origin.live() { NAMED_LOAD.post(Some(Box::new((origin, pair)))); }
+pub fn request_named_load(origin: crate::engine::rr_host::Work, make_pass: Option<u32>, pair: [SavedState; 2]) {
+    if origin.live() { NAMED_LOAD.post(Some(Box::new((origin, make_pass, pair)))); }
 }
 
 /// The recording worker, each pass: drop the boxes the game emptied (`NAMED_LOAD`, `BOUND_POST`; a post does it too).
@@ -638,10 +638,10 @@ fn begin_temporary(pair: [SavedState; 2]) -> bool {
 unsafe fn take_named_load() -> bool {
     let named = {
         let _take = NAMED_TAKE.lock();
-        NAMED_LOAD.take(|(origin, pair)| origin.live().then(|| take_pair(pair))).flatten()
+        NAMED_LOAD.take(|(origin, make_pass, pair)| origin.live().then(|| (*make_pass, take_pair(pair)))).flatten()
     };
-    let Some(pair) = named else { return false };
-    announce_load(begin_temporary(pair), recorder::on_owned_load)
+    let Some((make_pass, pair)) = named else { return false };
+    announce_load(begin_temporary(pair), || recorder::on_owned_load(make_pass))
 }
 
 /// The placement picker's pair, started as a named save's is. The picker took it from its own hand-off on Player 1's
@@ -651,7 +651,7 @@ unsafe fn take_named_load() -> bool {
 /// # Safety
 /// Player 1's frame on the game thread, as `take_named_load`.
 pub(super) unsafe fn begin_placed(pair: [SavedState; 2]) -> bool {
-    announce_load(begin_temporary(pair), recorder::on_owned_load)
+    announce_load(begin_temporary(pair), || recorder::on_owned_load(None))
 }
 
 unsafe fn begin_numbered_costume_load(slot: usize, course: u32) {
@@ -688,7 +688,7 @@ unsafe fn finish_numbered_costume_load(load: costume_restore::Load, progress: co
 }
 
 /// A temporary load that was taken is told to the recorder and the HUD.
-unsafe fn announce_load(accepted: bool, notify: fn()) -> bool {
+unsafe fn announce_load(accepted: bool, notify: impl FnOnce()) -> bool {
     if accepted {
         notify();
         hud_load(Role::Player.index(), true);

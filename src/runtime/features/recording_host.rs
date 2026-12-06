@@ -459,7 +459,7 @@ fn apply(tick: &Tick, origin: rr_host::Work) {
     }
     if let Some(id) = &tick.warp {
         if let Some(pair) = tick.warp_pair.clone() {
-            super::states::request_named_load(origin, *pair);
+            super::states::request_named_load(origin, tick.warp_make_pass, *pair);
         } else {
             let root = std::path::Path::new(crate::model::storage::ROOT);
             let saves = crate::model::store::Store::<crate::engine::library::NamedSave>::new(
@@ -467,7 +467,7 @@ fn apply(tick: &Tick, origin: rr_host::Work) {
             );
             if let Ok(save) = saves.load(id) {
                 // Edit placement's offset for the playing role (primary 2026-11-08 #70 (a)).
-                super::states::request_named_load(origin, rr_host::warp_pair(save, tick.warp_place));
+                super::states::request_named_load(origin, tick.warp_make_pass, rr_host::warp_pair(save, tick.warp_place));
             } else {
                 // No restore was asked for, so none will land.
                 rr_host::warp_landed();
