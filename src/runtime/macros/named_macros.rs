@@ -80,9 +80,9 @@ pub fn take_recording_fighter_choice() -> Option<Option<FighterChoice>> {
 }
 
 /// Open the shared Fighter Mismatch screen for a recording, a combo drill, or a chain's macro 1, played by `side`.
-pub fn open_recording_fighter_prompt(origin: FighterOrigin, side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {
+pub fn open_recording_fighter_prompt(side: crate::model::recording_menu::ViewRole, recorded: String, current: String) -> bool {
     *lock_write(&RECORDING_FIGHTER) = None;
-    let opened = lock_write(&UI).open_fighter_prompt_for(origin, side, 0, recorded, current);
+    let opened = lock_write(&UI).open_recording_question(side, recorded, current);
     if opened { assign(&menu::MENU_RECEIVED_INPUT, true); }
     opened
 }
@@ -505,6 +505,11 @@ pub fn publish_queries() {
 /// The shared Fighter Mismatch question is up (any origin). With the menu closed the worker draws it alone (`flow::Phase::Prompt`).
 pub fn fighter_prompt_up() -> bool {
     !suspended() && (FRAME_QUESTION.load(Ordering::Acquire) || lock_read(&UI).fighter_prompt().is_some())
+}
+
+pub fn bridge_question() -> Option<(&'static str, &'static str)> {
+    if suspended() { return None; }
+    lock_read(&UI).bridge_question()
 }
 
 pub fn panel_view() -> Option<View> {

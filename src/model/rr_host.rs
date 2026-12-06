@@ -7184,6 +7184,63 @@ mod tests {
         reset_host();
     }
 
+    #[test]
+    fn foreign_combo_drill_from_recording_file_presents_the_fighter_question() {
+        use crate::engine::macro_ui::macro_panel::{Effect as PanelEffect, FighterChoice, MacroUi, Pad};
+        use crate::model::flow::{next, Phase, Seen, Step};
+        use crate::model::menu::{input::Button, table::COMBOS_SEQ};
+        use crate::model::recording_menu::{Face, RecordingScreens};
+
+        let _hold = hold();
+        reset_host();
+        let root = scratch("foreign-combo-file");
+        let (luigi, link) = (9, 2);
+        service_at(&root, &none(), "2026-12-06", state(luigi), state(link));
+        set_role_fighter(Role::Player, luigi);
+        set_fighter_label("Luigi");
+        publish_fighter_prompt(true);
+        let record = ComboRecord::new("combo-1".into(), sample_combo(), Some("Mario".into()));
+        let id = ComboLibrary::new(root.join("combos")).save_new(&record).unwrap();
+        let mut screens = RecordingScreens::new();
+        screens.set_catalog_bundle(super::super::rr_runtime::load_catalog(&root).unwrap());
+        note_drill(screens.selection().drill);
+        let row = screens.section(Face::Page, COMBOS_SEQ, 1).rows.iter().position(|row| row.name == "combo-1").unwrap();
+        screens.set_cursor(Face::Page, COMBOS_SEQ, 1, row);
+        screens.handle_page(Button::A, true, COMBOS_SEQ);
+        assert_eq!(screens.file_rows()[0].title, "Drill");
+        screens.handle_page(Button::A, true, COMBOS_SEQ);
+        let version = recording_version();
+        let (_, changed, version) = take_menu_effect(&root, &mut screens, Some(version)).unwrap();
+        assert!(changed);
+        let selection = screens.selection();
+        assert_eq!(selection.drill.as_deref(), Some(id.as_str()));
+        assert!(publish_selection_at(&root, &selection, Some(DrillKind::Combo), Some(version)));
+        note_drill(selection.drill);
+        let ask = worker_tick(&root, state(luigi), state(link)).unwrap().mismatch.unwrap();
+        assert_eq!((&*ask.recorded_label, &*ask.current_label), ("Mario", "Luigi"));
+        let mut layer = MacroUi::new();
+        assert!(layer.open_recording_question(ask.role, ask.recorded_label, ask.current_label));
+        let seen = Seen { menu_open: true, panel_visible: layer.is_open(), prompt_visible: layer.fighter_prompt().is_some(), ..Seen::default() };
+        let (phase, step) = next(Phase::Menu, seen);
+        assert_eq!((phase, step), (Phase::Panel, Step::Nothing), "the question takes the file page's A/B");
+        assert!(!crate::model::flow::model_takes_presses(true, false, phase, false));
+        let bridge = |layer: &MacroUi| {
+            let mut out = String::new();
+            let view = crate::model::bridge_state::View { question: layer.bridge_question(), ..Default::default() };
+            crate::model::bridge_state::snapshot(&view, &mut out);
+            out
+        };
+        assert!(bridge(&layer).contains("\nquestion=\"fighter.recording\"\nquestion.answer=\"keep\"\n"));
+        assert_eq!(layer.view().unwrap().labels[0], "Keep current fighter");
+        layer.on_pad(Pad::Down);
+        assert!(bridge(&layer).contains("\nquestion=\"fighter.recording\"\nquestion.answer=\"switch\"\n"));
+        assert!(matches!(layer.on_pad(Pad::Confirm), PanelEffect::RecordingFighter(Some(FighterChoice::Switch))));
+        assert!(bridge(&layer).contains("\nquestion=\"\"\nquestion.answer=\"\"\n"));
+        assert_eq!(next(phase, Seen { menu_open: true, ..Seen::default() }), (Phase::Menu, Step::PopRow));
+        assert_eq!(screens.file_rows()[0].title, "Drill");
+        reset_host();
+    }
+
     fn a_changed_combo_drill_asks_and_switch_names_the_recorded_fighter() {
         let _hold = hold();
         reset_host();
